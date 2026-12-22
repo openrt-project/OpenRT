@@ -444,7 +444,11 @@ namespace OpenRT.Skinning
             switch (field)
             {
                 case SkinColourField.Key:
-                    if (custom) c.KeyColor = CustomSkinDefaults.Rgba(kept);
+                    if (custom)
+                    {
+                        DropSharedKeyColours(c);
+                        c.KeyColor = CustomSkinDefaults.Rgba(kept);
+                    }
                     break;
                 case SkinColourField.Border:
                     if (custom) c.KeyBorderColor = CustomSkinDefaults.Rgba(opaque);
@@ -517,7 +521,9 @@ namespace OpenRT.Skinning
                 switch (field)
                 {
                     case SkinColourField.Key:
-                        if (Style == KeyStyle.Custom) c.KeyColor = CustomSkinDefaults.Rgba(withOpacity);
+                        if (Style != KeyStyle.Custom) break;
+                        DropSharedKeyColours(c);
+                        c.KeyColor = CustomSkinDefaults.Rgba(withOpacity);
                         break;
                     case SkinColourField.Pressed:
                         c.KeyPressedColor = Style == KeyStyle.Custom ? CustomSkinDefaults.Rgba(withOpacity) : LegacyColour(withOpacity);
@@ -529,6 +535,16 @@ namespace OpenRT.Skinning
                         break;
                 }
             }, $"opacity:{field}");
+        }
+
+        // An export writes the shared colour into keyColors for every key without its own. Before the shared colour changes,
+        // those entries go: left behind, they would read as colours of their own.
+        private static void DropSharedKeyColours(SkinColors c)
+        {
+            var shared = Colour4.FromObject(c.KeyColor, CustomSkinDefaults.Key);
+            c.KeyColors = new Dictionary<string, object>(
+                c.KeyColors.Where(e => !HexColour.SameShade(Colour4.FromObject(e.Value, Colour4.White), shared)),
+                StringComparer.OrdinalIgnoreCase);
         }
 
         // A colour as a per-key skin stores one: plain hex while opaque, as the game's own skins do, else the channel object.
@@ -1317,7 +1333,8 @@ namespace OpenRT.Skinning
                 EnsureDocument();
                 current = Render(document!, minimal: false);
             }
-            var export = SkinFile.ExportDocument(current, skin, KeyRows.SelectMany(row => row.Select(ch => ch.ToString())));
+            // Every key, the number row and space bar with them: the game draws a key without an entry in a colour of its own.
+            var export = SkinFile.ExportDocument(current, skin, Enumerable.Range(0, FormatKeys.KeyCount).Select(FormatKeys.ToRtmKey));
             return SkinFile.WriteArchive(folder, skin, export, exportsDirectory);
         }
 

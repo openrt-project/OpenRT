@@ -42,7 +42,7 @@ Rules for the files in the package:
 `skin.json` is a JSON object ([RFC 8259](https://www.rfc-editor.org/rfc/rfc8259)) written as UTF-8 without a byte order mark. A reader also accepts a byte order mark.
 
 - Field names are case-sensitive and written in camelCase.
-- **Version.** The `version` field holds the format version as `[major, minor]`, as in [Versions](README.md#versions). Pure Typing skins write `[1, 0]` and omit the `vsrg` group (byte-identical to v1.0). Skins that include the optional `vsrg` group write `[1, 1]`. A reader accepts `[1, 0]` and `[1, 1]` (as well as newer `[1, minor]` versions), and refuses a skin whose `version` is missing, is not a list of two whole numbers, or has a major version other than `1`, saying which version it found.
+- **Version.** The `version` field holds the format version as `[major, minor]`, as in [Versions](README.md#versions). Pure Typing skins write `[1, 0]` and omit the `vsrg` group (byte-identical to v1.0). Skins that include the optional `vsrg` group write `[1, 1]`. Skins that use `keys.image`, `keys.pressedImage` or `keys.pressedImages` write `[1, 2]`, with or without `vsrg`. A reader accepts `[1, 0]`, `[1, 1]` and `[1, 2]` (as well as newer `[1, minor]` versions), and refuses a skin whose `version` is missing, is not a list of two whole numbers, or has a major version other than `1`, saying which version it found.
 - **Unknown fields.** A reader skips fields it does not know. A program that re-saves a skin keeps them.
 - Groups of fields are JSON objects, such as `keys` and `labels`. The tables below write a field inside a group as `group.field`.
 
@@ -104,7 +104,7 @@ Defaults are the values of OpenRT's built-in default skin (see [Defaults and fal
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `version` | list of 2 whole numbers | required | The format version: `[1, 0]` for pure Typing skins, `[1, 1]` when `vsrg` is present |
+| `version` | list of 2 whole numbers | required | The format version: `[1, 0]` for pure Typing skins, `[1, 1]` when `vsrg` is present, `[1, 2]` when a field added in 1.2 is present |
 | `name` | string | the package's file name without `.orts` | The name shown in OpenRT |
 | `author` | string | `""` | Who made the skin |
 | `skinVersion` | string | `""` | The author's own release label, such as `"1.2"`. It is not the format version. |
@@ -122,7 +122,12 @@ Defaults are the values of OpenRT's built-in default skin (see [Defaults and fal
 | `keys.fills` | map of key number to color | `{}` | The fill of single keys, instead of `keys.fill` |
 | `keys.pressedFills` | map of key number to color | `{}` | The fill of single keys when pressed, instead of `keys.pressedFill` |
 | `keys.borders` | map of key number to color | `{}` | The outline color of single keys, instead of `keys.border` |
-| `keys.images` | map of key number to image object or `null` | `{}` | An image for single keys. A key without an entry has none. |
+| `keys.images` | map of key number to image object or `null` | `{}` | An image for single keys. A key without an entry takes `keys.image`. |
+| `keys.pressedImages` | map of key number to image object or `null` | `{}` | Since 1.2. An image for single keys while they are pressed |
+| `keys.image` | image object or `null` | - | Since 1.2. The image of every key but `Space` that has none of its own |
+| `keys.pressedImage` | image object or `null` | - | Since 1.2. The same, while the key is pressed |
+
+The image of a pressed key is the first that exists of `keys.pressedImages[n]`, `keys.images[n]`, `keys.pressedImage` and `keys.image`; at rest it is `keys.images[n]`, else `keys.image`. This is Rhythm Typer's order. `Space` takes only the two per-key entries.
 
 ### Labels
 
@@ -328,17 +333,17 @@ The importer writes the result into the fields of this format. It writes a value
 ### Reading and writing colors
 
 - **Import.** The importer reads `#RGB`, `#RRGGBB`, `#RRGGBBAA`, `rgb(r, g, b)`, `rgba(r, g, b, a)`, and the object `{ "r": 0-255, "g": 0-255, "b": 0-255, "a": 0-1 }`. It writes `#RRGGBB`, or `#RRGGBBAA` when the alpha is below 1. Alpha times 255 is rounded to the nearest whole number, a tie going away from zero (an alpha of 0.5 gives 128). A color the importer cannot read is left out, so the field takes its default, and the importer lists it.
-- **Export.** The exporter writes the `{ "r", "g", "b", "a" }` object for every single-value color field, with alpha as `AA / 255` rounded to three decimals. It writes a single key's entry in a per-key map as `#RRGGBB` when it is opaque and as the object otherwise. Alpha written this way can differ from the original in the third decimal. [What is kept](#what-is-kept) says how the original is restored.
+- **Export.** Rhythm Typer hands some colors to its canvas as they are, and an object there draws nothing. So `colors.border`, `colors.label`, `colors.approachCircle`, `colors.holdNote`, `colors.holdNoteActive`, every per-key map and `snapColors` are written as text: `#RRGGBB`, or `#RRGGBBAA` when the alpha is below 1. A kept color whose alpha that text cannot hold is written as `rgba(r, g, b, a)`. Every other color is the `{ "r", "g", "b", "a" }` object, with alpha as `AA / 255` rounded to three decimals, which can differ from the original in the third decimal. [What is kept](#what-is-kept) says how the original is restored.
 
 ### Fields, both ways
 
-Names starting with `colors.` are inside the `colors` object of the `.rts` skin's `skin.json`. All others are at its top level. A key name in a per-key map is lowercased and matched to one of the 41 keys: `qwertyuiop`, `asdfghjkl;`, `zxcvbnm,./` for `0` to `29`, `1234567890` for `30` to `39`, and `" "` or `"space"` (case-insensitively) for `40`. Export writes `"space"` for key `40`.
+Names starting with `colors.` are inside the `colors` object of the `.rts` skin's `skin.json`. All others are at its top level. A key name in a per-key map is lowercased and matched to one of the 41 keys: `qwertyuiop`, `asdfghjkl;`, `zxcvbnm,./` for `0` to `29`, `1234567890` for `30` to `39`, and `" "` or `"space"` (case-insensitively) for `40`. Rhythm Typer looks up `" "` for the space bar in these maps, so export writes that, and import takes `" "` when a map has both. Export writes letters in lowercase.
 
 | `.orts` field | `.rts` field | Notes |
 |---|---|---|
 | `version` | none | The `.rts` has no format version. The converter writes `[1, 0]`. |
 | `name` | `name` | An empty or missing name becomes the file's name. |
-| `author` | `author` | |
+| `author` | `author` and `creator` | Rhythm Typer's skin files say `creator`. Import reads `author`, else `creator`, and keeps a `creator` that says something else. Export writes both. |
 | `skinVersion` | `version` | Rhythm Typer's `version` is the author's text label. On export an empty `skinVersion` writes `"1.0"`. |
 | `description` | `description` | |
 | `accent` | `colors.accent` | |
@@ -349,19 +354,19 @@ Names starting with `colors.` are inside the `colors` object of the `.rts` skin'
 | `judgments.colors.bad` | `colors.judgment50` | |
 | `judgments.colors.miss` | `colors.judgmentMiss` | |
 | `judgments.images.<name>` | `judgments.<name>` | The `.rts` holds a path, or an object `{ "image": path, "scale": number }`. Import turns a path into `{ "file": path, "scale": 1 }`. Export writes a path when the scale is 1 and the object otherwise. |
-| `keys.images` | `keys` | The `.rts` maps a key name to a path. It has no scale, so import sets 1 and export drops any other scale. |
+| `keys.images`, `keys.pressedImages`, `keys.image`, `keys.pressedImage` | `keys` | The `.rts` maps a [picture name](#picture-and-sound-names) to a path. It has no scale, so import sets 1 and export drops any other scale. |
 | `keys.fill` | `colors.keyColor`; on export also `colors.keyColors.<key>` for every key that is in neither `keys.fills` nor the kept `colors.keyColors` | Import reads `keyColor` only when the file uses custom colors. Rhythm Typer's legacy look has no base fill, so export gives each key its own entry. |
-| `keys.fills` | `colors.keyColors` | With custom colors the entries are kept, not imported (see below). On export the skin's entries are merged key by key with the kept ones. |
+| `keys.fills` | `colors.keyColors` | Rhythm Typer draws these whether or not the file has `keyColor`, so both kinds of look import them. With custom colors, an entry equal to `keyColor` is what export writes for a key without a fill of its own and is not imported. On export the skin's entries are merged key by key with the kept ones. |
 | `keys.pressedFill` | `colors.keyPressedColor` | |
-| `keys.pressedFills` | `colors.keyPressedColors` | Custom colors: kept, not imported. |
+| `keys.pressedFills` | `colors.keyPressedColors` | Imported with either kind of look. |
 | `keys.border` | `colors.keyBorderColor` and `colors.border` | Import reads `keyBorderColor` with custom colors and `border` with per-key colors. Export writes both. |
-| `keys.borders` | `colors.keyBorderColors` | Custom colors: kept, not imported. |
+| `keys.borders` | `colors.keyBorderColors` | Imported with either kind of look. |
 | `keys.borderWidth` | `colors.keyBorderThickness` | Default 2. |
 | `labels.shown` | `colors.keyLabelEnabled` | |
 | `labels.size` | `colors.keyLabelSize` and `colors.labelSize` | Import reads `keyLabelSize` with custom colors and `labelSize` with per-key colors. Export writes both. |
 | `labels.color` | `colors.keyLabelColor` and `colors.label` | Import reads `keyLabelColor` with custom colors and `label` with per-key colors. Export writes both. |
 | `labels.pressedColor` | `colors.keyLabelPressedColor` | With per-key colors Rhythm Typer does not read a pressed label color, so import sets `labels.pressedColor` to the value of `labels.color` and keeps any `keyLabelPressedColor` in `rhythmTyper`. |
-| `labels.colors` | `colors.keyLabelColors` | Custom colors: kept, not imported. |
+| `labels.colors` | `colors.keyLabelColors` | Imported with either kind of look. |
 | `approach.color` | `colors.approachCircle` and `colors.approachCircleColor` | Import reads `approachCircle` first, then `approachCircleColor`. Export writes both. |
 | `approach.thickness` | `colors.approachCircleThickness` | |
 | `approach.colors` | `colors.keyApproachCircles` | Imported with either kind of look. |
@@ -373,7 +378,7 @@ Names starting with `colors.` are inside the `colors` object of the `.rts` skin'
 | `sounds.<name>` | `sounds.<name>` | A path in both. |
 | `hitsounds.<set>-<part>` | `hitsounds.<set>-<part>` | A path in both. |
 | `noteColoring.snap.enabled` | `snapColoringEnabled` | The `.rts` holds the whole snap override at its top level. It is imported only when `snapColoringEnabled` is present. |
-| `noteColoring.snap.mode` | `snapColors.relativeSnapMode` | |
+| `noteColoring.snap.mode` | `snapColors.relativeSnapMode` | A skin that names none is imported as `"forward"`, as Rhythm Typer reads it, and a name Rhythm Typer does not know as `"global"`. |
 | `noteColoring.snap.holdRings` | `snapColors.holdNoteSnapColoringEnabled` | |
 | `noteColoring.snap.colors` | `snapColors.1`, `snapColors.2`, and so on | One entry per beat division. |
 | `noteColoring.simultaneous.enabled` | `colors.simultaneousNotesEnabled` | |
@@ -394,6 +399,24 @@ Names starting with `colors.` are inside the `colors` object of the `.rts` skin'
 | `visual.*` | `visual.*` | Same names. Import turns the shape names `rectangle` into `square` and `rounded_rect` into `rounded_square`. Export writes `triangle` for `triangle_flipped`, which Rhythm Typer does not have, and Rhythm Typer settings never name it. |
 | `rhythmTyper` | everything below | See [What is kept](#what-is-kept). |
 
+### Picture and sound names
+
+These are the names Rhythm Typer looks up in a skin file. The last column says what OpenRT's game does with a `.rts` skin that uses the name; everything in the table is kept and written back on export, whether or not the game uses it yet.
+
+| `.rts` name | What it is | `.orts` field | Used in play by OpenRT |
+|---|---|---|---|
+| `keys.key-<key>` | The picture of one key. `<key>` is the label on the key in lowercase, such as `key-a` or `key-;` | `keys.images` | Not yet |
+| `keys.key-down-<key>` | The picture of one key while pressed | `keys.pressedImages` | Not yet |
+| `keys.key-all` | The picture of every key without its own | `keys.image` | Not yet |
+| `keys.key-down-all` | The same, while pressed | `keys.pressedImage` | Not yet |
+| `judgments.<name>` | A judgment picture: `perfect`, `good`, `ok`, `miss`, `caught`, `catch_miss` | `judgments.images.<name>` | Not yet |
+| `sounds.<name>` | `hitsound`, `typesound`, `correctsound`, `combobreak`, `applause`, `failsound`, `buttonsound` | `sounds.<name>` | Not yet |
+| `sounds.burstsound` | A press that a burst note counts | none, kept in `rhythmTyper` | Not yet |
+| `hitsounds.<set>-<part>` | `<set>` is `normal`, `soft` or `drum`; `<part>` is `hitnormal`, `hitclap`, `hitwhistle`, `hitfinish` or `sliderslide` | `hitsounds.<set>-<part>` | Not yet |
+| `hitsounds.<set>-<part><number>` | A numbered hitsound, such as `soft-hitclap2` | none, kept in `rhythmTyper` | Not yet |
+
+A key is one of the 41 [keys](README.md#keys), written by its QWERTY label. Import also reads a key name without the prefix (`a`), which counts only when the file has no `key-a`, and export writes it as `key-a`. A label from another layout (`key-ö`) has no key number and is kept in `rhythmTyper`. Rhythm Typer draws no picture on the space bar.
+
 ### What is kept
 
 These `.rts` fields have no field in this format. Import copies them into `rhythmTyper`, and export writes them back unchanged:
@@ -405,7 +428,7 @@ These `.rts` fields have no field in this format. Import copies them into `rhyth
 | `colors.ignoreSimultaneousForHoldNotes` | Only the player's setting decides it, so the value stays in the `rhythmTyper` map |
 | `colors.noteOpacity` | The player sets how opaque idle keys are |
 | `colors.background`, `colors.keyboardBackground`, `colors.keyDefault`, `colors.keyPressed`, `colors.noteDefault` | A skin that is not built into OpenRT does not use them |
-| `colors.keyColors`, `colors.keyPressedColors`, `colors.keyBorderColors`, `colors.keyLabelColors` | In a skin with custom colors these per-key values do not change how keys are drawn, so they are kept and not imported |
+| `sounds.burstsound`, numbered hitsounds, `colors.keyHoverColors` | This format has no field for them |
 | Entries of a per-key map whose name is not one of the 41 keys, such as `enter` | Notes use only the 41 keys |
 | Fields that the file's kind of key look does not read, such as `colors.keyBorderColor`, `colors.keyLabelColor`, `colors.keyLabelSize` and `colors.keyLabelPressedColor` in a file with per-key colors, or `colors.border`, `colors.label` and `colors.labelSize` in a file with custom colors | Only the fields of the kind in use are imported |
 | Losing duplicates, such as `colors.approachCircleColor` when `colors.approachCircle` also exists | The first field in the order above is the one read |
@@ -421,7 +444,8 @@ A per-key map is kept as one whole object under the map's own path, such as `col
 
 - **Hidden elements.** A `null` image or sound has no `.rts` form. Export leaves the entry out, and Rhythm Typer shows or plays its default.
 - **A missing hold color.** When `hold.color` is missing, the hold fields are left out of the `.rts` and Rhythm Typer uses its own colors.
-- **Key image scale.** An image scale other than 1 on `keys.images` is lost on export.
+- **Key image scale.** An image scale other than 1 on a key image is lost on export.
+- **One color for all keys.** A `.rts` can hold both `colors.keyColor` and per-key tables. Rhythm Typer draws the per-key colors, and so does the skin once converted to `.orts`; OpenRT's game draws the `.rts` itself with the one color.
 - **Pressed label size.** Rhythm Typer has no field for it. A `.rts` with custom colors draws a pressed label 2 pixels larger, and one with per-key colors draws it at the normal size. Import sets `labels.pressedSize` so the skin looks the same. An exported skin always has a base fill (`colors.keyColor`), so Rhythm Typer draws its pressed labels 2 pixels larger, whatever `labels.pressedSize` says.
 - **Layout and effects.** Rhythm Typer ignores `keyboard` and `visual`.
 

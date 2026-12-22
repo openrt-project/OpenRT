@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using Newtonsoft.Json;
 using NUnit.Framework;
 using OpenRT.Formats;
@@ -128,6 +129,34 @@ namespace OpenRT.Tests
                 if (Directory.Exists(tempDir))
                     Directory.Delete(tempDir, true);
             }
+        }
+
+        [TestCase("""{ "creator": "Invented Maker" }""", "Invented Maker")]
+        [TestCase("""{ "creator": "Invented Maker", "author": "Other Maker" }""", "Other Maker")]
+        [TestCase("""{ "author": "Other Maker", "creator": "Invented Maker" }""", "Other Maker")]
+        [TestCase("""{ }""", "OpenRT")]
+        public void ASkinsCreatorIsItsAuthorWhenItNamesNoOther(string json, string author)
+        {
+            Assert.That(JsonConvert.DeserializeObject<SkinData>(json)!.Author, Is.EqualTo(author));
+        }
+
+        [Test]
+        public void AnExportedSkinUsesTheNamesRhythmTyperReads()
+        {
+            var document = Newtonsoft.Json.Linq.JObject.Parse(
+                """{ "name": "Names", "author": "Invented Maker", "colors": {}, "keys": { "a": "old-a.png", "space": "space.png", "key-b": "b.png", "b": "old-b.png", "key-down-all": "down.png" } }""");
+            var skin = document.ToObject<SkinData>()!;
+
+            var export = SkinFile.ExportDocument(document, skin, new[] { "a" });
+
+            var keys = (Newtonsoft.Json.Linq.JObject)export["keys"]!;
+            Assert.That(keys.Properties().Select(p => $"{p.Name}={(string?)p.Value}"), Is.EquivalentTo(new[]
+            {
+                "key-a=old-a.png", "key-space=space.png", "key-b=b.png", "b=old-b.png", "key-down-all=down.png",
+            }));
+            Assert.That((string?)export["creator"], Is.EqualTo("Invented Maker"));
+            Assert.That(SkinFile.ReferencedFiles(export.ToObject<SkinData>()!), Is.EquivalentTo(SkinFile.ReferencedFiles(skin)));
+            Assert.That(document["creator"], Is.Null, "the skin's own file is not changed");
         }
 
         [Test]

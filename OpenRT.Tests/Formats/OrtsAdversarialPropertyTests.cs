@@ -217,6 +217,17 @@ namespace OpenRT.Tests.Formats
         private static bool JsonRawEquals(string aRaw, string bRaw) =>
             JsonNode.DeepEquals(JsonNode.Parse(aRaw), JsonNode.Parse(bRaw));
 
+        // The game hands these colors, and every per-key color, to its canvas as they are.
+        private static readonly string[] TextOnlyColors = { "border", "label", "approachCircle", "holdNote", "holdNoteActive" };
+
+        // An object among them comes back as text with the same channels and alpha; any other value comes back as it was.
+        private static bool KeptAsWritten(JsonElement exported, JsonNode original, bool textOnly)
+        {
+            if (!textOnly || original is not JsonObject color) return JsonRawEquals(exported.GetRawText(), original.ToJsonString());
+            string text = $"rgba({color["r"]!.ToJsonString()}, {color["g"]!.ToJsonString()}, {color["b"]!.ToJsonString()}, {color["a"]!.ToJsonString()})";
+            return exported.ValueKind == JsonValueKind.String && exported.GetString() == text;
+        }
+
         // =====================================================================
         // Vector 1: .orts Read -> Write -> Read Idempotency & Unknown/Extra Preservation
         // =====================================================================
@@ -1090,7 +1101,10 @@ namespace OpenRT.Tests.Formats
                     return new PropertyFailure("ColorUnparseable", $"Exported colors.{propName} unparseable: {exportedEl.GetRawText()}");
                 if (!string.Equals(expHex, spec.ExpectedHex, StringComparison.OrdinalIgnoreCase))
                     return new PropertyFailure("ColorHexMismatch", $"colors.{propName}: expected {spec.ExpectedHex}, got {expHex}");
-                if (spec.IsLossy && !JsonRawEquals(exportedEl.GetRawText(), spec.Node.ToJsonString()))
+                bool textOnly = TextOnlyColors.Contains(propName);
+                if (textOnly && exportedEl.ValueKind != JsonValueKind.String)
+                    return new PropertyFailure("ColorNotText", $"colors.{propName}: {exportedEl.GetRawText()}");
+                if (spec.IsLossy && !KeptAsWritten(exportedEl, spec.Node, textOnly))
                     return new PropertyFailure("LossyAlphaLost", $"colors.{propName}: expected verbatim {spec.Node.ToJsonString()}, got {exportedEl.GetRawText()}");
                 if (spec.ExactFractionalAlpha is double ea && !spec.IsLossy && exportedEl.ValueKind == JsonValueKind.Object)
                 {
@@ -1116,7 +1130,9 @@ namespace OpenRT.Tests.Formats
                         return new PropertyFailure("PerKeyEntryMissing", $"Key {k} missing in colors.{mapName}");
                     if (!OrtsConverter.TryParseRtsColor(found.Value, out string expHex, out _) || expHex != spec.ExpectedHex)
                         return new PropertyFailure("PerKeyHexMismatch", $"Key {k} in colors.{mapName}: expected {spec.ExpectedHex}, got {expHex}");
-                    if (spec.IsLossy && !JsonRawEquals(found.Value.GetRawText(), spec.Node.ToJsonString()))
+                    if (found.Value.ValueKind != JsonValueKind.String)
+                        return new PropertyFailure("PerKeyNotText", $"Key {k} in colors.{mapName}: {found.Value.GetRawText()}");
+                    if (spec.IsLossy && !KeptAsWritten(found.Value, spec.Node, textOnly: true))
                         return new PropertyFailure("PerKeyLossyLost", $"Key {k} in colors.{mapName}: expected {spec.Node.ToJsonString()}, got {found.Value.GetRawText()}");
                 }
             }

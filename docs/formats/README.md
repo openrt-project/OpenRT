@@ -59,7 +59,7 @@ Every main entry stores its version as `[major, minor]`: key `0` in the CBOR fil
 
 - A minor version adds optional keys only. A reader opens a file with a newer minor version and skips what it does not know.
 - A major version may change or remove keys. A reader refuses a file with a newer major version than it supports, and says which version it found.
-- **Conditional versioning.** Pure Typing files keep writing version `[1, 0]` with byte-identical output and identical chart identities. Writers emit `[2, 0]` for `.ortm` maps and `.ortr` replays only when VSRG features are used, and `[1, 1]` for `.orts` skins only when a `vsrg` section is present.
+- **Conditional versioning.** Pure Typing files keep writing version `[1, 0]` with byte-identical output and identical chart identities. Writers emit `[2, 0]` for `.ortm` maps and `.ortr` replays only when VSRG features are used, and `[1, 1]` for `.orts` skins only when a `vsrg` section is present, or `[1, 2]` only when a field added in 1.2 is.
 
 ## Time
 

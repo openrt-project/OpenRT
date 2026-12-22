@@ -233,6 +233,16 @@ namespace OpenRT.Formats
         public Dictionary<byte, string> PressedFills { get; set; } = new();
         public Dictionary<byte, string> Borders { get; set; } = new();
         public Dictionary<byte, OrtsAssetRef<OrtsImage>> Images { get; set; } = new();
+
+        /// <summary>Images for single keys while they are pressed.</summary>
+        public Dictionary<byte, OrtsAssetRef<OrtsImage>> PressedImages { get; set; } = new();
+
+        /// <summary>The image of every key but the space bar that has none of its own in <see cref="Images"/>.</summary>
+        public OrtsAssetRef<OrtsImage> Image { get; set; }
+
+        /// <summary>As <see cref="Image"/>, while the key is pressed.</summary>
+        public OrtsAssetRef<OrtsImage> PressedImage { get; set; }
+
         public Dictionary<string, JsonElement> UnknownFields { get; set; } = new(StringComparer.Ordinal);
     }
 

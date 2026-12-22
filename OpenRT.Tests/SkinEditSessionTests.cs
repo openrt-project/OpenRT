@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Threading;
 using Newtonsoft.Json.Linq;
+using OpenRT.Formats;
 using OpenRT.Framework.Graphics;
 using OpenRT.Skinning;
 
@@ -580,25 +581,28 @@ namespace OpenRT.Tests
             // Custom-skin keys and the legacy keys carry the same values.
             Assert.That(HexColour.Format(Colour4.FromObject(colors["keyColor"], Colour4.Black)), Is.EqualTo("#102030"));
             Assert.That(HexColour.Format(Colour4.FromObject(colors["keyBorderColor"], Colour4.Black)), Is.EqualTo("#405060"));
-            Assert.That(HexColour.Format(Colour4.FromObject(colors["border"], Colour4.Black)), Is.EqualTo("#405060"));
+            Assert.That(TextColour(colors["border"]), Is.EqualTo("#405060"));
             Assert.That(HexColour.Format(Colour4.FromObject(colors["keyLabelColor"], Colour4.Black)), Is.EqualTo("#708090"));
-            Assert.That(HexColour.Format(Colour4.FromObject(colors["label"], Colour4.Black)), Is.EqualTo("#708090"));
+            Assert.That(TextColour(colors["label"]), Is.EqualTo("#708090"));
             Assert.That(colors["keyLabelSize"]!.Value<int>(), Is.EqualTo(31));
             Assert.That(colors["labelSize"]!.Value<int>(), Is.EqualTo(31));
             Assert.That(HexColour.Format(Colour4.FromObject(colors["approachCircleColor"], Colour4.Black)), Is.EqualTo("#111111"));
-            Assert.That(HexColour.Format(Colour4.FromObject(colors["approachCircle"], Colour4.Black)), Is.EqualTo("#111111"));
+            Assert.That(TextColour(colors["approachCircle"]), Is.EqualTo("#111111"));
             Assert.That(HexColour.Format(Colour4.FromObject(colors["holdNoteColor"], Colour4.Black)), Is.EqualTo("#222222"));
-            Assert.That(HexColour.Format(Colour4.FromObject(colors["holdNote"], Colour4.Black)), Is.EqualTo("#222222"));
+            Assert.That(TextColour(colors["holdNote"]), Is.EqualTo("#222222"));
             Assert.That(HexColour.Format(Colour4.FromObject(colors["holdNoteActiveColor"], Colour4.Black)), Is.EqualTo("#333333"));
-            Assert.That(HexColour.Format(Colour4.FromObject(colors["holdNoteActive"], Colour4.Black)), Is.EqualTo("#333333"));
+            Assert.That(TextColour(colors["holdNoteActive"]), Is.EqualTo("#333333"));
             Assert.That(colors["keyBorderThickness"]!.Value<int>(), Is.EqualTo(2));
             Assert.That(colors["keyPressedColor"], Is.Not.Null);
 
             // The legacy look has no base fill, so every key gets its own entry; a key's own colour is kept.
             var fills = (JObject)colors["keyColors"]!;
-            Assert.That(fills.Count, Is.EqualTo(30));
+            Assert.That(fills.Count, Is.EqualTo(41), "number keys and the space bar too");
             Assert.That(fills["j"]!.Value<string>(), Is.EqualTo("#FF00AA"));
-            Assert.That(HexColour.Format(Colour4.FromObject(fills["q"], Colour4.Black)), Is.EqualTo("#102030"));
+            Assert.That(TextColour(fills["q"]), Is.EqualTo("#102030"));
+            Assert.That(TextColour(fills["1"]), Is.EqualTo("#102030"));
+            Assert.That(TextColour(fills[" "]), Is.EqualTo("#102030"));
+            Assert.That(fills.Properties().Select(p => p.Value.Type), Is.All.EqualTo(JTokenType.String));
 
             Assert.That(export["sounds"]!["hitsound"]!.Value<string>(), Is.EqualTo("ping.wav"));
             Assert.That(export["hitsounds"]!["drum-hitclap"]!.Value<string>(), Is.EqualTo("ping.wav"));
@@ -643,7 +647,41 @@ namespace OpenRT.Tests
             Assert.That(colors["border"]!.Value<string>(), Is.EqualTo("#888888"));
             Assert.That(colors["labelSize"]!.Value<int>(), Is.EqualTo(20));
             Assert.That(((JObject)colors["keyColors"]!).Count, Is.EqualTo(1));
-            Assert.That(HexColour.Format(Colour4.FromObject(colors["approachCircle"], Colour4.Black)), Is.EqualTo("#3399FF"));
+            Assert.That(TextColour(colors["approachCircle"]), Is.EqualTo("#3399FF"));
+        }
+
+        // The game hands these colours to its canvas as they are, so the archive holds them as text.
+        private static string TextColour(JToken? token)
+        {
+            Assert.That(token?.Type, Is.EqualTo(JTokenType.String));
+            return token!.Value<string>()!;
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ChangingTheSharedKeyColorLeavesNoKeyInTheOldOne(bool byOpacity)
+        {
+            // An .rts an export wrote: keyColor, and keyColors repeating it for every key without a colour of its own.
+            var session = OpenFolderSkin("Exported skin",
+                """{ "name": "Exported skin", "colors": { "keyColor": "#102030", "keyColors": { "q": "#102030", "w": "#102030", "j": "#FF00AA", " ": { "r": 16, "g": 32, "b": 48, "a": 1 } } } }""");
+
+            if (byOpacity) session.SetOpacity(SkinColourField.Key, 0.5f);
+            else session.SetColour(SkinColourField.Key, Colour4.FromHex("#405060"));
+            string expected = byOpacity ? "rgba(16, 32, 48, 0.5)" : "#405060";
+
+            var result = session.Export(Path.Combine(dir, "Exports"));
+            using (var zip = ZipFile.OpenRead(result.Path!))
+            using (var reader = new StreamReader(zip.GetEntry("skin.json")!.Open()))
+            {
+                var fills = (JObject)JObject.Parse(reader.ReadToEnd())["colors"]!["keyColors"]!;
+                Assert.That(TextColour(fills["q"]), Is.EqualTo(expected));
+                Assert.That(TextColour(fills[" "]), Is.EqualTo(expected));
+                Assert.That(TextColour(fills["j"]), Is.EqualTo("#FF00AA"), "a key's own colour stays");
+            }
+
+            var orts = SkinFile.ExportOrts(session.Folder, session.Skin, Path.Combine(dir, "Packages"));
+            var package = OrtsPackage.Read(orts.Path!).Skin;
+            Assert.That(package.Keys.Fills.Keys, Is.EquivalentTo(new[] { FormatKeys.FromRhythmTyper("j") }));
         }
 
         [Test]
