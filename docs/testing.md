@@ -43,6 +43,10 @@ dotnet test OpenRT.slnx --configuration Release --filter TestCategory=Performanc
 
 The fast check still runs what these tests check apart from the time: that a saved play is stored exactly as it was judged, the index plans, the ranking order, that a cold load parses no chart, the rating results, and that a storyboard frame allocates nothing. The search claim has no such counterpart: the fast check does not search a library of that size. The precise wait has its own tests in the fast check, which hold the earliest of 60 waits to half a millisecond.
 
+## Catch filters around a lock
+
+In a Release build the C# compiler can give the temporary of an `or` pattern in a catch filter (`when (ex is A or B)`) the hidden local in which `lock` remembers that it holds the lock. A filter runs before the `finally` of the `try` it guards, so one that says no leaves the lock held for good, and whatever asks for it next on another thread waits forever. (Later compilers have the fix for [dotnet/roslyn #86658](https://github.com/dotnet/roslyn/issues/86658).) Around a `lock`, or anything else with a `finally`, write `ex is A || ex is B`; `CatchFilterSlotTests` reads the compiled game and fails on a filter that does this, in Release builds only.
+
 ## A snapshot run with a comparison
 
 ```sh
