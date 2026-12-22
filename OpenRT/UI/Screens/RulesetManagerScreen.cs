@@ -363,7 +363,8 @@ namespace OpenRT.UI.Screens
                 }
                 return cloned;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or KeyNotFoundException)
+            // Keep "||": an "or" pattern here can leave the lock held (docs/testing.md).
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException || ex is KeyNotFoundException)
             {
                 Console.WriteLine($"[WARN] ERR_RULESET_CLONE_FAILED: {selected.Id}: {ex.Message}");
                 lock (sync)
@@ -452,7 +453,8 @@ namespace OpenRT.UI.Screens
                 }
                 return true;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+            // Keep "||": an "or" pattern here can leave the lock held (docs/testing.md).
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException || ex is ArgumentException)
             {
                 Console.WriteLine($"[WARN] ERR_RULESET_DELETE_FAILED: {toDelete.Id}: {ex.Message}");
                 lock (sync)

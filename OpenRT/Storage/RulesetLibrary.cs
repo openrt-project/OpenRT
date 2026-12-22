@@ -399,7 +399,8 @@ namespace OpenRT.Storage
                     return new(true, entry, null, null);
                 }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            // Keep "||": an "or" pattern here can leave the lock held (docs/testing.md).
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException)
             {
                 return new(false, null, "ERR_RULESET_IMPORT_SAVE_FAILED", ex.Message);
             }

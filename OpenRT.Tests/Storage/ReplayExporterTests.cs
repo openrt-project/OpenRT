@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
@@ -100,6 +101,23 @@ namespace OpenRT.Tests.Storage
             Assert.That(distinctPaths, Has.Length.EqualTo(count));
             Assert.That(distinctPaths.All(File.Exists), Is.True);
             Assert.That(Directory.GetFiles(ReplayExporter.ExportsDirectory(root), "*.part"), Is.Empty);
+        }
+
+        [Test]
+        public void ExportOrtrThatFailsInTheMoveLeavesExportingFreeForAnotherThread()
+        {
+            var written = ReplayPath.WriteAtomic(root, CreateMinimalReplay(), "Paper Satellites");
+
+            var failed = ReplayExporter.ExportOrtr(root, written.RelativePath, (_, _, _) => throw new IOException("file in use"));
+
+            Assert.That(failed.ErrorCode, Is.EqualTo(ReplayExporter.ErrReplayExportFailed));
+            // The thread that failed could enter a lock it still holds again, so the next export has to come from another one.
+            ReplayExportResult? later = null;
+            var other = new Thread(() => later = ReplayExporter.ExportOrtr(root, written.RelativePath)) { IsBackground = true };
+            other.Start();
+            var limit = HangGuard.Limit;
+            if (!other.Join(limit)) HangGuard.Fail("an export on another thread; the failed export left the export lock held", limit);
+            Assert.That(later!.Succeeded, Is.True, later.ErrorMessage);
         }
 
         [TestCase("")]

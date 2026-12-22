@@ -667,7 +667,8 @@ namespace OpenRT.Skinning
                 storedPath = loadedPath;
                 return true;
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            // Keep "||": an "or" pattern here can leave the lock held (docs/testing.md).
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
             {
                 if (temporary != null)
                 {

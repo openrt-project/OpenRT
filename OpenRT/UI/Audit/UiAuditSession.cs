@@ -113,7 +113,8 @@ namespace OpenRT.UI.Audit
                 lock (sync) workMs = (workTicks + Stopwatch.GetTimestamp() - writeStart) * 1000.0 / Stopwatch.Frequency;
                 Console.WriteLine($"[INFO] ui audit: {run.Shots.Count} shots, {scores}, {workMs:0} ms of audit work outside drawing; {Path.Combine(directory, HtmlFile)}");
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            // Keep "||": an "or" pattern here can leave the lock held (docs/testing.md).
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
                 Console.WriteLine($"[ERROR] ERR_UI_AUDIT_UNWRITABLE: {directory}: {ex.Message}");
             }
