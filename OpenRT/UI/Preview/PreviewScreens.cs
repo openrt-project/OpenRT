@@ -627,17 +627,7 @@ namespace OpenRT.UI.Preview
 
             if (view.UserPill is { } user)
             {
-                string name = p.Fit(user.DisplayName, 148f, 14f, FontFace.Text, FontWeight.SemiBold);
-                string sub = p.Fit(user.ModeAndRatingSubtitle, 168f, 14f, FontFace.Mono, FontWeight.Medium);
-                float textW = Math.Max(p.Measure(name, 14f, FontFace.Text, FontWeight.SemiBold), p.Measure(sub, 14f, FontFace.Mono, FontWeight.Medium));
-                float userW = 5f + 32f + 9f + textW + 14f;
-                var userRect = new RectangleF(right - userW, cy - 21f, userW, 42f);
-                p.Fill(userRect, c.Raised, 21f);
-                p.Outline(userRect, 21f, 1f, c.Edge);
-                p.PlayerAvatar(new RectangleF(userRect.X + 5f, cy - 16f, 32f, 32f), user.DisplayName, user.AvatarPath, user.AvatarWriteTicks, 16f);
-                float ux = userRect.X + 46f;
-                p.Text(name, ux, userRect.Y + 4f, 14f, c.Text, FontFace.Text, FontWeight.SemiBold);
-                p.Text(sub, ux, userRect.Y + 21f, 14f, c.Muted, FontFace.Mono, FontWeight.Medium);
+                var userRect = DrawUserPill(p, right, cy, user);
                 hits.Add(new SongSelectHit(SongSelectHit.UserPillAction, -1, userRect));
                 right = userRect.X - 10f;
             }
@@ -708,6 +698,24 @@ namespace OpenRT.UI.Preview
                 foreach (var hit in playerBar.Draw(p, area, model, view.PlayerPointer))
                     hits.Add(SongSelectHit.OfPlayer(hit));
             }
+        }
+
+        /// <summary>The player's pill at the right of a header, ending at <paramref name="right"/>; returns where it was drawn.</summary>
+        internal static RectangleF DrawUserPill(UiPainter p, float right, float cy, SongSelectUserPill user)
+        {
+            var c = p.Skin.Colours;
+            string name = p.Fit(user.DisplayName, 148f, 14f, FontFace.Text, FontWeight.SemiBold);
+            string sub = p.Fit(user.ModeAndRatingSubtitle, 168f, 14f, FontFace.Mono, FontWeight.Medium);
+            float textW = Math.Max(p.Measure(name, 14f, FontFace.Text, FontWeight.SemiBold), p.Measure(sub, 14f, FontFace.Mono, FontWeight.Medium));
+            float userW = 5f + 32f + 9f + textW + 14f;
+            var userRect = new RectangleF(right - userW, cy - 21f, userW, 42f);
+            p.Fill(userRect, c.Raised, 21f);
+            p.Outline(userRect, 21f, 1f, c.Edge);
+            p.PlayerAvatar(new RectangleF(userRect.X + 5f, cy - 16f, 32f, 32f), user.DisplayName, user.AvatarPath, user.AvatarWriteTicks, 16f);
+            float ux = userRect.X + 46f;
+            p.Text(name, ux, userRect.Y + 4f, 14f, c.Text, FontFace.Text, FontWeight.SemiBold);
+            p.Text(sub, ux, userRect.Y + 21f, 14f, c.Muted, FontFace.Mono, FontWeight.Medium);
+            return userRect;
         }
 
         private const float ModeTabHeight = 32f;

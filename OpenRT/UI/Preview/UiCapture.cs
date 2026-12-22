@@ -192,6 +192,36 @@ namespace OpenRT.UI.Preview
 
             foreach (var scene in SettingsScenes.All(shipped, images, audio, storageRoot))
                 yield return scene;
+            foreach (var scene in MusicCaptures(shipped, data.Charts[first], images))
+                yield return scene;
+        }
+
+        private static IEnumerable<PreviewScene> MusicCaptures(UiSkin shipped, PreviewChart backdrop, UiImageCache images)
+        {
+            var black = new RgbaFloat(0f, 0f, 0f, 1f);
+
+            PreviewScene Scene(string name, ThemeMode mode, MusicViewModel model, uint width = Width, uint height = Height)
+            {
+                var theme = PreviewTheme.For(shipped, new UiPreferences { Mode = mode });
+                // A scene drawn in another window size has its own renderer, whose textures this cache does not hold.
+                bool sameWindow = width == Width && height == Height;
+                return new PreviewScene(name, black, renderer =>
+                {
+                    renderer.SetVirtualViewport(MusicView.Width, MusicView.Height);
+                    var painter = new UiPainter(renderer, theme(backdrop), sameWindow ? images : null);
+                    new MusicView().Draw(painter, model, MusicScenes.PositionMs, sameWindow ? backdrop.BackgroundPath : null, null);
+                    renderer.ResetViewport();
+                })
+                { Width = width, Height = height };
+            }
+
+            foreach (var mode in new[] { ThemeMode.Light, ThemeMode.Dark })
+            {
+                string m = $"music-{mode.ToString().ToLowerInvariant()}";
+                foreach (var (state, model) in MusicScenes.All())
+                    yield return Scene($"{m}-{state}", mode, model);
+                yield return Scene($"{m}-playing-1280x720", mode, MusicScenes.Playing(), 1280, 720);
+            }
         }
 
         private static IEnumerable<PreviewScene> MenuRailCaptures(UiSkin shipped)

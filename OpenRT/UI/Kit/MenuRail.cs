@@ -17,7 +17,8 @@ namespace OpenRT.UI.Kit
         Import,
         Rulesets,
         Skins,
-        Settings
+        Settings,
+        Music
     }
 
     /// <summary>The screens the menu rail opens, as the game provides them.</summary>
@@ -27,6 +28,8 @@ namespace OpenRT.UI.Kit
         void ShowSongSelect();
 
         void ShowProfile();
+
+        void ShowMusic();
 
         /// <summary>
         /// Opens the settings panel for the rail entry <paramref name="opener"/>, on the section named
@@ -71,6 +74,7 @@ namespace OpenRT.UI.Kit
         public static IReadOnlyList<MenuRailEntry> Entries { get; } = new[]
         {
             new MenuRailEntry(RailDestination.Play, "Play", MenuRailGlyphs.Play, t => t.ShowSongSelect()),
+            new MenuRailEntry(RailDestination.Music, "Music", MenuRailGlyphs.Music, t => t.ShowMusic()),
             new MenuRailEntry(RailDestination.Profile, "Profile", MenuRailGlyphs.Profile, t => t.ShowProfile()),
             new MenuRailEntry(RailDestination.Import, "Import", MenuRailGlyphs.Import, t => t.ShowSettingsPanel(RailDestination.Import, SettingsCatalog.ImportSectionName)),
             new MenuRailEntry(RailDestination.Rulesets, "Rulesets", MenuRailGlyphs.Rulesets, t => t.ShowRulesets()),
@@ -201,6 +205,10 @@ namespace OpenRT.UI.Kit
             Points(18, 5, 18, 19),
             Points(21, 9, 21, 15)
         }, NoArcs, NoDots);
+
+        // Two joined notes.
+        public static readonly MenuRailGlyph Music = new(new[] { Points(9, 18, 9, 5, 21, 3, 21, 16) },
+            new[] { new MenuRailArc(6f, 18f, 3f), new MenuRailArc(18f, 16f, 3f) }, NoDots);
 
         // A head over shoulders.
         public static readonly MenuRailGlyph Profile = new(Array.Empty<Vector2[]>(), new[]
