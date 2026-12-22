@@ -334,7 +334,7 @@ namespace OpenRT.Tests
 
             Assert.That(plan.OffsetX, Is.EqualTo(0.5 * 145.0 * 1.1).Within(1e-3));
             Assert.That(plan.OffsetY, Is.EqualTo(-1.0 * 145.0 * 1.1).Within(1e-3));
-            Assert.That(Entry(plan.Report, "keyboard.offsetX").Detail, Is.EqualTo("0.5 key pitches -> 79.75 px"));
+            Assert.That(Entry(plan.Report, "keyboard.offsetX").Detail, Is.EqualTo("0.5 key widths -> 79.75 px"));
         }
 
         [Test]
@@ -351,7 +351,7 @@ namespace OpenRT.Tests
 
             Assert.That(plan.OffsetX, Is.EqualTo(RtImportLimits.OffsetMax));
             Assert.That(plan.OffsetY, Is.EqualTo(RtImportLimits.OffsetMin));
-            Assert.That(Entry(plan.Report, "keyboard.offsetX").Detail, Does.Contain("clamped to OpenRT's -500 to 500 px"));
+            Assert.That(Entry(plan.Report, "keyboard.offsetX").Detail, Does.Contain("kept within OpenRT's -500 to 500 px"));
         }
 
         [Test]
@@ -405,7 +405,7 @@ namespace OpenRT.Tests
         {
             var entry = Entry(Parse().Report, "keyboard.split");
             Assert.That(entry.Outcome, Is.EqualTo(ImportOutcome.Applied));
-            Assert.That(entry.Detail, Does.Contain("key pitches"));
+            Assert.That(entry.Detail, Does.Contain("key widths"));
         }
 
         [Test]
@@ -532,7 +532,7 @@ namespace OpenRT.Tests
             Assert.That(skins.HitGlowIntensity.Value, Is.EqualTo(65f));
             Assert.That(skins.ShapeType.Value, Is.EqualTo("hexagon"));
             Assert.That(skins.NoteOpacity.Value, Is.EqualTo(75f).Within(1e-3));
-            Assert.That(Entry(plan.Report, "visual.appearingKeysOpacity").Detail, Is.EqualTo("0.75 -> 75 (percent)"));
+            Assert.That(Entry(plan.Report, "visual.appearingKeysOpacity").Detail, Is.EqualTo("0.75 -> 75%"));
         }
 
         [TestCase("circle")]
@@ -605,7 +605,7 @@ namespace OpenRT.Tests
             Apply(plan);
 
             Assert.That(skins.BackgroundDim.Value, Is.EqualTo(60.0).Within(1e-9));
-            Assert.That(Entry(plan.Report, "background.backgroundImageOpacity").Detail, Is.EqualTo("0.4 opacity -> 60 dim (percent)"));
+            Assert.That(Entry(plan.Report, "background.backgroundImageOpacity").Detail, Is.EqualTo("40% visible -> 60% dimmed"));
         }
 
         [Test]
@@ -923,7 +923,6 @@ namespace OpenRT.Tests
         [TestCase("keybinds.retry", IgnoreReason.NotSupportedYet)]
         [TestCase("background.backgroundVideoEnabled", IgnoreReason.NotSupportedYet)]
         [TestCase("visual.cornerRadius", IgnoreReason.NotSupportedYet)]
-        [TestCase("ui.theme", IgnoreReason.NotSupportedYet)]
         [TestCase("ui.scale", IgnoreReason.NotSupportedYet)]
         [TestCase("game.anchorExtendedLayouts", IgnoreReason.NotSupportedYet)]
         [TestCase("skin.customColors.keyHoverColor", IgnoreReason.NotSupportedYet)]
@@ -972,6 +971,233 @@ namespace OpenRT.Tests
             Assert.That(report.Entries.Where(e => e.Outcome != ImportOutcome.Ignored).All(e => e.Reason == null), Is.True);
             Assert.That(report.Entries.Select(e => e.Path).Distinct().Count(), Is.EqualTo(report.Entries.Count), "one entry per setting");
             Assert.That(report.Count(ImportOutcome.Ignored), Is.GreaterThan(60));
+            Assert.That(report.Entries.Where(e => RtSettingsSchema.NameOf(e.Path) == e.Path).Select(e => e.Path), Is.Empty,
+                "every setting of an older file has a name a player reads");
+        }
+
+        // ---- the current layout -----------------------------------------------------------------------------------
+
+        // Every setting the game has now, with invented values.
+        private const string CurrentExportJson = """
+{
+  "version": 1,
+  "exportDate": "2030-05-06T07:08:09.000Z",
+  "audio": {
+    "masterVolume": 30, "hitsoundVolume": 60, "musicVolume": 45, "buttonVolume": 20, "metronomeVolume": 70,
+    "autoplayMusic": true, "muteWhenInactive": false, "metronomeEnabled": true, "downbeatEnabled": false,
+    "enableMapHitsounds": false, "hitsoundsOnTime": true
+  },
+  "timing": { "audioOffset": -18, "visualOffset": 12, "releaseOffset": 35, "onlineOffsets": false },
+  "keyboard": {
+    "size": 1.3, "spacing": 0.9, "rowSpacing": 1.2, "offsetX": 0.25, "offsetY": -0.5, "rowOffsets": [1.6, 2.1, 2.6],
+    "split": 2, "layout": "custom_made", "anchorExtendedLayouts": true
+  },
+  "visual": {
+    "approachRate": 0.85, "approachEasing": "expoOut", "approachCircleStartScale": 4, "reverseApproachCircles": true,
+    "mixedApproach": true, "combinedApproach": false, "hiddenApproach": true, "hiddenFadePoint": 0.5,
+    "noteFadeInDuration": 0.2, "noteFadeDuration": 0.1, "typingFadeDuration": 0.4, "shapeType": "diamond",
+    "cornerRadius": 30, "appearingKeysOpacity": 0.6, "particlesEnabled": true, "keyPressGlowIntensity": 45,
+    "hitGlowIntensity": 70, "keyPressAnimation": true, "hidePerfectJudgments": true, "blurMapBackgrounds": 2,
+    "showTimelineWaveform": false, "blockBridgeThickness": 0.7, "mineSpikeLength": 1.5, "burstFadeDuration": 0.5
+  },
+  "game": { "initialDelay": 2, "retryDelay": 0.75, "extendedLimits": true },
+  "mods": { "customPlaybackRate": 1.2, "preservePitch": false, "customOD": 7 },
+  "ui": {
+    "scale": 1.5, "themeBackground": "#101018", "themeAccent": "#22aa66", "solidScoreBarColors": true, "hideGameplayUI": true,
+    "showCapsLockIndicator": true, "urBarScale": 1.5, "livePP": true, "scoreV2": true, "inGameLeaderboard": true,
+    "showResultsScreenStats": true, "showPPInTopBar": true, "alertForUpdates": true
+  },
+  "performance": { "frameRateCap": 120, "desynchronizedCanvas": true },
+  "online": { "disablePresence": true },
+  "keybinds": {
+    "escape": "Escape", "retry": "`", "pause": "t", "fullscreen": "f", "select": "Enter", "randomSelection": "Tab",
+    "freeTyping": "F2", "leaderboard": ""
+  },
+  "background": { "backgroundImageOpacity": 0.6, "backgroundVideoOpacity": 0.2, "backgroundVideoEnabled": false, "color": "#202840" },
+  "editor": { "musicVolume": 0.4, "hitsoundVolume": 0.6, "backgroundOpacity": 0.7, "classicTimeline": true, "advanceOnPlace": true },
+  "skin": {
+    "activeSkinType": "custom",
+    "activeSkinName": "",
+    "customColors": {
+      "keyColor": { "r": 11, "g": 22, "b": 33, "a": 1 }, "keyBorderColor": { "r": 44, "g": 55, "b": 66, "a": 1 },
+      "keyBorderThickness": 3, "keyPressedColor": { "r": 77, "g": 88, "b": 99, "a": 1 },
+      "keyHoverColor": { "r": 1, "g": 2, "b": 3, "a": 1 }, "keyLabelEnabled": true,
+      "keyLabelColor": { "r": 201, "g": 202, "b": 203, "a": 1 }, "keyLabelSize": 24,
+      "keyLabelPressedColor": { "r": 204, "g": 205, "b": 206, "a": 1 }, "keyLabelHoverColor": { "r": 4, "g": 5, "b": 6, "a": 1 },
+      "approachCircleColor": { "r": 207, "g": 0, "b": 0, "a": 1 }, "approachCircleThickness": 4,
+      "holdNoteColor": { "r": 0, "g": 208, "b": 0, "a": 1 }, "holdNoteBorderColor": { "r": 0, "g": 209, "b": 0, "a": 1 },
+      "holdNoteActiveColor": { "r": 0, "g": 210, "b": 0, "a": 1 }, "holdNoteOpacity": 0.4, "holdNoteThickness": 4,
+      "simultaneousNotesEnabled": false, "ignoreSimultaneousForHoldNotes": true,
+      "simultaneousNoteColor": { "r": 211, "g": 212, "b": 213, "a": 1 },
+      "simultaneousNoteGlowColor": { "r": 214, "g": 215, "b": 216, "a": 1 },
+      "snapColoringEnabled": false,
+      "snapColors": {
+        "1": "#111111", "2": "#222222", "3": "#333333", "4": "#444444", "6": "#666666", "8": "#888888",
+        "12": "#121212", "16": "#161616", "holdNoteSnapColoringEnabled": false, "relativeSnapMode": "forward"
+      }
+    }
+  },
+  "layouts": {
+    "customLayouts": {
+      "custom_made": {
+        "name": "Made up", "description": "An invented layout",
+        "rows": [["a","b","c","d","e","f","g","h","i","j"], ["k","l","m","n","o","p","q","r","s","t"], ["u","v","w","x","y","z",",",".",";","/"]],
+        "displayRows": [["A","B","C","D","E","F","G","H","I","J"], ["K","L","M","N","O","P","Q","R","S","T"], ["U","V","W","X","Y","Z",",",".",";","/"]],
+        "numberRow": ["+","=","1","2","3","4","5","6","7","8"], "numberDisplayRow": ["+","=","1","2","3","4","5","6","7","8"],
+        "created": 1800000000000, "isCustom": true
+      }
+    }
+  }
+}
+""";
+
+        // The settings of the game's groups that an import gives OpenRT, by the place the game keeps them now.
+        private static readonly string[] MappedSettings =
+        {
+            "audio.masterVolume", "audio.hitsoundVolume", "audio.musicVolume", "audio.buttonVolume",
+            "timing.audioOffset", "timing.visualOffset", "timing.releaseOffset",
+            "keyboard.size", "keyboard.spacing", "keyboard.rowSpacing", "keyboard.offsetX", "keyboard.offsetY",
+            "keyboard.rowOffsets", "keyboard.split", "keyboard.layout",
+            "visual.approachRate", "visual.approachEasing", "visual.approachCircleStartScale", "visual.reverseApproachCircles",
+            "visual.mixedApproach", "visual.combinedApproach", "visual.hiddenApproach", "visual.hiddenFadePoint",
+            "visual.noteFadeInDuration", "visual.noteFadeDuration", "visual.typingFadeDuration", "visual.shapeType",
+            "visual.appearingKeysOpacity", "visual.particlesEnabled", "visual.keyPressGlowIntensity", "visual.hitGlowIntensity",
+            "visual.keyPressAnimation", "visual.hidePerfectJudgments",
+            "game.initialDelay", "game.retryDelay", "mods.customOD",
+            "ui.themeAccent", "ui.showCapsLockIndicator", "ui.urBarScale",
+            "keybinds.freeTyping", "background.backgroundImageOpacity", "background.color",
+        };
+
+        private static System.Collections.Generic.IEnumerable<string> PlainSettings(string json) =>
+            JObject.Parse(json).Properties()
+                .Where(group => RtSettingsSchema.SettingGroups.Contains(group.Name))
+                .SelectMany(group => ((JObject)group.Value).Properties().Select(p => $"{group.Name}.{p.Name}"));
+
+        [Test]
+        public void EverySettingOfACompleteExportIsMappedOrNamedAsHavingNoCounterpart()
+        {
+            var report = RtSettingsImport.Parse(CurrentExportJson).Report;
+
+            foreach (string path in PlainSettings(CurrentExportJson))
+            {
+                var entry = Entry(report, path);
+                if (MappedSettings.Contains(path))
+                {
+                    Assert.That(entry.Outcome, Is.EqualTo(ImportOutcome.Applied).Or.EqualTo(ImportOutcome.Converted), path);
+                    Assert.That(RtSettingsSchema.Ignored.ContainsKey(path), Is.False, path);
+                }
+                else
+                {
+                    Assert.That(RtSettingsSchema.Ignored.ContainsKey(path), Is.True, $"{path} is on neither list");
+                    Assert.That(entry.Outcome, Is.EqualTo(ImportOutcome.Ignored), path);
+                }
+                Assert.That(RtSettingsSchema.NameOf(path), Is.Not.EqualTo(path), $"{path} has no name a player reads");
+            }
+
+            Assert.That(report.Entries.Where(e => e.Reason == IgnoreReason.Unknown), Is.Empty);
+            Assert.That(report.Count(ImportOutcome.Invalid) + report.Count(ImportOutcome.Missing), Is.EqualTo(0));
+            Assert.That(report.Entries.Where(e => e.Path.StartsWith("skin.", StringComparison.Ordinal)).Select(e => RtSettingsSchema.NameOf(e.Path)),
+                Has.None.StartsWith("skin."), "every custom color has a name a player reads");
+        }
+
+        [Test]
+        public void TheCurrentLayoutSetsWhatItNames()
+        {
+            var report = Apply(RtSettingsImport.Parse(CurrentExportJson));
+
+            Assert.That((skins.AudioOffset.Value, skins.VisualOffset.Value, skins.ReleaseOffsetMs.Value), Is.EqualTo((-18, 12, 35)));
+            Assert.That((skins.ApproachTimeMs.Value, skins.ApproachStartScale.Value), Is.EqualTo((850, 4f)));
+            Assert.That(skins.ApproachEasing.Value, Is.EqualTo(ApproachEasing.ExpoOut));
+            Assert.That((skins.NoteFadeInMs.Value, skins.NoteFadeOutMs.Value, skins.TypingFadeMs.Value), Is.EqualTo((200, 100, 400)));
+            Assert.That((skins.MixedApproach.Value, skins.HiddenApproach.Value, skins.HiddenFadePoint.Value, skins.HidePerfectJudgments.Value),
+                Is.EqualTo((true, true, 0.5f, true)));
+            Assert.That(skins.ShowCapsLockIndicator.Value, Is.True);
+            Assert.That(skins.CurrentSkin.Value.Keyboard.UrBarScale, Is.EqualTo(1.5f));
+            Assert.That(mods.IsModActive(OdOverrideMod.Id), Is.False, "the game no longer saves its custom OD switch");
+            Assert.That(mods.SetOd(7.0), Is.EqualTo(7.0));
+            Assert.That(skins.Accent.Source.Value, Is.EqualTo(OpenRT.UI.Kit.AccentSource.Custom));
+            Assert.That(skins.Accent.Own.Value, Is.EqualTo("#22AA66"));
+            Assert.That(Entry(report, "layouts.customLayouts.custom_made").Detail, Does.Contain("number row"));
+        }
+
+        [Test]
+        public void TheNewerPlaceOfASettingWinsOverTheOlderOne()
+        {
+            var plan = Parse(("timing.audioOffset", 40), ("ui.urBarScale", 1.25), ("visual.hiddenFadePoint", 0.9));
+
+            Assert.That(plan.AudioOffsetMs, Is.EqualTo(40));
+            Assert.That(plan.UrBarScale, Is.EqualTo(1.25f));
+            Assert.That(plan.HiddenFadePoint, Is.EqualTo(0.9f));
+            foreach (string older in new[] { "game.audioOffset", "keyboard.urBarScale", "game.hiddenFadePoint" })
+            {
+                Assert.That(Entry(plan.Report, older).Outcome, Is.EqualTo(ImportOutcome.Ignored), older);
+                Assert.That(Entry(plan.Report, older).Detail, Does.Contain("newer"), older);
+            }
+        }
+
+        [Test]
+        public void TheReleaseOffsetEndsAtFiftyInItsNewerPlace()
+        {
+            var older = Parse(("game.releaseOffset", 80));
+            var newer = Parse(("game.releaseOffset", null), ("timing.releaseOffset", 80));
+
+            Assert.That(older.ReleaseOffsetMs, Is.EqualTo(80));
+            Assert.That(newer.ReleaseOffsetMs, Is.Null);
+            Assert.That(Entry(newer.Report, "timing.releaseOffset").Outcome, Is.EqualTo(ImportOutcome.Invalid));
+        }
+
+        [Test]
+        public void TheGamesStandardAccentLeavesThePlayersAccent()
+        {
+            var plan = Parse(("ui.theme", null), ("ui.themeAccent", "#6366f1"));
+            Apply(plan);
+
+            Assert.That(plan.AccentColour, Is.Null);
+            Assert.That(skins.Accent.Source.Value, Is.EqualTo(OpenRT.UI.Kit.AccentSource.Preset));
+            Assert.That(Entry(plan.Report, "ui.themeAccent").Outcome, Is.EqualTo(ImportOutcome.Ignored));
+        }
+
+        [Test]
+        public void AnOlderThemeNameGivesItsAccent()
+        {
+            var named = Parse(("ui.theme", "sunset"));
+            var standard = Parse(("ui.theme", "default"));
+            var both = Parse(("ui.theme", "sunset"), ("ui.themeAccent", "#123456"));
+
+            Assert.That(named.AccentColour, Is.EqualTo("#F97316"));
+            Assert.That(Entry(named.Report, "ui.theme").Outcome, Is.EqualTo(ImportOutcome.Converted));
+            Assert.That(standard.AccentColour, Is.Null);
+            Assert.That(both.AccentColour, Is.EqualTo("#123456"));
+            Assert.That(Entry(both.Report, "ui.theme").Outcome, Is.EqualTo(ImportOutcome.Ignored));
+        }
+
+        [Test]
+        public void NoReasonInTheReportUsesTheFilesOwnWords()
+        {
+            var report = Parse(
+                ("audio.masterVolume", "loud"), ("visual.shapeType", "blob"), ("skin.customColors.keyColor", 5),
+                ("keyboard.rowOffsets", 4), ("mystery.thing", 1), ("ui.scale", 1.25)).Report;
+
+            foreach (var entry in report.Entries)
+            {
+                foreach (string technical in new[] { "ERR_", "expected", "integer", "object", "array", "string", "the game", "web app", "pitches" })
+                    Assert.That(entry.Detail, Does.Not.Contain(technical), entry.Path);
+            }
+        }
+
+        [TestCase("keyBorderThickness", 40, 10)]
+        [TestCase("keyLabelSize", 4, 10)]
+        [TestCase("keyLabelSize", 90, 50)]
+        [TestCase("approachCircleThickness", 0.5, 1)]
+        [TestCase("holdNoteOpacity", 3, 1)]
+        public void ACustomSkinNumberOpenRtCannotDrawIsMovedIntoItsRange(string key, double given, double used)
+        {
+            var plan = Parse(($"skin.customColors.{key}", given));
+            var entry = Entry(plan.Report, $"skin.customColors.{key}");
+
+            Assert.That(plan.NewSkin!.Document["colors"]![key]!.Value<double>(), Is.EqualTo(used));
+            Assert.That(entry.Outcome, Is.EqualTo(ImportOutcome.Converted));
+            Assert.That(entry.Detail, Does.Contain("OpenRT's range"));
         }
 
         // ---- note colouring ---------------------------------------------------------------------------------------
@@ -1014,14 +1240,14 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void AnUnknownSnapModeReadsAsNearestAndSaysSo()
+        public void AnUnknownSnapModeReadsAsGlobalAndSaysSo()
         {
             var plan = Parse(("skin.customColors.snapColors.relativeSnapMode", "sideways"));
 
-            Assert.That(plan.SnapMode, Is.EqualTo(RelativeSnapMode.Nearest));
+            Assert.That(plan.SnapMode, Is.EqualTo(RelativeSnapMode.Global));
             var entry = Entry(plan.Report, "skin.customColors.snapColors.relativeSnapMode");
             Assert.That(entry.Outcome, Is.EqualTo(ImportOutcome.Converted));
-            Assert.That(entry.Detail, Does.Contain("nearest"));
+            Assert.That(entry.Detail, Does.Contain("global"));
         }
 
         [Test]
@@ -1100,7 +1326,9 @@ namespace OpenRT.Tests
             Assert.That(colours["keyColor"]!.Value<string>(), Is.EqualTo("#ABCDEF"));
             Assert.That(colours["keyPressedColor"]!.Value<string>(), Is.EqualTo("#3B82F6"));
             Assert.That(colours["keyLabelSize"]!.Value<int>(), Is.EqualTo(28));
-            Assert.That(colours["holdNoteOpacity"]!.Value<double>(), Is.EqualTo(0.6));
+            Assert.That(colours["holdNoteColor"]!.Value<string>(), Is.EqualTo("#FFFFFF"));
+            Assert.That(colours["holdNoteActiveColor"]!.Value<string>(), Is.EqualTo("#94BDFF"));
+            Assert.That(colours["holdNoteOpacity"]!.Value<double>(), Is.EqualTo(0.5));
         }
 
         [Test]
@@ -1118,7 +1346,7 @@ namespace OpenRT.Tests
             Assert.That(colours.KeyLabelEnabled, Is.True);
             var entry = Entry(report, "skin.activeSkinType");
             Assert.That(entry.Outcome, Is.EqualTo(ImportOutcome.Converted));
-            Assert.That(entry.Detail, Does.Contain("default key colours"));
+            Assert.That(entry.Detail, Does.Contain("default key colors"));
             Assert.That(Entry(report, "skin.customColors.keyColor").Outcome, Is.EqualTo(ImportOutcome.Ignored), "a default skin does not read the custom colours");
         }
 
@@ -1158,7 +1386,7 @@ namespace OpenRT.Tests
 
             var entry = Entry(report, "skin.activeSkinType");
             Assert.That(entry.Outcome, Is.EqualTo(ImportOutcome.Failed));
-            Assert.That(entry.Detail, Does.StartWith("ERR_RT_IMPORT_SKIN_WRITE"));
+            Assert.That(entry.Detail, Is.EqualTo("The skin could not be saved."), "the code and the system's message go to the log");
             Assert.That(skins.CurrentSkin.Value.Name, Is.EqualTo(before));
             Assert.That(skins.ApproachTimeMs.Value, Is.EqualTo(420), "the rest of the import still applies");
         }
@@ -1341,7 +1569,7 @@ namespace OpenRT.Tests
 
             var entry = Entry(report, TypingPath(TypingSkinKeys.TextSize));
             Assert.That(entry.Outcome, Is.EqualTo(ImportOutcome.Converted));
-            Assert.That(entry.Detail, Does.Contain("500 px -> 120 px").And.EndWith("held by the current skin until the game restarts"));
+            Assert.That(entry.Detail, Does.Contain("500 px -> 120 px").And.EndWith("kept on your current skin until the game restarts"));
             Assert.That(skins.CurrentSkin.Value.Colors.TypingTextSize, Is.EqualTo(120f));
         }
 

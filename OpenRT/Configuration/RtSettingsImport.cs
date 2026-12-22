@@ -32,8 +32,13 @@ namespace OpenRT.Configuration
     /// steps so a screen can show the result before anything changes: <see cref="Parse"/> reads the file into a plan and a
     /// per-setting report without side effects, and <see cref="Apply"/> carries the plan out.
     /// <para>
+    /// Exports group some settings in two ways, an older and a newer one, and both are read: each setting is taken by the
+    /// place the game keeps it now (<see cref="RtSettingsSchema.Canonical"/>) and reported by its place in the file.
+    /// </para>
+    /// <para>
     /// Validation follows the game's own import: a value outside its range or of the wrong type is dropped (reported as
-    /// <see cref="ImportOutcome.Invalid"/>), never clamped; keys the game does not know are dropped. A key the export leaves out
+    /// <see cref="ImportOutcome.Invalid"/>), never clamped; keys the game does not know are dropped. A value the game takes
+    /// and OpenRT cannot hold is moved into OpenRT's range and reported as converted. A key the export leaves out
     /// leaves the player's current setting alone. Values are converted so the result feels the same: seconds become whole
     /// milliseconds (halves round away from zero), volumes keep their loudness on OpenRT's decibel sliders, keyboard offsets
     /// become pixels.
@@ -134,6 +139,13 @@ namespace OpenRT.Configuration
             ArgumentNullException.ThrowIfNull(mods);
 
             var report = plan.Report;
+
+            if (plan.AccentColour is { } accent)
+            {
+                // The colour goes first, so the menus change once, straight to it.
+                skins.Accent.Own.Value = accent;
+                skins.Accent.Source.Value = OpenRT.UI.Kit.AccentSource.Custom;
+            }
 
             // The value goes first: it counts as chosen, so turning the mod on does not replace it with a chart's OD.
             if (plan.OdOverride is double od) mods.SetOd(od);
@@ -243,6 +255,8 @@ namespace OpenRT.Configuration
             }
         }
 
+        private const string SkinNotSaved = "The skin could not be saved.";
+
         private static ImportReport ApplyNewSkin(PlannedSkin created, SkinManager skins, string skinsDirectory, ImportReport report)
         {
             const string path = "skin.activeSkinType";
@@ -252,14 +266,18 @@ namespace OpenRT.Configuration
                 Directory.CreateDirectory(folder);
                 File.WriteAllText(Path.Combine(folder, "skin.json"), created.Document.ToString(Formatting.Indented), new UTF8Encoding(false));
                 if (!skins.LoadSkinFromDirectory(folder))
-                    return report.With(new ImportReportEntry(path, ImportOutcome.Failed, null, $"ERR_RT_IMPORT_SKIN_UNREADABLE: the skin written to \"{created.FolderName}\" could not be loaded"));
+                {
+                    Console.WriteLine($"[ERROR] ERR_RT_IMPORT_SKIN_UNREADABLE: the skin written to {folder} could not be loaded");
+                    return report.With(new ImportReportEntry(path, ImportOutcome.Failed, null, SkinNotSaved));
+                }
 
                 skins.SelectSkin(created.Name);
                 return report;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                return report.With(new ImportReportEntry(path, ImportOutcome.Failed, null, $"ERR_RT_IMPORT_SKIN_WRITE: {ex.Message}"));
+                Console.WriteLine($"[ERROR] ERR_RT_IMPORT_SKIN_WRITE: {ex.Message}");
+                return report.With(new ImportReportEntry(path, ImportOutcome.Failed, null, SkinNotSaved));
             }
         }
 
@@ -272,7 +290,7 @@ namespace OpenRT.Configuration
                 return report;
             }
 
-            const string note = "uploaded skin files are not part of the export, so the current skin stays";
+            const string note = "a settings file does not hold your skin files, so your skin stays";
             return report
                 .With(new ImportReportEntry("skin.activeSkinType", ImportOutcome.Missing, null, note))
                 .With(new ImportReportEntry("skin.activeSkinName", ImportOutcome.Missing, null, $"no installed skin is named \"{name}\"; {note}"));
@@ -280,12 +298,15 @@ namespace OpenRT.Configuration
 
         private sealed class Reader
         {
+            private const string Damaged = "this is damaged in the file, so your setting stays";
+            private const string DamagedColour = "this color is damaged in the file, so your setting stays";
+
             private static readonly Regex HexColour = new("^#?(?<hex>[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
             private static readonly Dictionary<string, (double Min, double Max)> SkinNumberKeys = new()
             {
                 ["keyBorderThickness"] = (0, 10),
-                ["keyLabelSize"] = (0, 50),
+                ["keyLabelSize"] = (SkinManager.MinLabelSize, SkinManager.MaxLabelSize),
                 ["approachCircleThickness"] = (1, 20),
                 ["holdNoteOpacity"] = (0, 1),
             };
@@ -308,31 +329,25 @@ namespace OpenRT.Configuration
             private JObject? validatedSkinColours;
             private readonly JObject typingLook = new();
             private readonly Dictionary<string, string> typingPaths = new(StringComparer.Ordinal);
+            private JObject root = new();
+            private string? combinedPath, urBarPath;
 
-            public RtSettingsImportPlan Read(JObject root)
+            public RtSettingsImportPlan Read(JObject export)
             {
+                root = export;
                 foreach (var property in root.Properties())
                 {
                     switch (property.Name)
                     {
                         case "version":
                         case "exportDate":
-                            Ignore(property.Name, IgnoreReason.NotApplicable, "export metadata, not a setting");
+                            Ignore(property.Name, IgnoreReason.NotApplicable, "about the file, not a setting");
                             break;
-                        case "audio": Group(property, ReadAudio); break;
-                        case "keyboard": Group(property, ReadKeyboard); break;
-                        case "visual": Group(property, ReadVisual); break;
-                        case "game": Group(property, ReadGame); break;
-                        case "background": Group(property, ReadBackground); break;
                         case "layouts": Group(property, ReadLayouts); break;
                         case "skin": Group(property, ReadSkin); break;
-                        case "keybinds": Group(property, ReadKeybinds); break;
-                        case "editor":
-                        case "ui":
-                            Group(property, SkipKnownGroup);
-                            break;
                         default:
-                            Ignore(property.Name, IgnoreReason.Unknown, "the game's import drops keys it does not know");
+                            if (RtSettingsSchema.SettingGroups.Contains(property.Name)) Group(property, ReadGroup);
+                            else Ignore(property.Name, IgnoreReason.Unknown, RtSettingsSchema.UnknownName);
                             break;
                     }
                 }
@@ -345,40 +360,249 @@ namespace OpenRT.Configuration
             private void Group(JProperty property, Action<string, JObject> read)
             {
                 if (property.Value is JObject group) read(property.Name, group);
-                else Invalid(property.Name, $"expected an object, found {TypeName(property.Value)}");
+                else Invalid(property.Name, Damaged);
             }
 
             // ---- groups -------------------------------------------------------------------------------------------
 
-            private void ReadAudio(string name, JObject group)
+            private void ReadGroup(string name, JObject group)
             {
                 foreach (var p in group.Properties())
                 {
                     string path = $"{name}.{p.Name}";
-                    switch (p.Name)
-                    {
-                        case "masterVolume":
-                            if (Number(path, p.Value, 0, 100, out double master))
-                            {
-                                double slider = MasterSliderFor(master, out double shortfall);
-                                plan.MasterVolume = slider;
-                                Volume(path, master, slider, shortfall);
-                            }
-                            break;
-                        case "musicVolume":
-                            if (Number(path, p.Value, 0, 100, out double music)) { plan.MusicVolume = ChannelSliderFor(music); Volume(path, music, plan.MusicVolume.Value); }
-                            break;
-                        case "hitsoundVolume":
-                            if (Number(path, p.Value, 0, 100, out double hitsounds)) { plan.HitsoundVolume = ChannelSliderFor(hitsounds); Volume(path, hitsounds, plan.HitsoundVolume.Value); }
-                            break;
-                        case "buttonVolume":
-                            if (Number(path, p.Value, 0, 100, out double buttons)) { plan.ButtonVolume = ChannelSliderFor(buttons); Volume(path, buttons, plan.ButtonVolume.Value); }
-                            break;
-                        default:
-                            IgnoreKey(path);
-                            break;
-                    }
+                    string now = RtSettingsSchema.Canonical(path);
+                    // A file holding both places of one setting takes the newer one, as the game's import does.
+                    if (now != path && Holds(now)) Ignore(path, IgnoreReason.NoEffectInGame, "the file also has this setting in its newer place, which is used");
+                    else ReadSetting(path, now, p.Value);
                 }
+            }
+
+            private bool Holds(string path)
+            {
+                int dot = path.IndexOf('.');
+                return root[path[..dot]] is JObject group && group.ContainsKey(path[(dot + 1)..]);
+            }
+
+            // path is the setting's place in the file, now the place the game keeps it.
+            private void ReadSetting(string path, string now, JToken token)
+            {
+                switch (now)
+                {
+                    case "audio.masterVolume":
+                        if (Number(path, token, 0, 100, out double master))
+                        {
+                            double slider = MasterSliderFor(master, out double shortfall);
+                            plan.MasterVolume = slider;
+                            Volume(path, master, slider, shortfall);
+                        }
+                        break;
+                    case "audio.musicVolume":
+                        if (Number(path, token, 0, 100, out double music)) { plan.MusicVolume = ChannelSliderFor(music); Volume(path, music, plan.MusicVolume.Value); }
+                        break;
+                    case "audio.hitsoundVolume":
+                        if (Number(path, token, 0, 100, out double hitsounds)) { plan.HitsoundVolume = ChannelSliderFor(hitsounds); Volume(path, hitsounds, plan.HitsoundVolume.Value); }
+                        break;
+                    case "audio.buttonVolume":
+                        if (Number(path, token, 0, 100, out double buttons)) { plan.ButtonVolume = ChannelSliderFor(buttons); Volume(path, buttons, plan.ButtonVolume.Value); }
+                        break;
+
+                    case "keyboard.size":
+                        KeyScale(path, token, v => plan.KeySize = v);
+                        break;
+                    case "keyboard.spacing":
+                        if (KeyScale(path, token, v => plan.KeySpacing = v)) rtKeySpacing = token.Value<double>();
+                        break;
+                    case "keyboard.rowSpacing":
+                        KeyScale(path, token, v => plan.RowSpacing = v);
+                        break;
+                    case "keyboard.offsetX":
+                        if (Number(path, token, -4, 4, out double x)) { pitchesX = x; Applied(path); }
+                        break;
+                    case "keyboard.offsetY":
+                        if (Number(path, token, -4, 4, out double y)) { pitchesY = y; Applied(path); }
+                        break;
+                    case "keyboard.split":
+                        if (Number(path, token, 0, 5, out double split))
+                        {
+                            plan.Split = (float)split;
+                            Applied(path, "measured in key widths");
+                        }
+                        break;
+                    case "keyboard.rowOffsets":
+                        ReadRowOffsets(path, token);
+                        break;
+                    case "keyboard.layout":
+                        if (token.Type == JTokenType.String) { layoutId = token.Value<string>(); Applied(path); }
+                        else Invalid(path, Damaged);
+                        break;
+
+                    case "visual.approachRate":
+                        if (Number(path, token, 0.2, 10, out double approach)) { plan.ApproachTimeMs = Seconds(path, approach); }
+                        break;
+                    case "visual.reverseApproachCircles":
+                        if (Bool(path, token, out bool reverse)) { plan.ReverseApproachCircles = reverse; Applied(path); }
+                        break;
+                    case "visual.particlesEnabled":
+                        if (Bool(path, token, out bool particles)) { plan.ParticlesEnabled = particles; Applied(path); }
+                        break;
+                    case "visual.keyPressAnimation":
+                        if (Bool(path, token, out bool animation)) { plan.KeyPressAnimation = animation; Applied(path); }
+                        break;
+                    case "visual.keyPressGlowIntensity":
+                        if (Number(path, token, 0, 100, out double pressGlow)) { plan.KeyPressGlowIntensity = (float)pressGlow; Applied(path); }
+                        break;
+                    case "visual.hitGlowIntensity":
+                        if (Number(path, token, 0, 100, out double hitGlow)) { plan.HitGlowIntensity = (float)hitGlow; Applied(path); }
+                        break;
+                    case "visual.shapeType":
+                        if (Option(path, token, RtSettingsSchema.ShapeTypes, out string shape)) { plan.ShapeType = shape; Applied(path); }
+                        break;
+                    case "visual.appearingKeysOpacity":
+                        if (Number(path, token, 0, 1, out double opacity))
+                        {
+                            plan.NoteOpacity = (float)(opacity * 100.0);
+                            Converted(path, $"{Fmt(opacity)} -> {Fmt(opacity * 100.0)}%");
+                        }
+                        break;
+                    case "visual.noteFadeDuration":
+                        if (Number(path, token, 0, 1, out double fadeOut)) plan.NoteFadeOutMs = Seconds(path, fadeOut);
+                        break;
+                    case "visual.noteFadeInDuration":
+                        if (Number(path, token, 0, 10, out double fadeIn)) plan.NoteFadeInMs = Seconds(path, fadeIn);
+                        break;
+                    case "visual.typingFadeDuration":
+                        if (Number(path, token, 0, 2, out double typingFade)) plan.TypingFadeMs = Seconds(path, typingFade);
+                        break;
+                    case "visual.approachCircleStartScale":
+                        if (Number(path, token, 1, 30, out double startScale)) { plan.ApproachStartScale = (float)startScale; Applied(path); }
+                        break;
+                    case "visual.mixedApproach":
+                        if (Bool(path, token, out bool mixed)) { rtMixed = mixed; Applied(path); }
+                        break;
+                    case "visual.combinedApproach":
+                        if (Bool(path, token, out bool combined)) { rtCombined = combined; combinedPath = path; Applied(path); }
+                        break;
+                    case "visual.hiddenApproach":
+                        if (Bool(path, token, out bool hidden)) { plan.HiddenApproach = hidden; Applied(path); }
+                        break;
+                    case "visual.hiddenFadePoint":
+                        if (Number(path, token, 0.1, 1, out double fadePoint)) { plan.HiddenFadePoint = (float)fadePoint; Applied(path); }
+                        break;
+                    case "visual.approachEasing":
+                        if (Option(path, token, RtSettingsSchema.ApproachEasings, out string easing)) { plan.ApproachEasing = ApproachGeometry.ParseEasing(easing); Applied(path); }
+                        break;
+                    case "visual.hidePerfectJudgments":
+                        if (Bool(path, token, out bool hidePerfect)) { plan.HidePerfectJudgments = hidePerfect; Applied(path); }
+                        break;
+
+                    case "game.initialDelay":
+                        if (Number(path, token, 0, 3, out double initialDelay)) plan.InitialDelayMs = Seconds(path, initialDelay);
+                        break;
+                    case "game.retryDelay":
+                        if (Number(path, token, 0, 3, out double retryDelay)) plan.RetryDelayMs = Seconds(path, retryDelay);
+                        break;
+                    case "game.customODEnabled":
+                        if (Bool(path, token, out bool odEnabled)) { plan.OdOverrideEnabled = odEnabled; Applied(path); }
+                        break;
+                    case "mods.customOD":
+                        ReadCustomOd(path, token);
+                        break;
+
+                    case "timing.audioOffset":
+                        if (Number(path, token, -1000, 1000, out double audioOffset)) plan.AudioOffsetMs = Milliseconds(path, audioOffset);
+                        break;
+                    case "timing.visualOffset":
+                        if (Number(path, token, -1000, 1000, out double visualOffset)) plan.VisualOffsetMs = Milliseconds(path, visualOffset);
+                        break;
+                    case "timing.releaseOffset":
+                        // A file with the setting in its older place comes from a game whose range ends at 100 ms; the newer place's ends at 50.
+                        if (Number(path, token, 0, path == now ? 50 : 100, out double releaseOffset)) plan.ReleaseOffsetMs = Milliseconds(path, releaseOffset);
+                        break;
+
+                    case "ui.urBarScale":
+                        if (Number(path, token, 0, 2, out double urBar)) { plan.UrBarScale = (float)urBar; urBarPath = path; Applied(path); }
+                        break;
+                    case "ui.showCapsLockIndicator":
+                        if (Bool(path, token, out bool capsLock)) { plan.ShowCapsLockIndicator = capsLock; Applied(path); }
+                        break;
+                    case "ui.themeAccent":
+                        ReadThemeAccent(path, token);
+                        break;
+                    case "ui.theme":
+                        ReadNamedTheme(path, token);
+                        break;
+
+                    case "background.backgroundImageOpacity":
+                        if (Number(path, token, 0, 1, out double imageOpacity))
+                        {
+                            double dim = (1.0 - imageOpacity) * 100.0;
+                            plan.BackgroundDim = dim;
+                            Converted(path, $"{Fmt(imageOpacity * 100.0)}% visible -> {Fmt(dim)}% dimmed");
+                        }
+                        break;
+                    case "background.color":
+                        ReadBackgroundColour(path, token);
+                        break;
+
+                    case "keybinds.freeTyping":
+                        ReadFreeTypingKey(path, token);
+                        break;
+
+                    default:
+                        IgnoreKey(path, now);
+                        break;
+                }
+            }
+
+            // The accent an export carries whether or not the player chose one is left alone, so OpenRT keeps its own.
+            private void ReadThemeAccent(string path, JToken token)
+            {
+                if (!Colour(path, token, out string hex)) return;
+                if (hex == RtSettingsSchema.DefaultThemeAccent)
+                {
+                    Ignore(path, IgnoreReason.NoEffectInGame, "this is the game's standard accent, so your accent color stays");
+                    return;
+                }
+                plan.AccentColour = hex[..7];
+                Converted(path, $"{hex[..7]} -> your accent color, for the menus and the built-in skins");
+            }
+
+            // Older files name one of the game's themes, which the game reads as that theme's background and accent.
+            private void ReadNamedTheme(string path, JToken token)
+            {
+                if (Holds("ui.themeAccent") || Holds("ui.themeBackground"))
+                {
+                    Ignore(path, IgnoreReason.NoEffectInGame, "the file also has the theme's colors, which are used");
+                    return;
+                }
+                if (token.Type != JTokenType.String)
+                {
+                    Invalid(path, Damaged);
+                    return;
+                }
+                string theme = token.Value<string>()!;
+                if (!RtSettingsSchema.ThemeAccents.TryGetValue(theme, out string? accent))
+                {
+                    Ignore(path, IgnoreReason.Unknown, "the game has no theme of this name");
+                }
+                else if (accent == RtSettingsSchema.DefaultThemeAccent)
+                {
+                    Ignore(path, IgnoreReason.NoEffectInGame, "this is the game's standard theme, so your accent color stays");
+                }
+                else
+                {
+                    plan.AccentColour = accent;
+                    Converted(path, $"{theme} -> your accent color {accent}; OpenRT has no themed backgrounds");
+                }
+            }
+
+            private void ReadBackgroundColour(string path, JToken token)
+            {
+                if (!Colour(path, token, out string hex)) return;
+                // The background colour is opaque: a game colour with an opacity part keeps only its red, green and blue.
+                plan.BackgroundColour = hex[..7];
+                if (hex.Length > 7) Converted(path, $"{hex} -> {hex[..7]} (the background color cannot be see-through)");
+                else Applied(path);
             }
 
             // At or below -40 dB (1%) Rhythm Typer's level has no slider position: OpenRT's bottom is silence, not -40 dB.
@@ -386,9 +610,9 @@ namespace OpenRT.Configuration
             {
                 string level = SliderLevel(slider);
                 if (slider == rt && shortfallDb == 0) Applied(path);
-                else if (slider == 0 && rt > 0) Converted(path, $"{Fmt(rt)} -> {level} (silent: this level is at or below the bottom of OpenRT's volume sliders)");
+                else if (slider == 0 && rt > 0) Converted(path, $"{Fmt(rt)} -> {level} (silent: too quiet for OpenRT's volume slider)");
                 else if (shortfallDb > 0) Converted(path, $"{Fmt(rt)} -> {level} (capped at the top of the slider, so OpenRT is {QuieterBy(shortfallDb)} dB quieter than Rhythm Typer)");
-                else Converted(path, $"{Fmt(rt)} -> {level} (same loudness on OpenRT's decibel sliders)");
+                else Converted(path, $"{Fmt(rt)} -> {level} (same loudness on OpenRT's volume slider)");
             }
 
             // To a tenth of a decibel, and at least 0.1, so a small but real shortfall never reads "0 dB quieter".
@@ -396,56 +620,10 @@ namespace OpenRT.Configuration
                 Math.Max(0.1, Math.Round(shortfallDb, 1)).ToString("0.#", CultureInfo.InvariantCulture);
 
             // The slider position as the Audio settings label it ("95%"; only silence is "0%"), so the report names the number
-            // the player will see. Same logic as SettingsLabels.Volume, repeated so that Configuration does not depend on the
-            // UI; RtSettingsImportTests checks that the two agree.
+            // the player will see. It gives the text SettingsLabels.Volume gives; RtSettingsImportTests checks that the two
+            // agree.
             private static string SliderLevel(double slider) =>
                 slider <= 0.0 ? "0%" : $"{Math.Max(1.0, Math.Round(slider)).ToString("0", CultureInfo.InvariantCulture)}%";
-
-            private void ReadKeyboard(string name, JObject group)
-            {
-                foreach (var p in group.Properties())
-                {
-                    string path = $"{name}.{p.Name}";
-                    switch (p.Name)
-                    {
-                        case "size":
-                            KeyScale(path, p.Value, v => plan.KeySize = v);
-                            break;
-                        case "spacing":
-                            if (KeyScale(path, p.Value, v => plan.KeySpacing = v)) rtKeySpacing = p.Value.Value<double>();
-                            break;
-                        case "rowSpacing":
-                            KeyScale(path, p.Value, v => plan.RowSpacing = v);
-                            break;
-                        case "offsetX":
-                            if (Number(path, p.Value, -4, 4, out double x)) { pitchesX = x; Applied(path); }
-                            break;
-                        case "offsetY":
-                            if (Number(path, p.Value, -4, 4, out double y)) { pitchesY = y; Applied(path); }
-                            break;
-                        case "split":
-                            if (Number(path, p.Value, 0, 5, out double split))
-                            {
-                                plan.Split = (float)split;
-                                Applied(path, "kept in key pitches, the unit OpenRT's keyboard draws it in");
-                            }
-                            break;
-                        case "rowOffsets":
-                            ReadRowOffsets(path, p.Value);
-                            break;
-                        case "layout":
-                            if (p.Value.Type == JTokenType.String) { layoutId = p.Value.Value<string>(); Applied(path); }
-                            else Invalid(path, $"expected a string, found {TypeName(p.Value)}");
-                            break;
-                        case "urBarScale":
-                            if (Number(path, p.Value, 0, 2, out double urBar)) { plan.UrBarScale = (float)urBar; Applied(path); }
-                            break;
-                        default:
-                            IgnoreKey(path);
-                            break;
-                    }
-                }
-            }
 
             private bool KeyScale(string path, JToken token, Action<float> assign)
             {
@@ -454,7 +632,7 @@ namespace OpenRT.Configuration
                 float used = Math.Clamp(wanted, RtImportLimits.KeyScaleMin, RtImportLimits.KeyScaleMax);
                 assign(used);
                 if (used == wanted) Applied(path);
-                else Converted(path, $"{Fmt(value)} -> {Fmt(used)} (OpenRT's smallest key scale)");
+                else Converted(path, $"{Fmt(value)} -> {Fmt(used)} (the smallest OpenRT allows)");
                 return true;
             }
 
@@ -462,126 +640,16 @@ namespace OpenRT.Configuration
             {
                 if (token is not JArray array)
                 {
-                    Invalid(path, $"expected an array, found {TypeName(token)}");
+                    Invalid(path, Damaged);
                     return;
                 }
                 if (array.Count < 3 || array.Take(3).Any(t => t.Type is not (JTokenType.Integer or JTokenType.Float)))
                 {
-                    Invalid(path, "expected three numbers, one per letter row");
+                    Invalid(path, "needs three numbers, one for each letter row");
                     return;
                 }
                 plan.RowOffsets = array.Take(3).Select(t => (float)t.Value<double>()).ToArray();
-                Applied(path, "key pitches, held by the skin");
-            }
-
-            private void ReadVisual(string name, JObject group)
-            {
-                foreach (var p in group.Properties())
-                {
-                    string path = $"{name}.{p.Name}";
-                    switch (p.Name)
-                    {
-                        case "approachRate":
-                            if (Number(path, p.Value, 0.2, 10, out double approach)) { plan.ApproachTimeMs = Seconds(path, approach); }
-                            break;
-                        case "reverseApproachCircles":
-                            if (Bool(path, p.Value, out bool reverse)) { plan.ReverseApproachCircles = reverse; Applied(path); }
-                            break;
-                        case "particlesEnabled":
-                            if (Bool(path, p.Value, out bool particles)) { plan.ParticlesEnabled = particles; Applied(path); }
-                            break;
-                        case "keyPressAnimation":
-                            if (Bool(path, p.Value, out bool animation)) { plan.KeyPressAnimation = animation; Applied(path); }
-                            break;
-                        case "keyPressGlowIntensity":
-                            if (Number(path, p.Value, 0, 100, out double pressGlow)) { plan.KeyPressGlowIntensity = (float)pressGlow; Applied(path); }
-                            break;
-                        case "hitGlowIntensity":
-                            if (Number(path, p.Value, 0, 100, out double hitGlow)) { plan.HitGlowIntensity = (float)hitGlow; Applied(path); }
-                            break;
-                        case "shapeType":
-                            if (Option(path, p.Value, RtSettingsSchema.ShapeTypes, out string shape)) { plan.ShapeType = shape; Applied(path); }
-                            break;
-                        case "appearingKeysOpacity":
-                            if (Number(path, p.Value, 0, 1, out double opacity))
-                            {
-                                plan.NoteOpacity = (float)(opacity * 100.0);
-                                Converted(path, $"{Fmt(opacity)} -> {Fmt(opacity * 100.0)} (percent)");
-                            }
-                            break;
-                        default:
-                            IgnoreKey(path);
-                            break;
-                    }
-                }
-            }
-
-            private void ReadGame(string name, JObject group)
-            {
-                foreach (var p in group.Properties())
-                {
-                    string path = $"{name}.{p.Name}";
-                    switch (p.Name)
-                    {
-                        case "initialDelay":
-                            if (Number(path, p.Value, 0, 3, out double initialDelay)) plan.InitialDelayMs = Seconds(path, initialDelay);
-                            break;
-                        case "retryDelay":
-                            if (Number(path, p.Value, 0, 3, out double retryDelay)) plan.RetryDelayMs = Seconds(path, retryDelay);
-                            break;
-                        case "audioOffset":
-                            if (Number(path, p.Value, -1000, 1000, out double audioOffset)) plan.AudioOffsetMs = Milliseconds(path, audioOffset);
-                            break;
-                        case "visualOffset":
-                            if (Number(path, p.Value, -1000, 1000, out double visualOffset)) plan.VisualOffsetMs = Milliseconds(path, visualOffset);
-                            break;
-                        case "releaseOffset":
-                            if (Number(path, p.Value, 0, 100, out double releaseOffset)) plan.ReleaseOffsetMs = Milliseconds(path, releaseOffset);
-                            break;
-                        case "noteFadeDuration":
-                            if (Number(path, p.Value, 0, 1, out double fadeOut)) plan.NoteFadeOutMs = Seconds(path, fadeOut);
-                            break;
-                        case "noteFadeInDuration":
-                            if (Number(path, p.Value, 0, 10, out double fadeIn)) plan.NoteFadeInMs = Seconds(path, fadeIn);
-                            break;
-                        case "typingFadeDuration":
-                            if (Number(path, p.Value, 0, 2, out double typingFade)) plan.TypingFadeMs = Seconds(path, typingFade);
-                            break;
-                        case "approachCircleStartScale":
-                            if (Number(path, p.Value, 1, 30, out double startScale)) { plan.ApproachStartScale = (float)startScale; Applied(path); }
-                            break;
-                        case "mixedApproach":
-                            if (Bool(path, p.Value, out bool mixed)) { rtMixed = mixed; Applied(path); }
-                            break;
-                        case "combinedApproach":
-                            if (Bool(path, p.Value, out bool combined)) { rtCombined = combined; Applied(path); }
-                            break;
-                        case "hiddenApproach":
-                            if (Bool(path, p.Value, out bool hidden)) { plan.HiddenApproach = hidden; Applied(path); }
-                            break;
-                        case "hiddenFadePoint":
-                            if (Number(path, p.Value, 0.1, 1, out double fadePoint)) { plan.HiddenFadePoint = (float)fadePoint; Applied(path); }
-                            break;
-                        case "approachEasing":
-                            if (Option(path, p.Value, RtSettingsSchema.ApproachEasings, out string easing)) { plan.ApproachEasing = ApproachGeometry.ParseEasing(easing); Applied(path); }
-                            break;
-                        case "hidePerfectJudgments":
-                            if (Bool(path, p.Value, out bool hidePerfect)) { plan.HidePerfectJudgments = hidePerfect; Applied(path); }
-                            break;
-                        case "showCapsLockIndicator":
-                            if (Bool(path, p.Value, out bool capsLock)) { plan.ShowCapsLockIndicator = capsLock; Applied(path); }
-                            break;
-                        case "customODEnabled":
-                            if (Bool(path, p.Value, out bool odEnabled)) { plan.OdOverrideEnabled = odEnabled; Applied(path); }
-                            break;
-                        case "customOD":
-                            ReadCustomOd(path, p.Value);
-                            break;
-                        default:
-                            IgnoreKey(path);
-                            break;
-                    }
-                }
+                Applied(path, "saved with the skin");
             }
 
             // The game drops a custom OD outside 0 to 11; the OD override holds the nearest limit instead, and steps by a tenth.
@@ -589,13 +657,13 @@ namespace OpenRT.Configuration
             {
                 if (token.Type is not (JTokenType.Integer or JTokenType.Float))
                 {
-                    Invalid(path, $"expected a number, found {TypeName(token)}");
+                    Invalid(path, Damaged);
                     return;
                 }
                 double raw = token.Value<double>();
                 if (double.IsNaN(raw))
                 {
-                    Invalid(path, "NaN is not an overall difficulty; the current setting stays");
+                    Invalid(path, Damaged);
                     return;
                 }
 
@@ -605,44 +673,7 @@ namespace OpenRT.Configuration
                 else if (raw < OdOverrideMod.Min || raw > OdOverrideMod.Max)
                     Converted(path, $"{Fmt(raw)} is outside {Fmt(OdOverrideMod.Min)} to {Fmt(OdOverrideMod.Max)} -> {Fmt(value)}");
                 else
-                    Converted(path, $"{Fmt(raw)} -> {Fmt(value)} (the OD override steps by {Fmt(OdOverrideMod.Step)})");
-            }
-
-            private void ReadBackground(string name, JObject group)
-            {
-                foreach (var p in group.Properties())
-                {
-                    string path = $"{name}.{p.Name}";
-                    if (p.Name == "backgroundImageOpacity")
-                    {
-                        if (!Number(path, p.Value, 0, 1, out double opacity)) continue;
-                        double dim = (1.0 - opacity) * 100.0;
-                        plan.BackgroundDim = dim;
-                        Converted(path, $"{Fmt(opacity)} opacity -> {Fmt(dim)} dim (percent)");
-                    }
-                    else if (p.Name == "color")
-                    {
-                        if (!Colour(path, p.Value, out string hex)) continue;
-                        // The background colour is opaque: a game colour with an opacity part keeps only its red, green and blue.
-                        plan.BackgroundColour = hex[..7];
-                        if (hex.Length > 7) Converted(path, $"{hex} -> {hex[..7]} (the opacity part is not used)");
-                        else Applied(path);
-                    }
-                    else
-                    {
-                        IgnoreKey(path);
-                    }
-                }
-            }
-
-            private void ReadKeybinds(string name, JObject group)
-            {
-                foreach (var p in group.Properties())
-                {
-                    string path = $"{name}.{p.Name}";
-                    if (p.Name == "freeTyping") ReadFreeTypingKey(path, p.Value);
-                    else IgnoreKey(path);
-                }
+                    Converted(path, $"{Fmt(raw)} -> {Fmt(value)} (custom OD moves in steps of {Fmt(OdOverrideMod.Step)})");
             }
 
             // The game stores the browser's KeyboardEvent.key. A key OpenRT cannot name or does not let the player bind leaves the
@@ -651,7 +682,7 @@ namespace OpenRT.Configuration
             {
                 if (token.Type != JTokenType.String)
                 {
-                    Invalid(path, $"expected a key name, found {TypeName(token)}");
+                    Invalid(path, Damaged);
                     return;
                 }
                 string name = token.Value<string>()!;
@@ -673,11 +704,6 @@ namespace OpenRT.Configuration
                 Applied(path);
             }
 
-            private void SkipKnownGroup(string name, JObject group)
-            {
-                foreach (var p in group.Properties()) IgnoreKey($"{name}.{p.Name}");
-            }
-
             private void ReadLayouts(string name, JObject group)
             {
                 foreach (var p in group.Properties())
@@ -685,12 +711,12 @@ namespace OpenRT.Configuration
                     string path = $"{name}.{p.Name}";
                     if (p.Name != "customLayouts")
                     {
-                        IgnoreKey(path);
+                        IgnoreKey(path, path);
                         continue;
                     }
                     if (p.Value is not JObject table)
                     {
-                        Invalid(path, $"expected an object, found {TypeName(p.Value)}");
+                        Invalid(path, Damaged);
                         continue;
                     }
                     foreach (var entry in table.Properties()) ReadCustomLayout($"{path}.{entry.Name}", entry.Name, entry.Value);
@@ -701,7 +727,7 @@ namespace OpenRT.Configuration
             {
                 if (!id.StartsWith(KeyboardLayouts.CustomIdPrefix, StringComparison.Ordinal))
                 {
-                    Invalid(path, $"a custom layout's id starts with \"{KeyboardLayouts.CustomIdPrefix}\"");
+                    Invalid(path, Damaged);
                     return;
                 }
 
@@ -732,12 +758,17 @@ namespace OpenRT.Configuration
 
                 if (record == null || !KeyboardLayouts.TryCreate(id, record, out _))
                 {
-                    Invalid(path, "not a usable layout: it needs 3 rows of 10 single characters, all different, and the same shape of labels");
+                    Invalid(path, "this layout cannot be used: it needs three rows of ten different letters, each with a label");
                     return;
                 }
 
                 customLayouts[id] = record;
-                if (blanks > 0) Converted(path, $"{blanks} empty labels read as blank keys");
+                var changes = new List<string>();
+                if (blanks > 0) changes.Add($"{blanks} empty labels read as blank keys");
+                // OpenRT's layouts hold the letter rows only.
+                if (token is JObject written && (written.ContainsKey("numberRow") || written.ContainsKey("numberDisplayRow")))
+                    changes.Add("added without its own number row, so the number keys keep their digits");
+                if (changes.Count > 0) Converted(path, string.Join("; ", changes));
                 else Applied(path);
             }
 
@@ -754,13 +785,13 @@ namespace OpenRT.Configuration
                             break;
                         case "activeSkinName":
                             if (p.Value.Type == JTokenType.String) skinName = p.Value.Value<string>();
-                            else Invalid(path, $"expected a string, found {TypeName(p.Value)}");
+                            else Invalid(path, Damaged);
                             break;
                         case "customColors":
                             colours = p;
                             break;
                         default:
-                            IgnoreKey(path);
+                            IgnoreKey(path, path);
                             break;
                     }
                 }
@@ -773,11 +804,11 @@ namespace OpenRT.Configuration
                     if (skinType == "rts")
                     {
                         if (skinName.Length > 0) { plan.InstalledSkinName = skinName; Applied(path, "selects the installed skin of this name"); }
-                        else Add(path, ImportOutcome.Missing, null, "the export names no skin");
+                        else Add(path, ImportOutcome.Missing, null, "the file names no skin");
                     }
                     else
                     {
-                        Ignore(path, IgnoreReason.NoEffectInGame, "the game uses the skin name only with a skin file (rts)");
+                        Ignore(path, IgnoreReason.NoEffectInGame, "only used with a skin file you added to Rhythm Typer");
                     }
                 }
 
@@ -785,7 +816,7 @@ namespace OpenRT.Configuration
                 if (colours != null)
                 {
                     if (colours.Value is JObject table) ReadCustomColours($"{name}.{colours.Name}", table);
-                    else Invalid($"{name}.{colours.Name}", $"expected an object, found {TypeName(colours.Value)}");
+                    else Invalid($"{name}.{colours.Name}", Damaged);
                 }
             }
 
@@ -830,7 +861,7 @@ namespace OpenRT.Configuration
                             }
                             else
                             {
-                                Ignore(entryPath, IgnoreReason.Unknown, "the game does not read this custom colour");
+                                Ignore(entryPath, IgnoreReason.Unknown, "Rhythm Typer has no color of this name");
                             }
                             break;
                     }
@@ -849,7 +880,7 @@ namespace OpenRT.Configuration
                     float max = size ? TypingSkinKeys.MaxTextSize : TypingSkinKeys.MaxPadding;
                     if (token.Type is not (JTokenType.Integer or JTokenType.Float) || double.IsNaN(token.Value<double>()) || double.IsInfinity(token.Value<double>()))
                     {
-                        Invalid(path, $"expected a number, found {TypeName(token)}");
+                        Invalid(path, Damaged);
                         return;
                     }
 
@@ -882,7 +913,7 @@ namespace OpenRT.Configuration
             // The game stores these keys with defaults it never draws, and an export carries them whether or not the player changed
             // them. Taking such a value would replace OpenRT's themed look with colors and sizes nobody chose.
             private void LeftToTheTheme(string path) =>
-                Ignore(path, IgnoreReason.NoEffectInGame, "the game's own stored default, which it never draws; the box keeps following OpenRT's theme");
+                Ignore(path, IgnoreReason.NoEffectInGame, "Rhythm Typer's standard value, so the typing box keeps following OpenRT's theme");
 
             private void ReadSkinColour(string path, string key, JToken token, JObject into)
             {
@@ -892,10 +923,18 @@ namespace OpenRT.Configuration
                 }
                 else if (SkinNumberKeys.TryGetValue(key, out var range))
                 {
-                    if (!Number(path, token, range.Min, range.Max, out double value)) return;
-                    into[key] = value;
-                    if (key == "keyLabelSize") into["labelSize"] = value;
-                    Applied(path);
+                    if (token.Type is not (JTokenType.Integer or JTokenType.Float) || double.IsNaN(token.Value<double>()))
+                    {
+                        Invalid(path, Damaged);
+                        return;
+                    }
+                    // The game gives its custom colours no range, so a value OpenRT cannot draw is moved into OpenRT's.
+                    double value = token.Value<double>();
+                    double used = Math.Clamp(value, range.Min, range.Max);
+                    into[key] = used;
+                    if (key == "keyLabelSize") into["labelSize"] = used;
+                    if (used == value) Applied(path);
+                    else Converted(path, $"{Fmt(value)} -> {Fmt(used)} (OpenRT's range is {Fmt(range.Min)} to {Fmt(range.Max)})");
                 }
                 else if (Colour(path, token, out string hex))
                 {
@@ -908,7 +947,7 @@ namespace OpenRT.Configuration
             {
                 if (token is not JObject table)
                 {
-                    Invalid(path, $"expected an object, found {TypeName(token)}");
+                    Invalid(path, Damaged);
                     return;
                 }
 
@@ -928,7 +967,7 @@ namespace OpenRT.Configuration
                     {
                         if (p.Value.Type != JTokenType.String)
                         {
-                            Invalid(entryPath, $"expected a string, found {TypeName(p.Value)}");
+                            Invalid(entryPath, Damaged);
                             continue;
                         }
                         string text = p.Value.Value<string>() ?? "";
@@ -936,7 +975,7 @@ namespace OpenRT.Configuration
                         plan.SnapMode = mode;
                         string canonical = RelativeSnapModes.Format(mode);
                         if (text == canonical) Applied(entryPath);
-                        else Converted(entryPath, $"\"{text}\" -> \"{canonical}\" (the game treats any other mode as nearest)");
+                        else Converted(entryPath, $"{text} -> {canonical} (Rhythm Typer counts a mode it does not know as {canonical})");
                     }
                     else if (RtSettingsSchema.IgnoredCustomColours.TryGetValue(p.Name, out var skipped))
                     {
@@ -945,11 +984,11 @@ namespace OpenRT.Configuration
                     else if (p.Name == "default" || (p.Name.Length > 0 && p.Name.All(char.IsAsciiDigit)))
                     {
                         // The game's own table lists a "default" entry, but its colour lookup never reads it.
-                        Ignore(entryPath, IgnoreReason.NoEffectInGame, "the game colours only the divisors 1, 2, 3, 4, 6, 8, 12 and 16");
+                        Ignore(entryPath, IgnoreReason.NoEffectInGame, "Rhythm Typer only colors 1/1, 1/2, 1/3, 1/4, 1/6, 1/8, 1/12 and 1/16 notes");
                     }
                     else
                     {
-                        Ignore(entryPath, IgnoreReason.Unknown, "the game does not read this entry of the snap table");
+                        Ignore(entryPath, IgnoreReason.Unknown, "Rhythm Typer has no snap color of this name");
                     }
                 }
                 plan.SnapColours = colours;
@@ -969,7 +1008,7 @@ namespace OpenRT.Configuration
                 if (rtMixed == true && rtCombined == true)
                 {
                     plan.CombinedApproach = false;
-                    Replace("game.combinedApproach", ImportOutcome.Converted, "true -> false (OpenRT allows one of mixed and combined; mixed stays on)");
+                    Replace(combinedPath!, ImportOutcome.Converted, "on -> off (only one of mixed and combined can be on; mixed stays on)");
                 }
 
                 if (layoutId != null) ResolveLayout(layoutId);
@@ -984,7 +1023,7 @@ namespace OpenRT.Configuration
                     foreach (var entry in typingLook.Properties())
                     {
                         if (!typingPaths.TryGetValue(entry.Name, out string? path) || entries.Find(e => e.Path == path) is not { } found) continue;
-                        const string held = "held by the current skin until the game restarts";
+                        const string held = "kept on your current skin until the game restarts";
                         if (found.Outcome == ImportOutcome.Applied) Replace(path, ImportOutcome.Applied, held);
                         else if (found.Outcome == ImportOutcome.Converted) Replace(path, ImportOutcome.Converted, $"{found.Detail}, {held}");
                     }
@@ -992,17 +1031,17 @@ namespace OpenRT.Configuration
 
                 // Only a skin file carries the row offsets across restarts; without a new skin they live on the skin in use.
                 if (plan.RowOffsets != null && plan.NewSkin == null)
-                    Replace("keyboard.rowOffsets", ImportOutcome.Applied, "key pitches, held by the current skin until the game restarts");
+                    Replace("keyboard.rowOffsets", ImportOutcome.Applied, "kept on your current skin until the game restarts");
                 if (plan.UrBarScale != null && plan.NewSkin == null)
-                    Replace("keyboard.urBarScale", ImportOutcome.Applied, "held by the current skin until the game restarts");
+                    Replace(urBarPath!, ImportOutcome.Applied, "kept on your current skin until the game restarts");
             }
 
             private float Offset(string path, double pitches, double spacing)
             {
                 double pixels = pitches * KeyPitchPixels * spacing;
                 float used = Math.Clamp((float)pixels, RtImportLimits.OffsetMin, RtImportLimits.OffsetMax);
-                string clamp = used == (float)pixels ? "" : $" (clamped to OpenRT's {Fmt(RtImportLimits.OffsetMin)} to {Fmt(RtImportLimits.OffsetMax)} px)";
-                Replace(path, ImportOutcome.Converted, $"{Fmt(pitches)} key pitches -> {Fmt(used)} px{clamp}");
+                string clamp = used == (float)pixels ? "" : $" (kept within OpenRT's {Fmt(RtImportLimits.OffsetMin)} to {Fmt(RtImportLimits.OffsetMax)} px)";
+                Replace(path, ImportOutcome.Converted, $"{Fmt(pitches)} key widths -> {Fmt(used)} px{clamp}");
                 return used;
             }
 
@@ -1016,7 +1055,7 @@ namespace OpenRT.Configuration
                 else if (id.StartsWith(KeyboardLayouts.CustomIdPrefix, StringComparison.Ordinal))
                 {
                     if (customLayouts.ContainsKey(id)) plan.Layout = id;
-                    else Replace(path, ImportOutcome.Missing, "the export holds no usable custom layout with this id, so the layout stays");
+                    else Replace(path, ImportOutcome.Missing, "the file does not hold this layout, so your layout stays");
                 }
                 else
                 {
@@ -1039,7 +1078,7 @@ namespace OpenRT.Configuration
                     var colours = DefaultSkinColours();
                     colours.Merge(typingLook);
                     plan.NewSkin = new PlannedSkin(DefaultSkinName, DefaultSkinName, Document(DefaultSkinName, "Rhythm Typer's default skin, recreated from its key colours.", colours));
-                    Replace("skin.activeSkinType", ImportOutcome.Converted, $"default -> the skin \"{DefaultSkinName}\", built from Rhythm Typer's default key colours because OpenRT has no copy of that skin");
+                    Replace("skin.activeSkinType", ImportOutcome.Converted, $"default -> the skin \"{DefaultSkinName}\", built from Rhythm Typer's default key colors because OpenRT has no copy of that skin");
                 }
             }
 
@@ -1075,10 +1114,10 @@ namespace OpenRT.Configuration
                 ["keyLabelPressedColor"] = "#FFFFFF",
                 ["approachCircleColor"] = "#00D9FF",
                 ["approachCircleThickness"] = 5,
-                ["holdNoteColor"] = "#FF00FF99",
-                ["holdNoteBorderColor"] = "#FF00FF",
-                ["holdNoteActiveColor"] = "#FF00FFCC",
-                ["holdNoteOpacity"] = 0.6,
+                ["holdNoteColor"] = "#FFFFFF",
+                ["holdNoteBorderColor"] = "#FFFFFF",
+                ["holdNoteActiveColor"] = "#94BDFF",
+                ["holdNoteOpacity"] = 0.5,
             };
 
             // The game's built-in default skin: fixed key colours, labels always drawn, and the colours notes take when a skin sets none.
@@ -1098,7 +1137,7 @@ namespace OpenRT.Configuration
                 ["holdNoteColor"] = "#FF00FF",
                 ["holdNoteBorderColor"] = "#FF00FF",
                 ["holdNoteActiveColor"] = "#FF00FF",
-                ["holdNoteOpacity"] = 0.6,
+                ["holdNoteOpacity"] = 0.5,
             };
 
             // ---- value readers ------------------------------------------------------------------------------------
@@ -1108,13 +1147,13 @@ namespace OpenRT.Configuration
                 value = 0;
                 if (token.Type is not (JTokenType.Integer or JTokenType.Float))
                 {
-                    Invalid(path, $"expected a number, found {TypeName(token)}");
+                    Invalid(path, Damaged);
                     return false;
                 }
                 value = token.Value<double>();
                 if (double.IsNaN(value) || value < min || value > max)
                 {
-                    Invalid(path, $"{Fmt(value)} is outside {Fmt(min)} to {Fmt(max)}; the game drops such a value, so the current setting stays");
+                    Invalid(path, $"{Fmt(value)} is outside {Fmt(min)} to {Fmt(max)}, so your setting stays");
                     return false;
                 }
                 return true;
@@ -1125,7 +1164,7 @@ namespace OpenRT.Configuration
                 value = false;
                 if (token.Type != JTokenType.Boolean)
                 {
-                    Invalid(path, $"expected true or false, found {TypeName(token)}");
+                    Invalid(path, Damaged);
                     return false;
                 }
                 value = token.Value<bool>();
@@ -1137,13 +1176,13 @@ namespace OpenRT.Configuration
                 value = "";
                 if (token.Type != JTokenType.String)
                 {
-                    Invalid(path, $"expected a string, found {TypeName(token)}");
+                    Invalid(path, Damaged);
                     return false;
                 }
                 value = token.Value<string>() ?? "";
                 if (!options.Contains(value, StringComparer.Ordinal))
                 {
-                    Invalid(path, $"\"{value}\" is not one of the game's options ({string.Join(", ", options)}); the game drops it");
+                    Invalid(path, $"Rhythm Typer has no choice called {value}, so your setting stays");
                     return false;
                 }
                 return true;
@@ -1157,13 +1196,13 @@ namespace OpenRT.Configuration
                 {
                     if (!Channel(channels["r"], 0, 255, out double r) || !Channel(channels["g"], 0, 255, out double g) || !Channel(channels["b"], 0, 255, out double b))
                     {
-                        Invalid(path, "a colour object needs r, g and b as numbers from 0 to 255");
+                        Invalid(path, DamagedColour);
                         return false;
                     }
                     double a = 1.0;
                     if (channels["a"] != null && !Channel(channels["a"], 0, 1, out a))
                     {
-                        Invalid(path, "a colour's a (opacity) is a number from 0 to 1");
+                        Invalid(path, DamagedColour);
                         return false;
                     }
 
@@ -1181,7 +1220,7 @@ namespace OpenRT.Configuration
                     return true;
                 }
 
-                Invalid(path, "expected a hex colour such as \"#ff8844\" or an object with r, g, b and a");
+                Invalid(path, DamagedColour);
                 return false;
             }
 
@@ -1221,10 +1260,10 @@ namespace OpenRT.Configuration
 
             private void Ignore(string path, IgnoreReason reason, string detail) => Add(path, ImportOutcome.Ignored, reason, detail);
 
-            private void IgnoreKey(string path)
+            private void IgnoreKey(string path, string now)
             {
-                if (RtSettingsSchema.Ignored.TryGetValue(path, out var skipped)) Ignore(path, skipped.Reason, skipped.Note);
-                else Ignore(path, IgnoreReason.Unknown, "the game's import drops keys it does not know");
+                if (RtSettingsSchema.Ignored.TryGetValue(now, out var skipped)) Ignore(path, skipped.Reason, skipped.Note);
+                else Ignore(path, IgnoreReason.Unknown, RtSettingsSchema.UnknownName);
             }
 
             private void Replace(string path, ImportOutcome outcome, string detail, IgnoreReason? reason = null)
@@ -1234,8 +1273,6 @@ namespace OpenRT.Configuration
                 if (index >= 0) entries[index] = entry;
                 else entries.Add(entry);
             }
-
-            private static string TypeName(JToken token) => token.Type.ToString().ToLowerInvariant();
 
             private static string Fmt(double value) => value.ToString("0.####", CultureInfo.InvariantCulture);
         }

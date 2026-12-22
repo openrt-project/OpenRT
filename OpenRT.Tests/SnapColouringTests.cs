@@ -251,9 +251,10 @@ namespace OpenRT.Tests
             Assert.That(RelativeSnapModes.Parse("nearest"), Is.EqualTo(RelativeSnapMode.Nearest));
             Assert.That(RelativeSnapModes.Parse("forward"), Is.EqualTo(RelativeSnapMode.Forward));
             Assert.That(RelativeSnapModes.Parse("global"), Is.EqualTo(RelativeSnapMode.Global));
-            Assert.That(RelativeSnapModes.Parse("backward"), Is.EqualTo(RelativeSnapMode.Nearest));
-            Assert.That(RelativeSnapModes.Parse(""), Is.EqualTo(RelativeSnapMode.Nearest));
-            Assert.That(RelativeSnapModes.Parse(null), Is.EqualTo(RelativeSnapMode.Nearest));
+            // The game takes the global rule for a name it does not know, and forward when none is stored.
+            Assert.That(RelativeSnapModes.Parse("backward"), Is.EqualTo(RelativeSnapMode.Global));
+            Assert.That(RelativeSnapModes.Parse(""), Is.EqualTo(RelativeSnapMode.Global));
+            Assert.That(RelativeSnapModes.Parse(null), Is.EqualTo(RelativeSnapMode.Forward));
 
             Assert.That(RelativeSnapModes.Format(RelativeSnapMode.Nearest), Is.EqualTo("nearest"));
             Assert.That(RelativeSnapModes.Format(RelativeSnapMode.Forward), Is.EqualTo("forward"));
