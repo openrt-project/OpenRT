@@ -1,0 +1,45 @@
+{
+  "description": "What makes two visual snapshot runs equal. Shot names have no NN- prefix or .png; * matches any run of characters. See docs/testing.md.",
+  "defaults": {
+    "description": "A pixel differs when its red, green or blue value moves by more than pixelThreshold; a shot fails when more than maxDifferingShare of the compared pixels differ.",
+    "pixelThreshold": 8,
+    "maxDifferingShare": 0.0
+  },
+  "masks": [
+    {
+      "name": "fps-readout",
+      "shot": "*",
+      "x": 0.74,
+      "y": 0.84,
+      "width": 0.26,
+      "height": 0.16
+    }
+  ],
+  "tolerances": [],
+  "noisy": [
+    "gameplay-combined-approach",
+    "gameplay-mixed-approach",
+    "gameplay-reverse-approach",
+    "gameplay-reverse-release",
+    "gameplay-dense",
+    "gameplay-judgment-*",
+    "gameplay-key-look-*",
+    "gameplay-skip-intro",
+    "gameplay-break",
+    "gameplay-pause-menu",
+    "gameplay-hold-to-pause",
+    "gameplay-hold-to-retry",
+    "gameplay-typing-*",
+    "gameplay-free-typing-*",
+    "gameplay-background-dim-*",
+    "game-settings-*-number-*",
+    "game-sidebar-*-number-field-*",
+    "game-skin-editor-*-number-*",
+    "game-volume-gameplay"
+  ],
+  "allowedErrorCodes": [
+    "ERR_SKIN_ARCHIVE_UNREADABLE",
+    "ERR_SKIN_IMPORT_FAILED",
+    "ERR_SNAPSHOT_NOT_SETTLED"
+  ]
+}

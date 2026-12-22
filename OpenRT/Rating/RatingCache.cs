@@ -1,0 +1,982 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using Microsoft.Data.Sqlite;
+using Newtonsoft.Json;
+using OpenRT.Beatmaps;
+using OpenRT.Formats;
+using OpenRT.Rating.Official;
+using OpenRT.Storage;
+
+namespace OpenRT.Rating
+{
+    /// <summary>
+    /// Ratings for the chart library, worked out in the background and kept in a cache file: Rhythm Rating and the
+    /// official star rating at each rate in <see cref="Rates"/> for each difficulty. A difficulty is rated again when its
+    /// archive or folder changes, and the whole file is discarded when the RR model, the official formula version or the
+    /// rate list changes. Rating one chart takes a fraction of a second on the one <see cref="DefaultWorkers"/> thread, so a
+    /// first pass over a large library can take hours; the difficulties in view jump the queue, and <see cref="Pause"/>
+    /// holds it during play. Every read is one dictionary lookup and safe on any thread, so the frame threads never wait.
+    /// </summary>
+    public sealed class RatingCache : IDisposable
+    {
+        private const int FileVersion = 5;
+        private const int SaveEvery = 200;
+        private const int StoreSaveEvery = 64;
+        private static readonly TimeSpan JoinTimeout = TimeSpan.FromSeconds(2);
+        private static readonly JsonSerializer Serializer = new();
+
+        /// <summary>
+        /// Rating threads when none is asked for. Rating allocates heavily, and each collection stops the frame threads too, so
+        /// the song select's frame time under a first pass grows with every thread added; one thread keeps it close to its
+        /// idle value at the price of a longer first pass. Thread priority does not help: it may have no effect on Linux.
+        /// </summary>
+        public const int DefaultWorkers = 1;
+
+        /// <summary>The most difficulties kept ahead of the queue; the nearest to the middle of the list come first.</summary>
+        public const int MaxUrgent = 64;
+
+        /// <summary>
+        /// The playback rates every difficulty is rated at, ascending: half time, normal speed and double time. A later rate
+        /// grid only lengthens this list; <see cref="ChartRatings.RatingAt"/> looks values up by rate.
+        /// </summary>
+        public static IReadOnlyList<double> Rates { get; } = new[] { RhythmRating.HalfTimeRate, 1.0, RhythmRating.DoubleTimeRate };
+
+        private sealed class CacheFile
+        {
+            [JsonProperty("version")] public int Version { get; set; }
+            [JsonProperty("model")] public string Model { get; set; } = "";
+            [JsonProperty("official")] public string Official { get; set; } = "";
+            [JsonProperty("rates")] public List<double> RateList { get; set; } = new();
+            [JsonProperty("entries")] public IDictionary<string, ChartRatings> Entries { get; set; } = new Dictionary<string, ChartRatings>();
+        }
+
+        private readonly string? path;
+        private readonly RatingStore? store;
+        private readonly string? legacyRatingsPath;
+        private readonly string modelFingerprint;
+        private readonly int workerCount;
+        private readonly bool persist;
+        private readonly RatingCalculatorRegistry calculators;
+        private readonly Func<BeatmapDifficulty, ChartRatings> rater;
+        private readonly ConcurrentDictionary<string, ChartRatings> entries = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, RatingScope> entryScopes = new(StringComparer.Ordinal);
+        private readonly CancellationTokenSource stop = new();
+        private readonly object saveLock = new();
+        private readonly object startLock = new();
+        private readonly object dirtyLock = new();
+        private readonly Dictionary<string, RatingScope> dirtyUpserts = new(StringComparer.Ordinal);
+        private readonly HashSet<(string Key, RatingScope Scope)> dirtyRemovals = new();
+
+        // gate guards the queue, the urgent list, the keys being rated and the worker list. A worker leaves the list inside
+        // the same critical section that finds nothing to do, so a difficulty queued right after is never left without one.
+        private readonly object gate = new();
+        private readonly Queue<BeatmapDifficulty> queue = new();
+        private readonly List<BeatmapDifficulty> urgent = new();
+        private readonly HashSet<string> inFlightKeys = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, (long Length, long Ticks, int Generation)> inFlightStamps = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> keyGenerations = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, BeatmapDifficulty> staleRetries = new(StringComparer.Ordinal);
+        private readonly List<Thread> workers = new();
+        private HashSet<string>? activeWantedKeys;
+
+        private bool paused;
+        private int sinceSave;
+        private int pending;
+        private int flushing;
+        private int computed;
+        private int progress;
+
+        /// <summary>Difficulties still waiting in the queue.</summary>
+        public int Pending => Volatile.Read(ref pending);
+
+        /// <summary>Difficulties rated by the background threads since the cache was opened.</summary>
+        public int Computed => Volatile.Read(ref computed);
+
+        /// <summary>Counts every rating stored since the cache was opened; a changed value means new ratings can be shown.</summary>
+        public int Progress => Volatile.Read(ref progress);
+
+        /// <summary>
+        /// Whether ratings are still being worked out (queued, jumped ahead or in progress) or a rating thread has yet to save them.
+        /// Waits for the lock the rating threads hold while they look at an archive's size and date, so not for the draw or update
+        /// thread.
+        /// </summary>
+        public bool Busy
+        {
+            get
+            {
+                lock (gate) return !Drained || Volatile.Read(ref flushing) > 0;
+            }
+        }
+
+        // Called with gate held.
+        private bool Drained => queue.Count == 0 && urgent.Count == 0 && inFlightKeys.Count == 0;
+
+        /// <param name="path">The cache file, normally <c>Cache/ratings.json</c> in the data folder.</param>
+        /// <param name="modelPath">The RR model file whose content keys the cache; the shipped model when null.</param>
+        /// <param name="workers">Rating threads; <see cref="DefaultWorkers"/> when 0.</param>
+        /// <param name="persist">False to read the cache file but never write it (visual snapshots leave the data folder as it is).</param>
+        /// <param name="rater">How one difficulty is rated; <see cref="Rate"/> when null. Replaceable so tests need no archives.</param>
+        public RatingCache(
+            string path,
+            string? modelPath = null,
+            int workers = 0,
+            bool persist = true,
+            Func<BeatmapDifficulty, ChartRatings>? rater = null,
+            RatingCalculatorRegistry? calculators = null)
+        {
+            this.path = path;
+            this.persist = persist;
+            this.calculators = calculators ?? RatingCalculatorRegistry.Default;
+            this.rater = rater ?? (difficulty => Rate(difficulty, this.calculators));
+            modelFingerprint = Fingerprint(modelPath ?? RhythmRatingModel.DefaultPath);
+            workerCount = workers > 0 ? workers : DefaultWorkers;
+            Load();
+        }
+
+        /// <param name="store">SQLite-backed rating store.</param>
+        /// <param name="legacyRatingsPath">Optional legacy v5 <c>ratings.json</c> imported when the store has no matching rows.</param>
+        /// <param name="modelPath">The RR model file whose content keys the cache; the shipped model when null.</param>
+        /// <param name="workers">Rating threads; <see cref="DefaultWorkers"/> when 0.</param>
+        /// <param name="persist">False to read ratings without writing changes back to the store.</param>
+        /// <param name="rater">How one difficulty is rated; <see cref="Rate(BeatmapDifficulty)"/> when null. Replaceable so tests need no archives.</param>
+        /// <param name="calculators">Optional calculator registry for non-Typing modes; <see cref="RatingCalculatorRegistry.Default"/> when null.</param>
+        public RatingCache(
+            RatingStore store,
+            string? legacyRatingsPath = null,
+            string? modelPath = null,
+            int workers = 0,
+            bool persist = true,
+            Func<BeatmapDifficulty, ChartRatings>? rater = null,
+            RatingCalculatorRegistry? calculators = null)
+        {
+            ArgumentNullException.ThrowIfNull(store);
+            this.store = store;
+            this.legacyRatingsPath = legacyRatingsPath;
+            this.persist = persist;
+            this.calculators = calculators ?? RatingCalculatorRegistry.Default;
+            this.rater = rater ?? (difficulty => Rate(difficulty, this.calculators));
+            modelFingerprint = Fingerprint(modelPath ?? RhythmRatingModel.DefaultPath);
+            workerCount = workers > 0 ? workers : DefaultWorkers;
+            Load();
+        }
+
+        /// <summary>The cache key of a difficulty: its archive (or folder) and its entry in it.</summary>
+        public static string KeyOf(BeatmapDifficulty difficulty) =>
+            $"{difficulty.ParentSet?.ArchivePath ?? difficulty.ParentSet?.FolderPath}|{difficulty.EntryName ?? difficulty.Name}";
+
+        /// <summary>The ratings of <paramref name="difficulty"/> when they are known (cheap: one lookup, safe on any thread).</summary>
+        public bool TryGet(BeatmapDifficulty difficulty, out ChartRatings ratings) =>
+            entries.TryGetValue(KeyOf(difficulty), out ratings!);
+
+        /// <summary>
+        /// The ratings of <paramref name="difficulty"/> at <paramref name="rate"/>; null while it is not rated, when the chart
+        /// could not be rated, or when <paramref name="rate"/> is not one of <see cref="Rates"/>.
+        /// </summary>
+        public RateRating? RatingAt(BeatmapDifficulty difficulty, double rate) =>
+            TryGet(difficulty, out var ratings) ? ratings.RatingAt(rate) : null;
+
+        /// <summary>
+        /// Cached skillset ratings for <paramref name="difficulty"/> at <paramref name="rate"/>, or null while unrated,
+        /// failed, or when the calculator produces no skillset breakdown.
+        /// </summary>
+        public SkillsetRatings? TryGetSkillsets(BeatmapDifficulty difficulty, double rate) =>
+            RatingAt(difficulty, rate)?.Skillsets;
+
+        /// <summary>
+        /// Drops ratings of archives that changed or left the library, and starts rating every difficulty of
+        /// <paramref name="sets"/> that has none, replacing what an earlier call left waiting. Call again after the library
+        /// is reloaded. An empty library changes nothing, so a failed load never empties the cache.
+        /// </summary>
+        public void Start(IEnumerable<BeatmapSet> sets)
+        {
+            // Two overlapping calls (a reload during a reload) would each replace the queue with a list built from entries the
+            // other is still changing.
+            lock (startLock)
+            {
+                var wanted = new HashSet<string>(StringComparer.Ordinal);
+                var wantedStamps = new Dictionary<string, (long Length, long Ticks, BeatmapDifficulty Difficulty)>(StringComparer.Ordinal);
+                var candidates = new List<(string Key, long Length, long Ticks, BeatmapDifficulty Difficulty)>();
+                foreach (var set in sets)
+                {
+                    var (length, ticks) = Stamp(set);
+                    foreach (var difficulty in set.Difficulties)
+                    {
+                        string key = KeyOf(difficulty);
+                        wanted.Add(key);
+                        wantedStamps[key] = (length, ticks, difficulty);
+                        candidates.Add((key, length, ticks, difficulty));
+                    }
+                }
+                if (wanted.Count == 0) return;
+
+                bool canSaveNow;
+                lock (gate)
+                {
+                    activeWantedKeys = wanted;
+                    var todo = new List<BeatmapDifficulty>();
+                    foreach (var (key, length, ticks, difficulty) in candidates)
+                    {
+                        var scope = ScopeOf(difficulty);
+                        if (entries.TryGetValue(key, out var known))
+                        {
+                            bool scopeMatches = !entryScopes.TryGetValue(key, out var knownScope) || knownScope == scope;
+                            // The importer can read an unchanged file differently, so the rating must also be of the same chart.
+                            bool sameChart = string.IsNullOrEmpty(known.ChartHash) || string.IsNullOrEmpty(difficulty.ChartHash)
+                                || string.Equals(known.ChartHash, difficulty.ChartHash, StringComparison.Ordinal);
+                            if (known.Length == length && known.WriteTicks == ticks && scopeMatches && sameChart) continue;
+                            if (entries.TryRemove(KeyValuePair.Create(key, known)))
+                            {
+                                entryScopes.TryRemove(key, out var removedScope);
+                                keyGenerations[key] = keyGenerations.GetValueOrDefault(key) + 1;
+                                MarkRemoved(key, knownScope.CalcId != null ? knownScope : (removedScope.CalcId != null ? removedScope : scope));
+                                Interlocked.Increment(ref sinceSave);
+                            }
+                        }
+                        todo.Add(difficulty);
+                    }
+                    foreach (var key in entries.Keys)
+                    {
+                        if (!wanted.Contains(key) && entries.TryRemove(key, out _))
+                        {
+                            RatingScope removedScope = entryScopes.TryRemove(key, out var existingScope) ? existingScope : RatingScope.Typing;
+                            keyGenerations[key] = keyGenerations.GetValueOrDefault(key) + 1;
+                            staleRetries.Remove(key);
+                            MarkRemoved(key, removedScope);
+                            Interlocked.Increment(ref sinceSave);
+                        }
+                    }
+
+                    foreach (var inFlightKey in inFlightKeys)
+                    {
+                        if (!wantedStamps.TryGetValue(inFlightKey, out var target))
+                        {
+                            keyGenerations[inFlightKey] = keyGenerations.GetValueOrDefault(inFlightKey) + 1;
+                            staleRetries.Remove(inFlightKey);
+                            continue;
+                        }
+                        if (inFlightStamps.TryGetValue(inFlightKey, out var currentStamp))
+                        {
+                            if (currentStamp.Length != target.Length || currentStamp.Ticks != target.Ticks)
+                                keyGenerations[inFlightKey] = keyGenerations.GetValueOrDefault(inFlightKey) + 1;
+
+                            // A key removed and re-added while still in flight already has a bumped generation;
+                            // queue a retry so the discarded in-flight result never leaves the key unrated.
+                            if (keyGenerations.GetValueOrDefault(inFlightKey) != currentStamp.Generation)
+                                staleRetries[inFlightKey] = target.Difficulty;
+                        }
+                    }
+
+                    queue.Clear();
+                    // The urgent list belongs to the view and outlives a restart: Prioritize may already have sent the new
+                    // library's rows, and it sends them again only when the view changes. Only difficulties that left the
+                    // library go.
+                    urgent.RemoveAll(difficulty => !wanted.Contains(KeyOf(difficulty)));
+                    foreach (var difficulty in todo) queue.Enqueue(difficulty);
+                    pending = queue.Count;
+                    EnsureWorkers();
+                    canSaveNow = todo.Count == 0 && inFlightKeys.Count == 0 && !paused;
+                }
+                if (canSaveNow) SaveIfChanged();
+            }
+        }
+
+        /// <summary>
+        /// Makes <paramref name="difficulties"/> (the ones in view, nearest the middle first) the next to be rated, in place
+        /// of an earlier call's. Those that already have ratings are left out and at most <see cref="MaxUrgent"/> are kept,
+        /// so calling it as the list scrolls never grows anything.
+        /// </summary>
+        public void Prioritize(IEnumerable<BeatmapDifficulty> difficulties)
+        {
+            var wanted = new List<BeatmapDifficulty>();
+            foreach (var difficulty in difficulties)
+            {
+                if (wanted.Count >= MaxUrgent) break;
+                if (!entries.ContainsKey(KeyOf(difficulty))) wanted.Add(difficulty);
+            }
+            lock (gate)
+            {
+                urgent.Clear();
+                urgent.AddRange(wanted);
+                EnsureWorkers();
+            }
+        }
+
+        /// <summary>
+        /// Rates one difficulty now on the calling thread. A chart that cannot be read comes back <see cref="ChartRatings.Failed"/>;
+        /// when only the official calculation fails, the star ratings are null and the Rhythm Ratings are kept.
+        /// VSRG charts compute through <see cref="RatingCalculatorRegistry.Default"/>.
+        /// </summary>
+        public static ChartRatings Rate(BeatmapDifficulty difficulty) =>
+            Rate(difficulty, RatingCalculatorRegistry.Default);
+
+        /// <summary>
+        /// Rates one difficulty now on the calling thread using <paramref name="calculators"/> for non-Typing modes.
+        /// </summary>
+        public static ChartRatings Rate(BeatmapDifficulty difficulty, RatingCalculatorRegistry calculators)
+        {
+            ArgumentNullException.ThrowIfNull(difficulty);
+            ArgumentNullException.ThrowIfNull(calculators);
+
+            var set = difficulty.ParentSet;
+            var (length, ticks) = set == null ? (0L, 0L) : Stamp(set);
+            var full = RtmParser.ReadDetached(difficulty);
+
+            if (difficulty.Mode != GameMode.Typing)
+            {
+                if (full == null)
+                    return new ChartRatings { Length = length, WriteTicks = ticks, Failed = true };
+
+                var calculator = calculators.Resolve(difficulty.Mode, difficulty.KeyCount);
+                if (calculator == null)
+                    return new ChartRatings { Length = length, WriteTicks = ticks, Failed = true };
+
+                string chartHash = !string.IsNullOrEmpty(full.ChartHash) ? full.ChartHash : (difficulty.ChartHash ?? "");
+                var vsrgRatings = new ChartRatings { Length = length, WriteTicks = ticks, ChartHash = chartHash };
+                if (calculator is ISkillsetRatingCalculator skillsetCalculator)
+                {
+                    for (int i = 0; i < Rates.Count; i++)
+                    {
+                        double rate = Rates[i];
+                        var breakdown = skillsetCalculator.CalculateBreakdown(full, rate);
+                        bool rated = double.IsFinite(breakdown.Overall) && breakdown.Overall > 0.0;
+                        vsrgRatings.At.Add(new RateRating
+                        {
+                            Rate = rate,
+                            RrStatus = rated ? RatingStatus.Rated : RatingStatus.Unrated,
+                            Rr = rated ? breakdown.Overall : null,
+                            Sr = rated ? breakdown.Overall : null,
+                            Skillsets = rated ? breakdown.Skillsets : null
+                        });
+                    }
+                    return vsrgRatings;
+                }
+
+                for (int i = 0; i < Rates.Count; i++)
+                {
+                    double rate = Rates[i];
+                    var computedResult = calculator.Calculate(full, rate);
+                    bool rated = double.IsFinite(computedResult.Overall) && computedResult.Overall > 0.0;
+                    vsrgRatings.At.Add(new RateRating
+                    {
+                        Rate = rate,
+                        RrStatus = rated ? RatingStatus.Rated : RatingStatus.Unrated,
+                        Rr = rated ? computedResult.Overall : null,
+                        Sr = rated ? computedResult.Overall : null
+                    });
+                }
+                return vsrgRatings;
+            }
+
+            if (set == null || full == null) return new ChartRatings { Length = length, WriteTicks = ticks, Failed = true };
+
+            var results = RhythmRating.RateAt(set, full, Rates);
+            var ratings = new ChartRatings { Length = length, WriteTicks = ticks };
+            bool loggedFailure = false;
+            for (int i = 0; i < Rates.Count; i++)
+            {
+                double rate = Rates[i];
+                var result = results[i];
+                if (result.Status == RatingStatus.Failed && !loggedFailure)
+                {
+                    loggedFailure = true;
+                    Console.WriteLine($"[WARN] {result.ErrorCode ?? "ERR_RATING_FAILED"}: {KeyOf(difficulty)}: {result.ErrorMessage}");
+                }
+                ratings.At.Add(new RateRating
+                {
+                    Rate = rate,
+                    RrStatus = result.Status,
+                    Rr = result.Status == RatingStatus.Rated ? result.Rr : null,
+                    Sr = StarRatingAt(difficulty, full, rate)
+                });
+            }
+            return ratings;
+        }
+
+        /// <summary>
+        /// Rates one difficulty's official stars at <paramref name="overallDifficulty"/> in place of its own (the OD override), at
+        /// each rate in <see cref="Rates"/>. It carries no Rhythm Rating and is meant for a cache that never persists (see
+        /// <c>OdOverrideRatings</c>), so an override never reaches the cache file. A chart that cannot be read comes back
+        /// <see cref="ChartRatings.Failed"/>; when only the official calculation fails, the stars are null.
+        /// </summary>
+        public static ChartRatings RateOfficial(BeatmapDifficulty difficulty, double overallDifficulty)
+        {
+            var set = difficulty.ParentSet;
+            var (length, ticks) = set == null ? (0L, 0L) : Stamp(set);
+            var full = RtmParser.ReadDetached(difficulty);
+            if (set == null || full == null) return new ChartRatings { Length = length, WriteTicks = ticks, Failed = true };
+
+            var ratings = new ChartRatings { Length = length, WriteTicks = ticks };
+            foreach (double rate in Rates)
+                ratings.At.Add(new RateRating { Rate = rate, RrStatus = RatingStatus.Unrated, Sr = StarRatingAt(difficulty, full, rate, overallDifficulty) });
+            return ratings;
+        }
+
+        // The game's own speed mods change the typing sections as well as the notes, while a free rate leaves them alone, so
+        // the three speeds of the mod menu take the mod's value and any other rate the free-rate value. An overall difficulty
+        // override applies to the three speeds only: the free-rate formulas have no input for it.
+        private static double? StarRatingAt(BeatmapDifficulty difficulty, BeatmapDifficulty full, double rate, double? overallDifficulty = null)
+        {
+            try
+            {
+                OfficialMods? mods = null;
+                if (Math.Abs(rate - 1.0) <= ChartRatings.RateTolerance) mods = OfficialMods.None;
+                else if (Math.Abs(rate - RhythmRating.DoubleTimeRate) <= ChartRatings.RateTolerance) mods = OfficialMods.DoubleTime;
+                else if (Math.Abs(rate - RhythmRating.HalfTimeRate) <= ChartRatings.RateTolerance) mods = OfficialMods.HalfTime;
+
+                if (mods is { } speed)
+                    return overallDifficulty is double od ? OfficialStarRating.Calculate(full, speed, od) : OfficialStarRating.Calculate(full, speed);
+                if (overallDifficulty != null)
+                    throw new ArgumentOutOfRangeException(nameof(rate), rate, "ERR_RATING_OD_OVERRIDE_RATE: an overall difficulty override is rated at the mod speeds only");
+                return OfficialStarRating.Calculate(full, rate);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NullReferenceException or IndexOutOfRangeException or KeyNotFoundException)
+            {
+                Console.WriteLine($"[WARN] ERR_RATING_OFFICIAL_FAILED: {KeyOf(difficulty)}: {ex.Message}");
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Rates <paramref name="difficulty"/> on the calling thread when it has no ratings yet, and keeps the result
+        /// (visual snapshots rate the charts on screen this way, so their labels never depend on background progress).
+        /// </summary>
+        public ChartRatings RateNow(BeatmapDifficulty difficulty)
+        {
+            string key = KeyOf(difficulty);
+            if (entries.TryGetValue(key, out var known)) return known;
+            var ratings = RateGuarded(difficulty);
+            var stored = entries.GetOrAdd(key, ratings);
+            if (ReferenceEquals(stored, ratings))
+            {
+                var scope = ScopeOf(difficulty);
+                entryScopes[key] = scope;
+                MarkUpserted(key, scope);
+                Interlocked.Increment(ref progress);
+                Interlocked.Increment(ref sinceSave);
+            }
+            return stored;
+        }
+
+        // A background thread's unhandled exception ends the whole process, and the rating code runs on charts from
+        // anywhere: a chart that breaks it is logged and marked failed instead, like an unreadable one.
+        private ChartRatings RateGuarded(BeatmapDifficulty difficulty)
+        {
+            try
+            {
+                return rater(difficulty);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Console.WriteLine($"[ERROR] ERR_RATING_FAILED: {KeyOf(difficulty)}: {ex.GetType().Name}: {ex.Message}");
+                var (length, ticks) = difficulty.ParentSet == null ? (0L, 0L) : Stamp(difficulty.ParentSet);
+                return new ChartRatings { Length = length, WriteTicks = ticks, Failed = true };
+            }
+        }
+
+        // Called with gate held.
+        private void EnsureWorkers()
+        {
+            // Workers are started again by Resume; a paused cache would only park them.
+            if (paused) return;
+            workers.RemoveAll(t => !t.IsAlive);
+            int wanted = Math.Min(workerCount, queue.Count + urgent.Count);
+            while (workers.Count < wanted && !stop.IsCancellationRequested)
+            {
+                var thread = new Thread(Work) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "chart rating" };
+                workers.Add(thread);
+                thread.Start();
+            }
+        }
+
+        // Called with gate held; null when nothing is left, in which case the calling worker has left the worker list.
+        private (BeatmapDifficulty? Difficulty, int Generation) TakeNext()
+        {
+            while (urgent.Count > 0)
+            {
+                var difficulty = urgent[0];
+                urgent.RemoveAt(0);
+                if (Claim(difficulty, out int generation)) return (difficulty, generation);
+            }
+            while (queue.Count > 0)
+            {
+                var difficulty = queue.Dequeue();
+                bool claimed = Claim(difficulty, out int generation);
+                Volatile.Write(ref pending, queue.Count);
+                if (claimed) return (difficulty, generation);
+            }
+            workers.Remove(Thread.CurrentThread);
+            return (null, 0);
+        }
+
+        private bool Claim(BeatmapDifficulty difficulty, out int generation)
+        {
+            string key = KeyOf(difficulty);
+            if (entries.ContainsKey(key) || !inFlightKeys.Add(key))
+            {
+                generation = 0;
+                return false;
+            }
+            var (length, ticks) = difficulty.ParentSet == null ? (0L, 0L) : Stamp(difficulty.ParentSet);
+            generation = keyGenerations.GetValueOrDefault(key);
+            inFlightStamps[key] = (length, ticks, generation);
+            return true;
+        }
+
+        private void Work()
+        {
+            try
+            {
+                while (!stop.IsCancellationRequested)
+                {
+                    BeatmapDifficulty? difficulty;
+                    int claimedGeneration = 0;
+                    bool shouldSave = false;
+                    lock (gate)
+                    {
+                        // A paused cache holds its workers here, between charts, until it is resumed or disposed; waiting on the
+                        // gate costs no polling, and Dispose wakes them.
+                        while (paused && !stop.IsCancellationRequested) Monitor.Wait(gate);
+                        if (stop.IsCancellationRequested)
+                        {
+                            workers.Remove(Thread.CurrentThread);
+                            difficulty = null;
+                        }
+                        else
+                        {
+                            (difficulty, claimedGeneration) = TakeNext();
+                        }
+
+                        // The last thread to leave saves what is left. It counts as saving before Busy can find the queue empty.
+                        if (difficulty == null && Drained && !paused)
+                        {
+                            Interlocked.Increment(ref flushing);
+                            shouldSave = true;
+                        }
+                    }
+                    if (difficulty == null)
+                    {
+                        if (shouldSave) SaveAsWorker();
+                        break;
+                    }
+
+                    string key = KeyOf(difficulty);
+                    ChartRatings? result = null;
+                    try
+                    {
+                        result = RateGuarded(difficulty);
+                    }
+                    finally
+                    {
+                        lock (gate)
+                        {
+                            inFlightKeys.Remove(key);
+                            inFlightStamps.Remove(key);
+                            if (result != null)
+                            {
+                                bool removedWhileInFlight = activeWantedKeys != null && !activeWantedKeys.Contains(key);
+                                bool staleGeneration = keyGenerations.GetValueOrDefault(key) != claimedGeneration;
+                                if (removedWhileInFlight)
+                                {
+                                    entries.TryRemove(key, out _);
+                                    RatingScope removedScope = entryScopes.TryRemove(key, out var existingScope) ? existingScope : ScopeOf(difficulty);
+                                    MarkRemoved(key, removedScope);
+                                    Interlocked.Increment(ref sinceSave);
+                                }
+                                else if (staleGeneration)
+                                {
+                                    if (staleRetries.Remove(key, out var latest) && !entries.ContainsKey(key))
+                                    {
+                                        queue.Enqueue(latest);
+                                        pending = queue.Count;
+                                        EnsureWorkers();
+                                    }
+                                }
+                                else
+                                {
+                                    var scope = ScopeOf(difficulty);
+                                    entries[key] = result;
+                                    entryScopes[key] = scope;
+                                    MarkUpserted(key, scope);
+                                    Interlocked.Increment(ref computed);
+                                    Interlocked.Increment(ref progress);
+                                    Interlocked.Increment(ref sinceSave);
+                                }
+                            }
+
+                            int pendingSave = Volatile.Read(ref sinceSave);
+                            if (pendingSave > 0 && !paused && !stop.IsCancellationRequested && CanPersist)
+                            {
+                                // A JSON file save rewrites every entry so its gap scales with cache size; SQLite flushes incremental diffs.
+                                int threshold = store != null ? StoreSaveEvery : Math.Max(SaveEvery, entries.Count / 10);
+                                if (pendingSave >= threshold || Drained)
+                                {
+                                    Interlocked.Increment(ref flushing);
+                                    shouldSave = true;
+                                }
+                            }
+                        }
+                    }
+                    if (shouldSave) SaveAsWorker();
+                }
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // The worker ends; the next Start or Prioritize replaces it. Only the bookkeeping around a rating can get here.
+                Console.WriteLine($"[ERROR] ERR_RATING_WORKER_FAILED: {ex.GetType().Name}: {ex.Message}");
+                lock (gate) workers.Remove(Thread.CurrentThread);
+            }
+        }
+
+        // For a rating thread that has raised flushing.
+        private void SaveAsWorker()
+        {
+            try
+            {
+                SaveIfChanged();
+            }
+            finally
+            {
+                Interlocked.Decrement(ref flushing);
+            }
+        }
+
+        /// <summary>
+        /// What a set's ratings were made from: its archive's size and write time, or for a folder set the total size and the
+        /// latest write time of its meta.json and chart files, so an edit rates it again and a chart that failed can recover.
+        /// (0, 0) when there is nothing to read.
+        /// </summary>
+        private static (long Length, long Ticks) Stamp(BeatmapSet set)
+        {
+            try
+            {
+                if (set.ArchivePath != null)
+                {
+                    var info = new FileInfo(set.ArchivePath);
+                    return info.Exists ? (info.Length, info.LastWriteTimeUtc.Ticks) : (0, 0);
+                }
+
+                if (string.IsNullOrEmpty(set.FolderPath) || !Directory.Exists(set.FolderPath)) return (0, 0);
+                long length = 0, ticks = 0;
+                if (set.SourceKind == RtmParser.ExternalFolderSourceKind)
+                {
+                    foreach (var file in new DirectoryInfo(set.FolderPath).EnumerateFiles())
+                    {
+                        if (!ChartImporterRegistry.Default.IsSupportedFile(file.FullName)) continue;
+                        length += file.Length;
+                        ticks = Math.Max(ticks, file.LastWriteTimeUtc.Ticks);
+                    }
+                    return (length, ticks);
+                }
+                foreach (var file in new DirectoryInfo(set.FolderPath).EnumerateFiles("*.json"))
+                {
+                    if (!file.Name.Equals("meta.json", StringComparison.OrdinalIgnoreCase) && !file.Name.EndsWith(".rtm.json", StringComparison.OrdinalIgnoreCase)) continue;
+                    length += file.Length;
+                    ticks = Math.Max(ticks, file.LastWriteTimeUtc.Ticks);
+                }
+                return (length, ticks);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return (0, 0);
+            }
+        }
+
+        private static string Fingerprint(string modelPath)
+        {
+            try
+            {
+                return Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(modelPath)))[..16];
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return "missing";
+            }
+        }
+
+        private static bool SameRates(IReadOnlyList<double> left, IReadOnlyList<double> right)
+        {
+            if (left.Count != right.Count) return false;
+            for (int i = 0; i < left.Count; i++)
+            {
+                if (Math.Abs(left[i] - right[i]) > ChartRatings.RateTolerance) return false;
+            }
+            return true;
+        }
+
+        private bool CanPersist => persist && (store == null || store.Database.IsWritable);
+
+        private void Load()
+        {
+            if (store != null)
+            {
+                try
+                {
+                    foreach (var (key, value) in store.LoadValid(modelFingerprint, OfficialFormulas.FormulaVersion, Rates, legacyRatingsPath, persistImport: persist))
+                    {
+                        if (value?.At != null && !value.At.Contains(null!))
+                        {
+                            entries[key] = value;
+                            entryScopes[key] = RatingScope.Typing;
+                        }
+                    }
+
+                    foreach (var calculator in calculators.Calculators)
+                    {
+                        foreach (var item in store.LoadValidForCalculator(GameMode.Vsrg, calculator.CalcId, calculator.CalcVersion, Rates))
+                        {
+                            if (item.Ratings?.At != null && !item.Ratings.At.Contains(null!)
+                                && entries.TryAdd(item.RatingKey, item.Ratings))
+                            {
+                                entryScopes[item.RatingKey] = item.Scope;
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
+                {
+                    Console.WriteLine($"[WARN] ERR_RATING_CACHE_UNREADABLE: {store.Database.DatabasePath}: {ex.Message}; rating again");
+                }
+                return;
+            }
+
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+            try
+            {
+                var file = JsonConvert.DeserializeObject<CacheFile>(File.ReadAllText(path));
+                if (file == null || file.Version != FileVersion || file.Model != modelFingerprint || file.Official != OfficialFormulas.FormulaVersion) return;
+                // A damaged file is dropped as a whole or entry by entry: a null list would throw here, and a null rating later on the draw thread.
+                if (file.RateList == null || file.Entries == null || !SameRates(file.RateList, Rates)) return;
+                foreach (var (key, value) in file.Entries)
+                {
+                    if (value?.At != null && !value.At.Contains(null!)) entries[key] = value;
+                }
+            }
+            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+            {
+                Console.WriteLine($"[WARN] ERR_RATING_CACHE_UNREADABLE: {path}: {ex.Message}; rating again");
+            }
+        }
+
+        /// <summary>Persists pending cache changes. Does nothing when persistence is disabled or the store is read-only.</summary>
+        public void Save()
+        {
+            if (!CanPersist) return;
+            lock (saveLock) Write();
+        }
+
+        // The check and the write share one critical section, so a thread that arrives while another is writing waits for it
+        // and then finds nothing left to write; Dispose relies on this to return only after the last write finished.
+        private void SaveIfChanged()
+        {
+            if (!CanPersist) return;
+            lock (saveLock)
+            {
+                if (Volatile.Read(ref sinceSave) > 0 || HasDirtyStoreChanges()) Write();
+            }
+        }
+
+        // Called with saveLock held.
+        private void Write()
+        {
+            Interlocked.Exchange(ref sinceSave, 0);
+            if (store != null)
+            {
+                WriteStore();
+                return;
+            }
+            if (string.IsNullOrEmpty(path)) return;
+            // The entries are written as they are enumerated: the dictionary tolerates concurrent changes, and no copy of the
+            // library's ratings or one big string is built.
+            var file = new CacheFile
+            {
+                Version = FileVersion,
+                Model = modelFingerprint,
+                Official = OfficialFormulas.FormulaVersion,
+                RateList = Rates.ToList(),
+                Entries = entries
+            };
+            // The process id in the name keeps two running copies of the game from writing one temporary file.
+            string temporary = $"{path}.{Environment.ProcessId}.tmp";
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+                using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
+                using (var text = new StreamWriter(stream, new UTF8Encoding(false)))
+                using (var json = new JsonTextWriter(text))
+                {
+                    Serializer.Serialize(json, file);
+                }
+                FileReplacement.Move(temporary, path, overwrite: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                Console.WriteLine($"[WARN] ERR_RATING_CACHE_SAVE_FAILED: {path}: {ex.Message}");
+                try
+                {
+                    File.Delete(temporary);
+                }
+                catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
+                {
+                    // The leftover temporary file is overwritten by the next save.
+                }
+            }
+        }
+
+        private RatingScope ScopeOf(BeatmapDifficulty difficulty)
+        {
+            if (difficulty.Mode == GameMode.Typing)
+                return RatingScope.Typing;
+
+            var calculator = calculators.Resolve(difficulty.Mode, difficulty.KeyCount);
+            string calcId = calculator?.CalcId ?? VsrgBaselineRatingCalculator.DefaultCalcId;
+            string calcVersion = calculator?.CalcVersion ?? VsrgBaselineRatingCalculator.DefaultCalcVersion;
+            return new RatingScope(difficulty.Mode, difficulty.KeyCount, calcId, calcVersion);
+        }
+
+        private void MarkUpserted(string key, RatingScope scope)
+        {
+            if (store == null) return;
+            lock (dirtyLock)
+            {
+                dirtyRemovals.Remove((key, scope));
+                dirtyUpserts[key] = scope;
+            }
+        }
+
+        private void MarkRemoved(string key, RatingScope scope)
+        {
+            if (store == null) return;
+            lock (dirtyLock)
+            {
+                if (dirtyUpserts.TryGetValue(key, out var pendingScope) && pendingScope == scope)
+                    dirtyUpserts.Remove(key);
+                dirtyRemovals.Add((key, scope));
+            }
+        }
+
+        private bool HasDirtyStoreChanges()
+        {
+            if (store == null) return false;
+            lock (dirtyLock)
+            {
+                return dirtyUpserts.Count > 0 || dirtyRemovals.Count > 0;
+            }
+        }
+
+        // Called with saveLock held.
+        private void WriteStore()
+        {
+            if (store == null || !store.Database.IsWritable) return;
+
+            List<KeyValuePair<string, RatingScope>> upsertPairs;
+            List<(string Key, RatingScope Scope)> removedPairs;
+            lock (dirtyLock)
+            {
+                if (dirtyUpserts.Count == 0 && dirtyRemovals.Count == 0)
+                    return;
+                upsertPairs = new List<KeyValuePair<string, RatingScope>>(dirtyUpserts);
+                removedPairs = new List<(string Key, RatingScope Scope)>(dirtyRemovals);
+                dirtyUpserts.Clear();
+                dirtyRemovals.Clear();
+            }
+
+            var upserts = new List<ScopedChartRating>(upsertPairs.Count);
+            var removals = new List<(string RatingKey, RatingScope Scope)>(removedPairs.Count);
+            for (int i = 0; i < removedPairs.Count; i++)
+                removals.Add((removedPairs[i].Key, removedPairs[i].Scope));
+
+            for (int i = 0; i < upsertPairs.Count; i++)
+            {
+                var (key, scope) = upsertPairs[i];
+                if (entries.TryGetValue(key, out var value))
+                    upserts.Add(new ScopedChartRating(key, scope, value));
+                else
+                    removals.Add((key, scope));
+            }
+
+            try
+            {
+                store.SaveScopedChanges(upserts, removals, modelFingerprint, OfficialFormulas.FormulaVersion);
+            }
+            catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException or ObjectDisposedException or InvalidOperationException)
+            {
+                lock (dirtyLock)
+                {
+                    foreach (var item in upserts)
+                    {
+                        if (!dirtyRemovals.Contains((item.RatingKey, item.Scope)))
+                            dirtyUpserts.TryAdd(item.RatingKey, item.Scope);
+                    }
+                    foreach (var (key, scope) in removals)
+                    {
+                        if (!(dirtyUpserts.TryGetValue(key, out var pendingScope) && pendingScope == scope))
+                            dirtyRemovals.Add((key, scope));
+                    }
+                }
+                Interlocked.Increment(ref sinceSave);
+                Console.WriteLine($"[WARN] ERR_RATING_CACHE_SAVE_FAILED: {store.Database.DatabasePath}: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Stops rating new charts until <see cref="Resume"/> (the game is being played, and the allocations of rating would
+        /// pause it mid-song). A worker finishes the chart it is on and then waits without using the processor.
+        /// <see cref="Prioritize"/> keeps updating the urgent list while paused, and <see cref="Dispose"/> still returns promptly.
+        /// </summary>
+        public void Pause()
+        {
+            lock (gate) paused = true;
+        }
+
+        /// <summary>Continues rating after <see cref="Pause"/>.</summary>
+        public void Resume()
+        {
+            bool shouldFlush;
+            lock (gate)
+            {
+                if (!paused) return;
+                paused = false;
+                Monitor.PulseAll(gate);
+                EnsureWorkers();
+                shouldFlush = !Busy;
+            }
+            if (shouldFlush) SaveIfChanged();
+        }
+
+        /// <summary>Whether rating is paused.</summary>
+        public bool IsPaused
+        {
+            get
+            {
+                lock (gate) return paused;
+            }
+        }
+
+        public void Dispose()
+        {
+            stop.Cancel();
+            List<Thread> running;
+            lock (gate)
+            {
+                Monitor.PulseAll(gate);
+                running = workers.ToList();
+            }
+            // One deadline for all of them, so a slow chart delays the exit once and not once per thread.
+            var waited = Stopwatch.StartNew();
+            foreach (var thread in running)
+            {
+                var left = JoinTimeout - waited.Elapsed;
+                thread.Join(left > TimeSpan.Zero ? left : TimeSpan.Zero);
+            }
+            // The cancellation source stays undisposed: a worker still finishing a chart reads it after the join gives up.
+            SaveIfChanged();
+        }
+    }
+}

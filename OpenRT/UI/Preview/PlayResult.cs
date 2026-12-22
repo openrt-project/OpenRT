@@ -1,0 +1,472 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using OpenRT.Beatmaps;
+using OpenRT.Formats;
+using OpenRT.Gameplay.Mods;
+using OpenRT.Gameplay.Scoring;
+using OpenRT.Storage;
+using OpenRT.Timing;
+
+namespace OpenRT.UI.Preview
+{
+    /// <summary>One judgement tier row for a temporary custom-ruleset rescore preview.</summary>
+    public sealed record PlayResultJudgementRow(string Name, int Count, string ColorHex);
+
+    /// <summary>
+    /// Non-destructive, in-memory live replay rescore preview under a selected ruleset.
+    /// Displayed on the results screen only and discarded on exit without modifying saved plays or replays.
+    /// </summary>
+    public sealed record PlayResultRescoreView(
+        string RulesetId,
+        string RulesetName,
+        string Grade,
+        long Score,
+        double Accuracy,
+        int DecimalPlaces,
+        int MaxCombo,
+        string? Lamp,
+        IReadOnlyList<PlayResultJudgementRow> Judgements,
+        IReadOnlyList<double> HitErrors,
+        double MeanErrorMs,
+        double UnstableRate,
+        double TimingRangeMs,
+        double PerfectWindowMs,
+        double GreatWindowMs,
+        double GoodWindowMs,
+        bool BuiltIn = false)
+    {
+        /// <summary>Player-facing non-destructive banner text shown while previewing this ruleset.</summary>
+        public string BannerText => $"Previewing {RulesetName} — reverts on exit";
+    }
+
+    /// <summary>Judge 4 re-judged summary of a finished play when its played windows differ from J4.</summary>
+    public sealed record PlayResultJ4View(
+        string Grade,
+        long Score,
+        double Accuracy,
+        int? Marvelous,
+        int Perfect,
+        int Great,
+        int Good,
+        int Bad,
+        int Miss);
+
+    /// <summary>
+    /// What the results screen shows about one finished play. The gallery fills it with sample numbers; the game fills
+    /// it from the play's score and judgements.
+    /// </summary>
+    /// <param name="Marvelous">The count of the tier above perfect, or null for a ruleset without it (the row is hidden).</param>
+    /// <param name="RatingLabel">The heading of the rating tile ("Rhythm Score").</param>
+    /// <param name="RatingText">Its value, or a word such as "Unrated" or "…" while it is worked out.</param>
+    /// <param name="HitErrors">Timing errors of the hit notes in milliseconds, negative when early.</param>
+    /// <param name="TimingRangeMs">How far either side of zero the timing graph reaches: the bad window, so every judged hit lands where it was.</param>
+    /// <param name="PerfectWindowMs">
+    /// Errors within this are drawn in the perfect colour, within <paramref name="GreatWindowMs"/> in great, within
+    /// <paramref name="GoodWindowMs"/> in good, beyond in bad.
+    /// </param>
+    /// <param name="ModsLabel">The mods chip ("DT 1.5×"), or null without mods.</param>
+    /// <param name="HasReplay">Default availability for replay export when <paramref name="CanExport"/> is null.</param>
+    /// <param name="JudgeLabel">The judge level chip ("J7"), or null when the play was not judged by a judge level.</param>
+    public sealed record PlayResult(
+        string Grade, long Score, double Accuracy, int MaxCombo,
+        int? Marvelous, int Perfect, int Great, int Good, int Bad, int Miss,
+        string RatingLabel, string RatingText,
+        IReadOnlyList<double> HitErrors, double TimingRangeMs, double PerfectWindowMs, double GreatWindowMs,
+        string? ModsLabel, string PlayedText, bool HasReplay,
+        string? JudgeLabel = null,
+        double GoodWindowMs = double.PositiveInfinity,
+        PlayResultJ4View? AlternateJ4 = null,
+        bool IsJ4Selected = false,
+        bool? CanExport = null,
+        bool CanWatchReplay = false,
+        string PrimaryActionLabel = PlayResult.RetryAction,
+        string? TimingStatusText = null,
+        string? ReplayPath = null,
+        double? StoredMeanErrorMs = null,
+        double? StoredUnstableRate = null,
+        string? PlayerName = null,
+        string? AvatarPath = null,
+        long AvatarWriteTicks = 0,
+        PlayResultRescoreView? TemporaryRescore = null,
+        string? ActiveRulesetName = null,
+        IReadOnlyList<string>? AvailableRulesetNames = null)
+    {
+        public const string RetryAction = "Retry";
+        public const string PlayAction = "Play";
+        public const string WatchReplayAction = "Watch replay";
+        public const string ExportReplayAction = "Export replay";
+        public const string PlayedModeAction = "Played";
+        public const string J4ModeAction = "J4";
+        public const string RescorePreviousAction = "RescorePrevious";
+        public const string RescoreNextAction = "RescoreNext";
+        public const string RescoreResetAction = "Reset ruleset";
+        public const string DoneAction = "Done";
+
+        /// <summary>Whether the replay package is present on disk and can be exported.</summary>
+        public bool CanExportReplay => CanExport ?? HasReplay;
+
+        /// <summary>The average timing error in milliseconds (negative = early on average); falls back to stored SQLite value before timing hydration, or 0 without finite hits.</summary>
+        public double MeanError
+        {
+            get
+            {
+                ComputeFiniteTimingStats(out int count, out double mean, out _);
+                if (count > 0 && double.IsFinite(mean))
+                    return mean;
+                return StoredMeanErrorMs is double m && double.IsFinite(m) ? m : 0.0;
+            }
+        }
+
+        /// <summary>Ten times the standard deviation of the timing errors; falls back to stored SQLite value before timing hydration, or 0 without finite hits.</summary>
+        public double UnstableRate
+        {
+            get
+            {
+                ComputeFiniteTimingStats(out int count, out _, out double ur);
+                if (count > 0 && double.IsFinite(ur) && ur >= 0.0)
+                    return ur;
+                return StoredUnstableRate is double s && double.IsFinite(s) && s >= 0.0 ? s : 0.0;
+            }
+        }
+
+        private void ComputeFiniteTimingStats(out int count, out double mean, out double unstableRate)
+        {
+            count = 0;
+            mean = 0.0;
+            double m2 = 0.0;
+            for (int i = 0; i < HitErrors.Count; i++)
+            {
+                double x = HitErrors[i];
+                if (!double.IsFinite(x)) continue;
+                count++;
+                double delta = x - mean;
+                mean += delta / count;
+                m2 += delta * (x - mean);
+            }
+            unstableRate = count > 0 ? Math.Sqrt(Math.Max(0.0, m2 / count)) * 10.0 : 0.0;
+        }
+
+        /// <summary>
+        /// Rhythm Typer's letter grade: accuracy rounded to two decimals; SS needs 100% and S needs 95%, both without a
+        /// miss; then A from 90%, B from 80%, C from 70%, D from 60%, and F below.
+        /// </summary>
+        public static string GradeOf(double accuracyPercent, int misses)
+        {
+            if (!double.IsFinite(accuracyPercent)) return "F";
+            double rounded = Math.Round(accuracyPercent, 2, MidpointRounding.AwayFromZero);
+            bool noMiss = misses == 0;
+            if (rounded >= 100 && noMiss) return "SS";
+            if (rounded >= 95 && noMiss) return "S";
+            if (rounded >= 90) return "A";
+            if (rounded >= 80) return "B";
+            if (rounded >= 70) return "C";
+            if (rounded >= 60) return "D";
+            return "F";
+        }
+    }
+
+    /// <summary>
+    /// Manages temporary, strictly in-memory replay rescoring on the Results screen using
+    /// <see cref="CustomRulesetSession.RescoreReplay(OrtrReplay, IReadOnlyList{VsrgNoteEntry}, CustomRulesetDefinition)"/>.
+    /// Never writes to the play database or replay files; <see cref="Clear"/> reverts all state on exit.
+    /// </summary>
+    public sealed class ResultsLiveRescoreSession
+    {
+        private readonly object sync = new();
+        private OrtrReplay? replay;
+        private IReadOnlyList<VsrgNoteEntry>? notes;
+        private IReadOnlyList<RulesetEntry> rulesets = Array.Empty<RulesetEntry>();
+        private string[] names = Array.Empty<string>();
+        private int playedIndex = -1;
+        private string? playedLabel;
+        private int activeIndex = -1;
+        private PlayResultRescoreView? currentPreview;
+
+        public bool IsAvailable
+        {
+            get { lock (sync) return replay != null && notes != null && rulesets.Count > 1; }
+        }
+
+        public bool IsPreviewing
+        {
+            get { lock (sync) return currentPreview != null; }
+        }
+
+        public IReadOnlyList<string>? AvailableNames
+        {
+            get { lock (sync) return IsAvailableLocked() ? names : null; }
+        }
+
+        public string? ActiveRulesetName
+        {
+            get
+            {
+                lock (sync)
+                {
+                    if (!IsAvailableLocked()) return null;
+                    if (currentPreview != null) return currentPreview.RulesetName;
+                    if (playedIndex >= 0 && playedIndex < rulesets.Count) return rulesets[playedIndex].Definition.Name;
+                    return string.IsNullOrWhiteSpace(playedLabel) ? "Played" : playedLabel;
+                }
+            }
+        }
+
+        public PlayResultRescoreView? CurrentPreview
+        {
+            get { lock (sync) return currentPreview; }
+        }
+
+        /// <summary>Configures the session for a finished or hydrated replay. Resets any active preview.</summary>
+        public void Configure(
+            OrtrReplay? sourceReplay,
+            IReadOnlyList<VsrgNoteEntry>? sourceNotes,
+            IReadOnlyList<RulesetEntry>? compatibleRulesets,
+            string? playedRulesetId = null,
+            string? playedRulesetLabel = null)
+        {
+            lock (sync)
+            {
+                currentPreview = null;
+                if (sourceReplay == null || sourceNotes == null || compatibleRulesets == null || compatibleRulesets.Count <= 1)
+                {
+                    ClearLocked();
+                    return;
+                }
+
+                replay = sourceReplay;
+                notes = sourceNotes;
+                rulesets = compatibleRulesets.ToArray();
+                names = new string[rulesets.Count];
+                playedIndex = -1;
+                for (int i = 0; i < rulesets.Count; i++)
+                {
+                    names[i] = rulesets[i].Definition.Name;
+                    if (!string.IsNullOrWhiteSpace(playedRulesetId)
+                        && string.Equals(rulesets[i].Id, playedRulesetId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        playedIndex = i;
+                    }
+                }
+                playedLabel = playedRulesetLabel;
+                activeIndex = playedIndex;
+            }
+        }
+
+        /// <summary>
+        /// Cycles forward (<paramref name="direction"/> &gt;= 0) or backward (&lt; 0) across available rulesets,
+        /// returning the updated temporary preview (or null when landing back on the original played ruleset).
+        /// </summary>
+        public bool TryCycle(int direction, out PlayResultRescoreView? preview, out string? activeName)
+        {
+            OrtrReplay? localReplay;
+            IReadOnlyList<VsrgNoteEntry>? localNotes;
+            RulesetEntry? targetEntry = null;
+            int nextIdx;
+            string? resolvedName;
+
+            lock (sync)
+            {
+                if (!IsAvailableLocked())
+                {
+                    preview = null;
+                    activeName = null;
+                    return false;
+                }
+
+                int step = direction >= 0 ? 1 : -1;
+                if (playedIndex >= 0)
+                {
+                    int current = activeIndex >= 0 ? activeIndex : playedIndex;
+                    nextIdx = (current + step + rulesets.Count) % rulesets.Count;
+                }
+                else
+                {
+                    // Slot -1 represents the original played result when it is not one of the listed rulesets.
+                    int slots = rulesets.Count + 1;
+                    int pos = (activeIndex + 1 + step + slots) % slots;
+                    nextIdx = pos - 1;
+                }
+
+                if (nextIdx == playedIndex || nextIdx < 0)
+                {
+                    activeIndex = playedIndex;
+                    currentPreview = null;
+                    preview = null;
+                    activeName = ActiveRulesetNameLocked();
+                    return true;
+                }
+
+                localReplay = replay;
+                localNotes = notes;
+                targetEntry = rulesets[nextIdx];
+            }
+
+            PlayResultRescoreView computed = RescoreToView(localReplay!, localNotes!, targetEntry!);
+            lock (sync)
+            {
+                if (!ReferenceEquals(replay, localReplay))
+                {
+                    preview = currentPreview;
+                    activeName = ActiveRulesetNameLocked();
+                    return false;
+                }
+                activeIndex = nextIdx;
+                currentPreview = computed;
+                resolvedName = computed.RulesetName;
+            }
+
+            preview = computed;
+            activeName = resolvedName;
+            return true;
+        }
+
+        /// <summary>Reverts any active temporary rescore preview back to the original played result.</summary>
+        public bool TryReset(out string? activeName)
+        {
+            lock (sync)
+            {
+                if (!IsAvailableLocked() || currentPreview == null)
+                {
+                    activeName = ActiveRulesetNameLocked();
+                    return false;
+                }
+                activeIndex = playedIndex;
+                currentPreview = null;
+                activeName = ActiveRulesetNameLocked();
+                return true;
+            }
+        }
+
+        /// <summary>Clears all session references and reverts preview state when leaving Results.</summary>
+        public void Clear()
+        {
+            lock (sync) ClearLocked();
+        }
+
+        private bool IsAvailableLocked() => replay != null && notes != null && rulesets.Count > 1;
+
+        private string? ActiveRulesetNameLocked()
+        {
+            if (!IsAvailableLocked()) return null;
+            if (currentPreview != null) return currentPreview.RulesetName;
+            if (playedIndex >= 0 && playedIndex < rulesets.Count) return rulesets[playedIndex].Definition.Name;
+            return string.IsNullOrWhiteSpace(playedLabel) ? "Played" : playedLabel;
+        }
+
+        private void ClearLocked()
+        {
+            replay = null;
+            notes = null;
+            rulesets = Array.Empty<RulesetEntry>();
+            names = Array.Empty<string>();
+            playedIndex = -1;
+            playedLabel = null;
+            activeIndex = -1;
+            currentPreview = null;
+        }
+
+        /// <summary>
+        /// Converts a loaded <see cref="BeatmapDifficulty"/> (VSRG or Typing) into <see cref="VsrgNoteEntry"/> items,
+        /// applying replay VSRG mod transforms (mirror, random, no-ln, no-mines) when present.
+        /// </summary>
+        public static IReadOnlyList<VsrgNoteEntry> BuildNoteEntries(BeatmapDifficulty difficulty, IReadOnlyList<string>? replayMods = null)
+        {
+            ArgumentNullException.ThrowIfNull(difficulty);
+            if (difficulty.Mode == GameMode.Vsrg)
+            {
+                var raw = new VsrgNoteEntry[difficulty.Notes.Count];
+                for (int i = 0; i < difficulty.Notes.Count; i++)
+                {
+                    var n = difficulty.Notes[i];
+                    raw[i] = new VsrgNoteEntry(i, n.Column, n.Type, n.StartTime.Ticks, n.EffectiveEndTime.Ticks);
+                }
+                return replayMods != null && VsrgChartTransforms.TryParseFromMods(replayMods, out var transformOptions)
+                    ? VsrgChartTransforms.ApplyToNoteEntries(raw, difficulty.KeyCount, difficulty.ScratchMask, transformOptions)
+                    : raw;
+            }
+
+            var typing = new List<VsrgNoteEntry>(difficulty.Notes.Count);
+            for (int i = 0; i < difficulty.Notes.Count; i++)
+            {
+                var n = difficulty.Notes[i];
+                if (n.Type == NoteType.Typing) continue;
+                byte column = FormatKeys.TryParse(n.Key, out byte parsed) ? parsed : n.Column;
+                if (!FormatKeys.IsValidKey(column)) continue;
+                typing.Add(new VsrgNoteEntry(typing.Count, column, n.Type, n.StartTime.Ticks, n.EffectiveEndTime.Ticks));
+            }
+            return typing;
+        }
+
+        /// <summary>Rescores <paramref name="replay"/> in memory under <paramref name="entry"/> into a display view.</summary>
+        public static PlayResultRescoreView RescoreToView(
+            OrtrReplay replay,
+            IReadOnlyList<VsrgNoteEntry> notes,
+            RulesetEntry entry)
+        {
+            ArgumentNullException.ThrowIfNull(replay);
+            ArgumentNullException.ThrowIfNull(notes);
+            ArgumentNullException.ThrowIfNull(entry);
+
+            CustomRulesetDefinition def = entry.Definition;
+            CustomRulesetSummary summary = CustomRulesetSession.RescoreReplay(replay, notes, def);
+            VsrgJudgeSummary baseSummary = summary.BaseSummary;
+
+            int ratePermille = replay.RatePermille > 0 && replay.RatePermille <= int.MaxValue
+                ? (int)replay.RatePermille
+                : InputTiming.RatePermilleScale;
+            double rate = ratePermille / (double)InputTiming.RatePermilleScale;
+            if (!double.IsFinite(rate) || rate <= 0.0) rate = 1.0;
+
+            int missIndex = def.Judgements.Count - 1;
+            var hitErrors = new List<double>(summary.CustomEvents.Count);
+            for (int i = 0; i < summary.CustomEvents.Count; i++)
+            {
+                var ev = summary.CustomEvents[i];
+                if (ev.IsMineHit || ev.IsGhostTap) continue;
+                if (ev.TierIndex == missIndex && def.Judgements[missIndex].BreaksCombo) continue;
+                hitErrors.Add(InputTiming.TicksToMilliseconds(ev.ErrorTicks) / rate);
+            }
+
+            var rows = new PlayResultJudgementRow[def.Judgements.Count];
+            var windowMagnitudes = new List<double>(def.Judgements.Count);
+            for (int i = 0; i < def.Judgements.Count; i++)
+            {
+                var tier = def.Judgements[i];
+                int count = i < summary.TierCounts.Length ? summary.TierCounts[i] : 0;
+                rows[i] = new PlayResultJudgementRow(tier.Name, count, tier.ColorHex);
+                if (tier.TimingWindow is TimingWindowBounds w)
+                    windowMagnitudes.Add(Math.Max(Math.Abs(w.EarlyMs), Math.Abs(w.LateMs)));
+            }
+
+            double timingRangeMs = windowMagnitudes.Count > 0 ? Math.Max(1.0, Math.Round(windowMagnitudes[^1])) : 180.0;
+            double perfectMs = windowMagnitudes.Count >= 2 ? windowMagnitudes[1] : (windowMagnitudes.Count == 1 ? windowMagnitudes[0] : 45.0);
+            double greatMs = windowMagnitudes.Count >= 3 ? windowMagnitudes[2] : timingRangeMs;
+            double goodMs = windowMagnitudes.Count >= 4 ? windowMagnitudes[3] : double.PositiveInfinity;
+
+            double accuracy = baseSummary.AccuracyE5 / 100_000.0;
+            string grade = !string.IsNullOrWhiteSpace(summary.AchievedGrade)
+                ? summary.AchievedGrade!
+                : PlayResult.GradeOf(accuracy, baseSummary.Miss);
+
+            return new PlayResultRescoreView(
+                entry.Id,
+                def.Name,
+                grade,
+                baseSummary.Score,
+                accuracy,
+                Math.Clamp(def.DecimalPlaces, CustomRulesetDefinition.MinDecimalPlaces, CustomRulesetDefinition.MaxDecimalPlaces),
+                baseSummary.MaxCombo,
+                summary.AchievedLamp,
+                rows,
+                hitErrors,
+                double.IsFinite(baseSummary.MeanErrorMs) ? baseSummary.MeanErrorMs : 0.0,
+                double.IsFinite(baseSummary.UnstableRate) && baseSummary.UnstableRate >= 0.0 ? baseSummary.UnstableRate : 0.0,
+                timingRangeMs,
+                perfectMs,
+                greatMs,
+                goodMs,
+                entry.IsBuiltIn);
+        }
+    }
+}

@@ -1,0 +1,482 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.Serialization;
+using Newtonsoft.Json;
+using OpenRT.Formats;
+
+namespace OpenRT.Beatmaps
+{
+    public class BeatmapMeta
+    {
+        [JsonProperty("mapsetId")]
+        public string MapsetId { get; set; } = "";
+
+        [JsonProperty("songName")]
+        public string SongName { get; set; } = "Unknown Title";
+
+        [JsonProperty("titleRomanized")]
+        public string TitleRomanized { get; set; } = "";
+
+        [JsonProperty("artistName")]
+        public string ArtistName { get; set; } = "Unknown Artist";
+
+        [JsonProperty("artistRomanized")]
+        public string ArtistRomanized { get; set; } = "";
+
+        [JsonProperty("mapper")]
+        public string Mapper { get; set; } = "Unknown Mapper";
+
+        [JsonProperty("source")]
+        public string Source { get; set; } = "";
+
+        [JsonProperty("description")]
+        public string Description { get; set; } = "";
+
+        [JsonProperty("tags")]
+        public string Tags { get; set; } = "";
+
+        [JsonProperty("language")]
+        public string Language { get; set; } = "";
+
+        [JsonProperty("explicit")]
+        public bool Explicit { get; set; }
+
+        [JsonProperty("bpm")]
+        public double Bpm { get; set; } = 120.0;
+
+        /// <summary>Beat-grid anchor, stored in milliseconds; used only when the set has no timing points.</summary>
+        [JsonProperty("offset")]
+        [JsonConverter(typeof(ChartMillisecondsConverter))]
+        public TimeSpan Offset { get; set; }
+
+        [JsonProperty("audioFile")]
+        public string AudioFile { get; set; } = "audio.mp3";
+
+        [JsonProperty("backgroundFiles")]
+        public List<string> BackgroundFiles { get; set; } = new();
+
+        [JsonProperty("videoFile")]
+        public string? VideoFile { get; set; }
+
+        /// <summary>When the background video starts relative to the song audio, stored in milliseconds.</summary>
+        [JsonProperty("videoStartTime")]
+        [JsonConverter(typeof(ChartMillisecondsConverter))]
+        public TimeSpan? VideoStartTime { get; set; }
+
+        /// <summary>Where the song-select preview starts, stored in milliseconds.</summary>
+        [JsonProperty("previewTime")]
+        [JsonConverter(typeof(ChartMillisecondsConverter))]
+        public TimeSpan PreviewTime { get; set; }
+
+        [JsonProperty("timingPoints")]
+        public List<TimingPoint> TimingPoints { get; set; } = new();
+
+        [JsonProperty("hasCustomHitsounds")]
+        public bool HasCustomHitsounds { get; set; }
+
+        [JsonProperty("difficulties")]
+        public List<BeatmapDiffRef> Difficulties { get; set; } = new();
+    }
+
+    public class BeatmapDiffRef
+    {
+        [JsonProperty("diffId")]
+        public string DiffId { get; set; } = "";
+
+        [JsonProperty("name")]
+        public string Name { get; set; } = "Normal";
+
+        [JsonProperty("filename")]
+        public string? Filename { get; set; }
+    }
+
+    public class TimingPoint
+    {
+        /// <summary>Start of the timing section: <see cref="Offset"/> when the chart gives one, else <see cref="TimeSeconds"/>.</summary>
+        [JsonIgnore]
+        public TimeSpan Time { get; set; }
+
+        // meta.json stores `time` in seconds and an optional `offset` in milliseconds; when both are
+        // present the offset wins, as in the rating calculator.
+        [JsonProperty("time")]
+        public double? TimeSeconds
+        {
+            get => timeSeconds;
+            // Validated here: Newtonsoft reports a setter's exception as a JsonSerializationException, which the chart
+            // readers catch; an exception from the [OnDeserialized] callback escapes them and stops the library loading.
+            set
+            {
+                if (value is double seconds) ChartTime.FromSeconds(seconds);
+                timeSeconds = value;
+            }
+        }
+
+        private double? timeSeconds;
+
+        /// <summary>The section's start when the chart gives it in milliseconds; wins over <see cref="TimeSeconds"/>.</summary>
+        [JsonProperty("offset")]
+        [JsonConverter(typeof(ChartMillisecondsConverter))]
+        public TimeSpan? Offset { get; set; }
+
+        [JsonProperty("bpm")]
+        public double Bpm { get; set; } = 120.0;
+
+        [JsonProperty("timeSignature")]
+        public int[]? TimeSignature { get; set; } = new[] { 4, 4 };
+
+        [OnDeserialized]
+        internal void OnDeserialized(StreamingContext context)
+        {
+            Time = Offset ?? ChartTime.FromSeconds(TimeSeconds ?? 0.0);
+        }
+    }
+
+    public class BeatmapDifficulty
+    {
+        [JsonProperty("diffId")]
+        public string DiffId { get; set; } = "";
+
+        [JsonProperty("name")]
+        public string Name { get; set; } = "Normal";
+
+        [JsonProperty("overallDifficulty")]
+        public double OverallDifficulty { get; set; } = 5.0;
+
+        [JsonProperty("starRating")]
+        public double StarRating { get; set; } = 1.0;
+
+        [JsonProperty("starRatingNC")]
+        public double? StarRatingNC { get; set; }
+
+        [JsonProperty("starRatingHT")]
+        public double? StarRatingHT { get; set; }
+
+        [JsonProperty("bgFile")]
+        public string? BgFile { get; set; }
+
+        [JsonProperty("customKeysEnabled")]
+        public bool CustomKeysEnabled { get; set; }
+
+        [JsonProperty("numberRowEnabled")]
+        public bool NumberRowEnabled { get; set; }
+
+        [JsonProperty("spacebarEnabled")]
+        public bool SpacebarEnabled { get; set; }
+
+        [JsonIgnore]
+        public GameMode Mode { get; set; } = GameMode.Typing;
+
+        [JsonIgnore]
+        public int KeyCount { get; set; } = FormatKeys.KeyCount;
+
+        [JsonIgnore]
+        public ulong ScratchMask { get; set; }
+
+        [JsonIgnore]
+        public KeymodeKey Keymode => new(Mode, KeyCount, ScratchMask);
+
+        /// <summary>Per-chart scroll-velocity changes (sorted by time), empty when none.</summary>
+        [JsonIgnore]
+        public List<ScrollVelocityPoint> ScrollVelocities { get; set; } = new();
+
+        /// <summary>Optional per-chart timing point override; null inherits the set's timing points.</summary>
+        [JsonIgnore]
+        public List<TimingPoint>? ChartTimingPoints { get; set; }
+
+        /// <summary>The chart's effective timing points (sorted by time): per-chart override when present, else the set's timing points.</summary>
+        [JsonIgnore]
+        public List<TimingPoint> TimingPoints { get; set; } = new();
+
+        [JsonProperty("notes")]
+        public List<HitNote> Notes { get; set; } = new();
+
+        [JsonProperty("typingSections")]
+        public List<TypingSection> TypingSections { get; set; } = new();
+
+        [JsonIgnore]
+        public string? BackgroundFilePath { get; set; }
+
+        /// <summary>The difficulty's file inside its set's archive (archive sets only).</summary>
+        [JsonIgnore]
+        public string? EntryName { get; set; }
+
+        /// <summary>The background image inside the set's archive (archive sets only).</summary>
+        [JsonIgnore]
+        public string? BackgroundEntryName { get; set; }
+
+        /// <summary>64-character lowercase SHA-256 chart identity when known, or empty for unconverted .rtm charts.</summary>
+        [JsonIgnore]
+        public string ChartHash { get; set; } = "";
+
+        /// <summary>
+        /// The identity an earlier build gave this chart, when it differs from <see cref="ChartHash"/>, else empty.
+        /// Plays and replays saved under it belong to this chart.
+        /// </summary>
+        [JsonIgnore]
+        public string EarlierChartHash { get; set; } = "";
+
+        /// <summary>
+        /// Whether <see cref="Notes"/>, <see cref="TypingSections"/> and <see cref="TimingPoints"/> are filled.
+        /// Archive sets start as summaries and load a difficulty when it is selected
+        /// (<see cref="RtmParser.LoadDifficulty"/>); the counts below are valid either way.
+        /// </summary>
+        [JsonIgnore]
+        public bool IsLoaded { get; set; } = true;
+
+        [JsonIgnore] public int NoteCount { get; set; }
+        [JsonIgnore] public int TapCount { get; set; }
+        [JsonIgnore] public int HoldCount { get; set; }
+        [JsonIgnore] public int CatchCount { get; set; }
+        [JsonIgnore] public int MineCount { get; set; }
+        [JsonIgnore] public int TypingSectionCount { get; set; }
+
+        /// <summary>Time from the start of the audio to the end of the last note.</summary>
+        [JsonIgnore] public TimeSpan Length { get; set; }
+
+        /// <summary>Recomputes the counts and length from the loaded notes and typing sections.</summary>
+        public void Summarize()
+        {
+            int taps = 0, holds = 0, catches = 0, mines = 0;
+            var end = TimeSpan.Zero;
+            foreach (var note in Notes)
+            {
+                switch (note.Type)
+                {
+                    case NoteType.Hold: holds++; break;
+                    case NoteType.Catch: catches++; break;
+                    case NoteType.Mine: mines++; break;
+                    default: taps++; break;
+                }
+                if (note.EffectiveEndTime > end) end = note.EffectiveEndTime;
+            }
+            foreach (var section in TypingSections)
+            {
+                if (section.EndTime > end) end = section.EndTime;
+            }
+
+            NoteCount = Notes.Count;
+            TapCount = taps;
+            HoldCount = holds;
+            CatchCount = catches;
+            MineCount = mines;
+            TypingSectionCount = TypingSections.Count;
+            Length = end;
+        }
+
+        public BeatmapSet? ParentSet { get; set; }
+    }
+
+    public enum NoteType
+    {
+        Tap = 0,
+        Hold = 1,
+        Catch = 2,
+        Typing = 3,
+        Mine = 4
+    }
+
+    public class HitNote
+    {
+        [JsonProperty("key")]
+        public string Key { get; set; } = "";
+
+        /// <summary>Zero-based lane index for VSRG charts (<c>0..KeyCount-1</c>), or positional key index when populated.</summary>
+        [JsonIgnore]
+        public byte Column { get; set; }
+
+        /// <summary>A tap or catch note's time.</summary>
+        [JsonProperty("time")]
+        [JsonConverter(typeof(ChartMillisecondsConverter))]
+        public TimeSpan? Time { get; set; }
+
+        [JsonProperty("startTime")]
+        [JsonConverter(typeof(ChartMillisecondsConverter))]
+        public TimeSpan? RawStartTime { get; set; }
+
+        /// <summary>When the note starts: its start time, else its time, else 0.</summary>
+        [JsonIgnore]
+        public TimeSpan StartTime
+        {
+            get => RawStartTime ?? Time ?? TimeSpan.Zero;
+            set => RawStartTime = value;
+        }
+
+        [JsonProperty("endTime")]
+        [JsonConverter(typeof(ChartMillisecondsConverter))]
+        public TimeSpan? EndTime { get; set; }
+
+        /// <summary>Length of a hold, used when the chart gives no end time.</summary>
+        [JsonProperty("duration")]
+        [JsonConverter(typeof(ChartMillisecondsConverter))]
+        public TimeSpan? Duration { get; set; }
+
+        [JsonProperty("type")]
+        public string? TypeString { get; set; } = "tap";
+
+        public NoteType Type => (TypeString ?? "tap").ToLowerInvariant() switch
+        {
+            "hold" => NoteType.Hold,
+            "catch" => NoteType.Catch,
+            "typing" => NoteType.Typing,
+            "mine" => NoteType.Mine,
+            _ => NoteType.Tap
+        };
+
+        /// <summary>A hold whose head only needs the key to be down, not a fresh press.</summary>
+        [JsonProperty("catchStart")]
+        public bool CatchStart { get; set; }
+
+        /// <summary>A hold whose tail only needs the key to be down at the end, not a timed release.</summary>
+        [JsonProperty("catchEnd")]
+        public bool CatchEnd { get; set; }
+
+        [JsonProperty("hitsound")]
+        public NoteHitsound? Hitsound { get; set; }
+
+        [JsonProperty("layer")]
+        public string? Layer { get; set; }
+
+        /// <summary>When the note ends; a tap ends where it starts.</summary>
+        public TimeSpan EffectiveEndTime => EndTime ?? (StartTime + (Duration ?? TimeSpan.Zero));
+
+        public bool Hit { get; set; }
+        public bool Missed { get; set; }
+        public bool Holding { get; set; }
+
+        /// <summary>Chart milliseconds of the press that hit the note (null until hit); its approach indicator fades from there.</summary>
+        [JsonIgnore] public double? HitTimeMs { get; set; }
+
+        /// <summary>Chart milliseconds at which a hit hold was let go (null while held or never hit).</summary>
+        [JsonIgnore] public double? ReleaseTimeMs { get; set; }
+
+        /// <summary>The hold was let go too early, which judged it a miss.</summary>
+        [JsonIgnore] public bool ReleasedWithMiss { get; set; }
+
+        /// <summary>Clears the judgement state for a new play.</summary>
+        public void ResetPlayState()
+        {
+            Hit = false;
+            Missed = false;
+            Holding = false;
+            HitTimeMs = null;
+            ReleaseTimeMs = null;
+            ReleasedWithMiss = false;
+        }
+    }
+
+    /// <summary>
+    /// A note's hitsound. Taps and catch notes use <see cref="Volume"/> and <see cref="Sounds"/>;
+    /// holds use <see cref="Start"/>, <see cref="Hold"/> and <see cref="End"/>.
+    /// </summary>
+    public class NoteHitsound
+    {
+        [JsonProperty("sampleSet")]
+        public string? SampleSet { get; set; }
+
+        [JsonProperty("volume")]
+        public double? Volume { get; set; }
+
+        [JsonProperty("sounds")]
+        public HitsoundSounds? Sounds { get; set; }
+
+        [JsonProperty("start")]
+        public HitsoundSample? Start { get; set; }
+
+        [JsonProperty("hold")]
+        public HoldLoopSound? Hold { get; set; }
+
+        [JsonProperty("end")]
+        public HitsoundSample? End { get; set; }
+    }
+
+    public class HitsoundSample
+    {
+        [JsonProperty("volume")]
+        public double? Volume { get; set; }
+
+        [JsonProperty("sounds")]
+        public HitsoundSounds? Sounds { get; set; }
+    }
+
+    public class HitsoundSounds
+    {
+        [JsonProperty("hitnormal")]
+        public bool HitNormal { get; set; }
+
+        [JsonProperty("hitclap")]
+        public bool HitClap { get; set; }
+
+        [JsonProperty("hitwhistle")]
+        public bool HitWhistle { get; set; }
+
+        [JsonProperty("hitfinish")]
+        public bool HitFinish { get; set; }
+    }
+
+    public class HoldLoopSound
+    {
+        [JsonProperty("volume")]
+        public double? Volume { get; set; }
+
+        /// <summary>Sample set of the looping sound played while the hold is down.</summary>
+        [JsonProperty("loop")]
+        public string? Loop { get; set; }
+    }
+
+    public class TypingSection
+    {
+        [JsonProperty("text")]
+        public string Text { get; set; } = "";
+
+        [JsonProperty("startTime")]
+        [JsonConverter(typeof(ChartMillisecondsConverter))]
+        public TimeSpan StartTime { get; set; }
+
+        [JsonProperty("endTime")]
+        [JsonConverter(typeof(ChartMillisecondsConverter))]
+        public TimeSpan EndTime { get; set; }
+    }
+
+    public class BeatmapSet
+    {
+        public string FolderPath { get; set; } = "";
+        public BeatmapMeta Meta { get; set; } = new();
+        public List<BeatmapDifficulty> Difficulties { get; set; } = new();
+        public string? AudioFilePath { get; set; }
+        public string? BackgroundFilePath { get; set; }
+        public string? VideoFilePath { get; set; }
+
+        /// <summary>
+        /// Whether the audio file is only one of the sounds a key-sounded chart is assembled from, not a recording of the song.
+        /// Gameplay plays it all the same; a music player has nothing to play.
+        /// </summary>
+        public bool AudioIsKeySound { get; set; }
+
+        /// <summary>
+        /// The archive (.rtm or .ortm) the set is read from in place, or null for an extracted folder. Media paths
+        /// stay null until <see cref="RtmParser.ExtractMedia"/> unpacks them.
+        /// </summary>
+        public string? ArchivePath { get; set; }
+
+        /// <summary>Origin of the set: 0 for .rtm archive, 1 for .ortm archive, 2 for extracted folder.</summary>
+        public int SourceKind { get; set; }
+
+        /// <summary>Whether the package contains a storyboard (<c>storyboard/storyboard.cbor</c>).</summary>
+        public bool HasStoryboard { get; set; }
+
+        /// <summary>
+        /// Held while the set's media is unpacked: the selected chart and the song list's thumbnails may unpack the same
+        /// set from two threads, and two writers of one file corrupt it.
+        /// </summary>
+        [JsonIgnore] public object MediaLock { get; } = new();
+
+        /// <summary>Identifies the set across folders: the online mapset id, or the file or folder name without one.</summary>
+        public string SetKey { get; set; } = "";
+
+        public string? AudioEntryName { get; set; }
+        public string? BackgroundEntryName { get; set; }
+
+        /// <summary>The set's timing points, sorted, shared by every difficulty.</summary>
+        public List<TimingPoint> TimingPoints { get; set; } = new();
+    }
+}

@@ -1,0 +1,32 @@
+name: Task
+description: Work players do not see, such as cleanup, tests or tools.
+title: "[TASK] "
+labels: ["task", "triage"]
+body:
+  - type: textarea
+    id: what-why
+    attributes:
+      label: What to do and why
+      description: The work, and what it makes better or safer.
+    validations:
+      required: true
+
+  - type: textarea
+    id: done-when
+    attributes:
+      label: Done when
+      description: What someone can check to agree that it is finished.
+    validations:
+      required: true
+
+  - type: textarea
+    id: files
+    attributes:
+      label: Files or parts
+      description: Where in the game or the repository the work is, if you know.
+
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+      description: Related work this task leaves alone.

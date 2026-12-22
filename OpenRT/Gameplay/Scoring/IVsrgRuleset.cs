@@ -1,0 +1,243 @@
+using System;
+using System.Collections.Generic;
+using OpenRT.Beatmaps;
+using OpenRT.Formats;
+
+namespace OpenRT.Gameplay.Scoring
+{
+    /// <summary>Visual lifecycle state of a VSRG hold note for playfield rendering and relight feedback.</summary>
+    public enum VsrgHoldVisualState : byte
+    {
+        Pending = 0,
+        Active = 1,
+        Completed = 2,
+        Dropped = 3,
+        DroppedRelit = 4
+    }
+
+    /// <summary>Configuration parameters for creating a VSRG judging session.</summary>
+    public sealed record VsrgJudgeConfig
+    {
+        public const double MinWindowScale = 0.05;
+        public const double MaxWindowScale = 100.0;
+        public const double MinOverallDifficulty = 0.0;
+        public const double MaxOverallDifficulty = 10.0;
+
+        public int KeyCount { get; init; } = 4;
+        public ulong ScratchMask { get; init; }
+        public int RatePermille { get; init; } = 1000;
+        public double OverallDifficulty { get; init; } = 5.0;
+        public int JudgeLevel { get; init; } = JudgeLevels.Standard;
+        public double WindowScale { get; init; } = 1.0;
+        public long PressOffsetTicks { get; init; }
+        public long ReleaseOffsetTicks { get; init; }
+
+        public VsrgJudgeConfig() { }
+
+        public VsrgJudgeConfig(
+            int keyCount,
+            ulong scratchMask = 0UL,
+            int ratePermille = 1000,
+            double overallDifficulty = 5.0,
+            int judgeLevel = JudgeLevels.Standard,
+            double windowScale = 1.0,
+            long pressOffsetTicks = 0L,
+            long releaseOffsetTicks = 0L)
+        {
+            KeyCount = keyCount;
+            ScratchMask = scratchMask;
+            RatePermille = ratePermille;
+            OverallDifficulty = overallDifficulty;
+            JudgeLevel = judgeLevel;
+            WindowScale = windowScale;
+            PressOffsetTicks = pressOffsetTicks;
+            ReleaseOffsetTicks = releaseOffsetTicks;
+        }
+
+        /// <summary>Window scale clamped to a finite positive range <c>[0.05, 100.0]</c>.</summary>
+        public double EffectiveWindowScale =>
+            double.IsFinite(WindowScale) && WindowScale > 0.0
+                ? Math.Clamp(WindowScale, MinWindowScale, MaxWindowScale)
+                : WindowScale <= 0.0 && double.IsFinite(WindowScale)
+                    ? MinWindowScale
+                    : 1.0;
+
+        /// <summary>Judge level clamped to <see cref="JudgeLevels.Min"/>..<see cref="JudgeLevels.Max"/>.</summary>
+        public int EffectiveJudgeLevel => JudgeLevels.Clamp(JudgeLevel);
+
+        /// <summary>Overall difficulty clamped to <c>[0.0, 10.0]</c>, defaulting to <c>5.0</c> if non-finite.</summary>
+        public double EffectiveOverallDifficulty =>
+            double.IsFinite(OverallDifficulty)
+                ? Math.Clamp(OverallDifficulty, MinOverallDifficulty, MaxOverallDifficulty)
+                : 5.0;
+
+        /// <summary>Validates key count, scratch mask bounds, and playback rate permille.</summary>
+        public void Validate()
+        {
+            if (!FormatKeys.IsValidVsrgKeyCount(KeyCount))
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(KeyCount),
+                    KeyCount,
+                    $"ERR_VSRG_JUDGE_INVALID_KEYCOUNT: KeyCount must be {KeymodeKey.MinVsrgKeyCount}..{KeymodeKey.MaxVsrgKeyCount}, got {KeyCount}.");
+            }
+
+            ulong validMask = (1UL << KeyCount) - 1UL;
+            if ((ScratchMask & ~validMask) != 0UL)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(ScratchMask),
+                    ScratchMask,
+                    $"ERR_VSRG_JUDGE_INVALID_SCRATCH_MASK: ScratchMask 0x{ScratchMask:X} has bits outside 0..{KeyCount - 1}.");
+            }
+
+            if (RatePermille <= 0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(RatePermille),
+                    RatePermille,
+                    $"ERR_VSRG_JUDGE_INVALID_RATE: RatePermille must be greater than 0, got {RatePermille}.");
+            }
+        }
+    }
+
+    /// <summary>One chart note in exact 100 ns ticks for a VSRG judging session.</summary>
+    public readonly record struct VsrgNoteEntry(
+        int NoteIndex,
+        byte Column,
+        NoteType Type,
+        long StartTicks,
+        long EndTicks);
+
+    /// <summary>One chronological judgment or mine-hit event emitted by a VSRG judging session.</summary>
+    public readonly record struct VsrgJudgeEvent(
+        int NoteIndex,
+        byte Column,
+        HitResult Judgement,
+        long ErrorTicks,
+        bool IsRelease,
+        bool IsMineHit,
+        long ChartTicks);
+
+    /// <summary>
+    /// Snapshot of score (<c>0..1_000_000</c>), accuracy in hundred-thousandths of a percent
+    /// (<c>0..10_000_000</c>), judgment counts, timing dispersion, and chronological events.
+    /// </summary>
+    public sealed record VsrgJudgeSummary(
+        int Score,
+        long AccuracyE5,
+        double AccuracyPercent,
+        int Combo,
+        int MaxCombo,
+        int Marvelous,
+        int Perfect,
+        int Great,
+        int Good,
+        int Bad,
+        int Miss,
+        int MineHits,
+        int HoldDrops,
+        int TotalJudged,
+        double MeanErrorMs,
+        double UnstableRate,
+        IReadOnlyList<VsrgJudgeEvent> Events)
+    {
+        /// <summary>Projects this summary into a <see cref="TickJudgeSummary"/> for replay verification.</summary>
+        public TickJudgeSummary ToTickJudgeSummary() =>
+            new(Marvelous, Perfect, Great, Good, Bad, Miss, Score, AccuracyE5, MaxCombo);
+    }
+
+    /// <summary>
+    /// Stateful 100 ns tick judging session shared identically between live VSRG gameplay and replay re-judging.
+    /// Callers pass raw chart-clock ticks; the session applies configured press and release offsets internally.
+    /// </summary>
+    public interface IVsrgJudgeSession
+    {
+        void Press(byte column, long chartTicks);
+        void Release(byte column, long chartTicks);
+        void AdvanceTo(long chartTicks);
+        void Pause(long chartTicks);
+        void Resume(long chartTicks);
+        VsrgJudgeSummary Finish();
+        VsrgJudgeSummary GetCurrentSummary();
+        VsrgHoldVisualState GetHoldState(int noteIndex);
+        bool IsNoteJudged(int noteIndex);
+    }
+
+    /// <summary>Factory contract for a deterministic VSRG judging ruleset.</summary>
+    public interface IVsrgRuleset
+    {
+        ulong RulesetId { get; }
+        uint RulesVersion { get; }
+        string Name { get; }
+        IVsrgJudgeSession CreateSession(IReadOnlyList<VsrgNoteEntry> notes, VsrgJudgeConfig config);
+    }
+
+    /// <summary>Built-in registry mapping VSRG <c>.ortr</c> ruleset identifiers to deterministic rulesets.</summary>
+    public static class VsrgRulesetRegistry
+    {
+        private static readonly IVsrgRuleset Continuous = new VsrgContinuousRuleset();
+        private static readonly IVsrgRuleset TimedOd = new VsrgTimedOdRuleset();
+
+        public static bool TryGet(ulong rulesetId, out IVsrgRuleset ruleset)
+        {
+            switch (rulesetId)
+            {
+                case OrtrReplay.RulesetVsrgContinuous:
+                    ruleset = Continuous;
+                    return true;
+                case OrtrReplay.RulesetVsrgTimedOd:
+                    ruleset = TimedOd;
+                    return true;
+                default:
+                    ruleset = null!;
+                    return false;
+            }
+        }
+
+        internal static long MineWindowTicks(int ratePermille) =>
+            checked(90L * ratePermille * 10L);
+
+        internal static long ClampInt128ToLong(Int128 value)
+        {
+            if (value > long.MaxValue) return long.MaxValue;
+            if (value < long.MinValue) return long.MinValue;
+            return (long)value;
+        }
+
+        internal static (double MeanErrorMs, double UnstableRate) ComputeTimingStats(
+            ReadOnlySpan<VsrgJudgeEvent> events,
+            int ratePermille)
+        {
+            double divisor = 10.0 * ratePermille;
+            int count = 0;
+            double sum = 0.0;
+            for (int i = 0; i < events.Length; i++)
+            {
+                var ev = events[i];
+                if (ev.IsMineHit || ev.Judgement == HitResult.Miss || ev.Judgement == HitResult.None)
+                    continue;
+                double errMs = ev.ErrorTicks / divisor;
+                sum += errMs;
+                count++;
+            }
+
+            if (count == 0)
+                return (0.0, 0.0);
+
+            double mean = sum / count;
+            double varianceSum = 0.0;
+            for (int i = 0; i < events.Length; i++)
+            {
+                var ev = events[i];
+                if (ev.IsMineHit || ev.Judgement == HitResult.Miss || ev.Judgement == HitResult.None)
+                    continue;
+                double delta = (ev.ErrorTicks / divisor) - mean;
+                varianceSum += delta * delta;
+            }
+
+            double ur = Math.Sqrt(varianceSum / count) * 10.0;
+            return (mean, ur);
+        }
+    }
+}

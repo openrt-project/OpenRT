@@ -1,0 +1,248 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using NUnit.Framework;
+using OpenRT.Beatmaps;
+using OpenRT.Formats;
+using OpenRT.Gameplay.Scoring;
+using OpenRT.Storage;
+using OpenRT.UI.Preview;
+
+namespace OpenRT.Tests
+{
+    [TestFixture]
+    public class ResultsLiveRescoreTests
+    {
+        private static long Ms(double ms) => (long)Math.Round(ms * 10_000.0);
+
+        private static BeatmapDifficulty MakeVsrg4KChart() => new()
+        {
+            Name = "4K Test",
+            Mode = GameMode.Vsrg,
+            KeyCount = 4,
+            OverallDifficulty = 8.0,
+            Notes = new List<HitNote>
+            {
+                new() { Column = 0, TypeString = "tap", StartTime = TimeSpan.FromMilliseconds(1000) },
+                new() { Column = 1, TypeString = "tap", StartTime = TimeSpan.FromMilliseconds(1500) },
+                new() { Column = 2, TypeString = "tap", StartTime = TimeSpan.FromMilliseconds(2000) },
+                new() { Column = 3, TypeString = "tap", StartTime = TimeSpan.FromMilliseconds(2500) }
+            }
+        };
+
+        private static OrtrReplay MakeVsrg4KReplay(IReadOnlyList<string>? mods = null) => new()
+        {
+            Ruleset = OrtrReplay.RulesetVsrgContinuous,
+            RulesVersion = 1,
+            KeyCount = 4,
+            RatePermille = 1000,
+            Mods = mods is null ? new List<string>() : mods.ToList(),
+            Events = new List<OrtrEvent>
+            {
+                new(Ms(1003), 0, OrtrEventKind.Press),
+                new(Ms(1050), 0, OrtrEventKind.Release),
+                new(Ms(1515), 1, OrtrEventKind.Press),
+                new(Ms(1560), 1, OrtrEventKind.Release),
+                new(Ms(2032), 2, OrtrEventKind.Press),
+                new(Ms(2080), 2, OrtrEventKind.Release),
+                new(Ms(2555), 3, OrtrEventKind.Press),
+                new(Ms(2600), 3, OrtrEventKind.Release)
+            }
+        };
+
+        [Test]
+        public void CyclingRulesetsRescoresInMemoryShowsBannerAndRevertsOnResetAndClear()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "openrt-live-rescore-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var library = new RulesetLibrary(tempDir);
+                var vsrgRulesets = library.ListAll().Where(r => r.Definition.TargetMode == GameMode.Vsrg).ToList();
+                var chart = MakeVsrg4KChart();
+                var replay = MakeVsrg4KReplay();
+                var notes = ResultsLiveRescoreSession.BuildNoteEntries(chart, replay.Mods);
+
+                var session = new ResultsLiveRescoreSession();
+                session.Configure(replay, notes, vsrgRulesets, RulesetLibrary.IdVsrgContinuousJ4, "J4");
+
+                Assert.That(session.IsAvailable, Is.True);
+                Assert.That(session.IsPreviewing, Is.False);
+                Assert.That(session.CurrentPreview, Is.Null);
+                Assert.That(session.AvailableNames!.Count, Is.EqualTo(vsrgRulesets.Count));
+
+                // Step forward from J4 to J5 -> strict preview active with exact non-destructive banner.
+                Assert.That(session.TryCycle(1, out var j5Preview, out var activeName), Is.True);
+                Assert.That(j5Preview, Is.Not.Null);
+                Assert.That(j5Preview!.RulesetId, Is.EqualTo(RulesetLibrary.IdVsrgContinuousJ5));
+                Assert.That(j5Preview.BannerText, Is.EqualTo($"Previewing {j5Preview.RulesetName} — reverts on exit"));
+                Assert.That(activeName, Is.EqualTo(j5Preview.RulesetName));
+                Assert.That(j5Preview.Judgements.Count, Is.EqualTo(6));
+
+                // Step forward to J9 -> noticeably stricter accuracy than J4/J5.
+                PlayResultRescoreView? j9Preview = null;
+                for (int i = 0; i < 4; i++)
+                    Assert.That(session.TryCycle(1, out j9Preview, out _), Is.True);
+                Assert.That(j9Preview!.RulesetId, Is.EqualTo(RulesetLibrary.IdVsrgContinuousJ9));
+                Assert.That(j9Preview.Accuracy, Is.LessThan(j5Preview.Accuracy));
+
+                // Reset reverts cleanly to played state.
+                Assert.That(session.TryReset(out string? resetName), Is.True);
+                Assert.That(session.IsPreviewing, Is.False);
+                Assert.That(session.CurrentPreview, Is.Null);
+                Assert.That(resetName, Is.EqualTo(vsrgRulesets[0].Definition.Name));
+
+                // Clear (on exit) discards session completely.
+                Assert.That(session.TryCycle(1, out _, out _), Is.True);
+                session.Clear();
+                Assert.That(session.IsAvailable, Is.False);
+                Assert.That(session.IsPreviewing, Is.False);
+                Assert.That(session.AvailableNames, Is.Null);
+                Assert.That(session.CurrentPreview, Is.Null);
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+            }
+        }
+
+        [Test]
+        public void SingleRulesetTypingKeepsSwitcherHiddenAndCustomTypingRulesetEnablesRescore()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "openrt-typing-rescore-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var library = new RulesetLibrary(tempDir);
+                var typingOnlyBuiltIn = library.ListAll().Where(r => r.Definition.TargetMode == GameMode.Typing).ToList();
+                Assert.That(typingOnlyBuiltIn.Count, Is.EqualTo(1));
+
+                var typingChart = new BeatmapDifficulty
+                {
+                    Name = "Typing Test",
+                    Mode = GameMode.Typing,
+                    KeyCount = FormatKeys.KeyCount,
+                    Notes = new List<HitNote>
+                    {
+                        new() { Key = "q", TypeString = "tap", StartTime = TimeSpan.FromMilliseconds(500) },
+                        new() { Key = " ", TypeString = "hold", StartTime = TimeSpan.FromMilliseconds(1000), EndTime = TimeSpan.FromMilliseconds(1500) }
+                    }
+                };
+                var typingReplay = new OrtrReplay
+                {
+                    Ruleset = OrtrReplay.RulesetOpenRt,
+                    RulesVersion = 1,
+                    RatePermille = 1000,
+                    Events = new List<OrtrEvent>
+                    {
+                        new(Ms(512), FormatKeys.FromRhythmTyper("q"), OrtrEventKind.Press),
+                        new(Ms(550), FormatKeys.FromRhythmTyper("q"), OrtrEventKind.Release),
+                        new(Ms(1005), FormatKeys.SpaceKey, OrtrEventKind.Press),
+                        new(Ms(1500), FormatKeys.SpaceKey, OrtrEventKind.Release)
+                    }
+                };
+                var notes = ResultsLiveRescoreSession.BuildNoteEntries(typingChart);
+
+                // Single built-in Typing ruleset -> switcher hidden so Typing Results stays pixel-identical.
+                var session = new ResultsLiveRescoreSession();
+                session.Configure(typingReplay, notes, typingOnlyBuiltIn, RulesetLibrary.IdTypingStandardJ4, "J4");
+                Assert.That(session.IsAvailable, Is.False);
+                Assert.That(session.AvailableNames, Is.Null);
+                Assert.That(session.CurrentPreview, Is.Null);
+
+                // Adding a custom strict Typing ruleset enables live rescoring.
+                var strictDef = CustomRulesetPresets.TypingStandard(9);
+                strictDef.Name = "Typing Strict J9";
+                library.SaveCustom("typing-strict-j9", strictDef);
+                var expanded = library.ListAll().Where(r => r.Definition.TargetMode == GameMode.Typing).ToList();
+
+                session.Configure(typingReplay, notes, expanded, RulesetLibrary.IdTypingStandardJ4, "J4");
+                Assert.That(session.IsAvailable, Is.True);
+                Assert.That(session.TryCycle(1, out var preview, out _), Is.True);
+                Assert.That(preview!.RulesetName, Is.EqualTo("Typing Strict J9"));
+                Assert.That(preview.BannerText, Is.EqualTo("Previewing Typing Strict J9 — reverts on exit"));
+                Assert.That(preview.HitErrors.Count, Is.EqualTo(2));
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+            }
+        }
+
+        [Test]
+        public void RescoringAppliesVsrgMirrorTransformsAndNeverMutatesStoredReplayOrSqlite()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "openrt-rescore-immut-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var chart = MakeVsrg4KChart();
+                // Mirror reverses 4K columns 0..3 -> 3..0; player presses mirrored columns on-time.
+                var mirroredReplay = new OrtrReplay
+                {
+                    ChartHash = new byte[ChartIdentity.DigestByteLength],
+                    GameVersion = "0.4.0",
+                    Ruleset = OrtrReplay.RulesetVsrgContinuous,
+                    RulesVersion = 1,
+                    KeyCount = 4,
+                    RatePermille = 1000,
+                    Mods = new List<string> { "mirror" },
+                    Events = new List<OrtrEvent>
+                    {
+                        new(Ms(1002), 3, OrtrEventKind.Press),
+                        new(Ms(1040), 3, OrtrEventKind.Release),
+                        new(Ms(1502), 2, OrtrEventKind.Press),
+                        new(Ms(1540), 2, OrtrEventKind.Release),
+                        new(Ms(2002), 1, OrtrEventKind.Press),
+                        new(Ms(2040), 1, OrtrEventKind.Release),
+                        new(Ms(2502), 0, OrtrEventKind.Press),
+                        new(Ms(2540), 0, OrtrEventKind.Release)
+                    }
+                };
+
+                var written = ReplayPath.WriteAtomic(tempDir, mirroredReplay, "MirrorTest");
+                string replayFullPath = ReplayPath.ResolveFullPath(tempDir, written.RelativePath);
+                byte[] hashBefore = SHA256.HashData(File.ReadAllBytes(replayFullPath));
+
+                using var db = OpenRtDatabase.Open(tempDir, writable: true);
+                var playStore = new PlayStore(db);
+                var record = new PlayRecord
+                {
+                    ChartHash = "abcd1234",
+                    ReplayPath = written.RelativePath,
+                    ReplaySha256 = written.ReplaySha256,
+                    Score = 990_000,
+                    Accuracy = 99.50,
+                    Grade = "S",
+                    MaxCombo = 4,
+                    PlayedAtUtc = "2026-01-01T00:00:00Z"
+                };
+                playStore.UpsertAsync(record).GetAwaiter().GetResult();
+
+                var library = new RulesetLibrary(tempDir);
+                var vsrgRulesets = library.ListAll().Where(r => r.Definition.TargetMode == GameMode.Vsrg).ToList();
+                var notes = ResultsLiveRescoreSession.BuildNoteEntries(chart, mirroredReplay.Mods);
+
+                var session = new ResultsLiveRescoreSession();
+                session.Configure(mirroredReplay, notes, vsrgRulesets, RulesetLibrary.IdVsrgContinuousJ4, "J4");
+                Assert.That(session.TryCycle(1, out var preview, out _), Is.True);
+                Assert.That(preview!.MaxCombo, Is.EqualTo(4), "mirrored columns must match mirrored notes");
+                Assert.That(preview.Accuracy, Is.GreaterThan(99.0));
+
+                // Verify disk .ortr bytes and SQLite row are untouched.
+                byte[] hashAfter = SHA256.HashData(File.ReadAllBytes(replayFullPath));
+                Assert.That(hashAfter, Is.EqualTo(hashBefore));
+                var stored = playStore.GetTopPlaysForChart("abcd1234", limit: 5, orderByJ4: false);
+                Assert.That(stored.Count, Is.EqualTo(1));
+                Assert.That(stored[0].Score, Is.EqualTo(990_000));
+                Assert.That(stored[0].Accuracy, Is.EqualTo(99.50));
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+            }
+        }
+    }
+}

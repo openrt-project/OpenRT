@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes to OpenRT are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Typing charts for up to 41 keys of the keyboard, and lane charts with 1 to 18 keys, with a scratch lane where the chart has one.
+- Long notes, mines and scroll speed changes in lane charts, scrolling up or down.
+- Songs from Rhythm Typer, and charts from osu!mania, StepMania, Etterna, BMS and PMS.
+- Song folders anywhere on your computer can be added in Settings without copying the songs.
+- A Song Select with a tab for every mode, search, your best scores, and a music player with a seek bar.
+- Scoring by the rules of Rhythm Typer, by Etterna's Judge 4 to 9, or by osu!mania's OD 0 to 10.
+- Your own rulesets, with an editor and a side-by-side comparison.
+- Every finished play is saved as a replay that you can watch or score again under other rules.
+- Difficulty ratings for every chart, and a profile for each mode with your rating, skills and best plays.
+- Mods such as Half Time, Double Time and autoplay, plus Mirror, Random, No Long Notes and No Mines for lane charts.
+- Skins for typing and lane modes, with a skin editor and an accent color of your choice.
+- Skins and settings from Rhythm Typer can be imported.
+- Storyboards for typing charts, made in OpenRT's own format.
+- A menu rail at the left of Song Select opens Play, Profile, Import, Rulesets, Skins and Settings.

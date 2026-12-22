@@ -1,0 +1,15 @@
+<Project>
+
+  <!-- The ImageSharp releases that fix these advisories need a Six Labors license key for Release builds. Without one,
+       the 3.1 line stays. No file is decoded with that package: it is referenced only because text is still drawn onto
+       its image type, so the advisories about its decoders and encoders cannot be reached from a file. Every project
+       that sees the package reports them, so they are listed once here, and they leave with the package. -->
+  <ItemGroup>
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-gwg2-r3hj-4w44" />
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-j3p4-wp97-rph4" />
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-j9gm-c75j-xc9q" />
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-jjfr-hcj7-qf5w" />
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-wmxv-xphr-5c9g" />
+  </ItemGroup>
+
+</Project>

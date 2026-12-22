@@ -1,0 +1,78 @@
+using System;
+using Newtonsoft.Json.Linq;
+
+namespace OpenRT.Configuration
+{
+    /// <summary>
+    /// Carries settings saved under an older key or unit over to their current form. Timing settings are whole milliseconds;
+    /// older builds saved some of them as seconds or as an approach rate (AR).
+    /// </summary>
+    public static class SettingsMigrations
+    {
+        /// <summary>Runs every migration on <paramref name="store"/>; call it before binding any setting.</summary>
+        public static void Apply(SettingsStore store)
+        {
+            store.Migrate("gameplay.approachRate", "gameplay.approachTimeMs", token => ApproachTimeFromLegacyRate(token.Value<double>()));
+            store.Migrate("timing.initialDelay", "timing.initialDelayMs", token => MillisecondsFromSeconds(token.Value<double>()));
+            store.MigrateObject(VsrgSettings.ModesKey, EnsureModeSections);
+        }
+
+        /// <summary>
+        /// Idempotently seeds missing <c>modes.typing</c> and <c>modes.vsrg</c> defaults without altering existing
+        /// values, unknown future keys, or legacy flat Typing keys.
+        /// </summary>
+        private static void EnsureModeSections(JObject modes)
+        {
+            if (modes["typing"] is not JObject typing)
+            {
+                typing = new JObject();
+                modes["typing"] = typing;
+            }
+            if (typing["activeRulesetId"] is not JValue { Type: JTokenType.String } typingId
+                || string.IsNullOrWhiteSpace(typingId.Value<string>()))
+            {
+                typing["activeRulesetId"] = VsrgSettings.DefaultTypingActiveRulesetId;
+            }
+
+            if (modes["vsrg"] is not JObject vsrg)
+            {
+                vsrg = new JObject();
+                modes["vsrg"] = vsrg;
+            }
+
+            if (vsrg["defaults"] is not JObject defaults)
+            {
+                defaults = new JObject();
+                vsrg["defaults"] = defaults;
+            }
+            if (!defaults.ContainsKey("scrollSpeedPxPerSec"))
+                defaults["scrollSpeedPxPerSec"] = VsrgSettings.DefaultScrollSpeedPxPerSec;
+            if (!defaults.ContainsKey("upscroll"))
+                defaults["upscroll"] = VsrgSettings.DefaultUpscroll;
+            if (!defaults.ContainsKey("scratchSide"))
+                defaults["scratchSide"] = VsrgSettings.DefaultScratchSide.ToString();
+            if (!defaults.ContainsKey("receptorPosition"))
+                defaults["receptorPosition"] = VsrgSettings.DefaultReceptorPosition;
+            if (!defaults.ContainsKey("activeSkin"))
+                defaults["activeSkin"] = VsrgSettings.DefaultActiveSkin;
+            if (!defaults.ContainsKey("activeRulesetId"))
+                defaults["activeRulesetId"] = VsrgSettings.DefaultActiveRulesetId;
+
+            if (vsrg["profiles"] is not JObject)
+                vsrg["profiles"] = new JObject();
+        }
+
+        /// <summary>
+        /// The approach time older builds used for an approach rate of <paramref name="rate"/> (1 to 10: 1680 ms at 1,
+        /// 1200 ms at 5, 450 ms at 10), so a player's saved approach keeps its speed.
+        /// </summary>
+        public static int ApproachTimeFromLegacyRate(double rate)
+        {
+            double ms = rate < 5.0 ? 1200.0 + 600.0 * (5.0 - rate) / 5.0 : 1200.0 - 750.0 * (rate - 5.0) / 5.0;
+            return (int)Math.Round(ms, MidpointRounding.AwayFromZero);
+        }
+
+        /// <summary><paramref name="seconds"/> as whole milliseconds, rounded to the nearest.</summary>
+        public static int MillisecondsFromSeconds(double seconds) => (int)Math.Round(seconds * 1000.0, MidpointRounding.AwayFromZero);
+    }
+}

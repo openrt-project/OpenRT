@@ -1,0 +1,62 @@
+# Build Results
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Bb]in/
+[Oo]bj/
+
+# Visual Studio / Rider / VS Code
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Optional local default audio assets (not tracked in git)
+raw_web_assets/
+web_assets/
+/Beatmaps/
+Cache/
+Skins/
+*.rtm
+*.rtr
+*.ortm
+*.ortr
+*.orts
+*.ortb
+
+# Per-machine chart folders, database, replays, and settings in a source checkout's data folder (the repository root)
+/library.json
+/openrt.db*
+/Replays/
+/settings.json
+/settings.json.*
+
+# Screenshots taken in the game (F12)
+/Screenshots/
+
+# UI skin experiments stay local; only the shipped default skin is tracked
+OpenRT/Resources/UiSkins/*
+!OpenRT/Resources/UiSkins/default.json
+
+# OS files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+
+# Release builds (dotnet publish -p:PublishProfile=win-x64-portable)
+/dist/
+
+# Game logs in a source checkout's data folder
+/Logs/
+
+# Development tools installed by npm (commit message checks)
+/node_modules/
+
+# Approved visual snapshot baselines; the shots hold art from the local chart library (docs/testing.md)
+/.local/

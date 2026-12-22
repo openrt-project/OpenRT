@@ -1,0 +1,1912 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Numerics;
+using OpenRT.Beatmaps;
+using OpenRT.Configuration;
+using OpenRT.Framework.Graphics;
+using OpenRT.Gameplay.Drawables;
+using OpenRT.Graphics;
+using OpenRT.Graphics.Fonts;
+using OpenRT.Rating;
+using OpenRT.Skinning;
+using OpenRT.UI.Kit;
+using OpenRT.UI.Screens;
+
+namespace OpenRT.UI.Preview
+{
+    /// <summary>What the song select shows: the library, the import in progress, nothing yet, or a failed import.</summary>
+    public enum LibraryState
+    {
+        Loaded,
+        Loading,
+        Empty,
+        Error
+    }
+
+    /// <summary>
+    /// Mock screens drawn with the UI kit. Each screen is a set of named sections; the skin's layout
+    /// decides which appear, where, and in what order. Charts come from <see cref="PreviewData"/>.
+    /// </summary>
+    public static class PreviewScreens
+    {
+        /// <summary>A named block of a screen: its height at a given width (0 hides it) and how to draw it.</summary>
+        private record Section(Func<float, float> NaturalHeight, Action<RectangleF> Draw);
+
+        private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
+
+        // The rank of the selected row's text among the rows' lines that are left to the workers: before every other row.
+        private const int RowRankSelected = 1000;
+
+        // The rank of the details panel's lines (title, chips, pills, figures): before the selected row's, since they are the largest.
+        private const int DetailsRank = 2000;
+
+        private static string Thousands(long value) => value.ToString("#,0", Invariant);
+
+        private static string Clock(int seconds) => $"{seconds / 60}:{seconds % 60:00}";
+
+        private static string Initial(string title) => title.Length > 0 ? title[..1].ToUpperInvariant() : "?";
+
+        /// <summary>
+        /// Formats up to <paramref name="maxCount"/> highest positive skillsets for a VSRG chart
+        /// (for example <c>"Stream 16.4 · Jumpstream 15.1 · Stamina 14.2"</c>), including <c>Scratch</c> only
+        /// for scratch-enabled keymodes.
+        /// </summary>
+        public static string FormatTopSkillsetsStrip(KeymodeKey keymode, SkillsetRatings skillsets, int maxCount = 3)
+        {
+            if (keymode.Mode != GameMode.Vsrg || maxCount <= 0 || !skillsets.HasAnyPositive)
+                return "";
+
+            int candidateCount = keymode.HasScratch ? SkillsetRatings.Count : SkillsetRatings.Count - 1;
+            Span<(SkillsetId Id, double Value)> ranked = stackalloc (SkillsetId, double)[SkillsetRatings.Count];
+            int count = 0;
+            for (int i = 0; i < candidateCount; i++)
+            {
+                var id = (SkillsetId)i;
+                double val = skillsets[id];
+                if (!double.IsFinite(val) || val <= 0.0) continue;
+                ranked[count++] = (id, val);
+            }
+
+            if (count == 0)
+                return "";
+
+            // Small fixed array (<= 8): insertion sort descending by value, breaking ties by enum order.
+            for (int i = 1; i < count; i++)
+            {
+                var current = ranked[i];
+                int j = i - 1;
+                while (j >= 0 && (ranked[j].Value < current.Value
+                    || (ranked[j].Value == current.Value && ranked[j].Id > current.Id)))
+                {
+                    ranked[j + 1] = ranked[j];
+                    j--;
+                }
+                ranked[j + 1] = current;
+            }
+
+            int take = Math.Min(maxCount, count);
+            var parts = new string[take];
+            for (int i = 0; i < take; i++)
+            {
+                parts[i] = $"{SkillsetRatings.DisplayName(ranked[i].Id)} {ranked[i].Value.ToString("0.0", Invariant)}";
+            }
+            return string.Join(" · ", parts);
+        }
+
+        private static void DrawHeroSkillsetStrip(
+            UiPainter p, KeymodeKey keymode, SkillsetRatings skillsets, float x, float y, float maxWidth, Colour4 colour)
+        {
+            for (int count = 3; count >= 1; count--)
+            {
+                string strip = FormatTopSkillsetsStrip(keymode, skillsets, count);
+                if (strip.Length == 0) return;
+                if (p.Measure(strip, 15f, FontFace.Text, FontWeight.Medium) > maxWidth)
+                    continue;
+                if (p.GlyphOf(strip, 15f, FontFace.Text, FontWeight.Medium) is { } glyph)
+                    p.DrawGlyph(glyph, x, y, UiPainter.TextAnchor.Top, colour);
+                return;
+            }
+        }
+
+        /// <summary>Lays out the four regions of <paramref name="layout"/> on the screen and draws each section.</summary>
+        private static void DrawRegions(UiPainter p, ScreenLayout layout, IReadOnlyDictionary<string, Section> sections, float width, float height, bool fullBleedTop = false, float inset = 0f)
+        {
+            var skin = p.Skin;
+            float margin = skin.Shape.Margin;
+            float gap = skin.Shape.Gap;
+            // The first `inset` units of the canvas belong to the menu rail.
+            var content = new RectangleF(inset + margin, margin, width - inset - margin * 2, height - margin * 2);
+
+            float Natural(string id, float w) => sections.TryGetValue(id, out var s) ? s.NaturalHeight(w) : 24f;
+
+            void DrawStack(RectangleF area, IReadOnlyList<SectionSlot> slots)
+            {
+                foreach (var (slot, rect) in ScreenLayout.Stack(area, slots, gap, Natural))
+                {
+                    if (sections.TryGetValue(slot.Id, out var section))
+                        section.Draw(rect);
+                    else
+                        p.Text($"unknown section '{slot.Id}'", rect.X, rect.Y, 14f, skin.Colours.Danger, FontFace.Mono);
+                }
+            }
+
+            var top = layout.Region("top");
+            var bottom = layout.Region("bottom");
+            float topWidth = fullBleedTop ? width - inset : content.Width;
+            float topHeight = ScreenLayout.StackHeight(top, topWidth, gap, Natural);
+            float bottomHeight = ScreenLayout.StackHeight(bottom, content.Width, gap, Natural);
+
+            if (fullBleedTop)
+                DrawStack(new RectangleF(inset, 0f, width - inset, topHeight), top);
+            else
+                DrawStack(new RectangleF(content.X, content.Y, content.Width, topHeight), top);
+            DrawStack(new RectangleF(content.X, content.Bottom - bottomHeight, content.Width, bottomHeight), bottom);
+
+            float middleTop = (fullBleedTop ? 0f : content.Y) + topHeight + (topHeight > 0 ? gap * 1.5f : 0f);
+            float middleBottom = content.Bottom - bottomHeight - (bottomHeight > 0 ? gap * 1.5f : 0f);
+            var middle = new RectangleF(content.X, middleTop, content.Width, Math.Max(0f, middleBottom - middleTop));
+
+            var left = layout.Region("left");
+            var right = layout.Region("right");
+            if (left.Count == 0 || right.Count == 0)
+            {
+                DrawStack(middle, left.Count > 0 ? left : right);
+                return;
+            }
+
+            float leftWidth = (middle.Width - gap * 2) * Math.Clamp(layout.Split, 0.1f, 0.9f);
+            DrawStack(new RectangleF(middle.X, middle.Y, leftWidth, middle.Height), left);
+            DrawStack(new RectangleF(middle.X + leftWidth + gap * 2, middle.Y, middle.Width - leftWidth - gap * 2, middle.Height), right);
+        }
+
+        /// <summary>
+        /// The chart's art cropped into <paramref name="r"/>, with the song tint standing in while it loads or when the song has none.
+        /// A <paramref name="letterSize"/> above zero (the letter list style) shows the title's initial on the art colour for a song
+        /// without art instead of the tint.
+        /// </summary>
+        private static void Art(UiPainter p, RectangleF r, PreviewChart chart, float radius, float letterSize = 0f)
+        {
+            var state = p.SongArt(r, chart.BackgroundPath, chart.ArtPending, ArtPlaceholder.SeedOf(chart.Title, chart.Artist), radius, tintWhenMissing: letterSize <= 0f);
+            if (state != ArtState.Missing || letterSize <= 0f) return;
+            p.Fill(r, chart.ArtColour, radius);
+            p.TextMiddle(Initial(chart.Title), r.X + r.Width / 2f, r.Y + r.Height / 2f, letterSize, new Colour4(1f, 1f, 1f, 0.92f), FontFace.Display, FontWeight.Bold, TextAlign.Centre);
+        }
+
+        /// <summary>
+        /// Draws a compact two-option segmented control (<paramref name="playedLabel"/> | <c>J4</c>) right-aligned at
+        /// <paramref name="rightEdge"/> on opaque fills so both labels maintain WCAG AA contrast even over a backdrop.
+        /// </summary>
+        private static (RectangleF Group, RectangleF Played, RectangleF J4) DrawModeToggle(
+            UiPainter p, float rightEdge, float centreY, string playedLabel, bool j4Selected)
+        {
+            var skin = p.Skin;
+            var c = skin.Colours;
+            const float fontSize = 14f;
+            const float padX = 12f;
+            const float segHeight = 28f;
+            const float segGap = 2f;
+
+            float playedWidth = p.Measure(playedLabel, fontSize, FontFace.Text, FontWeight.SemiBold) + padX * 2f;
+            float j4Width = Math.Max(44f, p.Measure(PlayResult.J4ModeAction, fontSize, FontFace.Text, FontWeight.SemiBold) + padX * 2f);
+            float groupWidth = playedWidth + segGap + j4Width + 4f;
+            float groupHeight = segHeight + 4f;
+            var group = new RectangleF(rightEdge - groupWidth, centreY - groupHeight / 2f, groupWidth, groupHeight);
+
+            float outerRadius = skin.Shape.Style == SurfaceStyle.Hairline ? Math.Min(4f, skin.Shape.Radius) : 9f;
+            float innerRadius = skin.Shape.Style == SurfaceStyle.Hairline ? Math.Min(3f, Math.Max(0f, outerRadius - 1f)) : 7f;
+            p.Fill(group, UiPainter.Over(c.Edge, c.Raised), outerRadius);
+            p.Fill(UiPainter.Inset(group, 1f), c.Raised, Math.Max(0f, outerRadius - 1f));
+
+            var playedRect = new RectangleF(group.X + 2f, group.Y + 2f, playedWidth, segHeight);
+            var j4Rect = new RectangleF(playedRect.Right + segGap, group.Y + 2f, j4Width, segHeight);
+            p.Fill(playedRect, !j4Selected ? c.Accent : c.Raised, innerRadius);
+            p.Fill(j4Rect, j4Selected ? c.Accent : c.Raised, innerRadius);
+            p.TextMiddle(playedLabel, playedRect.X + playedWidth / 2f, centreY, fontSize, !j4Selected ? c.OnAccent : c.Muted, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+            p.TextMiddle(PlayResult.J4ModeAction, j4Rect.X + j4Width / 2f, centreY, fontSize, j4Selected ? c.OnAccent : c.Muted, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+            return (group, playedRect, j4Rect);
+        }
+
+        // ================================================================== song select
+
+        // The player of screens that draw no player of their own (the gallery and the captures); it caches the text it fits.
+        private static readonly MusicPlayerBar SharedPlayerBar = new();
+
+        /// <summary>
+        /// The song select screen of <paramref name="view"/>; returns its clickable parts (canvas units).
+        /// <paramref name="playerBar"/> draws the view's music player; a screen that draws every frame passes its own so the text it
+        /// fits stays cached.
+        /// </summary>
+        public static IReadOnlyList<SongSelectHit> SongSelect(VeldridRenderer renderer, Func<PreviewChart, UiSkin> skinFor, SongSelectView view, UiImageCache? images, float width, float height, MusicPlayerBar? playerBar = null)
+        {
+            var state = view.State;
+            var chart = view.Selected ?? view.Theme;
+            var skin = skinFor(view.Theme);
+            var p = new UiPainter(renderer, skin, images);
+            var c = skin.Colours;
+            float pad = Math.Max(20f, skin.Shape.Gap * 1.4f);
+            bool hasLibrary = state is LibraryState.Loaded or LibraryState.Error;
+            var hits = new List<SongSelectHit>();
+            RectangleF? rulesetPillRect = null;
+
+            p.Fill(new RectangleF(0, 0, width, height), c.Background);
+            if (hasLibrary) p.Backdrop(chart.BackgroundPath, width, height);
+
+            var sections = new Dictionary<string, Section>
+            {
+                ["topbar"] = new(_ => view.ShowPersistentHeader ? PersistentHeaderHeight : 48f, r =>
+                {
+                    if (view.ShowPersistentHeader)
+                    {
+                        DrawPersistentHeader(p, r, view, hits, playerBar ?? SharedPlayerBar, out rulesetPillRect);
+                        return;
+                    }
+                    float cy = r.Y + r.Height / 2f;
+                    p.Fill(new RectangleF(r.X, cy - 9f, 18f, 18f), p.AccentOnBackdrop, Math.Min(skin.Shape.Radius, 5f));
+                    p.TextMiddle("OpenRT", r.X + 30f, cy, 26f, p.OnBackdrop, skin.Type.TitleFace, FontWeight.Bold);
+
+                    float x = r.X + 230f;
+                    // A single tab is no choice, so the strip appears once a second mode or screen exists.
+                    var tabs = view.Tabs.Count > 1 ? view.Tabs : Array.Empty<string>();
+                    int activeTab = tabs.Count > 0 ? Math.Clamp(view.ActiveTabIndex, 0, tabs.Count - 1) : 0;
+                    for (int i = 0; i < tabs.Count; i++)
+                    {
+                        bool active = i == activeTab;
+                        float w = p.Measure(tabs[i], 17f, FontFace.Text, FontWeight.SemiBold);
+                        var tabColour = active ? p.OnBackdrop : p.OnBackdropMuted;
+                        if (active && skin.AccentFill)
+                        {
+                            p.Panel(new RectangleF(x - 16f, cy - 19f, w + 32f, 38f), raised: true, highlighted: true);
+                            tabColour = c.OnAccent;
+                        }
+                        else if (active && skin.Shape.Style == SurfaceStyle.Hairline)
+                        {
+                            p.Fill(new RectangleF(x, r.Bottom - 2f, w, 2f), p.AccentOnBackdrop);
+                        }
+                        else if (active)
+                        {
+                            p.Fill(new RectangleF(x - 14f, cy - 18f, w + 28f, 36f), p.AccentWashOnBackdrop(0.22f), 18f);
+                        }
+                        p.TextMiddle(tabs[i], x, cy, 17f, tabColour, FontFace.Text, FontWeight.SemiBold);
+                        hits.Add(new SongSelectHit(SongSelectHit.TabAction, i, new RectangleF(x - 16f, cy - 19f, w + 32f, 38f)));
+                        x += w + 44f;
+                    }
+
+                    // The music player takes the gap between the last tab (or the mark) and the mods.
+                    float playerLeft = tabs.Count > 0 ? x - 44f : r.X + 190f;
+                    void DrawPlayer(float modsLeft)
+                    {
+                        if (view.Player == null) return;
+                        var area = MusicPlayerBar.PlaceIn(r, playerLeft, modsLeft);
+                        foreach (var hit in (playerBar ?? SharedPlayerBar).Draw(p, area, view.Player, view.PlayerPointer))
+                            hits.Add(SongSelectHit.OfPlayer(hit));
+                    }
+
+                    float right = r.Right;
+                    float buttonWidth = p.Measure("Settings", 15f, FontFace.Text, FontWeight.Medium) + 36f;
+                    var settings = new RectangleF(right - buttonWidth, cy - 19f, buttonWidth, 38f);
+                    p.Button(settings, "Settings");
+                    hits.Add(new SongSelectHit(SongSelectHit.SettingsAction, -1, settings));
+                    right -= buttonWidth + 16f;
+                    float controlsLeft;
+                    if (view.Mods.Count == 0)
+                    {
+                        float modsWidth = p.Measure("Mods", 15f, FontFace.Text, FontWeight.Medium) + 36f;
+                        var mods = new RectangleF(right - modsWidth, cy - 19f, modsWidth, 38f);
+                        p.Button(mods, "Mods");
+                        hits.Add(new SongSelectHit(SongSelectHit.ModsAction, -1, mods));
+                        controlsLeft = mods.X;
+                    }
+                    else
+                    {
+                        float modsRight = right;
+                        foreach (var mod in view.Mods.Reverse())
+                        {
+                            float w = p.Measure(mod, 15f, FontFace.Text, FontWeight.SemiBold) + 30f;
+                            p.Chip(mod, right - w, cy - 16f, 32f, c.OnAccent, c.Accent);
+                            right -= w + 10f;
+                        }
+                        p.TextMiddle(skin.Label("Mods"), right - 6f, cy, 14f, p.OnBackdropMuted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
+                        hits.Add(new SongSelectHit(SongSelectHit.ModsAction, -1, new RectangleF(right - 60f, cy - 19f, modsRight - right + 60f, 38f)));
+                        controlsLeft = right - 60f;
+                    }
+                    if (!string.IsNullOrWhiteSpace(view.ActiveRulesetLabel))
+                    {
+                        float rulesetWidth = Math.Clamp(p.Measure(view.ActiveRulesetLabel, 16f, FontFace.Text, FontWeight.Medium) + 72f, 160f, 260f);
+                        var pill = new RectangleF(controlsLeft - 14f - rulesetWidth, cy - 19f, rulesetWidth, 38f);
+                        KitControls.DrawDropdown(p, pill, view.ActiveRulesetLabel, view.RulesetMenuOpen);
+                        hits.Add(new SongSelectHit(SongSelectHit.RulesetAction, -1, pill));
+                        rulesetPillRect = pill;
+                        controlsLeft = pill.X;
+                    }
+                    DrawPlayer(controlsLeft);
+                }),
+
+                ["hero"] = new(_ => 236f, r =>
+                {
+                    // The selection changes faster than its lines can be cut and drawn inside a frame; what does not fit the
+                    // frame's synchronous budget arrives a frame or two later, and a line waits for the ones it is placed after.
+                    using var scope = p.WithTextPriority(TextPriority.Budgeted, DetailsRank);
+                    p.Panel(r);
+                    var inner = UiPainter.Inset(r, pad);
+                    float artSize = inner.Height;
+                    var artRect = new RectangleF(inner.X, inner.Y, artSize * 16f / 9f, artSize);
+                    if (!hasLibrary)
+                    {
+                        p.Skeleton(artRect, skin.Shape.Radius * 0.7f);
+                        float sx = artRect.Right + 32f;
+                        if (state == LibraryState.Loading)
+                        {
+                            p.Skeleton(new RectangleF(sx, inner.Y + 18f, (inner.Right - sx) * 0.7f, 44f));
+                            p.Skeleton(new RectangleF(sx, inner.Y + 80f, (inner.Right - sx) * 0.45f, 22f));
+                            p.Skeleton(new RectangleF(sx, inner.Y + 130f, 180f, 30f));
+                        }
+                        else
+                        {
+                            p.Text("Nothing selected", sx, inner.Y + 30f, 34f, c.Muted, skin.Type.TitleFace, FontWeight.SemiBold);
+                            p.Text("Add charts to start playing.", sx, inner.Y + 84f, 18f, c.Faint);
+                        }
+                        return;
+                    }
+
+                    Art(p, artRect, chart, Math.Max(0f, skin.Shape.Radius - 4f));
+                    float tx = artRect.Right + 32f;
+                    float tw = inner.Right - tx;
+                    float titleSize = Math.Min(skin.Type.TitleSize, 54f);
+                    if (p.FittedGlyph(chart.Title, tw, titleSize, skin.Type.TitleFace, FontWeight.Bold) is { } heroTitle)
+                        p.DrawGlyph(heroTitle, tx, inner.Y + 4f, UiPainter.TextAnchor.Top, c.Text);
+                    if (p.FittedGlyph(chart.Artist, tw, 22f, FontFace.Text, FontWeight.Medium) is { } heroArtist)
+                        p.DrawGlyph(heroArtist, tx, inner.Y + titleSize * 1.22f + 6f, UiPainter.TextAnchor.Top, c.Muted);
+                    float chipY = inner.Bottom - 34f;
+                    if (chart.Keymode.Mode == GameMode.Vsrg && chart.Skillsets is { HasAnyPositive: true } heroSkillsets)
+                    {
+                        float skillY = inner.Y + titleSize * 1.22f + 36f;
+                        if (skillY + 20f <= chipY - 4f && tw > 0f)
+                            DrawHeroSkillsetStrip(p, chart.Keymode, heroSkillsets, tx, skillY, tw, c.Muted);
+                    }
+                    float cx = tx;
+                    var chipBg = UiPainter.Over(c.Text.MultiplyAlpha(0.08f), skin.Shape.Style == SurfaceStyle.Hairline ? c.Background : c.Surface);
+                    if (chart.Keymode.Mode == GameMode.Vsrg)
+                    {
+                        if (p.TryChip(chart.Keymode.Label, cx, chipY, 32f, c.OnAccent, c.Accent, FontWeight.Bold) is not { } kmWidth) return;
+                        cx += kmWidth + 10f;
+                    }
+                    if (p.TryChip($"mapped by {chart.Mapper}", cx, chipY, 32f, c.Text, chipBg, FontWeight.Medium) is not { } mapperWidth) return;
+                    cx += mapperWidth + 10f;
+                    if (p.TryChip(chart.DifficultiesInSet == 1 ? "1 difficulty" : $"{chart.DifficultiesInSet} difficulties", cx, chipY, 32f, c.Muted, chipBg, FontWeight.Medium) is not { } countWidth) return;
+                    cx += countWidth + 10f;
+                    if (!string.IsNullOrEmpty(chart.Language)) p.TryChip(chart.Language, cx, chipY, 32f, c.Muted, chipBg, FontWeight.Medium);
+                }),
+
+                ["difficulties"] = new(_ => hasLibrary ? 52f : 0f, r =>
+                {
+                    using var scope = p.WithTextPriority(TextPriority.Budgeted, DetailsRank);
+                    float x = r.X;
+                    for (int position = 0; position < view.SetCharts.Count; position++)
+                    {
+                        var diff = view.SetCharts[position];
+                        bool active = diff == chart;
+                        var nameGlyph = p.FittedGlyph(diff.Difficulty, 260f, 17f, FontFace.Text, FontWeight.SemiBold);
+                        var starsGlyph = p.GlyphOf(diff.Rating.ChipText, 15f, skin.Type.NumberFace, FontWeight.Medium, tabular: true);
+                        // Each pill is placed after the one before and sized by its lines, so the pills wait for each other in order.
+                        if (nameGlyph == null || starsGlyph == null) break;
+                        float w = 40f + nameGlyph.Width + 12f + starsGlyph.Width + 22f;
+                        if (x + w > r.Right) break;
+                        var pill = new RectangleF(x, r.Y, w, r.Height - p.PanelDepth(true));
+                        p.Panel(pill, raised: active, highlighted: active);
+                        float cy = pill.Y + pill.Height / 2f;
+                        p.Circle(pill.X + 22f, cy, 6f, RatingTint(skin, diff.Rating));
+                        float tx = pill.X + 40f;
+                        tx += p.DrawGlyph(nameGlyph, tx, cy, UiPainter.TextAnchor.CapitalsMiddle, active ? p.PanelText(true) : c.Muted) + 12f;
+                        p.DrawGlyph(starsGlyph, tx, cy, UiPainter.TextAnchor.CapitalsMiddle, p.PanelMuted(active));
+                        hits.Add(new SongSelectHit(SongSelectHit.PillAction, position, pill));
+                        x += w + 12f;
+                    }
+                }),
+
+                ["stats"] = new(_ => 104f, r =>
+                {
+                    using var scope = p.WithTextPriority(TextPriority.Budgeted, DetailsRank);
+                    var tiles = new (string Label, string Value)[]
+                    {
+                        ("Length", Clock(chart.LengthSeconds)),
+                        ("BPM", chart.Bpm.ToString("0", Invariant)),
+                        ("Notes", Thousands(chart.Notes)),
+                        ("OD", chart.Od.ToString("0.0", Invariant)),
+                        (chart.Rating.TileLabel, chart.Rating.TileValue)
+                    };
+                    float g = skin.Shape.Gap;
+                    float w = (r.Width - g * (tiles.Length - 1)) / tiles.Length;
+                    float h = r.Height - p.PanelDepth();
+                    for (int i = 0; i < tiles.Length; i++)
+                    {
+                        var tile = new RectangleF(r.X + i * (w + g), r.Y, w, h);
+                        p.Panel(tile);
+                        if (!hasLibrary)
+                        {
+                            p.Skeleton(new RectangleF(tile.X + 20f, tile.Y + 22f, w * 0.4f, 12f));
+                            p.Skeleton(new RectangleF(tile.X + 20f, tile.Y + 48f, w * 0.6f, 28f));
+                            continue;
+                        }
+                        p.Label(tiles[i].Label, tile.X + 20f, tile.Y + 18f);
+                        // Text in place of a number ("Unrated", "…") is set smaller, so "Unrated" stays inside its tile.
+                        bool isRating = i == tiles.Length - 1;
+                        float valueSize = isRating && chart.Rating.State != ShownState.Rated ? 22f : 32f;
+                        p.Number(tiles[i].Value, tile.X + 20f, tile.Y + 42f + (32f - valueSize) / 2f, valueSize, isRating ? RatingTint(skin, chart.Rating) : c.Text);
+                    }
+                }),
+
+                ["scores"] = new(_ => 260f, r => DrawScoresSection(p, view, hasLibrary, pad, r, hits)),
+
+                ["search"] = new(_ => 56f, r =>
+                {
+                    var box = new RectangleF(r.X, r.Y, r.Width, r.Height - p.PanelDepth(true));
+                    p.Panel(box, raised: true);
+                    float cy = box.Y + box.Height / 2f;
+                    p.SearchIcon(box.X + 26f, cy, 22f, c.Muted);
+                    float sortWidth = p.TextMiddle(skin.Label("Sort") + "  " + view.SortLabel, box.Right - 20f, cy, 15f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
+                    if (view.SearchText.Length == 0)
+                    {
+                        p.Fill(new RectangleF(box.X + 52f, cy - 11f, 2f, 22f), c.Accent);
+                        p.TextMiddle(view.SearchPlaceholder, box.X + 60f, cy, 17f, c.Faint);
+                    }
+                    else
+                    {
+                        // The end of a long search stays in view, with the caret after it.
+                        string shown = p.FitStart(view.SearchText, box.Width - 100f - sortWidth, 17f);
+                        float textWidth = p.TextMiddle(shown, box.X + 56f, cy, 17f, c.Text);
+                        p.Fill(new RectangleF(box.X + 58f + textWidth, cy - 11f, 2f, 22f), c.Accent);
+                    }
+                    hits.Add(new SongSelectHit(SongSelectHit.SearchAction, -1, box));
+                }),
+
+                ["status"] = new(_ => view.Status == null ? 0f : state switch { LibraryState.Loading => 72f, LibraryState.Error => 76f, _ => 0f }, r =>
+                {
+                    if (view.Status is not var (title, detail, progress)) return;
+                    p.Panel(r);
+                    var inner = UiPainter.Inset(r, pad, 0f);
+                    if (state == LibraryState.Loading)
+                    {
+                        p.Text(title, inner.X, r.Y + 16f, 17f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                        p.Text(detail, inner.Right, r.Y + 16f, 16f, c.Muted, skin.Type.NumberFace, FontWeight.Medium, TextAlign.Right, true);
+                        p.Bar(new RectangleF(inner.X, r.Y + 48f, inner.Width, 6f), progress, c.Accent);
+                        return;
+                    }
+                    p.Fill(new RectangleF(r.X, r.Y, 4f, r.Height), c.Danger, Math.Min(2f, skin.Shape.Radius));
+                    p.Text(title, inner.X, r.Y + 15f, 17f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                    p.Text(detail, inner.X, r.Y + 42f, 15f, c.Muted);
+                    p.Button(new RectangleF(inner.Right - 110f, r.Y + (r.Height - 40f) / 2f, 110f, 40f), "Details");
+                }),
+
+                ["list"] = new(_ => 400f, r =>
+                {
+                    float rowHeight = RowHeight(skin, false);
+                    float rowGap = Math.Max(8f, skin.Shape.Gap * 0.5f) + p.PanelDepth();
+                    if (state == LibraryState.Empty)
+                    {
+                        float cx = r.X + r.Width / 2f;
+                        float top = r.Y + r.Height * 0.22f;
+                        var icon = new RectangleF(cx - 48f, top, 96f, 96f);
+                        p.Panel(icon, raised: true);
+                        p.TextMiddle("+", cx, icon.Y + 46f, 52f, c.AccentOn(c.Raised, UiContrastCheck.NormalText),FontFace.Text, FontWeight.Medium, TextAlign.Centre);
+                        string emptyHeading = !string.IsNullOrWhiteSpace(view.EmptyHeading) ? view.EmptyHeading : "Your library is empty";
+                        p.Text(emptyHeading, cx, icon.Bottom + 36f, 30f, p.OnBackdrop, skin.Type.TitleFace, FontWeight.SemiBold, TextAlign.Centre);
+                        string emptyMsg = p.Fit(view.EmptyMessage, Math.Max(200f, r.Width - 48f), 17f, FontFace.Text, FontWeight.Regular);
+                        p.Text(emptyMsg, cx, icon.Bottom + 84f, 17f, p.OnBackdropMuted, FontFace.Text, FontWeight.Regular, TextAlign.Centre);
+                        // The buttons are centred as a group, 196 px wide and 20 px apart.
+                        float left = cx - (view.EmptyActions.Count * 196f + (view.EmptyActions.Count - 1) * 20f) / 2f;
+                        for (int a = 0; a < view.EmptyActions.Count; a++)
+                        {
+                            var button = new RectangleF(left + a * 216f, icon.Bottom + 140f, 196f, 48f);
+                            p.Button(button, view.EmptyActions[a], primary: a == 0);
+                            hits.Add(new SongSelectHit(view.EmptyActions[a], -1, button));
+                        }
+                        return;
+                    }
+
+                    hits.Add(new SongSelectHit(SongSelectHit.ListAction, -1, r));
+                    if (view.Rows.Count == 0 && view.ListMessage != null && state == LibraryState.Loaded)
+                    {
+                        p.Text(view.ListMessage, r.X + r.Width / 2f, r.Y + r.Height * 0.3f, 19f, p.OnBackdropMuted, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
+                        return;
+                    }
+                    renderer.PushScissor(new RectangleF(r.X - 20f, r.Y - 4f, r.Width + 40f, r.Height + 8f));
+                    float y = r.Y - view.RowOffset;
+                    for (int i = 0; y < r.Bottom; i++)
+                    {
+                        var row = new RectangleF(r.X, y, r.Width, rowHeight);
+                        float cy = row.Y + row.Height / 2f;
+                        if (state == LibraryState.Loading)
+                        {
+                            p.Panel(row);
+                            p.Skeleton(new RectangleF(row.X + 16f, row.Y + 16f, 92f, rowHeight - 32f), skin.Shape.Radius * 0.6f);
+                            p.Skeleton(new RectangleF(row.X + 126f, cy - 16f, row.Width * 0.38f, 14f));
+                            p.Skeleton(new RectangleF(row.X + 126f, cy + 6f, row.Width * 0.24f, 12f));
+                            y += rowHeight + rowGap;
+                            continue;
+                        }
+                        if (i >= view.Rows.Count) break;
+                        int rowIndex = view.FirstRow + i;
+                        bool active = rowIndex == view.SelectedRow;
+                        float height = RowHeight(skin, active);
+                        float indent = active ? 0f : skin.RowArt.Indent;
+                        var rowRect = new RectangleF(r.X + indent, y, r.Width - indent, height);
+                        // A fast scroll or a new search brings in rows faster than their text can be cut and drawn into textures
+                        // inside a frame; a row may show its text a frame or two late, upper rows first, while the selected row
+                        // stays within the frame's synchronous budget.
+                        using (p.WithTextPriority(active ? TextPriority.Budgeted : TextPriority.Deferred, active ? RowRankSelected : -i))
+                            DrawListRow(p, rowRect, view.Rows[i], active);
+                        // Only the visible part is clickable: a row scrolled half out lies under the search box or the hints.
+                        var clickable = rowRect.Intersect(r);
+                        if (clickable.Height > 0f) hits.Add(new SongSelectHit(SongSelectHit.RowAction, rowIndex, clickable));
+                        y += height + rowGap;
+                    }
+                    renderer.PopScissor();
+                }),
+
+                ["hints"] = new(_ => 30f, r =>
+                {
+                    float cy = r.Y + r.Height / 2f;
+                    float x = r.X;
+                    foreach (var (key, label) in view.Hints)
+                    {
+                        x += p.KeyHint(x, cy, key, label, p.OnBackdropMuted) + 28f;
+                    }
+                    // The count changes with every selection; it is the only line here that does.
+                    using (p.WithTextPriority(TextPriority.Budgeted, DetailsRank))
+                        p.TextMiddle(view.CountText, r.Right, cy, 15f, p.OnBackdropMuted, FontFace.Text, FontWeight.Regular, TextAlign.Right);
+                }),
+            };
+
+            float railRoom = view.ShowPersistentHeader ? MenuRail.Width : 0f;
+            DrawRegions(p, skin.Layout("songSelect"), sections, width, height, fullBleedTop: view.ShowPersistentHeader, inset: railRoom);
+            // The rail goes over the header, whose shadow would otherwise fall across it.
+            if (view.ShowPersistentHeader)
+            {
+                MenuRail.Draw(p, height, view.RailStyle, view.RailActive);
+                for (int i = 0; i < MenuRail.Entries.Count; i++)
+                    hits.Add(new SongSelectHit(SongSelectHit.RailAction, i, MenuRail.EntryRect(i, view.RailStyle, height)));
+            }
+            if (view.ScoringPopover is { IsOpen: true } popover && rulesetPillRect is { } popAnchor)
+            {
+                DrawScoringPopover(p, renderer, popAnchor, popover, width, height, hits);
+            }
+            else if (view.RulesetMenuOpen && rulesetPillRect is { } anchor && view.RulesetChoices is { Count: > 0 } choices)
+            {
+                int selectedChoice = -1;
+                for (int i = 0; i < choices.Count; i++)
+                {
+                    if (string.Equals(choices[i], view.ActiveRulesetLabel, StringComparison.OrdinalIgnoreCase))
+                    {
+                        selectedChoice = i;
+                        break;
+                    }
+                }
+                var geometry = KitControls.DropdownListGeometry(p, anchor, choices.Count, view.RulesetMenuHighlight, 0, anchor.Bottom + 4f, height - skin.Shape.Margin);
+                KitControls.DrawDropdownList(p, geometry, choices, selectedChoice, view.RulesetMenuHighlight);
+                for (int slot = 0; slot < geometry.Visible; slot++)
+                    hits.Add(new SongSelectHit(SongSelectHit.RulesetChoiceAction, geometry.First + slot, KitControls.DropdownOptionRect(geometry.List, slot)));
+            }
+            if (view.ModeMenuOpen) DrawModeMenu(p, view, height, hits);
+            if (view.ShowPersistentHeader && view.RailStyle == MenuRailStyle.IconsOnly)
+                MenuRail.DrawTooltip(p, view.RailTooltip, height);
+            return hits;
+        }
+
+        /// <summary>Height of the persistent Song Select header bar, in canvas units.</summary>
+        public const float PersistentHeaderHeight = 64f;
+
+        /// <summary>Maximum height of the compact Scoring System popover, kept well clear of the footer.</summary>
+        public const float MaxScoringPopoverHeight = 336f;
+
+        /// <summary>Vertical pitch of each score card row in the "Scores" panel, in canvas units.</summary>
+        public const float ScoreRowHeight = 56f;
+
+        private static void DrawPersistentHeader(
+            UiPainter p, RectangleF r, SongSelectView view, List<SongSelectHit> hits, MusicPlayerBar playerBar, out RectangleF? rulesetPillRect)
+        {
+            rulesetPillRect = null;
+            var skin = p.Skin;
+            var c = skin.Colours;
+            float cy = r.Y + r.Height / 2f;
+            float padX = 24f;
+
+            // Elevated opaque header bar with subtle bottom shadow and 1px divider so contrast holds over any backdrop.
+            p.Shadow(new RectangleF(r.X, r.Bottom - 2f, r.Width, 4f), 0f, 10f, 0.14f, 3f);
+            p.Fill(r, c.Surface);
+            p.Fill(new RectangleF(r.X, r.Bottom - 1f, r.Width, 1f), c.Edge);
+
+            float left = r.X + padX;
+            Colour4 pillBg = UiPainter.Over(c.Text.MultiplyAlpha(0.06f), c.Surface);
+
+            // Right group (right-to-left): User Pill, Mods button, Scoring System pill.
+            float right = r.Right - padX;
+
+            if (view.UserPill is { } user)
+            {
+                string name = p.Fit(user.DisplayName, 148f, 14f, FontFace.Text, FontWeight.SemiBold);
+                string sub = p.Fit(user.ModeAndRatingSubtitle, 168f, 14f, FontFace.Mono, FontWeight.Medium);
+                float textW = Math.Max(p.Measure(name, 14f, FontFace.Text, FontWeight.SemiBold), p.Measure(sub, 14f, FontFace.Mono, FontWeight.Medium));
+                float userW = 5f + 32f + 9f + textW + 14f;
+                var userRect = new RectangleF(right - userW, cy - 21f, userW, 42f);
+                p.Fill(userRect, c.Raised, 21f);
+                p.Outline(userRect, 21f, 1f, c.Edge);
+                p.PlayerAvatar(new RectangleF(userRect.X + 5f, cy - 16f, 32f, 32f), user.DisplayName, user.AvatarPath, user.AvatarWriteTicks, 16f);
+                float ux = userRect.X + 46f;
+                p.Text(name, ux, userRect.Y + 4f, 14f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                p.Text(sub, ux, userRect.Y + 21f, 14f, c.Muted, FontFace.Mono, FontWeight.Medium);
+                hits.Add(new SongSelectHit(SongSelectHit.UserPillAction, -1, userRect));
+                right = userRect.X - 10f;
+            }
+
+            if (view.Mods.Count == 0)
+            {
+                float modsW = p.Measure("Mods", 15f, FontFace.Text, FontWeight.SemiBold) + 28f;
+                var modsRect = new RectangleF(right - modsW, cy - 19f, modsW, 38f);
+                p.Button(modsRect, "Mods");
+                hits.Add(new SongSelectHit(SongSelectHit.ModsAction, -1, modsRect));
+                right = modsRect.X - 10f;
+            }
+            else
+            {
+                string modsText = p.Fit($"Mods · {string.Join(", ", view.Mods)}", 170f, 14f, FontFace.Text, FontWeight.SemiBold);
+                float modsW = p.Measure(modsText, 14f, FontFace.Text, FontWeight.SemiBold) + 26f;
+                var modsRect = new RectangleF(right - modsW, cy - 19f, modsW, 38f);
+                p.Fill(modsRect, c.Accent, Math.Min(skin.Shape.Radius, 9f));
+                p.TextMiddle(modsText, modsRect.X + modsRect.Width / 2f, cy, 14f, c.OnAccent, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+                hits.Add(new SongSelectHit(SongSelectHit.ModsAction, -1, modsRect));
+                right = modsRect.X - 10f;
+            }
+
+            if (view.ScoringPopover is { } pop)
+            {
+                bool hasBadge = !string.IsNullOrEmpty(pop.ActivePillBadge);
+                float badgeW = hasBadge ? p.Measure(pop.ActivePillBadge, 14f, FontFace.Mono, FontWeight.Bold) + 14f : 0f;
+                string label = p.Fit(pop.ActivePillLabel, hasBadge ? 150f : 196f, 14f, FontFace.Text, FontWeight.SemiBold);
+                float labelW = p.Measure(label, 14f, FontFace.Text, FontWeight.SemiBold);
+                float pillW = 12f + (hasBadge ? badgeW + 8f : 0f) + labelW + 28f;
+                var pillRect = new RectangleF(right - pillW, cy - 19f, pillW, 38f);
+                p.Panel(pillRect, raised: true);
+                if (pop.IsOpen) p.Outline(pillRect, skin.Shape.Radius, 2f, c.Accent);
+                float px = pillRect.X + 12f;
+                if (hasBadge)
+                {
+                    var badgeRect = new RectangleF(px, cy - 12f, badgeW, 24f);
+                    p.Fill(badgeRect, c.Accent, 6f);
+                    p.TextMiddle(pop.ActivePillBadge, badgeRect.X + badgeW / 2f, cy, 14f, c.OnAccent, FontFace.Mono, FontWeight.Bold, TextAlign.Centre);
+                    px += badgeW + 8f;
+                }
+                p.TextMiddle(label, px, cy, 14f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                DrawSmallChevron(p, pillRect.Right - 14f, cy, pop.IsOpen, c.Muted);
+                hits.Add(new SongSelectHit(SongSelectHit.RulesetAction, -1, pillRect));
+                rulesetPillRect = pillRect;
+                right = pillRect.X - 14f;
+            }
+            else if (!string.IsNullOrWhiteSpace(view.ActiveRulesetLabel))
+            {
+                float rulesetW = Math.Clamp(p.Measure(view.ActiveRulesetLabel, 15f, FontFace.Text, FontWeight.Medium) + 56f, 150f, 240f);
+                var pillRect = new RectangleF(right - rulesetW, cy - 19f, rulesetW, 38f);
+                KitControls.DrawDropdown(p, pillRect, view.ActiveRulesetLabel, view.RulesetMenuOpen);
+                hits.Add(new SongSelectHit(SongSelectHit.RulesetAction, -1, pillRect));
+                rulesetPillRect = pillRect;
+                right = pillRect.X - 14f;
+            }
+
+            // The tabs take what the right group leaves over once the player has its full width; the player takes the rest.
+            float tabRoom = right - left - (MusicPlayerBar.MaxWidth + MusicPlayerBar.EdgeGap * 2f);
+            float tabsRight = DrawModeTabs(p, view, left, cy, tabRoom, pillBg, hits);
+
+            if (view.Player is { } model && (model.State != MusicPlayerState.NothingToPlay || model.CanPrevious || model.CanNext))
+            {
+                // The cover is the art of the song the details show.
+                if (model.State != MusicPlayerState.NothingToPlay && model.Cover == null && view.Selected is { } song)
+                    model = model with { Cover = new PlayerCover(song.BackgroundPath, song.ArtPending, ArtPlaceholder.SeedOf(song.Title, song.Artist)) };
+                var area = MusicPlayerBar.PlaceIn(r, tabsRight, right + 10f);
+                foreach (var hit in playerBar.Draw(p, area, model, view.PlayerPointer))
+                    hits.Add(SongSelectHit.OfPlayer(hit));
+            }
+        }
+
+        private const float ModeTabHeight = 32f;
+        private const float ModeTabPadding = 3f;
+        private const float ModeTabGap = 2f;
+        private const float ModeTabTextPad = 22f;
+        private const float ModeTabChevron = 14f;
+        private const float ModeMenuWidth = 250f;
+        private const float ModeMenuRowHeight = 36f;
+        private const float ModeMenuPadding = 6f;
+
+        /// <summary>Draws the mode tabs from <paramref name="left"/>; returns where they end, or <paramref name="left"/> without tabs.</summary>
+        private static float DrawModeTabs(
+            UiPainter p, SongSelectView view, float left, float cy, float room, Colour4 pillBg, List<SongSelectHit> hits)
+        {
+            var c = p.Skin.Colours;
+            var tabs = view.Tabs;
+            if (tabs.Count == 0) return left;
+
+            int activeTab = Math.Clamp(view.ActiveTabIndex, 0, tabs.Count - 1);
+            var widths = new float[tabs.Count];
+            for (int i = 0; i < tabs.Count; i++)
+                widths[i] = p.Measure(tabs[i], 15f, FontFace.Text, FontWeight.SemiBold) + ModeTabTextPad;
+            float moreWidth = p.Measure("More", 15f, FontFace.Text, FontWeight.SemiBold) + ModeTabTextPad + ModeTabChevron;
+            // Without the modes behind the labels there is nothing to say which tabs to keep, so all are shown.
+            var split = KeymodeTabOverflow.Split(widths, view.ModeTabs ?? Array.Empty<SongSelectKeymodeTab>(), activeTab,
+                ModeTabGap, ModeTabPadding * 2f, moreWidth, view.ModeTabs == null ? float.MaxValue : room);
+            bool overflow = split.More.Count > 0;
+
+            float total = ModeTabPadding * 2f + Math.Max(0, split.Shown.Count - 1) * ModeTabGap + (overflow ? ModeTabGap + moreWidth : 0f);
+            foreach (int i in split.Shown) total += widths[i];
+            var strip = new RectangleF(left, cy - (ModeTabHeight + ModeTabPadding * 2f) / 2f, total, ModeTabHeight + ModeTabPadding * 2f);
+            p.Fill(strip, pillBg, 10f);
+            p.Outline(strip, 10f, 1f, c.Edge);
+
+            float x = strip.X + ModeTabPadding;
+            foreach (int i in split.Shown)
+            {
+                bool active = i == activeTab;
+                var tabRect = new RectangleF(x, strip.Y + ModeTabPadding, widths[i], ModeTabHeight);
+                if (active) p.Fill(tabRect, c.Accent, 7f);
+                p.TextMiddle(tabs[i], tabRect.X + tabRect.Width / 2f, cy, 15f, active ? c.OnAccent : c.Muted, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+                hits.Add(new SongSelectHit(SongSelectHit.TabAction, i, tabRect));
+                x += widths[i] + ModeTabGap;
+            }
+
+            if (overflow)
+            {
+                var more = new RectangleF(x, strip.Y + ModeTabPadding, moreWidth, ModeTabHeight);
+                if (view.ModeMenuOpen) p.Fill(more, UiPainter.Over(c.Text.MultiplyAlpha(0.10f), pillBg), 7f);
+                // The wash of the open tab takes too much contrast from muted text.
+                var moreColour = view.ModeMenuOpen ? c.Text : c.Muted;
+                p.TextMiddle("More", more.X + ModeTabTextPad / 2f, cy, 15f, moreColour, FontFace.Text, FontWeight.SemiBold);
+                DrawSmallChevron(p, more.Right - ModeTabTextPad / 2f - 4f, cy, view.ModeMenuOpen, moreColour);
+                hits.Add(new SongSelectHit(SongSelectHit.ModeMoreAction, -1, more));
+            }
+            return strip.Right;
+        }
+
+        /// <summary>The list behind the More tab: every mode without a tab of its own, with how many songs it has.</summary>
+        private static void DrawModeMenu(UiPainter p, SongSelectView view, float height, List<SongSelectHit> hits)
+        {
+            var c = p.Skin.Colours;
+            if (view.ModeTabs is not { } modes) return;
+            RectangleF? anchor = null;
+            var shown = new HashSet<int>();
+            foreach (var hit in hits)
+            {
+                if (hit.Action == SongSelectHit.ModeMoreAction) anchor = hit.Rect;
+                else if (hit.Action == SongSelectHit.TabAction) shown.Add(hit.Index);
+            }
+            if (anchor is not { } more) return;
+
+            int count = modes.Count - shown.Count;
+            float top = more.Bottom + 10f;
+            // A very long list packs its rows closer, so it ends above the bottom of the screen.
+            float rowHeight = Math.Min(ModeMenuRowHeight, (height - top - p.Skin.Shape.Margin - ModeMenuPadding * 2f) / Math.Max(1, count));
+            var list = new RectangleF(more.X, top, ModeMenuWidth, count * rowHeight + ModeMenuPadding * 2f);
+            p.Shadow(list, 12f, 18f, 0.24f, 6f);
+            p.Fill(list, c.Surface, 12f);
+            p.Outline(list, 12f, 1f, c.Edge);
+            hits.Add(new SongSelectHit(SongSelectHit.ModeMenuAreaAction, -1, list));
+
+            int row = 0;
+            for (int i = 0; i < modes.Count && i < view.Tabs.Count; i++)
+            {
+                if (shown.Contains(i)) continue;
+                var rect = new RectangleF(list.X + ModeMenuPadding, list.Y + ModeMenuPadding + row * rowHeight, list.Width - ModeMenuPadding * 2f, rowHeight);
+                if (row == view.ModeMenuHighlight) p.Fill(rect, UiPainter.Over(c.Text.MultiplyAlpha(0.10f), c.Surface), 8f);
+                float middle = rect.Y + rect.Height / 2f;
+                p.TextMiddle(view.Tabs[i], rect.X + 12f, middle, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                int songs = modes[i].SongCount;
+                p.TextMiddle(songs == 1 ? "1 song" : $"{songs.ToString("N0", Invariant)} songs", rect.Right - 12f, middle, 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
+                hits.Add(new SongSelectHit(SongSelectHit.ModeChoiceAction, i, rect));
+                row++;
+            }
+        }
+
+        private static void DrawSmallChevron(UiPainter p, float cx, float cy, bool up, Colour4 colour)
+        {
+            float hw = 4.5f, hh = 3f;
+            if (up) p.Triangle(new Vector2(cx, cy - hh), new Vector2(cx - hw, cy + hh), new Vector2(cx + hw, cy + hh), colour);
+            else p.Triangle(new Vector2(cx, cy + hh), new Vector2(cx - hw, cy - hh), new Vector2(cx + hw, cy - hh), colour);
+        }
+
+        private static void DrawScoringPopover(
+            UiPainter p, VeldridRenderer renderer, RectangleF anchor, ScoringPopoverView pop, float width, float height, List<SongSelectHit> hits)
+        {
+            var c = p.Skin.Colours;
+            float margin = p.Skin.Shape.Margin;
+            float popW = 448f;
+            float pad = 12f;
+            ScoringPopoverTab tab = ScoringPopoverView.SanitizeTab(pop.ActiveTab, pop.IsRhythmTyperMode);
+
+            int visibleCustomRows = Math.Min(ScoringPopoverView.MaxVisibleCustomRows, pop.CustomRows.Count);
+            bool hasCustomLevels = tab == ScoringPopoverTab.Custom && pop.ActiveCustomLevels is { Count: > 0 };
+            float bodyH = tab switch
+            {
+                ScoringPopoverTab.Etterna => 106f,
+                ScoringPopoverTab.OsuMania => 136f,
+                _ => 30f + 6f + Math.Max(30f, visibleCustomRows * 30f) + (hasCustomLevels ? 32f : 0f) + 20f
+            };
+            float popH = Math.Min(MaxScoringPopoverHeight, pad + 22f + 8f + 34f + 10f + bodyH + 10f + 34f + pad);
+            float popX = Math.Clamp(anchor.Right - popW, margin, Math.Max(margin, width - margin - popW));
+            float popY = Math.Min(anchor.Bottom + 8f, Math.Max(PersistentHeaderHeight + 4f, height - margin - 52f - popH));
+            var popRect = new RectangleF(popX, popY, popW, popH);
+
+            p.Shadow(popRect, 14f, 18f, 0.24f, 6f);
+            p.Fill(popRect, c.Surface, 14f);
+            p.Outline(popRect, 14f, 1f, c.Edge);
+            hits.Add(new SongSelectHit(SongSelectHit.ScoringPopoverAreaAction, -1, popRect));
+
+            float x = popRect.X + pad;
+            float innerW = popRect.Width - pad * 2f;
+            float y = popRect.Y + pad;
+
+            p.TextMiddle("Scoring System", x, y + 11f, 15f, c.Text, FontFace.Text, FontWeight.Bold);
+            p.TextMiddle($"{pop.ActiveModeLabel} · {pop.TotalInstalledCount} installed", x + innerW, y + 11f, 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
+            y += 30f;
+
+            // Segmented tab bar (2 tabs in RhythmTyper mode, 3 tabs in VSRG mode).
+            var segTabs = pop.IsRhythmTyperMode
+                ? new[] { (ScoringPopoverTab.Etterna, "RhythmTyper"), (ScoringPopoverTab.Custom, $"Custom ({pop.CustomCount})") }
+                : new[] { (ScoringPopoverTab.Etterna, "Etterna (J4–J9)"), (ScoringPopoverTab.OsuMania, "osu!mania (OD)"), (ScoringPopoverTab.Custom, $"Custom ({pop.CustomCount})") };
+            var segBar = new RectangleF(x, y, innerW, 34f);
+            p.Fill(segBar, UiPainter.Over(c.Text.MultiplyAlpha(0.06f), c.Surface), 9f);
+            float segW = (innerW - 6f - (segTabs.Length - 1) * 4f) / segTabs.Length;
+            for (int i = 0; i < segTabs.Length; i++)
+            {
+                var (segId, segLabel) = segTabs[i];
+                bool active = segId == tab;
+                var segRect = new RectangleF(x + 3f + i * (segW + 4f), y + 3f, segW, 28f);
+                if (active) p.Fill(segRect, c.Raised, 7f);
+                string fitSeg = p.Fit(segLabel, segW - 8f, 14f, FontFace.Text, FontWeight.SemiBold);
+                p.TextMiddle(fitSeg, segRect.X + segW / 2f, segRect.Y + 14f, 14f, active ? c.Text : c.Muted, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+                hits.Add(new SongSelectHit(SongSelectHit.ScoringTabAction, (int)segId, segRect));
+            }
+            y += 42f;
+
+            float footerH = 34f;
+            float footerY = popRect.Bottom - pad - footerH;
+            float bodyBottom = footerY - 8f;
+            if (tab == ScoringPopoverTab.Etterna) DrawScoringEtternaBody(p, renderer, pop, x, y, innerW, hits);
+            else if (tab == ScoringPopoverTab.OsuMania) DrawScoringOsuBody(p, renderer, pop, x, y, innerW, hits);
+            else DrawScoringCustomBody(p, renderer, pop, x, y, innerW, bodyBottom, hits);
+
+            p.Divider(x, footerY - 5f, innerW);
+            string manageText = $"Manage all ({pop.TotalInstalledCount})…";
+            float manageW = p.Measure(manageText, 14f, FontFace.Text, FontWeight.Medium) + 24f;
+            var manageRect = new RectangleF(x, footerY, manageW, footerH);
+            p.Button(manageRect, manageText);
+            hits.Add(new SongSelectHit(SongSelectHit.ScoringManageAllAction, -1, manageRect));
+
+            float doneW = p.Measure("Done", 14f, FontFace.Text, FontWeight.SemiBold) + 28f;
+            var doneRect = new RectangleF(x + innerW - doneW, footerY, doneW, footerH);
+            p.Button(doneRect, "Done", primary: true);
+            hits.Add(new SongSelectHit(SongSelectHit.ScoringDoneAction, -1, doneRect));
+        }
+
+        private static void DrawScoringPopoverBarSlot(UiPainter p, VeldridRenderer renderer, ScoringPopoverView pop, RectangleF barRect)
+        {
+            if (barRect.Height < 6f) return;
+            if (pop.DrawRulesetBar != null)
+            {
+                pop.DrawRulesetBar(renderer, barRect);
+                return;
+            }
+            var bands = TimingWindowBarRenderer.BuildBands(pop.ActiveRulesetForBar);
+            double axisMs = TimingWindowBarRenderer.ComputeProportionalAxisMs(bands);
+            TimingWindowBarRenderer.DrawBar(renderer, barRect, bands, axisMs, alpha: 1f, scale: 1f, drawCenterLine: true);
+        }
+
+        private static void DrawScoringEtternaBody(
+            UiPainter p, VeldridRenderer renderer, ScoringPopoverView pop, float x, float y, float w, List<SongSelectHit> hits)
+        {
+            var c = p.Skin.Colours;
+            string desc = pop.IsRhythmTyperMode ? "RhythmTyper Judge scoring (J4–J9)" : "Etterna Judge scoring (J4–J9)";
+            p.Text(desc, x, y, 14f, c.Muted);
+            y += 22f;
+
+            var levels = ScoringPopoverView.EtternaLevels;
+            float gap = 6f;
+            float chipW = (w - gap * (levels.Length - 1)) / levels.Length;
+            for (int i = 0; i < levels.Length; i++)
+            {
+                bool active = string.Equals(pop.ActiveEtternaLevel, levels[i], StringComparison.OrdinalIgnoreCase);
+                var rect = new RectangleF(x + i * (chipW + gap), y, chipW, 30f);
+                p.Fill(rect, active ? c.Accent : c.Raised, 7f);
+                p.Outline(rect, 7f, 1f, active ? c.Accent : c.Edge);
+                p.TextMiddle(levels[i], rect.X + chipW / 2f, rect.Y + 15f, 14f, active ? c.OnAccent : c.Text, FontFace.Mono, FontWeight.Bold, TextAlign.Centre);
+                hits.Add(new SongSelectHit(SongSelectHit.ScoringEtternaLevelAction, i, rect));
+            }
+            y += 38f;
+
+            DrawScoringPopoverBarSlot(p, renderer, pop, new RectangleF(x, y, w, 16f));
+            y += 22f;
+            if (!string.IsNullOrWhiteSpace(pop.BarLeftCaption))
+                p.Text(pop.BarLeftCaption, x, y, 14f, c.Muted, FontFace.Mono, FontWeight.Medium);
+            if (!string.IsNullOrWhiteSpace(pop.BarRightCaption))
+                p.Text(pop.BarRightCaption, x + w, y, 14f, c.Muted, FontFace.Mono, FontWeight.Medium, TextAlign.Right);
+        }
+
+        private static void DrawScoringOsuBody(
+            UiPainter p, VeldridRenderer renderer, ScoringPopoverView pop, float x, float y, float w, List<SongSelectHit> hits)
+        {
+            var c = p.Skin.Colours;
+            var autoRect = new RectangleF(x, y, w, 30f);
+            p.Fill(autoRect, pop.UseChartOd ? UiPainter.Over(c.AccentWash(c.Surface, 0.14f, c.Text), c.Surface) : c.Raised, 8f);
+            p.Outline(autoRect, 8f, 1f, pop.UseChartOd ? c.Accent : c.Edge);
+            p.TextMiddle("Use chart's OD", autoRect.X + 10f, autoRect.Y + 15f, 14f, c.Text, FontFace.Text, FontWeight.SemiBold);
+            p.TextMiddle($"OD {pop.ChartOd.ToString("0.0", Invariant)}", autoRect.Right - 10f, autoRect.Y + 15f, 14f, pop.UseChartOd ? c.Text : c.Muted, FontFace.Mono, FontWeight.Bold, TextAlign.Right);
+            hits.Add(new SongSelectHit(SongSelectHit.ScoringOsuAutoOdAction, -1, autoRect));
+            y += 36f;
+
+            float gap = 4f;
+            float chipW = (w - gap * 10f) / 11f;
+            for (int od = 0; od <= 10; od++)
+            {
+                bool active = !pop.UseChartOd && pop.OverrideOd == od;
+                var rect = new RectangleF(x + od * (chipW + gap), y, chipW, 28f);
+                p.Fill(rect, active ? c.Accent : c.Raised, 6f);
+                p.Outline(rect, 6f, 1f, active ? c.Accent : c.Edge);
+                p.TextMiddle(od.ToString(Invariant), rect.X + chipW / 2f, rect.Y + 14f, 14f, active ? c.OnAccent : c.Text, FontFace.Mono, FontWeight.Bold, TextAlign.Centre);
+                hits.Add(new SongSelectHit(SongSelectHit.ScoringOsuOdAction, od, rect));
+            }
+            y += 36f;
+
+            DrawScoringPopoverBarSlot(p, renderer, pop, new RectangleF(x, y, w, 16f));
+            y += 22f;
+            double effOd = ScoringPopoverView.EffectiveOd(pop.UseChartOd, pop.ChartOd, pop.OverrideOd);
+            p.Text(ScoringPopoverView.FormatOsuMania300Caption(effOd), x, y, 14f, c.Muted, FontFace.Mono, FontWeight.Medium);
+            p.Text(ScoringPopoverView.FormatOsuManiaLnReleaseCaption(effOd), x + w, y, 14f, c.Muted, FontFace.Mono, FontWeight.Medium, TextAlign.Right);
+        }
+
+        private static void DrawScoringCustomBody(
+            UiPainter p, VeldridRenderer renderer, ScoringPopoverView pop, float x, float y, float w, float bodyBottom, List<SongSelectHit> hits)
+        {
+            var c = p.Skin.Colours;
+            var searchRect = new RectangleF(x, y, w, 28f);
+            p.Fill(searchRect, c.Raised, 7f);
+            p.Outline(searchRect, 7f, 1f, c.Edge);
+            p.SearchIcon(searchRect.X + 16f, searchRect.Y + 14f, 15f, c.Muted);
+            if (string.IsNullOrEmpty(pop.CustomSearchQuery))
+            {
+                string ph = p.Fit($"Quick search {pop.CustomCount} custom rulesets…", w - 38f, 14f, FontFace.Text, FontWeight.Regular);
+                p.TextMiddle(ph, searchRect.X + 30f, searchRect.Y + 14f, 14f, c.Muted);
+            }
+            else
+            {
+                string shown = p.FitStart(pop.CustomSearchQuery, w - 38f, 14f, FontFace.Text, FontWeight.Medium);
+                float tw = p.TextMiddle(shown, searchRect.X + 30f, searchRect.Y + 14f, 14f, c.Text, FontFace.Text, FontWeight.Medium);
+                p.Fill(new RectangleF(searchRect.X + 32f + tw, searchRect.Y + 6f, 2f, 16f), c.Accent);
+            }
+            hits.Add(new SongSelectHit(SongSelectHit.ScoringCustomSearchAction, -1, searchRect));
+            y += 34f;
+
+            bool hasLevels = pop.ActiveCustomLevels is { Count: > 0 };
+            float reserveBottom = (hasLevels ? 30f : 0f) + 18f;
+            float listMaxBottom = Math.Min(y + 150f, Math.Max(y + 28f, bodyBottom - reserveBottom));
+            int rowCount = Math.Min(ScoringPopoverView.MaxVisibleCustomRows, pop.CustomRows.Count);
+            if (rowCount == 0)
+            {
+                string empty = string.IsNullOrEmpty(pop.CustomSearchQuery) ? "No custom rulesets yet" : "No matching custom rulesets";
+                p.TextMiddle(empty, x + w / 2f, y + 16f, 14f, c.Muted, FontFace.Text, FontWeight.Regular, TextAlign.Centre);
+                y += 32f;
+            }
+            else
+            {
+                float rowH = 26f, rowGap = 3f;
+                for (int i = 0; i < rowCount && y + rowH <= listMaxBottom + 0.5f; i++)
+                {
+                    var row = pop.CustomRows[i];
+                    var rowRect = new RectangleF(x, y, w, rowH);
+                    p.Fill(rowRect, row.IsActive ? UiPainter.Over(c.AccentWash(c.Surface, 0.14f, c.Text), c.Surface) : c.Raised, 7f);
+                    p.Outline(rowRect, 7f, 1f, row.IsActive ? c.Accent : c.Edge);
+                    hits.Add(new SongSelectHit(SongSelectHit.ScoringCustomRowAction, i, rowRect));
+
+                    float abbrW = Math.Max(34f, p.Measure(row.Abbreviation, 14f, FontFace.Mono, FontWeight.Bold) + 10f);
+                    var abbrRect = new RectangleF(rowRect.X + 5f, rowRect.Y + 3f, abbrW, rowH - 6f);
+                    p.Fill(abbrRect, row.IsActive ? c.Accent : UiPainter.Over(c.Text.MultiplyAlpha(0.08f), c.Raised), 5f);
+                    p.TextMiddle(row.Abbreviation, abbrRect.X + abbrW / 2f, rowRect.Y + rowH / 2f, 14f, row.IsActive ? c.OnAccent : c.Text, FontFace.Mono, FontWeight.Bold, TextAlign.Centre);
+
+                    var pinRect = new RectangleF(rowRect.Right - 28f, rowRect.Y, 28f, rowH);
+                    string fittedName = p.Fit(row.Name, Math.Max(40f, pinRect.X - abbrRect.Right - 14f), 14f, FontFace.Text, FontWeight.SemiBold);
+                    p.TextMiddle(fittedName, abbrRect.Right + 8f, rowRect.Y + rowH / 2f, 14f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                    p.Star(pinRect.X + pinRect.Width / 2f, rowRect.Y + rowH / 2f, 6.5f, row.IsPinned ? c.Accent : c.Muted);
+                    hits.Add(new SongSelectHit(SongSelectHit.ScoringCustomPinAction, i, pinRect));
+                    y += rowH + rowGap;
+                }
+            }
+
+            if (hasLevels && pop.ActiveCustomLevels is { } levels)
+            {
+                float lx = x;
+                float chipH = 24f;
+                for (int j = 0; j < levels.Count; j++)
+                {
+                    string lvl = levels[j];
+                    float cw = p.Measure(lvl, 14f, FontFace.Mono, FontWeight.Bold) + 14f;
+                    if (lx + cw > x + w) break;
+                    bool active = string.Equals(pop.ActiveCustomLevel, lvl, StringComparison.OrdinalIgnoreCase);
+                    var rect = new RectangleF(lx, y + 2f, cw, chipH);
+                    p.Fill(rect, active ? c.Accent : c.Raised, 6f);
+                    p.Outline(rect, 6f, 1f, active ? c.Accent : c.Edge);
+                    p.TextMiddle(lvl, rect.X + cw / 2f, rect.Y + chipH / 2f, 14f, active ? c.OnAccent : c.Text, FontFace.Mono, FontWeight.Bold, TextAlign.Centre);
+                    hits.Add(new SongSelectHit(SongSelectHit.ScoringCustomLevelAction, j, rect));
+                    lx += cw + 5f;
+                }
+                y += 30f;
+            }
+
+            float barH = Math.Min(14f, bodyBottom - y - 2f);
+            if (barH >= 8f)
+                DrawScoringPopoverBarSlot(p, renderer, pop, new RectangleF(x, y + 2f, w, barH));
+        }
+
+        private static void DrawScoresSection(
+            UiPainter p, SongSelectView view, bool hasLibrary, float pad, RectangleF r, List<SongSelectHit> hits)
+        {
+            var skin = p.Skin;
+            var c = skin.Colours;
+            p.Panel(r);
+            var inner = UiPainter.Inset(r, pad, pad * 0.8f);
+            p.Label("Scores", inner.X, inner.Y);
+
+            float viewportTop = inner.Y + 36f;
+            float viewportHeight = Math.Max(0f, inner.Bottom - viewportTop);
+            var viewportRect = new RectangleF(r.X, viewportTop, r.Width, viewportHeight);
+            // Recorded before mode segments and score rows so reverse hit-testing resolves specific controls first.
+            hits.Add(new SongSelectHit(SongSelectHit.ScoresAreaAction, -1, viewportRect));
+
+            ScoreListState effectiveState = !hasLibrary && view.State == LibraryState.Loading
+                ? ScoreListState.Loading
+                : view.ScoreState;
+            bool showToggle = hasLibrary && ((effectiveState == ScoreListState.Ready && view.Scores.Count > 0) || view.IsJ4Scores);
+            if (showToggle)
+            {
+                var (_, playedRect, j4Rect) = DrawModeToggle(p, inner.Right, inner.Y + 9f, PlayResult.PlayedModeAction, view.IsJ4Scores);
+                hits.Add(new SongSelectHit(SongSelectHit.ScoreModePlayedAction, -1, playedRect));
+                hits.Add(new SongSelectHit(SongSelectHit.ScoreModeJ4Action, -1, j4Rect));
+            }
+            else
+            {
+                p.Text(skin.Label("Offline"), inner.Right, inner.Y, 14f, c.Faint, FontFace.Text, FontWeight.Medium, TextAlign.Right);
+            }
+
+            if (effectiveState == ScoreListState.Loading)
+            {
+                int skeletonRows = Math.Min(5, (int)Math.Max(0, Math.Floor(viewportHeight / ScoreRowHeight)));
+                float skelRadius = Math.Min(10f, skin.Shape.Radius);
+                for (int i = 0; i < skeletonRows; i++)
+                {
+                    float sy = viewportTop + i * ScoreRowHeight;
+                    p.Skeleton(new RectangleF(inner.X, sy + 2f, inner.Width, ScoreRowHeight - 4f), skelRadius);
+                }
+                return;
+            }
+
+            if (effectiveState == ScoreListState.Error)
+            {
+                string errorText = !string.IsNullOrWhiteSpace(view.ScoreStatusText) ? view.ScoreStatusText : "Scores unavailable";
+                p.Text(errorText, inner.X + inner.Width / 2f, inner.Y + inner.Height / 2f - 12f, 17f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
+                return;
+            }
+
+            if (effectiveState == ScoreListState.Empty || view.Scores.Count == 0)
+            {
+                string emptyText = !string.IsNullOrWhiteSpace(view.ScoreStatusText) ? view.ScoreStatusText : "No plays yet";
+                p.Text(emptyText, inner.X + inner.Width / 2f, inner.Y + inner.Height / 2f - 12f, 17f, c.Faint, FontFace.Text, FontWeight.Regular, TextAlign.Centre);
+                return;
+            }
+
+            DrawScoreRows(p, view, inner, viewportRect, hits);
+        }
+
+        private static void DrawScoreRows(
+            UiPainter p, SongSelectView view, RectangleF inner, RectangleF viewportRect, List<SongSelectHit> hits)
+        {
+            var skin = p.Skin;
+            var c = skin.Colours;
+            float viewportTop = viewportRect.Y;
+            float viewportHeight = viewportRect.Height;
+            float contentHeight = view.Scores.Count * ScoreRowHeight;
+            bool hasScrollbar = contentHeight > viewportHeight + 0.5f;
+            float maxScroll = Math.Max(0f, contentHeight - viewportHeight);
+            float rawScroll = float.IsFinite(view.ScoreScrollOffset) ? view.ScoreScrollOffset : 0f;
+            float scrollOffset = Math.Clamp(rawScroll, 0f, maxScroll);
+            float rowRight = hasScrollbar ? inner.Right - 16f : inner.Right;
+            float rowWidth = Math.Max(0f, rowRight - inner.X);
+
+            float cardRadius = Math.Min(10f, skin.Shape.Radius);
+
+            p.Renderer.PushScissor(viewportRect);
+            for (int i = 0; i < view.Scores.Count; i++)
+            {
+                float rowTop = viewportTop + i * ScoreRowHeight - scrollOffset;
+                if (rowTop + ScoreRowHeight <= viewportTop) continue;
+                if (rowTop >= viewportRect.Bottom) break;
+
+                var cardRect = new RectangleF(inner.X, rowTop + 2f, rowWidth, ScoreRowHeight - 4f);
+                if (cardRect.Width <= 0f || cardRect.Height <= 0f) continue;
+
+                DrawScoreCard(p, view, view.Scores[i], i, cardRect, cardRadius);
+
+                var clickable = new RectangleF(cardRect.X, rowTop, cardRect.Width, ScoreRowHeight).Intersect(viewportRect);
+                if (clickable.Height > 0f)
+                    hits.Add(new SongSelectHit(SongSelectHit.ScoreAction, i, clickable));
+            }
+            p.Renderer.PopScissor();
+
+            if (hasScrollbar && viewportHeight > 0f && maxScroll > 0f)
+            {
+                var track = new RectangleF(inner.Right - 6f, viewportTop, 6f, viewportHeight);
+                p.Fill(track, UiPainter.Over(c.Text.MultiplyAlpha(0.10f), p.PanelFace().Fill), 3f);
+                float thumbHeight = Math.Clamp(viewportHeight * viewportHeight / contentHeight, Math.Min(28f, viewportHeight), viewportHeight);
+                float thumbY = track.Y + (track.Height - thumbHeight) * (scrollOffset / maxScroll);
+                p.Fill(new RectangleF(track.X, thumbY, track.Width, thumbHeight), c.Muted, 3f);
+            }
+        }
+
+        private static void DrawScoreCard(
+            UiPainter p, SongSelectView view, ScoreRow s, int rankIndex, RectangleF cardRect, float cardRadius)
+        {
+            var skin = p.Skin;
+            var c = skin.Colours;
+            float cy = cardRect.Y + cardRect.Height / 2f;
+
+            p.Fill(cardRect, c.Raised, cardRadius);
+            if (s.IsOwnPlay)
+            {
+                var washRect = new RectangleF(cardRect.X, cardRect.Y, cardRect.Width * 0.45f, cardRect.Height);
+                p.HorizontalGradient(washRect, c.AccentWash(c.Raised, 0.10f, c.Muted), c.Accent.MultiplyAlpha(0f), cardRadius);
+                p.Fill(new RectangleF(cardRect.X, cardRect.Y, 4f, cardRect.Height), c.Accent, Math.Min(2f, cardRadius));
+            }
+            p.Outline(cardRect, cardRadius, 1f, c.Edge);
+
+            string playerName = string.IsNullOrWhiteSpace(s.PlayerName) ? "Player" : s.PlayerName.Trim();
+            string whenText = string.IsNullOrWhiteSpace(s.When) ? "Unknown" : s.When;
+            double safeAcc = double.IsFinite(s.Accuracy) ? Math.Clamp(s.Accuracy, 0.0, 100.0) : 0.0;
+            string accText = safeAcc.ToString("0.00", Invariant) + "%";
+
+            p.TextMiddle($"#{rankIndex + 1}", cardRect.X + 20f, cy, 14f, s.IsOwnPlay ? c.Text : c.Muted, FontFace.Mono, FontWeight.Medium, TextAlign.Centre, tabular: true);
+            p.PlayerAvatar(new RectangleF(cardRect.X + 38f, cy - 19f, 38f, 38f), playerName, s.AvatarPath, s.AvatarWriteTicks, Math.Min(8f, cardRadius));
+
+            var gradeRect = new RectangleF(cardRect.Right - 44f, cy - 19f, 36f, 38f);
+            float gradeRadius = skin.Shape.Style == SurfaceStyle.Hairline ? Math.Min(4f, cardRadius) : Math.Min(8f, cardRadius);
+            bool topGrade = s.Grade is "SS" or "S";
+            p.Fill(gradeRect, topGrade ? c.Accent : UiPainter.Over(c.Text.MultiplyAlpha(0.09f), c.Surface), gradeRadius);
+            p.TextMiddle(string.IsNullOrWhiteSpace(s.Grade) ? "-" : s.Grade, gradeRect.X + gradeRect.Width / 2f, cy, 18f, topGrade ? c.OnAccent : c.Text, FontFace.Display, FontWeight.Bold, TextAlign.Centre);
+
+            float textX = cardRect.X + 86f;
+            float statsLeft = DrawScoreCardStats(p, view, s, accText, cardRect, cy, textX, gradeRect.X - 10f);
+            float availWidth = Math.Max(60f, statsLeft - textX - 10f);
+            if (p.FittedGlyph(playerName, availWidth, 16f, FontFace.Text, FontWeight.SemiBold) is { } nameGlyph)
+                p.DrawGlyph(nameGlyph, textX, cardRect.Y + 7f, UiPainter.TextAnchor.Top, c.Text);
+            if (p.FittedGlyph(whenText, availWidth, 14f, FontFace.Text, FontWeight.Regular) is { } whenGlyph)
+                p.DrawGlyph(whenGlyph, textX, cardRect.Y + 29f, UiPainter.TextAnchor.Top, c.Muted);
+        }
+
+        private static float DrawScoreCardStats(
+            UiPainter p, SongSelectView view, ScoreRow s, string accText, RectangleF cardRect, float cy, float textX, float scoreRight)
+        {
+            var skin = p.Skin;
+            var c = skin.Colours;
+            if (cardRect.Width < 460f)
+            {
+                float narrowScoreW = p.Text(Thousands(s.Score), scoreRight, cardRect.Y + 6f, 18f, c.Text, skin.Type.NumberFace, FontWeight.Bold, TextAlign.Right, tabular: true);
+                float narrowAccW = p.Text(accText, scoreRight, cardRect.Y + 28f, 14f, c.Muted, skin.Type.NumberFace, FontWeight.Medium, TextAlign.Right, tabular: true);
+                return scoreRight - Math.Max(narrowScoreW, narrowAccW);
+            }
+
+            float scoreWidth = p.TextMiddle(Thousands(s.Score), scoreRight, cy, 18f, c.Text, skin.Type.NumberFace, FontWeight.Bold, TextAlign.Right, tabular: true);
+            float accRight = scoreRight - Math.Max(104f, scoreWidth) - 18f;
+            float accWidth = p.Text(accText, accRight, cardRect.Y + 7f, 16f, c.Text, skin.Type.NumberFace, FontWeight.SemiBold, TextAlign.Right, tabular: true);
+            float comboWidth = p.Text($"{Thousands(Math.Max(0, s.MaxCombo))}x", accRight, cardRect.Y + 28f, 15f, c.Muted, skin.Type.NumberFace, FontWeight.Medium, TextAlign.Right, tabular: true);
+            float statsLeft = accRight - Math.Max(74f, Math.Max(accWidth, comboWidth));
+
+            float chipRight = statsLeft - 14f;
+            if (!string.IsNullOrEmpty(s.Mods))
+            {
+                float modWidth = p.Measure(s.Mods, 14f, FontFace.Text, FontWeight.SemiBold) + 24f * 0.9f;
+                if (chipRight - modWidth >= textX + 140f)
+                {
+                    chipRight -= modWidth;
+                    p.Chip(s.Mods, chipRight, cy - 12f, 24f, c.OnAccent, c.Accent);
+                    statsLeft = chipRight;
+                    chipRight -= 6f;
+                }
+            }
+            bool showJudge = !string.IsNullOrEmpty(s.JudgeLabel)
+                && (view.IsJ4Scores || !string.Equals(s.JudgeLabel, "J4", StringComparison.OrdinalIgnoreCase));
+            if (showJudge)
+            {
+                float judgeWidth = p.Measure(s.JudgeLabel!, 14f, FontFace.Text, FontWeight.SemiBold) + 24f * 0.9f;
+                if (chipRight - judgeWidth >= textX + 140f)
+                {
+                    chipRight -= judgeWidth;
+                    p.Chip(s.JudgeLabel!, chipRight, cy - 12f, 24f, c.Text, c.Surface);
+                    statsLeft = chipRight;
+                }
+            }
+            return statsLeft;
+        }
+
+        /// <summary>
+        /// The vertical distance from one list row to the next (row height plus the gap), so a screen can scroll the
+        /// list without drawing it.
+        /// </summary>
+        public static float ListRowPitch(UiSkin skin, bool active) =>
+            RowHeight(skin, active) + Math.Max(8f, skin.Shape.Gap * 0.5f) + (skin.Shape.Style == SurfaceStyle.Keycap ? 4f : 0f);
+
+        /// <summary>A song row's height in the skin's list style.</summary>
+        // At least 24 px: the list fills its area row by row, so a zero or negative height from a skin would never end.
+        private static float RowHeight(UiSkin skin, bool active) => Math.Max(24f, skin.ListStyle switch
+        {
+            ListStyle.Cover or ListStyle.Banner => skin.RowArt.Height,
+            ListStyle.Spotlight => active && skin.RowArt.ActiveHeight > 0f ? skin.RowArt.ActiveHeight : skin.RowArt.Height,
+            _ => 84f
+        });
+
+        // A band colour closer to the surface than this cannot be read as text; it is darkened until it reaches ReadableTintContrast.
+        private const float LostTintContrast = 1.5f;
+        private const float ReadableTintContrast = 3f;
+
+        /// <summary>
+        /// The colour of a rating's chip, pill dot and tile: its band when it has a value, the skin's muted text colour otherwise.
+        /// The top Rhythm Rating band is near white and would vanish on a light surface, so a band that does is darkened.
+        /// </summary>
+        private static Colour4 RatingTint(UiSkin skin, ShownRating rating)
+        {
+            if (rating.State != ShownState.Rated) return skin.Colours.Muted;
+            var tint = UiSkin.RatingColour(rating);
+            var surface = skin.Colours.Surface;
+            if (UiColourMath.ContrastRatio(tint, surface) >= LostTintContrast) return tint;
+            for (int step = 0; step < 12 && UiColourMath.ContrastRatio(tint, surface) < ReadableTintContrast; step++)
+                tint = Colour4.Lerp(tint, new Colour4(0f, 0f, 0f, 1f), 0.15f);
+            return tint;
+        }
+
+        /// <summary>One song list row in the skin's list style.</summary>
+        private static void DrawListRow(UiPainter p, RectangleF row, PreviewChart item, bool active)
+        {
+            switch (p.Skin.ListStyle)
+            {
+                case ListStyle.Cover:
+                case ListStyle.Spotlight when active:
+                    DrawCoverRow(p, row, item, active);
+                    break;
+                case ListStyle.Banner:
+                    DrawBannerRow(p, row, item, active);
+                    break;
+                default:
+                    DrawPanelRow(p, row, item, active);
+                    break;
+            }
+        }
+
+        /// <summary>A panel row with the map's initial or a thumbnail of its art; compact rows (spotlight) use smaller text.</summary>
+        private static void DrawPanelRow(UiPainter p, RectangleF row, PreviewChart item, bool active)
+        {
+            var skin = p.Skin;
+            var c = skin.Colours;
+            float cy = row.Y + row.Height / 2f;
+            float radius = skin.Shape.Radius;
+            bool compact = row.Height < 70f;
+            float inset = compact ? 10f : 14f;
+            float textX;
+
+            p.Panel(row, raised: active, highlighted: active);
+
+            if (skin.ListStyle == ListStyle.Letter)
+            {
+                float side = row.Height - inset * 2f - 4f;
+                Art(p, new RectangleF(row.X + inset + 2f, row.Y + inset + 2f, side, side), item, Math.Max(0f, radius * 0.6f), compact ? 18f : 24f);
+                textX = row.X + inset + side + 20f;
+            }
+            else
+            {
+                float h = row.Height - inset * 2f;
+                Art(p, new RectangleF(row.X + inset, row.Y + inset, h * 16f / 9f, h), item, Math.Max(0f, radius * 0.5f));
+                textX = row.X + inset + h * 16f / 9f + (compact ? 14f : 18f);
+            }
+
+            float titleSize = compact ? 17f : 19f, subSize = compact ? 14f : 15f;
+            float keymodeReserve = item.Keymode.Mode == GameMode.Vsrg ? 68f : 0f;
+            float textWidth = row.Right - textX - 190f - keymodeReserve;
+            if (p.FittedGlyph(item.Title, textWidth, titleSize, FontFace.Text, FontWeight.SemiBold) is { } title)
+                p.DrawGlyph(title, textX, cy - (compact ? 21f : 25f), UiPainter.TextAnchor.Top, p.PanelText(active));
+            if (p.FittedGlyph($"{item.Artist}  ·  {item.Mapper}", textWidth, subSize) is { } artist)
+                p.DrawGlyph(artist, textX, cy + (compact ? 1f : 3f), UiPainter.TextAnchor.Top, p.PanelMuted(active));
+
+            // The chip is laid out around its star rating; until that line is ready the chip and the difficulty beside it are left out.
+            if (p.GlyphOf(item.Rating.ChipText, 15f, skin.Type.NumberFace, FontWeight.Bold, tabular: true) is not { } starsGlyph) return;
+
+            var dc = RatingTint(skin, item.Rating);
+            bool showsStar = item.Rating.ShowsStar;
+            bool onAccent = active && skin.AccentFill;
+            var difficulty = p.FittedGlyph(item.Difficulty, 150f, 15f, FontFace.Text, FontWeight.Medium);
+            float chipW = starsGlyph.Width + (showsStar ? 40f : 24f);
+            var chipRect = new RectangleF(row.Right - 20f - chipW, cy - 14f, chipW, 28f);
+            float chipRadius = skin.Shape.Style == SurfaceStyle.Hairline ? 2f : 14f;
+            var (under, _) = p.PanelFace(raised: active, highlighted: active);
+            // On the accent the chip shades away from the accent text (darker under light text, lighter under
+            // dark text), so it adds contrast instead of eating into it.
+            var accentChip = UiColourMath.Luminance(c.OnAccent) > 0.5f ? new Colour4(0f, 0f, 0f, 0.22f) : new Colour4(1f, 1f, 1f, 0.32f);
+            p.Fill(chipRect, onAccent ? accentChip : UiPainter.Over(dc.MultiplyAlpha(0.18f), under), chipRadius);
+            var starColour = onAccent ? c.OnAccent : dc;
+            if (showsStar) p.Star(chipRect.X + 16f, cy, 6.5f, starColour);
+            p.DrawGlyph(starsGlyph, chipRect.X + (showsStar ? 28f : 12f), cy, UiPainter.TextAnchor.CapitalsMiddle, starColour);
+            float diffRight = chipRect.X - 12f;
+            if (item.Keymode.Mode == GameMode.Vsrg
+                && p.GlyphOf(item.Keymode.Label, 14f, skin.Type.NumberFace, FontWeight.Bold, tabular: true) is { } kmGlyph)
+            {
+                float kmW = kmGlyph.Width + 18f;
+                var kmRect = new RectangleF(chipRect.X - 8f - kmW, cy - 13f, kmW, 26f);
+                p.Fill(kmRect, onAccent ? accentChip : c.Accent, chipRadius);
+                p.DrawGlyph(kmGlyph, kmRect.X + 9f, cy, UiPainter.TextAnchor.CapitalsMiddle, c.OnAccent);
+                diffRight = kmRect.X - 10f;
+            }
+            if (difficulty != null) p.DrawGlyph(difficulty, diffRight, cy, UiPainter.TextAnchor.CapitalsMiddle, p.PanelMuted(active), TextAlign.Right);
+        }
+
+        /// <summary>
+        /// A row whose art fills the whole cap under a shade baked into the art (by default a song panel
+        /// shade: black at 0.5 behind the text easing to 0.2), with white text over a soft shadow. The lip takes a deep
+        /// tone of the art (of the accent on the selected row), so cap and art read as one piece. Tall rows (the
+        /// spotlight) get large type.
+        /// </summary>
+        private static void DrawCoverRow(UiPainter p, RectangleF row, PreviewChart item, bool active)
+        {
+            var skin = p.Skin;
+            var c = skin.Colours;
+            var art = skin.RowArt;
+            float radius = skin.Shape.Radius;
+            bool onSurface = art.Tone == ShadeTone.Surface;
+            // A surface shade is left transparent over the face drawn under the art, because the selected face follows
+            // the accent while it blends and a tone baked into the texture would need a new texture every frame.
+            Colour4? tone = art.Tone switch
+            {
+                ShadeTone.Art => UiPainter.Over(new Colour4(0f, 0f, 0f, 0.78f), item.ArtColour),
+                ShadeTone.Surface => null,
+                _ => new Colour4(0f, 0f, 0f, 1f)
+            };
+            float depth = p.PanelDepth(active);
+
+            if (active && art.Glow)
+            {
+                // A soft accent glow around the selected row.
+                for (int i = 3; i >= 1; i--)
+                {
+                    float grow = i * 2.5f;
+                    p.Fill(new RectangleF(row.X - grow, row.Y - grow, row.Width + grow * 2f, row.Height + depth + grow * 2f), c.Accent.MultiplyAlpha(0.09f), radius + grow);
+                }
+            }
+
+            if (depth > 0f)
+            {
+                var lip = new RectangleF(row.X, row.Y + depth, row.Width, row.Height);
+                p.Shadow(lip, radius, 10f, 0.12f, 4f);
+                p.Fill(lip, active ? UiPainter.Over(new Colour4(0f, 0f, 0f, 0.28f), c.Accent) : UiPainter.Over(new Colour4(0f, 0f, 0f, 0.6f), item.ArtColour), radius);
+            }
+            else
+            {
+                p.Shadow(row, radius, 14f, 0.2f, 4f);
+            }
+
+            float brightness = active ? 1f : Math.Clamp(art.InactiveBrightness, 0f, 1f);
+            if (onSurface) p.Fill(row, p.PanelFace(raised: active, highlighted: active).Fill, radius);
+            if (!p.RowArt(row, item.BackgroundPath, art, tone, radius, brightness))
+            {
+                var plain = UiPainter.Over(new Colour4(0f, 0f, 0f, 0.45f), item.ArtColour);
+                p.Fill(row, new Colour4(plain.R * brightness, plain.G * brightness, plain.B * brightness, 1f), radius);
+            }
+
+            if (active)
+            {
+                // An accent wash from the right and a crisp accent edge mark the selection without hiding the art.
+                if (art.Glow) p.HorizontalGradient(new RectangleF(row.X + row.Width * 0.2f, row.Y, row.Width * 0.8f, row.Height), c.Accent.MultiplyAlpha(0f), c.Accent.MultiplyAlpha(0.32f), radius);
+                // Off the panel's face the outline runs along shaded art, which is dark in a light theme too.
+                p.Outline(row, radius, 2f, onSurface ? c.Accent : c.AccentOn(Colour4.Black));
+            }
+            if (skin.Shape.Style == SurfaceStyle.Keycap)
+                p.Fill(new RectangleF(row.X + radius, row.Y + 1.5f, Math.Max(0f, row.Width - radius * 2f), 1.5f), new Colour4(1f, 1f, 1f, 0.28f));
+
+            var titleColour = onSurface ? p.PanelText(active) : Colour4.White;
+            var subColour = onSurface ? p.PanelMuted(active) : new Colour4(1f, 1f, 1f, 0.8f);
+            void Draw(TextGlyph? glyph, float x, float top, Colour4 colour)
+            {
+                if (glyph == null) return;
+                if (art.TextShadow && !onSurface) p.ShadowedGlyph(glyph, x, top, colour);
+                else p.DrawGlyph(glyph, x, top, UiPainter.TextAnchor.Top, colour);
+            }
+
+            if (row.Height >= 140f)
+            {
+                float x = row.X + 30f;
+                float textWidth = row.Width * 0.62f;
+                Draw(p.FittedGlyph(item.Title, textWidth, 32f, skin.Type.TitleFace, FontWeight.Bold), x, row.Y + 24f, titleColour);
+                Draw(p.FittedGlyph($"{item.Artist}  ·  mapped by {item.Mapper}", textWidth, 17f, FontFace.Text, FontWeight.Medium), x, row.Y + 68f, subColour);
+                float cy = row.Bottom - 34f;
+                if (ArtChip(p, x, cy, item, alignRight: false) is not { } chip) return;
+                Draw(p.GlyphOf($"{Clock(item.LengthSeconds)}   ·   {item.Bpm:0} BPM   ·   {Thousands(item.Notes)} notes", 15f, FontFace.Text, FontWeight.Medium), chip.Right + 16f, cy - 9f, subColour);
+                return;
+            }
+
+            float mid = row.Y + row.Height / 2f;
+            float left = row.X + 26f;
+            // The text is cut to the room the chip leaves, so it waits for the chip's lines.
+            if (ArtChip(p, row.Right - 20f, mid, item, alignRight: true) is not { } rowChip) return;
+            float width = rowChip.X - left - 20f;
+            Draw(p.FittedGlyph(item.Title, width, 20f, FontFace.Text, FontWeight.SemiBold), left, mid - 27f, titleColour);
+            Draw(p.FittedGlyph($"{item.Artist}  ·  {item.Mapper}", width, 15f, FontFace.Text, FontWeight.Regular), left, mid + 4f, subColour);
+        }
+
+        /// <summary>
+        /// A cap in the panel's own colour whose right part fades into the map's art (the art's shade is transparent
+        /// over the panel's face, so the fade starts seamlessly and follows the face while the accent blends); text
+        /// keeps the skin's panel colours, so the row works in light and dark mode alike.
+        /// </summary>
+        private static void DrawBannerRow(UiPainter p, RectangleF row, PreviewChart item, bool active)
+        {
+            var skin = p.Skin;
+            var art = skin.RowArt;
+            float radius = skin.Shape.Radius;
+            p.Panel(row, raised: active, highlighted: active);
+
+            var (_, inset) = p.PanelFace(raised: active, highlighted: active);
+            var inner = UiPainter.Inset(row, inset);
+            float artWidth = inner.Width * Math.Clamp(art.Width, 0.1f, 1f);
+            var artRect = new RectangleF(inner.Right - artWidth, inner.Y, artWidth, inner.Height);
+            float brightness = active ? 1f : Math.Clamp(art.InactiveBrightness, 0f, 1f);
+            p.RowArt(artRect, item.BackgroundPath, art, null, Math.Max(0f, radius - inset), brightness);
+
+            float mid = row.Y + row.Height / 2f;
+            float left = row.X + 26f;
+            // The text is cut to the room the chip leaves, so it waits for the chip's lines.
+            if (ArtChip(p, row.Right - 20f, mid, item, alignRight: true) is not { } chip) return;
+            float width = Math.Min(inner.Width - artWidth * 0.55f - 26f, chip.X - left - 20f);
+            if (p.FittedGlyph(item.Title, width, 20f, FontFace.Text, FontWeight.SemiBold) is { } title)
+                p.DrawGlyph(title, left, mid - 27f, UiPainter.TextAnchor.Top, p.PanelText(active));
+            if (p.FittedGlyph($"{item.Artist}  ·  {item.Mapper}", width, 15f) is { } artist)
+                p.DrawGlyph(artist, left, mid + 4f, UiPainter.TextAnchor.Top, p.PanelMuted(active));
+        }
+
+        /// <summary>
+        /// The difficulty name and star rating in a dark chip that stays readable over art; returns the chip, or null (and draws
+        /// nothing) while one of its two lines is not ready, since the chip is as wide as they are.
+        /// </summary>
+        private static RectangleF? ArtChip(UiPainter p, float x, float cy, PreviewChart item, bool alignRight)
+        {
+            var skin = p.Skin;
+            var difficulty = p.FittedGlyph(item.Difficulty, 170f, 15f, FontFace.Text, FontWeight.Medium);
+            var starsGlyph = p.GlyphOf(item.Rating.ChipText, 15f, skin.Type.NumberFace, FontWeight.Bold, tabular: true);
+            TextGlyph? kmGlyph = item.Keymode.Mode == GameMode.Vsrg
+                ? p.GlyphOf(item.Keymode.Label, 14f, skin.Type.NumberFace, FontWeight.Bold, tabular: true)
+                : null;
+            if (difficulty == null || starsGlyph == null || (item.Keymode.Mode == GameMode.Vsrg && kmGlyph == null)) return null;
+
+            bool showsStar = item.Rating.ShowsStar;
+            float kmBadgeWidth = kmGlyph != null ? kmGlyph.Width + 18f : 0f;
+            float kmOffset = kmGlyph != null ? kmBadgeWidth + 6f : 0f;
+            float nameWidth = difficulty.Width + 14f;
+            float chipWidth = kmOffset + starsGlyph.Width + (showsStar ? 40f : 24f) + nameWidth;
+            var chip = new RectangleF(alignRight ? x - chipWidth : x, cy - 14f, chipWidth, 28f);
+            float chipRadius = skin.Shape.Style == SurfaceStyle.Hairline ? 2f : 14f;
+            // The chip is dark whatever the theme, so a muted text colour of a light theme would sink into it.
+            var dc = item.Rating.State == ShownState.Rated ? UiSkin.RatingColour(item.Rating) : Colour4.White.MultiplyAlpha(0.7f);
+            p.Fill(chip, new Colour4(0f, 0f, 0f, 0.5f), chipRadius);
+            if (kmGlyph != null)
+            {
+                var kmRect = new RectangleF(chip.X + 2f, chip.Y + 2f, kmBadgeWidth, chip.Height - 4f);
+                var badge = skin.Colours.AccentOn(Colour4.Black);
+                p.Fill(kmRect, badge, Math.Max(0f, chipRadius - 2f));
+                p.DrawGlyph(kmGlyph, kmRect.X + 9f, cy, UiPainter.TextAnchor.CapitalsMiddle, UiColourMath.ContrastText(badge));
+            }
+            p.DrawGlyph(difficulty, chip.X + kmOffset + 14f, cy, UiPainter.TextAnchor.CapitalsMiddle, Colour4.White);
+            if (showsStar) p.Star(chip.X + kmOffset + nameWidth + 16f, cy, 6.5f, dc);
+            p.DrawGlyph(starsGlyph, chip.X + kmOffset + nameWidth + (showsStar ? 28f : 12f), cy, UiPainter.TextAnchor.CapitalsMiddle, dc);
+            return chip;
+        }
+
+        // ================================================================== results
+
+        /// <summary>
+        /// The results screen of <paramref name="result"/> played on <paramref name="chart"/>; returns its interactive controls
+        /// in Tab order (canvas units): primary action (<see cref="PlayResult.RetryAction"/> or <see cref="PlayResult.PlayAction"/>),
+        /// replay actions, optional Played | J4 mode segments, and <see cref="PlayResult.DoneAction"/>.
+        /// </summary>
+        public static IReadOnlyList<(string Action, RectangleF Rect)> Results(VeldridRenderer renderer, Func<PreviewChart, UiSkin> skinFor, PreviewChart chart, PlayResult result, UiImageCache? images, float width, float height)
+        {
+            var skin = skinFor(chart);
+            var p = new UiPainter(renderer, skin, images);
+            var c = skin.Colours;
+            var j = skin.Judgements;
+            float pad = Math.Max(22f, skin.Shape.Gap * 1.5f);
+            var rescore = result.TemporaryRescore;
+            var j4 = rescore == null && result.IsJ4Selected ? result.AlternateJ4 : null;
+            var errors = rescore?.HitErrors ?? result.HitErrors;
+            double mean = rescore != null
+                ? (double.IsFinite(rescore.MeanErrorMs) ? rescore.MeanErrorMs : 0.0)
+                : (double.IsFinite(result.MeanError) ? result.MeanError : 0.0);
+            double unstableRate = rescore != null
+                ? (double.IsFinite(rescore.UnstableRate) && rescore.UnstableRate >= 0.0 ? rescore.UnstableRate : 0.0)
+                : (double.IsFinite(result.UnstableRate) && result.UnstableRate >= 0.0 ? result.UnstableRate : 0.0);
+            bool hasRescoreSwitcher = result.AvailableRulesetNames is { Count: > 1 };
+            var buttons = new List<(string Action, RectangleF Rect)>();
+            var headerButtons = new List<(string Action, RectangleF Rect)>();
+
+            p.Fill(new RectangleF(0, 0, width, height), c.Background);
+            p.Backdrop(chart.BackgroundPath, width, height);
+
+            var sections = new Dictionary<string, Section>
+            {
+                ["header"] = new(_ => rescore != null ? 100f : 56f, r =>
+                {
+                    float headerH = 56f;
+                    float cy = r.Y + headerH / 2f;
+                    float x = r.X + p.KeyHint(r.X, cy, "Esc", "Back", p.OnBackdropMuted) + 40f;
+                    float chipsLeft = r.Right;
+                    if (result.ModsLabel != null)
+                    {
+                        float modsWidth = p.Measure(result.ModsLabel, 15f, FontFace.Text, FontWeight.SemiBold) + 27f;
+                        chipsLeft -= modsWidth;
+                        p.Chip(result.ModsLabel, chipsLeft, cy - 15f, 30f, c.OnAccent, c.Accent);
+                    }
+                    if (result.AlternateJ4 != null)
+                    {
+                        if (chipsLeft < r.Right) chipsLeft -= 8f;
+                        string playedLabel = !string.IsNullOrEmpty(result.JudgeLabel)
+                            ? $"{PlayResult.PlayedModeAction} ({result.JudgeLabel})"
+                            : PlayResult.PlayedModeAction;
+                        var (groupRect, playedRect, j4Rect) = DrawModeToggle(p, chipsLeft, cy, playedLabel, result.IsJ4Selected);
+                        chipsLeft = groupRect.X;
+                        headerButtons.Add((PlayResult.PlayedModeAction, playedRect));
+                        headerButtons.Add((PlayResult.J4ModeAction, j4Rect));
+                    }
+                    else if (result.JudgeLabel != null)
+                    {
+                        if (chipsLeft < r.Right) chipsLeft -= 8f;
+                        float judgeWidth = p.Measure(result.JudgeLabel, 15f, FontFace.Text, FontWeight.SemiBold) + 27f;
+                        chipsLeft -= judgeWidth;
+                        p.Chip(result.JudgeLabel, chipsLeft, cy - 15f, 30f, c.Text, c.Raised);
+                    }
+                    float playedRight = chipsLeft - (chipsLeft < r.Right ? 16f : 0f);
+                    float playedWidth = p.TextMiddle(result.PlayedText, playedRight, cy, 15f, p.OnBackdropMuted, FontFace.Text, FontWeight.Regular, TextAlign.Right);
+                    float metaLeft = playedRight - playedWidth;
+                    string subtitle = $"{chart.Difficulty}  ·  {chart.Artist}  ·  mapped by {chart.Mapper}";
+                    if (!string.IsNullOrWhiteSpace(result.PlayerName))
+                    {
+                        float neededTitleWidth = Math.Min(r.Width * 0.55f, Math.Max(220f, p.Measure(chart.Title, 22f, FontFace.Text, FontWeight.SemiBold)));
+                        float avatarX = metaLeft - 10f - 26f;
+                        if (avatarX - 24f - x >= neededTitleWidth)
+                        {
+                            p.PlayerAvatar(new RectangleF(avatarX, cy - 13f, 26f, 26f), result.PlayerName, result.AvatarPath, result.AvatarWriteTicks, Math.Min(6f, skin.Shape.Radius));
+                            metaLeft = avatarX;
+                        }
+                    }
+                    float titleMaxWidth = Math.Max(220f, Math.Min(r.Width * 0.55f, metaLeft - 24f - x));
+                    p.Text(p.Fit(chart.Title, titleMaxWidth, 22f, FontFace.Text, FontWeight.SemiBold), x, r.Y + 2f, 22f, p.OnBackdrop, FontFace.Text, FontWeight.SemiBold);
+                    p.Text(p.Fit(subtitle, titleMaxWidth, 15f), x, r.Y + 32f, 15f, p.OnBackdropMuted);
+
+                    if (rescore != null)
+                    {
+                        var banner = new RectangleF(r.X, r.Y + 62f, r.Width, 36f);
+                        float bannerRadius = Math.Min(10f, skin.Shape.Radius);
+                        p.Fill(banner, UiPainter.Over(c.AccentWash(c.Raised, 0.16f, c.Text), c.Raised), bannerRadius);
+                        p.Fill(new RectangleF(banner.X, banner.Y, 4f, banner.Height), c.Accent, Math.Min(2f, bannerRadius));
+                        p.Outline(banner, bannerRadius, 1f, c.Accent.MultiplyAlpha(0.55f));
+                        float bcy = banner.Y + banner.Height / 2f;
+                        float resetW = p.Measure("Reset", 14f, FontFace.Text, FontWeight.SemiBold) + 28f;
+                        var resetRect = new RectangleF(banner.Right - resetW - 8f, banner.Y + 4f, resetW, banner.Height - 8f);
+                        p.Fill(resetRect, c.Surface, Math.Max(0f, bannerRadius - 2f));
+                        p.Outline(resetRect, Math.Max(0f, bannerRadius - 2f), 1f, c.Edge);
+                        p.TextMiddle("Reset", resetRect.X + resetRect.Width / 2f, bcy, 14f, c.Text, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+                        headerButtons.Add((PlayResult.RescoreResetAction, resetRect));
+                        float textMaxW = Math.Max(120f, resetRect.X - banner.X - 28f);
+                        p.TextMiddle(p.Fit(rescore.BannerText, textMaxW, 15f, FontFace.Text, FontWeight.SemiBold), banner.X + 16f, bcy, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                    }
+                }),
+
+                ["grade"] = new(_ => 300f, r =>
+                {
+                    string grade = rescore?.Grade ?? j4?.Grade ?? result.Grade;
+                    long score = rescore?.Score ?? j4?.Score ?? result.Score;
+                    double rawAccuracy = rescore?.Accuracy ?? j4?.Accuracy ?? result.Accuracy;
+                    double accuracy = double.IsFinite(rawAccuracy) ? Math.Clamp(rawAccuracy, 0.0, 100.0) : 0.0;
+                    int decimals = rescore != null ? Math.Clamp(rescore.DecimalPlaces, 2, 4) : 2;
+                    string accFmt = decimals switch { 3 => "0.000", 4 => "0.0000", _ => "0.00" };
+                    p.Panel(r);
+                    var inner = UiPainter.Inset(r, pad);
+                    float gradeSize = Math.Min(260f, inner.Height * 0.9f);
+                    float gradeWidth = p.Measure(grade, gradeSize, FontFace.Display, FontWeight.Bold);
+                    float cy = inner.Y + inner.Height / 2f;
+                    p.TextMiddle(grade, inner.X + gradeWidth / 2f + 8f, cy, gradeSize, c.AccentOn(p.PanelFace().Fill, UiContrastCheck.NormalText), FontFace.Display, FontWeight.Bold, TextAlign.Centre);
+                    float tx = inner.X + gradeWidth + 64f;
+                    float top = cy - 120f;
+                    p.Label("Score", tx, top);
+                    p.Number(Thousands(score), tx, top + 22f, 64f, c.Text, FontWeight.Bold);
+                    p.Label("Accuracy", tx, top + 128f);
+                    p.Number(accuracy.ToString(accFmt, Invariant) + "%", tx, top + 150f, 44f, c.Text);
+                }),
+
+                ["score"] = new(_ => 236f, r =>
+                {
+                    int maxCombo = rescore?.MaxCombo ?? result.MaxCombo;
+                    string secondLabel = rescore != null ? (rescore.Lamp != null ? "Lamp" : "Preview") : result.RatingLabel;
+                    string secondValue = rescore != null ? (rescore.Lamp ?? "Clear") : result.RatingText;
+                    var tiles = new (string Label, string Value, Colour4 Colour)[]
+                    {
+                        ("Max combo", $"{Thousands(maxCombo)}x", c.Text),
+                        (secondLabel, secondValue, c.AccentOn(c.Surface, UiContrastCheck.NormalText)),
+                        ("Unstable rate", unstableRate.ToString("0.0", Invariant), c.Text),
+                        ("Mean", (mean < 0 ? "−" : "+") + Math.Abs(mean).ToString("0.0", Invariant) + " ms", c.Text),
+                    };
+                    float g = skin.Shape.Gap;
+                    float w = (r.Width - g) / 2f;
+                    float h = (r.Height - g - p.PanelDepth() * 2f) / 2f;
+                    for (int i = 0; i < tiles.Length; i++)
+                    {
+                        var tile = new RectangleF(r.X + (i % 2) * (w + g), r.Y + (i / 2) * (h + g + p.PanelDepth()), w, h);
+                        p.Panel(tile);
+                        p.Label(tiles[i].Label, tile.X + 22f, tile.Y + 20f);
+                        p.Number(tiles[i].Value, tile.X + 22f, tile.Y + 46f, 36f, tiles[i].Colour);
+                    }
+                }),
+
+                ["breakdown"] = new(_ => 330f, r =>
+                {
+                    p.Panel(r);
+                    var inner = UiPainter.Inset(r, pad);
+                    p.Label("Judgments", inner.X, inner.Y);
+                    var rows = new List<(string Name, int Count, Colour4 Colour)>();
+                    if (rescore != null && rescore.Judgements.Count > 0)
+                    {
+                        // A built-in ruleset's six tiers are the standard judgments, so they take the menu's colours.
+                        Colour4[] standard = { j.Marvelous, j.Perfect, j.Great, j.Good, j.Bad, j.Miss };
+                        for (int idx = 0; idx < rescore.Judgements.Count; idx++)
+                        {
+                            var tier = rescore.Judgements[idx];
+                            var tierColour = rescore.BuiltIn && idx < standard.Length
+                                ? standard[idx]
+                                : HexColour.TryParse(tier.ColorHex, out var parsed) ? parsed : c.Accent;
+                            rows.Add((tier.Name, tier.Count, tierColour));
+                        }
+                    }
+                    else
+                    {
+                        rows.Add(("Perfect", j4?.Perfect ?? result.Perfect, j.Perfect));
+                        rows.Add(("Great", j4?.Great ?? result.Great, j.Great));
+                        rows.Add(("Good", j4?.Good ?? result.Good, j.Good));
+                        rows.Add(("Bad", j4?.Bad ?? result.Bad, j.Bad));
+                        rows.Add(("Miss", j4?.Miss ?? result.Miss, j.Miss));
+                        int? shownMarvelous = j4 != null ? j4.Marvelous : result.Marvelous;
+                        if (shownMarvelous is int marvelous) rows.Insert(0, ("Marvelous", marvelous, j.Marvelous));
+                    }
+                    int total = Math.Max(1, rows.Sum(x => x.Count));
+                    float y = inner.Y + 40f;
+                    float rowHeight = (inner.Bottom - y) / rows.Count;
+                    foreach (var row in rows)
+                    {
+                        p.Circle(inner.X + 6f, y + 14f, 5f, row.Colour);
+                        p.Text(row.Name, inner.X + 22f, y + 2f, 17f, c.Text, FontFace.Text, FontWeight.Medium);
+                        p.Number(Thousands(row.Count), inner.Right, y, 22f, c.Text, FontWeight.SemiBold, TextAlign.Right);
+                        p.Bar(new RectangleF(inner.X + 22f, y + 34f, inner.Width - 22f, 5f), Math.Max(0.004f, (float)row.Count / total), row.Colour);
+                        y += rowHeight;
+                    }
+                }),
+
+                ["timing"] = new(_ => 200f, r =>
+                {
+                    p.Panel(r);
+                    var inner = UiPainter.Inset(r, pad);
+                    p.Label("Timing", inner.X, inner.Y);
+                    double rawTimingRange = rescore?.TimingRangeMs ?? result.TimingRangeMs;
+                    double perfectWindowMs = rescore?.PerfectWindowMs ?? result.PerfectWindowMs;
+                    double greatWindowMs = rescore?.GreatWindowMs ?? result.GreatWindowMs;
+                    double goodWindowMs = rescore?.GoodWindowMs ?? result.GoodWindowMs;
+                    double range = double.IsFinite(rawTimingRange) && rawTimingRange >= 1.0 ? rawTimingRange : 180.0;
+                    p.Text($"early  ←  ±{range.ToString("0", Invariant)} ms  →  late", inner.Right, inner.Y, 14f, c.Faint, FontFace.Text, FontWeight.Regular, TextAlign.Right);
+                    var graph = new RectangleF(inner.X, inner.Y + 36f, inner.Width, inner.Height - 36f);
+                    if (rescore == null && result.TimingStatusText != null)
+                    {
+                        p.TextMiddle(result.TimingStatusText, graph.X + graph.Width / 2f, graph.Y + graph.Height / 2f, 16f, c.Faint, FontFace.Text, FontWeight.Regular, TextAlign.Centre);
+                        return;
+                    }
+                    const int bins = 41;
+                    var counts = new int[bins];
+                    foreach (var e in errors)
+                    {
+                        if (!double.IsFinite(e)) continue;
+                        int bin = (int)Math.Round((Math.Clamp(e, -range, range) + range) / (2 * range) * (bins - 1));
+                        counts[bin]++;
+                    }
+                    int max = Math.Max(1, counts.Max());
+                    float bw = graph.Width / bins;
+                    for (int b = 0; b < bins; b++)
+                    {
+                        double ms = -range + 2 * range * b / (bins - 1);
+                        var colour = Math.Abs(ms) <= perfectWindowMs ? j.Perfect
+                            : Math.Abs(ms) <= greatWindowMs ? j.Great
+                            : Math.Abs(ms) <= goodWindowMs ? j.Good
+                            : j.Bad;
+                        float h = graph.Height * counts[b] / (float)max;
+                        p.Fill(new RectangleF(graph.X + b * bw + 1.5f, graph.Bottom - h, bw - 3f, h), colour.MultiplyAlpha(0.9f), Math.Min(3f, skin.Shape.Radius));
+                    }
+                    p.Fill(new RectangleF(graph.X + graph.Width / 2f - 0.5f, graph.Y, 1f, graph.Height), c.Faint);
+                }),
+
+                ["actions"] = new(_ => 52f, r =>
+                {
+                    float x = r.X;
+                    float h = r.Height - p.PanelDepth(true);
+                    var actions = new List<(string Label, bool Primary)>
+                    {
+                        (result.PrimaryActionLabel, true)
+                    };
+                    if (result.CanWatchReplay)
+                        actions.Add((PlayResult.WatchReplayAction, false));
+                    if (result.CanExportReplay)
+                        actions.Add((PlayResult.ExportReplayAction, false));
+
+                    foreach (var (label, primary) in actions)
+                    {
+                        FontWeight weight = primary ? FontWeight.SemiBold : FontWeight.Medium;
+                        float w = Math.Max(170f, p.Measure(label, 16f, FontFace.Text, weight) + 56f);
+                        var rect = new RectangleF(x, r.Y, w, h);
+                        p.Button(rect, label, primary);
+                        buttons.Add((label, rect));
+                        x += w + 14f;
+                    }
+                    var done = new RectangleF(r.Right - 150f, r.Y, 150f, h);
+                    if (hasRescoreSwitcher)
+                    {
+                        float availW = done.X - x - 20f;
+                        if (availW >= 220f)
+                        {
+                            string rulesetLabel = rescore?.RulesetName ?? result.ActiveRulesetName ?? result.AvailableRulesetNames![0];
+                            string text = $"Ruleset: {rulesetLabel}";
+                            float stepW = 38f;
+                            float pillW = Math.Clamp(p.Measure(text, 15f, FontFace.Text, FontWeight.SemiBold) + stepW * 2f + 40f, 220f, Math.Min(460f, availW));
+                            var pill = new RectangleF(done.X - 18f - pillW, r.Y, pillW, h);
+                            float pillRadius = Math.Min(10f, skin.Shape.Radius);
+                            float bcy = pill.Y + pill.Height / 2f;
+                            p.Fill(pill, c.Raised, pillRadius);
+                            p.Outline(pill, pillRadius, 1f, rescore != null ? c.Accent : c.Edge);
+
+                            var prevRect = new RectangleF(pill.X + 4f, pill.Y + 4f, stepW, pill.Height - 8f);
+                            var nextRect = new RectangleF(pill.Right - 4f - stepW, pill.Y + 4f, stepW, pill.Height - 8f);
+                            float segRadius = Math.Max(0f, pillRadius - 2f);
+                            p.Fill(prevRect, c.Surface, segRadius);
+                            p.Fill(nextRect, c.Surface, segRadius);
+                            p.TextMiddle("<", prevRect.X + prevRect.Width / 2f, bcy, 16f, c.Text, FontFace.Text, FontWeight.Bold, TextAlign.Centre);
+                            p.TextMiddle(">", nextRect.X + nextRect.Width / 2f, bcy, 16f, c.Text, FontFace.Text, FontWeight.Bold, TextAlign.Centre);
+
+                            float labelMaxW = Math.Max(80f, nextRect.X - prevRect.Right - 16f);
+                            string fitted = p.Fit(text, labelMaxW, 15f, FontFace.Text, FontWeight.SemiBold);
+                            p.TextMiddle(fitted, pill.X + pill.Width / 2f, bcy, 15f, rescore != null ? c.AccentOn(c.Raised, UiContrastCheck.NormalText) : c.Text, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+
+                            buttons.Add((PlayResult.RescorePreviousAction, prevRect));
+                            buttons.Add((PlayResult.RescoreNextAction, nextRect));
+                        }
+                    }
+                    p.Button(done, PlayResult.DoneAction);
+                    buttons.Add((PlayResult.DoneAction, done));
+                }),
+            };
+
+            DrawRegions(p, skin.Layout("results"), sections, width, height);
+            if (headerButtons.Count > 0)
+            {
+                // Keep PrimaryActionLabel at index 0 and Done at the end so Tab from Done wraps to PrimaryActionLabel.
+                int doneIndex = buttons.FindIndex(b => b.Action == PlayResult.DoneAction);
+                if (doneIndex >= 0) buttons.InsertRange(doneIndex, headerButtons);
+                else buttons.AddRange(headerButtons);
+            }
+            return buttons;
+        }
+
+        // ================================================================== gameplay HUD
+
+        public static void Hud(VeldridRenderer renderer, Func<PreviewChart, UiSkin> skinFor, PreviewData data, UiImageCache? images, int selected, float width, float height)
+        {
+            var chart = data.Charts[Math.Clamp(selected, 0, data.Charts.Count - 1)];
+            var skin = skinFor(chart);
+            var p = new UiPainter(renderer, skin, images);
+            var c = skin.Colours;
+            var j = skin.Judgements;
+            float margin = skin.Shape.Margin;
+            float gap = skin.Shape.Gap;
+
+            p.Fill(new RectangleF(0, 0, width, height), c.Background);
+            p.Backdrop(chart.BackgroundPath, width, height);
+
+            // The playfield the HUD sits around: a staggered keyboard with a few notes approaching.
+            string[] rows = { "qwertyuiop", "asdfghjkl;", "zxcvbnm,./" };
+            float[] stagger = { -0.25f, 0f, 0.5f };
+            float key = 92f, keyGap = 12f;
+            float boardWidth = 10 * key + 9 * keyGap;
+            float boardTop = height - margin - 3 * key - 2 * keyGap - 70f;
+            var lit = new Dictionary<char, float> { ['f'] = 0.3f, ['k'] = 0.6f, ['n'] = 0.45f };
+            var approaching = new List<(RectangleF Key, float Approach)>();
+            for (int row = 0; row < 3; row++)
+            {
+                for (int col = 0; col < 10; col++)
+                {
+                    char ch = rows[row][col];
+                    float x = (width - boardWidth) / 2f + (col + stagger[row]) * (key + keyGap);
+                    var cap = new RectangleF(x, boardTop + row * (key + keyGap), key, key);
+                    bool pressed = ch == 'e';
+                    p.Panel(cap, raised: !pressed, highlighted: pressed);
+                    p.TextMiddle(ch.ToString().ToUpperInvariant(), cap.X + key / 2f, cap.Y + key / 2f, 26f, pressed ? (skin.AccentFill ? c.OnAccent : c.AccentOn(c.Surface, UiContrastCheck.NormalText)) : c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
+                    if (lit.TryGetValue(ch, out float approach)) approaching.Add((cap, approach));
+                }
+            }
+            // Indicators go over every key, not under the keys drawn after them.
+            foreach (var (cap, approach) in approaching)
+            {
+                p.ApproachIndicator(cap, 1f + 1.2f * approach, 4f, p.AccentOnBackdrop.MultiplyAlpha(1f - approach * 0.5f));
+            }
+
+            var sections = new Dictionary<string, Section>
+            {
+                ["progress"] = new(_ => 28f, r =>
+                {
+                    p.Bar(new RectangleF(r.X, r.Y, r.Width, 4f), 0.48f, p.AccentOnBackdrop, p.OnBackdropMuted.MultiplyAlpha(0.3f));
+                    p.Text(Clock(chart.LengthSeconds / 2), r.X, r.Y + 10f, 14f, p.OnBackdropMuted, skin.Type.NumberFace, FontWeight.Medium, TextAlign.Left, true);
+                    p.Text(Clock(chart.LengthSeconds), r.Right, r.Y + 10f, 14f, p.OnBackdropMuted, skin.Type.NumberFace, FontWeight.Medium, TextAlign.Right, true);
+                }),
+                ["songinfo"] = new(_ => 64f, r =>
+                {
+                    p.Text(p.Fit(chart.Title, r.Width, 22f, FontFace.Text, FontWeight.SemiBold), r.X, r.Y, 22f, p.OnBackdrop, FontFace.Text, FontWeight.SemiBold);
+                    float x = r.X + p.Text(p.Fit(chart.Difficulty, r.Width - 80f, 16f) + "  ", r.X, r.Y + 32f, 16f, p.OnBackdropMuted);
+                    var tint = RatingTint(skin, chart.Rating);
+                    if (chart.Rating.ShowsStar) p.Star(x + 6f, r.Y + 42f, 6f, tint);
+                    p.Text(chart.Rating.ChipText, x + (chart.Rating.ShowsStar ? 16f : 0f), r.Y + 32f, 16f, tint, skin.Type.NumberFace, FontWeight.SemiBold, TextAlign.Left, true);
+                }),
+                ["score"] = new(_ => 56f, r => p.Number("4,021,880", r.Right, r.Y, 48f, p.OnBackdrop, FontWeight.Bold, TextAlign.Right)),
+                ["accuracy"] = new(_ => 34f, r =>
+                {
+                    float w = p.Number("98.12%", r.Right, r.Y, 26f, p.OnBackdropMuted, FontWeight.SemiBold, TextAlign.Right);
+                    p.Chip("S", r.Right - w - 46f, r.Y + 1f, 28f, c.OnAccent, c.Accent, FontWeight.Bold, FontFace.Display);
+                }),
+                ["combo"] = new(_ => 84f, r =>
+                {
+                    p.Number("412", r.X + r.Width / 2f, r.Y, 64f, p.OnBackdrop, FontWeight.Bold, TextAlign.Centre);
+                    p.Text(skin.Label("combo"), r.X + r.Width / 2f, r.Y + 62f, 14f, p.OnBackdropMuted, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+                }),
+                ["urbar"] = new(_ => 18f, r =>
+                {
+                    float cx = r.X + r.Width / 2f;
+                    float half = 180f;
+                    float cy = r.Y + r.Height / 2f;
+                    p.Fill(new RectangleF(cx - half, cy - 2f, half * 2f, 4f), j.Good.MultiplyAlpha(0.45f), 2f);
+                    p.Fill(new RectangleF(cx - half * 0.66f, cy - 2f, half * 1.32f, 4f), j.Great.MultiplyAlpha(0.55f), 2f);
+                    p.Fill(new RectangleF(cx - half * 0.27f, cy - 2f, half * 0.54f, 4f), j.Perfect.MultiplyAlpha(0.7f), 2f);
+                    foreach (var e in PreviewSamples.HitErrors().Take(24))
+                        p.Fill(new RectangleF(cx + (float)(e / 60.0) * half - 1f, cy - 8f, 2f, 16f), p.OnBackdrop.MultiplyAlpha(0.55f));
+                    p.Fill(new RectangleF(cx - 1f, cy - 10f, 2f, 20f), p.AccentOnBackdrop);
+                }),
+            };
+
+            // The HUD places its regions around the playfield instead of splitting the screen.
+            var layout = skin.Layout("hud");
+            float Natural(string id, float w) => sections.TryGetValue(id, out var s) ? s.NaturalHeight(w) : 24f;
+            void Draw(RectangleF area, IReadOnlyList<SectionSlot> slots)
+            {
+                foreach (var (slot, rect) in ScreenLayout.Stack(area, slots, gap, Natural))
+                {
+                    if (sections.TryGetValue(slot.Id, out var section)) section.Draw(rect);
+                    else p.Text($"unknown section '{slot.Id}'", rect.X, rect.Y, 14f, c.Danger, FontFace.Mono);
+                }
+            }
+
+            float topHeight = ScreenLayout.StackHeight(layout.Region("top"), width - margin * 2, gap, Natural);
+            Draw(new RectangleF(margin, margin, width - margin * 2, topHeight), layout.Region("top"));
+            float columnTop = margin + topHeight + gap;
+            float columnWidth = 460f;
+            Draw(new RectangleF(margin, columnTop, columnWidth, 400f), layout.Region("left"));
+            Draw(new RectangleF(width - margin - columnWidth, columnTop, columnWidth, 400f), layout.Region("right"));
+            float bottomHeight = ScreenLayout.StackHeight(layout.Region("bottom"), 600f, gap, Natural);
+            Draw(new RectangleF((width - 600f) / 2f, boardTop - bottomHeight - 48f, 600f, bottomHeight), layout.Region("bottom"));
+        }
+    }
+}

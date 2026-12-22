@@ -1,0 +1,47 @@
+name: Feature request
+description: Something new or better that players would get.
+title: "[FEAT] "
+labels: ["enhancement", "triage"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What you want to do and why
+      description: What are you trying to do in the game, and what gets in the way today?
+      placeholder: I want to repeat a hard part of a song, so I can practise it without playing the whole song.
+    validations:
+      required: true
+
+  - type: textarea
+    id: behavior
+    attributes:
+      label: How it should work
+      description: What you would press or see, step by step.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Mode or area
+      options:
+        - Typing (RhythmTyper)
+        - Falling notes (4K, 7K and other key counts)
+        - Menus and screens
+        - Skins
+        - Charts and importing
+        - Sound and keyboard input
+        - Scores, ratings and replays
+        - Not sure
+
+  - type: textarea
+    id: pictures
+    attributes:
+      label: Pictures
+      description: Drag in sketches, screenshots or clips.
+
+  - type: textarea
+    id: other-games
+    attributes:
+      label: Other games that do it
+      description: Which games have something like this, and what you like or dislike about it there.

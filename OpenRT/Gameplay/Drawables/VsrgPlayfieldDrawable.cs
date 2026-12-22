@@ -1,0 +1,1287 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Threading;
+using OpenRT.Beatmaps;
+using OpenRT.Formats;
+using OpenRT.Framework.Graphics;
+using OpenRT.Gameplay.Scoring;
+using OpenRT.Graphics;
+using OpenRT.Graphics.Fonts;
+using OpenRT.Input;
+using OpenRT.Skinning;
+using OpenRT.Timing;
+
+namespace OpenRT.Gameplay.Drawables
+{
+    /// <summary>Screen-space horizontal geometry for one visual VSRG lane.</summary>
+    public readonly record struct VsrgColumnRect(
+        int LogicalColumn,
+        int VisualIndex,
+        float X,
+        float Width,
+        bool IsScratch)
+    {
+        public float Right => X + Width;
+        public float CenterX => X + Width * 0.5f;
+    }
+
+    /// <summary>Pure vertical geometry and visual flags for rendering one VSRG long note.</summary>
+    public readonly record struct VsrgHoldBodyGeometry(
+        float BodyTopY,
+        float BodyBottomY,
+        float HeadY,
+        float TailY,
+        bool DrawHead,
+        bool DrawBody,
+        bool DrawTail,
+        bool IsClampedToReceptor,
+        bool IsDimmed,
+        bool IsRelit)
+    {
+        public float BodyHeight => MathF.Max(0f, BodyBottomY - BodyTopY);
+    }
+
+    /// <summary>
+    /// GPU-free layout and scroll-projection helper for <see cref="VsrgPlayfieldDrawable"/>.
+    /// Computes centered column rectangles, scratch lane ordering and width, upscroll/downscroll receptor Y,
+    /// visible time windows, and long-note body clamping so geometry can be verified directly in unit tests.
+    /// </summary>
+    public sealed class VsrgPlayfieldLayout
+    {
+        public const float DefaultScrollPixelsPerSecond = 900.0f;
+        public const float ScratchWidthMultiplier = 1.45f;
+        public const float UpscrollReceptorRatio = 0.14f;
+        public const float DownscrollReceptorRatio = 0.86f;
+
+        private readonly VsrgColumnRect[] visualColumns;
+        private readonly VsrgColumnRect[] logicalColumns;
+        private readonly IReadOnlyList<VsrgColumnRect> visualColumnsView;
+
+        private VsrgPlayfieldLayout(
+            int viewportWidth,
+            int viewportHeight,
+            int keyCount,
+            ulong scratchMask,
+            ScratchSide scratchSide,
+            bool upscroll,
+            double scrollPixelsPerSecond,
+            float playfieldX,
+            float playfieldWidth,
+            float receptorY,
+            float noteHeight,
+            float receptorHeight,
+            float columnGap,
+            VsrgColumnRect[] visualColumns,
+            VsrgColumnRect[] logicalColumns)
+        {
+            ViewportWidth = viewportWidth;
+            ViewportHeight = viewportHeight;
+            KeyCount = keyCount;
+            ScratchMask = scratchMask;
+            ScratchSide = scratchSide;
+            Upscroll = upscroll;
+            ScrollPixelsPerSecond = scrollPixelsPerSecond;
+            PlayfieldX = playfieldX;
+            PlayfieldWidth = playfieldWidth;
+            ReceptorY = receptorY;
+            NoteHeight = noteHeight;
+            ReceptorHeight = receptorHeight;
+            ColumnGap = columnGap;
+            this.visualColumns = visualColumns;
+            this.logicalColumns = logicalColumns;
+            visualColumnsView = Array.AsReadOnly(visualColumns);
+        }
+
+        public int ViewportWidth { get; }
+        public int ViewportHeight { get; }
+        public int KeyCount { get; }
+        public ulong ScratchMask { get; }
+        public ScratchSide ScratchSide { get; }
+        public bool Upscroll { get; }
+        public double ScrollPixelsPerSecond { get; }
+        public float PlayfieldX { get; }
+        public float PlayfieldWidth { get; }
+        public float PlayfieldRight => PlayfieldX + PlayfieldWidth;
+        public float ReceptorY { get; }
+        public float NoteHeight { get; }
+        public float ReceptorHeight { get; }
+        public float ColumnGap { get; }
+
+        /// <summary>Columns in left-to-right visual rendering order.</summary>
+        public IReadOnlyList<VsrgColumnRect> VisualColumns => visualColumnsView;
+
+        /// <summary>Returns the visual column rectangle for zero-based logical lane <paramref name="logicalColumn"/>.</summary>
+        public VsrgColumnRect GetColumnByLogicalIndex(int logicalColumn)
+        {
+            if ((uint)logicalColumn >= (uint)logicalColumns.Length)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(logicalColumn),
+                    logicalColumn,
+                    $"ERR_VSRG_LAYOUT_COLUMN: logical column must be 0..{logicalColumns.Length - 1}, got {logicalColumn}.");
+            }
+            return logicalColumns[logicalColumn];
+        }
+
+        /// <summary>Computes a centered VSRG playfield layout for the given viewport and keymode parameters.</summary>
+        public static VsrgPlayfieldLayout Compute(
+            int viewportWidth,
+            int viewportHeight,
+            int keyCount,
+            ulong scratchMask = 0UL,
+            ScratchSide scratchSide = ScratchSide.Left,
+            bool upscroll = false,
+            double scrollPixelsPerSecond = DefaultScrollPixelsPerSecond,
+            float baseNoteHeight = 24f,
+            float baseLaneGap = 2f,
+            float? baseColumnWidth = null,
+            float? receptorPosition = null,
+            float scratchWidthMultiplier = ScratchWidthMultiplier)
+        {
+            if (!FormatKeys.IsValidVsrgKeyCount(keyCount))
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(keyCount),
+                    keyCount,
+                    $"ERR_VSRG_LAYOUT_KEYCOUNT: keyCount must be {KeymodeKey.MinVsrgKeyCount}..{KeymodeKey.MaxVsrgKeyCount}, got {keyCount}.");
+            }
+
+            ulong validMask = (1UL << keyCount) - 1UL;
+            if ((scratchMask & ~validMask) != 0UL)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(scratchMask),
+                    scratchMask,
+                    $"ERR_VSRG_LAYOUT_SCRATCH_MASK: scratchMask 0x{scratchMask:X} has bits outside 0..{keyCount - 1}.");
+            }
+
+            int safeW = Math.Max(320, viewportWidth);
+            int safeH = Math.Max(240, viewportHeight);
+            double safeSpeed = double.IsFinite(scrollPixelsPerSecond) && scrollPixelsPerSecond > 1.0
+                ? scrollPixelsPerSecond
+                : DefaultScrollPixelsPerSecond;
+
+            float scale = Math.Clamp(safeH / 1080f, 0.4f, 2.5f);
+            float safeBaseGap = float.IsFinite(baseLaneGap) ? Math.Clamp(baseLaneGap, 0f, VsrgSkinData.MaxColumnSpacing) : 2f;
+            float laneGap = safeBaseGap <= 0f ? 0f : MathF.Max(1f, MathF.Round(safeBaseGap * scale));
+            float safeBaseNoteH = float.IsFinite(baseNoteHeight) ? Math.Clamp(baseNoteHeight, VsrgSkinData.MinNoteHeight, VsrgSkinData.MaxNoteHeight) : 24f;
+            float noteHeight = MathF.Max(8f, MathF.Round(safeBaseNoteH * scale));
+            float receptorHeight = MathF.Max(12f, MathF.Round((safeBaseNoteH + 4f) * scale));
+            float safeScratchMul = float.IsFinite(scratchWidthMultiplier)
+                ? Math.Clamp(scratchWidthMultiplier, VsrgSkinData.MinScratchWidthMultiplier, VsrgSkinData.MaxScratchWidthMultiplier)
+                : ScratchWidthMultiplier;
+
+            float baseNormalWidth = baseColumnWidth is float cw && float.IsFinite(cw)
+                ? Math.Clamp(cw, VsrgSkinData.MinColumnWidth, VsrgSkinData.MaxColumnWidth)
+                : keyCount switch
+                {
+                    <= 4 => 86f,
+                    5 => 78f,
+                    6 => 72f,
+                    <= 8 => 66f,
+                    <= 10 => 58f,
+                    _ => 50f
+                };
+            float normalWidth = MathF.Round(baseNormalWidth * scale);
+            float scratchWidth = MathF.Round(normalWidth * safeScratchMul);
+
+            int[] visualOrder = VsrgKeybindMap.GetVisualColumnOrder(keyCount, scratchMask, scratchSide);
+            int scratchCount = 0;
+            for (int i = 0; i < visualOrder.Length; i++)
+            {
+                if (((scratchMask >> visualOrder[i]) & 1UL) != 0UL)
+                    scratchCount++;
+            }
+            int normalCount = keyCount - scratchCount;
+
+            float totalGaps = Math.Max(0, keyCount - 1) * laneGap;
+            float rawWidth = normalCount * normalWidth + scratchCount * scratchWidth + totalGaps;
+            float maxPlayfieldWidth = safeW * 0.72f;
+            if (rawWidth > maxPlayfieldWidth && rawWidth > totalGaps)
+            {
+                float shrink = (maxPlayfieldWidth - totalGaps) / (rawWidth - totalGaps);
+                normalWidth = MathF.Max(18f, MathF.Floor(normalWidth * shrink));
+                scratchWidth = MathF.Max(24f, MathF.Round(normalWidth * safeScratchMul));
+                rawWidth = normalCount * normalWidth + scratchCount * scratchWidth + totalGaps;
+            }
+
+            float playfieldX = MathF.Round((safeW - rawWidth) * 0.5f);
+            var visual = new VsrgColumnRect[keyCount];
+            var logical = new VsrgColumnRect[keyCount];
+
+            float cursorX = playfieldX;
+            for (int v = 0; v < keyCount; v++)
+            {
+                int logicalCol = visualOrder[v];
+                bool isScratch = ((scratchMask >> logicalCol) & 1UL) != 0UL;
+                float colWidth = isScratch ? scratchWidth : normalWidth;
+                var rect = new VsrgColumnRect(logicalCol, v, cursorX, colWidth, isScratch);
+                visual[v] = rect;
+                logical[logicalCol] = rect;
+                cursorX += colWidth + laneGap;
+            }
+
+            float receptorRatio = receptorPosition is float rp && float.IsFinite(rp)
+                ? Math.Clamp(rp, VsrgSkinData.MinReceptorPosition, VsrgSkinData.MaxReceptorPosition)
+                : (upscroll ? UpscrollReceptorRatio : DownscrollReceptorRatio);
+            float receptorY = MathF.Round(safeH * receptorRatio);
+
+            return new VsrgPlayfieldLayout(
+                safeW,
+                safeH,
+                keyCount,
+                scratchMask,
+                scratchSide,
+                upscroll,
+                safeSpeed,
+                playfieldX,
+                rawWidth,
+                receptorY,
+                noteHeight,
+                receptorHeight,
+                laneGap,
+                visual,
+                logical);
+        }
+
+        /// <summary>Maximum chart milliseconds ahead of the receptor visible on screen at constant 1.0x SV.</summary>
+        public double VisibleAheadMs(double playbackRate = 1.0)
+        {
+            double rate = double.IsFinite(playbackRate) && playbackRate > 0.0 ? playbackRate : 1.0;
+            double spanPx = (Upscroll ? ViewportHeight - ReceptorY : ReceptorY) + NoteHeight * 2.0;
+            return (spanPx / ScrollPixelsPerSecond) * rate * 1000.0;
+        }
+
+        /// <summary>Maximum chart milliseconds past the receptor visible on screen at constant 1.0x SV.</summary>
+        public double VisibleBehindMs(double playbackRate = 1.0)
+        {
+            double rate = double.IsFinite(playbackRate) && playbackRate > 0.0 ? playbackRate : 1.0;
+            double spanPx = (Upscroll ? ReceptorY : ViewportHeight - ReceptorY) + NoteHeight * 2.0;
+            return (spanPx / ScrollPixelsPerSecond) * rate * 1000.0;
+        }
+
+        /// <summary>Projects a note timestamp onto a screen-space Y coordinate via <see cref="VsrgScrollCurve"/>.</summary>
+        public float ComputeNoteY(VsrgScrollCurve scrollCurve, long noteTicks, long currentTicks, double playbackRate = 1.0)
+        {
+            ArgumentNullException.ThrowIfNull(scrollCurve);
+            double distance = scrollCurve.GetDistancePixels(noteTicks, currentTicks, ScrollPixelsPerSecond, playbackRate);
+            return (float)VsrgScrollCurve.GetNoteY(ReceptorY, distance, Upscroll);
+        }
+
+        /// <summary>
+        /// <see cref="ComputeNoteY"/> from the visual seconds of the note and of the play clock
+        /// (<see cref="VsrgScrollCurve.GetVisualTimeSeconds(long)"/>), to the same float.
+        /// </summary>
+        public float ProjectNoteY(double noteVisualSeconds, double currentVisualSeconds, double playbackRate = 1.0)
+        {
+            double distance = VsrgScrollCurve.DistanceBetween(
+                noteVisualSeconds, currentVisualSeconds, ScrollPixelsPerSecond, playbackRate);
+            return (float)VsrgScrollCurve.GetNoteY(ReceptorY, distance, Upscroll);
+        }
+
+        /// <summary>
+        /// Computes vertical long-note body, head, and tail geometry for <paramref name="holdState"/>.
+        /// While <see cref="VsrgHoldVisualState.Active"/> or <see cref="VsrgHoldVisualState.DroppedRelit"/>, the
+        /// active end clamps cleanly to <see cref="ReceptorY"/>; when <paramref name="brokenHeadY"/> is supplied for a
+        /// dropped hold, the broken head never un-shrinks toward the original start.
+        /// </summary>
+        public VsrgHoldBodyGeometry ComputeHoldGeometry(
+            float headY,
+            float tailY,
+            VsrgHoldVisualState holdState,
+            float? brokenHeadY = null)
+        {
+            if (holdState == VsrgHoldVisualState.Completed)
+                return new VsrgHoldBodyGeometry(ReceptorY, ReceptorY, headY, tailY, false, false, false, false, false, false);
+
+            // Prevent a broken/dropped hold from un-shrinking back past its last consumed head position.
+            float effectiveStartY = headY;
+            if (brokenHeadY is float brokenY && float.IsFinite(brokenY))
+            {
+                float minSpan = MathF.Min(headY, tailY);
+                float maxSpan = MathF.Max(headY, tailY);
+                effectiveStartY = Math.Clamp(brokenY, minSpan, maxSpan);
+            }
+
+            bool isActive = holdState == VsrgHoldVisualState.Active;
+            bool isDropped = holdState == VsrgHoldVisualState.Dropped;
+            bool isRelit = holdState == VsrgHoldVisualState.DroppedRelit;
+
+            if (isActive || isRelit)
+            {
+                bool tailPastReceptor = Upscroll ? tailY < ReceptorY : tailY > ReceptorY;
+                if (tailPastReceptor)
+                {
+                    return new VsrgHoldBodyGeometry(
+                        ReceptorY,
+                        ReceptorY,
+                        ReceptorY,
+                        tailY,
+                        DrawHead: false,
+                        DrawBody: false,
+                        DrawTail: false,
+                        IsClampedToReceptor: true,
+                        IsDimmed: false,
+                        IsRelit: isRelit);
+                }
+
+                float clampedHeadY = ReceptorY;
+                float topY = MathF.Min(clampedHeadY, tailY);
+                float bottomY = MathF.Max(clampedHeadY, tailY);
+                return new VsrgHoldBodyGeometry(
+                    topY,
+                    bottomY,
+                    clampedHeadY,
+                    tailY,
+                    DrawHead: isActive,
+                    DrawBody: bottomY > topY + 0.5f,
+                    DrawTail: true,
+                    IsClampedToReceptor: true,
+                    IsDimmed: false,
+                    IsRelit: isRelit);
+            }
+
+            float bodyTop = MathF.Min(effectiveStartY, tailY);
+            float bodyBottom = MathF.Max(effectiveStartY, tailY);
+            return new VsrgHoldBodyGeometry(
+                bodyTop,
+                bodyBottom,
+                effectiveStartY,
+                tailY,
+                DrawHead: !isDropped,
+                DrawBody: bodyBottom > bodyTop + 0.5f,
+                DrawTail: true,
+                IsClampedToReceptor: false,
+                IsDimmed: isDropped,
+                IsRelit: false);
+        }
+    }
+
+    /// <summary>Resolved GPU-free VSRG skin styling snapshot for one frame or unit test verification.</summary>
+    public readonly record struct VsrgResolvedSkinStyle(
+        string NoteShape,
+        float ColumnWidth,
+        float ColumnSpacing,
+        float NoteHeight,
+        float ReceptorPosition,
+        float LaneDividerWidth,
+        float ScratchWidthMultiplier,
+        bool HitLightingEnabled,
+        float HitLightingIntensity,
+        Colour4 LaneBackground,
+        Colour4 LaneDividerColor,
+        Colour4 ReceptorColor,
+        Colour4 ReceptorPressedColor,
+        Colour4 MineColor,
+        Colour4 ScratchColor,
+        Colour4? HoldBodyColor,
+        Colour4? HoldTailColor,
+        IReadOnlyList<Colour4> ColumnColors);
+
+    /// <summary>
+    /// Vertical-scrolling VSRG playfield drawable supporting 1K..18K layouts, distinct scratch lanes,
+    /// upscroll and downscroll, tap notes, long notes (pending, active, dropped, and relit), mines,
+    /// pressed lane illumination, receptor hit lighting, and OpenRT's HUD/UR bar children.
+    /// </summary>
+    public sealed class VsrgPlayfieldDrawable : CompositeDrawable, IPlayfield
+    {
+        private const float CircleShape = 1f;
+        private const float DiamondShape = 6f;
+        private const float TriangleUpShape = 7f;
+        private const float TriangleDownShape = 10f;
+        private const double ReceptorFlashLifetimeMs = 180.0;
+        private const double JudgmentDisplayLifetimeMs = 650.0;
+
+        private sealed record ReceptorFlash(double SpawnTimeMs, Colour4 Colour);
+        private sealed record CenterJudgment(HitResult Result, bool IsMineHit, double SpawnTimeMs);
+
+        private static readonly VsrgSkinData FallbackVsrgSkin = VsrgSkinData.CreateDefault();
+
+        private readonly SkinManager skinManager;
+        private readonly ScoreProcessor scoreProcessor;
+        private readonly object stateLock = new();
+
+        private BeatmapDifficulty? currentDifficulty;
+        private VsrgPreparedNotes? preparedNotes;
+        private IVsrgJudgeSession? judgeSession;
+        private VsrgJudgeSummary? latestSummary;
+        private bool[] columnPressed = new bool[KeymodeKey.MaxVsrgKeyCount];
+        private ReceptorFlash?[] receptorFlashes = new ReceptorFlash?[KeymodeKey.MaxVsrgKeyCount];
+        private long[] holdConsumedTicks = Array.Empty<long>();
+        private Dictionary<int, VsrgHoldOverride>? visualHoldOverrides;
+        private HashSet<int>? visualHiddenNotes;
+        private volatile CenterJudgment? centerJudgment;
+        private NoteColouring? noteColouring;
+        private double lastUpdateChartMs;
+        private bool hasLastUpdateChartMs;
+        // What Layout was last computed from, written under stateLock together with it.
+        private int lastViewportWidth;
+        private int lastViewportHeight;
+        private bool lastUpscroll;
+        private ScratchSide lastScratchSide;
+        private double lastScrollPixelsPerSecond;
+        private float lastSkinColumnWidth;
+        private float lastSkinColumnSpacing;
+        private float lastSkinNoteHeight;
+        private float lastSkinReceptorPos;
+        private float lastSkinScratchMul;
+
+        // Draw thread only: copies of the state the other threads write, refilled each frame, and what a frame would
+        // otherwise build again from unchanged values.
+        private readonly bool[] drawPressed = new bool[KeymodeKey.MaxVsrgKeyCount];
+        private readonly ReceptorFlash?[] drawFlashes = new ReceptorFlash?[KeymodeKey.MaxVsrgKeyCount];
+        private readonly Dictionary<int, VsrgHoldOverride> drawHoldOverrides = new();
+        private readonly HashSet<int> drawHiddenNotes = new();
+        private readonly VsrgSkinStyleCache styleCache = new();
+        private readonly NumberText comboText = new(36f, true);
+        private IGlyphSource? comboGlyphs;
+        private int comboShown;
+        private string? judgmentColourHex;
+        private Colour4 judgmentColourShown;
+
+        /// <summary>Resolves all active VSRG skin styling values for <paramref name="keymode"/> with safe fallbacks.</summary>
+        public static VsrgResolvedSkinStyle ResolveSkinStyle(SkinData? skin, KeymodeKey keymode)
+        {
+            var vsrg = skin?.Vsrg ?? VsrgSkinData.CreateDefault();
+            int count = keymode.Mode == GameMode.Vsrg && keymode.IsValid ? keymode.KeyCount : 4;
+            var safeKeymode = keymode.Mode == GameMode.Vsrg && keymode.IsValid ? keymode : KeymodeKey.Vsrg(4);
+            var cols = new Colour4[count];
+            for (int c = 0; c < count; c++)
+                cols[c] = vsrg.ResolveColumnColor(safeKeymode, c);
+
+            return new VsrgResolvedSkinStyle(
+                vsrg.SafeNoteShape,
+                vsrg.SafeColumnWidth,
+                vsrg.SafeColumnSpacing,
+                vsrg.SafeNoteHeight,
+                vsrg.SafeReceptorPosition,
+                vsrg.SafeLaneDividerWidth,
+                vsrg.SafeScratchWidthMultiplier,
+                vsrg.HitLightingEnabled,
+                vsrg.SafeHitLightingIntensity,
+                vsrg.ResolveLaneBackground(),
+                vsrg.ResolveLaneDividerColor(),
+                vsrg.ResolveReceptorColor(),
+                vsrg.ResolveReceptorPressedColor(),
+                vsrg.ResolveMineColor(),
+                vsrg.ResolveScratchColor(),
+                vsrg.ResolveHoldBodyColor(),
+                vsrg.ResolveHoldTailColor(),
+                cols);
+        }
+
+        public URBarDrawable URBar { get; }
+        public ScoreHUDDrawable ScoreHUD { get; }
+
+        public double CurrentTrackTime { get; set; }
+        public double JudgementOffsetMs { get; set; }
+        public double RenderOffsetMs { get; set; }
+        public double PlaybackRate { get; set; } = 1.0;
+        public bool Upscroll { get; set; }
+        public ScratchSide ScratchSide { get; set; } = ScratchSide.Left;
+        public double ScrollPixelsPerSecond { get; set; } = VsrgPlayfieldLayout.DefaultScrollPixelsPerSecond;
+        public bool ShowHud { get; set; } = true;
+
+        /// <summary>Most recently computed playfield layout for the active viewport and chart keymode.</summary>
+        public VsrgPlayfieldLayout Layout { get; private set; } =
+            VsrgPlayfieldLayout.Compute(1280, 720, 4, 0UL, ScratchSide.Left, upscroll: false);
+
+        public VsrgPlayfieldDrawable(SkinManager skinManager, ScoreProcessor scoreProcessor)
+        {
+            this.skinManager = skinManager ?? throw new ArgumentNullException(nameof(skinManager));
+            this.scoreProcessor = scoreProcessor ?? throw new ArgumentNullException(nameof(scoreProcessor));
+            RelativeSizeAxes = Axes.Both;
+            Size = Vector2.One;
+
+            URBar = new URBarDrawable(scoreProcessor, skinManager, () => skinManager.CurrentVsrgSkin.Value)
+            {
+                Anchor = Anchor.BottomCentre,
+                Origin = Anchor.BottomCentre,
+                Position = new Vector2(0, -18)
+            };
+
+            // The lane skin's accent where its file names one, otherwise the typing skin's.
+            ScoreHUD = new ScoreHUDDrawable(scoreProcessor, skinManager, () =>
+                skinManager.CurrentVsrgSkin.Value is { Colors.StatesAccent: true } lanes ? lanes : skinManager.CurrentSkin.Value);
+
+            Add(URBar);
+            Add(ScoreHUD);
+        }
+
+        /// <summary>Loads <paramref name="difficulty"/> and rebuilds the scroll curve and per-note tracking buffers.</summary>
+        public void LoadDifficulty(BeatmapDifficulty difficulty)
+        {
+            ArgumentNullException.ThrowIfNull(difficulty);
+            lock (stateLock)
+            {
+                currentDifficulty = difficulty;
+                preparedNotes = VsrgPreparedNotes.From(difficulty.Notes, VsrgScrollCurve.FromDifficulty(difficulty));
+                holdConsumedTicks = new long[difficulty.Notes.Count];
+                for (int i = 0; i < difficulty.Notes.Count; i++)
+                    holdConsumedTicks[i] = difficulty.Notes[i].StartTime.Ticks;
+                Array.Clear(columnPressed);
+                Array.Clear(receptorFlashes);
+                visualHoldOverrides = null;
+                visualHiddenNotes = null;
+                centerJudgment = null;
+                latestSummary = null;
+                hasLastUpdateChartMs = false;
+
+                var snapPoints = NoteColouring.PointsOf(difficulty);
+                noteColouring = new NoteColouring(difficulty.Notes, snapPoints, skinManager.CurrentNoteColouringFor(skinManager.CurrentVsrgSkin.Value));
+            }
+
+            if (difficulty.ParentSet != null)
+            {
+                ScoreHUD.SongTitle = $"{difficulty.ParentSet.Meta.ArtistName} - {difficulty.ParentSet.Meta.SongName}";
+                ScoreHUD.DifficultyName = difficulty.Name;
+            }
+            else if (!string.IsNullOrEmpty(difficulty.Name))
+            {
+                ScoreHUD.DifficultyName = difficulty.Name;
+            }
+
+            URBar.Clear();
+            RecomputeLayout(Layout.ViewportWidth, Layout.ViewportHeight);
+        }
+
+        /// <summary>Attaches the live or replay <see cref="IVsrgJudgeSession"/> queried for note/hold visual states.</summary>
+        public void AttachSession(IVsrgJudgeSession? session)
+        {
+            lock (stateLock)
+            {
+                judgeSession = session;
+            }
+        }
+
+        /// <summary>Updates the latest authoritative summary displayed by the HUD and center combo readout.</summary>
+        public void UpdateSummary(VsrgJudgeSummary? summary)
+        {
+            lock (stateLock)
+            {
+                latestSummary = summary;
+            }
+            ScoreHUD.SetVsrgOverride(summary);
+        }
+
+        /// <summary>Sets the visual pressed illumination state for logical column <paramref name="column"/>.</summary>
+        public void SetColumnPressed(byte column, bool pressed)
+        {
+            lock (stateLock)
+            {
+                if (column < columnPressed.Length)
+                    columnPressed[column] = pressed;
+            }
+        }
+
+        /// <summary>Clears all column pressed states (for pause/focus-loss/reset).</summary>
+        public void ClearPressedColumns()
+        {
+            lock (stateLock)
+            {
+                Array.Clear(columnPressed);
+            }
+        }
+
+        /// <summary>
+        /// Overrides the visual hold state for <paramref name="noteIndex"/> (used by headless preview capture scenes).
+        /// </summary>
+        public void SetVisualHoldState(int noteIndex, VsrgHoldVisualState state, long? consumedTicks = null)
+        {
+            lock (stateLock)
+            {
+                visualHoldOverrides ??= new Dictionary<int, VsrgHoldOverride>();
+                visualHoldOverrides[noteIndex] = new VsrgHoldOverride(state, consumedTicks);
+                if (consumedTicks is long ct && (uint)noteIndex < (uint)holdConsumedTicks.Length)
+                    holdConsumedTicks[noteIndex] = Math.Max(holdConsumedTicks[noteIndex], ct);
+            }
+        }
+
+        /// <summary>Marks <paramref name="noteIndex"/> as visually hidden (e.g. already hit in a preview scene).</summary>
+        public void SetVisualNoteHidden(int noteIndex, bool hidden = true)
+        {
+            lock (stateLock)
+            {
+                if (hidden)
+                {
+                    visualHiddenNotes ??= new HashSet<int>();
+                    visualHiddenNotes.Add(noteIndex);
+                }
+                else
+                {
+                    visualHiddenNotes?.Remove(noteIndex);
+                }
+            }
+        }
+
+        /// <summary>Triggers receptor hit lighting and center judgment display for <paramref name="evt"/>.</summary>
+        public void NotifyJudgment(in VsrgJudgeEvent evt, double eventTimeMs)
+        {
+            var skin = skinManager.CurrentVsrgSkin.Value;
+            var vsrg = skin.Vsrg;
+            Colour4 mineCol = vsrg != null ? vsrg.ResolveMineColor() : new Colour4(1f, 0.22f, 0.25f, 1f);
+            Colour4 colour = evt.IsMineHit ? mineCol : JudgmentColour(skin, evt.Judgement);
+            if (!evt.IsMineHit && evt.Judgement != HitResult.Miss && evt.Judgement != HitResult.None)
+            {
+                lock (stateLock)
+                {
+                    if (evt.Column < receptorFlashes.Length)
+                        receptorFlashes[evt.Column] = new ReceptorFlash(eventTimeMs, colour);
+                }
+            }
+
+            centerJudgment = new CenterJudgment(evt.Judgement, evt.IsMineHit, eventTimeMs);
+        }
+
+        /// <summary>Triggers a receptor hit flash and center judgment directly (used by preview capture scenes).</summary>
+        public void TriggerPreviewFeedback(byte column, HitResult result, double timeMs, int? previewCombo = null)
+        {
+            var skin = skinManager.CurrentVsrgSkin.Value;
+            lock (stateLock)
+            {
+                if (column < receptorFlashes.Length)
+                    receptorFlashes[column] = new ReceptorFlash(timeMs, JudgmentColour(skin, result));
+                if (previewCombo is int combo)
+                {
+                    latestSummary = new VsrgJudgeSummary(
+                        Score: 984250,
+                        AccuracyE5: 9_924_000,
+                        AccuracyPercent: 99.24,
+                        Combo: combo,
+                        MaxCombo: combo,
+                        Marvelous: combo,
+                        Perfect: 8,
+                        Great: 2,
+                        Good: 0,
+                        Bad: 0,
+                        Miss: 0,
+                        MineHits: 0,
+                        HoldDrops: 0,
+                        TotalJudged: combo + 10,
+                        MeanErrorMs: -1.4,
+                        UnstableRate: 62.5,
+                        Events: Array.Empty<VsrgJudgeEvent>());
+                    ScoreHUD.SetVsrgOverride(latestSummary);
+                }
+            }
+            centerJudgment = new CenterJudgment(result, IsMineHit: false, timeMs);
+        }
+
+        /// <summary>Clears transient visual effects and held lane states.</summary>
+        public void Flush()
+        {
+            lock (stateLock)
+            {
+                Array.Clear(columnPressed);
+                Array.Clear(receptorFlashes);
+                centerJudgment = null;
+                judgeSession = null;
+                latestSummary = null;
+                hasLastUpdateChartMs = false;
+            }
+            URBar.Clear();
+            ScoreHUD.SetVsrgOverride(null);
+        }
+
+        void IPlayfield.Update(double chartTimeMs)
+        {
+            double elapsed = hasLastUpdateChartMs ? Math.Max(0.0, chartTimeMs - lastUpdateChartMs) : 0.0;
+            lastUpdateChartMs = chartTimeMs;
+            hasLastUpdateChartMs = true;
+            CurrentTrackTime = chartTimeMs;
+            Update(chartTimeMs, elapsed);
+        }
+
+        public override void Update(double currentTime, double elapsedFrameTime)
+        {
+            base.Update(currentTime, elapsedFrameTime);
+            CurrentTrackTime = currentTime;
+            long renderTicks = InputTiming.MillisecondsToTicks(currentTime - RenderOffsetMs);
+
+            lock (stateLock)
+            {
+                if (preparedNotes != null && judgeSession != null)
+                    preparedNotes.AdvanceConsumed(judgeSession, renderTicks, holdConsumedTicks);
+            }
+        }
+
+        public void UpdateLayout(int viewportWidth, int viewportHeight)
+        {
+            RefreshLayout(viewportWidth, viewportHeight);
+            UpdateLayout(new Vector2(viewportWidth, viewportHeight), Vector2.Zero);
+        }
+
+        public void Draw(VeldridRenderer renderer, double chartTimeMs)
+        {
+            CurrentTrackTime = chartTimeMs;
+            Draw(renderer);
+        }
+
+        public override void Draw(VeldridRenderer renderer)
+        {
+            if (!IsPresent) return;
+
+            var skin = skinManager.CurrentVsrgSkin.Value;
+
+            int vpW = Math.Max(1, (int)MathF.Round(renderer.ViewportWidth));
+            int vpH = Math.Max(1, (int)MathF.Round(renderer.ViewportHeight));
+            RefreshLayout(vpW, vpH);
+
+            VsrgPreparedNotes? notes;
+            IVsrgJudgeSession? session;
+            VsrgJudgeSummary? summary;
+            NoteColouring? colouring;
+            long[] consumed;
+            Dictionary<int, VsrgHoldOverride>? holdOverrides = null;
+            HashSet<int>? hiddenNotes = null;
+
+            lock (stateLock)
+            {
+                notes = preparedNotes;
+                session = judgeSession;
+                summary = latestSummary;
+                colouring = noteColouring;
+                // Not copied: the array is as long as the chart, its entries only rise and each is read atomically, and a
+                // new chart brings a new array.
+                consumed = holdConsumedTicks;
+                columnPressed.AsSpan().CopyTo(drawPressed);
+                receptorFlashes.AsSpan().CopyTo(drawFlashes);
+
+                if (visualHoldOverrides != null)
+                {
+                    drawHoldOverrides.Clear();
+                    foreach (var (index, forced) in visualHoldOverrides)
+                        drawHoldOverrides[index] = forced;
+                    holdOverrides = drawHoldOverrides;
+                }
+
+                if (visualHiddenNotes != null)
+                {
+                    drawHiddenNotes.Clear();
+                    foreach (int index in visualHiddenNotes)
+                        drawHiddenNotes.Add(index);
+                    hiddenNotes = drawHiddenNotes;
+                }
+            }
+
+            var layout = Layout;
+            var style = styleCache.Resolve(skin, KeymodeKey.Vsrg(layout.KeyCount, layout.ScratchMask));
+            double renderTimeMs = CurrentTrackTime - RenderOffsetMs;
+            // A play is on screen before its clock has given a first time; until then the time is infinite and the lanes stay empty.
+            bool clockStarted = double.IsFinite(renderTimeMs);
+            long renderTicks = clockStarted ? InputTiming.MillisecondsToTicks(renderTimeMs) : 0L;
+            double rate = PlaybackRate > 0.0 && double.IsFinite(PlaybackRate) ? PlaybackRate : 1.0;
+
+            DrawStageAndLanes(renderer, layout, skin, style, drawPressed);
+            DrawReceptors(renderer, layout, style, drawPressed, drawFlashes, renderTimeMs, rate);
+
+            if (notes != null && clockStarted)
+            {
+                DrawNotes(
+                    renderer,
+                    layout,
+                    notes,
+                    session,
+                    colouring,
+                    consumed,
+                    holdOverrides,
+                    hiddenNotes,
+                    renderTicks,
+                    rate,
+                    style);
+            }
+
+            DrawCenterFeedback(renderer, layout, skin, summary, renderTimeMs, rate);
+
+            if (ShowHud)
+                base.Draw(renderer);
+        }
+
+        // The update thread and the draw thread both call this: the check and the layout it leads to are one step.
+        private void RefreshLayout(int viewportWidth, int viewportHeight)
+        {
+            lock (stateLock)
+            {
+                var vsrg = skinManager.CurrentVsrgSkin.Value.Vsrg ?? FallbackVsrgSkin;
+                if (IsLayoutStale(viewportWidth, viewportHeight, vsrg))
+                    RecomputeLayout(viewportWidth, viewportHeight);
+            }
+        }
+
+        // Compared exactly: a layout is kept until an input differs, so a difference left unnoticed here would stay on
+        // screen. The key count and scratch lanes come from the chart, and loading a chart always lays out again.
+        private bool IsLayoutStale(int viewportWidth, int viewportHeight, VsrgSkinData vsrg) =>
+            viewportWidth != lastViewportWidth
+            || viewportHeight != lastViewportHeight
+            || Upscroll != lastUpscroll
+            || ScratchSide != lastScratchSide
+            || !ScrollPixelsPerSecond.Equals(lastScrollPixelsPerSecond)
+            || !vsrg.SafeColumnWidth.Equals(lastSkinColumnWidth)
+            || !vsrg.SafeColumnSpacing.Equals(lastSkinColumnSpacing)
+            || !vsrg.SafeNoteHeight.Equals(lastSkinNoteHeight)
+            || !ReceptorPositionFor(vsrg).Equals(lastSkinReceptorPos)
+            || !vsrg.SafeScratchWidthMultiplier.Equals(lastSkinScratchMul);
+
+        private float ReceptorPositionFor(VsrgSkinData vsrg) =>
+            Upscroll != vsrg.IsUpscroll ? 1f - vsrg.SafeReceptorPosition : vsrg.SafeReceptorPosition;
+
+        private void RecomputeLayout(int viewportWidth, int viewportHeight)
+        {
+            lock (stateLock)
+            {
+                int keyCount = 4;
+                ulong scratchMask = 0UL;
+                if (currentDifficulty != null && FormatKeys.IsValidVsrgKeyCount(currentDifficulty.KeyCount))
+                {
+                    keyCount = currentDifficulty.KeyCount;
+                    ulong validMask = (1UL << keyCount) - 1UL;
+                    scratchMask = currentDifficulty.ScratchMask & validMask;
+                }
+
+                var vsrg = skinManager.CurrentVsrgSkin.Value.Vsrg ?? FallbackVsrgSkin;
+                lastViewportWidth = viewportWidth;
+                lastViewportHeight = viewportHeight;
+                lastUpscroll = Upscroll;
+                lastScratchSide = ScratchSide;
+                lastScrollPixelsPerSecond = ScrollPixelsPerSecond;
+                lastSkinColumnWidth = vsrg.SafeColumnWidth;
+                lastSkinColumnSpacing = vsrg.SafeColumnSpacing;
+                lastSkinNoteHeight = vsrg.SafeNoteHeight;
+                lastSkinReceptorPos = ReceptorPositionFor(vsrg);
+                lastSkinScratchMul = vsrg.SafeScratchWidthMultiplier;
+
+                Layout = VsrgPlayfieldLayout.Compute(
+                    viewportWidth,
+                    viewportHeight,
+                    keyCount,
+                    scratchMask,
+                    lastScratchSide,
+                    lastUpscroll,
+                    lastScrollPixelsPerSecond,
+                    lastSkinNoteHeight,
+                    lastSkinColumnSpacing,
+                    lastSkinColumnWidth,
+                    lastSkinReceptorPos,
+                    lastSkinScratchMul);
+            }
+        }
+
+        private void DrawStageAndLanes(
+            VeldridRenderer renderer,
+            VsrgPlayfieldLayout layout,
+            SkinData skin,
+            in VsrgResolvedSkinStyle style,
+            bool[] pressed)
+        {
+            float borderPad = 8f;
+            float stageX = layout.PlayfieldX - borderPad;
+            float stageW = layout.PlayfieldWidth + borderPad * 2f;
+            float stageH = layout.ViewportHeight;
+
+            Colour4 baseBg = style.LaneBackground;
+            Colour4 stageBacking = new Colour4(baseBg.R * 0.65f, baseBg.G * 0.65f, baseBg.B * 0.65f, Math.Clamp(baseBg.A + 0.06f, 0f, 1f) * Alpha);
+            renderer.DrawQuad(Quad.FromRectangle(stageX, 0f, stageW, stageH), stageBacking);
+
+            Colour4 railCol = skin.Colors.Accent.MultiplyAlpha(0.75f * Alpha);
+            renderer.DrawQuad(Quad.FromRectangle(stageX, 0f, 3f, stageH), railCol);
+            renderer.DrawQuad(Quad.FromRectangle(stageX + stageW - 3f, 0f, 3f, stageH), railCol);
+
+            var cols = layout.VisualColumns;
+            float beamHeight = MathF.Min(280f, layout.ViewportHeight * 0.32f);
+            Colour4 scratchTint = new Colour4(
+                Math.Clamp(baseBg.R * 0.80f + style.ScratchColor.R * 0.16f, 0f, 1f),
+                Math.Clamp(baseBg.G * 0.80f + style.ScratchColor.G * 0.16f, 0f, 1f),
+                Math.Clamp(baseBg.B * 0.80f + style.ScratchColor.B * 0.16f, 0f, 1f),
+                baseBg.A * Alpha);
+            Colour4 evenBg = baseBg.MultiplyAlpha(Alpha);
+            Colour4 oddBg = new Colour4(baseBg.R * 0.85f, baseBg.G * 0.85f, baseBg.B * 0.85f, baseBg.A * Alpha);
+
+            for (int v = 0; v < cols.Count; v++)
+            {
+                VsrgColumnRect col = cols[v];
+                Colour4 laneBg = col.IsScratch ? scratchTint : (v % 2 == 0 ? evenBg : oddBg);
+                renderer.DrawQuad(Quad.FromRectangle(col.X, 0f, col.Width, stageH), laneBg);
+
+                if (v > 0 && style.LaneDividerWidth > 0.01f)
+                {
+                    float divW = MathF.Max(1f, style.LaneDividerWidth);
+                    float dividerX = col.X - (layout.ColumnGap + divW) * 0.5f;
+                    renderer.DrawQuad(
+                        Quad.FromRectangle(dividerX, 0f, divW, stageH),
+                        style.LaneDividerColor.MultiplyAlpha(Alpha));
+                }
+
+                if (col.LogicalColumn < pressed.Length && pressed[col.LogicalColumn])
+                {
+                    Colour4 baseBeam = ColumnAccentColor(col, style);
+                    Colour4 nearCol = baseBeam.MultiplyAlpha(0.36f * Alpha);
+                    Colour4 farCol = baseBeam.MultiplyAlpha(0f);
+                    if (layout.Upscroll)
+                    {
+                        Quad beamQuad = Quad.FromRectangle(col.X, layout.ReceptorY, col.Width, beamHeight);
+                        renderer.DrawVerticalGradient(beamQuad, nearCol, farCol);
+                    }
+                    else
+                    {
+                        Quad beamQuad = Quad.FromRectangle(col.X, layout.ReceptorY - beamHeight, col.Width, beamHeight);
+                        renderer.DrawVerticalGradient(beamQuad, farCol, nearCol);
+                    }
+                }
+            }
+        }
+
+        private void DrawReceptors(
+            VeldridRenderer renderer,
+            VsrgPlayfieldLayout layout,
+            in VsrgResolvedSkinStyle style,
+            bool[] pressed,
+            ReceptorFlash?[] flashes,
+            double renderTimeMs,
+            double rate)
+        {
+            renderer.DrawQuad(
+                Quad.FromRectangle(layout.PlayfieldX, layout.ReceptorY - 1.5f, layout.PlayfieldWidth, 3f),
+                style.ReceptorColor.MultiplyAlpha(0.65f * Alpha));
+
+            var cols = layout.VisualColumns;
+            float recH = layout.ReceptorHeight;
+            float recY = layout.ReceptorY - recH * 0.5f;
+
+            for (int v = 0; v < cols.Count; v++)
+            {
+                VsrgColumnRect col = cols[v];
+                bool isPressed = col.LogicalColumn < pressed.Length && pressed[col.LogicalColumn];
+                Colour4 accent = ColumnAccentColor(col, style);
+
+                float padX = 2f;
+                Quad recQuad = Quad.FromRectangle(col.X + padX, recY, MathF.Max(4f, col.Width - padX * 2f), recH);
+                Colour4 fill = isPressed
+                    ? style.ReceptorPressedColor.MultiplyAlpha(0.85f * Alpha)
+                    : (col.IsScratch
+                        ? new Colour4(
+                            style.ScratchColor.R * 0.35f,
+                            style.ScratchColor.G * 0.35f,
+                            style.ScratchColor.B * 0.35f,
+                            0.90f * Alpha)
+                        : style.ReceptorColor.MultiplyAlpha(0.55f * Alpha));
+                Colour4 border = isPressed
+                    ? Colour4.White.MultiplyAlpha(0.95f * Alpha)
+                    : accent.MultiplyAlpha(col.IsScratch ? 0.90f * Alpha : 0.70f * Alpha);
+
+                renderer.DrawCard(recQuad, fill, border, cornerRadius: 5f, borderThickness: isPressed ? 2.5f : 1.8f);
+
+                if (style.HitLightingEnabled && style.HitLightingIntensity > 0.001f
+                    && col.LogicalColumn < flashes.Length && flashes[col.LogicalColumn] is { } flash)
+                {
+                    double elapsedRealMs = (renderTimeMs - flash.SpawnTimeMs) / rate;
+                    if (elapsedRealMs >= 0.0 && elapsedRealMs < ReceptorFlashLifetimeMs)
+                    {
+                        float t = 1f - (float)(elapsedRealMs / ReceptorFlashLifetimeMs);
+                        float glowExpand = 6f + (1f - t) * 8f * style.HitLightingIntensity;
+                        float glowAlpha = Math.Clamp(0.55f * style.HitLightingIntensity, 0f, 1f) * t * Alpha;
+                        Quad flashQuad = Quad.FromRectangle(
+                            col.X - glowExpand * 0.35f,
+                            recY - glowExpand * 0.5f,
+                            col.Width + glowExpand * 0.7f,
+                            recH + glowExpand);
+                        renderer.DrawRoundedRectangle(flashQuad, flash.Colour.MultiplyAlpha(glowAlpha), cornerRadius: 8f);
+                        renderer.DrawRoundedBorder(recQuad, Colour4.White.MultiplyAlpha(0.85f * t * Alpha), cornerRadius: 5f, thickness: 2.5f);
+                    }
+                }
+            }
+        }
+
+        private void DrawNotes(
+            VeldridRenderer renderer,
+            VsrgPlayfieldLayout layout,
+            VsrgPreparedNotes notes,
+            IVsrgJudgeSession? session,
+            NoteColouring? colouring,
+            long[] consumedTicks,
+            Dictionary<int, VsrgHoldOverride>? holdOverrides,
+            HashSet<int>? hiddenNotes,
+            long renderTicks,
+            double rate,
+            in VsrgResolvedSkinStyle style)
+        {
+            float noteH = layout.NoteHeight;
+            bool snapEnabled = skinManager.SnapColoringEnabled.Value;
+            double currentVisualSeconds = notes.VisualSecondsAt(renderTicks);
+
+            foreach (ref readonly VsrgPreparedNote note in notes.Notes)
+            {
+                if (!notes.TryPlace(
+                        in note, layout, currentVisualSeconds, renderTicks, rate, session, consumedTicks,
+                        holdOverrides, hiddenNotes, out VsrgNotePlacement placement))
+                    continue;
+
+                VsrgColumnRect col = layout.GetColumnByLogicalIndex(note.Column);
+                Colour4 baseColor = ResolveNoteColor(col, style, note.Index, colouring, snapEnabled);
+
+                if (note.Type == NoteType.Hold)
+                    DrawLongNote(renderer, col, placement.Hold, baseColor, noteH, layout.Upscroll, style);
+                else if (note.Type == NoteType.Mine)
+                    DrawMine(renderer, col, placement.NoteY, noteH, style.MineColor);
+                else
+                    DrawTapNote(renderer, col, placement.NoteY, noteH, baseColor, style.NoteShape, layout.Upscroll);
+            }
+        }
+
+        private void DrawTapNote(VeldridRenderer renderer, VsrgColumnRect col, float centerY, float noteHeight, Colour4 color, string noteShape, bool upscroll)
+        {
+            if (noteShape is "circle" or "diamond" or "arrow")
+            {
+                float size = MathF.Max(10f, MathF.Min(col.Width - 6f, noteHeight * 1.45f));
+                float quadSize = size / 0.92f;
+                Quad shapeQuad = Quad.FromRectangle(col.CenterX - quadSize * 0.5f, centerY - quadSize * 0.5f, quadSize, quadSize);
+                float sdfShape = noteShape switch
+                {
+                    "circle" => CircleShape,
+                    "diamond" => DiamondShape,
+                    _ => upscroll ? TriangleUpShape : TriangleDownShape
+                };
+                renderer.DrawShape(shapeQuad, color.MultiplyAlpha(Alpha), sdfShape);
+                renderer.DrawShape(shapeQuad, Colour4.White.MultiplyAlpha(0.36f * Alpha), sdfShape, -0.04f);
+                return;
+            }
+
+            float padX = 3f;
+            float w = MathF.Max(6f, col.Width - padX * 2f);
+            float y = centerY - noteHeight * 0.5f;
+            Quad noteQuad = Quad.FromRectangle(col.X + padX, y, w, noteHeight);
+            renderer.DrawRoundedRectangle(noteQuad, color.MultiplyAlpha(Alpha), cornerRadius: 5f);
+
+            // Crisp top specular highlight band for readability at high scroll speeds
+            float coreH = MathF.Max(3f, noteHeight * 0.24f);
+            Quad coreQuad = Quad.FromRectangle(col.X + padX + 4f, y + 3f, MathF.Max(2f, w - 8f), coreH);
+            renderer.DrawRoundedRectangle(coreQuad, Colour4.White.MultiplyAlpha(0.42f * Alpha), cornerRadius: 2f);
+            renderer.DrawRoundedBorder(noteQuad, Colour4.White.MultiplyAlpha(0.32f * Alpha), cornerRadius: 5f, thickness: 1.2f);
+        }
+
+        private void DrawLongNote(
+            VeldridRenderer renderer,
+            VsrgColumnRect col,
+            in VsrgHoldBodyGeometry geom,
+            Colour4 baseColor,
+            float noteHeight,
+            bool upscroll,
+            in VsrgResolvedSkinStyle style)
+        {
+            float bodyInset = col.Width * 0.14f;
+            float bodyX = col.X + bodyInset;
+            float bodyW = MathF.Max(6f, col.Width - bodyInset * 2f);
+            Colour4 bodySource = style.HoldBodyColor ?? baseColor;
+            Colour4 tailSource = style.HoldTailColor ?? bodySource;
+
+            Colour4 bodyFill;
+            Colour4 bodyEdge;
+            if (geom.IsDimmed)
+            {
+                bodyFill = new Colour4(bodySource.R * 0.30f, bodySource.G * 0.30f, bodySource.B * 0.34f, 0.36f * Alpha);
+                bodyEdge = new Colour4(0.38f, 0.40f, 0.46f, 0.45f * Alpha);
+            }
+            else if (geom.IsRelit)
+            {
+                bodyFill = BlendTowardWhite(bodySource, 0.32f).MultiplyAlpha(0.86f * Alpha);
+                bodyEdge = new Colour4(0.70f, 0.98f, 1.0f, 0.96f * Alpha);
+            }
+            else
+            {
+                bodyFill = bodySource.MultiplyAlpha((geom.IsClampedToReceptor ? 0.80f : 0.66f) * Alpha);
+                bodyEdge = BlendTowardWhite(bodySource, 0.40f).MultiplyAlpha(0.82f * Alpha);
+            }
+
+            if (geom.DrawBody && geom.BodyHeight > 0.5f)
+            {
+                Quad bodyQuad = Quad.FromRectangle(bodyX, geom.BodyTopY, bodyW, geom.BodyHeight);
+                renderer.DrawQuad(bodyQuad, bodyFill);
+
+                float edgeW = geom.IsRelit ? 3.5f : 2.2f;
+                renderer.DrawQuad(Quad.FromRectangle(bodyX, geom.BodyTopY, edgeW, geom.BodyHeight), bodyEdge);
+                renderer.DrawQuad(Quad.FromRectangle(bodyX + bodyW - edgeW, geom.BodyTopY, edgeW, geom.BodyHeight), bodyEdge);
+
+                if (geom.IsRelit)
+                {
+                    float spineW = MathF.Max(3f, bodyW * 0.18f);
+                    renderer.DrawQuad(
+                        Quad.FromRectangle(col.CenterX - spineW * 0.5f, geom.BodyTopY, spineW, geom.BodyHeight),
+                        Colour4.White.MultiplyAlpha(0.55f * Alpha));
+                }
+            }
+
+            if (geom.DrawTail)
+            {
+                float capH = MathF.Max(8f, noteHeight * 0.48f);
+                Quad tailQuad = Quad.FromRectangle(bodyX - 1f, geom.TailY - capH * 0.5f, bodyW + 2f, capH);
+                Colour4 tailColor = geom.IsDimmed
+                    ? new Colour4(0.32f, 0.34f, 0.40f, 0.55f * Alpha)
+                    : (geom.IsRelit ? BlendTowardWhite(tailSource, 0.45f).MultiplyAlpha(0.95f * Alpha) : tailSource.MultiplyAlpha(0.92f * Alpha));
+                renderer.DrawRoundedRectangle(tailQuad, tailColor, cornerRadius: 4f);
+                renderer.DrawRoundedBorder(tailQuad, bodyEdge, cornerRadius: 4f, thickness: 1.4f);
+            }
+
+            if (geom.DrawHead)
+            {
+                Colour4 headColor = geom.IsClampedToReceptor ? BlendTowardWhite(baseColor, 0.25f) : baseColor;
+                DrawTapNote(renderer, col, geom.HeadY, noteHeight, headColor, style.NoteShape, upscroll);
+            }
+            else if (geom.IsRelit && geom.IsClampedToReceptor)
+            {
+                float sparkH = MathF.Max(6f, noteHeight * 0.36f);
+                Quad sparkQuad = Quad.FromRectangle(bodyX - 2f, geom.HeadY - sparkH * 0.5f, bodyW + 4f, sparkH);
+                renderer.DrawRoundedRectangle(sparkQuad, new Colour4(0.75f, 0.98f, 1.0f, 0.92f * Alpha), cornerRadius: 3f);
+            }
+        }
+
+        private void DrawMine(VeldridRenderer renderer, VsrgColumnRect col, float centerY, float noteHeight, Colour4 mineColor)
+        {
+            float size = MathF.Min(col.Width * 0.68f, noteHeight * 1.45f);
+            float half = size * 0.5f;
+            Quad diamondQuad = Quad.FromRectangle(col.CenterX - half, centerY - half, size, size);
+
+            Colour4 darkFill = new Colour4(mineColor.R * 0.24f, mineColor.G * 0.20f, mineColor.B * 0.22f, 0.96f * Alpha);
+            renderer.DrawShape(diamondQuad, darkFill, DiamondShape);
+            renderer.DrawShape(diamondQuad, mineColor.MultiplyAlpha(0.98f * Alpha), DiamondShape, -0.09f);
+
+            float crossR = half * 0.42f;
+            float stroke = MathF.Max(2.2f, size * 0.095f);
+            Colour4 crossCol = BlendTowardWhite(mineColor, 0.28f).MultiplyAlpha(0.98f * Alpha);
+            renderer.DrawCapsule(
+                new Vector2(col.CenterX - crossR, centerY - crossR),
+                new Vector2(col.CenterX + crossR, centerY + crossR),
+                stroke,
+                crossCol);
+            renderer.DrawCapsule(
+                new Vector2(col.CenterX + crossR, centerY - crossR),
+                new Vector2(col.CenterX - crossR, centerY + crossR),
+                stroke,
+                crossCol);
+        }
+
+        private void DrawCenterFeedback(
+            VeldridRenderer renderer,
+            VsrgPlayfieldLayout layout,
+            SkinData skin,
+            VsrgJudgeSummary? summary,
+            double renderTimeMs,
+            double rate)
+        {
+            float centerX = layout.PlayfieldX + layout.PlayfieldWidth * 0.5f;
+            float feedbackY = layout.ViewportHeight * (layout.Upscroll ? 0.56f : 0.40f);
+
+            if (centerJudgment is { } shown)
+            {
+                double elapsedRealMs = (renderTimeMs - shown.SpawnTimeMs) / rate;
+                if (elapsedRealMs >= 0.0 && elapsedRealMs < JudgmentDisplayLifetimeMs)
+                {
+                    float progress = (float)(elapsedRealMs / JudgmentDisplayLifetimeMs);
+                    float opacity = Math.Clamp(1f - progress * progress, 0f, 1f) * Alpha;
+                    float popScale = elapsedRealMs < 70.0 ? 1.12f - 0.12f * (float)(elapsedRealMs / 70.0) : 1f;
+                    string label = shown.IsMineHit ? "MINE" : JudgmentIndicator.Text(shown.Result);
+                    if (label.Length > 0 && opacity > 0.01f)
+                    {
+                        // The pinned lookup draws the same texture as GetOrCreateText and builds no key string per frame.
+                        var glyph = renderer.FontAtlas.GetPinnedText(label, 30f, true);
+                        float w = glyph.Width * popScale;
+                        float h = glyph.Height * popScale;
+                        Colour4 col = shown.IsMineHit
+                            ? new Colour4(1.0f, 0.24f, 0.28f, opacity)
+                            : ShownJudgmentColour(skin, shown.Result).MultiplyAlpha(opacity);
+                        renderer.DrawTexturedQuad(
+                            glyph.Texture,
+                            Quad.FromRectangle(centerX - w * 0.5f, feedbackY - h * 0.5f, w, h),
+                            col);
+                    }
+                }
+            }
+
+            int combo = summary?.Combo ?? scoreProcessor.Combo;
+            if (combo > 0)
+            {
+                NumberText text = ComposeCombo(renderer.FontAtlas, combo);
+                float cy = feedbackY + 26f;
+                text.Draw(renderer, centerX - text.Width * 0.5f, cy, Colour4.White.MultiplyAlpha(0.92f * Alpha));
+            }
+        }
+
+        /// <summary>
+        /// The centre combo readout for <paramref name="combo"/>, laid out again only when the value or
+        /// <paramref name="glyphs"/> differs from the last call's. Draw thread only.
+        /// </summary>
+        public NumberText ComposeCombo(IGlyphSource glyphs, int combo)
+        {
+            ArgumentNullException.ThrowIfNull(glyphs);
+            if (combo != comboShown || !ReferenceEquals(glyphs, comboGlyphs))
+            {
+                comboText.Set(glyphs, combo.ToString());
+                comboShown = combo;
+                comboGlyphs = glyphs;
+            }
+            return comboText;
+        }
+
+        // Parsing a hex colour allocates, so the shown judgment's colour is parsed again only when the skin's text for it
+        // is another string, which covers a skin edited while the judgment shows.
+        private Colour4 ShownJudgmentColour(SkinData skin, HitResult result)
+        {
+            string? hex = JudgmentHex(skin, result);
+            if (hex == null)
+                return Colour4.White;
+
+            if (!ReferenceEquals(hex, judgmentColourHex))
+            {
+                judgmentColourShown = Colour4.FromHex(hex);
+                judgmentColourHex = hex;
+            }
+            return judgmentColourShown;
+        }
+
+        private static Colour4 ResolveNoteColor(
+            VsrgColumnRect col,
+            in VsrgResolvedSkinStyle style,
+            int noteIndex,
+            NoteColouring? colouring,
+            bool snapEnabled)
+        {
+            if (col.IsScratch)
+                return ColumnAccentColor(col, style);
+
+            if (snapEnabled && colouring != null && colouring.Snap(noteIndex) is Colour4 snapCol)
+                return snapCol;
+
+            return ColumnAccentColor(col, style);
+        }
+
+        private static Colour4 ColumnAccentColor(VsrgColumnRect col, in VsrgResolvedSkinStyle style)
+        {
+            if ((uint)col.LogicalColumn < (uint)style.ColumnColors.Count)
+                return style.ColumnColors[col.LogicalColumn];
+            return col.IsScratch ? style.ScratchColor : Colour4.FromHex(VsrgSkinData.DefaultOuterLaneHex);
+        }
+
+        private static Colour4 BlendTowardWhite(Colour4 c, float amount)
+        {
+            float t = Math.Clamp(amount, 0f, 1f);
+            return new Colour4(
+                c.R + (1f - c.R) * t,
+                c.G + (1f - c.G) * t,
+                c.B + (1f - c.B) * t,
+                c.A);
+        }
+
+        private static Colour4 JudgmentColour(SkinData skin, HitResult result) =>
+            JudgmentHex(skin, result) is { } hex ? Colour4.FromHex(hex) : Colour4.White;
+
+        private static string? JudgmentHex(SkinData skin, HitResult result) => result switch
+        {
+            HitResult.Marvelous => skin.Colors.JudgmentMarvelousHex,
+            HitResult.Perfect => skin.Colors.Judgment300Hex,
+            HitResult.Great => skin.Colors.Judgment200Hex,
+            HitResult.Good => skin.Colors.Judgment100Hex,
+            HitResult.Bad => skin.Colors.Judgment50Hex,
+            HitResult.Miss => skin.Colors.JudgmentMissHex,
+            _ => null
+        };
+    }
+}

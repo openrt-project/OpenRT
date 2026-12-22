@@ -1,0 +1,70 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using OpenRT.Beatmaps;
+using OpenRT.Rating.Official;
+
+namespace OpenRT.Rating
+{
+    /// <summary>A play's hit counts per judgment tier, as the score processor keeps them.</summary>
+    public readonly record struct JudgmentCounts(int Marvelous, int Perfect, int Great, int Good, int Bad, int Miss);
+
+    /// <summary>
+    /// The number the results screen shows for a play: the Rhythm Score, or with the official ratings on, the official
+    /// performance points (pp).
+    /// </summary>
+    public static class PlayRating
+    {
+        /// <summary>The heading of the results tile for the Rhythm Score.</summary>
+        public const string ScoreLabel = "Rhythm Score";
+
+        /// <summary>The heading of the results tile for the official performance points.</summary>
+        public const string PerformanceLabel = "pp";
+
+        /// <summary>What the tile shows for a play with no rating.</summary>
+        public const string UnratedText = ShownRating.UnratedText;
+
+        public static string LabelFor(bool official) => official ? PerformanceLabel : ScoreLabel;
+
+        /// <summary>
+        /// The official formula judges a play in three hit tiers (perfect, good, ok) and misses; OpenRT has five hit tiers.
+        /// They map in rank order: marvelous and perfect to perfect, great to good, good and bad to ok. The formula reads only
+        /// the miss count and the total of the four, so the split between the hit tiers does not change the result.
+        /// </summary>
+        public static OfficialJudgments ToOfficial(JudgmentCounts counts) =>
+            new(counts.Marvelous + counts.Perfect, counts.Great, counts.Good + counts.Bad, counts.Miss);
+
+        /// <summary>
+        /// The tile value for a play of a loaded <paramref name="difficulty"/> at playback <paramref name="rate"/>, with two
+        /// decimals; "Unrated" when the chart has no Rhythm Rating at that rate or the official calculation fails (logged).
+        /// Rating takes a fraction of a second, so call it off the frame thread.
+        /// </summary>
+        /// <param name="accuracy">The play's accuracy in percent, 0 to 100.</param>
+        /// <param name="mods">The active mods as the official formula knows them; only speed mods change the pp.</param>
+        /// <param name="overallDifficulty">The OD override the play was judged at, or null for the chart's own; ignored for the Rhythm Score.</param>
+        public static string TextFor(bool official, BeatmapSet set, BeatmapDifficulty difficulty, double rate, double accuracy, JudgmentCounts counts, OfficialMods mods,
+            double? overallDifficulty = null)
+        {
+            if (!official)
+            {
+                var rating = RhythmRating.Rate(set, difficulty, rate);
+                return rating.Rr is double rr ? Format(RhythmScore.Calculate(rr, accuracy)) : UnratedText;
+            }
+
+            try
+            {
+                double pp = overallDifficulty is double od
+                    ? OfficialPerformance.Calculate(difficulty, accuracy, ToOfficial(counts), mods, od)
+                    : OfficialPerformance.Calculate(difficulty, accuracy, ToOfficial(counts), mods);
+                return Format(pp);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NullReferenceException or IndexOutOfRangeException or KeyNotFoundException)
+            {
+                Console.WriteLine($"[WARN] ERR_RATING_PERFORMANCE_FAILED: {difficulty.Name}: {ex.Message}");
+                return UnratedText;
+            }
+        }
+
+        private static string Format(double value) => value.ToString("0.00", CultureInfo.InvariantCulture);
+    }
+}

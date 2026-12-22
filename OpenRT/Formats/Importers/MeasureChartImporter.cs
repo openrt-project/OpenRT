@@ -1,0 +1,720 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using OpenRT.Beatmaps;
+
+namespace OpenRT.Formats.Importers
+{
+    /// <summary>
+    /// Imports measure-based key-sounded chart files (<c>.bms</c>, <c>.bme</c>, <c>.bml</c>, <c>.pms</c>)
+    /// and folders into OpenRT's canonical <see cref="OrtmMap"/> model and <c>.ortm</c> packages.
+    /// Supports 5K+1 (<c>KeyCount=6, ScratchMask=1</c>), 7K+1 (<c>KeyCount=8, ScratchMask=1</c>), both of them for two
+    /// players with a scratch at each edge (10K+2 and 14K+2), 9K (<c>KeyCount=9, ScratchMask=0</c>) and 18K.
+    /// A chart's identity is made from that chart alone, so it is the same whichever charts share its folder.
+    /// </summary>
+    public sealed class MeasureChartImporter : IChartImporter
+    {
+        public const string BmsExtension = ".bms";
+        public const string BmeExtension = ".bme";
+        public const string BmlExtension = ".bml";
+        public const string PmsExtension = ".pms";
+
+        private static readonly string[] Extensions = { BmsExtension, BmeExtension, BmlExtension, PmsExtension };
+
+        // A chart is text, read whole into memory. Real ones stay under a tenth of this.
+        private const long MaxChartFileBytes = 64 * 1024 * 1024;
+
+        // Placing a note walks the stops before it, so the two counts multiply. This many steps take a few seconds.
+        private const long MaxStopSteps = 2_000_000_000;
+
+        private readonly Func<string, IEnumerable<FileSystemInfo>>? listFolder;
+
+        /// <param name="listFolder">Lists the entries of one song folder; null reads the disk.</param>
+        public MeasureChartImporter(Func<string, IEnumerable<FileSystemInfo>>? listFolder = null)
+        {
+            this.listFolder = listFolder;
+        }
+
+        public string FormatId => "measure";
+
+        public IReadOnlyCollection<string> SupportedExtensions => Extensions;
+
+        public bool CanImportFile(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath)) return false;
+            string ext = Path.GetExtension(filePath);
+            for (int i = 0; i < Extensions.Length; i++)
+            {
+                if (string.Equals(ext, Extensions[i], StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        public bool CanImportDirectory(string directoryPath)
+        {
+            if (string.IsNullOrWhiteSpace(directoryPath) || !Directory.Exists(directoryPath))
+                return false;
+            return Directory.EnumerateFiles(directoryPath).Any(CanImportFile);
+        }
+
+        public ChartImportResult ImportFile(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+                return ChartImportResult.Failure("ERR_IMPORT_SOURCE_MISSING", $"Chart file '{filePath}' does not exist.", FormatId);
+            if (!CanImportFile(filePath))
+                return ChartImportResult.Failure("ERR_IMPORT_FORMAT_UNSUPPORTED", $"Unsupported file extension '{Path.GetExtension(filePath)}'.", FormatId);
+
+            string fullPath = Path.GetFullPath(filePath);
+            string baseDir = Path.GetDirectoryName(fullPath) ?? "";
+            return ImportMeasureFiles(new[] { fullPath }, new ChartFolderIndex(baseDir, listFolder));
+        }
+
+        public ChartImportResult ImportDirectory(string directoryPath)
+        {
+            if (string.IsNullOrWhiteSpace(directoryPath) || !Directory.Exists(directoryPath))
+                return ChartImportResult.Failure("ERR_IMPORT_SOURCE_MISSING", $"Chart directory '{directoryPath}' does not exist.", FormatId);
+
+            string fullDir = Path.GetFullPath(directoryPath);
+            var folder = new ChartFolderIndex(fullDir, listFolder);
+            var files = folder.Files().Where(CanImportFile).ToList();
+
+            if (files.Count == 0)
+                return ChartImportResult.Failure("ERR_IMPORT_NO_SUPPORTED_CHARTS", $"No .bms/.bme/.bml/.pms charts found in '{fullDir}'.", FormatId);
+
+            return ImportMeasureFiles(files, folder);
+        }
+
+        public ChartImportResult ConvertToOrtm(string sourcePath, string outputOrtmPath)
+        {
+            if (string.IsNullOrWhiteSpace(sourcePath))
+                return ChartImportResult.Failure("ERR_IMPORT_SOURCE_MISSING", "Source path cannot be empty.", FormatId);
+
+            ChartImportResult imported = Directory.Exists(sourcePath)
+                ? ImportDirectory(sourcePath)
+                : ImportFile(sourcePath);
+
+            return ChartImportUtilities.WriteDiskImportToOrtm(imported, outputOrtmPath, FormatId);
+        }
+
+        private ChartImportResult ImportMeasureFiles(IReadOnlyList<string> files, ChartFolderIndex folder)
+        {
+            var warnings = new List<OrtmDiagnostic>();
+            var playable = new List<(ParsedMeasureChart Parsed, OrtmChart Chart)>();
+            // The timing of the folder's first readable chart, playable or not: earlier builds hashed every chart of a
+            // folder against it, and plays saved by them carry those hashes.
+            List<OrtmTimingPoint>? firstFileTiming = null;
+
+            foreach (string file in files)
+            {
+                try
+                {
+                    bool isPms = string.Equals(Path.GetExtension(file), PmsExtension, StringComparison.OrdinalIgnoreCase);
+                    bool isBme = string.Equals(Path.GetExtension(file), BmeExtension, StringComparison.OrdinalIgnoreCase);
+                    string content = ChartText.Decode(ReadChartFile(file));
+                    var parsed = ParseMeasureText(content, Path.GetFileNameWithoutExtension(file), isPms, isBme);
+                    firstFileTiming ??= parsed.TimingPoints;
+
+                    var chart = new OrtmChart
+                    {
+                        Name = parsed.ChartName,
+                        OverallDifficulty = parsed.OverallDifficulty,
+                        Mode = GameMode.Vsrg,
+                        KeyCount = parsed.KeyCount,
+                        ScratchMask = parsed.ScratchMask,
+                        Notes = parsed.Notes,
+                        ScrollVelocities = parsed.ScrollVelocities
+                    };
+                    chart.ChartHash = ChartIdentity.ComputeFromModel(parsed.TimingPoints, chart.Play);
+                    playable.Add((parsed, chart));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Skip(warnings, "ERR_IMPORT_FILE_UNREADABLE", "This chart file couldn't be read.", file, ex.Message);
+                }
+                catch (Exception ex) when (ex is InvalidDataException or OverflowException)
+                {
+                    Skip(warnings, "ERR_IMPORT_CHART_INVALID", "This chart is too big or damaged to play.", file, ex.Message);
+                }
+            }
+
+            if (playable.Count == 0)
+            {
+                var reason = warnings.FirstOrDefault()
+                    ?? new OrtmDiagnostic("ERR_IMPORT_NO_SUPPORTED_CHARTS", "No readable measure charts found.");
+                return ChartImportResult.Failure(reason.Code, reason.Message, FormatId, warnings);
+            }
+
+            var primary = playable[0].Parsed;
+            var assetPaths = new Dictionary<string, string>(StringComparer.Ordinal);
+            string? resolvedAudio = ResolveChartAudio(primary, folder)
+                ?? folder.FindFirstFileWithExtensions(ChartImportUtilities.AudioExtensions);
+            string audioEntryName = resolvedAudio != null
+                ? ChartImportUtilities.SanitizeRelativeEntryName(Path.GetFileName(resolvedAudio)) ?? "audio.ogg"
+                : "audio.ogg";
+            if (resolvedAudio != null)
+                assetPaths[audioEntryName] = resolvedAudio;
+
+            var tags = new List<string>();
+            if (!string.IsNullOrWhiteSpace(primary.Genre))
+                tags.Add(primary.Genre);
+
+            var map = new OrtmMap
+            {
+                Title = !string.IsNullOrWhiteSpace(primary.Title) ? primary.Title : primary.FallbackName,
+                Artist = !string.IsNullOrWhiteSpace(primary.Artist) ? primary.Artist : "Unknown Artist",
+                Mapper = !string.IsNullOrWhiteSpace(primary.Artist) ? primary.Artist : "Unknown Mapper",
+                Tags = tags,
+                Audio = audioEntryName
+            };
+
+            map.TimingPoints = new List<OrtmTimingPoint>(primary.TimingPoints);
+            var addedBackgrounds = new HashSet<string>(StringComparer.Ordinal);
+            var earlierHashes = new List<string?>(playable.Count);
+
+            foreach (var (parsed, chart) in playable)
+            {
+                string? resolvedBg = ResolveChartBackground(parsed, folder);
+                string? rawBgName = parsed.StageFile ?? parsed.Banner ?? parsed.BackBmp;
+                string? safeBg = ChartImportUtilities.SanitizeRelativeEntryName(rawBgName)
+                    ?? (resolvedBg != null ? ChartImportUtilities.SanitizeRelativeEntryName(Path.GetFileName(resolvedBg)) : null);
+                if (safeBg != null)
+                {
+                    chart.Background = safeBg;
+                    if (resolvedBg != null)
+                        assetPaths[safeBg] = resolvedBg;
+                    if (addedBackgrounds.Add(safeBg))
+                        map.Backgrounds.Add(safeBg);
+                }
+
+                string? earlier = null;
+                if (firstFileTiming != null && !ChartImportUtilities.TimingPointsEqual(firstFileTiming, parsed.TimingPoints))
+                {
+                    chart.Play.TimingPoints = parsed.TimingPoints;
+                    earlier = ChartIdentity.ComputeFromModel(firstFileTiming, chart.Play);
+                }
+                earlierHashes.Add(earlier);
+
+                // Set after the identity: a map holds one timing list, and a chart that differs from it keeps its own.
+                chart.Play.TimingPoints = OwnTiming(map.TimingPoints, parsed.TimingPoints);
+                map.Charts.Add(chart);
+            }
+
+            if (map.Backgrounds.Count == 0)
+            {
+                string? fallbackBg = folder.FindFirstFileWithExtensions(ChartImportUtilities.ImageExtensions);
+                string? safeBg = fallbackBg != null ? ChartImportUtilities.SanitizeRelativeEntryName(Path.GetFileName(fallbackBg)) : null;
+                if (fallbackBg != null && safeBg != null)
+                {
+                    map.Backgrounds.Add(safeBg);
+                    assetPaths[safeBg] = fallbackBg;
+                }
+            }
+
+            return new ChartImportResult(map, assetPaths, warnings, Array.Empty<OrtmDiagnostic>(), FormatId)
+            {
+                EarlierChartHashes = earlierHashes,
+                AudioIsKeySound = resolvedAudio != null && !IsSongRecording(primary, folder, resolvedAudio)
+            };
+        }
+
+        // The format has no notion of a song file: everything heard is a sound the chart places. A recording of the whole
+        // song is the one case where the background channel places a single sound, once. Several events there, or none,
+        // mean the chosen file is one piece of the song (a drum hit, a phrase), whatever its name or size.
+        private static bool IsSongRecording(ParsedMeasureChart chart, ChartFolderIndex folder, string audioPath) =>
+            chart.BgmWavIds.Count == 1
+            && chart.Wavs.TryGetValue(chart.BgmWavIds[0], out string? wavName)
+            && string.Equals(folder.ResolveAudio(wavName), audioPath, StringComparison.Ordinal);
+
+        // The size is checked on the open file, which for a link is the file it points to.
+        private static byte[] ReadChartFile(string file)
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (stream.Length > MaxChartFileBytes)
+                throw new InvalidDataException($"ERR_IMPORT_CHART_TOO_LARGE: {stream.Length} bytes exceed the limit of {MaxChartFileBytes}.");
+            var bytes = new byte[stream.Length];
+            stream.ReadExactly(bytes);
+            return bytes;
+        }
+
+        private static void Skip(List<OrtmDiagnostic> warnings, string code, string message, string file, string detail)
+        {
+            Console.WriteLine($"[WARN] {code}: {file}: {detail}");
+            warnings.Add(new OrtmDiagnostic(code, message, Path.GetFileName(file)));
+        }
+
+        private static List<OrtmTimingPoint>? OwnTiming(IReadOnlyList<OrtmTimingPoint> shared, List<OrtmTimingPoint> own) =>
+            ChartImportUtilities.TimingPointsEqual(shared, own) ? null : new List<OrtmTimingPoint>(own);
+
+        private static string? ResolveChartAudio(ParsedMeasureChart chart, ChartFolderIndex folder)
+        {
+            foreach (string id in chart.BgmWavIds)
+            {
+                if (chart.Wavs.TryGetValue(id, out string? wavName))
+                {
+                    string? found = folder.ResolveAudio(wavName);
+                    if (found != null) return found;
+                }
+            }
+            foreach (var kv in chart.Wavs.OrderBy(k => k.Key, StringComparer.Ordinal))
+            {
+                string? found = folder.ResolveAudio(kv.Value);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        private static string? ResolveChartBackground(ParsedMeasureChart chart, ChartFolderIndex folder)
+        {
+            foreach (string? candidate in new[] { chart.StageFile, chart.Banner, chart.BackBmp })
+            {
+                if (!string.IsNullOrWhiteSpace(candidate))
+                {
+                    string? resolved = folder.Resolve(candidate);
+                    if (resolved != null) return resolved;
+                }
+            }
+            foreach (var kv in chart.Bmps.OrderBy(k => k.Key, StringComparer.Ordinal))
+            {
+                string? resolved = folder.Resolve(kv.Value);
+                if (resolved != null) return resolved;
+            }
+            return null;
+        }
+
+        private sealed class ParsedMeasureChart
+        {
+            public string FallbackName { get; set; } = "Normal";
+            public string ChartName { get; set; } = "Normal";
+            public string Title { get; set; } = "";
+            public string Subtitle { get; set; } = "";
+            public string Artist { get; set; } = "";
+            public string Genre { get; set; } = "";
+            public string? StageFile { get; set; }
+            public string? Banner { get; set; }
+            public string? BackBmp { get; set; }
+            public double OverallDifficulty { get; set; } = 5.5;
+            public int KeyCount { get; set; } = 8;
+            public ulong ScratchMask { get; set; } = 1UL;
+            public Dictionary<string, string> Wavs { get; } = new(StringComparer.Ordinal);
+            public Dictionary<string, string> Bmps { get; } = new(StringComparer.Ordinal);
+            public List<string> BgmWavIds { get; } = new();
+            public List<OrtmTimingPoint> TimingPoints { get; set; } = new();
+            public List<OrtmScrollVelocity> ScrollVelocities { get; set; } = new();
+            public List<OrtmNote> Notes { get; set; } = new();
+        }
+
+        private readonly record struct RawChannelLine(int Measure, string Channel, string Data);
+
+        private static ParsedMeasureChart ParseMeasureText(string content, string fallbackName, bool isPms, bool isBme)
+        {
+            var chart = new ParsedMeasureChart { FallbackName = string.IsNullOrWhiteSpace(fallbackName) ? "Normal" : fallbackName };
+            double initialBpm = 130.0;
+            int? difficultyCode = null;
+            string playLevel = "";
+            var extendedBpms = new Dictionary<string, double>(StringComparer.Ordinal);
+            var stopDefs = new Dictionary<string, double>(StringComparer.Ordinal);
+            var lnObjIds = new HashSet<string>(StringComparer.Ordinal);
+            var measureLengths = new Dictionary<int, double>();
+            var dataLines = new List<RawChannelLine>();
+
+            var branches = new MeasureBranches();
+
+            using var reader = new StringReader(content);
+            string? rawLine;
+            while ((rawLine = reader.ReadLine()) != null)
+            {
+                string line = rawLine.Trim();
+                if (line.Length < 2 || line[0] != '#')
+                    continue;
+
+                if (branches.TryConsume(line))
+                    continue;
+                if (!branches.IsActive)
+                    continue;
+
+                if (TryParseChannelLine(line, out int measure, out string channel, out string data))
+                {
+                    if (channel == "02")
+                    {
+                        if (double.TryParse(data.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double mLen)
+                            && double.IsFinite(mLen) && mLen > 0.0 && mLen <= 1024.0)
+                            measureLengths[measure] = mLen;
+                    }
+                    else
+                    {
+                        dataLines.Add(new RawChannelLine(measure, channel, data.Trim()));
+                    }
+                    continue;
+                }
+
+                ParseHeaderDirective(line, chart, ref initialBpm, ref difficultyCode, ref playLevel, extendedBpms, stopDefs, lnObjIds);
+            }
+
+            chart.ChartName = ResolveMeasureChartName(chart.Subtitle, difficultyCode, playLevel, chart.FallbackName);
+
+            int maxMeasure = 0;
+            foreach (var m in measureLengths.Keys) if (m > maxMeasure) maxMeasure = m;
+            foreach (var dl in dataLines) if (dl.Measure > maxMeasure) maxMeasure = dl.Measure;
+
+            double[] measureStartBeats = new double[maxMeasure + 2];
+            for (int m = 0; m <= maxMeasure; m++)
+            {
+                double length = measureLengths.TryGetValue(m, out double l) ? l : 1.0;
+                measureStartBeats[m + 1] = measureStartBeats[m] + (4.0 * length);
+            }
+
+            var lanes = MeasureLanes.Read(dataLines.Select(d => (d.Channel, d.Data)).ToList(), isPms, isBme);
+            chart.KeyCount = lanes.KeyCount;
+            chart.ScratchMask = lanes.ScratchMask;
+
+            BuildTimelineAndNotes(chart, initialBpm, extendedBpms, stopDefs, lnObjIds, measureStartBeats, dataLines, lanes);
+            return chart;
+        }
+
+        private static bool TryParseChannelLine(string line, out int measure, out string channel, out string data)
+        {
+            measure = 0;
+            channel = "";
+            data = "";
+            if (line.Length < 7 || line[6] != ':')
+                return false;
+            if (!char.IsAsciiDigit(line[1]) || !char.IsAsciiDigit(line[2]) || !char.IsAsciiDigit(line[3]))
+                return false;
+            if (!char.IsAsciiLetterOrDigit(line[4]) || !char.IsAsciiLetterOrDigit(line[5]))
+                return false;
+
+            measure = (line[1] - '0') * 100 + (line[2] - '0') * 10 + (line[3] - '0');
+            channel = line.Substring(4, 2).ToUpperInvariant();
+            data = line[7..];
+            return true;
+        }
+
+        private static void ParseHeaderDirective(
+            string line,
+            ParsedMeasureChart chart,
+            ref double initialBpm,
+            ref int? difficultyCode,
+            ref string playLevel,
+            Dictionary<string, double> extendedBpms,
+            Dictionary<string, double> stopDefs,
+            HashSet<string> lnObjIds)
+        {
+            int sep = line.IndexOfAny(new[] { ' ', '\t', ':' });
+            if (sep <= 1) return;
+            string cmd = line[1..sep].ToUpperInvariant();
+            string val = line[(sep + 1)..].Trim();
+            if (val.Length == 0) return;
+
+            if (cmd.Length == 5 && cmd.StartsWith("BPM", StringComparison.Ordinal))
+            {
+                if (double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out double extBpm)
+                    && double.IsFinite(extBpm) && extBpm > 0.0)
+                    extendedBpms[cmd[3..]] = extBpm;
+                return;
+            }
+            if (cmd.Length == 6 && cmd.StartsWith("STOP", StringComparison.Ordinal))
+            {
+                if (double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out double stopVal)
+                    && double.IsFinite(stopVal) && stopVal > 0.0)
+                    stopDefs[cmd[4..]] = stopVal;
+                return;
+            }
+            if (cmd.Length == 5 && cmd.StartsWith("WAV", StringComparison.Ordinal))
+            {
+                chart.Wavs[cmd[3..]] = val;
+                return;
+            }
+            if (cmd.Length == 5 && cmd.StartsWith("BMP", StringComparison.Ordinal))
+            {
+                chart.Bmps[cmd[3..]] = val;
+                return;
+            }
+
+            switch (cmd)
+            {
+                case "TITLE": chart.Title = val; break;
+                case "SUBTITLE": chart.Subtitle = val; break;
+                case "ARTIST": chart.Artist = val; break;
+                case "GENRE": chart.Genre = val; break;
+                case "STAGEFILE": chart.StageFile = val; break;
+                case "BANNER": chart.Banner = val; break;
+                case "BACKBMP": chart.BackBmp = val; break;
+                case "PLAYLEVEL": playLevel = val; break;
+                case "DIFFICULTY":
+                    if (int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int diff))
+                        difficultyCode = diff;
+                    break;
+                case "BPM":
+                    if (double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out double bpm)
+                        && double.IsFinite(bpm) && bpm > 0.0)
+                        initialBpm = bpm;
+                    break;
+                case "RANK":
+                    if (int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int rank))
+                        chart.OverallDifficulty = MapRankToOverallDifficulty(rank);
+                    break;
+                case "LNOBJ":
+                    if (val.Length >= 2)
+                        lnObjIds.Add(val[..2].ToUpperInvariant());
+                    break;
+            }
+        }
+
+        private static double MapRankToOverallDifficulty(int rank) => rank switch
+        {
+            0 => 9.0,
+            1 => 7.5,
+            2 => 5.5,
+            3 => 3.5,
+            _ => 5.5
+        };
+
+        private static string ResolveMeasureChartName(string subtitle, int? difficultyCode, string playLevel, string fallbackName)
+        {
+            if (!string.IsNullOrWhiteSpace(subtitle)) return subtitle;
+            string? diffLabel = difficultyCode switch
+            {
+                1 => "Beginner",
+                2 => "Normal",
+                3 => "Hyper",
+                4 => "Another",
+                5 => "Insane",
+                _ => null
+            };
+            if (diffLabel != null && !string.IsNullOrWhiteSpace(playLevel))
+                return $"{diffLabel} Lv.{playLevel}";
+            if (diffLabel != null)
+                return diffLabel;
+            return fallbackName;
+        }
+
+        private readonly record struct MeasureEvent(double Beat, double Bpm, double StopUnits, bool IsBpm);
+        private readonly record struct RawLaneEvent(double Beat, int Lane, string Token);
+
+        private static void BuildTimelineAndNotes(
+            ParsedMeasureChart chart,
+            double initialBpm,
+            Dictionary<string, double> extendedBpms,
+            Dictionary<string, double> stopDefs,
+            HashSet<string> lnObjIds,
+            double[] measureStartBeats,
+            List<RawChannelLine> dataLines,
+            MeasureLanes lanes)
+        {
+            var timingEvents = new List<MeasureEvent>();
+            var tapEvents = new List<RawLaneEvent>();
+            var lnEvents = new List<RawLaneEvent>();
+            var mineEvents = new List<RawLaneEvent>();
+
+            foreach (var dl in dataLines)
+            {
+                double mStart = measureStartBeats[dl.Measure];
+                double mSpan = measureStartBeats[dl.Measure + 1] - mStart;
+                int count = dl.Data.Length / 2;
+                if (count <= 0) continue;
+
+                for (int i = 0; i < count; i++)
+                {
+                    string token = dl.Data.Substring(i * 2, 2).ToUpperInvariant();
+                    if (token == "00") continue;
+
+                    double beat = mStart + (mSpan * i) / count;
+                    if (dl.Channel == "01")
+                    {
+                        if (chart.BgmWavIds.Count < 8)
+                            chart.BgmWavIds.Add(token);
+                        continue;
+                    }
+                    if (dl.Channel == "03")
+                    {
+                        if (int.TryParse(token, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int hexBpm) && hexBpm > 0)
+                            timingEvents.Add(new MeasureEvent(beat, hexBpm, 0.0, IsBpm: true));
+                        continue;
+                    }
+                    if (dl.Channel == "08")
+                    {
+                        if (extendedBpms.TryGetValue(token, out double extBpm) && extBpm > 0.0)
+                            timingEvents.Add(new MeasureEvent(beat, extBpm, 0.0, IsBpm: true));
+                        continue;
+                    }
+                    if (dl.Channel == "09")
+                    {
+                        if (stopDefs.TryGetValue(token, out double stopUnits) && stopUnits > 0.0)
+                            timingEvents.Add(new MeasureEvent(beat, 0.0, stopUnits, IsBpm: false));
+                        continue;
+                    }
+
+                    if (lanes.TryMap(dl.Channel, out int lane, out int kind))
+                    {
+                        if (kind == 0) tapEvents.Add(new RawLaneEvent(beat, lane, token));
+                        else if (kind == 1) lnEvents.Add(new RawLaneEvent(beat, lane, token));
+                        else if (kind == 2) mineEvents.Add(new RawLaneEvent(beat, lane, token));
+                    }
+                }
+            }
+
+            // Sort timing events by beat; at identical beat, BPM updates apply before STOP duration is computed.
+            timingEvents.Sort((a, b) =>
+            {
+                int c = a.Beat.CompareTo(b.Beat);
+                if (c != 0) return c;
+                return a.IsBpm == b.IsBpm ? 0 : (a.IsBpm ? -1 : 1);
+            });
+
+            var bpmSegments = new List<(double Beat, double TimeSec, double Bpm)> { (0.0, 0.0, initialBpm) };
+            var stopWindows = new List<(double Beat, double StartSec, double DurationSec)>();
+            double curBeat = 0.0;
+            double curTime = 0.0;
+            double curBpm = initialBpm;
+
+            foreach (var ev in timingEvents)
+            {
+                if (ev.Beat > curBeat)
+                {
+                    curTime += (ev.Beat - curBeat) * (60.0 / curBpm);
+                    curBeat = ev.Beat;
+                }
+
+                if (ev.IsBpm)
+                {
+                    curBpm = ev.Bpm;
+                    if (bpmSegments[^1].Beat == curBeat)
+                        bpmSegments[^1] = (curBeat, curTime, curBpm);
+                    else
+                        bpmSegments.Add((curBeat, curTime, curBpm));
+                }
+                else
+                {
+                    // 192 stop units = 1 4/4 measure = 4 beats, so 1 beat = 48 stop units.
+                    double durationSec = (ev.StopUnits / 48.0) * (60.0 / curBpm);
+                    stopWindows.Add((curBeat, curTime, durationSec));
+                    curTime += durationSec;
+                }
+            }
+
+            // A chart over the limit can never be kept, so no time is spent placing its notes.
+            if (bpmSegments.Count > OrtmPackage.MaxTimingPoints)
+                throw new InvalidDataException($"ERR_ORTM_LIMIT_EXCEEDED: timing point count {bpmSegments.Count} exceeds limit {OrtmPackage.MaxTimingPoints}.");
+
+            // Every stop writes at least one scroll change, so more stops than changes can never be kept either.
+            long placed = tapEvents.Count + lnEvents.Count + mineEvents.Count;
+            if (stopWindows.Count > OrtmPackage.MaxScrollVelocitiesPerChart || stopWindows.Count * placed > MaxStopSteps)
+                throw new InvalidDataException($"ERR_ORTM_LIMIT_EXCEEDED: {stopWindows.Count} stops for {placed} objects exceed the limit.");
+
+            // Seconds at the start of each tempo segment, stops apart. They are added up one segment after another,
+            // which is what fixes the last bit of a note's time and so the chart's identity.
+            var segmentStarts = new double[bpmSegments.Count];
+            for (int i = 1; i < bpmSegments.Count; i++)
+                segmentStarts[i] = segmentStarts[i - 1] + (bpmSegments[i].Beat - bpmSegments[i - 1].Beat) * (60.0 / bpmSegments[i - 1].Bpm);
+
+            long BeatToTicks(double beat)
+            {
+                // The last segment that starts before the beat, or the first one.
+                int segment = 0;
+                for (int low = 1, high = bpmSegments.Count - 1; low <= high;)
+                {
+                    int middle = low + (high - low) / 2;
+                    if (bpmSegments[middle].Beat < beat)
+                    {
+                        segment = middle;
+                        low = middle + 1;
+                    }
+                    else
+                    {
+                        high = middle - 1;
+                    }
+                }
+
+                double t = segmentStarts[segment];
+                t += (beat - bpmSegments[segment].Beat) * (60.0 / bpmSegments[segment].Bpm);
+                for (int i = 0; i < stopWindows.Count; i++)
+                {
+                    if (stopWindows[i].Beat < beat) t += stopWindows[i].DurationSec;
+                    else break;
+                }
+                return ChartTime.FromSeconds(t).Ticks;
+            }
+
+            chart.TimingPoints = bpmSegments
+                .Select(s => new OrtmTimingPoint
+                {
+                    TimeTicks = ChartTime.FromSeconds(s.TimeSec).Ticks,
+                    Bpm = s.Bpm,
+                    MeterNumerator = 4,
+                    MeterDenominator = 4
+                })
+                .OrderBy(tp => tp.TimeTicks)
+                .ToList();
+
+            var svs = new List<OrtmScrollVelocity>();
+            foreach (var sw in stopWindows)
+            {
+                long startTicks = ChartTime.FromSeconds(sw.StartSec).Ticks;
+                long endTicks = ChartTime.FromSeconds(sw.StartSec + sw.DurationSec).Ticks;
+                svs.Add(new OrtmScrollVelocity(startTicks, 0.0));
+                if (endTicks > startTicks)
+                    svs.Add(new OrtmScrollVelocity(endTicks, 1.0));
+            }
+            if (svs.Count > 1)
+                svs = svs.OrderBy(sv => sv.TimeTicks).ToList();
+            chart.ScrollVelocities = svs;
+
+            var notes = new List<OrtmNote>(tapEvents.Count + lnEvents.Count / 2 + mineEvents.Count);
+
+            // Process visible channels per lane so #LNOBJ converts the preceding tap on that lane to a hold.
+            foreach (var group in tapEvents.GroupBy(e => e.Lane))
+            {
+                var ordered = group.OrderBy(e => e.Beat).ToList();
+                var laneNotes = new List<OrtmNote>(ordered.Count);
+                foreach (var ev in ordered)
+                {
+                    long ticks = BeatToTicks(ev.Beat);
+                    if (lnObjIds.Contains(ev.Token) && laneNotes.Count > 0)
+                    {
+                        var prev = laneNotes[^1];
+                        if (prev.Kind == OrtmNoteKind.Tap && ticks > prev.StartTicks)
+                        {
+                            laneNotes[^1] = new OrtmNote(prev.StartTicks, prev.Key, OrtmNoteKind.Hold, ticks - prev.StartTicks);
+                            continue;
+                        }
+                    }
+                    laneNotes.Add(new OrtmNote(ticks, (byte)ev.Lane, OrtmNoteKind.Tap));
+                }
+                notes.AddRange(laneNotes);
+            }
+
+            // Process #LNTYPE 1 long-note channels: pair consecutive events on each lane.
+            foreach (var group in lnEvents.GroupBy(e => e.Lane))
+            {
+                var ordered = group.OrderBy(e => e.Beat).ToList();
+                for (int i = 0; i < ordered.Count; i += 2)
+                {
+                    long startTicks = BeatToTicks(ordered[i].Beat);
+                    if (i + 1 < ordered.Count)
+                    {
+                        long endTicks = BeatToTicks(ordered[i + 1].Beat);
+                        long length = endTicks - startTicks;
+                        notes.Add(length > 0
+                            ? new OrtmNote(startTicks, (byte)ordered[i].Lane, OrtmNoteKind.Hold, length)
+                            : new OrtmNote(startTicks, (byte)ordered[i].Lane, OrtmNoteKind.Tap));
+                    }
+                    else
+                    {
+                        notes.Add(new OrtmNote(startTicks, (byte)ordered[i].Lane, OrtmNoteKind.Tap));
+                    }
+                }
+            }
+
+            foreach (var ev in mineEvents)
+                notes.Add(new OrtmNote(BeatToTicks(ev.Beat), (byte)ev.Lane, OrtmNoteKind.Mine));
+
+            if (notes.Count > 1)
+                notes = notes.OrderBy(n => n.StartTicks).ThenBy(n => n.Key).ToList();
+            chart.Notes = notes;
+        }
+
+    }
+}

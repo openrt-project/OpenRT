@@ -1,0 +1,88 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Version>0.1.0-alpha.0.dev</Version>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <!-- A build for a Windows runtime identifier (-r win-x64, the portable profile) opens no console window; its output goes to Logs/openrt.log (LogFile). -->
+  <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('win'))">
+    <OutputType>WinExe</OutputType>
+  </PropertyGroup>
+
+  <!-- Tests read streams and samples that no caller of the game needs, to check audio without playing it. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpenRT.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Resources\Fonts\**" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Resources\UiSkins\**" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Resources\Rating\**" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Read by the snapshot comparison of a development run; a release has no use for it. -->
+    <None Include="Snapshots\snapshot-rules.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
+    <!-- The rules of the interface audit that runs in the visual snapshots; a release has no use for them. -->
+    <None Include="Resources\UiAudit\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
+
+    <!-- Local UI skin experiments are copied for the gallery during development; a release ships only the default skin. -->
+    <None Update="Resources\UiSkins\**" CopyToPublishDirectory="Never" />
+    <None Update="Resources\UiSkins\default.json" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!--
+    Optional local default sounds (hits, typing, combo break, buttons), kept out of git.
+    A build made on a machine that has them ships them in Resources/Sounds.
+  -->
+  <ItemGroup Condition="Exists('$(MSBuildProjectDirectory)/../raw_web_assets/sounds')">
+    <None Include="../raw_web_assets/sounds/*" Link="Resources/Sounds/%(Filename)%(Extension)" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Portable release (Properties/PublishProfiles/win-x64-portable.pubxml): data next to the program, then zipped. -->
+  <ItemGroup Condition="'$(PortableRelease)' == 'true'">
+    <None Include="Packaging\portable.ini" Link="portable.ini" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="Packaging\README.txt" Link="README.txt" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- The portable release carries the .NET that the SDK picks for this target framework. Before 10.0.16 a crafted JSON file could keep its reader busy (CVE-2026-128145). -->
+  <Target Name="CheckReleaseRuntime" BeforeTargets="PrepareForPublish" DependsOnTargets="ResolveFrameworkReferences" Condition="'$(PortableRelease)' == 'true'">
+    <PropertyGroup>
+      <_ShippedRuntimeVersion>@(ResolvedRuntimePack->WithMetadataValue('FrameworkName', 'Microsoft.NETCore.App')->'%(NuGetPackageVersion)')</_ShippedRuntimeVersion>
+    </PropertyGroup>
+    <Error Code="ERR_RELEASE_RUNTIME_OUTDATED" Condition="'$(_ShippedRuntimeVersion)' == '' Or $([MSBuild]::VersionLessThan('$(_ShippedRuntimeVersion)', '10.0.16'))"
+           Text="This release would ship .NET '$(_ShippedRuntimeVersion)'. Build it with an SDK that ships .NET 10.0.16 or newer, because older versions have a known security fault." />
+  </Target>
+
+  <!-- A test run of the portable build writes settings, logs and caches into its folder; publish never removes them. -->
+  <Target Name="CleanPortableRelease" BeforeTargets="PrepareForPublish" Condition="'$(PortableRelease)' == 'true'">
+    <RemoveDir Directories="$(PublishDir)" />
+  </Target>
+
+  <Target Name="PackPortableRelease" AfterTargets="Publish" Condition="'$(PortableRelease)' == 'true'">
+    <MakeDir Directories="$(PublishDir)Beatmaps" />
+    <ZipDirectory SourceDirectory="$(PublishDir)" DestinationFile="$(PortableZip)" Overwrite="true" Condition="'$(PortableZip)' != ''" />
+  </Target>
+
+  <ItemGroup>
+    <PackageReference Include="Jint" Version="4.18.0" />
+    <PackageReference Include="ManagedBass.Fx" Version="4.0.2" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="ManagedBass" Version="4.0.2" />
+    <PackageReference Include="ppy.osu.Framework.NativeLibs" Version="2025.806.0-nativelibs" />
+    <PackageReference Include="SkiaSharp" Version="4.158.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="4.158.0" />
+    <PackageReference Include="SixLabors.Fonts" Version="2.0.4" />
+    <PackageReference Include="SixLabors.ImageSharp" Version="3.1.11" />
+    <PackageReference Include="SixLabors.ImageSharp.Drawing" Version="2.1.4" />
+    <PackageReference Include="System.Formats.Cbor" Version="10.0.16" />
+    <PackageReference Include="Veldrid" Version="4.9.0" />
+    <PackageReference Include="Veldrid.SDL2" Version="4.9.0" />
+    <PackageReference Include="Veldrid.SPIRV" Version="1.0.15" />
+    <PackageReference Include="Veldrid.StartupUtilities" Version="4.9.0" />
+  </ItemGroup>
+
+</Project>

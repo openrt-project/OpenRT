@@ -1,0 +1,118 @@
+using System;
+using OpenRT.Audio;
+using OpenRT.Configuration;
+using OpenRT.Snapshots;
+using OpenRT.UI.Preview;
+
+namespace OpenRT
+{
+    internal static class Program
+    {
+        private static void Main(string[] args)
+        {
+            if (args.Length > 0 && args[0] == "--capture-ui")
+            {
+                if (args.Length < 2)
+                {
+                    Console.WriteLine("[ERROR] ERR_CAPTURE_USAGE: OpenRT --capture-ui <output folder> [scene name filter]");
+                    Environment.ExitCode = 64;
+                    return;
+                }
+                Environment.ExitCode = UiCapture.Run(args[1], args.Length > 2 ? args[2] : null);
+                return;
+            }
+
+            // Comparing two shot folders and approving a baseline need no window.
+            if (SnapshotCommand.IsOffline(args))
+            {
+                Environment.ExitCode = SnapshotCommand.RunOffline(args, AppContext.BaseDirectory, Environment.GetEnvironmentVariable, Console.WriteLine);
+                return;
+            }
+
+            // Visual snapshots: a quality check that plays through the real game's screens in a window and
+            // saves one PNG per screen into the folder, then exits (like screenshot tests in a CI pipeline).
+            // Performance runs (--perf-runs) are the timed part of that check, written as JSON.
+            // --settle-verify proves each settled shot equals a shot taken at the step's full wait; it is slow, so a run asks for it.
+            const string SettleVerifySwitch = "--settle-verify";
+            bool verifySettled = args.Contains(SettleVerifySwitch);
+            if (verifySettled) args = args.Where(a => a != SettleVerifySwitch).ToArray();
+            SnapshotRunPlan? run = null;
+            if (SnapshotCommand.IsRun(args))
+            {
+                int refused = SnapshotCommand.Prepare(args, AppContext.BaseDirectory, Environment.GetEnvironmentVariable, Console.WriteLine, out run);
+                if (run == null)
+                {
+                    Environment.ExitCode = refused;
+                    return;
+                }
+            }
+            if (verifySettled && run?.Mode != SnapshotMode.VisualSnapshots)
+            {
+                Console.WriteLine("[ERROR] ERR_VISUAL_SNAPSHOTS_USAGE: --settle-verify needs --visual-snapshots: OpenRT --visual-snapshots <output folder> [name filter] --settle-verify");
+                Environment.ExitCode = 64;
+                return;
+            }
+
+            // Storage warnings explain why the data landed where it did, so they wait for the log file to open.
+            // A run of this kind starts from an empty data folder unless OPENRT_DATA_DIR names a usable one (StorageKind.Override). A
+            // relative or unwritable value makes the resolution fall back to the player's own folder, so any other kind is replaced by
+            // a fresh folder: the run can never read or change a player's settings, caches or logs.
+            var storageWarnings = new List<string>();
+            var resolved = UserStorage.Resolve(AppContext.BaseDirectory, storageWarnings.Add);
+            var storage = run != null ? SnapshotDataFolder.ForRun(resolved, AppContext.BaseDirectory, storageWarnings.Add) : resolved;
+            LogFile.Start(storage.Root);
+            var errorWatch = run != null ? ConsoleErrorWatch.Install() : null;
+            if (run != null) AudioManager.DefaultDevice = AudioManager.NoSoundDevice;
+            // Update and draw thread crashes end the process through stderr, which a Windows build has nowhere to show.
+            AppDomain.CurrentDomain.UnhandledException += (_, e) => Console.WriteLine($"[ERROR] ERR_UNHANDLED_EXCEPTION: {e.ExceptionObject}");
+            Console.WriteLine("[INFO] Starting OpenRT");
+            storageWarnings.ForEach(Console.WriteLine);
+            Console.WriteLine($"[INFO] data folder: {storage.Root} ({storage.Kind.ToString().ToLowerInvariant()})");
+            bool crashed = false;
+            try
+            {
+                using var game = new Game(storage, run?.OutputFolder, run?.Filter, verifySettled, perfRuns: run?.Mode == SnapshotMode.PerfRuns);
+                game.Run();
+            }
+            catch (Exception ex)
+            {
+                crashed = true;
+                Console.WriteLine($"[ERROR] Unhandled exception in OpenRT: {ex}");
+            }
+
+            if (run != null)
+            {
+                int exit = SnapshotCommand.Finish(run, errorWatch, crashed, Console.WriteLine);
+                Environment.ExitCode = exit;
+                if (storage.Kind == StorageKind.Snapshot)
+                {
+                    // A failed run keeps its data folder: the log inside it is what explains the failure. The open log file would
+                    // block deleting the folder on Windows, so a passed run closes it first.
+                    if (exit == 0)
+                    {
+                        LogFile.Stop();
+                        Console.WriteLine(SnapshotDataFolder.TryDelete(storage)
+                            ? $"[INFO] removed the data folder {storage.Root}"
+                            : $"[INFO] kept the data folder {storage.Root}");
+                    }
+                    else
+                    {
+                        Console.WriteLine($"[INFO] kept the data folder {storage.Root}");
+                    }
+                }
+            }
+
+            // On Linux, libbass tears down ALSA from its own unload code at process exit and crashes in
+            // dlclose (SIGSEGV after the game has shut down). The game has disposed everything above, so
+            // end the process without running native unload code.
+            if (OperatingSystem.IsLinux())
+            {
+                Console.Out.Flush();
+                ExitImmediately(Environment.ExitCode);
+            }
+        }
+
+        [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "_exit")]
+        private static extern void ExitImmediately(int status);
+    }
+}

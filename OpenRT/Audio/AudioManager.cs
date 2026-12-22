@@ -1,0 +1,461 @@
+using System;
+using System.Collections.Concurrent;
+using System.IO;
+using ManagedBass;
+using ManagedBass.Fx;
+using OpenRT.Framework.Bindables;
+
+namespace OpenRT.Audio
+{
+    public class AudioTrack : OpenRT.Timing.IClock, IDisposable
+    {
+        private readonly int playbackStream;
+        public int ChannelHandle => playbackStream;
+
+        public bool IsPlaying => Bass.ChannelIsActive(playbackStream) == PlaybackState.Playing;
+        public bool IsRunning => IsPlaying;
+
+        /// <summary>Whether the stream has stopped, at its end or on a failure; a paused or waiting stream has not.</summary>
+        public bool IsStopped => Bass.ChannelIsActive(playbackStream) == PlaybackState.Stopped;
+
+        /// <summary>Whether the device the track plays on is still there.</summary>
+        public bool HasDevice => Bass.GetDeviceInfo(Bass.ChannelGetDevice(playbackStream), out DeviceInfo info) && info.IsEnabled;
+
+        /// <summary>The length in milliseconds; 0 for a file without sound.</summary>
+        public double Length { get; }
+        public double Rate { get; private set; } = 1.0;
+
+        /// <summary>
+        /// The position in the song in milliseconds, which is chart time. The tempo stream reports and seeks in
+        /// source time whatever the rate or pitch mode, so no rate factor belongs here: at 1.5x the position
+        /// advances 1500 ms per real second.
+        /// </summary>
+        public double CurrentTime
+        {
+            get
+            {
+                if (playbackStream == 0) return 0;
+                long bytePos = Bass.ChannelGetPosition(playbackStream);
+                if (bytePos < 0) return 0;
+                return Bass.ChannelBytes2Seconds(playbackStream, bytePos) * 1000.0;
+            }
+            set
+            {
+                if (playbackStream == 0) return;
+                long bytePos = Bass.ChannelSeconds2Bytes(playbackStream, value / 1000.0);
+                Bass.ChannelSetPosition(playbackStream, bytePos);
+            }
+        }
+
+        public float Volume
+        {
+            get
+            {
+                Bass.ChannelGetAttribute(playbackStream, ChannelAttribute.Volume, out float vol);
+                return vol;
+            }
+            private set
+            {
+                // A freed handle number can be reused by a newer stream, which this write would then change.
+                if (disposed) return;
+                Bass.ChannelSetAttribute(playbackStream, ChannelAttribute.Volume, Math.Clamp(value, 0f, 1f));
+            }
+        }
+
+        private float mixGain = 1f;
+        private float fade = 1f;
+        private bool disposed;
+
+        /// <summary>
+        /// The level the volume sliders give the music, set by the <see cref="AudioManager"/> that adopted the track. The
+        /// track plays at this times <see cref="Fade"/>, so a fade and a slider change never overwrite each other.
+        /// </summary>
+        public float MixGain
+        {
+            get => mixGain;
+            set
+            {
+                mixGain = Math.Clamp(value, 0f, 1f);
+                Volume = mixGain * fade;
+            }
+        }
+
+        /// <summary>A 0-1 factor on top of <see cref="MixGain"/> for fading the music in and out; 1 when not fading.</summary>
+        public float Fade
+        {
+            get => fade;
+            set
+            {
+                fade = Math.Clamp(value, 0f, 1f);
+                Volume = mixGain * fade;
+            }
+        }
+
+        /// <summary>Raised once when the track is disposed, so the mixer that adopted it lets go of it.</summary>
+        internal event Action<AudioTrack>? Disposed;
+
+        public AudioTrack(int handle)
+        {
+            playbackStream = handle;
+            long lengthBytes = Bass.ChannelGetLength(handle);
+            // BASS answers -1 for a stream with nothing in it, which converts to an enormous length.
+            Length = lengthBytes > 0 ? Bass.ChannelBytes2Seconds(handle, lengthBytes) * 1000.0 : 0.0;
+        }
+
+        public void Play(bool restart = false)
+        {
+            if (playbackStream != 0)
+                Bass.ChannelPlay(playbackStream, restart);
+        }
+
+        public void Pause()
+        {
+            if (playbackStream != 0)
+                Bass.ChannelPause(playbackStream);
+        }
+
+        public void Stop()
+        {
+            if (playbackStream != 0)
+                Bass.ChannelStop(playbackStream);
+        }
+
+        public void SetRate(double rate, bool preservePitch = true)
+        {
+            Rate = Math.Clamp(rate, 0.25, 4.0);
+            if (playbackStream == 0) return;
+
+            if (preservePitch)
+            {
+                Bass.ChannelGetInfo(playbackStream, out var info);
+                if (info.Frequency > 0)
+                {
+                    Bass.ChannelSetAttribute(playbackStream, ChannelAttribute.Frequency, (float)info.Frequency);
+                }
+                float tempoPercent = (float)((Rate - 1.0) * 100.0);
+                Bass.ChannelSetAttribute(playbackStream, ChannelAttribute.Tempo, tempoPercent);
+            }
+            else
+            {
+                Bass.ChannelSetAttribute(playbackStream, ChannelAttribute.Tempo, 0f);
+                Bass.ChannelGetInfo(playbackStream, out var info);
+                if (info.Frequency > 0)
+                {
+                    float targetFreq = (float)(info.Frequency * Rate);
+                    Bass.ChannelSetAttribute(playbackStream, ChannelAttribute.Frequency, targetFreq);
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            // The mixer lets go before the stream is freed, so no slider change can reach a freed handle.
+            Disposed?.Invoke(this);
+            if (playbackStream != 0)
+                Bass.StreamFree(playbackStream);
+        }
+    }
+
+    public class SampleChannel : IDisposable
+    {
+        private readonly int sampleHandle;
+
+        public SampleChannel(int sampleHandle)
+        {
+            this.sampleHandle = sampleHandle;
+        }
+
+        public void Play(float volume = 1.0f)
+        {
+            if (sampleHandle == 0) return;
+            int ch = Bass.SampleGetChannel(sampleHandle);
+            if (ch != 0)
+            {
+                Bass.ChannelSetAttribute(ch, ChannelAttribute.Volume, Math.Clamp(volume, 0f, 1f));
+                Bass.ChannelPlay(ch, true);
+            }
+        }
+
+        public void Dispose()
+        {
+            if (sampleHandle != 0)
+                Bass.SampleFree(sampleHandle);
+        }
+    }
+
+    public class AudioManager : IDisposable, ISamplePlayer
+    {
+        public BindableDouble MasterVolume { get; } = new(100.0, 0.0, 100.0);
+        public BindableDouble MusicVolume { get; } = new(100.0, 0.0, 100.0);
+        public BindableDouble HitsoundVolume { get; } = new(100.0, 0.0, 100.0);
+        public BindableDouble ButtonVolume { get; } = new(100.0, 0.0, 100.0);
+
+        /// <summary>
+        /// Silences every sound while true without touching the volume sliders, so unmuting brings back the levels the player
+        /// set. Not saved: a session starts unmuted.
+        /// </summary>
+        public BindableBool Muted { get; } = new(false);
+
+        private readonly ConcurrentDictionary<string, SampleChannel> sampleCache = new();
+        private readonly ConcurrentDictionary<AudioTrack, byte> adoptedTracks = new();
+        // Tracks load on worker threads while sliders change on the update thread; the lock keeps a track that is just being
+        // adopted from taking a level that a slider or mute change has already replaced.
+        private readonly object mixLock = new();
+        public bool IsInitialized { get; private set; }
+
+        /// <summary>BASS's request for the system's default output device.</summary>
+        public const int SystemDefaultDevice = -1;
+
+        /// <summary>
+        /// BASS's "No sound" device: it plays nothing but runs streams, tempo changes, syncs and samples in real time, so
+        /// positions and rates behave as they do on a sound card.
+        /// </summary>
+        public const int NoSoundDevice = 0;
+
+        /// <summary>
+        /// The device a manager opens when its constructor is not given one. Visual snapshots and tests set it to
+        /// <see cref="NoSoundDevice"/> before the first manager exists; the game leaves it at the system default.
+        /// </summary>
+        public static int DefaultDevice { get; set; } = SystemDefaultDevice;
+
+        /// <summary>The BASS device this manager's streams and samples are created on; meaningful when <see cref="IsInitialized"/>.</summary>
+        public int Device { get; private set; } = SystemDefaultDevice;
+
+        /// <summary>The name BASS gives <see cref="Device"/>, or an empty string when it is not initialized.</summary>
+        public string DeviceName { get; private set; } = "";
+
+        /// <param name="device">The BASS device to open; <see cref="DefaultDevice"/> when null.</param>
+        public AudioManager(int? device = null)
+        {
+            MasterVolume.ValueChanged += _ => ApplyMusicVolume();
+            MusicVolume.ValueChanged += _ => ApplyMusicVolume();
+            Muted.ValueChanged += _ => ApplyMusicVolume();
+
+            int requested = device ?? DefaultDevice;
+            try
+            {
+                IsInitialized = Bass.Init(requested, 44100, DeviceInitFlags.Default, IntPtr.Zero);
+                if (!IsInitialized && Bass.LastError == Errors.Already)
+                {
+                    IsInitialized = true;
+                }
+
+                if (IsInitialized)
+                {
+                    // BASS initialization is process-wide, and the current device belongs to each thread. Another manager (a
+                    // test fixture's, a second device) may have changed it, so this manager names its own device explicitly.
+                    if (requested != SystemDefaultDevice) Bass.CurrentDevice = requested;
+                    Device = Bass.CurrentDevice;
+                    if (Bass.GetDeviceInfo(Device, out DeviceInfo info)) DeviceName = info.Name ?? "";
+                }
+                else
+                {
+                    Console.WriteLine($"[WARN] ERR_AUDIO_INIT_FAILED: Bass.Init failed with error {Bass.LastError}. Audio playback may be unavailable.");
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[WARN] ERR_AUDIO_INIT_EXCEPTION: exception initializing BASS audio: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Makes the calling thread create its next stream or sample on this manager's device. Tracks load on worker threads,
+        /// whose current device is whatever BASS gave them, not necessarily the device this manager opened. When BASS refuses
+        /// the switch (the device was freed) the thread keeps its device and the failure is logged.
+        /// </summary>
+        internal void UseDevice()
+        {
+            try
+            {
+                if (Bass.CurrentDevice != Device) Bass.CurrentDevice = Device;
+            }
+            catch (BassException ex)
+            {
+                Console.WriteLine($"[WARN] ERR_AUDIO_DEVICE_SELECT_FAILED: device {Device}: {ex.Message}");
+            }
+        }
+
+        public AudioTrack? LoadTrack(string filePath)
+        {
+            if (!IsInitialized || !File.Exists(filePath)) return null;
+            UseDevice();
+
+            // Decode parent stream for tempo/frequency manipulation
+            int decodeStream = Bass.CreateStream(filePath, 0, 0, BassFlags.Decode | BassFlags.Prescan);
+            if (decodeStream == 0)
+            {
+                Console.WriteLine($"[ERROR] Failed to load stream {filePath}: {Bass.LastError}");
+                return null;
+            }
+
+            // Create tempo stream on top of decoded source stream
+            int tempoStream = BassFx.TempoCreate(decodeStream, BassFlags.Default | BassFlags.FxFreeSource);
+            if (tempoStream == 0)
+            {
+                Console.WriteLine($"[WARN] BassFx.TempoCreate failed ({Bass.LastError}). Falling back to regular playback stream.");
+                int standardStream = Bass.CreateStream(filePath, 0, 0, BassFlags.Default);
+                if (standardStream == 0) return null;
+                return Adopt(new AudioTrack(standardStream));
+            }
+
+            return Adopt(new AudioTrack(tempoStream));
+        }
+
+        /// <summary>
+        /// A track that plays an audio file held in memory, such as a mixed set of key sounds, with the same playback, seeking
+        /// and speed control as one loaded from disk. The track uses <paramref name="file"/> until it is disposed, so the
+        /// caller must not change it. Returns null when there is no device or BASS cannot read the bytes.
+        /// </summary>
+        public AudioTrack? LoadTrack(byte[] file)
+        {
+            if (!IsInitialized) return null;
+            UseDevice();
+
+            int stream = OpenMemoryStream(file, BassFlags.Default, out Errors error);
+            if (stream == 0)
+            {
+                Console.WriteLine($"[ERROR] ERR_AUDIO_MEMORY_TRACK_FAILED: {file.Length} bytes: {error}");
+                return null;
+            }
+
+            return Adopt(new AudioTrack(stream));
+        }
+
+        /// <summary>
+        /// The tempo stream over a file in memory that <see cref="LoadTrack(byte[])"/> plays; with <see cref="BassFlags.Decode"/>
+        /// it is read instead of played. BASS reads <paramref name="file"/> where it is, so ManagedBass keeps it pinned until
+        /// the stream is freed. Returns 0 when BASS cannot make it, with the reason in <paramref name="error"/>.
+        /// </summary>
+        internal static int OpenMemoryStream(byte[] file, BassFlags flags, out Errors error)
+        {
+            int source = Bass.CreateStream(file, 0, file.Length, BassFlags.Decode | BassFlags.Prescan);
+            error = Bass.LastError;
+            if (source == 0) return 0;
+
+            int tempo = BassFx.TempoCreate(source, flags | BassFlags.FxFreeSource);
+            error = Bass.LastError;
+            // The reason is read before this, because a call that succeeds replaces it.
+            if (tempo == 0) Bass.StreamFree(source);
+            return tempo;
+        }
+
+        /// <summary>
+        /// Puts <paramref name="track"/> under the volume sliders: its <see cref="AudioTrack.MixGain"/> follows Master, Music
+        /// and <see cref="Muted"/> until the track is disposed. Returns the track.
+        /// </summary>
+        public AudioTrack Adopt(AudioTrack track)
+        {
+            lock (mixLock)
+            {
+                if (adoptedTracks.TryAdd(track, 0))
+                {
+                    track.Disposed += Release;
+                    track.MixGain = GetEffectiveMusicVolume();
+                }
+            }
+            return track;
+        }
+
+        private void Release(AudioTrack track)
+        {
+            lock (mixLock) adoptedTracks.TryRemove(track, out _);
+        }
+
+        private void ApplyMusicVolume()
+        {
+            lock (mixLock)
+            {
+                float gain = GetEffectiveMusicVolume();
+                foreach (var track in adoptedTracks.Keys) track.MixGain = gain;
+            }
+        }
+
+        public SampleChannel? LoadSample(string key, string filePath)
+        {
+            if (!IsInitialized || !File.Exists(filePath)) return null;
+
+            if (sampleCache.TryGetValue(key, out var existing))
+                return existing;
+            UseDevice();
+
+            int sample = Bass.SampleLoad(filePath, 0, 0, 16, BassFlags.Default);
+            if (sample == 0)
+            {
+                Console.WriteLine($"[WARN] Bass.SampleLoad failed for '{key}' ({filePath}): {Bass.LastError}");
+                return null;
+            }
+
+            var channel = new SampleChannel(sample);
+            sampleCache[key] = channel;
+            return channel;
+        }
+
+        public void PlaySample(string key, float volumeScale = 1.0f)
+        {
+            if (sampleCache.TryGetValue(key, out var channel))
+            {
+                float baseVol = key switch
+                {
+                    "buttonsound" => GetEffectiveButtonVolume(),
+                    _ => GetEffectiveHitsoundVolume()
+                };
+                float volume = baseVol * volumeScale;
+                // A silent play would still take one of the sample's few channels from audible ones.
+                if (volume <= 0f) return;
+                channel.Play(volume);
+            }
+        }
+
+        /// <summary>The loudness range a volume slider covers: 100% is 0 dB, 1% is about −40 dB, 0% is silent.</summary>
+        public const double SliderRangeDb = 40.0;
+
+        /// <summary>
+        /// The mix's level with every slider at 100%: 6 dB below full scale, so a full-scale track and a hitsound together
+        /// reach full scale rather than clip, and full volume is comfortable rather than as loud as the track was mastered.
+        /// </summary>
+        public const double HeadroomDb = -6.0;
+
+        /// <summary>
+        /// A volume slider's level in decibels. Hearing is logarithmic, so a slider that moves the level in dB changes the
+        /// loudness evenly along its travel; one that scales amplitude puts most of the audible change in its bottom fifth.
+        /// Negative infinity at 0%.
+        /// </summary>
+        public static double SliderDb(double percent) =>
+            percent <= 0.0 ? double.NegativeInfinity : (Math.Min(percent, 100.0) / 100.0 - 1.0) * SliderRangeDb;
+
+        /// <summary>The amplitude for a channel at <paramref name="channelPercent"/> under the master slider, with the mix headroom.</summary>
+        public static float Gain(double masterPercent, double channelPercent)
+        {
+            double db = SliderDb(masterPercent) + SliderDb(channelPercent) + HeadroomDb;
+            return double.IsNegativeInfinity(db) ? 0f : (float)Math.Pow(10.0, db / 20.0);
+        }
+
+        public float GetEffectiveMusicVolume() => Muted.Value ? 0f : Gain(MasterVolume.Value, MusicVolume.Value);
+        public float GetEffectiveHitsoundVolume() => Muted.Value ? 0f : Gain(MasterVolume.Value, HitsoundVolume.Value);
+        public float GetEffectiveButtonVolume() => Muted.Value ? 0f : Gain(MasterVolume.Value, ButtonVolume.Value);
+
+        public void Dispose()
+        {
+            foreach (var track in adoptedTracks.Keys)
+                track.Dispose();
+            adoptedTracks.Clear();
+
+            foreach (var kvp in sampleCache)
+                kvp.Value.Dispose();
+            sampleCache.Clear();
+
+            // On Linux, BASS_Free tears down ALSA's global configuration, which unloads ALSA plugin
+            // libraries (snd_config_update_free_global -> dlclose) and can crash the process on exit
+            // (seen with the PipeWire ALSA plugin). Streams and samples are freed above; the device is
+            // released when the process ends.
+            if (IsInitialized && !OperatingSystem.IsLinux())
+            {
+                UseDevice();
+                Bass.Free();
+            }
+        }
+    }
+}

@@ -1,0 +1,19 @@
+{
+  "private": true,
+  "description": "Development tools for the repository: commit message and governance checks. The game itself does not use Node.",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "prepare": "husky",
+    "commitlint": "commitlint",
+    "lint:commits": "commitlint --cwd . --config commitlint.config.mjs",
+    "check:governance": "node scripts/check-repo-governance.mjs",
+    "test:governance": "node --test scripts/check-repo-governance.test.mjs"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "21.2.3",
+    "@commitlint/config-conventional": "21.2.3",
+    "husky": "9.1.7"
+  }
+}

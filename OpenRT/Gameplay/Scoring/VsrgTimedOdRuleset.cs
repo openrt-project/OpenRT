@@ -1,0 +1,869 @@
+using System;
+using System.Collections.Generic;
+using OpenRT.Beatmaps;
+using OpenRT.Formats;
+using OpenRT.Timing;
+
+namespace OpenRT.Gameplay.Scoring
+{
+    /// <summary>
+    /// Deterministic 100 ns tick VSRG timed-OD ruleset (ruleset 3, version 1).
+    /// Uses OD 0..10 discrete hit windows with 1.5x hold release windows, dropped-hold
+    /// relight and capped rescue, weighted discrete accuracy (305/300/200/100/50/0),
+    /// and rate-scaled mine penalties.
+    /// </summary>
+    public sealed class VsrgTimedOdRuleset : IVsrgRuleset
+    {
+        public const long WeightMarvelous = 305L;
+        public const long WeightPerfect = 300L;
+        public const long WeightGreat = 200L;
+        public const long WeightGood = 100L;
+        public const long WeightBad = 50L;
+        public const long WeightMiss = 0L;
+        public const double ReleaseWindowMultiplier = 1.5;
+
+        public ulong RulesetId => OrtrReplay.RulesetVsrgTimedOd;
+        public uint RulesVersion => 1U;
+        public string Name => "VSRG Timed OD";
+
+        /// <summary>Computes floored 100 ns tap/head windows for OD 0..10, rate, and window scale.</summary>
+        public static TickJudgeWindows ComputeWindows(VsrgJudgeConfig config)
+        {
+            ArgumentNullException.ThrowIfNull(config);
+            config.Validate();
+            return ComputeScaledWindows(config, multiplier: 1.0);
+        }
+
+        /// <summary>Computes floored 100 ns hold release windows (1.5x tap windows).</summary>
+        public static TickJudgeWindows ComputeReleaseWindows(VsrgJudgeConfig config)
+        {
+            ArgumentNullException.ThrowIfNull(config);
+            config.Validate();
+            return ComputeScaledWindows(config, multiplier: ReleaseWindowMultiplier);
+        }
+
+        private static TickJudgeWindows ComputeScaledWindows(VsrgJudgeConfig config, double multiplier)
+        {
+            double od = config.EffectiveOverallDifficulty;
+            double ws = config.EffectiveWindowScale;
+            double rate = config.RatePermille / (double)InputTiming.RatePermilleScale;
+
+            // Preserve the full Miss window when WindowScale < 1.0; expand Miss if WindowScale > 1.0 so Bad <= Miss.
+            double missMs = (188.0 - 3.0 * od) * Math.Max(1.0, ws);
+            double marvMs = Math.Min(Math.Max(1.0, 16.0 * ws), missMs);
+            double perfMs = Math.Clamp((64.0 - 3.0 * od) * ws, marvMs, missMs);
+            double greatMs = Math.Clamp((97.0 - 3.0 * od) * ws, perfMs, missMs);
+            double goodMs = Math.Clamp((127.0 - 3.0 * od) * ws, greatMs, missMs);
+            double badMs = Math.Clamp((151.0 - 3.0 * od) * ws, goodMs, missMs);
+
+            double factor = rate * multiplier;
+            return TickJudgeWindows.FromMilliseconds(
+                marvMs * factor,
+                perfMs * factor,
+                greatMs * factor,
+                goodMs * factor,
+                badMs * factor,
+                missMs * factor);
+        }
+
+        public IVsrgJudgeSession CreateSession(IReadOnlyList<VsrgNoteEntry> notes, VsrgJudgeConfig config)
+        {
+            ArgumentNullException.ThrowIfNull(notes);
+            ArgumentNullException.ThrowIfNull(config);
+            config.Validate();
+            return new TimedOdSession(notes, config, ComputeWindows(config), ComputeReleaseWindows(config));
+        }
+
+        internal IVsrgJudgeSession CreateSession(
+            IReadOnlyList<VsrgNoteEntry> notes,
+            VsrgJudgeConfig config,
+            TickJudgeWindows tapWindowsOverride,
+            TickJudgeWindows releaseWindowsOverride)
+        {
+            ArgumentNullException.ThrowIfNull(notes);
+            ArgumentNullException.ThrowIfNull(config);
+            config.Validate();
+            tapWindowsOverride.Validate();
+            releaseWindowsOverride.Validate();
+            return new TimedOdSession(notes, config, tapWindowsOverride, releaseWindowsOverride);
+        }
+
+        private sealed class TimedOdSession : IVsrgJudgeSession
+        {
+            private readonly record struct SuspendedHold(int Slot, long PausedAtJudgedTicks, bool WasRelit);
+
+            // Every value a summary is built from that can change during a play. Events are only appended, so their count
+            // stands for their content; a hold let go early ends the combo without adding one.
+            private readonly record struct SummaryState(
+                int EventCount,
+                int Combo,
+                int MaxCombo,
+                int Marvelous,
+                int Perfect,
+                int Great,
+                int Good,
+                int Bad,
+                int Miss,
+                int MineHits,
+                int HoldDrops,
+                long EarnedWeight,
+                long WeightCount);
+
+            private readonly VsrgNoteEntry[] notes;
+            private readonly Dictionary<int, int>? noteIndexToSlot;
+            private readonly bool[] noteJudged;
+            private readonly bool[] holdTailJudged;
+            private readonly bool[] holdWasDropped;
+            private readonly VsrgHoldVisualState[] holdStates;
+            private readonly int[] noteOrderByStart;
+            private readonly int[][] notesByColumn;
+            private readonly int[][] minesByColumn;
+            private readonly int[] firstPendingByColumn;
+            private readonly int[] firstMineByColumn;
+            private readonly bool[] keyDown;
+            private readonly List<int> activeHolds = new();
+            private readonly List<int> relitHolds = new();
+            private readonly List<int> droppedHolds = new();
+            private readonly List<SuspendedHold> suspendedHolds = new();
+            private readonly AppendOnlyLog<VsrgJudgeEvent> events = new();
+
+            private readonly int keyCount;
+            private readonly int ratePermille;
+            private readonly long pressOffsetTicks;
+            private readonly long releaseOffsetTicks;
+            private readonly long releaseOffsetTotalTicks;
+            private readonly TickJudgeWindows tapWindows;
+            private readonly TickJudgeWindows releaseWindows;
+            private readonly long mineWindowTicks;
+            private readonly long totalScorableObjects;
+
+            private int nextExpiringNotePos;
+            private bool isPaused;
+            private long pausedAtJudgedTicks;
+            private bool finished;
+
+            private int combo;
+            private int maxCombo;
+            private int countMarvelous;
+            private int countPerfect;
+            private int countGreat;
+            private int countGood;
+            private int countBad;
+            private int countMiss;
+            private int mineHits;
+            private int holdDrops;
+            private long earnedWeight;
+            private long weightCount;
+
+            private VsrgJudgeSummary? summary;
+            private SummaryState summaryState;
+            private int timedEventCount;
+            private double meanErrorMs;
+            private double unstableRate;
+
+            public TimedOdSession(
+                IReadOnlyList<VsrgNoteEntry> sourceNotes,
+                VsrgJudgeConfig config,
+                TickJudgeWindows tapWindows,
+                TickJudgeWindows releaseWindows)
+            {
+                keyCount = config.KeyCount;
+                ratePermille = config.RatePermille;
+                pressOffsetTicks = config.PressOffsetTicks;
+                releaseOffsetTicks = config.ReleaseOffsetTicks;
+                releaseOffsetTotalTicks = checked(config.PressOffsetTicks + config.ReleaseOffsetTicks);
+                this.tapWindows = tapWindows;
+                this.releaseWindows = releaseWindows;
+                mineWindowTicks = VsrgRulesetRegistry.MineWindowTicks(ratePermille);
+
+                notes = new VsrgNoteEntry[sourceNotes.Count];
+                noteJudged = new bool[sourceNotes.Count];
+                holdTailJudged = new bool[sourceNotes.Count];
+                holdWasDropped = new bool[sourceNotes.Count];
+                holdStates = new VsrgHoldVisualState[sourceNotes.Count];
+                keyDown = new bool[keyCount];
+                firstPendingByColumn = new int[keyCount];
+                firstMineByColumn = new int[keyCount];
+
+                bool contiguous = true;
+                long scorable = 0L;
+                var nonMines = new List<int>(sourceNotes.Count);
+                var perColNotes = new List<int>[keyCount];
+                var perColMines = new List<int>[keyCount];
+                for (int c = 0; c < keyCount; c++)
+                {
+                    perColNotes[c] = new List<int>();
+                    perColMines[c] = new List<int>();
+                }
+
+                for (int i = 0; i < sourceNotes.Count; i++)
+                {
+                    var n = sourceNotes[i];
+                    long endTicks = n.Type == NoteType.Hold ? Math.Max(n.StartTicks, n.EndTicks) : n.StartTicks;
+                    notes[i] = new VsrgNoteEntry(n.NoteIndex, n.Column, n.Type, n.StartTicks, endTicks);
+                    if (n.NoteIndex != i) contiguous = false;
+
+                    if (n.Column >= keyCount) continue;
+                    if (n.Type == NoteType.Mine)
+                    {
+                        perColMines[n.Column].Add(i);
+                    }
+                    else
+                    {
+                        nonMines.Add(i);
+                        perColNotes[n.Column].Add(i);
+                        scorable += n.Type == NoteType.Hold ? 2L : 1L;
+                    }
+                }
+
+                totalScorableObjects = scorable;
+                if (!contiguous)
+                {
+                    noteIndexToSlot = new Dictionary<int, int>(notes.Length);
+                    for (int i = 0; i < notes.Length; i++)
+                        noteIndexToSlot[notes[i].NoteIndex] = i;
+                }
+
+                Comparison<int> byStart = (a, b) =>
+                {
+                    int cmp = notes[a].StartTicks.CompareTo(notes[b].StartTicks);
+                    if (cmp != 0) return cmp;
+                    cmp = notes[a].NoteIndex.CompareTo(notes[b].NoteIndex);
+                    return cmp != 0 ? cmp : a.CompareTo(b);
+                };
+
+                nonMines.Sort(byStart);
+                noteOrderByStart = nonMines.ToArray();
+
+                notesByColumn = new int[keyCount][];
+                minesByColumn = new int[keyCount][];
+                for (int c = 0; c < keyCount; c++)
+                {
+                    perColNotes[c].Sort(byStart);
+                    perColMines[c].Sort(byStart);
+                    notesByColumn[c] = perColNotes[c].ToArray();
+                    minesByColumn[c] = perColMines[c].ToArray();
+                }
+            }
+
+            public void AdvanceTo(long chartTicks)
+            {
+                if (finished || isPaused) return;
+                ExpireUpTo(chartTicks, drainAll: false);
+            }
+
+            public void Pause(long chartTicks)
+            {
+                if (finished) return;
+                long judged = checked(chartTicks - pressOffsetTicks);
+                if (!isPaused)
+                    ExpireUpTo(chartTicks, drainAll: false);
+                isPaused = true;
+                pausedAtJudgedTicks = judged;
+            }
+
+            public void Resume(long chartTicks)
+            {
+                if (finished) return;
+                isPaused = false;
+            }
+
+            public void Press(byte column, long chartTicks)
+            {
+                if (finished) return;
+                if (isPaused)
+                {
+                    if (column < keyCount) keyDown[column] = true;
+                    return;
+                }
+
+                ExpireUpTo(chartTicks, drainAll: false);
+                long judgedTicks = checked(chartTicks - pressOffsetTicks);
+
+                if (column >= keyCount || keyDown[column]) return;
+                keyDown[column] = true;
+
+                // Resume a suspended hold before targeting any new note or mine.
+                for (int i = 0; i < suspendedHolds.Count; i++)
+                {
+                    var hold = suspendedHolds[i];
+                    if (notes[hold.Slot].Column != column) continue;
+                    if ((Int128)judgedTicks > (Int128)hold.PausedAtJudgedTicks + tapWindows.Miss) continue;
+
+                    suspendedHolds.RemoveAt(i);
+                    if (hold.WasRelit)
+                    {
+                        holdStates[hold.Slot] = VsrgHoldVisualState.DroppedRelit;
+                        relitHolds.Add(hold.Slot);
+                    }
+                    else
+                    {
+                        holdStates[hold.Slot] = VsrgHoldVisualState.Active;
+                        activeHolds.Add(hold.Slot);
+                    }
+                    return;
+                }
+
+                FindTargetNote(column, judgedTicks, out int noteSlot, out long noteErr, out long noteAbsErr);
+                FindTargetMine(column, judgedTicks, out int mineSlot, out long mineErr, out long mineAbsErr);
+
+                if (noteSlot >= 0 && (mineSlot < 0
+                    || notes[noteSlot].StartTicks <= notes[mineSlot].StartTicks
+                    || noteAbsErr <= mineAbsErr))
+                {
+                    HitNoteSlot(noteSlot, noteErr, noteAbsErr, judgedTicks);
+                    return;
+                }
+
+                if (mineSlot >= 0)
+                {
+                    HitMineSlot(mineSlot, mineErr, judgedTicks);
+                    return;
+                }
+
+                TryRelightDroppedHold(column, judgedTicks);
+            }
+
+            public void Release(byte column, long chartTicks)
+            {
+                if (finished) return;
+                if (isPaused)
+                {
+                    if (column >= keyCount || !keyDown[column]) return;
+                    keyDown[column] = false;
+                    SuspendHoldsOnColumn(column, pausedAtJudgedTicks);
+                    return;
+                }
+
+                ExpireUpTo(chartTicks, drainAll: false);
+                long judgedReleaseTicks = checked(chartTicks - releaseOffsetTotalTicks);
+
+                if (column >= keyCount || !keyDown[column]) return;
+                keyDown[column] = false;
+
+                ReleaseHoldsFromList(activeHolds, column, judgedReleaseTicks);
+                ReleaseHoldsFromList(relitHolds, column, judgedReleaseTicks);
+            }
+
+            public VsrgJudgeSummary Finish()
+            {
+                if (!finished)
+                {
+                    isPaused = false;
+                    ExpireUpTo(long.MaxValue, drainAll: true);
+                    finished = true;
+                }
+                return GetCurrentSummary();
+            }
+
+            /// <summary>Returns the same instance, without allocating, until the play changes something the summary shows.</summary>
+            public VsrgJudgeSummary GetCurrentSummary()
+            {
+                var state = new SummaryState(
+                    events.Count,
+                    combo,
+                    maxCombo,
+                    countMarvelous,
+                    countPerfect,
+                    countGreat,
+                    countGood,
+                    countBad,
+                    countMiss,
+                    mineHits,
+                    holdDrops,
+                    earnedWeight,
+                    weightCount);
+                if (summary == null || state != summaryState)
+                {
+                    summary = BuildSummary();
+                    summaryState = state;
+                }
+                return summary;
+            }
+
+            private VsrgJudgeSummary BuildSummary()
+            {
+                long accE5;
+                double accPct;
+                if (weightCount <= 0)
+                {
+                    accE5 = TimingAccuracy.MaxAccuracyE5;
+                    accPct = 100.0;
+                }
+                else
+                {
+                    Int128 maxWeight = (Int128)WeightMarvelous * weightCount;
+                    Int128 roundedE5 = ((Int128)2 * earnedWeight * TimingAccuracy.MaxAccuracyE5 + maxWeight) / ((Int128)2 * maxWeight);
+                    accE5 = Math.Clamp((long)roundedE5, 0L, TimingAccuracy.MaxAccuracyE5);
+                    accPct = Math.Clamp((earnedWeight / (double)maxWeight) * 100.0, 0.0, 100.0);
+                }
+
+                int score = 0;
+                long scoreDenomObjects = totalScorableObjects + mineHits;
+                if (totalScorableObjects > 0 && scoreDenomObjects > 0)
+                {
+                    Int128 maxScoreWeight = (Int128)WeightMarvelous * scoreDenomObjects;
+                    Int128 roundedScore = ((Int128)2 * earnedWeight * 1_000_000L + maxScoreWeight) / ((Int128)2 * maxScoreWeight);
+                    score = (int)Math.Clamp((long)roundedScore, 0L, 1_000_000L);
+                }
+
+                if (timedEventCount != events.Count)
+                {
+                    (meanErrorMs, unstableRate) = VsrgRulesetRegistry.ComputeTimingStats(events.AsSpan(), ratePermille);
+                    timedEventCount = events.Count;
+                }
+                int totalJudged = countMarvelous + countPerfect + countGreat + countGood + countBad + countMiss + mineHits;
+
+                return new VsrgJudgeSummary(
+                    score,
+                    accE5,
+                    accPct,
+                    combo,
+                    maxCombo,
+                    countMarvelous,
+                    countPerfect,
+                    countGreat,
+                    countGood,
+                    countBad,
+                    countMiss,
+                    mineHits,
+                    holdDrops,
+                    totalJudged,
+                    meanErrorMs,
+                    unstableRate,
+                    events.Snapshot());
+            }
+
+            public VsrgHoldVisualState GetHoldState(int noteIndex)
+            {
+                int slot = ResolveSlot(noteIndex);
+                return slot >= 0 ? holdStates[slot] : VsrgHoldVisualState.Pending;
+            }
+
+            public bool IsNoteJudged(int noteIndex)
+            {
+                int slot = ResolveSlot(noteIndex);
+                return slot >= 0 && noteJudged[slot];
+            }
+
+            private int ResolveSlot(int noteIndex)
+            {
+                if (noteIndexToSlot is null)
+                    return (uint)noteIndex < (uint)notes.Length ? noteIndex : -1;
+                return noteIndexToSlot.TryGetValue(noteIndex, out int slot) ? slot : -1;
+            }
+
+            private void ExpireUpTo(long rawChartTicks, bool drainAll)
+            {
+                while (true)
+                {
+                    while (nextExpiringNotePos < noteOrderByStart.Length && noteJudged[noteOrderByStart[nextExpiringNotePos]])
+                        nextExpiringNotePos++;
+
+                    int bestKind = -1; // 0 = note head miss, 1 = hold tail miss, 2 = suspended hold expiry
+                    Int128 bestRawExpiry = Int128.MaxValue;
+                    Int128 bestJudgedExpiry = 0;
+                    int bestPos = -1;
+                    int bestTailList = -1;
+                    int bestNoteIndex = int.MaxValue;
+
+                    if (nextExpiringNotePos < noteOrderByStart.Length)
+                    {
+                        int slot = noteOrderByStart[nextExpiringNotePos];
+                        Int128 expJudged = (Int128)notes[slot].StartTicks + tapWindows.Miss;
+                        Int128 expRaw = expJudged + pressOffsetTicks;
+                        if (drainAll || expRaw < rawChartTicks)
+                        {
+                            bestKind = 0;
+                            bestRawExpiry = expRaw;
+                            bestJudgedExpiry = expJudged;
+                            bestPos = slot;
+                            bestNoteIndex = notes[slot].NoteIndex;
+                        }
+                    }
+
+                    ConsiderHoldTailList(activeHolds, 0, rawChartTicks, drainAll,
+                        ref bestKind, ref bestRawExpiry, ref bestJudgedExpiry, ref bestPos, ref bestTailList, ref bestNoteIndex);
+                    ConsiderHoldTailList(relitHolds, 1, rawChartTicks, drainAll,
+                        ref bestKind, ref bestRawExpiry, ref bestJudgedExpiry, ref bestPos, ref bestTailList, ref bestNoteIndex);
+                    ConsiderHoldTailList(droppedHolds, 2, rawChartTicks, drainAll,
+                        ref bestKind, ref bestRawExpiry, ref bestJudgedExpiry, ref bestPos, ref bestTailList, ref bestNoteIndex);
+
+                    for (int i = 0; i < suspendedHolds.Count; i++)
+                    {
+                        var hold = suspendedHolds[i];
+                        Int128 expJudged = (Int128)hold.PausedAtJudgedTicks + tapWindows.Miss;
+                        Int128 expRaw = expJudged + pressOffsetTicks;
+                        if ((drainAll || expRaw < rawChartTicks)
+                            && (bestKind < 0
+                                || expRaw < bestRawExpiry
+                                || (expRaw == bestRawExpiry && bestKind == 2 && notes[hold.Slot].NoteIndex < bestNoteIndex)))
+                        {
+                            bestKind = 2;
+                            bestRawExpiry = expRaw;
+                            bestJudgedExpiry = expJudged;
+                            bestPos = i;
+                            bestNoteIndex = notes[hold.Slot].NoteIndex;
+                        }
+                    }
+
+                    if (bestKind < 0) break;
+
+                    if (bestKind == 0)
+                    {
+                        int slot = bestPos;
+                        noteJudged[slot] = true;
+                        nextExpiringNotePos++;
+                        long expLong = VsrgRulesetRegistry.ClampInt128ToLong(bestJudgedExpiry);
+                        if (notes[slot].Type == NoteType.Hold)
+                        {
+                            holdStates[slot] = VsrgHoldVisualState.Dropped;
+                            holdWasDropped[slot] = true;
+                            AddDroppedHold(slot);
+                        }
+                        RecordJudgment(slot, HitResult.Miss, tapWindows.Miss, isRelease: false, expLong);
+                    }
+                    else if (bestKind == 1)
+                    {
+                        var list = bestTailList == 0 ? activeHolds : bestTailList == 1 ? relitHolds : droppedHolds;
+                        int slot = list[bestPos];
+                        list.RemoveAt(bestPos);
+                        if (bestTailList == 0 && !holdWasDropped[slot])
+                        {
+                            holdWasDropped[slot] = true;
+                            holdDrops++;
+                        }
+                        holdStates[slot] = VsrgHoldVisualState.Dropped;
+                        holdTailJudged[slot] = true;
+                        long expLong = VsrgRulesetRegistry.ClampInt128ToLong(bestJudgedExpiry);
+                        RecordJudgment(slot, HitResult.Miss, releaseWindows.Miss, isRelease: true, expLong);
+                    }
+                    else
+                    {
+                        var hold = suspendedHolds[bestPos];
+                        suspendedHolds.RemoveAt(bestPos);
+                        long pausedRel = checked(hold.PausedAtJudgedTicks - releaseOffsetTicks);
+                        long endTicks = notes[hold.Slot].EndTicks;
+                        if ((Int128)pausedRel < (Int128)endTicks - releaseWindows.Miss)
+                        {
+                            holdStates[hold.Slot] = VsrgHoldVisualState.Dropped;
+                            if (!holdWasDropped[hold.Slot])
+                            {
+                                holdWasDropped[hold.Slot] = true;
+                                holdDrops++;
+                            }
+                            combo = 0;
+                            AddDroppedHold(hold.Slot);
+                        }
+                        else if ((Int128)pausedRel <= (Int128)endTicks + releaseWindows.Miss)
+                        {
+                            SettleHoldRelease(hold.Slot, pausedRel, isRescue: hold.WasRelit || holdWasDropped[hold.Slot]);
+                        }
+                        else
+                        {
+                            if (!holdWasDropped[hold.Slot])
+                            {
+                                holdWasDropped[hold.Slot] = true;
+                                holdDrops++;
+                            }
+                            holdStates[hold.Slot] = VsrgHoldVisualState.Dropped;
+                            holdTailJudged[hold.Slot] = true;
+                            RecordJudgment(hold.Slot, HitResult.Miss, releaseWindows.Miss, isRelease: true, pausedRel);
+                        }
+                    }
+                }
+            }
+
+            private void ConsiderHoldTailList(
+                List<int> list,
+                int listId,
+                long rawChartTicks,
+                bool drainAll,
+                ref int bestKind,
+                ref Int128 bestRawExpiry,
+                ref Int128 bestJudgedExpiry,
+                ref int bestPos,
+                ref int bestTailList,
+                ref int bestNoteIndex)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    int slot = list[i];
+                    Int128 expJudged = (Int128)notes[slot].EndTicks + releaseWindows.Miss;
+                    Int128 expRaw = expJudged + releaseOffsetTotalTicks;
+                    if (!drainAll && expRaw >= rawChartTicks) continue;
+
+                    bool better = bestKind < 0
+                        || expRaw < bestRawExpiry
+                        || (expRaw == bestRawExpiry && bestKind == 1 && notes[slot].NoteIndex < bestNoteIndex);
+                    if (better)
+                    {
+                        bestKind = 1;
+                        bestRawExpiry = expRaw;
+                        bestJudgedExpiry = expJudged;
+                        bestPos = i;
+                        bestTailList = listId;
+                        bestNoteIndex = notes[slot].NoteIndex;
+                    }
+                }
+            }
+
+            private void FindTargetNote(byte column, long judgedTicks, out int targetSlot, out long errorTicks, out long absErrorTicks)
+            {
+                targetSlot = -1;
+                errorTicks = 0L;
+                absErrorTicks = 0L;
+
+                int[] colNotes = notesByColumn[column];
+                ref int cursor = ref firstPendingByColumn[column];
+                while (cursor < colNotes.Length && noteJudged[colNotes[cursor]])
+                    cursor++;
+
+                for (int i = cursor; i < colNotes.Length; i++)
+                {
+                    int slot = colNotes[i];
+                    if (noteJudged[slot]) continue;
+
+                    Int128 diff = (Int128)judgedTicks - notes[slot].StartTicks;
+                    if (diff < -(Int128)tapWindows.Miss) break;
+
+                    Int128 absDiff = diff < 0 ? -diff : diff;
+                    if (absDiff <= tapWindows.Miss)
+                    {
+                        targetSlot = slot;
+                        errorTicks = (long)diff;
+                        absErrorTicks = (long)absDiff;
+                        return;
+                    }
+                }
+            }
+
+            private void FindTargetMine(byte column, long judgedTicks, out int targetSlot, out long errorTicks, out long absErrorTicks)
+            {
+                targetSlot = -1;
+                errorTicks = 0L;
+                absErrorTicks = 0L;
+
+                int[] colMines = minesByColumn[column];
+                ref int cursor = ref firstMineByColumn[column];
+                while (cursor < colMines.Length)
+                {
+                    int slot = colMines[cursor];
+                    if (noteJudged[slot] || (Int128)notes[slot].StartTicks + mineWindowTicks < judgedTicks)
+                        cursor++;
+                    else
+                        break;
+                }
+
+                for (int i = cursor; i < colMines.Length; i++)
+                {
+                    int slot = colMines[i];
+                    if (noteJudged[slot]) continue;
+
+                    Int128 diff = (Int128)judgedTicks - notes[slot].StartTicks;
+                    if (diff < -(Int128)mineWindowTicks) break;
+
+                    Int128 absDiff = diff < 0 ? -diff : diff;
+                    if (absDiff <= mineWindowTicks)
+                    {
+                        targetSlot = slot;
+                        errorTicks = (long)diff;
+                        absErrorTicks = (long)absDiff;
+                        return;
+                    }
+                }
+            }
+
+            private void HitNoteSlot(int slot, long errorTicks, long absErrorTicks, long judgedTicks)
+            {
+                noteJudged[slot] = true;
+                var result = tapWindows.JudgeAbsoluteError(absErrorTicks);
+                RecordJudgment(slot, result, errorTicks, isRelease: false, judgedTicks);
+
+                if (notes[slot].Type == NoteType.Hold)
+                {
+                    if (result == HitResult.Miss)
+                    {
+                        holdWasDropped[slot] = true;
+                        if (judgedTicks < notes[slot].EndTicks)
+                        {
+                            holdStates[slot] = VsrgHoldVisualState.DroppedRelit;
+                            relitHolds.Add(slot);
+                        }
+                        else
+                        {
+                            holdStates[slot] = VsrgHoldVisualState.Dropped;
+                            AddDroppedHold(slot);
+                        }
+                    }
+                    else
+                    {
+                        holdStates[slot] = VsrgHoldVisualState.Active;
+                        activeHolds.Add(slot);
+                    }
+                }
+            }
+
+            private void HitMineSlot(int slot, long errorTicks, long judgedTicks)
+            {
+                noteJudged[slot] = true;
+                mineHits++;
+                combo = 0;
+                weightCount++;
+                events.Add(new VsrgJudgeEvent(
+                    notes[slot].NoteIndex,
+                    notes[slot].Column,
+                    HitResult.Miss,
+                    errorTicks,
+                    IsRelease: false,
+                    IsMineHit: true,
+                    judgedTicks));
+            }
+
+            private void TryRelightDroppedHold(byte column, long judgedTicks)
+            {
+                int bestPos = -1;
+                long bestStart = long.MaxValue;
+                for (int i = 0; i < droppedHolds.Count; i++)
+                {
+                    int slot = droppedHolds[i];
+                    if (notes[slot].Column != column || holdTailJudged[slot]) continue;
+                    if (judgedTicks >= notes[slot].EndTicks) continue;
+                    if (notes[slot].StartTicks < bestStart)
+                    {
+                        bestStart = notes[slot].StartTicks;
+                        bestPos = i;
+                    }
+                }
+
+                if (bestPos < 0) return;
+                int chosen = droppedHolds[bestPos];
+                droppedHolds.RemoveAt(bestPos);
+                holdStates[chosen] = VsrgHoldVisualState.DroppedRelit;
+                relitHolds.Add(chosen);
+            }
+
+            private void SuspendHoldsOnColumn(byte column, long pausedTicks)
+            {
+                for (int i = 0; i < activeHolds.Count; )
+                {
+                    int slot = activeHolds[i];
+                    if (notes[slot].Column != column) { i++; continue; }
+                    activeHolds.RemoveAt(i);
+                    suspendedHolds.Add(new SuspendedHold(slot, pausedTicks, WasRelit: false));
+                }
+                for (int i = 0; i < relitHolds.Count; )
+                {
+                    int slot = relitHolds[i];
+                    if (notes[slot].Column != column) { i++; continue; }
+                    relitHolds.RemoveAt(i);
+                    suspendedHolds.Add(new SuspendedHold(slot, pausedTicks, WasRelit: true));
+                }
+            }
+
+            private void ReleaseHoldsFromList(List<int> list, byte column, long judgedReleaseTicks)
+            {
+                for (int i = 0; i < list.Count; )
+                {
+                    int slot = list[i];
+                    if (notes[slot].Column != column)
+                    {
+                        i++;
+                        continue;
+                    }
+
+                    list.RemoveAt(i);
+                    long endTicks = notes[slot].EndTicks;
+                    if ((Int128)judgedReleaseTicks < (Int128)endTicks - releaseWindows.Miss)
+                    {
+                        holdStates[slot] = VsrgHoldVisualState.Dropped;
+                        if (!holdWasDropped[slot])
+                        {
+                            holdWasDropped[slot] = true;
+                            holdDrops++;
+                        }
+                        combo = 0;
+                        AddDroppedHold(slot);
+                    }
+                    else
+                    {
+                        SettleHoldRelease(slot, judgedReleaseTicks, isRescue: holdWasDropped[slot]);
+                    }
+                }
+            }
+
+            private void SettleHoldRelease(int slot, long judgedReleaseTicks, bool isRescue)
+            {
+                Int128 diff = (Int128)judgedReleaseTicks - notes[slot].EndTicks;
+                Int128 absDiff = diff < 0 ? -diff : diff;
+                HitResult raw = releaseWindows.JudgeAbsoluteError(VsrgRulesetRegistry.ClampInt128ToLong(absDiff));
+                HitResult finalResult = isRescue ? CapRescueResult(raw) : raw;
+
+                holdTailJudged[slot] = true;
+                if (finalResult == HitResult.Miss)
+                {
+                    holdStates[slot] = VsrgHoldVisualState.Dropped;
+                    if (!holdWasDropped[slot])
+                    {
+                        holdWasDropped[slot] = true;
+                        holdDrops++;
+                    }
+                }
+                else
+                {
+                    holdStates[slot] = VsrgHoldVisualState.Completed;
+                }
+
+                RecordJudgment(slot, finalResult, VsrgRulesetRegistry.ClampInt128ToLong(diff), isRelease: true, judgedReleaseTicks);
+            }
+
+            private static HitResult CapRescueResult(HitResult raw) => raw switch
+            {
+                HitResult.Marvelous or HitResult.Perfect or HitResult.Great => HitResult.Good,
+                _ => raw
+            };
+
+            private void AddDroppedHold(int slot)
+            {
+                if (!droppedHolds.Contains(slot))
+                    droppedHolds.Add(slot);
+            }
+
+            private void RecordJudgment(int slot, HitResult result, long errorTicks, bool isRelease, long judgedTicks)
+            {
+                long weight = result switch
+                {
+                    HitResult.Marvelous => WeightMarvelous,
+                    HitResult.Perfect => WeightPerfect,
+                    HitResult.Great => WeightGreat,
+                    HitResult.Good => WeightGood,
+                    HitResult.Bad => WeightBad,
+                    _ => WeightMiss
+                };
+
+                switch (result)
+                {
+                    case HitResult.Marvelous: countMarvelous++; combo++; break;
+                    case HitResult.Perfect: countPerfect++; combo++; break;
+                    case HitResult.Great: countGreat++; combo++; break;
+                    case HitResult.Good: countGood++; combo++; break;
+                    case HitResult.Bad: countBad++; combo++; break;
+                    case HitResult.Miss: countMiss++; combo = 0; break;
+                }
+
+                if (combo > maxCombo) maxCombo = combo;
+                earnedWeight += weight;
+                weightCount++;
+
+                events.Add(new VsrgJudgeEvent(
+                    notes[slot].NoteIndex,
+                    notes[slot].Column,
+                    result,
+                    errorTicks,
+                    isRelease,
+                    IsMineHit: false,
+                    judgedTicks));
+            }
+        }
+    }
+}

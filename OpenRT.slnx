@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="OpenRT.Tests/OpenRT.Tests.csproj" />
+  <Project Path="OpenRT/OpenRT.csproj" />
+</Solution>

@@ -1,0 +1,343 @@
+using System;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using NUnit.Framework;
+using OpenRT.Beatmaps;
+using OpenRT.Formats;
+using OpenRT.Gameplay.Scoring;
+using OpenRT.Storage;
+
+namespace OpenRT.Tests
+{
+    [TestFixture]
+    public class FileDropImportTests
+    {
+        private string root = "";
+        private string charts = "";
+        private string skins = "";
+        private string drops = "";
+
+        [SetUp]
+        public void SetUp()
+        {
+            root = Path.Combine(Path.GetTempPath(), "openrt-drop-" + Guid.NewGuid().ToString("N"));
+            charts = Path.Combine(root, "Beatmaps");
+            skins = Path.Combine(root, "Skins");
+            drops = Path.Combine(root, "Downloads");
+            Directory.CreateDirectory(drops);
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+
+        private static string WriteZip(string path, params (string Name, string Content)[] entries)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+            foreach (var (name, content) in entries)
+            {
+                using var writer = new StreamWriter(zip.CreateEntry(name).Open());
+                writer.Write(content);
+            }
+            return path;
+        }
+
+        private static string WriteChart(string path, string mapsetId = "set1", string title = "Song") => WriteZip(path,
+            ("meta.json", "{ 'mapsetId': '" + mapsetId + "', 'songName': '" + title + "', 'audioFile': 'audio.mp3', " +
+                          "'difficulties': [ { 'name': 'Hard', 'filename': 'song-Hard.rtm.json' } ] }"),
+            ("song-Hard.rtm.json", "{ 'name': 'Hard', 'overallDifficulty': 7, 'notes': [ { 'key': 'a', 'time': 1000, 'type': 'tap' } ] }"),
+            ("audio.mp3", "not really audio"));
+
+        private static string WriteSkin(string path) => WriteZip(path, ("skin.json", "{ 'name': 'Dropped' }"));
+
+        [Test]
+        public void ADroppedChartIsCopiedIntoTheChartFolder()
+        {
+            string source = WriteChart(Path.Combine(drops, "song.rtm"), mapsetId: "abc");
+
+            var result = FileDropImport.Import(new[] { source }, charts, skins).Single();
+
+            Assert.That(result.Outcome, Is.EqualTo(DropOutcome.Added));
+            Assert.That(result.Kind, Is.EqualTo(DropKind.Chart));
+            Assert.That(result.MapsetId, Is.EqualTo("abc"));
+            Assert.That(result.Destination, Is.EqualTo(Path.GetFullPath(Path.Combine(charts, "song.rtm"))));
+            Assert.That(File.ReadAllBytes(result.Destination!), Is.EqualTo(File.ReadAllBytes(source)));
+            Assert.That(Directory.GetFiles(charts, "*.part"), Is.Empty, "the temporary copy is renamed into place");
+        }
+
+        [Test]
+        public void TheSameFileDroppedAgainIsNotCopiedTwice()
+        {
+            string source = WriteChart(Path.Combine(drops, "song.rtm"));
+            FileDropImport.Import(new[] { source }, charts, skins);
+
+            var again = FileDropImport.Import(new[] { source }, charts, skins).Single();
+            var fromLibrary = FileDropImport.Import(new[] { Path.Combine(charts, "song.rtm") }, charts, skins).Single();
+
+            Assert.That(again.Outcome, Is.EqualTo(DropOutcome.AlreadyPresent));
+            Assert.That(fromLibrary.Outcome, Is.EqualTo(DropOutcome.AlreadyPresent), "a chart dropped from the chart folder itself");
+            Assert.That(again.Destination, Is.Not.Null, "the game can still select a chart it already has");
+        }
+
+        [Test]
+        public void ANewerFileReplacesTheChartButAnOlderOneDoesNot()
+        {
+            string installed = WriteChart(Path.Combine(charts, "song.rtm"), title: "Installed");
+            File.SetLastWriteTimeUtc(installed, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+
+            string older = WriteChart(Path.Combine(drops, "old", "song.rtm"), title: "Older");
+            File.SetLastWriteTimeUtc(older, new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            Assert.That(FileDropImport.Import(new[] { older }, charts, skins).Single().Outcome, Is.EqualTo(DropOutcome.AlreadyPresent));
+            Assert.That(RtmParser.ReadArchive(installed)!.Meta.SongName, Is.EqualTo("Installed"));
+
+            string newer = WriteChart(Path.Combine(drops, "new", "song.rtm"), title: "Newer");
+            File.SetLastWriteTimeUtc(newer, new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc));
+            Assert.That(FileDropImport.Import(new[] { newer }, charts, skins).Single().Outcome, Is.EqualTo(DropOutcome.Replaced));
+            Assert.That(RtmParser.ReadArchive(installed)!.Meta.SongName, Is.EqualTo("Newer"));
+            Assert.That(File.GetLastWriteTimeUtc(installed), Is.EqualTo(File.GetLastWriteTimeUtc(newer)), "the copy keeps the dropped file's time");
+        }
+
+        [Test]
+        public void ADifferentChartWithTheSameFileNameIsKeptBesideTheInstalledOne()
+        {
+            string installed = WriteChart(Path.Combine(charts, "song.rtm"), mapsetId: "first", title: "First");
+            File.SetLastWriteTimeUtc(installed, new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            string other = WriteChart(Path.Combine(drops, "song.rtm"), mapsetId: "second", title: "Second");
+
+            var result = FileDropImport.Import(new[] { other }, charts, skins).Single();
+
+            Assert.That(result.Outcome, Is.EqualTo(DropOutcome.Added));
+            Assert.That(Path.GetFileName(result.Destination), Is.EqualTo("song (2).rtm"));
+            Assert.That(RtmParser.ReadArchive(installed)!.Meta.SongName, Is.EqualTo("First"), "the installed chart is untouched");
+        }
+
+        [Test]
+        public void ADroppedFolderBringsItsChartsAndSkinsButNotItsSubfolders()
+        {
+            string folder = Path.Combine(drops, "pack");
+            WriteChart(Path.Combine(folder, "a.rtm"), mapsetId: "a");
+            WriteChart(Path.Combine(folder, "b.RTM"), mapsetId: "b");
+            WriteSkin(Path.Combine(folder, "look.rts"));
+            File.WriteAllText(Path.Combine(folder, "notes.txt"), "ignored");
+            WriteChart(Path.Combine(folder, "nested", "c.rtm"), mapsetId: "c");
+
+            var results = FileDropImport.Import(new[] { folder }, charts, skins);
+
+            Assert.That(results.Select(r => (Path.GetFileName(r.Source), r.Kind, r.Outcome)), Is.EquivalentTo(new[]
+            {
+                ("a.rtm", DropKind.Chart, DropOutcome.Added),
+                ("b.RTM", DropKind.Chart, DropOutcome.Added),
+                ("look.rts", DropKind.Skin, DropOutcome.Added)
+            }));
+            Assert.That(File.Exists(Path.Combine(skins, "look.rts")));
+        }
+
+        [Test]
+        public void FilesThatAreNotChartsOrSkinsAreReported()
+        {
+            string brokenChart = Path.Combine(drops, "broken.rtm");
+            File.WriteAllText(brokenChart, "not a zip");
+            string skinInFolder = WriteZip(Path.Combine(drops, "wrapped.rts"), ("wrapped/skin.json", "{}"));
+            string text = Path.Combine(drops, "readme.txt");
+            File.WriteAllText(text, "hello");
+            string emptyFolder = Directory.CreateDirectory(Path.Combine(drops, "empty")).FullName;
+
+            var results = FileDropImport.Import(new[] { brokenChart, skinInFolder, text, emptyFolder }, charts, skins);
+
+            Assert.That(results.Select(r => r.Outcome), Is.EqualTo(new[] { DropOutcome.Unreadable, DropOutcome.Unreadable, DropOutcome.Unsupported, DropOutcome.Unsupported }));
+            Assert.That(results[1].Error, Does.Contain("skin.json is not at the archive's root"));
+            Assert.That(Directory.Exists(charts) ? Directory.GetFiles(charts) : Array.Empty<string>(), Is.Empty, "nothing unreadable is copied");
+        }
+
+        [Test]
+        public void TheSummaryCountsWhatHappened()
+        {
+            var results = new[]
+            {
+                new DroppedFile("a.rtm", DropKind.Chart, DropOutcome.Added),
+                new DroppedFile("b.rtm", DropKind.Chart, DropOutcome.Added),
+                new DroppedFile("c.rtm", DropKind.Chart, DropOutcome.AlreadyPresent),
+                new DroppedFile("d.rts", DropKind.Skin, DropOutcome.Replaced),
+                new DroppedFile("e.txt", DropKind.Other, DropOutcome.Unsupported)
+            };
+
+            Assert.That(FileDropImport.Summarize(results), Is.EqualTo("2 charts added, 1 chart already in the library, 1 skin updated, 1 not imported"));
+            Assert.That(FileDropImport.Summarize(Array.Empty<DroppedFile>()), Is.Empty);
+        }
+
+        [Test]
+        public void ADroppedOrtsSkinIsIdentifiedAsASkinAndInstalledIntoSkins()
+        {
+            string source = Path.Combine(drops, "neon.orts");
+            OrtsPackage.Write(new OrtsSkin { Name = "Neon Orts", Author = "Tester" }, source);
+
+            var result = FileDropImport.Import(new[] { source }, charts, skins).Single();
+
+            Assert.That(result.Kind, Is.EqualTo(DropKind.Skin));
+            Assert.That(result.Outcome, Is.EqualTo(DropOutcome.Added));
+            Assert.That(result.Error, Is.Null);
+            Assert.That(result.Destination, Is.EqualTo(Path.GetFullPath(Path.Combine(skins, "neon.orts"))));
+            Assert.That(File.ReadAllBytes(result.Destination!), Is.EqualTo(File.ReadAllBytes(source)));
+            Assert.That(Directory.GetFiles(skins, "*.part"), Is.Empty);
+            Assert.That(FileDropImport.Summarize(new[] { result }), Is.EqualTo("1 skin added"));
+
+            // Case-insensitive .ORTS inside a dropped folder and missing .orts files both resolve as DropKind.Skin.
+            string folder = Path.Combine(drops, "pack");
+            string upper = Path.Combine(folder, "UPPER.ORTS");
+            Directory.CreateDirectory(folder);
+            OrtsPackage.Write(new OrtsSkin { Name = "Upper Orts" }, upper);
+            string missing = Path.Combine(drops, "missing.orts");
+
+            var folderResult = FileDropImport.Import(new[] { folder }, charts, skins).Single();
+            var missingResult = FileDropImport.Import(new[] { missing }, charts, skins).Single();
+
+            Assert.That(folderResult.Kind, Is.EqualTo(DropKind.Skin));
+            Assert.That(folderResult.Outcome, Is.EqualTo(DropOutcome.Added));
+            Assert.That(File.Exists(Path.Combine(skins, "UPPER.ORTS")), Is.True);
+            Assert.That(missingResult.Kind, Is.EqualTo(DropKind.Skin));
+            Assert.That(missingResult.Outcome, Is.EqualTo(DropOutcome.Unsupported));
+        }
+
+        private static string WriteOrtsPackage(string path, params (string Name, string Content)[] entries)
+        {
+            using var archive = PackageArchive.Create();
+            foreach (var (name, content) in entries)
+                archive.SetText(name, content);
+            archive.Save(path);
+            return path;
+        }
+
+        [Test]
+        public void ADroppedOrtsSkinWithNonFatalWarningsIsStillInstalled()
+        {
+            string source = WriteOrtsPackage(
+                Path.Combine(drops, "warn.orts"),
+                ("skin.json", """{ "version": [1, 0], "name": "Warn Skin", "accent": "not-a-color", "keys": { "borderWidth": 99 } }"""));
+            Assert.That(OrtsPackage.Read(source).Warnings, Is.Not.Empty);
+
+            var result = FileDropImport.Import(new[] { source }, charts, skins).Single();
+
+            Assert.That(result.Kind, Is.EqualTo(DropKind.Skin));
+            Assert.That(result.Outcome, Is.EqualTo(DropOutcome.Added));
+            Assert.That(result.Error, Is.Null);
+            Assert.That(File.Exists(Path.Combine(skins, "warn.orts")), Is.True);
+        }
+
+        [Test]
+        public void FatallyInvalidOrtsSkinsAreRejectedWithClearErrors()
+        {
+            string unsupportedMajor = WriteOrtsPackage(
+                Path.Combine(drops, "v2.orts"),
+                ("skin.json", """{ "version": [2, 0], "name": "Future Skin" }"""));
+            string missingManifest = WriteOrtsPackage(
+                Path.Combine(drops, "missing-manifest.orts"),
+                ("other.txt", "no skin.json here"));
+            string notAZip = Path.Combine(drops, "corrupt.orts");
+            File.WriteAllText(notAZip, "not a zip archive");
+
+            var results = FileDropImport.Import(new[] { unsupportedMajor, missingManifest, notAZip }, charts, skins);
+
+            Assert.That(results.Select(r => r.Kind), Is.All.EqualTo(DropKind.Skin));
+            Assert.That(results.Select(r => r.Outcome), Is.All.EqualTo(DropOutcome.Unreadable));
+            Assert.That(results[0].Error, Does.Contain("not a readable .orts skin package").And.Contain("ERR_ORTS_VERSION_UNSUPPORTED"));
+            Assert.That(results[1].Error, Does.Contain("not a readable .orts skin package").And.Contain("ERR_ORTS_SKIN_MISSING"));
+            Assert.That(results[2].Error, Does.Contain("not a readable .orts skin package"));
+            Assert.That(Directory.Exists(skins) ? Directory.GetFiles(skins) : Array.Empty<string>(), Is.Empty);
+        }
+
+        [Test]
+        public void ADroppedRulesetIsValidatedAndInstalledIntoRulesets()
+        {
+            var custom = CustomRulesetPresets.VsrgContinuous(5);
+            custom.Name = "Dropped Precision";
+            string source = Path.Combine(drops, "precision.ruleset");
+            File.WriteAllText(source, custom.ToJson());
+
+            var result = FileDropImport.Import(new[] { source }, charts, skins).Single();
+            string rulesetsDir = Path.Combine(root, RulesetLibrary.RulesetsFolderName);
+
+            Assert.That(result.Kind, Is.EqualTo(DropKind.Ruleset));
+            Assert.That(result.Outcome, Is.EqualTo(DropOutcome.Added));
+            Assert.That(result.Error, Is.Null);
+            Assert.That(result.Destination, Is.Not.Null);
+            Assert.That(Path.GetDirectoryName(result.Destination), Is.EqualTo(Path.GetFullPath(rulesetsDir)));
+            Assert.That(File.Exists(result.Destination), Is.True);
+            Assert.That(Directory.GetFiles(rulesetsDir, "*.part"), Is.Empty);
+            Assert.That(FileDropImport.Summarize(new[] { result }), Is.EqualTo("1 ruleset added"));
+
+            // Dropping the installed file from Rulesets/ reports AlreadyPresent without duplicating it.
+            var fromLibrary = FileDropImport.Import(new[] { result.Destination! }, charts, skins).Single();
+            Assert.That(fromLibrary.Kind, Is.EqualTo(DropKind.Ruleset));
+            Assert.That(fromLibrary.Outcome, Is.EqualTo(DropOutcome.AlreadyPresent));
+            Assert.That(Directory.GetFiles(rulesetsDir, "*.ruleset"), Has.Length.EqualTo(1));
+        }
+
+        [Test]
+        public void ADroppedFolderImportsRulesetsCaseInsensitively()
+        {
+            string folder = Path.Combine(drops, "pack");
+            Directory.CreateDirectory(folder);
+            var def = CustomRulesetPresets.TypingStandard(4);
+            def.Name = "Folder Typing";
+            File.WriteAllText(Path.Combine(folder, "FOLDER.RULESET"), def.ToJson());
+
+            var result = FileDropImport.Import(new[] { folder }, charts, skins).Single();
+
+            Assert.That(result.Kind, Is.EqualTo(DropKind.Ruleset));
+            Assert.That(result.Outcome, Is.EqualTo(DropOutcome.Added));
+            Assert.That(File.Exists(result.Destination), Is.True);
+        }
+
+        [Test]
+        public void InvalidOrTraversalRulesetDropsAreRejectedWithoutCopying()
+        {
+            string corrupt = Path.Combine(drops, "corrupt.ruleset");
+            File.WriteAllText(corrupt, "{ not json");
+
+            var invalidDef = CustomRulesetPresets.VsrgContinuous(4);
+            invalidDef.Name = "   ";
+            string invalid = Path.Combine(drops, "invalid.ruleset");
+            File.WriteAllText(invalid, invalidDef.ToJson());
+
+            var validDef = CustomRulesetPresets.VsrgContinuous(4);
+            validDef.Name = "Valid Traversal Target";
+            string validFile = Path.Combine(drops, "valid.ruleset");
+            File.WriteAllText(validFile, validDef.ToJson());
+            string sub = Directory.CreateDirectory(Path.Combine(drops, "sub")).FullName;
+            string traversal = Path.Combine(sub, "..", "valid.ruleset");
+
+            var results = FileDropImport.Import(new[] { corrupt, invalid, traversal }, charts, skins);
+            string rulesetsDir = Path.Combine(root, RulesetLibrary.RulesetsFolderName);
+
+            Assert.That(results.Select(r => r.Kind), Is.All.EqualTo(DropKind.Ruleset));
+            Assert.That(results.Select(r => r.Outcome), Is.All.EqualTo(DropOutcome.Unreadable));
+            Assert.That(results.Select(r => r.Error), Is.All.Not.Null.And.All.Not.Empty);
+            Assert.That(results.Select(r => r.Error), Is.All.Not.Contain("ERR_"));
+            Assert.That(results[0].Error, Does.Contain("not a readable ruleset file"));
+            Assert.That(results[1].Error, Does.Contain("invalid timing windows or settings"));
+            Assert.That(results[2].Error, Does.Contain("file path is not allowed"));
+            Assert.That(Directory.Exists(rulesetsDir) ? Directory.GetFiles(rulesetsDir) : Array.Empty<string>(), Is.Empty);
+        }
+
+        [Test]
+        public void RulesetDropHonorsCustomRulesetsDirectory()
+        {
+            string customDir = Path.Combine(root, "CustomRulesetStore");
+            var def = CustomRulesetPresets.VsrgTimedOd(9.0);
+            def.Name = "Custom Dir Rule";
+            string source = Path.Combine(drops, "custom.ruleset");
+            File.WriteAllText(source, def.ToJson());
+
+            var result = FileDropImport.Import(new[] { source }, charts, skins, rulesetsDirectory: customDir).Single();
+
+            Assert.That(result.Kind, Is.EqualTo(DropKind.Ruleset));
+            Assert.That(result.Outcome, Is.EqualTo(DropOutcome.Added));
+            Assert.That(Path.GetDirectoryName(result.Destination), Is.EqualTo(Path.GetFullPath(customDir)));
+            Assert.That(File.Exists(result.Destination), Is.True);
+        }
+    }
+}

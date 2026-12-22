@@ -1,0 +1,1487 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Numerics;
+using System.Text;
+using System.Text.Json;
+using OpenRT.Beatmaps;
+using OpenRT.Rating.Official;
+using OpenRT.Storage;
+
+namespace OpenRT.Formats
+{
+    /// <summary>
+    /// Bidirectional converter between Rhythm Typer <c>.rtm</c> zip archives and OpenRT <c>.ortm</c> packages.
+    /// Reads <c>.rtm</c> JSON via raw <see cref="JsonDocument"/> so every field defined in <c>docs/formats/ortm.md</c>
+    /// (including <c>videoStartTime</c>, raw hitsound trees, chord order, and exact timing-point seconds) is preserved.
+    /// </summary>
+    public static class OrtmConverter
+    {
+        private static readonly string[] AudioExtensions = { ".mp3", ".ogg", ".wav" };
+        private static readonly string[] ImageExtensions = { ".jpg", ".png", ".jpeg", ".webp" };
+        private static readonly JsonDocumentOptions JsonOptions = new()
+        {
+            AllowTrailingCommas = true,
+            CommentHandling = JsonCommentHandling.Skip
+        };
+
+        /// <summary>Converts a Rhythm Typer <c>.rtm</c> archive into an OpenRT <c>.ortm</c> package at <paramref name="outputOrtmPath"/>.</summary>
+        public static OrtmConvertResult ConvertRtmToOrtm(string rtmArchivePath, string outputOrtmPath)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(rtmArchivePath);
+            ArgumentException.ThrowIfNullOrWhiteSpace(outputOrtmPath);
+
+            var warnings = new List<OrtmDiagnostic>();
+            var errors = new List<OrtmDiagnostic>();
+
+            ZipArchive zip;
+            try
+            {
+                // Share read/write/delete so concurrent external edits or deletes on Windows do not hit sharing violations.
+                var stream = new FileStream(rtmArchivePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                try
+                {
+                    zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false);
+                }
+                catch
+                {
+                    stream.Dispose();
+                    throw;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                errors.Add(new OrtmDiagnostic("ERR_ORTM_PACKAGE_INVALID", $"Failed to open .rtm archive: {ex.Message}"));
+                return new OrtmConvertResult(null, warnings, errors);
+            }
+
+            using (zip)
+            {
+                var entryList = new List<ZipArchiveEntry>();
+                var entryMap = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
+                foreach (var entry in zip.Entries)
+                {
+                    if (entry.Name.Length == 0) continue;
+                    entryList.Add(entry);
+                    entryMap.TryAdd(entry.FullName, entry);
+                }
+
+                JsonDocument? metaDoc = null;
+                if (FindZipEntry(entryMap, entryList, "meta.json") is { } metaEntry)
+                {
+                    if (!TryParseZipJson(metaEntry, out metaDoc, out string? parseError) || metaDoc == null)
+                    {
+                        errors.Add(new OrtmDiagnostic("ERR_ORTM_FIELD_INVALID", $"Failed to parse meta.json: {parseError}"));
+                        return new OrtmConvertResult(null, warnings, errors);
+                    }
+                    if (metaDoc.RootElement.ValueKind != JsonValueKind.Object)
+                    {
+                        metaDoc.Dispose();
+                        errors.Add(new OrtmDiagnostic("ERR_ORTM_FIELD_INVALID", "meta.json root must be a JSON object."));
+                        return new OrtmConvertResult(null, warnings, errors);
+                    }
+                }
+
+                using (metaDoc)
+                {
+                    return ConvertOpenedRtm(metaDoc?.RootElement, entryMap, entryList, outputOrtmPath, warnings, errors);
+                }
+            }
+        }
+
+        private static OrtmConvertResult ConvertOpenedRtm(
+            JsonElement? metaRoot,
+            Dictionary<string, ZipArchiveEntry> entryMap,
+            List<ZipArchiveEntry> entryList,
+            string outputOrtmPath,
+            List<OrtmDiagnostic> warnings,
+            List<OrtmDiagnostic> errors)
+        {
+            string title = NonEmptyOrDefault(GetString(metaRoot, "songName"), "Unknown Title");
+            string artist = NonEmptyOrDefault(GetString(metaRoot, "artistName"), "Unknown Artist");
+            string mapper = NonEmptyOrDefault(GetString(metaRoot, "mapper"), "Unknown Mapper");
+
+            string requestedAudio = NonEmptyOrDefault(GetString(metaRoot, "audioFile"), "audio.mp3");
+            var audioEntry = FindZipEntry(entryMap, entryList, requestedAudio)
+                ?? entryList.FirstOrDefault(e => HasAnyExtension(e.Name, AudioExtensions));
+            if (audioEntry == null)
+            {
+                errors.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_AUDIO_MISSING", "No audio entry found in .rtm archive."));
+                return new OrtmConvertResult(null, warnings, errors);
+            }
+
+            var assetsToCopy = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
+            string audioName = RegisterAsset(assetsToCopy, audioEntry);
+
+            var backgrounds = ResolveBackgrounds(metaRoot, entryMap, entryList, assetsToCopy);
+            string? videoName = ResolveVideo(metaRoot, entryMap, entryList, assetsToCopy, warnings);
+
+            long? videoStartTicks = null;
+            if (!string.IsNullOrEmpty(videoName) && TryGetProperty(metaRoot, "videoStartTime", out var videoStartEl) && videoStartEl.ValueKind != JsonValueKind.Null)
+            {
+                if (!TryReadMsTicks(videoStartEl, out long vsTicks))
+                {
+                    errors.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_TIME_INVALID", "meta.json videoStartTime is not a finite number."));
+                    return new OrtmConvertResult(null, warnings, errors);
+                }
+                videoStartTicks = vsTicks;
+            }
+
+            long? previewTimeTicks = null;
+            if (TryGetProperty(metaRoot, "previewTime", out var previewEl) && previewEl.ValueKind != JsonValueKind.Null)
+            {
+                if (!TryReadMsTicks(previewEl, out long ptTicks))
+                {
+                    errors.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_TIME_INVALID", "meta.json previewTime is not a finite number."));
+                    return new OrtmConvertResult(null, warnings, errors);
+                }
+                if (ptTicks > 0) previewTimeTicks = ptTicks;
+            }
+
+            var timingPoints = ParseMetaTimingPoints(metaRoot, warnings, errors);
+            if (errors.Count > 0)
+                return new OrtmConvertResult(null, warnings, errors);
+
+            var map = new OrtmMap
+            {
+                Title = title,
+                Artist = artist,
+                Mapper = mapper,
+                Description = NullIfEmpty(GetString(metaRoot, "description")),
+                Tags = ParseTags(metaRoot),
+                Language = NullIfEmpty(GetString(metaRoot, "language")),
+                Explicit = GetBool(metaRoot, "explicit"),
+                OnlineId = NullIfEmpty(GetString(metaRoot, "mapsetId")),
+                Audio = audioName,
+                Backgrounds = backgrounds,
+                Video = videoName,
+                VideoStartTicks = videoStartTicks,
+                PreviewTimeTicks = previewTimeTicks,
+                TimingPoints = timingPoints
+            };
+
+            var diffEntries = ResolveDifficultyEntries(metaRoot, entryMap, entryList);
+            var chartFailures = new List<OrtmDiagnostic>();
+            foreach (var diffEntry in diffEntries)
+            {
+                if (map.Charts.Count >= OrtmPackage.MaxCharts)
+                {
+                    chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_LIMIT_EXCEEDED", $"Chart limit {OrtmPackage.MaxCharts} exceeded.", diffEntry.FullName));
+                    break;
+                }
+                if (TryImportDifficulty(diffEntry, entryMap, entryList, assetsToCopy, warnings, chartFailures, out var chart))
+                    map.Charts.Add(chart!);
+            }
+
+            if (map.Charts.Count == 0)
+            {
+                if (chartFailures.Count == 0)
+                    errors.Add(new OrtmDiagnostic("ERR_ORTM_CHART_INVALID", "No difficulty files found in .rtm archive."));
+                else
+                    errors.AddRange(chartFailures);
+                return new OrtmConvertResult(null, warnings, errors);
+            }
+            warnings.AddRange(chartFailures);
+
+            return WriteConvertedOrtm(outputOrtmPath, map, assetsToCopy, warnings, errors);
+        }
+
+        private static OrtmConvertResult WriteConvertedOrtm(
+            string outputOrtmPath,
+            OrtmMap map,
+            Dictionary<string, ZipArchiveEntry> assetsToCopy,
+            List<OrtmDiagnostic> warnings,
+            List<OrtmDiagnostic> errors)
+        {
+            try
+            {
+                using var package = PackageArchive.Create();
+                foreach (var (entryName, zipEntry) in assetsToCopy)
+                {
+                    using var stream = zipEntry.Open();
+                    // Compressed audio/image formats gain little from re-deflating; keep Store for media or Optimal otherwise.
+                    var level = HasAnyExtension(entryName, AudioExtensions) || HasAnyExtension(entryName, ImageExtensions)
+                        ? CompressionLevel.NoCompression
+                        : CompressionLevel.Optimal;
+                    package.SetEntry(entryName, stream, level);
+                }
+                OrtmPackage.Write(outputOrtmPath, map, package);
+                return new OrtmConvertResult(map, warnings, errors);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+            {
+                errors.Add(new OrtmDiagnostic(ExtractOrtmCode(ex.Message, "ERR_ORTM_PACKAGE_INVALID"), ex.Message));
+                return new OrtmConvertResult(null, warnings, errors);
+            }
+        }
+
+        private static List<string> ResolveBackgrounds(
+            JsonElement? metaRoot,
+            Dictionary<string, ZipArchiveEntry> entryMap,
+            List<ZipArchiveEntry> entryList,
+            Dictionary<string, ZipArchiveEntry> assetsToCopy)
+        {
+            var result = new List<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            if (TryGetProperty(metaRoot, "backgroundFiles", out var bgEl) && bgEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in bgEl.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.String) continue;
+                    var entry = FindZipEntry(entryMap, entryList, item.GetString());
+                    if (entry != null)
+                    {
+                        string name = RegisterAsset(assetsToCopy, entry);
+                        if (seen.Add(name)) result.Add(name);
+                    }
+                }
+            }
+            if (result.Count == 0)
+            {
+                var fallback = entryList.FirstOrDefault(e => HasAnyExtension(e.Name, ImageExtensions));
+                if (fallback != null)
+                    result.Add(RegisterAsset(assetsToCopy, fallback));
+            }
+            return result;
+        }
+
+        private static string? ResolveVideo(
+            JsonElement? metaRoot,
+            Dictionary<string, ZipArchiveEntry> entryMap,
+            List<ZipArchiveEntry> entryList,
+            Dictionary<string, ZipArchiveEntry> assetsToCopy,
+            List<OrtmDiagnostic> warnings)
+        {
+            string? rawVideo = NullIfEmpty(GetString(metaRoot, "videoFile"));
+            if (rawVideo == null) return null;
+            var entry = FindZipEntry(entryMap, entryList, rawVideo);
+            if (entry != null)
+                return RegisterAsset(assetsToCopy, entry);
+
+            string safe = NormalizeEntryName(rawVideo);
+            warnings.Add(new OrtmDiagnostic("ERR_ORTM_ASSET_MISSING", $"Video file '{rawVideo}' named in meta.json was not found in .rtm archive."));
+            return safe.Length > 0 ? safe : null;
+        }
+
+        private static List<ZipArchiveEntry> ResolveDifficultyEntries(
+            JsonElement? metaRoot,
+            Dictionary<string, ZipArchiveEntry> entryMap,
+            List<ZipArchiveEntry> entryList)
+        {
+            var listed = new List<ZipArchiveEntry>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            if (TryGetProperty(metaRoot, "difficulties", out var diffsEl) && diffsEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in diffsEl.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object) continue;
+                    string? filename = GetString(item, "filename");
+                    var entry = FindZipEntry(entryMap, entryList, filename);
+                    if (entry != null && seen.Add(entry.FullName))
+                        listed.Add(entry);
+                }
+            }
+            if (listed.Count > 0) return listed;
+
+            return entryList
+                .Where(e => e.Name.EndsWith(".rtm.json", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(e => e.FullName, StringComparer.Ordinal)
+                .ToList();
+        }
+
+        private static List<OrtmTimingPoint> ParseMetaTimingPoints(
+            JsonElement? metaRoot,
+            List<OrtmDiagnostic> warnings,
+            List<OrtmDiagnostic> errors)
+        {
+            if (TryGetProperty(metaRoot, "timingPoints", out var tpArray) && tpArray.ValueKind == JsonValueKind.Array && tpArray.GetArrayLength() > 0)
+            {
+                int count = tpArray.GetArrayLength();
+                if (count > OrtmPackage.MaxTimingPoints)
+                {
+                    errors.Add(new OrtmDiagnostic("ERR_ORTM_LIMIT_EXCEEDED", $"Timing point count {count} exceeds limit {OrtmPackage.MaxTimingPoints}."));
+                    return new List<OrtmTimingPoint>();
+                }
+
+                var points = new List<OrtmTimingPoint>(count);
+                int idx = 0;
+                foreach (var el in tpArray.EnumerateArray())
+                {
+                    if (el.ValueKind != JsonValueKind.Object)
+                    {
+                        errors.Add(new OrtmDiagnostic("ERR_ORTM_FIELD_INVALID", $"meta.json timingPoints[{idx}] must be a JSON object."));
+                        return new List<OrtmTimingPoint>();
+                    }
+
+                    double bpm = 120.0;
+                    if (TryGetProperty(el, "bpm", out var bpmEl) && bpmEl.ValueKind != JsonValueKind.Null)
+                    {
+                        if (!TryReadFiniteDouble(bpmEl, out bpm))
+                        {
+                            errors.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_TIME_INVALID", $"meta.json timingPoints[{idx}].bpm is not a finite number."));
+                            return new List<OrtmTimingPoint>();
+                        }
+                        if (bpm < 0.0)
+                        {
+                            errors.Add(new OrtmDiagnostic("ERR_ORTM_FIELD_INVALID", $"meta.json timingPoints[{idx}].bpm must be 0 or more."));
+                            return new List<OrtmTimingPoint>();
+                        }
+                    }
+
+                    bool hasOffset = TryGetProperty(el, "offset", out var offsetEl) && offsetEl.ValueKind != JsonValueKind.Null;
+                    long offsetTicks = 0;
+                    if (hasOffset && !TryReadMsTicks(offsetEl, out offsetTicks))
+                    {
+                        errors.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_TIME_INVALID", $"meta.json timingPoints[{idx}].offset is not a finite number."));
+                        return new List<OrtmTimingPoint>();
+                    }
+
+                    bool hasTime = TryGetProperty(el, "time", out var timeEl) && timeEl.ValueKind != JsonValueKind.Null;
+                    double timeSeconds = 0.0;
+                    if (hasTime && !TryReadFiniteDouble(timeEl, out timeSeconds))
+                    {
+                        errors.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_TIME_INVALID", $"meta.json timingPoints[{idx}].time is not a finite number."));
+                        return new List<OrtmTimingPoint>();
+                    }
+
+                    var (num, den) = ParseTimeSignature(el, idx, warnings);
+                    points.Add(new OrtmTimingPoint
+                    {
+                        TimeTicks = hasOffset ? offsetTicks : (hasTime ? SecondsToTicks(timeSeconds) : 0L),
+                        Bpm = bpm,
+                        MeterNumerator = num,
+                        MeterDenominator = den,
+                        ExactSeconds = hasTime ? timeSeconds : null,
+                        SecondsOnly = !hasOffset
+                    });
+                    idx++;
+                }
+
+                // Stable sort preserves meta.json order for points sharing a start tick.
+                return points.OrderBy(p => p.TimeTicks).ToList();
+            }
+
+            long fallbackOffset = 0;
+            if (TryGetProperty(metaRoot, "offset", out var metaOffsetEl) && metaOffsetEl.ValueKind != JsonValueKind.Null)
+            {
+                if (!TryReadMsTicks(metaOffsetEl, out fallbackOffset))
+                {
+                    errors.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_TIME_INVALID", "meta.json offset is not a finite number."));
+                    return new List<OrtmTimingPoint>();
+                }
+            }
+            double fallbackBpm = 120.0;
+            if (TryGetProperty(metaRoot, "bpm", out var metaBpmEl) && metaBpmEl.ValueKind != JsonValueKind.Null)
+            {
+                if (!TryReadFiniteDouble(metaBpmEl, out double parsedBpm))
+                {
+                    errors.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_TIME_INVALID", "meta.json bpm is not a finite number."));
+                    return new List<OrtmTimingPoint>();
+                }
+                fallbackBpm = parsedBpm > 0.0 ? parsedBpm : 120.0;
+            }
+            return new List<OrtmTimingPoint>
+            {
+                new() { TimeTicks = fallbackOffset, Bpm = fallbackBpm, MeterNumerator = 4, MeterDenominator = 4 }
+            };
+        }
+
+        private static (int Num, int Den) ParseTimeSignature(JsonElement tpEl, int index, List<OrtmDiagnostic> warnings)
+        {
+            if (TryGetProperty(tpEl, "timeSignature", out var tsEl) &&
+                tsEl.ValueKind == JsonValueKind.Array &&
+                tsEl.GetArrayLength() == 2)
+            {
+                if (TryReadPositiveWholeInt(tsEl[0], out int num) && TryReadPositiveWholeInt(tsEl[1], out int den))
+                    return (num, den);
+            }
+
+            warnings.Add(new OrtmDiagnostic(
+                "ERR_ORTM_IMPORT_TIME_SIGNATURE_INVALID",
+                $"meta.json timingPoints[{index}] has missing or invalid timeSignature; defaulted to [4, 4]."));
+            return (4, 4);
+        }
+
+        private static bool TryImportDifficulty(
+            ZipArchiveEntry diffEntry,
+            Dictionary<string, ZipArchiveEntry> entryMap,
+            List<ZipArchiveEntry> entryList,
+            Dictionary<string, ZipArchiveEntry> assetsToCopy,
+            List<OrtmDiagnostic> warnings,
+            List<OrtmDiagnostic> chartFailures,
+            out OrtmChart? chart)
+        {
+            chart = null;
+            if (!TryParseZipJson(diffEntry, out JsonDocument? doc, out string? parseError) || doc == null)
+            {
+                chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_CHART_INVALID", $"Failed to parse difficulty JSON: {parseError}", diffEntry.FullName));
+                return false;
+            }
+
+            using (doc)
+            {
+                var root = doc.RootElement;
+                if (root.ValueKind != JsonValueKind.Object)
+                {
+                    chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_CHART_INVALID", "Difficulty JSON root must be an object.", diffEntry.FullName));
+                    return false;
+                }
+
+                string name = NonEmptyOrDefault(GetString(root, "name"), "Normal");
+                if (Encoding.UTF8.GetByteCount(name) > OrtmPackage.MaxTextBytes)
+                {
+                    chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_LIMIT_EXCEEDED", $"Chart name exceeds {OrtmPackage.MaxTextBytes} UTF-8 bytes.", diffEntry.FullName));
+                    return false;
+                }
+
+                double od = 5.0;
+                if (TryGetProperty(root, "overallDifficulty", out var odEl) && odEl.ValueKind != JsonValueKind.Null)
+                {
+                    if (!TryReadFiniteDouble(odEl, out od))
+                    {
+                        chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_TIME_INVALID", "overallDifficulty is not a finite number.", name));
+                        return false;
+                    }
+                }
+
+                string? onlineId = NullIfEmpty(GetString(root, "diffId"));
+                if (onlineId != null && Encoding.UTF8.GetByteCount(onlineId) > OrtmPackage.MaxTextBytes)
+                {
+                    chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_LIMIT_EXCEEDED", $"Chart diffId exceeds {OrtmPackage.MaxTextBytes} UTF-8 bytes.", name));
+                    return false;
+                }
+
+                string? chartBg = null;
+                string? rawBg = NullIfEmpty(GetString(root, "bgFile"));
+                if (rawBg != null && FindZipEntry(entryMap, entryList, rawBg) is { } bgEntry)
+                    chartBg = RegisterAsset(assetsToCopy, bgEntry);
+
+                var chartWarnings = new List<OrtmDiagnostic>();
+                if (!TryImportNotes(root, name, chartWarnings, chartFailures, out var notes, out var hitsounds))
+                    return false;
+                if (!TryImportTypingSections(root, name, chartFailures, out var typingSections))
+                    return false;
+
+                warnings.AddRange(chartWarnings);
+                chart = new OrtmChart
+                {
+                    Name = name,
+                    OnlineId = onlineId,
+                    Background = chartBg,
+                    OverallDifficulty = od,
+                    Notes = notes,
+                    TypingSections = typingSections,
+                    Hitsounds = hitsounds
+                };
+                return true;
+            }
+        }
+
+        private static bool TryImportNotes(
+            JsonElement root,
+            string chartName,
+            List<OrtmDiagnostic> chartWarnings,
+            List<OrtmDiagnostic> chartFailures,
+            out List<OrtmNote> notes,
+            out List<OrtmHitsoundEntry>? hitsounds)
+        {
+            notes = new List<OrtmNote>();
+            hitsounds = null;
+
+            if (!TryGetProperty(root, "notes", out var notesEl) || notesEl.ValueKind == JsonValueKind.Null)
+                return true;
+            if (notesEl.ValueKind != JsonValueKind.Array)
+            {
+                chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_CHART_INVALID", "notes must be a JSON array.", chartName));
+                return false;
+            }
+            int count = notesEl.GetArrayLength();
+            if (count > OrtmPackage.MaxNotesPerChart)
+            {
+                chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_LIMIT_EXCEEDED", $"Chart note count {count} exceeds limit {OrtmPackage.MaxNotesPerChart}.", chartName));
+                return false;
+            }
+
+            var items = new List<(OrtmNote Note, OrtmHitsoundEntry Hitsound, int FileIndex)>(count);
+            var badKeys = new List<string>();
+            var emptyHolds = new List<string>();
+            bool anyHitsound = false;
+            int fileIndex = 0;
+
+            foreach (var noteEl in notesEl.EnumerateArray())
+            {
+                if (noteEl.ValueKind != JsonValueKind.Object)
+                {
+                    chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_CHART_INVALID", $"notes[{fileIndex}] must be a JSON object.", chartName));
+                    return false;
+                }
+
+                long startTicks = 0;
+                if (TryGetProperty(noteEl, "startTime", out var stEl) && stEl.ValueKind != JsonValueKind.Null)
+                {
+                    if (!TryReadMsTicks(stEl, out startTicks))
+                    {
+                        chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_TIME_INVALID", $"notes[{fileIndex}].startTime is not a finite number.", chartName));
+                        return false;
+                    }
+                }
+                else if (TryGetProperty(noteEl, "time", out var tEl) && tEl.ValueKind != JsonValueKind.Null)
+                {
+                    if (!TryReadMsTicks(tEl, out startTicks))
+                    {
+                        chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_TIME_INVALID", $"notes[{fileIndex}].time is not a finite number.", chartName));
+                        return false;
+                    }
+                }
+
+                string rawKey = GetString(noteEl, "key") ?? "";
+                bool keyValid = FormatKeys.TryFromRhythmTyper(rawKey, out byte keyNum);
+                if (!keyValid)
+                    badKeys.Add($"#{fileIndex} key='{rawKey}' time={ChartTime.FormatMilliseconds(TimeSpan.FromTicks(startTicks))}ms");
+
+                var kind = ParseNoteKind(GetString(noteEl, "type"), fileIndex, chartName, chartWarnings);
+                long holdLengthTicks = 0;
+                var holdFlags = OrtmHoldFlags.None;
+
+                if (kind == OrtmNoteKind.Hold)
+                {
+                    if (!TryComputeHoldLength(noteEl, startTicks, fileIndex, chartName, chartFailures, out holdLengthTicks))
+                        return false;
+                    if (holdLengthTicks <= 0)
+                        emptyHolds.Add($"#{fileIndex} key='{rawKey}' start={ChartTime.FormatMilliseconds(TimeSpan.FromTicks(startTicks))}ms length={holdLengthTicks}");
+                    if (GetBool(noteEl, "catchStart")) holdFlags |= OrtmHoldFlags.CatchStart;
+                    if (GetBool(noteEl, "catchEnd")) holdFlags |= OrtmHoldFlags.CatchEnd;
+                }
+
+                OrtmHitsoundEntry hsEntry = OrtmHitsoundEntry.Null;
+                if (TryGetProperty(noteEl, "hitsound", out var hsEl) && hsEl.ValueKind != JsonValueKind.Null)
+                {
+                    if (!TryParseHitsoundJson(hsEl, currentDepth: 4, out hsEntry, out string? hsErrCode, out string? hsErrMsg))
+                    {
+                        chartFailures.Add(new OrtmDiagnostic(hsErrCode!, $"notes[{fileIndex}].hitsound: {hsErrMsg}", chartName));
+                        return false;
+                    }
+                    anyHitsound = true;
+                }
+
+                items.Add((new OrtmNote(startTicks, keyNum, kind, holdLengthTicks, holdFlags), hsEntry, fileIndex));
+                fileIndex++;
+            }
+
+            if (badKeys.Count > 0)
+            {
+                chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_KEY_OUTSIDE_LAYOUT", $"Notes outside 41-key layout: {string.Join(", ", badKeys)}", chartName));
+                return false;
+            }
+            if (emptyHolds.Count > 0)
+            {
+                chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_HOLD_EMPTY", $"Hold notes with non-positive length: {string.Join(", ", emptyHolds)}", chartName));
+                return false;
+            }
+
+            // Stable sort preserves .rtm file order for notes sharing a start tick.
+            var sorted = items.OrderBy(x => x.Note.StartTicks).ToList();
+            notes = new List<OrtmNote>(sorted.Count);
+            if (anyHitsound) hitsounds = new List<OrtmHitsoundEntry>(sorted.Count);
+            foreach (var item in sorted)
+            {
+                notes.Add(item.Note);
+                hitsounds?.Add(item.Hitsound);
+            }
+            return true;
+        }
+
+        private static OrtmNoteKind ParseNoteKind(string? rawType, int fileIndex, string chartName, List<OrtmDiagnostic> chartWarnings)
+        {
+            if (string.IsNullOrEmpty(rawType) || string.Equals(rawType, "tap", StringComparison.OrdinalIgnoreCase))
+                return OrtmNoteKind.Tap;
+            if (string.Equals(rawType, "hold", StringComparison.OrdinalIgnoreCase))
+                return OrtmNoteKind.Hold;
+            if (string.Equals(rawType, "catch", StringComparison.OrdinalIgnoreCase))
+                return OrtmNoteKind.Catch;
+            if (string.Equals(rawType, "typing", StringComparison.OrdinalIgnoreCase))
+                return OrtmNoteKind.Typing;
+
+            chartWarnings.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_NOTE_TYPE_UNKNOWN", $"notes[{fileIndex}] has unknown type '{rawType}'; imported as tap.", chartName));
+            return OrtmNoteKind.Tap;
+        }
+
+        private static bool TryComputeHoldLength(
+            JsonElement noteEl,
+            long startTicks,
+            int fileIndex,
+            string chartName,
+            List<OrtmDiagnostic> chartFailures,
+            out long holdLengthTicks)
+        {
+            holdLengthTicks = 0;
+            if (TryGetProperty(noteEl, "endTime", out var endEl) && endEl.ValueKind != JsonValueKind.Null)
+            {
+                if (!TryReadMsTicks(endEl, out long endTicks))
+                {
+                    chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_TIME_INVALID", $"notes[{fileIndex}].endTime is not a finite number.", chartName));
+                    return false;
+                }
+                Int128 diff = (Int128)endTicks - startTicks;
+                if (diff > OrtmPackage.MaxTimeMagnitudeTicks)
+                {
+                    chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_TIME_INVALID", $"notes[{fileIndex}] hold length exceeds maximum tick magnitude.", chartName));
+                    return false;
+                }
+                holdLengthTicks = diff <= 0 ? 0 : (long)diff;
+                return true;
+            }
+
+            if (TryGetProperty(noteEl, "duration", out var durEl) && durEl.ValueKind != JsonValueKind.Null)
+            {
+                if (!TryReadMsTicks(durEl, out long durTicks))
+                {
+                    chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_TIME_INVALID", $"notes[{fileIndex}].duration is not a finite number.", chartName));
+                    return false;
+                }
+                if (durTicks <= 0)
+                {
+                    holdLengthTicks = 0;
+                    return true;
+                }
+                Int128 end = (Int128)startTicks + durTicks;
+                if (end > OrtmPackage.MaxTimeMagnitudeTicks) end = OrtmPackage.MaxTimeMagnitudeTicks;
+                if (end < -OrtmPackage.MaxTimeMagnitudeTicks) end = -OrtmPackage.MaxTimeMagnitudeTicks;
+                Int128 diff = end - startTicks;
+                if (diff > OrtmPackage.MaxTimeMagnitudeTicks)
+                {
+                    chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_TIME_INVALID", $"notes[{fileIndex}] hold length exceeds maximum tick magnitude.", chartName));
+                    return false;
+                }
+                holdLengthTicks = diff <= 0 ? 0 : (long)diff;
+                return true;
+            }
+
+            return true;
+        }
+
+        private static bool TryImportTypingSections(
+            JsonElement root,
+            string chartName,
+            List<OrtmDiagnostic> chartFailures,
+            out List<OrtmTypingSection> sections)
+        {
+            sections = new List<OrtmTypingSection>();
+            if (!TryGetProperty(root, "typingSections", out var tsEl) || tsEl.ValueKind == JsonValueKind.Null)
+                return true;
+            if (tsEl.ValueKind != JsonValueKind.Array)
+            {
+                chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_CHART_INVALID", "typingSections must be a JSON array.", chartName));
+                return false;
+            }
+            int count = tsEl.GetArrayLength();
+            if (count > OrtmPackage.MaxTypingSectionsPerChart)
+            {
+                chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_LIMIT_EXCEEDED", $"Typing section count {count} exceeds limit {OrtmPackage.MaxTypingSectionsPerChart}.", chartName));
+                return false;
+            }
+
+            var list = new List<OrtmTypingSection>(count);
+            int idx = 0;
+            foreach (var secEl in tsEl.EnumerateArray())
+            {
+                if (secEl.ValueKind != JsonValueKind.Object)
+                {
+                    chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_CHART_INVALID", $"typingSections[{idx}] must be a JSON object.", chartName));
+                    return false;
+                }
+                if (!TryGetProperty(secEl, "startTime", out var stEl) || !TryReadMsTicks(stEl, out long startTicks))
+                {
+                    chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_TIME_INVALID", $"typingSections[{idx}].startTime is missing or not finite.", chartName));
+                    return false;
+                }
+                if (!TryGetProperty(secEl, "endTime", out var etEl) || !TryReadMsTicks(etEl, out long endTicks))
+                {
+                    chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_TIME_INVALID", $"typingSections[{idx}].endTime is missing or not finite.", chartName));
+                    return false;
+                }
+                Int128 len = (Int128)endTicks - startTicks;
+                if (len < 0 || len > OrtmPackage.MaxTimeMagnitudeTicks)
+                {
+                    chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_TIME_INVALID", $"typingSections[{idx}] ends before it starts or exceeds tick range.", chartName));
+                    return false;
+                }
+                string text = GetString(secEl, "text") ?? "";
+                if (Encoding.UTF8.GetByteCount(text) > OrtmPackage.MaxTextBytes)
+                {
+                    chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_LIMIT_EXCEEDED", $"typingSections[{idx}].text exceeds {OrtmPackage.MaxTextBytes} UTF-8 bytes.", chartName));
+                    return false;
+                }
+                list.Add(new OrtmTypingSection(startTicks, (long)len, text));
+                idx++;
+            }
+
+            sections = list.OrderBy(s => s.StartTicks).ToList();
+            return true;
+        }
+
+        private static bool TryParseHitsoundJson(
+            JsonElement element,
+            int currentDepth,
+            out OrtmHitsoundEntry entry,
+            out string? errorCode,
+            out string? errorMessage)
+        {
+            entry = OrtmHitsoundEntry.Null;
+            errorCode = null;
+            errorMessage = null;
+
+            switch (element.ValueKind)
+            {
+                case JsonValueKind.Null:
+                case JsonValueKind.Undefined:
+                    entry = OrtmHitsoundEntry.Null;
+                    return true;
+                case JsonValueKind.True:
+                    entry = OrtmHitsoundEntry.FromBoolean(true);
+                    return true;
+                case JsonValueKind.False:
+                    entry = OrtmHitsoundEntry.FromBoolean(false);
+                    return true;
+                case JsonValueKind.Number:
+                {
+                    string raw = element.GetRawText();
+                    bool hasFractionOrExp = raw.IndexOfAny(new[] { '.', 'e', 'E' }) >= 0;
+                    if (!hasFractionOrExp)
+                    {
+                        if (element.TryGetInt64(out long i64))
+                        {
+                            entry = OrtmHitsoundEntry.FromInteger(i64);
+                            return true;
+                        }
+                        if (element.TryGetUInt64(out ulong u64))
+                        {
+                            entry = OrtmHitsoundEntry.FromUnsignedInteger(u64);
+                            return true;
+                        }
+                    }
+                    if (element.TryGetDouble(out double d) && double.IsFinite(d))
+                    {
+                        entry = OrtmHitsoundEntry.FromFloat(d);
+                        return true;
+                    }
+                    errorCode = "ERR_ORTM_IMPORT_TIME_INVALID";
+                    errorMessage = $"non-finite number '{raw}'.";
+                    return false;
+                }
+                case JsonValueKind.String:
+                {
+                    string s = element.GetString() ?? "";
+                    if (Encoding.UTF8.GetByteCount(s) > OrtmPackage.MaxTextBytes)
+                    {
+                        errorCode = "ERR_ORTM_LIMIT_EXCEEDED";
+                        errorMessage = $"string exceeds {OrtmPackage.MaxTextBytes} UTF-8 bytes.";
+                        return false;
+                    }
+                    entry = OrtmHitsoundEntry.FromString(s);
+                    return true;
+                }
+                case JsonValueKind.Array:
+                {
+                    int nextDepth = currentDepth + 1;
+                    if (nextDepth > OrtmPackage.MaxCborDepth)
+                    {
+                        errorCode = "ERR_ORTM_LIMIT_EXCEEDED";
+                        errorMessage = $"nesting depth exceeds limit {OrtmPackage.MaxCborDepth}.";
+                        return false;
+                    }
+                    var list = new List<OrtmHitsoundEntry>(element.GetArrayLength());
+                    foreach (var item in element.EnumerateArray())
+                    {
+                        if (!TryParseHitsoundJson(item, nextDepth, out var child, out errorCode, out errorMessage))
+                            return false;
+                        list.Add(child);
+                    }
+                    entry = OrtmHitsoundEntry.FromArray(list);
+                    return true;
+                }
+                case JsonValueKind.Object:
+                {
+                    int nextDepth = currentDepth + 1;
+                    if (nextDepth > OrtmPackage.MaxCborDepth)
+                    {
+                        errorCode = "ERR_ORTM_LIMIT_EXCEEDED";
+                        errorMessage = $"nesting depth exceeds limit {OrtmPackage.MaxCborDepth}.";
+                        return false;
+                    }
+                    var unique = new Dictionary<string, OrtmHitsoundEntry>(StringComparer.Ordinal);
+                    var keyOrder = new List<string>();
+                    foreach (var prop in element.EnumerateObject())
+                    {
+                        if (Encoding.UTF8.GetByteCount(prop.Name) > OrtmPackage.MaxTextBytes)
+                        {
+                            errorCode = "ERR_ORTM_LIMIT_EXCEEDED";
+                            errorMessage = $"object key exceeds {OrtmPackage.MaxTextBytes} UTF-8 bytes.";
+                            return false;
+                        }
+                        if (!TryParseHitsoundJson(prop.Value, nextDepth, out var child, out errorCode, out errorMessage))
+                            return false;
+                        if (!unique.ContainsKey(prop.Name))
+                            keyOrder.Add(prop.Name);
+                        unique[prop.Name] = child;
+                    }
+                    var pairs = new List<KeyValuePair<string, OrtmHitsoundEntry>>(keyOrder.Count);
+                    for (int i = 0; i < keyOrder.Count; i++)
+                        pairs.Add(new KeyValuePair<string, OrtmHitsoundEntry>(keyOrder[i], unique[keyOrder[i]]));
+                    entry = OrtmHitsoundEntry.FromMap(pairs);
+                    return true;
+                }
+                default:
+                    errorCode = "ERR_ORTM_CHART_INVALID";
+                    errorMessage = $"unsupported JSON value kind {element.ValueKind}.";
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// Exports an OpenRT <c>.ortm</c> package to a Rhythm Typer <c>.rtm</c> zip archive containing <c>meta.json</c>,
+        /// one <c>*.rtm.json</c> file per chart with computed official star ratings, and all referenced media assets
+        /// (excluding storyboards).
+        /// </summary>
+        public static OrtmConvertResult ExportOrtmToRtm(string ortmArchivePath, string outputRtmPath)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(ortmArchivePath);
+            ArgumentException.ThrowIfNullOrWhiteSpace(outputRtmPath);
+
+            var warnings = new List<OrtmDiagnostic>();
+            var errors = new List<OrtmDiagnostic>();
+
+            PackageArchive package;
+            OrtmReadResult readResult;
+            try
+            {
+                package = PackageArchive.Open(ortmArchivePath);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                errors.Add(new OrtmDiagnostic(ExtractOrtmCode(ex.Message, "ERR_ORTM_PACKAGE_INVALID"), ex.Message));
+                return new OrtmConvertResult(null, warnings, errors);
+            }
+
+            using (package)
+            {
+                try
+                {
+                    readResult = OrtmPackage.Read(package);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+                {
+                    errors.Add(new OrtmDiagnostic(ExtractOrtmCode(ex.Message, "ERR_ORTM_PACKAGE_INVALID"), ex.Message));
+                    return new OrtmConvertResult(null, warnings, errors);
+                }
+
+                warnings.AddRange(readResult.Warnings);
+                var map = readResult.Map;
+                var beatmapSet = OrtmPackage.ToBeatmapSet(readResult, ortmArchivePath, loadNotes: true);
+
+                var diffFileNames = BuildExportDifficultyFilenames(map);
+                var starRatings = new double[map.Charts.Count];
+                var starRatingsNc = new double[map.Charts.Count];
+                var starRatingsHt = new double[map.Charts.Count];
+                for (int i = 0; i < map.Charts.Count; i++)
+                {
+                    var diff = beatmapSet.Difficulties[i];
+                    starRatings[i] = OfficialStarRating.Calculate(diff, OfficialMods.None);
+                    starRatingsNc[i] = OfficialStarRating.Calculate(diff, OfficialMods.DoubleTime);
+                    starRatingsHt[i] = OfficialStarRating.Calculate(diff, OfficialMods.HalfTime);
+                }
+
+                string fullOut = Path.GetFullPath(outputRtmPath);
+                string? outDir = Path.GetDirectoryName(fullOut);
+                if (!string.IsNullOrEmpty(outDir))
+                    Directory.CreateDirectory(outDir);
+
+                string tempPath = fullOut + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
+                try
+                {
+                    using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                    {
+                        using (var zip = new ZipArchive(fs, ZipArchiveMode.Create, leaveOpen: true, entryNameEncoding: Encoding.UTF8))
+                        {
+                            WriteJsonEntry(zip, "meta.json", w => WriteMetaJson(w, map, diffFileNames, starRatings));
+                            for (int i = 0; i < map.Charts.Count; i++)
+                            {
+                                int idx = i;
+                                WriteJsonEntry(zip, diffFileNames[idx], w =>
+                                    WriteDifficultyJson(w, map, map.Charts[idx], starRatings[idx], starRatingsNc[idx], starRatingsHt[idx]));
+                            }
+                            CopyExportAssets(package, zip, map);
+                        }
+                        fs.Flush(flushToDisk: true);
+                    }
+                    FileReplacement.Move(tempPath, fullOut, overwrite: true);
+                    return new OrtmConvertResult(map, warnings, errors);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+                {
+                    try { if (File.Exists(tempPath)) File.Delete(tempPath); }
+                    catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+                    errors.Add(new OrtmDiagnostic("ERR_ORTM_PACKAGE_INVALID", $"Failed to write .rtm archive: {ex.Message}"));
+                    return new OrtmConvertResult(null, warnings, errors);
+                }
+            }
+        }
+
+        private static void WriteMetaJson(Utf8JsonWriter w, OrtmMap map, string[] diffFileNames, double[] starRatings)
+        {
+            var firstTp = map.TimingPoints[0];
+            w.WriteStartObject();
+            w.WriteString("mapsetId", map.OnlineId ?? "");
+            w.WriteString("songName", map.Title);
+            w.WriteString("artistName", map.Artist);
+            w.WriteString("mapper", map.Mapper);
+            w.WriteString("description", map.Description ?? "");
+            w.WriteString("tags", map.Tags.Count > 0 ? string.Join(" ", map.Tags) : "");
+            w.WriteString("language", map.Language ?? "");
+            w.WriteBoolean("explicit", map.Explicit);
+            w.WriteNumber("bpm", firstTp.Bpm);
+            WriteRawMillisecondsProperty(w, "offset", firstTp.TimeTicks);
+            w.WriteString("audioFile", map.Audio);
+
+            w.WriteStartArray("backgroundFiles");
+            foreach (string bg in map.Backgrounds) w.WriteStringValue(bg);
+            w.WriteEndArray();
+
+            if (!string.IsNullOrEmpty(map.Video))
+            {
+                w.WriteString("videoFile", map.Video);
+                if (map.VideoStartTicks is long vsTicks)
+                    WriteRawMillisecondsProperty(w, "videoStartTime", vsTicks);
+            }
+            else
+            {
+                w.WriteNull("videoFile");
+            }
+
+            if (map.PreviewTimeTicks is long pt && pt > 0)
+                WriteRawMillisecondsProperty(w, "previewTime", pt);
+            else
+                w.WriteNumber("previewTime", -1);
+
+            w.WriteBoolean("hasCustomHitsounds", false);
+
+            w.WriteStartArray("timingPoints");
+            for (int i = 0; i < map.TimingPoints.Count; i++)
+            {
+                var tp = map.TimingPoints[i];
+                w.WriteStartObject();
+                w.WriteNumber("id", i + 1);
+                w.WriteNumber("time", tp.ExactSeconds ?? (tp.TimeTicks / (double)TimeSpan.TicksPerSecond));
+                if (!tp.SecondsOnly)
+                    WriteRawMillisecondsProperty(w, "offset", tp.TimeTicks);
+                w.WriteNumber("bpm", tp.Bpm);
+                w.WriteStartArray("timeSignature");
+                w.WriteNumberValue(tp.MeterNumerator);
+                w.WriteNumberValue(tp.MeterDenominator);
+                w.WriteEndArray();
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+
+            w.WriteStartArray("difficulties");
+            for (int i = 0; i < map.Charts.Count; i++)
+            {
+                w.WriteStartObject();
+                w.WriteString("diffId", map.Charts[i].OnlineId ?? "");
+                w.WriteString("name", map.Charts[i].Name);
+                w.WriteString("filename", diffFileNames[i]);
+                w.WriteNumber("starRating", starRatings[i]);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+            w.WriteEndObject();
+        }
+
+        private static void WriteDifficultyJson(
+            Utf8JsonWriter w,
+            OrtmMap map,
+            OrtmChart chart,
+            double starRating,
+            double starRatingNc,
+            double starRatingHt)
+        {
+            bool numberRow = chart.Notes.Any(n => n.Key >= 30 && n.Key <= 39);
+            bool spacebar = chart.Notes.Any(n => n.Key == FormatKeys.SpaceKey);
+
+            w.WriteStartObject();
+            w.WriteString("mapsetId", map.OnlineId ?? "");
+            w.WriteString("diffId", chart.OnlineId ?? "");
+            w.WriteString("name", chart.Name);
+            w.WriteNumber("overallDifficulty", chart.OverallDifficulty);
+            w.WriteNumber("starRating", starRating);
+            w.WriteNumber("starRatingNC", starRatingNc);
+            w.WriteNumber("starRatingHT", starRatingHt);
+            if (!string.IsNullOrEmpty(chart.Background)) w.WriteString("bgFile", chart.Background);
+            else w.WriteNull("bgFile");
+            w.WriteBoolean("customKeysEnabled", false);
+            w.WriteBoolean("numberRowEnabled", numberRow);
+            w.WriteBoolean("spacebarEnabled", spacebar);
+            w.WriteBoolean("layersEnabled", false);
+            w.WriteStartArray("layers"); w.WriteEndArray();
+            w.WriteStartArray("bookmarks"); w.WriteEndArray();
+
+            w.WriteStartArray("notes");
+            for (int i = 0; i < chart.Notes.Count; i++)
+            {
+                var n = chart.Notes[i];
+                w.WriteStartObject();
+                w.WriteString("key", FormatKeys.ToRtmKey(n.Key));
+                w.WriteString("type", OrtmPackage.NoteKindToRtmType(n.Kind));
+                if (n.Kind == OrtmNoteKind.Hold)
+                {
+                    WriteRawMillisecondsProperty(w, "startTime", n.StartTicks);
+                    WriteRawMillisecondsProperty(w, "endTime", n.EndTicks);
+                    if ((n.HoldFlags & OrtmHoldFlags.CatchStart) != 0) w.WriteBoolean("catchStart", true);
+                    if ((n.HoldFlags & OrtmHoldFlags.CatchEnd) != 0) w.WriteBoolean("catchEnd", true);
+                }
+                else
+                {
+                    WriteRawMillisecondsProperty(w, "time", n.StartTicks);
+                }
+
+                w.WritePropertyName("hitsound");
+                if (chart.Hitsounds != null && i < chart.Hitsounds.Count && chart.Hitsounds[i].Kind != OrtmHitsoundValueKind.Null)
+                    WriteHitsoundJson(w, chart.Hitsounds[i]);
+                else
+                    WriteDefaultHitsound(w, n.Kind == OrtmNoteKind.Hold);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+
+            w.WriteStartArray("typingSections");
+            for (int i = 0; i < chart.TypingSections.Count; i++)
+            {
+                var s = chart.TypingSections[i];
+                w.WriteStartObject();
+                w.WriteString("text", s.Text);
+                WriteRawMillisecondsProperty(w, "startTime", s.StartTicks);
+                WriteRawMillisecondsProperty(w, "endTime", s.EndTicks);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+            w.WriteEndObject();
+        }
+
+        private static void WriteDefaultHitsound(Utf8JsonWriter w, bool isHold)
+        {
+            w.WriteStartObject();
+            w.WriteString("sampleSet", "normal");
+            if (isHold)
+            {
+                w.WritePropertyName("start"); WriteDefaultHitsoundSample(w);
+                w.WriteStartObject("hold");
+                w.WriteNumber("volume", 100);
+                w.WriteString("loop", "normal");
+                w.WriteEndObject();
+                w.WritePropertyName("end"); WriteDefaultHitsoundSample(w);
+            }
+            else
+            {
+                w.WriteNumber("volume", 100);
+                w.WritePropertyName("sounds"); WriteDefaultHitsoundSounds(w);
+            }
+            w.WriteEndObject();
+        }
+
+        private static void WriteDefaultHitsoundSample(Utf8JsonWriter w)
+        {
+            w.WriteStartObject();
+            w.WriteNumber("volume", 100);
+            w.WritePropertyName("sounds");
+            WriteDefaultHitsoundSounds(w);
+            w.WriteEndObject();
+        }
+
+        private static void WriteDefaultHitsoundSounds(Utf8JsonWriter w)
+        {
+            w.WriteStartObject();
+            w.WriteBoolean("hitnormal", true);
+            w.WriteBoolean("hitclap", false);
+            w.WriteBoolean("hitwhistle", false);
+            w.WriteBoolean("hitfinish", false);
+            w.WriteEndObject();
+        }
+
+        private static void WriteHitsoundJson(Utf8JsonWriter w, OrtmHitsoundEntry entry)
+        {
+            switch (entry.Kind)
+            {
+                case OrtmHitsoundValueKind.Null: w.WriteNullValue(); break;
+                case OrtmHitsoundValueKind.Boolean: w.WriteBooleanValue(entry.BooleanValue); break;
+                case OrtmHitsoundValueKind.Integer: w.WriteNumberValue(entry.IntegerValue); break;
+                case OrtmHitsoundValueKind.UnsignedInteger: w.WriteNumberValue(entry.UnsignedIntegerValue); break;
+                case OrtmHitsoundValueKind.Float: w.WriteNumberValue(entry.FloatValue); break;
+                case OrtmHitsoundValueKind.String: w.WriteStringValue(entry.StringValue ?? ""); break;
+                case OrtmHitsoundValueKind.Bytes: w.WriteBase64StringValue(entry.BytesValue ?? Array.Empty<byte>()); break;
+                case OrtmHitsoundValueKind.Array:
+                    w.WriteStartArray();
+                    if (entry.ArrayItems != null)
+                        for (int i = 0; i < entry.ArrayItems.Count; i++) WriteHitsoundJson(w, entry.ArrayItems[i]);
+                    w.WriteEndArray();
+                    break;
+                case OrtmHitsoundValueKind.Map:
+                    w.WriteStartObject();
+                    if (entry.MapEntries != null)
+                    {
+                        for (int i = 0; i < entry.MapEntries.Count; i++)
+                        {
+                            w.WritePropertyName(entry.MapEntries[i].Key);
+                            WriteHitsoundJson(w, entry.MapEntries[i].Value);
+                        }
+                    }
+                    w.WriteEndObject();
+                    break;
+            }
+        }
+
+        private static void CopyExportAssets(PackageArchive package, ZipArchive targetZip, OrtmMap map)
+        {
+            var names = new List<string> { map.Audio };
+            names.AddRange(map.Backgrounds);
+            if (!string.IsNullOrEmpty(map.Video)) names.Add(map.Video);
+            foreach (var chart in map.Charts)
+            {
+                if (!string.IsNullOrEmpty(chart.Background)) names.Add(chart.Background);
+            }
+
+            var copied = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string name in names)
+            {
+                if (string.IsNullOrEmpty(name) || !copied.Add(name) || !package.Contains(name))
+                    continue;
+                var entry = targetZip.CreateEntry(name, CompressionLevel.NoCompression);
+                using var src = package.OpenRead(name);
+                using var dst = entry.Open();
+                src.CopyTo(dst);
+            }
+        }
+
+        private static string[] BuildExportDifficultyFilenames(OrtmMap map)
+        {
+            var result = new string[map.Charts.Count];
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string titlePart = SanitizeFileNamePart(map.Title, "Map");
+            for (int i = 0; i < map.Charts.Count; i++)
+            {
+                string diffPart = SanitizeFileNamePart(map.Charts[i].Name, $"Chart{i + 1}");
+                string baseName = $"{titlePart}-{diffPart}";
+                string candidate = $"{baseName}.rtm.json";
+                int suffix = 2;
+                while (!used.Add(candidate))
+                    candidate = $"{baseName}-{suffix++}.rtm.json";
+                result[i] = candidate;
+            }
+            return result;
+        }
+
+        private static void WriteJsonEntry(ZipArchive zip, string entryName, Action<Utf8JsonWriter> write)
+        {
+            var entry = zip.CreateEntry(entryName, CompressionLevel.Optimal);
+            using var stream = entry.Open();
+            using var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true });
+            write(writer);
+            writer.Flush();
+        }
+
+        private static void WriteRawMillisecondsProperty(Utf8JsonWriter w, string propertyName, long ticks)
+        {
+            w.WritePropertyName(propertyName);
+            w.WriteRawValue(ChartTime.FormatMilliseconds(TimeSpan.FromTicks(ticks)));
+        }
+
+        private static bool TryParseZipJson(ZipArchiveEntry entry, out JsonDocument? document, out string? error)
+        {
+            document = null;
+            error = null;
+            string text;
+            try
+            {
+                using var reader = new StreamReader(entry.Open(), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+                text = reader.ReadToEnd();
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException)
+            {
+                error = ex.Message;
+                return false;
+            }
+
+            try
+            {
+                document = JsonDocument.Parse(text, JsonOptions);
+                return true;
+            }
+            catch (JsonException ex)
+            {
+                // Some .rtm tools emit unquoted NaN/Infinity literals; quote bare tokens so field-level validation reports ERR_ORTM_IMPORT_TIME_INVALID.
+                if (TryQuoteNonFiniteLiterals(text, out string sanitized))
+                {
+                    try
+                    {
+                        document = JsonDocument.Parse(sanitized, JsonOptions);
+                        return true;
+                    }
+                    catch (JsonException) { }
+                }
+                error = ex.Message;
+                return false;
+            }
+        }
+
+        private static bool TryQuoteNonFiniteLiterals(string json, out string result)
+        {
+            var sb = new StringBuilder(json.Length + 16);
+            bool inString = false;
+            bool escaped = false;
+            bool changed = false;
+
+            for (int i = 0; i < json.Length; i++)
+            {
+                char c = json[i];
+                if (inString)
+                {
+                    sb.Append(c);
+                    if (escaped) escaped = false;
+                    else if (c == '\\') escaped = true;
+                    else if (c == '"') inString = false;
+                    continue;
+                }
+                if (c == '"')
+                {
+                    inString = true;
+                    sb.Append(c);
+                    continue;
+                }
+                if (TryMatchBareToken(json, i, "NaN", out int len) ||
+                    TryMatchBareToken(json, i, "Infinity", out len) ||
+                    TryMatchBareToken(json, i, "-Infinity", out len) ||
+                    TryMatchBareToken(json, i, "+Infinity", out len))
+                {
+                    sb.Append('"').Append(json, i, len).Append('"');
+                    i += len - 1;
+                    changed = true;
+                    continue;
+                }
+                sb.Append(c);
+            }
+
+            result = changed ? sb.ToString() : json;
+            return changed;
+        }
+
+        private static bool TryMatchBareToken(string s, int index, string token, out int length)
+        {
+            length = token.Length;
+            if (index + length > s.Length) return false;
+            if (string.CompareOrdinal(s, index, token, 0, length) != 0) return false;
+            if (index > 0 && IsTokenChar(s[index - 1])) return false;
+            if (index + length < s.Length && IsTokenChar(s[index + length])) return false;
+            return true;
+        }
+
+        private static bool IsTokenChar(char c) => char.IsLetterOrDigit(c) || c is '_' or '.';
+
+        private static bool TryReadMsTicks(JsonElement el, out long ticks)
+        {
+            ticks = 0;
+            if (el.ValueKind == JsonValueKind.Number)
+            {
+                if (el.TryGetInt64(out long whole))
+                {
+                    ticks = ChartTime.FromMilliseconds(whole).Ticks;
+                    return true;
+                }
+                string raw = el.GetRawText();
+                if (raw.IndexOfAny(new[] { '.', 'e', 'E' }) < 0 &&
+                    BigInteger.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var big))
+                {
+                    ticks = ChartTime.FromMilliseconds(big).Ticks;
+                    return true;
+                }
+                if (el.TryGetDouble(out double d) && double.IsFinite(d))
+                {
+                    ticks = ChartTime.FromMilliseconds(d).Ticks;
+                    return true;
+                }
+                return false;
+            }
+            if (el.ValueKind == JsonValueKind.String)
+            {
+                string? text = el.GetString();
+                if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) && double.IsFinite(d))
+                {
+                    ticks = ChartTime.FromMilliseconds(d).Ticks;
+                    return true;
+                }
+                return false;
+            }
+            return false;
+        }
+
+        private static bool TryReadFiniteDouble(JsonElement el, out double value)
+        {
+            value = 0.0;
+            if (el.ValueKind == JsonValueKind.Number)
+            {
+                if (el.TryGetDouble(out double d) && double.IsFinite(d))
+                {
+                    value = d;
+                    return true;
+                }
+                return false;
+            }
+            if (el.ValueKind == JsonValueKind.String)
+            {
+                if (double.TryParse(el.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double d) && double.IsFinite(d))
+                {
+                    value = d;
+                    return true;
+                }
+                return false;
+            }
+            return false;
+        }
+
+        private static bool TryReadPositiveWholeInt(JsonElement el, out int value)
+        {
+            value = 0;
+            if (el.ValueKind != JsonValueKind.Number) return false;
+            string raw = el.GetRawText();
+            if (raw.IndexOfAny(new[] { '.', 'e', 'E' }) >= 0) return false;
+            if (!el.TryGetInt32(out int parsed) || parsed < 1) return false;
+            value = parsed;
+            return true;
+        }
+
+        private static long SecondsToTicks(double seconds) => ChartTime.FromSeconds(seconds).Ticks;
+
+        private static List<string> ParseTags(JsonElement? metaRoot)
+        {
+            var tags = new List<string>();
+            if (!TryGetProperty(metaRoot, "tags", out var tagsEl)) return tags;
+            if (tagsEl.ValueKind == JsonValueKind.String)
+            {
+                string? raw = tagsEl.GetString();
+                if (!string.IsNullOrWhiteSpace(raw))
+                    tags.AddRange(raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            }
+            else if (tagsEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in tagsEl.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.String) continue;
+                    string? raw = item.GetString();
+                    if (!string.IsNullOrWhiteSpace(raw))
+                        tags.AddRange(raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                }
+            }
+            return tags;
+        }
+
+        private static ZipArchiveEntry? FindZipEntry(
+            Dictionary<string, ZipArchiveEntry> entryMap,
+            List<ZipArchiveEntry> entryList,
+            string? requestedName)
+        {
+            if (string.IsNullOrEmpty(requestedName)) return null;
+            if (entryMap.TryGetValue(requestedName, out var exact)) return exact;
+            string normalized = requestedName.Replace('\\', '/');
+            if (entryMap.TryGetValue(normalized, out var normExact)) return normExact;
+            string fileName = Path.GetFileName(normalized);
+            foreach (var entry in entryList)
+            {
+                if (string.Equals(entry.Name, fileName, StringComparison.Ordinal))
+                    return entry;
+            }
+            return null;
+        }
+
+        private static string RegisterAsset(Dictionary<string, ZipArchiveEntry> assetsToCopy, ZipArchiveEntry entry)
+        {
+            string normalized = NormalizeEntryName(entry.FullName);
+            if (string.IsNullOrEmpty(normalized))
+                normalized = NormalizeEntryName(entry.Name);
+            assetsToCopy.TryAdd(normalized, entry);
+            return normalized;
+        }
+
+        private static string NormalizeEntryName(string rawName)
+        {
+            string s = rawName.Replace('\\', '/').TrimStart('/');
+            while (s.StartsWith("./", StringComparison.Ordinal))
+                s = s[2..];
+            var segments = s.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            var safe = new List<string>(segments.Length);
+            foreach (string seg in segments)
+            {
+                if (seg == "." || seg == "..") continue;
+                safe.Add(seg.Replace('\0', '_'));
+            }
+            string joined = string.Join("/", safe);
+            if (Encoding.UTF8.GetByteCount(joined) > OrtmPackage.MaxEntryNameBytes)
+                joined = Path.GetFileName(joined);
+            return joined;
+        }
+
+        private static string SanitizeFileNamePart(string? text, string fallback)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return fallback;
+            var invalid = Path.GetInvalidFileNameChars();
+            var sb = new StringBuilder(text.Length);
+            foreach (char c in text)
+            {
+                if (c is '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|' or '\0' || invalid.Contains(c))
+                    sb.Append('_');
+                else
+                    sb.Append(c);
+            }
+            string cleaned = sb.ToString().Trim(' ', '.');
+            return cleaned.Length == 0 ? fallback : cleaned;
+        }
+
+        private static bool HasAnyExtension(string fileName, string[] extensions) =>
+            extensions.Any(ext => fileName.EndsWith(ext, StringComparison.OrdinalIgnoreCase));
+
+        private static bool TryGetProperty(JsonElement? parent, string propertyName, out JsonElement value)
+        {
+            if (parent is { ValueKind: JsonValueKind.Object } obj && obj.TryGetProperty(propertyName, out value))
+                return true;
+            value = default;
+            return false;
+        }
+
+        private static string? GetString(JsonElement? parent, string propertyName) =>
+            TryGetProperty(parent, propertyName, out var el) && el.ValueKind == JsonValueKind.String ? el.GetString() : null;
+
+        private static bool GetBool(JsonElement? parent, string propertyName) =>
+            TryGetProperty(parent, propertyName, out var el) && el.ValueKind == JsonValueKind.True;
+
+        private static string NonEmptyOrDefault(string? value, string fallback) =>
+            string.IsNullOrEmpty(value) ? fallback : value;
+
+        private static string? NullIfEmpty(string? value) =>
+            string.IsNullOrEmpty(value) ? null : value;
+
+        private static string ExtractOrtmCode(string message, string fallback)
+        {
+            if (string.IsNullOrEmpty(message)) return fallback;
+            int colon = message.IndexOf(':');
+            if (colon > 0)
+            {
+                string prefix = message[..colon].Trim();
+                if (prefix.StartsWith("ERR_ORTM_", StringComparison.Ordinal))
+                    return prefix;
+                if (prefix is "ERR_PACKAGE_SIZE_EXCEEDED" or "ERR_PACKAGE_ENTRY_NAME_TOO_LONG")
+                    return "ERR_ORTM_LIMIT_EXCEEDED";
+            }
+            return fallback;
+        }
+    }
+}

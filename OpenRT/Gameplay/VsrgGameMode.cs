@@ -1,0 +1,671 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using OpenRT.Audio;
+using OpenRT.Beatmaps;
+using OpenRT.Formats;
+using OpenRT.Gameplay.Autoplay;
+using OpenRT.Gameplay.Drawables;
+using OpenRT.Gameplay.Mods;
+using OpenRT.Gameplay.Recording;
+using OpenRT.Gameplay.Replay;
+using OpenRT.Gameplay.Scoring;
+using OpenRT.Graphics;
+using OpenRT.Input;
+using OpenRT.Skinning;
+using OpenRT.Timing;
+using OpenRT.UI.Preview;
+using Veldrid;
+
+namespace OpenRT.Gameplay
+{
+    /// <summary>
+    /// <see cref="IGameMode"/> coordinator for vertical-scrolling rhythm game (VSRG) charts.
+    /// Owns <see cref="VsrgPlayfieldDrawable"/>, <see cref="IVsrgJudgeSession"/>, <see cref="VsrgChartTransforms"/>,
+    /// <see cref="VsrgKeybindMap"/> (including dual-key scratch), <see cref="VsrgAutoplayEngine"/>,
+    /// <see cref="ReplayRecorder"/>, and <see cref="ReplayPlayer"/>, feeding judged events into
+    /// <see cref="ScoreProcessor"/> / <see cref="ScoreHUDDrawable"/> / <see cref="URBarDrawable"/> / <see cref="PlayResult"/>.
+    /// </summary>
+    public sealed class VsrgGameMode : IGameMode
+    {
+        private readonly SkinManager skinManager;
+        private readonly ISamplePlayer audioManager;
+        private readonly ScoreProcessor scoreProcessor;
+        private readonly VsrgPlayfieldDrawable playfield;
+        private readonly ComboBreakSound comboBreakSound = new();
+
+        private HashSet<Key>[] heldKeysByColumn = Array.Empty<HashSet<Key>>();
+        private Key?[] activeOwnerKeyByColumn = Array.Empty<Key?>();
+
+        private BeatmapDifficulty? sourceDifficulty;
+        private BeatmapDifficulty? activeDifficulty;
+        private IVsrgRuleset? activeRuleset;
+        private IVsrgJudgeSession? judgeSession;
+        private VsrgJudgeConfig? activeConfig;
+        private TickJudgeWindows activeWindows;
+        private VsrgKeybindMap? keybindMap;
+        private VsrgAutoplayEngine? autoplayEngine;
+        private ReplayRecorder? replayRecorder;
+        private ReplayPlayer? activeReplayPlayer;
+        private VsrgJudgeSummary? lastSummary;
+
+        private bool isAutoplay;
+        private bool isPaused;
+        private long pausedAtTicks;
+        private int syncedEventCount;
+        private int lastKnownCombo;
+
+        public VsrgGameMode(SkinManager skinManager, ISamplePlayer audioManager, ScoreProcessor scoreProcessor)
+        {
+            this.skinManager = skinManager ?? throw new ArgumentNullException(nameof(skinManager));
+            this.audioManager = audioManager ?? throw new ArgumentNullException(nameof(audioManager));
+            this.scoreProcessor = scoreProcessor ?? throw new ArgumentNullException(nameof(scoreProcessor));
+            playfield = new VsrgPlayfieldDrawable(skinManager, scoreProcessor);
+        }
+
+        public GameMode Mode => GameMode.Vsrg;
+        public IPlayfield Playfield => playfield;
+        public VsrgPlayfieldDrawable VsrgPlayfield => playfield;
+        public BeatmapDifficulty? SourceDifficulty => sourceDifficulty;
+        public BeatmapDifficulty? ActiveDifficulty => activeDifficulty;
+        public IVsrgRuleset? ActiveRuleset => activeRuleset;
+        public IVsrgJudgeSession? JudgeSession => judgeSession;
+        public VsrgJudgeConfig? ActiveConfig => activeConfig;
+        public TickJudgeWindows ActiveWindows => activeWindows;
+        public VsrgKeybindMap? KeybindMap => keybindMap;
+        public bool IsAutoplay => isAutoplay;
+        public bool IsWatchingReplay => activeReplayPlayer != null;
+        public bool IsPaused => isPaused;
+
+        /// <summary>Returns the latest authoritative <see cref="VsrgJudgeSummary"/> for the active session, or null if idle.</summary>
+        public VsrgJudgeSummary? GetCurrentSummary() =>
+            judgeSession?.GetCurrentSummary() ?? lastSummary;
+
+        public void BeginSession(GameModeSessionConfig config)
+        {
+            ArgumentNullException.ThrowIfNull(config);
+            ArgumentNullException.ThrowIfNull(config.Difficulty);
+
+            Flush();
+
+            activeReplayPlayer = config.ReplayPlayer;
+            replayRecorder = config.ReplayRecorder;
+            bool watchingReplay = activeReplayPlayer != null;
+            isAutoplay = !watchingReplay && config.IsAutoplay;
+            isPaused = false;
+
+            ulong rulesetId = watchingReplay ? activeReplayPlayer!.Ruleset : config.VsrgRulesetId;
+            if (!VsrgRulesetRegistry.TryGet(rulesetId, out var ruleset))
+            {
+                throw new NotSupportedException(
+                    $"ERR_VSRG_RULESET_UNSUPPORTED: VSRG ruleset {rulesetId} is not registered.");
+            }
+            activeRuleset = ruleset;
+
+            sourceDifficulty = config.Difficulty;
+            VsrgTransformOptions? transformOptions = null;
+            if (config.VsrgModFlags != VsrgModFlags.None)
+            {
+                transformOptions = VsrgTransformOptions.FromFlags(
+                    config.VsrgModFlags,
+                    config.RandomSeed,
+                    config.ShuffleScratch);
+            }
+            else if (watchingReplay && VsrgChartTransforms.TryParseFromMods(activeReplayPlayer!.Replay.Mods, out var replayTransform))
+            {
+                transformOptions = replayTransform;
+            }
+
+            activeDifficulty = transformOptions != null
+                ? VsrgChartTransforms.Apply(sourceDifficulty, transformOptions)
+                : sourceDifficulty;
+
+            int keyCount = activeDifficulty.KeyCount;
+            ulong scratchMask = activeDifficulty.ScratchMask;
+            if (!FormatKeys.IsValidVsrgKeyCount(keyCount))
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(config),
+                    keyCount,
+                    $"ERR_VSRG_SESSION_INVALID_KEYCOUNT: VSRG chart KeyCount must be {KeymodeKey.MinVsrgKeyCount}..{KeymodeKey.MaxVsrgKeyCount}, got {keyCount}.");
+            }
+
+            keybindMap = config.KeybindMap ?? VsrgKeybindMap.CreateDefault(keyCount, scratchMask, config.VsrgScratchSide);
+            keybindMap.ScratchSide = config.VsrgScratchSide;
+
+            heldKeysByColumn = new HashSet<Key>[keyCount];
+            activeOwnerKeyByColumn = new Key?[keyCount];
+            for (int c = 0; c < keyCount; c++)
+                heldKeysByColumn[c] = new HashSet<Key>();
+
+            int ratePermille = watchingReplay
+                ? activeReplayPlayer!.RatePermille
+                : InputTiming.RateToPermille(config.PlaybackRate);
+            double effectiveRate = ratePermille / (double)InputTiming.RatePermilleScale;
+
+            int effectiveAudioOffsetMs = watchingReplay ? (int)activeReplayPlayer!.Replay.AudioOffsetMs : config.AudioOffsetMs;
+            int effectiveVisualOffsetMs = watchingReplay ? (int)activeReplayPlayer!.Replay.VisualOffsetMs : config.VisualOffsetMs;
+            int effectiveReleaseOffsetMs = watchingReplay ? (int)activeReplayPlayer!.Replay.ReleaseOffsetMs : config.ReleaseOffsetMs;
+            bool offsetsApply = watchingReplay || !isAutoplay;
+
+            long pressOffsetTicks = offsetsApply ? InputTiming.PressOffsetTicks(effectiveAudioOffsetMs, ratePermille) : 0L;
+            long releaseOffsetTicks = offsetsApply ? checked((long)effectiveReleaseOffsetMs * ratePermille * 10L) : 0L;
+
+            double effectiveOd = config.OdOverride ?? activeDifficulty.OverallDifficulty;
+            int effectiveJudgeLevel;
+            double effectiveWindowScale;
+            if (watchingReplay)
+            {
+                (effectiveJudgeLevel, effectiveWindowScale) = OrtrPackage.ResolveVsrgJudgeAndScale(
+                    rulesetId,
+                    activeReplayPlayer!.Replay.WindowsTicks,
+                    keyCount,
+                    scratchMask,
+                    ratePermille,
+                    effectiveOd,
+                    judgeLevelOverride: null);
+            }
+            else
+            {
+                effectiveJudgeLevel = JudgeLevels.Clamp(config.JudgeLevel);
+                effectiveWindowScale = config.WindowScale;
+            }
+
+            activeConfig = new VsrgJudgeConfig(
+                keyCount,
+                scratchMask,
+                ratePermille,
+                effectiveOd,
+                effectiveJudgeLevel,
+                effectiveWindowScale,
+                pressOffsetTicks,
+                releaseOffsetTicks);
+            activeConfig.Validate();
+
+            var noteEntries = new VsrgNoteEntry[activeDifficulty.Notes.Count];
+            for (int i = 0; i < activeDifficulty.Notes.Count; i++)
+            {
+                HitNote n = activeDifficulty.Notes[i];
+                noteEntries[i] = new VsrgNoteEntry(i, n.Column, n.Type, n.StartTime.Ticks, n.EffectiveEndTime.Ticks);
+            }
+
+            if (watchingReplay && activeReplayPlayer!.Replay.WindowsTicks is { Length: 6 } storedWt)
+            {
+                activeWindows = new TickJudgeWindows(storedWt[0], storedWt[1], storedWt[2], storedWt[3], storedWt[4], storedWt[5]);
+                activeWindows.Validate();
+                if (ruleset is VsrgContinuousRuleset contRuleset)
+                    judgeSession = contRuleset.CreateSession(noteEntries, activeConfig, activeWindows);
+                else if (ruleset is VsrgTimedOdRuleset timedRuleset)
+                    judgeSession = timedRuleset.CreateSession(noteEntries, activeConfig, activeWindows, VsrgTimedOdRuleset.ComputeReleaseWindows(activeConfig));
+                else
+                    judgeSession = ruleset.CreateSession(noteEntries, activeConfig);
+            }
+            else
+            {
+                activeWindows = ruleset is VsrgTimedOdRuleset
+                    ? VsrgTimedOdRuleset.ComputeWindows(activeConfig)
+                    : VsrgContinuousRuleset.ComputeWindows(activeConfig);
+                judgeSession = ruleset.CreateSession(noteEntries, activeConfig);
+            }
+
+            scoreProcessor.Reset();
+            scoreProcessor.SpeedMultiplier = effectiveRate;
+            scoreProcessor.OverallDifficulty = effectiveOd;
+            scoreProcessor.MaxOverallDifficulty = config.OdOverride != null ? OdOverrideMod.Max : ScoreProcessor.ChartMaxOverallDifficulty;
+            scoreProcessor.JudgeLevel = rulesetId == OrtrReplay.RulesetVsrgContinuous ? effectiveJudgeLevel : null;
+            if (watchingReplay)
+                scoreProcessor.SetReplayOverride(activeWindows, ratePermille);
+            else
+                scoreProcessor.ClearReplayOverride();
+
+            playfield.Upscroll = config.VsrgUpscroll;
+            playfield.ScratchSide = config.VsrgScratchSide;
+            playfield.ScrollPixelsPerSecond = config.VsrgScrollPixelsPerSecond;
+            playfield.PlaybackRate = effectiveRate;
+            playfield.JudgementOffsetMs = offsetsApply ? InputTiming.JudgementOffset(effectiveAudioOffsetMs, effectiveRate) : 0.0;
+            playfield.RenderOffsetMs = offsetsApply ? InputTiming.RenderOffset(effectiveAudioOffsetMs, effectiveVisualOffsetMs, effectiveRate) : 0.0;
+            playfield.ScoreHUD.IsAutoplay = isAutoplay;
+            playfield.ScoreHUD.ReplayBadgeText = activeReplayPlayer?.BadgeText;
+            playfield.LoadDifficulty(activeDifficulty);
+            playfield.AttachSession(judgeSession);
+
+            syncedEventCount = 0;
+            lastKnownCombo = 0;
+            lastSummary = judgeSession.GetCurrentSummary();
+            playfield.UpdateSummary(lastSummary);
+
+            if (watchingReplay)
+            {
+                activeReplayPlayer!.Reset();
+                autoplayEngine = null;
+                replayRecorder?.Discard();
+            }
+            else if (isAutoplay)
+            {
+                autoplayEngine = new VsrgAutoplayEngine(activeDifficulty.Notes);
+                replayRecorder?.Discard();
+            }
+            else
+            {
+                autoplayEngine = null;
+                if (config.RecordReplay && replayRecorder != null)
+                {
+                    int? recordedRandomSeed = (config.VsrgModFlags & VsrgModFlags.Random) != 0 ? config.RandomSeed : null;
+                    replayRecorder.Start(
+                        config.Set,
+                        sourceDifficulty,
+                        ruleset.RulesetId,
+                        keyCount,
+                        scratchMask,
+                        activeWindows,
+                        effectiveRate,
+                        effectiveAudioOffsetMs,
+                        effectiveVisualOffsetMs,
+                        effectiveReleaseOffsetMs,
+                        activeModIds: config.ActiveModIds,
+                        odOverride: config.OdOverride,
+                        playerName: config.PlayerName,
+                        storyboardVisualsEnabled: config.StoryboardVisualsEnabled,
+                        isAutoplay: false,
+                        playedAtUtc: config.PlayedAtUtc ?? DateTimeOffset.UtcNow,
+                        randomSeed: recordedRandomSeed);
+                }
+                else
+                {
+                    replayRecorder?.Discard();
+                }
+            }
+        }
+
+        public void HandleKeyDown(Key key, bool repeat, long rawChartTicks, double judgedTimeMs)
+        {
+            if (repeat || isAutoplay || IsWatchingReplay || isPaused || judgeSession == null || keybindMap == null)
+                return;
+
+            if (!keybindMap.TryResolveColumn(key, out byte column) || column >= heldKeysByColumn.Length)
+                return;
+
+            var held = heldKeysByColumn[column];
+            if (!held.Add(key))
+                return;
+
+            // Dual-key alternating press (e.g., alternating scratch keys) cleanly re-triggers the lane
+            // by releasing the previously held physical key's logical hold before asserting the new press.
+            if (held.Count > 1 && activeOwnerKeyByColumn[column] != null)
+                EmitColumnRelease(column, rawChartTicks);
+
+            activeOwnerKeyByColumn[column] = key;
+            EmitColumnPress(column, rawChartTicks);
+        }
+
+        public void HandleKeyUp(Key key, long rawChartTicks, double judgedTimeMs, double releaseTimeMs)
+        {
+            if (isAutoplay || IsWatchingReplay || judgeSession == null || keybindMap == null)
+                return;
+
+            if (!keybindMap.TryResolveColumn(key, out byte column) || column >= heldKeysByColumn.Length)
+                return;
+
+            var held = heldKeysByColumn[column];
+            if (!held.Remove(key))
+                return;
+
+            if (activeOwnerKeyByColumn[column] == key)
+            {
+                activeOwnerKeyByColumn[column] = null;
+                EmitColumnRelease(column, rawChartTicks);
+            }
+        }
+
+        /// <summary>Direct logical column press hook for programmatic drivers and tests.</summary>
+        public void HandleColumnPress(byte column, long rawChartTicks)
+        {
+            if (isAutoplay || IsWatchingReplay || isPaused || judgeSession == null || activeConfig == null)
+                return;
+            if (column >= activeConfig.KeyCount)
+                return;
+
+            EmitColumnPress(column, rawChartTicks);
+        }
+
+        /// <summary>Direct logical column release hook for programmatic drivers and tests.</summary>
+        public void HandleColumnRelease(byte column, long rawChartTicks)
+        {
+            if (isAutoplay || IsWatchingReplay || judgeSession == null || activeConfig == null)
+                return;
+            if (column >= activeConfig.KeyCount)
+                return;
+
+            EmitColumnRelease(column, rawChartTicks);
+        }
+
+        public void HandleText(char character, long rawChartTicks, double judgedTimeMs)
+        {
+            // VSRG mode does not consume text characters.
+        }
+
+        public void HandleReleaseAll(long rawChartTicks, double judgedTimeMs, double releaseTimeMs)
+        {
+            if (IsWatchingReplay || judgeSession == null)
+                return;
+
+            for (int c = 0; c < heldKeysByColumn.Length; c++)
+            {
+                bool hadActiveOwner = activeOwnerKeyByColumn[c] != null;
+                heldKeysByColumn[c].Clear();
+                activeOwnerKeyByColumn[c] = null;
+                if (hadActiveOwner)
+                {
+                    playfield.SetColumnPressed((byte)c, false);
+                    judgeSession.Release((byte)c, rawChartTicks);
+                }
+            }
+
+            if (replayRecorder?.IsRecording == true)
+                replayRecorder.RecordReleaseAll(rawChartTicks);
+
+            SyncNewEvents();
+        }
+
+        public void Update(double chartTimeMs, double elapsedFrameTimeMs)
+        {
+            playfield.CurrentTrackTime = chartTimeMs;
+            if (isPaused || judgeSession == null)
+                return;
+
+            long rawTicks = InputTiming.MillisecondsToTicks(chartTimeMs);
+
+            if (activeReplayPlayer != null)
+            {
+                activeReplayPlayer.AdvanceTo(
+                    chartTimeMs,
+                    OnReplayColumnEvent,
+                    OnReplayPause,
+                    OnReplayResume,
+                    OnReplayAdvance);
+            }
+            else if (isAutoplay && autoplayEngine != null)
+            {
+                autoplayEngine.DrainDueActions(rawTicks, action =>
+                {
+                    playfield.SetColumnPressed(action.Column, action.IsPress);
+                    if (action.IsPress)
+                        judgeSession.Press(action.Column, action.ChartTicks);
+                    else
+                        judgeSession.Release(action.Column, action.ChartTicks);
+                });
+                judgeSession.AdvanceTo(rawTicks);
+            }
+            else
+            {
+                judgeSession.AdvanceTo(rawTicks);
+            }
+
+            SyncNewEvents();
+            playfield.Update(chartTimeMs, elapsedFrameTimeMs);
+        }
+
+        public void Pause(long rawChartTicks, double judgedTimeMs, double wallClockMs)
+        {
+            if (isPaused) return;
+            isPaused = true;
+            pausedAtTicks = rawChartTicks;
+            if (!IsWatchingReplay && judgeSession != null)
+            {
+                judgeSession.Pause(rawChartTicks);
+                replayRecorder?.BeginPause(rawChartTicks, wallClockMs);
+            }
+        }
+
+        public void Resume(double wallClockMs)
+        {
+            if (!isPaused) return;
+            isPaused = false;
+            if (!IsWatchingReplay && judgeSession != null)
+            {
+                // The clock stood still during the pause; the playfield's time may still be the infinite one a play starts with.
+                judgeSession.Resume(pausedAtTicks);
+                replayRecorder?.EndPause(wallClockMs);
+            }
+        }
+
+        public OrtrReplay? Finish(double chartTimeMs, double wallClockMs)
+        {
+            if (judgeSession == null)
+            {
+                replayRecorder?.Discard();
+                return null;
+            }
+
+            if (activeReplayPlayer != null)
+            {
+                activeReplayPlayer.FlushRemaining(
+                    OnReplayColumnEvent,
+                    OnReplayPause,
+                    OnReplayResume);
+            }
+            else if (isAutoplay && autoplayEngine != null)
+            {
+                long endTicks = InputTiming.MillisecondsToTicks(chartTimeMs);
+                autoplayEngine.DrainDueActions(endTicks, action =>
+                {
+                    playfield.SetColumnPressed(action.Column, action.IsPress);
+                    if (action.IsPress)
+                        judgeSession.Press(action.Column, action.ChartTicks);
+                    else
+                        judgeSession.Release(action.Column, action.ChartTicks);
+                });
+            }
+
+            lastSummary = judgeSession.Finish();
+            SyncNewEvents();
+            playfield.UpdateSummary(lastSummary);
+            playfield.ClearPressedColumns();
+
+            if (!IsWatchingReplay && !isAutoplay && replayRecorder?.IsVsrgRecording == true)
+                return replayRecorder.Finish(lastSummary, wallClockMs);
+
+            replayRecorder?.Discard();
+            return null;
+        }
+
+        public void Draw(VeldridRenderer renderer, double chartTimeMs) =>
+            playfield.Draw(renderer, chartTimeMs);
+
+        public void Flush()
+        {
+            activeReplayPlayer = null;
+            autoplayEngine = null;
+            judgeSession = null;
+            activeConfig = null;
+            isPaused = false;
+            isAutoplay = false;
+            syncedEventCount = 0;
+            lastKnownCombo = 0;
+            lastSummary = null;
+            for (int c = 0; c < heldKeysByColumn.Length; c++)
+            {
+                heldKeysByColumn[c].Clear();
+                activeOwnerKeyByColumn[c] = null;
+            }
+            playfield.Flush();
+        }
+
+        /// <summary>
+        /// Builds a <see cref="PlayResult"/> populated directly from the authoritative <see cref="VsrgJudgeSummary"/>
+        /// so the Results screen displays exact VSRG score, accuracy, combo, judgment counts, UR, and hit errors.
+        /// </summary>
+        public PlayResult BuildPlayResult(
+            string? modsLabel,
+            string playedText,
+            bool hasReplay,
+            string? judgeLabel,
+            PlayResultJ4View? alternateJ4,
+            bool isJ4Selected,
+            bool? canExport,
+            bool canWatchReplay,
+            string primaryActionLabel,
+            string? replayPath,
+            string? playerName,
+            string? avatarPath,
+            long avatarWriteTicks)
+        {
+            VsrgJudgeSummary summary = GetCurrentSummary() ?? new VsrgJudgeSummary(
+                0, 10_000_000L, 100.0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.0, 0.0, Array.Empty<VsrgJudgeEvent>());
+
+            double rate = activeConfig != null
+                ? activeConfig.RatePermille / (double)InputTiming.RatePermilleScale
+                : 1.0;
+            if (rate <= 0.0 || !double.IsFinite(rate)) rate = 1.0;
+
+            var hitErrors = new List<double>(summary.Events.Count);
+            for (int i = 0; i < summary.Events.Count; i++)
+            {
+                var ev = summary.Events[i];
+                if (!ev.IsMineHit && ev.Judgement != HitResult.Miss && ev.Judgement != HitResult.None)
+                    hitErrors.Add(InputTiming.TicksToMilliseconds(ev.ErrorTicks) / rate);
+            }
+
+            double accuracy = summary.AccuracyE5 / 100_000.0;
+            double windowBadMs = Math.Round(InputTiming.TicksToMilliseconds(activeWindows.Bad) / rate);
+            double windowPerfectMs = InputTiming.TicksToMilliseconds(activeWindows.Perfect) / rate;
+            double windowGreatMs = InputTiming.TicksToMilliseconds(activeWindows.Great) / rate;
+            double windowGoodMs = InputTiming.TicksToMilliseconds(activeWindows.Good) / rate;
+            bool isTimedOd = activeRuleset?.RulesetId == OrtrReplay.RulesetVsrgTimedOd;
+
+            return new PlayResult(
+                PlayResult.GradeOf(accuracy, summary.Miss),
+                summary.Score,
+                accuracy,
+                summary.MaxCombo,
+                summary.Marvelous,
+                summary.Perfect,
+                summary.Great,
+                summary.Good,
+                summary.Bad,
+                summary.Miss,
+                isTimedOd ? "VSRG Timed OD" : "VSRG Continuous",
+                "--",
+                hitErrors,
+                windowBadMs,
+                windowPerfectMs,
+                windowGreatMs,
+                modsLabel,
+                playedText,
+                HasReplay: hasReplay,
+                JudgeLabel: judgeLabel,
+                GoodWindowMs: windowGoodMs,
+                AlternateJ4: alternateJ4,
+                IsJ4Selected: isJ4Selected,
+                CanExport: canExport,
+                CanWatchReplay: canWatchReplay,
+                PrimaryActionLabel: primaryActionLabel,
+                ReplayPath: replayPath,
+                StoredMeanErrorMs: summary.MeanErrorMs,
+                StoredUnstableRate: summary.UnstableRate,
+                PlayerName: playerName,
+                AvatarPath: avatarPath,
+                AvatarWriteTicks: avatarWriteTicks);
+        }
+
+        /// <summary>Converts <see cref="VsrgTransformOptions"/> into <see cref="VsrgModFlags"/>.</summary>
+        public static VsrgModFlags ToModFlags(VsrgTransformOptions options)
+        {
+            ArgumentNullException.ThrowIfNull(options);
+            VsrgModFlags flags = VsrgModFlags.None;
+            if (options.Mirror) flags |= VsrgModFlags.Mirror;
+            if (options.Random) flags |= VsrgModFlags.Random;
+            if (options.NoLongNotes) flags |= VsrgModFlags.NoLongNotes;
+            if (options.NoMines) flags |= VsrgModFlags.NoMines;
+            return flags;
+        }
+
+        /// <summary>Extracts deterministic VSRG chart-transform flags (including seeded Random) from a replay's stored mod list.</summary>
+        public static VsrgModFlags ExtractVsrgModFlags(IReadOnlyList<string>? modIds) =>
+            VsrgChartTransforms.TryParseFromMods(modIds, out var options)
+                ? ToModFlags(options)
+                : VsrgModFlags.None;
+
+        private void EmitColumnPress(byte column, long rawChartTicks)
+        {
+            playfield.SetColumnPressed(column, true);
+            judgeSession!.Press(column, rawChartTicks);
+            replayRecorder?.RecordColumnPress(column, rawChartTicks);
+            SyncNewEvents();
+        }
+
+        private void EmitColumnRelease(byte column, long rawChartTicks)
+        {
+            playfield.SetColumnPressed(column, false);
+            judgeSession!.Release(column, rawChartTicks);
+            replayRecorder?.RecordColumnRelease(column, rawChartTicks);
+            SyncNewEvents();
+        }
+
+        private void OnReplayColumnEvent(byte column, long rawChartTicks, bool isPress)
+        {
+            if (judgeSession == null) return;
+            playfield.SetColumnPressed(column, isPress);
+            if (isPress)
+                judgeSession.Press(column, rawChartTicks);
+            else
+                judgeSession.Release(column, rawChartTicks);
+        }
+
+        private void OnReplayPause(long rawChartTicks) => judgeSession?.Pause(rawChartTicks);
+        private void OnReplayResume(long rawChartTicks) => judgeSession?.Resume(rawChartTicks);
+        private void OnReplayAdvance(long rawChartTicks) => judgeSession?.AdvanceTo(rawChartTicks);
+
+        private void SyncNewEvents()
+        {
+            if (judgeSession == null) return;
+            VsrgJudgeSummary summary = judgeSession.GetCurrentSummary();
+            lastSummary = summary;
+            playfield.UpdateSummary(summary);
+
+            var events = summary.Events;
+            if (events.Count <= syncedEventCount)
+                return;
+
+            var notes = activeDifficulty?.Notes;
+            for (int i = syncedEventCount; i < events.Count; i++)
+            {
+                VsrgJudgeEvent ev = events[i];
+                double errorMs = InputTiming.TicksToMilliseconds(ev.ErrorTicks);
+                double eventTimeMs = InputTiming.TicksToMilliseconds(ev.ChartTicks);
+                bool brokeCombo = comboBreakSound.Judged(ev.IsMineHit ? HitResult.Miss : ev.Judgement, lastKnownCombo);
+
+                if (ev.IsMineHit)
+                {
+                    if (brokeCombo)
+                        audioManager.PlaySample("combobreak");
+                }
+                else if (ev.Judgement != HitResult.Miss && ev.Judgement != HitResult.None)
+                {
+                    audioManager.PlaySample("hitsound");
+                }
+                else if (brokeCombo)
+                {
+                    audioManager.PlaySample("combobreak");
+                }
+
+                playfield.NotifyJudgment(in ev, eventTimeMs);
+
+                if (!ev.IsMineHit && ev.Judgement != HitResult.None)
+                {
+                    HitNote? note = notes != null && (uint)ev.NoteIndex < (uint)notes.Count ? notes[ev.NoteIndex] : null;
+                    scoreProcessor.ApplyJudgment(
+                        ev.Judgement,
+                        errorMs,
+                        eventTimeMs,
+                        $"C{ev.Column}",
+                        note,
+                        ev.ErrorTicks);
+                }
+            }
+
+            syncedEventCount = events.Count;
+            lastKnownCombo = summary.Combo;
+        }
+    }
+}

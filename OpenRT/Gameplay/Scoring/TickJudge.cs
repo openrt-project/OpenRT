@@ -1,0 +1,973 @@
+using System;
+using System.Collections.Generic;
+using OpenRT.Gameplay.Typing;
+using OpenRT.Timing;
+
+namespace OpenRT.Gameplay.Scoring
+{
+    /// <summary>Half-width hit windows in 100 ns ticks, non-negative and non-decreasing from Marvelous to Miss.</summary>
+    public readonly record struct TickJudgeWindows(
+        long Marvelous,
+        long Perfect,
+        long Great,
+        long Good,
+        long Bad,
+        long Miss)
+    {
+        /// <summary>Validates that all six windows are non-negative and non-decreasing.</summary>
+        public void Validate()
+        {
+            if (Marvelous < 0 || Perfect < Marvelous || Great < Perfect || Good < Great || Bad < Good || Miss < Bad)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(Marvelous),
+                    $"ERR_TICK_JUDGE_INVALID_WINDOWS: windows must be non-negative and non-decreasing, got [{Marvelous}, {Perfect}, {Great}, {Good}, {Bad}, {Miss}].");
+            }
+        }
+
+        /// <summary>
+        /// Converts millisecond half-width windows to whole 100 ns ticks by flooring each value times 10,000,
+        /// preserving exact boundary decisions against integer tick errors.
+        /// </summary>
+        public static TickJudgeWindows FromMilliseconds(
+            double marvelousMs,
+            double perfectMs,
+            double greatMs,
+            double goodMs,
+            double badMs,
+            double missMs)
+        {
+            var windows = new TickJudgeWindows(
+                FloorMsToTicks(marvelousMs, nameof(marvelousMs)),
+                FloorMsToTicks(perfectMs, nameof(perfectMs)),
+                FloorMsToTicks(greatMs, nameof(greatMs)),
+                FloorMsToTicks(goodMs, nameof(goodMs)),
+                FloorMsToTicks(badMs, nameof(badMs)),
+                FloorMsToTicks(missMs, nameof(missMs)));
+            windows.Validate();
+            return windows;
+        }
+
+        /// <summary>Converts a five-tier <see cref="JudgeWindows"/> set (and optional miss window) to tick windows.</summary>
+        public static TickJudgeWindows FromMilliseconds(JudgeWindows windows, double? missMs = null) =>
+            FromMilliseconds(windows.Marvelous, windows.Perfect, windows.Great, windows.Good, windows.Bad, missMs ?? windows.Bad);
+
+        /// <summary>Reads the active windows of <paramref name="scoreProcessor"/> as floored tick windows.</summary>
+        public static TickJudgeWindows FromScoreProcessor(ScoreProcessor scoreProcessor)
+        {
+            ArgumentNullException.ThrowIfNull(scoreProcessor);
+            return FromMilliseconds(
+                scoreProcessor.WindowMarvelous,
+                scoreProcessor.WindowPerfect,
+                scoreProcessor.WindowGreat,
+                scoreProcessor.WindowGood,
+                scoreProcessor.WindowBad,
+                scoreProcessor.WindowMiss);
+        }
+
+        /// <summary>Judges a non-negative error magnitude in ticks against the inclusive windows.</summary>
+        public HitResult JudgeAbsoluteError(long absErrorTicks)
+        {
+            if (absErrorTicks <= Marvelous) return HitResult.Marvelous;
+            if (absErrorTicks <= Perfect) return HitResult.Perfect;
+            if (absErrorTicks <= Great) return HitResult.Great;
+            if (absErrorTicks <= Good) return HitResult.Good;
+            if (absErrorTicks <= Bad) return HitResult.Bad;
+            return HitResult.Miss;
+        }
+
+        /// <summary>Judges a signed error in ticks against the inclusive windows.</summary>
+        public HitResult JudgeOffset(long offsetTicks) =>
+            JudgeAbsoluteError(offsetTicks == long.MinValue ? long.MaxValue : Math.Abs(offsetTicks));
+
+        private static long FloorMsToTicks(double ms, string paramName)
+        {
+            if (!double.IsFinite(ms) || ms < 0.0)
+                throw new ArgumentOutOfRangeException(paramName, ms, "ERR_TICK_JUDGE_INVALID_WINDOWS: window must be finite and non-negative.");
+            double ticks = Math.Floor(ms * InputTiming.TicksPerMillisecond);
+            if (ticks > long.MaxValue)
+                throw new OverflowException($"ERR_TICK_JUDGE_INVALID_WINDOWS: window {ms} ms exceeds Int64 tick range.");
+            return (long)ticks;
+        }
+    }
+
+    /// <summary>One chart note in exact 100 ns ticks for <see cref="TickJudge"/>.</summary>
+    public readonly record struct TickJudgeNote(long StartTicks, long EndTicks, byte Key, bool IsHold);
+
+    /// <summary>One chart typing section in exact 100 ns ticks for <see cref="TickJudge"/>.</summary>
+    public readonly record struct TickJudgeTypingSection(long StartTicks, long EndTicks, string Text);
+
+    /// <summary>One key press or release event in raw chart ticks, with optional pause context.</summary>
+    public readonly record struct TickJudgeKeyEvent(
+        long RawTicks,
+        byte Key,
+        bool IsRelease,
+        bool IsPaused = false,
+        long PausedAtJudgedTicks = 0);
+
+    /// <summary>One typing input in raw chart ticks (<c>0</c> = char, <c>1</c> = backspace, <c>2</c> = freeToggle).</summary>
+    public readonly record struct TickJudgeTypingEvent(long RawTicks, byte Kind, int Codepoint);
+
+    /// <summary>Exact integer judgment totals, score, accuracy in hundred-thousandths of a percent, and max combo.</summary>
+    public sealed record TickJudgeSummary(
+        long Marvelous,
+        long Perfect,
+        long Great,
+        long Good,
+        long Bad,
+        long Miss,
+        long Score,
+        long AccuracyE5,
+        long MaxCombo);
+
+    /// <summary>Category of a judgment emitted by <see cref="TickJudge"/>.</summary>
+    public enum TickJudgeJudgmentKind
+    {
+        NoteHit,
+        NoteMiss,
+        HoldEarlyRelease,
+        SuspendedHoldMiss,
+        TypingComplete,
+        TypingTimeout
+    }
+
+    /// <summary>One judgment emitted by <see cref="TickJudge"/> in exact chronological order.</summary>
+    public readonly record struct TickJudgeJudgment(
+        TickJudgeJudgmentKind Kind,
+        HitResult Result,
+        long ErrorTicks,
+        long JudgedAtTicks,
+        int TargetIndex);
+
+    /// <summary>Outcome category of a key press processed by <see cref="TickJudge.ProcessPress"/>.</summary>
+    public enum TickJudgePressStatus
+    {
+        IgnoredAlreadyDown,
+        ResumedHold,
+        SuppressedByTyping,
+        NoTarget,
+        Hit
+    }
+
+    /// <summary>Result of processing one key press.</summary>
+    public readonly record struct TickJudgePressOutcome(
+        TickJudgePressStatus Status,
+        int NoteIndex,
+        HitResult Result,
+        long ErrorTicks);
+
+    /// <summary>Outcome for one hold released or settled from suspension.</summary>
+    public readonly record struct TickJudgeReleaseOutcome(
+        int NoteIndex,
+        bool Suspended,
+        bool ReleasedWithMiss,
+        long ReleaseTicks);
+
+    /// <summary>Result of processing one typed Unicode scalar.</summary>
+    public readonly record struct TickJudgeTypingCharOutcome(
+        bool HandledBySection,
+        int SectionIndex,
+        TypingKeyResult KeyResult,
+        long JudgedAtTicks);
+
+    /// <summary>Result of processing one backspace input.</summary>
+    public readonly record struct TickJudgeTypingBackspaceOutcome(
+        bool HandledBySection,
+        int SectionIndex,
+        bool Changed);
+
+    /// <summary>Prepared typing section kept after printable-ASCII filtering and deadline clamping.</summary>
+    public readonly record struct TickJudgePreparedTypingSection(
+        int SourceIndex,
+        long StartTicks,
+        long EndTicks,
+        long DeadlineTicks,
+        string Text);
+
+    /// <summary>
+    /// Shared 100 ns integer-tick judging engine implementing OpenRT ruleset 0, version 1 (see <c>docs/formats/ortr.md</c>).
+    /// Live gameplay drives an instance incrementally; replay re-judging runs the exact same state machine via <see cref="Rejudge"/>.
+    /// </summary>
+    public sealed class TickJudge
+    {
+        public const byte TypingKindChar = 0;
+        public const byte TypingKindBackspace = 1;
+        public const byte TypingKindFreeToggle = 2;
+
+        private struct TypingSectionState
+        {
+            public long StartTicks;
+            public long EndTicks;
+            public long DeadlineTicks;
+            public string Text;
+            public int Correct;
+            public bool HasWrong;
+            public bool IsJudged;
+            public long JudgedAtTicks;
+        }
+
+        private readonly record struct SuspendedHold(int NoteIndex, long PausedAtJudgedTicks);
+
+        private readonly TickJudgeNote[] notes;
+        private readonly bool[] noteHit;
+        private readonly bool[] noteMissed;
+        private readonly bool[] noteHolding;
+        private readonly int[] noteOrderByStart;
+        private readonly int[][] notesByKey;
+        private readonly int[] firstPendingByKey;
+        private readonly List<int> activeHeldNotes = new();
+        private readonly bool[] keyDown = new bool[256];
+        private readonly List<SuspendedHold> suspendedHolds = new();
+
+        private TypingSectionState[] typingSections = Array.Empty<TypingSectionState>();
+        private int nextUnjudgedTypingIndex;
+        private int nextExpiringNotePos;
+        private bool freeTypingOpen;
+
+        private TickJudgeWindows windows;
+        private int ratePermille;
+        private long freeTypingQuietTicks;
+
+        private long countMarvelous;
+        private long countPerfect;
+        private long countGreat;
+        private long countGood;
+        private long countBad;
+        private long countMiss;
+        private long score;
+        private long combo;
+        private long maxCombo;
+        private double earnedPoints;
+        private long judgedCount;
+
+        private readonly Action<TickJudgeJudgment>? onJudgment;
+        private readonly Action<TickJudgeReleaseOutcome>? onSuspendedHoldSettled;
+        private readonly Action? onFreeTypingClosed;
+
+        public TickJudge(
+            IReadOnlyList<TickJudgeNote> notes,
+            IReadOnlyList<TickJudgeTypingSection> typingSections,
+            TickJudgeWindows windows,
+            int ratePermille,
+            Action<TickJudgeJudgment>? onJudgment = null,
+            Action<TickJudgeReleaseOutcome>? onSuspendedHoldSettled = null,
+            Action? onFreeTypingClosed = null)
+        {
+            ArgumentNullException.ThrowIfNull(notes);
+            ArgumentNullException.ThrowIfNull(typingSections);
+            windows.Validate();
+            if (ratePermille <= 0)
+                throw new ArgumentOutOfRangeException(nameof(ratePermille), ratePermille, "ERR_TICK_JUDGE_INVALID_RATE: ratePermille must be greater than 0.");
+
+            this.windows = windows;
+            this.ratePermille = ratePermille;
+            freeTypingQuietTicks = InputTiming.FreeTypingQuietTicks(ratePermille);
+            this.onJudgment = onJudgment;
+            this.onSuspendedHoldSettled = onSuspendedHoldSettled;
+            this.onFreeTypingClosed = onFreeTypingClosed;
+
+            this.notes = new TickJudgeNote[notes.Count];
+            for (int i = 0; i < notes.Count; i++) this.notes[i] = notes[i];
+            noteHit = new bool[notes.Count];
+            noteMissed = new bool[notes.Count];
+            noteHolding = new bool[notes.Count];
+
+            noteOrderByStart = BuildNoteOrderByStart(this.notes);
+            notesByKey = BuildNotesByKey(this.notes, noteOrderByStart);
+            firstPendingByKey = new int[256];
+            ReplaceTypingSections(typingSections);
+        }
+
+        public TickJudgeWindows Windows
+        {
+            get => windows;
+            set
+            {
+                value.Validate();
+                windows = value;
+            }
+        }
+
+        public int RatePermille
+        {
+            get => ratePermille;
+            set
+            {
+                if (value <= 0)
+                    throw new ArgumentOutOfRangeException(nameof(value), value, "ERR_TICK_JUDGE_INVALID_RATE: ratePermille must be greater than 0.");
+                ratePermille = value;
+                freeTypingQuietTicks = InputTiming.FreeTypingQuietTicks(value);
+            }
+        }
+
+        public bool FreeTypingOpen => freeTypingOpen;
+        public int KeptTypingSectionCount => typingSections.Length;
+        public long Score => score;
+        public long Combo => combo;
+        public long MaxCombo => maxCombo;
+        public long CountMarvelous => countMarvelous;
+        public long CountPerfect => countPerfect;
+        public long CountGreat => countGreat;
+        public long CountGood => countGood;
+        public long CountBad => countBad;
+        public long CountMiss => countMiss;
+        public double Accuracy => TimingAccuracy.PercentFromPoints(earnedPoints, judgedCount);
+        public long AccuracyE5 => TimingAccuracy.AccuracyE5FromPoints(earnedPoints, judgedCount);
+
+        public TickJudgeSummary GetSummary() =>
+            new(countMarvelous, countPerfect, countGreat, countGood, countBad, countMiss, score, AccuracyE5, maxCombo);
+
+        /// <summary>Resets all note, typing, key, hold, and score state while retaining the loaded chart.</summary>
+        public void Reset()
+        {
+            Array.Clear(noteHit);
+            Array.Clear(noteMissed);
+            Array.Clear(noteHolding);
+            Array.Clear(keyDown);
+            Array.Clear(firstPendingByKey);
+            activeHeldNotes.Clear();
+            suspendedHolds.Clear();
+            nextExpiringNotePos = 0;
+            ResetTypingState();
+
+            countMarvelous = 0;
+            countPerfect = 0;
+            countGreat = 0;
+            countGood = 0;
+            countBad = 0;
+            countMiss = 0;
+            score = 0;
+            combo = 0;
+            maxCombo = 0;
+            earnedPoints = 0.0;
+            judgedCount = 0L;
+        }
+
+        /// <summary>Resets all kept typing sections and closes free typing without affecting notes or keys.</summary>
+        public void ResetTypingState()
+        {
+            for (int i = 0; i < typingSections.Length; i++)
+            {
+                typingSections[i].Correct = 0;
+                typingSections[i].HasWrong = false;
+                typingSections[i].IsJudged = false;
+                typingSections[i].JudgedAtTicks = 0;
+            }
+            nextUnjudgedTypingIndex = 0;
+            freeTypingOpen = false;
+        }
+
+        /// <summary>Replaces the loaded typing sections using the ruleset's printable-ASCII filter and deadline clamp.</summary>
+        public IReadOnlyList<TickJudgePreparedTypingSection> ReplaceTypingSections(IReadOnlyList<TickJudgeTypingSection> rawSections)
+        {
+            ArgumentNullException.ThrowIfNull(rawSections);
+            var prepared = PrepareTypingSections(rawSections);
+            typingSections = new TypingSectionState[prepared.Count];
+            for (int i = 0; i < prepared.Count; i++)
+            {
+                var p = prepared[i];
+                typingSections[i] = new TypingSectionState
+                {
+                    StartTicks = p.StartTicks,
+                    EndTicks = p.EndTicks,
+                    DeadlineTicks = p.DeadlineTicks,
+                    Text = p.Text
+                };
+            }
+            nextUnjudgedTypingIndex = 0;
+            freeTypingOpen = false;
+            return prepared;
+        }
+
+        /// <summary>Marks note <paramref name="noteIndex"/> as already settled outside this judge (such as by autoplay).</summary>
+        public void MarkNoteExternallySettled(int noteIndex)
+        {
+            if ((uint)noteIndex >= (uint)notes.Length) return;
+            noteHit[noteIndex] = true;
+            if (noteHolding[noteIndex])
+            {
+                noteHolding[noteIndex] = false;
+                activeHeldNotes.Remove(noteIndex);
+            }
+        }
+
+        /// <summary>Returns the index of the kept typing section active at <paramref name="judgedTicks"/>, or <c>-1</c>.</summary>
+        public int ActiveTypingSectionIndexAt(long judgedTicks)
+        {
+            for (int i = nextUnjudgedTypingIndex; i < typingSections.Length; i++)
+            {
+                ref readonly var s = ref typingSections[i];
+                if (s.StartTicks > judgedTicks) break;
+                if (!s.IsJudged && judgedTicks < s.DeadlineTicks) return i;
+            }
+            return -1;
+        }
+
+        /// <summary>Whether free typing may open at <paramref name="judgedTicks"/> without mutating state.</summary>
+        public bool CanOpenFreeTyping(long judgedTicks)
+        {
+            for (int i = 0; i < typingSections.Length; i++)
+            {
+                ref readonly var s = ref typingSections[i];
+                if (s.StartTicks > judgedTicks) break;
+                if (!s.IsJudged && judgedTicks < s.DeadlineTicks) return false;
+                long endedTicks = s.IsJudged ? s.JudgedAtTicks : s.DeadlineTicks;
+                if ((Int128)judgedTicks < (Int128)endedTicks + freeTypingQuietTicks) return false;
+            }
+            return true;
+        }
+
+        /// <summary>Applies all chronological expirations up to <paramref name="judgedTicks"/>.</summary>
+        public void AdvanceTo(long judgedTicks) => ExpireUpTo(judgedTicks, drainAll: false);
+
+        /// <summary>Drains all remaining unjudged typing sections, notes, and suspended holds chronologically.</summary>
+        public void DrainRemaining() => ExpireUpTo(long.MaxValue, drainAll: true);
+
+        private void ExpireUpTo(long judgedTicks, bool drainAll)
+        {
+            while (nextUnjudgedTypingIndex < typingSections.Length && typingSections[nextUnjudgedTypingIndex].IsJudged)
+                nextUnjudgedTypingIndex++;
+
+            if (freeTypingOpen
+                && nextUnjudgedTypingIndex < typingSections.Length
+                && (drainAll || typingSections[nextUnjudgedTypingIndex].StartTicks <= judgedTicks))
+            {
+                freeTypingOpen = false;
+                onFreeTypingClosed?.Invoke();
+            }
+
+            while (true)
+            {
+                while (nextUnjudgedTypingIndex < typingSections.Length && typingSections[nextUnjudgedTypingIndex].IsJudged)
+                    nextUnjudgedTypingIndex++;
+                while (nextExpiringNotePos < noteOrderByStart.Length
+                    && (noteHit[noteOrderByStart[nextExpiringNotePos]] || noteMissed[noteOrderByStart[nextExpiringNotePos]]))
+                    nextExpiringNotePos++;
+
+                int bestKind = -1;
+                Int128 bestExpiry = Int128.MaxValue;
+
+                if (nextUnjudgedTypingIndex < typingSections.Length)
+                {
+                    long deadline = typingSections[nextUnjudgedTypingIndex].DeadlineTicks;
+                    if (drainAll || deadline <= judgedTicks)
+                    {
+                        bestKind = 0;
+                        bestExpiry = deadline;
+                    }
+                }
+
+                int candidateNoteIndex = -1;
+                if (nextExpiringNotePos < noteOrderByStart.Length)
+                {
+                    int idx = noteOrderByStart[nextExpiringNotePos];
+                    Int128 noteExpiry = (Int128)notes[idx].StartTicks + windows.Miss;
+                    if ((drainAll || noteExpiry < judgedTicks) && (bestKind < 0 || noteExpiry < bestExpiry))
+                    {
+                        bestKind = 1;
+                        bestExpiry = noteExpiry;
+                        candidateNoteIndex = idx;
+                    }
+                }
+
+                int candidateHoldPos = -1;
+                if (suspendedHolds.Count > 0)
+                {
+                    int minPos = 0;
+                    long minPausedAt = suspendedHolds[0].PausedAtJudgedTicks;
+                    for (int i = 1; i < suspendedHolds.Count; i++)
+                    {
+                        if (suspendedHolds[i].PausedAtJudgedTicks < minPausedAt)
+                        {
+                            minPausedAt = suspendedHolds[i].PausedAtJudgedTicks;
+                            minPos = i;
+                        }
+                    }
+
+                    Int128 holdExpiry = (Int128)minPausedAt + windows.Miss;
+                    if ((drainAll || holdExpiry < judgedTicks) && (bestKind < 0 || holdExpiry < bestExpiry))
+                    {
+                        bestKind = 2;
+                        bestExpiry = holdExpiry;
+                        candidateHoldPos = minPos;
+                    }
+                }
+
+                if (bestKind < 0) break;
+
+                if (bestKind == 0)
+                {
+                    int secIdx = nextUnjudgedTypingIndex++;
+                    ref var sec = ref typingSections[secIdx];
+                    sec.IsJudged = true;
+                    sec.JudgedAtTicks = sec.DeadlineTicks;
+                    var grade = TypingText.Grade(sec.Correct, sec.Text.Length);
+                    RecordJudgment(TickJudgeJudgmentKind.TypingTimeout, grade, 0L, sec.DeadlineTicks, secIdx);
+                }
+                else if (bestKind == 1)
+                {
+                    noteMissed[candidateNoteIndex] = true;
+                    nextExpiringNotePos++;
+                    RecordJudgment(TickJudgeJudgmentKind.NoteMiss, HitResult.Miss, windows.Miss, ClampInt128ToLong(bestExpiry), candidateNoteIndex);
+                }
+                else
+                {
+                    var hold = suspendedHolds[candidateHoldPos];
+                    suspendedHolds.RemoveAt(candidateHoldPos);
+                    bool missed = (Int128)hold.PausedAtJudgedTicks < (Int128)notes[hold.NoteIndex].EndTicks - windows.Miss;
+                    onSuspendedHoldSettled?.Invoke(new TickJudgeReleaseOutcome(hold.NoteIndex, Suspended: false, missed, hold.PausedAtJudgedTicks));
+                    if (missed)
+                        RecordJudgment(TickJudgeJudgmentKind.SuspendedHoldMiss, HitResult.Miss, windows.Miss, hold.PausedAtJudgedTicks, hold.NoteIndex);
+                }
+            }
+        }
+
+        /// <summary>Processes a key press at <paramref name="judgedTicks"/>, expiring overdue objects first.</summary>
+        public TickJudgePressOutcome ProcessPress(long judgedTicks, byte key)
+        {
+            AdvanceTo(judgedTicks);
+
+            if (keyDown[key])
+                return new TickJudgePressOutcome(TickJudgePressStatus.IgnoredAlreadyDown, -1, HitResult.None, 0L);
+
+            keyDown[key] = true;
+
+            if (!freeTypingOpen)
+            {
+                for (int i = 0; i < suspendedHolds.Count; i++)
+                {
+                    var hold = suspendedHolds[i];
+                    if (notes[hold.NoteIndex].Key != key) continue;
+                    if ((Int128)judgedTicks > (Int128)hold.PausedAtJudgedTicks + windows.Miss) continue;
+
+                    suspendedHolds.RemoveAt(i);
+                    noteHolding[hold.NoteIndex] = true;
+                    InsertActiveHoldSorted(hold.NoteIndex);
+                    return new TickJudgePressOutcome(TickJudgePressStatus.ResumedHold, hold.NoteIndex, HitResult.None, 0L);
+                }
+            }
+
+            if (freeTypingOpen || ActiveTypingSectionIndexAt(judgedTicks) >= 0)
+                return new TickJudgePressOutcome(TickJudgePressStatus.SuppressedByTyping, -1, HitResult.None, 0L);
+
+            int[] keyNotes = notesByKey[key];
+            ref int cursor = ref firstPendingByKey[key];
+            while (cursor < keyNotes.Length && (noteHit[keyNotes[cursor]] || noteMissed[keyNotes[cursor]]))
+                cursor++;
+
+            int targetIndex = -1;
+            long targetError = 0L;
+            long targetAbsError = 0L;
+            for (int i = cursor; i < keyNotes.Length; i++)
+            {
+                int idx = keyNotes[i];
+                if (noteHit[idx] || noteMissed[idx]) continue;
+
+                Int128 diff = (Int128)judgedTicks - notes[idx].StartTicks;
+                if (diff < -(Int128)windows.Miss) break;
+
+                Int128 absDiff = diff < 0 ? -diff : diff;
+                if (absDiff <= windows.Miss)
+                {
+                    targetIndex = idx;
+                    targetError = (long)diff;
+                    targetAbsError = (long)absDiff;
+                    break;
+                }
+            }
+
+            if (targetIndex < 0)
+                return new TickJudgePressOutcome(TickJudgePressStatus.NoTarget, -1, HitResult.None, 0L);
+
+            noteHit[targetIndex] = true;
+            var result = windows.JudgeAbsoluteError(targetAbsError);
+            if (notes[targetIndex].IsHold)
+            {
+                noteHolding[targetIndex] = true;
+                InsertActiveHoldSorted(targetIndex);
+            }
+            RecordJudgment(TickJudgeJudgmentKind.NoteHit, result, targetError, judgedTicks, targetIndex);
+            return new TickJudgePressOutcome(TickJudgePressStatus.Hit, targetIndex, result, targetError);
+        }
+
+        /// <summary>Processes a key release with separate press-clock expiration tick and release-clock judged tick.</summary>
+        public IReadOnlyList<TickJudgeReleaseOutcome> ProcessRelease(
+            long judgedPressTicks,
+            long judgedReleaseTicks,
+            byte key,
+            bool isPaused = false,
+            long pausedAtJudgedTicks = 0)
+        {
+            AdvanceTo(judgedPressTicks);
+
+            if (!keyDown[key]) return Array.Empty<TickJudgeReleaseOutcome>();
+            keyDown[key] = false;
+
+            if (activeHeldNotes.Count == 0) return Array.Empty<TickJudgeReleaseOutcome>();
+
+            List<TickJudgeReleaseOutcome>? outcomes = null;
+            for (int i = 0; i < activeHeldNotes.Count; )
+            {
+                int idx = activeHeldNotes[i];
+                if (notes[idx].Key != key)
+                {
+                    i++;
+                    continue;
+                }
+
+                activeHeldNotes.RemoveAt(i);
+                noteHolding[idx] = false;
+                outcomes ??= new List<TickJudgeReleaseOutcome>(1);
+
+                if (isPaused)
+                {
+                    suspendedHolds.Add(new SuspendedHold(idx, pausedAtJudgedTicks));
+                    outcomes.Add(new TickJudgeReleaseOutcome(idx, Suspended: true, ReleasedWithMiss: false, pausedAtJudgedTicks));
+                }
+                else
+                {
+                    bool missed = (Int128)judgedReleaseTicks < (Int128)notes[idx].EndTicks - windows.Miss;
+                    outcomes.Add(new TickJudgeReleaseOutcome(idx, Suspended: false, missed, judgedReleaseTicks));
+                    if (missed)
+                        RecordJudgment(TickJudgeJudgmentKind.HoldEarlyRelease, HitResult.Miss, windows.Miss, judgedReleaseTicks, idx);
+                }
+            }
+
+            return (IReadOnlyList<TickJudgeReleaseOutcome>?)outcomes ?? Array.Empty<TickJudgeReleaseOutcome>();
+        }
+
+        /// <summary>Processes a key release when the press and release judged ticks coincide.</summary>
+        public IReadOnlyList<TickJudgeReleaseOutcome> ProcessRelease(
+            long judgedReleaseTicks,
+            byte key,
+            bool isPaused = false,
+            long pausedAtJudgedTicks = 0) =>
+            ProcessRelease(judgedReleaseTicks, judgedReleaseTicks, key, isPaused, pausedAtJudgedTicks);
+
+        /// <summary>Processes a typed Unicode scalar at <paramref name="judgedTicks"/>, expiring overdue objects first.</summary>
+        public TickJudgeTypingCharOutcome ProcessTypingChar(long judgedTicks, int codepoint)
+        {
+            AdvanceTo(judgedTicks);
+
+            int idx = ActiveTypingSectionIndexAt(judgedTicks);
+            if (idx < 0)
+                return new TickJudgeTypingCharOutcome(false, -1, TypingKeyResult.Ignored, judgedTicks);
+
+            ref var sec = ref typingSections[idx];
+            if (IsControlCodepoint(codepoint) || sec.HasWrong)
+                return new TickJudgeTypingCharOutcome(true, idx, TypingKeyResult.Ignored, judgedTicks);
+
+            if (codepoint == sec.Text[sec.Correct])
+            {
+                sec.Correct++;
+                if (sec.Correct == sec.Text.Length)
+                {
+                    sec.IsJudged = true;
+                    sec.JudgedAtTicks = judgedTicks;
+                    RecordJudgment(TickJudgeJudgmentKind.TypingComplete, HitResult.Marvelous, 0L, judgedTicks, idx);
+                    return new TickJudgeTypingCharOutcome(true, idx, TypingKeyResult.Completed, judgedTicks);
+                }
+                return new TickJudgeTypingCharOutcome(true, idx, TypingKeyResult.Correct, judgedTicks);
+            }
+
+            if (sec.Correct > 0)
+            {
+                sec.HasWrong = true;
+                return new TickJudgeTypingCharOutcome(true, idx, TypingKeyResult.Wrong, judgedTicks);
+            }
+
+            return new TickJudgeTypingCharOutcome(true, idx, TypingKeyResult.Ignored, judgedTicks);
+        }
+
+        /// <summary>Processes a Backspace/Delete at <paramref name="judgedTicks"/>, expiring overdue objects first.</summary>
+        public TickJudgeTypingBackspaceOutcome ProcessTypingBackspace(long judgedTicks)
+        {
+            AdvanceTo(judgedTicks);
+
+            int idx = ActiveTypingSectionIndexAt(judgedTicks);
+            if (idx < 0)
+                return new TickJudgeTypingBackspaceOutcome(false, -1, false);
+
+            ref var sec = ref typingSections[idx];
+            if (sec.HasWrong)
+            {
+                sec.HasWrong = false;
+                return new TickJudgeTypingBackspaceOutcome(true, idx, true);
+            }
+            if (sec.Correct > 0)
+            {
+                sec.Correct--;
+                return new TickJudgeTypingBackspaceOutcome(true, idx, true);
+            }
+            return new TickJudgeTypingBackspaceOutcome(true, idx, false);
+        }
+
+        /// <summary>Processes a free-typing toggle at <paramref name="judgedTicks"/>; returns whether the open state changed.</summary>
+        public bool ProcessFreeTypingToggle(long judgedTicks)
+        {
+            AdvanceTo(judgedTicks);
+
+            if (freeTypingOpen)
+            {
+                freeTypingOpen = false;
+                return true;
+            }
+
+            if (!CanOpenFreeTyping(judgedTicks)) return false;
+            freeTypingOpen = true;
+            return true;
+        }
+
+        /// <summary>
+        /// Re-judges a complete replay under OpenRT ruleset 0, version 1 using exact integer tick judging
+        /// and continuous millisecond accuracy (steps 1 through 6 of <c>docs/formats/ortr.md</c>).
+        /// </summary>
+        public static TickJudgeSummary Rejudge(
+            IReadOnlyList<TickJudgeNote> notes,
+            IReadOnlyList<TickJudgeTypingSection> typingSections,
+            TickJudgeWindows windows,
+            int ratePermille,
+            int audioOffsetMs,
+            int releaseOffsetMs,
+            IReadOnlyList<TickJudgeKeyEvent> keyEvents,
+            IReadOnlyList<TickJudgeTypingEvent>? typingEvents = null)
+        {
+            ArgumentNullException.ThrowIfNull(notes);
+            ArgumentNullException.ThrowIfNull(typingSections);
+            ArgumentNullException.ThrowIfNull(keyEvents);
+
+            windows.Validate();
+            long pressOffset = InputTiming.PressOffsetTicks(audioOffsetMs, ratePermille);
+            long releaseOffsetTotal = InputTiming.ReleaseOffsetTotalTicks(audioOffsetMs, releaseOffsetMs, ratePermille);
+
+            var judge = new TickJudge(notes, typingSections, windows, ratePermille);
+
+            int ti = 0;
+            int ki = 0;
+            int tCount = typingEvents?.Count ?? 0;
+            int kCount = keyEvents.Count;
+
+            while (ti < tCount || ki < kCount)
+            {
+                bool takeTyping = ti < tCount && (ki >= kCount || typingEvents![ti].RawTicks <= keyEvents[ki].RawTicks);
+                if (takeTyping)
+                {
+                    var te = typingEvents![ti++];
+                    long s = InputTiming.JudgedPressTicks(te.RawTicks, pressOffset);
+                    switch (te.Kind)
+                    {
+                        case TypingKindChar:
+                            judge.ProcessTypingChar(s, te.Codepoint);
+                            break;
+                        case TypingKindBackspace:
+                            judge.ProcessTypingBackspace(s);
+                            break;
+                        case TypingKindFreeToggle:
+                            judge.ProcessFreeTypingToggle(s);
+                            break;
+                        default:
+                            throw new ArgumentOutOfRangeException(
+                                nameof(typingEvents),
+                                te.Kind,
+                                $"ERR_TICK_JUDGE_INVALID_TYPING_KIND: unknown typing event kind {te.Kind}.");
+                    }
+                }
+                else
+                {
+                    var ke = keyEvents[ki++];
+                    long s = InputTiming.JudgedPressTicks(ke.RawTicks, pressOffset);
+                    if (ke.IsRelease)
+                    {
+                        long releaseJudged = InputTiming.JudgedReleaseTicks(ke.RawTicks, releaseOffsetTotal);
+                        judge.ProcessRelease(s, releaseJudged, ke.Key, ke.IsPaused, ke.PausedAtJudgedTicks);
+                    }
+                    else
+                    {
+                        judge.ProcessPress(s, ke.Key);
+                    }
+                }
+            }
+
+            judge.DrainRemaining();
+            return judge.GetSummary();
+        }
+
+        /// <summary>Base score points for one judgment tier before combo bonus.</summary>
+        public static long BaseScoreOf(HitResult result) => result switch
+        {
+            HitResult.Marvelous => 320L,
+            HitResult.Perfect => 300L,
+            HitResult.Great => 200L,
+            HitResult.Good => 100L,
+            HitResult.Bad => 50L,
+            _ => 0L
+        };
+
+        /// <summary>
+        /// Exact integer score increment for a non-miss judgment at <paramref name="newCombo"/>:
+        /// <c>base + floor(base * (newCombo - 1) / 20)</c>.
+        /// </summary>
+        public static long ScoreDelta(HitResult result, long newCombo)
+        {
+            long baseScore = BaseScoreOf(result);
+            if (baseScore == 0L || newCombo <= 0L) return 0L;
+            return checked(baseScore + checked(baseScore * (newCombo - 1L)) / 20L);
+        }
+
+        /// <summary>
+        /// Count-only tier accuracy fallback for ruleset 1 imports in hundred-thousandths of a percent (<c>10_000_000</c> = 100%):
+        /// <c>floor((200_000 * points + 3 * total) / (6 * total))</c>, or <c>10_000_000</c> when <c>total == 0</c>.
+        /// </summary>
+        public static long ComputeTierAccuracyE5(long marvelous, long perfect, long great, long good, long bad, long miss)
+        {
+            Int128 total = (Int128)marvelous + perfect + great + good + bad + miss;
+            if (total <= 0) return 10_000_000L;
+            Int128 points = (Int128)300 * ((Int128)marvelous + perfect)
+                + (Int128)200 * great
+                + (Int128)100 * good
+                + (Int128)50 * bad;
+            Int128 numerator = (Int128)200_000 * points + (Int128)3 * total;
+            Int128 denominator = (Int128)6 * total;
+            return (long)(numerator / denominator);
+        }
+
+        /// <summary>
+        /// Prepares typing sections per step 3 of <c>docs/formats/ortr.md</c>: strips non-printable-ASCII characters,
+        /// drops empty texts, orders stably by start tick, clamps each deadline to the next start, and keeps sections with
+        /// <c>deadline &gt; start</c>.
+        /// </summary>
+        public static IReadOnlyList<TickJudgePreparedTypingSection> PrepareTypingSections(IReadOnlyList<TickJudgeTypingSection> rawSections)
+        {
+            ArgumentNullException.ThrowIfNull(rawSections);
+            var filtered = new List<(int SourceIndex, long StartTicks, long EndTicks, string Text)>(rawSections.Count);
+            for (int i = 0; i < rawSections.Count; i++)
+            {
+                string text = TypingText.Prepare(rawSections[i].Text);
+                if (text.Length > 0)
+                    filtered.Add((i, rawSections[i].StartTicks, rawSections[i].EndTicks, text));
+            }
+
+            filtered.Sort((a, b) =>
+            {
+                int cmp = a.StartTicks.CompareTo(b.StartTicks);
+                return cmp != 0 ? cmp : a.SourceIndex.CompareTo(b.SourceIndex);
+            });
+
+            var kept = new List<TickJudgePreparedTypingSection>(filtered.Count);
+            for (int i = 0; i < filtered.Count; i++)
+            {
+                var item = filtered[i];
+                long deadline = i + 1 < filtered.Count
+                    ? Math.Min(item.EndTicks, filtered[i + 1].StartTicks)
+                    : item.EndTicks;
+                if (deadline > item.StartTicks)
+                    kept.Add(new TickJudgePreparedTypingSection(item.SourceIndex, item.StartTicks, item.EndTicks, deadline, item.Text));
+            }
+            return kept;
+        }
+
+        private void RecordJudgment(TickJudgeJudgmentKind kind, HitResult result, long errorTicks, long judgedAtTicks, int targetIndex)
+        {
+            switch (result)
+            {
+                case HitResult.Marvelous:
+                    countMarvelous++;
+                    combo++;
+                    score = checked(score + ScoreDelta(HitResult.Marvelous, combo));
+                    break;
+                case HitResult.Perfect:
+                    countPerfect++;
+                    combo++;
+                    score = checked(score + ScoreDelta(HitResult.Perfect, combo));
+                    break;
+                case HitResult.Great:
+                    countGreat++;
+                    combo++;
+                    score = checked(score + ScoreDelta(HitResult.Great, combo));
+                    break;
+                case HitResult.Good:
+                    countGood++;
+                    combo++;
+                    score = checked(score + ScoreDelta(HitResult.Good, combo));
+                    break;
+                case HitResult.Bad:
+                    countBad++;
+                    combo++;
+                    score = checked(score + ScoreDelta(HitResult.Bad, combo));
+                    break;
+                case HitResult.Miss:
+                    countMiss++;
+                    combo = 0;
+                    break;
+            }
+
+            if (result != HitResult.None)
+            {
+                judgedCount++;
+                if (result == HitResult.Miss)
+                {
+                    earnedPoints += TimingAccuracy.MissPoints;
+                }
+                else if (kind is TickJudgeJudgmentKind.TypingComplete or TickJudgeJudgmentKind.TypingTimeout)
+                {
+                    earnedPoints += TimingAccuracy.TypingPoints(result);
+                }
+                else
+                {
+                    double timingScale = TimingAccuracy.ScaleOf(windows, ratePermille);
+                    earnedPoints += TimingAccuracy.HitPointsFromTicks(errorTicks, ratePermille, timingScale);
+                }
+            }
+
+            if (combo > maxCombo) maxCombo = combo;
+            onJudgment?.Invoke(new TickJudgeJudgment(kind, result, errorTicks, judgedAtTicks, targetIndex));
+        }
+
+        private void InsertActiveHoldSorted(int noteIndex)
+        {
+            int pos = activeHeldNotes.BinarySearch(noteIndex);
+            if (pos < 0) activeHeldNotes.Insert(~pos, noteIndex);
+        }
+
+        private static int[] BuildNoteOrderByStart(TickJudgeNote[] notes)
+        {
+            var order = new int[notes.Length];
+            for (int i = 0; i < notes.Length; i++) order[i] = i;
+            Array.Sort(order, (a, b) =>
+            {
+                int cmp = notes[a].StartTicks.CompareTo(notes[b].StartTicks);
+                return cmp != 0 ? cmp : a.CompareTo(b);
+            });
+            return order;
+        }
+
+        private static int[][] BuildNotesByKey(TickJudgeNote[] notes, int[] orderByStart)
+        {
+            var counts = new int[256];
+            for (int i = 0; i < notes.Length; i++) counts[notes[i].Key]++;
+
+            var result = new int[256][];
+            for (int k = 0; k < 256; k++)
+                result[k] = counts[k] == 0 ? Array.Empty<int>() : new int[counts[k]];
+
+            var writePos = new int[256];
+            for (int i = 0; i < orderByStart.Length; i++)
+            {
+                int idx = orderByStart[i];
+                byte key = notes[idx].Key;
+                result[key][writePos[key]++] = idx;
+            }
+            return result;
+        }
+
+        private static bool IsControlCodepoint(int codepoint) =>
+            (codepoint >= 0x0000 && codepoint <= 0x001F) || (codepoint >= 0x007F && codepoint <= 0x009F);
+
+        private static long ClampInt128ToLong(Int128 value)
+        {
+            if (value > long.MaxValue) return long.MaxValue;
+            if (value < long.MinValue) return long.MinValue;
+            return (long)value;
+        }
+    }
+}

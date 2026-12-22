@@ -1,0 +1,288 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using NUnit.Framework;
+using OpenRT.Beatmaps;
+using OpenRT.Storage;
+using OpenRT.UI.Screens;
+
+namespace OpenRT.Tests
+{
+    [TestFixture]
+    public class ProfileSummaryServiceTests
+    {
+        private static readonly DateTimeOffset FixedNow = new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
+
+        private string tempRoot = "";
+        private OpenRtDatabase db = null!;
+        private PlayStore playStore = null!;
+
+        [SetUp]
+        public void SetUp()
+        {
+            tempRoot = Path.Combine(Path.GetTempPath(), "openrt-profile-svc-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempRoot);
+            db = OpenRtDatabase.Open(tempRoot, writable: true);
+            playStore = new PlayStore(db);
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            db.Dispose();
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+
+        [Test]
+        public async Task PartitionsPlaysStrictlyByModeKeyCountAndScratchMask()
+        {
+            var typing = KeymodeKey.Typing;
+            var fourK = KeymodeKey.Vsrg(4);
+            var sevenK = KeymodeKey.Vsrg(7);
+            var sevenPlusOne = KeymodeKey.Vsrg(8, 1UL);
+            var eightK = KeymodeKey.Vsrg(8, 0UL);
+
+            await playStore.UpsertBatchAsync(new[]
+            {
+                MakePlay("t1.ortr", "hash-t1", typing, "Typing Song", 99.0, 21.5, null, "SS"),
+                MakePlay("4k1.ortr", "hash-4k1", fourK, "Four Key Alpha", 97.5, 14.0, null, "S"),
+                MakePlay("4k2.ortr", "hash-4k2", fourK, "Four Key Beta", 95.5, null, 16.0, "A"),
+                MakePlay("7k1.ortr", "hash-7k1", sevenK, "Seven Key Gamma", 94.0, 18.2, null, "A"),
+                MakePlay("7k1s.ortr", "hash-7k1s", sevenPlusOne, "Turntable Delta", 96.2, 19.4, null, "S"),
+                MakePlay("8k1.ortr", "hash-8k1", eightK, "Eight Key Plain", 92.0, 12.1, null, "B")
+            });
+
+            var service = new ProfileSummaryService(playStore, clock: () => FixedNow);
+
+            var sTyping = service.GetModeSummary(typing);
+            Assert.That(sTyping.TotalPlays, Is.EqualTo(1));
+            Assert.That(sTyping.OverallRating, Is.EqualTo(21.5).Within(1e-6));
+            Assert.That(sTyping.TopPlays.Select(p => p.ChartHash), Is.EqualTo(new[] { "hash-t1" }));
+
+            var s4k = service.GetModeSummary(fourK);
+            Assert.That(s4k.TotalPlays, Is.EqualTo(2));
+            Assert.That(s4k.OverallRating, Is.EqualTo(15.0).Within(1e-6));
+            Assert.That(s4k.AverageAccuracy, Is.EqualTo(96.5).Within(1e-6));
+            Assert.That(s4k.BestAccuracy, Is.EqualTo(97.5).Within(1e-6));
+            Assert.That(s4k.TopPlays.Select(p => p.ChartHash), Is.EqualTo(new[] { "hash-4k2", "hash-4k1" }));
+
+            var s7kPlus1 = service.GetModeSummary(sevenPlusOne);
+            Assert.That(s7kPlus1.TotalPlays, Is.EqualTo(1));
+            Assert.That(s7kPlus1.OverallRating, Is.EqualTo(19.4).Within(1e-6));
+            Assert.That(s7kPlus1.TopPlays[0].ChartTitle, Is.EqualTo("Turntable Delta"));
+
+            var s8k = service.GetModeSummary(eightK);
+            Assert.That(s8k.TotalPlays, Is.EqualTo(1));
+            Assert.That(s8k.OverallRating, Is.EqualTo(12.1).Within(1e-6));
+            Assert.That(s8k.TopPlays[0].ChartTitle, Is.EqualTo("Eight Key Plain"));
+        }
+
+        [Test]
+        public async Task DeduplicatesTop20DistinctChartsUsingBestPerformanceRating()
+        {
+            var fourK = KeymodeKey.Vsrg(4);
+            var batch = new List<PlayRecord>();
+            for (int i = 1; i <= 25; i++)
+            {
+                batch.Add(MakePlay(
+                    $"chart-{i:D2}-a.ortr",
+                    $"hash-{i:D2}",
+                    fourK,
+                    $"Chart {i:D2}",
+                    accuracy: 95.0 + (i % 5) * 0.5,
+                    rhythmScore: 10.0 + i,
+                    pp: null,
+                    grade: "S"));
+            }
+
+            // Duplicate plays on chart 25: one worse, one better via pp fallback (rhythmScore = null).
+            batch.Add(MakePlay("chart-25-low.ortr", "hash-25", fourK, "Chart 25", 91.0, 20.0, null, "B"));
+            batch.Add(MakePlay("chart-25-best.ortr", "hash-25", fourK, "Chart 25", 99.4, null, 40.0, "SS"));
+            batch.Add(MakePlay("chart-10-low.ortr", "hash-10", fourK, "Chart 10", 88.0, 11.0, null, "C"));
+
+            await playStore.UpsertBatchAsync(batch);
+
+            var service = new ProfileSummaryService(playStore, clock: () => FixedNow);
+            var summary = service.GetModeSummary(fourK);
+
+            Assert.That(summary.TotalPlays, Is.EqualTo(28));
+            Assert.That(summary.TopPlays, Has.Count.EqualTo(20));
+            Assert.That(summary.TopPlays.Select(p => p.ChartHash).Distinct().Count(), Is.EqualTo(20));
+            Assert.That(summary.TopPlays[0].ChartHash, Is.EqualTo("hash-25"));
+            Assert.That(summary.TopPlays[0].PerformanceRating, Is.EqualTo(40.0).Within(1e-6));
+            Assert.That(summary.TopPlays[0].Rank, Is.EqualTo(1));
+            Assert.That(summary.TopPlays[19].Rank, Is.EqualTo(20));
+
+            // Top 20 distinct ratings are: 40.0 (chart 25) + charts 24 down to 6 (34, 33, ..., 16).
+            double expectedAvg = (40.0 + Enumerable.Range(6, 19).Sum(i => 10.0 + i)) / 20.0;
+            Assert.That(summary.OverallRating, Is.EqualTo(expectedAvg).Within(1e-6));
+        }
+
+        [Test]
+        public async Task AggregatesWeightedSkillsetBarsForNonScratchScratchAndTypingModes()
+        {
+            var fourK = KeymodeKey.Vsrg(4);
+            var sevenPlusOne = KeymodeKey.Vsrg(8, 1UL);
+            var typing = KeymodeKey.Typing;
+
+            await playStore.UpsertBatchAsync(new[]
+            {
+                MakePlay("4k-top1.ortr", "h1", fourK, "Stream Map", 98.0, 20.0, null, "S"),
+                MakePlay("4k-top2.ortr", "h2", fourK, "Jack Map", 96.0, 15.0, null, "A"),
+                MakePlay("7k1-top1.ortr", "h3", sevenPlusOne, "Scratch Map", 97.0, 22.0, null, "S"),
+                MakePlay("typ-top1.ortr", "h4", typing, "Typing Map", 99.0, 18.0, null, "SS")
+            });
+
+            var provider = new StubSkillsetProvider(new Dictionary<string, IReadOnlyList<ProfileSkillsetValue>>
+            {
+                ["h1"] = new[]
+                {
+                    new ProfileSkillsetValue("Stream", 20.0),
+                    new ProfileSkillsetValue("Jumpstream", 16.0),
+                    new ProfileSkillsetValue("JackSpeed", 10.0),
+                    new ProfileSkillsetValue("Scratch", 99.0) // Must be excluded for non-scratch 4K.
+                },
+                ["h2"] = new[]
+                {
+                    new ProfileSkillsetValue("Stream", 10.0),
+                    new ProfileSkillsetValue("Jumpstream", 12.0),
+                    new ProfileSkillsetValue("Jack", 18.0)
+                },
+                ["h3"] = new[]
+                {
+                    new ProfileSkillsetValue("Stream", 18.0),
+                    new ProfileSkillsetValue("Scratch", 24.0)
+                }
+            });
+
+            var service = new ProfileSummaryService(playStore, provider, clock: () => FixedNow);
+
+            var s4k = service.GetModeSummary(fourK);
+            Assert.That(s4k.Skillsets.Select(b => b.Label), Is.EqualTo(ProfileSkillsetLabels.VsrgNonScratch));
+            double expectedStream = (20.0 * 1.0 + 10.0 * 0.90) / (1.0 + 0.90);
+            double expectedJack = (10.0 * 1.0 + 18.0 * 0.90) / (1.0 + 0.90);
+            Assert.That(s4k.Skillsets.First(b => b.Label == "Stream").Value, Is.EqualTo(expectedStream).Within(1e-6));
+            Assert.That(s4k.Skillsets.First(b => b.Label == "Jack").Value, Is.EqualTo(expectedJack).Within(1e-6));
+            Assert.That(s4k.Skillsets.First(b => b.Label == "Stream").FillFraction, Is.EqualTo(1.0).Within(1e-6));
+            Assert.That(s4k.Skillsets.All(b => b.FillFraction is >= 0.0 and <= 1.0), Is.True);
+
+            var s7k1 = service.GetModeSummary(sevenPlusOne);
+            Assert.That(s7k1.Skillsets.Select(b => b.Label), Is.EqualTo(ProfileSkillsetLabels.VsrgScratch));
+            Assert.That(s7k1.Skillsets.First(b => b.Label == "Scratch").Value, Is.EqualTo(24.0).Within(1e-6));
+
+            var sTyping = service.GetModeSummary(typing);
+            Assert.That(sTyping.Skillsets, Is.Empty);
+            Assert.That(sTyping.OverallRating, Is.EqualTo(18.0).Within(1e-6));
+        }
+
+        [Test]
+        public async Task EmptyModeReturnsCalmZeroSummaryAndUnratedLabel()
+        {
+            await playStore.UpsertAsync(MakePlay("only-4k.ortr", "h-4k", KeymodeKey.Vsrg(4), "Only 4K", 97.0, 15.0, null, "S"));
+
+            var service = new ProfileSummaryService(playStore, clock: () => FixedNow);
+            var empty7k = service.GetModeSummary(KeymodeKey.Vsrg(7));
+            var empty7k1 = service.GetModeSummary(KeymodeKey.Vsrg(8, 1UL));
+            var emptyTyping = service.GetModeSummary(KeymodeKey.Typing);
+
+            Assert.That(empty7k.TotalPlays, Is.EqualTo(0));
+            Assert.That(empty7k.HasPlays, Is.False);
+            Assert.That(empty7k.OverallRating, Is.Null);
+            Assert.That(empty7k.FormattedOverallRating, Is.EqualTo("Unrated"));
+            Assert.That(empty7k.AverageAccuracy, Is.Null);
+            Assert.That(empty7k.BestAccuracy, Is.Null);
+            Assert.That(empty7k.TopPlays, Is.Empty);
+            Assert.That(empty7k.Skillsets, Has.Count.EqualTo(7));
+            Assert.That(empty7k.Skillsets.All(b => b.Value == 0.0 && b.FillFraction == 0.0), Is.True);
+
+            Assert.That(empty7k1.Skillsets, Has.Count.EqualTo(8));
+            Assert.That(emptyTyping.Skillsets, Is.Empty);
+        }
+
+        [Test]
+        public async Task GetModeTabsIncludesCoreInstalledAndPlayedKeymodesInOrder()
+        {
+            var fivePlusOne = KeymodeKey.Vsrg(6, 1UL);
+            var sixK = KeymodeKey.Vsrg(6);
+            await playStore.UpsertAsync(MakePlay("5k1.ortr", "h-5k1", fivePlusOne, "Scratch Five", 95.0, 14.0, null, "A"));
+
+            var service = new ProfileSummaryService(playStore, clock: () => FixedNow);
+            var tabs = service.GetModeTabs(installedKeymodes: new[] { sixK });
+
+            Assert.That(tabs.Select(t => t.Label), Is.EqualTo(new[] { "RhythmTyper", "4K", "5K+1", "6K", "7K", "7K+1" }));
+            Assert.That(tabs.First(t => t.Keymode == fivePlusOne).PlayCount, Is.EqualTo(1));
+            Assert.That(tabs.First(t => t.Keymode == sixK).PlayCount, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void PropagatesInvalidKeymodeCancellationAndDatabaseErrors()
+        {
+            var service = new ProfileSummaryService(playStore, clock: () => FixedNow);
+            var invalid = new KeymodeKey(GameMode.Vsrg, 0, 0UL);
+
+            var argEx = Assert.Throws<ArgumentException>(() => service.GetModeSummary(invalid));
+            Assert.That(argEx!.Message, Does.Contain("ERR_PROFILE_KEYMODE_INVALID"));
+
+            using var cts = new CancellationTokenSource();
+            cts.Cancel();
+            Assert.Throws<OperationCanceledException>(() => service.GetModeSummary(KeymodeKey.Vsrg(4), cts.Token));
+
+            db.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => service.GetModeSummary(KeymodeKey.Vsrg(4)));
+        }
+
+        private static PlayRecord MakePlay(
+            string replayPath,
+            string chartHash,
+            KeymodeKey keymode,
+            string chartName,
+            double accuracy,
+            double? rhythmScore,
+            double? pp,
+            string grade,
+            double playbackRate = 1.0,
+            string mods = "")
+        {
+            return new PlayRecord
+            {
+                ReplayPath = replayPath,
+                ChartHash = chartHash,
+                ChartName = chartName,
+                Mode = keymode.Mode,
+                KeyCount = keymode.KeyCount,
+                ScratchMask = keymode.ScratchMask,
+                Score = 950_000,
+                Accuracy = accuracy,
+                AccuracyE5 = (long)Math.Round(accuracy * 100_000.0),
+                MaxCombo = 512,
+                Grade = grade,
+                PlaybackRate = playbackRate,
+                RatePermille = (int)Math.Round(playbackRate * 1000.0),
+                Mods = mods,
+                PlayedAtUtc = FixedNow.AddHours(-2).ToString("O", CultureInfo.InvariantCulture),
+                RhythmScore = rhythmScore,
+                Pp = pp
+            };
+        }
+
+        private sealed class StubSkillsetProvider : IProfileSkillsetProvider
+        {
+            private readonly IReadOnlyDictionary<string, IReadOnlyList<ProfileSkillsetValue>> map;
+
+            public StubSkillsetProvider(IReadOnlyDictionary<string, IReadOnlyList<ProfileSkillsetValue>> map) =>
+                this.map = map;
+
+            public IReadOnlyList<ProfileSkillsetValue>? GetSkillsets(
+                string chartHash,
+                KeymodeKey keymode,
+                double playbackRate,
+                double accuracyPercent) =>
+                map.TryGetValue(chartHash, out var list) ? list : null;
+        }
+    }
+}

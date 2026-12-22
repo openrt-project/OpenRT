@@ -1,0 +1,349 @@
+namespace OpenRT.Graphics.Shaders
+{
+    public static class ShaderSources
+    {
+        public const string VertexShader = @"
+#version 450
+
+layout(location = 0) in vec2 Position;
+layout(location = 1) in vec2 TexCoords;
+layout(location = 2) in vec4 Color;
+layout(location = 3) in float ShapeType;
+layout(location = 4) in float ExtraParam;
+layout(location = 5) in float Stroke;
+
+layout(location = 0) out vec2 fsin_TexCoords;
+layout(location = 1) out vec4 fsin_Color;
+layout(location = 2) out flat int fsin_ShapeType;
+layout(location = 3) out float fsin_ExtraParam;
+layout(location = 4) out float fsin_Stroke;
+
+layout(set = 0, binding = 0) uniform ProjectionBuffer
+{
+    mat4 Projection;
+};
+
+void main()
+{
+    gl_Position = Projection * vec4(Position, 0.0, 1.0);
+    fsin_TexCoords = TexCoords;
+    fsin_Color = Color;
+    fsin_ShapeType = int(ShapeType);
+    fsin_ExtraParam = ExtraParam;
+    fsin_Stroke = Stroke;
+}
+";
+
+        public const string FragmentShader = @"
+#version 450
+
+layout(location = 0) in vec2 fsin_TexCoords;
+layout(location = 1) in vec4 fsin_Color;
+layout(location = 2) in flat int fsin_ShapeType;
+layout(location = 3) in float fsin_ExtraParam;
+layout(location = 4) in float fsin_Stroke;
+
+layout(location = 0) out vec4 fsout_Color;
+
+layout(set = 1, binding = 0) uniform texture2D MainTexture;
+layout(set = 1, binding = 1) uniform sampler MainSampler;
+
+// Signed Distance Field (SDF) Primitives
+float sdHeart(vec2 p)
+{
+    p.x = abs(p.x);
+    if (p.y + p.x > 1.0)
+        return sqrt(dot(p - vec2(0.25, 0.75), p - vec2(0.25, 0.75))) - sqrt(2.0)/4.0;
+    return sqrt(min(dot(p - vec2(0.0, 1.0), p - vec2(0.0, 1.0)),
+                    dot(p - 0.5 * max(p.x + p.y, 0.0), p - 0.5 * max(p.x + p.y, 0.0)))) * sign(p.x - p.y);
+}
+
+float sdStar5(vec2 p, float r, float rf)
+{
+    const vec2 k1 = vec2(0.809016994375, -0.587785252292);
+    const vec2 k2 = vec2(-k1.x, k1.y);
+    p.x = abs(p.x);
+    p -= 2.0 * max(dot(k1, p), 0.0) * k1;
+    p -= 2.0 * max(dot(k2, p), 0.0) * k2;
+    p.x = abs(p.x);
+    p.y -= r;
+    vec2 ba = rf * vec2(-k1.y, k1.x) - vec2(0, 1);
+    float h = clamp(dot(p, ba) / dot(ba, ba), 0.0, r);
+    return length(p - ba * h) * sign(p.y * ba.x - p.x * ba.y);
+}
+
+float sdHexagon(vec2 p, float r)
+{
+    const vec3 k = vec3(-0.866025404, 0.5, 0.577350269);
+    p = abs(p);
+    p -= 2.0 * min(dot(k.xy, p), 0.0) * k.xy;
+    p -= vec2(clamp(p.x, -k.z * r, k.z * r), r);
+    return length(p) * sign(p.y);
+}
+
+float sdDiamond(vec2 p, float r)
+{
+    return (abs(p.x) + abs(p.y)) - r;
+}
+
+float sdTriangleIsosceles(vec2 p, vec2 q)
+{
+    p.x = abs(p.x);
+    vec2 a = p - q * clamp(dot(p, q) / dot(q, q), 0.0, 1.0);
+    vec2 b = p - q * vec2(clamp(p.x / q.x, 0.0, 1.0), 1.0);
+    float k = sign(q.y);
+    float d = min(dot(a, a), dot(b, b));
+    float s = max(k * (p.x * q.y - p.y * q.x), k * (p.y - q.y));
+    return sqrt(d) * sign(s);
+}
+
+// Shapes 12 to 14 carry their geometry in the vertex data instead of in a quad's unit square (see SdfShapes.cs).
+// None of the functions below branches on per-fragment values, because the caller takes screen-space derivatives of the result.
+
+// An arc of centerline radius 1 whose middle points along +y, with round ends of radius halfThickness (all in units of the radius).
+float sdArcRound(vec2 p, float halfSweep, float halfThickness)
+{
+    vec2 sc = vec2(sin(halfSweep), cos(halfSweep));
+    vec2 q = vec2(abs(p.x), p.y);
+    float ring = abs(length(q) - 1.0);
+    float cap = length(q - sc);
+    float d = (sc.y * q.x > sc.x * q.y) ? cap : ring;
+    // A halfSweep above 3.5 (above pi; SdfShapes.FullRingHalfSweep is 4) is a full ring with no ends.
+    return (halfSweep > 3.5 ? ring : d) - halfThickness;
+}
+
+float sdCapsuleLocal(vec2 p, float halfLength, float radius)
+{
+    return length(vec2(p.x - clamp(p.x, -halfLength, halfLength), p.y)) - radius;
+}
+
+// The vector from the corner where the lines of two edges meet to the fragment, given the unit normals of the lines and the
+// fragment's signed distances to them.
+vec2 cornerOffset(vec2 nj, vec2 nk, float fj, float fk)
+{
+    float c = dot(nj, nk);
+    float k = 1.0 / max(1.0 - c * c, 1e-6);
+    return nj * ((fj - c * fk) * k) + nk * ((fk - c * fj) * k);
+}
+
+// Squared distance from the fragment to the segment between two corners, given the fragment's offset from each corner, the
+// unit normal of the segment's line and the fragment's signed distance to that line.
+float segmentDistanceSq(vec2 offsetA, vec2 offsetB, vec2 n, float f)
+{
+    vec2 t = vec2(-n.y, n.x);
+    float ua = -dot(offsetA, t);
+    float ub = -dot(offsetB, t);
+    float along = max(max(min(ua, ub), -max(ua, ub)), 0.0);
+    return along * along + f * f;
+}
+
+// A triangle with corners rounded by r, from the fragment's distances e to the three edge lines (positive inside). The
+// rounded triangle is the triangle pulled in by r on every side, grown by r again. Each line's normal is the direction its
+// distance changes fastest on screen.
+float sdTriangleEdges(vec3 e, float r)
+{
+    vec2 n0 = normalize(vec2(dFdx(e.x), dFdy(e.x)));
+    vec2 n1 = normalize(vec2(dFdx(e.y), dFdy(e.y)));
+    vec2 n2 = normalize(vec2(dFdx(e.z), dFdy(e.z)));
+    vec3 f = e - vec3(r);
+
+    vec2 o0 = cornerOffset(n1, n2, f.y, f.z);
+    vec2 o1 = cornerOffset(n2, n0, f.z, f.x);
+    vec2 o2 = cornerOffset(n0, n1, f.x, f.y);
+    float d2 = min(segmentDistanceSq(o1, o2, n0, f.x), min(segmentDistanceSq(o2, o0, n1, f.y), segmentDistanceSq(o0, o1, n2, f.z)));
+
+    bool insidePulledIn = min(f.x, min(f.y, f.z)) >= 0.0;
+    return insidePulledIn ? -min(e.x, min(e.y, e.z)) : sqrt(d2) - r;
+}
+
+float evalShapeSDF(vec2 p, int shapeType, float r)
+{
+    if (shapeType == 1) // Circle
+    {
+        return length(p) - r;
+    }
+    else if (shapeType == 2) // Rounded Rectangle
+    {
+        vec2 b = vec2(r * 0.80);
+        vec2 q = abs(p) - b;
+        return min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0))) - (r * 0.20);
+    }
+    else if (shapeType == 3) // Heart
+    {
+        // The heart's lobes fill 0.936 of the radius sideways and its point sits 0.775 below the key's centre, so it is wider
+        // than the distance function's heart (0.6 wide by 1.1 tall, point at the origin, lobes up). The stretch is not uniform, so the
+        // distance is scaled by the geometric mean of the two stretches: an outline is within 10% of its width everywhere.
+        // Every length follows r, so a cutout's heart is a smaller copy of the outer one.
+        float u = max(r, 0.01) / 0.46;
+        vec2 hp = vec2(p.x * 1.393, (0.3565 * u - p.y) * 1.721) / u;
+        return sdHeart(hp) * (0.646 * u);
+    }
+    else if (shapeType == 4) // Star
+    {
+        // The inner radius is half the outer, as in the game's star; the ratio must not follow r, or a cutout's star
+        // would have different proportions from its outer star. The distance function's star points toward +y, so y is flipped to
+        // point it up the screen.
+        return sdStar5(vec2(p.x, -p.y), r, 0.5);
+    }
+    else if (shapeType == 5) // Hexagon
+    {
+        // Points up and down, as the game's hexagon, with its corners on the radius. The distance function's hexagon is given
+        // its flat-to-flat half width, 0.866 of the corner radius, and turned a quarter turn by swapping the axes.
+        return sdHexagon(vec2(p.y, p.x), r * 0.866025404);
+    }
+    else if (shapeType == 6) // Diamond
+    {
+        return sdDiamond(p, r);
+    }
+    else if (shapeType == 7) // Triangle
+    {
+        // As the game's triangle: the point is at the top of the radius and the base, 2r wide, is 0.866r below the key's
+        // centre. The distance function's triangle has its point at the origin and widens toward +y, which is down the screen.
+        vec2 tp = vec2(p.x, p.y + r);
+        return sdTriangleIsosceles(tp, vec2(r, r * 1.866025404));
+    }
+    else if (shapeType == 10) // Triangle turned half a turn about the key's centre
+    {
+        vec2 tp = vec2(p.x, -p.y + r);
+        return sdTriangleIsosceles(tp, vec2(r, r * 1.866025404));
+    }
+    else if (shapeType == 8) // Fallback circular ring
+    {
+        return length(p) - r;
+    }
+    else if (shapeType == 9) // Square: 0.04 larger than the others, so a filled square covers the whole quad
+    {
+        vec2 q = abs(p) - vec2(r + 0.04);
+        return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0);
+    }
+    return 0.0;
+}
+
+void main()
+{
+    vec4 texColor = texture(sampler2D(MainTexture, MainSampler), fsin_TexCoords);
+    // Shapes 12 to 14 use the texture coordinates as shape data, so their sample is replaced by white.
+    if (fsin_ShapeType >= 12 && fsin_ShapeType <= 14)
+        texColor = vec4(1.0);
+    vec4 baseColor = texColor * fsin_Color;
+
+    vec2 p = fsin_TexCoords - vec2(0.5); // Center normalized to [-0.5, 0.5]
+    float alpha = 1.0;
+    float dist = 0.0;
+    bool isShape = true;
+
+    // Determine thickness for outline mode and compute safe non-clipping base radii
+    float thickness = fsin_ExtraParam < -0.001 ? -fsin_ExtraParam : 0.0;
+    float safeRadius = clamp(0.46 - thickness, 0.05, 0.46);
+
+    // Shape types:
+    // 0: Normal quad/textured
+    // 1: Circle
+    // 2: Rounded rectangle
+    // 3: Heart
+    // 4: Star
+    // 5: Hexagon
+    // 6: Diamond
+    // 7: Triangle
+    // 8: Annular Shape / Donut Cutout
+    // 9: Square
+    // 10: Triangle turned half a turn
+    // 11: Rounded rectangle crossed by a soft band leaning like '/'; ExtraParam is the pixel corner radius (0 allowed) and
+    //     Stroke is how far the band has crossed the quad, 0 (just left of it) to 1 (just right of it)
+    // A positive Stroke on a pixel rounded rectangle draws only an outline that many pixels wide, inside its edge.
+    // 12: Arc, 13: Triangle with rounded corners, 14: Capsule. Their TexCoords, ExtraParam and Stroke hold the shape (see SdfShapes.cs).
+
+    if (fsin_ShapeType >= 1 && fsin_ShapeType <= 11)
+    {
+        // Special case: Pixel-accurate Rounded Rect on Cards/HUD (where ExtraParam >= 1.0 represents pixel corner radius)
+        if ((fsin_ShapeType == 2 && fsin_ExtraParam >= 1.0) || fsin_ShapeType == 11)
+        {
+            vec2 dUvX = vec2(dFdx(fsin_TexCoords.x), dFdy(fsin_TexCoords.x));
+            vec2 dUvY = vec2(dFdx(fsin_TexCoords.y), dFdy(fsin_TexCoords.y));
+            vec2 pixelSize = vec2(1.0 / max(length(dUvX), 0.00001), 1.0 / max(length(dUvY), 0.00001));
+
+            float rPix = fsin_ExtraParam;
+            rPix = min(rPix, min(pixelSize.x, pixelSize.y) * 0.5);
+
+            vec2 p_pix = (fsin_TexCoords - vec2(0.5)) * pixelSize;
+            vec2 b_pix = pixelSize * 0.5 - vec2(rPix);
+            vec2 q = abs(p_pix) - b_pix;
+            float distPix = min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0))) - rPix;
+
+            if (fsin_ShapeType == 2 && fsin_Stroke > 0.0)
+                distPix = abs(distPix + fsin_Stroke * 0.5) - fsin_Stroke * 0.5;
+            alpha = clamp(0.5 - distPix, 0.0, 1.0);
+
+            if (fsin_ShapeType == 11)
+            {
+                // The band is measured along the top edge in widths of the rectangle: a line at distance s from the left
+                // edge leans left by 0.55 of its height going down, so a point (u, v) lies on the line at u + lean * v.
+                // The band reaches 0.30 of the width to each side of its centre and falls off linearly; its centre starts
+                // that far left of the rectangle and ends that far right of it.
+                float lean = 0.55 * pixelSize.y / pixelSize.x;
+                float reach = 0.30;
+                float along = fsin_TexCoords.x + lean * fsin_TexCoords.y;
+                float centre = -reach + fsin_Stroke * (1.0 + lean + 2.0 * reach);
+                alpha *= clamp(1.0 - abs(along - centre) / reach, 0.0, 1.0);
+            }
+            isShape = false;
+        }
+        else
+        {
+            float s_out = evalShapeSDF(p, fsin_ShapeType, safeRadius);
+
+            if (fsin_ExtraParam < -0.001)
+            {
+                // Outline ring mode for all shapes (shrinking approach rings & keycap borders)
+                dist = abs(s_out) - thickness;
+            }
+            else if (fsin_ExtraParam > 0.001 && fsin_ExtraParam < 1.0)
+            {
+                // Universal Annular Donut Cutout mode across all shapes (Hold Note bodies)
+                float innerCutout = clamp(fsin_ExtraParam, 0.0, 0.98);
+                float s_in = evalShapeSDF(p, fsin_ShapeType, safeRadius * innerCutout);
+                dist = max(s_out, -s_in);
+            }
+            else
+            {
+                // Solid shape fill
+                dist = s_out;
+            }
+        }
+    }
+    else if (fsin_ShapeType >= 12 && fsin_ShapeType <= 14)
+    {
+        float sdf;
+        if (fsin_ShapeType == 12)
+            sdf = sdArcRound(fsin_TexCoords, fsin_Stroke, fsin_ExtraParam);
+        else if (fsin_ShapeType == 13)
+            sdf = sdTriangleEdges(vec3(fsin_TexCoords, fsin_ExtraParam), fsin_Stroke);
+        else
+            sdf = sdCapsuleLocal(fsin_TexCoords, fsin_ExtraParam, fsin_Stroke);
+
+        // An arc's distance is in units of its radius, so its change per pixel can lie far below the 0.001 floor the quad
+        // shapes use (0.001 at a radius of 1000 pixels); the floor here only keeps the division finite.
+        float edgeWidth = max(length(vec2(dFdx(sdf), dFdy(sdf))), 1e-6);
+        alpha = clamp(0.5 - sdf / edgeWidth, 0.0, 1.0);
+        isShape = false;
+    }
+    else
+    {
+        isShape = false;
+    }
+
+    if (isShape)
+    {
+        float delta = length(vec2(dFdx(dist), dFdy(dist)));
+        delta = max(delta, 0.001);
+        alpha = clamp(0.5 - dist / delta, 0.0, 1.0);
+    }
+
+    if (alpha <= 0.001)
+        discard;
+
+    fsout_Color = vec4(baseColor.rgb, baseColor.a * alpha);
+}
+";
+    }
+}

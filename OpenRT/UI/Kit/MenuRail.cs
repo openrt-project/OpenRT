@@ -1,0 +1,279 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using OpenRT.Configuration;
+using OpenRT.Framework.Graphics;
+using OpenRT.Graphics;
+using OpenRT.Graphics.Fonts;
+using OpenRT.UI.Screens;
+
+namespace OpenRT.UI.Kit
+{
+    /// <summary>Where an entry of the menu rail leads.</summary>
+    public enum RailDestination
+    {
+        Play,
+        Profile,
+        Import,
+        Rulesets,
+        Skins,
+        Settings
+    }
+
+    /// <summary>The screens the menu rail opens, as the game provides them.</summary>
+    public interface IMenuRailTargets
+    {
+        /// <summary>Puts away whatever lies over song select.</summary>
+        void ShowSongSelect();
+
+        void ShowProfile();
+
+        /// <summary>
+        /// Opens the settings panel for the rail entry <paramref name="opener"/>, on the section named
+        /// <paramref name="section"/>, or on the section it had open when null.
+        /// </summary>
+        void ShowSettingsPanel(RailDestination opener, string? section);
+
+        void ShowRulesets();
+    }
+
+    /// <summary>An arc of a rail icon, on the icon's 24 by 24 grid; angles as <see cref="UiPainter.Arc"/> takes them.</summary>
+    public readonly record struct MenuRailArc(float X, float Y, float Radius, float Start = 0f, float Sweep = 360f);
+
+    /// <summary>A rail icon as strokes on a 24 by 24 grid: connected lines, arcs and filled dots.</summary>
+    public sealed record MenuRailGlyph(Vector2[][] Lines, MenuRailArc[] Arcs, Vector2[] Dots);
+
+    /// <summary>One entry of the menu rail: its name, its icon and the screen it opens.</summary>
+    /// <param name="AtBottom">Whether the entry sits at the foot of the rail instead of under the logo.</param>
+    public sealed record MenuRailEntry(RailDestination Destination, string Label, MenuRailGlyph Glyph, Action<IMenuRailTargets> Open, bool AtBottom = false);
+
+    /// <summary>
+    /// The menu rail at the left of song select: the logo and one button per screen. Its layout depends on nothing but the
+    /// setting and the canvas height, so hit testing, the keyboard and the tooltip need no drawn frame.
+    /// </summary>
+    public static class MenuRail
+    {
+        public const float Width = 84f;
+
+        private const float LogoHeight = 64f;
+        private const float LogoSize = 44f;
+        private const float Gap = 8f;
+        private const float BelowLogo = 10f + Gap;
+        private const float BottomPad = 18f;
+        private const float LabelledWidth = 68f, LabelledHeight = 62f;
+        private const float BareSize = 52f;
+        private const float IconSize = 25f;
+        private const float LabelSize = 14f;
+        private const float TooltipHeight = 28f;
+        private const float TooltipPad = 11f;
+
+        /// <summary>The entries from the top down, which is also the order the keyboard walks them in.</summary>
+        public static IReadOnlyList<MenuRailEntry> Entries { get; } = new[]
+        {
+            new MenuRailEntry(RailDestination.Play, "Play", MenuRailGlyphs.Play, t => t.ShowSongSelect()),
+            new MenuRailEntry(RailDestination.Profile, "Profile", MenuRailGlyphs.Profile, t => t.ShowProfile()),
+            new MenuRailEntry(RailDestination.Import, "Import", MenuRailGlyphs.Import, t => t.ShowSettingsPanel(RailDestination.Import, SettingsCatalog.ImportSectionName)),
+            new MenuRailEntry(RailDestination.Rulesets, "Rulesets", MenuRailGlyphs.Rulesets, t => t.ShowRulesets()),
+            new MenuRailEntry(RailDestination.Skins, "Skins", MenuRailGlyphs.Skins, t => t.ShowSettingsPanel(RailDestination.Skins, SettingsCatalog.SkinSectionName)),
+            new MenuRailEntry(RailDestination.Settings, "Settings", MenuRailGlyphs.Settings, t => t.ShowSettingsPanel(RailDestination.Settings, null), AtBottom: true)
+        };
+
+        /// <summary>The position of <paramref name="destination"/> in <see cref="Entries"/>, or -1.</summary>
+        public static int IndexOf(RailDestination destination)
+        {
+            for (int i = 0; i < Entries.Count; i++)
+            {
+                if (Entries[i].Destination == destination) return i;
+            }
+            return -1;
+        }
+
+        /// <summary>
+        /// The entry to highlight: the one whose screen is up. The settings panel counts as Import or Skins only while it was
+        /// opened by that entry and still shows its section.
+        /// </summary>
+        public static RailDestination ActiveFor(bool profileOpen, bool settingsPanelOpen, RailDestination panelOpener, string? openSection)
+        {
+            if (profileOpen) return RailDestination.Profile;
+            if (!settingsPanelOpen) return RailDestination.Play;
+            if (panelOpener == RailDestination.Import && openSection == SettingsCatalog.ImportSectionName) return RailDestination.Import;
+            if (panelOpener == RailDestination.Skins && openSection == SettingsCatalog.SkinSectionName) return RailDestination.Skins;
+            return RailDestination.Settings;
+        }
+
+        /// <summary>The button of the entry at <paramref name="index"/> on a canvas <paramref name="height"/> tall.</summary>
+        public static RectangleF EntryRect(int index, MenuRailStyle style, float height)
+        {
+            bool bare = style == MenuRailStyle.IconsOnly;
+            float w = bare ? BareSize : LabelledWidth;
+            float h = bare ? BareSize : LabelledHeight;
+            bool bottom = Entries[index].AtBottom;
+            // Entries are counted from the end of the rail they are attached to.
+            int before = 0;
+            for (int i = bottom ? index + 1 : 0; i < (bottom ? Entries.Count : index); i++)
+            {
+                if (Entries[i].AtBottom == bottom) before++;
+            }
+            float y = bottom ? height - BottomPad - h - before * (h + Gap) : LogoHeight + BelowLogo + before * (h + Gap);
+            return new RectangleF((Width - w) / 2f, y, w, h);
+        }
+
+        /// <summary>The entry at <paramref name="point"/> on the canvas, or -1.</summary>
+        public static int IndexAt(Vector2 point, MenuRailStyle style, float height)
+        {
+            for (int i = 0; i < Entries.Count; i++)
+            {
+                if (EntryRect(i, style, height).Contains(point)) return i;
+            }
+            return -1;
+        }
+
+        /// <summary>Draws the rail with the entry of <paramref name="active"/> highlighted.</summary>
+        public static void Draw(UiPainter p, float height, MenuRailStyle style, RailDestination active)
+        {
+            var c = p.Skin.Colours;
+            p.Fill(new RectangleF(0f, 0f, Width, height), c.Surface);
+            p.Fill(new RectangleF(Width - 1f, 0f, 1f, height), c.Edge);
+            p.Logo(Width / 2f, LogoHeight / 2f, LogoSize);
+            p.Fill(new RectangleF(0f, LogoHeight - 1f, Width, 1f), c.Edge);
+
+            for (int i = 0; i < Entries.Count; i++)
+            {
+                var entry = Entries[i];
+                var r = EntryRect(i, style, height);
+                bool on = entry.Destination == active;
+                if (on) p.Panel(r, highlighted: true);
+                var colour = on ? p.PanelText(true) : c.Muted;
+                float cx = r.X + r.Width / 2f;
+                if (style == MenuRailStyle.IconsOnly)
+                {
+                    DrawGlyph(p, entry.Glyph, cx, r.Y + r.Height / 2f, colour);
+                    continue;
+                }
+                DrawGlyph(p, entry.Glyph, cx, r.Y + 22f, colour);
+                p.TextMiddle(entry.Label, cx, r.Y + 47f, LabelSize, colour, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+            }
+        }
+
+        /// <summary>The name of the entry at <paramref name="index"/> beside its button, for the rail without labels.</summary>
+        public static void DrawTooltip(UiPainter p, int index, float height)
+        {
+            if (index < 0 || index >= Entries.Count) return;
+            var c = p.Skin.Colours;
+            var button = EntryRect(index, MenuRailStyle.IconsOnly, height);
+            string label = Entries[index].Label;
+            float width = p.Measure(label, LabelSize, FontFace.Text, FontWeight.SemiBold) + TooltipPad * 2f;
+            var tip = new RectangleF(button.Right + 10f, button.Y + (button.Height - TooltipHeight) / 2f, width, TooltipHeight);
+            p.Shadow(tip, 8f, 8f, 0.18f, 3f);
+            p.Fill(tip, c.Text, 8f);
+            p.TextMiddle(label, tip.X + TooltipPad, tip.Y + tip.Height / 2f, LabelSize, c.Surface, FontFace.Text, FontWeight.SemiBold);
+        }
+
+        private static void DrawGlyph(UiPainter p, MenuRailGlyph glyph, float cx, float cy, Colour4 colour)
+        {
+            const float scale = IconSize / 24f;
+            const float thickness = 2f * scale;
+            var origin = new Vector2(cx - 12f * scale, cy - 12f * scale);
+            foreach (var line in glyph.Lines)
+            {
+                for (int i = 1; i < line.Length; i++)
+                    p.Capsule(origin + line[i - 1] * scale, origin + line[i] * scale, thickness, colour);
+            }
+            foreach (var arc in glyph.Arcs)
+                p.Arc(origin.X + arc.X * scale, origin.Y + arc.Y * scale, arc.Radius * scale, thickness, arc.Start, arc.Sweep, colour);
+            foreach (var dot in glyph.Dots)
+                p.Circle(origin.X + dot.X * scale, origin.Y + dot.Y * scale, 1.2f * scale, colour);
+        }
+    }
+
+    /// <summary>The icons of the menu rail, built once so that drawing them allocates nothing.</summary>
+    internal static class MenuRailGlyphs
+    {
+        private static readonly MenuRailArc[] NoArcs = Array.Empty<MenuRailArc>();
+        private static readonly Vector2[] NoDots = Array.Empty<Vector2>();
+
+        // Two lane bars and two receptor strokes.
+        public static readonly MenuRailGlyph Play = new(new[]
+        {
+            Points(3, 5, 7, 5, 7, 19, 3, 19, 3, 5),
+            Points(10, 5, 14, 5, 14, 19, 10, 19, 10, 5),
+            Points(18, 5, 18, 19),
+            Points(21, 9, 21, 15)
+        }, NoArcs, NoDots);
+
+        // A head over shoulders.
+        public static readonly MenuRailGlyph Profile = new(Array.Empty<Vector2[]>(), new[]
+        {
+            new MenuRailArc(12f, 8f, 4f),
+            new MenuRailArc(12f, 20f, 7.5f, 270f, 180f)
+        }, NoDots);
+
+        // A folder with a plus.
+        public static readonly MenuRailGlyph Import = new(new[]
+        {
+            Points(4, 7, 4.6f, 5.6f, 6, 5, 10, 5, 12, 8, 18, 8, 19.4f, 8.6f, 20, 10, 20, 17, 19.4f, 18.4f, 18, 19, 6, 19, 4.6f, 18.4f, 4, 17, 4, 7),
+            Points(12, 11, 12, 16),
+            Points(9.5f, 13.5f, 14.5f, 13.5f)
+        }, NoArcs, NoDots);
+
+        // Three sliders.
+        public static readonly MenuRailGlyph Rulesets = new(new[]
+        {
+            Points(4, 7, 14, 7), Points(18, 7, 20, 7),
+            Points(4, 12, 7, 12), Points(11, 12, 20, 12),
+            Points(4, 17, 12, 17), Points(16, 17, 20, 17)
+        }, new[] { new MenuRailArc(16f, 7f, 2f), new MenuRailArc(9f, 12f, 2f), new MenuRailArc(14f, 17f, 2f) }, NoDots);
+
+        // A painter's palette.
+        public static readonly MenuRailGlyph Skins = new(new[] { Palette() }, NoArcs,
+            new[] { new Vector2(8f, 10f), new Vector2(12f, 7.5f), new Vector2(16f, 10f) });
+
+        // A wheel with eight rays.
+        public static readonly MenuRailGlyph Settings = new(new[]
+        {
+            Points(12, 2.5f, 12, 5.5f), Points(12, 18.5f, 12, 21.5f),
+            Points(2.5f, 12, 5.5f, 12), Points(18.5f, 12, 21.5f, 12),
+            Points(5.3f, 5.3f, 7.4f, 7.4f), Points(16.6f, 16.6f, 18.7f, 18.7f),
+            Points(18.7f, 5.3f, 16.6f, 7.4f), Points(7.4f, 16.6f, 5.3f, 18.7f)
+        }, new[] { new MenuRailArc(12f, 12f, 3.2f) }, NoDots);
+
+        private static Vector2[] Points(params float[] coordinates)
+        {
+            var points = new Vector2[coordinates.Length / 2];
+            for (int i = 0; i < points.Length; i++)
+                points[i] = new Vector2(coordinates[i * 2], coordinates[i * 2 + 1]);
+            return points;
+        }
+
+        private static Vector2[] Palette()
+        {
+            var points = new List<Vector2>();
+            // The left half of the board, from the top round to the bottom.
+            for (int step = 0; step <= 12; step++)
+            {
+                float angle = step * MathF.PI / 12f;
+                points.Add(new Vector2(12f - 9f * MathF.Sin(angle), 12f - 9f * MathF.Cos(angle)));
+            }
+            Curve(points, new Vector2(13.5f, 21f), new Vector2(14f, 20f), new Vector2(13.6f, 18.9f));
+            Curve(points, new Vector2(13.1f, 17.5f), new Vector2(14f, 16f), new Vector2(15.6f, 16f));
+            points.Add(new Vector2(18f, 16f));
+            for (int step = 1; step <= 6; step++)
+            {
+                float angle = step * MathF.PI / 12f;
+                points.Add(new Vector2(18f + 3f * MathF.Sin(angle), 13f + 3f * MathF.Cos(angle)));
+            }
+            Curve(points, new Vector2(21f, 7.5f), new Vector2(17f, 3f), new Vector2(12f, 3f));
+            return points.ToArray();
+        }
+
+        private static void Curve(List<Vector2> points, Vector2 first, Vector2 second, Vector2 end)
+        {
+            var start = points[^1];
+            for (int step = 1; step <= 8; step++)
+            {
+                float t = step / 8f, u = 1f - t;
+                points.Add(start * (u * u * u) + first * (3f * u * u * t) + second * (3f * u * t * t) + end * (t * t * t));
+            }
+        }
+    }
+}

@@ -1,0 +1,263 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using OpenRT.Beatmaps;
+using OpenRT.Beatmaps.Filtering;
+using OpenRT.UI.Preview;
+using OpenRT.UI.Screens;
+
+namespace OpenRT.Tests
+{
+    [TestFixture]
+    public class SongSelectKeymodeTabsTests
+    {
+        private static BeatmapSet MakeSet(string title, string? archivePath, params (string Name, KeymodeKey Keymode, string Hash)[] diffs)
+        {
+            var set = new BeatmapSet
+            {
+                ArchivePath = archivePath,
+                Meta = new BeatmapMeta { SongName = title, ArtistName = "Artist", Mapper = "Mapper", Bpm = 160 }
+            };
+            foreach (var (name, km, hash) in diffs)
+            {
+                var diff = new BeatmapDifficulty
+                {
+                    Name = name,
+                    Mode = km.Mode,
+                    KeyCount = km.KeyCount,
+                    ScratchMask = km.ScratchMask,
+                    ChartHash = hash,
+                    StarRating = 4.0,
+                    ParentSet = set
+                };
+                set.Difficulties.Add(diff);
+            }
+            return set;
+        }
+
+        [Test]
+        public void CoreModeTabsStayAlwaysVisibleWithRhythmTyperLabelEvenWhenOtherModesAreEmpty()
+        {
+            var tabs = new SongSelectKeymodeTabs();
+            var library = new[]
+            {
+                MakeSet("Alpha", "a.ortm", ("Normal", KeymodeKey.Typing, "h1"), ("Hard", KeymodeKey.Typing, "h2"))
+            };
+
+            tabs.Rebuild(library);
+
+            Assert.That(tabs.VisibleLabels, Is.EqualTo(new[] { "RhythmTyper", "4K", "7K", "7K+1" }));
+            Assert.That(tabs.Tabs[0].Label, Is.EqualTo("RhythmTyper"));
+            Assert.That(tabs.Tabs[0].ChartCount, Is.EqualTo(2));
+            Assert.That(tabs.Tabs[1].ChartCount, Is.EqualTo(0));
+            Assert.That(tabs.HasMultipleTabs, Is.True);
+            Assert.That(tabs.ActiveKeymode, Is.EqualTo(KeymodeKey.Typing));
+            Assert.That(tabs.Cycle(1), Is.True);
+            Assert.That(tabs.ActiveKeymode, Is.EqualTo(KeymodeKey.Vsrg(4)));
+            Assert.That(tabs.ActiveChartCount, Is.EqualTo(0));
+
+            // User-selected empty mode tab stays pinned across library reloads.
+            tabs.Rebuild(library);
+            Assert.That(tabs.ActiveKeymode, Is.EqualTo(KeymodeKey.Vsrg(4)));
+        }
+
+        [Test]
+        public void MixedLibraryBuildsDeterministicKeymodeTabOrderAndCyclesWithWrap()
+        {
+            var tabs = new SongSelectKeymodeTabs();
+            var km4 = KeymodeKey.Vsrg(4);
+            var km7 = KeymodeKey.Vsrg(7);
+            var km7p1 = KeymodeKey.Vsrg(8, 1UL);
+            var km8 = KeymodeKey.Vsrg(8);
+            var library = new[]
+            {
+                MakeSet("Mix1", "m1.ortm", ("7K+1 Hyper", km7p1, "h1"), ("4K Normal", km4, "h2")),
+                MakeSet("Mix2", "m2.ortm", ("8K Max", km8, "h3"), ("Typing Hard", KeymodeKey.Typing, "h4"), ("7K Another", km7, "h5"), ("4K Insane", km4, "h6"))
+            };
+
+            tabs.Rebuild(library);
+
+            Assert.That(tabs.HasMultipleTabs, Is.True);
+            Assert.That(tabs.VisibleLabels, Is.EqualTo(new[] { "RhythmTyper", "4K", "7K", "7K+1", "8K" }));
+            Assert.That(tabs.Tabs[1].ChartCount, Is.EqualTo(2));
+            Assert.That(tabs.ActiveIndex, Is.EqualTo(0));
+            Assert.That(tabs.ActiveMode, Is.EqualTo(GameMode.Typing));
+
+            Assert.That(tabs.Cycle(1), Is.True);
+            Assert.That(tabs.ActiveKeymode, Is.EqualTo(km4));
+            Assert.That(tabs.ActiveMode, Is.EqualTo(GameMode.Vsrg));
+
+            Assert.That(tabs.Cycle(-1), Is.True);
+            Assert.That(tabs.ActiveKeymode, Is.EqualTo(KeymodeKey.Typing));
+
+            Assert.That(tabs.Cycle(-1), Is.True);
+            Assert.That(tabs.ActiveKeymode, Is.EqualTo(km8));
+
+            Assert.That(tabs.Cycle(1), Is.True);
+            Assert.That(tabs.ActiveKeymode, Is.EqualTo(KeymodeKey.Typing));
+        }
+
+        [Test]
+        public void PerTabSelectionMemoryRestoresAcrossSwitchesAndLibraryReloads()
+        {
+            var tabs = new SongSelectKeymodeTabs();
+            var km4 = KeymodeKey.Vsrg(4);
+            var setA = MakeSet("Song A", "a.ortm", ("T1", KeymodeKey.Typing, "hash-t1"), ("4K1", km4, "hash-4k1"));
+            var setB = MakeSet("Song B", "b.ortm", ("T2", KeymodeKey.Typing, "hash-t2"), ("4K2", km4, "hash-4k2"));
+            tabs.Rebuild(new[] { setA, setB });
+
+            tabs.RememberSelection(setB, setB.Difficulties[0]); // T2
+            tabs.RememberSelection(setB, setB.Difficulties[1]); // 4K2
+
+            var typingItems = new[] { new ChartListItem(setA, setA.Difficulties[0]), new ChartListItem(setB, setB.Difficulties[0]) };
+            var vsrgItems = new[] { new ChartListItem(setA, setA.Difficulties[1]), new ChartListItem(setB, setB.Difficulties[1]) };
+
+            Assert.That(tabs.ResolveSelection(KeymodeKey.Typing, typingItems)?.Difficulty, Is.SameAs(setB.Difficulties[0]));
+            Assert.That(tabs.ResolveSelection(km4, vsrgItems)?.Difficulty, Is.SameAs(setB.Difficulties[1]));
+
+            // Reload creates new BeatmapSet/BeatmapDifficulty instances; hash match restores the remembered chart.
+            var reloadedA = MakeSet("Song A", "a.ortm", ("T1", KeymodeKey.Typing, "hash-t1"), ("4K1", km4, "hash-4k1"));
+            var reloadedB = MakeSet("Song B", "b.ortm", ("T2", KeymodeKey.Typing, "hash-t2"), ("4K2", km4, "hash-4k2"));
+            var reloadedVsrgItems = new[] { new ChartListItem(reloadedA, reloadedA.Difficulties[1]), new ChartListItem(reloadedB, reloadedB.Difficulties[1]) };
+
+            Assert.That(tabs.ResolveSelection(km4, reloadedVsrgItems)?.Difficulty, Is.SameAs(reloadedB.Difficulties[1]));
+        }
+
+        [Test]
+        public void RebuildPreservesActiveKeymodeHonorsPreferredAndPreSortsViaChartSearch()
+        {
+            var tabs = new SongSelectKeymodeTabs();
+            var km4 = KeymodeKey.Vsrg(4);
+            var km7 = KeymodeKey.Vsrg(7);
+            var sets = new[]
+            {
+                MakeSet("Zeta", "z.ortm", ("4K Easy", km4, "h1"), ("Typing Easy", KeymodeKey.Typing, "h2")),
+                MakeSet("Alpha", "a.ortm", ("7K Hard", km7, "h3"), ("4K Hard", km4, "h4"))
+            };
+
+            tabs.Rebuild(sets);
+            Assert.That(tabs.SelectKeymode(km4), Is.True);
+
+            // Rebuild without preferred keeps 4K active.
+            tabs.Rebuild(sets);
+            Assert.That(tabs.ActiveKeymode, Is.EqualTo(km4));
+
+            // Pre-sort keymode filtering via ChartSearch.Run returns only 4K diffs sorted by title.
+            var filtered = ChartSearch.Run("", SortMode.Title, sets, SearchContext.Empty, tabs.ActiveKeymode);
+            Assert.That(filtered.Select(f => f.Set.Meta.SongName).ToArray(), Is.EqualTo(new[] { "Alpha", "Zeta" }));
+            Assert.That(filtered.SelectMany(f => f.Difficulties).All(d => d.Keymode == km4), Is.True);
+
+            // Rebuild with preferredKeymode switches to dropped chart's keymode.
+            tabs.Rebuild(sets, preferredKeymode: km7);
+            Assert.That(tabs.ActiveKeymode, Is.EqualTo(km7));
+        }
+
+        [Test]
+        public void ModeAwareEmptyLibraryHintsArePlayerFacingAndFreeOfInternalCodes()
+        {
+            string rtHint = SongSelectKeymodeTabs.EmptyLibraryMessage(KeymodeKey.Typing);
+            string vsrg4Hint = SongSelectKeymodeTabs.EmptyLibraryMessage(KeymodeKey.Vsrg(4));
+            string vsrg7p1Hint = SongSelectKeymodeTabs.EmptyLibraryMessage(KeymodeKey.Vsrg(8, 1UL));
+
+            Assert.That(rtHint, Does.Contain("RhythmTyper"));
+            Assert.That(rtHint, Does.Not.Contain("ERR_"));
+            Assert.That(vsrg4Hint, Does.Contain("No 4K charts yet"));
+            Assert.That(vsrg4Hint, Does.Contain("Only 4K charts appear in this mode"));
+            Assert.That(vsrg4Hint, Does.Contain("song folder"));
+            Assert.That(vsrg7p1Hint, Does.Contain("7K+1"));
+            Assert.That(SongSelectKeymodeTabs.EmptyLibraryHeading(KeymodeKey.Typing), Is.EqualTo("No RhythmTyper charts yet"));
+            Assert.That(SongSelectKeymodeTabs.EmptyLibraryHeading(KeymodeKey.Vsrg(4)), Is.EqualTo("No 4K charts yet"));
+            Assert.That(SongSelectKeymodeTabs.EmptyLibraryActions(KeymodeKey.Vsrg(4))[0], Is.EqualTo(SongSelectKeymodeTabs.AddSongFolderAction));
+            Assert.That(SongSelectKeymodeTabs.EmptyLibraryActions(KeymodeKey.Typing)[0], Is.EqualTo(SongSelectKeymodeTabs.OpenFolderAction));
+        }
+
+        [Test]
+        public void StrictModeAndKeycountIsolationPreventsLeakageInListRowsAndHeroSetCharts()
+        {
+            var km4 = KeymodeKey.Vsrg(4);
+            var km7 = KeymodeKey.Vsrg(7);
+            var km7p1 = KeymodeKey.Vsrg(8, 1UL);
+            var mixedSet = MakeSet(
+                "Multi-Mode Pack Song",
+                "mixed.ortm",
+                ("RT Normal", KeymodeKey.Typing, "h-rt"),
+                ("4K Hyper", km4, "h-4k-1"),
+                ("7K Another", km7, "h-7k-1"),
+                ("4K Another", km4, "h-4k-2"),
+                ("7K+1 Black Another", km7p1, "h-7k1"));
+            var library = new[] { mixedSet };
+
+            foreach (var km in new[] { KeymodeKey.Typing, km4, km7, km7p1 })
+            {
+                var rows = ChartSearch.Run("", SortMode.Title, library, SearchContext.Empty, km);
+                var rowDiffs = rows.SelectMany(f => f.Difficulties).ToList();
+                Assert.That(rowDiffs, Is.Not.Empty, $"expected rows for {km.Label}");
+                Assert.That(rowDiffs.All(d => d.Keymode == km), Is.True, $"list rows leaked another mode for {km.Label}");
+
+                var heroDiffs = SongSelectScreen.FilterHeroDifficulties(mixedSet, km);
+                Assert.That(heroDiffs.Count, Is.EqualTo(rowDiffs.Count), $"hero SetCharts count mismatch for {km.Label}");
+                Assert.That(heroDiffs.All(d => d.Keymode == km), Is.True, $"hero SetCharts leaked another mode for {km.Label}");
+            }
+
+            // Searching for another keycount while on 4K must still return zero cross-keycount matches.
+            var crossSearch = ChartSearch.Run("7k", SortMode.Title, library, SearchContext.Empty, km4);
+            Assert.That(crossSearch.SelectMany(f => f.Difficulties), Is.Empty);
+
+            // Switching to an installed-but-empty keycount (6K) returns zero rows and zero hero pills.
+            var empty6k = ChartSearch.Run("", SortMode.Title, library, SearchContext.Empty, KeymodeKey.Vsrg(6));
+            Assert.That(empty6k, Is.Empty);
+            Assert.That(SongSelectScreen.FilterHeroDifficulties(mixedSet, KeymodeKey.Vsrg(6)), Is.Empty);
+        }
+
+        [Test]
+        public void UserPillPopulatesDisplayNameModeRatingSubtitleAndAvatar()
+        {
+            var rated4k = SongSelectUserPill.Build("  Nova  ", KeymodeKey.Vsrg(4), 14.82, "/tmp/ava.png", 12345L);
+            Assert.That(rated4k.DisplayName, Is.EqualTo("Nova"));
+            Assert.That(rated4k.ModeAndRatingSubtitle, Is.EqualTo("4K · 14.82 RT"));
+            Assert.That(rated4k.AvatarPath, Is.EqualTo("/tmp/ava.png"));
+            Assert.That(rated4k.AvatarWriteTicks, Is.EqualTo(12345L));
+
+            var ratedRt = SongSelectUserPill.Build("", KeymodeKey.Typing, 12.4);
+            Assert.That(ratedRt.DisplayName, Is.EqualTo("Player"));
+            Assert.That(ratedRt.ModeAndRatingSubtitle, Is.EqualTo("RhythmTyper · 12.40 RT"));
+
+            var unrated7k = SongSelectUserPill.Build("Player", KeymodeKey.Vsrg(7), null);
+            Assert.That(unrated7k.ModeAndRatingSubtitle, Is.EqualTo("7K · Unrated"));
+        }
+
+        [Test]
+        public void ScoringPopoverHelpersEnforceTabVisibilityOdReadoutAndAbbreviations()
+        {
+            Assert.That(ScoringPopoverView.SanitizeTab(ScoringPopoverTab.OsuMania, isRhythmTyperMode: true), Is.EqualTo(ScoringPopoverTab.Etterna));
+            Assert.That(ScoringPopoverView.SanitizeTab(ScoringPopoverTab.OsuMania, isRhythmTyperMode: false), Is.EqualTo(ScoringPopoverTab.OsuMania));
+            Assert.That(ScoringPopoverView.SanitizeTab(ScoringPopoverTab.Custom, isRhythmTyperMode: true), Is.EqualTo(ScoringPopoverTab.Custom));
+
+            Assert.That(ScoringPopoverView.EffectiveOd(useChartOd: true, chartOd: 8.5, overrideOd: 5), Is.EqualTo(8.5));
+            Assert.That(ScoringPopoverView.EffectiveOd(useChartOd: false, chartOd: 8.5, overrideOd: 5), Is.EqualTo(5.0));
+            Assert.That(ScoringPopoverView.OsuMania300WindowMs(8.0), Is.EqualTo(40.0));
+            Assert.That(ScoringPopoverView.OsuManiaLnReleaseWindowMs(8.0), Is.EqualTo(60.0));
+
+            Assert.That(ScoringPopoverView.DeriveAbbreviation("Tournament Strict"), Is.EqualTo("TS"));
+            Assert.That(ScoringPopoverView.DeriveAbbreviation("Arcade"), Is.EqualTo("ARC"));
+            Assert.That(ScoringPopoverView.DeriveAbbreviation(""), Is.EqualTo("CR"));
+            Assert.That(ScoringPopoverView.MaxVisibleCustomRows, Is.EqualTo(4));
+            Assert.That(SongSelectHit.IsScoringPopoverAction(SongSelectHit.ScoringManageAllAction), Is.True);
+            Assert.That(SongSelectHit.IsScoringPopoverAction(SongSelectHit.RowAction), Is.False);
+
+            // Live timing-window bar definition scales dynamically for osu!mania OD 0..10 and RhythmTyper J4..J9.
+            var od0Bar = ScoringPopoverView.ResolveBarDefinition(
+                isRhythmTyperMode: false, isTimedOd: true, isCustomActive: false, effectiveOd: 0.0, rhythmTyperJudgeLevel: 4, activeDefinition: null);
+            var od7Bar = ScoringPopoverView.ResolveBarDefinition(
+                isRhythmTyperMode: false, isTimedOd: true, isCustomActive: false, effectiveOd: 7.0, rhythmTyperJudgeLevel: 4, activeDefinition: null);
+            Assert.That(od0Bar!.Judgements[1].TimingWindow!.Value.LateMs, Is.EqualTo(64.0).Within(0.05));
+            Assert.That(od7Bar!.Judgements[1].TimingWindow!.Value.LateMs, Is.EqualTo(43.0).Within(0.05));
+
+            var rtJ9Bar = ScoringPopoverView.ResolveBarDefinition(
+                isRhythmTyperMode: true, isTimedOd: false, isCustomActive: false, effectiveOd: 8.0, rhythmTyperJudgeLevel: 9, activeDefinition: null);
+            Assert.That(rtJ9Bar!.Judgements[0].TimingWindow!.Value.LateMs, Is.EqualTo(4.5).Within(0.05));
+            Assert.That(rtJ9Bar.Judgements[4].TimingWindow!.Value.LateMs, Is.EqualTo(180.0).Within(0.05));
+        }
+    }
+}

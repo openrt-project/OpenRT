@@ -1,0 +1,69 @@
+name: Bug report
+description: Something in the game is broken, crashes or behaves wrongly.
+title: "[BUG] "
+labels: ["bug", "triage"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Say what you saw.
+      placeholder: The game froze when I opened the song list.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      description: The steps that lead to it. If it only happens sometimes, say how often.
+      placeholder: |
+        1. Start the game
+        2. Open ...
+        3. Press ...
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version and system
+      description: The game version you downloaded (or the commit you built), and your computer's system.
+      placeholder: "0.1.0-alpha.1, Windows 11"
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: What should have happened instead.
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      description: Which mode were you playing?
+      options:
+        - Typing (RhythmTyper)
+        - 4K
+        - 7K
+        - 7K+1
+        - Another key count
+        - Menus, settings or something else
+        - Not sure
+
+  - type: input
+    id: chart
+    attributes:
+      label: Chart or song
+      description: The name of the chart or song, if it happens with a particular one.
+
+  - type: textarea
+    id: log
+    attributes:
+      label: Log or picture
+      description: >-
+        Drag pictures or clips here. The log is Logs/openrt.log in the game folder;
+        after a crash and a restart, use openrt.previous.log. Remove your name and
+        folder paths before you paste lines from it.

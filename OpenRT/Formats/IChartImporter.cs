@@ -1,0 +1,324 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using OpenRT.Beatmaps;
+
+namespace OpenRT.Formats
+{
+    /// <summary>
+    /// Outcome of importing one external chart file, archive, or folder into OpenRT's canonical
+    /// <see cref="OrtmMap"/> model.
+    /// </summary>
+    public sealed record ChartImportResult(
+        OrtmMap? Map,
+        IReadOnlyDictionary<string, string> AssetPaths,
+        IReadOnlyList<OrtmDiagnostic> Warnings,
+        IReadOnlyList<OrtmDiagnostic> Errors,
+        string? FormatId = null)
+    {
+        /// <summary>
+        /// For each chart of <see cref="Map"/> in order, the identity an earlier build gave it when that differs from
+        /// <see cref="OrtmChart.ChartHash"/>, else null. Empty for formats whose identities never changed. Plays saved
+        /// under the earlier identity belong to the chart.
+        /// </summary>
+        public IReadOnlyList<string?> EarlierChartHashes { get; init; } = Array.Empty<string?>();
+
+        /// <summary>
+        /// Whether the audio of <see cref="Map"/> is only one of the sounds a key-sounded chart is assembled from, not a
+        /// recording of the song.
+        /// </summary>
+        public bool AudioIsKeySound { get; init; }
+
+        /// <summary>Whether import produced a map with at least one valid chart and no fatal errors.</summary>
+        public bool Succeeded => Map != null && Errors.Count == 0 && Map.Charts.Count > 0;
+
+        public static ChartImportResult Failure(
+            string code,
+            string message,
+            string? formatId = null,
+            IReadOnlyList<OrtmDiagnostic>? warnings = null) =>
+            new(
+                null,
+                EmptyAssetPaths,
+                warnings ?? Array.Empty<OrtmDiagnostic>(),
+                new[] { new OrtmDiagnostic(code, message) },
+                formatId);
+
+        internal static readonly IReadOnlyDictionary<string, string> EmptyAssetPaths =
+            new Dictionary<string, string>(StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Contract for external rhythm-chart importers that decode third-party chart files, archives, or folders
+    /// into OpenRT's canonical <see cref="OrtmMap"/> model and optional <c>.ortm</c> packages.
+    /// </summary>
+    public interface IChartImporter
+    {
+        /// <summary>Stable lowercase format identifier (for example <c>"mania"</c>, <c>"step"</c>, <c>"measure"</c>).</summary>
+        string FormatId { get; }
+
+        /// <summary>Lowercase file extensions (including leading dot) recognized by this importer.</summary>
+        IReadOnlyCollection<string> SupportedExtensions { get; }
+
+        /// <summary>Whether this importer can read the file or archive at <paramref name="filePath"/>.</summary>
+        bool CanImportFile(string filePath);
+
+        /// <summary>Whether <paramref name="directoryPath"/> directly contains chart files handled by this importer.</summary>
+        bool CanImportDirectory(string directoryPath);
+
+        /// <summary>Imports a single chart file or supported archive without mutating the source.</summary>
+        ChartImportResult ImportFile(string filePath);
+
+        /// <summary>Imports all matching chart files in <paramref name="directoryPath"/> into one <see cref="OrtmMap"/>.</summary>
+        ChartImportResult ImportDirectory(string directoryPath);
+
+        /// <summary>
+        /// Converts a supported chart file, archive, or folder at <paramref name="sourcePath"/> into an
+        /// <c>.ortm</c> package at <paramref name="outputOrtmPath"/> via <see cref="OrtmPackage.Write"/>.
+        /// </summary>
+        ChartImportResult ConvertToOrtm(string sourcePath, string outputOrtmPath);
+    }
+
+    /// <summary>
+    /// Dispatches external chart files, archives, and folders across registered <see cref="IChartImporter"/>
+    /// implementations in deterministic priority order.
+    /// </summary>
+    public sealed class ChartImporterRegistry
+    {
+        private readonly IChartImporter[] importers;
+
+        /// <summary>Default registry containing the built-in <c>.osu</c>/<c>.osz</c>, <c>.sm</c>/<c>.ssc</c>, and <c>.bms</c>/<c>.bme</c>/<c>.bml</c>/<c>.pms</c> importers.</summary>
+        public static ChartImporterRegistry Default { get; } = new(new IChartImporter[]
+        {
+            new Importers.ManiaChartImporter(),
+            new Importers.StepChartImporter(),
+            new Importers.MeasureChartImporter()
+        });
+
+        public ChartImporterRegistry(IEnumerable<IChartImporter> importers)
+        {
+            ArgumentNullException.ThrowIfNull(importers);
+            this.importers = importers.Where(i => i != null).ToArray();
+        }
+
+        public IReadOnlyList<IChartImporter> Importers => importers;
+
+        public IChartImporter? FindForFile(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath)) return null;
+            for (int i = 0; i < importers.Length; i++)
+            {
+                if (importers[i].CanImportFile(filePath))
+                    return importers[i];
+            }
+            return null;
+        }
+
+        public IChartImporter? FindForDirectory(string directoryPath)
+        {
+            if (string.IsNullOrWhiteSpace(directoryPath) || !Directory.Exists(directoryPath))
+                return null;
+            for (int i = 0; i < importers.Length; i++)
+            {
+                if (importers[i].CanImportDirectory(directoryPath))
+                    return importers[i];
+            }
+            return null;
+        }
+
+        public bool IsSupportedFile(string filePath) => FindForFile(filePath) != null;
+
+        public ChartImportResult ImportFile(string filePath)
+        {
+            var importer = FindForFile(filePath);
+            if (importer == null)
+                return ChartImportResult.Failure("ERR_IMPORT_FORMAT_UNSUPPORTED", $"No chart importer supports '{Path.GetFileName(filePath)}'.");
+            return importer.ImportFile(filePath);
+        }
+
+        public ChartImportResult ImportDirectory(string directoryPath)
+        {
+            var importer = FindForDirectory(directoryPath);
+            if (importer == null)
+                return ChartImportResult.Failure("ERR_IMPORT_FORMAT_UNSUPPORTED", $"No supported chart files found in '{directoryPath}'.");
+            return importer.ImportDirectory(directoryPath);
+        }
+
+        public ChartImportResult ConvertToOrtm(string sourcePath, string outputOrtmPath)
+        {
+            if (string.IsNullOrWhiteSpace(sourcePath))
+                return ChartImportResult.Failure("ERR_IMPORT_SOURCE_MISSING", "Import source path cannot be empty.");
+
+            IChartImporter? importer = Directory.Exists(sourcePath)
+                ? FindForDirectory(sourcePath)
+                : FindForFile(sourcePath);
+
+            if (importer == null)
+                return ChartImportResult.Failure("ERR_IMPORT_FORMAT_UNSUPPORTED", $"No chart importer supports '{sourcePath}'.");
+
+            return importer.ConvertToOrtm(sourcePath, outputOrtmPath);
+        }
+    }
+
+    internal static class ChartImportUtilities
+    {
+        internal static readonly string[] AudioExtensions = { ".ogg", ".mp3", ".wav", ".flac" };
+        internal static readonly string[] ImageExtensions = { ".jpg", ".jpeg", ".png", ".webp", ".bmp" };
+
+        internal static string? SanitizeRelativeEntryName(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            string cleaned = raw.Trim().Trim('"').Replace('\\', '/');
+            while (cleaned.StartsWith("./", StringComparison.Ordinal))
+                cleaned = cleaned[2..];
+            if (cleaned.Length == 0 || cleaned.IndexOf('\0') >= 0) return null;
+            if (cleaned[0] == '/' || cleaned.EndsWith('/')) return null;
+            if (cleaned.Length >= 2 && char.IsLetter(cleaned[0]) && cleaned[1] == ':') return null;
+
+            string[] segments = cleaned.Split('/');
+            for (int i = 0; i < segments.Length; i++)
+            {
+                string seg = segments[i];
+                if (seg.Length == 0 || seg == "." || seg == "..")
+                    return null;
+            }
+            if (System.Text.Encoding.UTF8.GetByteCount(cleaned) > PackageArchive.MaxEntryNameBytes)
+                return null;
+            return cleaned;
+        }
+
+        internal static string? ResolveSafeDiskPath(string baseDirectory, string? relativeName)
+        {
+            string? safe = SanitizeRelativeEntryName(relativeName);
+            if (safe == null) return null;
+
+            string root = Path.GetFullPath(baseDirectory);
+            string rootWithSep = root.EndsWith(Path.DirectorySeparatorChar)
+                ? root
+                : root + Path.DirectorySeparatorChar;
+            string full = Path.GetFullPath(Path.Combine(root, safe.Replace('/', Path.DirectorySeparatorChar)));
+            if (!full.StartsWith(rootWithSep, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                return null;
+            if (File.Exists(full))
+                return full;
+
+            // Case-insensitive fallback inside the same directory for cross-platform chart folders.
+            string? parent = Path.GetDirectoryName(full);
+            string fileName = Path.GetFileName(full);
+            if (parent != null && Directory.Exists(parent) && parent.StartsWith(root, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            {
+                foreach (string candidate in Directory.EnumerateFiles(parent))
+                {
+                    if (string.Equals(Path.GetFileName(candidate), fileName, StringComparison.OrdinalIgnoreCase))
+                        return Path.GetFullPath(candidate);
+                }
+            }
+            return null;
+        }
+
+        internal static string? FindFirstFileWithExtensions(string directoryPath, string[] extensions)
+        {
+            if (!Directory.Exists(directoryPath)) return null;
+            var matches = Directory.EnumerateFiles(directoryPath)
+                .Where(f => extensions.Any(ext => f.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
+                .OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase)
+                .ThenBy(f => Path.GetFileName(f), StringComparer.Ordinal)
+                .ToList();
+            return matches.Count > 0 ? Path.GetFullPath(matches[0]) : null;
+        }
+
+        internal static bool TimingPointsEqual(IReadOnlyList<OrtmTimingPoint> a, IReadOnlyList<OrtmTimingPoint> b)
+        {
+            if (a.Count != b.Count) return false;
+            for (int i = 0; i < a.Count; i++)
+            {
+                if (a[i].TimeTicks != b[i].TimeTicks) return false;
+                if (DeterministicCbor.NormalizeFloat(a[i].Bpm) != DeterministicCbor.NormalizeFloat(b[i].Bpm)) return false;
+                if (a[i].MeterNumerator != b[i].MeterNumerator) return false;
+                if (a[i].MeterDenominator != b[i].MeterDenominator) return false;
+            }
+            return true;
+        }
+
+        internal static void FinalizeMapIdentities(OrtmMap map, IReadOnlyList<List<OrtmTimingPoint>> perChartTimings)
+        {
+            if (map.TimingPoints.Count == 0)
+            {
+                if (perChartTimings.Count > 0 && perChartTimings[0].Count > 0)
+                    map.TimingPoints = new List<OrtmTimingPoint>(perChartTimings[0]);
+                else
+                    map.TimingPoints.Add(new OrtmTimingPoint { TimeTicks = 0L, Bpm = 120.0 });
+            }
+
+            for (int i = 0; i < map.Charts.Count; i++)
+            {
+                var chart = map.Charts[i];
+                if (i < perChartTimings.Count && perChartTimings[i].Count > 0)
+                {
+                    chart.Play.TimingPoints = TimingPointsEqual(map.TimingPoints, perChartTimings[i])
+                        ? null
+                        : new List<OrtmTimingPoint>(perChartTimings[i]);
+                }
+                chart.ChartHash = ChartIdentity.ComputeFromModel(map.TimingPoints, chart.Play);
+            }
+        }
+
+        internal static ChartImportResult WriteDiskImportToOrtm(
+            ChartImportResult imported,
+            string outputOrtmPath,
+            string formatId)
+        {
+            if (!imported.Succeeded || imported.Map == null)
+                return imported;
+
+            var warnings = new List<OrtmDiagnostic>(imported.Warnings);
+            var map = imported.Map;
+            try
+            {
+                using var assets = PackageArchive.Create();
+                if (!imported.AssetPaths.TryGetValue(map.Audio, out string? audioDiskPath) || !File.Exists(audioDiskPath))
+                {
+                    return new ChartImportResult(
+                        null,
+                        ChartImportResult.EmptyAssetPaths,
+                        warnings,
+                        new[] { new OrtmDiagnostic("ERR_IMPORT_AUDIO_MISSING", $"Referenced audio file '{map.Audio}' was not found on disk.") },
+                        formatId);
+                }
+
+                AddDiskAsset(assets, map.Audio, audioDiskPath);
+
+                foreach (string bg in map.Backgrounds)
+                {
+                    if (imported.AssetPaths.TryGetValue(bg, out string? bgPath) && File.Exists(bgPath))
+                        AddDiskAsset(assets, bg, bgPath);
+                }
+
+                foreach (var chart in map.Charts)
+                {
+                    if (!string.IsNullOrEmpty(chart.Background)
+                        && !assets.Contains(chart.Background)
+                        && imported.AssetPaths.TryGetValue(chart.Background, out string? chartBgPath)
+                        && File.Exists(chartBgPath))
+                    {
+                        AddDiskAsset(assets, chart.Background, chartBgPath);
+                    }
+                }
+
+                OrtmPackage.Write(outputOrtmPath, map, assets);
+                return new ChartImportResult(map, imported.AssetPaths, warnings, Array.Empty<OrtmDiagnostic>(), formatId);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+            {
+                return ChartImportResult.Failure("ERR_IMPORT_WRITE_FAILED", $"Failed to write .ortm package: {ex.Message}", formatId, warnings);
+            }
+        }
+
+        private static void AddDiskAsset(PackageArchive assets, string entryName, string diskPath)
+        {
+            using var fs = new FileStream(diskPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            assets.SetEntry(entryName, fs, System.IO.Compression.CompressionLevel.NoCompression);
+        }
+    }
+}

@@ -1,0 +1,61 @@
+name: Plan (spec)
+description: A goal that needs several pull requests.
+title: "[SPEC] "
+labels: ["spec", "triage"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What players or developers can do when all of it is done.
+    validations:
+      required: true
+
+  - type: textarea
+    id: how-it-works
+    attributes:
+      label: How it works
+      description: The screens, file formats and saved data it touches, and how each behaves.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      description: >-
+        At most 10, one pull request each. No time estimates. Add each step to
+        this issue as a sub-issue, so the plan shows its progress.
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: done-when
+    attributes:
+      label: Done when
+      description: What someone can check to agree that the goal is reached.
+    validations:
+      required: true
+
+  - type: textarea
+    id: not-included
+    attributes:
+      label: Not included
+      description: What this plan leaves out on purpose.
+    validations:
+      required: true
+
+  - type: textarea
+    id: decisions
+    attributes:
+      label: Decisions and rejected options
+      description: What was chosen, what was not, and why.
+
+  - type: input
+    id: links
+    attributes:
+      label: Mock or notes
+      description: A link to a mock or to notes about the decision.

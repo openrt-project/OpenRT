@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "formula": "RR = max(0, intercept + sum over skills of weight * ln(1 + skill value))",
+  "intercept": -18.97287565691992,
+  "weights": {
+    "stream": 0,
+    "jack": 3.242115057152115,
+    "chord": 0.4342778908874368,
+    "prec": 0.7730621625449858,
+    "ergo": 21.194980648287032,
+    "disp": 2.242461751711974,
+    "stam": 0.0021232977352540843,
+    "type": 12.56777940649849
+  },
+  "unrated": {
+    "maxNotesPerSecond": 90,
+    "minSameKeyGapMs": 10,
+    "maxChordNotes": 10,
+    "maxTypingCps": 25
+  },
+  "scale": {
+    "par": 0.95,
+    "anchors": {
+      "low": {
+        "quantile": 0.01,
+        "value": 1
+      },
+      "high": {
+        "quantile": 0.99,
+        "value": 35
+      }
+    }
+  },
+  "fit": {
+    "items": 966,
+    "goldenPairs": 4,
+    "goldenWeight": 200,
+    "minPlayers": 10,
+    "cvSpearman": 0.8430339656846367,
+    "fittedAt": "2026-10-18T10:58:27.922Z"
+  }
+}

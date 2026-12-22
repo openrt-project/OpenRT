@@ -1,0 +1,9236 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using OpenRT.Audio;
+using OpenRT.Beatmaps;
+using OpenRT.Beatmaps.Filtering;
+using OpenRT.Configuration;
+using OpenRT.Formats;
+using OpenRT.Framework.Bindables;
+using OpenRT.Framework.Graphics;
+using OpenRT.Gameplay;
+using OpenRT.Gameplay.Autoplay;
+using OpenRT.Gameplay.Drawables;
+using OpenRT.Gameplay.Mods;
+using OpenRT.Gameplay.Recording;
+using OpenRT.Gameplay.Replay;
+using OpenRT.Gameplay.Scoring;
+using OpenRT.Gameplay.Typing;
+using OpenRT.Graphics;
+using OpenRT.Graphics.Textures;
+using OpenRT.Input;
+using OpenRT.Rating;
+using OpenRT.Rating.Official;
+using OpenRT.Skinning;
+using OpenRT.Snapshots;
+using OpenRT.Storage;
+using OpenRT.Storyboards;
+using OpenRT.Threading;
+using OpenRT.Timing;
+using OpenRT.UI.Kit;
+using OpenRT.UI.Notifications;
+using OpenRT.UI.Preview;
+using OpenRT.UI.Screens;
+using Veldrid;
+using Veldrid.Sdl2;
+using Veldrid.StartupUtilities;
+
+namespace OpenRT
+{
+    public enum ScreenState
+    {
+        SongSelect,
+        Gameplay,
+        Results
+    }
+
+    public partial class Game : IDisposable
+    {
+        private Sdl2Window window = null!;
+        // Stands in for the window's size where pointer positions are mapped onto a canvas, for a game without a window.
+        private Func<(int Width, int Height)>? canvasWindowSize = null;
+
+        private (int Width, int Height) WindowSize => canvasWindowSize?.Invoke() ?? (window.Width, window.Height);
+        private GraphicsDevice graphicsDevice = null!;
+        private VeldridRenderer renderer = null!;
+
+        private readonly InterpolatingFramedClock masterClock = new();
+        private readonly OpenRT.Framework.Timing.FrameClock uiClock = new();
+
+        private AudioManager audioManager = null!;
+        private SkinManager skinManager = null!;
+        private ScoreProcessor scoreProcessor = null!;
+        private ModManager modManager = null!;
+
+        private OpenRtDatabase database = null!;
+        private DatabaseWriteQueue dbWriteQueue = null!;
+        private LibraryStore libraryStore = null!;
+        private RatingStore ratingStore = null!;
+        private PlayStore playStore = null!;
+
+        // Ratings of the library's charts, worked out in the background; the frame threads only read what is stored.
+        private RatingCache ratingCache = null!;
+        private OrtmConversionWorker ortmConversionWorker = null!;
+        private ReplayRepairScanner replayRepairScanner = null!;
+        private readonly ReplayRecorder replayRecorder = new();
+        private static readonly TimeSpan ReplaySaveDrainTimeout = TimeSpan.FromSeconds(5);
+        private readonly object pendingReplaySavesLock = new();
+        private readonly List<Task> pendingReplaySaves = new();
+        private ShownRatings shownRatings = null!;
+
+        private bool CanSavePlays => snapshotDirectory == null && database?.IsWritable == true;
+        private OdOverrideRatings odRatings = null!;
+        // The OD the play being played or just played was judged at when the OD override is on; null for the chart's own.
+        private double? playOdOverride;
+        // Audio and release offsets frozen at play start so changing settings while paused cannot drift from the replay header.
+        private int playAudioOffsetMs;
+        private int playReleaseOffsetMs;
+        private bool playOffsetsLocked;
+        private ReplayPlayer? activeReplayPlayer;
+        private string? activeReplayPath;
+        private string activeReplayPrimaryActionLabel = PlayResult.PlayAction;
+
+        /// <summary>Whether gameplay is currently driven by a recorded <c>.ortr</c> replay rather than live input or autoplay.</summary>
+        public bool IsWatchingReplay => activeReplayPlayer != null;
+
+        private PlayfieldDrawable playfield = null!;
+        private AutoplayEngine autoplay = null!;
+        private TypingGameMode typingGameMode = null!;
+        private VsrgGameMode vsrgGameMode = null!;
+        private IGameMode? activeGameMode;
+        private SettingsStore? settings;
+        private readonly object storyboardLock = new();
+        private StoryboardRenderer? activeStoryboard;
+        private string? activeStoryboardChartHash;
+        private bool activeStoryboardHasAny;
+
+        // The settings screen takes the whole window over whichever screen is current, and every key, text and pointer
+        // event while it is open. Reading a settings file and applying it are split: the file is read off the update
+        // thread, but applying it changes live settings (window mode, skin), so that happens on the update thread.
+        private SettingsScreen settingsScreen = null!;
+        private volatile bool settingsOpen;
+        // The settings sidebar opens over the song select instead of the full page and is modal while it is open. It holds the
+        // same settings as the page, so a value changed in one reads the same in the other.
+        private SettingsSidebar settingsSidebar = null!;
+        private volatile bool settingsSidebarOpen;
+        // The menu rail entry the settings sidebar was opened by, which the rail highlights while the sidebar shows its section.
+        private volatile RailDestination sidebarOpener = RailDestination.Settings;
+        private Task<FilePickerResult>? settingsPick;
+        private Task<FilePickerResult>? skinPick;
+        private Task<FilePickerResult>? avatarPick;
+        private Task<FilePickerResult>? folderPick;
+        private readonly VsrgSettings vsrgSettings = new();
+        private bool applyingKeymodeVsrgSkin;
+        private RulesetLibrary rulesetLibrary = null!;
+        private RulesetManagerScreen rulesetManager = null!;
+        private RulesetCompareScreen rulesetCompare = null!;
+        private RulesetEditorScreen rulesetEditor = null!;
+        private ProfileSummaryService profileSummaryService = null!;
+        private ProfileOverlayScreen profileOverlay = null!;
+        private Task<FilePickerResult>? rulesetPick;
+        private Action<string>? rulesetPicked;
+        /// <summary>Optional handler that opens the ruleset manager from the song select quick switcher.</summary>
+        internal Action? OpenRulesetsHandler { get; set; }
+        private readonly SongSelectKeymodeTabs keymodeTabs = new();
+        private sealed record KeymodeTabSnapshot(IReadOnlyList<string> VisibleTabs, int ActiveIndex, KeymodeKey? ActiveKeymode)
+        {
+            /// <summary>The modes behind <see cref="VisibleTabs"/>, with their song counts.</summary>
+            public IReadOnlyList<SongSelectKeymodeTab>? ModeTabs { get; init; }
+
+            public static readonly KeymodeTabSnapshot Empty = new(Array.Empty<string>(), 0, null);
+        }
+        private volatile KeymodeTabSnapshot keymodeTabSnapshot = new(
+            new[] { SongSelectKeymodeTabs.RhythmTyperLabel, "4K", "7K", "7K+1" }, 0, KeymodeKey.Typing);
+        private sealed record SongSelectRulesetSnapshot(
+            string? ActiveLabel,
+            IReadOnlyList<string>? Choices,
+            bool MenuOpen,
+            int Highlight,
+            ScoringPopoverView? Popover = null)
+        {
+            public static readonly SongSelectRulesetSnapshot Hidden = new(null, null, false, -1, null);
+        }
+        private sealed record ModeRatingCache(KeymodeKey Keymode, double? Rating);
+        private IReadOnlyList<RulesetEntry> songSelectRulesetEntries = Array.Empty<RulesetEntry>();
+        private IReadOnlyList<RulesetEntry> scoringPopoverVisibleCustoms = Array.Empty<RulesetEntry>();
+        private volatile SongSelectRulesetSnapshot songSelectRulesetSnapshot = SongSelectRulesetSnapshot.Hidden;
+        private bool rulesetMenuOpen;
+        private int rulesetMenuHighlight = -1;
+        private ScoringPopoverTab scoringPopoverTab = ScoringPopoverTab.Etterna;
+        private bool scoringPopoverUseChartOd = true;
+        private int? scoringPopoverOverrideOd;
+        private string scoringPopoverCustomQuery = "";
+        private readonly Dictionary<string, string> activeCustomRulesetLevels = new(StringComparer.OrdinalIgnoreCase);
+        private volatile ModeRatingCache? cachedModeRating;
+        private int modeRatingGeneration;
+        private volatile AvatarEntry? cachedHeaderAvatar;
+        private int cachedHeaderAvatarGen = -1;
+        private int searchGeneration;
+        private volatile int pendingSearchGeneration;
+        private readonly ResultsLiveRescoreSession resultsRescoreSession = new();
+        private Task<AvatarImportOutcome>? avatarImport;
+        private AvatarStore avatarStore = null!;
+        private static readonly string[] AvatarImagePatterns = { "*.png", "*.jpg", "*.jpeg", "*.webp" };
+        private sealed record AvatarImportOutcome(string SourcePath, AvatarEntry? Entry, string? Error);
+
+        // The skin editor opens over the settings screen from its Edit skin button and takes every key, text and pointer event
+        // while it is open; leaving it shows the settings again. Its file picks (skins, images, sounds) run off the update
+        // thread like the settings screen's, and their results are handed back on the update thread.
+        private SkinEditorScreen currentSkinEditor = null!;
+        // Whichever editor is current (the game's own, or a snapshot's) draws the focus ring by the same rule as the other screens.
+        private SkinEditorScreen skinEditor
+        {
+            get => currentSkinEditor;
+            set
+            {
+                value.Visibility = focusVisibility;
+                currentSkinEditor = value;
+            }
+        }
+        private volatile bool skinEditorOpen;
+        private Task<FilePickerResult>? editorPick;
+        private Action<string>? editorPicked;
+        private Task<SettingsFileRead>? settingsRead;
+        private readonly Queue<string> settingsFiles = new();
+        private readonly List<string> pendingDrops = new();
+
+        /// <summary>A settings file read off-thread: a plan to apply, or what went wrong.</summary>
+        /// <param name="Plan">The parsed plan, or null.</param>
+        /// <param name="NotAnExport">The file is readable but is not a Rhythm Typer settings export.</param>
+        /// <param name="Error">Set when the file could not be read at all.</param>
+        private sealed record SettingsFileRead(string Path, RtSettingsImportPlan? Plan, bool NotAnExport, string? Error);
+
+        private const long MaxSettingsFileBytes = 8L * 1024 * 1024;
+
+        // Song select search (see ChartSearch): the query runs off the update thread
+        // once typing pauses for SearchDelayMs, and its result is applied on the update thread.
+        private const double SearchDelayMs = 200.0;
+        private string searchQuery = "";
+        // Set when a key press hands song select the keyboard (Space on Done or on the settings' Back): the space that key
+        // also types arrives in the same input tick and is not part of the search. Update thread only.
+        private bool dropSpaceThisTick;
+        // The character a key types is not text when a binding took the key (the free typing key, or a key a settings row bound).
+        private readonly BoundKeyTextGuard keyText = new();
+        private SortMode searchSort = SortMode.Title;
+        private double searchDueMs = double.NaN;
+        private Task? searchTask;
+        private List<FilteredSet>? pendingSearchResult;
+        private int searchMatches = -1;
+        private readonly DateAddedProvider dateAdded = new();
+        private readonly List<TimestampedTextEvent> typedCharacters = new();
+        // The character being routed through the input layers, whose moment and repeat flag the gameplay layer's host call reads.
+        private TimestampedTextEvent routedText;
+        private ModSelectScreen modSelect = null!;
+        private ChartList chartList = null!;
+        private NotificationOverlay notificationOverlay = null!;
+        private UiSkin? fallbackToastSkin;
+        // Set by the toast snapshot steps so captures include the toasts; read on the draw thread.
+        private volatile bool captureToasts;
+        // The volume control belongs to the update thread, which hands the draw thread a copy of how it looks each frame.
+        private VolumeControlState volumeControl = null!;
+        private volatile VolumeControlSnapshot? volumeSnapshot;
+        // Set by the volume snapshot steps so captures include the control; read on the draw thread.
+        private volatile bool captureVolume;
+
+        // Replaced as a whole when the library finishes loading, so other threads read a complete list.
+        private List<BeatmapSet> loadedBeatmaps = new();
+        // The player's data folder (charts, caches, screenshots, skins); see UserStorage for how it is chosen.
+        private readonly string dataRoot;
+        private List<BeatmapSet>? pendingLibrary;
+        private volatile bool libraryLoading;
+        private bool libraryApplied;
+        private bool libraryRefreshRequested;
+
+        // Files dropped onto the window (main thread) are copied in off the update thread, one import at a time; its
+        // result is applied on the update thread in song select, since it may unpack a skin and reload the library
+        // (which replaces the chart list and switches the music). The first dropped chart is then selected.
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> droppedPaths = new();
+        private Task<List<DroppedFile>>? dropImport;
+        private DroppedFile? dropSelection;
+        private bool libraryReloadDue;
+        private string? pendingScreenshot;
+        private OffscreenTarget? screenshotTarget;
+        private int libraryDone;
+        private int libraryTotal;
+        private UiSkinLibrary? uiSkins;
+        private SkinGallery? skinGallery;
+        // Drawn instead of every screen while the label-shapes snapshot is taken; null otherwise.
+        private KeyLabelSheet? labelSheet;
+        // Drawn instead of every screen while the kit-shapes snapshot is taken; null otherwise.
+        private KitShapesSheet? kitShapesSheet;
+        private AudioTrack? currentTrack;
+        private string? currentTrackSetKey;
+
+        // Browsing song select: a selection starts its music, notes and wallpaper only after it has stayed put
+        // (SelectionDebouncer), on a worker, and a preview that finished after a newer selection is thrown away.
+        // KeepsMusic: the selection is another difficulty of the song already playing, so its load opens no audio and the music plays on.
+        private sealed record PreviewLoad(int Generation, BeatmapSet Set, BeatmapDifficulty Difficulty, AudioTrack? Track, bool KeepsMusic);
+        private readonly SelectionDebouncer previewDebounce = new();
+        private (BeatmapSet Set, BeatmapDifficulty Difficulty)? previewWanted;
+        // Where a refreshed library's music picks up again: the position, and whether the player had paused it.
+        private (BeatmapDifficulty Difficulty, double PositionMs, bool Paused)? previewResume;
+        private readonly object previewSync = new();
+        private PreviewLoad? loadedPreview;
+        private int previewGeneration;
+        // The generation of the last selection whose load was applied or dropped; the music player shows Loading while the
+        // current generation is ahead of it.
+        private int previewAppliedGeneration;
+        // The set of the latest selection, which stays set after its load is dispatched.
+        private BeatmapSet? previewRequestedSet;
+
+        // The music of song select (fades, loop, pause), the order the player's next and previous buttons move in, and what the
+        // update thread tells the draw thread about the music.
+        private readonly SongSelectMusic songMusic = new();
+        private readonly ShuffleHistory<BeatmapSet> shuffle = new();
+        private volatile bool hasMusicTrack;
+        private volatile bool musicLoading;
+        // Visual snapshots replace the player's model with a fixed one, so a shot does not depend on what is playing.
+        private volatile NowPlaying? snapshotPlayer;
+
+        // The current play's lead-in (the wall-clock wait before chart time 0); null outside gameplay.
+        private LeadInClock? leadIn;
+        // The current chart's song time, replaced with every chart; the lead-in follows it during a play.
+        private SongClock? songClock;
+
+        // Esc and the ` key during a play act only once held (see HoldToAct); the update thread feeds them and the draw thread paints the meter.
+        private readonly HoldToAct playHolds = new();
+        private readonly PauseMenu pauseMenu = new();
+        // Whether the current play is paused: the clock and music stand still and the pause menu is open. Written on the update thread.
+        private volatile bool paused;
+        private double pausedAtWallMs;
+
+        // Whether the operating system cursor should be visible, decided by the update thread (CursorRule) and applied by the
+        // window thread, which owns the window, when it differs from what was applied last.
+        private int desiredCursorVisible = 1;
+        private int appliedCursorVisible = 1;
+
+        // Chart milliseconds subtracted from the clock when judging key releases (audio plus release offset).
+        private double releaseJudgementOffsetMs;
+        // Skip-intro and break marks of the current play, replaced as a whole so the draw thread reads a consistent set.
+        private volatile GameplayMarks? gameplayMarks;
+        private sealed record GameplayMarks(TimeSpan? SkipTarget, IReadOnlyList<TimeRange> Breaks, double SkippedAtWallMs = double.NaN);
+        private double gameplayTimeMs;
+
+        private BeatmapSet? currentBeatmapSet;
+        private BeatmapDifficulty? currentDifficulty;
+        // The row song select highlights, replaced whole by the update thread the moment a selection is raised. The draw
+        // thread cannot pair the chart list's items with its index (the list swaps one before the other), so it takes the
+        // highlighted chart from here and only looks its row up.
+        private volatile ChartListItem? highlighted;
+        // The picture drawn behind every screen, loaded by the image cache at window size (update thread writes, draw thread reads).
+        private volatile string? wallpaperPath;
+
+        private ScreenState currentScreen = ScreenState.SongSelect;
+
+        // End of a play: the results appear 1 s after nothing is left to judge,
+        // and the music plays on. The screen darkens over the playfield, then lightens over the results.
+        private const double ResultsDelayMs = 1000.0;
+        private const double ResultsFadeOutMs = 250.0;
+        private const double ResultsFadeInMs = 450.0;
+        private const float ResultsCanvasWidth = 1920f, ResultsCanvasHeight = 1080f;
+        private double playEndMs = double.NaN;
+        private double resultsDueMs = double.NaN;
+        private double resultsShownMs = double.NaN;
+        private volatile PlayResult? playResult;
+        private volatile PreviewChart? resultsChart;
+        private volatile IReadOnlyList<(string Action, RectangleF Rect)>? resultsButtons;
+        private int resultsGeneration;
+        private int playSaveGeneration;
+        private int avatarGeneration;
+        private volatile bool isJ4Scores;
+        private sealed record CachedChartScores(
+            string ChartHash,
+            string EarlierChartHash,
+            bool IsJ4,
+            int SaveGeneration,
+            int ConversionGeneration,
+            int AvatarGeneration,
+            ReplayRepairReport? RepairReport,
+            ScoreListState State,
+            string? StatusText,
+            IReadOnlyList<PlayRecord> Records,
+            IReadOnlyList<ScoreRow> Rows);
+        private volatile CachedChartScores? cachedSongSelectScores;
+        private volatile bool isRunning = true;
+
+        // Visual snapshots (--visual-snapshots): a quality check that drives the game through its screens,
+        // saves a PNG of each for review or comparison between builds, then quits.
+        private readonly string? snapshotDirectory;
+        private readonly string? snapshotFilter;
+        // The timed runs (fast scroll, search, dense chart) belong to --perf-runs, which takes no shots; a visual run takes
+        // stand-in shots of the screens those runs pass through, without measuring anything.
+        private readonly bool perfRunsOnly;
+        private readonly List<PerfRunResult> perfRunResults = new();
+        private readonly List<(string? Shot, double WaitMs, Action Enter)> snapshotSteps = new();
+        private int snapshotStep = -1;
+        private double snapshotStepStart;
+        private int awaitedScreenshots = -1;
+        private int screenshotsTaken;
+        // The interface audit of the snapshot frames; null outside a snapshot run, where nothing records.
+        private readonly OpenRT.UI.Audit.UiAuditSession? uiAudit;
+
+        // A shot of a still screen is taken once the screen has been idle for a few drawn frames (SnapshotSettle) instead of after its
+        // fixed wait, which stays the upper limit. The steps listed here do it; every other step keeps its fixed wait, because it
+        // shows motion or a timed moment. The tracker collects what the draw thread reports busy while a frame is drawn.
+        private readonly HashSet<int> settleSteps = new();
+        private readonly SnapshotSettle settle = new();
+        private readonly BusyTracker busyTracker = new();
+        private int settledShots, timedOutShots, mismatchedShots;
+
+        // --settle-verify: after a settled shot the step still waits out its full wait (the settle limit), takes the shot again, and compares the two.
+        private readonly bool settleVerify;
+        private enum VerifyStage { None, SettledRequested, WaitingForFixedWait, FixedRequested }
+        private VerifyStage verifyStage;
+        private CapturedFrame? settledFrame;
+        // Written by the draw thread when a verify run captures; read by the update thread once the capture is counted.
+        private CapturedFrame? lastCapture;
+        private int pendingFrameCapture;
+        private sealed record CapturedFrame(RgbaPixel[] Pixels, int Width, int Height);
+
+        // The animation time of the art placeholders while a snapshot step holds it still; NaN follows the UI clock. Written on the
+        // update thread, read on the draw thread.
+        private double snapshotArtSeconds = double.NaN;
+
+        // The fast-scroll performance snapshot moves the selection like a held arrow key (about 33 rows a second) and
+        // records the interval of every frame drawn meanwhile, so a stall on either thread shows up as a long frame.
+        private const int FastScrollRows = 300;
+        // The row the run starts from; a library with fewer rows starts at its last one.
+        private const int FastScrollStartRow = 200;
+        private const double FastScrollRowMs = 30.0;
+        private const double FastScrollWarmUpMs = 2000.0;
+        private readonly object frameProbeSync = new();
+        private List<double>? frameProbe;
+        private int fastScrollRowsLeft;
+        private double fastScrollNextRowMs;
+        // A performance run (fast scroll, search) measures what a frame costs, so it draws without vsync or the draw thread's rate
+        // cap. The update thread asks for it; the draw thread applies it, because the swapchain belongs to the thread that presents.
+        private volatile bool perfRunUncapped;
+
+        // The search performance snapshot applies these queries through the real search path, a pause apart, and records the
+        // longest frame drawn after each: a search replaces every visible row at once.
+        private static readonly string[] SearchRunQueries = { "a", "ka", "kar", "kare", "", "the", "zz", "" };
+        private const double SearchRunQueryMs = 400.0;
+        // How long after the pause following the last query the run waits for that query's list before it ends anyway.
+        private const double SearchRunResultWaitMs = 600.0;
+        private BeatmapSet? searchRunSavedSet;
+        private BeatmapDifficulty? searchRunSavedDifficulty;
+        private int searchRunNext = -1;
+        private double searchRunNextMs;
+        private readonly List<int> searchRunFrameMarks = new();
+        private TimeSpan perfRunGcPause;
+        private int perfRunFullCollections;
+        private bool drawUncapped;
+        private bool cappedVsync;
+        private double cappedDrawHz;
+
+        /// <param name="storage">The data folder (<see cref="UserStorage.Resolve(string, Action{string})"/>).</param>
+        /// <param name="visualSnapshotDirectory">When set, the game visits each screen, saves a screenshot of
+        /// it into this folder, and exits.</param>
+        /// <param name="visualSnapshotFilter">When set, only snapshots whose names contain this text are saved.</param>
+        /// <param name="verifySettledSnapshots">
+        /// Also takes each settled snapshot again after its fixed wait and reports every difference between the two.
+        /// </param>
+        /// <param name="perfRuns">With <paramref name="visualSnapshotDirectory"/>: instead of taking shots, run the timed
+        /// fast-scroll, search and dense-chart measurements and write their statistics as JSON into that folder.</param>
+        public Game(StorageLocation storage, string? visualSnapshotDirectory = null, string? visualSnapshotFilter = null,
+            bool verifySettledSnapshots = false, bool perfRuns = false)
+        {
+            snapshotDirectory = visualSnapshotDirectory;
+            snapshotFilter = visualSnapshotFilter;
+            settleVerify = verifySettledSnapshots && visualSnapshotDirectory != null;
+            perfRunsOnly = perfRuns && visualSnapshotDirectory != null;
+            uiAudit = visualSnapshotDirectory == null ? null : OpenRT.UI.Audit.UiAuditSession.TryStart(visualSnapshotDirectory);
+            dataRoot = storage.Root;
+            if (visualSnapshotDirectory != null) UiBusy.Track(busyTracker);
+        }
+
+        private double smoothedFrameTime = 16.6;
+        private long lastDrawTicks;
+        private double lastFpsUpdateTime = 0;
+        private double displayFps = 60.0;
+
+        // The FPS / thread readout owns its texture and redraws it at most every ReadoutRefreshMs, because a cached
+        // texture per distinct string would grow without bound as the numbers change.
+        private const double ReadoutRefreshMs = 250.0;
+        private OpenRT.Graphics.Fonts.FontGlyph? readoutGlyph;
+        private string readoutText = "";
+        private long readoutUpdatedTicks;
+        // Song select, drawn with the UI kit; the chart list holds the list, search results and selection behind it.
+        // Song select, drawn with the UI kit; the carousel stays the list, search and selection model behind it.
+        private SongSelectScreen songSelectScreen = null!;
+        private volatile IReadOnlyList<string> modLabels = Array.Empty<string>();
+
+        // Decoupled Threading & Input Queue
+        private readonly object graphicsLock = new();
+        private readonly InputEventQueue inputQueue = new();
+        // Every key, character and pointer event is routed here on the update thread (see GameInputLayout).
+        private InputStack inputStack = null!;
+        // Whether screens draw the keyboard focus ring: shown by navigation keys, hidden by a button press.
+        private readonly FocusVisibility focusVisibility = new();
+        // The focus and hover of the results screen's buttons, which the gallery's results drawing reports as rectangles.
+        private readonly ResultsControls resultsControls = new();
+        // The pointer position of the last move queued, so a pump that did not move the pointer queues no move.
+        private Vector2 lastQueuedPointer = new(float.NaN, float.NaN);
+        private double inputFrameStampMs;
+        private readonly List<TimestampedKeyEvent> keyEventBuffer = new();
+        private readonly List<TimestampedMouseEvent> mouseEventBuffer = new();
+        private readonly List<TimestampedScrollEvent> scrollEventBuffer = new();
+        private ThreadRunner threadRunner = null!;
+        private int pendingWindowMode = -1;
+
+        // Set on the main thread when the window loses focus; the update thread then releases held keys.
+        private int focusLostPending;
+
+        // Set on the main thread when the pointer leaves the window.
+        private int pointerLeftPending;
+
+        public void Run()
+        {
+            // 1. Initialize Window and Graphics Device
+            var windowCI = new WindowCreateInfo
+            {
+                X = 100,
+                Y = 100,
+                WindowWidth = 1280,
+                WindowHeight = 720,
+                WindowTitle = "OpenRT"
+            };
+
+            var gdOptions = new GraphicsDeviceOptions
+            {
+                PreferStandardClipSpaceYDirection = true,
+                PreferDepthRangeZeroToOne = true,
+                SyncToVerticalBlank = true
+            };
+
+            VeldridStartup.CreateWindowAndGraphicsDevice(windowCI, gdOptions, out window, out graphicsDevice);
+            renderer = new VeldridRenderer(graphicsDevice, window.Width, window.Height);
+
+            window.Resized += () =>
+            {
+                if (window.Width <= 0 || window.Height <= 0) return;
+                lock (graphicsLock)
+                {
+                    graphicsDevice.ResizeMainWindow((uint)window.Width, (uint)window.Height);
+                    renderer.Resize(window.Width, window.Height);
+                }
+            };
+
+            // 2. Initialize Subsystems
+            audioManager = new AudioManager();
+            if (snapshotDirectory != null)
+            {
+                Console.WriteLine(audioManager.IsInitialized
+                    ? $"[INFO] audio device: {audioManager.DeviceName} (device {audioManager.Device})"
+                    : "[WARN] ERR_AUDIO_DEVICE_UNAVAILABLE: no BASS device opened; the run has no sound");
+            }
+            volumeControl = new VolumeControlState(new AudioVolumeLevels(audioManager));
+            skinManager = new SkinManager(Path.Combine(dataRoot, "Skins"));
+            avatarStore = new AvatarStore(dataRoot);
+            rulesetLibrary = new RulesetLibrary(dataRoot);
+            scoreProcessor = new ScoreProcessor();
+            modManager = new ModManager();
+            // Visual snapshots read existing data without modifying the data folder or creating files on disk.
+            database = OpenRtDatabase.Open(dataRoot, writable: snapshotDirectory == null);
+            dbWriteQueue = new DatabaseWriteQueue(database);
+            libraryStore = new LibraryStore(database, dbWriteQueue);
+            ratingStore = new RatingStore(database, dbWriteQueue);
+            playStore = new PlayStore(database, dbWriteQueue);
+            profileSummaryService = new ProfileSummaryService(playStore, new RatingStoreSkillsetProvider(ratingStore), earlierChartHashes: EarlierChartHashes);
+            ratingCache = new RatingCache(ratingStore, legacyRatingsPath: ChartLibrary.RatingsPath(dataRoot), persist: snapshotDirectory == null);
+            ortmConversionWorker = new OrtmConversionWorker(dataRoot, libraryStore, persist: snapshotDirectory == null);
+            replayRepairScanner = new ReplayRepairScanner(dataRoot, playStore, ResolveReplayChart, persist: snapshotDirectory == null);
+            odRatings = new OdOverrideRatings();
+            shownRatings = new ShownRatings(ratingCache, odRatings);
+            // The OD override starts at the OD of the chart highlighted in song select, which is the one a player picking mods has in view.
+            modManager.ChartOd = () => (highlighted?.Difficulty ?? currentDifficulty)?.OverallDifficulty;
+
+            playfield = new PlayfieldDrawable(skinManager, audioManager, scoreProcessor)
+            {
+                RelativeSizeAxes = Axes.Both,
+                Size = Vector2.One
+            };
+
+            autoplay = new AutoplayEngine(playfield, audioManager, scoreProcessor);
+            typingGameMode = new TypingGameMode(playfield, autoplay, scoreProcessor, replayRecorder);
+            vsrgGameMode = new VsrgGameMode(skinManager, audioManager, scoreProcessor);
+            activeGameMode = typingGameMode;
+            resultsControls.Visibility = focusVisibility;
+            modSelect = new ModSelectScreen(modManager, skinManager.JudgeLevel) { Visibility = focusVisibility };
+            chartList = new ChartList();
+            songSelectScreen = new SongSelectScreen(ChartLibrary.MediaDirectory(dataRoot))
+            {
+                SynchronousArt = snapshotDirectory != null,
+                Visibility = focusVisibility,
+                RatingOf = shownRatings.Of,
+                SkillsetsOf = SkillsetsOfDifficulty,
+                // The details tile shows the OD the play will use.
+                OdOf = d => shownRatings.OdOverride ?? d.OverallDifficulty
+            };
+            songSelectScreen.OnScoreModeChanged += j4 => isJ4Scores = j4;
+            songSelectScreen.OnScoreSelected += OpenSelectedScoreCard;
+            notificationOverlay = new NotificationOverlay(ToastSkin);
+
+            // Hook Window Modes to be processed safely on the main thread
+            skinManager.WindowMode.ValueChanged += e => Interlocked.Exchange(ref pendingWindowMode, (int)e.NewValue);
+            window.FocusLost += () => Interlocked.Exchange(ref focusLostPending, 1);
+            window.MouseLeft += () => Interlocked.Exchange(ref pointerLeftPending, 1);
+            window.DragDrop += e => droppedPaths.Enqueue(e.File);
+
+            // Hook Threading Mode
+            threadRunner = new ThreadRunner(UpdateStep, AudioStep, _ => Draw());
+            skinManager.ExecutionMode.ValueChanged += e =>
+            {
+                threadRunner.SetExecutionMode(e.NewValue);
+                notificationOverlay.Post("Execution Mode", $"Switched to {e.NewValue}");
+            };
+
+            modManager.OnModsChanged += () =>
+            {
+                double rate = modManager.GetPlaybackRate();
+                bool preservePitch = modManager.PreservesPitch();
+                if (!IsWatchingReplay)
+                    currentTrack?.SetRate(rate, preservePitch);
+                scoreProcessor.SpeedMultiplier = rate;
+                modLabels = ModLabels();
+                shownRatings.Rate = rate;
+                shownRatings.OdOverride = modManager.OdOverride;
+                // A new OD has no ratings, so the rows in view are handed over again to rate first.
+                ratedViewItems = null;
+                RatingDisplayChanged();
+            };
+
+            chartList.OnDifficultySelected += (set, diff) =>
+            {
+                highlighted = new ChartListItem(set, diff);
+                modManager.ActiveMode = diff.Mode;
+                keymodeTabs.RememberSelection(set, diff);
+                RefreshSongSelectRulesetSnapshot();
+                // Visual snapshots switch at once so that each shot shows the state its step set up.
+                if (snapshotDirectory != null && songSelectScreen.SynchronousArt) SwitchBeatmap(set, diff, false);
+                else RequestPreview(set, diff);
+            };
+
+            chartList.OnStartGame += (set, diff) =>
+            {
+                StartGameplay(set, diff);
+            };
+
+            // Saved settings apply after the handlers above, so a saved window or threading mode takes effect.
+            BindSettings();
+
+            // Load default hitsounds & beatmaps
+            LoadDefaultSounds();
+            DiscoverBeatmaps();
+
+            uiSkins = new UiSkinLibrary(UiSkinLibrary.FindDirectory(dataRoot), watch: true);
+            skinGallery = new SkinGallery(uiSkins, images =>
+            {
+                var sets = loadedBeatmaps.Take(PreviewData.MaxSets).ToList();
+                foreach (var set in sets) RtmParser.ExtractMedia(set, ChartLibrary.MediaDirectory(dataRoot));
+                return sets.Count > 0 ? PreviewData.FromSets(sets, images, shownRatings.Of, SkillsetsOfDifficulty) : PreviewData.Samples();
+            }, skinManager, () => skinManager.FolderSkins.Count > 0 ? (skinManager.FolderSkins[0].Skin, skinManager.FolderSkins[0].Folder) : (null, null));
+            // The menu theme is a player setting; the gallery shows it and its M key changes it (see InputHost.HandleGalleryKey).
+            skinGallery.Mode = skinManager.InterfaceMode.Value;
+            skinManager.InterfaceMode.ValueChanged += e => { if (skinGallery != null) skinGallery.Mode = e.NewValue; };
+
+            var gallery = skinGallery;
+            // The accent setting colours every menu and, as the dark theme shows it, the built-in OpenRT gameplay skins.
+            void ApplyAccent()
+            {
+                gallery.ShowAccent(skinManager.Accent);
+                skinManager.ApplyAccent(gallery.ActiveSkin.AccentFor(skinManager.Accent.Preferences(ThemeMode.Dark), null));
+            }
+            ApplyAccent();
+            skinManager.Accent.Changed += ApplyAccent;
+            skinEditor = new SkinEditorScreen(new SkinEditorEnvironment(
+                skinManager, Path.Combine(dataRoot, "Exports"), () => FilePicker.IsAvailable, PickForSkinEditor, notificationOverlay), CloseSkinEditor);
+            rulesetCompare = new RulesetCompareScreen(rulesetLibrary, CloseRulesetCompare) { Visibility = focusVisibility };
+            rulesetEditor = new RulesetEditorScreen(new RulesetEditorEnvironment(
+                rulesetLibrary, skinManager.ColourPickerMode, notificationOverlay, OnRulesetSaved), CloseRulesetEditor)
+            {
+                Visibility = focusVisibility
+            };
+            rulesetManager = new RulesetManagerScreen(new RulesetManagerEnvironment(
+                rulesetLibrary,
+                ActiveSettingsMode,
+                mode => ActiveRulesetIdFor(mode, ActiveSettingsKeymode()),
+                ApplySelectedRulesetId,
+                () => FilePicker.IsAvailable,
+                PickForRulesetManager,
+                OpenFolder,
+                OpenRulesetEditor,
+                OpenRulesetCompare,
+                OnRulesetDeleted), CloseRulesetManager)
+            {
+                Visibility = focusVisibility
+            };
+            profileOverlay = new ProfileOverlayScreen(
+                profileSummaryService,
+                GetProfilePlayerIdentity,
+                GetInstalledKeymodesForProfile,
+                CloseProfileOverlay)
+            {
+                Visibility = focusVisibility
+            };
+            OpenRulesetsHandler = OpenRulesetManager;
+            var settingsEnvironment = new SettingsEnvironment(
+                skinManager, audioManager,
+                () => gallery.SkinNames, () => gallery.SkinName, name =>
+                {
+                    gallery.SkinName = name;
+                    ApplyAccent();
+                },
+                () => FilePicker.IsAvailable, ImportSettingsWithPicker, ImportSkinWithPicker, OpenSkinEditor, modManager, notificationOverlay,
+                AccentSkin: () => gallery.ActiveSkin,
+                AvatarFileNames: () => avatarStore.ListAvatars().Select(a => a.FileName).ToArray(),
+                ImportAvatar: ImportAvatarWithPicker,
+                OpenAvatarsFolder: OpenAvatarsFolder,
+                Vsrg: vsrgSettings,
+                ActiveMode: ActiveSettingsMode,
+                ActiveKeymode: ActiveSettingsKeymode,
+                VsrgSkinNames: () => skinManager.AvailableVsrgSkinNames,
+                VsrgSkin: () => vsrgSettings.ActiveSkin.Value,
+                SelectVsrgSkin: name => skinManager.SelectVsrgSkin(name),
+                ExternalFolders: () => ChartLibrary.ExternalFolders(dataRoot),
+                AddExternalFolder: AddExternalFolderWithPicker,
+                RemoveExternalFolder: RemoveExternalFolderByPath,
+                OpenRulesets: OpenRulesetManager);
+            settingsScreen = new SettingsScreen(settingsEnvironment, CloseSettings)
+            {
+                Visibility = focusVisibility
+            };
+            // The skin editor opens over the full settings page, so the sidebar's Edit skin button preserves its mode filter.
+            settingsSidebar = new SettingsSidebar(settingsEnvironment with
+                {
+                    EditSkin = () =>
+                    {
+                        var sidebarMode = settingsSidebar.ModeFilter;
+                        OpenSettings();
+                        settingsScreen.SetModeFilter(sidebarMode);
+                        OpenSkinEditor();
+                    }
+                },
+                CloseSettingsSidebar, OpenSettingsPageFromSidebar)
+            {
+                Visibility = focusVisibility
+            };
+            inputStack = GameInputLayout.Create(new InputHost(this), settingsScreen, settingsSidebar, modSelect, focusVisibility,
+                notificationOverlay, () => new Vector2(window.Width, window.Height),
+                rulesetManager, rulesetCompare, rulesetEditor, profileOverlay);
+
+            // Start Thread Runner (MultiThreaded by default)
+            threadRunner.Start(skinManager.ExecutionMode.Value);
+
+            // 3. Main Draw & Message Pump Loop
+            long drawLastTicks = Stopwatch.GetTimestamp();
+            while (isRunning && window.Exists)
+            {
+                InputSnapshot snapshot = window.PumpEvents();
+                if (!window.Exists) break;
+                capsLockOn = capsLockSource();
+
+                // Process pending window mode switches on the main thread
+                int targetMode = Interlocked.Exchange(ref pendingWindowMode, -1);
+                if (targetMode >= 0)
+                {
+                    ApplyWindowMode((WindowMode)targetMode);
+                }
+
+                // The cursor belongs to the window thread; it changes only when the rule's answer does.
+                int cursorVisible = Volatile.Read(ref desiredCursorVisible);
+                if (cursorVisible != appliedCursorVisible)
+                {
+                    window.CursorVisible = cursorVisible == 1;
+                    appliedCursorVisible = cursorVisible;
+                }
+
+                // High-Frequency Timestamped Input Enqueueing
+                EnqueueSnapshot(snapshot);
+
+                if (threadRunner.Mode == ExecutionMode.MultiThreaded)
+                {
+                    // The draw thread renders; pumping here about every millisecond keeps key
+                    // timestamps within ~1 ms of the key press instead of one vsync frame.
+                    Thread.Sleep(1);
+                    continue;
+                }
+
+                threadRunner.SingleThreadUpdate(uiClock.ElapsedFrameTime);
+                Draw();
+
+                // Cap draw framerate to 240 FPS max when vertical sync is unhooked
+                long now = Stopwatch.GetTimestamp();
+                double drawElapsed = (now - drawLastTicks) * 1000.0 / Stopwatch.Frequency;
+                if (drawElapsed < 1000.0 / 240.0)
+                {
+                    double rem = (1000.0 / 240.0) - drawElapsed;
+                    if (rem > 1.5) Thread.Sleep((int)rem);
+                }
+                drawLastTicks = Stopwatch.GetTimestamp();
+            }
+
+            // The cursor setting outlives the window in the video system, so a play that was left by closing the window must not
+            // leave it hidden.
+            if (appliedCursorVisible == 0)
+            {
+                window.CursorVisible = true;
+                appliedCursorVisible = 1;
+            }
+
+            // Stop rendering before the window and device go away.
+            threadRunner.DrawThread.Stop();
+        }
+
+        private void ApplyWindowMode(WindowMode mode)
+        {
+            lock (graphicsLock)
+            {
+                switch (mode)
+                {
+                    case WindowMode.Windowed:
+                        window.WindowState = WindowState.Normal;
+                        window.Width = 1280;
+                        window.Height = 720;
+                        break;
+                    case WindowMode.Borderless:
+                    case WindowMode.Fullscreen:
+                        // Borderless fullscreen (SDL_WINDOW_FULLSCREEN_DESKTOP) prevents D3D11 exclusive mode loss / black screens
+                        window.WindowState = WindowState.BorderlessFullScreen;
+                        break;
+                }
+
+                if (window.Width > 0 && window.Height > 0)
+                {
+                    graphicsDevice.ResizeMainWindow((uint)window.Width, (uint)window.Height);
+                    renderer.Resize(window.Width, window.Height);
+                }
+
+                notificationOverlay?.Post("Window Mode", $"Switched to {mode}");
+            }
+        }
+
+        private void EnqueueSnapshot(InputSnapshot snapshot)
+        {
+            double nowMs = Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency;
+
+            for (int i = 0; i < snapshot.KeyEvents.Count; i++)
+            {
+                var ke = snapshot.KeyEvents[i];
+                inputQueue.EnqueueKey(ke.Key, ke.Down, ke.Modifiers, nowMs, ke.Repeat);
+            }
+
+            // The window reports one pointer position per pump, so an event is stamped with the position of its own pump, never
+            // a later one. A move comes before that pump's button events: a press lands where the pointer has just arrived.
+            // Visual snapshots stage their own pointer, so a real pointer over the window does not wash a control in a shot.
+            if (snapshotDirectory == null && snapshot.MousePosition != lastQueuedPointer)
+            {
+                lastQueuedPointer = snapshot.MousePosition;
+                inputQueue.EnqueueMove(snapshot.MousePosition, nowMs);
+            }
+
+            for (int i = 0; i < snapshot.MouseEvents.Count; i++)
+            {
+                var me = snapshot.MouseEvents[i];
+                inputQueue.EnqueueMouse(me.MouseButton, me.Down, snapshot.MousePosition, nowMs);
+            }
+
+            if (snapshot.WheelDelta != 0)
+            {
+                // The snapshot gives key events their modifiers but not the wheel, so Alt+wheel reads them from the window system.
+                inputQueue.EnqueueScroll(snapshot.WheelDelta, snapshot.MousePosition, nowMs, WindowModifiers.Current());
+            }
+
+            var characters = snapshot.KeyCharPresses;
+            if (characters.Count > 0)
+            {
+                var pumpKeys = new List<TimestampedKeyEvent>(snapshot.KeyEvents.Count);
+                for (int i = 0; i < snapshot.KeyEvents.Count; i++)
+                {
+                    var ke = snapshot.KeyEvents[i];
+                    pumpKeys.Add(new TimestampedKeyEvent(ke.Key, ke.Down, ke.Modifiers, nowMs, ke.Repeat));
+                }
+                bool[] repeats = TextRepeat.Of(pumpKeys, characters.Count);
+                for (int i = 0; i < characters.Count; i++) inputQueue.EnqueueText(characters[i], nowMs, repeats[i]);
+            }
+        }
+
+        private void UpdateStep(double elapsedMs)
+        {
+            // Clock first, then input, then the miss check: a press stamped before a note's deadline
+            // must be judged before the same frame's miss check passes that deadline.
+            uiClock.ProcessFrame();
+            leadIn?.Update();
+            masterClock.ProcessFrame();
+            double frameStampMs = Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency;
+
+            bool offsetsApply = !autoplay.IsEnabled;
+            double rate = activeReplayPlayer?.PlaybackRate ?? masterClock.Rate;
+            bool useFrozenOffsets = playOffsetsLocked && currentScreen == ScreenState.Gameplay;
+            int audioOffsetMs = useFrozenOffsets ? playAudioOffsetMs : skinManager.AudioOffset.Value;
+            int releaseOffsetMs = useFrozenOffsets ? playReleaseOffsetMs : skinManager.ReleaseOffsetMs.Value;
+            playfield.JudgementOffsetMs = offsetsApply ? InputTiming.JudgementOffset(audioOffsetMs, rate) : 0.0;
+            playfield.RenderOffsetMs = offsetsApply ? InputTiming.RenderOffset(audioOffsetMs, skinManager.VisualOffset.Value, rate) : 0.0;
+            playfield.PlaybackRate = rate;
+            releaseJudgementOffsetMs = offsetsApply ? InputTiming.ReleaseJudgementOffset(audioOffsetMs, releaseOffsetMs, rate) : 0.0;
+
+            // A reloaded library replaces the chart list and switches the music, so it waits for song select.
+            if ((currentScreen == ScreenState.SongSelect || !libraryApplied) && Interlocked.Exchange(ref pendingLibrary, null) is { } library)
+            {
+                ApplyLibrary(library);
+            }
+            UpdateDroppedFiles();
+
+            bool focusLost = Interlocked.Exchange(ref focusLostPending, 0) == 1;
+            if (focusLost)
+            {
+                // A button released outside the window is never reported, so a press held on a list would wait for ever.
+                songSelectScreen.CancelPointer();
+                settingsScreen.CancelPointer();
+                settingsSidebar.CancelPointer();
+                skinEditor.CancelPointer();
+                if (!IsWatchingReplay)
+                {
+                    double rawChartMs = masterClock.CurrentTime;
+                    if (activeGameMode is VsrgGameMode vsrgMode)
+                    {
+                        vsrgMode.HandleReleaseAll(
+                            InputTiming.MillisecondsToTicks(rawChartMs),
+                            rawChartMs - vsrgMode.VsrgPlayfield.JudgementOffsetMs,
+                            rawChartMs - releaseJudgementOffsetMs);
+                    }
+                    else
+                    {
+                        playfield.ReleaseAllKeys(
+                            rawChartMs - playfield.JudgementOffsetMs,
+                            rawChartMs - releaseJudgementOffsetMs);
+                        if (currentScreen == ScreenState.Gameplay && replayRecorder.IsRecording)
+                            replayRecorder.RecordReleaseAll(InputTiming.MillisecondsToTicks(rawChartMs));
+                    }
+                }
+                // The key-up of a held Esc or ` never arrives either, and its meter would stay full of a key no longer held.
+                playHolds.ReleaseAll(HoldClockMs(frameStampMs));
+            }
+
+            // A pointer that leaves the window over the volume card sends no move off it, so the card would never hide.
+            if (Interlocked.Exchange(ref pointerLeftPending, 0) == 1 || focusLost)
+            {
+                volumeControl.PointerMoved(false, null, (long)frameStampMs);
+                // The same holds for the undo toast: its timer would stay held by a pointer that is gone.
+                notificationOverlay.ActionPointerMoved(false, false);
+                // And for song select's hover: its menu rail sits at the window's edge, the way out.
+                songSelectScreen.ClearHover();
+            }
+
+            ProcessQueuedInput(frameStampMs);
+            // The moves of a colour picker drag that the window reported since the last update change their colour once.
+            settingsScreen.ApplyPendingColour();
+            settingsSidebar.ApplyPendingColour();
+            skinEditor.ApplyPendingColour();
+            rulesetEditor.ApplyPendingColour();
+            Update();
+            // The music first: a fade-out that has finished disposes its track before a new selection can unpack audio.
+            UpdateSongMusic(frameStampMs);
+            UpdatePreview(frameStampMs);
+            AdvanceVisualSnapshots(frameStampMs);
+        }
+
+        /// <summary>
+        /// Runs the visual snapshots one step at a time: each step changes the screen, waits for it to settle,
+        /// asks for a screenshot, and waits until the draw thread has saved it before the next step.
+        /// </summary>
+        private void AdvanceVisualSnapshots(double nowMs)
+        {
+            if (snapshotDirectory == null || libraryLoading) return;
+            if (snapshotStep < 0)
+            {
+                BuildVisualSnapshotSteps();
+                snapshotStep = 0;
+                snapshotStepStart = nowMs;
+                snapshotSteps[0].Enter();
+                return;
+            }
+            if (snapshotStep >= snapshotSteps.Count) return;
+            if (AdvanceFastScroll(nowMs) || AdvanceSearchRun(nowMs) || AdvanceDenseRun(nowMs)) return;
+
+            // The screen must not change until the draw thread has drawn and saved the requested shot.
+            if (awaitedScreenshots >= 0)
+            {
+                if (Volatile.Read(ref screenshotsTaken) <= awaitedScreenshots) return;
+                awaitedScreenshots = -1;
+                switch (verifyStage)
+                {
+                    case VerifyStage.SettledRequested:
+                        settledFrame = Volatile.Read(ref lastCapture);
+                        verifyStage = VerifyStage.WaitingForFixedWait;
+                        return;
+                    case VerifyStage.FixedRequested:
+                        CompareWithSettledShot(snapshotSteps[snapshotStep].Shot!);
+                        verifyStage = VerifyStage.None;
+                        break;
+                }
+                NextSnapshotStep(nowMs);
+                return;
+            }
+
+            var (shot, waitMs, _) = snapshotSteps[snapshotStep];
+            if (verifyStage == VerifyStage.WaitingForFixedWait)
+            {
+                if (nowMs - snapshotStepStart < waitMs) return;
+                verifyStage = VerifyStage.FixedRequested;
+                awaitedScreenshots = Volatile.Read(ref screenshotsTaken);
+                Interlocked.Exchange(ref pendingFrameCapture, 1);
+                return;
+            }
+            bool settling = shot != null && settleSteps.Contains(snapshotStep);
+            if (settling)
+            {
+                var verdict = settle.Check(nowMs);
+                if (verdict == SettleVerdict.Waiting) return;
+                ReportSettle(shot!, verdict, nowMs - snapshotStepStart);
+                if (settleVerify) verifyStage = VerifyStage.SettledRequested;
+            }
+            else if (nowMs - snapshotStepStart < waitMs)
+            {
+                return;
+            }
+            if (shot != null)
+            {
+                // A readability report for review, like a CI check: the smallest text on each kit screen.
+                float smallest = skinGallery?.IsOpen == true ? skinGallery.SmallestTextSize
+                    : rulesetEditor.IsOpen ? rulesetEditor.SmallestTextSize
+                    : rulesetCompare.IsOpen ? rulesetCompare.SmallestTextSize
+                    : rulesetManager.IsOpen ? rulesetManager.SmallestTextSize
+                    : profileOverlay?.IsOpen == true ? profileOverlay.SmallestTextSize
+                    : modSelect.IsOpen ? modSelect.SmallestTextSize
+                    : settingsSidebarOpen && !settingsOpen ? settingsSidebar.SmallestTextSize
+                    : settingsOpen && skinEditorOpen ? skinEditor.SmallestTextSize
+                    : settingsOpen ? settingsScreen.SmallestTextSize
+                    : currentScreen == ScreenState.SongSelect ? songSelectScreen.SmallestTextSize
+                    : float.MaxValue;
+                if (captureToasts) smallest = Math.Min(smallest, notificationOverlay.SmallestTextSize);
+                if (smallest < UiPainter.MinimumReadableTextSize)
+                    Console.WriteLine($"[WARN] ERR_UI_TEXT_TOO_SMALL: {shot}: smallest text {smallest:0.#} px, keep {UiPainter.MinimumReadableTextSize:0} px or more on the 1080p canvas");
+                awaitedScreenshots = Volatile.Read(ref screenshotsTaken);
+                RequestScreenshot(Path.Combine(snapshotDirectory, shot + ".png"));
+                return;
+            }
+            NextSnapshotStep(nowMs);
+        }
+
+        /// <summary>Logs how a settled step ended; a step that ran into its limit while busy is a warning and is shot anyway.</summary>
+        private void ReportSettle(string shot, SettleVerdict verdict, double elapsedMs)
+        {
+            if (verdict == SettleVerdict.TimedOut)
+            {
+                timedOutShots++;
+                // Nothing busy in the last frame means too few frames were drawn to call the screen idle.
+                string busy = settle.LastBusy == BusySource.None ? $"no source busy, {settle.FramesCounted} frames drawn" : BusyTracker.Describe(settle.LastBusy);
+                Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[WARN] ERR_SNAPSHOT_NOT_SETTLED: {shot}: not settled after {elapsedMs:0} ms ({busy})"));
+                return;
+            }
+            settledShots++;
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[INFO] settled: {shot}: {elapsedMs:0} ms, {settle.FramesCounted} frames"));
+        }
+
+        /// <summary>
+        /// Compares the shot taken at the fixed wait (the last capture) with the settled one taken before it. A difference is kept as
+        /// a PNG under the run's settle-verify folder for review.
+        /// </summary>
+        private void CompareWithSettledShot(string shot)
+        {
+            if (settledFrame is not { } settled || Volatile.Read(ref lastCapture) is not { } later || settled.Width != later.Width || settled.Height != later.Height)
+            {
+                mismatchedShots++;
+                Console.WriteLine($"[WARN] ERR_SNAPSHOT_SETTLE_MISMATCH: {shot}: the two captures could not be compared");
+                return;
+            }
+            int differing = ScreenshotDiff.CountDifferent(settled.Pixels, later.Pixels, settled.Width, settled.Height);
+            if (differing == 0) return;
+            mismatchedShots++;
+            Console.WriteLine($"[WARN] ERR_SNAPSHOT_SETTLE_MISMATCH: {shot}: {differing} pixels differ");
+            string path = Path.Combine(snapshotDirectory!, "settle-verify", shot + ".png");
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                PngFile.Write(path, later.Pixels, later.Width, later.Height);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.WriteLine($"[WARN] ERR_SNAPSHOT_SETTLE_MISMATCH_UNSAVED: {path}: {ex.Message}");
+            }
+        }
+
+        private void LogSettleSummary()
+        {
+            if (settleSteps.Count == 0) return;
+            string verified = settleVerify ? $", {mismatchedShots} differ from their fixed-wait shot" : "";
+            Console.WriteLine($"[INFO] settle summary: {settledShots} settled, {timedOutShots} ran into their limit while busy{verified}");
+        }
+
+        /// <summary>
+        /// Starts the fast-scroll run: art loads as in play (in the background, within a frame budget) instead of inside the
+        /// frame as the other snapshots do, so the run measures what a player sees.
+        /// </summary>
+        private void StartFastScroll()
+        {
+            if (chartList.Items.Count == 0) return;
+            var start = chartList.Items[Math.Min(FastScrollStartRow, chartList.Items.Count - 1)];
+            chartList.Select(start.Set, start.Difficulty);
+            songSelectScreen.SynchronousArt = false;
+            perfRunUncapped = true;
+            fastScrollRowsLeft = FastScrollRows;
+            // The step before this one switched the interface mode, and the first frames after a switch lay the whole screen
+            // out again; the run starts after they have passed, so it measures scrolling.
+            fastScrollNextRowMs = NowMs() + FastScrollWarmUpMs;
+        }
+
+        /// <summary>
+        /// Starts the search run: art and text load as in play, and the queries are applied one after another through the search
+        /// path a typing player uses, starting after the warm-up the fast-scroll run also waits out.
+        /// </summary>
+        private void StartSearchRun()
+        {
+            if (chartList.Items.Count == 0) return;
+            // The searches replace the list and its selection; the steps after this one expect the song they had.
+            searchRunSavedSet = chartList.SelectedSet;
+            searchRunSavedDifficulty = chartList.SelectedDifficulty;
+            songSelectScreen.SynchronousArt = false;
+            perfRunUncapped = true;
+            searchRunNext = 0;
+            searchRunNextMs = NowMs() + FastScrollWarmUpMs;
+        }
+
+        /// <summary>
+        /// Applies the next query of the search run when it is due; after the last one it waits out one more pause, then logs the
+        /// frame statistics of the run and the longest frame after each query. Returns whether a run is active.
+        /// </summary>
+        private bool AdvanceSearchRun(double nowMs)
+        {
+            if (searchRunNext < 0) return false;
+            if (nowMs < searchRunNextMs) return true;
+
+            if (searchRunNext == 0)
+            {
+                lock (frameProbeSync)
+                {
+                    frameProbe = new List<double>(SearchRunQueries.Length * 400);
+                    searchRunFrameMarks.Clear();
+                }
+                perfRunGcPause = GC.GetTotalPauseDuration();
+                perfRunFullCollections = GC.CollectionCount(2);
+            }
+
+            if (searchRunNext < SearchRunQueries.Length)
+            {
+                lock (frameProbeSync) searchRunFrameMarks.Add(frameProbe?.Count ?? 0);
+                searchQuery = SearchRunQueries[searchRunNext++];
+                SearchChanged(immediately: true);
+                searchRunNextMs = nowMs + SearchRunQueryMs;
+                return true;
+            }
+
+            // The last query's list is applied by the update thread a little after the search ran; the run ends once it is in, or after a wait.
+            if (searchMatches < 0 && nowMs < searchRunNextMs + SearchRunResultWaitMs) return true;
+
+            List<double> frames;
+            List<int> marks;
+            lock (frameProbeSync)
+            {
+                frames = frameProbe ?? new List<double>();
+                frameProbe = null;
+                marks = new List<int>(searchRunFrameMarks);
+            }
+            searchRunNext = -1;
+            songSelectScreen.SynchronousArt = true;
+            perfRunUncapped = false;
+            if (searchRunSavedSet != null && searchRunSavedDifficulty != null) chartList.Select(searchRunSavedSet, searchRunSavedDifficulty);
+            searchRunSavedSet = null;
+            searchRunSavedDifficulty = null;
+            if (perfWarmingUp)
+            {
+                snapshotStepStart = nowMs;
+                return false;
+            }
+
+            var summary = FrameTimeStatistics.Summarize(frames, FrameTimeStatistics.TargetBudgetMs);
+            double gcPauseMs = (GC.GetTotalPauseDuration() - perfRunGcPause).TotalMilliseconds;
+            int fullCollections = GC.CollectionCount(2) - perfRunFullCollections;
+            int stalls = frames.Count(ms => ms > 2 * FrameTimeStatistics.TargetBudgetMs);
+            // The frames from one query to the next belong to the first of the two: the pause after a query is when its page of rows
+            // is cut, drawn and uploaded, so the longest frame in it is what that search cost the player.
+            var longest = new List<string>();
+            var perQuery = new List<object>();
+            for (int i = 0; i < marks.Count; i++)
+            {
+                int end = i + 1 < marks.Count ? marks[i + 1] : frames.Count;
+                double worst = 0.0;
+                for (int f = marks[i]; f < end && f < frames.Count; f++) worst = Math.Max(worst, frames[f]);
+                longest.Add(string.Create(CultureInfo.InvariantCulture, $"\"{SearchRunQueries[i]}\"={worst:0.0}"));
+                perQuery.Add(new Dictionary<string, object> { ["query"] = SearchRunQueries[i], ["longestFrameMs"] = Math.Round(worst, 3) });
+            }
+            perfRunResults.Add(new PerfRunResult("game-song-select-search", summary, FrameTimeStatistics.TargetBudgetMs, stalls, gcPauseMs, fullCollections,
+                new Dictionary<string, object> { ["queryIntervalMs"] = SearchRunQueryMs, ["longestFrameAfterEachQuery"] = perQuery }));
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"[INFO] game-song-select-search: {SearchRunQueries.Length} searches, one every {SearchRunQueryMs:0} ms, uncapped: {summary.Describe(FrameTimeStatistics.TargetBudgetMs)} over {2 * FrameTimeStatistics.TargetBudgetMs:0.0} ms={stalls} gc pause={gcPauseMs:0} ms gen2={fullCollections} longest frame ms after each search: {string.Join(" ", longest)}"));
+            snapshotStepStart = nowMs;
+            return false;
+        }
+
+        /// <summary>Moves the selection one row per <see cref="FastScrollRowMs"/> while a fast-scroll run is active, then logs its frame statistics.</summary>
+        private bool AdvanceFastScroll(double nowMs)
+        {
+            if (fastScrollRowsLeft <= 0) return false;
+            if (nowMs < fastScrollNextRowMs) return true;
+
+            if (fastScrollRowsLeft == FastScrollRows)
+            {
+                lock (frameProbeSync) frameProbe = new List<double>(FastScrollRows * 4);
+                perfRunGcPause = GC.GetTotalPauseDuration();
+                perfRunFullCollections = GC.CollectionCount(2);
+            }
+
+            // A row that took longer than its slot delays the next one instead of queueing a burst behind it.
+            chartList.SelectNext();
+            fastScrollNextRowMs = nowMs + FastScrollRowMs;
+            if (--fastScrollRowsLeft > 0) return true;
+
+            List<double> frames;
+            lock (frameProbeSync)
+            {
+                frames = frameProbe ?? new List<double>();
+                frameProbe = null;
+            }
+            songSelectScreen.SynchronousArt = true;
+            perfRunUncapped = false;
+            if (perfWarmingUp)
+            {
+                snapshotStepStart = nowMs;
+                return false;
+            }
+            var summary = FrameTimeStatistics.Summarize(frames, FrameTimeStatistics.TargetBudgetMs);
+            // Garbage collection pauses every thread, and frames over twice the budget tell a few long stalls from
+            // many slight overruns: the two call for different fixes.
+            double gcPauseMs = (GC.GetTotalPauseDuration() - perfRunGcPause).TotalMilliseconds;
+            int fullCollections = GC.CollectionCount(2) - perfRunFullCollections;
+            int stalls = frames.Count(ms => ms > 2 * FrameTimeStatistics.TargetBudgetMs);
+            perfRunResults.Add(new PerfRunResult("game-song-select-fast-scroll", summary, FrameTimeStatistics.TargetBudgetMs, stalls, gcPauseMs, fullCollections,
+                new Dictionary<string, object> { ["rows"] = FastScrollRows, ["rowIntervalMs"] = FastScrollRowMs }));
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"[INFO] game-song-select-fast-scroll: {FastScrollRows} rows, one every {FastScrollRowMs:0} ms, uncapped: {summary.Describe(FrameTimeStatistics.TargetBudgetMs)} over {2 * FrameTimeStatistics.TargetBudgetMs:0.0} ms={stalls} gc pause={gcPauseMs:0} ms gen2={fullCollections}"));
+            // The step's wait counts from here, so the shot is taken after the art has settled.
+            snapshotStepStart = nowMs;
+            return false;
+        }
+
+        // The gameplay performance snapshot autoplays the densest loaded chart without a frame cap and records every frame drawn in
+        // a window that opens at the first note, with the text rasterised in it: the score, the combo and the pressed keys change
+        // most often on a dense chart, and no text may be rasterised inside a frame of play.
+        private const double DenseRunWindowMs = 8000.0;
+        // The untimed pass before the measured one (see BuildPerfRunSteps) plays this long from the first note.
+        private const double DenseRunWarmUpWindowMs = 3000.0;
+        // True while a perf run's untimed warm-up pass runs: the same scroll, the same queries, or the first DenseRunWarmUpWindowMs of the dense chart, with nothing recorded.
+        private bool perfWarmingUp;
+        // A chart's notes must outlast the window, or the results screen would end the run.
+        private const double DenseRunMinSpanMs = DenseRunWindowMs + 500.0;
+        private const double DenseRunStallMs = 33.0;
+        private const double DenseRunStartGraceMs = 10000.0;
+        private BeatmapDifficulty? denseRunDifficulty;
+        private string denseRunName = "";
+        private double denseRunNotesPerSecond;
+        private double denseRunFirstNoteMs;
+        private double denseRunGiveUpMs;
+        private double denseRunWindowStartMs = double.NaN;
+        private long denseRunRasterisations;
+
+        /// <summary>
+        /// Starts the densest chart of the library (most notes per second between its first and last note, among charts that last
+        /// longer than the window) on autoplay and lifts the frame cap; <see cref="AdvanceDenseRun"/> measures it.
+        /// </summary>
+        private void StartDenseRun()
+        {
+            var dense = FindDenseChart();
+            if (dense == null) return;
+            var (bestSet, best, bestRate, bestFirstMs) = dense.Value;
+
+            CloseSettings();
+            if (!modManager.IsModActive("autoplay")) modManager.ToggleMod("autoplay");
+            StartGameplay(bestSet, best);
+            denseRunName = $"{bestSet.Meta.SongName} [{best.Name}]";
+            denseRunNotesPerSecond = bestRate;
+            denseRunFirstNoteMs = bestFirstMs;
+            denseRunGiveUpMs = NowMs() + skinManager.InitialDelayMs.Value + bestFirstMs + DenseRunStartGraceMs;
+            denseRunWindowStartMs = double.NaN;
+            denseRunDifficulty = best;
+            perfRunUncapped = true;
+        }
+
+        /// <summary>
+        /// The densest chart of the library (most notes per second between its first and last note, among charts that last longer than
+        /// the measured window) and its first note's time; null, with a warning, when no chart lasts that long.
+        /// </summary>
+        private (BeatmapSet Set, BeatmapDifficulty Difficulty, double NotesPerSecond, double FirstNoteMs)? FindDenseChart()
+        {
+            BeatmapSet? bestSet = null;
+            BeatmapDifficulty? best = null;
+            double bestRate = 0.0, bestFirstMs = 0.0;
+            foreach (var set in loadedBeatmaps)
+            {
+                foreach (var diff in set.Difficulties)
+                {
+                    // A detached read keeps no chart's notes on the library: the steps after this one, the song select runs
+                    // among them, must find it as a player's session has it, with notes read only when a chart is selected.
+                    var full = RtmParser.ReadDetached(diff);
+                    if (full == null || full.Notes.Count == 0) continue;
+                    double first = double.MaxValue, last = double.MinValue;
+                    foreach (var note in full.Notes)
+                    {
+                        first = Math.Min(first, note.StartTime.TotalMilliseconds);
+                        last = Math.Max(last, note.StartTime.TotalMilliseconds);
+                    }
+                    if (last - first < DenseRunMinSpanMs) continue;
+                    double rate = full.Notes.Count * 1000.0 / (last - first);
+                    if (rate <= bestRate) continue;
+                    (bestSet, best, bestRate, bestFirstMs) = (set, diff, rate, first);
+                }
+            }
+            if (bestSet == null || best == null)
+            {
+                Console.WriteLine("[WARN] ERR_SNAPSHOT_DENSE_RUN_NO_CHART: no loaded chart lasts longer than the measured window");
+                return null;
+            }
+            return (bestSet, best, bestRate, bestFirstMs);
+        }
+
+        /// <summary>
+        /// Opens the window at the first note, closes it <see cref="DenseRunWindowMs"/> later and logs the frame statistics and the
+        /// text rasterised meanwhile. Returns whether a run is active.
+        /// </summary>
+        private bool AdvanceDenseRun(double nowMs)
+        {
+            if (denseRunDifficulty == null) return false;
+
+            if (double.IsNaN(denseRunWindowStartMs))
+            {
+                if (Volatile.Read(ref gameplayTimeMs) >= denseRunFirstNoteMs)
+                {
+                    lock (frameProbeSync) frameProbe = new List<double>(8192);
+                    perfRunGcPause = GC.GetTotalPauseDuration();
+                    perfRunFullCollections = GC.CollectionCount(2);
+                    denseRunRasterisations = renderer.FontAtlas.Rasterisations;
+                    denseRunWindowStartMs = nowMs;
+                    return true;
+                }
+                if (nowMs < denseRunGiveUpMs && currentScreen == ScreenState.Gameplay) return true;
+
+                Console.WriteLine("[WARN] ERR_SNAPSHOT_DENSE_RUN_NOT_STARTED: the first note was not reached");
+                denseRunDifficulty = null;
+                perfRunUncapped = false;
+                snapshotStepStart = nowMs;
+                return false;
+            }
+
+            double windowMs = perfWarmingUp ? DenseRunWarmUpWindowMs : DenseRunWindowMs;
+            if (nowMs - denseRunWindowStartMs < windowMs && currentScreen == ScreenState.Gameplay) return true;
+
+            List<double> frames;
+            lock (frameProbeSync)
+            {
+                frames = frameProbe ?? new List<double>();
+                frameProbe = null;
+            }
+            long rasterised = renderer.FontAtlas.Rasterisations - denseRunRasterisations;
+            double windowS = (nowMs - denseRunWindowStartMs) / 1000.0;
+            denseRunDifficulty = null;
+            perfRunUncapped = false;
+            if (perfWarmingUp)
+            {
+                snapshotStepStart = nowMs;
+                return false;
+            }
+
+            var summary = FrameTimeStatistics.Summarize(frames, FrameTimeStatistics.TargetBudgetMs);
+            double gcPauseMs = (GC.GetTotalPauseDuration() - perfRunGcPause).TotalMilliseconds;
+            int fullCollections = GC.CollectionCount(2) - perfRunFullCollections;
+            int overTwo = frames.Count(ms => ms > 2 * FrameTimeStatistics.TargetBudgetMs);
+            int overStall = frames.Count(ms => ms > DenseRunStallMs);
+            perfRunResults.Add(new PerfRunResult("gameplay-dense", summary, FrameTimeStatistics.TargetBudgetMs, overTwo, gcPauseMs, fullCollections,
+                new Dictionary<string, object>
+                {
+                    ["chart"] = denseRunName,
+                    ["notesPerSecond"] = Math.Round(denseRunNotesPerSecond, 3),
+                    ["windowSeconds"] = Math.Round(windowS, 3),
+                    ["stallMs"] = DenseRunStallMs,
+                    ["overStall"] = overStall,
+                    ["textRasterisations"] = rasterised,
+                    ["textRasterisationsPerSecond"] = Math.Round(rasterised / windowS, 3)
+                }));
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"[INFO] gameplay-dense: \"{denseRunName}\" {denseRunNotesPerSecond:0.0} notes/s, autoplay, uncapped, {windowS:0.0} s from the first note: {summary.Describe(FrameTimeStatistics.TargetBudgetMs)} over {2 * FrameTimeStatistics.TargetBudgetMs:0.0} ms={overTwo} over {DenseRunStallMs:0} ms={overStall} gc pause={gcPauseMs:0} ms gen2={fullCollections} text rasterisations={rasterised} ({rasterised / windowS:0.0}/s)"));
+            // The step's wait counts from here, so the shot follows the window while the chart still plays (DenseRunMinSpanMs).
+            snapshotStepStart = nowMs;
+            return false;
+        }
+
+        private void NextSnapshotStep(double nowMs)
+        {
+            snapshotStep++;
+            snapshotStepStart = nowMs;
+            if (snapshotStep >= snapshotSteps.Count) return;
+            var (_, waitMs, enter) = snapshotSteps[snapshotStep];
+            enter();
+            // Frames count from after the enter action; the step's wait, counted from before it, is the limit.
+            if (settleSteps.Contains(snapshotStep)) settle.Start(snapshotStepStart, waitMs);
+        }
+
+        /// <summary>
+        /// The steps of <c>--perf-runs</c>: the fast-scroll, search and dense-chart runs one after another from song select, then the
+        /// statistics as JSON in the output folder. Each run first does an untimed warm-up pass of the same work, because a run starts
+        /// with empty caches (a fresh data folder) and the first pass through code and art pays for them; the numbers are warm.
+        /// The run methods log their own lines and record their results.
+        /// </summary>
+        private void BuildPerfRunSteps()
+        {
+            bool autoplayWasOn = modManager.IsModActive("autoplay");
+            void BackToSongSelect()
+            {
+                if (currentScreen is ScreenState.Gameplay or ScreenState.Results) ReturnToSongSelect();
+                if (modManager.IsModActive("autoplay") != autoplayWasOn) modManager.ToggleMod("autoplay");
+            }
+            // A pass is one step whose wait is the settle after its run ends (see AdvanceFastScroll), before the next one changes the screen.
+            void Pass(bool warmUp, double settleMs, Action start) =>
+                snapshotSteps.Add((null, settleMs, () =>
+                {
+                    perfWarmingUp = warmUp;
+                    start();
+                }));
+
+            snapshotSteps.Add((null, 1000, () =>
+            {
+                if (chartList.Items.Count == 0)
+                    Console.WriteLine("[WARN] ERR_SNAPSHOT_PERF_NO_CHARTS: the library has no charts, so the runs measure nothing");
+            }));
+            Pass(warmUp: true, 2000, StartFastScroll);
+            Pass(warmUp: false, 2000, StartFastScroll);
+            Pass(warmUp: true, 2000, StartSearchRun);
+            Pass(warmUp: false, 2000, StartSearchRun);
+            Pass(warmUp: true, 300, StartDenseRun);
+            snapshotSteps.Add((null, 500, BackToSongSelect));
+            Pass(warmUp: false, 300, StartDenseRun);
+            snapshotSteps.Add((null, 0, () =>
+            {
+                perfWarmingUp = false;
+                BackToSongSelect();
+            }));
+            snapshotSteps.Add((null, 0, () =>
+            {
+                try
+                {
+                    string path = PerfRunReport.Write(snapshotDirectory!, perfRunResults);
+                    Console.WriteLine($"[INFO] perf runs: {perfRunResults.Count} runs written to {path}");
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Console.WriteLine($"[ERROR] ERR_SNAPSHOT_PERF_WRITE_FAILED: {snapshotDirectory}: {ex.Message}");
+                }
+            }));
+            snapshotSteps.Add((null, 300, () => isRunning = false));
+        }
+
+        /// <summary>
+        /// The screens the visual snapshots cover: every screen of the shipped UI skin, through the skin
+        /// gallery, in light and then dark mode, with the accent taken from the song.
+        /// </summary>
+        private void BuildVisualSnapshotSteps()
+        {
+            var gallery = skinGallery;
+            if (gallery == null)
+            {
+                snapshotSteps.Add((null, 0, () => isRunning = false));
+                return;
+            }
+            if (perfRunsOnly)
+            {
+                BuildPerfRunSteps();
+                return;
+            }
+
+            // File names keep letters and digits only, so they are valid on every system (screen names can hold ":").
+            static string Slug(string name) => System.Text.RegularExpressions.Regex.Replace(name.ToLowerInvariant(), "[^a-z0-9]+", "-").Trim('-');
+            int number = 1;
+            // A filtered-out shot still runs its step, so later steps start from the same state and keep their numbers.
+            void Shot(string name, double waitMs, Action enter, bool settles = false)
+            {
+                string shot = $"{number++:00}-{name}";
+                bool wanted = snapshotFilter == null || shot.Contains(snapshotFilter, StringComparison.OrdinalIgnoreCase);
+                if (wanted && settles) settleSteps.Add(snapshotSteps.Count);
+                snapshotSteps.Add((wanted ? shot : null, wanted ? waitMs : 0, enter));
+            }
+            // A shot of a screen that stands still: taken once the screen is idle, with the wait as its upper limit. Shots of motion
+            // or of a timed moment (gameplay, results, toasts, the volume card, hold meters, typing, a glide) use Shot and wait out their time.
+            void StillShot(string name, double waitMs, Action enter) => Shot(name, waitMs, enter, settles: true);
+
+            // The first draw loads the gallery's charts and art, so the first shot waits longer.
+            snapshotSteps.Add((null, 0, () =>
+            {
+                gallery.Accent = AccentSource.Song;
+                gallery.IsOpen = true;
+            }));
+            foreach (var mode in new[] { ThemeMode.Light, ThemeMode.Dark })
+            {
+                string m = mode.ToString().ToLowerInvariant();
+                // Waits cover the accent's cooldown and blend after a song change.
+                StillShot($"{m}-song-select", number == 1 ? 3000 : 1500, () =>
+                {
+                    gallery.Mode = mode;
+                    gallery.Screen = 0;
+                    gallery.Chart = gallery.FirstChartOfSet(0);
+                });
+                StillShot($"{m}-song-select-another-song", 1500, () => gallery.Chart = gallery.FirstChartOfSet(1));
+                for (int screen = 1; screen < SkinGallery.FirstSettingsScreen; screen++)
+                {
+                    int target = screen;
+                    StillShot($"{m}-{Slug(SkinGallery.Screens[screen])}", 1200, () =>
+                    {
+                        gallery.Screen = target;
+                        gallery.Chart = gallery.FirstChartOfSet(2);
+                    });
+                }
+            }
+
+            // The settings screen mocks: light mode in every state, dark mode for the first. Each step sets the skin, mode and
+            // accent itself, so the shots do not depend on the steps before them.
+            // The charts load on the gallery's first draw, and the steps below pick a chart by set, so a run that filtered out
+            // every earlier shot waits for them here, then lets the accent blend to the chosen chart's colour. An unfiltered run has
+            // shown the gallery's screens above, so nothing is left to load.
+            snapshotSteps.Add((null, snapshotFilter == null ? 0 : 2500, () => { }));
+            snapshotSteps.Add((null, 2000, () => gallery.Chart = gallery.FirstChartOfSet(2)));
+            foreach (var (settingsScreen, mode) in new[]
+            {
+                (0, ThemeMode.Light), (0, ThemeMode.Dark), (1, ThemeMode.Light), (2, ThemeMode.Light), (3, ThemeMode.Light),
+                (4, ThemeMode.Light), (5, ThemeMode.Light), (6, ThemeMode.Light)
+            })
+            {
+                int target = SkinGallery.FirstSettingsScreen + settingsScreen;
+                string m = mode.ToString().ToLowerInvariant();
+                StillShot($"{m}-{Slug(SkinGallery.Screens[target])}", 1500, () =>
+                {
+                    gallery.SkinName = UiSkinLoader.DefaultName;
+                    gallery.Mode = mode;
+                    gallery.Accent = AccentSource.Song;
+                    gallery.Screen = target;
+                    gallery.Chart = gallery.FirstChartOfSet(2);
+                });
+            }
+
+            // Every choice of every setting the shipped skin offers (such as its song rows), on song select in light mode.
+            foreach (var (settingKey, setting) in gallery.SettingsOf(UiSkinLoader.DefaultName))
+            {
+                foreach (var choiceKey in setting.Choices.Keys)
+                {
+                    string key = settingKey, choice = choiceKey;
+                    StillShot($"default-{Slug(key)}-{Slug(choice)}", 1500, () =>
+                    {
+                        gallery.SkinName = UiSkinLoader.DefaultName;
+                        gallery.Mode = ThemeMode.Light;
+                        gallery.Accent = AccentSource.Song;
+                        gallery.SetSkinSetting(key, choice);
+                        gallery.Screen = 0;
+                        gallery.Chart = gallery.FirstChartOfSet(0);
+                    });
+                }
+                string resetKey = settingKey, resetChoice = setting.Default;
+                snapshotSteps.Add((null, 0, () => gallery.SetSkinSetting(resetKey, resetChoice)));
+            }
+
+            // Every other skin in the library with the skin's own accent: song select in light and dark mode,
+            // results and HUD in light mode.
+            foreach (var name in gallery.SkinNames.Where(n => n != UiSkinLoader.DefaultName))
+            {
+                string skin = name;
+                foreach (var (screen, label, mode) in new[] { (0, "song-select", ThemeMode.Light), (0, "dark-song-select", ThemeMode.Dark), (4, "results", ThemeMode.Light), (5, "hud", ThemeMode.Light) })
+                {
+                    int target = screen;
+                    StillShot($"{Slug(skin)}-{label}", 1200, () =>
+                    {
+                        gallery.SkinName = skin;
+                        gallery.Mode = mode;
+                        gallery.Accent = AccentSource.Preset;
+                        gallery.Preset = "";
+                        gallery.Screen = target;
+                        gallery.Chart = gallery.FirstChartOfSet(target == 0 ? 0 : 2);
+                    });
+                }
+            }
+
+            // The game's own song select, in the shipped skin as players first see it (the gallery steps leave the last
+            // test skin and dark mode selected).
+            StillShot("game-screen", 1500, () =>
+            {
+                gallery.IsOpen = false;
+                gallery.SkinName = UiSkinLoader.DefaultName;
+                gallery.Mode = ThemeMode.Light;
+            });
+
+            // The song select search: a filtered list, then a search with no matches.
+            StillShot("game-search", 900, () =>
+            {
+                searchQuery = "stars>4 bpm>150";
+                SearchChanged(immediately: true);
+            });
+            StillShot("game-search-empty", 900, () =>
+            {
+                searchQuery = "zzqqxx";
+                SearchChanged(immediately: true);
+            });
+            snapshotSteps.Add((null, 600, () =>
+            {
+                searchQuery = "";
+                SearchChanged(immediately: true);
+            }));
+
+            // The game's own settings screen over the current song, in the states of the settings mock. The menu theme is a
+            // setting the screen follows, so the mode is changed there and put back after the last shot. Nothing is applied
+            // from the invented export: only its report is read, since applying would write a skin folder.
+            var savedMode = skinManager.InterfaceMode.Value;
+            ThemeMode? galleryMode = null;
+            AccentSource? galleryAccent = null;
+            void SettingsShot(string name, ThemeMode mode, Action enter) => StillShot($"game-settings-{name}", 1200, () =>
+            {
+                galleryMode ??= gallery.Mode;
+                galleryAccent ??= gallery.Accent;
+                gallery.IsOpen = false;
+                gallery.SkinName = UiSkinLoader.DefaultName;
+                gallery.Accent = AccentSource.Preset;
+                skinManager.InterfaceMode.Value = mode;
+                OpenSettings();
+                enter();
+            });
+            SettingsShot("light-gameplay", ThemeMode.Light, () => settingsScreen.SelectSection("Gameplay"));
+            SettingsShot("dark-gameplay", ThemeMode.Dark, () => settingsScreen.SelectSection("Gameplay"));
+            SettingsShot("light-dropdown", ThemeMode.Light, () =>
+            {
+                settingsScreen.SelectSection("Gameplay");
+                settingsScreen.OpenDropdown("Approach easing", 4);
+            });
+            SettingsShot("light-search-judgment", ThemeMode.Light, () => settingsScreen.SetQuery("judgment"));
+            SettingsShot("light-note-coloring", ThemeMode.Light, () => settingsScreen.SelectSection("Note coloring"));
+            SettingsShot("light-keyboard", ThemeMode.Light, () => settingsScreen.SelectSection("Keyboard"));
+            SettingsShot("light-audio", ThemeMode.Light, () => settingsScreen.SelectSection("Audio"));
+            SettingsShot("light-search-fade", ThemeMode.Light, () => settingsScreen.SetQuery("fade"));
+            SettingsShot("light-search-keyword", ThemeMode.Light, () => settingsScreen.SetQuery("transparent"));
+            SettingsShot("light-import-result", ThemeMode.Light, () => settingsScreen.ShowImportResult(ImportSummary.Of(RtSettingsImport.Parse(SnapshotSettingsExport).Report)));
+            SettingsShot("light-import-not-an-export", ThemeMode.Light, () => settingsScreen.ShowImportResult(ImportSummary.NotAnExport()));
+
+            // A number field's text is applied when the field is left, so each shot ends with a step that puts the field away
+            // unapplied and puts back any setting the shot committed, so the next shot starts from the same values.
+            int savedApproachTime = skinManager.ApproachTimeMs.Value;
+            float savedOffsetY = skinManager.OffsetY.Value;
+            void NumberShot(string name, ThemeMode mode, Action enter)
+            {
+                SettingsShot($"{(mode == ThemeMode.Light ? "light" : "dark")}-number-{name}", mode, enter);
+                snapshotSteps.Add((null, 0, () =>
+                {
+                    if (settingsScreen.IsEditingNumber) settingsScreen.HandleKey(Key.Escape, ModifierKeys.None);
+                    skinManager.ApproachTimeMs.Value = savedApproachTime;
+                    skinManager.OffsetY.Value = savedOffsetY;
+                }));
+            }
+            void TypeInto(SettingsScreen screen, string text)
+            {
+                foreach (char character in text) screen.HandleText(character);
+            }
+            foreach (var mode in new[] { ThemeMode.Light, ThemeMode.Dark })
+            {
+                NumberShot("focused", mode, () =>
+                {
+                    settingsScreen.SelectSection("Gameplay");
+                    settingsScreen.EditNumber("Approach time");
+                });
+                NumberShot("typing", mode, () =>
+                {
+                    settingsScreen.SelectSection("Gameplay");
+                    settingsScreen.EditNumber("Approach time");
+                    TypeInto(settingsScreen, "25");
+                });
+                NumberShot("out-of-range", mode, () =>
+                {
+                    settingsScreen.SelectSection("Gameplay");
+                    settingsScreen.EditNumber("Approach time");
+                    TypeInto(settingsScreen, "20000");
+                });
+                NumberShot("clamped", mode, () =>
+                {
+                    settingsScreen.SelectSection("Gameplay");
+                    settingsScreen.EditNumber("Approach time");
+                    TypeInto(settingsScreen, "99999");
+                    settingsScreen.HandleKey(Key.Enter, ModifierKeys.None);
+                });
+            }
+            NumberShot("offset-typing", ThemeMode.Light, () =>
+            {
+                settingsScreen.SelectSection("Keyboard");
+                settingsScreen.EditNumber("Offset X / Y", 1);
+                TypeInto(settingsScreen, "-12");
+            });
+            snapshotSteps.Add((null, 0, () =>
+            {
+                CloseSettings();
+                skinManager.ApproachTimeMs.Value = savedApproachTime;
+                skinManager.OffsetY.Value = savedOffsetY;
+                skinManager.InterfaceMode.Value = savedMode;
+                if (galleryMode is { } mode) gallery.Mode = mode;
+                if (galleryAccent is { } accent) gallery.Accent = accent;
+            }));
+
+            // The settings sidebar over the song select, with the first section open, in light and dark mode; then the Audio offset
+            // field under Timing opened for typing, and a search. The focus ring shows only in the shots a keyboard user would be in.
+            // Every shot's end puts back the setting, section, search and focus look it changed, so the next starts from the same state.
+            var savedAudioOffset = skinManager.AudioOffset.Value;
+            void SidebarShot(string name, ThemeMode mode, bool keyboard, Action enter)
+            {
+                StillShot($"game-sidebar-{name}", 1200, () =>
+                {
+                    galleryMode ??= gallery.Mode;
+                    galleryAccent ??= gallery.Accent;
+                    gallery.IsOpen = false;
+                    gallery.SkinName = UiSkinLoader.DefaultName;
+                    gallery.Accent = AccentSource.Preset;
+                    skinManager.InterfaceMode.Value = mode;
+                    CloseSettings();
+                    songSelectScreen.SetFocus(SongSelectFocus.List);
+                    OpenSettingsSidebar();
+                    if (keyboard) focusVisibility.NoteKey(Key.Down);
+                    else focusVisibility.NotePointerPress();
+                    enter();
+                });
+                snapshotSteps.Add((null, 0, () =>
+                {
+                    if (settingsSidebar.IsEditingNumber) settingsSidebar.HandleKey(Key.Escape, ModifierKeys.None);
+                    CloseSettingsSidebar();
+                    settingsSidebar.SelectSection("Appearance");
+                    skinManager.AudioOffset.Value = savedAudioOffset;
+                    focusVisibility.NotePointerPress();
+                    skinManager.InterfaceMode.Value = savedMode;
+                    if (galleryMode is { } restoredMode) gallery.Mode = restoredMode;
+                    if (galleryAccent is { } restoredAccent) gallery.Accent = restoredAccent;
+                }));
+            }
+            SidebarShot("light-song-select", ThemeMode.Light, false, () => settingsSidebar.SelectSection("Appearance"));
+            SidebarShot("dark-song-select", ThemeMode.Dark, false, () => settingsSidebar.SelectSection("Appearance"));
+            SidebarShot("light-number-field-focused", ThemeMode.Light, false, () =>
+            {
+                settingsSidebar.SelectSection("Timing");
+                skinManager.AudioOffset.Value = 25;
+                settingsSidebar.EditNumber("Audio offset");
+            });
+            SidebarShot("light-search", ThemeMode.Light, true, () => settingsSidebar.SetQuery("offset"));
+
+            // Square keys, whose borders and approach indicators need an outline-capable shape: autoplay on a chart whose
+            // first note comes soon after the start.
+            string savedShape = skinManager.ShapeType.Value;
+            bool autoplayWasOn = modManager.IsModActive("autoplay");
+            snapshotSteps.Add((null, 0, () => skinManager.ShapeType.Value = "square"));
+            double leadInMs = skinManager.InitialDelayMs.Value;
+            var (playSet, playDiff) = FirstChart(d => FirstNoteMs(d) is >= 1200 and <= 3000);
+            if (playSet != null && playDiff != null)
+            {
+                Shot("gameplay-square-keys", leadInMs + FirstNoteMs(playDiff) + 400, () =>
+                {
+                    CloseSettings();
+                    if (!modManager.IsModActive("autoplay")) modManager.ToggleMod("autoplay");
+                    StartGameplay(playSet, playDiff);
+                });
+                // Autoplay keeps hitting notes (hitsounds, judgements, screenshots) for a while: a soak for native crashes.
+                Shot("gameplay-autoplay-soak", 12000, () => { });
+            }
+            // The later shots show the skin's own shape, also when a filter skipped the steps above.
+            snapshotSteps.Add((null, 0, () =>
+            {
+                skinManager.ShapeType.Value = savedShape;
+                CloseSettings();
+            }));
+
+            // Where hit judgments show, 400 ms after the first note: at the top of the playfield (the default) and on each note.
+            // Autoplay hits are marvelous, which are hidden unless Show marvelous is on. The last shot has a larger judgment
+            // moved up and right, with the keyboard itself moved sideways: the judgment follows it.
+            var savedJudgmentPosition = skinManager.JudgmentPosition.Value;
+            bool savedShowMarvelous = skinManager.ShowMarvelousJudgments.Value;
+            float savedJudgmentSize = skinManager.JudgmentSize.Value, savedJudgmentOffsetX = skinManager.JudgmentOffsetX.Value, savedJudgmentOffsetY = skinManager.JudgmentOffsetY.Value;
+            float savedKeyboardOffsetX = skinManager.OffsetX.Value;
+            var (judgmentSet, judgmentDiff) = FirstChart(d => FirstNoteMs(d) <= 8000);
+            if (judgmentSet != null && judgmentDiff != null)
+            {
+                var judgmentShots = new[]
+                {
+                    ("judgment-top", JudgmentPosition.TopOfPlayfield, false),
+                    ("judgment-on-notes", JudgmentPosition.OnEachNote, false),
+                    ("judgment-moved", JudgmentPosition.TopOfPlayfield, true)
+                };
+                foreach (var (label, position, moved) in judgmentShots)
+                {
+                    Shot($"gameplay-{label}", leadInMs + FirstNoteMs(judgmentDiff) + 400, () =>
+                    {
+                        CloseSettings();
+                        skinManager.JudgmentPosition.Value = position;
+                        skinManager.ShowMarvelousJudgments.Value = true;
+                        skinManager.JudgmentSize.Value = moved ? 150f : savedJudgmentSize;
+                        skinManager.JudgmentOffsetX.Value = moved ? 120f : savedJudgmentOffsetX;
+                        skinManager.JudgmentOffsetY.Value = moved ? -40f : savedJudgmentOffsetY;
+                        skinManager.OffsetX.Value = moved ? -150f : savedKeyboardOffsetX;
+                        if (!modManager.IsModActive("autoplay")) modManager.ToggleMod("autoplay");
+                        StartGameplay(judgmentSet, judgmentDiff);
+                    });
+                }
+            }
+            snapshotSteps.Add((null, 0, () =>
+            {
+                skinManager.JudgmentPosition.Value = savedJudgmentPosition;
+                skinManager.ShowMarvelousJudgments.Value = savedShowMarvelous;
+                skinManager.JudgmentSize.Value = savedJudgmentSize;
+                skinManager.JudgmentOffsetX.Value = savedJudgmentOffsetX;
+                skinManager.JudgmentOffsetY.Value = savedJudgmentOffsetY;
+                skinManager.OffsetX.Value = savedKeyboardOffsetX;
+            }));
+
+            // Approach directions, captured about 600 ms before a long hold (the shot waits 400 ms after the seek): reverse
+            // (indicators grow out of the keys), mixed (holds go the other way from taps) and combined (both directions at
+            // once); then reverse again while the hold's release ring grows.
+            bool savedReverse = skinManager.ReverseApproachCircles.Value, savedMixed = skinManager.MixedApproach.Value, savedCombined = skinManager.CombinedApproach.Value;
+            static bool LongHold(HitNote n) => n.Type == NoteType.Hold && n.StartTime >= TimeSpan.FromMilliseconds(2000) && n.EffectiveEndTime - n.StartTime >= TimeSpan.FromMilliseconds(1500);
+            var (holdSet, holdDiff) = FirstChart(d => d.Notes.Any(LongHold));
+            if (holdSet != null && holdDiff != null)
+            {
+                var hold = holdDiff.Notes.First(LongHold);
+                var frames = new[]
+                {
+                    ("reverse-approach", true, false, false, hold.StartTime.TotalMilliseconds - 1000),
+                    ("mixed-approach", true, true, false, hold.StartTime.TotalMilliseconds - 1000),
+                    ("combined-approach", false, false, true, hold.StartTime.TotalMilliseconds - 1000),
+                    ("reverse-release", true, false, false, hold.EffectiveEndTime.TotalMilliseconds - 900),
+                };
+                foreach (var (label, reverse, mixed, combined, at) in frames)
+                {
+                    Shot($"gameplay-{label}", 400, () =>
+                    {
+                        CloseSettings();
+                        skinManager.ReverseApproachCircles.Value = reverse;
+                        skinManager.MixedApproach.Value = mixed;
+                        skinManager.CombinedApproach.Value = combined;
+                        if (!modManager.IsModActive("autoplay")) modManager.ToggleMod("autoplay");
+                        StartGameplay(holdSet, holdDiff);
+                        leadIn?.StartAt(at);
+                    });
+                }
+            }
+            snapshotSteps.Add((null, 0, () =>
+            {
+                skinManager.ReverseApproachCircles.Value = savedReverse;
+                skinManager.MixedApproach.Value = savedMixed;
+                skinManager.CombinedApproach.Value = savedCombined;
+            }));
+
+            // Key looks: the game's custom-skin colours and an .rts skin's per-key colours, with unpressed keys at 40% and F and
+            // J held down to show the pressed look, as a long hold's rings reach their keys.
+            var keyLookSkin = skinManager.CurrentSkin.Value;
+            float keyLookOpacity = skinManager.NoteOpacity.Value;
+            if (holdSet != null && holdDiff != null)
+            {
+                double keyLookAt = holdDiff.Notes.First(LongHold).StartTime.TotalMilliseconds - 240;
+                foreach (var (label, sample) in new[] { ("key-look-custom", KeyLookSamples.CustomColours()), ("key-look-per-key", KeyLookSamples.PerKeyColours()) })
+                {
+                    Shot($"gameplay-{label}", 400, () =>
+                    {
+                        CloseSettings();
+                        skinManager.CurrentSkin.Value = sample;
+                        skinManager.NoteOpacity.Value = 40f;
+                        if (!modManager.IsModActive("autoplay")) modManager.ToggleMod("autoplay");
+                        StartGameplay(holdSet, holdDiff);
+                        leadIn?.StartAt(keyLookAt);
+                        playfield.Keyboard.PressKey("F");
+                        playfield.Keyboard.PressKey("J");
+                    });
+                }
+            }
+            snapshotSteps.Add((null, 0, () =>
+            {
+                playfield.Keyboard.ReleaseKey("F");
+                playfield.Keyboard.ReleaseKey("J");
+                skinManager.CurrentSkin.Value = keyLookSkin;
+                skinManager.NoteOpacity.Value = keyLookOpacity;
+            }));
+
+            // The densest chart on autoplay, as far into the chart as the timed run (--perf-runs, see AdvanceDenseRun) ends its window;
+            // the chart still plays there (DenseRunMinSpanMs). The shot measures nothing.
+            const string denseRunShot = "gameplay-dense";
+            bool denseRunWanted = snapshotFilter == null || denseRunShot.Contains(snapshotFilter, StringComparison.OrdinalIgnoreCase);
+            Shot(denseRunShot, 900, () =>
+            {
+                if (!denseRunWanted || FindDenseChart() is not { } dense) return;
+                CloseSettings();
+                if (!modManager.IsModActive("autoplay")) modManager.ToggleMod("autoplay");
+                StartGameplay(dense.Set, dense.Difficulty);
+                leadIn?.StartAt(dense.FirstNoteMs + DenseRunWindowMs);
+            });
+            snapshotSteps.Add((null, 0, () =>
+            {
+                if (currentScreen is ScreenState.Gameplay or ScreenState.Results) ReturnToSongSelect();
+                if (modManager.IsModActive("autoplay") != autoplayWasOn) modManager.ToggleMod("autoplay");
+            }));
+
+            // The skip-intro button a second into a long intro, the screen just after Space, and a break notice.
+            var (introSet, introDiff) = FirstChart(d => GameplayTimeline.SkipTarget(d.Notes, d.TypingSections) >= TimeSpan.FromMilliseconds(2000));
+            if (introSet != null && introDiff != null)
+            {
+                Shot("gameplay-skip-intro", leadInMs + 1000, () =>
+                {
+                    if (!modManager.IsModActive("autoplay")) modManager.ToggleMod("autoplay");
+                    StartGameplay(introSet, introDiff);
+                });
+                Shot("gameplay-after-skip", 1500, () => TrySkipIntro());
+            }
+            static TimeRange? LongBreak(BeatmapDifficulty d) =>
+                GameplayTimeline.Breaks(d.Notes, d.TypingSections, 1.0).Where(b => b.End - b.Start >= TimeSpan.FromMilliseconds(3000)).Select(b => (TimeRange?)b).FirstOrDefault();
+            var (breakSet, breakDiff) = FirstChart(d => LongBreak(d) != null);
+            if (breakSet != null && breakDiff != null && LongBreak(breakDiff) is { } longBreak)
+            {
+                Shot("gameplay-break", 900, () =>
+                {
+                    if (!modManager.IsModActive("autoplay")) modManager.ToggleMod("autoplay");
+                    StartGameplay(breakSet, breakDiff);
+                    leadIn?.StartAt(longBreak.Start.TotalMilliseconds + 200);
+                });
+            }
+            // The end of a play: autoplay through the last two seconds, then the results after the delay and the fade.
+            var (endSet, endDiff) = FirstChart(d => GameplayTimeline.EndOf(d.Notes, d.TypingSections) >= TimeSpan.FromSeconds(10));
+            if (endSet != null && endDiff != null && GameplayTimeline.EndOf(endDiff.Notes, endDiff.TypingSections) is TimeSpan endTime)
+            {
+                Shot("gameplay-results", 2000 + 200 + ResultsDelayMs + ResultsFadeOutMs + ResultsFadeInMs + 800, () =>
+                {
+                    // Filtered runs skip the earlier steps' waits, so a panel they opened may still be open.
+                    CloseSettings();
+                    modSelect.Close();
+                    // The gallery steps leave the last test skin selected; players see the shipped one.
+                    if (gallery != null)
+                    {
+                        gallery.SkinName = UiSkinLoader.DefaultName;
+                        gallery.Mode = ThemeMode.Light;
+                    }
+                    if (!modManager.IsModActive("autoplay")) modManager.ToggleMod("autoplay");
+                    StartGameplay(endSet, endDiff);
+                    leadIn?.StartAt(endTime.TotalMilliseconds - 2000);
+                });
+            }
+            snapshotSteps.Add((null, 300, () =>
+            {
+                CloseSettings();
+                if (currentScreen is ScreenState.Gameplay or ScreenState.Results) ReturnToSongSelect();
+                if (modManager.IsModActive("autoplay") != autoplayWasOn) modManager.ToggleMod("autoplay");
+                skinManager.ShapeType.Value = savedShape;
+            }));
+
+            // The game's own skin editor over an invented skin in a temporary folder, never a player's skin: the Custom skin is
+            // made from the game's defaults and changed with the editor's own edits, then exported and imported through its own
+            // buttons' code. The editor of the game is put back, and the folder removed, by the last step.
+            string? editorRoot = null;
+            SkinEditorScreen? editorShots = null;
+            var gameEditor = skinEditor;
+            SkinEditorScreen EditorShots()
+            {
+                if (editorShots != null) return editorShots;
+                editorRoot = Path.Combine(Path.GetTempPath(), "openrt-skin-editor-snapshot-" + Guid.NewGuid().ToString("N"));
+                editorShots = BuildSkinEditorSnapshot(editorRoot);
+                return editorShots;
+            }
+            void EditorShot(string name, ThemeMode mode, Action<SkinEditorScreen> enter) => StillShot($"game-skin-editor-{name}", 1200, () =>
+            {
+                galleryMode ??= gallery.Mode;
+                galleryAccent ??= gallery.Accent;
+                gallery.IsOpen = false;
+                gallery.SkinName = UiSkinLoader.DefaultName;
+                gallery.Accent = AccentSource.Preset;
+                skinManager.InterfaceMode.Value = mode;
+                var editor = EditorShots();
+                OpenSettings();
+                skinEditor = editor;
+                skinEditorOpen = true;
+                enter(editor);
+            });
+            foreach (string page in new[] { "Key settings", "Label settings", "Game elements", "Extra note coloring", "Per-key colors", "Judgments", "Sounds", "Hitsounds" })
+            {
+                string target = page;
+                EditorShot($"light-{Slug(target)}", ThemeMode.Light, editor =>
+                {
+                    editor.SelectPage(target);
+                    editor.SelectKey("q");
+                });
+            }
+            EditorShot("dark-key-settings", ThemeMode.Dark, editor => editor.SelectPage("Key settings"));
+            EditorShot("light-per-key-colors-key-selected", ThemeMode.Light, editor =>
+            {
+                editor.SelectPage("Per-key colors");
+                editor.SelectKey("f");
+            });
+            EditorShot("light-key-settings-typing", ThemeMode.Light, editor =>
+            {
+                editor.SelectPage("Key settings");
+                editor.HandleKey(Key.Enter, ModifierKeys.None);
+                foreach (char character in "#E8C") editor.HandleText(character);
+            });
+            EditorShot("light-key-settings-number-focused", ThemeMode.Light, editor =>
+            {
+                editor.SelectPage("Key settings");
+                editor.EditNumber("Border thickness");
+            });
+            snapshotSteps.Add((null, 0, () =>
+            {
+                if (editorShots?.IsEditingNumber == true) editorShots.HandleKey(Key.Escape, ModifierKeys.None);
+            }));
+            EditorShot("light-judgements-number-out-of-range", ThemeMode.Light, editor =>
+            {
+                editor.SelectPage("Judgments");
+                editor.EditNumber(editor.FocusedControl!);
+                foreach (char character in "9") editor.HandleText(character);
+            });
+            snapshotSteps.Add((null, 0, () =>
+            {
+                if (editorShots?.IsEditingNumber == true) editorShots.HandleKey(Key.Escape, ModifierKeys.None);
+            }));
+            EditorShot("light-judgements-list-open", ThemeMode.Light, editor =>
+            {
+                editor.SelectPage("Judgments");
+                editor.HandleKey(Key.Enter, ModifierKeys.None);
+            });
+            EditorShot("light-exported", ThemeMode.Light, editor =>
+            {
+                editor.SelectPage("Key settings");
+                editor.Export();
+            });
+            EditorShot("light-import-failed", ThemeMode.Light, editor =>
+            {
+                editor.SelectPage("Key settings");
+                string notASkin = Path.Combine(editorRoot!, "not-a-skin.rts");
+                File.WriteAllText(notASkin, "this is not a skin archive");
+                editor.Import(notASkin);
+            });
+            // The pages that carry settings from the Settings screen are the longest ones; a remark under a row must not push the last row out.
+            EditorShot("light-key-settings-aliases", ThemeMode.Light, editor =>
+            {
+                editor.SelectPage("Key settings");
+                editor.EditNumber("Key size");
+                editor.HandleText('9');
+                editor.HandleKey(Key.Enter, ModifierKeys.None);
+            });
+            EditorShot("light-game-elements-aliases", ThemeMode.Light, editor =>
+            {
+                editor.SelectPage("Game elements");
+                editor.EditNumber("Key press glow");
+                foreach (char character in "999") editor.HandleText(character);
+                editor.HandleKey(Key.Enter, ModifierKeys.None);
+            });
+            // The settings screen's Skin section, whose Edit skin row opens the editor above.
+            SettingsShot("light-skin", ThemeMode.Light, () =>
+            {
+                skinEditorOpen = false;
+                skinEditor = gameEditor;
+                settingsScreen.SelectSection("Skin");
+            });
+            snapshotSteps.Add((null, 0, () =>
+            {
+                CloseSettings();
+                skinEditor = gameEditor;
+                skinManager.InterfaceMode.Value = savedMode;
+                if (galleryMode is { } mode) gallery.Mode = mode;
+                if (galleryAccent is { } accent) gallery.Accent = accent;
+                editorShots?.Dispose();
+                if (editorRoot != null && Directory.Exists(editorRoot))
+                {
+                    try
+                    {
+                        Directory.Delete(editorRoot, recursive: true);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        Console.WriteLine($"[WARN] ERR_SNAPSHOT_CLEANUP_FAILED: {editorRoot}: {ex.Message}");
+                    }
+                }
+            }));
+
+            // Toasts over the song select, from an empty stack each time; captures include them only for these shots. The
+            // paths and file names are invented.
+            void ToastShot(string name, ThemeMode mode, Action post) => Shot($"game-toasts-{name}", 900, () =>
+            {
+                captureToasts = true;
+                skinManager.InterfaceMode.Value = mode;
+                notificationOverlay.DismissAll();
+                post();
+            });
+            void LongPath() => notificationOverlay.Post("Screenshot", "/home/player/.local/share/OpenRT/Screenshots/2026/October/openrt-20261020-153012-123.png");
+            void Stacked()
+            {
+                notificationOverlay.Post("Window Mode", "Switched to Fullscreen");
+                notificationOverlay.Post("Library refreshed", "12 sets, 48 difficulties", ToastType.Success);
+                notificationOverlay.Post("Not imported", "OpenRT imports Rhythm Typer charts (.rtm) and skins (.rts)", ToastType.Warning);
+            }
+            ToastShot("light-screenshot-long-path", ThemeMode.Light, LongPath);
+            ToastShot("light-stacked", ThemeMode.Light, Stacked);
+            ToastShot("dark-screenshot-long-path", ThemeMode.Dark, LongPath);
+            ToastShot("dark-stacked", ThemeMode.Dark, Stacked);
+            snapshotSteps.Add((null, 0, () =>
+            {
+                captureToasts = false;
+                notificationOverlay.DismissAll();
+                skinManager.InterfaceMode.Value = savedMode;
+            }));
+
+            // The mod select over the song select, in light and dark mode, then with two compatible mods chosen.
+            void ModsShot(string name, ThemeMode mode, Action choose) => StillShot($"game-mods-{name}", 900, () =>
+            {
+                skinManager.InterfaceMode.Value = mode;
+                choose();
+                modSelect.Open();
+            });
+            ModsShot("light", ThemeMode.Light, () => { });
+            ModsShot("dark", ThemeMode.Dark, () => { });
+            ModsShot("light-selected", ThemeMode.Light, () =>
+            {
+                modManager.ToggleMod("autoplay");
+                modManager.ToggleMod("double-time");
+            });
+            snapshotSteps.Add((null, 0, () =>
+            {
+                modSelect.Close();
+                modManager.ClearMods();
+                skinManager.InterfaceMode.Value = savedMode;
+            }));
+
+            // The skin editor over an invented skin that colors its keys one by one, in a temporary folder: its Key settings page
+            // with the rows that skin cannot use switched off, the confirmation the Key look button asks, and the list of
+            // backups. The editor of the game is put back, and the folder removed, by the last step.
+            string? safetyRoot = null;
+            SkinEditorScreen? safetyShots = null;
+            SkinEditorScreen SafetyEditor()
+            {
+                if (safetyShots != null) return safetyShots;
+                safetyRoot = Path.Combine(Path.GetTempPath(), "openrt-skin-safety-snapshot-" + Guid.NewGuid().ToString("N"));
+                safetyShots = BuildSkinSafetySnapshot(safetyRoot);
+                return safetyShots;
+            }
+            void SafetyShot(string name, Action<SkinEditorScreen> enter) => StillShot($"game-skin-safety-{name}", 1200, () =>
+            {
+                galleryMode ??= gallery.Mode;
+                galleryAccent ??= gallery.Accent;
+                gallery.IsOpen = false;
+                gallery.SkinName = UiSkinLoader.DefaultName;
+                gallery.Accent = AccentSource.Preset;
+                skinManager.InterfaceMode.Value = ThemeMode.Light;
+                var editor = SafetyEditor();
+                OpenSettings();
+                skinEditor = editor;
+                skinEditorOpen = true;
+                enter(editor);
+            });
+            SafetyShot("per-key-key-settings", editor =>
+            {
+                editor.SelectPage("Key settings");
+                // Key color, Key opacity, Border color, Border thickness, Pressed key color, Pressed key opacity, then the Key look button.
+                for (int row = 0; row < 6; row++) editor.HandleKey(Key.Down, ModifierKeys.None);
+            });
+            SafetyShot("switch-confirmation", editor =>
+            {
+                editor.SelectPage("Key settings");
+                editor.AskSwitchStyle();
+            });
+            SafetyShot("restore-list", editor =>
+            {
+                editor.SelectPage("Key settings");
+                editor.ShowBackups();
+            });
+            snapshotSteps.Add((null, 0, () =>
+            {
+                CloseSettings();
+                skinEditor = gameEditor;
+                skinManager.InterfaceMode.Value = savedMode;
+                if (galleryMode is { } mode) gallery.Mode = mode;
+                if (galleryAccent is { } accent) gallery.Accent = accent;
+                safetyShots?.Dispose();
+                if (safetyRoot != null && Directory.Exists(safetyRoot))
+                {
+                    try
+                    {
+                        Directory.Delete(safetyRoot, recursive: true);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        Console.WriteLine($"[WARN] ERR_SNAPSHOT_CLEANUP_FAILED: {safetyRoot}: {ex.Message}");
+                    }
+                }
+            }));
+
+            // The labels on every key shape, at rest and pressed, drawn by the keyboard's own label code.
+            StillShot("game-label-shapes", 600, () => labelSheet = new KeyLabelSheet(skinManager.CurrentSkin.Value, skinManager.KeyLabelSize.Value));
+            snapshotSteps.Add((null, 0, () => labelSheet = null));
+
+            // The song select where the fast-scroll run (--perf-runs, see AdvanceFastScroll) leaves the selection: the same row, reached
+            // by one jump instead of 300 timed steps. The wait lets the list settle on it.
+            const string fastScrollShot = "game-song-select-fast-scroll";
+            bool fastScrollWanted = snapshotFilter == null || fastScrollShot.Contains(snapshotFilter, StringComparison.OrdinalIgnoreCase);
+            Shot(fastScrollShot, 2000.0, () =>
+            {
+                if (!fastScrollWanted || chartList.Items.Count == 0) return;
+                var start = Math.Min(FastScrollStartRow, chartList.Items.Count - 1);
+                var stop = chartList.Items[(start + FastScrollRows) % chartList.Items.Count];
+                chartList.Select(stop.Set, stop.Difficulty);
+            });
+
+            // The search results of the first query the search run (--perf-runs, see AdvanceSearchRun) applies, through the same search
+            // path a typing player uses; the steps after the shot put the full list and the selection back.
+            const string searchRunShot = "game-song-select-search";
+            bool searchRunWanted = snapshotFilter == null || searchRunShot.Contains(snapshotFilter, StringComparison.OrdinalIgnoreCase);
+            Shot(searchRunShot, 2000.0, () =>
+            {
+                if (!searchRunWanted || chartList.Items.Count == 0) return;
+                searchRunSavedSet = chartList.SelectedSet;
+                searchRunSavedDifficulty = chartList.SelectedDifficulty;
+                searchQuery = SearchRunQueries[0];
+                SearchChanged(immediately: true);
+            });
+            snapshotSteps.Add((null, 600, () =>
+            {
+                if (searchRunSavedSet == null) return;
+                searchQuery = "";
+                SearchChanged(immediately: true);
+            }));
+            snapshotSteps.Add((null, 0, () =>
+            {
+                if (searchRunSavedSet != null && searchRunSavedDifficulty != null) chartList.Select(searchRunSavedSet, searchRunSavedDifficulty);
+                searchRunSavedSet = null;
+                searchRunSavedDifficulty = null;
+            }));
+
+            // The live song select with art held back, at a fixed animation time: half of the rows and the large cover show the
+            // placeholder while their art loads (tint, drifting hues and a band mid-sweep), or the still tint of a song without
+            // art. The art cache reports the held state itself, so the shots do not depend on how fast a worker decodes.
+            const double artPlaceholderSeconds = 0.8;
+            // Which rows are held follows the art's set folder and file name, not the data folder it sits in, so the same library
+            // gives the same shot wherever it is stored.
+            static bool HeldRow(string path) =>
+                (ArtPlaceholder.SeedOf(Path.GetFileName(Path.GetDirectoryName(path)) ?? "", Path.GetFileName(path)) & 1u) == 0;
+            void ArtShot(string name, ThemeMode mode, ArtState held) => StillShot($"game-song-select-art-{name}", 1200, () =>
+            {
+                gallery.IsOpen = false;
+                gallery.SkinName = UiSkinLoader.DefaultName;
+                skinManager.InterfaceMode.Value = mode;
+                Volatile.Write(ref snapshotArtSeconds, artPlaceholderSeconds);
+                gallery.Images(renderer).ForcedState = (path, large) => large || HeldRow(path) ? held : null;
+            });
+            ArtShot("loading-light", ThemeMode.Light, ArtState.Loading);
+            ArtShot("loading-dark", ThemeMode.Dark, ArtState.Loading);
+            ArtShot("none-light", ThemeMode.Light, ArtState.Missing);
+            snapshotSteps.Add((null, 0, () =>
+            {
+                gallery.Images(renderer).ForcedState = null;
+                Volatile.Write(ref snapshotArtSeconds, double.NaN);
+                skinManager.InterfaceMode.Value = savedMode;
+            }));
+
+            // The keyboard focus ring, the hover wash and a glide, on the live screens, last so the shots above keep their names
+            // and numbers. Keys go through the input stack as a player's do, so the ring shows by the same rule. Every shot starts
+            // from the song select with nothing focused by keyboard, so it does not depend on the shot before it.
+            string? focusEditorRoot = null;
+            SkinEditorScreen? focusEditor = null;
+            SkinEditorScreen FocusEditor()
+            {
+                if (focusEditor != null) return focusEditor;
+                focusEditorRoot = Path.Combine(Path.GetTempPath(), "openrt-skin-focus-snapshot-" + Guid.NewGuid().ToString("N"));
+                focusEditor = BuildSkinEditorSnapshot(focusEditorRoot);
+                return focusEditor;
+            }
+            void FocusKey(Key key, ModifierKeys modifiers = ModifierKeys.None, int times = 1)
+            {
+                for (int i = 0; i < times; i++) inputStack.KeyDown(new TimestampedKeyEvent(key, true, modifiers, NowMs()));
+            }
+            void ResetFocusScene()
+            {
+                gallery.IsOpen = false;
+                gallery.SkinName = UiSkinLoader.DefaultName;
+                gallery.Accent = AccentSource.Preset;
+                skinManager.InterfaceMode.Value = ThemeMode.Light;
+                modSelect.Close();
+                modManager.ClearMods();
+                CloseSettings();
+                skinEditor = gameEditor;
+                songSelectScreen.StopGlide();
+                // Song select is not drawn while settings cover it, so it can still believe the mod select of an earlier step
+                // covers it; its first frame would then clear the hover a step sets in the same tick.
+                songSelectScreen.UnderOverlay = false;
+                songSelectScreen.ClearHover();
+                songSelectScreen.SetFocus(SongSelectFocus.List);
+                focusVisibility.NotePointerPress();
+                if (chartList.Items.Count > 0 && chartList.SelectedIndex < 0) chartList.Select(chartList.Items[0].Set, chartList.Items[0].Difficulty);
+            }
+            void FocusShot(string name, Action enter) => StillShot($"game-focus-{name}", 1200, () =>
+            {
+                ResetFocusScene();
+                enter();
+            });
+            snapshotSteps.Add((null, 1500, ResetFocusScene));
+            FocusShot("song-select-row", () => FocusKey(Key.Tab, times: 4));
+            FocusShot("song-select-difficulty", () => FocusKey(Key.Tab, times: 3));
+            FocusShot("song-select-search", () => FocusKey(Key.Tab, times: 4));
+            FocusShot("song-select-mods-button", () => FocusKey(Key.Tab));
+            FocusShot("settings-switch", () =>
+            {
+                OpenSettings();
+                settingsScreen.SelectSection("Gameplay");
+                // Down to Reverse approach, past the pause and retry rows and Approach time.
+                FocusKey(Key.Down, times: 4);
+            });
+            FocusShot("settings-section", () =>
+            {
+                OpenSettings();
+                settingsScreen.SelectSection("Gameplay");
+                FocusKey(Key.Tab, ModifierKeys.Shift);
+                FocusKey(Key.Up);
+            });
+            FocusShot("mods-row", () =>
+            {
+                modManager.ToggleMod("autoplay");
+                modManager.ToggleMod("double-time");
+                modSelect.Open();
+                FocusKey(Key.Down, times: 2);
+            });
+            FocusShot("mods-close-button", () =>
+            {
+                modSelect.Open();
+                FocusKey(Key.Tab, ModifierKeys.Shift);
+            });
+            FocusShot("skin-editor-page-tab", () =>
+            {
+                var editor = FocusEditor();
+                OpenSettings();
+                skinEditor = editor;
+                skinEditorOpen = true;
+                editor.SelectPage("Key settings");
+                // Reset, Restore a backup, Import, Export and Back come before the rail.
+                FocusKey(Key.Tab, times: 6);
+                FocusKey(Key.Down);
+            });
+            FocusShot("skin-editor-scale-field", () =>
+            {
+                var editor = FocusEditor();
+                OpenSettings();
+                skinEditor = editor;
+                skinEditorOpen = true;
+                editor.SelectPage("Judgments");
+                // The first judgement has an image, so Tab goes from its file list to its scale field.
+                FocusKey(Key.Tab);
+            });
+
+            // Hover and glide act on the song list, whose rows move with the selection, so a point is taken from the last frame.
+            Vector2 CentreOf(string action, int index = -1)
+            {
+                var rect = songSelectScreen.RectOf(action, index) ?? new RectangleF(0f, 0f, 1f, 1f);
+                return new Vector2(rect.X + rect.Width / 2f, rect.Y + rect.Height / 2f);
+            }
+            StillShot("game-hover-song-select-row", 1200, () =>
+            {
+                ResetFocusScene();
+                songSelectScreen.PointerMoved(CentreOf(SongSelectHit.RowAction, chartList.SelectedIndex + 2), NowMs());
+            });
+            StillShot("game-hover-song-select-button", 1200, () =>
+            {
+                ResetFocusScene();
+                songSelectScreen.PointerMoved(CentreOf(SongSelectHit.RailAction, MenuRail.IndexOf(RailDestination.Settings)), NowMs());
+            });
+            // A drag of the list upward, released fast: the list is where the drag left it and still has speed. Visual snapshots
+            // hold a glide where the release left it, so the shot is the same every run.
+            snapshotSteps.Add((null, 1200, () =>
+            {
+                ResetFocusScene();
+                if (chartList.Items.Count > 12) chartList.Select(chartList.Items[10].Set, chartList.Items[10].Difficulty);
+            }));
+            Shot("game-focus-song-select-glide", 800, () =>
+            {
+                var start = CentreOf(SongSelectHit.RowAction, chartList.SelectedIndex);
+                double t = 0.0;
+                songSelectScreen.PressList(start, t);
+                for (int step = 1; step <= 10; step++)
+                {
+                    t += 16.0;
+                    songSelectScreen.PointerMoved(new Vector2(start.X, start.Y - step * 30f), t);
+                }
+                songSelectScreen.ReleaseList(new Vector2(start.X, start.Y - 300f), t, out _);
+                songSelectScreen.ClearHover();
+            });
+            // The results screen after a play, with Tab moved from Done (where the focus starts) to Retry.
+            if (endSet != null && endDiff != null && GameplayTimeline.EndOf(endDiff.Notes, endDiff.TypingSections) is TimeSpan focusEndTime)
+            {
+                snapshotSteps.Add((null, 2000 + 200 + ResultsDelayMs + ResultsFadeOutMs + ResultsFadeInMs + 800, () =>
+                {
+                    ResetFocusScene();
+                    if (!modManager.IsModActive("autoplay")) modManager.ToggleMod("autoplay");
+                    StartGameplay(endSet, endDiff);
+                    leadIn?.StartAt(focusEndTime.TotalMilliseconds - 2000);
+                }));
+                Shot("game-focus-results-retry", 400, () => FocusKey(Key.Tab));
+                snapshotSteps.Add((null, 300, () =>
+                {
+                    if (currentScreen is ScreenState.Gameplay or ScreenState.Results) ReturnToSongSelect();
+                    if (modManager.IsModActive("autoplay") != autoplayWasOn) modManager.ToggleMod("autoplay");
+                }));
+            }
+            snapshotSteps.Add((null, 0, () =>
+            {
+                ResetFocusScene();
+                skinManager.InterfaceMode.Value = savedMode;
+                focusEditor?.Dispose();
+                if (focusEditorRoot != null && Directory.Exists(focusEditorRoot))
+                {
+                    try
+                    {
+                        Directory.Delete(focusEditorRoot, recursive: true);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        Console.WriteLine($"[WARN] ERR_SNAPSHOT_CLEANUP_FAILED: {focusEditorRoot}: {ex.Message}");
+                    }
+                }
+            }));
+
+            // The rating on the live song select: Rhythm Rating at normal speed (the default), with double time chosen, in dark
+            // mode, and the official star rating; then the two states a row can have before it is rated, forced because every
+            // chart of a snapshot run is rated before the first shot. Last, so the shots above keep their names and numbers.
+            void RatingShot(string name, Action enter) => StillShot($"game-ratings-{name}", 1200, () =>
+            {
+                ResetFocusScene();
+                skinManager.ShowOfficialRatings.Value = false;
+                enter();
+            });
+            RatingShot("rr", () => { });
+            RatingShot("rr-double-time", () => modManager.ToggleMod("double-time"));
+            RatingShot("rr-half-time-dark", () =>
+            {
+                skinManager.InterfaceMode.Value = ThemeMode.Dark;
+                modManager.ToggleMod("half-time");
+            });
+            RatingShot("official", () => skinManager.ShowOfficialRatings.Value = true);
+            RatingShot("official-double-time", () =>
+            {
+                skinManager.ShowOfficialRatings.Value = true;
+                modManager.ToggleMod("double-time");
+            });
+            RatingShot("pending", () => songSelectScreen.RatingOf = d => ShownRating.Pending(shownRatings.Kind));
+            RatingShot("official-pending", () =>
+            {
+                skinManager.ShowOfficialRatings.Value = true;
+                songSelectScreen.RatingOf = d => ShownRating.Pending(shownRatings.Kind);
+            });
+            RatingShot("unrated", () => songSelectScreen.RatingOf = d => ShownRating.Unrated(shownRatings.Kind));
+            snapshotSteps.Add((null, 0, () =>
+            {
+                songSelectScreen.RatingOf = shownRatings.Of;
+                skinManager.ShowOfficialRatings.Value = false;
+                ResetFocusScene();
+                skinManager.InterfaceMode.Value = savedMode;
+            }));
+
+            // The judge level: its row in Settings > Timing, and its chip on the results screen of a play at Judge 7. Last, so the
+            // shots above keep their names and numbers.
+            SettingsShot("timing-judge", ThemeMode.Light, () =>
+            {
+                skinManager.ShowOfficialRatings.Value = false;
+                settingsScreen.SelectSection("Timing");
+            });
+            snapshotSteps.Add((null, 0, () =>
+            {
+                ResetFocusScene();
+                skinManager.InterfaceMode.Value = savedMode;
+            }));
+            if (endSet != null && endDiff != null && GameplayTimeline.EndOf(endDiff.Notes, endDiff.TypingSections) is TimeSpan judgeEndTime)
+            {
+                int savedJudge = skinManager.JudgeLevel.Value;
+                Shot("game-results-judge", 2000 + 200 + ResultsDelayMs + ResultsFadeOutMs + ResultsFadeInMs + 800, () =>
+                {
+                    ResetFocusScene();
+                    skinManager.ShowOfficialRatings.Value = false;
+                    skinManager.JudgeLevel.Value = 7;
+                    if (!modManager.IsModActive("autoplay")) modManager.ToggleMod("autoplay");
+                    StartGameplay(endSet, endDiff);
+                    leadIn?.StartAt(judgeEndTime.TotalMilliseconds - 2000);
+                });
+                snapshotSteps.Add((null, 300, () =>
+                {
+                    if (currentScreen is ScreenState.Gameplay or ScreenState.Results) ReturnToSongSelect();
+                    if (modManager.IsModActive("autoplay") != autoplayWasOn) modManager.ToggleMod("autoplay");
+                    skinManager.JudgeLevel.Value = savedJudge;
+                }));
+            }
+
+            // The antialiased shapes and icons of the UI kit on a light and a dark half. After the shots above, so they keep their
+            // names and numbers.
+            StillShot("kit-shapes", 600, () => kitShapesSheet = new KitShapesSheet());
+            snapshotSteps.Add((null, 0, () => kitShapesSheet = null));
+
+            // Typing sections: characters typed by hand inside a section (right so far, then with a wrong one), and a section the
+            // autoplay has just completed, with a long fade so the box is still on screen beside its judgment. After the shots
+            // above, so they keep their names and numbers.
+            var (typingSet, typingDiff) = FirstChart(d => d.TypingSections.Any(s => TypingText.Prepare(s.Text).Length >= 8));
+            if (typingSet != null && typingDiff != null)
+            {
+                var typingSection = typingDiff.TypingSections.First(s => TypingText.Prepare(s.Text).Length >= 8);
+                string typingText = TypingText.Prepare(typingSection.Text);
+                double typingStart = typingSection.StartTime.TotalMilliseconds;
+                int savedFade = skinManager.TypingFadeMs.Value;
+                void StartTypingPlay(double chartMs, bool autoplayOn)
+                {
+                    ResetFocusScene();
+                    if (modManager.IsModActive("autoplay") != autoplayOn) modManager.ToggleMod("autoplay");
+                    StartGameplay(typingSet, typingDiff);
+                    leadIn?.StartAt(chartMs);
+                }
+                // Typed characters reach the playfield through the input queue, as a window's do.
+                void TypeByHand(string characters)
+                {
+                    foreach (char c in characters) inputQueue.EnqueueText(c, NowMs());
+                }
+                void LeaveTypingPlay()
+                {
+                    if (currentScreen is ScreenState.Gameplay or ScreenState.Results) ReturnToSongSelect();
+                    if (modManager.IsModActive("autoplay") != autoplayWasOn) modManager.ToggleMod("autoplay");
+                    skinManager.TypingFadeMs.Value = savedFade;
+                    skinManager.ShowMarvelousJudgments.Value = savedShowMarvelous;
+                }
+
+                snapshotSteps.Add((null, 500, () => StartTypingPlay(typingStart + 1200, autoplayOn: false)));
+                snapshotSteps.Add((null, 150, () => TypeByHand(typingText[..4])));
+                Shot("gameplay-typing-typed", 300, () => { });
+                snapshotSteps.Add((null, 150, () => TypeByHand(typingText[4] == 'z' ? "q" : "z")));
+                Shot("gameplay-typing-wrong", 300, () => { });
+                snapshotSteps.Add((null, 300, LeaveTypingPlay));
+
+                // The autoplay types character i at its schedule's moment, so the section is complete when the last one is typed.
+                double typingCharsPerSecond = TypingText.AutoplayCharsPerSecond(typingText.Length, typingSection.EndTime.TotalMilliseconds - typingStart);
+                double completedAt = TypingText.AutoplayCharTimeMs(typingStart, typingText.Length - 1, typingCharsPerSecond);
+                snapshotSteps.Add((null, 500, () =>
+                {
+                    skinManager.TypingFadeMs.Value = 1500;
+                    // The autoplay's completion is a Marvelous, whose word is hidden unless it is shown.
+                    skinManager.ShowMarvelousJudgments.Value = true;
+                    StartTypingPlay(completedAt - 100, autoplayOn: true);
+                }));
+                Shot("gameplay-typing-complete", 300, () => { });
+                snapshotSteps.Add((null, 300, LeaveTypingPlay));
+
+                // A skin that sets every typing key, held in memory for the shot and cleared after it.
+                var typingColours = skinManager.CurrentSkin.Value.Colors;
+                void SetTypingLook()
+                {
+                    typingColours.TypingTextSize = 64f;
+                    typingColours.TypingPadding = 36f;
+                    typingColours.TypingBackgroundColor = "#2B1B3FF5";
+                    typingColours.TypingBorderColor = "#F2A65A";
+                    typingColours.CorrectCharColor = "#7CE0A2";
+                    typingColours.IncorrectCharColor = "#FF6B8A";
+                    typingColours.TypingCurrentCharColor = "#FFE08A";
+                    typingColours.TypingPendingCharColor = "#8A7FA8";
+                    typingColours.TypingGlowColor = "#F2A65A";
+                    typingColours.TypingTimeBarColor = "#F2A65A";
+                    typingColours.TypingTimeBarTrackColor = "#F2A65A40";
+                }
+                snapshotSteps.Add((null, 500, () =>
+                {
+                    SetTypingLook();
+                    StartTypingPlay(typingStart + 1200, autoplayOn: false);
+                }));
+                snapshotSteps.Add((null, 150, () => TypeByHand(typingText[..4])));
+                snapshotSteps.Add((null, 150, () => TypeByHand(typingText[4] == 'z' ? "q" : "z")));
+                Shot("gameplay-typing-skin", 300, () => { });
+                snapshotSteps.Add((null, 300, () =>
+                {
+                    LeaveTypingPlay();
+                    typingColours.ClearTypingLook();
+                }));
+
+                // The Caps Lock pill over a box with the indicator on and Caps Lock forced on, so the shot does not read the keyboard.
+                bool savedCapsIndicator = skinManager.ShowCapsLockIndicator.Value;
+                var savedCapsSource = capsLockSource;
+                snapshotSteps.Add((null, 500, () =>
+                {
+                    skinManager.ShowCapsLockIndicator.Value = true;
+                    capsLockSource = () => true;
+                    capsLockOn = true;
+                    StartTypingPlay(typingStart + 1200, autoplayOn: false);
+                }));
+                snapshotSteps.Add((null, 150, () => TypeByHand(typingText[..4])));
+                snapshotSteps.Add((null, 150, () => TypeByHand(typingText[4] == 'z' ? "q" : "z")));
+                Shot("gameplay-typing-caps-lock", 300, () => { });
+                snapshotSteps.Add((null, 300, () =>
+                {
+                    LeaveTypingPlay();
+                    skinManager.ShowCapsLockIndicator.Value = savedCapsIndicator;
+                    capsLockSource = savedCapsSource;
+                    capsLockOn = false;
+                }));
+            }
+
+            // The volume control over the song select (master selected, in light and dark mode), with the music selected, muted, and
+            // over a play. It opens the way a player opens it, with Alt+Up through the input stack, and each shot is taken within
+            // the second the control stays up. The levels are set to different values so every dial reads differently.
+            var savedLevels = (audioManager.MasterVolume.Value, audioManager.MusicVolume.Value, audioManager.HitsoundVolume.Value, audioManager.ButtonVolume.Value);
+            void SetLevels(double master, double music, double hitsounds, double buttons)
+            {
+                audioManager.MasterVolume.Value = master;
+                audioManager.MusicVolume.Value = music;
+                audioManager.HitsoundVolume.Value = hitsounds;
+                audioManager.ButtonVolume.Value = buttons;
+            }
+            void OpenVolumeControl(params Key[] thenAlt)
+            {
+                captureVolume = true;
+                audioManager.Muted.Value = false;
+                inputStack.KeyDown(new TimestampedKeyEvent(Key.Up, true, ModifierKeys.Alt, NowMs()));
+                foreach (var key in thenAlt) inputStack.KeyDown(new TimestampedKeyEvent(key, true, ModifierKeys.Alt, NowMs()));
+            }
+            void VolumeShot(string name, ThemeMode mode, Action? change = null, params Key[] thenAlt)
+            {
+                // The control from the step before has hidden by now, so the first Alt+Up shows this one instead of changing a level.
+                snapshotSteps.Add((null, 1150, () => { }));
+                Shot($"game-volume-{name}", 500, () =>
+                {
+                    ResetFocusScene();
+                    skinManager.InterfaceMode.Value = mode;
+                    SetLevels(70, 60, 80, 50);
+                    OpenVolumeControl(thenAlt);
+                    change?.Invoke();
+                });
+            }
+            VolumeShot("song-select-light", ThemeMode.Light);
+            VolumeShot("song-select-dark", ThemeMode.Dark);
+            VolumeShot("music-selected", ThemeMode.Light, thenAlt: Key.Right);
+            VolumeShot("muted", ThemeMode.Light, () => audioManager.Muted.Value = true);
+            var (volumePlaySet, volumePlayDiff) = breakSet != null ? (breakSet, breakDiff) : (playSet, playDiff);
+            if (volumePlaySet != null && volumePlayDiff != null)
+            {
+                double volumePlayAt = LongBreak(volumePlayDiff)?.Start.TotalMilliseconds + 200 ?? 0.0;
+                snapshotSteps.Add((null, 700, () =>
+                {
+                    ResetFocusScene();
+                    if (!modManager.IsModActive("autoplay")) modManager.ToggleMod("autoplay");
+                    StartGameplay(volumePlaySet, volumePlayDiff);
+                    leadIn?.StartAt(volumePlayAt);
+                }));
+                snapshotSteps.Add((null, 1150, () => { }));
+                Shot("game-volume-gameplay", 500, () =>
+                {
+                    SetLevels(70, 60, 0, 100);
+                    OpenVolumeControl();
+                });
+                snapshotSteps.Add((null, 300, () =>
+                {
+                    if (currentScreen is ScreenState.Gameplay or ScreenState.Results) ReturnToSongSelect();
+                    if (modManager.IsModActive("autoplay") != autoplayWasOn) modManager.ToggleMod("autoplay");
+                }));
+            }
+            snapshotSteps.Add((null, 0, () =>
+            {
+                captureVolume = false;
+                audioManager.Muted.Value = false;
+                SetLevels(savedLevels.Item1, savedLevels.Item2, savedLevels.Item3, savedLevels.Item4);
+                skinManager.InterfaceMode.Value = savedMode;
+            }));
+
+            // The music player in the top bar of the game's own song select: playing and paused with the real music, loading,
+            // and with nothing to play (the last two are fixed models, since the loading state lasts a few frames), and the seek
+            // bar held at 60%. Last, so the shots above keep their names and numbers.
+            void PlayerShot(string name, Action enter) => StillShot($"game-player-{name}", 1200, () =>
+            {
+                ResetFocusScene();
+                enter();
+            });
+            PlayerShot("playing", () => { });
+            PlayerShot("paused", TogglePlayerPause);
+            snapshotSteps.Add((null, 0, () =>
+            {
+                if (currentTrack is { } track && songMusic.Paused) songMusic.Resume(track);
+            }));
+            PlayerShot("loading", () =>
+            {
+                var shown = highlighted?.Set ?? currentBeatmapSet;
+                snapshotPlayer = new NowPlaying(shown?.Meta.SongName ?? "", shown?.Meta.ArtistName ?? "", 0, 0, MusicPlayerState.Loading, CanPrevious: true, CanNext: true);
+            });
+            PlayerShot("nothing", () => snapshotPlayer = new NowPlaying("", "", 0, 0, MusicPlayerState.NothingToPlay, CanPrevious: false, CanNext: false));
+            // The seeking shot reads the seek bar of the last frame, so a frame with the real model is drawn first.
+            snapshotSteps.Add((null, 300, () => snapshotPlayer = null));
+            PlayerShot("seeking", () =>
+            {
+                if (songSelectScreen.RectOf(SongSelectHit.SeekAction) is not { } bar) return;
+                var at = new Vector2(bar.X + 8f + (bar.Width - 16f) * 0.6f, bar.Y + bar.Height / 2f);
+                songSelectScreen.PointerMoved(at, NowMs());
+                songSelectScreen.PressSeek(at);
+            });
+            snapshotSteps.Add((null, 0, () =>
+            {
+                songSelectScreen.CancelPointer();
+                ResetFocusScene();
+            }));
+
+            // The skin editor's Typing page: every key unset (the rows show the theme), then with a few set. The editor the earlier
+            // shots used was disposed with its folder, so these make their own.
+            snapshotSteps.Add((null, 0, () =>
+            {
+                editorShots = null;
+                editorRoot = null;
+            }));
+            EditorShot("light-typing-page", ThemeMode.Light, editor => editor.SelectPage("Typing"));
+            EditorShot("light-typing-page-edited", ThemeMode.Light, editor =>
+            {
+                editor.SelectPage("Typing");
+                editor.EditNumber("Typing text size");
+                foreach (char character in "72") editor.HandleText(character);
+                editor.HandleKey(Key.Enter, ModifierKeys.None);
+                editor.HandleKey(Key.Down, ModifierKeys.None);
+                editor.HandleKey(Key.Enter, ModifierKeys.None);
+                foreach (char character in "#2B1B3F") editor.HandleText(character);
+                editor.HandleKey(Key.Enter, ModifierKeys.None);
+            });
+            snapshotSteps.Add((null, 0, () =>
+            {
+                CloseSettings();
+                skinEditor = gameEditor;
+                skinManager.InterfaceMode.Value = savedMode;
+                if (galleryMode is { } mode) gallery.Mode = mode;
+                editorShots?.Dispose();
+                if (editorRoot != null && Directory.Exists(editorRoot))
+                {
+                    try
+                    {
+                        Directory.Delete(editorRoot, recursive: true);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        Console.WriteLine($"[WARN] ERR_SNAPSHOT_CLEANUP_FAILED: {editorRoot}: {ex.Message}");
+                    }
+                }
+            }));
+
+            // Pause and quick retry: each hold meter part-way through a 5 s hold time (the retry one with the screen dimming), then
+            // the pause menu, which Instant pause opens on the press, and Esc resuming from it. After the shots above, so they
+            // keep their names and numbers.
+            bool savedInstantPause = skinManager.InstantPause.Value;
+            int savedPauseHold = skinManager.PauseHoldMs.Value;
+            int savedRetryHold = skinManager.RetryHoldMs.Value;
+            if (judgmentSet != null && judgmentDiff != null)
+            {
+                void StartHoldPlay(int holdMs)
+                {
+                    ResetFocusScene();
+                    if (!modManager.IsModActive("autoplay")) modManager.ToggleMod("autoplay");
+                    skinManager.InstantPause.Value = false;
+                    skinManager.PauseHoldMs.Value = holdMs;
+                    skinManager.RetryHoldMs.Value = holdMs;
+                    StartGameplay(judgmentSet, judgmentDiff);
+                    leadIn?.StartAt(FirstNoteMs(judgmentDiff) - 200);
+                }
+                void PressKey(Key key) => inputStack.KeyDown(new TimestampedKeyEvent(key, true, ModifierKeys.None, NowMs()));
+                void LiftKey(Key key) => inputStack.KeyUp(new TimestampedKeyEvent(key, false, ModifierKeys.None, NowMs()));
+
+                snapshotSteps.Add((null, 400, () => StartHoldPlay(5000)));
+                // The hold clock stands still at exactly half of the 5 s hold time, so the shots show the same fill on every run.
+                void HoldHalfway(Key key)
+                {
+                    Volatile.Write(ref frozenHoldClockMs, 1_000_000);
+                    PressKey(key);
+                    Volatile.Write(ref frozenHoldClockMs, 1_002_500);
+                }
+                void LetGoOfHold(Key key)
+                {
+                    LiftKey(key);
+                    playHolds.Reset();
+                    Volatile.Write(ref frozenHoldClockMs, -1);
+                }
+                snapshotSteps.Add((null, 100, () => HoldHalfway(Key.Escape)));
+                Shot("gameplay-hold-to-pause", 300, () => { });
+                snapshotSteps.Add((null, 300, () => LetGoOfHold(Key.Escape)));
+                snapshotSteps.Add((null, 100, () => HoldHalfway(Key.Tilde)));
+                Shot("gameplay-hold-to-retry", 300, () => { });
+                snapshotSteps.Add((null, 300, () => LetGoOfHold(Key.Tilde)));
+                snapshotSteps.Add((null, 300, () =>
+                {
+                    skinManager.InstantPause.Value = true;
+                    PressKey(Key.Escape);
+                }));
+                Shot("gameplay-pause-menu", 600, () => LiftKey(Key.Escape));
+                snapshotSteps.Add((null, 300, () => PressKey(Key.Escape)));
+                snapshotSteps.Add((null, 300, () =>
+                {
+                    LiftKey(Key.Escape);
+                    if (paused) Console.WriteLine("[WARN] ERR_SNAPSHOT_PAUSE: Esc did not resume the paused play");
+                    if (currentScreen is ScreenState.Gameplay or ScreenState.Results) ReturnToSongSelect();
+                    if (modManager.IsModActive("autoplay") != autoplayWasOn) modManager.ToggleMod("autoplay");
+                    skinManager.InstantPause.Value = savedInstantPause;
+                    skinManager.PauseHoldMs.Value = savedPauseHold;
+                    skinManager.RetryHoldMs.Value = savedRetryHold;
+                }));
+            }
+
+            // The pause and retry rows at the top of the gameplay settings, with the keyboard focus on the first.
+            SettingsShot("light-gameplay-hold-time", ThemeMode.Light, () =>
+            {
+                settingsScreen.SelectSection("Gameplay");
+                focusVisibility.NoteKey(Key.Down);
+            });
+            // Instant pause on: the pause hold row is dimmed, the retry hold row is not.
+            SettingsShot("light-gameplay-instant-pause", ThemeMode.Light, () =>
+            {
+                focusVisibility.NotePointerPress();
+                skinManager.InstantPause.Value = true;
+                settingsScreen.SelectSection("Gameplay");
+            });
+            snapshotSteps.Add((null, 0, () =>
+            {
+                CloseSettings();
+                skinManager.InstantPause.Value = savedInstantPause;
+                skinManager.InterfaceMode.Value = savedMode;
+            }));
+
+            // The free typing key: the unscored box open during a play (the key and the characters go through the input queue as a
+            // window's do) in dark and light mode, then wrapped onto a second line; and its settings row on the page in its three
+            // states (None, waiting with the refused-key remark, bound) and in the sidebar while it waits. Last, so the shots above
+            // keep their names and numbers. Every group puts back what it changed.
+            const Key freeTypingShotKey = Key.F2;
+            var savedFreeTypingKey = skinManager.FreeTypingKey.Value;
+            var (freeSet, freeDiff) = FirstChart(d => d.TypingSections.Count == 0 && d.Notes.Count >= 100);
+            if (freeSet != null && freeDiff != null)
+            {
+                double freePlayAt = FirstNoteMs(freeDiff) + 6000;
+                void StrikeFreeTypingKey()
+                {
+                    inputQueue.EnqueueKey(freeTypingShotKey, true, ModifierKeys.None, NowMs());
+                    inputQueue.EnqueueKey(freeTypingShotKey, false, ModifierKeys.None, NowMs());
+                }
+                void TypeFreeText(string characters)
+                {
+                    foreach (char c in characters) inputQueue.EnqueueText(c, NowMs());
+                }
+                snapshotSteps.Add((null, 600, () =>
+                {
+                    ResetFocusScene();
+                    if (modManager.IsModActive("autoplay")) modManager.ToggleMod("autoplay");
+                    skinManager.InterfaceMode.Value = ThemeMode.Dark;
+                    skinManager.FreeTypingKey.Value = freeTypingShotKey;
+                    StartGameplay(freeSet, freeDiff);
+                    leadIn?.StartAt(freePlayAt);
+                }));
+                snapshotSteps.Add((null, 150, StrikeFreeTypingKey));
+                snapshotSteps.Add((null, 150, () => TypeFreeText("hello there")));
+                Shot("gameplay-free-typing-dark", 300, () => { });
+                Shot("gameplay-free-typing-light", 600, () => skinManager.InterfaceMode.Value = ThemeMode.Light);
+                snapshotSteps.Add((null, 150, () =>
+                {
+                    skinManager.InterfaceMode.Value = ThemeMode.Dark;
+                    TypeFreeText(" while the music keeps going and the box wraps");
+                }));
+                Shot("gameplay-free-typing-wrapped", 600, () => { });
+                // Far more text than the band holds: the box keeps its size and shows the last lines with the caret, the older ones scrolled out.
+                snapshotSteps.Add((null, 150, () => TypeFreeText(string.Concat(Enumerable.Repeat(" and the text keeps on going without a limit", 12)))));
+                Shot("gameplay-free-typing-scrolled", 600, () => { });
+                snapshotSteps.Add((null, 300, () =>
+                {
+                    if (currentScreen is ScreenState.Gameplay or ScreenState.Results) ReturnToSongSelect();
+                    if (modManager.IsModActive("autoplay") != autoplayWasOn) modManager.ToggleMod("autoplay");
+                    skinManager.FreeTypingKey.Value = savedFreeTypingKey;
+                    skinManager.InterfaceMode.Value = savedMode;
+                }));
+            }
+
+            const string freeTypingRow = "Free typing key";
+            SettingsShot("light-free-typing-key-none", ThemeMode.Light, () =>
+            {
+                skinManager.FreeTypingKey.Value = null;
+                settingsScreen.SelectSection("Gameplay");
+                settingsScreen.BeginKeyCapture(freeTypingRow);
+                settingsScreen.CancelKeyCapture();
+                focusVisibility.NoteKey(Key.Down);
+            });
+            SettingsShot("light-free-typing-key-waiting", ThemeMode.Light, () =>
+            {
+                skinManager.FreeTypingKey.Value = null;
+                settingsScreen.SelectSection("Gameplay");
+                settingsScreen.BeginKeyCapture(freeTypingRow);
+                settingsScreen.HandleCapturedKey(Key.A);
+                focusVisibility.NoteKey(Key.Down);
+            });
+            SettingsShot("dark-free-typing-key-bound", ThemeMode.Dark, () =>
+            {
+                settingsScreen.CancelKeyCapture();
+                skinManager.FreeTypingKey.Value = freeTypingShotKey;
+                settingsScreen.SelectSection("Gameplay");
+                settingsScreen.BeginKeyCapture(freeTypingRow);
+                settingsScreen.CancelKeyCapture();
+                focusVisibility.NoteKey(Key.Down);
+            });
+            snapshotSteps.Add((null, 0, () =>
+            {
+                settingsScreen.CancelKeyCapture();
+                CloseSettings();
+                skinManager.FreeTypingKey.Value = savedFreeTypingKey;
+                skinManager.InterfaceMode.Value = savedMode;
+            }));
+            SidebarShot("light-free-typing-key-waiting", ThemeMode.Light, true, () =>
+            {
+                skinManager.FreeTypingKey.Value = freeTypingShotKey;
+                settingsSidebar.SelectSection("Gameplay");
+                settingsSidebar.BeginKeyCapture(freeTypingRow);
+                settingsSidebar.HandleCapturedKey(Key.A);
+            });
+            snapshotSteps.Add((null, 0, () =>
+            {
+                settingsSidebar.CancelKeyCapture();
+                skinManager.FreeTypingKey.Value = savedFreeTypingKey;
+            }));
+
+            // The background colour: its row on the settings page (light and dark), the two dim rows with it, and while its hex is
+            // typed, its row in the sidebar, then gameplay over a chart with an image at five dim values. After the shots above, so
+            // they keep their names and numbers; each group's last step puts the colour, the dim and the screens back.
+            const string BackgroundColourRow = "Background color";
+            const string ShotBackgroundColour = "#1A1A2E";
+            string savedBackgroundColour = skinManager.BackgroundColour.Value;
+            double savedBackgroundDim = skinManager.BackgroundDim.Value;
+            void FocusBackgroundColourRow(Func<string?> focused, Action<Key> press)
+            {
+                focusVisibility.NoteKey(Key.Down);
+                for (int i = 0; i < 8 && focused() != BackgroundColourRow; i++) press(Key.Down);
+            }
+            void RestoreBackground()
+            {
+                skinManager.BackgroundColour.Value = savedBackgroundColour;
+                skinManager.BackgroundDim.Value = savedBackgroundDim;
+            }
+            foreach (var mode in new[] { ThemeMode.Light, ThemeMode.Dark })
+            {
+                SettingsShot($"{(mode == ThemeMode.Light ? "light" : "dark")}-background-colour", mode, () =>
+                {
+                    skinManager.BackgroundColour.Value = ShotBackgroundColour;
+                    settingsScreen.SelectSection("Appearance");
+                    FocusBackgroundColourRow(() => settingsScreen.FocusedRow, key => settingsScreen.HandleKey(key, ModifierKeys.None));
+                });
+            }
+            // Both dim rows and the colour row together, with no focus ring.
+            SettingsShot("light-appearance-dims-and-colour", ThemeMode.Light, () =>
+            {
+                skinManager.BackgroundColour.Value = ShotBackgroundColour;
+                settingsScreen.SelectSection("Appearance");
+                focusVisibility.NotePointerPress();
+            });
+            SettingsShot("light-background-colour-typing", ThemeMode.Light, () =>
+            {
+                skinManager.BackgroundColour.Value = ShotBackgroundColour;
+                settingsScreen.SelectSection("Appearance");
+                focusVisibility.NoteKey(Key.Down);
+                settingsScreen.EditColour(BackgroundColourRow);
+                TypeInto(settingsScreen, "#2B1B3F");
+            });
+            snapshotSteps.Add((null, 0, () =>
+            {
+                if (settingsScreen.IsEditingNumber) settingsScreen.HandleKey(Key.Escape, ModifierKeys.None);
+                CloseSettings();
+                RestoreBackground();
+                focusVisibility.NotePointerPress();
+                skinManager.InterfaceMode.Value = savedMode;
+                if (galleryMode is { } restoredMode) gallery.Mode = restoredMode;
+                if (galleryAccent is { } restoredAccent) gallery.Accent = restoredAccent;
+            }));
+            SidebarShot("light-background-colour", ThemeMode.Light, true, () =>
+            {
+                skinManager.BackgroundColour.Value = ShotBackgroundColour;
+                settingsSidebar.SelectSection("Appearance");
+                FocusBackgroundColourRow(() => settingsSidebar.FocusedRow, key => settingsSidebar.HandleKey(key, ModifierKeys.None));
+            });
+            snapshotSteps.Add((null, 0, RestoreBackground));
+            // Archive sets leave BackgroundFilePath null until StartGameplay unpacks media (thumbnail extraction runs asynchronously).
+            var (backgroundSet, backgroundDiff) = FirstChart(d =>
+                FirstNoteMs(d) <= 8000
+                && (d.BackgroundFilePath ?? d.BackgroundEntryName ?? d.ParentSet?.BackgroundFilePath ?? d.ParentSet?.BackgroundEntryName) != null);
+            if (backgroundSet != null && backgroundDiff != null)
+            {
+                snapshotSteps.Add((null, 400, () =>
+                {
+                    ResetFocusScene();
+                    skinManager.BackgroundColour.Value = ShotBackgroundColour;
+                    if (!modManager.IsModActive("autoplay")) modManager.ToggleMod("autoplay");
+                    StartGameplay(backgroundSet, backgroundDiff);
+                    leadIn?.StartAt(FirstNoteMs(backgroundDiff) - 200);
+                }));
+                foreach (int dim in new[] { 0, 25, 50, 75, 100 })
+                    Shot($"gameplay-background-dim-{dim}", 700, () => skinManager.BackgroundDim.Value = dim);
+                snapshotSteps.Add((null, 300, () =>
+                {
+                    if (currentScreen is ScreenState.Gameplay or ScreenState.Results) ReturnToSongSelect();
+                    if (modManager.IsModActive("autoplay") != autoplayWasOn) modManager.ToggleMod("autoplay");
+                    RestoreBackground();
+                }));
+            }
+
+            // The OD override: its row in the mod menu with the mod off, on and being typed in, and the row's absence in Rhythm Rating
+            // mode; then song select and the results of a short play with it active. Last, so the shots above keep their names and
+            // numbers. Each group ends by putting the rating mode, the mods and the override back.
+            bool savedOfficial = skinManager.ShowOfficialRatings.Value;
+            void RestoreOdOverride()
+            {
+                if (currentScreen is ScreenState.Gameplay or ScreenState.Results) ReturnToSongSelect();
+                ResetFocusScene();
+                modManager.SetOd(OdOverrideMod.DefaultValue);
+                skinManager.ShowOfficialRatings.Value = savedOfficial;
+                skinManager.InterfaceMode.Value = savedMode;
+            }
+            void OdModsShot(string name, bool official, Action choose) => Shot($"game-mods-od-{name}", 900, () =>
+            {
+                ResetFocusScene();
+                skinManager.ShowOfficialRatings.Value = official;
+                choose();
+                modSelect.Open();
+            });
+            OdModsShot("off", official: true, () => { });
+            // 10.5 gives the widest chip the row can show; the row is focused, so the hint strip offers "→ Edit OD".
+            Shot("game-mods-od-on", 900, () =>
+            {
+                ResetFocusScene();
+                skinManager.ShowOfficialRatings.Value = true;
+                modManager.SetOd(10.5);
+                modManager.ToggleMod(OdOverrideMod.Id);
+                modSelect.Open();
+                FocusKey(Key.Down, times: 5);
+            });
+            // Down past the five mods above the row, then Right starts the field with its value selected, and a value is typed over it.
+            snapshotSteps.Add((null, 200, () =>
+            {
+                ResetFocusScene();
+                skinManager.ShowOfficialRatings.Value = true;
+                modManager.SetOd(10.5);
+                modManager.ToggleMod(OdOverrideMod.Id);
+                modSelect.Open();
+                FocusKey(Key.Down, times: 5);
+                FocusKey(Key.Right);
+            }));
+            snapshotSteps.Add((null, 200, () =>
+            {
+                foreach (char c in "8.7") inputQueue.EnqueueText(c, NowMs());
+            }));
+            Shot("game-mods-od-typing", 600, () => { });
+            OdModsShot("rr", official: false, () => modManager.ToggleMod(OdOverrideMod.Id));
+            snapshotSteps.Add((null, 0, RestoreOdOverride));
+
+            // Song select with the override at 8.5: every chart is rated at it (the stars, the details tile's OD).
+            Shot("game-od-song-select", 1500, () =>
+            {
+                ResetFocusScene();
+                skinManager.ShowOfficialRatings.Value = true;
+                modManager.SetOd(8.5);
+                modManager.ToggleMod(OdOverrideMod.Id);
+                // Visual snapshots rate everything here instead of in the background, so no shot depends on how far the background got.
+                foreach (var set in loadedBeatmaps)
+                {
+                    foreach (var difficulty in set.Difficulties) odRatings.RateNow(difficulty);
+                }
+            });
+            snapshotSteps.Add((null, 0, RestoreOdOverride));
+
+            // The results of a short autoplay play, from the start to the last note, judged at OD 10.5: the chip and the pp.
+            var (odPlaySet, odPlayDiff) = FirstChart(d => d.Notes.Count >= 20 && GameplayTimeline.EndOf(d.Notes, d.TypingSections) <= TimeSpan.FromSeconds(14));
+            if (odPlaySet != null && odPlayDiff != null && GameplayTimeline.EndOf(odPlayDiff.Notes, odPlayDiff.TypingSections) is TimeSpan odPlayEnd)
+            {
+                Shot("game-od-results", leadInMs + odPlayEnd.TotalMilliseconds + 600 + ResultsDelayMs + ResultsFadeOutMs + ResultsFadeInMs + 800, () =>
+                {
+                    ResetFocusScene();
+                    skinManager.ShowOfficialRatings.Value = true;
+                    modManager.SetOd(10.5);
+                    modManager.ToggleMod(OdOverrideMod.Id);
+                    if (!modManager.IsModActive("autoplay")) modManager.ToggleMod("autoplay");
+                    StartGameplay(odPlaySet, odPlayDiff);
+                });
+                snapshotSteps.Add((null, 300, () =>
+                {
+                    RestoreOdOverride();
+                    if (modManager.IsModActive("autoplay") != autoplayWasOn) modManager.ToggleMod("autoplay");
+                }));
+            }
+
+            // Judge and OD override in both places: Settings > Timing in Rhythm Rating mode (the OD rows dimmed) and in official mode
+            // (the Judge row dimmed, and the value row while the override is off), then the mod menu in Rhythm Rating mode with its
+            // Judge row focused. Last, so the shots above keep their names and numbers.
+            SettingsShot("timing-od-rr", ThemeMode.Light, () =>
+            {
+                skinManager.ShowOfficialRatings.Value = false;
+                settingsScreen.SelectSection("Timing");
+            });
+            SettingsShot("timing-od-official", ThemeMode.Light, () =>
+            {
+                skinManager.ShowOfficialRatings.Value = true;
+                settingsScreen.SelectSection("Timing");
+            });
+            snapshotSteps.Add((null, 0, RestoreOdOverride));
+            Shot("game-mods-judge-focused", 900, () =>
+            {
+                ResetFocusScene();
+                skinManager.ShowOfficialRatings.Value = false;
+                modSelect.Open();
+                // Down past the five mods above the row.
+                FocusKey(Key.Down, times: 5);
+            });
+            // The same row with its list open, Enter having opened it on the current level.
+            Shot("game-mods-judge-list-open", 900, () =>
+            {
+                ResetFocusScene();
+                skinManager.ShowOfficialRatings.Value = false;
+                modSelect.Open();
+                FocusKey(Key.Down, times: 5);
+                FocusKey(Key.Enter);
+            });
+            snapshotSteps.Add((null, 0, RestoreOdOverride));
+
+            // Typing sections that follow one another closely. The charts have a single typing section, so the sections of these
+            // groups are made up and swapped into the chart for the group, then put back. A long fade shows what the rules keep
+            // apart: the later box waits for the section being typed, and only one box and one judgment show. A section finished in
+            // under half a second shows no speed; a longer one shows it. Last, so the shots above keep their names and numbers.
+            var (shortSet, shortDiff) = FirstChart(d => d.TypingSections.Count > 0);
+            if (shortSet != null && shortDiff != null)
+            {
+                const double shortAt = 20000;
+                var chartSections = shortDiff.TypingSections;
+                var chartNotes = shortDiff.Notes;
+                int savedShortFade = skinManager.TypingFadeMs.Value;
+                bool savedHidePerfect = skinManager.HidePerfectJudgments.Value;
+                // The chart's own notes would judge all through a shot and take the top indicator's place from the typing judgment
+                // (the two share it), so the group plays a single note: at noteAtMs, or ten minutes on when it is null.
+                void StartShortPlay(double chartMs, bool autoplayOn, double? noteAtMs, params (string Text, double Start, double End)[] sections)
+                {
+                    ResetFocusScene();
+                    shortDiff.TypingSections = sections
+                        .Select(s => new TypingSection { Text = s.Text, StartTime = ChartTime.FromMilliseconds(s.Start), EndTime = ChartTime.FromMilliseconds(s.End) })
+                        .ToList();
+                    shortDiff.Notes = new List<HitNote> { new HitNote { Key = "d", StartTime = ChartTime.FromMilliseconds(noteAtMs ?? shortAt + 600_000), TypeString = "tap" } };
+                    skinManager.TypingFadeMs.Value = 1500;
+                    // The autoplay's completions are Marvelous, whose word is hidden unless it is shown.
+                    skinManager.ShowMarvelousJudgments.Value = true;
+                    if (modManager.IsModActive("autoplay") != autoplayOn) modManager.ToggleMod("autoplay");
+                    StartGameplay(shortSet, shortDiff);
+                    leadIn?.StartAt(chartMs);
+                }
+                void LeaveShortPlay()
+                {
+                    if (currentScreen is ScreenState.Gameplay or ScreenState.Results) ReturnToSongSelect();
+                    if (modManager.IsModActive("autoplay") != autoplayWasOn) modManager.ToggleMod("autoplay");
+                    shortDiff.TypingSections = chartSections;
+                    skinManager.TypingFadeMs.Value = savedShortFade;
+                    skinManager.ShowMarvelousJudgments.Value = savedShowMarvelous;
+                    skinManager.HidePerfectJudgments.Value = savedHidePerfect;
+                }
+
+                // Two sections of 2.5 s, one after the other, nobody typing: the first stays whole while the second waits, though
+                // the fade is long enough to have shown it already; then the second shows alone, the first one's judgment above it.
+                snapshotSteps.Add((null, 500, () => StartShortPlay(shortAt + 700, false, null,
+                    ("hello there", shortAt, shortAt + 2500), ("and then this", shortAt + 2500, shortAt + 5000))));
+                Shot("gameplay-typing-short-follow", 300, () => { });
+                Shot("gameplay-typing-short-switched", 1150, () => { });
+                snapshotSteps.Add((null, 300, LeaveShortPlay));
+
+                // Four characters, which the autoplay types at 8 a second: done in 0.375 s, so the judgment shows without a speed.
+                // The play starts 0.5 s before the last character, so the shot comes 0.3 s after it.
+                snapshotSteps.Add((null, 500, () => StartShortPlay(shortAt - 125, true, null, ("good", shortAt, shortAt + 3000))));
+                Shot("gameplay-typing-no-speed", 300, () => { });
+                snapshotSteps.Add((null, 300, LeaveShortPlay));
+
+                // Twenty-two characters, done in 2.625 s: the judgment shows with its speed (101 WPM).
+                snapshotSteps.Add((null, 500, () => StartShortPlay(shortAt + 2125, true, null, ("type this sentence now", shortAt, shortAt + 6000))));
+                Shot("gameplay-typing-speed", 300, () => { });
+                snapshotSteps.Add((null, 300, LeaveShortPlay));
+
+                // A section typed 8 characters of 11 by hand times out as Bad when the next one starts: the next box shows alone, with
+                // the Bad of the timed-out section above it.
+                snapshotSteps.Add((null, 500, () => StartShortPlay(shortAt + 1100, false, null,
+                    ("hello there", shortAt, shortAt + 2500), ("and then this", shortAt + 2500, shortAt + 5000))));
+                snapshotSteps.Add((null, 1200, () =>
+                {
+                    foreach (char c in "hello th") inputQueue.EnqueueText(c, NowMs());
+                }));
+                Shot("gameplay-typing-judgment-over-next", 0, () => { });
+                snapshotSteps.Add((null, 300, LeaveShortPlay));
+
+                // Hide perfect judgments on: the Marvelous word of the section's completion is hidden, and its speed line shows alone.
+                snapshotSteps.Add((null, 500, () =>
+                {
+                    skinManager.HidePerfectJudgments.Value = true;
+                    StartShortPlay(shortAt + 2125, true, null, ("type this sentence now", shortAt, shortAt + 6000));
+                }));
+                Shot("gameplay-typing-speed-alone", 300, () => { });
+                snapshotSteps.Add((null, 300, LeaveShortPlay));
+
+                // The judgments are one stream: a section typed 3 characters of 4 by hand times out as Good at 1.5 s, and a note missed
+                // a little later replaces that popup. The shot shows the Miss alone, the section's Good gone from under it.
+                snapshotSteps.Add((null, 500, () => StartShortPlay(shortAt + 500, false, shortAt + 1450, ("good", shortAt, shortAt + 1500))));
+                snapshotSteps.Add((null, 1000, () =>
+                {
+                    foreach (char c in "goo") inputQueue.EnqueueText(c, NowMs());
+                }));
+                Shot("gameplay-typing-judgment-replaced-by-note", 0, () => { });
+                snapshotSteps.Add((null, 300, LeaveShortPlay));
+
+                // The playfield keeps the colouring it built for the one-note list until it stops drawing, so the chart's own notes
+                // go back only once the play has been left and a frame has passed.
+                snapshotSteps.Add((null, 0, () => shortDiff.Notes = chartNotes));
+            }
+
+            // The colour picker over the settings page, the sidebar and the skin editor, last so the shots above keep their names and
+            // numbers. Each shot opens its picker in its own step, after a step that drew the screen: a picker is placed by the
+            // control the last frame drew. Each group ends by putting the colour, the mode, the theme and the screens back.
+            const string PickerColour = "#FF6A3D";
+            const string PickerEditorRow = "Typing time bar track";
+            var savedPickerMode = skinManager.ColourPickerMode.Value;
+            string? pickerEditorRoot = null;
+            SkinEditorScreen? pickerEditor = null;
+            void PickerScene(ThemeMode mode)
+            {
+                galleryMode ??= gallery.Mode;
+                galleryAccent ??= gallery.Accent;
+                gallery.IsOpen = false;
+                gallery.SkinName = UiSkinLoader.DefaultName;
+                gallery.Accent = AccentSource.Preset;
+                skinManager.InterfaceMode.Value = mode;
+                skinManager.BackgroundColour.Value = "#000000";
+                notificationOverlay.DismissAll();
+                focusVisibility.NotePointerPress();
+            }
+            void PickerPage(ThemeMode mode, bool keyboard)
+            {
+                PickerScene(mode);
+                OpenSettings();
+                settingsScreen.SelectSection("Appearance");
+                if (keyboard) FocusBackgroundColourRow(() => settingsScreen.FocusedRow, key => settingsScreen.HandleKey(key, ModifierKeys.None));
+            }
+            void PickerEnd()
+            {
+                settingsScreen.CloseColourPicker();
+                settingsSidebar.CloseColourPicker();
+                pickerEditor?.CloseColourPicker();
+                notificationOverlay.DismissAll();
+                captureToasts = false;
+                CloseSettings();
+                CloseSettingsSidebar();
+                skinEditor = gameEditor;
+                skinEditorOpen = false;
+                RestoreBackground();
+                skinManager.ColourPickerMode.Value = savedPickerMode;
+                skinManager.InterfaceMode.Value = savedMode;
+                focusVisibility.NotePointerPress();
+                if (galleryMode is { } restoredMode) gallery.Mode = restoredMode;
+                if (galleryAccent is { } restoredAccent) gallery.Accent = restoredAccent;
+            }
+            // The pointer over the square's handle, so the shot shows the handle's hover look.
+            Vector2 HandleOf(ColourPickerSnapshot look) => ColourPickerLayout.SquareHandle(look.Origin, look.Saturation, look.Brightness);
+            void TypeHex(Action<char> type)
+            {
+                foreach (char character in "808080") type(character);
+            }
+
+            void PickerPageShot(string name, ThemeMode mode, bool keyboard, Action enter)
+            {
+                snapshotSteps.Add((null, 500, () => PickerPage(mode, keyboard)));
+                StillShot(name, 1200, enter);
+                snapshotSteps.Add((null, 0, PickerEnd));
+            }
+            // Opens the page's picker on black and takes it to the picker colour by typing its hex, so the old half of the swatch pair
+            // shows black; Tab then ends the typing and the pointer rests on the square's handle.
+            void PickBlackToOrange()
+            {
+                settingsScreen.OpenColourPicker(BackgroundColourRow, editHex: true);
+                foreach (char character in PickerColour) settingsScreen.HandleText(character);
+                settingsScreen.HandleKey(Key.Tab, ModifierKeys.None);
+                settingsScreen.PointerMoved(HandleOf(settingsScreen.ColourPickerLook!), NowMs());
+            }
+            PickerPageShot("colour-picker-settings", ThemeMode.Light, false, PickBlackToOrange);
+            PickerPageShot("colour-picker-mode-list", ThemeMode.Light, false, () =>
+            {
+                skinManager.BackgroundColour.Value = PickerColour;
+                settingsScreen.OpenColourPicker(BackgroundColourRow, editHex: true);
+                // Hex has the focus: Tab goes to the mode dropdown, Enter opens its list, and two Downs reach HSB.
+                settingsScreen.HandleKey(Key.Tab, ModifierKeys.None);
+                settingsScreen.HandleKey(Key.Enter, ModifierKeys.None);
+                settingsScreen.HandleKey(Key.Down, ModifierKeys.None);
+                settingsScreen.HandleKey(Key.Down, ModifierKeys.None);
+            });
+            PickerPageShot("colour-picker-keyboard-limit", ThemeMode.Light, true, () =>
+            {
+                // As a keyboard player: Enter opens it, Tab goes on to the mode and the first channel, 300 is more than a channel holds,
+                // and Tab commits it with the limit's remark and moves to the next channel, which carries the focus ring.
+                skinManager.BackgroundColour.Value = PickerColour;
+                settingsScreen.HandleKey(Key.Enter, ModifierKeys.None);
+                settingsScreen.HandleKey(Key.Tab, ModifierKeys.None);
+                settingsScreen.HandleKey(Key.Tab, ModifierKeys.None);
+                foreach (char character in "300") settingsScreen.HandleText(character);
+                settingsScreen.HandleKey(Key.Tab, ModifierKeys.None);
+            });
+            PickerPageShot("colour-picker-gray-hue", ThemeMode.Light, false, () =>
+            {
+                skinManager.BackgroundColour.Value = PickerColour;
+                skinManager.ColourPickerMode.Value = ColourPickerMode.Hsb;
+                settingsScreen.OpenColourPicker(BackgroundColourRow, editHex: true);
+                TypeHex(settingsScreen.HandleText);
+            });
+            PickerPageShot("colour-picker-dark", ThemeMode.Dark, false, PickBlackToOrange);
+
+            // The skin editor's low Typing row: the picker opens to the left of it and keeps above the hint strip.
+            snapshotSteps.Add((null, 500, () =>
+            {
+                PickerScene(ThemeMode.Light);
+                pickerEditorRoot = Path.Combine(Path.GetTempPath(), "openrt-skin-picker-snapshot-" + Guid.NewGuid().ToString("N"));
+                pickerEditor = BuildSkinEditorSnapshot(pickerEditorRoot);
+                OpenSettings();
+                skinEditor = pickerEditor;
+                skinEditorOpen = true;
+                pickerEditor.SelectPage("Typing");
+            }));
+            StillShot("colour-picker-editor", 1200, () =>
+            {
+                pickerEditor!.OpenColourPicker(PickerEditorRow);
+                pickerEditor.PointerMoved(HandleOf(pickerEditor.ColourPickerLook!));
+            });
+            snapshotSteps.Add((null, 0, () =>
+            {
+                PickerEnd();
+                pickerEditor?.Dispose();
+                pickerEditor = null;
+                if (pickerEditorRoot != null && Directory.Exists(pickerEditorRoot))
+                {
+                    try
+                    {
+                        Directory.Delete(pickerEditorRoot, recursive: true);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        Console.WriteLine($"[WARN] ERR_SNAPSHOT_CLEANUP_FAILED: {pickerEditorRoot}: {ex.Message}");
+                    }
+                }
+            }));
+
+            // The sidebar: the picker opens to the right of its panel, over the dimmed song select.
+            snapshotSteps.Add((null, 500, () =>
+            {
+                PickerScene(ThemeMode.Light);
+                CloseSettings();
+                songSelectScreen.SetFocus(SongSelectFocus.List);
+                OpenSettingsSidebar();
+                settingsSidebar.SelectSection("Appearance");
+            }));
+            StillShot("colour-picker-sidebar", 1200, () =>
+            {
+                settingsSidebar.OpenColourPicker(BackgroundColourRow, editHex: true);
+                foreach (char character in PickerColour) settingsSidebar.HandleText(character);
+                settingsSidebar.HandleKey(Key.Tab, ModifierKeys.None);
+                settingsSidebar.PointerMoved(HandleOf(settingsSidebar.ColourPickerLook!), NowMs());
+            });
+            snapshotSteps.Add((null, 0, PickerEnd));
+
+            // The undo toast after a kept change on the page: black to the picker colour, typed into the picker's hex field.
+            snapshotSteps.Add((null, 500, () =>
+            {
+                PickerPage(ThemeMode.Light, keyboard: false);
+                skinManager.BackgroundColour.Value = "#000000";
+            }));
+            Shot("colour-picker-undo-toast", 900, () =>
+            {
+                captureToasts = true;
+                settingsScreen.OpenColourPicker(BackgroundColourRow, editHex: true);
+                foreach (char character in PickerColour) settingsScreen.HandleText(character);
+                settingsScreen.HandleKey(Key.Enter, ModifierKeys.None);
+            });
+            snapshotSteps.Add((null, 0, PickerEnd));
+
+            // Storyboard visuals and Player name rows at the bottom of Gameplay on the full page and in the sidebar.
+            bool savedStoryboardVisuals = skinManager.StoryboardVisuals.Value;
+            string savedPlayerName = skinManager.PlayerName.Value;
+            SettingsShot("light-formats-default", ThemeMode.Light, () =>
+            {
+                skinManager.StoryboardVisuals.Value = true;
+                skinManager.PlayerName.Value = "";
+                focusVisibility.NotePointerPress();
+                settingsScreen.SelectSection("Gameplay");
+                settingsScreen.EditText("Player name");
+                settingsScreen.HandleKey(Key.Escape, ModifierKeys.None);
+            });
+            SettingsShot("light-player-name-editing", ThemeMode.Light, () =>
+            {
+                skinManager.StoryboardVisuals.Value = false;
+                skinManager.PlayerName.Value = "";
+                focusVisibility.NoteKey(Key.Enter);
+                settingsScreen.SelectSection("Gameplay");
+                settingsScreen.EditText("Player name");
+                TypeInto(settingsScreen, "Mira");
+            });
+            snapshotSteps.Add((null, 0, () =>
+            {
+                if (settingsScreen.IsEditingText) settingsScreen.HandleKey(Key.Escape, ModifierKeys.None);
+                CloseSettings();
+                focusVisibility.NotePointerPress();
+                skinManager.StoryboardVisuals.Value = savedStoryboardVisuals;
+                skinManager.PlayerName.Value = savedPlayerName;
+                skinManager.InterfaceMode.Value = savedMode;
+                if (galleryMode is { } restoredMode) gallery.Mode = restoredMode;
+                if (galleryAccent is { } restoredAccent) gallery.Accent = restoredAccent;
+            }));
+            SidebarShot("dark-formats", ThemeMode.Dark, false, () =>
+            {
+                skinManager.StoryboardVisuals.Value = true;
+                skinManager.PlayerName.Value = "Mira";
+                settingsSidebar.SelectSection("Gameplay");
+                settingsSidebar.EditText("Player name");
+                settingsSidebar.HandleKey(Key.Escape, ModifierKeys.None);
+            });
+            snapshotSteps.Add((null, 0, () =>
+            {
+                skinManager.StoryboardVisuals.Value = savedStoryboardVisuals;
+                skinManager.PlayerName.Value = savedPlayerName;
+            }));
+
+            // Stage 3 VSRG and ruleset shots, appended last so every earlier Typing shot keeps its name, number, and pixels.
+            List<BeatmapSet>? stage3SavedLibrary = null;
+            BeatmapSet? stage3SavedSet = null;
+            BeatmapDifficulty? stage3SavedDiff = null;
+            string? stage3VsrgEditorRoot = null;
+            SkinEditorScreen? stage3VsrgEditor = null;
+            string? stage3RulesetRoot = null;
+            var gameRulesetManager = rulesetManager;
+            var gameRulesetCompare = rulesetCompare;
+            var gameRulesetEditor = rulesetEditor;
+            RulesetEntry? stage3CustomRuleset = null;
+            var stage3Set4k = BuildSyntheticVsrgSnapshotSet("Midnight Pulse", "4K Hyper", keyCount: 4, scratchMask: 0UL);
+            var stage3Set7k = BuildSyntheticVsrgSnapshotSet("Skyline Cascade", "7K Another", keyCount: 7, scratchMask: 0UL);
+            var stage3Set8k = BuildSyntheticVsrgSnapshotSet("Turntable Horizon", "7K+1 Another", keyCount: 8, scratchMask: 1UL << 0);
+
+            StillShot("vsrg-4k-song-select", 1200, () =>
+            {
+                ResetFocusScene();
+                CloseRulesetScreens();
+                stage3SavedLibrary ??= loadedBeatmaps.ToList();
+                stage3SavedSet ??= chartList.SelectedSet;
+                stage3SavedDiff ??= chartList.SelectedDifficulty;
+                loadedBeatmaps = stage3SavedLibrary.Concat(new[] { stage3Set4k, stage3Set7k, stage3Set8k }).ToList();
+                keymodeTabs.Rebuild(loadedBeatmaps);
+                keymodeTabs.SelectKeymode(KeymodeKey.Vsrg(4));
+                ApplyActiveKeymodeSwitch();
+                chartList.Select(stage3Set4k, stage3Set4k.Difficulties[0]);
+                songSelectScreen.Reset();
+            });
+            snapshotSteps.Add((null, 0, () =>
+            {
+                if (stage3SavedLibrary == null) return;
+                loadedBeatmaps = stage3SavedLibrary;
+                stage3SavedLibrary = null;
+                keymodeTabs.Rebuild(loadedBeatmaps, stage3SavedDiff?.Keymode);
+                PublishKeymodeTabSnapshot();
+                modManager.ActiveMode = keymodeTabs.ActiveMode;
+                RefreshSongSelectRulesetSnapshot();
+                if (keymodeTabs.ActiveKeymode is KeymodeKey restoredKm)
+                {
+                    var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
+                    var found = ChartSearch.Run("", searchSort, loadedBeatmaps, context, restoredKm);
+                    chartList.PopulateFiltered(found.Select(f => (f.Set, f.Difficulties)), keepView: false);
+                    searchMatches = found.Sum(f => f.Difficulties.Count);
+                    listedBySearch = true;
+                    if (stage3SavedSet != null && stage3SavedDiff != null && stage3SavedDiff.Keymode == restoredKm)
+                        chartList.Select(stage3SavedSet, stage3SavedDiff);
+                }
+                else
+                {
+                    chartList.PopulateBeatmaps(loadedBeatmaps, stage3SavedDiff);
+                }
+                songSelectScreen.Reset();
+            }));
+
+            Shot("vsrg-7k-playfield", 600, () =>
+            {
+                ResetFocusScene();
+                CloseRulesetScreens();
+                if (!modManager.IsModActive("autoplay")) modManager.ToggleMod("autoplay");
+                StartGameplay(stage3Set7k, stage3Set7k.Difficulties[0]);
+                leadIn?.StartAt(1850.0);
+            });
+            Shot("vsrg-8k-playfield", 600, () =>
+            {
+                ResetFocusScene();
+                CloseRulesetScreens();
+                if (!modManager.IsModActive("autoplay")) modManager.ToggleMod("autoplay");
+                StartGameplay(stage3Set8k, stage3Set8k.Difficulties[0]);
+                leadIn?.StartAt(1850.0);
+            });
+            snapshotSteps.Add((null, 300, () =>
+            {
+                if (currentScreen is ScreenState.Gameplay or ScreenState.Results) ReturnToSongSelect();
+                if (modManager.IsModActive("autoplay") != autoplayWasOn) modManager.ToggleMod("autoplay");
+            }));
+
+            StillShot("vsrg-skin-editor", 1200, () =>
+            {
+                ResetFocusScene();
+                CloseRulesetScreens();
+                galleryMode ??= gallery.Mode;
+                galleryAccent ??= gallery.Accent;
+                gallery.IsOpen = false;
+                gallery.SkinName = UiSkinLoader.DefaultName;
+                gallery.Accent = AccentSource.Preset;
+                skinManager.InterfaceMode.Value = ThemeMode.Light;
+                if (stage3VsrgEditor == null)
+                {
+                    stage3VsrgEditorRoot = Path.Combine(Path.GetTempPath(), "openrt-vsrg-skin-snapshot-" + Guid.NewGuid().ToString("N"));
+                    stage3VsrgEditor = BuildVsrgSkinEditorSnapshot(stage3VsrgEditorRoot);
+                }
+                OpenSettings();
+                skinEditor = stage3VsrgEditor;
+                skinEditorOpen = true;
+                stage3VsrgEditor.SelectPage("Lane & scratch colors");
+            });
+
+            void EnsureStage3RulesetScreens()
+            {
+                if (stage3RulesetRoot != null) return;
+                stage3RulesetRoot = Path.Combine(Path.GetTempPath(), "openrt-ruleset-snapshot-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(stage3RulesetRoot);
+                var snapLib = new RulesetLibrary(stage3RulesetRoot);
+                stage3CustomRuleset = snapLib.Clone(RulesetLibrary.IdVsrgContinuousJ4, "VSRG Custom J4");
+                rulesetCompare = new RulesetCompareScreen(snapLib, () => { }) { Visibility = focusVisibility };
+                rulesetEditor = new RulesetEditorScreen(new RulesetEditorEnvironment(snapLib, skinManager.ColourPickerMode), () => { }) { Visibility = focusVisibility };
+                rulesetManager = new RulesetManagerScreen(new RulesetManagerEnvironment(
+                    snapLib,
+                    () => GameMode.Vsrg,
+                    mode => mode == GameMode.Vsrg ? RulesetLibrary.IdVsrgContinuousJ4 : RulesetLibrary.IdTypingStandardJ4,
+                    (_, _) => { },
+                    () => false,
+                    (_, _) => { }), () => { })
+                {
+                    Visibility = focusVisibility
+                };
+            }
+            StillShot("ruleset-manager", 1200, () =>
+            {
+                ResetFocusScene();
+                skinManager.InterfaceMode.Value = ThemeMode.Light;
+                EnsureStage3RulesetScreens();
+                rulesetEditor.Close();
+                rulesetCompare.Close();
+                rulesetManager.Open(RulesetModeFilter.All);
+            });
+            StillShot("ruleset-editor", 1200, () =>
+            {
+                ResetFocusScene();
+                skinManager.InterfaceMode.Value = ThemeMode.Light;
+                EnsureStage3RulesetScreens();
+                rulesetCompare.Close();
+                rulesetManager.Close();
+                if (stage3CustomRuleset != null)
+                {
+                    rulesetEditor.Open(stage3CustomRuleset.Id);
+                    rulesetEditor.SelectSpoke(RulesetEditorSpoke.TimingWindows);
+                }
+            });
+            StillShot("ruleset-compare", 1200, () =>
+            {
+                ResetFocusScene();
+                skinManager.InterfaceMode.Value = ThemeMode.Light;
+                EnsureStage3RulesetScreens();
+                rulesetEditor.Close();
+                rulesetManager.Close();
+                rulesetCompare.Open(RulesetLibrary.IdVsrgContinuousJ4, RulesetLibrary.IdVsrgTimedOd9);
+            });
+            snapshotSteps.Add((null, 0, () =>
+            {
+                CloseRulesetScreens();
+                rulesetManager = gameRulesetManager;
+                rulesetCompare = gameRulesetCompare;
+                rulesetEditor = gameRulesetEditor;
+                CloseSettings();
+                skinEditor = gameEditor;
+                skinManager.InterfaceMode.Value = savedMode;
+                if (galleryMode is { } restoredMode) gallery.Mode = restoredMode;
+                if (galleryAccent is { } restoredAccent) gallery.Accent = restoredAccent;
+                stage3VsrgEditor?.Dispose();
+                foreach (string? tempDir in new[] { stage3VsrgEditorRoot, stage3RulesetRoot })
+                {
+                    if (tempDir != null && Directory.Exists(tempDir))
+                    {
+                        try { Directory.Delete(tempDir, recursive: true); }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            Console.WriteLine($"[WARN] ERR_SNAPSHOT_CLEANUP_FAILED: {tempDir}: {ex.Message}");
+                        }
+                    }
+                }
+            }));
+
+            snapshotSteps.Add((null, 300, () =>
+            {
+                LogSettleSummary();
+                uiAudit?.Write();
+                isRunning = false;
+            }));
+        }
+
+        /// <summary>
+        /// A skin editor over its own skins folder in <paramref name="root"/>, holding an invented skin that colors each key one
+        /// by one and a few dated backups of it; it never picks a file.
+        /// </summary>
+        private static SkinEditorScreen BuildSkinSafetySnapshot(string root)
+        {
+            var manager = new SkinManager(Path.Combine(root, "Skins"));
+            string folder = Path.Combine(manager.SkinsDirectory, "Neon per-key");
+            Directory.CreateDirectory(folder);
+
+            var keys = SkinEditSession.KeyRows.SelectMany(row => row.Select(ch => ch.ToString())).ToList();
+            string Table(Func<int, string> colour) => string.Join(", ", keys.Select((key, i) => $"\"{key}\": \"{colour(i)}\""));
+            string fills = Table(i => $"#{20 + i * 3:X2}{24 + i * 2:X2}{60 + i * 5:X2}");
+            string pressed = Table(i => $"#{200 - i * 3:X2}{70 + i * 2:X2}{140 + i * 3:X2}");
+            File.WriteAllText(Path.Combine(folder, SkinFile.FileName), $$"""
+                {
+                  "name": "Neon per-key",
+                  "author": "Invented",
+                  "colors": {
+                    "keyColors": { {{fills}} },
+                    "keyPressedColors": { {{pressed}} },
+                    "border": "#7A6FF0",
+                    "label": "#FFF3C4",
+                    "labelSize": 24,
+                    "keyBorderThickness": 3,
+                    "approachCircle": "#FFD166"
+                  }
+                }
+                """);
+            if (!manager.LoadSkinFromDirectory(folder)) throw new InvalidOperationException("ERR_SNAPSHOT_SKIN_EDITOR: the invented skin could not be loaded");
+
+            foreach (var taken in new[]
+                     {
+                         new DateTime(2026, 10, 14, 10, 30, 0, DateTimeKind.Utc), new DateTime(2026, 10, 18, 17, 45, 52, DateTimeKind.Utc),
+                         new DateTime(2026, 10, 19, 21, 3, 10, DateTimeKind.Utc), new DateTime(2026, 10, 20, 8, 12, 44, DateTimeKind.Utc)
+                     })
+            {
+                SkinBackups.Create(folder, taken);
+            }
+
+            manager.SelectSkin("Neon per-key");
+            var session = SkinEditSession.Open(manager)
+                          ?? throw new InvalidOperationException("ERR_SNAPSHOT_SKIN_EDITOR: the invented skin could not be opened");
+            var screen = new SkinEditorScreen(new SkinEditorEnvironment(manager, Path.Combine(root, "Exports"), () => false, (_, _) => { }), () => { });
+            screen.Begin(session);
+            return screen;
+        }
+
+        /// <summary>
+        /// A skin editor over its own skins folder in <paramref name="root"/>, holding the "Custom skin" the editor makes for a
+        /// built-in skin, changed to invented values with the editor's edits; it can export and import, but never picks a file.
+        /// </summary>
+        private static SkinEditorScreen BuildSkinEditorSnapshot(string root)
+        {
+            var manager = new SkinManager(Path.Combine(root, "Skins"));
+            var session = SkinEditSession.Open(manager)
+                          ?? throw new InvalidOperationException("ERR_SNAPSHOT_SKIN_EDITOR: the invented skin could not be made");
+
+            string files = Path.Combine(root, "Files");
+            Directory.CreateDirectory(files);
+            string Make(string name)
+            {
+                string path = Path.Combine(files, name);
+                File.WriteAllBytes(path, new byte[] { 0 });
+                return path;
+            }
+
+            session.SetColour(SkinColourField.Key, Colour4.FromHex("#2B2D42"));
+            session.SetOpacity(SkinColourField.Key, 0.9f);
+            session.SetColour(SkinColourField.Border, Colour4.FromHex("#8D99AE"));
+            session.SetBorderThickness(4);
+            session.SetColour(SkinColourField.Pressed, Colour4.FromHex("#EF233C"));
+            session.SetColour(SkinColourField.Label, Colour4.FromHex("#EDF2F4"));
+            session.SetLabelSize(30);
+            manager.KeyLabelSize.Value = 30f;
+            session.SetNoteThickness(6);
+            session.SetColour(SkinColourField.Approach, Colour4.FromHex("#4CC9F0"));
+            session.SetColour(SkinColourField.HoldNote, Colour4.FromHex("#F72585"));
+            session.SetColour(SkinColourField.HoldNoteActive, Colour4.FromHex("#FFBE0B"));
+            session.SetSimultaneousNotes(true);
+            session.SetColour(SkinColourField.Simultaneous, Colour4.FromHex("#FFD60A"));
+            session.SetSnapColouring(true);
+            session.SetSnapMode("forward");
+
+            session.SetScope(KeyScope.Row);
+            session.SelectKey("a");
+            session.SetKeyColour(KeyMap.Key, Colour4.FromHex("#3A0CA3"));
+            session.SetKeyColour(KeyMap.Border, Colour4.FromHex("#7209B7"));
+            session.SetScope(KeyScope.Key);
+            session.SelectKey("j");
+            session.SetKeyColour(KeyMap.Key, Colour4.FromHex("#F72585"));
+            session.SetKeyColour(KeyMap.Pressed, Colour4.FromHex("#4CC9F0"));
+            session.SetKeyColour(KeyMap.Approach, Colour4.FromHex("#B5179E"));
+            session.SelectKey("q");
+
+            session.ChooseFile(SkinFileKind.Judgement, "perfect", Make("perfect.png"));
+            session.SetJudgementScale("perfect", 1.2f);
+            session.ChooseFile(SkinFileKind.Judgement, "miss", Make("miss.png"));
+            session.ChooseFile(SkinFileKind.Sound, "hitsound", Make("tick.wav"));
+            session.ChooseFile(SkinFileKind.Sound, "applause", Make("cheer.ogg"));
+            session.ChooseFile(SkinFileKind.Hitsound, "soft-hitclap", Make("clap.ogg"));
+            session.ChooseFile(SkinFileKind.Hitsound, "drum-hitnormal", Make("kick.wav"));
+
+            var screen = new SkinEditorScreen(new SkinEditorEnvironment(manager, Path.Combine(root, "Exports"), () => false, (_, _) => { }), () => { });
+            screen.Begin(session);
+            return screen;
+        }
+
+        /// <summary>A VSRG skin editor over an isolated temporary skins folder for Stage 3 visual snapshots.</summary>
+        private static SkinEditorScreen BuildVsrgSkinEditorSnapshot(string root)
+        {
+            var manager = new SkinManager(Path.Combine(root, "Skins"));
+            var session = SkinEditSession.OpenVsrg(manager)
+                          ?? throw new InvalidOperationException("ERR_SNAPSHOT_SKIN_EDITOR: the VSRG skin could not be opened");
+            var screen = new SkinEditorScreen(new SkinEditorEnvironment(manager, Path.Combine(root, "Exports"), () => false, (_, _) => { }), () => { });
+            screen.Begin(session);
+            return screen;
+        }
+
+        /// <summary>Builds a deterministic in-memory VSRG chart set with taps, holds, and mines for visual snapshots.</summary>
+        private static BeatmapSet BuildSyntheticVsrgSnapshotSet(string title, string diffName, int keyCount, ulong scratchMask)
+        {
+            var notes = new List<HitNote>();
+            for (int i = 0; i < 40; i++)
+            {
+                double t = 1400.0 + i * 120.0;
+                byte col = (byte)(i % keyCount);
+                if (i % 7 == 2)
+                {
+                    notes.Add(new HitNote
+                    {
+                        Column = col,
+                        StartTime = ChartTime.FromMilliseconds(t),
+                        EndTime = ChartTime.FromMilliseconds(t + 360.0),
+                        Duration = TimeSpan.FromMilliseconds(360.0),
+                        TypeString = "hold"
+                    });
+                }
+                else if (i % 9 == 5)
+                {
+                    notes.Add(new HitNote
+                    {
+                        Column = col,
+                        StartTime = ChartTime.FromMilliseconds(t),
+                        EndTime = ChartTime.FromMilliseconds(t),
+                        TypeString = "mine"
+                    });
+                }
+                else
+                {
+                    notes.Add(new HitNote
+                    {
+                        Column = col,
+                        StartTime = ChartTime.FromMilliseconds(t),
+                        EndTime = ChartTime.FromMilliseconds(t),
+                        TypeString = "tap"
+                    });
+                }
+            }
+
+            var diff = new BeatmapDifficulty
+            {
+                Name = diffName,
+                Mode = GameMode.Vsrg,
+                KeyCount = keyCount,
+                ScratchMask = scratchMask,
+                OverallDifficulty = 8.0,
+                StarRating = 4.2 + keyCount * 0.3,
+                IsLoaded = true,
+                TimingPoints = new List<TimingPoint> { new() { Time = ChartTime.FromMilliseconds(0), Bpm = 160.0 } },
+                Notes = notes
+            };
+            var set = new BeatmapSet
+            {
+                Meta = new BeatmapMeta { ArtistName = "OpenRT", SongName = title, Mapper = "OpenRT", Bpm = 160.0, Language = "instrumental" },
+                Difficulties = new List<BeatmapDifficulty> { diff }
+            };
+            diff.ParentSet = set;
+            diff.Summarize();
+            return set;
+        }
+
+        /// <summary>The first chart (of the first 40 sets) that <paramref name="wanted"/> accepts with its notes loaded, for gameplay snapshots.</summary>
+        private (BeatmapSet? Set, BeatmapDifficulty? Difficulty) FirstChart(Func<BeatmapDifficulty, bool> wanted)
+        {
+            foreach (var set in loadedBeatmaps.Take(40))
+            {
+                foreach (var diff in set.Difficulties)
+                {
+                    if (RtmParser.LoadDifficulty(diff) && diff.Notes.Count > 0 && wanted(diff)) return (set, diff);
+                }
+            }
+            return (null, null);
+        }
+
+        private static double FirstNoteMs(BeatmapDifficulty difficulty) => difficulty.Notes.Count == 0 ? 0 : difficulty.Notes.Min(n => n.StartTime).TotalMilliseconds;
+
+        /// <summary>Raw chart time of an input event, before audio or release offsets are applied.</summary>
+        private double RawEventTime(double eventTimestampMs, double frameStampMs)
+        {
+            return InputTiming.EventChartTime(masterClock.CurrentTime, masterClock.Rate, frameStampMs, eventTimestampMs);
+        }
+
+        /// <summary>Chart time of an input event, with the audio offset applied.</summary>
+        private double JudgedEventTime(double rawChartMs) => rawChartMs - playfield.JudgementOffsetMs;
+
+        private double ReleasedEventTime(double rawChartMs) => rawChartMs - releaseJudgementOffsetMs;
+
+        private void AudioStep(double elapsedMs)
+        {
+            // Audio background health
+        }
+
+        /// <summary>
+        /// Loads the chart library in the background (the first run over a large collection reads every
+        /// archive once); the update thread takes the result in <see cref="ApplyLibrary"/>.
+        /// </summary>
+        private void DiscoverBeatmaps()
+        {
+            libraryLoading = true;
+            var progress = new Progress<(int Done, int Total)>(p =>
+            {
+                Volatile.Write(ref libraryDone, p.Done);
+                Volatile.Write(ref libraryTotal, p.Total);
+            });
+            Task.Run(() =>
+            {
+                var watch = Stopwatch.StartNew();
+                try
+                {
+                    var sets = ChartLibrary.LoadAll(dataRoot, libraryStore, progress);
+                    Console.WriteLine($"[INFO] chart library: {sets.Count} sets, {sets.Sum(s => s.Difficulties.Count)} difficulties in {watch.Elapsed.TotalSeconds:F1} s");
+                    Interlocked.Exchange(ref pendingLibrary, sets);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or Microsoft.Data.Sqlite.SqliteException)
+                {
+                    Console.WriteLine($"[ERROR] ERR_LIBRARY_LOAD_FAILED: {ex.Message}");
+                    Interlocked.Exchange(ref pendingLibrary, new List<BeatmapSet>());
+                }
+            });
+        }
+
+        private void ApplyLibrary(List<BeatmapSet> sets)
+        {
+            bool firstLoad = !libraryApplied;
+            Volatile.Write(ref loadedBeatmaps, sets);
+            libraryLoading = false;
+            libraryApplied = true;
+            StartRating(sets);
+            if (CanSavePlays) replayRepairScanner.Start();
+            // Every set of the new library is a new object, so the songs remembered by reference are all gone.
+            shuffle.Clear();
+            dateAdded.Clear();
+            searchMatches = -1;
+
+            // A chart dropped onto the window is selected, and shown even when the current search would hide it.
+            var dropped = dropSelection == null ? null : FindDroppedSet(sets, dropSelection);
+            // A load that began before the copy landed does not list the chart; the reload that is due selects it.
+            if (dropped != null || !libraryReloadDue) dropSelection = null;
+            if (dropped != null) searchQuery = "";
+
+            // Selecting a chart in the list switches to it (music, background, info); a reload keeps the current chart.
+            var current = currentBeatmapSet?.ArchivePath == null ? null
+                : sets.FirstOrDefault(s => s.ArchivePath == currentBeatmapSet.ArchivePath)?.Difficulties.FirstOrDefault(d => d.Name == currentDifficulty?.Name);
+            // Selecting the playing chart again reopens its track; a refresh resumes the music where it was.
+            double? resumeAt = dropped == null && current != null ? currentTrack?.CurrentTime : null;
+            // Reopening the track clears the pause, so it is read first.
+            bool resumePaused = songMusic.Paused;
+            KeymodeKey? preferredKeymode = dropped?.Difficulties.FirstOrDefault()?.Keymode;
+            keymodeTabs.Rebuild(sets, preferredKeymode);
+            PublishKeymodeTabSnapshot();
+            modManager.ActiveMode = keymodeTabs.ActiveMode;
+            rulesetMenuOpen = false;
+            rulesetMenuHighlight = -1;
+            RefreshSongSelectRulesetSnapshot();
+
+            if (keymodeTabs.ActiveKeymode is KeymodeKey activeKm)
+            {
+                Interlocked.Increment(ref searchGeneration);
+                var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
+                var found = ChartSearch.Run(searchQuery, searchSort, sets, context, activeKm);
+                chartList.PopulateFiltered(found.Select(f => (f.Set, f.Difficulties)), keepView: false);
+                searchMatches = found.Sum(f => f.Difficulties.Count);
+                listedBySearch = true;
+                var preferred = dropped?.Difficulties.FirstOrDefault(d => d.Keymode == activeKm)
+                    ?? (current != null && current.Keymode == activeKm ? current : null);
+                if (preferred != null && chartList.Items.FirstOrDefault(i => ReferenceEquals(i.Difficulty, preferred)) is { } match)
+                    chartList.Select(match.Set, match.Difficulty);
+                else if (keymodeTabs.ResolveSelection(activeKm, chartList.Items) is { } restored)
+                    chartList.Select(restored.Set, restored.Difficulty);
+                else if (highlighted != null && highlighted.Difficulty.Keymode != activeKm)
+                    highlighted = null;
+            }
+            else
+            {
+                chartList.PopulateBeatmaps(sets, dropped?.Difficulties[0] ?? current);
+                listedBySearch = false;
+            }
+            if (resumeAt is double position && current != null && previewWanted is { } wanted && ReferenceEquals(wanted.Difficulty, current))
+            {
+                // The refreshed chart reopens its music without waiting for the selection delay, then seeks to where it was.
+                previewResume = (current, position, resumePaused);
+                previewDebounce.Cancel();
+                previewWanted = null;
+                int generation = Volatile.Read(ref previewGeneration);
+                Task.Run(() => LoadPreview(generation, wanted.Set, wanted.Difficulty, keepsMusic: false));
+            }
+            else if (resumeAt is double switchedAt && currentDifficulty == current && currentTrack != null)
+            {
+                currentTrack.CurrentTime = switchedAt;
+            }
+            if (!keymodeTabs.HasMultipleTabs && (searchQuery.Length > 0 || searchSort != SortMode.Title)) SearchChanged(immediately: true);
+            // Only once the list holds the new library: a frame drawn earlier would cache the old library's rows again.
+            songSelectScreen.Reset();
+            int difficulties = sets.Sum(s => s.Difficulties.Count);
+            if (firstLoad) notificationOverlay.Post("Library", $"{sets.Count} sets, {difficulties} difficulties");
+            else if (libraryRefreshRequested) notificationOverlay.Post("Library refreshed", $"{sets.Count} sets, {difficulties} difficulties", ToastType.Success);
+            libraryRefreshRequested = false;
+        }
+
+        /// <summary>
+        /// Reads the chart folders again (F5 or the refresh button in song select), for charts added or removed while the
+        /// game runs. Unchanged archives come from the index, so a refresh of a large library takes about a second.
+        /// </summary>
+        private void RefreshLibrary()
+        {
+            if (libraryLoading) return;
+            libraryRefreshRequested = true;
+            DiscoverBeatmaps();
+        }
+
+        /// <summary>Starts importing files dropped onto the window, applies a finished import, and reloads the library when due (update thread).</summary>
+        private void UpdateDroppedFiles()
+        {
+            if (dropImport is { IsCompleted: true } done && currentScreen == ScreenState.SongSelect)
+            {
+                dropImport = null;
+                if (done.IsCompletedSuccessfully) ApplyDroppedFiles(done.Result);
+                else Console.WriteLine($"[ERROR] ERR_DROP_IMPORT_FAILED: {done.Exception?.GetBaseException().Message}");
+            }
+
+            if (libraryReloadDue && !libraryLoading && currentScreen == ScreenState.SongSelect)
+            {
+                libraryReloadDue = false;
+                DiscoverBeatmaps();
+            }
+
+            UpdateSettingsImport();
+
+            // Settings files go to the settings import at once; charts and skins wait in batches.
+            while (droppedPaths.TryDequeue(out var dropped))
+            {
+                if (IsSettingsFile(dropped)) settingsFiles.Enqueue(dropped);
+                else pendingDrops.Add(dropped);
+            }
+
+            // The next batch waits until this one's result is applied, so no result is ever replaced unread.
+            if (pendingDrops.Count == 0 || dropImport != null) return;
+            var paths = pendingDrops.ToList();
+            pendingDrops.Clear();
+            string charts = ChartLibrary.ImportDirectory(dataRoot);
+            string skins = Path.Combine(dataRoot, "Skins");
+            string storyboards = Path.Combine(dataRoot, "Storyboards");
+            string rulesets = Path.Combine(dataRoot, RulesetLibrary.RulesetsFolderName);
+            dropImport = Task.Run(() => FileDropImport.Import(paths, charts, skins, storyboards, rulesets));
+        }
+
+        private void ApplyDroppedFiles(List<DroppedFile> result)
+        {
+            foreach (var skin in result.Where(r => r.Kind == DropKind.Skin && r.Copied))
+                skinEditor.ImportAround(() => skinManager.TryImportSkin(skin.Destination!, replace: true, out string? folder) ? folder : null);
+            if (result.Any(r => r.Kind == DropKind.Storyboard && r.Copied))
+                DisposeActiveStoryboard();
+            if (result.Any(r => r.Kind == DropKind.Ruleset && r.Copied))
+            {
+                rulesetManager?.Reload();
+                rulesetCompare?.Reload();
+                RefreshSongSelectRulesetSnapshot();
+            }
+
+            foreach (var problem in result.Where(r => r.Outcome is DropOutcome.Unreadable or DropOutcome.Failed).Take(3))
+                notificationOverlay.Post("Not imported", $"{Path.GetFileName(problem.Source)}: {problem.Error}", ToastType.Warning);
+            if (result.Any(r => r.Outcome == DropOutcome.Unsupported))
+                notificationOverlay.Post("Not imported", "OpenRT imports charts (.rtm, .ortm), skins (.rts, .orts), storyboards (.ortb), and rulesets (.ruleset)", ToastType.Warning);
+
+            string summary = FileDropImport.Summarize(result);
+            if (result.Any(r => r.Kind != DropKind.Other && r.Destination != null))
+                notificationOverlay.Post("Import", summary, ToastType.Success);
+
+            var chart = result.FirstOrDefault(r => r.Kind == DropKind.Chart && r.Destination != null);
+            if (chart == null) return;
+            if (result.Any(r => r.Kind == DropKind.Chart && r.Copied))
+            {
+                // An earlier batch's chart still waiting for its reload stays the one selected.
+                dropSelection ??= chart;
+                libraryReloadDue = true;
+            }
+            else if (currentScreen == ScreenState.SongSelect && !libraryLoading && FindDroppedSet(loadedBeatmaps, chart) is { } set)
+            {
+                // Already in the library: switch to its keymode tab when needed and select it.
+                var target = set.Difficulties[0];
+                bool tabChanged = keymodeTabs.SelectKeymode(target.Keymode);
+                bool hadSearch = searchQuery.Length > 0;
+                if (hadSearch) searchQuery = "";
+                if (tabChanged || hadSearch)
+                {
+                    CloseSongSelectRulesetMenu();
+                    PublishKeymodeTabSnapshot();
+                    modManager.ActiveMode = keymodeTabs.ActiveMode;
+                    RefreshSongSelectRulesetSnapshot();
+                    songSelectScreen.StopGlide();
+                    Interlocked.Increment(ref searchGeneration);
+                    searchDueMs = double.NaN;
+                    var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
+                    var found = ChartSearch.Run("", searchSort, loadedBeatmaps, context, target.Keymode);
+                    chartList.PopulateFiltered(found.Select(f => (f.Set, f.Difficulties)), keepView: false);
+                    searchMatches = found.Sum(f => f.Difficulties.Count);
+                    listedBySearch = true;
+                }
+                chartList.Select(set, target);
+            }
+        }
+
+        /// <summary>
+        /// The library set of a dropped chart: the archive it was copied to, or else the set with its mapset id (the
+        /// library keeps the newest copy of a set, which may be one in another chart folder).
+        /// </summary>
+        private static BeatmapSet? FindDroppedSet(List<BeatmapSet> sets, DroppedFile chart)
+        {
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            return sets.FirstOrDefault(s => s.Difficulties.Count > 0 && string.Equals(s.ArchivePath, chart.Destination, comparison))
+                   ?? (string.IsNullOrEmpty(chart.MapsetId) ? null : sets.FirstOrDefault(s => s.Difficulties.Count > 0 && s.Meta.MapsetId == chart.MapsetId));
+        }
+
+        private static bool IsSettingsFile(string path) => string.Equals(Path.GetExtension(path), ".json", StringComparison.OrdinalIgnoreCase);
+
+        private void OpenSettings()
+        {
+            // The full page replaces the sidebar and any open ruleset or profile overlay.
+            CloseRulesetScreens();
+            profileOverlay?.Close();
+            if (settingsSidebarOpen) CloseSettingsSidebar();
+            songSelectScreen.ClearHover();
+            settingsScreen.Open();
+            settingsOpen = true;
+        }
+
+        private void OpenSettingsSidebar()
+        {
+            CloseRulesetScreens();
+            profileOverlay?.Close();
+            songSelectScreen.ClearHover();
+            settingsSidebar.Open();
+            sidebarOpener = RailDestination.Settings;
+            settingsSidebarOpen = true;
+        }
+
+        private void OpenMods()
+        {
+            CloseRulesetScreens();
+            profileOverlay?.Close();
+            modSelect.Open();
+        }
+
+        private void CloseSettingsSidebar()
+        {
+            // A number field's text is not in its setting until committed; closing must not lose it.
+            settingsSidebar.CommitNumberEdit();
+            settingsSidebarOpen = false;
+            dropSpaceThisTick = true;
+        }
+
+        /// <summary>The sidebar's Open settings page button: the page opens on the section the sidebar had open, or on its search.</summary>
+        private void OpenSettingsPageFromSidebar(string? section, string query, bool bySpace)
+        {
+            var sidebarMode = settingsSidebar.ModeFilter;
+            var sidebarKeymode = settingsSidebar.SelectedKeymode;
+            OpenSettings();
+            settingsScreen.SetModeFilter(sidebarMode);
+            settingsScreen.SelectKeymode(sidebarKeymode);
+            if (query.Length > 0) settingsScreen.SetQuery(query);
+            else if (section != null) settingsScreen.SelectSection(section);
+            // The space the key types next goes to the top layer, which is now the page; it must not extend the query.
+            if (bySpace) settingsScreen.IgnoreNextSpace();
+        }
+
+        private void CloseSettings()
+        {
+            settingsOpen = false;
+            CloseSkinEditor();
+            dropSpaceThisTick = true;
+        }
+
+        private bool ShouldOpenVsrgSkinEditor()
+        {
+            GameMode? filter = settingsOpen ? settingsScreen.ModeFilter : (settingsSidebarOpen ? settingsSidebar.ModeFilter : null);
+            return filter == GameMode.Vsrg || (filter == null && ActiveSettingsMode() == GameMode.Vsrg);
+        }
+
+        /// <summary>The Edit skin button: opens the editor on the skin in use. It stays closed when that skin cannot be opened (the reason is logged).</summary>
+        private void OpenSkinEditor()
+        {
+            bool opened = ShouldOpenVsrgSkinEditor() ? skinEditor.OpenVsrg() : skinEditor.Open();
+            if (opened) skinEditorOpen = true;
+        }
+
+        private void CloseSkinEditor()
+        {
+            // The pointer moved over the editor, so the settings screen under it holds an old position.
+            settingsScreen.ClearHover();
+            skinEditorOpen = false;
+            skinEditor.Flush();
+        }
+
+        private void OpenRulesetManager()
+        {
+            CloseSongSelectRulesetMenu();
+            profileOverlay?.Close();
+            modSelect.Close();
+            if (settingsSidebarOpen) CloseSettingsSidebar();
+            if (skinEditorOpen) CloseSkinEditor();
+            if (settingsOpen) CloseSettings();
+            if (skinGallery?.IsOpen == true) skinGallery.IsOpen = false;
+            rulesetEditor?.Close();
+            rulesetCompare?.Close();
+            songSelectScreen.ClearHover();
+            rulesetManager?.Open();
+        }
+
+        private void CloseRulesetManager()
+        {
+            rulesetEditor?.Close();
+            rulesetCompare?.Close();
+            RefreshSongSelectRulesetSnapshot();
+            dropSpaceThisTick = true;
+        }
+
+        private void OpenRulesetEditor(RulesetEntry entry)
+        {
+            if (rulesetEditor == null || !rulesetEditor.Open(entry.Id)) return;
+            rulesetCompare?.Close();
+        }
+
+        private void CloseRulesetEditor()
+        {
+            rulesetManager?.Reload();
+            rulesetCompare?.Reload();
+            RefreshSongSelectRulesetSnapshot();
+            dropSpaceThisTick = true;
+        }
+
+        private void OpenRulesetCompare(RulesetEntry left, RulesetEntry? right)
+        {
+            rulesetEditor?.Close();
+            rulesetCompare?.Open(left.Id, right?.Id);
+        }
+
+        private void CloseRulesetCompare()
+        {
+            dropSpaceThisTick = true;
+        }
+
+        private void CloseRulesetScreens()
+        {
+            rulesetEditor?.Close();
+            rulesetCompare?.Close();
+            rulesetManager?.Close();
+        }
+
+        private bool IsRulesetOverlayOpen =>
+            rulesetEditor?.IsOpen == true || rulesetCompare?.IsOpen == true || rulesetManager?.IsOpen == true;
+
+        private bool IsProfileOverlayOpen => profileOverlay?.IsOpen == true;
+
+        private SkillsetRatings? SkillsetsOfDifficulty(BeatmapDifficulty difficulty) =>
+            difficulty.Mode == GameMode.Vsrg ? ratingCache?.TryGetSkillsets(difficulty, shownRatings.Rate) : null;
+
+        private ProfilePlayerIdentity GetProfilePlayerIdentity()
+        {
+            string name = skinManager?.PlayerName.Value ?? "";
+            int curAvatarGen = Volatile.Read(ref avatarGeneration);
+            if (Volatile.Read(ref cachedHeaderAvatarGen) != curAvatarGen)
+            {
+                string selectedAvatar = skinManager?.PlayerAvatar.Value ?? "";
+                cachedHeaderAvatar = !string.IsNullOrWhiteSpace(selectedAvatar) ? avatarStore?.ResolveAvatar(selectedAvatar) : null;
+                Volatile.Write(ref cachedHeaderAvatarGen, curAvatarGen);
+            }
+            var avatar = cachedHeaderAvatar;
+            return new ProfilePlayerIdentity(name, avatar?.FullPath, avatar?.WriteTicks ?? 0L);
+        }
+
+        private IReadOnlyList<KeymodeKey> GetInstalledKeymodesForProfile()
+        {
+            var sets = loadedBeatmaps;
+            if (sets == null || sets.Count == 0)
+                return Array.Empty<KeymodeKey>();
+            var unique = new HashSet<KeymodeKey>();
+            for (int i = 0; i < sets.Count; i++)
+            {
+                var diffs = sets[i].Difficulties;
+                for (int j = 0; j < diffs.Count; j++)
+                {
+                    var km = diffs[j].Keymode;
+                    if (km.IsValid) unique.Add(km);
+                }
+            }
+            return unique.ToArray();
+        }
+
+        private void OpenProfileOverlay()
+        {
+            CloseSongSelectRulesetMenu();
+            modSelect.Close();
+            if (settingsSidebarOpen) CloseSettingsSidebar();
+            if (skinEditorOpen) CloseSkinEditor();
+            if (settingsOpen) CloseSettings();
+            CloseRulesetScreens();
+            if (skinGallery?.IsOpen == true) skinGallery.IsOpen = false;
+            songSelectScreen.ClearHover();
+            profileOverlay?.Open(keymodeTabSnapshot.ActiveKeymode ?? KeymodeKey.Typing);
+        }
+
+        private void CloseProfileOverlay()
+        {
+            dropSpaceThisTick = true;
+        }
+
+        private void ToggleProfileOverlay()
+        {
+            if (profileOverlay == null) return;
+            if (profileOverlay.IsOpen) profileOverlay.Close();
+            else OpenProfileOverlay();
+        }
+
+        private void OnRulesetSaved(RulesetEntry saved)
+        {
+            rulesetManager?.Reload(saved.Id);
+            rulesetCompare?.Reload();
+            RefreshSongSelectRulesetSnapshot();
+        }
+
+        private void OnRulesetDeleted(string deletedId)
+        {
+            vsrgSettings.ClearRulesetReferences(deletedId);
+            activeCustomRulesetLevels.Remove(deletedId);
+            rulesetCompare?.Reload();
+            RefreshSongSelectRulesetSnapshot();
+        }
+
+        /// <summary>A file pick for the ruleset manager: runs off the update thread and invokes <paramref name="chosen"/> on the update thread.</summary>
+        private void PickForRulesetManager(FilePickRequest request, Action<string> chosen)
+        {
+            if (rulesetPick != null) return;
+            rulesetPicked = chosen;
+            rulesetPick = Task.Run(() => FilePicker.Pick(request.Title, request.FilterName, request.Patterns));
+        }
+
+        /// <summary>A file pick for the skin editor: shows the picker off the update thread and hands the chosen path to <paramref name="chosen"/> on the update thread.</summary>
+        private void PickForSkinEditor(FilePickRequest request, Action<string> chosen)
+        {
+            if (editorPick != null) return;
+            editorPicked = chosen;
+            editorPick = Task.Run(() => FilePicker.Pick(request.Title, request.FilterName, request.Patterns));
+        }
+
+        /// <summary>The Import Rhythm Typer settings button: asks for a file in the system's picker, off the update thread.</summary>
+        private void ImportSettingsWithPicker()
+        {
+            if (!FilePicker.IsAvailable)
+            {
+                notificationOverlay.Post("Import", SettingsCatalog.DropHint, ToastType.Warning);
+                return;
+            }
+            if (settingsPick != null || settingsRead != null) return;
+            settingsPick = Task.Run(() => FilePicker.Pick("Import Rhythm Typer settings", "Settings files", new[] { "*.json" }));
+        }
+
+        /// <summary>The Import skin button: asks for a skin file in the system's picker, off the update thread.</summary>
+        private void ImportSkinWithPicker()
+        {
+            if (!FilePicker.IsAvailable)
+            {
+                notificationOverlay.Post("Import", "Drop the skin file onto the window.", ToastType.Warning);
+                return;
+            }
+            if (skinPick != null) return;
+            skinPick = Task.Run(() => FilePicker.Pick("Import skin", "Skin files", new[] { "*.rts", "*.orts", "*.zip" }));
+        }
+
+        private void InvalidateAvatarProjection()
+        {
+            cachedHeaderAvatar = null;
+            Volatile.Write(ref cachedHeaderAvatarGen, -1);
+            Interlocked.Increment(ref avatarGeneration);
+        }
+
+        private void ImportAvatarWithPicker()
+        {
+            if (snapshotDirectory != null) return;
+            if (!FilePicker.IsAvailable)
+            {
+                notificationOverlay.Post("Profile picture", "Put PNG, JPEG or WebP images in the Avatars folder.", ToastType.Warning);
+                return;
+            }
+            if (avatarPick != null || avatarImport != null) return;
+            avatarPick = Task.Run(() => FilePicker.Pick("Choose profile picture", "Images", AvatarImagePatterns));
+        }
+
+        private GameMode ActiveSettingsMode() =>
+            currentScreen == ScreenState.SongSelect
+                ? keymodeTabs.ActiveMode
+                : (currentDifficulty?.Mode ?? highlighted?.Difficulty.Mode ?? keymodeTabs.ActiveMode);
+
+        private KeymodeKey ActiveSettingsKeymode() =>
+            currentScreen == ScreenState.SongSelect
+                ? (keymodeTabs.ActiveKeymode ?? KeymodeKey.Typing)
+                : (currentDifficulty?.Keymode ?? highlighted?.Difficulty.Keymode ?? keymodeTabs.ActiveKeymode ?? KeymodeKey.Typing);
+
+        private void AddExternalFolderWithPicker()
+        {
+            if (snapshotDirectory != null) return;
+            if (!FilePicker.IsAvailable)
+            {
+                notificationOverlay.Post("Song folders", "No folder picker is available on this system. Add song folders in library.json.", ToastType.Warning);
+                return;
+            }
+            if (folderPick != null) return;
+            folderPick = Task.Run(() => FilePicker.PickFolder("Choose song folder"));
+        }
+
+        private void RemoveExternalFolderByPath(string folderPath)
+        {
+            if (snapshotDirectory != null) return;
+            if (!ChartLibrary.RemoveExternalFolder(dataRoot, folderPath)) return;
+            settingsScreen?.RefreshCatalog();
+            settingsSidebar?.RefreshCatalog();
+            notificationOverlay.Post("Song folders", $"{SettingsLabels.FolderDisplayName(folderPath)} removed", ToastType.Info);
+            libraryReloadDue = true;
+        }
+
+        private void OpenAvatarsFolder()
+        {
+            if (snapshotDirectory != null) return;
+            try
+            {
+                OpenFolder(avatarStore.EnsureDirectory());
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.WriteLine($"[WARN] ERR_OPEN_FOLDER_FAILED: {avatarStore.AvatarsDirectory}: {ex.Message}");
+                notificationOverlay.Post("Avatars folder", "Could not open the Avatars folder.", ToastType.Warning);
+            }
+        }
+
+        private AvatarImportOutcome ImportChosenAvatarOffThread(string sourcePath)
+        {
+            try
+            {
+                return new AvatarImportOutcome(sourcePath, avatarStore.ImportAvatar(sourcePath), null);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+            {
+                return new AvatarImportOutcome(sourcePath, null, ex.Message);
+            }
+        }
+
+        private void ApplyAvatarImport(AvatarImportOutcome outcome)
+        {
+            if (outcome.Entry is { } entry)
+            {
+                skinManager.PlayerAvatar.Value = entry.FileName;
+                // Increment explicitly so overwriting an already-selected filename refreshes its write-tick texture key.
+                InvalidateAvatarProjection();
+                notificationOverlay.Post("Profile picture", $"{entry.FileName} selected", ToastType.Success);
+                return;
+            }
+            Console.WriteLine($"[WARN] ERR_AVATAR_IMPORT_FAILED: {outcome.SourcePath}: {outcome.Error}");
+            notificationOverlay.Post("Not imported", $"{Path.GetFileName(outcome.SourcePath)} is not a valid PNG, JPEG or WebP image.", ToastType.Warning);
+        }
+
+        /// <summary>
+        /// Takes finished file picks and reads, and applies a settings file once it is read (update thread): applying changes
+        /// live settings such as the window mode and the skin, whose handlers expect the update thread.
+        /// </summary>
+        private void UpdateSettingsImport()
+        {
+            if (settingsPick is { IsCompleted: true } picked)
+            {
+                settingsPick = null;
+                if (picked.IsFaulted)
+                    Console.WriteLine($"[ERROR] ERR_FILE_PICKER_FAILED: {picked.Exception?.GetBaseException().Message}");
+                else if (picked.Result.Path is { } chosen)
+                    settingsFiles.Enqueue(chosen);
+                else if (picked.Result.Failed)
+                    notificationOverlay.Post("Import", "The file picker could not be shown.", ToastType.Warning);
+            }
+
+            if (skinPick is { IsCompleted: true } skinPicked)
+            {
+                skinPick = null;
+                if (skinPicked.IsFaulted)
+                    Console.WriteLine($"[ERROR] ERR_FILE_PICKER_FAILED: {skinPicked.Exception?.GetBaseException().Message}");
+                else if (skinPicked.Result.Path is { } skinPath)
+                    ImportChosenSkin(skinPath);
+                else if (skinPicked.Result.Failed)
+                    notificationOverlay.Post("Import", "The file picker could not be shown.", ToastType.Warning);
+            }
+
+            if (avatarPick is { IsCompleted: true } avatarPicked)
+            {
+                avatarPick = null;
+                if (avatarPicked.IsFaulted)
+                    Console.WriteLine($"[ERROR] ERR_FILE_PICKER_FAILED: {avatarPicked.Exception?.GetBaseException().Message}");
+                else if (avatarPicked.Result.Path is { } avatarPath)
+                    avatarImport = Task.Run(() => ImportChosenAvatarOffThread(avatarPath));
+                else if (avatarPicked.Result.Failed)
+                    notificationOverlay.Post("Profile picture", "The file picker could not be shown.", ToastType.Warning);
+            }
+
+            if (avatarImport is { IsCompleted: true } avatarDone)
+            {
+                avatarImport = null;
+                if (avatarDone.IsCompletedSuccessfully)
+                    ApplyAvatarImport(avatarDone.Result);
+                else
+                    Console.WriteLine($"[ERROR] ERR_AVATAR_IMPORT_FAILED: {avatarDone.Exception?.GetBaseException().Message}");
+            }
+
+            if (folderPick is { IsCompleted: true } folderPicked)
+            {
+                folderPick = null;
+                if (folderPicked.IsFaulted)
+                    Console.WriteLine($"[ERROR] ERR_FILE_PICKER_FAILED: {folderPicked.Exception?.GetBaseException().Message}");
+                else if (folderPicked.Result.Path is { } folderPath)
+                {
+                    if (ChartLibrary.AddExternalFolder(dataRoot, folderPath))
+                    {
+                        settingsScreen?.RefreshCatalog();
+                        settingsSidebar?.RefreshCatalog();
+                        notificationOverlay.Post("Song folders", $"{SettingsLabels.FolderDisplayName(folderPath)} added", ToastType.Success);
+                        libraryReloadDue = true;
+                    }
+                    else if (!Directory.Exists(folderPath))
+                    {
+                        notificationOverlay.Post("Song folders", "That folder could not be found.", ToastType.Warning);
+                    }
+                    else
+                    {
+                        notificationOverlay.Post("Song folders", "That folder is already added.", ToastType.Info);
+                    }
+                }
+                else if (folderPicked.Result.Failed)
+                    notificationOverlay.Post("Song folders", "The folder picker could not be shown.", ToastType.Warning);
+            }
+
+            if (editorPick is { IsCompleted: true } editorResult)
+            {
+                editorPick = null;
+                var callback = editorPicked;
+                editorPicked = null;
+                if (editorResult.IsFaulted)
+                    Console.WriteLine($"[ERROR] ERR_FILE_PICKER_FAILED: {editorResult.Exception?.GetBaseException().Message}");
+                else if (editorResult.Result.Path is { } editorPath)
+                    callback?.Invoke(editorPath);
+                else if (editorResult.Result.Failed)
+                    notificationOverlay.Post("Import", "The file picker could not be shown.", ToastType.Warning);
+            }
+
+            if (rulesetPick is { IsCompleted: true } rulesetResult)
+            {
+                rulesetPick = null;
+                var callback = rulesetPicked;
+                rulesetPicked = null;
+                if (rulesetResult.IsFaulted)
+                    Console.WriteLine($"[ERROR] ERR_FILE_PICKER_FAILED: {rulesetResult.Exception?.GetBaseException().Message}");
+                else if (rulesetResult.Result.Path is { } rulesetPath)
+                {
+                    callback?.Invoke(rulesetPath);
+                    RefreshSongSelectRulesetSnapshot();
+                }
+                else if (rulesetResult.Result.Failed)
+                    notificationOverlay.Post("Import", "The file picker could not be shown.", ToastType.Warning);
+            }
+
+            if (settingsRead is { IsCompleted: true } read)
+            {
+                settingsRead = null;
+                if (read.IsCompletedSuccessfully) ApplySettingsFile(read.Result);
+                else Console.WriteLine($"[ERROR] ERR_RT_IMPORT_FAILED: {read.Exception?.GetBaseException().Message}");
+            }
+
+            if (settingsRead == null && settingsFiles.Count > 0)
+            {
+                string path = settingsFiles.Dequeue();
+                settingsRead = Task.Run(() => ReadSettingsFile(path));
+            }
+        }
+
+        /// <summary>A skin picked in the file picker: an .rts or .orts goes through the same import as a dropped one, any other archive is unpacked as it is.</summary>
+        private void ImportChosenSkin(string path)
+        {
+            string ext = Path.GetExtension(path);
+            if (string.Equals(ext, FileDropImport.SkinExtension, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(ext, FileDropImport.OrtsSkinExtension, StringComparison.OrdinalIgnoreCase))
+            {
+                droppedPaths.Enqueue(path);
+                return;
+            }
+            bool added = false;
+            skinEditor.ImportAround(() => (added = skinManager.TryImportSkin(path, replace: true, out string? folder)) ? folder : null);
+            if (added) notificationOverlay.Post("Import", $"{Path.GetFileName(path)} added", ToastType.Success);
+            else notificationOverlay.Post("Not imported", $"{Path.GetFileName(path)} is not a valid skin", ToastType.Warning);
+        }
+
+        /// <summary>Reads and parses a settings file without touching any setting (worker thread).</summary>
+        private static SettingsFileRead ReadSettingsFile(string path)
+        {
+            try
+            {
+                var info = new FileInfo(path);
+                if (!info.Exists) return new SettingsFileRead(path, null, false, "the file does not exist");
+                if (info.Length > MaxSettingsFileBytes)
+                {
+                    Console.WriteLine($"[WARN] ERR_RT_IMPORT_NOT_AN_EXPORT: {path} is {info.Length:N0} bytes, too large for a settings export");
+                    return new SettingsFileRead(path, null, true, null);
+                }
+                return new SettingsFileRead(path, RtSettingsImport.Parse(File.ReadAllText(path, System.Text.Encoding.UTF8)), false, null);
+            }
+            catch (RtSettingsImportException ex)
+            {
+                Console.WriteLine($"[WARN] {ex.Message}");
+                return new SettingsFileRead(path, null, true, null);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return new SettingsFileRead(path, null, false, ex.Message);
+            }
+        }
+
+        /// <summary>Applies a read settings file and shows its report in the settings screen, opening it when needed (update thread).</summary>
+        private void ApplySettingsFile(SettingsFileRead read)
+        {
+            if (read.Error != null)
+            {
+                Console.WriteLine($"[ERROR] ERR_RT_IMPORT_UNREADABLE: {read.Path}: {read.Error}");
+                notificationOverlay.Post("Not imported", $"{Path.GetFileName(read.Path)}: {read.Error}", ToastType.Warning);
+                return;
+            }
+
+            if (!settingsOpen) OpenSettings();
+            if (read.Plan == null)
+            {
+                settingsScreen.ShowImportResult(ImportSummary.NotAnExport());
+                return;
+            }
+
+            try
+            {
+                // An open number field is kept before the import writes, so its draft cannot overwrite an imported value.
+                settingsScreen.CommitNumberEdit();
+                settingsSidebar.CommitNumberEdit();
+                // The mod menu's OD field is committed too: a draft left open would commit later and overwrite the imported OD.
+                modSelect.CommitNumberEdit();
+                string skinsDirectory = Path.Combine(dataRoot, "Skins");
+                var report = ImportReport.Empty;
+                skinEditor.ImportAround(() =>
+                {
+                    report = RtSettingsImport.Apply(read.Plan, skinManager, audioManager, skinsDirectory, modManager);
+                    // Failed means the import left no usable skin in that folder, so the player's edit is written back.
+                    return read.Plan.NewSkin is { } created && report.Count(ImportOutcome.Failed) == 0 ? Path.Combine(skinsDirectory, created.FolderName) : null;
+                });
+                settingsScreen.ShowImportResult(ImportSummary.Of(report));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                Console.WriteLine($"[ERROR] ERR_RT_IMPORT_APPLY_FAILED: {read.Path}: {ex.Message}");
+                notificationOverlay.Post("Not imported", $"{Path.GetFileName(read.Path)}: {ex.Message}", ToastType.Warning);
+            }
+        }
+
+        // An invented export in the shape the game writes, for the settings screen's snapshot of an import result: values the
+        // import applies, converts, ignores and drops, and a skin this installation does not have.
+        private const string SnapshotSettingsExport = """
+{
+  "version": 1,
+  "exportDate": "2030-01-02T03:04:05.000Z",
+  "audio": { "masterVolume": 40, "musicVolume": 50, "hitsoundVolume": 500, "onlineOffsets": true },
+  "keyboard": { "size": 1.2, "spacing": 1.1, "offsetX": 0.5 },
+  "visual": { "particlesEnabled": true, "approachRate": 0.42, "shapeType": "hexagon", "appearingKeysOpacity": 0.75 },
+  "game": { "initialDelay": 1.25, "audioOffset": -24.5, "mixedApproach": true, "hiddenFadePoint": 0.6, "approachEasing": "cubicOut", "disablePresence": true, "madeUpSetting": 1 },
+  "skin": { "activeSkinType": "rts", "activeSkinName": "Invented Skin" }
+}
+""";
+
+        private void LoadDefaultSounds()
+        {
+            // A published build ships the default sounds in Resources/Sounds; a source checkout reads them from raw_web_assets.
+            string bundledSounds = Path.Combine(AppContext.BaseDirectory, "Resources", "Sounds");
+            string? rawAssets = Directory.Exists(bundledSounds) ? bundledSounds : null;
+            string[] baseSearchPaths = new[] { AppDomain.CurrentDomain.BaseDirectory, Directory.GetCurrentDirectory() };
+
+            foreach (var basePath in baseSearchPaths)
+            {
+                if (rawAssets != null) break;
+                if (string.IsNullOrEmpty(basePath)) continue;
+                string direct = Path.Combine(basePath, "raw_web_assets");
+                if (Directory.Exists(direct)) { rawAssets = direct; break; }
+
+                var parent = Directory.GetParent(basePath);
+                for (int i = 0; i < 5 && parent != null; i++)
+                {
+                    string candidate = Path.Combine(parent.FullName, "raw_web_assets");
+                    if (Directory.Exists(candidate))
+                    {
+                        rawAssets = candidate;
+                        break;
+                    }
+                    parent = parent.Parent;
+                }
+                if (rawAssets != null) break;
+            }
+
+            if (rawAssets == null || !Directory.Exists(rawAssets))
+            {
+                Console.WriteLine("[WARN] ERR_SOUNDS_MISSING: no default sounds (Resources/Sounds or raw_web_assets); hits play silently unless the skin brings sounds");
+                return;
+            }
+
+            string soundsDir = Path.Combine(rawAssets, "sounds");
+            if (!Directory.Exists(soundsDir)) soundsDir = rawAssets;
+            Console.WriteLine($"[INFO] default sounds: {soundsDir}");
+
+            void TryLoad(string key, string[] fileNames)
+            {
+                foreach (var fn in fileNames)
+                {
+                    string p1 = Path.Combine(soundsDir, fn);
+                    if (File.Exists(p1) && audioManager.LoadSample(key, p1) != null) return;
+
+                    string p2 = Path.Combine(rawAssets, fn);
+                    if (File.Exists(p2) && audioManager.LoadSample(key, p2) != null) return;
+                }
+            }
+
+            TryLoad("hitsound", new[] { "hitsound.wav", "hitsound.ogg", "hitsound.mp3" });
+            TryLoad("typesound", new[] { "typesound.wav", "typesound.ogg", "typesound.mp3" });
+            TryLoad("correctsound", new[] { "correctsound.wav", "correctsound.ogg", "correctsound.mp3" });
+            TryLoad("combobreak", new[] { "combobreak.mp3", "combobreak.ogg", "combobreak.wav", "failsound.mp3" });
+            TryLoad("buttonsound", new[] { "buttonsound.ogg", "buttonsound.wav", "buttonsound.mp3" });
+        }
+
+        /// <summary>
+        /// Switches to a chart at once: unpacks and opens its audio, reads its notes and applies them, all on the calling
+        /// thread. Starting a play and restoring the current chart use this; browsing song select goes through
+        /// <see cref="RequestPreview"/> instead.
+        /// </summary>
+        public void SwitchBeatmap(BeatmapSet set, BeatmapDifficulty diff, bool startImmediately = false, PlayStart start = PlayStart.First)
+        {
+            CancelPreview();
+
+            // The track holds its unpacked audio open, and Windows refuses to overwrite an open file (a re-imported chart
+            // unpacks its audio again), so it is released first.
+            ReleaseTrack();
+
+            LoadChartData(set, diff);
+            var track = string.IsNullOrEmpty(set.AudioFilePath) ? null : audioManager.LoadTrack(set.AudioFilePath);
+            ApplyChart(set, diff, track, startImmediately, start: start);
+        }
+
+        /// <summary>Stops and disposes the current track at once, for a play starting or an audio file about to be unpacked again.</summary>
+        private void ReleaseTrack()
+        {
+            if (currentTrack != null) songMusic.Release(currentTrack);
+            currentTrack?.Stop();
+            currentTrack?.Dispose();
+            currentTrack = null;
+            currentTrackSetKey = null;
+        }
+
+        /// <summary>Lets the current track go by fading it out, when song select's music moves on to another song.</summary>
+        private void LeaveTrack()
+        {
+            if (currentTrack != null) songMusic.HandOver(currentTrack, MusicClockMs());
+            currentTrack = null;
+            currentTrackSetKey = null;
+        }
+
+        private static long MusicClockMs() => (long)NowMs();
+
+        /// <summary>Library sets are summaries until selected: unpacks the audio and art, reads the notes, and backfills ChartHash (any thread).</summary>
+        private void LoadChartData(BeatmapSet set, BeatmapDifficulty diff)
+        {
+            RtmParser.ExtractMedia(set, ChartLibrary.MediaDirectory(dataRoot));
+            // Two previews of one difficulty can overlap when the selection returns to it; the notes are read once.
+            lock (diff)
+            {
+                RtmParser.LoadDifficulty(diff);
+                if (string.IsNullOrEmpty(diff.ChartHash))
+                    ChartHashResolver.Resolve(set, diff);
+            }
+        }
+
+        /// <summary>
+        /// Makes <paramref name="set"/>'s chart the current one with <paramref name="music"/> as its music (update thread): the
+        /// notes go to the playfield, the clock follows the track, and the wallpaper changes to the chart's picture. Song select
+        /// starts the music at the chart's preview point and fades the previous song out; with <paramref name="keepPlaying"/>
+        /// (<paramref name="music"/> is the track already playing) the music is left as it is.
+        /// </summary>
+        private void ApplyChart(BeatmapSet set, BeatmapDifficulty diff, AudioTrack? music, bool startImmediately, bool keepPlaying = false,
+            PlayStart start = PlayStart.First)
+        {
+            if (!ReferenceEquals(music, currentTrack))
+            {
+                if (startImmediately) ReleaseTrack();
+                else LeaveTrack();
+            }
+            currentTrack = music;
+            currentTrackSetKey = music != null ? set.SetKey : null;
+            currentBeatmapSet = set;
+            currentDifficulty = diff;
+            shuffle.Note(set);
+
+            double rate = activeReplayPlayer?.PlaybackRate ?? modManager.GetPlaybackRate();
+            bool preservePitch = activeReplayPlayer?.PreservesPitch ?? modManager.PreservesPitch();
+            if (!string.IsNullOrEmpty(set.AudioFilePath))
+            {
+                currentTrack?.SetRate(rate, preservePitch);
+                if (activeReplayPlayer == null)
+                    scoreProcessor.SpeedMultiplier = rate;
+            }
+
+            var song = songClock = new SongClock(currentTrack, rate);
+
+            // The marks are drawn against this time, which the gameplay update only refreshes a tick later; until then it
+            // must place the new marks before the chart, not at the previous play's moment.
+            Volatile.Write(ref gameplayTimeMs, double.NegativeInfinity);
+            if (startImmediately)
+            {
+                // Gameplay waits out the initial delay (the retry delay for a replay) with the clock below zero, as Rhythm Typer does.
+                leadIn = new LeadInClock(song, song.Seek, PlayStartDelay.LeadInMs(start, skinManager.InitialDelayMs.Value, skinManager.RetryDelayMs.Value),
+                    pauseSource: song.Pause, resumeSource: song.Resume);
+                masterClock.ChangeSource(leadIn);
+                gameplayMarks = new GameplayMarks(
+                    GameplayTimeline.SkipTarget(diff.Notes, diff.TypingSections),
+                    GameplayTimeline.Breaks(diff.Notes, diff.TypingSections, rate));
+            }
+            else
+            {
+                leadIn = null;
+                gameplayMarks = null;
+                if (currentTrack is { } playing)
+                {
+                    if (!keepPlaying) songMusic.Begin(playing, set.Meta.PreviewTime.TotalMilliseconds, MusicClockMs());
+                }
+                else
+                {
+                    song.Seek(0.0);
+                }
+                masterClock.ChangeSource((IClock?)currentTrack ?? song);
+            }
+
+            wallpaperPath = diff.BackgroundFilePath ?? set.BackgroundFilePath;
+
+            if (diff.Mode != GameMode.Vsrg)
+            {
+                playfield.LoadDifficulty(diff);
+                autoplay.SetDifficulty(diff);
+            }
+
+            if (startImmediately)
+            {
+                if (diff.Mode != GameMode.Vsrg)
+                    PrepareGameplayStoryboard(set, diff, start);
+                else
+                    DisposeActiveStoryboard();
+                currentScreen = ScreenState.Gameplay;
+            }
+            else
+            {
+                DisposeActiveStoryboard();
+            }
+        }
+
+        // ---------------------------------------------------------------- song select preview
+
+        /// <summary>
+        /// A selection in song select (update thread): the chart's music, notes and wallpaper are loaded once it has stayed
+        /// selected (<see cref="UpdatePreview"/>), so scrolling through the list opens no archive and no audio file. The
+        /// previous music plays on meanwhile. Another difficulty of the song that is playing leaves its music alone; the same
+        /// song read again from a reloaded library stops it, since its unpacked audio may be written again while the track holds
+        /// it open.
+        /// </summary>
+        private void RequestPreview(BeatmapSet set, BeatmapDifficulty diff)
+        {
+            Interlocked.Increment(ref previewGeneration);
+            if (currentTrackSetKey == set.SetKey && !KeepsMusic(set)) ReleaseTrack();
+            previewWanted = (set, diff);
+            previewRequestedSet = set;
+            previewDebounce.Changed(NowMs());
+        }
+
+        /// <summary>Drops a selection still waiting and makes a preview still loading worthless.</summary>
+        private void CancelPreview()
+        {
+            Interlocked.Increment(ref previewGeneration);
+            previewAppliedGeneration = Volatile.Read(ref previewGeneration);
+            previewDebounce.Cancel();
+            previewWanted = null;
+            previewResume = null;
+            TakeLoadedPreview()?.Track?.Dispose();
+        }
+
+        /// <summary>Whether <paramref name="set"/> is the song the current track plays.</summary>
+        private bool PlaysSong(BeatmapSet set) => currentTrack != null && ReferenceEquals(currentBeatmapSet, set);
+
+        /// <summary>
+        /// Whether a selection of <paramref name="set"/> leaves the music playing: it is the song the current track plays, and no
+        /// library reload is pending or running, since a replaced archive unpacks its audio again over the file the track holds
+        /// open. A reload clears <c>libraryReloadDue</c> as it starts, so the two flags together cover the whole reload.
+        /// </summary>
+        private bool KeepsMusic(BeatmapSet set) => PlaysSong(set) && !libraryReloadDue && !libraryLoading;
+
+        private PreviewLoad? TakeLoadedPreview()
+        {
+            lock (previewSync)
+            {
+                var taken = loadedPreview;
+                loadedPreview = null;
+                return taken;
+            }
+        }
+
+        /// <summary>Starts the load of a selection that has stayed put and applies a finished load that is still current (update thread, each tick).</summary>
+        private void UpdatePreview(double nowMs)
+        {
+            if (TakeLoadedPreview() is { } done)
+            {
+                if (done.Generation != Volatile.Read(ref previewGeneration))
+                {
+                    done.Track?.Dispose();
+                }
+                else
+                {
+                    // A load that opened no audio because the song was playing carries on with that track, even when a reload has
+                    // started since; the generation check above means nothing released it.
+                    bool keep = done.KeepsMusic && PlaysSong(done.Set);
+                    ApplyChart(done.Set, done.Difficulty, keep ? currentTrack : done.Track, startImmediately: false, keepPlaying: keep);
+                    if (previewResume is { } resume && ReferenceEquals(resume.Difficulty, done.Difficulty) && currentTrack != null)
+                    {
+                        currentTrack.CurrentTime = resume.PositionMs;
+                        if (resume.Paused) songMusic.Pause(currentTrack);
+                    }
+                    previewResume = null;
+                    Volatile.Write(ref previewAppliedGeneration, done.Generation);
+                }
+            }
+
+            if (previewWanted is { } wanted && previewDebounce.TryFire(nowMs))
+            {
+                previewWanted = null;
+                int generation = Volatile.Read(ref previewGeneration);
+                bool keepsMusic = KeepsMusic(wanted.Set);
+                // A reload that began after the selection leaves the track holding audio the load is about to unpack.
+                if (!keepsMusic && currentTrackSetKey == wanted.Set.SetKey) ReleaseTrack();
+                Task.Run(() => LoadPreview(generation, wanted.Set, wanted.Difficulty, keepsMusic));
+            }
+        }
+
+        /// <summary>
+        /// Reads a selection's audio and notes on a worker. Each step first checks that no newer selection arrived, so a
+        /// queued load for a song the player has already passed does nothing.
+        /// </summary>
+        private void LoadPreview(int generation, BeatmapSet set, BeatmapDifficulty diff, bool keepsMusic)
+        {
+            bool Current() => generation == Volatile.Read(ref previewGeneration);
+            AudioTrack? track = null;
+            try
+            {
+                if (!Current()) return;
+                LoadChartData(set, diff);
+                if (!Current()) return;
+                if (!keepsMusic && !string.IsNullOrEmpty(set.AudioFilePath)) track = audioManager.LoadTrack(set.AudioFilePath);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                // The chart is still selected without music, as when its audio file is missing.
+                Console.WriteLine($"[ERROR] ERR_PREVIEW_LOAD_FAILED: {set.ArchivePath}: {ex.Message}");
+            }
+            catch (Exception ex)
+            {
+                // Any other fault in a decoder or the audio backend must still publish a result: an exception that left the
+                // task would fail it unobserved and the selection would never apply.
+                Console.WriteLine($"[ERROR] ERR_PREVIEW_LOAD_FAILED: {set.ArchivePath}: {ex.GetType().Name}: {ex.Message}");
+            }
+            PreviewLoad? replaced;
+            lock (previewSync)
+            {
+                // A slow load for an older selection must not push out the result of a newer one.
+                if (loadedPreview != null && loadedPreview.Generation > generation)
+                {
+                    track?.Dispose();
+                    return;
+                }
+                replaced = loadedPreview;
+                loadedPreview = new PreviewLoad(generation, set, diff, track, keepsMusic);
+            }
+            replaced?.Track?.Dispose();
+        }
+
+        // ---------------------------------------------------------------- song select music player
+
+        /// <summary>
+        /// Advances the music's fades and loop and tells the draw thread what the player shows (update thread, each tick). A song
+        /// that runs out starts over only in song select: during a play the clock runs on past it (<see cref="SongClock"/>).
+        /// </summary>
+        private void UpdateSongMusic(double frameStampMs)
+        {
+            var track = currentTrack;
+            double previewMs = currentBeatmapSet?.Meta.PreviewTime.TotalMilliseconds ?? 0.0;
+            songMusic.Update(track, previewMs, loop: track != null && currentScreen == ScreenState.SongSelect, (long)frameStampMs);
+            hasMusicTrack = track != null;
+            musicLoading = MusicLoading();
+        }
+
+        /// <summary>
+        /// Whether the music is waiting for a song that was selected (update thread): its load has not been applied yet. Another
+        /// difficulty of the song that is playing changes no music, so the player has nothing to wait for then.
+        /// </summary>
+        private bool MusicLoading()
+        {
+            bool selectionPending = previewWanted != null || Volatile.Read(ref previewGeneration) != Volatile.Read(ref previewAppliedGeneration);
+            return selectionPending && !(previewRequestedSet is { } requested && PlaysSong(requested));
+        }
+
+        /// <summary>The player's model for the frame (draw thread): the highlighted song, with the playing track's state and position.</summary>
+        private NowPlaying PlayerNow(IReadOnlyList<ChartListItem> items, BeatmapSet? shown)
+        {
+            if (snapshotPlayer is { } fixedModel) return fixedModel;
+
+            // A mode without songs highlights nothing while the song of the mode before plays on, so the player names that song.
+            shown ??= currentBeatmapSet;
+
+            bool hasTrack = hasMusicTrack;
+            var state = shown != null && musicLoading ? MusicPlayerState.Loading
+                : hasTrack ? (songMusic.Paused ? MusicPlayerState.Paused : MusicPlayerState.Playing)
+                : MusicPlayerState.NothingToPlay;
+            // A song whose audio fails to load leaves nothing to play; next and previous stay enabled while songs are listed, since
+            // they are the only way out of it. With nothing listed every button is disabled.
+            if (state == MusicPlayerState.NothingToPlay)
+                return new NowPlaying("", "", 0, 0, state, CanPrevious: items.Count > 0, CanNext: items.Count > 0);
+
+            double length = songMusic.LengthMs;
+            double position = songMusic.PositionMs;
+            // Visual snapshots hold the position where the song started, so a shot does not depend on timing.
+            if (snapshotDirectory != null) position = MusicTiming.PreviewPoint(shown?.Meta.PreviewTime.TotalMilliseconds ?? 0.0, length);
+            return new NowPlaying(shown?.Meta.SongName ?? "", shown?.Meta.ArtistName ?? "", position, length, state, CanPrevious: true, CanNext: items.Count > 0);
+        }
+
+        /// <summary>The listed songs, each once, in list order: what the player's next button chooses among, so a search narrows it.</summary>
+        private List<BeatmapSet> ListedSongs()
+        {
+            var seen = new HashSet<BeatmapSet>(ReferenceEqualityComparer.Instance);
+            var songs = new List<BeatmapSet>();
+            foreach (var item in chartList.Items)
+            {
+                if (seen.Add(item.Set)) songs.Add(item.Set);
+            }
+            return songs;
+        }
+
+        /// <summary>
+        /// Selects <paramref name="set"/> through the chart list, as a click on a row does: its first listed difficulty, so the
+        /// list scrolls to it and the preview, art and music follow the same path (update thread).
+        /// </summary>
+        private void SelectSong(BeatmapSet set)
+        {
+            BeatmapDifficulty? difficulty = null;
+            foreach (var item in chartList.Items)
+            {
+                if (!ReferenceEquals(item.Set, set)) continue;
+                difficulty = item.Difficulty;
+                break;
+            }
+            difficulty ??= ChartSearch.FilterDifficulties(set, keymodeTabs.ActiveKeymode).FirstOrDefault();
+            if (difficulty == null) return;
+
+            songSelectScreen.StopGlide();
+            songSelectScreen.NoteSelectionMoved();
+            chartList.Select(set, difficulty);
+        }
+
+        /// <summary>Starts the playing song over from its preview point.</summary>
+        private void RestartSong()
+        {
+            if (currentTrack is { } track && currentBeatmapSet is { } set)
+                songMusic.Begin(track, set.Meta.PreviewTime.TotalMilliseconds, MusicClockMs());
+        }
+
+        /// <summary>The player's next button: a random song of the list that has not played this round, never the one selected while another is listed.</summary>
+        private void PlayerNext()
+        {
+            var selected = highlighted?.Set ?? currentBeatmapSet;
+            if (shuffle.PickNext(ListedSongs(), selected) is not { } next) return;
+            if (ReferenceEquals(next, selected) && ReferenceEquals(next, currentBeatmapSet)) RestartSong();
+            else SelectSong(next);
+        }
+
+        /// <summary>
+        /// The player's previous button (see <see cref="MusicTiming.PreviousButton"/>): starts the playing song over when more than
+        /// 5 seconds of it have played, otherwise goes back to the song played before it, and starts this one over when there is
+        /// none. While a newly selected song is still loading it does nothing, since the song and the time it would act on are the
+        /// old ones.
+        /// </summary>
+        private void PlayerPrevious()
+        {
+            switch (MusicTiming.PreviousButton(MusicLoading(), currentTrack != null, songMusic.PlayedMs))
+            {
+                case PreviousAction.Ignore:
+                    return;
+                case PreviousAction.Restart:
+                    RestartSong();
+                    return;
+            }
+            var library = loadedBeatmaps;
+            // A song without a chart in the mode in use is not in the list, so its details would stay empty.
+            bool CanReturnTo(BeatmapSet set) => library.Contains(set) && ChartSearch.FilterDifficulties(set, keymodeTabs.ActiveKeymode).Count > 0;
+            if (shuffle.Back(CanReturnTo) is { } previous) SelectSong(previous);
+            else RestartSong();
+        }
+
+        /// <summary>The player's play and pause button; the pause holds until play is pressed or another song starts.</summary>
+        private void TogglePlayerPause()
+        {
+            if (currentTrack is not { } track) return;
+            if (songMusic.Paused) songMusic.Resume(track);
+            else songMusic.Pause(track);
+        }
+
+        /// <summary>Moves the playing song to <paramref name="fraction"/> (0 to 1) of its length, as the seek bar's release asks.</summary>
+        private void SeekMusic(double fraction)
+        {
+            if (currentTrack is not { } track || track.Length <= 0) return;
+            // BASS refuses a position at or past the end, so a seek to 100% would do nothing; just short of it is accepted and the
+            // song plays out and loops.
+            track.CurrentTime = Math.Min(Math.Clamp(fraction, 0.0, 1.0) * track.Length, track.Length - 50.0);
+        }
+
+        public void StartGameplay(BeatmapSet set, BeatmapDifficulty diff, PlayStart start = PlayStart.First)
+        {
+            ClearReplayPlayback();
+            resultsRescoreSession.Clear();
+            CloseSongSelectRulesetMenu();
+            ClearPause();
+            replayRecorder.Discard();
+            SetRatingsPausedForPlay(true);
+            modManager.ActiveMode = diff.Mode;
+
+            // Rhythm Rating mode judges by the player's judge level; official mode keeps the chart's own windows, or the OD override's.
+            bool official = skinManager.ShowOfficialRatings.Value;
+            playOdOverride = official ? modManager.OdOverride : null;
+            playAudioOffsetMs = skinManager.AudioOffset.Value;
+            playReleaseOffsetMs = skinManager.ReleaseOffsetMs.Value;
+            playOffsetsLocked = true;
+
+            if (diff.Mode == GameMode.Vsrg)
+            {
+                vsrgGameMode ??= new VsrgGameMode(skinManager, audioManager, scoreProcessor);
+                activeGameMode = vsrgGameMode;
+                bool isAuto = modManager.IsModActive("autoplay");
+                autoplay.IsEnabled = false;
+                SwitchBeatmap(set, diff, true, start);
+
+                VsrgModFlags vsrgFlags = modManager.GetActiveVsrgModFlags();
+                int randomSeed = (vsrgFlags & VsrgModFlags.Random) != 0 ? Random.Shared.Next(1, int.MaxValue) : 0;
+                ResolvedVsrgSettings resolvedVsrg = vsrgSettings.Resolve(diff.Keymode);
+                ApplyKeymodeVsrgSkin(resolvedVsrg.ActiveSkin);
+                VsrgKeybindMap vsrgKeybinds = vsrgSettings.GetKeybindMap(diff.Keymode);
+                var vsrgConfig = new GameModeSessionConfig
+                {
+                    Set = set,
+                    Difficulty = diff,
+                    PlaybackRate = modManager.GetPlaybackRate(),
+                    AudioOffsetMs = playAudioOffsetMs,
+                    VisualOffsetMs = skinManager.VisualOffset.Value,
+                    ReleaseOffsetMs = playReleaseOffsetMs,
+                    IsAutoplay = isAuto,
+                    OfficialMode = official,
+                    JudgeLevel = skinManager.JudgeLevel.Value,
+                    OdOverride = playOdOverride,
+                    ActiveModIds = modManager.GetActiveMods().Select(m => m.Id).ToList(),
+                    VsrgModFlags = vsrgFlags,
+                    RandomSeed = randomSeed,
+                    VsrgRulesetId = official ? OrtrReplay.RulesetVsrgTimedOd : OrtrReplay.RulesetVsrgContinuous,
+                    VsrgScrollPixelsPerSecond = resolvedVsrg.ScrollSpeedPxPerSec,
+                    VsrgUpscroll = resolvedVsrg.Upscroll,
+                    VsrgScratchSide = resolvedVsrg.ScratchSide,
+                    KeybindMap = vsrgKeybinds,
+                    ReplayRecorder = replayRecorder,
+                    RecordReplay = CanSavePlays && !isAuto,
+                    PlayerName = skinManager.PlayerName.Value,
+                    StoryboardVisualsEnabled = false,
+                    PlayedAtUtc = DateTimeOffset.UtcNow
+                };
+                vsrgGameMode.BeginSession(vsrgConfig);
+                vsrgGameMode.VsrgPlayfield.URBar.SetActiveRuleset(
+                    ResolveLiveUrBarRuleset(GameMode.Vsrg, diff.Keymode, diff.OverallDifficulty, playOdOverride, skinManager.JudgeLevel.Value, official, out bool builtInRuleset),
+                    builtInRuleset);
+                ResetPlayEnd(vsrgGameMode.ActiveDifficulty ?? diff);
+                return;
+            }
+
+            activeGameMode = typingGameMode;
+            scoreProcessor.OverallDifficulty = playOdOverride ?? diff.OverallDifficulty;
+            // Only the override goes past OD 10; a chart's own OD stops there, as in the original game.
+            scoreProcessor.MaxOverallDifficulty = playOdOverride != null ? OdOverrideMod.Max : ScoreProcessor.ChartMaxOverallDifficulty;
+            scoreProcessor.JudgeLevel = official ? null : skinManager.JudgeLevel.Value;
+            scoreProcessor.SpeedMultiplier = modManager.GetPlaybackRate();
+            playfield.URBar.SetActiveRuleset(
+                ResolveLiveUrBarRuleset(GameMode.Typing, KeymodeKey.Typing, diff.OverallDifficulty, playOdOverride, skinManager.JudgeLevel.Value, official, out bool builtInTyping),
+                builtInTyping);
+            autoplay.IsEnabled = modManager.IsModActive("autoplay");
+            playfield.ScoreHUD.IsAutoplay = autoplay.IsEnabled;
+
+            SwitchBeatmap(set, diff, true, start);
+            ResetPlayEnd(diff);
+
+            if (CanSavePlays && !autoplay.IsEnabled && !modManager.IsModActive("autoplay"))
+            {
+                BeatmapSet replaySet = activeStoryboardHasAny && !set.HasStoryboard
+                    ? new BeatmapSet { Meta = set.Meta, TimingPoints = set.TimingPoints, HasStoryboard = true }
+                    : set;
+                replayRecorder.Start(
+                    replaySet,
+                    diff,
+                    scoreProcessor.TickWindows,
+                    modManager.GetPlaybackRate(),
+                    playAudioOffsetMs,
+                    skinManager.VisualOffset.Value,
+                    playReleaseOffsetMs,
+                    activeModIds: modManager.GetActiveMods().Select(m => m.Id),
+                    odOverride: playOdOverride,
+                    playerName: skinManager.PlayerName.Value,
+                    storyboardVisualsEnabled: skinManager.StoryboardVisuals.Value,
+                    isAutoplay: false,
+                    playedAtUtc: DateTimeOffset.UtcNow);
+            }
+        }
+
+        /// <summary>
+        /// Stops the clock and the music where they are and opens the pause menu (update thread). Nothing is judged while paused
+        /// because the playfield is not updated. A hold whose key stays down carries on; one let go during the pause must be
+        /// pressed again within the miss window after the resume (<see cref="PlayfieldDrawable.PauseHolds"/>). A key that stays
+        /// down cannot hit a note, because its auto-repeats are not presses.
+        /// </summary>
+        private void PausePlay()
+        {
+            if (paused || currentScreen != ScreenState.Gameplay || leadIn == null) return;
+            pausedAtWallMs = NowMs();
+            leadIn.Pause();
+            if (!IsWatchingReplay)
+            {
+                double rawChartMs = masterClock.CurrentTime;
+                if (activeGameMode is VsrgGameMode vsrgMode)
+                {
+                    vsrgMode.Pause(
+                        InputTiming.MillisecondsToTicks(rawChartMs),
+                        rawChartMs - vsrgMode.VsrgPlayfield.JudgementOffsetMs,
+                        pausedAtWallMs);
+                }
+                else
+                {
+                    playfield.PauseHolds(rawChartMs - playfield.JudgementOffsetMs);
+                    replayRecorder.BeginPause(InputTiming.MillisecondsToTicks(rawChartMs), pausedAtWallMs);
+                }
+            }
+            playHolds.Reset();
+            pauseMenu.Reset();
+            // Pausing is a keyboard action, so the menu opens with its focus marked; a left-button press hides the mark as elsewhere.
+            focusVisibility.NoteKey(Key.Down);
+            paused = true;
+        }
+
+        /// <summary>Closes the pause menu and lets the clock and the music run on at once from where they stopped (update thread).</summary>
+        private void ResumePlay()
+        {
+            if (!paused) return;
+            paused = false;
+            double now = NowMs();
+            leadIn?.Resume();
+            if (!IsWatchingReplay)
+            {
+                if (activeGameMode is VsrgGameMode vsrgMode)
+                {
+                    vsrgMode.Resume(now);
+                }
+                else
+                {
+                    playfield.ResumeHolds();
+                    replayRecorder.EndPause(now);
+                }
+            }
+            // The wait before the results is wall-clock time, which the pause must not use up.
+            if (!double.IsNaN(resultsDueMs)) resultsDueMs += now - pausedAtWallMs;
+            playHolds.Reset();
+        }
+
+        /// <summary>Forgets a pause and any half-held key, for a play that starts or ends.</summary>
+        private void ClearPause()
+        {
+            paused = false;
+            playHolds.Reset();
+            pauseMenu.Reset();
+        }
+
+        private static long WholeMs(double milliseconds) => (long)Math.Round(milliseconds);
+
+        // The hold meters read this clock instead of the wall clock while a visual snapshot holds it, so a shot shows an exact fill; -1 follows the wall clock.
+        private long frozenHoldClockMs = -1;
+
+        private long HoldClockMs(double wallMs)
+        {
+            long frozen = Volatile.Read(ref frozenHoldClockMs);
+            return frozen >= 0 ? frozen : WholeMs(wallMs);
+        }
+
+        private void HoldPressed(HoldAction action, bool repeat, double timestampMs)
+        {
+            if (paused) return;
+            if (playHolds.Press(action, repeat, HoldClockMs(timestampMs), skinManager.HoldMs(action))) PerformHold(action);
+        }
+
+        private void HoldReleased(HoldAction action, double timestampMs)
+        {
+            if (playHolds.Release(action, HoldClockMs(timestampMs))) PerformHold(action);
+        }
+
+        private void PerformHold(HoldAction action)
+        {
+            if (action == HoldAction.Pause) PausePlay();
+            else RetryPlay();
+        }
+
+        public void ReturnToSongSelect()
+        {
+            ClearReplayPlayback();
+            resultsRescoreSession.Clear();
+            playResult = null;
+            replayRecorder.Discard();
+            // Leaving during the lead-in must not keep the clock below zero: song select follows the track itself.
+            if (leadIn != null && currentTrack != null) masterClock.ChangeSource(currentTrack);
+            leadIn = null;
+            gameplayMarks = null;
+            // The screen changes first: a frame drawn in between would show the results screen without its numbers. The
+            // pause is forgotten after it, so that frame does not show the play undimmed either.
+            currentScreen = ScreenState.SongSelect;
+            ClearPause();
+            ResetPlayEnd(null);
+            // Quitting mid-map leaves keys down and effects live; a track that keeps playing means no chart load follows to clear them.
+            if (activeGameMode is VsrgGameMode vsrgMode)
+                vsrgMode.Flush();
+            else
+                playfield.Flush();
+            ApplyKeymodeVsrgSkin(vsrgSettings.ActiveSkin.Value);
+            activeGameMode = typingGameMode;
+            DisposeActiveStoryboard();
+            Volatile.Write(ref gameplayTimeMs, double.NegativeInfinity);
+            // The pointer moved over the play and the results, not over song select, so the position held from before is out of date.
+            songSelectScreen.ClearHover();
+            dropSpaceThisTick = true;
+
+            if (currentBeatmapSet != null && currentDifficulty != null)
+            {
+                if (currentTrack != null)
+                {
+                    currentTrack.SetRate(modManager.GetPlaybackRate(), modManager.PreservesPitch());
+                    songMusic.Begin(currentTrack, currentBeatmapSet.Meta.PreviewTime.TotalMilliseconds, MusicClockMs());
+                }
+                else
+                {
+                    SwitchBeatmap(currentBeatmapSet, currentDifficulty, false);
+                }
+            }
+        }
+
+        private static string KeyToString(Key key) => key switch
+        {
+            Key.Space => "SPACE",
+            >= Key.A and <= Key.Z => key.ToString().ToUpperInvariant(),
+            >= Key.Number0 and <= Key.Number9 => ((char)('0' + (key - Key.Number0))).ToString(),
+            >= Key.Keypad0 and <= Key.Keypad9 => ((char)('0' + (key - Key.Keypad0))).ToString(),
+            Key.Semicolon => ";",
+            Key.Comma => ",",
+            Key.Period => ".",
+            Key.Slash => "/",
+            Key.BackSlash => "\\",
+            Key.Minus => "-",
+            Key.Plus => "+",
+            _ => key.ToString().ToUpperInvariant()
+        };
+
+        private void ProcessQueuedInput(double frameStampMs)
+        {
+            // The window queues a key press before the character it types, so characters are taken first: a character taken in this
+            // tick always has its key press in the keys taken just after, and a key is never dispatched a tick after its character.
+            inputQueue.DequeueText(typedCharacters);
+            inputQueue.DequeueAll(keyEventBuffer, mouseEventBuffer, scrollEventBuffer);
+            inputFrameStampMs = frameStampMs;
+
+            // Keys first, then typed characters, then the pointer's moves and buttons in the order they happened, then the
+            // wheel, so a key that opens an overlay also routes the characters typed after it in the same tick.
+            dropSpaceThisTick = false;
+            for (int i = 0; i < keyEventBuffer.Count; i++)
+            {
+                var ke = keyEventBuffer[i];
+                if (ke.Down)
+                {
+                    keyText.KeyPressed(ke.Key, ke.Modifiers, ke.TimestampMs, ke.Repeat);
+                    inputStack.KeyDown(ke);
+                }
+                else
+                {
+                    keyText.KeyReleased(ke.Key);
+                    inputStack.KeyUp(ke);
+                }
+            }
+
+            foreach (var typed in typedCharacters)
+            {
+                // Matched by the moment of the window pump, not by tick: a character can come a tick after its key.
+                if (keyText.TakesCharacter(typed.TimestampMs, typed.Repeat)) continue;
+                routedText = typed;
+                inputStack.Text(typed.Character);
+            }
+            dropSpaceThisTick = false;
+
+            for (int i = 0; i < mouseEventBuffer.Count; i++)
+            {
+                var me = mouseEventBuffer[i];
+                if (me.Kind == MouseEventKind.Move)
+                {
+                    inputStack.PointerMove(me.Position, me.TimestampMs);
+                    continue;
+                }
+                if (me.Button == MouseButton.Right)
+                {
+                    if (me.Down) inputStack.SecondaryPointerDown(me.Position, me.TimestampMs);
+                    continue;
+                }
+                if (me.Button != MouseButton.Left) continue;
+                if (me.Down) inputStack.PointerDown(me.Position, me.TimestampMs);
+                else inputStack.PointerUp(me.Position, me.TimestampMs);
+            }
+
+            for (int i = 0; i < scrollEventBuffer.Count; i++)
+            {
+                var se = scrollEventBuffer[i];
+                inputStack.Wheel(se.WheelDelta, se.Position, se.Modifiers, se.TimestampMs);
+            }
+        }
+
+        private void CycleWindowMode()
+        {
+            skinManager.WindowMode.Value = skinManager.WindowMode.Value switch
+            {
+                WindowMode.Windowed => WindowMode.Borderless,
+                WindowMode.Borderless => WindowMode.Fullscreen,
+                _ => WindowMode.Windowed
+            };
+        }
+
+        /// <summary>
+        /// What the input layers ask of the game (see <see cref="IGameInputHost"/>); each member performs the action of the
+        /// key or click it stands for, on the update thread.
+        /// </summary>
+        private sealed partial class InputHost : IGameInputHost
+        {
+            private readonly Game game;
+
+            public InputHost(Game game)
+            {
+                this.game = game;
+            }
+
+            public ScreenState CurrentScreen => game.currentScreen;
+
+            public Vector2 ToCanvas(Vector2 windowPoint, float canvasWidth, float canvasHeight) => game.ToCanvas(windowPoint, canvasWidth, canvasHeight);
+
+            public VolumeControlState Volume => game.volumeControl;
+
+            public VolumeHit VolumeHitAt(Vector2 windowPoint) =>
+                VolumeControlLayout.Hit(windowPoint, game.WindowSize.Width, game.WindowSize.Height, game.IsMenuRailShown);
+
+            public void RequestScreenshot() => game.RequestScreenshot();
+
+            public void CycleWindowMode() => game.CycleWindowMode();
+
+            public bool ToggleGallery()
+            {
+                if (game.skinGallery is not { } gallery) return false;
+                gallery.IsOpen = !gallery.IsOpen;
+                return true;
+            }
+
+            public bool GalleryOpen => game.skinGallery?.IsOpen == true;
+
+            public void CloseGallery()
+            {
+                if (game.skinGallery is { } gallery) gallery.IsOpen = false;
+            }
+
+            public void HandleGalleryKey(Key key)
+            {
+                if (game.skinGallery is not { } gallery) return;
+                gallery.HandleKey(key);
+                game.skinManager.InterfaceMode.Value = gallery.Mode;
+            }
+
+            public bool SettingsOpen => game.settingsOpen;
+
+            public bool SkinEditorOpen => game.skinEditorOpen;
+
+            public SkinEditorScreen SkinEditor => game.skinEditor;
+
+            public void OpenSettings() => game.OpenSettings();
+
+            public void CloseSettings() => game.CloseSettings();
+
+            public bool SettingsSidebarOpen => game.settingsSidebarOpen;
+
+            public void OpenSettingsSidebar() => game.OpenSettingsSidebar();
+
+            public void CloseSettingsSidebar() => game.CloseSettingsSidebar();
+
+            public bool HasSearchQuery => game.searchQuery.Length > 0;
+
+            public void TypeSearch(char character)
+            {
+                if (character == ' ' && game.dropSpaceThisTick)
+                {
+                    game.dropSpaceThisTick = false;
+                    return;
+                }
+                // The arrow keys and Enter then act on the results, not on the rail.
+                if (game.songSelectScreen.FocusedStop == SongSelectFocus.Rail) game.songSelectScreen.SetFocus(SongSelectFocus.Search);
+                game.searchQuery += character;
+                game.SearchChanged();
+            }
+
+            public void EraseSearch(bool wholeQuery)
+            {
+                if (game.searchQuery.Length == 0) return;
+                game.searchQuery = wholeQuery ? "" : game.searchQuery[..^1];
+                game.SearchChanged();
+            }
+
+            public void ClearSearch()
+            {
+                game.searchQuery = "";
+                game.SearchChanged(immediately: true);
+            }
+
+            public void CycleSort()
+            {
+                game.searchSort = (SortMode)(((int)game.searchSort + 1) % Enum.GetValues<SortMode>().Length);
+                game.SearchChanged(immediately: true);
+            }
+
+            public void RefreshLibrary() => game.RefreshLibrary();
+
+            public void OpenMods() => game.OpenMods();
+
+            public void MoveSelection(int direction, bool repeat)
+            {
+                if (repeat) game.previewDebounce.KeyRepeated(game.inputFrameStampMs);
+                // The list follows the selection, so a glide that carried it elsewhere ends, and the arrow keys have the focus on it.
+                game.songSelectScreen.StopGlide();
+                game.songSelectScreen.NoteSelectionMoved();
+                if (direction < 0) game.chartList.SelectPrevious();
+                else game.chartList.SelectNext();
+            }
+
+            public void ConfirmSelection() => game.chartList.ConfirmSelection();
+
+            public void MoveSongSelectFocus(int direction) => game.songSelectScreen.MoveFocus(direction);
+
+            public bool ActivateSongSelectButton()
+            {
+                switch (game.songSelectScreen.FocusedStop)
+                {
+                    case SongSelectFocus.Rail:
+                        if (game.songSelectScreen.FocusedRailEntry is not { } entry) return false;
+                        game.OpenFromRail(MenuRail.IndexOf(entry));
+                        return true;
+                    case SongSelectFocus.Tabs:
+                        return game.CycleKeymodeTab(1);
+                    case SongSelectFocus.Ruleset:
+                        return game.ToggleSongSelectRulesetMenu();
+                    case SongSelectFocus.Mods:
+                        game.OpenMods();
+                        return true;
+                    case SongSelectFocus.Settings:
+                        game.OpenSettingsSidebar();
+                        return true;
+                    case SongSelectFocus.Difficulties:
+                        // With no drawn button under the focus, Enter falls through to playing the selection.
+                        if (game.songSelectScreen.FocusedPillItem() is not { } item) return false;
+                        game.chartList.Select(item.Set, item.Difficulty);
+                        return true;
+                    case SongSelectFocus.ScoreMode:
+                        return game.songSelectScreen.ToggleScoreMode();
+                    case SongSelectFocus.Scores:
+                        return game.songSelectScreen.ActivateFocusedScore();
+                    default:
+                        return false;
+                }
+            }
+
+            public bool MoveSongSelectDifficulty(int direction) => game.songSelectScreen.MovePill(direction);
+
+            public bool MoveSongSelectScoreMode(int direction) => game.songSelectScreen.MoveScoreMode(direction);
+
+            // Up and Down belong to the focused control: the menu rail or the score rows.
+            public bool MoveSongSelectScore(int direction) =>
+                game.songSelectScreen.MoveRail(direction) || game.songSelectScreen.MoveScoreSelection(direction);
+
+            public bool CycleSongSelectKeymode(int direction) => game.CycleKeymodeTab(direction);
+
+            public bool IsSongSelectRulesetMenuOpen => game.rulesetMenuOpen;
+
+            public bool HandleSongSelectRulesetMenuKey(Key key) => game.HandleSongSelectRulesetMenuKey(key);
+
+            public bool MoveSongSelectTopControl(int direction) => game.MoveSongSelectTopControl(direction);
+
+            public void ToggleProfileOverlay() => game.ToggleProfileOverlay();
+
+            public void PressSongSelect(Vector2 windowPoint, double timestampMs)
+            {
+                var canvas = game.ToCanvas(windowPoint, SongSelectScreen.CanvasWidth, SongSelectScreen.CanvasHeight);
+                if (game.rulesetMenuOpen)
+                {
+                    if (game.songSelectScreen.HitAt(canvas) is { } menuHit
+                        && (menuHit.Hit.Action is SongSelectHit.RulesetChoiceAction or SongSelectHit.RulesetAction
+                            || SongSelectHit.IsScoringPopoverAction(menuHit.Hit.Action)))
+                    {
+                        game.ClickSongSelect(menuHit.Hit, menuHit.Item);
+                        return;
+                    }
+                    game.CloseSongSelectRulesetMenu();
+                }
+                if (game.songSelectScreen.PressModeMenu(canvas, out int chosenMode))
+                {
+                    if (chosenMode >= 0)
+                    {
+                        // As after a click on a tab, the arrow keys and Enter act on the list.
+                        game.songSelectScreen.SetFocus(SongSelectFocus.List);
+                        game.SelectKeymodeTab(chosenMode);
+                    }
+                    return;
+                }
+                if (game.songSelectScreen.PressSeek(canvas)) return;
+                if (game.songSelectScreen.PressList(canvas, timestampMs)) return;
+                if (game.songSelectScreen.HitAt(canvas) is { } hit) game.ClickSongSelect(hit.Hit, hit.Item);
+            }
+
+            public void MoveSongSelectPointer(Vector2 windowPoint, double timestampMs) =>
+                game.songSelectScreen.PointerMoved(game.ToCanvas(windowPoint, SongSelectScreen.CanvasWidth, SongSelectScreen.CanvasHeight), timestampMs);
+
+            public void ReleaseSongSelect(Vector2 windowPoint, double timestampMs)
+            {
+                var canvas = game.ToCanvas(windowPoint, SongSelectScreen.CanvasWidth, SongSelectScreen.CanvasHeight);
+                if (game.songSelectScreen.ReleaseSeek(canvas) is double seekTo)
+                {
+                    game.SeekMusic(seekTo);
+                    return;
+                }
+                // The click is on what the press landed on, not on whatever the list has eased under that point since.
+                if (game.songSelectScreen.ReleaseList(canvas, timestampMs, out var clicked) == DragOutcome.Click && clicked is { } press)
+                    game.ClickSongSelect(press.Hit, press.Item);
+            }
+
+            public void ScrollSongList(float notches)
+            {
+                // A wheel notch moves the list two rows; the selection stays where it is.
+                game.songSelectScreen.Scroll(-notches * 2f, game.chartList.Items.Count);
+            }
+
+            public bool TryScrollSongSelectScores(float notches, Vector2 windowPoint)
+            {
+                var canvas = game.ToCanvas(windowPoint, SongSelectScreen.CanvasWidth, SongSelectScreen.CanvasHeight);
+                if (!game.songSelectScreen.IsOverScores(canvas)) return false;
+                game.songSelectScreen.ScrollScores(notches);
+                return true;
+            }
+
+            public void ReturnToSongSelect() => game.ReturnToSongSelect();
+
+            public void RetryPlay() => game.RetryPlay();
+
+            public void ClickResults(Vector2 windowPoint) => game.HandleResultsClick(windowPoint);
+
+            public void MoveResultsFocus(int direction)
+            {
+                if (game.resultsButtons is { } buttons) game.resultsControls.MoveFocus(buttons.Select(b => b.Action).ToList(), direction);
+            }
+
+            public void ActivateResultsFocus() => game.PerformResultsAction(game.resultsControls.FocusedAction);
+
+            public bool MoveResultsScoreMode(int direction) => game.MoveResultsScoreMode(direction);
+
+            public bool CycleResultsRuleset(int direction) => game.CycleResultsRuleset(direction);
+
+            public void MoveResultsPointer(Vector2 windowPoint) =>
+                game.resultsControls.PointerMoved(game.ToCanvas(windowPoint, ResultsCanvasWidth, ResultsCanvasHeight));
+
+            public bool IsAutoplay => game.activeGameMode is VsrgGameMode vsrg
+                ? (vsrg.IsAutoplay || vsrg.IsWatchingReplay)
+                : (game.autoplay.IsEnabled || game.IsWatchingReplay);
+
+            public bool TrySkipIntro() => game.TrySkipIntro();
+
+            public bool IsOverSkipButton(Vector2 windowPoint) => game.SkipButtonRect().Contains(windowPoint);
+
+            // A saved file can hold any key; one a play uses would break the play, so it counts as none.
+            public Key? FreeTypingKey => game.skinManager.FreeTypingKey.Value is { } key && FreeTypingKeys.IsBindable(key) ? key : null;
+
+            public bool IsFreeTypingOpen => game.activeGameMode is not VsrgGameMode && !game.IsWatchingReplay && game.playfield.Typing.Free.IsOpen;
+
+            public bool ToggleFreeTyping(in TimestampedKeyEvent e)
+            {
+                if (game.activeGameMode is VsrgGameMode) return false;
+                double rawMs = game.RawEventTime(e.TimestampMs, game.inputFrameStampMs);
+                if (IsAutoplay || !game.playfield.ToggleFreeTyping(game.JudgedEventTime(rawMs))) return false;
+                game.replayRecorder.RecordFreeTypingToggle(InputTiming.MillisecondsToTicks(rawMs));
+                DropTextOfKey(e);
+                return true;
+            }
+
+            public void DropTextOfKey(in TimestampedKeyEvent e) => game.keyText.Taken(e.Key, e.Modifiers, e.TimestampMs);
+
+            public void PlayfieldText(char character)
+            {
+                if (game.activeGameMode is VsrgGameMode) return;
+                // A held key repeats its character; only the first press types.
+                if (game.routedText.Repeat) return;
+                double rawMs = game.RawEventTime(game.routedText.TimestampMs, game.inputFrameStampMs);
+                double time = game.JudgedEventTime(rawMs);
+                bool typingActive = game.playfield.Typing.Free.IsOpen || game.playfield.Typing.IsActive(time);
+                game.playfield.HandleText(character, time);
+                if (typingActive)
+                    game.replayRecorder.RecordTypingChar(InputTiming.MillisecondsToTicks(rawMs), character);
+            }
+
+            public void PlayfieldKeyDown(in TimestampedKeyEvent e)
+            {
+                double rawMs = game.RawEventTime(e.TimestampMs, game.inputFrameStampMs);
+                double judgedTime = game.JudgedEventTime(rawMs);
+                long rawTicks = InputTiming.MillisecondsToTicks(rawMs);
+
+                if (game.activeGameMode is VsrgGameMode vsrg)
+                {
+                    vsrg.HandleKeyDown(e.Key, e.Repeat, rawTicks, judgedTime);
+                    return;
+                }
+
+                if (e.Key is Key.BackSpace or Key.Delete && !e.Repeat)
+                {
+                    bool typingActive = game.playfield.Typing.Free.IsOpen || game.playfield.Typing.IsActive(judgedTime);
+                    game.playfield.HandleBackspace(judgedTime);
+                    if (typingActive)
+                        game.replayRecorder.RecordTypingBackspace(rawTicks);
+                }
+                string key = KeyToString(e.Key);
+                if (!string.IsNullOrEmpty(key))
+                {
+                    game.playfield.HandleKeyDown(key, judgedTime);
+                    if (!e.Repeat)
+                        game.replayRecorder.RecordKeyDown(key, rawTicks);
+                }
+            }
+
+            public void PlayfieldKeyUp(in TimestampedKeyEvent e)
+            {
+                double rawMs = game.RawEventTime(e.TimestampMs, game.inputFrameStampMs);
+                if (game.activeGameMode is VsrgGameMode vsrg)
+                {
+                    vsrg.HandleKeyUp(
+                        e.Key,
+                        InputTiming.MillisecondsToTicks(rawMs),
+                        game.JudgedEventTime(rawMs),
+                        game.ReleasedEventTime(rawMs));
+                    return;
+                }
+
+                string key = KeyToString(e.Key);
+                if (!string.IsNullOrEmpty(key))
+                {
+                    game.playfield.HandleKeyUp(
+                        key,
+                        game.JudgedEventTime(rawMs),
+                        game.ReleasedEventTime(rawMs));
+                    game.replayRecorder.RecordKeyUp(key, InputTiming.MillisecondsToTicks(rawMs));
+                }
+            }
+
+            public void HoldKeyDown(HoldAction action, bool repeat, double timestampMs) => game.HoldPressed(action, repeat, timestampMs);
+
+            public void HoldKeyUp(HoldAction action, double timestampMs) => game.HoldReleased(action, timestampMs);
+
+            public bool IsPaused => game.paused;
+
+            public PauseMenu PauseMenu => game.pauseMenu;
+
+            public void ResumePlay() => game.ResumePlay();
+        }
+
+        private void Update()
+        {
+            double elapsedFrameTime = uiClock.ElapsedFrameTime;
+            double currentTime = masterClock.CurrentTime;
+            UpdateSearch();
+            SetRatingsPausedForPlay(currentScreen == ScreenState.Gameplay);
+            UpdateRatings();
+
+            Vector2 viewport = new(renderer.ViewportWidth, renderer.ViewportHeight);
+
+            notificationOverlay.Update(uiClock.CurrentTime, elapsedFrameTime);
+            notificationOverlay.UpdateLayout(viewport, Vector2.Zero);
+
+            long volumeNowMs = (long)NowMs();
+            volumeControl.Update(volumeNowMs);
+            volumeSnapshot = volumeControl.Snapshot(volumeNowMs);
+
+            Volatile.Write(ref desiredCursorVisible, CursorRule.IsVisible(currentScreen, paused, settingsOpen || IsRulesetOverlayOpen || IsProfileOverlayOpen, skinGallery?.IsOpen == true) ? 1 : 0);
+
+            if (currentScreen == ScreenState.Gameplay)
+            {
+                if (!paused && playHolds.Tick(HoldClockMs(inputFrameStampMs)) is { } held)
+                {
+                    PerformHold(held);
+                    // A retry replaced the chart and the clock; the time read above belongs to the play it ended.
+                    if (held == HoldAction.Retry) return;
+                }
+
+                if (paused)
+                {
+                    // The playfield stands still, so only its layout follows the window.
+                    if (activeGameMode is VsrgGameMode pausedVsrg)
+                        pausedVsrg.Playfield.UpdateLayout((int)viewport.X, (int)viewport.Y);
+                    else
+                        playfield.UpdateLayout(viewport, Vector2.Zero);
+                    return;
+                }
+
+                Volatile.Write(ref gameplayTimeMs, currentTime);
+                if (activeGameMode is VsrgGameMode activeVsrg)
+                {
+                    activeVsrg.Update(currentTime, elapsedFrameTime);
+                    activeVsrg.Playfield.UpdateLayout((int)viewport.X, (int)viewport.Y);
+                }
+                else
+                {
+                    playfield.CurrentTrackTime = currentTime;
+                    if (activeReplayPlayer != null)
+                        activeReplayPlayer.AdvanceTo(currentTime, playfield);
+                    else
+                        autoplay.UpdateTyping(currentTime);
+                    playfield.Update(currentTime, elapsedFrameTime);
+                    playfield.UpdateLayout(viewport, Vector2.Zero);
+
+                    if (activeReplayPlayer == null)
+                        autoplay.Update(currentTime);
+                }
+                UpdatePlayEnd(currentTime);
+            }
+        }
+
+        /// <summary>
+        /// Notices the end of a play (the clock past the last object and its miss window; for a chart with nothing to judge, the
+        /// music over) and shows the results <see cref="ResultsDelayMs"/> later (update thread, during gameplay).
+        /// </summary>
+        private void UpdatePlayEnd(double chartTime)
+        {
+            double now = NowMs();
+            if (!double.IsNaN(resultsDueMs))
+            {
+                if (now >= resultsDueMs) ShowResults();
+                return;
+            }
+
+            bool judged = !double.IsNaN(playEndMs) && chartTime > playEndMs;
+            // The clock runs on past the music, so only a chart with nothing to judge ends with it.
+            bool musicOver = double.IsNaN(playEndMs) && songClock?.MusicEnded == true;
+            if (judged || musicOver) resultsDueMs = now + ResultsDelayMs;
+        }
+
+        /// <summary>Clears the end-of-play state for a new play of <paramref name="diff"/>, or for leaving gameplay when null.</summary>
+        private void ResetPlayEnd(BeatmapDifficulty? diff)
+        {
+            Interlocked.Increment(ref resultsGeneration);
+            double extraOffsetMs = activeReplayPlayer != null
+                ? Math.Max(0.0, InputTiming.JudgementOffset(playAudioOffsetMs, activeReplayPlayer.PlaybackRate))
+                : 0.0;
+            playEndMs = diff != null && GameplayTimeline.EndOf(diff.Notes, diff.TypingSections) is TimeSpan end
+                ? end.TotalMilliseconds + scoreProcessor.WindowMiss + extraOffsetMs
+                : double.NaN;
+            resultsDueMs = double.NaN;
+            playResult = null;
+            resultsChart = null;
+            resultsButtons = null;
+        }
+
+        private bool TryUpdatePlayResult(int expectedGeneration, Func<PlayResult, PlayResult> update)
+        {
+            while (true)
+            {
+                if (Volatile.Read(ref resultsGeneration) != expectedGeneration) return false;
+                var current = playResult;
+                if (current == null) return false;
+                var updated = update(current);
+                if (Volatile.Read(ref resultsGeneration) != expectedGeneration) return false;
+                if (Interlocked.CompareExchange(ref playResult, updated, current) == current) return true;
+            }
+        }
+
+        private static PlayResultJ4View? ComputeLiveAlternateJ4(ScoreProcessor processor, double rate)
+        {
+            int ratePermille = processor.HasReplayOverride ? processor.RatePermille : InputTiming.RateToPermille(rate);
+            double effectiveRate = rate > 0.0 && double.IsFinite(rate) ? rate : 1.0;
+            var j4Windows = PlayEvaluator.JudgeLevelWindowsTicks(JudgeLevels.Standard, ratePermille);
+            if (processor.TickWindows == j4Windows) return null;
+
+            long j4Score = 0;
+            int combo = 0;
+            int marv = 0, perf = 0, great = 0, good = 0, bad = 0, miss = 0;
+            double earnedPoints = 0.0;
+            long judgedCount = 0L;
+            foreach (var evt in processor.Judgments)
+            {
+                long errTicks = evt.HasPressOffset ? (evt.ExactErrorTicks ?? InputTiming.MillisecondsToTicks(evt.TimeOffset)) : 0L;
+                HitResult res = evt.HasPressOffset ? j4Windows.JudgeOffset(errTicks) : evt.Result;
+                if (res == HitResult.None) continue;
+                judgedCount++;
+                if (res == HitResult.Miss) { miss++; combo = 0; earnedPoints += TimingAccuracy.MissPoints; continue; }
+                combo++;
+                j4Score = checked(j4Score + TickJudge.ScoreDelta(res, combo));
+                switch (res)
+                {
+                    case HitResult.Marvelous: marv++; break;
+                    case HitResult.Perfect: perf++; break;
+                    case HitResult.Great: great++; break;
+                    case HitResult.Good: good++; break;
+                    case HitResult.Bad: bad++; break;
+                }
+                if (evt.IsTyping) earnedPoints += TimingAccuracy.TypingPoints(res);
+                else if (evt.ExactErrorTicks is long exactTicks) earnedPoints += TimingAccuracy.HitPointsFromTicks(exactTicks, ratePermille, 1.0);
+                else earnedPoints += TimingAccuracy.HitPoints(Math.Abs(evt.TimeOffset) / effectiveRate, 1.0);
+            }
+            double j4Acc = TimingAccuracy.AccuracyE5FromPoints(earnedPoints, judgedCount) / 100_000.0;
+            return new PlayResultJ4View(PlayResult.GradeOf(j4Acc, miss), j4Score, j4Acc, marv, perf, great, good, bad, miss);
+        }
+
+        /// <summary>Freezes the play's numbers into the results screen and starts the transition to it (update thread).</summary>
+        private void ShowResults()
+        {
+            resultsDueMs = double.NaN;
+            var set = currentBeatmapSet;
+            var diff = currentDifficulty;
+            if (set == null || diff == null)
+            {
+                ReturnToSongSelect();
+                return;
+            }
+
+            var watchedPlayer = activeReplayPlayer;
+            string? watchedPath = activeReplayPath;
+            string watchedPrimaryAction = activeReplayPrimaryActionLabel;
+            bool wasWatchingReplay = watchedPlayer != null;
+
+            if (activeGameMode is VsrgGameMode finishedVsrg)
+            {
+                bool vsrgAutoplay = !wasWatchingReplay && (finishedVsrg.IsAutoplay || modManager.IsModActive("autoplay"));
+                OrtrReplay? vsrgReplay = finishedVsrg.Finish(masterClock.CurrentTime, NowMs());
+                if (wasWatchingReplay || vsrgAutoplay || !CanSavePlays)
+                    vsrgReplay = null;
+
+                double vsrgRate = wasWatchingReplay ? watchedPlayer!.PlaybackRate : modManager.GetPlaybackRate();
+                int? vsrgJudgeLevel = finishedVsrg.ActiveRuleset?.RulesetId == OrtrReplay.RulesetVsrgContinuous
+                    ? (wasWatchingReplay
+                        ? PlayEvaluator.RecoverJudgeLevel(watchedPlayer!.Replay.WindowsTicks, watchedPlayer.Replay.RatePermille)
+                        : finishedVsrg.ActiveConfig?.EffectiveJudgeLevel)
+                    : null;
+                double? vsrgOdOverride = wasWatchingReplay
+                    ? PlayEvaluator.ParseOdOverride(watchedPlayer!.Replay.Mods)
+                    : playOdOverride;
+                var vsrgMods = modManager.GetActiveMods();
+                string? vsrgModsLabel = wasWatchingReplay
+                    ? FormatModsSummary(PlayEvaluator.FormatMods(watchedPlayer!.Replay.Mods), vsrgJudgeLevel, vsrgOdOverride, vsrgRate, includeRateSuffix: true)
+                    : (vsrgMods.Count == 0 ? null
+                        : string.Join(" ", vsrgMods.Select(modManager.ChipOf)) + (Math.Abs(vsrgRate - 1.0) > 0.001 ? $" {vsrgRate.ToString("0.##", CultureInfo.InvariantCulture)}×" : ""));
+                string vsrgPlayedText = wasWatchingReplay
+                    ? FormatReplayPlayedText(watchedPlayer!.Replay.PlayedAtUnixSeconds)
+                    : (vsrgAutoplay ? "Autoplay" : "Played just now");
+                var vsrgIdentity = vsrgAutoplay
+                    ? default
+                    : ResolvePlayIdentity(
+                        wasWatchingReplay ? watchedPlayer!.Replay.Player : skinManager.PlayerName.Value,
+                        skinManager.PlayerName.Value,
+                        avatarStore,
+                        skinManager.PlayerAvatar.Value);
+
+                if (wasWatchingReplay)
+                    ClearReplayPlayback();
+
+                int vsrgResultGen = Interlocked.Increment(ref resultsGeneration);
+                OrtrReplay? vsrgRescoreReplay = wasWatchingReplay ? watchedPlayer?.Replay : vsrgReplay;
+                var (vsrgActiveRuleset, vsrgAvailableRulesets) = ConfigureResultsRescore(
+                    vsrgResultGen,
+                    vsrgRescoreReplay,
+                    diff,
+                    ResolvePlayedRulesetId(vsrgRescoreReplay, diff, vsrgJudgeLevel),
+                    vsrgJudgeLevel is int vjlLbl ? $"J{vjlLbl}" : null);
+                playResult = finishedVsrg.BuildPlayResult(
+                    vsrgModsLabel,
+                    vsrgPlayedText,
+                    hasReplay: wasWatchingReplay,
+                    judgeLabel: vsrgJudgeLevel is int vjl ? JudgeLevels.LabelOf(vjl) : null,
+                    alternateJ4: null,
+                    isJ4Selected: false,
+                    canExport: wasWatchingReplay ? true : null,
+                    canWatchReplay: wasWatchingReplay,
+                    primaryActionLabel: wasWatchingReplay ? watchedPrimaryAction : PlayResult.RetryAction,
+                    replayPath: wasWatchingReplay ? watchedPath : null,
+                    playerName: vsrgAutoplay ? null : vsrgIdentity.PlayerName,
+                    avatarPath: vsrgAutoplay ? null : vsrgIdentity.AvatarPath,
+                    avatarWriteTicks: vsrgAutoplay ? 0L : vsrgIdentity.AvatarWriteTicks) with
+                {
+                    ActiveRulesetName = vsrgActiveRuleset,
+                    AvailableRulesetNames = vsrgAvailableRulesets
+                };
+                resultsChart = null;
+                resultsButtons = null;
+                Volatile.Write(ref resultsShownMs, NowMs());
+                resultsControls.Reset();
+                DisposeActiveStoryboard();
+                currentScreen = ScreenState.Results;
+
+                double vsrgAcc = playResult.Accuracy;
+                Task.Run(() =>
+                {
+                    try
+                    {
+                        var breakdown = MultiKeyRatingCalculator.Instance.CalculateBreakdown(diff, vsrgRate);
+                        if (double.IsFinite(breakdown.Overall) && breakdown.Overall > 0.0)
+                        {
+                            var perf = VsrgPerformanceCalculator.Calculate(breakdown, vsrgAcc);
+                            if (double.IsFinite(perf.Overall) && perf.Overall > 0.0)
+                            {
+                                string ratingText = $"{perf.Overall.ToString("0.00", CultureInfo.InvariantCulture)} RT";
+                                TryUpdatePlayResult(vsrgResultGen, cur => cur with { RatingText = ratingText });
+                            }
+                        }
+                    }
+                    catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+                    {
+                        Console.WriteLine($"[WARN] ERR_RATING_PERFORMANCE_FAILED: {diff.Name}: {ex.Message}");
+                    }
+                });
+
+                if (!wasWatchingReplay && vsrgReplay != null)
+                    EnqueueReplaySave(vsrgReplay, set, diff, vsrgOdOverride, vsrgResultGen);
+                return;
+            }
+
+            if (wasWatchingReplay)
+                watchedPlayer!.FlushRemaining(playfield);
+
+            // Nothing stays unjudged behind the results, whatever ended the play.
+            playfield.MissUnjudged(masterClock.CurrentTime - playfield.JudgementOffsetMs);
+
+            bool isAutoplay = !wasWatchingReplay && (autoplay.IsEnabled || modManager.IsModActive("autoplay"));
+            OrtrReplay? completedReplay = null;
+            if (wasWatchingReplay || isAutoplay || !CanSavePlays)
+                replayRecorder.Discard();
+            else
+                completedReplay = replayRecorder.Finish(scoreProcessor, NowMs());
+
+            double rate = wasWatchingReplay ? watchedPlayer!.PlaybackRate : modManager.GetPlaybackRate();
+            double accuracy = scoreProcessor.AccuracyE5 / 100_000.0;
+            double windowBadMs = Math.Round(scoreProcessor.WindowBad / rate);
+            double windowPerfectMs = scoreProcessor.WindowPerfect / rate;
+            double windowGreatMs = scoreProcessor.WindowGreat / rate;
+            double windowGoodMs = scoreProcessor.WindowGood / rate;
+            // Errors and windows are shown in real milliseconds: chart milliseconds divided by the speed.
+            var hitErrors = scoreProcessor.Judgments.Where(j => j.HasPressOffset).Select(j => j.TimeOffset / rate).ToList();
+            // The play's own windows name its mode: a judge level means Rhythm Rating mode. The setting may have changed since
+            // the play started, so it is not read again here.
+            int? judgeLevel = wasWatchingReplay
+                ? PlayEvaluator.RecoverJudgeLevel(watchedPlayer!.Replay.WindowsTicks, watchedPlayer.Replay.RatePermille)
+                : scoreProcessor.JudgeLevel;
+            bool official = judgeLevel is null;
+            double? odOverride = wasWatchingReplay
+                ? (official ? PlayEvaluator.ParseOdOverride(watchedPlayer!.Replay.Mods) : null)
+                : playOdOverride;
+            var mods = modManager.GetActiveMods();
+            string? modsLabel = wasWatchingReplay
+                ? FormatModsSummary(PlayEvaluator.FormatMods(watchedPlayer!.Replay.Mods), judgeLevel, odOverride, rate, includeRateSuffix: true)
+                : (mods.Count == 0 ? null
+                    : string.Join(" ", mods.Select(modManager.ChipOf)) + (Math.Abs(rate - 1.0) > 0.001 ? $" {rate.ToString("0.##", CultureInfo.InvariantCulture)}×" : ""));
+            PlayRecord? watchedEvalRecord = wasWatchingReplay
+                ? PlayEvaluator.Evaluate(watchedPlayer!.Replay, string.IsNullOrWhiteSpace(watchedPath) ? "replay.ortr" : watchedPath!, "", 0, 0, set, diff, odOverride: odOverride)
+                : null;
+            // The Rhythm Score compares plays across judge levels, so it reads the accuracy the play would have had at Judge 4.
+            double ratingAccuracy = official
+                ? accuracy
+                : (watchedEvalRecord != null
+                    ? SanitizeAccuracy(watchedEvalRecord.J4Accuracy)
+                    : JudgeConversion.ToJudge4(hitErrors, scoreProcessor.CountMiss, FixedResults.Of(scoreProcessor.Judgments)).Accuracy);
+            var counts = new JudgmentCounts(
+                scoreProcessor.CountMarvelous, scoreProcessor.CountPerfect, scoreProcessor.CountGreat, scoreProcessor.CountGood, scoreProcessor.CountBad, scoreProcessor.CountMiss);
+            var officialMods = wasWatchingReplay
+                ? OfficialModResolver.FromNames(watchedPlayer!.Replay.Mods)
+                : OfficialModResolver.FromMods(mods);
+            PlayResultJ4View? alternateJ4 = watchedEvalRecord != null
+                ? BuildAlternateJ4(watchedEvalRecord)
+                : (!isAutoplay ? ComputeLiveAlternateJ4(scoreProcessor, rate) : null);
+            string playedText = wasWatchingReplay
+                ? FormatReplayPlayedText(watchedPlayer!.Replay.PlayedAtUnixSeconds)
+                : (autoplay.IsEnabled ? "Autoplay" : "Played just now");
+            var resultIdentity = isAutoplay
+                ? default
+                : ResolvePlayIdentity(
+                    wasWatchingReplay ? watchedPlayer!.Replay.Player : skinManager.PlayerName.Value,
+                    skinManager.PlayerName.Value,
+                    avatarStore,
+                    skinManager.PlayerAvatar.Value);
+            if (wasWatchingReplay)
+                ClearReplayPlayback();
+
+            int resultGen = Interlocked.Increment(ref resultsGeneration);
+            OrtrReplay? typingRescoreReplay = wasWatchingReplay ? watchedPlayer?.Replay : completedReplay;
+            var (typingActiveRuleset, typingAvailableRulesets) = ConfigureResultsRescore(
+                resultGen,
+                typingRescoreReplay,
+                diff,
+                ResolvePlayedRulesetId(typingRescoreReplay, diff, judgeLevel),
+                judgeLevel is int tjl ? JudgeLevels.LabelOf(tjl) : null);
+            var result = new PlayResult(
+                PlayResult.GradeOf(accuracy, scoreProcessor.CountMiss), scoreProcessor.Score, accuracy, scoreProcessor.MaxCombo,
+                scoreProcessor.CountMarvelous, scoreProcessor.CountPerfect, scoreProcessor.CountGreat, scoreProcessor.CountGood, scoreProcessor.CountBad, scoreProcessor.CountMiss,
+                PlayRating.LabelFor(official), ShownRating.PendingText, hitErrors, windowBadMs, windowPerfectMs, windowGreatMs,
+                modsLabel, playedText, HasReplay: wasWatchingReplay,
+                JudgeLabel: judgeLevel is int level ? JudgeLevels.LabelOf(level) : null, GoodWindowMs: windowGoodMs,
+                AlternateJ4: alternateJ4,
+                IsJ4Selected: skinManager.StandardizeJ4Scores.Value && alternateJ4 != null,
+                CanExport: wasWatchingReplay ? true : null,
+                CanWatchReplay: wasWatchingReplay,
+                PrimaryActionLabel: wasWatchingReplay ? watchedPrimaryAction : PlayResult.RetryAction,
+                ReplayPath: wasWatchingReplay ? watchedPath : null,
+                PlayerName: isAutoplay ? null : resultIdentity.PlayerName,
+                AvatarPath: isAutoplay ? null : resultIdentity.AvatarPath,
+                AvatarWriteTicks: isAutoplay ? 0L : resultIdentity.AvatarWriteTicks,
+                ActiveRulesetName: typingActiveRuleset,
+                AvailableRulesetNames: typingAvailableRulesets);
+            playResult = result;
+            resultsChart = null;
+            resultsButtons = null;
+            Volatile.Write(ref resultsShownMs, NowMs());
+            resultsControls.Reset();
+            DisposeActiveStoryboard();
+            currentScreen = ScreenState.Results;
+
+            // The Rhythm Score needs the chart's Rhythm Rating, and the pp its notes, which takes a fraction of a second to work
+            // out. Both use OpenRT's accuracy and judgments until the Rhythm Typer ruleset is in, so they are close to the
+            // game's but not exact.
+            Task.Run(() =>
+            {
+                string text = PlayRating.TextFor(official, set, diff, rate, ratingAccuracy, counts, officialMods, odOverride);
+                // Guarded by resultsGeneration so concurrent replay-save updates or J4 toggles are preserved.
+                TryUpdatePlayResult(resultGen, cur => cur with { RatingText = text });
+            });
+
+            if (!wasWatchingReplay && completedReplay != null)
+                EnqueueReplaySave(completedReplay, set, diff, odOverride, resultGen);
+        }
+
+        private static string FormatReplayPlayedText(ulong? playedAtUnixSeconds)
+        {
+            if (playedAtUnixSeconds is not ulong unix)
+                return "Played";
+            string when = RelativeTime.Format(PlayEvaluator.FormatPlayedAtUtc(unix), DateTimeOffset.UtcNow);
+            return when == "Unknown" ? "Played" : $"Played {(when == "Yesterday" ? "yesterday" : when)}";
+        }
+
+        private void EnqueueReplaySave(OrtrReplay replay, BeatmapSet set, BeatmapDifficulty diff, double? odOverride, int resultGeneration)
+        {
+            string? chartTitle = string.IsNullOrWhiteSpace(set.Meta.SongName) ? diff.Name : set.Meta.SongName;
+            var saveTask = Task.Run(async () =>
+            {
+                try
+                {
+                    var written = ReplayPath.WriteAtomic(dataRoot, replay, chartTitle);
+                    var record = PlayEvaluator.Evaluate(
+                        replay,
+                        written.RelativePath,
+                        written.ReplaySha256,
+                        written.FileLength,
+                        written.WriteTicks,
+                        set,
+                        diff,
+                        odOverride: odOverride,
+                        fallbackPlayedAtUtc: new DateTimeOffset(written.WriteTicks, TimeSpan.Zero));
+                    TryUpdatePlayResult(resultGeneration, cur => cur with
+                    {
+                        ReplayPath = record.ReplayPath,
+                        CanExport = true,
+                        CanWatchReplay = true,
+                        AlternateJ4 = BuildAlternateJ4(record) ?? cur.AlternateJ4
+                    });
+                    if (!playStore.TryEnqueueUpsert(record))
+                        Console.WriteLine($"[WARN] ERR_REPLAY_SAVE_INDEX_SKIPPED: {written.RelativePath}: play store queue rejected upsert");
+                    else if (dbWriteQueue != null)
+                        await dbWriteQueue.FlushAsync().ConfigureAwait(false);
+                    Interlocked.Increment(ref playSaveGeneration);
+                    RefreshModeRatingAsync(keymodeTabSnapshot.ActiveKeymode ?? KeymodeKey.Typing);
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    Console.WriteLine($"[ERROR] ERR_REPLAY_SAVE_FAILED: {ex.GetType().Name}: {ex.Message}");
+                }
+            });
+
+            lock (pendingReplaySavesLock)
+            {
+                pendingReplaySaves.RemoveAll(t => t.IsCompleted);
+                if (!saveTask.IsCompleted)
+                    pendingReplaySaves.Add(saveTask);
+            }
+        }
+
+        private void WaitForPendingReplaySaves()
+        {
+            Task[] inFlight;
+            lock (pendingReplaySavesLock)
+            {
+                pendingReplaySaves.RemoveAll(t => t.IsCompleted);
+                if (pendingReplaySaves.Count == 0) return;
+                inFlight = pendingReplaySaves.ToArray();
+                pendingReplaySaves.Clear();
+            }
+
+            try
+            {
+                if (!Task.WaitAll(inFlight, ReplaySaveDrainTimeout))
+                    Console.WriteLine($"[WARN] ERR_REPLAY_SAVE_DRAIN_TIMEOUT: {inFlight.Length} replay save(s) did not finish within {ReplaySaveDrainTimeout.TotalSeconds:F0} s");
+            }
+            catch (AggregateException ex)
+            {
+                Console.WriteLine($"[ERROR] ERR_REPLAY_SAVE_FAILED: {ex.GetBaseException().Message}");
+            }
+        }
+
+        /// <summary>Plays the same chart again (quick retry, the pause menu, the results screen), waiting the retry delay before it starts.</summary>
+        private void RetryPlay()
+        {
+            replayRecorder.Discard();
+            if (currentBeatmapSet == null || currentDifficulty == null) return;
+            if (activeReplayPlayer is { } player)
+            {
+                BeginReplayGameplay(player, activeReplayPath, currentBeatmapSet, currentDifficulty, PlayStart.Retry);
+                return;
+            }
+            StartGameplay(currentBeatmapSet, currentDifficulty, PlayStart.Retry);
+        }
+
+        /// <summary>A click on the results screen, in window units: its buttons are on the 1920×1080 canvas (update thread).</summary>
+        private void HandleResultsClick(Vector2 position)
+        {
+            var buttons = resultsButtons;
+            if (buttons == null) return;
+            var canvas = ToCanvas(position, ResultsCanvasWidth, ResultsCanvasHeight);
+            foreach (var (action, rect) in buttons)
+            {
+                if (!rect.Contains(canvas)) continue;
+                resultsControls.SetFocus(action);
+                PerformResultsAction(action);
+                return;
+            }
+        }
+
+        private void PerformResultsAction(string action)
+        {
+            switch (action)
+            {
+                case PlayResult.RetryAction:
+                    RetryPlay();
+                    break;
+                case PlayResult.PlayAction:
+                    if (currentBeatmapSet != null && currentDifficulty != null)
+                        StartGameplay(currentBeatmapSet, currentDifficulty, PlayStart.First);
+                    break;
+                case PlayResult.WatchReplayAction:
+                    StartReplayPlayback(playResult?.ReplayPath);
+                    break;
+                case PlayResult.PlayedModeAction:
+                    SetResultsJ4Mode(false);
+                    break;
+                case PlayResult.J4ModeAction:
+                    SetResultsJ4Mode(true);
+                    break;
+                case PlayResult.RescorePreviousAction:
+                    CycleResultsRuleset(-1);
+                    break;
+                case PlayResult.RescoreNextAction:
+                    CycleResultsRuleset(1);
+                    break;
+                case PlayResult.RescoreResetAction:
+                    ResetResultsRuleset();
+                    break;
+                case PlayResult.ExportReplayAction:
+                    ExportCurrentReplay();
+                    break;
+                case PlayResult.DoneAction:
+                    ReturnToSongSelect();
+                    break;
+            }
+        }
+
+        private (string? ActiveName, IReadOnlyList<string>? AvailableNames) ConfigureResultsRescore(
+            int generation,
+            OrtrReplay? replay,
+            BeatmapDifficulty diff,
+            string? playedRulesetId,
+            string? playedLabel)
+        {
+            if (replay == null || !diff.IsLoaded)
+            {
+                if (Volatile.Read(ref resultsGeneration) == generation) resultsRescoreSession.Clear();
+                return (null, null);
+            }
+
+            var rulesets = ResolveRulesetsWithActiveLevels(RulesetsForMode(diff.Mode));
+            if (rulesets.Count <= 1 || Volatile.Read(ref resultsGeneration) != generation)
+            {
+                if (Volatile.Read(ref resultsGeneration) == generation) resultsRescoreSession.Clear();
+                return (null, null);
+            }
+
+            var notes = ResultsLiveRescoreSession.BuildNoteEntries(diff, replay.Mods);
+            if (Volatile.Read(ref resultsGeneration) != generation)
+                return (null, null);
+
+            resultsRescoreSession.Configure(replay, notes, rulesets, playedRulesetId, playedLabel);
+            return (resultsRescoreSession.ActiveRulesetName, resultsRescoreSession.AvailableNames);
+        }
+
+        private static string? ResolvePlayedRulesetId(OrtrReplay? replay, BeatmapDifficulty diff, int? judgeLevel)
+        {
+            if (replay == null) return null;
+            if (replay.Ruleset == OrtrReplay.RulesetVsrgContinuous && judgeLevel is >= 4 and <= 9)
+                return $"builtin:vsrg-continuous-j{judgeLevel.Value}";
+            if (replay.Ruleset == OrtrReplay.RulesetVsrgTimedOd)
+            {
+                double od = PlayEvaluator.ParseOdOverride(replay.Mods) ?? diff.OverallDifficulty;
+                if (Math.Abs(od - 8.0) < 0.05) return RulesetLibrary.IdVsrgTimedOd8;
+                if (Math.Abs(od - 9.0) < 0.05) return RulesetLibrary.IdVsrgTimedOd9;
+                if (Math.Abs(od - 10.0) < 0.05) return RulesetLibrary.IdVsrgTimedOd10;
+                return null;
+            }
+            if (replay.Ruleset == OrtrReplay.RulesetOpenRt && judgeLevel == JudgeLevels.Standard)
+                return RulesetLibrary.IdTypingStandardJ4;
+            return null;
+        }
+
+        private bool CycleResultsRuleset(int direction)
+        {
+            try
+            {
+                if (!resultsRescoreSession.TryCycle(direction, out var preview, out var activeName))
+                    return false;
+                int gen = Volatile.Read(ref resultsGeneration);
+                TryUpdatePlayResult(gen, cur => cur with
+                {
+                    TemporaryRescore = preview,
+                    ActiveRulesetName = activeName ?? cur.ActiveRulesetName
+                });
+                return true;
+            }
+            catch (Exception ex) when (ex is InvalidDataException or ArgumentException)
+            {
+                Console.WriteLine($"[WARN] ERR_RESULTS_RESCORE_FAILED: {ex.Message}");
+                return false;
+            }
+        }
+
+        private void ResetResultsRuleset()
+        {
+            if (!resultsRescoreSession.TryReset(out var activeName))
+                return;
+            int gen = Volatile.Read(ref resultsGeneration);
+            TryUpdatePlayResult(gen, cur => cur with
+            {
+                TemporaryRescore = null,
+                ActiveRulesetName = activeName ?? cur.ActiveRulesetName
+            });
+        }
+
+        private void SetResultsJ4Mode(bool j4)
+        {
+            if (playResult?.AlternateJ4 == null) return;
+            bool hadRescore = resultsRescoreSession.TryReset(out var activeName);
+            int gen = Volatile.Read(ref resultsGeneration);
+            TryUpdatePlayResult(gen, cur => cur.AlternateJ4 == null
+                ? cur
+                : (hadRescore
+                    ? cur with { IsJ4Selected = j4, TemporaryRescore = null, ActiveRulesetName = activeName ?? cur.ActiveRulesetName }
+                    : cur with { IsJ4Selected = j4 }));
+        }
+
+        private bool MoveResultsScoreMode(int direction)
+        {
+            if (playResult?.AlternateJ4 == null) return false;
+            bool j4 = direction > 0;
+            SetResultsJ4Mode(j4);
+            if (resultsControls.FocusedAction is PlayResult.PlayedModeAction or PlayResult.J4ModeAction)
+                resultsControls.SetFocus(j4 ? PlayResult.J4ModeAction : PlayResult.PlayedModeAction);
+            return true;
+        }
+
+        private void ExportCurrentReplay()
+        {
+            string? replayPath = playResult?.ReplayPath;
+            if (string.IsNullOrWhiteSpace(replayPath))
+            {
+                notificationOverlay.Post("Export failed", "Replay file is unavailable.", ToastType.Warning);
+                return;
+            }
+
+            var exported = ReplayExporter.ExportOrtr(dataRoot, replayPath);
+            if (exported.Succeeded && exported.ExportedPath != null)
+            {
+                notificationOverlay.Post("Replay exported", $"{ReplayExporter.ExportsFolderName}/{Path.GetFileName(exported.ExportedPath)}", ToastType.Success);
+                return;
+            }
+
+            if (exported.ErrorCode == ReplayExporter.ErrReplayNotFound)
+                TryUpdatePlayResult(Volatile.Read(ref resultsGeneration), cur => cur with { CanExport = false });
+            notificationOverlay.Post(
+                "Export failed",
+                exported.ErrorCode == ReplayExporter.ErrReplayNotFound ? "Replay file was not found on disk." : "Could not write replay to Exports.",
+                ToastType.Warning);
+        }
+
+        private void ClearReplayPlayback()
+        {
+            activeReplayPlayer = null;
+            activeReplayPath = null;
+            playOffsetsLocked = false;
+            scoreProcessor?.ClearReplayOverride();
+            if (playfield != null)
+            {
+                playfield.ReplayHiddenOverride = null;
+                playfield.ScoreHUD.ReplayBadgeText = null;
+            }
+        }
+
+        private void StartReplayPlayback(string? replayRelativePath)
+        {
+            if (currentBeatmapSet is not { } set || currentDifficulty is not { } diff)
+            {
+                notificationOverlay?.Post("Cannot watch replay", "No chart is selected for this replay.", ToastType.Warning);
+                return;
+            }
+
+            var loaded = TryLoadReplayForPlayback(dataRoot, replayRelativePath, diff.ChartHash, diff.EarlierChartHash);
+            if (!loaded.Succeeded || loaded.Player == null || loaded.NormalizedRelativePath == null)
+            {
+                notificationOverlay?.Post("Cannot watch replay", loaded.UserMessage ?? "Replay file could not be opened.", ToastType.Warning);
+                return;
+            }
+
+            activeReplayPrimaryActionLabel = playResult?.PrimaryActionLabel ?? PlayResult.PlayAction;
+            BeginReplayGameplay(loaded.Player, loaded.NormalizedRelativePath, set, diff, PlayStart.First);
+        }
+
+        private void BeginReplayGameplay(
+            ReplayPlayer player,
+            string? replayRelativePath,
+            BeatmapSet set,
+            BeatmapDifficulty diff,
+            PlayStart start)
+        {
+            ClearPause();
+            resultsRescoreSession.Clear();
+            replayRecorder.Discard();
+            SetRatingsPausedForPlay(true);
+
+            player.Reset();
+            activeReplayPlayer = player;
+            activeReplayPath = replayRelativePath;
+
+            playAudioOffsetMs = (int)player.Replay.AudioOffsetMs;
+            playReleaseOffsetMs = (int)player.Replay.ReleaseOffsetMs;
+            playOffsetsLocked = true;
+
+            if (player.IsVsrg || diff.Mode == GameMode.Vsrg)
+            {
+                vsrgGameMode ??= new VsrgGameMode(skinManager, audioManager, scoreProcessor);
+                activeGameMode = vsrgGameMode;
+                autoplay.IsEnabled = false;
+                SwitchBeatmap(set, diff, startImmediately: true, start: start);
+
+                VsrgChartTransforms.TryParseFromMods(player.Replay.Mods, out var replayTransform);
+                ResolvedVsrgSettings resolvedReplayVsrg = vsrgSettings.Resolve(diff.Keymode);
+                ApplyKeymodeVsrgSkin(resolvedReplayVsrg.ActiveSkin);
+                VsrgKeybindMap replayKeybinds = vsrgSettings.GetKeybindMap(diff.Keymode);
+                var replayConfig = new GameModeSessionConfig
+                {
+                    Set = set,
+                    Difficulty = diff,
+                    PlaybackRate = player.PlaybackRate,
+                    AudioOffsetMs = playAudioOffsetMs,
+                    VisualOffsetMs = (int)player.Replay.VisualOffsetMs,
+                    ReleaseOffsetMs = playReleaseOffsetMs,
+                    IsAutoplay = false,
+                    OfficialMode = player.Ruleset == OrtrReplay.RulesetVsrgTimedOd,
+                    JudgeLevel = PlayEvaluator.RecoverJudgeLevel(player.Replay.WindowsTicks, player.Replay.RatePermille) ?? JudgeLevels.Standard,
+                    OdOverride = PlayEvaluator.ParseOdOverride(player.Replay.Mods),
+                    ActiveModIds = player.Replay.Mods,
+                    VsrgModFlags = VsrgGameMode.ToModFlags(replayTransform),
+                    RandomSeed = replayTransform.RandomSeed,
+                    VsrgRulesetId = player.Ruleset,
+                    VsrgScrollPixelsPerSecond = resolvedReplayVsrg.ScrollSpeedPxPerSec,
+                    VsrgUpscroll = resolvedReplayVsrg.Upscroll,
+                    VsrgScratchSide = resolvedReplayVsrg.ScratchSide,
+                    KeybindMap = replayKeybinds,
+                    ReplayPlayer = player
+                };
+                vsrgGameMode.BeginSession(replayConfig);
+                vsrgGameMode.VsrgPlayfield.URBar.SetActiveRuleset(
+                    ResolveReplayUrBarRuleset(GameMode.Vsrg, player.Ruleset, replayConfig.JudgeLevel, replayConfig.OdOverride ?? diff.OverallDifficulty),
+                    builtIn: true);
+                ResetPlayEnd(vsrgGameMode.ActiveDifficulty ?? diff);
+                return;
+            }
+
+            activeGameMode = typingGameMode;
+            autoplay.IsEnabled = false;
+            playfield.ScoreHUD.IsAutoplay = false;
+            scoreProcessor.SetReplayOverride(player.Windows, player.RatePermille);
+            int? typingReplayJudge = PlayEvaluator.RecoverJudgeLevel(player.Replay.WindowsTicks, player.Replay.RatePermille);
+            playfield.URBar.SetActiveRuleset(
+                ResolveReplayUrBarRuleset(GameMode.Typing, player.Ruleset, typingReplayJudge, diff.OverallDifficulty),
+                builtIn: true);
+            playfield.ReplayHiddenOverride = player.HasHiddenMod;
+            playfield.ScoreHUD.ReplayBadgeText = player.BadgeText;
+
+            SwitchBeatmap(set, diff, startImmediately: true, start: start);
+            playfield.PlaybackRate = player.PlaybackRate;
+            ResetPlayEnd(diff);
+        }
+
+        /// <summary>Outcome of validating and compiling an <c>.ortr</c> package for live replay playback.</summary>
+        public readonly record struct ReplayPlaybackLoadResult(
+            bool Succeeded,
+            ReplayPlayer? Player,
+            string? NormalizedRelativePath,
+            string? ErrorCode,
+            string? UserMessage)
+        {
+            public static ReplayPlaybackLoadResult Ok(ReplayPlayer player, string normalizedRelativePath) =>
+                new(true, player, normalizedRelativePath, null, null);
+
+            public static ReplayPlaybackLoadResult Fail(string errorCode, string userMessage) =>
+                new(false, null, null, errorCode, userMessage);
+        }
+
+        /// <summary>
+        /// Validates that <paramref name="replayRelativePath"/> stays strictly inside <paramref name="dataRoot"/> without
+        /// traversal or symlink escapes, reads it via <see cref="OrtrPackage.Read(string)"/>, verifies OpenRT ruleset 0
+        /// parameters and optional <paramref name="expectedChartHash"/>, and compiles a <see cref="ReplayPlayer"/>.
+        /// A replay carrying <paramref name="earlierChartHash"/>, an identity an earlier build gave the same chart,
+        /// is accepted too.
+        /// </summary>
+        public static ReplayPlaybackLoadResult TryLoadReplayForPlayback(
+            string dataRoot,
+            string? replayRelativePath,
+            string? expectedChartHash,
+            string? earlierChartHash = null)
+        {
+            try
+            {
+                if (!TryResolveReplayFileInsideDataRoot(
+                        dataRoot,
+                        replayRelativePath,
+                        out string fullDataRoot,
+                        out string resolvedFullPath,
+                        out ReplayPlaybackLoadResult pathFailure))
+                {
+                    return pathFailure;
+                }
+
+                var replay = OrtrPackage.Read(resolvedFullPath).Replay;
+                bool isTypingReplay = replay.Ruleset == OrtrReplay.RulesetOpenRt
+                    && replay.RulesVersion == OrtrPackage.SupportedOpenRtRulesVersion;
+                bool isVsrgReplay = replay.IsVsrgRuleset
+                    && VsrgRulesetRegistry.TryGet(replay.Ruleset, out var vsrgRuleset)
+                    && replay.RulesVersion == vsrgRuleset.RulesVersion;
+
+                if (!isTypingReplay && !isVsrgReplay)
+                {
+                    return ReplayPlaybackLoadResult.Fail(
+                        "ERR_ORTR_RULESET_UNSUPPORTED",
+                        "Only OpenRT ruleset replays can be watched.");
+                }
+                if ((isTypingReplay && replay.WindowsTicks is not { Length: 6 })
+                    || (isVsrgReplay && (replay.KeyCount is not int kc || !FormatKeys.IsValidVsrgKeyCount(kc)))
+                    || replay.RatePermille == 0
+                    || replay.RatePermille > int.MaxValue)
+                {
+                    return ReplayPlaybackLoadResult.Fail(
+                        "ERR_ORTR_FIELD_INVALID",
+                        "Replay file is damaged or invalid.");
+                }
+
+                string? replayHash = replay.ChartHashHex;
+                if (!string.IsNullOrEmpty(replayHash)
+                    && !string.IsNullOrEmpty(expectedChartHash)
+                    && !string.Equals(replayHash, expectedChartHash, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(replayHash, earlierChartHash, StringComparison.OrdinalIgnoreCase))
+                {
+                    return ReplayPlaybackLoadResult.Fail(
+                        "ERR_REPLAY_CHART_MISMATCH",
+                        "Replay belongs to a different chart.");
+                }
+
+                var player = new ReplayPlayer(replay);
+                return ReplayPlaybackLoadResult.Ok(
+                    player,
+                    ReplayPath.NormalizeRelativePath(fullDataRoot, resolvedFullPath));
+            }
+            catch (NotSupportedException ex)
+            {
+                Console.WriteLine($"[WARN] ERR_REPLAY_PLAYBACK_UNSUPPORTED: {replayRelativePath}: {ex.Message}");
+                return ReplayPlaybackLoadResult.Fail("ERR_ORTR_RULESET_UNSUPPORTED", "This replay uses an unsupported ruleset.");
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+            {
+                Console.WriteLine($"[WARN] ERR_REPLAY_PLAYBACK_LOAD_FAILED: {replayRelativePath}: {ex.Message}");
+                return ReplayPlaybackLoadResult.Fail("ERR_REPLAY_LOAD_FAILED", "Replay file could not be read or is damaged.");
+            }
+        }
+
+        private static bool TryResolveReplayFileInsideDataRoot(
+            string dataRoot,
+            string? replayRelativePath,
+            out string fullDataRoot,
+            out string resolvedFullPath,
+            out ReplayPlaybackLoadResult failure)
+        {
+            fullDataRoot = "";
+            resolvedFullPath = "";
+            if (string.IsNullOrWhiteSpace(dataRoot) || dataRoot.Contains('\0'))
+            {
+                failure = ReplayPlaybackLoadResult.Fail("ERR_REPLAY_PATH_INVALID", "Replay storage folder is unavailable.");
+                return false;
+            }
+            if (string.IsNullOrWhiteSpace(replayRelativePath) || replayRelativePath.Contains('\0'))
+            {
+                failure = ReplayPlaybackLoadResult.Fail(ReplayExporter.ErrReplayNotFound, "Replay file is unavailable.");
+                return false;
+            }
+
+            string osInput = replayRelativePath
+                .Replace('/', Path.DirectorySeparatorChar)
+                .Replace('\\', Path.DirectorySeparatorChar);
+            if (Path.IsPathRooted(osInput) || Path.IsPathFullyQualified(osInput))
+            {
+                failure = ReplayPlaybackLoadResult.Fail("ERR_REPLAY_PATH_ESCAPE", "Replay path must stay inside the data folder.");
+                return false;
+            }
+
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            fullDataRoot = Path.GetFullPath(dataRoot);
+            string dataPrefix = Path.EndsInDirectorySeparator(fullDataRoot)
+                ? fullDataRoot
+                : fullDataRoot + Path.DirectorySeparatorChar;
+            string candidate = Path.GetFullPath(Path.Combine(fullDataRoot, osInput));
+            if (!candidate.StartsWith(dataPrefix, comparison)
+                || !candidate.EndsWith(OrtrPackage.Extension, StringComparison.OrdinalIgnoreCase))
+            {
+                failure = ReplayPlaybackLoadResult.Fail("ERR_REPLAY_PATH_ESCAPE", "Replay path must stay inside the data folder.");
+                return false;
+            }
+            if (!File.Exists(candidate))
+            {
+                failure = ReplayPlaybackLoadResult.Fail(ReplayExporter.ErrReplayNotFound, "Replay file was not found on disk.");
+                return false;
+            }
+
+            string realDataRoot = ResolveReplayRealPath(fullDataRoot);
+            string realDataPrefix = Path.EndsInDirectorySeparator(realDataRoot)
+                ? realDataRoot
+                : realDataRoot + Path.DirectorySeparatorChar;
+            string realCandidate = ResolveReplayRealPath(candidate);
+            if (!realCandidate.StartsWith(realDataPrefix, comparison)
+                || !realCandidate.EndsWith(OrtrPackage.Extension, StringComparison.OrdinalIgnoreCase))
+            {
+                failure = ReplayPlaybackLoadResult.Fail("ERR_REPLAY_PATH_ESCAPE", "Replay symlink target leaves the data folder.");
+                return false;
+            }
+
+            resolvedFullPath = candidate;
+            failure = default;
+            return true;
+        }
+
+        private static string ResolveReplayRealPath(string fullPath, int depth = 0)
+        {
+            const int maxLinkHops = 40;
+            if (depth > maxLinkHops)
+                throw new IOException("ERR_REPLAY_PATH_ESCAPE: too many symbolic link levels.");
+
+            string root = Path.GetPathRoot(fullPath) ?? Path.DirectorySeparatorChar.ToString();
+            string relative = Path.GetRelativePath(root, fullPath);
+            if (relative == ".")
+                return Path.GetFullPath(root);
+
+            string current = root;
+            int hops = depth;
+            foreach (string part in relative.Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+            {
+                current = Path.Combine(current, part);
+                FileSystemInfo info = Directory.Exists(current)
+                    ? new DirectoryInfo(current)
+                    : new FileInfo(current);
+                if (info.ResolveLinkTarget(returnFinalTarget: true) is FileSystemInfo target)
+                {
+                    if (++hops > maxLinkHops)
+                        throw new IOException("ERR_REPLAY_PATH_ESCAPE: too many symbolic link levels.");
+                    current = ResolveReplayRealPath(Path.GetFullPath(target.FullName), hops);
+                }
+            }
+            return Path.GetFullPath(current);
+        }
+
+        /// <summary>A window point on a <paramref name="width"/>×<paramref name="height"/> canvas letterboxed into the window (kit screens).</summary>
+        private Vector2 ToCanvas(Vector2 windowPoint, float width, float height)
+        {
+            var (windowWidth, windowHeight) = WindowSize;
+            var (scale, offsetX, offsetY) = VeldridRenderer.Letterbox(windowWidth, windowHeight, width, height);
+            return new Vector2(windowPoint.X / scale - offsetX, windowPoint.Y / scale - offsetY);
+        }
+
+        /// <summary>
+        /// A click on <paramref name="hit"/> of song select (update thread), with the chart a row or a difficulty button stands
+        /// for: a row selects, the selected row plays, and the buttons do what they say.
+        /// </summary>
+        private void ClickSongSelect(SongSelectHit hit, ChartListItem? item)
+        {
+            if (rulesetMenuOpen && hit.Action is not (SongSelectHit.RulesetAction or SongSelectHit.RulesetChoiceAction)
+                && !SongSelectHit.IsScoringPopoverAction(hit.Action))
+                CloseSongSelectRulesetMenu();
+            if (songSelectScreen.HandleScoreClick(hit)) return;
+            songSelectScreen.NoteClick(hit.Action);
+            switch (hit.Action)
+            {
+                case SongSelectHit.TabAction:
+                    SelectKeymodeTab(hit.Index);
+                    break;
+                case SongSelectHit.RulesetAction:
+                    ToggleSongSelectRulesetMenu();
+                    break;
+                case SongSelectHit.RulesetChoiceAction:
+                    SelectSongSelectRulesetChoice(hit.Index);
+                    break;
+                case SongSelectHit.ScoringPopoverAreaAction:
+                case SongSelectHit.ScoringCustomSearchAction:
+                    break;
+                case SongSelectHit.ScoringTabAction:
+                    SelectScoringPopoverTab((ScoringPopoverTab)hit.Index);
+                    break;
+                case SongSelectHit.ScoringEtternaLevelAction:
+                    SelectScoringEtternaLevel(hit.Index);
+                    break;
+                case SongSelectHit.ScoringOsuAutoOdAction:
+                    SelectScoringOsuAutoOd();
+                    break;
+                case SongSelectHit.ScoringOsuOdAction:
+                    SelectScoringOsuOd(hit.Index);
+                    break;
+                case SongSelectHit.ScoringCustomRowAction:
+                    SelectScoringCustomRow(hit.Index);
+                    break;
+                case SongSelectHit.ScoringCustomPinAction:
+                    ToggleScoringCustomPin(hit.Index);
+                    break;
+                case SongSelectHit.ScoringCustomLevelAction:
+                    SelectScoringCustomLevel(hit.Index);
+                    break;
+                case SongSelectHit.ScoringManageAllAction:
+                    CloseSongSelectRulesetMenu();
+                    if (OpenRulesetsHandler != null) OpenRulesetsHandler();
+                    else OpenSettingsSidebar();
+                    break;
+                case SongSelectHit.ScoringDoneAction:
+                    CloseSongSelectRulesetMenu();
+                    break;
+                case SongSelectHit.UserPillAction:
+                    OpenProfileOverlay();
+                    break;
+                case SongSelectHit.RailAction:
+                    OpenFromRail(hit.Index);
+                    break;
+                case SongSelectHit.RowAction when item != null:
+                    if (ReferenceEquals(item.Difficulty, currentDifficulty)) chartList.ConfirmSelection();
+                    else chartList.Select(item.Set, item.Difficulty);
+                    break;
+                case SongSelectHit.PillAction when item != null:
+                    chartList.Select(item.Set, item.Difficulty);
+                    break;
+                case SongSelectHit.SettingsAction:
+                    OpenSettingsSidebar();
+                    break;
+                case SongSelectHit.ModsAction:
+                    OpenMods();
+                    break;
+                case SongSelectHit.PreviousSongAction:
+                    PlayerPrevious();
+                    break;
+                case SongSelectHit.PlayPauseAction:
+                    TogglePlayerPause();
+                    break;
+                case SongSelectHit.NextSongAction:
+                    PlayerNext();
+                    break;
+                case OpenFolderAction:
+                    OpenFolder(ChartLibrary.ImportDirectory(dataRoot));
+                    break;
+                case SongSelectKeymodeTabs.AddSongFolderAction:
+                    AddExternalFolderWithPicker();
+                    break;
+            }
+        }
+
+        private const string OpenFolderAction = SongSelectKeymodeTabs.OpenFolderAction;
+
+        private void ApplyKeymodeVsrgSkin(string skinName)
+        {
+            if (string.IsNullOrWhiteSpace(skinName)
+                || string.Equals(skinManager.CurrentVsrgSkin.Value.Name, skinName, StringComparison.OrdinalIgnoreCase))
+                return;
+            applyingKeymodeVsrgSkin = true;
+            try
+            {
+                skinManager.SelectVsrgSkin(skinName);
+            }
+            finally
+            {
+                applyingKeymodeVsrgSkin = false;
+            }
+        }
+
+        private void PublishKeymodeTabSnapshot()
+        {
+            var activeKm = keymodeTabs.ActiveKeymode;
+            keymodeTabSnapshot = new KeymodeTabSnapshot(
+                keymodeTabs.VisibleLabels,
+                keymodeTabs.ActiveIndex,
+                activeKm)
+            {
+                ModeTabs = keymodeTabs.Tabs
+            };
+            songSelectScreen?.SyncTopControls(
+                keymodeTabs.VisibleLabels.Count,
+                keymodeTabs.ActiveIndex,
+                songSelectRulesetSnapshot.Popover != null || songSelectRulesetSnapshot.ActiveLabel != null);
+            if (activeKm is KeymodeKey km)
+                RefreshModeRatingAsync(km);
+        }
+
+        private void RefreshModeRatingAsync(KeymodeKey keymode)
+        {
+            if (playStore == null)
+            {
+                cachedModeRating = new ModeRatingCache(keymode, null);
+                return;
+            }
+            int gen = Interlocked.Increment(ref modeRatingGeneration);
+            var store = playStore;
+            Task.Run(() =>
+            {
+                double? avg = null;
+                try
+                {
+                    avg = ReadModeRating(store, keymode, EarlierChartHashes());
+                }
+                catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or ObjectDisposedException or InvalidOperationException)
+                {
+                }
+                if (Volatile.Read(ref modeRatingGeneration) == gen)
+                    cachedModeRating = new ModeRatingCache(keymode, avg);
+            });
+        }
+
+        /// <summary>
+        /// The player's rating in <paramref name="keymode"/>: the average of the best performance on each of the 20 best
+        /// charts, or null without a rated play. <paramref name="earlierChartHashes"/> maps identities an earlier build
+        /// gave charts to their current ones, so that old and new plays of a chart count as one chart.
+        /// </summary>
+        public static double? ReadModeRating(PlayStore store, KeymodeKey keymode, IReadOnlyDictionary<string, string> earlierChartHashes)
+        {
+            ArgumentNullException.ThrowIfNull(store);
+            ArgumentNullException.ThrowIfNull(earlierChartHashes);
+            using var conn = store.Database.CreateConnection();
+            // Registered on this connection right before its one query, so the query never sees another caller's map.
+            conn.CreateFunction("current_chart_hash", (string hash) => earlierChartHashes.GetValueOrDefault(hash) ?? hash, isDeterministic: true);
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                SELECT AVG(top_rs) FROM (
+                    SELECT MAX(COALESCE(rhythm_score, pp)) AS top_rs
+                    FROM plays
+                    WHERE mode = $mode AND key_count = $key_count AND scratch_mask = $scratch_mask
+                      AND COALESCE(rhythm_score, pp) > 0
+                    GROUP BY CASE WHEN chart_hash != '' THEN current_chart_hash(chart_hash) ELSE replay_path END
+                    ORDER BY top_rs DESC
+                    LIMIT 20
+                );
+                """;
+            cmd.Parameters.AddWithValue("$mode", (int)keymode.Mode);
+            cmd.Parameters.AddWithValue("$key_count", keymode.KeyCount);
+            cmd.Parameters.AddWithValue("$scratch_mask", unchecked((long)keymode.ScratchMask));
+            object? scalar = cmd.ExecuteScalar();
+            if (scalar == null || scalar == DBNull.Value)
+                return null;
+            double value = Convert.ToDouble(scalar, CultureInfo.InvariantCulture);
+            return double.IsFinite(value) && value > 0.0 ? value : null;
+        }
+
+        private bool SelectKeymodeTab(int index)
+        {
+            if (!keymodeTabs.SelectTab(index)) return false;
+            ApplyActiveKeymodeSwitch();
+            return true;
+        }
+
+        private bool CycleKeymodeTab(int direction)
+        {
+            if (!keymodeTabs.Cycle(direction)) return false;
+            ApplyActiveKeymodeSwitch();
+            return true;
+        }
+
+        private void ApplyActiveKeymodeSwitch()
+        {
+            CloseSongSelectRulesetMenu();
+            PublishKeymodeTabSnapshot();
+            modManager.ActiveMode = keymodeTabs.ActiveMode;
+            RefreshSongSelectRulesetSnapshot();
+            songSelectScreen.StopGlide();
+
+            var library = loadedBeatmaps;
+            if (keymodeTabs.ActiveKeymode is not KeymodeKey activeKm) return;
+
+            Interlocked.Increment(ref searchGeneration);
+            searchDueMs = double.NaN;
+            var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
+            var found = ChartSearch.Run(searchQuery, searchSort, library, context, activeKm);
+            chartList.PopulateFiltered(found.Select(f => (f.Set, f.Difficulties)), keepView: false);
+            searchMatches = found.Sum(f => f.Difficulties.Count);
+            listedBySearch = true;
+            if (keymodeTabs.ResolveSelection(activeKm, chartList.Items) is { } restored)
+                chartList.Select(restored.Set, restored.Difficulty);
+            else if (highlighted != null && highlighted.Difficulty.Keymode != activeKm)
+                highlighted = null;
+        }
+
+        private IReadOnlyList<RulesetEntry> RulesetsForMode(GameMode mode)
+        {
+            if (rulesetLibrary == null) return Array.Empty<RulesetEntry>();
+            var all = rulesetLibrary.ListAll();
+            var matches = new List<RulesetEntry>(all.Count);
+            for (int i = 0; i < all.Count; i++)
+            {
+                if (all[i].Definition.TargetMode == null || all[i].Definition.TargetMode == mode)
+                    matches.Add(all[i]);
+            }
+            return matches;
+        }
+
+        private string ActiveRulesetIdFor(GameMode mode, KeymodeKey keymode) =>
+            mode == GameMode.Vsrg && keymode.Mode == GameMode.Vsrg && keymode.IsValid
+                ? vsrgSettings.Resolve(keymode).ActiveRulesetId
+                : (mode == GameMode.Vsrg ? vsrgSettings.ActiveRulesetId.Value : vsrgSettings.TypingActiveRulesetId.Value);
+
+        private void RefreshSongSelectRulesetSnapshot()
+        {
+            if (rulesetLibrary == null)
+            {
+                songSelectRulesetEntries = Array.Empty<RulesetEntry>();
+                scoringPopoverVisibleCustoms = Array.Empty<RulesetEntry>();
+                songSelectRulesetSnapshot = SongSelectRulesetSnapshot.Hidden;
+                songSelectScreen?.SyncTopControls(keymodeTabs.VisibleLabels.Count, keymodeTabs.ActiveIndex, false);
+                return;
+            }
+            GameMode mode = ActiveSettingsMode();
+            KeymodeKey keymode = ActiveSettingsKeymode();
+            bool isRhythmTyper = mode == GameMode.Typing;
+            var entries = RulesetsForMode(mode);
+            songSelectRulesetEntries = entries;
+
+            string activeId = ActiveRulesetIdFor(mode, keymode);
+            int activeIdx = 0;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                if (string.Equals(entries[i].Id, activeId, StringComparison.OrdinalIgnoreCase))
+                {
+                    activeIdx = i;
+                    break;
+                }
+            }
+
+            RulesetEntry? activeEntry = entries.Count > 0 ? entries[activeIdx] : null;
+            var allCustoms = entries.Where(e => !e.IsBuiltIn).ToList();
+            string q = scoringPopoverCustomQuery.Trim();
+            var filteredCustoms = allCustoms
+                .Where(e => string.IsNullOrEmpty(q)
+                    || e.Definition.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+                    || e.Definition.EffectiveAbbreviation().Contains(q, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(e => rulesetLibrary.IsPinned(e.Id))
+                .ThenBy(e => e.Definition.Name, StringComparer.OrdinalIgnoreCase)
+                .Take(ScoringPopoverView.MaxVisibleCustomRows)
+                .ToList();
+            scoringPopoverVisibleCustoms = filteredCustoms;
+
+            var customRows = filteredCustoms.Select(e => new ScoringPopoverCustomRow(
+                e.Id,
+                e.Definition.EffectiveAbbreviation(),
+                e.Definition.Name,
+                activeEntry != null && string.Equals(e.Id, activeEntry.Id, StringComparison.OrdinalIgnoreCase),
+                rulesetLibrary.IsPinned(e.Id),
+                e.Definition.Levels is { Count: > 0 } rowLvls ? rowLvls.Select(l => l.Label).ToArray() : null,
+                ResolveActiveCustomLevel(e))).ToList();
+
+            double chartOd = highlighted?.Difficulty.OverallDifficulty ?? currentDifficulty?.OverallDifficulty ?? 8.0;
+            if (!double.IsFinite(chartOd)) chartOd = 8.0;
+            string etternaLvl = ResolveEtternaLevelLabel(mode, activeId);
+            bool isTimedOd = !isRhythmTyper && IsOsuManiaTimedId(activeId);
+            bool isCustomActive = activeEntry is { IsBuiltIn: false };
+            string? activeCustomLevel = isCustomActive ? ResolveActiveCustomLevel(activeEntry) : null;
+            IReadOnlyList<string>? activeCustomLevels = isCustomActive && activeEntry!.Definition.Levels is { Count: > 0 } lvls
+                ? lvls.Select(l => l.Label).ToArray()
+                : null;
+
+            string pillBadge = isCustomActive ? activeEntry!.Definition.FormatBadge(activeCustomLevel) : "";
+            string pillLabel = isCustomActive
+                ? activeEntry!.Definition.Name
+                : isTimedOd
+                    ? (scoringPopoverUseChartOd
+                        ? $"osu!mania · OD {chartOd.ToString("0.0", CultureInfo.InvariantCulture)}"
+                        : $"osu!mania · OD {scoringPopoverOverrideOd ?? ResolveOdFromBuiltInId(activeId)}")
+                    : (isRhythmTyper ? $"{SongSelectKeymodeTabs.RhythmTyperLabel} · {etternaLvl}" : $"Etterna · {etternaLvl}");
+
+            double effOd = ScoringPopoverView.EffectiveOd(
+                scoringPopoverUseChartOd, chartOd, scoringPopoverOverrideOd ?? ResolveOdFromBuiltInId(activeId));
+            CustomRulesetDefinition? barDef = ScoringPopoverView.ResolveBarDefinition(
+                isRhythmTyper,
+                isTimedOd,
+                isCustomActive,
+                effOd,
+                skinManager.JudgeLevel.Value,
+                activeEntry?.Definition,
+                activeCustomLevel);
+            var (leftCap, rightCap) = BuildScoringBarCaptions(barDef);
+            var popover = new ScoringPopoverView(
+                IsOpen: rulesetMenuOpen,
+                ActiveTab: ScoringPopoverView.SanitizeTab(scoringPopoverTab, isRhythmTyper),
+                IsRhythmTyperMode: isRhythmTyper,
+                ActiveModeLabel: SongSelectKeymodeTabs.DisplayLabel(keymode),
+                TotalInstalledCount: rulesetLibrary.ListAll().Count,
+                CustomCount: allCustoms.Count,
+                ActivePillBadge: pillBadge,
+                ActivePillLabel: pillLabel,
+                ActiveEtternaLevel: etternaLvl,
+                UseChartOd: scoringPopoverUseChartOd,
+                ChartOd: chartOd,
+                OverrideOd: scoringPopoverOverrideOd ?? ResolveOdFromBuiltInId(activeId),
+                CustomSearchQuery: scoringPopoverCustomQuery,
+                CustomRows: customRows,
+                ActiveCustomId: isCustomActive ? activeEntry!.Id : null,
+                ActiveCustomLevels: activeCustomLevels,
+                ActiveCustomLevel: activeCustomLevel,
+                BarLeftCaption: leftCap,
+                BarRightCaption: rightCap,
+                ActiveRulesetForBar: barDef);
+
+            var choices = new string[entries.Count + 1];
+            for (int i = 0; i < entries.Count; i++) choices[i] = entries[i].Definition.Name;
+            choices[entries.Count] = SongSelectKeymodeTabs.ManageRulesetsActionLabel;
+            songSelectRulesetSnapshot = new SongSelectRulesetSnapshot(
+                pillLabel,
+                choices,
+                rulesetMenuOpen,
+                rulesetMenuHighlight,
+                popover);
+            songSelectScreen?.SyncTopControls(keymodeTabs.VisibleLabels.Count, keymodeTabs.ActiveIndex, true);
+            SyncActiveUrBarRulesets();
+        }
+
+        private bool ToggleSongSelectRulesetMenu()
+        {
+            if (rulesetLibrary == null) return false;
+            rulesetMenuOpen = !rulesetMenuOpen;
+            if (rulesetMenuOpen)
+            {
+                GameMode mode = ActiveSettingsMode();
+                string activeId = ActiveRulesetIdFor(mode, ActiveSettingsKeymode());
+                if (mode == GameMode.Typing)
+                    scoringPopoverTab = IsBuiltInRulesetId(activeId) ? ScoringPopoverTab.Etterna : ScoringPopoverTab.Custom;
+                else if (IsOsuManiaTimedId(activeId))
+                    scoringPopoverTab = ScoringPopoverTab.OsuMania;
+                else if (IsBuiltInRulesetId(activeId))
+                    scoringPopoverTab = ScoringPopoverTab.Etterna;
+                else
+                    scoringPopoverTab = ScoringPopoverTab.Custom;
+                rulesetMenuHighlight = 0;
+            }
+            else
+            {
+                rulesetMenuHighlight = -1;
+            }
+            RefreshSongSelectRulesetSnapshot();
+            return true;
+        }
+
+        private void CloseSongSelectRulesetMenu()
+        {
+            if (!rulesetMenuOpen) return;
+            rulesetMenuOpen = false;
+            rulesetMenuHighlight = -1;
+            RefreshSongSelectRulesetSnapshot();
+        }
+
+        private bool HandleSongSelectRulesetMenuKey(Key key)
+        {
+            if (!rulesetMenuOpen) return false;
+            if (key == Key.Escape)
+            {
+                if (scoringPopoverTab == ScoringPopoverTab.Custom && scoringPopoverCustomQuery.Length > 0)
+                {
+                    scoringPopoverCustomQuery = "";
+                    RefreshSongSelectRulesetSnapshot();
+                    return true;
+                }
+                CloseSongSelectRulesetMenu();
+                return true;
+            }
+            if (scoringPopoverTab == ScoringPopoverTab.Custom)
+            {
+                if (key == Key.BackSpace && scoringPopoverCustomQuery.Length > 0)
+                {
+                    scoringPopoverCustomQuery = scoringPopoverCustomQuery[..^1];
+                    RefreshSongSelectRulesetSnapshot();
+                    return true;
+                }
+                if (TryMapPopoverSearchKey(key, out char ch) && scoringPopoverCustomQuery.Length < 40)
+                {
+                    scoringPopoverCustomQuery += ch;
+                    RefreshSongSelectRulesetSnapshot();
+                    return true;
+                }
+            }
+            if (key is Key.Enter or Key.KeypadEnter)
+            {
+                CloseSongSelectRulesetMenu();
+                return true;
+            }
+            return key is Key.Up or Key.Down or Key.Left or Key.Right or Key.Space;
+        }
+
+        private static bool TryMapPopoverSearchKey(Key key, out char ch)
+        {
+            if (key is >= Key.A and <= Key.Z)
+            {
+                ch = (char)('a' + (key - Key.A));
+                return true;
+            }
+            if (key is >= Key.Number0 and <= Key.Number9)
+            {
+                ch = (char)('0' + (key - Key.Number0));
+                return true;
+            }
+            if (key == Key.Space) { ch = ' '; return true; }
+            if (key == Key.Minus) { ch = '-'; return true; }
+            ch = '\0';
+            return false;
+        }
+
+        private void SelectScoringPopoverTab(ScoringPopoverTab tab)
+        {
+            GameMode mode = ActiveSettingsMode();
+            bool isRt = mode == GameMode.Typing;
+            scoringPopoverTab = ScoringPopoverView.SanitizeTab(tab, isRt);
+            if (scoringPopoverTab == ScoringPopoverTab.Etterna && mode == GameMode.Vsrg)
+            {
+                string currentId = ActiveRulesetIdFor(mode, ActiveSettingsKeymode());
+                if (!currentId.StartsWith("builtin:vsrg-continuous-j", StringComparison.OrdinalIgnoreCase))
+                    ApplySelectedRulesetId(mode, RulesetLibrary.IdVsrgContinuousJ4);
+            }
+            else if (scoringPopoverTab == ScoringPopoverTab.Etterna && mode == GameMode.Typing)
+            {
+                string currentId = ActiveRulesetIdFor(mode, ActiveSettingsKeymode());
+                if (!IsBuiltInRulesetId(currentId))
+                    ApplySelectedRulesetId(mode, RulesetLibrary.IdTypingStandardJ4);
+            }
+            else if (scoringPopoverTab == ScoringPopoverTab.OsuMania && mode == GameMode.Vsrg)
+            {
+                string currentId = ActiveRulesetIdFor(mode, ActiveSettingsKeymode());
+                if (!IsOsuManiaTimedId(currentId))
+                    ApplySelectedRulesetId(mode, RulesetLibrary.IdVsrgTimedOd8);
+            }
+            else if (scoringPopoverTab == ScoringPopoverTab.Custom && scoringPopoverVisibleCustoms.Count > 0)
+            {
+                string currentId = ActiveRulesetIdFor(mode, ActiveSettingsKeymode());
+                if (IsBuiltInRulesetId(currentId))
+                    ApplySelectedRulesetId(mode, scoringPopoverVisibleCustoms[0].Id);
+            }
+            RefreshSongSelectRulesetSnapshot();
+        }
+
+        private void SelectScoringEtternaLevel(int levelIndex)
+        {
+            int judge = Math.Clamp(Gameplay.Scoring.JudgeLevels.Min + levelIndex, Gameplay.Scoring.JudgeLevels.Min, Gameplay.Scoring.JudgeLevels.Max);
+            GameMode mode = ActiveSettingsMode();
+            if (mode == GameMode.Typing)
+            {
+                skinManager.JudgeLevel.Value = judge;
+                ApplySelectedRulesetId(mode, RulesetLibrary.IdTypingStandardJ4);
+                return;
+            }
+            string id = judge switch
+            {
+                5 => RulesetLibrary.IdVsrgContinuousJ5,
+                6 => RulesetLibrary.IdVsrgContinuousJ6,
+                7 => RulesetLibrary.IdVsrgContinuousJ7,
+                8 => RulesetLibrary.IdVsrgContinuousJ8,
+                9 => RulesetLibrary.IdVsrgContinuousJ9,
+                _ => RulesetLibrary.IdVsrgContinuousJ4
+            };
+            ApplySelectedRulesetId(mode, id);
+        }
+
+        private void SelectScoringOsuAutoOd()
+        {
+            if (ActiveSettingsMode() == GameMode.Typing) return;
+            scoringPopoverUseChartOd = true;
+            scoringPopoverOverrideOd = null;
+            double chartOd = highlighted?.Difficulty.OverallDifficulty ?? currentDifficulty?.OverallDifficulty ?? 8.0;
+            ApplySelectedRulesetId(GameMode.Vsrg, ResolveBuiltInOsuOdId(chartOd));
+        }
+
+        private void SelectScoringOsuOd(int od)
+        {
+            if (ActiveSettingsMode() == GameMode.Typing) return;
+            int clamped = Math.Clamp(od, 0, 10);
+            scoringPopoverUseChartOd = false;
+            scoringPopoverOverrideOd = clamped;
+            ApplySelectedRulesetId(GameMode.Vsrg, ResolveBuiltInOsuOdId(clamped));
+        }
+
+        private void SelectScoringCustomRow(int rowIndex)
+        {
+            if (rowIndex < 0 || rowIndex >= scoringPopoverVisibleCustoms.Count) return;
+            ApplySelectedRulesetId(ActiveSettingsMode(), scoringPopoverVisibleCustoms[rowIndex].Id);
+        }
+
+        private void ToggleScoringCustomPin(int rowIndex)
+        {
+            if (rulesetLibrary == null || rowIndex < 0 || rowIndex >= scoringPopoverVisibleCustoms.Count) return;
+            string id = scoringPopoverVisibleCustoms[rowIndex].Id;
+            rulesetLibrary.TogglePinned(id);
+            RefreshSongSelectRulesetSnapshot();
+        }
+
+        private void SelectScoringCustomLevel(int levelIndex)
+        {
+            if (rulesetLibrary == null || levelIndex < 0) return;
+            GameMode mode = ActiveSettingsMode();
+            string activeId = ActiveRulesetIdFor(mode, ActiveSettingsKeymode());
+            if (!rulesetLibrary.TryGetById(activeId, out var activeEntry) || activeEntry.IsBuiltIn) return;
+            var levels = activeEntry.Definition.Levels;
+            if (levels == null || levelIndex >= levels.Count) return;
+
+            activeCustomRulesetLevels[activeEntry.Id] = levels[levelIndex].Label;
+            RefreshSongSelectRulesetSnapshot();
+        }
+
+        private string? ResolveActiveCustomLevel(RulesetEntry? entry)
+        {
+            if (entry == null || entry.IsBuiltIn || entry.Definition.Levels is not { Count: > 0 } levels)
+                return null;
+            if (activeCustomRulesetLevels.TryGetValue(entry.Id, out string? selected)
+                && !string.IsNullOrWhiteSpace(selected))
+            {
+                for (int i = 0; i < levels.Count; i++)
+                {
+                    if (string.Equals(levels[i].Label, selected, StringComparison.OrdinalIgnoreCase))
+                        return levels[i].Label;
+                }
+            }
+            return levels[0].Label;
+        }
+
+        private IReadOnlyList<RulesetEntry> ResolveRulesetsWithActiveLevels(IReadOnlyList<RulesetEntry> entries)
+        {
+            if (entries.Count == 0) return entries;
+            var resolved = new RulesetEntry[entries.Count];
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var entry = entries[i];
+                string? level = ResolveActiveCustomLevel(entry);
+                if (string.IsNullOrWhiteSpace(level))
+                {
+                    resolved[i] = entry;
+                    continue;
+                }
+                var leveled = entry.Definition.ApplyLevel(level);
+                leveled.Name = ScoringPopoverView.FormatResultsRescoreLabel(entry.Definition, level);
+                resolved[i] = entry with { Definition = leveled };
+            }
+            return resolved;
+        }
+
+        private CustomRulesetDefinition? ResolveLiveUrBarRuleset(
+            GameMode mode, KeymodeKey keymode, double chartOd, double? odOverride, int judgeLevel, bool officialMode, out bool builtIn)
+        {
+            double safeChartOd = double.IsFinite(chartOd) ? chartOd : 8.0;
+            string activeId = ActiveRulesetIdFor(mode, keymode);
+            builtIn = true;
+            if (rulesetLibrary != null && rulesetLibrary.TryGetById(activeId, out var entry) && !entry.IsBuiltIn)
+            {
+                builtIn = false;
+                string? level = ResolveActiveCustomLevel(entry);
+                return string.IsNullOrWhiteSpace(level) ? entry.Definition.Clone() : entry.Definition.ApplyLevel(level);
+            }
+
+            if (mode == GameMode.Typing)
+                return officialMode ? null : CustomRulesetPresets.TypingStandard(judgeLevel);
+
+            if (IsOsuManiaTimedId(activeId) || officialMode)
+            {
+                double effOd = odOverride ?? ScoringPopoverView.EffectiveOd(
+                    scoringPopoverUseChartOd, safeChartOd, scoringPopoverOverrideOd ?? ResolveOdFromBuiltInId(activeId));
+                return CustomRulesetPresets.VsrgTimedOd(effOd);
+            }
+
+            int etternaJudge = activeId switch
+            {
+                RulesetLibrary.IdVsrgContinuousJ5 => 5,
+                RulesetLibrary.IdVsrgContinuousJ6 => 6,
+                RulesetLibrary.IdVsrgContinuousJ7 => 7,
+                RulesetLibrary.IdVsrgContinuousJ8 => 8,
+                RulesetLibrary.IdVsrgContinuousJ9 => 9,
+                _ => JudgeLevels.Standard
+            };
+            return CustomRulesetPresets.VsrgContinuous(etternaJudge);
+        }
+
+        private static CustomRulesetDefinition? ResolveReplayUrBarRuleset(
+            GameMode mode, ulong replayRulesetId, int? judgeLevel, double effectiveOd)
+        {
+            if (mode == GameMode.Vsrg)
+            {
+                return replayRulesetId == OrtrReplay.RulesetVsrgTimedOd
+                    ? CustomRulesetPresets.VsrgTimedOd(double.IsFinite(effectiveOd) ? effectiveOd : 8.0)
+                    : CustomRulesetPresets.VsrgContinuous(judgeLevel ?? JudgeLevels.Standard);
+            }
+            return judgeLevel.HasValue ? CustomRulesetPresets.TypingStandard(judgeLevel.Value) : null;
+        }
+
+        private void SyncActiveUrBarRulesets()
+        {
+            double chartOd = highlighted?.Difficulty.OverallDifficulty ?? currentDifficulty?.OverallDifficulty ?? 8.0;
+            bool official = skinManager?.ShowOfficialRatings.Value ?? false;
+            int judge = skinManager?.JudgeLevel.Value ?? JudgeLevels.Standard;
+            double? odOverride = official ? modManager?.OdOverride : null;
+
+            if (vsrgGameMode != null)
+            {
+                KeymodeKey vsrgKeymode = ActiveSettingsKeymode();
+                if (vsrgKeymode.Mode != GameMode.Vsrg || !vsrgKeymode.IsValid) vsrgKeymode = KeymodeKey.Vsrg(4);
+                vsrgGameMode.VsrgPlayfield.URBar.SetActiveRuleset(
+                    ResolveLiveUrBarRuleset(GameMode.Vsrg, vsrgKeymode, chartOd, odOverride, judge, official, out bool builtInRuleset),
+                    builtInRuleset);
+            }
+            if (playfield != null)
+            {
+                playfield.URBar.SetActiveRuleset(
+                    ResolveLiveUrBarRuleset(GameMode.Typing, KeymodeKey.Typing, chartOd, odOverride, judge, official, out bool builtInTyping),
+                    builtInTyping);
+            }
+        }
+
+        private string ResolveEtternaLevelLabel(GameMode mode, string activeId)
+        {
+            if (mode == GameMode.Typing)
+                return $"J{Math.Clamp(skinManager.JudgeLevel.Value, Gameplay.Scoring.JudgeLevels.Min, Gameplay.Scoring.JudgeLevels.Max)}";
+            return activeId switch
+            {
+                RulesetLibrary.IdVsrgContinuousJ5 => "J5",
+                RulesetLibrary.IdVsrgContinuousJ6 => "J6",
+                RulesetLibrary.IdVsrgContinuousJ7 => "J7",
+                RulesetLibrary.IdVsrgContinuousJ8 => "J8",
+                RulesetLibrary.IdVsrgContinuousJ9 => "J9",
+                _ => "J4"
+            };
+        }
+
+        private static bool IsBuiltInRulesetId(string id) =>
+            !string.IsNullOrWhiteSpace(id) && id.StartsWith(RulesetLibrary.BuiltInIdPrefix, StringComparison.OrdinalIgnoreCase);
+
+        private static bool IsOsuManiaTimedId(string id) =>
+            string.Equals(id, RulesetLibrary.IdVsrgTimedOd8, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(id, RulesetLibrary.IdVsrgTimedOd9, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(id, RulesetLibrary.IdVsrgTimedOd10, StringComparison.OrdinalIgnoreCase);
+
+        private static int ResolveOdFromBuiltInId(string id) =>
+            string.Equals(id, RulesetLibrary.IdVsrgTimedOd10, StringComparison.OrdinalIgnoreCase) ? 10
+            : string.Equals(id, RulesetLibrary.IdVsrgTimedOd9, StringComparison.OrdinalIgnoreCase) ? 9
+            : 8;
+
+        private static string ResolveBuiltInOsuOdId(double od) =>
+            od >= 9.5 ? RulesetLibrary.IdVsrgTimedOd10
+            : od >= 8.5 ? RulesetLibrary.IdVsrgTimedOd9
+            : RulesetLibrary.IdVsrgTimedOd8;
+
+        private static (string? Left, string? Right) BuildScoringBarCaptions(CustomRulesetDefinition? def)
+        {
+            if (def?.Judgements == null || def.Judgements.Count == 0) return (null, null);
+            CustomJudgementTier? first = null;
+            CustomJudgementTier? last = null;
+            for (int i = 0; i < def.Judgements.Count; i++)
+            {
+                if (def.Judgements[i].TimingWindow is TimingWindowBounds)
+                {
+                    first ??= def.Judgements[i];
+                    last = def.Judgements[i];
+                }
+            }
+            if (first?.TimingWindow is not TimingWindowBounds fw || last?.TimingWindow is not TimingWindowBounds lw)
+                return (null, null);
+            string left = $"{first.Name} ±{Math.Abs(fw.LateMs).ToString("0.#", CultureInfo.InvariantCulture)} ms";
+            string right = $"{last.Name} ±{Math.Abs(lw.LateMs).ToString("0.#", CultureInfo.InvariantCulture)} ms";
+            return (left, right);
+        }
+
+        private bool MoveSongSelectTopControl(int direction)
+        {
+            if (songSelectScreen.FocusedStop == SongSelectFocus.Tabs)
+                return CycleKeymodeTab(direction);
+            if (songSelectScreen.FocusedStop == SongSelectFocus.Ruleset && songSelectRulesetEntries.Count > 1)
+            {
+                string activeId = ActiveRulesetIdFor(ActiveSettingsMode(), ActiveSettingsKeymode());
+                int idx = 0;
+                for (int i = 0; i < songSelectRulesetEntries.Count; i++)
+                {
+                    if (string.Equals(songSelectRulesetEntries[i].Id, activeId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        idx = i;
+                        break;
+                    }
+                }
+                int next = (idx + (direction >= 0 ? 1 : -1) + songSelectRulesetEntries.Count) % songSelectRulesetEntries.Count;
+                ApplySelectedRuleset(songSelectRulesetEntries[next]);
+                return true;
+            }
+            return false;
+        }
+
+        private void SelectSongSelectRulesetChoice(int index)
+        {
+            var entries = songSelectRulesetEntries;
+            CloseSongSelectRulesetMenu();
+            if (index == entries.Count)
+            {
+                if (OpenRulesetsHandler != null) OpenRulesetsHandler();
+                else OpenSettingsSidebar();
+                return;
+            }
+            if (index >= 0 && index < entries.Count)
+                ApplySelectedRuleset(entries[index]);
+        }
+
+        private void ApplySelectedRuleset(RulesetEntry entry) => ApplySelectedRulesetId(ActiveSettingsMode(), entry.Id);
+
+        private void ApplySelectedRulesetId(GameMode mode, string rulesetId)
+        {
+            KeymodeKey keymode = ActiveSettingsKeymode();
+            if (mode == GameMode.Vsrg)
+            {
+                if (keymode.Mode == GameMode.Vsrg && keymode.IsValid
+                    && !string.IsNullOrWhiteSpace(vsrgSettings.GetProfile(keymode)?.ActiveRulesetId))
+                {
+                    vsrgSettings.SetProfileActiveRulesetId(keymode, rulesetId);
+                }
+                else
+                {
+                    vsrgSettings.ActiveRulesetId.Value = rulesetId;
+                }
+            }
+            else
+            {
+                vsrgSettings.TypingActiveRulesetId.Value = rulesetId;
+            }
+            RefreshSongSelectRulesetSnapshot();
+        }
+
+        /// <summary>Opens <paramref name="folder"/> in the system's file manager, creating it first.</summary>
+        private static void OpenFolder(string folder)
+        {
+            try
+            {
+                Directory.CreateDirectory(folder);
+                using var fileManager = Process.Start(new ProcessStartInfo { FileName = folder, UseShellExecute = true });
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                Console.WriteLine($"[WARN] ERR_OPEN_FOLDER_FAILED: {folder}: {ex.Message}");
+            }
+        }
+
+        private void OpenSelectedScoreCard(int index)
+        {
+            var cached = cachedSongSelectScores;
+            var shown = highlighted;
+            var set = shown?.Set ?? currentBeatmapSet;
+            var diff = shown?.Difficulty ?? currentDifficulty;
+            if (cached == null || set == null || diff == null || index < 0 || index >= cached.Records.Count)
+                return;
+            if (string.IsNullOrEmpty(diff.ChartHash) || !string.Equals(cached.ChartHash, diff.ChartHash, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            if (!PlaysSong(set) && previewWanted != null)
+            {
+                SwitchBeatmap(set, diff, startImmediately: false);
+            }
+            else
+            {
+                currentBeatmapSet = set;
+                currentDifficulty = diff;
+                wallpaperPath = diff.BackgroundFilePath ?? set.BackgroundFilePath;
+            }
+
+            var record = cached.Records[index];
+            bool hasPath = !string.IsNullOrWhiteSpace(record.ReplayPath);
+            int gen = Interlocked.Increment(ref resultsGeneration);
+            resultsRescoreSession.Clear();
+            playResult = BuildPastPlayResult(record, isJ4Scores, hasPath, DateTimeOffset.UtcNow, skinManager.PlayerName.Value, avatarStore, skinManager.PlayerAvatar.Value);
+            resultsChart = null;
+            resultsButtons = null;
+            // Skip the gameplay-playfield fade-out phase when entering Results directly from Song Select.
+            Volatile.Write(ref resultsShownMs, NowMs() - ResultsFadeOutMs);
+            resultsControls.Reset();
+            DisposeActiveStoryboard();
+            currentScreen = ScreenState.Results;
+
+            if (hasPath)
+                Task.Run(() => HydratePastPlayTiming(gen, record, set, diff));
+        }
+
+        private void HydratePastPlayTiming(int generation, PlayRecord record, BeatmapSet set, BeatmapDifficulty diff)
+        {
+            if (Volatile.Read(ref resultsGeneration) != generation) return;
+            try
+            {
+                string replaysRoot = Path.GetFullPath(ChartLibrary.ReplaysDirectory(dataRoot));
+                string replaysPrefix = Path.EndsInDirectorySeparator(replaysRoot)
+                    ? replaysRoot
+                    : replaysRoot + Path.DirectorySeparatorChar;
+                var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                string fullPath = ReplayPath.ResolveFullPath(dataRoot, record.ReplayPath);
+                if (!fullPath.StartsWith(replaysPrefix, comparison)
+                    || !fullPath.EndsWith(OrtrPackage.Extension, StringComparison.OrdinalIgnoreCase)
+                    || !File.Exists(fullPath))
+                {
+                    TryUpdatePlayResult(generation, cur => cur with
+                    {
+                        TimingStatusText = "Timing data unavailable",
+                        CanExport = false,
+                        CanWatchReplay = false
+                    });
+                    return;
+                }
+                string realReplaysRoot = ResolveReplayRealPath(replaysRoot);
+                string realReplaysPrefix = Path.EndsInDirectorySeparator(realReplaysRoot)
+                    ? realReplaysRoot
+                    : realReplaysRoot + Path.DirectorySeparatorChar;
+                string realFullPath = ResolveReplayRealPath(fullPath);
+                if (!realFullPath.StartsWith(realReplaysPrefix, comparison)
+                    || !realFullPath.EndsWith(OrtrPackage.Extension, StringComparison.OrdinalIgnoreCase))
+                {
+                    TryUpdatePlayResult(generation, cur => cur with
+                    {
+                        TimingStatusText = "Timing data unavailable",
+                        CanExport = false,
+                        CanWatchReplay = false
+                    });
+                    return;
+                }
+
+                var readResult = OrtrPackage.Read(fullPath);
+                if (Volatile.Read(ref resultsGeneration) != generation) return;
+                BeatmapDifficulty? evalDiff = diff.IsLoaded ? diff : RtmParser.ReadDetached(diff);
+                var info = new FileInfo(fullPath);
+                var eval = PlayEvaluator.EvaluateDetailed(
+                    readResult.Replay,
+                    record.ReplayPath,
+                    readResult.ReplaySha256,
+                    info.Length,
+                    info.LastWriteTimeUtc.Ticks,
+                    set,
+                    evalDiff,
+                    odOverride: record.OdOverride);
+
+                double rate = eval.Record.PlaybackRate > 0 ? eval.Record.PlaybackRate : 1.0;
+                long[]? wt = readResult.Replay.WindowsTicks;
+                var (hydratedActiveRuleset, hydratedAvailableRulesets) = evalDiff != null
+                    ? ConfigureResultsRescore(
+                        generation,
+                        readResult.Replay,
+                        evalDiff,
+                        ResolvePlayedRulesetId(readResult.Replay, evalDiff, eval.Record.JudgeLevel),
+                        eval.Record.JudgeLevel is int hjl ? JudgeLevels.LabelOf(hjl) : null)
+                    : (null, null);
+                TryUpdatePlayResult(generation, cur => cur with
+                {
+                    HitErrors = eval.HitErrorsMs,
+                    TimingRangeMs = wt is { Length: 6 } ? Math.Round(InputTiming.TicksToMilliseconds(wt[4]) / rate) : cur.TimingRangeMs,
+                    PerfectWindowMs = wt is { Length: 6 } ? InputTiming.TicksToMilliseconds(wt[1]) / rate : cur.PerfectWindowMs,
+                    GreatWindowMs = wt is { Length: 6 } ? InputTiming.TicksToMilliseconds(wt[2]) / rate : cur.GreatWindowMs,
+                    GoodWindowMs = wt is { Length: 6 } ? InputTiming.TicksToMilliseconds(wt[3]) / rate : cur.GoodWindowMs,
+                    AlternateJ4 = BuildAlternateJ4(eval.Record) ?? cur.AlternateJ4,
+                    CanExport = true,
+                    CanWatchReplay = readResult.Replay.Ruleset == OrtrReplay.RulesetOpenRt
+                        && readResult.Replay.RulesVersion == OrtrPackage.SupportedOpenRtRulesVersion,
+                    TimingStatusText = eval.Rejudged ? null : "Timing data unavailable",
+                    ActiveRulesetName = hydratedActiveRuleset ?? cur.ActiveRulesetName,
+                    AvailableRulesetNames = hydratedAvailableRulesets ?? cur.AvailableRulesetNames
+                });
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+            {
+                Console.WriteLine($"[WARN] ERR_REPLAY_TIMING_UNAVAILABLE: {record.ReplayPath}: {ex.Message}");
+                TryUpdatePlayResult(generation, cur => cur with
+                {
+                    TimingStatusText = "Timing data unavailable",
+                    CanExport = false,
+                    CanWatchReplay = false
+                });
+            }
+        }
+
+        /// <summary>What song select shows this frame (draw thread; reads values the update thread replaces whole).</summary>
+        private SongSelectInput SongSelectInputNow()
+        {
+            var items = chartList.Items;
+            int selected = chartList.SelectedIndex;
+            var shown = highlighted;
+            // The details follow the highlighted row at once; the current chart (music, notes) catches up after the selection
+            // delay, so it is only the fallback before anything has been selected.
+            BeatmapSet? set = shown?.Set ?? currentBeatmapSet;
+            BeatmapDifficulty? diff = shown?.Difficulty ?? currentDifficulty;
+            // The chart list's items and index are read one after the other; a list swapped in between must not mark the wrong row.
+            if (selected < 0 || selected >= items.Count || !ReferenceEquals(items[selected].Difficulty, diff))
+                selected = diff == null ? -1 : FindIndex(items, diff);
+
+            var library = loadedBeatmaps;
+            bool loading = libraryLoading || !libraryApplied;
+            var state = library.Count == 0 ? (loading ? LibraryState.Loading : LibraryState.Empty) : LibraryState.Loaded;
+            int done = Volatile.Read(ref libraryDone), total = Volatile.Read(ref libraryTotal);
+            (string, string, float)? status = state == LibraryState.Loading
+                ? ("Reading charts", total > 0 ? $"{done:N0} of {total:N0}" : "", total > 0 ? (float)done / total : 0f)
+                : null;
+
+            var mods = modLabels;
+
+            var tabSnap = keymodeTabSnapshot;
+            var rulesetSnap = songSelectRulesetSnapshot;
+            KeymodeKey? activeKm = tabSnap.ActiveKeymode;
+            if (activeKm is KeymodeKey requiredKm && diff != null && diff.Keymode != requiredKm)
+            {
+                set = null;
+                diff = null;
+                selected = -1;
+            }
+            int difficulties = activeKm is KeymodeKey kmCount
+                ? library.Sum(s => s.Difficulties.Count(d => d.Keymode == kmCount))
+                : library.Sum(s => s.Difficulties.Count);
+            if (!loading && difficulties == 0)
+                state = LibraryState.Empty;
+            string query = searchQuery;
+            var hints = new List<(string, string)> { ("Enter", "Play"), ("F1", "Mods"), ("F3", "Sort"), ("F5", "Refresh"), ("Ctrl+O", "Settings") };
+            if (tabSnap.VisibleTabs.Count > 1) hints.Add(("Ctrl+Tab", "Mode"));
+            if (query.Length > 0) hints.Add(("Esc", "Clear search"));
+            string count = query.Length > 0 ? $"{Math.Max(0, searchMatches):N0} of {difficulties:N0}" : $"{difficulties:N0} difficulties";
+
+            var (scores, scoreState, scoreStatusText, j4Scores, scoreChartKey) = ResolveSongSelectScores(state, diff);
+            string? listMessage = query.Length > 0
+                ? "No matches. Esc clears the search."
+                : (items.Count == 0 && state == LibraryState.Loaded ? SongSelectKeymodeTabs.EmptyLibraryMessage(activeKm) : null);
+            int curAvatarGen = Volatile.Read(ref avatarGeneration);
+            if (Volatile.Read(ref cachedHeaderAvatarGen) != curAvatarGen)
+            {
+                string selectedAvatar = skinManager.PlayerAvatar.Value;
+                cachedHeaderAvatar = !string.IsNullOrWhiteSpace(selectedAvatar) ? avatarStore?.ResolveAvatar(selectedAvatar) : null;
+                Volatile.Write(ref cachedHeaderAvatarGen, curAvatarGen);
+            }
+            var headerAvatar = cachedHeaderAvatar;
+            var ratingCacheNow = cachedModeRating;
+            KeymodeKey pillKm = activeKm ?? KeymodeKey.Typing;
+            double? pillRating = ratingCacheNow != null && ratingCacheNow.Keymode == pillKm ? ratingCacheNow.Rating : null;
+            var userPill = SongSelectUserPill.Build(skinManager.PlayerName.Value, pillKm, pillRating, headerAvatar?.FullPath, headerAvatar?.WriteTicks ?? 0);
+            return new SongSelectInput(
+                items, selected, set != null && diff != null ? (set, diff) : null, state, status, mods,
+                query, $"Search {difficulties:N0} charts, artists and mappers", searchSort.ToString(),
+                SongSelectKeymodeTabs.EmptyLibraryMessage(activeKm),
+                SongSelectKeymodeTabs.EmptyLibraryActions(activeKm),
+                listMessage, hints, count, chartList.KeptView,
+                PlayerNow(items, set),
+                Scores: scores, ScoreState: scoreState, ScoreStatusText: scoreStatusText, IsJ4Scores: j4Scores, ScoreChartKey: scoreChartKey,
+                Tabs: tabSnap.VisibleTabs, ActiveTabIndex: tabSnap.ActiveIndex,
+                ActiveRulesetLabel: rulesetSnap.ActiveLabel, RulesetChoices: rulesetSnap.Choices,
+                RulesetMenuOpen: rulesetSnap.MenuOpen, RulesetMenuHighlight: rulesetSnap.Highlight,
+                ActiveKeymode: activeKm, ShowPersistentHeader: true, UserPill: userPill,
+                ScoringPopover: rulesetSnap.Popover, EmptyHeading: SongSelectKeymodeTabs.EmptyLibraryHeading(activeKm),
+                ModeTabs: tabSnap.ModeTabs, RailStyle: skinManager.MenuRail.Value, RailActive: ActiveRailEntry());
+        }
+
+        private (IReadOnlyList<ScoreRow> Scores, ScoreListState State, string? StatusText, bool IsJ4, string? ChartKey) ResolveSongSelectScores(
+            LibraryState state, BeatmapDifficulty? diff)
+        {
+            bool j4 = isJ4Scores;
+            string? chartKey = diff == null
+                ? null
+                : (!string.IsNullOrEmpty(diff.ChartHash) ? $"{RuntimeHelpers.GetHashCode(diff):X8}:{diff.ChartHash}" : $"{RuntimeHelpers.GetHashCode(diff):X8}");
+            if (state == LibraryState.Loading)
+                return (Array.Empty<ScoreRow>(), ScoreListState.Loading, null, j4, chartKey);
+            if (state == LibraryState.Empty || diff == null)
+                return (Array.Empty<ScoreRow>(), ScoreListState.Empty, null, j4, chartKey);
+
+            string chartHash = diff.ChartHash ?? "";
+            if (string.IsNullOrEmpty(chartHash))
+            {
+                // Keep ScoreStatusText null in snapshot mode so empty-DB visual snapshots render "No plays yet".
+                string? statusText = !diff.IsLoaded && ortmConversionWorker != null && snapshotDirectory == null ? "Indexing chart…" : null;
+                return (Array.Empty<ScoreRow>(), ScoreListState.Empty, statusText, j4, chartKey);
+            }
+
+            int saveGen = Volatile.Read(ref playSaveGeneration);
+            int convGen = ortmConversionWorker?.Converted ?? 0;
+            int avatarGen = Volatile.Read(ref avatarGeneration);
+            var repairRep = replayRepairScanner?.LastReport;
+            var cached = cachedSongSelectScores;
+            if (cached != null
+                && string.Equals(cached.ChartHash, chartHash, StringComparison.Ordinal)
+                && string.Equals(cached.EarlierChartHash, diff.EarlierChartHash, StringComparison.Ordinal)
+                && cached.IsJ4 == j4
+                && cached.SaveGeneration == saveGen
+                && cached.ConversionGeneration == convGen
+                && cached.AvatarGeneration == avatarGen
+                && ReferenceEquals(cached.RepairReport, repairRep))
+            {
+                return (cached.Rows, cached.State, cached.StatusText, j4, chartKey);
+            }
+
+            try
+            {
+                var records = playStore.GetTopPlaysForChart(chartHash, limit: 50, orderByJ4: j4, earlierChartHash: diff.EarlierChartHash);
+                var nowUtc = DateTimeOffset.UtcNow;
+                string currentPlayer = skinManager.PlayerName.Value;
+                string selectedAvatar = skinManager.PlayerAvatar.Value;
+                AvatarEntry? activeAvatar = !string.IsNullOrWhiteSpace(selectedAvatar) ? avatarStore.ResolveAvatar(selectedAvatar) : null;
+                var rows = new ScoreRow[records.Count];
+                for (int i = 0; i < records.Count; i++)
+                    rows[i] = ProjectScoreRow(records[i], j4, nowUtc, currentPlayer, activeAvatar);
+                var listState = rows.Length > 0 ? ScoreListState.Ready : ScoreListState.Empty;
+                cachedSongSelectScores = new CachedChartScores(chartHash, diff.EarlierChartHash, j4, saveGen, convGen, avatarGen, repairRep, listState, null, records, rows);
+                return (rows, listState, null, j4, chartKey);
+            }
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or ObjectDisposedException or InvalidOperationException)
+            {
+                Console.WriteLine($"[WARN] ERR_PLAY_STORE_READ_FAILED: {ex.Message}");
+                cachedSongSelectScores = new CachedChartScores(chartHash, diff.EarlierChartHash, j4, saveGen, convGen, avatarGen, repairRep, ScoreListState.Error, "Scores unavailable", Array.Empty<PlayRecord>(), Array.Empty<ScoreRow>());
+                return (Array.Empty<ScoreRow>(), ScoreListState.Error, "Scores unavailable", j4, chartKey);
+            }
+        }
+
+        private static double SanitizeAccuracy(double accuracy) =>
+            double.IsFinite(accuracy) ? Math.Clamp(accuracy, 0.0, 100.0) : 0.0;
+
+        private static double SanitizeRate(double rate) =>
+            double.IsFinite(rate) && rate > 0.0 && rate <= 100.0 ? rate : 1.0;
+
+        /// <summary>Resolved display name, ownership, and stamped profile picture for a play.</summary>
+        public readonly record struct PlayIdentity(string PlayerName, bool IsOwnPlay, string? AvatarPath, long AvatarWriteTicks);
+
+        /// <summary>
+        /// Resolves a play's identity against the active local profile: plays with a blank stored player or a case-insensitive match
+        /// to <paramref name="currentPlayerName"/> belong to the local player (<c>IsOwnPlay = true</c>) and use the active profile picture;
+        /// plays with any distinct non-empty stored player keep their recorded name with no local avatar (<c>IsOwnPlay = false</c>).
+        /// </summary>
+        public static PlayIdentity ResolvePlayIdentity(
+            string? storedPlayer,
+            string? currentPlayerName,
+            AvatarStore? avatarStore = null,
+            string? selectedAvatarFile = null)
+        {
+            AvatarEntry? active = avatarStore != null && !string.IsNullOrWhiteSpace(selectedAvatarFile)
+                ? avatarStore.ResolveAvatar(selectedAvatarFile)
+                : null;
+            return ResolvePlayIdentity(storedPlayer, currentPlayerName, active);
+        }
+
+        private static PlayIdentity ResolvePlayIdentity(string? storedPlayer, string? currentPlayerName, AvatarEntry? activeAvatar)
+        {
+            string fullStored = SkinManager.NormalizePlayerName(storedPlayer, maxLength: 256);
+            string fullCurrent = SkinManager.NormalizePlayerName(currentPlayerName, maxLength: 256);
+            string clampedCurrent = SkinManager.NormalizePlayerName(fullCurrent);
+            if (fullStored.Length == 0 || string.Equals(fullStored, fullCurrent, StringComparison.OrdinalIgnoreCase))
+            {
+                string displayName = clampedCurrent.Length > 0 ? clampedCurrent : "Player";
+                return new PlayIdentity(displayName, IsOwnPlay: true, activeAvatar?.FullPath, activeAvatar?.WriteTicks ?? 0L);
+            }
+
+            string foreignDisplay = SkinManager.NormalizePlayerName(fullStored);
+            return new PlayIdentity(foreignDisplay.Length > 0 ? foreignDisplay : "Player", IsOwnPlay: false, AvatarPath: null, AvatarWriteTicks: 0L);
+        }
+
+        /// <summary>Projects a stored <see cref="PlayRecord"/> into a Song Select <see cref="ScoreRow"/> in Played or J4 mode.</summary>
+        public static ScoreRow ProjectScoreRow(
+            PlayRecord record,
+            bool isJ4,
+            DateTimeOffset nowUtc,
+            string? currentPlayerName = null,
+            AvatarStore? avatarStore = null,
+            string? selectedAvatarFile = null)
+        {
+            AvatarEntry? active = avatarStore != null && !string.IsNullOrWhiteSpace(selectedAvatarFile)
+                ? avatarStore.ResolveAvatar(selectedAvatarFile)
+                : null;
+            return ProjectScoreRow(record, isJ4, nowUtc, currentPlayerName, active);
+        }
+
+        private static ScoreRow ProjectScoreRow(PlayRecord record, bool isJ4, DateTimeOffset nowUtc, string? currentPlayerName, AvatarEntry? activeAvatar)
+        {
+            ArgumentNullException.ThrowIfNull(record);
+            bool useJ4 = isJ4 && !string.IsNullOrEmpty(record.J4Grade);
+            double playedAcc = SanitizeAccuracy(record.Accuracy);
+            string grade = useJ4 ? record.J4Grade : (string.IsNullOrEmpty(record.Grade) ? PlayResult.GradeOf(playedAcc, record.Miss) : record.Grade);
+            long score = useJ4 ? record.J4Score : record.Score;
+            double accuracy = useJ4 ? SanitizeAccuracy(record.J4Accuracy) : playedAcc;
+            string mods = FormatStoredMods(record, includeRateSuffix: false) ?? "";
+            string? judgeLabel = record.JudgeLevel is int level
+                ? JudgeLevels.LabelOf(level)
+                : (record.OdOverride is double od && double.IsFinite(od) ? null : "Official");
+            var identity = ResolvePlayIdentity(record.Player, currentPlayerName, activeAvatar);
+            return new ScoreRow(
+                grade, score, accuracy, record.MaxCombo, mods,
+                RelativeTime.Format(record.PlayedAtUtc, nowUtc),
+                record.ReplayPath, judgeLabel,
+                identity.PlayerName, identity.IsOwnPlay, identity.AvatarPath, identity.AvatarWriteTicks);
+        }
+
+        /// <summary>Returns the J4 summary view for <paramref name="record"/> when played windows differ from J4, or null otherwise.</summary>
+        public static PlayResultJ4View? BuildAlternateJ4(PlayRecord record)
+        {
+            ArgumentNullException.ThrowIfNull(record);
+            if (record.JudgeLevel == JudgeLevels.Standard || string.IsNullOrEmpty(record.J4Grade))
+                return null;
+            return new PlayResultJ4View(
+                record.J4Grade,
+                record.J4Score,
+                SanitizeAccuracy(record.J4Accuracy),
+                record.J4Marvelous,
+                record.J4Perfect,
+                record.J4Great,
+                record.J4Good,
+                record.J4Bad,
+                record.J4Miss);
+        }
+
+        private static string? FormatStoredMods(PlayRecord record, bool includeRateSuffix) =>
+            FormatModsSummary(record.Mods, record.JudgeLevel, record.OdOverride, record.PlaybackRate, includeRateSuffix);
+
+        private static string? FormatModsSummary(
+            string? modsText,
+            int? judgeLevel,
+            double? odOverride,
+            double playbackRate,
+            bool includeRateSuffix)
+        {
+            var chips = new List<string>();
+            bool hasOdChip = false;
+            if (!string.IsNullOrWhiteSpace(modsText))
+            {
+                foreach (string raw in modsText.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    if (ReplayRecorder.TryParseOdOverrideMod(raw, out double parsedOd))
+                    {
+                        chips.Add(OdOverrideMod.ChipText(parsedOd));
+                        hasOdChip = true;
+                        continue;
+                    }
+                    chips.Add(raw.ToLowerInvariant() switch
+                    {
+                        "double-time" or "dt" => "DT",
+                        "nightcore" or "nc" => "NC",
+                        "half-time" or "ht" => "HT",
+                        "daycore" or "dc" => "DC",
+                        "autoplay" or "at" => "AT",
+                        "hidden" or "hd" => "HD",
+                        "hard-rock" or "hr" => "HR",
+                        "no-fail" or "nf" => "NF",
+                        "sudden-death" or "sd" => "SD",
+                        _ => raw.ToUpperInvariant()
+                    });
+                }
+            }
+            if (!hasOdChip && judgeLevel == null && odOverride is double recOd && double.IsFinite(recOd))
+                chips.Add(OdOverrideMod.ChipText(Math.Clamp(recOd, OdOverrideMod.Min, OdOverrideMod.Max)));
+
+            double rate = SanitizeRate(playbackRate);
+            bool nonUnitRate = Math.Abs(rate - 1.0) > 0.001;
+            if (nonUnitRate && (includeRateSuffix || chips.Count == 0))
+                chips.Add($"{rate.ToString("0.##", CultureInfo.InvariantCulture)}×");
+            return chips.Count > 0 ? string.Join(" ", chips) : null;
+        }
+
+        /// <summary>Builds the immediate past-play <see cref="PlayResult"/> from SQLite columns before background <c>.ortr</c> timing hydration.</summary>
+        public static PlayResult BuildPastPlayResult(
+            PlayRecord record,
+            bool preferJ4,
+            bool canExport,
+            DateTimeOffset nowUtc,
+            string? currentPlayerName = null,
+            AvatarStore? avatarStore = null,
+            string? selectedAvatarFile = null)
+        {
+            ArgumentNullException.ThrowIfNull(record);
+            double rate = SanitizeRate(record.PlaybackRate);
+            bool official = record.JudgeLevel is null;
+            double? ratingValue = official ? record.Pp : record.RhythmScore;
+            string ratingText = ratingValue is double rv && double.IsFinite(rv)
+                ? rv.ToString("0.00", CultureInfo.InvariantCulture)
+                : PlayRating.UnratedText;
+
+            double timingRangeMs, perfectMs, greatMs, goodMs;
+            if (record.JudgeLevel is int level)
+            {
+                var w = JudgeLevels.WindowsOf(level);
+                timingRangeMs = Math.Round(w.Bad);
+                perfectMs = w.Perfect;
+                greatMs = w.Great;
+                goodMs = w.Good;
+            }
+            else
+            {
+                double rawOd = record.OdOverride ?? record.OverallDifficulty;
+                double safeOd = double.IsFinite(rawOd) ? Math.Clamp(rawOd, 0.0, OdOverrideMod.Max) : 5.0;
+                var sp = new ScoreProcessor
+                {
+                    OverallDifficulty = safeOd,
+                    MaxOverallDifficulty = record.OdOverride != null ? OdOverrideMod.Max : ScoreProcessor.ChartMaxOverallDifficulty,
+                    JudgeLevel = null,
+                    SpeedMultiplier = rate
+                };
+                timingRangeMs = Math.Round(sp.WindowBad / rate);
+                perfectMs = sp.WindowPerfect / rate;
+                greatMs = sp.WindowGreat / rate;
+                goodMs = sp.WindowGood / rate;
+            }
+
+            double playedAcc = SanitizeAccuracy(record.Accuracy);
+            string when = RelativeTime.Format(record.PlayedAtUtc, nowUtc);
+            string playedText = when == "Unknown" ? "Played" : $"Played {(when == "Yesterday" ? "yesterday" : when)}";
+            string grade = string.IsNullOrEmpty(record.Grade) ? PlayResult.GradeOf(playedAcc, record.Miss) : record.Grade;
+            int? marvelous = record.Ruleset == (int)OrtrReplay.RulesetOpenRt ? record.Marvelous : (record.Marvelous > 0 ? record.Marvelous : null);
+            var alternateJ4 = BuildAlternateJ4(record);
+            var identity = ResolvePlayIdentity(record.Player, currentPlayerName, avatarStore, selectedAvatarFile);
+
+            return new PlayResult(
+                grade, record.Score, playedAcc, record.MaxCombo,
+                marvelous, record.Perfect, record.Great, record.Good, record.Bad, record.Miss,
+                PlayRating.LabelFor(official), ratingText,
+                Array.Empty<double>(), timingRangeMs, perfectMs, greatMs,
+                FormatStoredMods(record, includeRateSuffix: true), playedText, HasReplay: canExport,
+                JudgeLabel: record.JudgeLevel is int jl ? JudgeLevels.LabelOf(jl) : null,
+                GoodWindowMs: goodMs,
+                AlternateJ4: alternateJ4,
+                IsJ4Selected: preferJ4 && alternateJ4 != null,
+                CanExport: canExport,
+                CanWatchReplay: canExport
+                    && record.Ruleset == (int)OrtrReplay.RulesetOpenRt
+                    && record.RulesVersion == (int)OrtrPackage.SupportedOpenRtRulesVersion,
+                PrimaryActionLabel: PlayResult.PlayAction,
+                TimingStatusText: canExport ? "Loading timing…" : "Timing data unavailable",
+                ReplayPath: record.ReplayPath,
+                StoredMeanErrorMs: record.MeanErrorMs,
+                StoredUnstableRate: record.UnstableRate,
+                PlayerName: identity.PlayerName,
+                AvatarPath: identity.AvatarPath,
+                AvatarWriteTicks: identity.AvatarWriteTicks);
+        }
+
+        /// <summary>
+        /// Labels of the active mods, the speed mods with their rate ("DT 1.5×"); built on the update thread when mods
+        /// change, because the mod set is not safe to walk from the draw thread while it changes.
+        /// </summary>
+        private IReadOnlyList<string> ModLabels()
+        {
+            double rate = modManager.GetPlaybackRate();
+            string rateText = rate.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+            return modManager.GetActiveMods()
+                .Select(m => m.Id is "double-time" or "nightcore" or "half-time" or "daycore" ? $"{m.ShortName} {rateText}×" : modManager.ChipOf(m))
+                .ToList();
+        }
+
+        private static int FindIndex(IReadOnlyList<ChartListItem> items, BeatmapDifficulty difficulty)
+        {
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (ReferenceEquals(items[i].Difficulty, difficulty)) return i;
+            }
+            return -1;
+        }
+
+        /// <summary>The results screen and its fade (draw thread): darkening over the playfield, then lightening over the results.</summary>
+        private void DrawResultsTransition(SkinData skin)
+        {
+            double elapsed = NowMs() - Volatile.Read(ref resultsShownMs);
+            if (elapsed < ResultsFadeOutMs)
+            {
+                playfield.Draw(renderer);
+                DrawGameplayMarks(skin);
+                DrawDarkening((float)(elapsed / ResultsFadeOutMs));
+                return;
+            }
+
+            var result = playResult;
+            var set = currentBeatmapSet;
+            var diff = currentDifficulty;
+            if (result != null && set != null && diff != null && skinGallery != null)
+            {
+                var images = skinGallery.Images(renderer);
+                // Read once: the update thread clears the field when a play starts or ends, which may happen mid-frame.
+                var chart = resultsChart ??= PreviewData.FromSets(new[] { set }, images, shownRatings.Of, SkillsetsOfDifficulty).Charts.ElementAtOrDefault(Math.Max(0, set.Difficulties.IndexOf(diff)));
+                if (chart != null)
+                {
+                    renderer.SetVirtualViewport(ResultsCanvasWidth, ResultsCanvasHeight);
+                    var buttons = PreviewScreens.Results(renderer, skinGallery.Theme(), chart, result, images, ResultsCanvasWidth, ResultsCanvasHeight);
+                    resultsButtons = buttons;
+                    // Only once the fade has handed over to the results does the screen take the focus and the pointer.
+                    resultsControls.Paint(new UiPainter(renderer, skinGallery.Theme()(chart), images), buttons, result.PrimaryActionLabel);
+                    renderer.ResetViewport();
+                }
+            }
+            DrawDarkening(1f - (float)Math.Clamp((elapsed - ResultsFadeOutMs) / ResultsFadeInMs, 0.0, 1.0));
+        }
+
+        private void DrawDarkening(float alpha)
+        {
+            if (alpha <= 0f) return;
+            renderer.DrawQuad(Quad.FromRectangle(0, 0, renderer.ViewportWidth, renderer.ViewportHeight), new Colour4(0f, 0f, 0f, Math.Min(1f, alpha)));
+        }
+
+        /// <summary>Turns vsync and the draw thread's rate cap off, or back to what they were (draw thread only).</summary>
+        private void SetDrawUncapped(bool uncapped)
+        {
+            drawUncapped = uncapped;
+            if (uncapped)
+            {
+                cappedVsync = graphicsDevice.SyncToVerticalBlank;
+                cappedDrawHz = threadRunner.DrawThread.TargetHz;
+                graphicsDevice.SyncToVerticalBlank = false;
+                threadRunner.DrawThread.TargetHz = 0;
+            }
+            else
+            {
+                graphicsDevice.SyncToVerticalBlank = cappedVsync;
+                threadRunner.DrawThread.TargetHz = cappedDrawHz;
+            }
+        }
+
+        private void Draw()
+        {
+            lock (graphicsLock)
+            {
+                // One read of the flag: a second read could see it flip and uncap twice, losing the settings to restore.
+                bool uncapped = perfRunUncapped;
+                if (uncapped != drawUncapped) SetDrawUncapped(uncapped);
+
+                // Time since the previous drawn frame; the UI clock ticks with the update thread, not here.
+                long drawTicks = Stopwatch.GetTimestamp();
+                double elapsedFrameTime = lastDrawTicks == 0 ? 0.0 : (drawTicks - lastDrawTicks) * 1000.0 / Stopwatch.Frequency;
+                lastDrawTicks = drawTicks;
+                if (elapsedFrameTime > 0.0) lock (frameProbeSync) frameProbe?.Add(elapsedFrameTime);
+                smoothedFrameTime = smoothedFrameTime * 0.92 + elapsedFrameTime * 0.08;
+                if (uiClock.CurrentTime - lastFpsUpdateTime > 200.0)
+                {
+                    displayFps = smoothedFrameTime > 0.001 ? 1000.0 / smoothedFrameTime : 0.0;
+                    lastFpsUpdateTime = uiClock.CurrentTime;
+                }
+
+                // A screenshot draws the frame twice: into an offscreen copy that is saved, then to the window.
+                string? screenshotPath = Interlocked.Exchange(ref pendingScreenshot, null);
+                if (screenshotPath != null) CaptureScreenshot(screenshotPath);
+                else if (Interlocked.Exchange(ref pendingFrameCapture, 0) == 1) CaptureFramePixels();
+                DrawFrame(null);
+            }
+        }
+
+        /// <summary>
+        /// Draws one frame into <paramref name="target"/>, or to the window when null. A visual snapshot run also tells the settle rule
+        /// what was busy while the frame was drawn.
+        /// </summary>
+        private void DrawFrame(Framebuffer? target)
+        {
+            if (snapshotDirectory == null)
+            {
+                DrawFrameContent(target);
+                return;
+            }
+            settle.FrameBegan();
+            DrawFrameContent(target);
+            ReportPendingWork();
+            settle.FrameDrawn(busyTracker.TakeFrame());
+        }
+
+        /// <summary>Reports work the screens do not draw but a shot must wait for: text still being rasterised, and a search not yet applied.</summary>
+        private void ReportPendingWork()
+        {
+            if (renderer.FontAtlas.PendingRasterisations > 0) UiBusy.Report(BusySource.TextRaster);
+            if (!double.IsNaN(searchDueMs) || searchTask is { IsCompleted: false } || Volatile.Read(ref pendingSearchResult) != null)
+                UiBusy.Report(BusySource.Search);
+        }
+
+        private void DrawFrameContent(Framebuffer? target)
+        {
+            renderer.Begin(target);
+            UpdateReadout();
+
+            // Text, like art, is drawn into textures in the background while playing and inside the frame for the visual
+            // snapshots. Its uploads come first in the frame's shared budget: lines are small and the player reads them at once.
+            renderer.FontAtlas.DeferredRasterisation = !songSelectScreen.SynchronousArt;
+            // Only song select changes the budget (while its selection moves fast); every other screen draws with the default.
+            renderer.FontAtlas.SyncBudgetMs = OpenRT.Graphics.Fonts.FontAtlas.DefaultSyncBudgetMs;
+            renderer.FontAtlas.BeginFrame();
+
+            // Art is loaded in the background while playing; the visual snapshots decode it inside the frame so that
+            // each shot is complete. Uploading what the workers finished belongs to the frame's start, for every screen.
+            var art = skinGallery?.Images(renderer);
+            if (art != null)
+            {
+                art.LazyLoading = !songSelectScreen.SynchronousArt;
+                double heldSeconds = Volatile.Read(ref snapshotArtSeconds);
+                art.ClockSeconds = double.IsNaN(heldSeconds) ? uiClock.CurrentTime / 1000.0 : heldSeconds;
+                art.BeginFrame();
+            }
+
+            if (labelSheet != null)
+            {
+                labelSheet.Draw(renderer);
+                renderer.End(present: target == null);
+                return;
+            }
+
+            if (kitShapesSheet != null)
+            {
+                kitShapesSheet.Draw(renderer);
+                renderer.End(present: target == null);
+                return;
+            }
+
+            if (skinGallery?.IsOpen == true)
+            {
+                // Captures leave out the gallery's key strip, as they leave out toasts.
+                skinGallery.ShowChecks = skinManager.ShowDebugChecks.Value;
+                skinGallery.Draw(renderer, Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency, showStrip: target == null);
+                renderer.End(present: target == null);
+                return;
+            }
+
+            var skin = skinManager.CurrentSkin.Value;
+
+            StoryboardRenderer? sbRenderer = null;
+            StoryboardFrameState? sbState = null;
+            if (currentScreen == ScreenState.Gameplay && !playfield.IsClockPending && !settingsOpen && !IsRulesetOverlayOpen && !IsProfileOverlayOpen)
+            {
+                sbRenderer = Volatile.Read(ref activeStoryboard);
+                if (sbRenderer != null)
+                {
+                    playfield.EvaluateStoryboard(sbRenderer, InputTiming.MillisecondsToTicks(playfield.RenderTimeMs));
+                    sbState = sbRenderer.State;
+                }
+            }
+
+            // 1. Background Wallpaper (storyboard stage 1 when active)
+            // The player's background colour fills the area first: it is all a map without an image shows, and the image
+            // fades toward it as the dim rises.
+            var wallpaperArea = Quad.FromRectangle(0, 0, renderer.ViewportWidth, renderer.ViewportHeight);
+            renderer.DrawQuad(wallpaperArea, skinManager.BackgroundColourValue);
+            // Browsing waits for the selection to settle before loading it; a play that is starting loads at once.
+            var wallpaper = art?.Wallpaper(wallpaperPath, (int)MathF.Ceiling(renderer.ViewportWidth), (int)MathF.Ceiling(renderer.ViewportHeight), settle: currentScreen == ScreenState.SongSelect);
+            if (sbState != null)
+            {
+                DrawStoryboardBackground(wallpaper, wallpaperArea, in sbState.Background);
+            }
+            else if (wallpaper != null)
+            {
+                float alpha = BackgroundBlend.ImageAlpha(currentScreen == ScreenState.SongSelect ? skinManager.SongSelectDim.Value : skinManager.BackgroundDim.Value);
+                renderer.DrawTexturedQuad(wallpaper, wallpaperArea, Colour4.White.MultiplyAlpha(alpha));
+            }
+
+            bool rulesetOpen = IsRulesetOverlayOpen;
+            if (rulesetOpen && skinGallery != null)
+            {
+                var images = skinGallery.Images(renderer);
+                var backdrop = songSelectScreen.ThemeChart(currentBeatmapSet, currentDifficulty, images);
+                if (rulesetEditor.IsOpen) rulesetEditor.Draw(renderer, skinGallery.Theme(), images, backdrop);
+                else if (rulesetCompare.IsOpen) rulesetCompare.Draw(renderer, skinGallery.Theme(), images, backdrop);
+                else rulesetManager.Draw(renderer, skinGallery.Theme(), images, backdrop);
+                renderer.ResetViewport();
+            }
+            else if (settingsOpen && skinGallery != null)
+            {
+                var images = skinGallery.Images(renderer);
+                var backdrop = songSelectScreen.ThemeChart(currentBeatmapSet, currentDifficulty, images);
+                if (skinEditorOpen) skinEditor.Draw(renderer, skinGallery.Theme(), images, backdrop);
+                else settingsScreen.Draw(renderer, skinGallery.Theme(), images, backdrop);
+                renderer.ResetViewport();
+            }
+            else if (currentScreen == ScreenState.SongSelect && skinGallery != null)
+            {
+                songSelectScreen.UnderOverlay = modSelect.IsOpen || settingsSidebarOpen || IsProfileOverlayOpen;
+                songSelectScreen.RailBesidePanel = IsRailBesidePanel;
+                songSelectScreen.Draw(renderer, skinGallery.Theme(), skinGallery.Images(renderer), SongSelectInputNow());
+                renderer.ResetViewport();
+            }
+            else if (currentScreen == ScreenState.Gameplay)
+            {
+                if (activeGameMode is VsrgGameMode drawVsrg)
+                {
+                    drawVsrg.Draw(renderer, Volatile.Read(ref gameplayTimeMs));
+                    DrawGameplayMarks(skin);
+                    DrawPlayOverlays();
+                }
+                else if (sbRenderer != null && sbState != null)
+                {
+                    playfield.Draw(renderer, sbRenderer, sbState, _ => DrawTypingSections(sbRenderer, sbState, manageViewport: false));
+                    DrawGameplayMarks(skin);
+                    DrawPlayOverlays();
+                }
+                else
+                {
+                    playfield.Draw(renderer);
+                    DrawGameplayMarks(skin);
+                    DrawTypingSections();
+                    DrawPlayOverlays();
+                }
+            }
+            else if (currentScreen == ScreenState.Results)
+            {
+                DrawResultsTransition(skin);
+            }
+
+            // 2. Performance readout (bottom right), except over the results screen's Done button
+            if (currentScreen != ScreenState.Results) DrawReadout(skin);
+
+            // 3. Modals and Overlays
+            if (settingsSidebarOpen && !settingsOpen && !rulesetOpen && skinGallery != null)
+            {
+                var images = skinGallery.Images(renderer);
+                settingsSidebar.Draw(renderer, skinGallery.Theme(), images, songSelectScreen.ThemeChart(currentBeatmapSet, currentDifficulty, images), skinManager.InterfaceMode.Value);
+                renderer.ResetViewport();
+            }
+            if (modSelect.IsOpen && !rulesetOpen && skinGallery != null)
+            {
+                var images = skinGallery.Images(renderer);
+                modSelect.Draw(renderer, skinGallery.Theme(), images, songSelectScreen.ThemeChart(currentBeatmapSet, currentDifficulty, images));
+                renderer.ResetViewport();
+            }
+            if (IsProfileOverlayOpen && !rulesetOpen && !settingsOpen && skinGallery != null)
+            {
+                var images = skinGallery.Images(renderer);
+                profileOverlay.Draw(renderer, skinGallery.Theme(), images, songSelectScreen.ThemeChart(currentBeatmapSet, currentDifficulty, images));
+                renderer.ResetViewport();
+            }
+            if (currentScreen == ScreenState.SongSelect && !settingsOpen && !rulesetOpen) DrawRailNameOverPanel();
+            // Toasts (including "screenshot saved") belong to the window, not to screenshots, except in the visual
+            // snapshots of the toasts themselves.
+            if (target == null || captureToasts)
+            {
+                notificationOverlay.ReservedBottom = ToastReservedBottom();
+                notificationOverlay.Draw(renderer);
+            }
+            if ((target == null || captureVolume) && volumeSnapshot is { } volume) DrawVolumeControl(volume);
+
+            renderer.End(present: target == null);
+        }
+
+        /// <summary>Draws the current frame into an offscreen copy of the window and saves it as a PNG (draw thread).</summary>
+        private void CaptureScreenshot(string path)
+        {
+            var target = ScreenshotTarget();
+            uiAudit?.BeginFrame();
+            DrawFrame(target.Framebuffer);
+            uiAudit?.EndFrame(Path.GetFileNameWithoutExtension(path));
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                if (settleVerify)
+                {
+                    var pixels = target.ReadPixels();
+                    Volatile.Write(ref lastCapture, new CapturedFrame(pixels, (int)target.Width, (int)target.Height));
+                    target.SavePng(pixels, path);
+                }
+                else
+                {
+                    target.SavePng(path);
+                }
+                Console.WriteLine($"[INFO] screenshot {path}");
+                // A snapshot run has nobody to read the toast, and its slide in the window would report busy and hold up the next step's settle.
+                if (snapshotDirectory == null) notificationOverlay.Post("Screenshot", Path.GetFileName(path));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.WriteLine($"[ERROR] ERR_SCREENSHOT_UNWRITABLE: {path}: {ex.Message}");
+            }
+            finally
+            {
+                // Counted even on failure, so a waiting visual snapshot run moves on.
+                Interlocked.Increment(ref screenshotsTaken);
+            }
+        }
+
+        /// <summary>The offscreen copy of the window that captures are drawn into, made again when the window changes size (draw thread).</summary>
+        private OffscreenTarget ScreenshotTarget()
+        {
+            uint width = graphicsDevice.SwapchainFramebuffer.Width;
+            uint height = graphicsDevice.SwapchainFramebuffer.Height;
+            if (screenshotTarget == null || screenshotTarget.Width != width || screenshotTarget.Height != height)
+            {
+                screenshotTarget?.Dispose();
+                var format = graphicsDevice.SwapchainFramebuffer.OutputDescription.ColorAttachments[0].Format;
+                screenshotTarget = new OffscreenTarget(graphicsDevice, width, height, format);
+            }
+            return screenshotTarget;
+        }
+
+        /// <summary>Draws the current frame into the offscreen copy and keeps its pixels in memory instead of saving them (draw thread, verify runs).</summary>
+        private void CaptureFramePixels()
+        {
+            var target = ScreenshotTarget();
+            DrawFrame(target.Framebuffer);
+            try
+            {
+                Volatile.Write(ref lastCapture, new CapturedFrame(target.ReadPixels(), (int)target.Width, (int)target.Height));
+            }
+            finally
+            {
+                // Counted even on failure, so the waiting step moves on.
+                Interlocked.Increment(ref screenshotsTaken);
+            }
+        }
+
+        /// <summary>Asks the draw thread to save the next frame to <paramref name="path"/> (the screenshots folder when null).</summary>
+        private void RequestScreenshot(string? path = null)
+        {
+            path ??= Path.Combine(dataRoot, "Screenshots", $"openrt-{DateTime.Now:yyyyMMdd-HHmmss-fff}.png");
+            Interlocked.Exchange(ref pendingScreenshot, path);
+        }
+
+        private static double NowMs() => Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency;
+
+        /// <summary>Schedules the song select search after the typing pause, or at once (sort changes, Esc).</summary>
+        private void SearchChanged(bool immediately = false)
+        {
+            searchDueMs = immediately ? NowMs() : NowMs() + SearchDelayMs;
+            searchMatches = -1;
+            refreshOnly = false;
+        }
+
+        // True while the search that is due is only a refresh for new ratings; a search the player asked for clears it.
+        private bool refreshOnly;
+        // Whether the search that produced the pending result was a refresh only; set before the result is handed over.
+        private volatile bool pendingSearchRefreshOnly;
+        // True while the list is a search result, whose difficulties are ordered by the shown rating within each set.
+        private bool listedBySearch;
+
+        /// <summary>
+        /// Runs the current search again for new ratings. Keeps the match count, so it does not read "0 of N" while ratings
+        /// refresh the list; a search already due keeps its time.
+        /// </summary>
+        private void RefreshSearch()
+        {
+            if (!double.IsNaN(searchDueMs)) return;
+            searchDueMs = NowMs();
+            refreshOnly = true;
+        }
+
+        private bool ratingsPausedForPlay;
+
+        /// <summary>
+        /// Rating pauses while a chart is played and goes on when the play ends (the results screen, or song select), because the
+        /// allocations of rating would pause the game mid-song (update thread).
+        /// </summary>
+        private void SetRatingsPausedForPlay(bool playing)
+        {
+            if (playing == ratingsPausedForPlay) return;
+            ratingsPausedForPlay = playing;
+            if (playing)
+            {
+                ratingCache.Pause();
+                odRatings.Pause();
+                ortmConversionWorker.Pause();
+                replayRepairScanner.PauseForPlay();
+            }
+            else
+            {
+                ratingCache.Resume();
+                odRatings.Resume();
+                ortmConversionWorker.Resume();
+                replayRepairScanner.ResumeAfterPlay();
+            }
+        }
+
+        // Charts of the library that an earlier build identified differently, from that identity to the current one.
+        private IReadOnlyDictionary<string, string> EarlierChartHashes()
+        {
+            var current = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var set in Volatile.Read(ref loadedBeatmaps))
+            {
+                foreach (var diff in set.Difficulties)
+                {
+                    if (diff.EarlierChartHash.Length > 0)
+                        current[diff.EarlierChartHash] = diff.ChartHash;
+                }
+            }
+            return current;
+        }
+
+        private ResolvedReplayChart ResolveReplayChart(string chartHash)
+        {
+            if (string.IsNullOrEmpty(chartHash))
+                return default;
+
+            var library = Volatile.Read(ref loadedBeatmaps);
+            // Pass 1: match charts that already have a cached or in-memory ChartHash without reading archives from disk.
+            for (int s = 0; s < library.Count; s++)
+            {
+                var set = library[s];
+                var diffs = set.Difficulties;
+                for (int d = 0; d < diffs.Count; d++)
+                {
+                    var diff = diffs[d];
+                    string? candidateHash = diff.ChartHash;
+                    if (string.IsNullOrEmpty(candidateHash) && diff.IsLoaded)
+                        candidateHash = ChartHashResolver.Resolve(set, diff);
+
+                    if (!string.Equals(candidateHash, chartHash, StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(diff.EarlierChartHash, chartHash, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    var loaded = RtmParser.ReadDetached(diff);
+                    if (loaded != null && loaded.IsLoaded)
+                        return new ResolvedReplayChart(set, loaded);
+                }
+            }
+
+            // Pass 2: unconverted .rtm archives start with an empty ChartHash until opened; compute and cache on demand.
+            for (int s = 0; s < library.Count; s++)
+            {
+                var set = library[s];
+                var diffs = set.Difficulties;
+                for (int d = 0; d < diffs.Count; d++)
+                {
+                    var diff = diffs[d];
+                    if (!string.IsNullOrEmpty(diff.ChartHash) || diff.IsLoaded)
+                        continue;
+
+                    var detached = RtmParser.ReadDetached(diff);
+                    if (detached == null || !detached.IsLoaded)
+                        continue;
+
+                    string? computed = ChartHashResolver.Resolve(set, detached);
+                    if (!string.IsNullOrEmpty(computed))
+                        diff.ChartHash = computed;
+
+                    if (string.Equals(computed, chartHash, StringComparison.OrdinalIgnoreCase))
+                        return new ResolvedReplayChart(set, detached);
+                }
+            }
+
+            return default;
+        }
+
+        // How often finished ratings re-run a search that depends on them (a search moves the list under the player's eyes).
+        private const double RatingRefreshMs = 1500.0;
+        private IReadOnlyList<ChartListItem>? ratedViewItems;
+        private int ratedViewFirst, ratedViewCount;
+        private BeatmapSet? ratedViewSet;
+        private int ratingsShownProgress;
+        private double ratingsRefreshMs;
+
+        /// <summary>
+        /// Hands the rows in view to the rating cache so they rate first, and re-runs a search or sort that depends on ratings
+        /// while new ones arrive (update thread). The cache only does dictionary work here; the rating itself runs on its own threads.
+        /// </summary>
+        private void UpdateRatings()
+        {
+            // Nothing is listed on another screen, and the refresh waits (ratingsShownProgress stays) until song select is back.
+            if (currentScreen != ScreenState.SongSelect) return;
+            if (snapshotDirectory == null)
+            {
+                var (items, first, count, selected) = songSelectScreen.ViewedRows;
+                if (!ReferenceEquals(items, ratedViewItems) || first != ratedViewFirst || count != ratedViewCount || !ReferenceEquals(selected, ratedViewSet))
+                {
+                    ratedViewItems = items;
+                    ratedViewFirst = first;
+                    ratedViewCount = count;
+                    ratedViewSet = selected;
+                    var order = RatingPriority.Order(items, first, count, selected);
+                    ratingCache.Prioritize(order);
+                    odRatings.Prioritize(order);
+                }
+            }
+
+            double now = NowMs();
+            if (now - ratingsRefreshMs < RatingRefreshMs) return;
+            int progress = shownRatings.Progress;
+            if (progress == ratingsShownProgress) return;
+            ratingsRefreshMs = now;
+            ratingsShownProgress = progress;
+            if (SearchUsesRating()) RefreshSearch();
+        }
+
+        /// <summary>
+        /// Whether the list depends on the shown rating: it is a search result (whose difficulties are ordered by rating within
+        /// each set, whatever the query or sort), or a query or a sort other than title is set.
+        /// </summary>
+        private bool SearchUsesRating() => listedBySearch || searchQuery.Length > 0 || searchSort != SortMode.Title;
+
+        /// <summary>The shown rating changed (mods, or the official-ratings setting): a list that depends on it is searched again.</summary>
+        private void RatingDisplayChanged()
+        {
+            if (SearchUsesRating()) RefreshSearch();
+        }
+
+        /// <summary>
+        /// Starts rating the library. The game rates in the background and the rows show "…" until their turn comes; visual
+        /// snapshots rate everything here instead, so that no shot depends on how far the background got.
+        /// </summary>
+        private void StartRating(List<BeatmapSet> sets)
+        {
+            if (snapshotDirectory != null)
+            {
+                foreach (var set in sets)
+                {
+                    foreach (var difficulty in set.Difficulties) ratingCache.RateNow(difficulty);
+                }
+                return;
+            }
+
+            // Stamping every archive takes a while on a large library, so it stays off the update thread.
+            Task.Run(() =>
+            {
+                try
+                {
+                    ratingCache.Start(sets);
+                    odRatings.Start(sets);
+                    ortmConversionWorker.Start(sets);
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    Console.WriteLine($"[ERROR] ERR_RATING_START_FAILED: {ex.GetType().Name}: {ex.Message}");
+                }
+            });
+        }
+
+        /// <summary>Starts a due search off the update thread and applies a finished one to the chart list (update thread).</summary>
+        private void UpdateSearch()
+        {
+            if (Volatile.Read(ref pendingSearchResult) is { } result)
+            {
+                if (pendingSearchGeneration == Volatile.Read(ref searchGeneration))
+                {
+                    chartList.PopulateFiltered(result.Select(f => (f.Set, f.Difficulties)), keepView: pendingSearchRefreshOnly);
+                    searchMatches = result.Sum(f => f.Difficulties.Count);
+                    listedBySearch = true;
+                }
+                // Cleared once applied, so a visual snapshot counts the search as pending until the list shows it (ReportPendingWork).
+                Interlocked.CompareExchange(ref pendingSearchResult, null, result);
+            }
+
+            if (double.IsNaN(searchDueMs) || NowMs() < searchDueMs || libraryLoading) return;
+            if (searchTask != null && !searchTask.IsCompleted) return;
+
+            searchDueMs = double.NaN;
+            string query = searchQuery;
+            var sort = searchSort;
+            var library = loadedBeatmaps;
+            bool refresh = refreshOnly;
+            refreshOnly = false;
+            KeymodeKey? activeKeymode = keymodeTabs.ActiveKeymode;
+            int generation = Volatile.Read(ref searchGeneration);
+            searchTask = Task.Run(() =>
+            {
+                try
+                {
+                    var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
+                    var found = ChartSearch.Run(query, sort, library, context, activeKeymode);
+                    pendingSearchRefreshOnly = refresh;
+                    pendingSearchGeneration = generation;
+                    Interlocked.Exchange(ref pendingSearchResult, found);
+                }
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException)
+                {
+                    Console.WriteLine($"[WARN] ERR_SEARCH_FAILED: '{query}': {ex.Message}");
+                }
+            });
+        }
+
+        /// <summary>
+        /// The skip-intro button, centred above the keyboard where the break notice also appears (Rhythm Typer puts it just
+        /// below the centre, but OpenRT's keyboard sits there); wide enough for its label at the HUD's text size.
+        /// </summary>
+        private RectangleF SkipButtonRect() => new(renderer.ViewportWidth / 2f - 150f, renderer.ViewportHeight * 0.3f, 300f, 46f);
+
+        /// <summary>Jumps to the skip target while the intro skip is on offer (update thread); false when there is nothing to skip.</summary>
+        private bool TrySkipIntro()
+        {
+            var marks = gameplayMarks;
+            if (marks?.SkipTarget is not TimeSpan skipTarget || !double.IsNaN(marks.SkippedAtWallMs)) return false;
+            double target = skipTarget.TotalMilliseconds;
+            if (masterClock.CurrentTime >= target) return false;
+            if (leadIn != null) leadIn.StartAt(target);
+            else if (currentTrack != null) currentTrack.CurrentTime = target;
+            gameplayMarks = marks with { SkippedAtWallMs = NowMs() };
+            return true;
+        }
+
+        /// <summary>
+        /// The skip-intro button and the break notice over gameplay, with Rhythm Typer's fades: the button fades in over the
+        /// first 5% of the intro and out over its last 10%, or within 200 ms of a skip; a break fades in and out over 500 ms.
+        /// </summary>
+        private void DrawGameplayMarks(SkinData skin)
+        {
+            var marks = gameplayMarks;
+            if (marks == null) return;
+            double time = Volatile.Read(ref gameplayTimeMs);
+            var accent = skin.Colors.Accent;
+
+            if (marks.SkipTarget is TimeSpan skipTarget && skipTarget > TimeSpan.Zero)
+            {
+                double target = skipTarget.TotalMilliseconds;
+                double progress = Math.Min(time / target, 1.0);
+                double alpha = Math.Min(20.0 * progress, 1.0);
+                if (progress > 0.9) alpha = Math.Min(alpha, (1.0 - progress) / 0.1);
+                if (!double.IsNaN(marks.SkippedAtWallMs)) alpha = 1.0 - (NowMs() - marks.SkippedAtWallMs) / 200.0;
+                if (alpha > 0.01)
+                {
+                    float a = (float)Math.Min(alpha, 1.0);
+                    var r = SkipButtonRect();
+                    renderer.DrawCard(Quad.FromRectangle(r.X, r.Y, r.Width, r.Height), new Colour4(0.04f, 0.05f, 0.09f, 0.85f * a), accent.MultiplyAlpha(0.9f * a), 8f, 1.5f);
+                    // Whole seconds keep the countdown to a handful of cached label textures.
+                    int seconds = (int)Math.Ceiling(Math.Max(0.0, target - time) / 1000.0);
+                    var label = renderer.FontAtlas.GetOrCreateText($"Skip intro (Space)  {seconds}", 13f, true);
+                    renderer.DrawTexturedQuad(label.Texture, Quad.FromRectangle(r.X + (r.Width - label.Width) / 2f, r.Y + (r.Height - label.Height) / 2f - 3f, label.Width, label.Height), Colour4.White.MultiplyAlpha(a));
+                    float filled = (float)Math.Clamp(1.0 - Math.Max(0.0, progress), 0.0, 1.0);
+                    renderer.DrawQuad(Quad.FromRectangle(r.X + 8f, r.Bottom - 7f, (r.Width - 16f) * filled, 3f), accent.MultiplyAlpha(a));
+                }
+            }
+
+            foreach (var range in marks.Breaks)
+            {
+                double breakStart = range.Start.TotalMilliseconds, breakEnd = range.End.TotalMilliseconds;
+                if (time < breakStart || time > breakEnd) continue;
+                float a = (float)Math.Clamp(Math.Min((time - breakStart) / 500.0, (breakEnd - time) / 500.0), 0.0, 1.0);
+                float width = 260f, height = 64f;
+                float x = (renderer.ViewportWidth - width) / 2f, y = renderer.ViewportHeight * 0.3f;
+                renderer.DrawCard(Quad.FromRectangle(x, y, width, height), new Colour4(0.04f, 0.05f, 0.09f, 0.8f * a), accent.MultiplyAlpha(0.6f * a), 8f, 1.5f);
+                int seconds = (int)Math.Ceiling((breakEnd - time) / 1000.0);
+                var label = renderer.FontAtlas.GetOrCreateText($"Break  {seconds}", 16f, true);
+                renderer.DrawTexturedQuad(label.Texture, Quad.FromRectangle(x + (width - label.Width) / 2f, y + 12f, label.Width, label.Height), Colour4.White.MultiplyAlpha(a));
+                float left = (float)((breakEnd - time) / (breakEnd - breakStart));
+                renderer.DrawQuad(Quad.FromRectangle(x + 16f, y + height - 14f, (width - 32f) * left, 4f), accent.MultiplyAlpha(a));
+                break;
+            }
+        }
+
+        /// <summary>
+        /// What lies over the play (draw thread, 1920x1080 canvas): the pause menu over a dimmed screen while paused, otherwise
+        /// the hold meter of the key being held, with quick retry also dimming the screen in step with it. Nothing is drawn, and
+        /// no theme is looked up, for a play with no key held.
+        /// </summary>
+        private void DrawPlayOverlays()
+        {
+            if (skinGallery is not { } gallery) return;
+            bool isPaused = paused;
+            var held = isPaused ? null : playHolds.Strongest(HoldClockMs(NowMs()));
+            if (!isPaused && held is null) return;
+
+            var images = gallery.Images(renderer);
+            var theme = gallery.Theme()(songSelectScreen.ThemeChart(currentBeatmapSet, currentDifficulty, images));
+            var (scale, _, offsetY) = VeldridRenderer.Letterbox(renderer.ViewportWidth, renderer.ViewportHeight, ResultsCanvasWidth, ResultsCanvasHeight);
+            renderer.SetVirtualViewport(ResultsCanvasWidth, ResultsCanvasHeight);
+            var p = new UiPainter(renderer, theme, images);
+            var screen = new RectangleF(0f, 0f, ResultsCanvasWidth, ResultsCanvasHeight);
+            if (isPaused)
+            {
+                p.Fill(screen, new Colour4(0f, 0f, 0f, PauseMenu.Dimming));
+                pauseMenu.Paint(p, focusVisibility.Visible);
+            }
+            else if (held is { } meter)
+            {
+                if (meter.Action == HoldAction.Retry) p.Fill(screen, new Colour4(0f, 0f, 0f, HoldMeterView.RetryDimming(meter.Progress)));
+                HoldMeterView.Paint(p, meter.Action, meter.Progress, HoldMeterView.CentreYFor(scale, offsetY));
+            }
+            renderer.ResetViewport();
+        }
+
+        private readonly TypingBoxView typingBoxes = new();
+
+        // Caps Lock is sampled where the window's events are pumped and read by the draw thread. The source is a seam: the
+        // visual snapshots swap it for a fixed answer instead of the real keyboard.
+        private volatile Func<bool> capsLockSource = CapsLockIndicator.IsCapsLockOn;
+        private volatile bool capsLockOn;
+
+        /// <summary>
+        /// Effective background image opacity after adding the storyboard's <c>dim</c> channel (0..1) on top of the
+        /// player's background dim (0..100). Strictly darkens and never brightens past the player's dim (<c>docs/formats/ortb.md</c>).
+        /// </summary>
+        public static float ComputeEffectiveBackgroundAlpha(double playerDimPercent, float storyboardDim)
+        {
+            double clampedPlayer = Math.Clamp(playerDimPercent, 0.0, 100.0);
+            double clampedExtra = Math.Clamp(storyboardDim, 0f, 1f) * 100.0;
+            return BackgroundBlend.ImageAlpha(Math.Clamp(clampedPlayer + clampedExtra, clampedPlayer, 100.0));
+        }
+
+        private void DrawStoryboardBackground(Texture2D? wallpaper, Quad wallpaperArea, in OrtbBackgroundState bg)
+        {
+            float extraDim = Math.Clamp(bg.Dim, 0f, 1f);
+            if (extraDim > 0f)
+                renderer.DrawQuad(wallpaperArea, new Colour4(0f, 0f, 0f, extraDim));
+
+            if (wallpaper == null || bg.Scale == 0f)
+                return;
+
+            float alpha = ComputeEffectiveBackgroundAlpha(skinManager.BackgroundDim.Value, bg.Dim);
+            Colour4 bgColour = bg.Color.ResolveTint().MultiplyAlpha(alpha);
+            if (bgColour.A <= 0f)
+                return;
+
+            Matrix3x2 bgCanvas = StoryboardRenderer.BuildBackgroundMatrix(in bg);
+            bool pushed = false;
+            if (!bgCanvas.IsIdentity)
+            {
+                float vpW = renderer.ViewportWidth, vpH = renderer.ViewportHeight;
+                float canvasScale = Math.Min(vpW / StoryboardRenderer.CanvasWidth, vpH / StoryboardRenderer.CanvasHeight);
+                if (canvasScale <= 0.001f) canvasScale = 1f;
+                float canvasX = (vpW - StoryboardRenderer.CanvasWidth * canvasScale) * 0.5f;
+                float canvasY = (vpH - StoryboardRenderer.CanvasHeight * canvasScale) * 0.5f;
+                Matrix3x2 cToW = Matrix3x2.CreateScale(canvasScale) * Matrix3x2.CreateTranslation(canvasX, canvasY);
+                Matrix3x2 wToC = Matrix3x2.CreateTranslation(-canvasX, -canvasY) * Matrix3x2.CreateScale(1f / canvasScale);
+                renderer.PushTransform(wToC * bgCanvas * cToW);
+                pushed = true;
+            }
+            try
+            {
+                renderer.DrawTexturedQuad(wallpaper, wallpaperArea, bgColour);
+            }
+            finally
+            {
+                if (pushed) renderer.PopTransform();
+            }
+        }
+
+        /// <summary>
+        /// The typing sections' boxes and judgments, and the free typing box while it is open, over the playfield, on the
+        /// 1920x1080 canvas in the UI theme of the chart's art. Nothing is drawn, and no theme is looked up, for a chart without
+        /// typing sections while the free typing box is closed.
+        /// </summary>
+        private void DrawTypingSections(StoryboardRenderer? sbRenderer = null, StoryboardFrameState? sbState = null, bool manageViewport = true)
+        {
+            var sections = playfield.Typing.Sections;
+            var freeTyping = playfield.Typing.Free.State;
+            if ((sections.Count == 0 && !freeTyping.IsOpen) || playfield.IsClockPending || skinGallery == null) return;
+
+            var gallery = skinGallery;
+            // Looked up only when a box has something to show or warm: the theme costs a lock and copies.
+            UiSkin ThemeOfChart()
+            {
+                var images = gallery.Images(renderer);
+                return gallery.Theme()(songSelectScreen.ThemeChart(currentBeatmapSet, currentDifficulty, images));
+            }
+            double rate = playfield.PlaybackRate;
+            if (manageViewport) renderer.SetVirtualViewport(ResultsCanvasWidth, ResultsCanvasHeight);
+            float keyboardTop = playfield.Keyboard.TryGetCanvasReachTop(out float top) ? top : TypingBoxLayout.DefaultKeyboardTop;
+            // Read once, so the boxes and the note judgment they are compared with belong to the same moment.
+            double renderMs = playfield.RenderTimeMs;
+            Func<int, ResolvedTypingStyle?>? styleOf = sbRenderer != null ? idx => sbRenderer.ResolveTypingStyle(idx) : null;
+            typingBoxes.Draw(renderer, ThemeOfChart, skinManager.CurrentSkin.Value.Colors, keyboardTop, sections, renderMs, skinManager.TypingFadeMs.Value * rate, rate,
+                skinManager.ShowMarvelousJudgments.Value, skinManager.HidePerfectJudgments.Value, playfield.LatestNoteJudgmentAtOrBefore(renderMs),
+                skinManager.ShowCapsLockIndicator.Value, capsLockOn,
+                styleOf, sbState?.TypingSections, sbRenderer?.Assets);
+            typingBoxes.DrawFree(renderer, ThemeOfChart, skinManager.CurrentSkin.Value.Colors, keyboardTop, freeTyping);
+            if (manageViewport) renderer.ResetViewport();
+        }
+
+        /// <summary>Refreshes the readout's text (draw thread) at most every <see cref="ReadoutRefreshMs"/>, releasing the old texture.</summary>
+        private void UpdateReadout()
+        {
+            string text = skinManager.ShowThreadMetrics.Value
+                ? $"UPD {threadRunner.UpdateThread.CurrentHz:F0} Hz ({threadRunner.UpdateThread.FrameTimeMs:F1} ms)  |  DRW {displayFps:F0} FPS ({smoothedFrameTime:F1} ms)"
+                : skinManager.ShowFps.Value ? $"{Math.Round(displayFps):F0} FPS ({smoothedFrameTime:F1} ms)" : "";
+            long now = Stopwatch.GetTimestamp();
+            bool due = Stopwatch.GetElapsedTime(readoutUpdatedTicks, now).TotalMilliseconds >= ReadoutRefreshMs;
+            if (readoutGlyph != null && text.Length > 0 && (text == readoutText || !due)) return;
+
+            if (readoutGlyph != null) renderer.TextureManager.Release(readoutGlyph.Texture);
+            readoutGlyph = text.Length > 0 ? renderer.FontAtlas.CreateText(text, 11f, true) : null;
+            readoutText = text;
+            readoutUpdatedTicks = now;
+        }
+
+        /// <summary>
+        /// The readout at the bottom right: in song select just above the kit footer (its key hints and chart count),
+        /// elsewhere in the window's corner.
+        /// </summary>
+        private void DrawReadout(SkinData skin)
+        {
+            if (readoutGlyph == null) return;
+            float width = readoutGlyph.Width + 16, height = readoutGlyph.Height + 8;
+            // The kit footer is the 30 px hints row inside the default skin's 40 px margin; 6 px more clears it. The settings
+            // screen's panel runs down to the footer, so the readout stays in the margin below it and clear of the footer's
+            // count at the right edge.
+            float scale = VeldridRenderer.Letterbox(renderer.ViewportWidth, renderer.ViewportHeight, SongSelectScreen.CanvasWidth, SongSelectScreen.CanvasHeight).Scale;
+            float lift = ReadoutLift(scale);
+            float right = renderer.ViewportWidth - 12 - (settingsOpen || IsRulesetOverlayOpen || IsProfileOverlayOpen ? 170f * scale : 0f);
+            float centreY = renderer.ViewportHeight - 8 - height / 2f - lift;
+            renderer.DrawCard(Quad.FromRectangle(right - width, centreY - height / 2f, width, height), new Colour4(0.04f, 0.05f, 0.09f, 0.85f), new Colour4(0.2f, 0.25f, 0.38f, 0.6f), 4f);
+            var colour = skinManager.ShowThreadMetrics.Value ? skin.Colors.Accent : new Colour4(0.85f, 0.85f, 0.9f, 0.9f);
+            renderer.DrawTexturedQuad(readoutGlyph.Texture, Quad.FromRectangle(right - width + 8, centreY - readoutGlyph.Height / 2f, readoutGlyph.Width, readoutGlyph.Height), colour);
+        }
+
+        /// <summary>How far (window pixels) the readout, and the toasts above it, are lifted off the bottom edge.</summary>
+        private float ReadoutLift(float scale) => currentScreen == ScreenState.SongSelect && !settingsOpen && !IsRulesetOverlayOpen && !IsProfileOverlayOpen ? 76f * scale : 0f;
+
+        /// <summary>
+        /// The space (1080p units) at the window's bottom edge that toasts leave free: the readout when it is drawn, and the
+        /// kit footer in song select.
+        /// </summary>
+        private float ToastReservedBottom()
+        {
+            float scale = VeldridRenderer.Letterbox(renderer.ViewportWidth, renderer.ViewportHeight, SongSelectScreen.CanvasWidth, SongSelectScreen.CanvasHeight).Scale;
+            float readout = readoutGlyph != null && currentScreen != ScreenState.Results ? 8f + readoutGlyph.Height + 8f : 0f;
+            return (ReadoutLift(scale) + readout) / scale;
+        }
+
+        /// <summary>The kit skin toasts are drawn in: the one the settings and song select screens use, or the built-in skin before the gallery exists.</summary>
+        private UiSkin ToastSkin(VeldridRenderer toastRenderer)
+        {
+            if (skinGallery == null) return fallbackToastSkin ??= UiSkin.CreateDefault();
+            var images = skinGallery.Images(toastRenderer);
+            return skinGallery.Theme()(songSelectScreen.ThemeChart(currentBeatmapSet, currentDifficulty, images));
+        }
+
+        /// <summary>
+        /// Draws the volume control over the frame on the canvas the toasts use (the window in 1080p units, see
+        /// <see cref="VolumeControlLayout"/>), faded by <paramref name="control"/>'s opacity (draw thread).
+        /// </summary>
+        private void DrawVolumeControl(VolumeControlSnapshot control)
+        {
+            float scale = VolumeControlLayout.CanvasScale(renderer.ViewportWidth, renderer.ViewportHeight);
+            float width = renderer.ViewportWidth / scale, height = renderer.ViewportHeight / scale;
+            renderer.SetVirtualViewport(width, height);
+            renderer.Opacity = control.Opacity;
+            try
+            {
+                VolumeControlView.Draw(new UiPainter(renderer, ToastSkin(renderer)), height, control,
+                    VolumeControlLayout.CardLeft(width, IsMenuRailShown));
+            }
+            finally
+            {
+                renderer.Opacity = 1f;
+                renderer.ResetViewport();
+            }
+        }
+
+        /// <summary>
+        /// Restores the saved settings and saves them as they change. The skin comes first, because choosing a skin resets
+        /// the values it carries (shape, key size and so on), which the saved values then override.
+        /// </summary>
+        private void BindSettings()
+        {
+            settings = new SettingsStore(dataRoot, writable: snapshotDirectory == null);
+            SettingsMigrations.Apply(settings);
+            vsrgSettings.BindTo(settings);
+            var s = skinManager;
+
+            var activeSkin = new Bindable<string>(s.CurrentSkin.Value.Name);
+            settings.Bind("skin.active", activeSkin);
+            if (activeSkin.Value != s.CurrentSkin.Value.Name && s.AvailableSkinNames.Contains(activeSkin.Value))
+                s.SelectSkin(activeSkin.Value);
+            s.CurrentSkin.ValueChanged += e => activeSkin.Value = e.NewValue.Name;
+
+            if (!string.IsNullOrWhiteSpace(vsrgSettings.ActiveSkin.Value)
+                && s.AvailableVsrgSkinNames.Contains(vsrgSettings.ActiveSkin.Value, StringComparer.OrdinalIgnoreCase))
+            {
+                s.SelectVsrgSkin(vsrgSettings.ActiveSkin.Value);
+            }
+            vsrgSettings.ActiveSkin.ValueChanged += e =>
+            {
+                if (!string.IsNullOrWhiteSpace(e.NewValue)
+                    && !string.Equals(s.CurrentVsrgSkin.Value.Name, e.NewValue, StringComparison.OrdinalIgnoreCase))
+                {
+                    s.SelectVsrgSkin(e.NewValue);
+                }
+            };
+            s.CurrentVsrgSkin.ValueChanged += e =>
+            {
+                if (!applyingKeymodeVsrgSkin
+                    && !string.IsNullOrWhiteSpace(e.NewValue.Name)
+                    && !string.Equals(vsrgSettings.ActiveSkin.Value, e.NewValue.Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    vsrgSettings.ActiveSkin.Value = e.NewValue.Name;
+                }
+            };
+            vsrgSettings.Changed += RefreshSongSelectRulesetSnapshot;
+            RefreshSongSelectRulesetSnapshot();
+
+            settings.Bind("skin.keySize", s.KeySize);
+            settings.Bind("skin.keySpacing", s.KeySpacing);
+            settings.Bind("skin.rowSpacing", s.RowSpacing);
+            settings.Bind("skin.offsetX", s.OffsetX);
+            settings.Bind("skin.offsetY", s.OffsetY);
+            settings.Bind("skin.split", s.Split);
+            settings.Bind("skin.keyLabelSize", s.KeyLabelSize);
+            settings.Bind("skin.layout", s.Layout);
+            settings.Bind("layouts.custom", s.CustomLayouts);
+            settings.Bind("skin.shape", s.ShapeType);
+            settings.Bind("gameplay.approachTimeMs", s.ApproachTimeMs);
+            settings.Bind("gameplay.noteOpacity", s.NoteOpacity);
+            settings.Bind("gameplay.particles", s.ParticlesEnabled);
+            settings.Bind("gameplay.keyPressAnimation", s.KeyPressAnimation);
+            settings.Bind("gameplay.reverseApproach", s.ReverseApproachCircles);
+            settings.Bind("gameplay.mixedApproach", s.MixedApproach);
+            settings.Bind("gameplay.combinedApproach", s.CombinedApproach);
+            settings.Bind("gameplay.approachStartScale", s.ApproachStartScale);
+            settings.Bind("gameplay.approachEasing", s.ApproachEasing);
+            settings.Bind("gameplay.noteFadeInMs", s.NoteFadeInMs);
+            settings.Bind("gameplay.noteFadeOutMs", s.NoteFadeOutMs);
+            settings.Bind("gameplay.typingFadeMs", s.TypingFadeMs);
+            settings.Bind("gameplay.capsLockIndicator", s.ShowCapsLockIndicator);
+            settings.Bind("gameplay.freeTypingKey", s.FreeTypingKey);
+            settings.Bind("gameplay.hiddenApproach", s.HiddenApproach);
+            settings.Bind("gameplay.hiddenFadePoint", s.HiddenFadePoint);
+            settings.Bind("gameplay.judgmentPosition", s.JudgmentPosition);
+            settings.Bind("gameplay.judgmentSize", s.JudgmentSize);
+            settings.Bind("gameplay.judgmentOffsetX", s.JudgmentOffsetX);
+            settings.Bind("gameplay.judgmentOffsetY", s.JudgmentOffsetY);
+            settings.Bind("gameplay.hidePerfect", s.HidePerfectJudgments);
+            settings.Bind("gameplay.snapColouring", s.SnapColoringEnabled);
+            settings.Bind("gameplay.snapMode", s.SnapMode);
+            settings.Bind("gameplay.holdSnapColouring", s.HoldSnapColoring);
+            settings.Bind("gameplay.snapColours", s.SnapColours);
+            settings.Bind("gameplay.simultaneousNotes", s.SimultaneousNotes);
+            settings.Bind("gameplay.ignoreSimultaneousHolds", s.IgnoreSimultaneousHolds);
+            settings.Bind("gameplay.simultaneousNoteColour", s.SimultaneousNoteColour);
+            settings.Bind("gameplay.keyPressGlow", s.KeyPressGlowIntensity);
+            settings.Bind("gameplay.hitGlow", s.HitGlowIntensity);
+            settings.Bind("gameplay.backgroundDim", s.BackgroundDim);
+            settings.Bind("gameplay.songSelectDim", s.SongSelectDim);
+            settings.Bind("gameplay.backgroundColour", s.BackgroundColour);
+            settings.Bind("gameplay.showMarvelous", s.ShowMarvelousJudgments);
+            // gameplay.holdToActMs (one hold time for both keys, still read by older builds) is deliberately not migrated: the file
+            // saves every setting on any change, so a stored value is mostly that build's 3 s default rather than a choice.
+            settings.Bind("gameplay.instantPause", s.InstantPause);
+            settings.Bind("gameplay.pauseHoldMs", s.PauseHoldMs);
+            settings.Bind("gameplay.retryHoldMs", s.RetryHoldMs);
+            settings.Bind("gameplay.storyboardVisuals", s.StoryboardVisuals);
+            settings.Bind("player.name", s.PlayerName);
+            settings.Bind("player.avatar", s.PlayerAvatar);
+            settings.Bind("scores.standardizeJ4", s.StandardizeJ4Scores);
+            s.PlayerName.ValueChanged += _ => InvalidateAvatarProjection();
+            s.PlayerAvatar.ValueChanged += _ => InvalidateAvatarProjection();
+            isJ4Scores = s.StandardizeJ4Scores.Value;
+            songSelectScreen?.SelectScoreMode(s.StandardizeJ4Scores.Value);
+            s.StandardizeJ4Scores.ValueChanged += e =>
+            {
+                isJ4Scores = e.NewValue;
+                songSelectScreen?.SelectScoreMode(e.NewValue);
+                SetResultsJ4Mode(e.NewValue);
+            };
+            settings.Bind("timing.audioOffset", s.AudioOffset);
+            settings.Bind("timing.visualOffset", s.VisualOffset);
+            settings.Bind("timing.releaseOffsetMs", s.ReleaseOffsetMs);
+            settings.Bind("timing.initialDelayMs", s.InitialDelayMs);
+            settings.Bind("timing.retryDelayMs", s.RetryDelayMs);
+            settings.Bind("timing.judge", s.JudgeLevel);
+            s.JudgeLevel.ValueChanged += _ => RefreshSongSelectRulesetSnapshot();
+            settings.Bind("display.showFps", s.ShowFps);
+            settings.Bind("display.showThreadMetrics", s.ShowThreadMetrics);
+            settings.Bind("display.windowMode", s.WindowMode);
+            settings.Bind("display.executionMode", s.ExecutionMode);
+            settings.Bind("ratings.official", s.ShowOfficialRatings);
+            shownRatings.Official = s.ShowOfficialRatings.Value;
+            modManager.OfficialMode = s.ShowOfficialRatings.Value;
+            s.ShowOfficialRatings.ValueChanged += e =>
+            {
+                shownRatings.Official = e.NewValue;
+                // Raises the mods' change, which hands the OD override (or none, in Rhythm Rating mode) to the shown ratings.
+                modManager.OfficialMode = e.NewValue;
+                RatingDisplayChanged();
+            };
+            settings.Bind("debug.checks", s.ShowDebugChecks);
+            settings.Bind("ui.mode", s.InterfaceMode);
+            settings.Bind("ui.menuRail", s.MenuRail);
+            settings.Bind("ui.colourPickerMode", s.ColourPickerMode);
+            s.Accent.Bind(settings);
+            // The volume control changes these in steps from the keyboard and the wheel.
+            settings.Bind("audio.master", audioManager.MasterVolume, SettingsStore.QuickSaveDelayMs);
+            settings.Bind("audio.music", audioManager.MusicVolume, SettingsStore.QuickSaveDelayMs);
+            settings.Bind("audio.hitsounds", audioManager.HitsoundVolume, SettingsStore.QuickSaveDelayMs);
+            settings.Bind("audio.buttons", audioManager.ButtonVolume, SettingsStore.QuickSaveDelayMs);
+        }
+
+        /// <summary>Result of resolving and loading a chart's storyboard for gameplay.</summary>
+        public readonly record struct GameplayStoryboardResult(
+            bool HasStoryboard,
+            StoryboardRenderer? Renderer,
+            string? SourcePath,
+            string? ChartHash,
+            bool Bypassed);
+
+        private void PrepareGameplayStoryboard(BeatmapSet set, BeatmapDifficulty diff, PlayStart start)
+        {
+            bool visualsEnabled = skinManager.StoryboardVisuals.Value;
+            string? chartHash = ChartHashResolver.Resolve(set, diff);
+
+            lock (storyboardLock)
+            {
+                // Complete bypass when StoryboardVisuals is off: dispose any prior renderer and do zero .ortb/cache/Jint/asset work.
+                if (!visualsEnabled)
+                {
+                    DisposeActiveStoryboardLocked();
+                    var bypassed = TryLoadGameplayStoryboard(set, diff, dataRoot, storyboardVisualsEnabled: false, textureManager: null);
+                    activeStoryboardHasAny = bypassed.HasStoryboard;
+                    activeStoryboardChartHash = bypassed.ChartHash;
+                    playfield.StoryboardInputLog = null;
+                    return;
+                }
+
+                // On retry of the same chart, reuse the compiled timeline + textures and clear only live play events.
+                if (start == PlayStart.Retry && activeStoryboard != null && chartHash != null
+                    && string.Equals(activeStoryboardChartHash, chartHash, StringComparison.Ordinal))
+                {
+                    playfield.StoryboardInputLog = activeStoryboard.InputLog;
+                    playfield.ClearStoryboardInputLog();
+                    return;
+                }
+
+                DisposeActiveStoryboardLocked();
+                var loaded = TryLoadGameplayStoryboard(set, diff, dataRoot, storyboardVisualsEnabled: true, renderer?.TextureManager);
+                activeStoryboardHasAny = loaded.HasStoryboard;
+                activeStoryboardChartHash = loaded.ChartHash;
+                Volatile.Write(ref activeStoryboard, loaded.Renderer);
+                playfield.StoryboardInputLog = loaded.Renderer?.InputLog;
+            }
+        }
+
+        private void DisposeActiveStoryboard()
+        {
+            lock (storyboardLock)
+            {
+                DisposeActiveStoryboardLocked();
+            }
+        }
+
+        private void DisposeActiveStoryboardLocked()
+        {
+            var existing = Interlocked.Exchange(ref activeStoryboard, null);
+            activeStoryboardChartHash = null;
+            activeStoryboardHasAny = false;
+            if (playfield != null)
+                playfield.StoryboardInputLog = null;
+            typingBoxes.ReleaseStoryboardGlyphs(renderer?.TextureManager);
+            existing?.Dispose();
+        }
+
+        /// <summary>
+        /// Resolves and loads a chart's storyboard from embedded <c>.ortm</c> <c>storyboard/</c> or a matching standalone
+        /// <c>.ortb</c> package. When <paramref name="storyboardVisualsEnabled"/> is <see langword="false"/>, performs a
+        /// complete bypass without reading any <c>.ortb</c>, cache, script, or asset (<c>docs/formats/ortb.md</c>).
+        /// </summary>
+        public static GameplayStoryboardResult TryLoadGameplayStoryboard(
+            BeatmapSet set,
+            BeatmapDifficulty diff,
+            string dataRoot,
+            bool storyboardVisualsEnabled,
+            TextureManager? textureManager,
+            OpenRT.Graphics.Fonts.TextLayout? textLayout = null,
+            OrtbLimits? limits = null,
+            Action<string>? log = null)
+        {
+            ArgumentNullException.ThrowIfNull(set);
+            ArgumentNullException.ThrowIfNull(diff);
+
+            string? chartHash = ChartHashResolver.Resolve(set, diff);
+            bool hasEmbeddedDir = string.IsNullOrEmpty(set.ArchivePath)
+                && !string.IsNullOrEmpty(set.FolderPath)
+                && File.Exists(Path.Combine(set.FolderPath, "storyboard", OrtbPackage.EntryName));
+
+            if (!storyboardVisualsEnabled)
+            {
+                bool hasSb = set.HasStoryboard || hasEmbeddedDir || HasFilenameMatchedOrtb(set, chartHash, dataRoot);
+                return new GameplayStoryboardResult(hasSb, Renderer: null, SourcePath: null, ChartHash: chartHash, Bypassed: true);
+            }
+
+            StoryboardChartData? chartData = BuildStoryboardChartData(set, diff, chartHash);
+            if (chartData == null)
+                return new GameplayStoryboardResult(set.HasStoryboard || hasEmbeddedDir, Renderer: null, SourcePath: null, ChartHash: chartHash, Bypassed: false);
+
+            Action<string> emit = log ?? Console.WriteLine;
+            string externalCacheDir = Path.Combine(dataRoot, "Cache", "Storyboards");
+
+            if (!string.IsNullOrEmpty(set.ArchivePath)
+                && string.Equals(Path.GetExtension(set.ArchivePath), OrtmPackage.Extension, StringComparison.OrdinalIgnoreCase)
+                && File.Exists(set.ArchivePath))
+            {
+                try
+                {
+                    using var archive = PackageArchive.Open(set.ArchivePath);
+                    if (archive.Contains(OrtmPackage.StoryboardEntryName))
+                    {
+                        var embedded = TryInstantiateStoryboard(
+                            OrtbPackage.CreateArchiveSource(archive, OrtbPackage.OrtmPrefix),
+                            set.ArchivePath, chartData, externalCacheDir, textureManager, textLayout, limits, emit);
+                        if (embedded.HasValue) return embedded.Value;
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+                {
+                    emit($"[WARN] ERR_ORTB_LOAD_FAILED: {set.ArchivePath}: {ex.Message}");
+                    return new GameplayStoryboardResult(true, null, set.ArchivePath, chartHash, false);
+                }
+            }
+
+            if (hasEmbeddedDir)
+            {
+                string sbDir = Path.Combine(set.FolderPath, "storyboard");
+                var embedded = TryInstantiateStoryboard(
+                    OrtbPackage.CreateDirectorySource(sbDir), sbDir, chartData, externalCacheDir, textureManager, textLayout, limits, emit);
+                if (embedded.HasValue) return embedded.Value;
+            }
+
+            foreach (string ortbPath in EnumerateStandaloneOrtbPaths(set, chartHash, dataRoot))
+            {
+                try
+                {
+                    using var archive = PackageArchive.Open(ortbPath);
+                    var loaded = TryInstantiateStoryboard(
+                        OrtbPackage.CreateArchiveSource(archive, ""), ortbPath, chartData, externalCacheDir, textureManager, textLayout, limits, emit);
+                    if (loaded.HasValue) return loaded.Value;
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+                {
+                    emit($"[WARN] ERR_ORTB_LOAD_FAILED: {ortbPath}: {ex.Message}");
+                }
+            }
+
+            return new GameplayStoryboardResult(set.HasStoryboard || hasEmbeddedDir, Renderer: null, SourcePath: null, ChartHash: chartHash, Bypassed: false);
+        }
+
+        private static GameplayStoryboardResult? TryInstantiateStoryboard(
+            IOrtbFileSource source,
+            string sourceLabel,
+            StoryboardChartData chartData,
+            string externalCacheDir,
+            TextureManager? textureManager,
+            OpenRT.Graphics.Fonts.TextLayout? textLayout,
+            OrtbLimits? limits,
+            Action<string> emit)
+        {
+            OrtbLoadResult result = StoryboardSandbox.Load(source, chartData, limits, externalCacheDir, useCache: true, writeExternalCache: true);
+            for (int i = 0; i < result.Warnings.Count; i++)
+                emit($"[WARN] ORTB {sourceLabel} ({result.Warnings[i].Code}): {result.Warnings[i].Message}");
+
+            if (result.IsSkippedForChart)
+                return null;
+
+            if (!result.Succeeded)
+            {
+                string detail = result.Error != null ? $"{result.Error.Code}: {result.Error.Message}" : "unknown storyboard error";
+                emit($"[WARN] ERR_ORTB_LOAD_FAILED: {sourceLabel}: {detail}");
+                return new GameplayStoryboardResult(true, Renderer: null, SourcePath: sourceLabel, ChartHash: chartData.ChartId, Bypassed: false);
+            }
+
+            try
+            {
+                var inputLog = StoryboardInputLog.FromChart(chartData.Notes, chartData.TypingSections);
+                var sbRenderer = new StoryboardRenderer(result.Storyboard!, source, textureManager, inputLog, chartData.TypingSections.Count, limits, textLayout);
+                return new GameplayStoryboardResult(true, sbRenderer, sourceLabel, chartData.ChartId, Bypassed: false);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                emit($"[WARN] ERR_ORTB_ASSET_LOAD_FAILED: {sourceLabel}: {ex.Message}");
+                return new GameplayStoryboardResult(true, Renderer: null, SourcePath: sourceLabel, ChartHash: chartData.ChartId, Bypassed: false);
+            }
+        }
+
+        private static bool HasFilenameMatchedOrtb(BeatmapSet set, string? chartHash, string dataRoot)
+        {
+            if (!string.IsNullOrEmpty(set.ArchivePath))
+            {
+                string sibling = Path.ChangeExtension(set.ArchivePath, OrtbPackage.Extension);
+                if (File.Exists(sibling)) return true;
+            }
+            string sbDir = Path.Combine(dataRoot, "Storyboards");
+            if (chartHash != null && File.Exists(Path.Combine(sbDir, chartHash + OrtbPackage.Extension)))
+                return true;
+            if (!string.IsNullOrEmpty(set.SetKey) && File.Exists(Path.Combine(sbDir, set.SetKey + OrtbPackage.Extension)))
+                return true;
+            return false;
+        }
+
+        private static IEnumerable<string> EnumerateStandaloneOrtbPaths(BeatmapSet set, string? chartHash, string dataRoot)
+        {
+            var seen = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            if (!string.IsNullOrEmpty(set.ArchivePath))
+            {
+                string sibling = Path.GetFullPath(Path.ChangeExtension(set.ArchivePath, OrtbPackage.Extension));
+                if (File.Exists(sibling) && seen.Add(sibling)) yield return sibling;
+            }
+            string sbDir = Path.Combine(dataRoot, "Storyboards");
+            if (!Directory.Exists(sbDir)) yield break;
+
+            if (chartHash != null)
+            {
+                string byHash = Path.GetFullPath(Path.Combine(sbDir, chartHash + OrtbPackage.Extension));
+                if (File.Exists(byHash) && seen.Add(byHash)) yield return byHash;
+            }
+            if (!string.IsNullOrEmpty(set.SetKey))
+            {
+                string bySet = Path.GetFullPath(Path.Combine(sbDir, set.SetKey + OrtbPackage.Extension));
+                if (File.Exists(bySet) && seen.Add(bySet)) yield return bySet;
+            }
+            foreach (string file in Directory.GetFiles(sbDir).OrderBy(p => p, StringComparer.Ordinal))
+            {
+                if (!string.Equals(Path.GetExtension(file), OrtbPackage.Extension, StringComparison.OrdinalIgnoreCase)) continue;
+                string full = Path.GetFullPath(file);
+                if (seen.Add(full)) yield return full;
+            }
+        }
+
+        private static StoryboardChartData? BuildStoryboardChartData(BeatmapSet set, BeatmapDifficulty diff, string? chartHash)
+        {
+            if (string.IsNullOrEmpty(chartHash) || !diff.IsLoaded)
+                return null;
+
+            var notes = new List<OrtmNote>(diff.Notes.Count);
+            for (int i = 0; i < diff.Notes.Count; i++)
+            {
+                var n = diff.Notes[i];
+                if (!FormatKeys.TryFromPlayfield(n.Key, out byte keyNum)) continue;
+                OrtmNoteKind kind = n.Type switch
+                {
+                    NoteType.Hold => OrtmNoteKind.Hold,
+                    NoteType.Catch => OrtmNoteKind.Catch,
+                    NoteType.Typing => OrtmNoteKind.Typing,
+                    _ => OrtmNoteKind.Tap
+                };
+                long startTicks = n.StartTime.Ticks;
+                long holdLen = kind == OrtmNoteKind.Hold ? Math.Max(1L, n.EffectiveEndTime.Ticks - startTicks) : 0L;
+                OrtmHoldFlags flags = OrtmHoldFlags.None;
+                if (kind == OrtmNoteKind.Hold)
+                {
+                    if (n.CatchStart) flags |= OrtmHoldFlags.CatchStart;
+                    if (n.CatchEnd) flags |= OrtmHoldFlags.CatchEnd;
+                }
+                notes.Add(new OrtmNote(startTicks, keyNum, kind, holdLen, flags));
+            }
+
+            List<TimingPoint>? srcTiming = diff.TimingPoints.Count > 0 ? diff.TimingPoints
+                : set.TimingPoints.Count > 0 ? set.TimingPoints
+                : set.Meta.TimingPoints.Count > 0 ? set.Meta.TimingPoints : null;
+            var timingPoints = new List<StoryboardTimingPoint>();
+            if (srcTiming != null)
+            {
+                for (int i = 0; i < srcTiming.Count; i++)
+                {
+                    var tp = srcTiming[i];
+                    long timeTicks = tp.Offset is TimeSpan off ? off.Ticks
+                        : tp.TimeSeconds is double sec ? ChartTime.FromSeconds(sec).Ticks : tp.Time.Ticks;
+                    int num = tp.TimeSignature is { Length: 2 } ts && ts[0] >= 1 && ts[1] >= 1 ? ts[0] : 4;
+                    int den = tp.TimeSignature is { Length: 2 } ts2 && ts2[0] >= 1 && ts2[1] >= 1 ? ts2[1] : 4;
+                    timingPoints.Add(new StoryboardTimingPoint(timeTicks, tp.Bpm, num, den));
+                }
+            }
+            else
+            {
+                double bpm = double.IsFinite(set.Meta.Bpm) && set.Meta.Bpm > 0.0 ? set.Meta.Bpm : 120.0;
+                timingPoints.Add(new StoryboardTimingPoint(set.Meta.Offset.Ticks, bpm, 4, 4));
+            }
+
+            var typingSections = new List<OrtmTypingSection>(diff.TypingSections.Count);
+            for (int i = 0; i < diff.TypingSections.Count; i++)
+            {
+                var ts = diff.TypingSections[i];
+                long startTicks = ts.StartTime.Ticks;
+                long lengthTicks = Math.Max(0L, ts.EndTime.Ticks - startTicks);
+                typingSections.Add(new OrtmTypingSection(startTicks, lengthTicks, ts.Text ?? ""));
+            }
+
+            return new StoryboardChartData(chartHash, notes, timingPoints, typingSections);
+        }
+
+        public void Dispose()
+        {
+            // Run may have failed part-way (no graphics device, no audio device), leaving later fields unset; a
+            // failure here would replace the startup error in the log.
+            if (snapshotDirectory != null) UiBusy.Track(null);
+            ClearReplayPlayback();
+            profileOverlay?.Dispose();
+            settings?.Dispose();
+            ratingCache?.Dispose();
+            odRatings?.Dispose();
+            ortmConversionWorker?.Dispose();
+            replayRepairScanner?.Dispose();
+            skinEditor?.Dispose();
+            threadRunner?.Dispose();
+            WaitForPendingReplaySaves();
+            // Frame, rating, conversion, repair, and play-save work must finish before the write queue drains and the last SQLite handle closes.
+            dbWriteQueue?.Dispose();
+            database?.Dispose();
+            skinGallery?.Dispose();
+            uiSkins?.Dispose();
+            TakeLoadedPreview()?.Track?.Dispose();
+            songMusic.Dispose();
+            currentTrack?.Dispose();
+            audioManager?.Dispose();
+            DisposeActiveStoryboard();
+            renderer?.Dispose();
+            graphicsDevice?.Dispose();
+        }
+    }
+}

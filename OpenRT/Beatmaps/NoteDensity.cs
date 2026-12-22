@@ -1,0 +1,137 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace OpenRT.Beatmaps
+{
+    /// <summary>
+    /// How densely a song's hardest-working chart is filled with notes over time, as bar heights from 0 to 1 for the seek bar.
+    /// </summary>
+    public static class NoteDensity
+    {
+        private const int NotesPerCancellationCheck = 4096;
+
+        /// <summary>The difficulty with the most notes to hit (mines are not counted), or null for a set without charts.</summary>
+        public static BeatmapDifficulty? Densest(BeatmapSet set)
+        {
+            ArgumentNullException.ThrowIfNull(set);
+            BeatmapDifficulty? densest = null;
+            foreach (var difficulty in set.Difficulties)
+            {
+                if (densest == null || difficulty.NoteCount - difficulty.MineCount > densest.NoteCount - densest.MineCount)
+                    densest = difficulty;
+            }
+            return densest;
+        }
+
+        /// <summary>
+        /// Splits the song into <paramref name="bars"/> equal spans and counts the notes starting in each, scaled so the
+        /// fullest bar is 1. All zeros for a chart without notes. Mines are not counted.
+        /// </summary>
+        /// <param name="songLengthMs">
+        /// The length the bars cover, which is the music's so that they line up with the seek position; 0 or less covers up to
+        /// the end of the last note.
+        /// </param>
+        public static float[] Of(IReadOnlyList<HitNote> notes, int bars, double songLengthMs = 0, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(notes);
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bars);
+
+            var density = new float[bars];
+            double span = double.IsFinite(songLengthMs) && songLengthMs > 0.0 ? songLengthMs : 0.0;
+            if (span == 0.0)
+            {
+                foreach (var note in notes)
+                    span = Math.Max(span, note.EffectiveEndTime.TotalMilliseconds);
+            }
+
+            float fullest = 0f;
+            for (int i = 0; i < notes.Count; i++)
+            {
+                if (i % NotesPerCancellationCheck == 0) cancellationToken.ThrowIfCancellationRequested();
+                var note = notes[i];
+                if (note.Type == NoteType.Mine) continue;
+
+                // A note outside the music (before its start or after its end) belongs to the nearest bar.
+                double at = span > 0.0 ? note.StartTime.TotalMilliseconds / span : 0.0;
+                int bar = (int)Math.Clamp(at * bars, 0.0, bars - 1);
+                fullest = Math.Max(fullest, ++density[bar]);
+            }
+
+            for (int i = 0; fullest > 0f && i < bars; i++) density[i] /= fullest;
+            return density;
+        }
+    }
+
+    /// <summary>
+    /// Computes <see cref="NoteDensity"/> on a worker thread and keeps the latest results. Safe to call from any thread. The
+    /// arrays it returns are shared: read them, do not change them.
+    /// </summary>
+    public sealed class NoteDensityCache
+    {
+        private readonly record struct Key(BeatmapDifficulty Difficulty, int Bars, long SongLengthMs);
+
+        private readonly int capacity;
+        // Least recently used first. The capacity is small enough that a scan beats keeping an index beside it.
+        private readonly List<(Key Key, float[] Density)> entries = new();
+
+        public NoteDensityCache(int capacity = 32)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
+            this.capacity = capacity;
+        }
+
+        /// <summary>
+        /// The density of the set's chart with the most notes. A cached answer is complete at once; otherwise the chart is read
+        /// on a worker without being kept in the library. A chart that cannot be read gives a flat line and is read again next
+        /// time.
+        /// </summary>
+        public Task<float[]> GetAsync(BeatmapSet set, int bars, double songLengthMs = 0, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(set);
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bars);
+            if (cancellationToken.IsCancellationRequested) return Task.FromCanceled<float[]>(cancellationToken);
+
+            var difficulty = NoteDensity.Densest(set);
+            if (difficulty == null) return Task.FromResult(new float[bars]);
+
+            var key = new Key(difficulty, bars, double.IsFinite(songLengthMs) ? (long)Math.Max(0.0, songLengthMs) : 0L);
+            if (Find(key) is { } cached) return Task.FromResult(cached);
+
+            return Task.Run(() =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var loaded = RtmParser.ReadDetached(difficulty);
+                if (loaded == null) return new float[bars];
+
+                var density = NoteDensity.Of(loaded.Notes, bars, key.SongLengthMs, cancellationToken);
+                Store(key, density);
+                return density;
+            }, cancellationToken);
+        }
+
+        private float[]? Find(Key key)
+        {
+            lock (entries)
+            {
+                int at = entries.FindIndex(e => e.Key == key);
+                if (at < 0) return null;
+                var entry = entries[at];
+                entries.RemoveAt(at);
+                entries.Add(entry);
+                return entry.Density;
+            }
+        }
+
+        private void Store(Key key, float[] density)
+        {
+            lock (entries)
+            {
+                entries.RemoveAll(e => e.Key == key);
+                entries.Add((key, density));
+                if (entries.Count > capacity) entries.RemoveAt(0);
+            }
+        }
+    }
+}

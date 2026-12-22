@@ -1,0 +1,293 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+using NUnit.Framework;
+using OpenRT.Beatmaps;
+using OpenRT.Gameplay.Drawables;
+using OpenRT.Gameplay.Scoring;
+using OpenRT.Input;
+using OpenRT.Storage;
+using OpenRT.UI.Kit;
+using OpenRT.UI.Screens;
+using Veldrid;
+
+namespace OpenRT.Tests
+{
+    [TestFixture]
+    public class RulesetManagerScreenTests
+    {
+        private string root = "";
+        private RulesetLibrary library = null!;
+        private RulesetManagerScreen screen = null!;
+        private GameMode activeMode;
+        private string activeVsrgId = RulesetLibrary.IdVsrgContinuousJ4;
+        private string activeTypingId = RulesetLibrary.IdTypingStandardJ4;
+        private int closedCount;
+        private readonly List<string> openedFolders = new();
+        private readonly List<RulesetEntry> openedEditors = new();
+        private readonly List<(RulesetEntry Left, RulesetEntry? Right)> openedCompares = new();
+        private readonly List<(FilePickRequest Request, Action<string> Callback)> filePicks = new();
+
+        [SetUp]
+        public void SetUp()
+        {
+            root = Path.Combine(Path.GetTempPath(), "openrt-ruleset-mgr-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            library = new RulesetLibrary(root);
+            activeMode = GameMode.Vsrg;
+            activeVsrgId = RulesetLibrary.IdVsrgContinuousJ4;
+            activeTypingId = RulesetLibrary.IdTypingStandardJ4;
+            closedCount = 0;
+            openedFolders.Clear();
+            openedEditors.Clear();
+            openedCompares.Clear();
+            filePicks.Clear();
+
+            screen = new RulesetManagerScreen(
+                new RulesetManagerEnvironment(
+                    library,
+                    () => activeMode,
+                    mode => mode == GameMode.Vsrg ? activeVsrgId : activeTypingId,
+                    (mode, id) => { if (mode == GameMode.Vsrg) activeVsrgId = id; else activeTypingId = id; },
+                    () => true,
+                    (req, cb) => filePicks.Add((req, cb)),
+                    dir => openedFolders.Add(dir),
+                    entry => openedEditors.Add(entry),
+                    (l, r) => openedCompares.Add((l, r))),
+                () => closedCount++);
+            screen.Open();
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+
+        [Test]
+        public void ListsBuiltInsAndFiltersByModeIncludingModeAgnosticCustomRulesets()
+        {
+            var customAgnostic = CustomRulesetPresets.VsrgContinuous(4);
+            customAgnostic.Name = "Universal Custom";
+            customAgnostic.TargetMode = null;
+            library.SaveCustom("universal-custom", customAgnostic);
+            screen.Reload();
+
+            screen.SetModeFilter(RulesetModeFilter.Vsrg);
+            Assert.That(screen.VisibleEntries.Any(e => e.Id == RulesetLibrary.IdVsrgContinuousJ4), Is.True);
+            Assert.That(screen.VisibleEntries.Any(e => e.Id == RulesetLibrary.IdTypingStandardJ4), Is.False);
+            Assert.That(screen.VisibleEntries.Any(e => e.Id == "universal-custom"), Is.True);
+
+            screen.SetModeFilter(RulesetModeFilter.Typing);
+            Assert.That(screen.VisibleEntries.Any(e => e.Id == RulesetLibrary.IdTypingStandardJ4), Is.True);
+            Assert.That(screen.VisibleEntries.Any(e => e.Id == RulesetLibrary.IdVsrgContinuousJ4), Is.False);
+            Assert.That(screen.VisibleEntries.Any(e => e.Id == "universal-custom"), Is.True);
+        }
+
+        [Test]
+        public void SelectActiveUpdatesModeSpecificRuleset()
+        {
+            Assert.That(screen.SelectById(RulesetLibrary.IdVsrgTimedOd9), Is.True);
+            Assert.That(screen.SelectActive(), Is.True);
+            Assert.That(activeVsrgId, Is.EqualTo(RulesetLibrary.IdVsrgTimedOd9));
+            Assert.That(activeTypingId, Is.EqualTo(RulesetLibrary.IdTypingStandardJ4));
+        }
+
+        [Test]
+        public void BuiltInEditClonesFirstAndBuiltInDeleteIsProtected()
+        {
+            Assert.That(screen.SelectById(RulesetLibrary.IdVsrgContinuousJ4), Is.True);
+            Assert.That(screen.RequestDeleteSelected(), Is.False);
+            Assert.That(screen.HasDialog, Is.False);
+            Assert.That(screen.NoticeText, Does.Not.Contain("ERR_"));
+
+            var editable = screen.EditOrCloneSelected();
+            Assert.That(editable, Is.Not.Null);
+            Assert.That(editable!.IsBuiltIn, Is.False);
+            Assert.That(openedEditors, Has.Count.EqualTo(1));
+            Assert.That(openedEditors[0].Id, Is.EqualTo(editable.Id));
+        }
+
+        [Test]
+        public void DeleteCustomRequiresConfirmationAndResetsActiveFallback()
+        {
+            Assert.That(screen.SelectById(RulesetLibrary.IdVsrgContinuousJ4), Is.True);
+            var cloned = screen.CloneSelected("My Custom J4");
+            Assert.That(cloned, Is.Not.Null);
+            Assert.That(screen.SelectActive(), Is.True);
+            Assert.That(activeVsrgId, Is.EqualTo(cloned!.Id));
+
+            // Request delete opens confirmation dialog; cancel keeps the file.
+            Assert.That(screen.RequestDeleteSelected(), Is.True);
+            Assert.That(screen.HasDialog, Is.True);
+            screen.CancelDialog();
+            Assert.That(screen.HasDialog, Is.False);
+            Assert.That(library.TryGetById(cloned.Id, out _), Is.True);
+
+            // Confirming delete removes file and falls back to built-in default.
+            Assert.That(screen.RequestDeleteSelected(), Is.True);
+            Assert.That(screen.ConfirmDelete(), Is.True);
+            Assert.That(library.TryGetById(cloned.Id, out _), Is.False);
+            Assert.That(activeVsrgId, Is.EqualTo(RulesetLibrary.IdVsrgContinuousJ4));
+        }
+
+        [Test]
+        public void OpenRulesetsFolderCreatesDirectoryAndNotifiesHost()
+        {
+            Assert.That(screen.OpenRulesetsFolder(), Is.True);
+            Assert.That(Directory.Exists(library.RulesetsDirectory), Is.True);
+            Assert.That(openedFolders, Is.EqualTo(new[] { library.RulesetsDirectory }));
+        }
+
+        [Test]
+        public void ImportViaFilePickerHandlesValidAndInvalidFilesWithPlayerFacingCopy()
+        {
+            Assert.That(screen.RequestImport(), Is.True);
+            // Cancelling the OS file picker never invokes the callback, so IsImporting must remain false while awaiting selection.
+            Assert.That(screen.IsImporting, Is.False);
+            Assert.That(filePicks, Has.Count.EqualTo(1));
+            Assert.That(filePicks[0].Request.Patterns, Is.EqualTo(new[] { "*.ruleset" }));
+
+            var goodDef = CustomRulesetPresets.VsrgContinuous(6);
+            goodDef.Name = "Imported J6";
+            string goodPath = Path.Combine(root, "imported-j6.ruleset");
+            File.WriteAllText(goodPath, goodDef.ToJson());
+
+            filePicks[0].Callback(goodPath);
+            Assert.That(screen.IsImporting, Is.False);
+            Assert.That(screen.NoticeIsError, Is.False);
+            Assert.That(screen.SelectedEntry?.Definition.Name, Is.EqualTo("Imported J6"));
+
+            // Invalid JSON produces plain player-facing error without any ERR_ code.
+            string badPath = Path.Combine(root, "corrupt.ruleset");
+            File.WriteAllText(badPath, "{ invalid json");
+            Assert.That(screen.ImportFromPath(badPath), Is.False);
+            Assert.That(screen.NoticeIsError, Is.True);
+            Assert.That(screen.NoticeText, Is.Not.Null.And.Not.Empty);
+            Assert.That(screen.NoticeText, Does.Not.Contain("ERR_"));
+        }
+
+        [Test]
+        public void OpenCompareSelectedPassesSelectedAndDistinctCounterpart()
+        {
+            Assert.That(screen.SelectById(RulesetLibrary.IdVsrgContinuousJ4), Is.True);
+            Assert.That(screen.OpenCompareSelected(), Is.True);
+            Assert.That(openedCompares, Has.Count.EqualTo(1));
+            Assert.That(openedCompares[0].Left.Id, Is.EqualTo(RulesetLibrary.IdVsrgContinuousJ4));
+            Assert.That(openedCompares[0].Right, Is.Not.Null);
+            Assert.That(openedCompares[0].Right!.Id, Is.Not.EqualTo(RulesetLibrary.IdVsrgContinuousJ4));
+        }
+
+        [Test]
+        public void InputLayersRouteEscapeToDialogBeforeClosingManagerAndCycleFilters()
+        {
+            var compare = new RulesetCompareScreen(library, () => { });
+            var editor = new RulesetEditorScreen(new RulesetEditorEnvironment(library), () => { });
+            var stack = new InputStack(new NoOpRootLayer());
+            RulesetInputLayers.PushAll(stack, (pt, _, _) => pt, screen, compare, editor);
+
+            var cloned = screen.CloneSelected("Dialog Layer Test");
+            Assert.That(cloned, Is.Not.Null);
+            Assert.That(screen.RequestDeleteSelected(), Is.True);
+
+            // Esc cancels delete dialog first; manager remains open.
+            stack.KeyDown(new TimestampedKeyEvent(Key.Escape, down: true, ModifierKeys.None, timestampMs: 10.0));
+            Assert.That(screen.HasDialog, Is.False);
+            Assert.That(screen.IsOpen, Is.True);
+            Assert.That(closedCount, Is.EqualTo(0));
+
+            // Ctrl+Tab cycles filter tabs: All -> Pinned -> BuiltIn -> Custom -> Vsrg -> Typing.
+            stack.KeyDown(new TimestampedKeyEvent(Key.Tab, down: true, ModifierKeys.Control, timestampMs: 20.0));
+            Assert.That(screen.ModeFilter, Is.EqualTo(RulesetModeFilter.Pinned));
+            stack.KeyDown(new TimestampedKeyEvent(Key.Tab, down: true, ModifierKeys.Control, timestampMs: 21.0));
+            Assert.That(screen.ModeFilter, Is.EqualTo(RulesetModeFilter.BuiltIn));
+            stack.KeyDown(new TimestampedKeyEvent(Key.Tab, down: true, ModifierKeys.Control, timestampMs: 22.0));
+            Assert.That(screen.ModeFilter, Is.EqualTo(RulesetModeFilter.Custom));
+            stack.KeyDown(new TimestampedKeyEvent(Key.Tab, down: true, ModifierKeys.Control, timestampMs: 23.0));
+            Assert.That(screen.ModeFilter, Is.EqualTo(RulesetModeFilter.Vsrg));
+            stack.KeyDown(new TimestampedKeyEvent(Key.Tab, down: true, ModifierKeys.Control, timestampMs: 24.0));
+            Assert.That(screen.ModeFilter, Is.EqualTo(RulesetModeFilter.Typing));
+
+            // Next Esc closes the manager.
+            stack.KeyDown(new TimestampedKeyEvent(Key.Escape, down: true, ModifierKeys.None, timestampMs: 30.0));
+            Assert.That(screen.IsOpen, Is.False);
+            Assert.That(closedCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void SupportsPinnedBuiltInCustomFiltersLiveSearchAndInspectorLevelPreview()
+        {
+            var custom = CustomRulesetPresets.VsrgContinuous(4);
+            custom.Name = "Tournament Strict";
+            custom.Abbreviation = "TS";
+            custom.Levels = new[]
+            {
+                new CustomRulesetLevel("L1", 1.00),
+                new CustomRulesetLevel("L2", 0.65)
+            };
+            var saved = library.SaveCustom("tournament-strict", custom);
+            screen.Reload();
+
+            // Built-in vs Custom filter tabs.
+            screen.SetModeFilter(RulesetModeFilter.BuiltIn);
+            Assert.That(screen.VisibleEntries.All(e => e.IsBuiltIn), Is.True);
+            Assert.That(screen.VisibleEntries.Any(e => e.Id == saved.Id), Is.False);
+
+            screen.SetModeFilter(RulesetModeFilter.Custom);
+            Assert.That(screen.VisibleEntries.Select(e => e.Id), Is.EqualTo(new[] { saved.Id }));
+
+            // Pinning toggles cleanly and populates the Pinned filter tab.
+            Assert.That(screen.TogglePinById(saved.Id), Is.True);
+            Assert.That(screen.TogglePinById(RulesetLibrary.IdVsrgTimedOd9), Is.True);
+            screen.SetModeFilter(RulesetModeFilter.Pinned);
+            Assert.That(screen.VisibleEntries.Select(e => e.Id), Is.EquivalentTo(new[] { saved.Id, RulesetLibrary.IdVsrgTimedOd9 }));
+
+            // Live search matches by abbreviation and name; Esc clears search before closing.
+            screen.SetModeFilter(RulesetModeFilter.All);
+            screen.HandleText('T');
+            screen.HandleText('S');
+            Assert.That(screen.SearchQuery, Is.EqualTo("TS"));
+            Assert.That(screen.VisibleEntries.Select(e => e.Id), Does.Contain(saved.Id));
+            Assert.That(screen.VisibleEntries.Any(e => e.Id == RulesetLibrary.IdVsrgTimedOd9), Is.False);
+
+            // Esc clears search while keeping manager open.
+            Assert.That(screen.HandleKey(Key.Escape, ModifierKeys.None), Is.True);
+            Assert.That(screen.SearchQuery, Is.Empty);
+            Assert.That(screen.IsOpen, Is.True);
+
+            // Inspector level preview chips resize shared UR bar bands for custom levels and osu!mania OD.
+            Assert.That(screen.SelectById(saved.Id), Is.True);
+            Assert.That(screen.SelectPreviewLevel("L1"), Is.True);
+            var l1Bands = TimingWindowBarRenderer.BuildBands(screen.GetInspectedDefinition());
+            Assert.That(screen.SelectPreviewLevel("L2"), Is.True);
+            var l2Bands = TimingWindowBarRenderer.BuildBands(screen.GetInspectedDefinition());
+            Assert.That(l2Bands[0].LateMs, Is.LessThan(l1Bands[0].LateMs));
+
+            Assert.That(screen.SelectById(RulesetLibrary.IdVsrgTimedOd9), Is.True);
+            Assert.That(screen.SelectPreviewLevel("OD 0"), Is.True);
+            var od0Bands = TimingWindowBarRenderer.BuildBands(screen.GetInspectedDefinition());
+            Assert.That(screen.SelectPreviewLevel("OD 10"), Is.True);
+            var od10Bands = TimingWindowBarRenderer.BuildBands(screen.GetInspectedDefinition());
+            Assert.That(od10Bands[1].LateMs, Is.LessThan(od0Bands[1].LateMs));
+
+            // Built-in Judge presets keep Bad fixed at ±180 ms across J4–J9 previews.
+            Assert.That(screen.SelectById(RulesetLibrary.IdVsrgContinuousJ4), Is.True);
+            Assert.That(screen.SelectPreviewLevel("J9"), Is.True);
+            var j9FromJ4 = TimingWindowBarRenderer.BuildBands(screen.GetInspectedDefinition());
+            Assert.That(j9FromJ4[0].LateMs, Is.EqualTo(4.5).Within(1e-6));
+            Assert.That(j9FromJ4[4].LateMs, Is.EqualTo(180.0).Within(1e-6));
+
+            Assert.That(screen.SelectById(RulesetLibrary.IdVsrgContinuousJ6), Is.True);
+            Assert.That(screen.SelectPreviewLevel("J4"), Is.True);
+            var j4FromJ6 = TimingWindowBarRenderer.BuildBands(screen.GetInspectedDefinition());
+            Assert.That(j4FromJ6[0].LateMs, Is.EqualTo(22.5).Within(1e-6));
+            Assert.That(j4FromJ6[4].LateMs, Is.EqualTo(180.0).Within(1e-6));
+        }
+
+        private sealed class NoOpRootLayer : InputLayer
+        {
+        }
+    }
+}

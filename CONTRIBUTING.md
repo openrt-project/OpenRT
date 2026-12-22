@@ -1,0 +1,252 @@
+# Contributing to OpenRT
+
+Thank you for helping. Bug reports from players are as welcome as code.
+Background reading: [README.md](README.md), [docs/testing.md](docs/testing.md),
+[docs/formats/README.md](docs/formats/README.md) and
+[AGENTS.md](AGENTS.md) (repository layout).
+
+## Your first change
+
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
+and Node.js 22.12 or newer. Node only runs the commit and pull request checks;
+the game does not use it.
+
+```sh
+git clone <repository-url> OpenRT   # the address on the repository page
+cd OpenRT
+npm ci                              # check tools and the commit message hook
+dotnet build OpenRT.slnx
+dotnet test OpenRT.slnx --no-build
+dotnet run --project OpenRT/OpenRT.csproj
+```
+
+Then pick an issue labelled `good first issue`, leave a comment so nobody else
+starts it, branch from `main` (`git switch -c fix/short-name`), make the change
+and [commit it](docs/commits.md). Upload the branch with
+`git push -u origin fix/short-name` (without write access, fork the repository
+first and clone your fork), then open a [pull request](#pull-requests).
+
+## Issues
+
+Use one of the four forms; blank issues are off.
+
+| Form | For |
+| :--- | :--- |
+| `[BUG]` | Something is broken. |
+| `[FEAT]` | Something new or better that players would get. |
+| `[TASK]` | Work players do not see: cleanup, tests, tools. |
+| `[SPEC]` | A goal that needs several pull requests. |
+
+- A `[SPEC]` lists at most 10 steps, one pull request each. Each step is a
+  GitHub sub-issue, so the plan shows its own progress.
+- Issues carry no time estimates.
+- A milestone is a full version (`0.1.0`, not each alpha or beta) and says what
+  ships in it.
+- The project board has the columns Backlog (not chosen yet), Ready (clear
+  enough to start), In progress, In review (a pull request is open) and Done.
+
+### Labels
+
+| Label | Meaning |
+| :--- | :--- |
+| `bug` | Something is broken (set by the `[BUG]` form). |
+| `enhancement` | Something players would get (set by the `[FEAT]` form). |
+| `task` | Work players do not see (set by the `[TASK]` form). |
+| `spec` | A plan with several steps (set by the `[SPEC]` form). |
+| `security` | Puts a player's computer or data at risk. |
+| `triage` | New; a maintainer has not sorted it yet. Every form sets it. |
+| `blocked` | Waiting for something else. |
+| `needs-decision` | Waiting for a choice before work can start. |
+| `good first issue` | Small and clear enough for a first change. |
+| `area:gameplay` | Playing, judging and ratings. |
+| `area:audio-input` | Sound, timing and keyboard input. |
+| `area:ui` | Menus, screens and settings. |
+| `area:skins` | Skins and storyboards. |
+| `area:charts` | Chart files, importing and the song library. |
+| `area:server` | Online features and the server side. |
+| `priority:critical` | Fix before anything else. |
+| `priority:high` | Do soon. No priority label means normal. |
+
+## Branches
+
+`main` is the only long-lived branch. Cut a short-lived branch from it, matching
+`^(feat|fix|refactor|perf|docs|test|chore|ci|spike)/[a-z0-9]+(-[a-z0-9]+)*$`
+(at most 56 characters), and open the pull request against `main`. Only an
+[urgent fix](#urgent-fixes) targets `release/X.Y`. Never commit directly to
+`main`, `master` or `release/X.Y`, and leave user names and internal plan or
+milestone codes out of branch names.
+
+- Good: `feat/header-and-ruleset-ux`, `fix/replay-export-sanitization`
+- Bad: `alice/my-branch`, `feat/Add_Rulesets`, `dev/test`
+
+## Commits
+
+`type(scope): summary`, at most 50 characters. One commit is one change that
+builds and passes its tests. The full rules and examples are in
+[docs/commits.md](docs/commits.md).
+
+## Pull requests
+
+**Size.** One goal per pull request, about 100 to 400 changed lines, not counting
+tests and generated files. Split larger work into the steps of a `[SPEC]`.
+Changes to repository rules, templates or CI go in their own pull request without
+game code, merged before the game changes that rely on them.
+
+**Title.** The same form as a commit subject, at most 50 characters; it becomes
+the commit on `main`. The number GitHub adds there, such as ` (#12)`, does not
+count.
+
+**Description.** Fill in
+[the template](.github/PULL_REQUEST_TEMPLATE.md). The `pr-governance` check
+asks for:
+
+- all four headings, each filled in, with no placeholder or HTML comment left
+  (code such as `List<T>` goes in backticks);
+- under `## Why`, the reason, and a line of its own with `Closes #N`,
+  `Fixes #N`, `Part of #N` or `None`. For several issues, repeat the word:
+  "Closes #12, closes #13";
+- all the boxes of the template under `## Checklist`, each ticked. A box that
+  does not apply is ticked with `(not applicable: reason)` after it;
+- no AI attribution trailers.
+
+For anything on screen, add before and after pictures or a clip.
+
+**Before opening it.** Rebase onto `main`, run the
+[checks](#checks), add the `CHANGELOG.md` line if players can notice the change
+([versions](#versions-and-changelog)), and if the change ships in the game, set
+the milestone of its version (or a maintainer sets it).
+
+**Merging.** Both `OpenRT CI / Build & Automated Test Suite` and `pr-governance`
+must pass. Merge with **Squash and merge**. Replace the suggested commit body with
+a short summary of what changed and why, in lines of at most 100 characters.
+
+**Keep `main` green.** A check that passed only on a repeat is not green: find the
+cause, or file a `[BUG]`. Look at `main` after each merge. While `main` is red,
+nobody merges anything except the fix. If only a commit message on `main` is
+wrong, leave it; the next merge turns the check green.
+
+## Checks
+
+Before each commit:
+
+```sh
+dotnet build OpenRT.slnx
+dotnet test OpenRT.slnx --no-build
+npm run lint:commits -- --from origin/main --to HEAD
+npm run test:governance && npm run check:governance
+```
+
+Before a push or a pull request, the full gate that CI runs:
+
+```sh
+dotnet build OpenRT.slnx --configuration Release
+dotnet test OpenRT.slnx --configuration Release --no-build
+npm run lint:commits -- --from origin/main --to HEAD
+npm run test:governance && npm run check:governance
+```
+
+If a change can alter any screen, compare visual snapshots with the current
+baseline. If it touches scrolling, search or dense-chart drawing, run the
+performance benchmarks. See [docs/testing.md](docs/testing.md).
+
+```sh
+OpenRT/bin/Debug/net10.0/OpenRT --visual-snapshots <output-folder> --baseline <label>
+OpenRT/bin/Debug/net10.0/OpenRT --perf-runs <output-folder>
+```
+
+Tests play no sound (`SilentAudioFixture`, audio device 0).
+
+## Code rules
+
+- **Timing and replays.** Gameplay timing does not depend on the frame rate.
+  Replay recording, playback and live rescoring stay bit-exact in every mode and
+  ruleset, and rescoring never overwrites the original play.
+- **Modes stay apart.** Charts, difficulty pills, search results, scores,
+  ratings, settings and replays of `RhythmTyper` (typing) and of each
+  falling-note key count (`4K`, `7K`, `7K+1`, others) do not mix.
+- **Player data survives.** Databases, settings, scores, replays and `.ortm`,
+  `.ortr`, `.orts`, `.ortb` packages stay readable, or are migrated. Describe any
+  format change under `docs/formats/`; keep importers working (`REFERENCES.md`).
+- **Errors.** Catch specific errors and recover. `ERR_[SUBSYSTEM]_[DETAIL]` codes
+  go to `Logs/openrt.log` and tests; players never see them.
+- **Words on screen.** Short, everyday rhythm-game English. Well-known names
+  (`RhythmTyper`, `Etterna`, `osu!mania`) are fine where they make a mode or
+  ruleset clearer; no internal engineering terms.
+- **Windows and Linux.** CI runs both. Mind Windows file sharing and path rules,
+  and machines with only software or headless Vulkan in rendering tests.
+- **Pinned tools.** Third-party GitHub Actions are pinned to a 40-character
+  commit SHA, and `package-lock.json` stays committed and in step with
+  `package.json`.
+
+## Privacy
+
+Never commit secrets, licence keys, personal file paths, real personal data,
+copyrighted songs, chart libraries (`Beatmaps/`), audio assets
+(`raw_web_assets/`), user settings (`settings.json`), local databases
+(`openrt.db*`) or `.local/` snapshot baselines. Test data is made up, and uses
+reserved domains such as `example.com` or `.test`.
+
+## Versions and changelog
+
+OpenRT follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html)
+in the `0.Y.Z` series and
+[Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) in `CHANGELOG.md`.
+
+- Large gameplay, storage or UI work ships in `0.Y.0` stages that each build,
+  pass all checks and keep player data. `0.Y.Z` is for fixes and polish.
+- One sentence per change players can notice, under `Added`, `Changed`,
+  `Deprecated`, `Removed`, `Fixed` or `Security` (no empty headings). No file
+  paths, commit hashes, refactors or test-only changes.
+
+| Stage | `<Version>` | For players |
+| :--- | :--- | :--- |
+| Alpha release | `0.1.0-alpha.1`, `0.1.0-alpha.2` | Things can change or break. |
+| Builds in between | `0.1.0-alpha.1.dev` | Not a release. |
+| Beta release | `0.1.0-beta.1` | Features are complete and being polished. |
+| Full release | `0.1.0` | The finished version. |
+
+- **Numbers.** The first alpha and the first beta have number 1. Each alpha or
+  beta release raises the last number, whatever it holds. `X.Y.Z` changes only
+  for the next planned version: `0.2.0`, or `0.1.1` when only fixes are planned
+  after `0.1.0`. A `feat` turns a planned `0.1.1` into `0.2.0`.
+- **Between releases.** The first player-visible change adds `## [Unreleased]`
+  and sets `<Version>` in `OpenRT/OpenRT.csproj` to the last release plus
+  `.dev`. Before the first release it is `0.1.0-alpha.0.dev`; after a full
+  release, the next planned version with `-alpha.0.dev`.
+- **Version test.** Update `GameVersionTests` in
+  `OpenRT.Tests/Formats/FormatKeysTests.cs` whenever `<Version>` changes.
+- **Open pull requests at a release.** After rebasing, move your entry to a new
+  `## [Unreleased]`. Git can leave it under the released heading without a
+  conflict, and the check does not notice.
+- **Nothing players notice.** Leave the changelog and the version alone.
+
+`npm run check:governance` checks that the two files agree.
+
+### Releasing
+
+1. Open a pull request from `chore/release-0-1-0-alpha-1`, titled
+   `chore(release): 0.1.0-alpha.1`, with the usual template. It renames
+   `## [Unreleased]` to `## [0.1.0-alpha.1] - YYYY-MM-DD`, edits the entries so
+   they read well together, sets `<Version>` and the version test to the same
+   version, and changes nothing else.
+2. Run the full gate on that branch, then merge it.
+3. Tag the merged commit on `main` with an annotated tag `v0.1.0-alpha.1`. A tag
+   is never moved or reused. Mark the GitHub release of an alpha or beta as a
+   pre-release; close the milestone at the full release.
+
+### Urgent fixes
+
+An urgent fix is the next release: `alpha.2` after `alpha.1`, `0.1.1` after
+`0.1.0`. When `main` is not ready to ship:
+
+1. Create `release/X.Y` from the tag of the last release.
+2. Branch `fix/<slug>`, then the release pull request's branch (such as
+   `chore/release-0-1-0-alpha-2`), from `release/X.Y`, and squash-merge both into
+   it. Wherever this guide says `main` for checks and pull requests, use
+   `release/X.Y`.
+3. Tag the result as under "Releasing".
+4. Bring the fix to `main` in a second `fix/<slug>` pull request cut from `main`.
+   Instead of a new entry under `## [Unreleased]`, it adds the dated release
+   section, keeping releases newest first. It raises `<Version>` if the check
+   asks for it.
+5. Delete `release/X.Y`.

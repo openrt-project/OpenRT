@@ -1,0 +1,791 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using OpenRT.Beatmaps;
+using OpenRT.Framework.Bindables;
+using OpenRT.Input;
+using OpenRT.Storage;
+using Veldrid;
+
+namespace OpenRT.Configuration
+{
+    /// <summary>Serialized primary and optional alternate key names for one VSRG lane.</summary>
+    public sealed class VsrgLaneBindingDto
+    {
+        [JsonProperty("primary")]
+        public string? Primary { get; set; }
+
+        [JsonProperty("alternate", NullValueHandling = NullValueHandling.Ignore)]
+        public string? Alternate { get; set; }
+
+        public VsrgLaneBindingDto Clone() => new() { Primary = Primary, Alternate = Alternate };
+    }
+
+    /// <summary>Default VSRG settings shared across all keymodes unless overridden by a keymode profile.</summary>
+    public sealed class VsrgModeDefaults
+    {
+        [JsonProperty("scrollSpeedPxPerSec")]
+        public double ScrollSpeedPxPerSec { get; set; } = VsrgSettings.DefaultScrollSpeedPxPerSec;
+
+        [JsonProperty("upscroll")]
+        public bool Upscroll { get; set; } = VsrgSettings.DefaultUpscroll;
+
+        [JsonProperty("scratchSide")]
+        public ScratchSide ScratchSide { get; set; } = VsrgSettings.DefaultScratchSide;
+
+        [JsonProperty("receptorPosition")]
+        public double ReceptorPosition { get; set; } = VsrgSettings.DefaultReceptorPosition;
+
+        [JsonProperty("activeSkin")]
+        public string ActiveSkin { get; set; } = VsrgSettings.DefaultActiveSkin;
+
+        [JsonProperty("activeRulesetId")]
+        public string ActiveRulesetId { get; set; } = VsrgSettings.DefaultActiveRulesetId;
+    }
+
+    /// <summary>Optional per-keymode overrides and lane keybindings stored under <c>modes.vsrg.profiles[label]</c>.</summary>
+    public sealed class VsrgKeymodeProfile
+    {
+        [JsonProperty("scrollSpeedPxPerSec", NullValueHandling = NullValueHandling.Ignore)]
+        public double? ScrollSpeedPxPerSec { get; set; }
+
+        [JsonProperty("upscroll", NullValueHandling = NullValueHandling.Ignore)]
+        public bool? Upscroll { get; set; }
+
+        [JsonProperty("scratchSide", NullValueHandling = NullValueHandling.Ignore)]
+        public ScratchSide? ScratchSide { get; set; }
+
+        [JsonProperty("receptorPosition", NullValueHandling = NullValueHandling.Ignore)]
+        public double? ReceptorPosition { get; set; }
+
+        [JsonProperty("activeSkin", NullValueHandling = NullValueHandling.Ignore)]
+        public string? ActiveSkin { get; set; }
+
+        [JsonProperty("activeRulesetId", NullValueHandling = NullValueHandling.Ignore)]
+        public string? ActiveRulesetId { get; set; }
+
+        [JsonProperty("keybinds", NullValueHandling = NullValueHandling.Ignore)]
+        public List<VsrgLaneBindingDto>? Keybinds { get; set; }
+
+        [JsonIgnore]
+        public bool HasOverrides =>
+            ScrollSpeedPxPerSec.HasValue
+            || Upscroll.HasValue
+            || ScratchSide.HasValue
+            || ReceptorPosition.HasValue
+            || !string.IsNullOrWhiteSpace(ActiveSkin)
+            || !string.IsNullOrWhiteSpace(ActiveRulesetId);
+
+        [JsonIgnore]
+        public bool IsEmpty => !HasOverrides && Keybinds == null;
+
+        public VsrgKeymodeProfile Clone() => new()
+        {
+            ScrollSpeedPxPerSec = ScrollSpeedPxPerSec,
+            Upscroll = Upscroll,
+            ScratchSide = ScratchSide,
+            ReceptorPosition = ReceptorPosition,
+            ActiveSkin = ActiveSkin,
+            ActiveRulesetId = ActiveRulesetId,
+            Keybinds = Keybinds?.Select(k => k.Clone()).ToList()
+        };
+    }
+
+    /// <summary>Effective VSRG settings for a specific keymode after merging its profile over defaults.</summary>
+    public sealed record ResolvedVsrgSettings(
+        KeymodeKey Keymode,
+        double ScrollSpeedPxPerSec,
+        bool Upscroll,
+        ScratchSide ScratchSide,
+        double ReceptorPosition,
+        string ActiveSkin,
+        string ActiveRulesetId);
+
+    /// <summary>
+    /// Hybrid VSRG settings cascade persisted under top-level <c>"modes"</c> in <c>settings.json</c>:
+    /// shared defaults (<c>modes.vsrg.defaults</c>), optional per-keymode overrides and lane keybinds
+    /// (<c>modes.vsrg.profiles[label]</c>), and Typing's active ruleset id (<c>modes.typing.activeRulesetId</c>).
+    /// Legacy flat Typing keys remain untouched.
+    /// </summary>
+    public sealed class VsrgSettings
+    {
+        public const string ModesKey = "modes";
+
+        public const double DefaultScrollSpeedPxPerSec = 900.0;
+        public const double MinScrollSpeedPxPerSec = 200.0;
+        public const double MaxScrollSpeedPxPerSec = 3000.0;
+        public const double ScrollSpeedStep = 25.0;
+
+        public const bool DefaultUpscroll = false;
+        public const ScratchSide DefaultScratchSide = Input.ScratchSide.Left;
+
+        public const double DefaultReceptorPosition = 0.85;
+        public const double MinReceptorPosition = 0.05;
+        public const double MaxReceptorPosition = 0.95;
+        public const double ReceptorPositionStep = 0.01;
+
+        public const string DefaultActiveSkin = "OpenRT VSRG";
+        public const string DefaultActiveRulesetId = RulesetLibrary.IdVsrgContinuousJ4;
+        public const string DefaultTypingActiveRulesetId = RulesetLibrary.IdTypingStandardJ4;
+
+        /// <summary>Common VSRG keymodes offered in settings dropdowns when not overridden by the active chart.</summary>
+        public static IReadOnlyList<KeymodeKey> StandardKeymodes { get; } = new[]
+        {
+            KeymodeKey.Vsrg(4),
+            KeymodeKey.Vsrg(5),
+            KeymodeKey.Vsrg(6),
+            KeymodeKey.Vsrg(7),
+            KeymodeKey.Vsrg(8, 1UL),
+            KeymodeKey.Vsrg(8),
+            KeymodeKey.Vsrg(9),
+            KeymodeKey.Vsrg(10)
+        };
+
+        private readonly object sync = new();
+        private readonly Action<string> report;
+        private readonly Dictionary<string, VsrgKeymodeProfile> profiles = new(StringComparer.Ordinal);
+        private readonly HashSet<string> reportedFallbackKeymodes = new(StringComparer.Ordinal);
+        private JObject? preservedModes;
+        private Action? notifyStore;
+        private bool loading;
+
+        public BindableDouble ScrollSpeed { get; } =
+            new(DefaultScrollSpeedPxPerSec, MinScrollSpeedPxPerSec, MaxScrollSpeedPxPerSec, ScrollSpeedStep);
+
+        public BindableBool Upscroll { get; } = new(DefaultUpscroll);
+
+        public Bindable<ScratchSide> ScratchSide { get; } = new(DefaultScratchSide);
+
+        public BindableDouble ReceptorPosition { get; } =
+            new(DefaultReceptorPosition, MinReceptorPosition, MaxReceptorPosition, ReceptorPositionStep);
+
+        public Bindable<string> ActiveSkin { get; } = new(DefaultActiveSkin);
+
+        public Bindable<string> ActiveRulesetId { get; } = new(DefaultActiveRulesetId);
+
+        public Bindable<string> TypingActiveRulesetId { get; } = new(DefaultTypingActiveRulesetId);
+
+        public event Action? Changed;
+
+        public VsrgSettings(Action<string>? report = null)
+        {
+            this.report = report ?? Console.WriteLine;
+            ScrollSpeed.ValueChanged += _ => NotifyChanged();
+            Upscroll.ValueChanged += _ => NotifyChanged();
+            ScratchSide.ValueChanged += _ => NotifyChanged();
+            ReceptorPosition.ValueChanged += _ => NotifyChanged();
+            ActiveSkin.ValueChanged += _ => NotifyChanged();
+            ActiveRulesetId.ValueChanged += _ => NotifyChanged();
+            TypingActiveRulesetId.ValueChanged += _ => NotifyChanged();
+        }
+
+        /// <summary>Binds this cascade to <paramref name="store"/> under top-level <c>"modes"</c>.</summary>
+        public void BindTo(SettingsStore store)
+        {
+            ArgumentNullException.ThrowIfNull(store);
+            Action notify = store.BindStructured(ModesKey, LoadFromToken, SerializeToToken);
+            lock (sync) notifyStore = notify;
+        }
+
+        /// <summary>
+        /// Resolves effective VSRG settings for <paramref name="keymode"/> by merging its profile overrides
+        /// over the VSRG defaults.
+        /// </summary>
+        public ResolvedVsrgSettings Resolve(KeymodeKey keymode)
+        {
+            ValidateVsrgKeymode(keymode);
+            lock (sync)
+            {
+                profiles.TryGetValue(keymode.Label, out var profile);
+                double scroll = ClampScrollSpeed(profile?.ScrollSpeedPxPerSec ?? ScrollSpeed.Value);
+                bool upscroll = profile?.Upscroll ?? Upscroll.Value;
+                ScratchSide scratchSide = profile?.ScratchSide is { } pSide && Enum.IsDefined(pSide)
+                    ? pSide
+                    : (Enum.IsDefined(ScratchSide.Value) ? ScratchSide.Value : DefaultScratchSide);
+                double receptor = ClampReceptorPosition(profile?.ReceptorPosition ?? ReceptorPosition.Value);
+                string skin = !string.IsNullOrWhiteSpace(profile?.ActiveSkin)
+                    ? profile.ActiveSkin!.Trim()
+                    : (!string.IsNullOrWhiteSpace(ActiveSkin.Value) ? ActiveSkin.Value.Trim() : DefaultActiveSkin);
+                string rulesetId = !string.IsNullOrWhiteSpace(profile?.ActiveRulesetId)
+                    ? profile.ActiveRulesetId!.Trim()
+                    : (!string.IsNullOrWhiteSpace(ActiveRulesetId.Value) ? ActiveRulesetId.Value.Trim() : DefaultActiveRulesetId);
+
+                return new ResolvedVsrgSettings(keymode, scroll, upscroll, scratchSide, receptor, skin, rulesetId);
+            }
+        }
+
+        /// <summary>
+        /// Returns a validated <see cref="VsrgKeybindMap"/> for <paramref name="keymode"/>. Falls back to
+        /// <see cref="VsrgKeybindMap.CreateDefault(KeymodeKey, ScratchSide)"/> when absent or corrupt (logging
+        /// <c>ERR_VSRG_KEYBIND_FALLBACK</c> on corrupt stored data).
+        /// </summary>
+        public VsrgKeybindMap GetKeybindMap(KeymodeKey keymode)
+        {
+            ValidateVsrgKeymode(keymode);
+            ScratchSide scratchSide = Resolve(keymode).ScratchSide;
+            List<VsrgLaneBindingDto>? stored;
+            lock (sync)
+            {
+                stored = profiles.TryGetValue(keymode.Label, out var profile) && profile.Keybinds != null
+                    ? profile.Keybinds.Select(k => k.Clone()).ToList()
+                    : null;
+            }
+
+            if (stored == null)
+                return VsrgKeybindMap.CreateDefault(keymode, scratchSide);
+
+            if (TryBuildKeybindMap(keymode, stored, scratchSide, out var map, out string? reason))
+            {
+                lock (sync) reportedFallbackKeymodes.Remove(keymode.Label);
+                return map!;
+            }
+
+            bool shouldReport;
+            lock (sync) shouldReport = reportedFallbackKeymodes.Add(keymode.Label);
+            if (shouldReport)
+                report($"[WARN] ERR_VSRG_KEYBIND_FALLBACK: keybinds for {keymode.Label} invalid ({reason}); using defaults");
+            return VsrgKeybindMap.CreateDefault(keymode, scratchSide);
+        }
+
+        /// <summary>Returns a copy of the profile for <paramref name="keymode"/>, or null if none is stored.</summary>
+        public VsrgKeymodeProfile? GetProfile(KeymodeKey keymode)
+        {
+            ValidateVsrgKeymode(keymode);
+            return GetProfile(keymode.Label);
+        }
+
+        /// <summary>Returns a copy of the profile for <paramref name="keymodeLabel"/>, or null if none is stored.</summary>
+        public VsrgKeymodeProfile? GetProfile(string keymodeLabel)
+        {
+            if (string.IsNullOrWhiteSpace(keymodeLabel)) return null;
+            lock (sync) return profiles.TryGetValue(keymodeLabel, out var p) ? p.Clone() : null;
+        }
+
+        public bool HasOverrides(KeymodeKey keymode)
+        {
+            ValidateVsrgKeymode(keymode);
+            lock (sync) return profiles.TryGetValue(keymode.Label, out var p) && p.HasOverrides;
+        }
+
+        public IReadOnlyList<string> ProfileKeys
+        {
+            get
+            {
+                lock (sync) return profiles.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
+            }
+        }
+
+        public void SetProfileScrollSpeed(KeymodeKey keymode, double? scrollSpeedPxPerSec)
+        {
+            double? normalized = scrollSpeedPxPerSec is double v ? ClampScrollSpeed(v) : null;
+            MutateProfile(keymode, p => p.ScrollSpeedPxPerSec = normalized);
+        }
+
+        public void SetProfileUpscroll(KeymodeKey keymode, bool? upscroll) =>
+            MutateProfile(keymode, p => p.Upscroll = upscroll);
+
+        public void SetProfileScratchSide(KeymodeKey keymode, ScratchSide? scratchSide)
+        {
+            ScratchSide? normalized = scratchSide is { } s && Enum.IsDefined(s) ? s : null;
+            MutateProfile(keymode, p => p.ScratchSide = normalized);
+        }
+
+        public void SetProfileReceptorPosition(KeymodeKey keymode, double? receptorPosition)
+        {
+            double? normalized = receptorPosition is double v ? ClampReceptorPosition(v) : null;
+            MutateProfile(keymode, p => p.ReceptorPosition = normalized);
+        }
+
+        public void SetProfileActiveSkin(KeymodeKey keymode, string? skinName)
+        {
+            string? normalized = string.IsNullOrWhiteSpace(skinName) ? null : skinName.Trim();
+            MutateProfile(keymode, p => p.ActiveSkin = normalized);
+        }
+
+        public void SetProfileActiveRulesetId(KeymodeKey keymode, string? rulesetId)
+        {
+            string? normalized = string.IsNullOrWhiteSpace(rulesetId) ? null : rulesetId.Trim();
+            MutateProfile(keymode, p => p.ActiveRulesetId = normalized);
+        }
+
+        /// <summary>
+        /// Clears any reference to <paramref name="rulesetId"/> across shared VSRG/Typing defaults and every
+        /// per-keymode override profile, returning true if any stored reference was updated.
+        /// </summary>
+        public bool ClearRulesetReferences(string rulesetId)
+        {
+            if (string.IsNullOrWhiteSpace(rulesetId)) return false;
+            string target = rulesetId.Trim();
+            bool defaultChanged = false;
+            bool profileChanged = false;
+
+            if (string.Equals(ActiveRulesetId.Value, target, StringComparison.OrdinalIgnoreCase))
+            {
+                ActiveRulesetId.Value = DefaultActiveRulesetId;
+                defaultChanged = true;
+            }
+            if (string.Equals(TypingActiveRulesetId.Value, target, StringComparison.OrdinalIgnoreCase))
+            {
+                TypingActiveRulesetId.Value = DefaultTypingActiveRulesetId;
+                defaultChanged = true;
+            }
+
+            lock (sync)
+            {
+                List<string>? emptyKeys = null;
+                foreach (var (label, profile) in profiles)
+                {
+                    if (!string.Equals(profile.ActiveRulesetId, target, StringComparison.OrdinalIgnoreCase)) continue;
+                    profile.ActiveRulesetId = null;
+                    profileChanged = true;
+                    if (profile.IsEmpty)
+                        (emptyKeys ??= new List<string>()).Add(label);
+                }
+                if (emptyKeys != null)
+                {
+                    for (int i = 0; i < emptyKeys.Count; i++)
+                        profiles.Remove(emptyKeys[i]);
+                }
+            }
+
+            if (profileChanged) NotifyChanged();
+            return defaultChanged || profileChanged;
+        }
+
+        /// <summary>Clears all nullable overrides for <paramref name="keymode"/> while keeping custom lane keybinds.</summary>
+        public void ResetProfileOverrides(KeymodeKey keymode)
+        {
+            MutateProfile(keymode, p =>
+            {
+                p.ScrollSpeedPxPerSec = null;
+                p.Upscroll = null;
+                p.ScratchSide = null;
+                p.ReceptorPosition = null;
+                p.ActiveSkin = null;
+                p.ActiveRulesetId = null;
+            });
+        }
+
+        /// <summary>Persists validated <paramref name="map"/> for <paramref name="keymode"/>.</summary>
+        public void SetKeybindMap(KeymodeKey keymode, VsrgKeybindMap map)
+        {
+            ValidateVsrgKeymode(keymode);
+            ArgumentNullException.ThrowIfNull(map);
+            if (map.Keymode != keymode)
+                throw new ArgumentException($"ERR_VSRG_KEYBIND_KEYMODE: map keymode {map.Keymode.Label} does not match {keymode.Label}.", nameof(map));
+
+            var list = new List<VsrgLaneBindingDto>(map.KeyCount);
+            for (int col = 0; col < map.KeyCount; col++)
+            {
+                VsrgLaneBinding binding = map.GetBinding(col);
+                list.Add(new VsrgLaneBindingDto
+                {
+                    Primary = binding.PrimaryKey.ToString(),
+                    Alternate = binding.AlternateKey?.ToString()
+                });
+            }
+            MutateProfile(keymode, p =>
+            {
+                p.Keybinds = list;
+                reportedFallbackKeymodes.Remove(keymode.Label);
+            });
+        }
+
+        public bool TrySetLanePrimary(KeymodeKey keymode, int column, Key key, out string? error)
+        {
+            VsrgKeybindMap map = GetKeybindMap(keymode);
+            if (!map.TrySetPrimary(column, key, out error))
+                return false;
+            SetKeybindMap(keymode, map);
+            return true;
+        }
+
+        public bool TrySetLaneAlternate(KeymodeKey keymode, int column, Key? key, out string? error)
+        {
+            VsrgKeybindMap map = GetKeybindMap(keymode);
+            if (!map.TrySetAlternate(column, key, out error))
+                return false;
+            SetKeybindMap(keymode, map);
+            return true;
+        }
+
+        /// <summary>Clears custom lane keybinds for <paramref name="keymode"/> so defaults are used.</summary>
+        public void ResetKeybinds(KeymodeKey keymode) => MutateProfile(keymode, p =>
+        {
+            p.Keybinds = null;
+            reportedFallbackKeymodes.Remove(keymode.Label);
+        });
+
+        private void MutateProfile(KeymodeKey keymode, Action<VsrgKeymodeProfile> edit)
+        {
+            ValidateVsrgKeymode(keymode);
+            lock (sync)
+            {
+                if (!profiles.TryGetValue(keymode.Label, out var profile))
+                {
+                    profile = new VsrgKeymodeProfile();
+                    profiles[keymode.Label] = profile;
+                }
+                edit(profile);
+                if (profile.IsEmpty)
+                    profiles.Remove(keymode.Label);
+            }
+            NotifyChanged();
+        }
+
+        private void NotifyChanged()
+        {
+            Action? store;
+            lock (sync)
+            {
+                if (loading) return;
+                store = notifyStore;
+            }
+            store?.Invoke();
+            Changed?.Invoke();
+        }
+
+        private void LoadFromToken(JToken token)
+        {
+            if (token is not JObject root)
+            {
+                report($"[WARN] ERR_SETTINGS_VALUE_INVALID: '{ModesKey}' expected JSON object; keeping defaults");
+                return;
+            }
+
+            lock (sync)
+            {
+                loading = true;
+                try
+                {
+                    reportedFallbackKeymodes.Clear();
+                    preservedModes = (JObject)root.DeepClone();
+                    LoadTyping(root["typing"]);
+                    LoadVsrg(root["vsrg"]);
+                }
+                finally
+                {
+                    loading = false;
+                }
+            }
+        }
+
+        private void LoadTyping(JToken? token)
+        {
+            if (token == null || token.Type == JTokenType.Null) return;
+            if (token is not JObject obj)
+            {
+                report("[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.typing' expected JSON object; keeping default");
+                return;
+            }
+            if (obj.TryGetValue("activeRulesetId", StringComparison.Ordinal, out var idToken) && idToken.Type != JTokenType.Null)
+            {
+                if (idToken.Type == JTokenType.String && !string.IsNullOrWhiteSpace(idToken.Value<string>()))
+                    TypingActiveRulesetId.Value = idToken.Value<string>()!.Trim();
+                else
+                    report("[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.typing.activeRulesetId' invalid; keeping default");
+            }
+        }
+
+        private void LoadVsrg(JToken? token)
+        {
+            if (token == null || token.Type == JTokenType.Null) return;
+            if (token is not JObject vsrgObj)
+            {
+                report("[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg' expected JSON object; keeping defaults");
+                return;
+            }
+
+            if (vsrgObj["defaults"] is JObject defaultsObj)
+                LoadDefaults(defaultsObj);
+            else if (vsrgObj["defaults"] != null && vsrgObj["defaults"]!.Type != JTokenType.Null)
+                report("[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.defaults' expected JSON object; keeping defaults");
+
+            profiles.Clear();
+            if (vsrgObj["profiles"] is JObject profilesObj)
+            {
+                foreach (var prop in profilesObj.Properties())
+                {
+                    if (string.IsNullOrWhiteSpace(prop.Name)) continue;
+                    if (prop.Value is not JObject profileObj)
+                    {
+                        report($"[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.profiles.{prop.Name}' expected JSON object; ignoring");
+                        continue;
+                    }
+                    var loaded = LoadProfile(prop.Name, profileObj);
+                    if (!loaded.IsEmpty)
+                        profiles[prop.Name] = loaded;
+                }
+            }
+            else if (vsrgObj["profiles"] != null && vsrgObj["profiles"]!.Type != JTokenType.Null)
+            {
+                report("[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.profiles' expected JSON object; keeping defaults");
+            }
+        }
+
+        private void LoadDefaults(JObject obj)
+        {
+            if (TryReadDouble(obj, "scrollSpeedPxPerSec", "modes.vsrg.defaults.scrollSpeedPxPerSec", out double speed))
+                ScrollSpeed.Value = ClampScrollSpeed(speed);
+            if (TryReadBool(obj, "upscroll", "modes.vsrg.defaults.upscroll", out bool upscroll))
+                Upscroll.Value = upscroll;
+            if (TryReadScratchSide(obj, "scratchSide", "modes.vsrg.defaults.scratchSide", out ScratchSide side))
+                ScratchSide.Value = side;
+            if (TryReadDouble(obj, "receptorPosition", "modes.vsrg.defaults.receptorPosition", out double receptor))
+                ReceptorPosition.Value = ClampReceptorPosition(receptor);
+            if (TryReadNonEmptyString(obj, "activeSkin", "modes.vsrg.defaults.activeSkin", out string? skin))
+                ActiveSkin.Value = skin!;
+            if (TryReadNonEmptyString(obj, "activeRulesetId", "modes.vsrg.defaults.activeRulesetId", out string? ruleset))
+                ActiveRulesetId.Value = ruleset!;
+        }
+
+        private VsrgKeymodeProfile LoadProfile(string label, JObject obj)
+        {
+            string prefix = $"modes.vsrg.profiles.{label}";
+            var profile = new VsrgKeymodeProfile();
+            if (TryReadDouble(obj, "scrollSpeedPxPerSec", $"{prefix}.scrollSpeedPxPerSec", out double speed))
+                profile.ScrollSpeedPxPerSec = ClampScrollSpeed(speed);
+            if (TryReadBool(obj, "upscroll", $"{prefix}.upscroll", out bool upscroll))
+                profile.Upscroll = upscroll;
+            if (TryReadScratchSide(obj, "scratchSide", $"{prefix}.scratchSide", out ScratchSide side))
+                profile.ScratchSide = side;
+            if (TryReadDouble(obj, "receptorPosition", $"{prefix}.receptorPosition", out double receptor))
+                profile.ReceptorPosition = ClampReceptorPosition(receptor);
+            if (TryReadNonEmptyString(obj, "activeSkin", $"{prefix}.activeSkin", out string? skin))
+                profile.ActiveSkin = skin;
+            if (TryReadNonEmptyString(obj, "activeRulesetId", $"{prefix}.activeRulesetId", out string? ruleset))
+                profile.ActiveRulesetId = ruleset;
+
+            if (obj.TryGetValue("keybinds", StringComparison.Ordinal, out var kbToken) && kbToken.Type != JTokenType.Null)
+            {
+                if (kbToken is JArray arr)
+                {
+                    var list = new List<VsrgLaneBindingDto>(arr.Count);
+                    foreach (var item in arr)
+                    {
+                        if (item is JObject entry)
+                        {
+                            list.Add(new VsrgLaneBindingDto
+                            {
+                                Primary = entry["primary"]?.Type == JTokenType.String ? entry["primary"]!.Value<string>() : null,
+                                Alternate = entry["alternate"]?.Type == JTokenType.String ? entry["alternate"]!.Value<string>() : null
+                            });
+                        }
+                        else
+                        {
+                            // Preserve malformed slot so GetKeybindMap logs ERR_VSRG_KEYBIND_FALLBACK.
+                            list.Add(new VsrgLaneBindingDto { Primary = null });
+                        }
+                    }
+                    profile.Keybinds = list;
+                }
+                else
+                {
+                    // Non-array stored under keybinds triggers ERR_VSRG_KEYBIND_FALLBACK on read.
+                    profile.Keybinds = new List<VsrgLaneBindingDto>();
+                }
+            }
+
+            return profile;
+        }
+
+        private JToken SerializeToToken()
+        {
+            lock (sync)
+            {
+                var root = preservedModes != null ? (JObject)preservedModes.DeepClone() : new JObject();
+                var typingObj = root["typing"] as JObject ?? new JObject();
+                typingObj["activeRulesetId"] = string.IsNullOrWhiteSpace(TypingActiveRulesetId.Value)
+                    ? DefaultTypingActiveRulesetId
+                    : TypingActiveRulesetId.Value.Trim();
+                root["typing"] = typingObj;
+
+                var vsrgObj = root["vsrg"] as JObject ?? new JObject();
+                var defaultsObj = vsrgObj["defaults"] as JObject ?? new JObject();
+                defaultsObj["scrollSpeedPxPerSec"] = ClampScrollSpeed(ScrollSpeed.Value);
+                defaultsObj["upscroll"] = Upscroll.Value;
+                defaultsObj["scratchSide"] = (Enum.IsDefined(ScratchSide.Value) ? ScratchSide.Value : DefaultScratchSide).ToString();
+                defaultsObj["receptorPosition"] = ClampReceptorPosition(ReceptorPosition.Value);
+                defaultsObj["activeSkin"] = string.IsNullOrWhiteSpace(ActiveSkin.Value) ? DefaultActiveSkin : ActiveSkin.Value.Trim();
+                defaultsObj["activeRulesetId"] = string.IsNullOrWhiteSpace(ActiveRulesetId.Value) ? DefaultActiveRulesetId : ActiveRulesetId.Value.Trim();
+                vsrgObj["defaults"] = defaultsObj;
+
+                var profilesObj = new JObject();
+                foreach (var (label, profile) in profiles.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+                {
+                    if (profile.IsEmpty) continue;
+                    profilesObj[label] = SerializeProfile(profile);
+                }
+                vsrgObj["profiles"] = profilesObj;
+                root["vsrg"] = vsrgObj;
+                return root;
+            }
+        }
+
+        private static JObject SerializeProfile(VsrgKeymodeProfile profile)
+        {
+            var obj = new JObject();
+            if (profile.ScrollSpeedPxPerSec is double speed) obj["scrollSpeedPxPerSec"] = ClampScrollSpeed(speed);
+            if (profile.Upscroll is bool upscroll) obj["upscroll"] = upscroll;
+            if (profile.ScratchSide is { } side && Enum.IsDefined(side)) obj["scratchSide"] = side.ToString();
+            if (profile.ReceptorPosition is double receptor) obj["receptorPosition"] = ClampReceptorPosition(receptor);
+            if (!string.IsNullOrWhiteSpace(profile.ActiveSkin)) obj["activeSkin"] = profile.ActiveSkin!.Trim();
+            if (!string.IsNullOrWhiteSpace(profile.ActiveRulesetId)) obj["activeRulesetId"] = profile.ActiveRulesetId!.Trim();
+            if (profile.Keybinds != null)
+            {
+                var arr = new JArray();
+                foreach (var entry in profile.Keybinds)
+                {
+                    var item = new JObject { ["primary"] = entry.Primary };
+                    if (!string.IsNullOrWhiteSpace(entry.Alternate))
+                        item["alternate"] = entry.Alternate;
+                    arr.Add(item);
+                }
+                obj["keybinds"] = arr;
+            }
+            return obj;
+        }
+
+        private static bool TryBuildKeybindMap(
+            KeymodeKey keymode,
+            IReadOnlyList<VsrgLaneBindingDto> stored,
+            ScratchSide scratchSide,
+            out VsrgKeybindMap? map,
+            out string? reason)
+        {
+            map = null;
+            if (stored.Count != keymode.KeyCount)
+            {
+                reason = $"expected {keymode.KeyCount} lanes, got {stored.Count}";
+                return false;
+            }
+
+            var bindings = new VsrgLaneBinding[keymode.KeyCount];
+            var used = new HashSet<Key>();
+            for (int col = 0; col < keymode.KeyCount; col++)
+            {
+                VsrgLaneBindingDto dto = stored[col];
+                if (!TryParseAllowedKey(dto.Primary, out Key primary))
+                {
+                    reason = $"lane {col} primary key '{dto.Primary ?? "<null>"}' is not bindable";
+                    return false;
+                }
+                if (!used.Add(primary))
+                {
+                    reason = $"duplicate key '{primary}' at lane {col}";
+                    return false;
+                }
+
+                Key? alternate = null;
+                if (!string.IsNullOrWhiteSpace(dto.Alternate))
+                {
+                    if (!TryParseAllowedKey(dto.Alternate, out Key alt))
+                    {
+                        reason = $"lane {col} alternate key '{dto.Alternate}' is not bindable";
+                        return false;
+                    }
+                    if (!used.Add(alt))
+                    {
+                        reason = $"duplicate alternate key '{alt}' at lane {col}";
+                        return false;
+                    }
+                    alternate = alt;
+                }
+
+                bindings[col] = new VsrgLaneBinding(primary, alternate);
+            }
+
+            map = new VsrgKeybindMap(keymode, bindings, scratchSide);
+            reason = null;
+            return true;
+        }
+
+        private static bool TryParseAllowedKey(string? text, out Key key)
+        {
+            key = Key.Unknown;
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            string trimmed = text.Trim();
+            // Reject numeric enum casts so hand-edited integer values never silently map to arbitrary keys.
+            if (int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out _)) return false;
+            return Enum.TryParse(trimmed, ignoreCase: true, out key)
+                && VsrgLaneKeyBindPolicy.IsAllowedKey(key);
+        }
+
+        private bool TryReadDouble(JObject obj, string prop, string path, out double value)
+        {
+            value = 0.0;
+            if (!obj.TryGetValue(prop, StringComparison.Ordinal, out var token) || token.Type == JTokenType.Null)
+                return false;
+            if (token.Type is JTokenType.Float or JTokenType.Integer)
+            {
+                double v = token.Value<double>();
+                if (double.IsFinite(v))
+                {
+                    value = v;
+                    return true;
+                }
+            }
+            report($"[WARN] ERR_SETTINGS_VALUE_INVALID: '{path}' invalid number; keeping default");
+            return false;
+        }
+
+        private bool TryReadBool(JObject obj, string prop, string path, out bool value)
+        {
+            value = false;
+            if (!obj.TryGetValue(prop, StringComparison.Ordinal, out var token) || token.Type == JTokenType.Null)
+                return false;
+            if (token.Type == JTokenType.Boolean)
+            {
+                value = token.Value<bool>();
+                return true;
+            }
+            report($"[WARN] ERR_SETTINGS_VALUE_INVALID: '{path}' invalid boolean; keeping default");
+            return false;
+        }
+
+        private bool TryReadScratchSide(JObject obj, string prop, string path, out ScratchSide value)
+        {
+            value = DefaultScratchSide;
+            if (!obj.TryGetValue(prop, StringComparison.Ordinal, out var token) || token.Type == JTokenType.Null)
+                return false;
+            if (token.Type == JTokenType.String
+                && Enum.TryParse(token.Value<string>(), ignoreCase: true, out ScratchSide parsed)
+                && Enum.IsDefined(parsed))
+            {
+                value = parsed;
+                return true;
+            }
+            report($"[WARN] ERR_SETTINGS_VALUE_INVALID: '{path}' invalid scratch side; keeping default");
+            return false;
+        }
+
+        private bool TryReadNonEmptyString(JObject obj, string prop, string path, out string? value)
+        {
+            value = null;
+            if (!obj.TryGetValue(prop, StringComparison.Ordinal, out var token) || token.Type == JTokenType.Null)
+                return false;
+            if (token.Type == JTokenType.String && !string.IsNullOrWhiteSpace(token.Value<string>()))
+            {
+                value = token.Value<string>()!.Trim();
+                return true;
+            }
+            report($"[WARN] ERR_SETTINGS_VALUE_INVALID: '{path}' invalid string; keeping default");
+            return false;
+        }
+
+        public static double ClampScrollSpeed(double value) =>
+            double.IsFinite(value) ? Math.Round(Math.Clamp(value, MinScrollSpeedPxPerSec, MaxScrollSpeedPxPerSec), 4) : DefaultScrollSpeedPxPerSec;
+
+        public static double ClampReceptorPosition(double value) =>
+            double.IsFinite(value) ? Math.Round(Math.Clamp(value, MinReceptorPosition, MaxReceptorPosition), 4) : DefaultReceptorPosition;
+
+        private static void ValidateVsrgKeymode(KeymodeKey keymode)
+        {
+            if (keymode.Mode != GameMode.Vsrg || !keymode.IsValid)
+                throw new ArgumentException($"ERR_VSRG_KEYBIND_KEYMODE: invalid VSRG keymode ({keymode.Mode}, {keymode.KeyCount}K, mask=0x{keymode.ScratchMask:X}).", nameof(keymode));
+        }
+    }
+}

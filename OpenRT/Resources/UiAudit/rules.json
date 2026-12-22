@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "impactScale": { "low": 3, "medium": 7, "high": 10 },
+  "categories": [
+    { "id": "accessibility", "title": "Accessibility" },
+    { "id": "layout", "title": "Layout" },
+    { "id": "performance", "title": "Performance", "notMeasured": true }
+  ],
+  "textSize": {
+    "audit": {
+      "id": "text-size",
+      "category": "accessibility",
+      "impact": "medium",
+      "title": "Text is big enough to read",
+      "scoredSeverities": [ "fail" ]
+    },
+    "failBelowFontSize": {
+      "value": 14,
+      "unit": "px",
+      "source": "UiPainter.MinimumReadableTextSize: the smallest font size, on the 1920x1080 canvas, that stays readable when the window is smaller"
+    },
+    "warnBelowBodyHeight": {
+      "value": 18,
+      "unit": "px",
+      "source": "Xbox Accessibility Guideline 101, text display (PC, 1080p): body text at least 18 px tall from the bottom of the descender to the top of the ascender (https://learn.microsoft.com/en-us/gaming/accessibility/xbox-accessibility-guidelines/101)"
+    }
+  },
+  "textContrast": {
+    "audit": {
+      "id": "text-contrast",
+      "category": "accessibility",
+      "impact": "medium",
+      "title": "Text has enough contrast with its background",
+      "scoredSeverities": [ "fail" ]
+    },
+    "normalText": {
+      "value": 4.5,
+      "unit": ":1",
+      "source": "WCAG 2.2 success criterion 1.4.3 Contrast (Minimum), level AA (https://www.w3.org/TR/WCAG22/#contrast-minimum)"
+    },
+    "largeText": {
+      "value": 3,
+      "unit": ":1",
+      "source": "Xbox Accessibility Guideline 102, text contrast: 3:1 for large text, 36 px body height and up on PC (https://learn.microsoft.com/en-us/gaming/accessibility/xbox-accessibility-guidelines/102)"
+    },
+    "largeTextBodyHeight": {
+      "value": 36,
+      "unit": "px",
+      "source": "Xbox Accessibility Guideline 102, text contrast: large text on PC (https://learn.microsoft.com/en-us/gaming/accessibility/xbox-accessibility-guidelines/102)"
+    },
+    "inactiveText": {
+      "value": 3,
+      "unit": ":1",
+      "source": "Xbox Accessibility Guideline 102, text contrast: 3:1 for inactive (dimmed) text; text under a dimming scrim counts as inactive (https://learn.microsoft.com/en-us/gaming/accessibility/xbox-accessibility-guidelines/102)"
+    }
+  },
+  "cutText": {
+    "audit": {
+      "id": "cut-text",
+      "category": "layout",
+      "impact": "low",
+      "title": "Controls show their text in full",
+      "scoredSeverities": [ "warn" ]
+    },
+    "warnRoles": [ "dropdownValue", "rowLabel", "button" ],
+    "source": "A control that cuts its own text hides part of what it says; a title cut in a list row is on purpose and is only listed"
+  }
+}

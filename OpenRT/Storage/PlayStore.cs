@@ -1,0 +1,656 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Data.Sqlite;
+using OpenRT.Beatmaps;
+using OpenRT.Formats;
+
+namespace OpenRT.Storage
+{
+    /// <summary>
+    /// Reads and updates indexed <c>.ortr</c> play records in the SQLite <c>plays</c> table.
+    /// Writes route through <see cref="DatabaseWriteQueue"/> when supplied and become no-ops when
+    /// <see cref="OpenRtDatabase.IsWritable"/> is false.
+    /// </summary>
+    public sealed class PlayStore
+    {
+        private const string SelectColumns = """
+            id, replay_path, replay_sha256, file_length, write_ticks,
+            chart_hash, online_map_id, online_chart_id, chart_name, player,
+            played_at_utc, game_version, origin, ruleset, rules_version,
+            score, accuracy, accuracy_e5, max_combo, grade,
+            marvelous, perfect, great, good, bad, miss,
+            judge_level, overall_difficulty, od_override, playback_rate, rate_permille,
+            mods, audio_offset_ms, visual_offset_ms, release_offset_ms, storyboard_visuals,
+            rhythm_score, pp, mean_error_ms, unstable_rate,
+            j4_score, j4_accuracy, j4_accuracy_e5, j4_grade,
+            j4_marvelous, j4_perfect, j4_great, j4_good, j4_bad, j4_miss,
+            mode, key_count, scratch_mask
+            """;
+
+        private const string TopStandardizedOrder =
+            " ORDER BY (CASE WHEN j4_grade != '' THEN j4_accuracy_e5 ELSE accuracy_e5 END) DESC," +
+            " (CASE WHEN j4_grade != '' THEN j4_miss ELSE miss END) ASC," +
+            " (CASE WHEN j4_grade != '' THEN j4_score ELSE score END) DESC," +
+            " score DESC, played_at_utc DESC LIMIT $limit;";
+
+        private const string SelectTopStandardizedSql =
+            "SELECT " + SelectColumns + " FROM plays WHERE chart_hash = $chart_hash" + TopStandardizedOrder;
+
+        // Kept apart from the query above: walking a list of two hashes costs more than the one equality that nearly
+        // every chart needs.
+        private const string SelectTopStandardizedWithEarlierSql =
+            "SELECT " + SelectColumns + " FROM plays WHERE chart_hash IN ($chart_hash, $earlier_chart_hash)" + TopStandardizedOrder;
+
+        private const string SelectByReplayPathSql =
+            "SELECT " + SelectColumns +
+            " FROM plays WHERE replay_path = $replay_path LIMIT 1;";
+
+        private const string SelectFileStampsSql =
+            "SELECT replay_path, file_length, write_ticks FROM plays;";
+
+        private const string SelectChartPlaysSql =
+            "SELECT chart_hash, COUNT(*), MAX(played_at_utc) FROM plays WHERE chart_hash != '' GROUP BY chart_hash;";
+
+        private const string CountAllSql = "SELECT COUNT(*) FROM plays;";
+        private const string CountByChartSql = "SELECT COUNT(*) FROM plays WHERE chart_hash = $chart_hash;";
+        private const string DeleteByReplayPathSql = "DELETE FROM plays WHERE replay_path = $replay_path;";
+
+        private const string UpsertPlaySql = """
+            INSERT INTO plays (
+                replay_path, replay_sha256, file_length, write_ticks,
+                chart_hash, online_map_id, online_chart_id, chart_name, player,
+                played_at_utc, game_version, origin, ruleset, rules_version,
+                score, accuracy, accuracy_e5, max_combo, grade,
+                marvelous, perfect, great, good, bad, miss,
+                judge_level, overall_difficulty, od_override, playback_rate, rate_permille,
+                mods, audio_offset_ms, visual_offset_ms, release_offset_ms, storyboard_visuals,
+                rhythm_score, pp, mean_error_ms, unstable_rate,
+                j4_score, j4_accuracy, j4_accuracy_e5, j4_grade,
+                j4_marvelous, j4_perfect, j4_great, j4_good, j4_bad, j4_miss,
+                mode, key_count, scratch_mask
+            ) VALUES (
+                $replay_path, $replay_sha256, $file_length, $write_ticks,
+                $chart_hash, $online_map_id, $online_chart_id, $chart_name, $player,
+                $played_at_utc, $game_version, $origin, $ruleset, $rules_version,
+                $score, $accuracy, $accuracy_e5, $max_combo, $grade,
+                $marvelous, $perfect, $great, $good, $bad, $miss,
+                $judge_level, $overall_difficulty, $od_override, $playback_rate, $rate_permille,
+                $mods, $audio_offset_ms, $visual_offset_ms, $release_offset_ms, $storyboard_visuals,
+                $rhythm_score, $pp, $mean_error_ms, $unstable_rate,
+                $j4_score, $j4_accuracy, $j4_accuracy_e5, $j4_grade,
+                $j4_marvelous, $j4_perfect, $j4_great, $j4_good, $j4_bad, $j4_miss,
+                $mode, $key_count, $scratch_mask
+            )
+            ON CONFLICT(replay_path) DO UPDATE SET
+                replay_sha256 = excluded.replay_sha256,
+                file_length = excluded.file_length,
+                write_ticks = excluded.write_ticks,
+                chart_hash = excluded.chart_hash,
+                online_map_id = excluded.online_map_id,
+                online_chart_id = excluded.online_chart_id,
+                chart_name = excluded.chart_name,
+                player = excluded.player,
+                played_at_utc = excluded.played_at_utc,
+                game_version = excluded.game_version,
+                origin = excluded.origin,
+                ruleset = excluded.ruleset,
+                rules_version = excluded.rules_version,
+                score = excluded.score,
+                accuracy = excluded.accuracy,
+                accuracy_e5 = excluded.accuracy_e5,
+                max_combo = excluded.max_combo,
+                grade = excluded.grade,
+                marvelous = excluded.marvelous,
+                perfect = excluded.perfect,
+                great = excluded.great,
+                good = excluded.good,
+                bad = excluded.bad,
+                miss = excluded.miss,
+                judge_level = excluded.judge_level,
+                overall_difficulty = excluded.overall_difficulty,
+                od_override = excluded.od_override,
+                playback_rate = excluded.playback_rate,
+                rate_permille = excluded.rate_permille,
+                mods = excluded.mods,
+                audio_offset_ms = excluded.audio_offset_ms,
+                visual_offset_ms = excluded.visual_offset_ms,
+                release_offset_ms = excluded.release_offset_ms,
+                storyboard_visuals = excluded.storyboard_visuals,
+                rhythm_score = excluded.rhythm_score,
+                pp = excluded.pp,
+                mean_error_ms = excluded.mean_error_ms,
+                unstable_rate = excluded.unstable_rate,
+                j4_score = excluded.j4_score,
+                j4_accuracy = excluded.j4_accuracy,
+                j4_accuracy_e5 = excluded.j4_accuracy_e5,
+                j4_grade = excluded.j4_grade,
+                j4_marvelous = excluded.j4_marvelous,
+                j4_perfect = excluded.j4_perfect,
+                j4_great = excluded.j4_great,
+                j4_good = excluded.j4_good,
+                j4_bad = excluded.j4_bad,
+                j4_miss = excluded.j4_miss,
+                mode = excluded.mode,
+                key_count = excluded.key_count,
+                scratch_mask = excluded.scratch_mask;
+            """;
+
+        public OpenRtDatabase Database { get; }
+        public DatabaseWriteQueue? WriteQueue { get; }
+
+        public PlayStore(OpenRtDatabase database, DatabaseWriteQueue? writeQueue = null)
+        {
+            ArgumentNullException.ThrowIfNull(database);
+            Database = database;
+            WriteQueue = writeQueue;
+        }
+
+        /// <summary>
+        /// Enqueues a fire-and-forget upsert when <see cref="WriteQueue"/> is attached, or executes synchronously
+        /// otherwise. Returns false without writing when the database is read-only or the queue rejects the item.
+        /// </summary>
+        public bool TryEnqueueUpsert(PlayRecord record)
+        {
+            ArgumentNullException.ThrowIfNull(record);
+            if (!Database.IsWritable)
+                return false;
+
+            if (WriteQueue != null)
+                return WriteQueue.TryEnqueue((conn, tx) => UpsertOne(conn, tx, record));
+
+            Database.ExecuteWriteTransaction((conn, tx) => UpsertOne(conn, tx, record));
+            return true;
+        }
+
+        /// <summary>Upserts <paramref name="record"/> by <see cref="PlayRecord.ReplayPath"/>. No-op when read-only.</summary>
+        public Task UpsertAsync(PlayRecord record, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(record);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!Database.IsWritable)
+                return Task.CompletedTask;
+
+            return ExecuteWriteAsync((conn, tx) => UpsertOne(conn, tx, record), cancellationToken);
+        }
+
+        /// <summary>Upserts all <paramref name="records"/> in a single write transaction. No-op when read-only or empty.</summary>
+        public Task UpsertBatchAsync(IReadOnlyList<PlayRecord> records, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(records);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!Database.IsWritable || records.Count == 0)
+                return Task.CompletedTask;
+
+            var snapshot = new PlayRecord[records.Count];
+            for (int i = 0; i < records.Count; i++)
+                snapshot[i] = records[i] ?? throw new ArgumentException("ERR_PLAY_STORE_INVALID_RECORD: play record cannot be null.", nameof(records));
+
+            return ExecuteWriteAsync((conn, tx) =>
+            {
+                using var cmd = CreateUpsertCommand(conn, tx, out var p);
+                for (int i = 0; i < snapshot.Length; i++)
+                {
+                    BindPlay(p, snapshot[i]);
+                    cmd.ExecuteNonQuery();
+                }
+            }, cancellationToken);
+        }
+
+        /// <summary>Deletes rows matching <paramref name="replayPaths"/> in one transaction. No-op when read-only or empty.</summary>
+        public Task DeleteByReplayPathsAsync(IReadOnlyCollection<string> replayPaths, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(replayPaths);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!Database.IsWritable || replayPaths.Count == 0)
+                return Task.CompletedTask;
+
+            var snapshot = new List<string>(replayPaths.Count);
+            foreach (var path in replayPaths)
+            {
+                if (!string.IsNullOrEmpty(path))
+                    snapshot.Add(path);
+            }
+            if (snapshot.Count == 0)
+                return Task.CompletedTask;
+
+            return ExecuteWriteAsync((conn, tx) =>
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = DeleteByReplayPathSql;
+                var pathParam = cmd.Parameters.Add("$replay_path", SqliteType.Text);
+                for (int i = 0; i < snapshot.Count; i++)
+                {
+                    pathParam.Value = snapshot[i];
+                    cmd.ExecuteNonQuery();
+                }
+            }, cancellationToken);
+        }
+
+        /// <summary>
+        /// Returns up to <paramref name="limit"/> top plays for <paramref name="chartHash"/> ordered by standardized
+        /// J4 accuracy (falling back to played accuracy when <c>j4_grade</c> is empty), J4 misses, J4 score, played score,
+        /// and play timestamp. Plays saved under <paramref name="earlierChartHash"/>, an identity an earlier build
+        /// gave the same chart, are ranked with them. The <paramref name="orderByJ4"/> parameter is retained for caller
+        /// compatibility.
+        /// </summary>
+        public List<PlayRecord> GetTopPlaysForChart(string chartHash, int limit = 50, bool orderByJ4 = false, string? earlierChartHash = null)
+        {
+            ArgumentNullException.ThrowIfNull(chartHash);
+            _ = orderByJ4;
+            if (limit <= 0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(limit),
+                    limit,
+                    "ERR_PLAY_STORE_LIMIT_INVALID: limit must be greater than 0.");
+            }
+
+            var results = new List<PlayRecord>();
+            using var conn = Database.CreateConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.Parameters.AddWithValue("$chart_hash", chartHash);
+            if (string.IsNullOrEmpty(earlierChartHash))
+            {
+                cmd.CommandText = SelectTopStandardizedSql;
+            }
+            else
+            {
+                cmd.CommandText = SelectTopStandardizedWithEarlierSql;
+                cmd.Parameters.AddWithValue("$earlier_chart_hash", earlierChartHash);
+            }
+            cmd.Parameters.AddWithValue("$limit", limit);
+
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+                results.Add(ReadPlay(reader));
+            return results;
+        }
+
+        /// <summary>
+        /// Returns up to <paramref name="limit"/> top plays for <paramref name="chartHash"/> partitioned by
+        /// <paramref name="ruleset"/> and <paramref name="keyCount"/> (plus optional <paramref name="mode"/> and
+        /// <paramref name="scratchMask"/>). Typing rulesets rank by standardized J4 accuracy; VSRG rulesets rank by
+        /// score descending (using <c>idx_plays_chart_ruleset_keys_score</c>), then accuracy and timestamp.
+        /// </summary>
+        public List<PlayRecord> GetTopPlaysForChart(
+            string chartHash,
+            int ruleset,
+            int keyCount,
+            int limit = 50,
+            GameMode? mode = null,
+            ulong? scratchMask = null)
+        {
+            ArgumentNullException.ThrowIfNull(chartHash);
+            if (limit <= 0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(limit),
+                    limit,
+                    "ERR_PLAY_STORE_LIMIT_INVALID: limit must be greater than 0.");
+            }
+
+            bool isTypingRuleset = ruleset is (int)OrtrRuleset.OpenRt or (int)OrtrRuleset.RhythmTyper;
+            string orderClause = isTypingRuleset
+                ? " ORDER BY (CASE WHEN j4_grade != '' THEN j4_accuracy_e5 ELSE accuracy_e5 END) DESC," +
+                  " (CASE WHEN j4_grade != '' THEN j4_miss ELSE miss END) ASC," +
+                  " (CASE WHEN j4_grade != '' THEN j4_score ELSE score END) DESC," +
+                  " score DESC, played_at_utc DESC LIMIT $limit;"
+                : " ORDER BY score DESC, accuracy_e5 DESC, played_at_utc DESC LIMIT $limit;";
+
+            string sql = "SELECT " + SelectColumns + " FROM plays WHERE chart_hash = $chart_hash AND ruleset = $ruleset AND key_count = $key_count";
+            if (mode.HasValue) sql += " AND mode = $mode";
+            if (scratchMask.HasValue) sql += " AND scratch_mask = $scratch_mask";
+            sql += orderClause;
+
+            var results = new List<PlayRecord>();
+            using var conn = Database.CreateConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = sql;
+            cmd.Parameters.AddWithValue("$chart_hash", chartHash);
+            cmd.Parameters.AddWithValue("$ruleset", ruleset);
+            cmd.Parameters.AddWithValue("$key_count", keyCount);
+            if (mode.HasValue) cmd.Parameters.AddWithValue("$mode", (int)mode.Value);
+            if (scratchMask.HasValue) cmd.Parameters.AddWithValue("$scratch_mask", unchecked((long)scratchMask.Value));
+            cmd.Parameters.AddWithValue("$limit", limit);
+
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+                results.Add(ReadPlay(reader));
+            return results;
+        }
+
+        /// <summary>Returns the highest-ranked play for <paramref name="chartHash"/>, or null when none exist.</summary>
+        public PlayRecord? GetBestPlayForChart(string chartHash, bool orderByJ4 = false)
+        {
+            var top = GetTopPlaysForChart(chartHash, limit: 1, orderByJ4: orderByJ4);
+            return top.Count > 0 ? top[0] : null;
+        }
+
+        /// <summary>
+        /// Returns the highest-ranked play for <paramref name="chartHash"/> scoped to <paramref name="ruleset"/> and
+        /// <paramref name="keyCount"/> (plus optional <paramref name="mode"/> and <paramref name="scratchMask"/>), or null when none exist.
+        /// </summary>
+        public PlayRecord? GetBestPlayForChart(
+            string chartHash,
+            int ruleset,
+            int keyCount,
+            GameMode? mode = null,
+            ulong? scratchMask = null)
+        {
+            var top = GetTopPlaysForChart(chartHash, ruleset, keyCount, limit: 1, mode: mode, scratchMask: scratchMask);
+            return top.Count > 0 ? top[0] : null;
+        }
+
+        /// <summary>Returns the play indexed at <paramref name="replayPath"/>, or null when absent.</summary>
+        public PlayRecord? GetByReplayPath(string replayPath)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(replayPath);
+            using var conn = Database.CreateConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = SelectByReplayPathSql;
+            cmd.Parameters.AddWithValue("$replay_path", replayPath);
+            using var reader = cmd.ExecuteReader();
+            return reader.Read() ? ReadPlay(reader) : null;
+        }
+
+        /// <summary>Loads <c>(file_length, write_ticks)</c> stamps for every indexed play, keyed by <c>replay_path</c>.</summary>
+        public Dictionary<string, PlayFileStamp> LoadFileStamps()
+        {
+            var stamps = new Dictionary<string, PlayFileStamp>(StringComparer.Ordinal);
+            using var conn = Database.CreateConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = SelectFileStampsSql;
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                string path = reader.GetString(0);
+                stamps[path] = new PlayFileStamp(reader.GetInt64(1), reader.GetInt64(2));
+            }
+            return stamps;
+        }
+
+        /// <summary>
+        /// The plays of every chart that has any, keyed by chart hash without regard to case. Matching them to the library
+        /// happens in memory, because sets from external folders have no rows in the database.
+        /// </summary>
+        public Dictionary<string, ChartPlays> LoadChartPlays()
+        {
+            var plays = new Dictionary<string, ChartPlays>(StringComparer.OrdinalIgnoreCase);
+            using var conn = Database.CreateConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = SelectChartPlaysSql;
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                string hash = reader.GetString(0);
+                int count = reader.GetInt32(1);
+                DateTime? last = !reader.IsDBNull(2)
+                    && DateTime.TryParse(reader.GetString(2), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var time)
+                        ? time
+                        : null;
+                // Two spellings of one hash are one chart.
+                if (plays.TryGetValue(hash, out var other))
+                {
+                    count += other.Count;
+                    if (other.LastPlayedUtc > last || last == null) last = other.LastPlayedUtc;
+                }
+                plays[hash] = new ChartPlays(count, last);
+            }
+            return plays;
+        }
+
+        /// <summary>Counts all indexed plays, or plays for a specific <paramref name="chartHash"/> when supplied.</summary>
+        public long CountPlays(string? chartHash = null)
+        {
+            using var conn = Database.CreateConnection();
+            using var cmd = conn.CreateCommand();
+            if (chartHash == null)
+            {
+                cmd.CommandText = CountAllSql;
+            }
+            else
+            {
+                cmd.CommandText = CountByChartSql;
+                cmd.Parameters.AddWithValue("$chart_hash", chartHash);
+            }
+            return Convert.ToInt64(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>Counts indexed plays matching optional <paramref name="mode"/> and <paramref name="keyCount"/> filters.</summary>
+        public long CountPlays(GameMode? mode, int? keyCount)
+        {
+            using var conn = Database.CreateConnection();
+            using var cmd = conn.CreateCommand();
+            if (!mode.HasValue && !keyCount.HasValue)
+            {
+                cmd.CommandText = CountAllSql;
+            }
+            else
+            {
+                var clauses = new List<string>(2);
+                if (mode.HasValue)
+                {
+                    clauses.Add("mode = $mode");
+                    cmd.Parameters.AddWithValue("$mode", (int)mode.Value);
+                }
+                if (keyCount.HasValue)
+                {
+                    clauses.Add("key_count = $key_count");
+                    cmd.Parameters.AddWithValue("$key_count", keyCount.Value);
+                }
+                cmd.CommandText = "SELECT COUNT(*) FROM plays WHERE " + string.Join(" AND ", clauses) + ";";
+            }
+            return Convert.ToInt64(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
+        }
+
+        private Task ExecuteWriteAsync(Action<SqliteConnection, SqliteTransaction> work, CancellationToken cancellationToken)
+        {
+            if (WriteQueue != null)
+                return WriteQueue.EnqueueAsync(work, cancellationToken);
+
+            Database.ExecuteWriteTransaction(work);
+            return Task.CompletedTask;
+        }
+
+        private static void UpsertOne(SqliteConnection conn, SqliteTransaction tx, PlayRecord record)
+        {
+            using var cmd = CreateUpsertCommand(conn, tx, out var p);
+            BindPlay(p, record);
+            cmd.ExecuteNonQuery();
+        }
+
+        private static PlayRecord ReadPlay(SqliteDataReader r) => new()
+        {
+            Id = r.GetInt64(0),
+            ReplayPath = r.GetString(1),
+            ReplaySha256 = r.GetString(2),
+            FileLength = r.GetInt64(3),
+            WriteTicks = r.GetInt64(4),
+            ChartHash = r.GetString(5),
+            OnlineMapId = r.IsDBNull(6) ? null : r.GetString(6),
+            OnlineChartId = r.IsDBNull(7) ? null : r.GetString(7),
+            ChartName = r.IsDBNull(8) ? null : r.GetString(8),
+            Player = r.IsDBNull(9) ? null : r.GetString(9),
+            PlayedAtUtc = r.GetString(10),
+            GameVersion = r.GetString(11),
+            Origin = r.GetInt32(12),
+            Ruleset = r.GetInt32(13),
+            RulesVersion = r.GetInt32(14),
+            Score = r.GetInt64(15),
+            Accuracy = r.GetDouble(16),
+            AccuracyE5 = r.GetInt64(17),
+            MaxCombo = r.GetInt32(18),
+            Grade = r.GetString(19),
+            Marvelous = r.GetInt32(20),
+            Perfect = r.GetInt32(21),
+            Great = r.GetInt32(22),
+            Good = r.GetInt32(23),
+            Bad = r.GetInt32(24),
+            Miss = r.GetInt32(25),
+            JudgeLevel = r.IsDBNull(26) ? null : r.GetInt32(26),
+            OverallDifficulty = r.GetDouble(27),
+            OdOverride = r.IsDBNull(28) ? null : r.GetDouble(28),
+            PlaybackRate = r.GetDouble(29),
+            RatePermille = r.GetInt32(30),
+            Mods = r.GetString(31),
+            AudioOffsetMs = r.GetInt64(32),
+            VisualOffsetMs = r.GetInt64(33),
+            ReleaseOffsetMs = r.GetInt64(34),
+            StoryboardVisuals = r.IsDBNull(35) ? null : r.GetInt64(35) != 0,
+            RhythmScore = r.IsDBNull(36) ? null : r.GetDouble(36),
+            Pp = r.IsDBNull(37) ? null : r.GetDouble(37),
+            MeanErrorMs = r.IsDBNull(38) ? null : r.GetDouble(38),
+            UnstableRate = r.IsDBNull(39) ? null : r.GetDouble(39),
+            J4Score = r.GetInt64(40),
+            J4Accuracy = r.GetDouble(41),
+            J4AccuracyE5 = r.GetInt64(42),
+            J4Grade = r.GetString(43),
+            J4Marvelous = r.GetInt32(44),
+            J4Perfect = r.GetInt32(45),
+            J4Great = r.GetInt32(46),
+            J4Good = r.GetInt32(47),
+            J4Bad = r.GetInt32(48),
+            J4Miss = r.GetInt32(49),
+            Mode = (GameMode)r.GetInt32(50),
+            KeyCount = r.GetInt32(51),
+            ScratchMask = unchecked((ulong)r.GetInt64(52))
+        };
+
+        private readonly record struct PlayParameters(
+            SqliteParameter ReplayPath, SqliteParameter ReplaySha256, SqliteParameter FileLength, SqliteParameter WriteTicks,
+            SqliteParameter ChartHash, SqliteParameter OnlineMapId, SqliteParameter OnlineChartId, SqliteParameter ChartName,
+            SqliteParameter Player, SqliteParameter PlayedAtUtc, SqliteParameter GameVersion, SqliteParameter Origin,
+            SqliteParameter Ruleset, SqliteParameter RulesVersion, SqliteParameter Score, SqliteParameter Accuracy,
+            SqliteParameter AccuracyE5, SqliteParameter MaxCombo, SqliteParameter Grade, SqliteParameter Marvelous,
+            SqliteParameter Perfect, SqliteParameter Great, SqliteParameter Good, SqliteParameter Bad, SqliteParameter Miss,
+            SqliteParameter JudgeLevel, SqliteParameter OverallDifficulty, SqliteParameter OdOverride,
+            SqliteParameter PlaybackRate, SqliteParameter RatePermille, SqliteParameter Mods, SqliteParameter AudioOffsetMs,
+            SqliteParameter VisualOffsetMs, SqliteParameter ReleaseOffsetMs, SqliteParameter StoryboardVisuals,
+            SqliteParameter RhythmScore, SqliteParameter Pp, SqliteParameter MeanErrorMs, SqliteParameter UnstableRate,
+            SqliteParameter J4Score, SqliteParameter J4Accuracy, SqliteParameter J4AccuracyE5, SqliteParameter J4Grade,
+            SqliteParameter J4Marvelous, SqliteParameter J4Perfect, SqliteParameter J4Great, SqliteParameter J4Good,
+            SqliteParameter J4Bad, SqliteParameter J4Miss,
+            SqliteParameter Mode, SqliteParameter KeyCount, SqliteParameter ScratchMask);
+
+        private static SqliteCommand CreateUpsertCommand(SqliteConnection conn, SqliteTransaction tx, out PlayParameters p)
+        {
+            var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = UpsertPlaySql;
+            p = new PlayParameters(
+                cmd.Parameters.Add("$replay_path", SqliteType.Text),
+                cmd.Parameters.Add("$replay_sha256", SqliteType.Text),
+                cmd.Parameters.Add("$file_length", SqliteType.Integer),
+                cmd.Parameters.Add("$write_ticks", SqliteType.Integer),
+                cmd.Parameters.Add("$chart_hash", SqliteType.Text),
+                cmd.Parameters.Add("$online_map_id", SqliteType.Text),
+                cmd.Parameters.Add("$online_chart_id", SqliteType.Text),
+                cmd.Parameters.Add("$chart_name", SqliteType.Text),
+                cmd.Parameters.Add("$player", SqliteType.Text),
+                cmd.Parameters.Add("$played_at_utc", SqliteType.Text),
+                cmd.Parameters.Add("$game_version", SqliteType.Text),
+                cmd.Parameters.Add("$origin", SqliteType.Integer),
+                cmd.Parameters.Add("$ruleset", SqliteType.Integer),
+                cmd.Parameters.Add("$rules_version", SqliteType.Integer),
+                cmd.Parameters.Add("$score", SqliteType.Integer),
+                cmd.Parameters.Add("$accuracy", SqliteType.Real),
+                cmd.Parameters.Add("$accuracy_e5", SqliteType.Integer),
+                cmd.Parameters.Add("$max_combo", SqliteType.Integer),
+                cmd.Parameters.Add("$grade", SqliteType.Text),
+                cmd.Parameters.Add("$marvelous", SqliteType.Integer),
+                cmd.Parameters.Add("$perfect", SqliteType.Integer),
+                cmd.Parameters.Add("$great", SqliteType.Integer),
+                cmd.Parameters.Add("$good", SqliteType.Integer),
+                cmd.Parameters.Add("$bad", SqliteType.Integer),
+                cmd.Parameters.Add("$miss", SqliteType.Integer),
+                cmd.Parameters.Add("$judge_level", SqliteType.Integer),
+                cmd.Parameters.Add("$overall_difficulty", SqliteType.Real),
+                cmd.Parameters.Add("$od_override", SqliteType.Real),
+                cmd.Parameters.Add("$playback_rate", SqliteType.Real),
+                cmd.Parameters.Add("$rate_permille", SqliteType.Integer),
+                cmd.Parameters.Add("$mods", SqliteType.Text),
+                cmd.Parameters.Add("$audio_offset_ms", SqliteType.Integer),
+                cmd.Parameters.Add("$visual_offset_ms", SqliteType.Integer),
+                cmd.Parameters.Add("$release_offset_ms", SqliteType.Integer),
+                cmd.Parameters.Add("$storyboard_visuals", SqliteType.Integer),
+                cmd.Parameters.Add("$rhythm_score", SqliteType.Real),
+                cmd.Parameters.Add("$pp", SqliteType.Real),
+                cmd.Parameters.Add("$mean_error_ms", SqliteType.Real),
+                cmd.Parameters.Add("$unstable_rate", SqliteType.Real),
+                cmd.Parameters.Add("$j4_score", SqliteType.Integer),
+                cmd.Parameters.Add("$j4_accuracy", SqliteType.Real),
+                cmd.Parameters.Add("$j4_accuracy_e5", SqliteType.Integer),
+                cmd.Parameters.Add("$j4_grade", SqliteType.Text),
+                cmd.Parameters.Add("$j4_marvelous", SqliteType.Integer),
+                cmd.Parameters.Add("$j4_perfect", SqliteType.Integer),
+                cmd.Parameters.Add("$j4_great", SqliteType.Integer),
+                cmd.Parameters.Add("$j4_good", SqliteType.Integer),
+                cmd.Parameters.Add("$j4_bad", SqliteType.Integer),
+                cmd.Parameters.Add("$j4_miss", SqliteType.Integer),
+                cmd.Parameters.Add("$mode", SqliteType.Integer),
+                cmd.Parameters.Add("$key_count", SqliteType.Integer),
+                cmd.Parameters.Add("$scratch_mask", SqliteType.Integer));
+            return cmd;
+        }
+
+        private static void BindPlay(PlayParameters p, PlayRecord r)
+        {
+            p.ReplayPath.Value = r.ReplayPath ?? "";
+            p.ReplaySha256.Value = r.ReplaySha256 ?? "";
+            p.FileLength.Value = r.FileLength;
+            p.WriteTicks.Value = r.WriteTicks;
+            p.ChartHash.Value = r.ChartHash ?? "";
+            p.OnlineMapId.Value = (object?)r.OnlineMapId ?? DBNull.Value;
+            p.OnlineChartId.Value = (object?)r.OnlineChartId ?? DBNull.Value;
+            p.ChartName.Value = (object?)r.ChartName ?? DBNull.Value;
+            p.Player.Value = (object?)r.Player ?? DBNull.Value;
+            p.PlayedAtUtc.Value = r.PlayedAtUtc ?? "";
+            p.GameVersion.Value = r.GameVersion ?? "";
+            p.Origin.Value = r.Origin;
+            p.Ruleset.Value = r.Ruleset;
+            p.RulesVersion.Value = r.RulesVersion;
+            p.Score.Value = r.Score;
+            p.Accuracy.Value = r.Accuracy;
+            p.AccuracyE5.Value = r.AccuracyE5;
+            p.MaxCombo.Value = r.MaxCombo;
+            p.Grade.Value = r.Grade ?? "";
+            p.Marvelous.Value = r.Marvelous;
+            p.Perfect.Value = r.Perfect;
+            p.Great.Value = r.Great;
+            p.Good.Value = r.Good;
+            p.Bad.Value = r.Bad;
+            p.Miss.Value = r.Miss;
+            p.JudgeLevel.Value = (object?)r.JudgeLevel ?? DBNull.Value;
+            p.OverallDifficulty.Value = r.OverallDifficulty;
+            p.OdOverride.Value = (object?)r.OdOverride ?? DBNull.Value;
+            p.PlaybackRate.Value = r.PlaybackRate;
+            p.RatePermille.Value = r.RatePermille;
+            p.Mods.Value = r.Mods ?? "";
+            p.AudioOffsetMs.Value = r.AudioOffsetMs;
+            p.VisualOffsetMs.Value = r.VisualOffsetMs;
+            p.ReleaseOffsetMs.Value = r.ReleaseOffsetMs;
+            p.StoryboardVisuals.Value = r.StoryboardVisuals is bool sb ? (sb ? 1 : 0) : DBNull.Value;
+            p.RhythmScore.Value = (object?)r.RhythmScore ?? DBNull.Value;
+            p.Pp.Value = (object?)r.Pp ?? DBNull.Value;
+            p.MeanErrorMs.Value = (object?)r.MeanErrorMs ?? DBNull.Value;
+            p.UnstableRate.Value = (object?)r.UnstableRate ?? DBNull.Value;
+            p.J4Score.Value = r.J4Score;
+            p.J4Accuracy.Value = r.J4Accuracy;
+            p.J4AccuracyE5.Value = r.J4AccuracyE5;
+            p.J4Grade.Value = r.J4Grade ?? "";
+            p.J4Marvelous.Value = r.J4Marvelous;
+            p.J4Perfect.Value = r.J4Perfect;
+            p.J4Great.Value = r.J4Great;
+            p.J4Good.Value = r.J4Good;
+            p.J4Bad.Value = r.J4Bad;
+            p.J4Miss.Value = r.J4Miss;
+            p.Mode.Value = (int)r.Mode;
+            p.KeyCount.Value = r.Mode == GameMode.Typing && r.KeyCount <= 0 ? FormatKeys.KeyCount : r.KeyCount;
+            p.ScratchMask.Value = unchecked((long)r.ScratchMask);
+        }
+    }
+}

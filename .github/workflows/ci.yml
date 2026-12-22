@@ -1,0 +1,42 @@
+name: OpenRT CI / Build & Automated Test Suite
+
+on:
+  push:
+    branches: [ main, 'release/**' ]
+  pull_request:
+    branches: [ main, 'release/**' ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+# Third-party actions are pinned by 40-hex commit SHA so a moved tag cannot change what runs here.
+jobs:
+  build-and-test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ windows-latest, ubuntu-latest ]
+
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Setup .NET 10.0
+      uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+      with:
+        dotnet-version: '10.0.x'
+
+    - name: Restore Dependencies
+      run: dotnet restore OpenRT.slnx
+
+    - name: Build Solution
+      run: dotnet build OpenRT.slnx --configuration Release --no-restore
+
+    - name: Execute Automated Test Suite
+      run: dotnet test OpenRT.slnx --configuration Release --no-build --verbosity normal --logger "trx;LogFileName=test_results.trx"
