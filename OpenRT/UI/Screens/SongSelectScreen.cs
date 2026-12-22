@@ -104,20 +104,8 @@ namespace OpenRT.UI.Screens
     {
         public const float CanvasWidth = 1920f, CanvasHeight = 1080f;
 
-        // A row waits this long, asked for without a break, before its archive is opened, so rows passed over by a fast
-        // scroll never touch the disk. Rows farther from the middle of the list wait a little longer, which loads the art
-        // the player is looking at before the art at the edges.
-        private const double RowArtDelayMs = 50.0;
-        private const double RowArtDelayPerRowMs = 6.0;
-        private const double RowArtDelayMaxMs = 100.0;
-
         // Rows just outside the list are unpacked too, so a slow scroll finds their art already on disk.
         private const int ArtMarginRows = 2;
-
-        private const double ArtWorkerIdleMs = 500.0;
-
-        // The selected song comes before any row.
-        private const int SelectedArtPriority = 1000;
 
         /// <summary>The click regions of a drawn frame with the list they index, so a click resolves against what was shown.</summary>
         private sealed record DrawnFrame(IReadOnlyList<SongSelectHit> Hits, IReadOnlyList<ChartListItem> Items, BeatmapSet? Set)
@@ -140,12 +128,8 @@ namespace OpenRT.UI.Screens
 
         private static readonly PreviewChart Placeholder = new("", "", "", "", ShownRating.Pending(RatingKind.Rhythm), 0, 0, 0, 0, "", 0, null, Colour4.FromHex("#3A3833"), Colour4.FromHex("#FF6A3D"));
 
-        private readonly string mediaRoot;
         private readonly object sync = new();
         private readonly Dictionary<BeatmapDifficulty, PreviewChart> rows = new(ReferenceEqualityComparer.Instance);
-        // Sets whose art is unpacked (or has none to unpack), and the sets still wanted by the rows on screen.
-        private readonly HashSet<BeatmapSet> artUnpacked = new(ReferenceEqualityComparer.Instance);
-        private readonly ArtLoadQueue<BeatmapSet, BeatmapSet> artQueue = new(1, ReferenceEqualityComparer.Instance);
         private readonly SongListScroll scroll = new();
         // Counts the lists that replaced the one before in a way that brings the selection into view again.
         private int listGeneration;
@@ -185,7 +169,6 @@ namespace OpenRT.UI.Screens
         private int listedRows;
         // How many rows the last frame drew, so a rebuilt list can tell whether the selection was on screen.
         private int visibleRows;
-        private Task? artWorker;
         // The art colours of selected songs (which theme the screen and tint the accent), by background path; measured
         // on a worker, and only for a background the selection has stayed on, so a scroll through the list measures none.
         private readonly Dictionary<string, (Colour4 Art, Colour4 Vibrant)> artColours = new();
@@ -198,8 +181,6 @@ namespace OpenRT.UI.Screens
         // Selection moves closer together than this are a held key or a spinning wheel, not single presses; a key repeats every 30 ms or so.
         private const double FastSelectionMs = 120.0;
         private readonly SelectionPace selectionPace = new(FastSelectionMs);
-        // Set on the update thread, read by the draw thread and the art worker.
-        private volatile bool synchronousArt;
         private volatile DrawnFrame drawn = new(Array.Empty<SongSelectHit>(), Array.Empty<ChartListItem>(), null);
         private volatile Func<BeatmapDifficulty, ShownRating> ratingOf = StoredStars;
         private volatile Func<BeatmapDifficulty, SkillsetRatings?>? skillsetsOf;
@@ -208,8 +189,18 @@ namespace OpenRT.UI.Screens
         /// <param name="mediaRoot">Where set art is unpacked (<see cref="ChartLibrary.MediaDirectory"/>).</param>
         public SongSelectScreen(string mediaRoot)
         {
-            this.mediaRoot = mediaRoot;
+            // The rows of an unpacked set were built without its art, so they are built again.
+            Art = new SongArtLoader(mediaRoot, set =>
+            {
+                lock (sync)
+                {
+                    foreach (var difficulty in set.Difficulties) rows.Remove(difficulty);
+                }
+            });
         }
+
+        /// <summary>The art unpacking the game's song lists share, so that one worker writes the media folder.</summary>
+        public SongArtLoader Art { get; }
 
         private static ShownRating StoredStars(BeatmapDifficulty difficulty) => ShownRating.Rated(RatingKind.Official, difficulty.StarRating);
 
@@ -263,8 +254,8 @@ namespace OpenRT.UI.Screens
         /// </summary>
         public bool SynchronousArt
         {
-            get => synchronousArt;
-            set => synchronousArt = value;
+            get => Art.Synchronous;
+            set => Art.Synchronous = value;
         }
 
         /// <summary>The smallest text the last frame drew, for the readability check of visual snapshots.</summary>
@@ -696,8 +687,7 @@ namespace OpenRT.UI.Screens
             lock (sync)
             {
                 rows.Clear();
-                artUnpacked.Clear();
-                artQueue.Clear();
+                Art.Clear();
                 scroll.Reset();
                 drag.Cancel();
                 pressed = null;
@@ -1020,7 +1010,7 @@ namespace OpenRT.UI.Screens
             long now = Stopwatch.GetTimestamp();
             double elapsedMs = lastDrawTicks == 0 ? 0.0 : (now - lastDrawTicks) * 1000.0 / Stopwatch.Frequency;
             lastDrawTicks = now;
-            artQueue.BeginFrame();
+            Art.BeginFrame();
 
             var effectiveSelected = input.Selected is { } rawSel
                 && (input.ActiveKeymode is not KeymodeKey filterKm || rawSel.Difficulty.Keymode == filterKm)
@@ -1073,7 +1063,7 @@ namespace OpenRT.UI.Screens
                 {
                     if (i >= first && i < first + rowsDrawn) continue;
                     var item = input.Items[i];
-                    if (BackgroundOf(item.Set, item.Difficulty) == null) RequestArt(item.Set, Math.Abs(i - centre));
+                    if (BackgroundOf(item.Set, item.Difficulty) == null) Art.Request(item.Set, Math.Abs(i - centre));
                 }
                 var setCharts = effectiveSelected is { } sel
                     ? setDifficulties.Select(d => ReferenceEquals(d, sel.Difficulty) && selected != null ? selected : Rated(RowChart(sel.Set, d, 0), d) with { DifficultiesInSet = Math.Max(1, setDifficulties.Count) }).ToList()
@@ -1123,7 +1113,7 @@ namespace OpenRT.UI.Screens
                     RailStyle: input.RailStyle, RailActive: input.RailActive, RailTooltip: UnderOverlay ? -1 : tooltip);
             }
 
-            if (SynchronousArt) DrainArtQueue();
+            if (SynchronousArt) Art.Drain();
             images.BeginFrame();
             UiPainter.ResetTextSizeTracking();
             renderer.SetVirtualViewport(CanvasWidth, CanvasHeight);
@@ -1248,7 +1238,7 @@ namespace OpenRT.UI.Screens
         private PreviewChart SelectedChart(BeatmapSet set, BeatmapDifficulty difficulty, UiImageCache images)
         {
             string? background = BackgroundOf(set, difficulty);
-            if (background == null) RequestArt(set, -1);
+            if (background == null) Art.Request(set, -1);
             var colours = background == null ? null : ColoursOf(background, images);
             var fallback = UiSkin.RatingColour(ratingOf(difficulty));
             return ChartOf(set, difficulty, background, colours?.Art ?? fallback, colours?.Vibrant ?? fallback, IsArtPending(set, difficulty, background));
@@ -1262,8 +1252,8 @@ namespace OpenRT.UI.Screens
         {
             if (background != null || set.ArchivePath == null) return false;
             // The worker sets the background before marking the set unpacked, so art found between the caller's read and
-            // this lock still counts as pending (it reaches the chart next frame) rather than missing.
-            lock (sync) return !artUnpacked.Contains(set) || BackgroundOf(set, difficulty) != null;
+            // this check still counts as pending (it reaches the chart next frame) rather than missing.
+            return !Art.IsUnpacked(set) || BackgroundOf(set, difficulty) != null;
         }
 
         /// <summary>The measured colours of <paramref name="background"/>, or null while a worker measures them.</summary>
@@ -1318,7 +1308,7 @@ namespace OpenRT.UI.Screens
         {
             if (rows.TryGetValue(difficulty, out var known)) return known;
             string? background = BackgroundOf(set, difficulty);
-            if (background == null) RequestArt(set, distanceFromCentre);
+            if (background == null) Art.Request(set, distanceFromCentre);
             var fallback = UiSkin.RatingColour(ratingOf(difficulty));
             var chart = ChartOf(set, difficulty, background, fallback, fallback, IsArtPending(set, difficulty, background));
             // Rows waiting for their art are rebuilt once it is unpacked.
@@ -1354,6 +1344,8 @@ namespace OpenRT.UI.Screens
 
         private static string? BackgroundOf(BeatmapSet set, BeatmapDifficulty difficulty) => difficulty.BackgroundFilePath ?? set.BackgroundFilePath;
 
+        private static double NowMs() => Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency;
+
         /// <summary>
         /// A cached row with the rating it shows now, and the colour of that rating in place of its art colours. A rating arrives
         /// after the row is cached and changes with the mods, so it is read on every frame and written back, which keeps later
@@ -1375,52 +1367,5 @@ namespace OpenRT.UI.Screens
             ChartTime.ToWholeSeconds(difficulty.Length), difficulty.NoteCount, odOf(difficulty), set.Meta.Language,
             set.Difficulties.Count, background, art, vibrant, artPending, Keymode: difficulty.Keymode, Skillsets: skillsetsOf?.Invoke(difficulty));
 
-        /// <summary>
-        /// Asks for a set's art to be unpacked. A row without art asks on every frame it is on screen; a set that stops being
-        /// asked for is dropped from the queue, so only what the player can see or is about to see reaches the disk. The
-        /// selected set (<paramref name="distanceFromCentre"/> below zero) goes first and waits as little as any row, so a held
-        /// scroll does not unpack every set it highlights; the others go nearest the middle of the list first.
-        /// </summary>
-        private void RequestArt(BeatmapSet set, int distanceFromCentre)
-        {
-            if (set.ArchivePath == null) return;
-            lock (sync)
-            {
-                if (artUnpacked.Contains(set)) return;
-                bool selected = distanceFromCentre < 0;
-                double settle = SynchronousArt ? 0.0 : RowArtDelayMs + Math.Min(RowArtDelayMaxMs - RowArtDelayMs, Math.Max(0, distanceFromCentre) * RowArtDelayPerRowMs);
-                artQueue.Want(set, set, NowMs(), settle, selected ? SelectedArtPriority : -distanceFromCentre);
-                // A worker that was just finishing when a set was asked for is replaced on a later frame, which asks again.
-                if (SynchronousArt || artWorker is { IsCompleted: false }) return;
-                artWorker = Task.Run(DrainArtQueue);
-            }
-        }
-
-        private static double NowMs() => Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency;
-
-        /// <summary>Unpacks the art of the sets that are ready, until none is wanted any more.</summary>
-        private void DrainArtQueue()
-        {
-            double idleSinceMs = NowMs();
-            while (true)
-            {
-                if (!artQueue.TryTake(NowMs(), out var set, out _))
-                {
-                    // Sets still waiting out their delay are polled for. The queue only forgets scrolled-away sets while the
-                    // screen draws, so a worker that has found nothing for a while ends instead of polling a screen that is gone.
-                    if (SynchronousArt || artQueue.Count == 0 || NowMs() - idleSinceMs > ArtWorkerIdleMs) return;
-                    Thread.Sleep(10);
-                    continue;
-                }
-                idleSinceMs = NowMs();
-                RtmParser.ExtractBackgrounds(set, mediaRoot);
-                lock (sync)
-                {
-                    artUnpacked.Add(set);
-                    foreach (var difficulty in set.Difficulties) rows.Remove(difficulty);
-                }
-                artQueue.Complete(set);
-            }
-        }
     }
 }
