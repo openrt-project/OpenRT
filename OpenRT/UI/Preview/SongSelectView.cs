@@ -315,6 +315,8 @@ namespace OpenRT.UI.Preview
         public const string PlayPauseAction = "player-play-pause";
         public const string NextSongAction = "player-next";
         public const string SeekAction = "player-seek";
+        public const string LikeSongAction = "player-like";
+        public const string OpenMusicAction = "player-open";
         public const string RailAction = "rail";
         public const string ModeMoreAction = "mode-more";
         public const string ModeChoiceAction = "mode-choice";
@@ -340,6 +342,8 @@ namespace OpenRT.UI.Preview
             MusicPlayerAction.Previous => PreviousSongAction,
             MusicPlayerAction.PlayPause => PlayPauseAction,
             MusicPlayerAction.Next => NextSongAction,
+            MusicPlayerAction.Like => LikeSongAction,
+            MusicPlayerAction.Open => OpenMusicAction,
             _ => SeekAction
         }, -1, hit.Rect);
     }

@@ -51,7 +51,11 @@ namespace OpenRT.UI.Preview
                 ActiveTabIndex = activeMode,
                 Mods = System.Array.Empty<string>(),
                 ScoringPopover = view.ScoringPopover! with { IsOpen = false },
-                Player = new NowPlaying(song.Title, song.Artist, 51_000, 134_000, MusicPlayerState.Playing, CanPrevious: true, CanNext: true),
+                Player = new NowPlaying(song.Title, song.Artist, 51_000, 134_000, MusicPlayerState.Playing, CanPrevious: true, CanNext: true)
+                {
+                    Liked = true,
+                    CanOpen = true
+                },
                 RailStyle = style
             };
         }
