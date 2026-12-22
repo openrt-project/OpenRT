@@ -74,14 +74,12 @@ namespace OpenRT.Tests
                 SettingsLabels.EnumOptions<RelativeSnapMode>(SettingsLabels.SnapMode),
                 SettingsLabels.EnumOptions<JudgmentPosition>(SettingsLabels.JudgmentPosition),
                 SettingsLabels.EnumOptions<WindowMode>(SettingsLabels.Window),
-                SettingsLabels.EnumOptions<ExecutionMode>(SettingsLabels.Threading),
                 SettingsLabels.EnumOptions<ThemeMode>(SettingsLabels.Theme)
             })
             {
                 Assert.That(labels.Distinct().Count(), Is.EqualTo(labels.Count));
             }
 
-            Assert.That(SettingsLabels.EnumOptions<ExecutionMode>(SettingsLabels.Threading), Is.EqualTo(new[] { "Single threaded", "Multi threaded" }));
             Assert.That(SettingsLabels.EnumOptions<ThemeMode>(SettingsLabels.Theme), Is.EqualTo(new[] { "Light", "Dark" }));
         }
 

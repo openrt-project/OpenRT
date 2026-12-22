@@ -1,5 +1,4 @@
 using System;
-using OpenRT.Configuration;
 
 namespace OpenRT.Threading
 {
@@ -9,8 +8,6 @@ namespace OpenRT.Threading
         public AudioThread AudioThread { get; }
         public DrawThread DrawThread { get; }
 
-        public ExecutionMode Mode { get; private set; } = ExecutionMode.MultiThreaded;
-
         public ThreadRunner(Action<double> onUpdate, Action<double> onAudio, Action<double> onDraw)
         {
             UpdateThread = new UpdateThread(onUpdate, 1000.0);
@@ -18,35 +15,11 @@ namespace OpenRT.Threading
             DrawThread = new DrawThread(onDraw, 240.0);
         }
 
-        public void Start(ExecutionMode mode = ExecutionMode.MultiThreaded)
+        public void Start()
         {
-            SetExecutionMode(mode);
-        }
-
-        public void SetExecutionMode(ExecutionMode mode)
-        {
-            Mode = mode;
-            if (mode == ExecutionMode.MultiThreaded)
-            {
-                UpdateThread.Start();
-                AudioThread.Start();
-                DrawThread.Start();
-            }
-            else
-            {
-                UpdateThread.Stop();
-                AudioThread.Stop();
-                DrawThread.Stop();
-            }
-        }
-
-        public void SingleThreadUpdate(double elapsedMs)
-        {
-            if (Mode == ExecutionMode.SingleThreaded)
-            {
-                UpdateThread.SingleThreadTick(elapsedMs);
-                AudioThread.SingleThreadTick(elapsedMs);
-            }
+            UpdateThread.Start();
+            AudioThread.Start();
+            DrawThread.Start();
         }
 
         public void Dispose()

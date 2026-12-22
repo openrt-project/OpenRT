@@ -186,7 +186,7 @@ namespace OpenRT.Configuration
             ["ui.showPPInTopBar"] = new(IgnoreReason.NotSupportedYet, NotInOpenRt),
             ["ui.alertForUpdates"] = new(IgnoreReason.NotApplicable, WebAppOnly),
 
-            ["performance.frameRateCap"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no frame rate cap setting yet"),
+            ["performance.frameRateCap"] = new(IgnoreReason.NotSupportedYet, "OpenRT keeps its own Frame limit"),
             ["performance.desynchronizedCanvas"] = new(IgnoreReason.NotApplicable, WebAppOnly),
 
             ["online.disablePresence"] = new(IgnoreReason.OnlineOnly, OnlineService),

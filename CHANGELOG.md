@@ -17,6 +17,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Scoring by the rules of Rhythm Typer, by Etterna's Judge 4 to 9, or by osu!mania's OD 0 to 10.
 - Your own rulesets, with an editor and a side-by-side comparison.
 - Every finished play is saved as a replay that you can watch or score again under other rules.
+- A Frame limit setting: VSync, 2x, 4x or 8x your screen's refresh rate, or Unlimited.
+- The game draws less often while its window is in the background, to save power.
 - Difficulty ratings for every chart, and a profile for each mode with your rating, skills and best plays.
 - Mods such as Half Time, Double Time and autoplay, plus Mirror, Random, No Long Notes and No Mines for lane charts.
 - The OpenRT logo as the icon of the window, the taskbar and the Windows program file, with a menu entry for Linux desktops.
