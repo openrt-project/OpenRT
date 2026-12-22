@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=OpenRT
+GenericName=Rhythm Game
+Comment=Play typing and lane rhythm charts
+Exec=OpenRT
+Icon=openrt
+Terminal=false
+Categories=Game;
+StartupWMClass=openrt

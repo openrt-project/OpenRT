@@ -7,6 +7,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- The icons Windows shows for OpenRT.exe and its window, one per size. -->
+    <ApplicationIcon>Resources\Icons\openrt.ico</ApplicationIcon>
   </PropertyGroup>
 
   <!-- A build for a Windows runtime identifier (-r win-x64, the portable profile) opens no console window; its output goes to Logs/openrt.log (LogFile). -->
@@ -31,6 +33,21 @@
     <!-- Local UI skin experiments are copied for the gallery during development; a release ships only the default skin. -->
     <None Update="Resources\UiSkins\**" CopyToPublishDirectory="Never" />
     <None Update="Resources\UiSkins\default.json" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The picture the game gives its window. -->
+    <None Include="Resources\Icons\hicolor\256x256\apps\openrt.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!--
+    What a Linux package or player installs into a share folder, so the desktop knows the window by name: the menu entry and
+    the icons it looks up (README.md). Every publish but one for a Windows runtime identifier carries it.
+  -->
+  <ItemGroup Condition="!$(RuntimeIdentifier.StartsWith('win'))">
+    <None Include="Packaging\linux\openrt.desktop" Link="share\applications\openrt.desktop" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="Resources\Icons\hicolor\*x*\apps\openrt.png" Link="share\icons\hicolor\%(RecursiveDir)openrt.png" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="Resources\Icons\openrt.svg" Link="share\icons\hicolor\scalable\apps\openrt.svg" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!--

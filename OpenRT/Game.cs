@@ -497,7 +497,8 @@ namespace OpenRT
                 Y = 100,
                 WindowWidth = 1280,
                 WindowHeight = 720,
-                WindowTitle = "OpenRT"
+                WindowTitle = "OpenRT",
+                WindowInitialState = WindowState.Hidden
             };
 
             var gdOptions = new GraphicsDeviceOptions
@@ -507,7 +508,10 @@ namespace OpenRT
                 SyncToVerticalBlank = true
             };
 
-            VeldridStartup.CreateWindowAndGraphicsDevice(windowCI, gdOptions, out window, out graphicsDevice);
+            WindowIcon.Open(
+                () => VeldridStartup.CreateWindowAndGraphicsDevice(windowCI, gdOptions, out window, out graphicsDevice),
+                () => WindowIcon.Set(window.SdlWindowHandle),
+                () => window.Visible = true);
             renderer = new VeldridRenderer(graphicsDevice, window.Width, window.Height);
 
             window.Resized += () =>
