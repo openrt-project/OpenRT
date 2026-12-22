@@ -85,6 +85,8 @@ namespace OpenRT.Tests
             var list = MusicSongList.Build(new[] { silent, keySound, folder, empty, Song("Archive") });
 
             Assert.That(Titles(list.Songs), Is.EqualTo(new[] { "Archive", "Folder" }));
+            Assert.That(list.LeftOutSongs, Is.True);
+            Assert.That(MusicSongList.Build(new[] { folder, empty }).LeftOutSongs, Is.False, "a set without charts is no song");
         }
 
         [Test]

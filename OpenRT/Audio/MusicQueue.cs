@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 
 namespace OpenRT.Audio
@@ -28,14 +29,33 @@ namespace OpenRT.Audio
     /// </remarks>
     public sealed class MusicQueue
     {
+        // A song can be queued twice and places shift as songs leave, so each queued song is named by an id of its own.
+        private readonly record struct Entry(long Id, string Key);
+
+        // A live view of the queued keys, so reading Up next copies nothing.
+        private sealed class QueuedKeys(List<Entry> entries) : IReadOnlyList<string>
+        {
+            public string this[int index] => entries[index].Key;
+
+            public int Count => entries.Count;
+
+            public IEnumerator<string> GetEnumerator()
+            {
+                foreach (var entry in entries) yield return entry.Key;
+            }
+
+            IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+        }
+
         private readonly Func<string, bool> isListed;
         private readonly Random random;
         private readonly ShuffleHistory<string> history;
-        private readonly List<string> upNext = new();
+        private readonly List<Entry> upNext = new();
+        private long lastEntryId;
         private readonly HashSet<string> failed = new(StringComparer.Ordinal);
         private List<string> songs = new();
         private Dictionary<string, int> songIndex = new(StringComparer.Ordinal);
-        private List<string>? cleared;
+        private List<Entry>? cleared;
         // The last current song that was in the list: the list goes on from it when the current song is not in it.
         private string? anchor;
         private bool shuffle;
@@ -48,7 +68,7 @@ namespace OpenRT.Audio
             this.isListed = isListed;
             this.random = random ?? new Random();
             history = new ShuffleHistory<string>(this.random, StringComparer.Ordinal);
-            UpNext = upNext.AsReadOnly();
+            UpNext = new QueuedKeys(upNext);
         }
 
         /// <summary>The song playing or paused, or null before any. It can be one that cannot be played.</summary>
@@ -71,6 +91,28 @@ namespace OpenRT.Audio
                 shuffle = value;
             }
         }
+
+        /// <summary>
+        /// Names the queued song at <paramref name="index"/> for as long as it stays in Up next, through moves and an undone
+        /// clear. Never 0.
+        /// </summary>
+        public long EntryId(int index) => upNext[index].Id;
+
+        /// <summary>Where the queued song named <paramref name="entryId"/> is in Up next now, or -1 when it has left.</summary>
+        public int IndexOfEntry(long entryId)
+        {
+            for (int i = 0; i < upNext.Count; i++)
+            {
+                if (upNext[i].Id == entryId) return i;
+            }
+            return -1;
+        }
+
+        /// <summary>
+        /// Whether, without repeat, the list has nothing left for after the current song: no song that can be played follows
+        /// it in the list's order, or with shuffle on every other one has been heard this round. Up next is not counted.
+        /// </summary>
+        public bool ListEndsHere => Repeat == RepeatMode.Off && (shuffle ? !HasUnheard(Current) : PickFollowing() == null);
 
         /// <summary>Whether <see cref="UndoClear"/> has something to bring back.</summary>
         public bool CanUndoClear => cleared != null;
@@ -127,8 +169,10 @@ namespace OpenRT.Audio
         public void Add(string key)
         {
             ArgumentException.ThrowIfNullOrEmpty(key);
-            upNext.Add(key);
+            upNext.Add(NewEntry(key));
         }
+
+        private Entry NewEntry(string key) => new(++lastEntryId, key);
 
         /// <summary>Removes the queued song at <paramref name="index"/>; false when there is none.</summary>
         public bool RemoveAt(int index)
@@ -142,9 +186,9 @@ namespace OpenRT.Audio
         public bool Move(int from, int to)
         {
             if (from < 0 || from >= upNext.Count || to < 0 || to >= upNext.Count) return false;
-            string key = upNext[from];
+            var entry = upNext[from];
             upNext.RemoveAt(from);
-            upNext.Insert(to, key);
+            upNext.Insert(to, entry);
             return true;
         }
 
@@ -152,7 +196,7 @@ namespace OpenRT.Audio
         public bool Clear()
         {
             if (upNext.Count == 0) return false;
-            cleared = new List<string>(upNext);
+            cleared = new List<Entry>(upNext);
             upNext.Clear();
             return true;
         }
@@ -188,9 +232,9 @@ namespace OpenRT.Audio
             shuffle = true;
             history.StartRound(Current);
             // An older clear is forgotten even with nothing to replace: undoing this must not bring back unrelated songs.
-            cleared = upNext.Count > 0 ? new List<string>(upNext) : null;
+            cleared = upNext.Count > 0 ? new List<Entry>(upNext) : null;
             upNext.Clear();
-            upNext.AddRange(order);
+            foreach (string key in order) upNext.Add(NewEntry(key));
         }
 
         /// <summary>
@@ -259,7 +303,7 @@ namespace OpenRT.Audio
         {
             ArgumentNullException.ThrowIfNull(queued);
             upNext.Clear();
-            upNext.AddRange(queued);
+            foreach (string key in queued) upNext.Add(NewEntry(key));
             cleared = null;
             failed.Clear();
             history.Clear();
@@ -278,8 +322,8 @@ namespace OpenRT.Audio
             if (renames.Count == 0) return;
 
             string Renamed(string key) => renames.TryGetValue(key, out string? to) ? to : key;
-            for (int i = 0; i < upNext.Count; i++) upNext[i] = Renamed(upNext[i]);
-            for (int i = 0; cleared != null && i < cleared.Count; i++) cleared[i] = Renamed(cleared[i]);
+            for (int i = 0; i < upNext.Count; i++) upNext[i] = upNext[i] with { Key = Renamed(upNext[i].Key) };
+            for (int i = 0; cleared != null && i < cleared.Count; i++) cleared[i] = cleared[i] with { Key = Renamed(cleared[i].Key) };
             history.Rename(Renamed);
             if (Current != null) Current = Renamed(Current);
             if (anchor != null) anchor = Renamed(anchor);
@@ -291,10 +335,14 @@ namespace OpenRT.Audio
 
         private bool CanPlay(string key) => !failed.Contains(key) && isListed(key);
 
-        private bool HasUnheard(string current)
+        // Stops at the first one and builds nothing, since the music screen asks this each time it publishes.
+        private bool HasUnheard(string? current)
         {
-            var playable = Playable();
-            return history.PickUnplayed(playable, current) != null;
+            foreach (string key in songs)
+            {
+                if (key != current && !history.HasPlayed(key) && CanPlay(key)) return true;
+            }
+            return false;
         }
 
         private List<string> Playable()
@@ -320,7 +368,7 @@ namespace OpenRT.Audio
 
             for (int i = 0; i < upNext.Count; i++)
             {
-                string queued = upNext[i];
+                string queued = upNext[i].Key;
                 if (!CanPlay(queued)) continue;
                 upNext.RemoveAt(i);
                 MakeCurrent(queued);

@@ -34,6 +34,9 @@ namespace OpenRT.Audio
         /// <summary>How many songs are remembered for <see cref="Back"/>, the one playing now included.</summary>
         public int HistoryCount => history.Count;
 
+        /// <summary>Whether <paramref name="song"/> has played in the current round.</summary>
+        public bool HasPlayed(T song) => round.Contains(song);
+
         /// <summary>The song most recently noted, or null before any.</summary>
         public T? Latest => history.Count > 0 ? history[^1] : null;
 
