@@ -169,10 +169,11 @@ namespace OpenRT.UI.Kit
             p.TextMiddle(label, tip.X + TooltipPad, tip.Y + tip.Height / 2f, LabelSize, c.Surface, FontFace.Text, FontWeight.SemiBold);
         }
 
-        private static void DrawGlyph(UiPainter p, MenuRailGlyph glyph, float cx, float cy, Colour4 colour)
+        /// <summary>Draws <paramref name="glyph"/> centred on (<paramref name="cx"/>, <paramref name="cy"/>) in a square of <paramref name="size"/>.</summary>
+        internal static void DrawGlyph(UiPainter p, MenuRailGlyph glyph, float cx, float cy, Colour4 colour, float size = IconSize)
         {
-            const float scale = IconSize / 24f;
-            const float thickness = 2f * scale;
+            float scale = size / 24f;
+            float thickness = 2f * scale;
             var origin = new Vector2(cx - 12f * scale, cy - 12f * scale);
             foreach (var line in glyph.Lines)
             {
@@ -237,7 +238,8 @@ namespace OpenRT.UI.Kit
             Points(18.7f, 5.3f, 16.6f, 7.4f), Points(7.4f, 16.6f, 5.3f, 18.7f)
         }, new[] { new MenuRailArc(12f, 12f, 3.2f) }, NoDots);
 
-        private static Vector2[] Points(params float[] coordinates)
+        /// <summary>A connected line of a glyph, from x and y pairs on the 24 by 24 grid.</summary>
+        internal static Vector2[] Points(params float[] coordinates)
         {
             var points = new Vector2[coordinates.Length / 2];
             for (int i = 0; i < points.Length; i++)
