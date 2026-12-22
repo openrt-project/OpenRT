@@ -19,6 +19,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Difficulty ratings for every chart, and a profile for each mode with your rating, skills and best plays.
 - Mods such as Half Time, Double Time and autoplay, plus Mirror, Random, No Long Notes and No Mines for lane charts.
 - Skins for typing and lane modes, with a skin editor and an accent color of your choice.
-- Skins and settings from Rhythm Typer can be imported.
+- Skins and settings from the current Rhythm Typer can be imported, and the game tells you what it does not use yet.
 - Storyboards for typing charts, made in OpenRT's own format.
 - A menu rail at the left of Song Select opens Play, Profile, Import, Rulesets, Skins and Settings.

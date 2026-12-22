@@ -3948,7 +3948,12 @@ namespace OpenRT
         private void ApplyDroppedFiles(List<DroppedFile> result)
         {
             foreach (var skin in result.Where(r => r.Kind == DropKind.Skin && r.Copied))
-                skinEditor.ImportAround(() => skinManager.TryImportSkin(skin.Destination!, replace: true, out string? folder) ? folder : null);
+                skinEditor.ImportAround(() =>
+                {
+                    if (!skinManager.TryImportSkin(skin.Destination!, replace: true, out string? folder)) return null;
+                    SkinImportSummary.Post(notificationOverlay, folder);
+                    return folder;
+                });
             if (result.Any(r => r.Kind == DropKind.Storyboard && r.Copied))
                 DisposeActiveStoryboard();
             if (result.Any(r => r.Kind == DropKind.Ruleset && r.Copied))
@@ -4487,8 +4492,13 @@ namespace OpenRT
                 return;
             }
             bool added = false;
-            skinEditor.ImportAround(() => (added = skinManager.TryImportSkin(path, replace: true, out string? folder)) ? folder : null);
-            if (added) notificationOverlay.Post("Import", $"{Path.GetFileName(path)} added", ToastType.Success);
+            string? imported = null;
+            skinEditor.ImportAround(() => (added = skinManager.TryImportSkin(path, replace: true, out imported)) ? imported : null);
+            if (added)
+            {
+                notificationOverlay.Post("Import", $"{Path.GetFileName(path)} added", ToastType.Success);
+                SkinImportSummary.Post(notificationOverlay, imported);
+            }
             else notificationOverlay.Post("Not imported", $"{Path.GetFileName(path)} is not a valid skin", ToastType.Warning);
         }
 
