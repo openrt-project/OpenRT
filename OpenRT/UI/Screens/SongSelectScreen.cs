@@ -279,7 +279,34 @@ namespace OpenRT.UI.Screens
         private UiSkin? drawnSkin;
         private int panelTooltip = -1;
 
-        /// <summary>Whether an overlay (the mod select or the settings sidebar) is drawn over the screen; the focus ring and the hover wash are then left out.</summary>
+        /// <summary>
+        /// Whether the settings panel is up beside the rail and under the header. It has the keyboard, so no focus ring is
+        /// drawn; the pointer still marks the rail, the header and the lists the header opens, and nothing the panel or the
+        /// song list behind it holds.
+        /// </summary>
+        public bool BesidePanel
+        {
+            get => besidePanel;
+            set => besidePanel = value;
+        }
+
+        private volatile bool besidePanel;
+
+        // The part of the screen the pointer still marks beside the settings panel.
+        private bool PointsBesidePanel(Vector2 point, IReadOnlyList<SongSelectHit> hits)
+        {
+            // An open list, a wait for a key or the colour picker of the panel takes the next press, wherever it lands.
+            if (!RailBesidePanel) return false;
+            if (point.Y < PreviewScreens.PersistentHeaderHeight || point.X < MenuRail.Width) return true;
+            foreach (var hit in hits)
+            {
+                if (hit.Action is (SongSelectHit.ModeMenuAreaAction or SongSelectHit.ScoringPopoverAreaAction or SongSelectHit.RulesetChoiceAction)
+                    && hit.Rect.Contains(point)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Whether an overlay (the mod select or the profile) is drawn over the screen; the focus ring and the hover wash are then left out.</summary>
         public bool UnderOverlay
         {
             get => underOverlay;
@@ -292,7 +319,10 @@ namespace OpenRT.UI.Screens
             }
         }
 
-        /// <summary>Whether the overlay over the screen leaves the menu rail usable beside it, as the settings and profile panels do.</summary>
+        /// <summary>
+        /// Whether a press on the menu rail beside the profile or the settings panel, and on the header beside the latter, does
+        /// what it points at. While it does not, neither is marked under the pointer.
+        /// </summary>
         public bool RailBesidePanel
         {
             get => railBesidePanel;
@@ -924,6 +954,20 @@ namespace OpenRT.UI.Screens
             lock (sync) hover = canvasPoint;
         }
 
+        /// <summary>
+        /// The pointer is at <paramref name="canvasPoint"/> while the settings panel is up: the header beside it stays usable, so
+        /// a held seek bar follows; a press still held on the list does not scroll it.
+        /// </summary>
+        public void HoverBesidePanel(Vector2 canvasPoint)
+        {
+            lock (sync)
+            {
+                hover = canvasPoint;
+                if (seekFraction != null && RectOf(SongSelectHit.SeekAction) is { } bar)
+                    seekFraction = MusicPlayerBar.SeekFraction(bar, canvasPoint.X);
+            }
+        }
+
         /// <summary>Forgets the pointer's position, as when it has left the window, so no control is washed.</summary>
         public void ClearHover()
         {
@@ -971,7 +1015,7 @@ namespace OpenRT.UI.Screens
         }
 
         /// <summary>Draws the screen on the 1920×1080 canvas (draw thread, inside a frame); the caller returns to window units after.</summary>
-        public void Draw(VeldridRenderer renderer, Func<PreviewChart, UiSkin> theme, UiImageCache images, SongSelectInput input)
+        public void Draw(VeldridRenderer renderer, Func<PreviewChart, UiSkin> theme, UiImageCache images, SongSelectInput input, Action? beforePopups = null)
         {
             long now = Stopwatch.GetTimestamp();
             double elapsedMs = lastDrawTicks == 0 ? 0.0 : (now - lastDrawTicks) * 1000.0 / Stopwatch.Frequency;
@@ -1043,7 +1087,8 @@ namespace OpenRT.UI.Screens
                 railActive = input.RailActive;
                 // A rail tooltip names the entry under the pointer, or else the one the keyboard is on.
                 int tooltip = -1;
-                if (hasRail && input.RailStyle == MenuRailStyle.IconsOnly && (!UnderOverlay || RailBesidePanel))
+                // Beside the settings panel the panel draws that name, over itself.
+                if (hasRail && input.RailStyle == MenuRailStyle.IconsOnly && (!UnderOverlay || RailBesidePanel) && !BesidePanel)
                 {
                     if (hover is { } over) tooltip = MenuRail.IndexAt(over, input.RailStyle, CanvasHeight);
                     if (tooltip < 0 && !UnderOverlay && focusStop == SongSelectFocus.Rail && Visibility.Visible) tooltip = railFocus;
@@ -1067,7 +1112,8 @@ namespace OpenRT.UI.Screens
                     input.State, selected ?? Placeholder, selected, setCharts, listed, first, offset, selectedRow, total,
                     visibleTabs, input.Mods, input.SearchText, input.SearchPlaceholder, input.SortLabel,
                     scores, input.Status, input.EmptyMessage, input.EmptyActions, input.ListMessage, input.Hints, input.CountText,
-                    input.Player, new MusicPlayerPointer(UnderOverlay || drag.Phase is DragPhase.Dragging or DragPhase.Gliding ? null : hover, seekFraction),
+                    input.Player, new MusicPlayerPointer(UnderOverlay || drag.Phase is DragPhase.Dragging or DragPhase.Gliding
+                        || (BesidePanel && hover is { } away && !PointsBesidePanel(away, drawn.Hits)) ? null : hover, seekFraction),
                     ScoreState: input.ScoreState, ScoreStatusText: input.ScoreStatusText, IsJ4Scores: isJ4Scores, ScoreScrollOffset: scoreScrollOffset,
                     ActiveTabIndex: activeTab, ActiveRulesetLabel: input.ActiveRulesetLabel, RulesetChoices: input.RulesetChoices,
                     RulesetMenuOpen: input.RulesetMenuOpen, RulesetMenuHighlight: input.RulesetMenuHighlight,
@@ -1081,7 +1127,7 @@ namespace OpenRT.UI.Screens
             images.BeginFrame();
             UiPainter.ResetTextSizeTracking();
             renderer.SetVirtualViewport(CanvasWidth, CanvasHeight);
-            var hits = PreviewScreens.SongSelect(renderer, theme, view, images, CanvasWidth, CanvasHeight, playerBar);
+            var hits = PreviewScreens.SongSelect(renderer, theme, view, images, CanvasWidth, CanvasHeight, playerBar, beforePopups);
             SmallestTextSize = UiPainter.SmallestTextSize;
             drawn = new DrawnFrame(hits, input.Items, effectiveSelected?.Set)
             {
@@ -1131,6 +1177,7 @@ namespace OpenRT.UI.Screens
                 pointer = drag.Phase is DragPhase.Dragging or DragPhase.Gliding ? null : hover;
                 if (modeMenuOpen && pointer is { } covering && hits.Any(h => h.Action == SongSelectHit.ModeMenuAreaAction && h.Rect.Contains(covering)))
                     pointer = null;
+                if (BesidePanel && pointer is { } beside && !PointsBesidePanel(beside, hits)) pointer = null;
                 focusKey = focusStop switch
                 {
                     SongSelectFocus.Rail => FocusTargets.Rail(railFocus),
@@ -1183,7 +1230,7 @@ namespace OpenRT.UI.Screens
             // beside a panel still marks the button under the pointer.
             bool covered = UnderOverlay;
             bool onLiveRail = RailBesidePanel && pointer is { X: < MenuRail.Width };
-            targets.Paint(painter, focusKey, Visibility.Visible && !covered, covered && !onLiveRail ? null : pointer);
+            targets.Paint(painter, focusKey, Visibility.Visible && !covered && !BesidePanel, covered && !onLiveRail ? null : pointer);
             drawnSkin = skin;
         }
 

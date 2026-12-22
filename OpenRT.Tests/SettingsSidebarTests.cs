@@ -4,8 +4,10 @@ using System.IO;
 using System.Linq;
 using NUnit.Framework;
 using OpenRT.Audio;
+using OpenRT.Beatmaps;
 using OpenRT.Skinning;
 using OpenRT.Input;
+using OpenRT.Configuration;
 using OpenRT.UI.Screens;
 using Veldrid;
 
@@ -129,15 +131,15 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void ANumberTypedFromTheKeyboardKeepsItsRowSelected()
+        public void ANumberTypedFromTheKeyboardKeepsTheFocusOnItsRow()
         {
             sidebar.SelectSection("Timing");
             Press(Key.Enter);
             sidebar.HandleText('5');
             Press(Key.Enter);
 
-            Assert.That(sidebar.SelectedRow, Is.EqualTo("Audio offset"));
-            Assert.That(sidebar.ShowsDescription("Audio offset"), Is.True);
+            Assert.That(skins.AudioOffset.Value, Is.EqualTo(5));
+            Assert.That(sidebar.FocusedRow, Is.EqualTo("Audio offset"));
         }
 
         [Test]
@@ -173,26 +175,26 @@ namespace OpenRT.Tests
         public void TabWalksTheControlsInOrderAndWraps()
         {
             var seen = new List<SidebarFocus>();
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 6; i++)
             {
                 Press(Key.Tab);
                 seen.Add(sidebar.FocusedControl);
             }
 
-            Assert.That(seen, Is.EqualTo(new[] { SidebarFocus.OpenPage, SidebarFocus.Search, SidebarFocus.Rows, SidebarFocus.OpenPage }));
+            Assert.That(seen, Is.EqualTo(new[] { SidebarFocus.OpenPage, SidebarFocus.Close, SidebarFocus.Search, SidebarFocus.Sections, SidebarFocus.Rows, SidebarFocus.OpenPage }));
         }
 
         [Test]
         public void ShiftTabWalksTheControlsBackwardsAndWraps()
         {
             var seen = new List<SidebarFocus>();
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 6; i++)
             {
                 Press(Key.Tab, ModifierKeys.Shift);
                 seen.Add(sidebar.FocusedControl);
             }
 
-            Assert.That(seen, Is.EqualTo(new[] { SidebarFocus.Search, SidebarFocus.OpenPage, SidebarFocus.Rows, SidebarFocus.Search }));
+            Assert.That(seen, Is.EqualTo(new[] { SidebarFocus.Sections, SidebarFocus.Search, SidebarFocus.Close, SidebarFocus.OpenPage, SidebarFocus.Rows, SidebarFocus.Sections }));
         }
 
         [Test]
@@ -228,7 +230,7 @@ namespace OpenRT.Tests
             Press(Key.Down, 3);
             string row = sidebar.FocusedRow!;
 
-            Press(Key.Tab, 3);
+            Press(Key.Tab, 5);
 
             Assert.That(sidebar.FocusedControl, Is.EqualTo(SidebarFocus.Rows));
             Assert.That(sidebar.FocusedRow, Is.EqualTo(row));
@@ -568,112 +570,168 @@ namespace OpenRT.Tests
             Assert.That(spaceRequests, Is.EqualTo(new[] { false, true }));
         }
 
-        // ---------------------------------------------------------------- the selected row
+        // ---------------------------------------------------------------- the section list and the buttons
 
         [Test]
-        public void NoRowIsSelectedWhenTheSidebarOpensOrASectionOpens()
+        public void ArrowKeysMoveOverTheSectionListAndEnterOpensTheSection()
         {
-            Assert.That(sidebar.SelectedRow, Is.Null);
-
-            sidebar.SelectSection("Timing");
-            Assert.That(sidebar.SelectedRow, Is.Null);
-
-            sidebar.Open();
-            Assert.That(sidebar.SelectedRow, Is.Null);
-        }
-
-        [Test]
-        public void ArrowKeysSelectTheFocusedRow()
-        {
-            sidebar.SelectSection("Gameplay");
+            var names = sidebar.SectionNames;
+            sidebar.SelectSection(names[1]);
+            Press(Key.Tab, ModifierKeys.Shift);
+            Assert.That(sidebar.FocusedControl, Is.EqualTo(SidebarFocus.Sections));
+            Assert.That(sidebar.FocusedSection, Is.EqualTo(names[1]), "the focus starts on the shown section");
 
             Press(Key.Down);
-
-            Assert.That(sidebar.SelectedRow, Is.EqualTo(sidebar.FocusedRow));
-            Assert.That(sidebar.SelectedRow, Is.Not.Null);
-        }
-
-        [Test]
-        public void TypingAFieldSelectsItsRow()
-        {
-            sidebar.SelectSection("Timing");
-
-            sidebar.EditNumber("Visual offset");
-
-            Assert.That(sidebar.SelectedRow, Is.EqualTo("Visual offset"));
-        }
-
-        [Test]
-        public void AnotherSectionClearsTheSelection()
-        {
-            sidebar.SelectSection("Gameplay");
-            Press(Key.Down);
-
-            Press(Key.Tab, ModifierKeys.Control);
-
-            Assert.That(sidebar.SelectedRow, Is.Null);
-        }
-
-        [Test]
-        public void ThePlayerSelectsTheFirstResultOfASearch()
-        {
-            Type("offset");
-
-            Assert.That(sidebar.SelectedRow, Is.EqualTo(sidebar.FocusedRow));
-            Assert.That(sidebar.SelectedRow, Is.Not.Null);
-
-            Press(Key.Escape);
-            Assert.That(sidebar.SelectedRow, Is.Null);
-        }
-
-        [Test]
-        public void TheSelectedRowShowsItsDescriptionWhateverTheFocusRingDoes()
-        {
-            var visibility = new FocusVisibility();
-            sidebar.Visibility = visibility;
-            sidebar.SelectSection("Gameplay");
-            Press(Key.Down);
-            string row = sidebar.SelectedRow!;
-
-            visibility.NoteKey(Key.Down);
-            Assert.That(sidebar.ShowsDescription(row), Is.True);
-
-            // A click hides the ring; the row keeps its description, so it does not shrink under the pointer.
-            visibility.NotePointerPress();
-            Assert.That(sidebar.ShowsDescription(row), Is.True);
-        }
-
-        [Test]
-        public void OnlyTheSelectedRowShowsItsDescription()
-        {
-            sidebar.SelectSection("Gameplay");
-            string first = sidebar.FocusedRow!;
-            Assert.That(sidebar.ShowsDescription(first), Is.False);
-
-            Press(Key.Down);
-            string second = sidebar.FocusedRow!;
-
-            Assert.That(sidebar.ShowsDescription(second), Is.True);
-            Assert.That(sidebar.ShowsDescription(first), Is.False);
-        }
-
-        [Test]
-        public void AFieldBeingTypedInShowsItsDescriptionBeforeAnySelection()
-        {
-            sidebar.SelectSection("Timing");
-            Assert.That(sidebar.ShowsDescription("Audio offset"), Is.False);
+            Assert.That(sidebar.FocusedSection, Is.EqualTo(names[2]));
+            Assert.That(sidebar.OpenSection, Is.EqualTo(names[1]), "the arrows only move the focus");
 
             Press(Key.Enter);
-
-            Assert.That(sidebar.ShowsDescription("Audio offset"), Is.True);
+            Assert.That(sidebar.OpenSection, Is.EqualTo(names[2]));
+            Assert.That(sidebar.FocusedControl, Is.EqualTo(SidebarFocus.Sections));
         }
 
         [Test]
-        public void ARowFoundByItsDescriptionAloneShowsIt()
+        public void TheSectionListStopsAtItsEnds()
         {
-            sidebar.SetQuery("against the notes");
+            Press(Key.Tab, ModifierKeys.Shift);
 
-            Assert.That(sidebar.ShowsDescription("Audio offset"), Is.True);
+            Press(Key.Up);
+            Assert.That(sidebar.FocusedSection, Is.EqualTo(sidebar.SectionNames[0]));
+
+            Press(Key.Down, sidebar.SectionNames.Count + 3);
+            Assert.That(sidebar.FocusedSection, Is.EqualTo(sidebar.SectionNames[^1]));
+        }
+
+        [TestCase(Key.Enter)]
+        [TestCase(Key.Space)]
+        public void TheCloseButtonClosesThePanel(Key key)
+        {
+            Press(Key.Tab, 2);
+            Assert.That(sidebar.FocusedControl, Is.EqualTo(SidebarFocus.Close));
+
+            Press(key);
+            Type(key == Key.Space ? " " : "");
+
+            Assert.That(closed, Is.EqualTo(1));
+            Assert.That(pageRequests, Is.Empty);
+            Assert.That(sidebar.Query, Is.Empty);
+        }
+
+        [Test]
+        public void ASpaceOnAButtonPressesItWhileASearchHoldsText()
+        {
+            Type("offset");
+            Press(Key.Tab);
+
+            Assert.That(Press(Key.Space), Is.True);
+            Type(" ");
+
+            Assert.That(pageRequests.Single().Query, Is.EqualTo("offset"));
+            Assert.That(sidebar.Query, Is.EqualTo("offset"));
+        }
+
+        // ---------------------------------------------------------------- the header's mode
+
+        [Test]
+        public void ThePanelFollowsTheModeThePlayerPicksAndKeepsItsOwnFilterUntilThen()
+        {
+            var mode = GameMode.Typing;
+            var environment = new SettingsEnvironment(skins, audio, () => new[] { "default" }, () => "default", _ => { }, () => true, () => { }, () => { },
+                Vsrg: new VsrgSettings(), ActiveMode: () => mode, ActiveKeymode: () => mode == GameMode.Vsrg ? KeymodeKey.Vsrg(4) : KeymodeKey.Typing);
+            var panel = new SettingsSidebar(environment, () => { }, (_, _, _) => { });
+            panel.SelectSection("Audio");
+
+            panel.SetModeFilter(null);
+            panel.FollowActiveMode();
+            Assert.That(panel.ModeFilter, Is.Null, "the player's choice stays while the game's mode does");
+
+            mode = GameMode.Vsrg;
+            panel.FollowActiveMode();
+
+            Assert.That(panel.ModeFilter, Is.EqualTo(GameMode.Vsrg));
+            Assert.That(panel.SectionNames, Does.Contain("Keybinds").And.Not.Contain("Keyboard"));
+            Assert.That(panel.OpenSection, Is.EqualTo("Audio"));
+        }
+
+        private SettingsEnvironment TwoModes(Func<GameMode> mode) =>
+            new(skins, audio, () => new[] { "default" }, () => "default", _ => { }, () => true, () => { }, () => { },
+                Vsrg: new VsrgSettings(), ActiveMode: mode, ActiveKeymode: () => mode() == GameMode.Vsrg ? KeymodeKey.Vsrg(4) : KeymodeKey.Typing);
+
+        [Test]
+        public void ASectionFocusStaysOnTheShownSectionWhenTheHeaderChangesTheMode()
+        {
+            var mode = GameMode.Typing;
+            var panel = new SettingsSidebar(TwoModes(() => mode), () => { }, (_, _, _) => { });
+            panel.SelectSection("Gameplay");
+            int before = panel.SectionNames.ToList().IndexOf("Gameplay");
+
+            mode = GameMode.Vsrg;
+            panel.FollowActiveMode();
+            panel.HandleKey(Key.Tab, ModifierKeys.Shift);
+            panel.HandleKey(Key.Tab, ModifierKeys.Shift);
+
+            Assert.That(panel.SectionNames.ToList().IndexOf("Gameplay"), Is.Not.EqualTo(before), "the section moved in the list");
+            Assert.That((panel.FocusedControl, panel.FocusedSection), Is.EqualTo((SidebarFocus.Sections, "Gameplay")));
+        }
+
+        [Test]
+        public void ASectionFocusStaysOnTheShownSectionWhenThePagesModeButtonChangesTheMode()
+        {
+            var full = new SettingsScreen(TwoModes(() => GameMode.Typing), () => { });
+            full.SelectSection("Gameplay");
+            full.HandleKey(Key.Tab, ModifierKeys.Shift);
+            full.HandleKey(Key.Tab, ModifierKeys.Shift);
+            Assert.That((full.FocusedControl, full.FocusedSection), Is.EqualTo((SettingsFocus.Sections, "Gameplay")));
+
+            full.CycleModeFilter();
+
+            Assert.That((full.FocusedSection, full.ShownSection), Is.EqualTo(("Gameplay", "Gameplay")));
+        }
+
+        [TestCase(Key.Enter)]
+        [TestCase(Key.Space)]
+        public void TheKeyboardReachesTheModeButtonBetweenTheSectionsAndTheRows(Key key)
+        {
+            var panel = new SettingsSidebar(TwoModes(() => GameMode.Typing), () => { }, (_, _, _) => { });
+            panel.SetQuery("offset");
+            panel.HandleKey(Key.Tab, ModifierKeys.Shift);
+            Assert.That(panel.FocusedControl, Is.EqualTo(SidebarFocus.ModeFilter));
+
+            Assert.That(panel.HandleKey(key, ModifierKeys.None), Is.True);
+            if (key == Key.Space) panel.HandleText(' ');
+
+            Assert.That((panel.ModeFilter, panel.Query, panel.FocusedControl), Is.EqualTo((GameMode.Vsrg, "offset", SidebarFocus.ModeFilter)));
+            panel.HandleKey(Key.Tab, ModifierKeys.Shift);
+            Assert.That(panel.FocusedControl, Is.EqualTo(SidebarFocus.Sections));
+            panel.HandleKey(Key.Tab, ModifierKeys.None);
+            panel.HandleKey(Key.Tab, ModifierKeys.None);
+            Assert.That(panel.FocusedControl, Is.EqualTo(SidebarFocus.Rows));
+        }
+
+        [TestCase(Key.Enter)]
+        [TestCase(Key.Space)]
+        public void TheKeyboardReachesThePagesModeButtonToo(Key key)
+        {
+            var full = new SettingsScreen(TwoModes(() => GameMode.Typing), () => { });
+            full.SetQuery("offset");
+            full.HandleKey(Key.Tab, ModifierKeys.Shift);
+            Assert.That(full.FocusedControl, Is.EqualTo(SettingsFocus.ModeFilter));
+
+            Assert.That(full.HandleKey(key, ModifierKeys.None), Is.True);
+            if (key == Key.Space) full.HandleText(' ');
+
+            Assert.That((full.ModeFilter, full.Query, full.FocusedControl), Is.EqualTo((GameMode.Vsrg, "offset", SettingsFocus.ModeFilter)));
+        }
+
+        [Test]
+        public void ASpaceThatOpenedThePanelIsNoSearchText()
+        {
+            sidebar.SetQuery("audio");
+            sidebar.IgnoreNextSpace();
+
+            Type(" ");
+
+            Assert.That(sidebar.Query, Is.EqualTo("audio"));
         }
     }
 }

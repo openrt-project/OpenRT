@@ -64,7 +64,7 @@ namespace OpenRT.Input
         /// <summary>Opens the settings sidebar over the song select.</summary>
         void OpenSettingsSidebar();
 
-        /// <summary>Closes the settings sidebar, keeping a number being typed in it; the sidebar keeps its open section for the next time.</summary>
+        /// <summary>Closes the settings sidebar, keeping a number being typed in it; the sidebar keeps its section for the next time.</summary>
         void CloseSettingsSidebar();
 
         // ---------------------------------------------------------------- song select
@@ -147,8 +147,29 @@ namespace OpenRT.Input
         /// <summary>The pointer moved while a panel lies beside the menu rail, which marks and names the button under it.</summary>
         void MoveMenuRailPointer(Vector2 windowPoint, double timestampMs) { }
 
+        /// <summary>
+        /// The pointer moved while the settings panel is up: song select marks its rail and header under it, and a held seek bar
+        /// follows. A press still held on the song list does not scroll it.
+        /// </summary>
+        void MovePointerBesidePanel(Vector2 windowPoint, double timestampMs) { }
+
         /// <summary>Opens what the menu rail button at <paramref name="windowPoint"/> leads to, from over a panel; false when there is none.</summary>
         bool PressMenuRail(Vector2 windowPoint) => false;
+
+        /// <summary>Whether a list opened from song select's header (rulesets, or the modes without a tab) is up.</summary>
+        bool IsSongSelectHeaderPopupOpen => false;
+
+        /// <summary>
+        /// Whether a press at <paramref name="windowPoint"/> is song select's header's to take from under the settings panel:
+        /// it lies on the header, or a list the header opened is up.
+        /// </summary>
+        bool IsForSongSelectHeader(Vector2 windowPoint) => false;
+
+        /// <summary>
+        /// A press on song select's header, or while one of its lists is up, from over the settings panel: it does what the
+        /// header's control does, picks from the list, or closes it. False when the press is not the header's.
+        /// </summary>
+        bool PressSongSelectHeader(Vector2 windowPoint, double timestampMs) => false;
 
         /// <summary>Moves across top-bar keymode tabs or cycles the quick ruleset switcher when focused with Left (-1) or Right (1); false otherwise.</summary>
         bool MoveSongSelectTopControl(int direction) => false;

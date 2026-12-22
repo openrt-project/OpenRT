@@ -43,6 +43,17 @@ namespace OpenRT.Tests
 
             public Vector2 ToCanvas(Vector2 windowPoint, float canvasWidth, float canvasHeight) => windowPoint;
 
+            public bool IsSongSelectHeaderPopupOpen => IsSongSelectRulesetMenuOpen || IsModeMenuOpen;
+            public Vector2 HeaderPoint { get; } = new(1500f, 30f);
+            public bool IsForSongSelectHeader(Vector2 windowPoint) => IsSongSelectHeaderPopupOpen || windowPoint == HeaderPoint;
+
+            public bool PressSongSelectHeader(Vector2 windowPoint, double timestampMs)
+            {
+                if (!IsForSongSelectHeader(windowPoint)) return false;
+                Calls.Add("PressSongSelectHeader");
+                return true;
+            }
+
             public VolumeControlState Volume { get; set; } = null!;
             public Vector2 VolumeCardPoint { get; } = new(40f, 500f);
             public Vector2 VolumeMusicPoint { get; } = new(50f, 600f);
@@ -165,6 +176,7 @@ namespace OpenRT.Tests
             public bool IsOnMenuRail(Vector2 windowPoint) => windowPoint == RailButton;
 
             public void MoveMenuRailPointer(Vector2 windowPoint, double timestampMs) => Calls.Add($"MoveMenuRailPointer:{timestampMs}");
+            public void MovePointerBesidePanel(Vector2 windowPoint, double timestampMs) => Calls.Add($"MovePointerBesidePanel:{timestampMs}");
 
             public bool PressMenuRail(Vector2 windowPoint)
             {
@@ -173,11 +185,12 @@ namespace OpenRT.Tests
                 return true;
             }
 
-            public bool ModeMenuTakesKeys { get; set; }
+            public bool IsModeMenuOpen { get; set; }
             public bool HandleSongSelectModeMenuKey(Key key)
             {
-                if (!ModeMenuTakesKeys) return false;
+                if (!IsModeMenuOpen) return false;
                 Calls.Add($"ModeMenuKey:{key}");
+                if (key is Key.Enter or Key.KeypadEnter or Key.Space) IsModeMenuOpen = false;
                 return true;
             }
 
@@ -2854,7 +2867,7 @@ namespace OpenRT.Tests
         [Test]
         public void TheModeListTakesSongSelectsKeysBeforeTheyMoveAnything()
         {
-            host.ModeMenuTakesKeys = true;
+            host.IsModeMenuOpen = true;
 
             stack.KeyDown(new TimestampedKeyEvent(Key.Down, true, ModifierKeys.None, 0));
 
@@ -2864,7 +2877,7 @@ namespace OpenRT.Tests
         [Test]
         public void TheSpaceThatPicksAModeIsNotAlsoTypedIntoTheSearch()
         {
-            host.ModeMenuTakesKeys = true;
+            host.IsModeMenuOpen = true;
             host.Search = "abc";
 
             host.TextGuard.KeyPressed(Key.Space, ModifierKeys.None, 0.0);
@@ -2881,7 +2894,7 @@ namespace OpenRT.Tests
 
             stack.PointerMove(new Vector2(42f, 200f), 5);
 
-            Assert.That(host.Calls, Does.Contain("MoveMenuRailPointer:5"));
+            Assert.That(host.Calls, Does.Contain("MovePointerBesidePanel:5"));
         }
 
         [Test]
@@ -2894,6 +2907,91 @@ namespace OpenRT.Tests
 
             Assert.That(host.Calls, Is.EqualTo(new[] { "MoveMenuRailPointer:5" }));
             profile.Dispose();
+        }
+
+        [Test]
+        public void APressOnTheHeaderBesideThePanelGoesToTheHeader()
+        {
+            OpenSidebar();
+            sidebar.SelectSection("Timing");
+            Press(Key.Enter);
+            Type("25");
+
+            stack.PointerDown(host.HeaderPoint);
+
+            Assert.That(host.Calls, Is.EqualTo(new[] { "PressSongSelectHeader" }));
+            Assert.That(host.SettingsSidebarOpen, Is.True, "the header's controls work while the panel is up");
+            Assert.That(skins.AudioOffset.Value, Is.EqualTo(25), "what the header does may hide the panel");
+        }
+
+        [Test]
+        public void AListTheHeaderOpenedTakesTheKeysTheTextAndTheNextPress()
+        {
+            OpenSidebar();
+            host.IsSongSelectRulesetMenuOpen = true;
+
+            Press(Key.Down);
+            Type("a");
+            stack.PointerDown(OutsidePanel);
+            Press(Key.Escape);
+
+            Assert.That(host.Calls, Is.EqualTo(new[] { "RulesetMenuKey:Down", "PressSongSelectHeader", "RulesetMenuKey:Escape" }));
+            Assert.That(host.SettingsSidebarOpen, Is.True);
+            Assert.That(sidebar.Query, Is.Empty);
+        }
+
+        [Test]
+        public void TheSpaceThatPicksAModeOverThePanelIsNotTypedIntoItsSearch()
+        {
+            OpenSidebar();
+            sidebar.SetQuery("offset");
+            host.IsModeMenuOpen = true;
+
+            host.TextGuard.KeyPressed(Key.Space, ModifierKeys.None, 0.0);
+            Press(Key.Space);
+            if (!host.TextGuard.TakesCharacter(0.0)) stack.Text(' ');
+
+            Assert.That(host.Calls, Is.EqualTo(new[] { "ModeMenuKey:Space" }));
+            Assert.That(sidebar.Query, Is.EqualTo("offset"));
+        }
+
+        [Test]
+        public void ThePanelTakesNoPointerWhileAHeaderListIsOpenExceptOnTheRail()
+        {
+            OpenSidebar();
+            host.RailButton = new Vector2(42f, 200f);
+            Vector2? PanelPointer() =>
+                (Vector2?)typeof(SettingsSidebar).GetField("hover", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(sidebar);
+            stack.PointerMove(OutsidePanel, 1.0);
+            host.IsModeMenuOpen = true;
+
+            stack.PointerMove(OutsidePanel, 2.0);
+            Assert.That(PanelPointer(), Is.Null);
+
+            stack.PointerMove(host.RailButton, 3.0);
+            Assert.That(PanelPointer(), Is.EqualTo(host.RailButton));
+        }
+
+        [Test]
+        public void ThePointerBesideThePanelStillReachesSongSelectForItsHeader()
+        {
+            OpenSidebar();
+
+            stack.PointerMove(host.HeaderPoint, 7.0);
+
+            Assert.That(host.Calls, Is.EqualTo(new[] { "MovePointerBesidePanel:7" }));
+        }
+
+        [Test]
+        public void TheModSelectOpenedOverThePanelTakesTheInputAndLeavesThePanelUp()
+        {
+            OpenSidebar();
+            OpenModSelect();
+
+            Press(Key.Escape);
+
+            Assert.That(modSelect.IsOpen, Is.False, "Esc closes what lies on top");
+            Assert.That(host.SettingsSidebarOpen, Is.True);
         }
 
         private void OpenSidebar()
@@ -2944,7 +3042,8 @@ namespace OpenRT.Tests
 
             Assert.That(host.Calls.Where(call => call.StartsWith("MoveSelection") || call.StartsWith("ConfirmSelection") || call.StartsWith("TypeSearch")
                 || call.StartsWith("EraseSearch") || call.StartsWith("ClearSearch") || call.StartsWith("OpenMods") || call.StartsWith("CycleSort")
-                || call.StartsWith("RefreshLibrary") || call.StartsWith("MoveSongSelect") || call.StartsWith("ScrollSongList") || call.StartsWith("ActivateSongSelectButton")),
+                || call.StartsWith("RefreshLibrary") || (call.StartsWith("MoveSongSelect") && !call.StartsWith("MoveSongSelectPointer"))
+                || call.StartsWith("ScrollSongList") || call.StartsWith("ActivateSongSelectButton")),
                 Is.Empty);
         }
 
