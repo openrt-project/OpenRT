@@ -72,7 +72,7 @@ namespace OpenRT.UI.Preview
         };
 
         /// <summary>The skins SkinManager registers itself, in its order; the Active skin dropdown lists them (player skin folders add more).</summary>
-        private static readonly string[] PresetSkinNames = { "OpenRT", "Classic", "Emerald Diamond" };
+        private static readonly string[] PresetSkinNames = { "OpenRT", "Classic" };
 
         private static IReadOnlyList<Section> Sections(ThemeMode mode) => new[]
         {

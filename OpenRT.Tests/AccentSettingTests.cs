@@ -330,10 +330,14 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void EmeraldDiamondsPerfectAndGreatAreClearlyApartOnTheTimingBar()
+        public void PerfectAndGreatStayApartOnTheTimingBarWithASkinOfNearColors()
         {
+            string folder = Path.Combine(dir, "Skins", "Green");
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "skin.json"), "{ \"name\": \"Green\", \"colors\": { \"judgment300\": \"#34D399\", \"judgment100\": \"#60A5FA\" } }");
             var skins = Skins();
-            skins.SelectSkin("Emerald Diamond");
+            skins.SelectSkin("Green");
+            Assert.That(skins.CurrentSkin.Value.Name, Is.EqualTo("Green"));
             var bar = new URBarDrawable(new ScoreProcessor(), skins);
 
             var perfect = bar.TickColour(HitResult.Perfect);
@@ -445,8 +449,6 @@ namespace OpenRT.Tests
                 Assert.That(skins.CurrentSkin.Value.Colors.KeyPressedHex, Is.EqualTo("#445566"));
                 skins.SelectSkin("Classic");
                 Assert.That(skins.CurrentSkin.Value.Colors.AccentHex, Is.EqualTo("#00D9FF"));
-                skins.SelectSkin("Emerald Diamond");
-                Assert.That(skins.CurrentSkin.Value.Colors.AccentHex, Is.EqualTo("#10B981"));
             });
         }
 
