@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using OpenRT.Audio;
 using OpenRT.Beatmaps;
 using OpenRT.Configuration;
 using OpenRT.Framework.Graphics;
@@ -33,7 +34,7 @@ namespace OpenRT.UI.Preview
 
     /// <summary>
     /// Draws preview scenes with the game's own renderer into an offscreen target, without a window or
-    /// audio, and saves each as a PNG (<c>OpenRT --capture-ui &lt;output folder&gt; [name filter]</c>).
+    /// sound, and saves each as a PNG (<c>OpenRT --capture-ui &lt;output folder&gt; [name filter]</c>).
     /// </summary>
     public static class UiCapture
     {
@@ -71,10 +72,12 @@ namespace OpenRT.UI.Preview
                     using (var target = new OffscreenTarget(device, Width, Height))
                     using (var renderer = new VeldridRenderer(device, Width, Height, target.Framebuffer.OutputDescription))
                     using (var images = new UiImageCache(renderer.TextureManager))
+                    // The settings scenes list the volume settings, which belong to an audio manager; its device plays nothing.
+                    using (var audio = new AudioManager(AudioManager.NoSoundDevice))
                     {
                         var data = PreviewData.Load(images, storage.Root);
                         Console.WriteLine($"[INFO] {(data.IsLibrary ? "library" : "sample")} charts: {data.Charts.Count}");
-                        var scenes = Scenes(data, images, storage.Root).Where(s => nameFilter == null || s.Name.Contains(nameFilter, StringComparison.OrdinalIgnoreCase)).ToList();
+                        var scenes = Scenes(data, images, audio, storage.Root).Where(s => nameFilter == null || s.Name.Contains(nameFilter, StringComparison.OrdinalIgnoreCase)).ToList();
                         foreach (var scene in scenes)
                         {
                             string path = Path.Combine(outputDirectory, scene.Name + ".png");
@@ -130,7 +133,7 @@ namespace OpenRT.UI.Preview
             }
         }
 
-        private static IEnumerable<PreviewScene> Scenes(PreviewData data, UiImageCache images, string storageRoot)
+        private static IEnumerable<PreviewScene> Scenes(PreviewData data, UiImageCache images, AudioManager audio, string storageRoot)
         {
             // The first difficulty of the first three sets, so captures show different songs.
             var firsts = data.Charts.Select((chart, index) => (chart, index))
@@ -185,6 +188,9 @@ namespace OpenRT.UI.Preview
                 yield return scene;
 
             foreach (var scene in MenuRailCaptures(shipped))
+                yield return scene;
+
+            foreach (var scene in SettingsScenes.All(shipped, images, audio, storageRoot))
                 yield return scene;
         }
 
