@@ -142,7 +142,8 @@ namespace OpenRT.Framework.Graphics
 
         /// <summary>
         /// Reads a skin colour: a string (see <see cref="FromHex"/>) or an object {r, g, b, a} with channels 0-255 and alpha
-        /// 0-1, as Rhythm Typer writes them. Anything else gives <paramref name="fallback"/>.
+        /// 0-1, as Rhythm Typer writes them. Anything else, an object with a channel that is no number among it, gives
+        /// <paramref name="fallback"/>.
         /// </summary>
         public static Colour4 FromObject(object? obj, Colour4 fallback)
         {
@@ -151,10 +152,10 @@ namespace OpenRT.Framework.Graphics
             if (obj is Newtonsoft.Json.Linq.JObject jobj)
             {
                 // Channels are always 0-255: a near-black {r:1, g:1, b:1} must not read as white.
-                float r = (float)(jobj["r"] ?? 255.0) / 255f;
-                float g = (float)(jobj["g"] ?? 255.0) / 255f;
-                float b = (float)(jobj["b"] ?? 255.0) / 255f;
-                float a = (float)(jobj["a"] ?? 1.0);
+                if (!TryChannel(jobj["r"], 255f, out float red) || !TryChannel(jobj["g"], 255f, out float green)
+                    || !TryChannel(jobj["b"], 255f, out float blue) || !TryChannel(jobj["a"], 1f, out float a))
+                    return fallback;
+                float r = red / 255f, g = green / 255f, b = blue / 255f;
                 return new Colour4(Math.Clamp(r, 0f, 1f), Math.Clamp(g, 0f, 1f), Math.Clamp(b, 0f, 1f), Math.Clamp(a, 0f, 1f));
             }
             if (obj is System.Text.Json.JsonElement elem)
@@ -165,14 +166,31 @@ namespace OpenRT.Framework.Graphics
                 }
                 if (elem.ValueKind == System.Text.Json.JsonValueKind.Object)
                 {
-                    float r = (elem.TryGetProperty("r", out var rProp) ? rProp.GetSingle() : 255f) / 255f;
-                    float g = (elem.TryGetProperty("g", out var gProp) ? gProp.GetSingle() : 255f) / 255f;
-                    float b = (elem.TryGetProperty("b", out var bProp) ? bProp.GetSingle() : 255f) / 255f;
-                    float a = elem.TryGetProperty("a", out var aProp) ? aProp.GetSingle() : 1f;
+                    if (!TryChannel(elem, "r", 255f, out float red) || !TryChannel(elem, "g", 255f, out float green)
+                        || !TryChannel(elem, "b", 255f, out float blue) || !TryChannel(elem, "a", 1f, out float a))
+                        return fallback;
+                    float r = red / 255f, g = green / 255f, b = blue / 255f;
                     return new Colour4(Math.Clamp(r, 0f, 1f), Math.Clamp(g, 0f, 1f), Math.Clamp(b, 0f, 1f), Math.Clamp(a, 0f, 1f));
                 }
             }
             return fallback;
+        }
+
+        // A channel that is left out takes its default; one that is no number is refused.
+        private static bool TryChannel(Newtonsoft.Json.Linq.JToken? token, float missing, out float value)
+        {
+            value = missing;
+            if (token == null) return true;
+            if (token.Type is not (Newtonsoft.Json.Linq.JTokenType.Integer or Newtonsoft.Json.Linq.JTokenType.Float)) return false;
+            value = (float)token;
+            return true;
+        }
+
+        private static bool TryChannel(System.Text.Json.JsonElement color, string name, float missing, out float value)
+        {
+            value = missing;
+            if (!color.TryGetProperty(name, out var channel)) return true;
+            return channel.ValueKind == System.Text.Json.JsonValueKind.Number && channel.TryGetSingle(out value);
         }
 
         public static Colour4 Lerp(Colour4 a, Colour4 b, float t)

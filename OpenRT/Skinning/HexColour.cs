@@ -34,6 +34,11 @@ namespace OpenRT.Skinning
             return true;
         }
 
+        /// <summary>Whether two colours are the same at the 8 bits a channel a skin's text holds, opacity included.</summary>
+        public static bool SameShade(Colour4 first, Colour4 second) =>
+            Channel(first.R) == Channel(second.R) && Channel(first.G) == Channel(second.G)
+            && Channel(first.B) == Channel(second.B) && Channel(first.A) == Channel(second.A);
+
         private static int Channel(float value) => (int)Math.Round(Math.Clamp(value, 0f, 1f) * 255f);
     }
 }
