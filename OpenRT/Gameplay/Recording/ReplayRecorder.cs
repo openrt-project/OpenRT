@@ -72,6 +72,20 @@ namespace OpenRT.Gameplay.Recording
         /// <summary>Active ruleset identifier of the current recording session.</summary>
         public ulong ActiveRuleset => activeRuleset;
 
+        /// <summary>Whether a Pulse play is being recorded, in a typing or a lane mode.</summary>
+        public bool IsPulseRecording => isRecording && activePulseLevel != null;
+
+        /// <summary>
+        /// The chart tick the live judge takes a key input at. A stored time never goes back before the input stored ahead
+        /// of it, so an input that arrives stamped earlier is moved up. A Pulse play is judged at the moved time, and its file
+        /// therefore judges as the play did; other plays are judged at <paramref name="rawChartTicks"/> itself, as they
+        /// always have been.
+        /// </summary>
+        public long JudgedEventTicks(long rawChartTicks) => IsPulseRecording ? StoredEventTicks(rawChartTicks) : rawChartTicks;
+
+        /// <summary><see cref="JudgedEventTicks"/> for a typed character, a Backspace or a free typing toggle.</summary>
+        public long JudgedTypingTicks(long rawChartTicks) => IsPulseRecording ? StoredTypingTicks(rawChartTicks) : rawChartTicks;
+
         /// <summary>Whether the active recording session is currently inside an open pause.</summary>
         public bool IsPaused => isRecording && pauseActive;
 
@@ -127,9 +141,11 @@ namespace OpenRT.Gameplay.Recording
         }
 
         /// <summary>
-        /// Begins a new recording session for <paramref name="diff"/>. Discards any prior session first.
+        /// Begins a new recording session of a typing play of <paramref name="diff"/>. Discards any prior session first.
         /// Returns <c>false</c> without starting when autoplay is active or <see cref="ChartHashResolver.Resolve"/>
-        /// cannot derive a valid chart identity.
+        /// cannot derive a valid chart identity. With <paramref name="pulseLevel"/> the play is recorded as Pulse
+        /// (<see cref="OrtrReplay.RulesetPulseTyping"/>): <paramref name="windows"/> are then that level's press windows,
+        /// and the replay stores the level with its release windows.
         /// </summary>
         public bool Start(
             BeatmapSet? set,
@@ -145,7 +161,8 @@ namespace OpenRT.Gameplay.Recording
             bool storyboardVisualsEnabled = true,
             bool isAutoplay = false,
             DateTimeOffset? playedAtUtc = null,
-            string? gameVersion = null)
+            string? gameVersion = null,
+            int? pulseLevel = null)
         {
             ArgumentNullException.ThrowIfNull(diff);
             Discard();
@@ -184,6 +201,14 @@ namespace OpenRT.Gameplay.Recording
             storyboardVisuals = effectiveSet?.HasStoryboard == true ? storyboardVisualsEnabled : null;
             activeRuleset = OrtrReplay.RulesetOpenRt;
             activeRulesVersion = OrtrPackage.SupportedOpenRtRulesVersion;
+            if (pulseLevel is int level)
+            {
+                TickJudgeWindows release = PulseRules.ReleaseWindows(level, permille);
+                releaseWindowsTicks = new[] { release.Marvelous, release.Perfect, release.Great, release.Good, release.Bad, release.Miss };
+                activePulseLevel = level;
+                activeRuleset = OrtrReplay.RulesetPulseTyping;
+                activeRulesVersion = OrtrPackage.PulseRulesVersion;
+            }
             activeKeyCount = null;
             activeScratchMask = null;
             isRecording = true;
@@ -581,7 +606,8 @@ namespace OpenRT.Gameplay.Recording
             return replay;
         }
 
-        private long ClampMonotonicEventTicks(long rawChartTicks)
+        // Where a key event at rawChartTicks goes among what has been recorded.
+        private long StoredEventTicks(long rawChartTicks)
         {
             long ticks = ClampTickRange(rawChartTicks);
             if (hasLastEventTicks && ticks < lastEventTicks)
@@ -590,12 +616,10 @@ namespace OpenRT.Gameplay.Recording
             // so a key event recorded after a typing input never precedes that typing tick.
             if (hasLastTypingTicks && ticks < lastTypingTicks)
                 ticks = lastTypingTicks;
-            lastEventTicks = ticks;
-            hasLastEventTicks = true;
             return ticks;
         }
 
-        private long ClampMonotonicTypingTicks(long rawChartTicks)
+        private long StoredTypingTicks(long rawChartTicks)
         {
             long ticks = ClampTickRange(rawChartTicks);
             if (hasLastTypingTicks && ticks < lastTypingTicks)
@@ -604,9 +628,21 @@ namespace OpenRT.Gameplay.Recording
             // so a typing input recorded after a key event at the same raw tick advances by 1 tick (100 ns).
             if (hasLastEventTicks && ticks <= lastEventTicks)
                 ticks = lastEventTicks < OrtrPackage.MaxTimeMagnitudeTicks ? lastEventTicks + 1 : OrtrPackage.MaxTimeMagnitudeTicks;
-            lastTypingTicks = ticks;
-            hasLastTypingTicks = true;
             return ticks;
+        }
+
+        private long ClampMonotonicEventTicks(long rawChartTicks)
+        {
+            lastEventTicks = StoredEventTicks(rawChartTicks);
+            hasLastEventTicks = true;
+            return lastEventTicks;
+        }
+
+        private long ClampMonotonicTypingTicks(long rawChartTicks)
+        {
+            lastTypingTicks = StoredTypingTicks(rawChartTicks);
+            hasLastTypingTicks = true;
+            return lastTypingTicks;
         }
 
         private static long ClampTickRange(long ticks)

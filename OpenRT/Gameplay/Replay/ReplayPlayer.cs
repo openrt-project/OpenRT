@@ -13,7 +13,7 @@ using OpenRT.Timing;
 namespace OpenRT.Gameplay.Replay
 {
     /// <summary>
-    /// Compiles an <see cref="OrtrReplay"/> (Typing ruleset 0 v1 or VSRG rulesets 2/3/5 v1) into a deterministic
+    /// Compiles an <see cref="OrtrReplay"/> (Typing rulesets 0 and 4 v1, or VSRG rulesets 2/3/5 v1) into a deterministic
     /// chronological tick stream and drives <see cref="PlayfieldDrawable"/> or VSRG column callbacks frame-by-frame
     /// with zero floating-point drift.
     /// </summary>
@@ -60,8 +60,8 @@ namespace OpenRT.Gameplay.Replay
                     $"ERR_ORTR_FIELD_INVALID: origin must be 0 or 1, found {replay.Origin}.");
             }
 
-            bool isTyping = replay.Ruleset == OrtrReplay.RulesetOpenRt
-                && replay.RulesVersion == OrtrPackage.SupportedOpenRtRulesVersion;
+            bool isTyping = (replay.Ruleset == OrtrReplay.RulesetOpenRt && replay.RulesVersion == OrtrPackage.SupportedOpenRtRulesVersion)
+                || (replay.Ruleset == OrtrReplay.RulesetPulseTyping && replay.RulesVersion == OrtrPackage.PulseRulesVersion);
             IVsrgRuleset? vsrgRuleset = VsrgRulesetRegistry.TryGet(replay.Ruleset, out var registered)
                 && replay.RulesVersion == registered.RulesVersion
                     ? registered
@@ -71,7 +71,7 @@ namespace OpenRT.Gameplay.Replay
             if (!isTyping && !isVsrg)
             {
                 throw new NotSupportedException(
-                    $"ERR_ORTR_RULESET_UNSUPPORTED: cannot play ruleset {replay.Ruleset} version {replay.RulesVersion}; only Typing ruleset 0 v{OrtrPackage.SupportedOpenRtRulesVersion} and VSRG rulesets 2/3/5 v1 are supported.");
+                    $"ERR_ORTR_RULESET_UNSUPPORTED: cannot play ruleset {replay.Ruleset} version {replay.RulesVersion}; only Typing rulesets 0 v{OrtrPackage.SupportedOpenRtRulesVersion} and 4 v{OrtrPackage.PulseRulesVersion} and VSRG rulesets 2/3/5 v1 are supported.");
             }
 
             int keyCount = FormatKeys.KeyCount;
@@ -124,7 +124,7 @@ namespace OpenRT.Gameplay.Replay
             }
             else
             {
-                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: ruleset 0 replay requires 6 hit windows.");
+                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: ruleset {replay.Ruleset} replay requires 6 hit windows.");
             }
 
             Int128 r10 = (Int128)ratePermille * 10;

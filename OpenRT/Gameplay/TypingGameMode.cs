@@ -64,6 +64,9 @@ namespace OpenRT.Gameplay
         private readonly ScoreProcessor scoreProcessor;
         private ReplayRecorder? replayRecorder;
         private ReplayPlayer? activeReplayPlayer;
+        // The offsets of the session, which place the judged time of a Pulse input recorded at a moved tick.
+        private long pressOffsetTicks;
+        private long releaseOffsetTotalTicks;
 
         public TypingGameMode(
             PlayfieldDrawable playfield,
@@ -101,21 +104,28 @@ namespace OpenRT.Gameplay
             if (watchingReplay)
             {
                 activeReplayPlayer!.Reset();
-                scoreProcessor.SetReplayOverride(activeReplayPlayer.Windows, activeReplayPlayer.RatePermille);
+                scoreProcessor.SetReplayOverride(activeReplayPlayer.Windows, activeReplayPlayer.RatePermille, activeReplayPlayer.Replay.PulseLevel);
                 playfield.ReplayHiddenOverride = activeReplayPlayer.HasHiddenMod;
                 playfield.ScoreHUD.ReplayBadgeText = activeReplayPlayer.BadgeText;
                 playfield.PlaybackRate = activeReplayPlayer.PlaybackRate;
+                playfield.ReleaseOffsetMs = activeReplayPlayer.Replay.ReleaseOffsetMs * activeReplayPlayer.PlaybackRate;
             }
             else
             {
                 scoreProcessor.ClearReplayOverride();
                 playfield.ReplayHiddenOverride = null;
                 playfield.ScoreHUD.ReplayBadgeText = null;
+                scoreProcessor.PulseLevel = config.TypingRulesetId == OrtrReplay.RulesetPulseTyping ? config.PulseLevel : null;
                 scoreProcessor.OverallDifficulty = config.OdOverride ?? config.Difficulty.OverallDifficulty;
                 scoreProcessor.MaxOverallDifficulty = config.OdOverride != null ? Mods.OdOverrideMod.Max : ScoreProcessor.ChartMaxOverallDifficulty;
-                scoreProcessor.JudgeLevel = config.OfficialMode ? null : config.JudgeLevel;
+                scoreProcessor.JudgeLevel = config.OfficialMode || scoreProcessor.PulseLevel != null ? null : config.JudgeLevel;
                 scoreProcessor.SpeedMultiplier = config.PlaybackRate;
                 playfield.PlaybackRate = config.PlaybackRate;
+                playfield.ReleaseOffsetMs = isAuto ? 0.0 : config.ReleaseOffsetMs * config.PlaybackRate;
+
+                int permille = InputTiming.RateToPermille(config.PlaybackRate);
+                pressOffsetTicks = InputTiming.PressOffsetTicks(config.AudioOffsetMs, permille);
+                releaseOffsetTotalTicks = InputTiming.ReleaseOffsetTotalTicks(config.AudioOffsetMs, config.ReleaseOffsetMs, permille);
             }
 
             playfield.LoadDifficulty(config.Difficulty);
@@ -123,6 +133,8 @@ namespace OpenRT.Gameplay
 
             if (!watchingReplay && !isAuto && config.RecordReplay && replayRecorder != null)
             {
+                // Pulse has no overall difficulty, so an OD override is not part of its replay.
+                bool isPulse = scoreProcessor.PulseLevel != null;
                 replayRecorder.Start(
                     config.Set,
                     config.Difficulty,
@@ -132,11 +144,12 @@ namespace OpenRT.Gameplay
                     config.VisualOffsetMs,
                     config.ReleaseOffsetMs,
                     activeModIds: config.ActiveModIds,
-                    odOverride: config.OdOverride,
+                    odOverride: isPulse ? null : config.OdOverride,
                     playerName: config.PlayerName,
                     storyboardVisualsEnabled: config.StoryboardVisualsEnabled,
                     isAutoplay: false,
-                    playedAtUtc: config.PlayedAtUtc ?? DateTimeOffset.UtcNow);
+                    playedAtUtc: config.PlayedAtUtc ?? DateTimeOffset.UtcNow,
+                    pulseLevel: scoreProcessor.PulseLevel);
             }
             else
             {
@@ -144,8 +157,19 @@ namespace OpenRT.Gameplay
             }
         }
 
+        // Under Pulse an input is judged at the tick the replay stores, in whole ticks; any other play at the times given.
+        private (double Judged, double Released) Times(long rawChartTicks, double judgedTimeMs, double releaseTimeMs, bool typed = false)
+        {
+            if (replayRecorder?.IsPulseRecording != true)
+                return (judgedTimeMs, releaseTimeMs);
+
+            long stored = typed ? replayRecorder.JudgedTypingTicks(rawChartTicks) : replayRecorder.JudgedEventTicks(rawChartTicks);
+            return (InputTiming.TicksToMilliseconds(stored - pressOffsetTicks), InputTiming.TicksToMilliseconds(stored - releaseOffsetTotalTicks));
+        }
+
         public bool ToggleFreeTyping(long rawChartTicks, double judgedTimeMs)
         {
+            judgedTimeMs = Times(rawChartTicks, judgedTimeMs, judgedTimeMs, typed: true).Judged;
             if (IsAutoplay || IsWatchingReplay || !playfield.ToggleFreeTyping(judgedTimeMs))
                 return false;
 
@@ -160,8 +184,9 @@ namespace OpenRT.Gameplay
 
             if (key is Key.BackSpace or Key.Delete && !repeat)
             {
-                bool typingActive = playfield.Typing.Free.IsOpen || playfield.Typing.IsActive(judgedTimeMs);
-                playfield.HandleBackspace(judgedTimeMs);
+                double typedAt = Times(rawChartTicks, judgedTimeMs, judgedTimeMs, typed: true).Judged;
+                bool typingActive = playfield.Typing.Free.IsOpen || playfield.Typing.IsActive(typedAt);
+                playfield.HandleBackspace(typedAt);
                 if (typingActive)
                     replayRecorder?.RecordTypingBackspace(rawChartTicks);
             }
@@ -169,7 +194,7 @@ namespace OpenRT.Gameplay
             string keyName = MapKeyToPlayfieldString(key);
             if (!string.IsNullOrEmpty(keyName))
             {
-                playfield.HandleKeyDown(keyName, judgedTimeMs);
+                playfield.HandleKeyDown(keyName, Times(rawChartTicks, judgedTimeMs, judgedTimeMs).Judged);
                 if (!repeat)
                     replayRecorder?.RecordKeyDown(keyName, rawChartTicks);
             }
@@ -183,7 +208,8 @@ namespace OpenRT.Gameplay
             string keyName = MapKeyToPlayfieldString(key);
             if (!string.IsNullOrEmpty(keyName))
             {
-                playfield.HandleKeyUp(keyName, judgedTimeMs, releaseTimeMs);
+                var (judged, released) = Times(rawChartTicks, judgedTimeMs, releaseTimeMs);
+                playfield.HandleKeyUp(keyName, judged, released);
                 replayRecorder?.RecordKeyUp(keyName, rawChartTicks);
             }
         }
@@ -193,6 +219,7 @@ namespace OpenRT.Gameplay
             if (IsAutoplay || IsWatchingReplay)
                 return;
 
+            judgedTimeMs = Times(rawChartTicks, judgedTimeMs, judgedTimeMs, typed: true).Judged;
             bool typingActive = playfield.Typing.Free.IsOpen || playfield.Typing.IsActive(judgedTimeMs);
             playfield.HandleText(character, judgedTimeMs);
             if (typingActive)
@@ -204,7 +231,8 @@ namespace OpenRT.Gameplay
             if (IsWatchingReplay)
                 return;
 
-            playfield.ReleaseAllKeys(judgedTimeMs, releaseTimeMs);
+            var (judged, released) = Times(rawChartTicks, judgedTimeMs, releaseTimeMs);
+            playfield.ReleaseAllKeys(judged, released);
             if (replayRecorder?.IsRecording == true)
                 replayRecorder.RecordReleaseAll(rawChartTicks);
         }
@@ -228,6 +256,9 @@ namespace OpenRT.Gameplay
             if (IsWatchingReplay)
                 return;
 
+            // The clock does not go back into a pause, so its tick is stored as it is.
+            if (replayRecorder?.IsPulseRecording == true)
+                judgedTimeMs = InputTiming.TicksToMilliseconds(rawChartTicks - pressOffsetTicks);
             playfield.PauseHolds(judgedTimeMs);
             replayRecorder?.BeginPause(rawChartTicks, wallClockMs);
         }

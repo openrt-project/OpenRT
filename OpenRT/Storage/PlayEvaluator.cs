@@ -114,8 +114,9 @@ namespace OpenRT.Storage
 
         /// <summary>
         /// Evaluates <paramref name="replay"/> into a complete <see cref="PlayRecord"/>. When <paramref name="difficulty"/>
-        /// is loaded and the replay uses OpenRT ruleset 0 v1, re-judges both played and J4 windows via <see cref="TickJudge"/>;
-        /// otherwise falls back cleanly to <see cref="OrtrReplay.Results"/> without throwing.
+        /// is loaded, a replay of a ruleset this build judges is judged again from the chart: ruleset 0 with both its played
+        /// and its J4 windows, the lane rulesets by their own, and Pulse by its level. Otherwise it falls back cleanly to
+        /// <see cref="OrtrReplay.Results"/> without throwing.
         /// </summary>
         public static PlayRecord Evaluate(
             OrtrReplay replay,
@@ -181,6 +182,35 @@ namespace OpenRT.Storage
                 ?? (writeTicks > 0 ? new DateTimeOffset(writeTicks, TimeSpan.Zero) : null);
             string playedAtUtc = FormatPlayedAtUtc(replay.PlayedAtUnixSeconds, fallbackTime);
             string modsText = FormatMods(replay.Mods);
+
+            bool canRejudgePulseTyping = difficulty != null
+                && difficulty.IsLoaded
+                && replay.Ruleset == OrtrReplay.RulesetPulseTyping
+                && replay.RulesVersion == OrtrPackage.PulseRulesVersion
+                && replay.PulseLevel is int storedLevel && PulseRules.IsValidLevel(storedLevel)
+                && replay.WindowsTicks is { Length: 6 }
+                && replay.ReleaseWindowsTicks is { Length: 6 }
+                && replay.RatePermille > 0
+                && replay.RatePermille <= int.MaxValue
+                && replay.AudioOffsetMs is >= int.MinValue and <= int.MaxValue
+                && replay.ReleaseOffsetMs is >= int.MinValue and <= int.MaxValue;
+
+            if (canRejudgePulseTyping)
+            {
+                return EvaluateRejudgedPulseTyping(
+                    replay,
+                    normalizedPath,
+                    sha256,
+                    fileLength,
+                    writeTicks,
+                    chartHash,
+                    playedAtUtc,
+                    modsText,
+                    ratePermille,
+                    playbackRate,
+                    chartOd,
+                    difficulty!);
+            }
 
             bool canRejudgeTyping = difficulty != null
                 && difficulty.IsLoaded
@@ -402,6 +432,110 @@ namespace OpenRT.Storage
                 j4Miss);
 
             var (matches, detail) = CompareWithStoredResults(playedSummary, replay.Results);
+            return new PlayEvaluation(record, hitErrorsMs, Rejudged: true, matches, detail);
+        }
+
+        // A Pulse typing play judged again from its chart. It has no rating, no pp and no J4 figures here: its windows are
+        // not those any of them is worked out from.
+        private static PlayEvaluation EvaluateRejudgedPulseTyping(
+            OrtrReplay replay,
+            string replayRelativePath,
+            string replaySha256,
+            long fileLength,
+            long writeTicks,
+            string chartHash,
+            string playedAtUtc,
+            string modsText,
+            int ratePermille,
+            double playbackRate,
+            double chartOd,
+            BeatmapDifficulty difficulty)
+        {
+            ValidateOffsetProducts(replay.RatePermille, replay.AudioOffsetMs, replay.VisualOffsetMs, replay.ReleaseOffsetMs);
+
+            var w = replay.WindowsTicks!;
+            var windows = new TickJudgeWindows(w[0], w[1], w[2], w[3], w[4], w[5]);
+            windows.Validate();
+            var r = replay.ReleaseWindowsTicks!;
+            var pulse = new TickJudgePulse(replay.PulseLevel!.Value, new TickJudgeWindows(r[0], r[1], r[2], r[3], r[4], r[5]));
+
+            var hitErrorsMs = new List<double>();
+            TickJudgeSummary summary;
+            try
+            {
+                long pressOffset = InputTiming.PressOffsetTicks((int)replay.AudioOffsetMs, ratePermille);
+                long releaseOffsetTotal = InputTiming.ReleaseOffsetTotalTicks((int)replay.AudioOffsetMs, (int)replay.ReleaseOffsetMs, ratePermille);
+
+                summary = DriveTickJudge(
+                    ConvertNotes(difficulty),
+                    ConvertTypingSections(difficulty),
+                    windows,
+                    ratePermille,
+                    pressOffset,
+                    releaseOffsetTotal,
+                    BuildKeyEvents(replay, pressOffset),
+                    BuildTypingEvents(replay),
+                    judgment =>
+                    {
+                        // Presses only: releases have wider windows and stay out of the timing figures.
+                        if (judgment.Kind == TickJudgeJudgmentKind.NoteHit
+                            && judgment.Result != HitResult.Miss
+                            && judgment.Result != HitResult.None)
+                        {
+                            hitErrorsMs.Add(InputTiming.TicksToMilliseconds(judgment.ErrorTicks) / playbackRate);
+                        }
+                    },
+                    pulse);
+            }
+            catch (OverflowException ex)
+            {
+                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: judged tick overflow during play evaluation: {ex.Message}", ex);
+            }
+
+            double accuracy = summary.AccuracyE5 / AccuracyE5Divisor;
+            var (meanErrorMs, unstableRate) = ComputeTimingStats(hitErrorsMs);
+
+            var record = BuildRecord(
+                replay,
+                replayRelativePath,
+                replaySha256,
+                fileLength,
+                writeTicks,
+                chartHash,
+                playedAtUtc,
+                modsText,
+                ratePermille,
+                playbackRate,
+                judgeLevel: null,
+                chartOd,
+                odOverride: null,
+                summary.Score,
+                accuracy,
+                summary.AccuracyE5,
+                ClampLongToInt(summary.MaxCombo),
+                PulseRules.GradeOf(accuracy, summary.Great + summary.Good + summary.Bad + summary.Miss),
+                ClampLongToInt(summary.Marvelous),
+                ClampLongToInt(summary.Perfect),
+                ClampLongToInt(summary.Great),
+                ClampLongToInt(summary.Good),
+                ClampLongToInt(summary.Bad),
+                ClampLongToInt(summary.Miss),
+                rhythmScore: null,
+                pp: null,
+                meanErrorMs,
+                unstableRate,
+                j4Score: 0,
+                j4Accuracy: 0.0,
+                j4AccuracyE5: 0,
+                j4Grade: "",
+                j4Marvelous: 0,
+                j4Perfect: 0,
+                j4Great: 0,
+                j4Good: 0,
+                j4Bad: 0,
+                j4Miss: 0);
+
+            var (matches, detail) = CompareWithStoredResults(summary, replay.Results);
             return new PlayEvaluation(record, hitErrorsMs, Rejudged: true, matches, detail);
         }
 
@@ -749,9 +883,14 @@ namespace OpenRT.Storage
             long releaseOffsetTotal,
             TickJudgeKeyEvent[] keyEvents,
             TickJudgeTypingEvent[]? typingEvents,
-            Action<TickJudgeJudgment>? onJudgment)
+            Action<TickJudgeJudgment>? onJudgment,
+            TickJudgePulse? pulse = null)
         {
-            var judge = new TickJudge(notes, typingSections, windows, ratePermille, onJudgment: onJudgment);
+            var judge = new TickJudge(notes, typingSections, windows, ratePermille, onJudgment: onJudgment)
+            {
+                Pulse = pulse,
+                ReleaseOffsetTicks = checked(releaseOffsetTotal - pressOffset)
+            };
 
             int ti = 0;
             int ki = 0;

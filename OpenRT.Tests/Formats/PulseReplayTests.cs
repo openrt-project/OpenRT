@@ -245,20 +245,20 @@ namespace OpenRT.Tests.Formats
             Assert.That(misplaced!.Message, Does.StartWith("ERR_ORTR_FIELD_INVALID"));
         }
 
-        [TestCase(OrtrReplay.RulesetPulseTyping)]
-        public void JudgingAPulseReplayAgainIsRefused(ulong ruleset)
+        [Test]
+        public void APulseTypingReplayIsJudgedAgainByItsLevelAndCanBePlayedBack()
         {
-            OrtrReplay replay = PulseReplay(ruleset);
-            var chart = new OrtmChart();
+            OrtrReplay replay = PulseReplay(OrtrReplay.RulesetPulseTyping);
+            var chart = new OrtmChart { Notes = { new OrtmNote(10_000_000, 1) } };
 
-            var rejudge = Assert.Throws<NotSupportedException>(() => OrtrPackage.Rejudge(replay, chart));
-            Assert.That(rejudge!.Message, Does.StartWith("ERR_ORTR_RULESET_UNSUPPORTED"));
-            var playback = Assert.Throws<NotSupportedException>(() => _ = new ReplayPlayer(replay));
-            Assert.That(playback!.Message, Does.StartWith("ERR_ORTR_RULESET_UNSUPPORTED"));
+            TickJudgeSummary summary = OrtrPackage.Rejudge(replay, chart).Summary;
+
+            Assert.That((summary.Marvelous, summary.AccuracyE5), Is.EqualTo((1L, PulseRules.FullPoints)));
+            Assert.That(new ReplayPlayer(replay).Windows, Is.EqualTo(PulseRules.PressWindows(7, 1000)));
         }
 
         [Test]
-        public void WatchingAPulseReplaySaysSoInPlainWords()
+        public void APulseTypingReplayIsAcceptedForWatching()
         {
             string root = Path.Combine(Path.GetTempPath(), "openrt-pulse-watch-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
@@ -267,9 +267,8 @@ namespace OpenRT.Tests.Formats
                 OrtrPackage.Write(Path.Combine(root, "pulse.ortr"), PulseReplay(OrtrReplay.RulesetPulseTyping));
                 var result = Game.TryLoadReplayForPlayback(root, "pulse.ortr", expectedChartHash: null);
 
-                Assert.That(result.Succeeded, Is.False);
-                Assert.That(result.ErrorCode, Is.EqualTo("ERR_ORTR_RULESET_UNSUPPORTED"));
-                Assert.That(result.UserMessage, Is.EqualTo("Pulse replays cannot be watched yet."));
+                Assert.That(result.Succeeded, Is.True, result.UserMessage);
+                Assert.That(result.Player!.Replay.PulseLevel, Is.EqualTo(7));
             }
             finally
             {
@@ -302,7 +301,8 @@ namespace OpenRT.Tests.Formats
             PlayResult past = Game.BuildPastPlayResult(record, preferJ4: true, canExport: true, now);
             Assert.That(past.RatingLabel, Is.EqualTo(OpenRT.Rating.PlayRating.LabelFor(false)));
             Assert.That(past.JudgeLabel, Is.Null);
-            Assert.That(past.CanWatchReplay, Is.False);
+            // Past lane plays offer no watching under any rules.
+            Assert.That(past.CanWatchReplay, Is.EqualTo(mode == GameMode.Typing));
             Assert.That(past.Accuracy, Is.Zero);
         }
 

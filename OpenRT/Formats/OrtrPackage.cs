@@ -1701,8 +1701,8 @@ namespace OpenRT.Formats
         }
 
         /// <summary>
-        /// Re-judges <paramref name="replay"/> against <paramref name="chart"/> under OpenRT ruleset 0 (Typing) or
-        /// VSRG rulesets 2, 3 and 5, and compares the computed summary against <see cref="OrtrReplay.Results"/>.
+        /// Re-judges <paramref name="replay"/> against <paramref name="chart"/> under Typing ruleset 0 or 4, or
+        /// VSRG ruleset 2, 3 or 5, and compares the computed summary against <see cref="OrtrReplay.Results"/>.
         /// </summary>
         public static OrtrRejudgeResult Rejudge(OrtrReplay replay, OrtmChart chart)
         {
@@ -1730,8 +1730,8 @@ namespace OpenRT.Formats
         }
 
         /// <summary>
-        /// Re-judges <paramref name="replay"/> against <paramref name="difficulty"/> under OpenRT ruleset 0 (Typing) or
-        /// VSRG rulesets 2, 3 and 5, and compares the computed summary against <see cref="OrtrReplay.Results"/>.
+        /// Re-judges <paramref name="replay"/> against <paramref name="difficulty"/> under Typing ruleset 0 or 4, or
+        /// VSRG ruleset 2, 3 or 5, and compares the computed summary against <see cref="OrtrReplay.Results"/>.
         /// </summary>
         public static OrtrRejudgeResult Rejudge(OrtrReplay replay, BeatmapDifficulty difficulty)
         {
@@ -1801,13 +1801,26 @@ namespace OpenRT.Formats
             TickJudgeNote[] notes,
             TickJudgeTypingSection[] typingSections)
         {
-            if (replay.Ruleset != OrtrReplay.RulesetOpenRt || replay.RulesVersion != SupportedOpenRtRulesVersion)
+            bool isPulse = replay.Ruleset == OrtrReplay.RulesetPulseTyping && replay.RulesVersion == PulseRulesVersion;
+            if (!isPulse && (replay.Ruleset != OrtrReplay.RulesetOpenRt || replay.RulesVersion != SupportedOpenRtRulesVersion))
             {
                 throw new NotSupportedException(
-                    $"ERR_ORTR_RULESET_UNSUPPORTED: cannot re-judge ruleset {replay.Ruleset} version {replay.RulesVersion}; only ruleset 0 version {SupportedOpenRtRulesVersion} is supported.");
+                    $"ERR_ORTR_RULESET_UNSUPPORTED: cannot re-judge ruleset {replay.Ruleset} version {replay.RulesVersion}; only rulesets 0 version {SupportedOpenRtRulesVersion} and 4 version {PulseRulesVersion} are supported.");
             }
             if (replay.WindowsTicks is not { Length: 6 } w)
-                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: ruleset 0 replay requires 6 hit windows.");
+                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: ruleset {replay.Ruleset} replay requires 6 hit windows.");
+
+            TickJudgePulse? pulse = null;
+            if (isPulse)
+            {
+                if (replay.PulseLevel is not int level || !PulseRules.IsValidLevel(level))
+                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: level (key 26) must be {PulseRules.MinLevel}..{PulseRules.MaxLevel} to re-judge a Pulse replay.");
+                if (replay.ReleaseWindowsTicks is not { Length: 6 } r)
+                    throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: releaseWindows (key 25) is required to re-judge a Pulse replay.");
+                var release = new TickJudgeWindows(r[0], r[1], r[2], r[3], r[4], r[5]);
+                release.Validate();
+                pulse = new TickJudgePulse(level, release);
+            }
             if (replay.RatePermille == 0 || replay.RatePermille > int.MaxValue)
                 throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: ratePermille {replay.RatePermille} is outside valid Int32 re-judge range.");
             if (replay.AudioOffsetMs < int.MinValue || replay.AudioOffsetMs > int.MaxValue ||
@@ -1827,7 +1840,7 @@ namespace OpenRT.Formats
                 long pressOffset = OpenRT.Timing.InputTiming.PressOffsetTicks(audioOffsetMs, ratePermille);
                 var keyEvents = BuildTickJudgeKeyEvents(replay, pressOffset);
                 var typingEvents = BuildTickJudgeTypingEvents(replay);
-                summary = TickJudge.Rejudge(notes, typingSections, windows, ratePermille, audioOffsetMs, releaseOffsetMs, keyEvents, typingEvents);
+                summary = TickJudge.Rejudge(notes, typingSections, windows, ratePermille, audioOffsetMs, releaseOffsetMs, keyEvents, typingEvents, pulse);
             }
             catch (OverflowException ex)
             {

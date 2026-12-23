@@ -19,6 +19,13 @@ namespace OpenRT.Gameplay.Scoring
         /// <summary>What a hit with no error is worth: 100 %, in hundred-thousandths of a percent.</summary>
         public const long FullPoints = TimingAccuracy.MaxAccuracyE5;
 
+        /// <summary>
+        /// How far behind the clock a live play judges what is overdue, in real milliseconds. An input stamped before a frame can
+        /// still be handled after it. Every input first settles what was overdue at its own time, so this changes no result,
+        /// only when a miss shows.
+        /// </summary>
+        public const double LateInputMs = 50.0;
+
         // The curve is written for P7, one value every half millisecond from 0 to the edge of its Bad window.
         private const long CurveStepTicks = 5_000;
 
