@@ -48,7 +48,7 @@ Each component keeps its own license; see its project page.
 | [Veldrid](https://github.com/veldrid/veldrid) | Graphics and windowing |
 | [ManagedBass](https://github.com/ManagedBass/ManagedBass) and [BASS](https://www.un4seen.com) | Audio playback |
 | [osu!framework native libraries](https://github.com/ppy/osu-framework) | BASS and FFmpeg binaries for each platform |
-| [SDL](https://www.libsdl.org), for Macs from [Silk.NET](https://github.com/dotnet/Silk.NET) | The window, keyboard and mouse |
+| [SDL](https://www.libsdl.org), for Macs and the Linux download from [Silk.NET](https://github.com/dotnet/Silk.NET) | The window, keyboard and mouse |
 | [ImageSharp and Fonts](https://github.com/SixLabors) by Six Labors | Drawing text |
 | [SkiaSharp](https://github.com/mono/SkiaSharp) and [Skia](https://skia.org) | Reading, resizing, blurring and writing pictures |
 | [Newtonsoft.Json](https://www.newtonsoft.com/json) | Reading and writing JSON files |
@@ -56,4 +56,7 @@ Each component keeps its own license; see its project page.
 | [Microsoft.Data.Sqlite](https://github.com/dotnet/efcore) and [SQLite](https://www.sqlite.org) | Local chart, rating, and play database |
 | [Jint](https://github.com/sebastienros/jint) and [Acornima](https://github.com/adams85/acornima) | Sandboxed JavaScript execution for `.ortb` storyboards |
 | [NUnit](https://nunit.org) | Tests |
+| The osu! community | The sounds of a hit and of a finished typing section. They are part of the downloads, not of this repository |
+| [osu!resources](https://github.com/ppy/osu-resources) by ppy Pty Ltd | The sounds of typing and of a combo break, under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), also only in the downloads |
+| [Interface Sounds](https://kenney.nl/assets/interface-sounds) by Kenney | The sound of buttons, under CC0, also only in the downloads |
 | [Inter](https://github.com/rsms/inter) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | Fonts, under the SIL Open Font License 1.1 (copies in `OpenRT/Resources/Fonts`) |
