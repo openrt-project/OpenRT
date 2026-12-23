@@ -481,6 +481,9 @@ namespace OpenRT
         private int pendingWindowMode = -1;
         // The mode the window is in, which the setting is a step ahead of until the main thread applies it (main thread).
         private WindowMode appliedWindowMode = WindowMode.Windowed;
+        private readonly MaximizeWatch maximizeWatch = new();
+        // Set on the main thread when the player maximizes the window; the update thread then changes the setting.
+        private int maximizedPending;
         private bool firstFrameLogged;
 
         // Set on the main thread when the window loses focus; the update thread then releases held keys.
@@ -496,8 +499,8 @@ namespace OpenRT
             {
                 X = 100,
                 Y = 100,
-                WindowWidth = 1280,
-                WindowHeight = 720,
+                WindowWidth = DesktopWindow.Width,
+                WindowHeight = DesktopWindow.Height,
                 WindowTitle = "OpenRT",
                 WindowInitialState = WindowState.Hidden
             };
@@ -512,13 +515,15 @@ namespace OpenRT
             // Visual snapshots and performance runs keep the window above, so their pictures and numbers compare between machines.
             if (snapshotDirectory == null) appliedWindowMode = WindowModes.AtStartup(dataRoot, OperatingSystem.IsMacOS());
 
+            if (OperatingSystem.IsWindows()) DesktopWindow.ShareTheScreen();
             WindowIcon.Open(
                 () => VeldridStartup.CreateWindowAndGraphicsDevice(windowCI, gdOptions, out window, out graphicsDevice),
                 () =>
                 {
                     WindowIcon.Set(window.SdlWindowHandle);
-                    // Asked for while the window is still hidden, so it opens at this size.
+                    // Asked for while the window is still hidden, so it opens at this size and place.
                     if (appliedWindowMode == WindowMode.Fullscreen) window.WindowState = WindowState.BorderlessFullScreen;
+                    else if (snapshotDirectory == null) DesktopWindow.PlaceWindowed(window.SdlWindowHandle, ScreenRefresh.ScreenOf(window.SdlWindowHandle));
                 },
                 () => window.Visible = true);
             Console.WriteLine($"[INFO] graphics: {graphicsDevice.BackendType}, {graphicsDevice.DeviceName}, window {window.Width}x{window.Height}");
@@ -770,7 +775,7 @@ namespace OpenRT
 
                 // After the input, whose timestamps would otherwise include the time these questions take. Visual snapshots run
                 // without anyone at the window, often without focus, and must not slow down for it.
-                if (snapshotDirectory == null) ReadWindowForPacing();
+                if (snapshotDirectory == null) ReadWindowState();
 
                 // The draw thread renders; pumping here about every millisecond keeps key
                 // timestamps within ~1 ms of the key press instead of one drawn frame.
@@ -789,15 +794,23 @@ namespace OpenRT
             threadRunner.DrawThread.Stop();
         }
 
-        /// <summary>Tells the draw thread's pace what the window is doing and, now and then, its screen's refresh rate (main thread).</summary>
-        private void ReadWindowForPacing()
+        /// <summary>
+        /// Watches for the window being maximized, and tells the draw thread's pace what the window is doing and, now and then,
+        /// its screen's refresh rate (main thread).
+        /// </summary>
+        private void ReadWindowState()
         {
             var flags = Sdl2Native.SDL_GetWindowFlags(window.SdlWindowHandle);
             drawPacing.SetWindow(
                 hasFocus: (flags & SDL_WindowFlags.InputFocus) != 0,
                 isMinimized: (flags & (SDL_WindowFlags.Minimized | SDL_WindowFlags.Hidden)) != 0);
-
             long now = Stopwatch.GetTimestamp();
+            // A Mac stays windowed: the fullscreen window has not been seen on a real Mac yet.
+            if (!OperatingSystem.IsMacOS()
+                && maximizeWatch.JustMaximized(appliedWindowMode, (flags & SDL_WindowFlags.Maximized) != 0,
+                    (flags & (SDL_WindowFlags.Minimized | SDL_WindowFlags.Hidden)) != 0, now * 1000.0 / Stopwatch.Frequency))
+                Interlocked.Exchange(ref maximizedPending, 1);
+
             if (screenReadTicks != 0 && Stopwatch.GetElapsedTime(screenReadTicks, now).TotalMilliseconds < ScreenReadMs) return;
             screenReadTicks = now;
             drawPacing.SetRefreshRate(ScreenRefresh.Of(window));
@@ -813,11 +826,14 @@ namespace OpenRT
                 switch (mode)
                 {
                     case WindowMode.Windowed:
+                        int screen = ScreenRefresh.ScreenOf(window.SdlWindowHandle);
                         window.WindowState = WindowState.Normal;
-                        window.Width = 1280;
-                        window.Height = 720;
+                        DesktopWindow.Unmaximize(window.SdlWindowHandle);
+                        DesktopWindow.PlaceWindowed(window.SdlWindowHandle, screen);
                         break;
                     case WindowMode.Fullscreen:
+                        // Restored first, so that leaving fullscreen does not give a maximized window back.
+                        DesktopWindow.Unmaximize(window.SdlWindowHandle);
                         // Borderless fullscreen (SDL_WINDOW_FULLSCREEN_DESKTOP) prevents D3D11 exclusive mode loss / black screens
                         window.WindowState = WindowState.BorderlessFullScreen;
                         break;
@@ -905,6 +921,8 @@ namespace OpenRT
                 ApplyLibrary(library.Sets, library.EveryFolderPresent);
             }
             UpdateDroppedFiles();
+
+            if (Interlocked.Exchange(ref maximizedPending, 0) == 1) skinManager.WindowMode.Value = WindowMode.Fullscreen;
 
             bool focusLost = Interlocked.Exchange(ref focusLostPending, 0) == 1;
             if (focusLost)

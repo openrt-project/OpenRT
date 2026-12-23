@@ -34,6 +34,9 @@ namespace OpenRT.Threading
         public static double Of(Sdl2Window window) =>
             OperatingSystem.IsWindows() ? WindowsScreenRefresh.Of(window.Handle) : RateFromSdl(window.SdlWindowHandle);
 
+        /// <summary>The SDL display index of the screen <paramref name="window"/> is on; below 0 when the system does not know it.</summary>
+        public static int ScreenOf(IntPtr window) => DisplayIndexOf(window);
+
         private static double RateFromSdl(IntPtr window)
         {
             int display = DisplayIndexOf(window);
