@@ -57,11 +57,17 @@
 
   <!--
     Veldrid.SDL2 brings SDL 2.0.8 to a Mac, for Intel processors only. A current SDL for both kinds of Mac goes beside the
-    program, where Veldrid looks first. Windows gets SDL from Veldrid.SDL2, and Linux has its own, except in the portable release below.
+    program, where Veldrid looks first. Windows gets SDL from Veldrid.SDL2, except on ARM below, and Linux has its own, except in
+    the portable releases below.
     The condition stays on the group: a property is read before a publish profile sets the runtime identifier.
   -->
   <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('osx')) Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('OSX')))">
     <None Include="$(PkgUltz_Native_SDL)\runtimes\osx\native\libSDL2-2.0.dylib" Link="libsdl2.dylib" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Veldrid.SDL2 has no SDL for Windows on ARM, and Windows has none of its own, so every build for it gets one. -->
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-arm64' Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Windows')) And '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'Arm64')">
+    <None Include="$(PkgUltz_Native_SDL)\runtimes\win-arm64\native\SDL2.dll" Link="SDL2.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!--
@@ -89,8 +95,8 @@
   </ItemGroup>
 
   <!-- A portable Linux release brings SDL too, so that it opens on a computer without it. Veldrid looks beside the program first. -->
-  <ItemGroup Condition="'$(PortableRelease)' == 'true' And '$(RuntimeIdentifier)' == 'linux-x64'">
-    <None Include="$(PkgUltz_Native_SDL)\runtimes\linux-x64\native\libSDL2-2.0.so" Link="libSDL2-2.0.so" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
+  <ItemGroup Condition="'$(PortableRelease)' == 'true' And ('$(RuntimeIdentifier)' == 'linux-x64' Or '$(RuntimeIdentifier)' == 'linux-arm64')">
+    <None Include="$(PkgUltz_Native_SDL)\runtimes\$(RuntimeIdentifier)\native\libSDL2-2.0.so" Link="libSDL2-2.0.so" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <Target Name="CheckReleaseSystem" BeforeTargets="PrepareForPublish" Condition="'$(PortableRelease)' == 'true'">
@@ -161,7 +167,7 @@
     <PackageReference Include="SixLabors.ImageSharp" Version="3.1.11" />
     <PackageReference Include="SixLabors.ImageSharp.Drawing" Version="2.1.4" />
     <PackageReference Include="System.Formats.Cbor" Version="10.0.16" />
-    <!-- Only its libraries for Macs and the portable Linux release are taken, by the items above. -->
+    <!-- Only its libraries for Macs, Windows on ARM and the portable Linux releases are taken, by the items above. -->
     <PackageReference Include="Ultz.Native.SDL" Version="2.32.10" ExcludeAssets="all" GeneratePathProperty="true" />
     <PackageReference Include="Veldrid" Version="4.9.0" />
     <PackageReference Include="Veldrid.SDL2" Version="4.9.0" />

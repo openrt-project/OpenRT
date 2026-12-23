@@ -71,7 +71,7 @@ dotnet publish OpenRT/OpenRT.csproj -p:PublishProfile=linux-x64-portable
 node scripts/start-test.mjs dist/OpenRT-linux-x64.tar.gz start-test
 ```
 
-The other profiles are `win-x64-portable`, and on a Mac `osx-arm64-portable` and `osx-x64-portable`. The sounds need the [GitHub command line tool](https://cli.github.com), and the test on Linux needs Xvfb.
+The other profiles are `linux-arm64-portable`, `win-x64-portable`, `win-arm64-portable`, and on a Mac `osx-arm64-portable` and `osx-x64-portable`. The sounds need the [GitHub command line tool](https://cli.github.com), and the test on Linux needs Xvfb.
 
 ## Catch filters around a lock
 
