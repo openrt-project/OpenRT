@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  What the portable releases have in common. Each profile beside this file names one system and imports it.
+  dotnet publish OpenRT/OpenRT.csproj -p:PublishProfile=win-x64-portable writes dist/OpenRT-win-x64/ and
+  dist/OpenRT-win-x64.zip at the repository root; Linux gets a .tar.gz. Self-contained, so the player needs no .NET
+  install; portable.ini keeps every player file next to the program.
+-->
+<Project>
+  <PropertyGroup>
+    <Configuration>Release</Configuration>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>false</PublishSingleFile>
+    <!-- The SDK imports a profile after the project's own properties, so OutputType is repeated here. -->
+    <OutputType Condition="$(RuntimeIdentifier.StartsWith('win'))">WinExe</OutputType>
+    <PortableRelease>true</PortableRelease>
+    <PortableName>OpenRT-$(RuntimeIdentifier)</PortableName>
+    <PortableFolder>$(MSBuildThisFileDirectory)../../../dist/</PortableFolder>
+    <PublishDir>$(PortableFolder)$(PortableName)/</PublishDir>
+  </PropertyGroup>
+</Project>

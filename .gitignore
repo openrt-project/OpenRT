@@ -49,7 +49,7 @@ Desktop.ini
 $RECYCLE.BIN/
 .DS_Store
 
-# Release builds (dotnet publish -p:PublishProfile=win-x64-portable)
+# Release builds (dotnet publish with a profile of OpenRT/Properties/PublishProfiles)
 /dist/
 
 # Game logs in a source checkout's data folder
