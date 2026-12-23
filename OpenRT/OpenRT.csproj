@@ -62,6 +62,7 @@
   <ItemGroup Condition="'$(PortableRelease)' == 'true'">
     <None Include="Packaging\portable.ini" Link="portable.ini" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
     <None Include="Packaging\README.txt" Link="README.txt" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\CREDITS.md" Link="CREDITS.md" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- The portable release carries the .NET that the SDK picks for this target framework. Before 10.0.16 a crafted JSON file could keep its reader busy (CVE-2026-128145). -->

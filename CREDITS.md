@@ -2,7 +2,42 @@
 
 OpenRT is an independent game. It reads Rhythm Typer charts, skins, and settings so players can bring their setup with them, and it is not affiliated with Rhythm Typer.
 
-For external projects, games, and formats referenced for design inspiration or interoperability, see [REFERENCES.md](REFERENCES.md).
+For external projects, games, and formats referenced for design inspiration or interoperability, see [REFERENCES.md](REFERENCES.md) in the source code.
+
+## Rhythm Typer
+
+[Rhythm Typer](https://rhythmtyper.net) by Andrew Li is the free browser-based rhythm game that uses the whole keyboard. OpenRT's typing mode is modeled on it and takes from it:
+
+- the official star rating and performance formulas, ported to C#
+- the way the rhythm of each note is found (its snaps)
+- its letter grades, and how unfinished typing sections are judged
+- the formats of its charts, skins and settings, which OpenRT can import
+
+Its [source code](https://github.com/andrewli336/RhythmTyper) is public under the MIT license:
+
+```text
+MIT License
+
+Copyright (c) 2025-2026 Andrew Li
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## Libraries and assets
 
