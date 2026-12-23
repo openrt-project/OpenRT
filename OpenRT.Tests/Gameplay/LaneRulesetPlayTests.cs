@@ -52,7 +52,21 @@ namespace OpenRT.Tests.Gameplay
         {
             CloseGame();
             audio.Dispose();
-            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            // After a play the game reads the player's rating in the background, and Windows does not delete an open database.
+            HangGuard.Until(TryDeleteRoot, "the game to let go of its files");
+        }
+
+        private bool TryDeleteRoot()
+        {
+            try
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                return false;
+            }
         }
 
         // A game with what starting a lane play needs, without a window.
