@@ -60,12 +60,19 @@
   </ItemGroup>
 
   <!--
-    Optional local default sounds (hits, typing, combo break, buttons), kept out of git.
-    A build made on a machine that has them ships them in Resources/Sounds.
+    The default sounds (hits, typing, combo break, buttons) are kept out of git; scripts/get-default-sounds.mjs fetches them.
+    A build made on a computer that has them ships them in Resources/Sounds, and a portable release cannot be made without them.
   -->
-  <ItemGroup Condition="Exists('$(MSBuildProjectDirectory)/../raw_web_assets/sounds')">
-    <None Include="../raw_web_assets/sounds/*" Link="Resources/Sounds/%(Filename)%(Extension)" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
+  <PropertyGroup>
+    <DefaultSounds>$(MSBuildProjectDirectory)/../raw_web_assets/sounds/</DefaultSounds>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(DefaultSounds)SOURCES.txt')">
+    <None Include="$(DefaultSounds)hitsound.wav;$(DefaultSounds)typesound.wav;$(DefaultSounds)correctsound.mp3;$(DefaultSounds)combobreak.mp3;$(DefaultSounds)buttonsound.ogg;$(DefaultSounds)SOURCES.txt" Link="Resources/Sounds/%(Filename)%(Extension)" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="CheckReleaseSounds" BeforeTargets="PrepareForPublish" Condition="'$(PortableRelease)' == 'true'">
+    <Error Code="ERR_RELEASE_SOUNDS_MISSING" Condition="!Exists('$(DefaultSounds)SOURCES.txt')"
+           Text="This release would be silent. Fetch the default sounds first: node scripts/get-default-sounds.mjs" />
+  </Target>
 
   <!-- Portable releases (Properties/PublishProfiles): data next to the program, then packed into one file. -->
   <ItemGroup Condition="'$(PortableRelease)' == 'true'">
