@@ -62,9 +62,11 @@ namespace OpenRT.Gameplay.Replay
 
             bool isTyping = replay.Ruleset == OrtrReplay.RulesetOpenRt
                 && replay.RulesVersion == OrtrPackage.SupportedOpenRtRulesVersion;
-            bool isVsrg = replay.IsVsrgRuleset
-                && VsrgRulesetRegistry.TryGet(replay.Ruleset, out var vsrgRuleset)
-                && replay.RulesVersion == vsrgRuleset.RulesVersion;
+            IVsrgRuleset? vsrgRuleset = VsrgRulesetRegistry.TryGet(replay.Ruleset, out var registered)
+                && replay.RulesVersion == registered.RulesVersion
+                    ? registered
+                    : null;
+            bool isVsrg = vsrgRuleset != null;
 
             if (!isTyping && !isVsrg)
             {
@@ -116,12 +118,9 @@ namespace OpenRT.Gameplay.Replay
                 windows = new TickJudgeWindows(w[0], w[1], w[2], w[3], w[4], w[5]);
                 windows.Validate();
             }
-            else if (isVsrg)
+            else if (vsrgRuleset != null)
             {
-                var defaultConfig = new VsrgJudgeConfig(keyCount, scratchMask, ratePermille);
-                windows = replay.Ruleset == OrtrReplay.RulesetVsrgTimedOd
-                    ? VsrgTimedOdRuleset.ComputeWindows(defaultConfig)
-                    : VsrgContinuousRuleset.ComputeWindows(defaultConfig);
+                windows = vsrgRuleset.WindowsFor(new VsrgJudgeConfig(keyCount, scratchMask, ratePermille));
             }
             else
             {

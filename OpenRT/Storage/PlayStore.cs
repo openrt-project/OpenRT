@@ -293,7 +293,7 @@ namespace OpenRT.Storage
                     "ERR_PLAY_STORE_LIMIT_INVALID: limit must be greater than 0.");
             }
 
-            bool isTypingRuleset = ruleset is (int)OrtrRuleset.OpenRt or (int)OrtrRuleset.RhythmTyper;
+            bool isTypingRuleset = ruleset is (int)OrtrRuleset.OpenRt or (int)OrtrRuleset.RhythmTyper or (int)OrtrRuleset.PulseTyping;
             string orderClause = isTypingRuleset
                 ? " ORDER BY (CASE WHEN j4_grade != '' THEN j4_accuracy_e5 ELSE accuracy_e5 END) DESC," +
                   " (CASE WHEN j4_grade != '' THEN j4_miss ELSE miss END) ASC," +

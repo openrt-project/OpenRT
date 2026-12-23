@@ -228,7 +228,10 @@ namespace OpenRT.UI.Preview
             lock (sync)
             {
                 currentPreview = null;
-                if (sourceReplay == null || sourceNotes == null || compatibleRulesets == null || compatibleRulesets.Count <= 1)
+
+                // A Pulse play is shown as stored: no judge for it exists yet to compare other rules with.
+                if (sourceReplay == null || sourceReplay.IsPulseRuleset || sourceNotes == null
+                    || compatibleRulesets == null || compatibleRulesets.Count <= 1)
                 {
                     ClearLocked();
                     return;

@@ -27,7 +27,7 @@ A reader ignores other entries, and a program that re-saves a replay keeps them.
 
 ## `replay.cbor`
 
-The file holds one CBOR map. The encoding rules of the [overview](README.md#data-is-cbor) apply: deterministic encoding, integer keys, and no floating-point numbers outside `import.metadata`. Key `0` is the version: `[1, 0]` for Typing replays (`ruleset` `0` or `1`, byte-identical to v1.0) and `[2, 0]` for VSRG replays (`ruleset` `2` or `3`). Readers accept major versions `1` and `2` and refuse any major version above `2`.
+The file holds one CBOR map. The encoding rules of the [overview](README.md#data-is-cbor) apply: deterministic encoding, integer keys, and no floating-point numbers outside `import.metadata`. Key `0` is the version: `[1, 0]` for Typing replays (`ruleset` `0` or `1`, byte-identical to v1.0) and `[2, 0]` for VSRG replays (`ruleset` `2` or `3`). [Pulse](#pulse) replays are `[1, 1]` for Typing (`ruleset` `4`) and `[2, 1]` for VSRG (`ruleset` `5`). Readers accept major versions `1` and `2` and refuse any major version above `2`.
 
 ### Top-level keys
 
@@ -42,22 +42,24 @@ The file holds one CBOR map. The encoding rules of the [overview](README.md#data
 | 6 | `player` | text | No | The player's name. |
 | 7 | `playedAt` | CBOR tag 1 (epoch date/time) holding an unsigned integer | No | When the play started: whole seconds since 1970-01-01T00:00:00 UTC. Floating-point values are not allowed. |
 | 8 | `gameVersion` | text | Yes | The version of OpenRT that recorded the replay (or, for `origin` `1`, that converted it). |
-| 9 | `ruleset` | unsigned integer | Yes | The set of judging rules. `0`: OpenRT Typing rules. `1`: Rhythm Typer rules. `2`: VSRG continuous rules (v2.0+). `3`: VSRG timed-OD rules (v2.0+). Other values are reserved. |
+| 9 | `ruleset` | unsigned integer | Yes | The set of judging rules. `0`: OpenRT Typing rules. `1`: Rhythm Typer rules. `2`: VSRG continuous rules (v2.0+). `3`: VSRG timed-OD rules (v2.0+). `4`: Pulse, Typing (v1.1+). `5`: Pulse, VSRG (v2.1+). Other values are reserved. |
 | 10 | `rulesVersion` | unsigned integer | Yes | The revision of the rules inside the ruleset, starting at `1`. It changes whenever a change to the rules could change a judgment, a score or an accuracy. |
 | 11 | `mods` | array of text | Yes | The ids of the mods that were on, such as `"double-time"`. Empty when none were. For display only: the effect of every mod on judging is carried by keys 12 to 16. |
 | 12 | `ratePermille` | unsigned integer | Yes | Playback rate in thousandths: `1000` is normal speed, `1500` is 1.5 times, `750` is 0.75 times. Greater than 0. |
 | 13 | `audioOffset` | integer | Yes | The audio offset that was applied, in milliseconds. |
 | 14 | `visualOffset` | integer | Yes | The visual offset that was applied, in milliseconds. It changes drawing only and plays no part in judging. |
 | 15 | `releaseOffset` | integer | Yes | The release offset that was applied, in milliseconds. It is added to the audio offset for releases. |
-| 16 | `windows` | array of 6 unsigned integers | Yes when `ruleset` is `0` | The hit windows the play was judged with, in ticks, in this order: Marvelous, Perfect, Great, Good, Bad, Miss. Each is a half-width: a press whose error is at most that many ticks, early or late, is inside the window. The values never decrease from one entry to the next. Version 1.0 defines no `windows` for ruleset `1`; the window layout of ruleset `1` is defined in a later minor version. |
+| 16 | `windows` | array of 6 unsigned integers | Yes when `ruleset` is `0`, `4` or `5` | The hit windows the play was judged with, in ticks, in this order: Marvelous, Perfect, Great, Good, Bad, Miss. Each is a half-width: a press whose error is at most that many ticks, early or late, is inside the window. The values never decrease from one entry to the next. Version 1.0 defines no `windows` for ruleset `1`; the window layout of ruleset `1` is defined in a later minor version. |
 | 17 | `events` | map | Yes | Every press and release. See [Events](#events). |
 | 18 | `results` | map | No | The results the recorder computed, stored for convenience. See [Results](#results). |
 | 19 | `import` | map | Only when `origin` is `1` | What the conversion kept from the Rhythm Typer replay. See [Importing from Rhythm Typer](#importing-from-rhythm-typer). |
 | 20 | `typing` | map | No | Typing inputs recorded during the play (characters, backspaces and free-typing toggles). Omitted when empty. See [Typing](#typing). |
 | 21 | `pauses` | map | No | Pauses during the play and which events happened while paused. Omitted when empty. See [Pauses](#pauses). |
 | 22 | `storyboardVisuals` | boolean | No | Whether the player's Storyboard visuals setting was on during the play (see the [storyboard format](ortb.md#storyboard-visuals)). Left out when the chart has no storyboard. It plays no part in judging. |
-| 23 | `keyCount` | unsigned integer | When `ruleset` is `2` or `3` (v2.0+) | Number of VSRG vertical lanes (`1` to `18`). Omitted for Typing rulesets (`0` or `1`). |
+| 23 | `keyCount` | unsigned integer | When `ruleset` is `2`, `3` or `5` (v2.0+) | Number of VSRG vertical lanes (`1` to `18`). Omitted for Typing rulesets (`0`, `1` or `4`). |
 | 24 | `scratchMask` | unsigned integer | No (v2.0+) | Bitmask of scratch lanes (bit `i` marks lane `i` as a scratch lane; bits outside `0..keyCount-1` are forbidden). Omitted when `0` or for Typing rulesets. |
+| 25 | `releaseWindows` | array of 6 unsigned integers | When `ruleset` is `4` or `5` (v1.1+) | The windows the release of a hold was judged with, laid out like `windows`. Not written for other rulesets. |
+| 26 | `level` | unsigned integer | When `ruleset` is `4` or `5` (v1.1+) | The [Pulse](#pulse) level, `1` to `13`. Not written for other rulesets. |
 
 Notes on the header:
 
@@ -75,7 +77,7 @@ Key 17 is a map with three lists of the same length, one entry per event, in the
 | Key | Name | CBOR type | Meaning |
 |---|---|---|---|
 | 0 | `times` | array of integers | When each event happened, in ticks on the chart's clock, stored as differences. The first value is the first event's time. Each later value is the time since the event before it, and is never negative. |
-| 1 | `keys` | array of unsigned integers | The key of each event: `0` to `40` for Typing replays (`ruleset` `0` or `1`, numbered as in the [overview](README.md#keys)), or `0` to `keyCount - 1` for VSRG replays (`ruleset` `2` or `3`). |
+| 1 | `keys` | array of unsigned integers | The key of each event: `0` to `40` for Typing replays (`ruleset` `0`, `1` or `4`, numbered as in the [overview](README.md#keys)), or `0` to `keyCount - 1` for VSRG replays (`ruleset` `2`, `3` or `5`). |
 | 2 | `kinds` | array of unsigned integers | `0` for a press, `1` for a release. |
 
 The three lists are columns: event `i` is `times[i]`, `keys[i]` and `kinds[i]`. Columns keep the lists small, because the time differences are small numbers and the kinds repeat, and they let a reader decode one column without the others.
@@ -187,6 +189,84 @@ This section is the whole procedure. OpenRT's live gameplay and replay re-judgin
    - After the last judgment, the accuracy is `10000000` when `judgedCount` is `0`. Otherwise let `pct = clamp((earnedPoints / (2.0 × judgedCount)) × 100.0, 0.0, 100.0)`; the stored integer accuracy is `clamp(floor(pct × 100000.0 + 0.5), 0, 10000000)`.
 
 A hold gets one judgment, at its press, plus a Miss if it is released early. Holding a key past the end of a hold judges nothing.
+
+## Pulse
+
+Pulse (rulesets `4` and `5`, rules version 1) is OpenRT's set of timing levels, `P1` (easiest) to `P13` (strictest), with `P7` the default. This version of the page defines its levels, its windows and what one hit is worth. It does not define yet how a whole replay is re-judged into counts, a score and an accuracy, so a reader shows the [stored results](#results) of a Pulse replay and does not re-judge it.
+
+Everything in this section is whole-number arithmetic, so it gives the same result on every system. The game holds the tables in [`PulseRules.cs`](../../OpenRT/Gameplay/Scoring/PulseRules.cs).
+
+### Windows
+
+The press and release windows of `P7` at normal speed are these, in milliseconds:
+
+| | Marvelous | Perfect | Great | Good | Bad |
+|---|---|---|---|---|---|
+| Press | 15.5 | 37.5 | 70.5 | 100.5 | 124.5 |
+| Release | 29.25 | 74.25 | 123.75 | 168.75 | 204.75 |
+
+Level `P` multiplies each by `2^(-(P-7)/6)`, so that six levels double or halve a window. Two rules come on top:
+
+- From `P7` to `P13`, Bad stays at its `P7` value: a stricter level turns no hit into a miss.
+- Below `P7`, no press window is wider than 180 ms and no release window wider than 270 ms.
+
+Miss is the same as Bad: anything outside Bad misses. In ticks at normal speed, rounded down, this gives:
+
+| Level | Press: Marvelous, Perfect, Great, Good, Bad | Release: Marvelous, Perfect, Great, Good, Bad |
+|---|---|---|
+| 1 | 310000, 750000, 1410000, 1800000, 1800000 | 585000, 1485000, 2475000, 2700000, 2700000 |
+| 2 | 276178, 668174, 1256167, 1790706, 1800000 | 521175, 1322984, 2204974, 2700000, 2700000 |
+| 3 | 246047, 595275, 1119117, 1595338, 1800000 | 464314, 1178645, 1964408, 2678739, 2700000 |
+| 4 | 219203, 530330, 997020, 1421284, 1760695 | 413657, 1050053, 1750089, 2386485, 2700000 |
+| 5 | 195287, 472470, 888244, 1266220, 1568601 | 368526, 935491, 1559152, 2126116, 2579688 |
+| 6 | 173981, 420923, 791335, 1128074, 1397465 | 328320, 833428, 1389046, 1894154, 2298241 |
+| 7 | 155000, 375000, 705000, 1005000, 1245000 | 292500, 742500, 1237500, 1687500, 2047500 |
+| 8 | 138089, 334087, 628083, 895353, 1245000 | 260587, 661492, 1102487, 1503391, 2047500 |
+| 9 | 123023, 297637, 559558, 797669, 1245000 | 232157, 589322, 982204, 1339369, 2047500 |
+| 10 | 109601, 265165, 498510, 710642, 1245000 | 206828, 525026, 875044, 1193242, 2047500 |
+| 11 | 97643, 236235, 444122, 633110, 1245000 | 184263, 467745, 779576, 1063058, 2047500 |
+| 12 | 86990, 210461, 395667, 564037, 1245000 | 164160, 416714, 694523, 947077, 2047500 |
+| 13 | 77500, 187500, 352500, 502500, 1245000 | 146250, 371250, 618750, 843750, 2047500 |
+
+At a playback speed of `ratePermille`, each value is `value × ratePermille / 1000`, rounded down. These are the values of keys `16` (presses) and `25` (releases), with the Bad value repeated as Miss. A reader of rules version 1 refuses a replay whose keys `16` or `25` differ from the ones its level and speed give.
+
+### What one hit is worth
+
+A hit is worth between `0` and `10000000` hundred-thousandths of a percent, and only a hit with no error at all is worth `10000000`. A miss is worth `0`.
+
+The measure is one curve, written for a press at `P7`, with the distance `x` from the note in milliseconds:
+
+```text
+v(x) = (erf((66 - x) / 32) - erf((66 - 124.5) / 32)) / (erf(66 / 32) - erf((66 - 124.5) / 32))
+```
+
+The curve is used as a table `C` of 250 whole numbers, one every half millisecond: `C[i]` is `10000000 × v(i / 2)` rounded to the nearest whole number, for `i` from `0` to `249`, so `C[0]` is `10000000` and `C[249]` is `0`. No entry lies close to a half, so any `erf` with an error below `1e-12` gives the same table; the approximation of step 6 of [Re-judging](#re-judging) does not.
+
+Each level has a factor `F = 2^((level - 7) / 6)` in billionths, rounded to the nearest whole number:
+
+| Level | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|---|
+| `F` | 500000000 | 561231024 | 629960525 | 707106781 | 793700526 | 890898718 | 1000000000 |
+
+| Level | 8 | 9 | 10 | 11 | 12 | 13 |
+|---|---|---|---|---|---|---|
+| `F` | 1122462048 | 1259921050 | 1414213562 | 1587401052 | 1781797436 | 2000000000 |
+
+For a hit `d` ticks early or late, without sign:
+
+1. Work out the distance on the `P7` press curve, in real ticks, **rounded up**: `u = ceil(d × F × 1000 × n / (ratePermille × 1000000000 × m))`. For a press, `n / m` is `1 / 1`. For a release, it is `166 / 273`, which is `124.5 / 204.75`, so that the curve of a release ends at its own window. The products can pass 64 bits.
+2. If `u` is `1245000` (124.5 ms) or more, the hit is worth `0`.
+3. Otherwise let `i = floor(u / 5000)` and `p = u - 5000 × i`. The hit is worth `C[i] - ceil((C[i] - C[i + 1]) × p / 5000)`.
+
+The windows decide the judgment and this curve the worth, each on its own: a Bad hit at a strict level can be worth `0`.
+
+### A release after a break
+
+A hold that was let go and pressed again, or whose press missed, can still have its release judged. Such a release is judged Bad at best, and is worth at most `1404900` at level 1 and `591958` at every other level: a press at the edge of the level's Good window at normal speed.
+
+### Older readers
+
+A reader made before Pulse opens a Pulse replay, shows its stored results and does not re-judge it. It keeps keys `25` and `26` as unknown keys. It does not know that ruleset `5` counts lanes, so it can list such a replay as a Typing play. When it saves such a replay again, it leaves out the number of lanes (key `23`), and a reader that knows Pulse then refuses the file.
 
 ## Converting to and from Rhythm Typer
 
@@ -316,17 +396,18 @@ A reader checks a file in this order and stops at the first failure, saying whic
 2. **Hash.** The hash matches `replay.cbor`. See [Integrity](#integrity).
 3. **Encoding.** `replay.cbor` is one well-formed CBOR map with integer keys and no floating-point numbers outside `import.metadata`. Writers use deterministic encoding, but a reader accepts any valid encoding of the same data.
 4. **Version.** Key 0 is `[major, minor]`. A reader accepts major versions `1` and `2`, refuses any major version above `2` (or `0`), and says which version it found. It opens a larger minor version and skips the keys it does not know. In major version `1`, keys `23` and `24` are undefined and kept as unknown keys.
-5. **Required keys.** Keys 0, 1, 8, 9, 10, 11, 12, 13, 14, 15 and 17 are present with the stated types. `chartHash` (2) is present when `origin` is `0`, and `windows` (16) when `ruleset` is `0`. `import` (19) is present when `origin` is `1`. `typing` (20), when present, is a map with keys `0`, `1` and `2`. `pauses` (21), when present, is a map with keys `0`, `1`, `2` and `3`. `storyboardVisuals` (22), when present, is a boolean. In major version `2`, `keyCount` (23) is required when `ruleset` is `2` or `3` (`1` to `18`), and `scratchMask` (24), when present, has no bits outside `0..keyCount-1`; Typing rulesets (`0` or `1`) forbid keys `23` and `24`, and VSRG rulesets (`2` or `3`) require major version `2`. A key whose type is wrong is an error. A key the reader does not know is skipped.
+5. **Required keys.** Keys 0, 1, 8, 9, 10, 11, 12, 13, 14, 15 and 17 are present with the stated types. `chartHash` (2) is present when `origin` is `0`, and `windows` (16) when `ruleset` is `0`. `import` (19) is present when `origin` is `1`. `typing` (20), when present, is a map with keys `0`, `1` and `2`. `pauses` (21), when present, is a map with keys `0`, `1`, `2` and `3`. `storyboardVisuals` (22), when present, is a boolean. In major version `2`, `keyCount` (23) is required when `ruleset` is `2`, `3` or `5` (`1` to `18`), and `scratchMask` (24), when present, has no bits outside `0..keyCount-1`; Typing rulesets (`0`, `1` or `4`) forbid keys `23` and `24`, and VSRG rulesets (`2`, `3` or `5`) require major version `2`. Rulesets `4` and `5` require minor version `1` or later and keys `16`, `25` and `26`; under any other ruleset, keys `25` and `26` are unknown keys. A key whose type is wrong is an error. A key the reader does not know is skipped.
 6. **Values.**
    - `origin` is `0` or `1`. `ratePermille` is greater than 0.
    - `chartHash` is 32 bytes.
-   - `windows` has 6 entries that never decrease.
+   - `windows` and `releaseWindows` have 6 entries that never decrease.
+   - For ruleset `4` or `5` with rules version 1: `level` is `1` to `13`, `ratePermille` is at most `2147483647`, and `windows` and `releaseWindows` are exactly those of [Pulse](#pulse) at that level and speed.
    - Each offset multiplied by `ratePermille × 10`, and `500 × ratePermille × 10`, fits in a signed 64-bit integer, and so does every decoded event time, typing time and pause time.
    - Event times, typing times and pause times lie within plus or minus `(2^61 − 1)` ticks, as the [overview](README.md#time) states.
 7. **Events.**
    - `times`, `keys` and `kinds` have the same length.
    - Every difference after the first is at least 0.
-   - Every key is between `0` and `40` for Typing replays, or between `0` and `keyCount - 1` for VSRG replays (`ruleset` `2` or `3`), and every kind is `0` or `1`.
+   - Every key is between `0` and `40` for Typing replays, or between `0` and `keyCount - 1` for VSRG replays (`ruleset` `2`, `3` or `5`), and every kind is `0` or `1`.
    - A press of a key that is already down, and a release of a key that is already up, are not errors. A reader ignores them, and a checking tool may report them as a warning.
 8. **Typing (when key 20 is present).**
    - `times`, `kinds` and `chars` are arrays of the same non-zero length.

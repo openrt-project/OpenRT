@@ -6588,6 +6588,13 @@ namespace OpenRT
                     && VsrgRulesetRegistry.TryGet(replay.Ruleset, out var vsrgRuleset)
                     && replay.RulesVersion == vsrgRuleset.RulesVersion;
 
+                if (replay.IsPulseRuleset)
+                {
+                    return ReplayPlaybackLoadResult.Fail(
+                        "ERR_ORTR_RULESET_UNSUPPORTED",
+                        "Pulse replays cannot be watched yet.");
+                }
+
                 if (!isTypingReplay && !isVsrgReplay)
                 {
                     return ReplayPlaybackLoadResult.Fail(
@@ -7634,8 +7641,10 @@ namespace OpenRT
             string mods = FormatStoredMods(record, includeRateSuffix: false) ?? "";
             // "Official" is the typing mode's official rating. An osu!mania lane play names its OD, unless an OD chip already
             // does. Only a play judged again from its chart has timing figures; without the chart the stored OD is a stand-in.
+            // The library does not keep a Pulse play's level, so its row names no rules.
             string? judgeLabel = record.JudgeLevel is int level
                 ? JudgeLevels.LabelOf(level)
+                : IsPulsePlay(record) ? null
                 : record.OdOverride is double od && double.IsFinite(od) ? null
                 : !IsLanePlay(record) ? "Official"
                 : record.Ruleset == (int)OrtrReplay.RulesetVsrgTimedOd && record.MeanErrorMs != null
@@ -7651,7 +7660,11 @@ namespace OpenRT
 
         // By the ruleset number: a lane play without stored windows has no judge level to tell it from a typing one.
         private static bool IsLanePlay(PlayRecord record) =>
-            record.Ruleset is (int)OrtrReplay.RulesetVsrgContinuous or (int)OrtrReplay.RulesetVsrgTimedOd;
+            record.Ruleset is (int)OrtrReplay.RulesetVsrgContinuous or (int)OrtrReplay.RulesetVsrgTimedOd
+                or (int)OrtrReplay.RulesetPulseLanes;
+
+        private static bool IsPulsePlay(PlayRecord record) =>
+            record.Ruleset is (int)OrtrReplay.RulesetPulseTyping or (int)OrtrReplay.RulesetPulseLanes;
 
         /// <summary>Returns the J4 summary view for <paramref name="record"/> when played windows differ from J4, or null otherwise.</summary>
         public static PlayResultJ4View? BuildAlternateJ4(PlayRecord record)
@@ -7730,8 +7743,8 @@ namespace OpenRT
         {
             ArgumentNullException.ThrowIfNull(record);
             double rate = SanitizeRate(record.PlaybackRate);
-            // Lane plays have no pp, under either rules.
-            bool official = record.JudgeLevel is null && !IsLanePlay(record);
+            // Lane plays have no pp, under either rules, and neither has a Pulse play.
+            bool official = record.JudgeLevel is null && !IsLanePlay(record) && !IsPulsePlay(record);
             double? ratingValue = official ? record.Pp : record.RhythmScore;
             string ratingText = ratingValue is double rv && double.IsFinite(rv)
                 ? rv.ToString("0.00", CultureInfo.InvariantCulture)

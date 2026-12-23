@@ -165,10 +165,10 @@ namespace OpenRT.Storage
                 ? (int)replay.RatePermille
                 : InputTiming.RatePermilleScale;
             double playbackRate = ratePermille / (double)InputTiming.RatePermilleScale;
-            int? judgeLevel = replay.Ruleset == OrtrReplay.RulesetVsrgTimedOd
+            int? judgeLevel = replay.Ruleset == OrtrReplay.RulesetVsrgTimedOd || replay.IsPulseRuleset
                 ? null
                 : RecoverJudgeLevel(replay.WindowsTicks, replay.RatePermille);
-            double? effectiveOdOverride = judgeLevel is null
+            double? effectiveOdOverride = judgeLevel is null && !replay.IsPulseRuleset
                 ? (odOverride is double explicitOd && double.IsFinite(explicitOd)
                     ? OdOverrideMod.Normalize(explicitOd)
                     : ParseOdOverride(replay.Mods))
@@ -561,7 +561,7 @@ namespace OpenRT.Storage
                 miss = ClampUlongToInt(stored.Miss);
 
                 long total = (long)marvelous + perfect + great + good + bad + miss;
-                if (replay.Ruleset == OrtrReplay.RulesetOpenRt || replay.IsVsrgRuleset)
+                if (replay.Ruleset == OrtrReplay.RulesetOpenRt || replay.IsVsrgRuleset || replay.IsPulseRuleset)
                 {
                     accuracy = (accuracyE5 > 0 || total > 0)
                         ? Math.Clamp(accuracyE5 / AccuracyE5Divisor, 0.0, 100.0)
