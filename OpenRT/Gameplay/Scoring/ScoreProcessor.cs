@@ -53,9 +53,17 @@ namespace OpenRT.Gameplay.Scoring
         public double Accuracy { get; private set; } = 100.0;
 
         /// <summary>Exact integer accuracy in hundred-thousandths of a percent (10,000,000 = 100%).</summary>
-        public long AccuracyE5 => pulseScored
-            ? pulsePoints / judgedCount
-            : TimingAccuracy.AccuracyE5FromPoints(earnedPoints, judgedCount);
+        public long AccuracyE5
+        {
+            get
+            {
+                // Read once: another thread can load a chart, which starts the count again.
+                long judged = judgedCount;
+                return pulseScored && judged > 0
+                    ? pulsePoints / judged
+                    : TimingAccuracy.AccuracyE5FromPoints(earnedPoints, judged);
+            }
+        }
 
         public int CountMarvelous { get; private set; }
         public int CountPerfect { get; private set; }

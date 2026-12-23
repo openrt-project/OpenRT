@@ -16,12 +16,13 @@ namespace OpenRT.Tests
     [TestFixture]
     public class ConcurrencyAndResilienceTests
     {
-        [Test]
-        public void TestPlayfieldConcurrentJudgmentAndEnumerationChaos()
+        [TestCase(null)]
+        [TestCase(7)]
+        public void TestPlayfieldConcurrentJudgmentAndEnumerationChaos(int? pulseLevel)
         {
             var skinManager = new SkinManager("TestSkins");
             var audioManager = new AudioManager();
-            var scoreProcessor = new ScoreProcessor();
+            var scoreProcessor = new ScoreProcessor { PulseLevel = pulseLevel };
             var playfield = new PlayfieldDrawable(skinManager, audioManager, scoreProcessor);
 
             var diff = new BeatmapDifficulty { Name = "ChaosTest", OverallDifficulty = 8.0 };
