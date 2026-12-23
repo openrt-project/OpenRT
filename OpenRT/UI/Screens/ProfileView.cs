@@ -94,6 +94,9 @@ namespace OpenRT.UI.Screens
         public DateOnly? DayTip { get; init; }
 
         public ProfileMeasure Measure { get; init; }
+        /// <summary>The time zone of the player, for the month they started in.</summary>
+        public TimeZoneInfo Zone { get; init; } = TimeZoneInfo.Utc;
+
         public NowPlaying? NowPlaying { get; init; }
         public MusicPlayerPointer PlayerPointer { get; init; }
         public MenuRailStyle RailStyle { get; init; } = MenuRailStyle.IconsAndLabels;
@@ -254,7 +257,10 @@ namespace OpenRT.UI.Screens
             if (p.FittedGlyph(name, nameWidth, 28f, FontFace.Display, FontWeight.Bold, UiTextRole.Text) is { } glyph)
                 p.DrawGlyph(glyph, nameX, face.Y + 8f, UiPainter.TextAnchor.Top, c.Text);
             if (scene.Summary?.PlayingSinceUtc is DateTime since)
-                p.Text(p.Fit($"Playing since {since.ToString("MMMM yyyy", CultureInfo.InvariantCulture)}", nameWidth, 15f), nameX, face.Y + 46f, 15f, c.Muted);
+            {
+                var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(since, DateTimeKind.Utc), scene.Zone);
+                p.Text(p.Fit($"Playing since {local.ToString("MMMM yyyy", CultureInfo.InvariantCulture)}", nameWidth, 15f), nameX, face.Y + 46f, 15f, c.Muted);
+            }
             float changeWidth = MathF.Min(nameWidth, MathF.Ceiling(p.Measure("Change picture", 15f, FontFace.Text, FontWeight.SemiBold) + 30f));
             var change = new RectangleF(nameX, face.Bottom - 40f, changeWidth, 36f);
             p.Button(change, "Change picture");
@@ -305,7 +311,7 @@ namespace OpenRT.UI.Screens
         {
             if (seconds is not double s || !double.IsFinite(s) || s < 0.0) return "--";
             int minutes = (int)Math.Round(s / 60.0);
-            return minutes < 60 ? $"{minutes} min" : $"{minutes / 60:N0} h {minutes % 60} min";
+            return minutes < 60 ? $"{minutes} min" : $"{(minutes / 60).ToString("N0", CultureInfo.InvariantCulture)} h {minutes % 60} min";
         }
 
         private static string Percent(double? value) =>
@@ -365,7 +371,7 @@ namespace OpenRT.UI.Screens
                 hits.Add(new ProfileHit(ProfileHitKind.Retry, -1, CentredButton(p, "Retry", cx, cy + 20f)));
                 return;
             }
-            if (!summary.HasPlays || summary.TopPlays.Count == 0)
+            if (!summary.HasPlays)
             {
                 p.Panel(BodyArea);
                 p.TextMiddle($"No plays in {scene.ModeLabel} yet", cx, cy - 56f, 26f, c.Text, FontFace.Display, FontWeight.Bold, TextAlign.Centre);
@@ -383,16 +389,17 @@ namespace OpenRT.UI.Screens
             DrawMainGraph(p, scene, hits);
             DrawDots(p, scene, hits);
             DrawDays(p, scene, hits);
-            DrawTopPlays(p, scene, summary, hits);
+            DrawTopPlays(p, scene, hits);
         }
 
-        private static void DrawTopPlays(UiPainter p, ProfileScene scene, ProfileModeSummary summary, List<ProfileHit> hits)
+        private static void DrawTopPlays(UiPainter p, ProfileScene scene, List<ProfileHit> hits)
         {
             var c = p.Skin.Colours;
             var panel = TopPlaysPanel;
             p.Panel(panel);
             p.Text("Top Plays", panel.X + 22f, panel.Y + 18f, 18f, c.Text, FontFace.Display, FontWeight.Bold);
-            int count = summary.TopPlays.Count;
+            var best = scene.Insights?.Top ?? Array.Empty<ProfilePlay>();
+            int count = best.Count;
             const string all = "See all plays";
             float width = MathF.Ceiling(p.Measure(all, 15f, FontFace.Text, FontWeight.SemiBold) + 26f);
             var more = new RectangleF(panel.Right - 16f - width, panel.Y + 10f, width, 32f);
@@ -402,6 +409,9 @@ namespace OpenRT.UI.Screens
             hits.Add(new ProfileHit(ProfileHitKind.SeeAll, -1, more));
 
             var area = TopPlaysArea;
+            if (count == 0 && scene.Insights != null)
+                p.TextMiddle(scene.Filter.Narrows ? "No plays match these filters." : "No plays in this time.",
+                    area.X + area.Width / 2f, area.Y + area.Height / 2f, 16f, c.Muted, FontFace.Text, FontWeight.Regular, TextAlign.Centre);
             float scroll = Math.Clamp(scene.Scroll, 0f, MaxTopScroll(count));
             p.Renderer.PushScissor(area);
             for (int i = 0; i < count; i++)
@@ -410,7 +420,7 @@ namespace OpenRT.UI.Screens
                 if (top + PlayRowPitch <= area.Y) continue;
                 if (top >= area.Bottom) break;
                 var row = new RectangleF(area.X, top, area.Width - 12f, PlayRowPitch - 4f);
-                DrawPlayRow(p, summary.TopPlays[i], i == scene.SelectedPlay, row);
+                DrawPlayRow(p, scene.Insights!, best[i], i == scene.SelectedPlay, row);
                 // Clicks outside the list's area belong to whatever is drawn there.
                 float shownTop = MathF.Max(row.Y, area.Y), shownBottom = MathF.Min(row.Bottom, area.Bottom);
                 if (shownBottom > shownTop)
@@ -446,7 +456,7 @@ namespace OpenRT.UI.Screens
             p.TextMiddle(grade, r.X + r.Width / 2f, cy, 17f, top ? c.OnAccent : c.Text, FontFace.Display, FontWeight.Bold, TextAlign.Centre);
         }
 
-        private static void DrawPlayRow(UiPainter p, ProfileTopPlayRow play, bool selected, RectangleF rect)
+        private static void DrawPlayRow(UiPainter p, ProfileInsights insights, ProfilePlay play, bool selected, RectangleF rect)
         {
             var c = p.Skin.Colours;
             float cy = rect.Y + rect.Height / 2f, radius = MathF.Min(10f, p.Skin.Shape.Radius);
@@ -456,14 +466,19 @@ namespace OpenRT.UI.Screens
             DrawGrade(p, play.Grade, rect.X + 8f, cy);
 
             float right = rect.Right - 12f;
-            p.TextMiddle(play.FormattedRating, right, cy, 16f, play.PerformanceRating > 0.0 ? c.Text : c.Muted,
+            string rating = play.Rating is double value ? Number(value) + " RT" : "Unrated";
+            p.TextMiddle(rating, right, cy, 16f, play.Rating != null ? c.Text : c.Muted,
                 p.Skin.Type.NumberFace, FontWeight.Bold, TextAlign.Right, tabular: true);
-            p.TextMiddle(play.FormattedAccuracy, right - 98f, cy, 15f, c.Text, p.Skin.Type.NumberFace, FontWeight.SemiBold, TextAlign.Right, tabular: true);
+            p.TextMiddle(PlayAccuracy(play), right - 98f, cy, 15f, c.Text, p.Skin.Type.NumberFace, FontWeight.SemiBold, TextAlign.Right, tabular: true);
 
             float titleX = rect.X + 58f, titleWidth = right - 178f - titleX;
-            if (p.FittedGlyph(play.ChartTitle, titleWidth, 16f, FontFace.Text, FontWeight.SemiBold, UiTextRole.Text) is { } title)
+            string chart = play.Level.Length > 0 ? $"{play.Title} [{play.Level}]" : play.Title;
+            if (p.FittedGlyph(chart, titleWidth, 16f, FontFace.Text, FontWeight.SemiBold, UiTextRole.Text) is { } title)
                 p.DrawGlyph(title, titleX, rect.Y + 5f, UiPainter.TextAnchor.Top, c.Text);
-            p.Text(p.Fit($"{play.PlayedAgo} · {play.RateAndModsLabel}", titleWidth, 14f), titleX, rect.Y + 28f, 14f, c.Muted);
+            string speed = play.Rate.ToString("0.00", CultureInfo.InvariantCulture) + "x";
+            string mods = play.Mods.Length > 0 ? $" · {play.Mods}" : "";
+            string rules = play.Rules != null ? $" · {play.Rules}" : "";
+            p.Text(p.Fit($"{When(play, insights)} · {speed}{rules}{mods}", titleWidth, 14f), titleX, rect.Y + 28f, 14f, c.Muted);
         }
     }
 }

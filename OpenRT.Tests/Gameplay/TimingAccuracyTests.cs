@@ -194,11 +194,11 @@ namespace OpenRT.Tests.Gameplay
 
                 var expected = new[]
                 {
-                    "p-fallback-no-j4.ortr",
                     "p-tie-less-miss-newer.ortr",
                     "p-tie-less-miss-older.ortr",
                     "p-tie-more-miss.ortr",
-                    "p-low-acc-high-score.ortr"
+                    "p-low-acc-high-score.ortr",
+                    "p-fallback-no-j4.ortr"
                 };
 
                 Assert.That(store.GetTopPlaysForChart(hash, 10, orderByP7: false).Select(r => r.ReplayPath), Is.EqualTo(expected));

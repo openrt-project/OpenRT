@@ -128,7 +128,8 @@ namespace OpenRT.UI.Screens
             var panel = MainPanel;
             var measure = scene.Insights?.Measure ?? scene.Measure;
             p.Panel(panel);
-            GraphTitle(p, panel, Measures[(int)measure].Title);
+            // A rating worked out from the filtered plays alone is not the player's rating, and is not called it.
+            GraphTitle(p, panel, measure == ProfileMeasure.Rating && scene.Filter.Narrows ? "Rating from these plays only" : Measures[(int)measure].Title);
             if (measure == ProfileMeasure.Timing)
                 p.Text("Milliseconds. Below the line is early, above it is late.", panel.X + 22f, panel.Y + 44f, 14f, c.Muted);
             DrawMeasures(p, scene.Measure, hits);
@@ -297,12 +298,24 @@ namespace OpenRT.UI.Screens
                 new RectangleF(GridLeft, GridTop, CalendarWeeks * CellPitch, 7 * CellPitch)));
         }
 
+        /// <summary>Why the dots are fewer than the plays.</summary>
+        public static string LeftOut(int plays, bool otherSpeeds) => (otherSpeeds, plays) switch
+        {
+            (true, 1) => "1 play at another speed has no difficulty",
+            (true, _) => $"{plays.ToString("N0", CultureInfo.InvariantCulture)} plays at other speeds have no difficulty",
+            (false, 1) => "1 play has no difficulty",
+            _ => $"{plays.ToString("N0", CultureInfo.InvariantCulture)} plays have no difficulty"
+        };
+
         private void DrawDots(UiPainter p, ProfileScene scene, List<ProfileHit> hits)
         {
             var c = p.Skin.Colours;
             var panel = DotsPanel;
             p.Panel(panel);
             GraphTitle(p, panel, "Accuracy by difficulty");
+            if (scene.Insights is { WithoutDifficulty: > 0 } shown)
+                p.Text(LeftOut(shown.WithoutDifficulty, shown.OnlyOtherSpeeds), panel.Right - 22f, panel.Y + 21f, 14f, c.Muted,
+                    FontFace.Text, FontWeight.Regular, TextAlign.Right);
             dotPoints = Array.Empty<Vector2>();
 
             var dots = scene.Insights?.Dots ?? Array.Empty<ProfileDot>();

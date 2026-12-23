@@ -128,10 +128,14 @@ namespace OpenRT.UI.Screens
 
         public static float MaxListScroll(int rows) => Math.Max(0f, rows * RowPitch - ListArea.Height);
 
+        private static string PlayAccuracy(ProfilePlay play) => play.Accuracy is double accuracy ? Number(accuracy) + "%" : "--";
+
         /// <summary>When a play was made, as the list says it.</summary>
-        public static string When(DateOnly day, DateOnly today)
+        public static string When(ProfilePlay play, ProfileInsights insights)
         {
-            int ago = today.DayNumber - day.DayNumber;
+            if (play.PlayedUtc == DateTime.MinValue) return "Unknown";
+            var day = ProfileInsights.DayOf(play.PlayedUtc, insights.Zone);
+            int ago = insights.Today.DayNumber - day.DayNumber;
             return ago <= 0 ? "Today" : ago == 1 ? "Yesterday" : ago < 14 ? $"{ago} days ago" : FullDay(day);
         }
 
@@ -158,7 +162,8 @@ namespace OpenRT.UI.Screens
             DrawGrade(p, play.Grade, row.X + GradeLeft, cy);
             p.Text(p.Fit(play.Title, TitleWidth, 16f, FontFace.Text, FontWeight.SemiBold), row.X + TitleLeft, row.Y + 8f, 16f, c.Text,
                 FontFace.Text, FontWeight.SemiBold);
-            p.Text(p.Fit(play.Level, TitleWidth, 14f), row.X + TitleLeft, row.Y + 31f, 14f, c.Muted);
+            string rules = play.Rules == null ? play.Level : play.Level.Length == 0 ? play.Rules : $"{play.Level} · {play.Rules}";
+            p.Text(p.Fit(rules, TitleWidth, 14f), row.X + TitleLeft, row.Y + 31f, 14f, c.Muted);
 
             void Value(float right, string text, Colour4 colour, FontWeight weight = FontWeight.Medium) =>
                 p.TextMiddle(text, row.X + right, cy, 15f, colour, FontFace.Text, weight, TextAlign.Right, tabular: true);
@@ -171,18 +176,21 @@ namespace OpenRT.UI.Screens
                 p.TextMiddle(rate, row.X + SpeedRight, row.Y + 18f, 15f, c.Text, FontFace.Text, FontWeight.Medium, TextAlign.Right, tabular: true);
                 p.TextMiddle(p.Fit(play.Mods, 110f, 14f), row.X + SpeedRight, row.Y + 39f, 14f, c.Muted, FontFace.Text, FontWeight.Regular, TextAlign.Right);
             }
-            Value(AccuracyRight, Number(play.Accuracy) + "%", c.Text, FontWeight.SemiBold);
-            Value(MissesRight, play.Misses == 0 ? "Full combo" : play.Misses.ToString("N0", CultureInfo.InvariantCulture), c.Text);
+            Value(AccuracyRight, PlayAccuracy(play), c.Text, FontWeight.SemiBold);
+            Value(MissesRight, play.Misses is not int misses ? "--" : misses == 0 ? "Full combo" : misses.ToString("N0", CultureInfo.InvariantCulture), c.Text);
             Value(TimingRight, play.TimingMs is double ms ? Words(ProfileMeasure.Timing, ms) : "--", c.Text);
             Value(RatingRight, play.Rating is double rating ? Number(rating) : "--", c.Text, FontWeight.Bold);
             if (scene.Insights is { } insights)
-                Value(PlayedRight, When(ProfileInsights.DayOf(play.PlayedUtc, insights.Zone), insights.Today), c.Muted);
+                Value(PlayedRight, When(play, insights), c.Muted);
 
             var watch = new RectangleF(row.X + WatchLeft, cy - ActionSize / 2f, ActionSize, ActionSize);
             var chart = new RectangleF(row.X + ChartLeft, cy - ActionSize / 2f, ActionSize, ActionSize);
-            p.RetryIcon(watch.X + ActionSize / 2f, cy, 20f, c.Muted);
+            if (play.CanWatch)
+            {
+                p.RetryIcon(watch.X + ActionSize / 2f, cy, 20f, c.Muted);
+                Hit(ProfileHitKind.RowWatch, watch);
+            }
             p.PlayIcon(chart.X + ActionSize / 2f, cy, 18f, c.Muted);
-            Hit(ProfileHitKind.RowWatch, watch);
             Hit(ProfileHitKind.RowChart, chart);
         }
 

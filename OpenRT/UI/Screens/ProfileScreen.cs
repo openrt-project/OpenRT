@@ -104,7 +104,8 @@ namespace OpenRT.UI.Screens
         private static readonly DrawnFrame NothingDrawn = new(Array.Empty<ProfileHit>(), Array.Empty<Vector2>(), Array.Empty<Vector2>());
 
         private readonly record struct LoadStart(
-            long Generation, KeymodeKey Keymode, CancellationTokenSource Cts, CancellationTokenSource? Previous);
+            long Generation, KeymodeKey Keymode, CancellationTokenSource Cts, CancellationTokenSource? Previous,
+            CancellationTokenSource? Tabs, CancellationTokenSource? PreviousTabs);
 
         private readonly ProfileScreenEnvironment environment;
         private readonly ProfileView view = new();
@@ -124,6 +125,10 @@ namespace OpenRT.UI.Screens
         private double? dragSeek;
         private long generation;
         private CancellationTokenSource? activeCts;
+        // The mode tabs do not depend on the mode shown, so a switch of mode leaves their read running.
+        private CancellationTokenSource? tabsCts;
+        // Every read begun and not yet over, those of loads since replaced included: each one reads the database.
+        private readonly List<Task> reads = new();
         private Task activeLoadTask = Task.CompletedTask;
         private volatile DrawnFrame drawn = NothingDrawn;
 
@@ -166,16 +171,16 @@ namespace OpenRT.UI.Screens
                 hover = null;
                 dragSeek = null;
                 drawn = NothingDrawn;
-                start = PrepareLoadUnlocked(keymode);
+                start = PrepareLoadUnlocked(keymode, readTabs: true);
             }
-            StartLoad(start, withTabs: true);
+            StartLoad(start);
         }
 
         /// <summary>Leaves the page, cancels its loads and tells the game once.</summary>
         public void Close()
         {
             bool wasOpen;
-            CancellationTokenSource? previous;
+            CancellationTokenSource? previous, previousTabs;
             lock (sync)
             {
                 wasOpen = isOpen;
@@ -183,27 +188,48 @@ namespace OpenRT.UI.Screens
                 hover = null;
                 dragSeek = null;
                 generation++;
+                // Drops a rebuild of the graphs and the list that is still running.
+                insightsRequest++;
                 previous = activeCts;
                 activeCts = null;
+                previousTabs = tabsCts;
+                tabsCts = null;
             }
             CancelQuietly(previous);
+            CancelQuietly(previousTabs);
             if (wasOpen) environment.Closed();
         }
 
         /// <summary>Closes without telling the game, which is shutting down.</summary>
         public void Dispose()
         {
-            CancellationTokenSource? previous;
+            CancellationTokenSource? previous, previousTabs;
             lock (sync)
             {
                 if (disposed) return;
                 disposed = true;
                 isOpen = false;
                 generation++;
+                // Drops a rebuild of the graphs and the list that is still running.
+                insightsRequest++;
                 previous = activeCts;
                 activeCts = null;
+                previousTabs = tabsCts;
+                tabsCts = null;
             }
             CancelQuietly(previous);
+            CancelQuietly(previousTabs);
+        }
+
+        /// <summary>
+        /// Waits until every read the page began is over, for at most <paramref name="limit"/>, so that the database can be
+        /// closed. False when one is still running.
+        /// </summary>
+        public bool WaitForReads(TimeSpan limit)
+        {
+            Task[] pending;
+            lock (sync) pending = reads.ToArray();
+            return Task.WaitAll(pending, limit);
         }
 
         // ---------------------------------------------------------------- loading
@@ -236,7 +262,7 @@ namespace OpenRT.UI.Screens
             lock (sync)
             {
                 if (disposed || !isOpen) return false;
-                start = PrepareLoadUnlocked(ActiveKeymodeUnlocked());
+                start = RetryUnlocked();
             }
             StartLoad(start);
             return true;
@@ -253,28 +279,52 @@ namespace OpenRT.UI.Screens
         private LoadStart? CycleTabUnlocked(int direction) =>
             tabs.Count <= 1 ? null : SelectTabUnlocked(FocusNavigator.Step(tabs.Count, activeTab, direction));
 
-        private LoadStart PrepareLoadUnlocked(KeymodeKey keymode)
+        // A retry reads the mode tabs again as well: they may be what could not be read.
+        private LoadStart RetryUnlocked() => PrepareLoadUnlocked(ActiveKeymodeUnlocked(), readTabs: true);
+
+        private LoadStart PrepareLoadUnlocked(KeymodeKey keymode, bool readTabs = false)
         {
             long next = ++generation;
             var previous = activeCts;
             activeCts = new CancellationTokenSource();
+            CancellationTokenSource? previousTabs = null;
+            if (readTabs)
+            {
+                previousTabs = tabsCts;
+                tabsCts = new CancellationTokenSource();
+            }
             loadState = ProfileLoadState.Loading;
             ForgetHistoryUnlocked();
             summary = null;
             scroll = 0f;
             selectedPlay = 0;
-            return new LoadStart(next, keymode, activeCts, previous);
+            return new LoadStart(next, keymode, activeCts, previous, readTabs ? tabsCts : null, previousTabs);
         }
 
-        private void StartLoad(LoadStart start, bool withTabs = false)
+        private void StartLoad(LoadStart start)
         {
             CancelQuietly(start.Previous);
-            var token = start.Cts.Token;
-            var task = LoadAsync(start.Generation, start.Keymode, token);
-            if (withTabs) task = Task.WhenAll(task, LoadTabsAsync(token));
+            CancelQuietly(start.PreviousTabs);
+            var task = LoadAsync(start.Generation, start.Keymode, start.Cts.Token);
+            Track(task);
+            if (start.Tabs != null)
+            {
+                var tabsTask = LoadTabsAsync(start.Tabs.Token);
+                Track(tabsTask);
+                task = Task.WhenAll(task, tabsTask);
+            }
             lock (sync)
             {
                 if (!disposed && start.Generation == generation) activeLoadTask = task;
+            }
+        }
+
+        private void Track(Task read)
+        {
+            lock (sync)
+            {
+                reads.RemoveAll(t => t.IsCompleted);
+                reads.Add(read);
             }
         }
 
@@ -285,13 +335,29 @@ namespace OpenRT.UI.Screens
             catch (ObjectDisposedException) { }
         }
 
+        // A loader that throws before it returns its task fails the load as one whose task fails does.
+        private static Task<T> Begin<T>(Func<Task<T>> read)
+        {
+            try
+            {
+                return read();
+            }
+            catch (Exception ex)
+            {
+                return Task.FromException<T>(ex);
+            }
+        }
+
         private async Task LoadAsync(long load, KeymodeKey keymode, CancellationToken token)
         {
             try
             {
                 if (token.IsCancellationRequested) return;
-                var reading = environment.LoadHistory(keymode, token);
-                var result = await environment.LoadSummary(keymode, token).ConfigureAwait(false);
+                var summing = Begin(() => environment.LoadSummary(keymode, token));
+                var reading = Begin(() => environment.LoadHistory(keymode, token));
+                // Waits for both even when one fails, so that this load is not over while either still reads.
+                await Task.WhenAll(summing, reading).ConfigureAwait(false);
+                var result = await summing.ConfigureAwait(false);
                 var plays = await reading.ConfigureAwait(false);
                 ProfileRequest asked;
                 lock (sync) asked = Wanted;
@@ -302,7 +368,6 @@ namespace OpenRT.UI.Screens
                     summary = result ?? throw new InvalidOperationException("ERR_PROFILE_SUMMARY_NULL: profile loader returned null.");
                     loadState = ProfileLoadState.Success;
                     TakeHistoryUnlocked(plays, asked, built);
-                    if (focus == ProfileFocus.Retry) focus = ProfileFocus.Modes;
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -322,7 +387,6 @@ namespace OpenRT.UI.Screens
             }
         }
 
-        // The tabs do not depend on the mode shown, so a switch of mode neither cancels nor repeats them.
         private async Task LoadTabsAsync(CancellationToken token)
         {
             try
@@ -331,7 +395,7 @@ namespace OpenRT.UI.Screens
                 if (loaded == null) return;
                 lock (sync)
                 {
-                    if (disposed || !isOpen) return;
+                    if (disposed || !isOpen || token.IsCancellationRequested) return;
                     var shown = ActiveKeymodeUnlocked();
                     tabs = WithCoreTabs(loaded, shown);
                     activeTab = Math.Max(0, tabs.FindIndex(t => t.Keymode == shown));
@@ -339,7 +403,7 @@ namespace OpenRT.UI.Screens
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
-                // The page moved on before the tabs were read; the next opening reads them again.
+                // The page was left or opened again, which reads them anew.
             }
             catch (Exception ex)
             {

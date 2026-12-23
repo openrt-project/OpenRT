@@ -102,22 +102,6 @@ namespace OpenRT.UI.Screens
         int MaxCombo,
         string ReplayPath)
     {
-        /// <summary>Compact player-facing rate and mod tag (for example <c>"1.00x"</c> or <c>"1.20x · MR"</c>).</summary>
-        public string RateAndModsLabel
-        {
-            get
-            {
-                double safeRate = double.IsFinite(PlaybackRate) && PlaybackRate > 0.0 ? PlaybackRate : 1.0;
-                string rateText = safeRate.ToString("0.00", CultureInfo.InvariantCulture) + "x";
-                string mods = string.IsNullOrWhiteSpace(Mods) ? "" : Mods.Trim();
-                return mods.Length > 0 ? $"{rateText} · {mods}" : rateText;
-            }
-        }
-
-        public string FormattedRating => double.IsFinite(PerformanceRating) && PerformanceRating > 0.0
-            ? $"{PerformanceRating.ToString("0.00", CultureInfo.InvariantCulture)} RT"
-            : "Unrated";
-
         public string FormattedAccuracy => double.IsFinite(Accuracy)
             ? $"{Math.Clamp(Accuracy, 0.0, 100.0).ToString("0.00", CultureInfo.InvariantCulture)}%"
             : "--";

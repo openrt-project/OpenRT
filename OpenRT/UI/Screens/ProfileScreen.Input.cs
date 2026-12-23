@@ -47,7 +47,7 @@ namespace OpenRT.UI.Screens
             ProfileFocus.Clear => filter.Narrows || tab == ProfileTab.Plays && listing.Query.Length > 0,
             ProfileFocus.Search or ProfileFocus.BestOnly or ProfileFocus.Columns => tab == ProfileTab.Plays,
             ProfileFocus.List => tab == ProfileTab.Plays && Listed.Count > 0,
-            ProfileFocus.Plays => tab == ProfileTab.Overview && summary!.TopPlays.Count > 0,
+            ProfileFocus.Plays => tab == ProfileTab.Overview && insights is { Top.Count: > 0 },
             _ => tab == ProfileTab.Overview
         };
 
@@ -158,7 +158,7 @@ namespace OpenRT.UI.Screens
                     var keymode = ActiveKeymodeUnlocked();
                     return () => environment.FindChart(keymode);
                 case ProfileFocus.Retry:
-                    load = PrepareLoadUnlocked(ActiveKeymodeUnlocked());
+                    load = RetryUnlocked();
                     return null;
                 default:
                     return null;
@@ -183,7 +183,7 @@ namespace OpenRT.UI.Screens
             };
             if (key == Key.R && !modifiers.HasFlag(ModifierKeys.Control) && loadState == ProfileLoadState.Error)
             {
-                load = PrepareLoadUnlocked(ActiveKeymodeUnlocked());
+                load = RetryUnlocked();
                 return true;
             }
             if (across == 0 && along == 0) return false;
@@ -217,6 +217,8 @@ namespace OpenRT.UI.Screens
                         break;
                     case ProfileFocus.List:
                         selectedColumn = Math.Clamp(selectedColumn + across, 0, 2);
+                        // A row without a Watch button is stepped over.
+                        if (selectedColumn == 1 && selectedRow < Listed.Count && !Listed[selectedRow].CanWatch) selectedColumn += across;
                         break;
                     case ProfileFocus.Measure:
                         after = StepMeasureUnlocked(across, wrap: false);
@@ -244,10 +246,10 @@ namespace OpenRT.UI.Screens
                 focus = ProfileFocus.List;
                 SelectRowUnlocked((int)Math.Clamp((long)selectedRow + along, 0, Listed.Count - 1));
             }
-            else if (summary is { TopPlays.Count: > 0 })
+            else if (insights is { Top.Count: > 0 })
             {
                 focus = ProfileFocus.Plays;
-                selectedPlay = (int)Math.Clamp((long)selectedPlay + along, 0, summary.TopPlays.Count - 1);
+                selectedPlay = (int)Math.Clamp((long)selectedPlay + along, 0, insights.Top.Count - 1);
                 float top = selectedPlay * ProfileView.PlayRowPitch, height = ProfileView.TopPlaysArea.Height;
                 if (top < scroll) scroll = top;
                 else if (top + ProfileView.PlayRowPitch > scroll + height) scroll = top + ProfileView.PlayRowPitch - height;
@@ -377,7 +379,7 @@ namespace OpenRT.UI.Screens
                         after = () => environment.FindChart(keymode);
                         break;
                     case ProfileHitKind.Retry:
-                        load = PrepareLoadUnlocked(ActiveKeymodeUnlocked());
+                        load = RetryUnlocked();
                         break;
                 }
             }
@@ -455,11 +457,11 @@ namespace OpenRT.UI.Screens
             if (!float.IsFinite(notches) || notches == 0f) return;
             lock (sync)
             {
-                if (disposed || !isOpen || summary == null) return;
+                if (disposed || !isOpen || insights == null) return;
                 if (tab == ProfileTab.Plays)
                     listScroll = Math.Clamp(listScroll - notches * ProfileView.RowPitch * 2f, 0f, ProfileView.MaxListScroll(Listed.Count));
                 else
-                    scroll = Math.Clamp(scroll - notches * WheelStep, 0f, ProfileView.MaxTopScroll(summary.TopPlays.Count));
+                    scroll = Math.Clamp(scroll - notches * WheelStep, 0f, ProfileView.MaxTopScroll(insights.Top.Count));
             }
         }
 
@@ -509,6 +511,7 @@ namespace OpenRT.UI.Screens
                         ? selectedColumn switch { 1 => ProfileHitKind.RowWatch, 2 => ProfileHitKind.RowChart, _ => null } : null,
                     SelectedRow = selectedRow,
                     Insights = insights,
+                    Zone = environment.Zone,
                     MainTip = TipUnlocked(ProfileFocus.MainChart, ProfileHitKind.MainChart)
                         ? (mainCursor < 0 && insights != null ? insights.Over.Count - 1 : mainCursor) : -1,
                     DotTip = TipUnlocked(ProfileFocus.Dots, ProfileHitKind.Dots) ? dotCursor : -1,

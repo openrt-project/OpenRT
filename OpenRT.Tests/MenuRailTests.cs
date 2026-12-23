@@ -199,7 +199,7 @@ namespace OpenRT.Tests
             page = new SettingsScreen(environment, () => Invoke<object>("CloseSettings"),
                 (section, query, bySpace) => Invoke<object>("OpenSettingsPanelFromPage", section, query, bySpace));
             songSelect = new SongSelectScreen(dir);
-            profile = new ProfileScreen(new ProfileScreenEnvironment { LoadSummary = (_, _) => new TaskCompletionSource<ProfileModeSummary>().Task });
+            profile = new ProfileScreen(new ProfileScreenEnvironment { LoadSummary = (_, token) => new TaskCompletionSource<ProfileModeSummary>().Task.WaitAsync(token) });
             var library = new RulesetLibrary(Path.Combine(dir, "Rulesets"));
             rulesets = new RulesetManagerScreen(new RulesetManagerEnvironment(
                 library, () => GameMode.Typing, _ => RulesetLibrary.IdTypingStandardJ4, (_, _) => { }, () => false,

@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using OpenRT.Beatmaps;
+using OpenRT.Formats;
 using OpenRT.Storage;
 
 namespace OpenRT.UI.Screens
@@ -16,10 +17,19 @@ namespace OpenRT.UI.Screens
     public sealed class ProfileSummaryService
     {
         public const int TopPlayLimit = 20;
+        // Ratings are the ones at P7, which only a play judged there has; its own result is read beside them, to be
+        // shown as it was played.
         private const string HistorySql = """
             SELECT
-                id, chart_hash, chart_name, replay_path, grade, accuracy, accuracy_e5, score, playback_rate, mods,
-                played_at_utc, COALESCE(rhythm_score, pp), miss, mean_error_ms
+                id, chart_hash, chart_name, replay_path, grade, accuracy,
+                CASE WHEN p7_grade != '' THEN p7_accuracy END,
+                CASE WHEN grade = '' AND p7_grade != '' THEN p7_score ELSE score END,
+                playback_rate, mods, played_at_utc,
+                CASE WHEN p7_grade != '' THEN rhythm_score END,
+                miss, mean_error_ms, ruleset, rules_version, p7_grade,
+                CASE WHEN p7_grade != '' THEN p7_accuracy_e5 END,
+                CASE WHEN p7_grade != '' THEN p7_miss END,
+                pulse_level, judge_level, od_override, overall_difficulty
             FROM plays
             WHERE mode = $mode AND key_count = $key_count AND scratch_mask = $scratch_mask;
             """;
@@ -351,10 +361,32 @@ namespace OpenRT.UI.Screens
                     charts[(hash, rate)] = chart = lookup(hash, rate);
 
                 string saved = reader.IsDBNull(2) ? "" : reader.GetString(2).Trim();
-                double accuracy = reader.GetDouble(5);
                 double? rating = reader.IsDBNull(11) ? null : reader.GetDouble(11);
                 _ = DateTimeOffset.TryParse(reader.GetString(10), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var played);
-                string grade = reader.GetString(4).Trim();
+                // What the game's own rules for a saved play read, so that the page shows and names a play as song select does.
+                var record = new PlayRecord
+                {
+                    Grade = reader.GetString(4).Trim(),
+                    Accuracy = reader.GetDouble(5),
+                    Score = reader.GetInt64(7),
+                    PlaybackRate = rate,
+                    Mods = reader.GetString(9),
+                    Miss = reader.GetInt32(12),
+                    MeanErrorMs = reader.IsDBNull(13) ? null : reader.GetDouble(13),
+                    Ruleset = reader.GetInt32(14),
+                    RulesVersion = reader.GetInt32(15),
+                    P7Grade = reader.GetString(16),
+                    P7Accuracy = reader.IsDBNull(6) ? 0.0 : reader.GetDouble(6),
+                    P7Score = reader.GetInt64(7),
+                    P7Miss = reader.IsDBNull(18) ? 0 : reader.GetInt32(18),
+                    PulseLevel = reader.IsDBNull(19) ? null : reader.GetInt32(19),
+                    JudgeLevel = reader.IsDBNull(20) ? null : reader.GetInt32(20),
+                    OdOverride = reader.IsDBNull(21) ? null : reader.GetDouble(21),
+                    OverallDifficulty = reader.GetDouble(22)
+                };
+                // A play without a result at P7 is listed, and none of its results is shown or counted.
+                bool judged = record.P7Grade.Length > 0;
+                var shown = Game.ShownResult(record, atP7: false);
 
                 plays.Add(new ProfilePlay
                 {
@@ -363,17 +395,23 @@ namespace OpenRT.UI.Screens
                     Title = chart?.Title is { Length: > 0 } title ? title : saved.Length > 0 ? saved : "Untitled Chart",
                     Level = chart?.Level ?? "",
                     Difficulty = chart?.Difficulty,
+                    OtherSpeed = chart?.OtherSpeed ?? false,
                     ReplayPath = reader.GetString(3),
-                    Grade = grade.Length > 0 ? grade : "-",
-                    Accuracy = double.IsFinite(accuracy) ? Math.Clamp(accuracy, 0.0, 100.0) : 0.0,
-                    AccuracyE5 = reader.GetInt64(6),
-                    Score = reader.GetInt64(7),
+                    Grade = shown.Grade,
+                    Accuracy = double.IsNaN(shown.Accuracy) ? null : shown.Accuracy,
+                    Misses = judged ? shown.Misses : null,
+                    TimingMs = judged ? record.MeanErrorMs : null,
+                    P7Accuracy = judged && double.IsFinite(record.P7Accuracy) ? Math.Clamp(record.P7Accuracy, 0.0, 100.0) : null,
+                    P7AccuracyE5 = reader.IsDBNull(17) ? -1 : reader.GetInt64(17),
+                    P7Misses = judged ? record.P7Miss : null,
+                    Score = record.Score,
                     Rate = rate,
-                    Mods = reader.GetString(9),
+                    // The speed has its own column, so the mods are formatted without it.
+                    Mods = Game.FormatModsSummary(record.Mods, record.JudgeLevel, record.OdOverride, 1.0, includeRateSuffix: false) ?? "",
+                    Rules = Game.StoredLabel(record),
                     PlayedUtc = played.UtcDateTime,
                     Rating = rating is double r && double.IsFinite(r) && r > 0.0 ? r : null,
-                    Misses = reader.GetInt32(12),
-                    TimingMs = reader.IsDBNull(13) ? null : reader.GetDouble(13),
+                    CanWatch = Game.IsTypingPlayable((ulong)record.Ruleset, (ulong)record.RulesVersion),
                     Seconds = chart?.LengthSeconds is double length && length > 0.0 ? length / rate : null
                 });
             }

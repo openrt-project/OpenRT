@@ -5190,6 +5190,7 @@ namespace OpenRT
 
         public void StartGameplay(BeatmapSet set, BeatmapDifficulty diff, PlayStart start = PlayStart.First)
         {
+            returnToProfile = false;
             ClearReplayPlayback();
             resultsRescoreSession.Clear();
             CloseSongSelectRulesetMenu();
@@ -5741,7 +5742,7 @@ namespace OpenRT
                 return true;
             }
 
-            public void ReturnToSongSelect() => game.LeaveResults();
+            public void ReturnToSongSelect() => game.LeavePlay();
 
             public void RetryPlay() => game.RetryPlay();
 
@@ -6405,7 +6406,7 @@ namespace OpenRT
                     ExportCurrentReplay();
                     break;
                 case PlayResult.DoneAction:
-                    LeaveResults();
+                    LeavePlay();
                     break;
             }
         }
@@ -6669,7 +6670,7 @@ namespace OpenRT
         }
 
         // The typing replays this build can play back: ruleset 0, and Pulse (4).
-        private static bool IsTypingPlayable(ulong ruleset, ulong rulesVersion) =>
+        internal static bool IsTypingPlayable(ulong ruleset, ulong rulesVersion) =>
             (ruleset == OrtrReplay.RulesetOpenRt && rulesVersion == OrtrPackage.SupportedOpenRtRulesVersion)
             || (ruleset == OrtrReplay.RulesetPulseTyping && rulesVersion == OrtrPackage.PulseRulesVersion);
 
@@ -7876,18 +7877,27 @@ namespace OpenRT
             return ProjectScoreRow(record, isP7, nowUtc, currentPlayerName, active);
         }
 
+        // The result a saved play shows in a list: as it was played, or at P7 when that is asked for or is the only one it
+        // has. The accuracy is not a number for a play that shows none.
+        internal static (string Grade, long Score, double Accuracy, int Misses) ShownResult(PlayRecord record, bool atP7)
+        {
+            // A play without a result at P7 shows none, in any list.
+            if (string.IsNullOrEmpty(record.P7Grade)) return ("-", 0, double.NaN, 0);
+            if (atP7 || record.HasOnlyP7)
+                return (record.P7Grade, record.P7Score, SanitizeAccuracy(record.P7Accuracy), record.P7Miss);
+            double accuracy = SanitizeAccuracy(record.Accuracy);
+            string grade = string.IsNullOrEmpty(record.Grade) ? PlayResult.GradeOf(accuracy, record.Miss) : record.Grade;
+            return (grade, record.Score, accuracy, record.Miss);
+        }
+
         private static ScoreRow ProjectScoreRow(PlayRecord record, bool isP7, DateTimeOffset nowUtc, string? currentPlayerName, AvatarEntry? activeAvatar)
         {
             ArgumentNullException.ThrowIfNull(record);
-            bool useP7 = (isP7 || record.HasOnlyP7) && !string.IsNullOrEmpty(record.P7Grade);
-            double playedAcc = SanitizeAccuracy(record.Accuracy);
-            string grade = useP7 ? record.P7Grade : (string.IsNullOrEmpty(record.Grade) ? PlayResult.GradeOf(playedAcc, record.Miss) : record.Grade);
-            long score = useP7 ? record.P7Score : record.Score;
-            double accuracy = useP7 ? SanitizeAccuracy(record.P7Accuracy) : playedAcc;
+            var (grade, score, accuracy, _) = ShownResult(record, isP7);
             string mods = FormatStoredMods(record, includeRateSuffix: false) ?? "";
             var identity = ResolvePlayIdentity(record.Player, currentPlayerName, activeAvatar);
             return new ScoreRow(
-                grade, score, accuracy, ShownCombo(record), mods,
+                grade, score, accuracy, double.IsNaN(accuracy) ? -1 : ShownCombo(record), mods,
                 RelativeTime.Format(record.PlayedAtUtc, nowUtc),
                 record.ReplayPath, StoredLabel(record),
                 identity.PlayerName, identity.IsOwnPlay, identity.AvatarPath, identity.AvatarWriteTicks);
@@ -7895,7 +7905,7 @@ namespace OpenRT
 
         // The rules of a saved play. An OD chosen for it shows as a mod chip, so it is not named twice. Only a play judged
         // again from its chart has timing figures; without the chart the stored OD is a stand-in.
-        private static string? StoredLabel(PlayRecord record) =>
+        internal static string? StoredLabel(PlayRecord record) =>
             record.HasOnlyP7 ? PlayResult.P7ModeLabel
             : record.JudgeLevel == null && !IsPulsePlay(record) && record.OdOverride is double chosen && double.IsFinite(chosen)
                 ? null
@@ -7935,7 +7945,7 @@ namespace OpenRT
         private static string? FormatStoredMods(PlayRecord record, bool includeRateSuffix) =>
             FormatModsSummary(record.Mods, record.JudgeLevel, record.OdOverride, record.PlaybackRate, includeRateSuffix);
 
-        private static string? FormatModsSummary(
+        internal static string? FormatModsSummary(
             string? modsText,
             int? judgeLevel,
             double? odOverride,
@@ -8343,7 +8353,6 @@ namespace OpenRT
                 modSelect.Draw(renderer, skinGallery.Theme(), images, songSelectScreen.ThemeChart(currentBeatmapSet, currentDifficulty, images));
                 renderer.ResetViewport();
             }
-            if (currentScreen == ScreenState.SongSelect && !settingsOpen && !rulesetOpen && !IsProfileOpen) DrawRailNameOverPanel();
             // Toasts (including "screenshot saved") belong to the window, not to screenshots, except in the visual
             // snapshots of the toasts themselves.
             if (target == null || captureToasts)
@@ -9420,6 +9429,9 @@ namespace OpenRT
             // The queue and its position are saved while the write queue still takes work.
             musicPlayer?.SaveNow();
             musicPlayer?.FinishReading();
+            // The profile page reads plays on workers, which must be done before the database closes.
+            if (profileScreen?.WaitForReads(TimeSpan.FromSeconds(5)) == false)
+                Console.WriteLine("[WARN] ERR_PROFILE_READS_UNFINISHED: closing the database while the profile page still reads it.");
             // Frame, rating, conversion, repair, and play-save work must finish before the write queue drains and the last SQLite handle closes.
             dbWriteQueue?.Dispose();
             database?.Dispose();

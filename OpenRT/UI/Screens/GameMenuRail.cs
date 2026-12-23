@@ -30,14 +30,6 @@ namespace OpenRT
         private bool IsRailBesidePanel => !modSelect.IsOpen
             && settingsSidebarOpen && !settingsSidebar.HasOpenDropdown && !settingsSidebar.IsCapturingKey && !settingsSidebar.HasColourPicker;
 
-        // An overlay over song select would hide the name the rail shows beside a button, so it is drawn again on top. The
-        // settings panel draws that name itself.
-        private void DrawRailNameOverPanel()
-        {
-            songSelectScreen.DrawRailNameOverPanel(renderer);
-            renderer.ResetViewport();
-        }
-
         /// <summary>The settings panel, drawn by song select between its rail and the header's lists (draw thread).</summary>
         private void DrawSettingsPanel()
         {

@@ -86,7 +86,12 @@ namespace OpenRT.UI.Screens
             ForgetCursorsUnlocked();
             int count = built.Listed.Count;
             selectedRow = Math.Clamp(selectedRow, 0, Math.Max(0, count - 1));
+            KeepColumnUnlocked();
             listScroll = Math.Clamp(listScroll, 0f, ProfileView.MaxListScroll(count));
+            selectedPlay = Math.Clamp(selectedPlay, 0, Math.Max(0, built.Top.Count - 1));
+            scroll = Math.Clamp(scroll, 0f, ProfileView.MaxTopScroll(built.Top.Count));
+            // The focus does not rest on a control that is not shown, such as Retry once the page has loaded.
+            if (loadState == ProfileLoadState.Success && !OffersUnlocked(focus)) focus = ProfileFocus.Modes;
             if (seekPlay == 0) return;
             for (int i = 0; i < count; i++)
             {
@@ -195,9 +200,16 @@ namespace OpenRT.UI.Screens
         {
             if (Listed.Count == 0) return;
             selectedRow = Math.Clamp(row, 0, Listed.Count - 1);
+            KeepColumnUnlocked();
             float top = selectedRow * ProfileView.RowPitch, height = ProfileView.ListArea.Height;
             if (top < listScroll) listScroll = top;
             else if (top + ProfileView.RowPitch > listScroll + height) listScroll = top + ProfileView.RowPitch - height;
+        }
+
+        // The focus goes back to the row's first button where the row chosen does not have the one it was on.
+        private void KeepColumnUnlocked()
+        {
+            if (selectedColumn == 1 && selectedRow < Listed.Count && !Listed[selectedRow].CanWatch) selectedColumn = 0;
         }
 
         // Opens the list on one play of the graphs: every play of the filters is listed, so that it is there.
@@ -226,9 +238,9 @@ namespace OpenRT.UI.Screens
 
         private Action? OpenTopPlayUnlocked(int index)
         {
-            if (summary == null || index < 0 || index >= summary.TopPlays.Count) return null;
+            if (insights == null || index < 0 || index >= insights.Top.Count) return null;
             selectedPlay = index;
-            var play = summary.TopPlays[index];
+            var play = insights.Top[index];
             return () => environment.OpenPlay(play.ReplayPath, play.ChartHash, false);
         }
 

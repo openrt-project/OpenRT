@@ -31,8 +31,9 @@ namespace OpenRT.Storage
             p7_version, pulse_level
             """;
 
-        private const string TopStandardizedOrder =
-            " ORDER BY (CASE WHEN p7_grade != '' THEN p7_accuracy_e5 ELSE accuracy_e5 END) DESC," +
+        internal const string TopStandardizedOrder =
+            " ORDER BY (p7_grade = '')," +
+            " (CASE WHEN p7_grade != '' THEN p7_accuracy_e5 ELSE accuracy_e5 END) DESC," +
             " (CASE WHEN p7_grade != '' THEN p7_miss ELSE miss END) ASC," +
             " (CASE WHEN p7_grade != '' THEN p7_score ELSE score END) DESC," +
             " score DESC, played_at_utc DESC LIMIT $limit;";
@@ -246,10 +247,10 @@ namespace OpenRT.Storage
 
         /// <summary>
         /// Returns up to <paramref name="limit"/> top plays for <paramref name="chartHash"/> ordered by standardized
-        /// P7 accuracy (falling back to played accuracy when <c>p7_grade</c> is empty), P7 misses, P7 score, played score,
-        /// and play timestamp. Plays saved under <paramref name="earlierChartHash"/>, an identity an earlier build
-        /// gave the same chart, are ranked with them. The <paramref name="orderByP7"/> parameter is retained for caller
-        /// compatibility.
+        /// P7 accuracy, P7 misses, P7 score, played score, and play timestamp. Plays without a result at P7
+        /// (<c>p7_grade</c> empty) follow all that have one. Plays saved under <paramref name="earlierChartHash"/>, an
+        /// identity an earlier build gave the same chart, are ranked with them. The <paramref name="orderByP7"/> parameter
+        /// is retained for caller compatibility.
         /// </summary>
         public List<PlayRecord> GetTopPlaysForChart(string chartHash, int limit = 50, bool orderByP7 = false, string? earlierChartHash = null)
         {

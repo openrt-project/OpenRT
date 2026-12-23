@@ -59,40 +59,87 @@ namespace OpenRT.UI.Preview
                         ChartHash = $"sample-{chart}-{(int)difficulty}",
                         Title = Charts[chart].Title,
                         Level = Charts[chart].Level,
-                        Difficulty = difficulty,
+                        // Charts are not rated at every speed, so some plays have no difficulty.
+                        Difficulty = i % 5 == 4 ? null : difficulty,
+                        OtherSpeed = i % 5 == 4,
                         Grade = accuracy >= 95 ? "S" : accuracy >= 90 ? "A" : "B",
                         Accuracy = accuracy,
-                        AccuracyE5 = (long)(accuracy * 100_000),
+                        P7Accuracy = accuracy,
+                        P7AccuracyE5 = (long)(accuracy * 100_000),
+                        P7Misses = accuracy >= 95 ? 0 : (int)(95 - accuracy) + 1,
+                        Rules = "P7",
                         Rating = difficulty * Math.Max(0.4, 1.0 - (98.5 - accuracy) * 0.035),
                         Rate = i % 5 == 4 ? 1.1 : 1.0,
                         Misses = accuracy >= 95 ? 0 : (int)(95 - accuracy) + 1,
                         TimingMs = -5.0 * (days - day) / days + random.NextDouble() * 4.0 - 2.0,
                         Seconds = 118 + chart * 3,
                         PlayedUtc = start.AddDays(day).AddMinutes(i * 4),
-                        ReplayPath = $"Replays/sample-{plays.Count}.ortr"
+                        ReplayPath = $"Replays/sample-{plays.Count}.ortr",
+                        CanWatch = true
                     });
                 }
             }
+            // The newest two plays: one made at a stricter level, shown as it was played and rated at P7, and one that has
+            // not been judged yet.
+            var last = start.AddDays(days);
+            plays.Add(new ProfilePlay
+            {
+                Id = plays.Count + 1,
+                ChartHash = "sample-strict",
+                Title = "Glass Harbor",
+                Level = "Insane",
+                Difficulty = 16.2,
+                Grade = "B",
+                Accuracy = 89.42,
+                Misses = 7,
+                P7Accuracy = 94.10,
+                P7AccuracyE5 = 9_410_000,
+                P7Misses = 3,
+                Rules = "P9",
+                Rating = 13.62,
+                TimingMs = -0.6,
+                Seconds = 134,
+                PlayedUtc = last.AddHours(1),
+                ReplayPath = "Replays/sample-strict.ortr",
+                CanWatch = true
+            });
+            plays.Add(new ProfilePlay
+            {
+                Id = plays.Count + 1,
+                ChartHash = "sample-waiting",
+                Title = "Paper Comet",
+                Level = "Another",
+                Difficulty = 15.4,
+                Grade = "-",
+                Rules = "P7",
+                Seconds = 121,
+                PlayedUtc = last.AddHours(2),
+                ReplayPath = "Replays/sample-waiting.ortr",
+                CanWatch = true
+            });
             return plays;
         }
 
-        private static ProfileInsights Insights(ProfilePeriod period, ProfileMeasure measure = ProfileMeasure.Rating, ProfileListing? listing = null) =>
-            ProfileInsights.Build(History(), new ProfileFilter(period), measure, Today, TimeZoneInfo.Utc, listing);
+        private static ProfileInsights Insights(ProfilePeriod period, ProfileMeasure measure = ProfileMeasure.Rating, ProfileListing? listing = null,
+            string? grade = null) =>
+            ProfileInsights.Build(History(), new ProfileFilter(period, grade), measure, Today, TimeZoneInfo.Utc, listing);
 
-        /// <summary>A mode with a full list of top plays.</summary>
+        /// <summary>A mode with a year of plays.</summary>
         public static ProfileScene Overview(KeymodeKey? keymode = null, MenuRailStyle rail = MenuRailStyle.IconsAndLabels)
         {
             var mode = keymode ?? KeymodeKey.Vsrg(4);
-            var plays = Charts.Select((chart, i) => new ProfileTopPlayRow(
-                i + 1, $"sample-{i}", $"{chart.Title} [{chart.Level}]", i < 3 ? "S" : i < 9 ? "A" : "B",
-                99.1 - i * 0.62, 18.6 - i * 0.37, i % 4 == 1 ? 1.1 : 1.0, i % 5 == 2 ? "MR" : "",
-                "2026-12-20T08:00:00Z", $"{i + 1}d ago", 984_200 - i * 4100, 612 - i * 9, $"Replays/sample-{i}.ortr")).ToList();
+            var history = History();
+            // The card's numbers are worked out from the same plays as the graphs, so that they say the same.
+            double overall = Insights(ProfilePeriod.All).Over[^1].Value;
+            var top = ProfileInsights.BestPerChart(history).Take(ProfileInsights.RatedCharts).Select((play, i) => new ProfileTopPlayRow(
+                i + 1, play.ChartHash, $"{play.Title} [{play.Level}]", play.Grade, play.P7Accuracy ?? double.NaN, play.Rating ?? 0.0, play.Rate, play.Mods,
+                play.PlayedUtc.ToString("O"), "", 0, 0, play.ReplayPath)).ToList();
             string[] labels = mode.Mode != GameMode.Vsrg ? Array.Empty<string>()
                 : (mode.HasScratch ? ProfileSkillsetLabels.VsrgScratch : ProfileSkillsetLabels.VsrgNonScratch).ToArray();
-            var bars = labels.Select((label, i) => new ProfileSkillsetBar(label, 17.9 - i * 0.82, (17.9 - i * 0.82) / 18.0)).ToList();
-            var summary = new ProfileModeSummary(mode, 412, 16.86, 96.25, 99.10, bars, plays)
+            var bars = labels.Select((label, i) => new ProfileSkillsetBar(label, overall * (1.06 - i * 0.034), 0.97 - i * 0.031)).ToList();
+            var summary = new ProfileModeSummary(mode, history.Count, overall, history.Average(p => p.P7Accuracy), history.Max(p => p.P7Accuracy), bars, top)
             {
-                PlayingSinceUtc = new DateTime(2026, 1, 12, 0, 0, 0, DateTimeKind.Utc)
+                PlayingSinceUtc = history[0].PlayedUtc
             };
             return Scene(mode, rail) with { LoadState = ProfileLoadState.Success, Summary = summary, Insights = Insights(ProfilePeriod.Quarter) };
         }
@@ -127,6 +174,8 @@ namespace OpenRT.UI.Preview
                 yield return ($"overview-{measure.ToString().ToLowerInvariant()}",
                     Overview() with { Measure = measure, Insights = Insights(ProfilePeriod.Quarter, measure), MainTip = 4 });
             yield return ("plays", Overview() with { View = ProfileTab.Plays, SelectedRow = 1, ActionFocus = ProfileHitKind.RowWatch });
+            var newest = new ProfileListing(ProfileSort.Date, false, true, "");
+            yield return ("plays-newest", Overview() with { View = ProfileTab.Plays, Listing = newest, Insights = Insights(ProfilePeriod.Quarter, listing: newest) });
             var nothing = ProfileListing.Default with { Query = "zzz" };
             yield return ("plays-nothing", Overview() with
             {
@@ -136,6 +185,11 @@ namespace OpenRT.UI.Preview
                 Insights = Insights(ProfilePeriod.Quarter, listing: nothing)
             });
             yield return ("overview-scratch", Overview(KeymodeKey.Vsrg(8, 1UL)));
+            yield return ("overview-filtered", Overview() with
+            {
+                Filter = new ProfileFilter(ProfilePeriod.Quarter, Grade: "A"),
+                Insights = Insights(ProfilePeriod.Quarter, grade: "A")
+            });
             yield return ("overview-typing", Overview(KeymodeKey.Typing));
             yield return ("icons-only", Overview(rail: MenuRailStyle.IconsOnly));
             yield return ("empty", Empty());

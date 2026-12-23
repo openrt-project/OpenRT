@@ -5,7 +5,8 @@ using System.Linq;
 namespace OpenRT.UI.Screens
 {
     /// <summary>What the library knows of a played chart at the speed it was played.</summary>
-    public sealed record ProfileChartInfo(string Title, string Level, double? Difficulty, double? LengthSeconds = null);
+    /// <param name="OtherSpeed">Whether the speed played is one charts are not rated at, so there is no difficulty for it.</param>
+    public sealed record ProfileChartInfo(string Title, string Level, double? Difficulty, double? LengthSeconds = null, bool OtherSpeed = false);
 
     /// <summary>One saved play of the mode shown.</summary>
     public sealed record ProfilePlay
@@ -18,15 +19,34 @@ namespace OpenRT.UI.Screens
         /// <summary>The chart's difficulty at the speed played, or null when the library does not rate it.</summary>
         public double? Difficulty { get; init; }
 
+        /// <summary>Whether the play has no difficulty because of the speed it was played at.</summary>
+        public bool OtherSpeed { get; init; }
+
+        /// <summary>The grade as played, or "-" while the play has no result at P7.</summary>
         public string Grade { get; init; } = "";
-        public double Accuracy { get; init; }
-        public long AccuracyE5 { get; init; }
+        /// <summary>The accuracy as played, or null while the play has no result at P7.</summary>
+        public double? Accuracy { get; init; }
+
+        /// <summary>The accuracy at P7, which averages, bests, graphs and ranking use; null while the play has none.</summary>
+        public double? P7Accuracy { get; init; }
+
+        public long P7AccuracyE5 { get; init; }
+
+        /// <summary>The misses at P7, which full combos are counted by.</summary>
+        public int? P7Misses { get; init; }
+
+        /// <summary>Whether the play has been judged at P7.</summary>
+        public bool Judged => P7Accuracy != null;
+
+        /// <summary>The rules it was played with, as song select names them ("P9", "J4", "OD 8"), or null.</summary>
+        public string? Rules { get; init; }
         public long Score { get; init; }
 
         /// <summary>The play's stored rating, or null when it has none.</summary>
         public double? Rating { get; init; }
 
-        public int Misses { get; init; }
+        /// <summary>The misses as played, or null while the play has no result at P7.</summary>
+        public int? Misses { get; init; }
 
         /// <summary>The average timing error in milliseconds, negative when early, or null when the play has none saved.</summary>
         public double? TimingMs { get; init; }
@@ -36,8 +56,13 @@ namespace OpenRT.UI.Screens
 
         public double Rate { get; init; } = 1.0;
         public string Mods { get; init; } = "";
+
+        /// <summary>When the play was made, or <see cref="DateTime.MinValue"/> when the saved date cannot be read.</summary>
         public DateTime PlayedUtc { get; init; }
         public string ReplayPath { get; init; } = "";
+
+        /// <summary>Whether the results of this play offer to watch its replay.</summary>
+        public bool CanWatch { get; init; }
 
         /// <summary>What makes two plays plays of one chart.</summary>
         public string ChartKey => ChartHash.Length > 0 ? ChartHash : ReplayPath;
@@ -144,6 +169,15 @@ namespace OpenRT.UI.Screens
         /// <summary>The time zone days are counted in.</summary>
         public TimeZoneInfo Zone { get; init; } = TimeZoneInfo.Utc;
 
+        /// <summary>The best play of every chart among those of the period and the filters, best first.</summary>
+        public IReadOnlyList<ProfilePlay> Top { get; init; } = Array.Empty<ProfilePlay>();
+
+        /// <summary>The plays of the period and the filters that the dots leave out for having no difficulty.</summary>
+        public int WithoutDifficulty { get; init; }
+
+        /// <summary>Whether every one of those is left out for the speed it was played at.</summary>
+        public bool OnlyOtherSpeeds { get; init; }
+
         /// <summary>The plays of the list, in its order.</summary>
         public IReadOnlyList<ProfilePlay> Listed { get; init; } = Array.Empty<ProfilePlay>();
 
@@ -169,7 +203,11 @@ namespace OpenRT.UI.Screens
 
             var days = new DateOnly[plays.Count];
             for (int i = 0; i < plays.Count; i++) days[i] = DayOf(plays[i].PlayedUtc, zone);
-            var from = filter.Period == ProfilePeriod.All ? days[0] : today.AddDays(1 - (int)filter.Period);
+            bool allTime = filter.Period == ProfilePeriod.All;
+            // A play without a readable date still counts and is listed; it has no place on a line of days.
+            int dated = 0;
+            while (dated < plays.Count && plays[dated].PlayedUtc == DateTime.MinValue) dated++;
+            var from = !allTime ? today.AddDays(1 - (int)filter.Period) : dated < plays.Count ? days[dated] : today;
 
             var every = RatingByDay(plays, days);
             var shown = new List<ProfilePlay>(plays.Count);
@@ -186,7 +224,7 @@ namespace OpenRT.UI.Screens
             var inPeriod = new List<ProfilePlay>();
             for (int i = 0; i < plays.Count; i++)
             {
-                if (days[i] >= from && filter.Matches(plays[i])) inPeriod.Add(plays[i]);
+                if ((allTime || days[i] >= from) && filter.Matches(plays[i])) inPeriod.Add(plays[i]);
             }
 
             double? now = ValueAt(every, today), then = ValueAt(every, today.AddDays(-DeltaDays));
@@ -198,17 +236,20 @@ namespace OpenRT.UI.Screens
             return new ProfileInsights
             {
                 Measure = measure,
-                Over = measure == ProfileMeasure.Rating ? Series(daily, from, today) : ByWeek(shown, keptDays, from, today, group, measure),
+                Over = measure == ProfileMeasure.Rating ? Series(daily, from, today) : ByWeek(shown, keptDays, from, today, group, measure, wholeWeeks: !allTime),
                 Weeks = group,
                 Days = counts,
                 Today = today,
                 Zone = zone,
-                FullCombos = plays.Count(p => p.Misses == 0),
+                FullCombos = plays.Count(p => p.P7Misses == 0),
                 SecondsPlayed = plays.Any(p => p.Seconds != null) ? seconds : null,
                 RatingChange = now is double latest && then is double earlier ? latest - earlier : null,
                 Dots = DotsOf(inPeriod, counting),
+                Top = BestPerChart(inPeriod.Where(p => p.Judged).ToList()).Take(RatedCharts).ToList(),
+                WithoutDifficulty = inPeriod.Count(p => p.Judged && p.Difficulty == null),
+                OnlyOtherSpeeds = inPeriod.All(p => !p.Judged || p.Difficulty != null || p.OtherSpeed),
                 Listed = List(inPeriod, listing ?? ProfileListing.Default),
-                Grades = plays.Select(p => p.Grade).Distinct().OrderBy(GradeRank).ThenBy(g => g, StringComparer.Ordinal).ToList(),
+                Grades = plays.Where(p => p.Judged).Select(p => p.Grade).Distinct().OrderBy(GradeRank).ThenBy(g => g, StringComparer.Ordinal).ToList(),
                 Rates = plays.Select(p => ProfileFilter.PermilleOf(p.Rate)).Distinct().Order().ToList(),
                 ModSets = plays.Select(p => p.Mods).Distinct().Order(StringComparer.Ordinal).ToList()
             };
@@ -221,7 +262,7 @@ namespace OpenRT.UI.Screens
         private static int Compare(ProfilePlay a, ProfilePlay b)
         {
             int by = (a.Rating ?? -1.0).CompareTo(b.Rating ?? -1.0);
-            if (by == 0) by = a.AccuracyE5.CompareTo(b.AccuracyE5);
+            if (by == 0) by = a.P7AccuracyE5.CompareTo(b.P7AccuracyE5);
             if (by == 0) by = a.Score.CompareTo(b.Score);
             if (by == 0) by = a.PlayedUtc.CompareTo(b.PlayedUtc);
             return by != 0 ? by : a.Id.CompareTo(b.Id);
@@ -310,20 +351,22 @@ namespace OpenRT.UI.Screens
         }
 
         // Weeks of seven days counted back from today, oldest first. A week without plays is a gap of the averages and an
-        // empty bar of the number of plays.
+        // empty bar of the number of plays. Over a set period only whole weeks are shown: a bar of fewer days would read as a
+        // quiet week.
         private static List<ProfilePoint> ByWeek(IReadOnlyList<ProfilePlay> plays, DateOnly[] days, DateOnly from, DateOnly today,
-            int group, ProfileMeasure measure)
+            int group, ProfileMeasure measure, bool wholeWeeks)
         {
             int length = 7 * group;
-            int buckets = Math.Max(0, today.DayNumber - from.DayNumber) / length + 1;
+            int span = Math.Max(0, today.DayNumber - from.DayNumber) + 1;
+            int buckets = wholeWeeks ? span / length : (span + length - 1) / length;
             var sums = new double[buckets];
             var counts = new int[buckets];
             for (int i = 0; i < plays.Count; i++)
             {
-                if (days[i] < from || days[i] > today) continue;
+                if (days[i] < from || days[i] > today || (today.DayNumber - days[i].DayNumber) / length >= buckets) continue;
                 double? value = measure switch
                 {
-                    ProfileMeasure.Accuracy => plays[i].Accuracy,
+                    ProfileMeasure.Accuracy => plays[i].P7Accuracy,
                     ProfileMeasure.Timing => plays[i].TimingMs,
                     _ => 1.0
                 };
@@ -363,16 +406,19 @@ namespace OpenRT.UI.Screens
                 ProfileSort.Title => (a, b) => string.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase),
                 ProfileSort.Difficulty => (a, b) => (a.Difficulty ?? -1.0).CompareTo(b.Difficulty ?? -1.0),
                 ProfileSort.Speed => (a, b) => a.Rate.CompareTo(b.Rate),
-                ProfileSort.Accuracy => (a, b) => a.AccuracyE5.CompareTo(b.AccuracyE5),
-                ProfileSort.Misses => (a, b) => a.Misses.CompareTo(b.Misses),
+                ProfileSort.Accuracy => (a, b) => (a.Accuracy ?? -1.0).CompareTo(b.Accuracy ?? -1.0),
+                ProfileSort.Misses => (a, b) => (a.Misses ?? 0).CompareTo(b.Misses ?? 0),
                 // By how far off, early or late alike; a play without a measure counts as furthest.
                 ProfileSort.Timing => (a, b) => Math.Abs(a.TimingMs ?? double.MaxValue).CompareTo(Math.Abs(b.TimingMs ?? double.MaxValue)),
                 ProfileSort.Rating => (a, b) => (a.Rating ?? -1.0).CompareTo(b.Rating ?? -1.0),
                 _ => (a, b) => a.PlayedUtc.CompareTo(b.PlayedUtc)
             };
             int direction = listing.Ascending ? 1 : -1;
+            // A play not judged has no result to be ordered by, so it follows the judged ones in either direction.
+            bool byResult = listing.Sort is ProfileSort.Grade or ProfileSort.Accuracy or ProfileSort.Misses or ProfileSort.Timing or ProfileSort.Rating;
             list.Sort((a, b) =>
             {
+                if (byResult && a.Judged != b.Judged) return a.Judged ? -1 : 1;
                 int order = by(a, b) * direction;
                 if (order == 0) order = b.PlayedUtc.CompareTo(a.PlayedUtc);
                 return order != 0 ? order : b.Id.CompareTo(a.Id);
@@ -382,19 +428,19 @@ namespace OpenRT.UI.Screens
 
         private static List<ProfileDot> DotsOf(List<ProfilePlay> plays, HashSet<long> counting)
         {
-            var rated = plays.Where(p => p.Difficulty is double d && double.IsFinite(d)).ToList();
+            var rated = plays.Where(p => p.Judged && p.Difficulty is double d && double.IsFinite(d)).ToList();
             if (rated.Count == 0) return new List<ProfileDot>();
             double left = rated.Min(p => p.Difficulty!.Value), right = rated.Max(p => p.Difficulty!.Value);
-            double low = rated.Min(p => p.Accuracy);
+            double low = rated.Min(p => p.P7Accuracy!.Value);
             var cells = new Dictionary<(int, int), ProfileDot>();
             foreach (var play in rated)
             {
                 double difficulty = play.Difficulty!.Value;
                 var cell = ((int)((difficulty - left) / Math.Max(1e-9, right - left) * DotColumns),
-                    (int)((play.Accuracy - low) / Math.Max(1e-9, 100.0 - low) * DotRows));
+                    (int)((play.P7Accuracy!.Value - low) / Math.Max(1e-9, 100.0 - low) * DotRows));
                 bool counts = counting.Contains(play.Id);
                 if (!cells.TryGetValue(cell, out var shown) || counts && !shown.Counts)
-                    cells[cell] = new ProfileDot(play, difficulty, play.Accuracy, counts);
+                    cells[cell] = new ProfileDot(play, difficulty, play.P7Accuracy!.Value, counts);
             }
             return cells.Values.OrderBy(d => d.Difficulty).ThenBy(d => d.Accuracy).ThenBy(d => d.Play.Id).ToList();
         }

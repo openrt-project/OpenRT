@@ -19,7 +19,8 @@ namespace OpenRT
     public partial class Game
     {
         private ProfileScreen profileScreen = null!;
-        // Set while the results on screen were opened from the profile page, which leaving them goes back to.
+        // Set from opening a play on the profile page until a new play starts or song select is reached: leaving its results,
+        // or the replay watched from them, then goes back to the page.
         private bool returnToProfile;
 
         private void CreateProfile()
@@ -62,9 +63,10 @@ namespace OpenRT
             return (hash, rate) =>
             {
                 if (!byHash.TryGetValue(hash, out var chart)) return null;
-                var rating = ratingCache?.RatingAt(chart.Difficulty, rate) ?? ratingCache?.RatingAt(chart.Difficulty, 1.0);
+                var rating = ratingCache?.RatingAt(chart.Difficulty, rate);
                 double? difficulty = rating is { RrStatus: RatingStatus.Rated, Rr: double value } ? value : null;
-                return new ProfileChartInfo(chart.Set.Meta.SongName, chart.Difficulty.Name, difficulty, chart.Difficulty.Length.TotalSeconds);
+                bool otherSpeed = !RatingCache.Rates.Any(rated => Math.Abs(rated - rate) < ChartRatings.RateTolerance);
+                return new ProfileChartInfo(chart.Set.Meta.SongName, chart.Difficulty.Name, difficulty, chart.Difficulty.Length.TotalSeconds, otherSpeed);
             };
         }
 
@@ -171,8 +173,12 @@ namespace OpenRT
                 notificationOverlay.Post("Profile", "This play can't be opened right now.", ToastType.Warning);
                 return;
             }
-            CloseProfile();
+            // As a click on the chart and then on its score would: the chart is selected first, so that its music is what plays
+            // there and on the way back.
+            SelectInSongSelect(chart.Set, chart.Difficulty);
             ShowPastPlay(record, chart.Set, chart.Difficulty);
+            // The music player plays on through a selection only while the page is open, so the page closes last.
+            CloseProfile();
             returnToProfile = true;
             if (watch && playResult?.CanWatchReplay == true) PerformResultsAction(PlayResult.WatchReplayAction);
         }
@@ -189,10 +195,10 @@ namespace OpenRT
             songSelectScreen.SetFocus(SongSelectFocus.List);
         }
 
-        // Results opened from the profile page go back to it, as it was left.
-        private void LeaveResults()
+        // Leaving results, or a watched replay, that began on the profile page goes back to the page as it was left.
+        private void LeavePlay()
         {
-            bool back = returnToProfile && currentScreen == ScreenState.Results;
+            bool back = returnToProfile && (currentScreen == ScreenState.Results || IsWatchingReplay);
             ReturnToSongSelect();
             if (back) profileScreen.Reopen();
         }

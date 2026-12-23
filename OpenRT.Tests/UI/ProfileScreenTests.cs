@@ -52,6 +52,11 @@ namespace OpenRT.Tests
         {
             public readonly List<string> Calls = new();
             public Func<KeymodeKey, CancellationToken, Task<ProfileModeSummary>> Load = (k, _) => Task.FromResult(Summary(k, 20));
+            public Func<CancellationToken, Task<IReadOnlyList<ProfilePlay>>> History = _ => Task.FromResult(ProfileScenes.History());
+            public Func<CancellationToken, Task<IReadOnlyList<ProfileModeTab>>> ModeTabs = _ => Task.FromResult<IReadOnlyList<ProfileModeTab>>(
+                new[] { new ProfileModeTab(Four, 20), new ProfileModeTab(Seven, 3) });
+            // Work asked of a worker runs at once, unless a test holds it back to run it later.
+            public Action<Action> Background = work => work();
             public readonly ProfileScreen Screen;
             public readonly ProfileInputLayer Layer;
 
@@ -60,11 +65,11 @@ namespace OpenRT.Tests
                 Screen = new ProfileScreen(new ProfileScreenEnvironment
                 {
                     LoadSummary = (k, t) => Load(k, t),
-                    LoadHistory = (_, _) => Task.FromResult(ProfileScenes.History()),
-                    Background = work => work(),
+                    LoadHistory = (_, t) => History(t),
+                    Background = work => Background(work),
                     Zone = TimeZoneInfo.Utc,
                     UtcNow = () => ProfileScenes.Today.ToDateTime(new TimeOnly(23, 0), DateTimeKind.Utc),
-                    LoadModeTabs = _ => Task.FromResult<IReadOnlyList<ProfileModeTab>>(new[] { new ProfileModeTab(Four, 20), new ProfileModeTab(Seven, 3) }),
+                    LoadModeTabs = t => ModeTabs(t),
                     Identity = () => new ProfilePlayerIdentity("Mira"),
                     Player = () => player,
                     PlayerAction = (action, at) => Calls.Add(action == MusicPlayerAction.Seek ? $"Seek {at:0.00}" : action.ToString()),
@@ -232,7 +237,7 @@ namespace OpenRT.Tests
 
             Assert.That(page.Calls, Is.EqualTo(new[]
             {
-                "open Replays/sample-2.ortr", "picture", "picture",
+                $"open {page.Screen.Shown!.Top[2].ReplayPath}", "picture", "picture",
                 "Previous", "PlayPause", "Next", "Seek 0.50", "Like", "Open",
                 "rail Play", "rail Music", "rail Profile", "rail Import", "rail Rulesets", "rail Skins", "rail Settings"
             }));
@@ -356,6 +361,68 @@ namespace OpenRT.Tests
                 Is.EqualTo((page.Screen.Shown!.Listed.Count - 1, true)));
         }
 
+        // Three plays of three charts, rated in the order listed; the results of the middle one offer no replay to watch.
+        private static IReadOnlyList<ProfilePlay> OneUnwatchable() => new[] { 3, 2, 1 }.Select(rating => new ProfilePlay
+        {
+            Id = rating,
+            ChartHash = $"chart-{rating}",
+            Title = $"Song {rating}",
+            Grade = "A",
+            Rating = rating,
+            CanWatch = rating != 2,
+            P7Accuracy = 90.0 + rating,
+            // The middle one was played last, so it heads the list by date.
+            PlayedUtc = ProfileScenes.Today.ToDateTime(new TimeOnly(rating == 2 ? 12 : 8 + rating, 0), DateTimeKind.Utc),
+            ReplayPath = $"{rating}.ortr"
+        }).OrderBy(p => p.PlayedUtc).ToList();
+
+        [Test]
+        public void APlayThatCannotBeWatchedHasNoWatchButtonAndTheChoiceFallsBackToItsRow()
+        {
+            using var page = new Page();
+            page.History = _ => Task.FromResult(OneUnwatchable());
+            page.Screen.Open(Four);
+            page.TabTo(ProfileFocus.View);
+            page.Key(Key.Right);
+            page.Draw();
+            Assert.That(page.Screen.Hits.Where(h => h.Kind == ProfileHitKind.RowWatch).Select(h => h.Index), Is.EqualTo(new[] { 0, 2 }));
+
+            page.TabTo(ProfileFocus.List);
+            page.Key(Key.Right);
+            page.Key(Key.Down);
+            page.Key(Key.Enter);
+            page.Key(Key.Right);
+            page.Key(Key.Enter);
+            page.Key(Key.Left);
+            page.Key(Key.Enter);
+            Assert.That(page.Calls, Is.EqualTo(new[] { "open 2.ortr", "chart chart-2", "open 2.ortr" }), "the arrows step over the missing button");
+
+            // A new order puts the play without one under a choice that stands on Watch.
+            page.Calls.Clear();
+            page.Key(Key.Home);
+            page.Key(Key.Right);
+            page.TabTo(ProfileFocus.Columns);
+            for (int i = 0; i < 8; i++) page.Key(Key.Right);
+            page.Key(Key.Enter);
+            page.TabTo(ProfileFocus.List);
+            page.Key(Key.Enter);
+            Assert.That((page.Screen.Listing.Sort, page.Calls.Single()), Is.EqualTo((ProfileSort.Date, "open 2.ortr")));
+        }
+
+        [Test]
+        public void TheListShowsAPlayAsPlayedAndOneNotJudgedWithDashes()
+        {
+            using var page = OnThePlays();
+            page.Draw();
+            page.Click(ProfileHitKind.Sort, (int)ProfileSort.Date);
+            var texts = page.Draw();
+
+            Assert.That(texts, Does.Contain("Insane · P9").And.Contain("89.42%").And.Contain("Another · P7"));
+            Assert.That(texts.Count(t => t == "--"), Is.GreaterThanOrEqualTo(4), "accuracy, misses, timing and rating");
+            Assert.That(texts, Does.Not.Contain("94.10%"), "the accuracy at P7 is for the graphs");
+            Assert.That(page.Screen.Shown!.Top.Select(p => p.Grade), Has.No.Member("-"));
+        }
+
         [Test]
         public void TheFiltersGoThroughWhatThePlaysHaveAndAreCleared()
         {
@@ -459,6 +526,140 @@ namespace OpenRT.Tests
             page.Screen.Close();
             page.Screen.Open(Four);
             Assert.That((page.Screen.Tab, page.Screen.SelectedRow), Is.EqualTo((ProfileTab.Overview, 0)), "opened anew");
+        }
+
+        [Test]
+        public void ARebuildOvertakenByANewerOneIsDropped()
+        {
+            using var page = new Page();
+            var held = new List<Action>();
+            page.Screen.Open(Four);
+            page.Background = held.Add;
+            page.TabTo(ProfileFocus.Period);
+            page.Key(Key.Right);
+            page.Key(Key.Right);
+            Assert.That(held, Has.Count.EqualTo(2));
+
+            held[1]();
+            held[0]();
+
+            var first = page.Screen.Shown!.Over[0].Day;
+            Assert.That(first, Is.LessThan(ProfileScenes.Today.AddDays(-300)), "all time, not the 12 months chosen before it");
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void WhatArrivesAfterThePageWasLeftIsDropped(bool dispose)
+        {
+            var page = new Page();
+            var held = new List<Action>();
+            page.Screen.Open(Four);
+            var before = page.Screen.Shown;
+            page.Background = held.Add;
+            page.TabTo(ProfileFocus.Period);
+            page.Key(Key.Right);
+            var summary = new TaskCompletionSource<ProfileModeSummary>();
+            var tabs = new TaskCompletionSource<IReadOnlyList<ProfileModeTab>>();
+
+            if (dispose) page.Screen.Dispose();
+            else page.Screen.Close();
+            held.ForEach(work => work());
+            Assert.That(page.Screen.Shown, Is.SameAs(before), "the rebuild asked for before leaving");
+
+            page.Dispose();
+            page = new Page { Load = (_, _) => summary.Task, ModeTabs = _ => tabs.Task };
+            page.Screen.Open(Four);
+            if (dispose) page.Screen.Dispose();
+            else page.Screen.Close();
+            summary.SetResult(Summary(Four, 9));
+            tabs.SetResult(new[] { new ProfileModeTab(KeymodeKey.Vsrg(9), 1) });
+
+            Assert.That((page.Screen.Summary, page.Screen.Shown, page.Screen.LoadState),
+                Is.EqualTo(((ProfileModeSummary?)null, (ProfileInsights?)null, ProfileLoadState.Loading)));
+            Assert.That(page.Screen.Tabs.Select(t => t.Keymode), Has.No.Member(KeymodeKey.Vsrg(9)));
+            page.Dispose();
+        }
+
+        [Test]
+        public void ASwitchOfModeBeforeTheTabsAreReadKeepsThem()
+        {
+            using var page = new Page();
+            var tabs = new TaskCompletionSource<IReadOnlyList<ProfileModeTab>>();
+            // As the game's loader does: a read whose token is cancelled gives nothing.
+            page.ModeTabs = token =>
+            {
+                token.Register(() => tabs.TrySetCanceled(token));
+                return tabs.Task;
+            };
+            page.Screen.Open(Four);
+            page.Screen.SelectKeymode(Seven);
+
+            tabs.TrySetResult(new[] { new ProfileModeTab(KeymodeKey.Vsrg(9), 4) });
+
+            Assert.That(page.Screen.Tabs.Select(t => t.Keymode), Has.Member(KeymodeKey.Vsrg(9)));
+            Assert.That(page.Screen.ActiveKeymode, Is.EqualTo(Seven));
+        }
+
+        [Test]
+        public async Task ARetryReadsTheModeTabsAgain()
+        {
+            using var page = new Page();
+            int reads = 0;
+            page.ModeTabs = _ => Task.FromException<IReadOnlyList<ProfileModeTab>>(new InvalidOperationException($"ERR_SIMULATED: {++reads}"));
+            page.Load = (_, _) => Task.FromException<ProfileModeSummary>(new InvalidOperationException("ERR_SIMULATED: locked"));
+            page.Screen.Open(Four);
+            await page.Screen.ActiveLoadTask;
+
+            page.Screen.Retry();
+
+            Assert.That(reads, Is.EqualTo(2));
+        }
+
+        [Test]
+        public async Task ALoadThatFailsIsNotOverWhileItsOtherReadRuns()
+        {
+            using var page = new Page();
+            var history = new TaskCompletionSource<IReadOnlyList<ProfilePlay>>();
+            page.History = _ => history.Task;
+            page.Load = (_, _) => Task.FromException<ProfileModeSummary>(new InvalidOperationException("ERR_SIMULATED: locked"));
+            page.Screen.Open(Four);
+            page.Screen.SelectKeymode(Seven);
+            page.Screen.Dispose();
+
+            Assert.That(page.Screen.WaitForReads(TimeSpan.Zero), Is.False, "both loads still read the plays");
+            history.SetResult(Array.Empty<ProfilePlay>());
+            await page.Screen.ActiveLoadTask;
+            Assert.That(page.Screen.WaitForReads(HangGuard.Limit), Is.True);
+        }
+
+        [Test]
+        public void TheFocusDoesNotStayOnAControlThatIsNoLongerShown()
+        {
+            using var page = new Page();
+            page.Screen.Open(Four);
+            page.TabTo(ProfileFocus.Plays);
+            page.Load = (k, _) => Task.FromResult(ProfileScenes.Empty().Summary! with { Keymode = k });
+
+            page.Screen.SelectKeymode(Seven);
+
+            Assert.That(page.Screen.Focus, Is.EqualTo(ProfileFocus.Modes));
+        }
+
+        [Test]
+        public void TheGraphsSayWhatTheyLeaveOutAndWhoseRatingTheyDraw()
+        {
+            using var page = new Page();
+            page.Screen.Open(Four);
+            var texts = page.Draw();
+            Assert.That(texts, Does.Contain("Your rating after each day"));
+            Assert.That(texts.Any(t => t.EndsWith("plays at other speeds have no difficulty", StringComparison.Ordinal)), Is.True);
+
+            page.TabTo(ProfileFocus.Grade);
+            page.Key(Key.Enter);
+            texts = page.Draw();
+
+            Assert.That(texts, Does.Contain("Rating from these plays only").And.Not.Contain("Your rating after each day"));
+            Assert.That(page.Screen.Shown!.Top.Select(p => p.Grade), Is.Not.Empty.And.All.EqualTo(page.Screen.Filter.Grade));
         }
 
         [Test]
