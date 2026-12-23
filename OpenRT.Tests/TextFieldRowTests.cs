@@ -425,7 +425,7 @@ namespace OpenRT.Tests
                 Assert.That(gameplay.Count, Is.EqualTo(freeTyping + 4));
                 Assert.That(gameplay[freeTyping + 1].Label, Is.EqualTo(StoryboardRow));
                 Assert.That(gameplay[freeTyping + 2].Label, Is.EqualTo(PlayerNameRow));
-                Assert.That(gameplay[freeTyping + 3].Label, Is.EqualTo("Standardize scores to J4"));
+                Assert.That(gameplay[freeTyping + 3].Label, Is.EqualTo("Standardize scores to P7"));
                 Assert.That(gameplay[freeTyping + 1].Keywords, Does.Contain("storyboard"));
                 Assert.That(gameplay[freeTyping + 2].Keywords, Does.Contain("player").And.Contain("replay"));
             }

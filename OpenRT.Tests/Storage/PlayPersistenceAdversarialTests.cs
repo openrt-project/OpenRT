@@ -682,7 +682,7 @@ namespace OpenRT.Tests.Storage
                 ChartHash = new string('b', 64),
                 PlayedAtUtc = "2026-10-01T00:00:00Z",
                 Grade = "S",
-                J4Grade = "S"
+                P7Grade = "S"
             };
 
             var exceptions = new ConcurrentBag<Exception>();
@@ -1215,16 +1215,16 @@ namespace OpenRT.Tests.Storage
             AssertNullableDoubleBitExact(actual.Pp, expected.Pp, $"{ctx}: Pp");
             AssertNullableDoubleBitExact(actual.MeanErrorMs, expected.MeanErrorMs, $"{ctx}: MeanErrorMs");
             AssertNullableDoubleBitExact(actual.UnstableRate, expected.UnstableRate, $"{ctx}: UnstableRate");
-            Assert.That(actual.J4Score, Is.EqualTo(expected.J4Score), $"{ctx}: J4Score");
-            AssertDoubleBitExact(actual.J4Accuracy, expected.J4Accuracy, $"{ctx}: J4Accuracy");
-            Assert.That(actual.J4AccuracyE5, Is.EqualTo(expected.J4AccuracyE5), $"{ctx}: J4AccuracyE5");
-            Assert.That(actual.J4Grade, Is.EqualTo(expected.J4Grade), $"{ctx}: J4Grade");
-            Assert.That(actual.J4Marvelous, Is.EqualTo(expected.J4Marvelous), $"{ctx}: J4Marvelous");
-            Assert.That(actual.J4Perfect, Is.EqualTo(expected.J4Perfect), $"{ctx}: J4Perfect");
-            Assert.That(actual.J4Great, Is.EqualTo(expected.J4Great), $"{ctx}: J4Great");
-            Assert.That(actual.J4Good, Is.EqualTo(expected.J4Good), $"{ctx}: J4Good");
-            Assert.That(actual.J4Bad, Is.EqualTo(expected.J4Bad), $"{ctx}: J4Bad");
-            Assert.That(actual.J4Miss, Is.EqualTo(expected.J4Miss), $"{ctx}: J4Miss");
+            Assert.That(actual.P7Score, Is.EqualTo(expected.P7Score), $"{ctx}: P7Score");
+            AssertDoubleBitExact(actual.P7Accuracy, expected.P7Accuracy, $"{ctx}: P7Accuracy");
+            Assert.That(actual.P7AccuracyE5, Is.EqualTo(expected.P7AccuracyE5), $"{ctx}: P7AccuracyE5");
+            Assert.That(actual.P7Grade, Is.EqualTo(expected.P7Grade), $"{ctx}: P7Grade");
+            Assert.That(actual.P7Marvelous, Is.EqualTo(expected.P7Marvelous), $"{ctx}: P7Marvelous");
+            Assert.That(actual.P7Perfect, Is.EqualTo(expected.P7Perfect), $"{ctx}: P7Perfect");
+            Assert.That(actual.P7Great, Is.EqualTo(expected.P7Great), $"{ctx}: P7Great");
+            Assert.That(actual.P7Good, Is.EqualTo(expected.P7Good), $"{ctx}: P7Good");
+            Assert.That(actual.P7Bad, Is.EqualTo(expected.P7Bad), $"{ctx}: P7Bad");
+            Assert.That(actual.P7Miss, Is.EqualTo(expected.P7Miss), $"{ctx}: P7Miss");
         }
 
         private static void AssertDoubleBitExact(double actual, double expected, string ctx) =>

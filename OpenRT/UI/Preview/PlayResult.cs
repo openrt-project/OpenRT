@@ -40,8 +40,8 @@ namespace OpenRT.UI.Preview
         public string BannerText => $"Previewing {RulesetName} — reverts on exit";
     }
 
-    /// <summary>Judge 4 re-judged summary of a finished play when its played windows differ from J4.</summary>
-    public sealed record PlayResultJ4View(
+    /// <summary>A finished play judged again at Pulse P7, when it was not played at P7.</summary>
+    public sealed record PlayResultP7View(
         string Grade,
         long Score,
         double Accuracy,
@@ -76,8 +76,8 @@ namespace OpenRT.UI.Preview
         string? ModsLabel, string PlayedText, bool HasReplay,
         string? JudgeLabel = null,
         double GoodWindowMs = double.PositiveInfinity,
-        PlayResultJ4View? AlternateJ4 = null,
-        bool IsJ4Selected = false,
+        PlayResultP7View? AlternateP7 = null,
+        bool IsP7Selected = false,
         bool? CanExport = null,
         bool CanWatchReplay = false,
         string PrimaryActionLabel = PlayResult.RetryAction,
@@ -97,7 +97,10 @@ namespace OpenRT.UI.Preview
         public const string WatchReplayAction = "Watch replay";
         public const string ExportReplayAction = "Export replay";
         public const string PlayedModeAction = "Played";
-        public const string J4ModeAction = "J4";
+        public const string P7ModeAction = "scoreAtP7";
+
+        /// <summary>What the P7 segment of the mode toggle says.</summary>
+        public const string P7ModeLabel = "P7";
         public const string RescorePreviousAction = "RescorePrevious";
         public const string RescoreNextAction = "RescoreNext";
         public const string RescoreResetAction = "Reset ruleset";

@@ -13,7 +13,7 @@ namespace OpenRT.Storage
     /// </summary>
     public sealed class OpenRtDatabase : IDisposable
     {
-        public const int CurrentSchemaVersion = 4;
+        public const int CurrentSchemaVersion = 5;
         public const string DatabaseFileName = "openrt.db";
         private const int BusyTimeoutMs = 5000;
 
@@ -209,6 +209,39 @@ namespace OpenRT.Storage
             );
             """;
 
+        // The J4 columns become the P7 ones. Their numbers stay until each play is judged at P7; an empty p7_grade says
+        // that they are not one, and p7_version 0 puts the play in line.
+        private const string SchemaV5Sql = """
+            DROP INDEX IF EXISTS idx_plays_chart_j4;
+            DROP INDEX IF EXISTS idx_plays_chart_j4_acc;
+            DROP INDEX IF EXISTS idx_plays_chart_std_rank;
+
+            ALTER TABLE plays RENAME COLUMN j4_score TO p7_score;
+            ALTER TABLE plays RENAME COLUMN j4_accuracy TO p7_accuracy;
+            ALTER TABLE plays RENAME COLUMN j4_accuracy_e5 TO p7_accuracy_e5;
+            ALTER TABLE plays RENAME COLUMN j4_grade TO p7_grade;
+            ALTER TABLE plays RENAME COLUMN j4_marvelous TO p7_marvelous;
+            ALTER TABLE plays RENAME COLUMN j4_perfect TO p7_perfect;
+            ALTER TABLE plays RENAME COLUMN j4_great TO p7_great;
+            ALTER TABLE plays RENAME COLUMN j4_good TO p7_good;
+            ALTER TABLE plays RENAME COLUMN j4_bad TO p7_bad;
+            ALTER TABLE plays RENAME COLUMN j4_miss TO p7_miss;
+            ALTER TABLE plays ADD COLUMN p7_version INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE plays ADD COLUMN pulse_level INTEGER;
+            UPDATE plays SET p7_grade = '';
+
+            CREATE INDEX idx_plays_chart_p7 ON plays(chart_hash, p7_score DESC, p7_accuracy_e5 DESC);
+            CREATE INDEX idx_plays_chart_p7_acc ON plays(chart_hash, p7_accuracy_e5 DESC, p7_miss ASC, p7_score DESC);
+            CREATE INDEX idx_plays_chart_std_rank ON plays(
+                chart_hash,
+                (CASE WHEN p7_grade != '' THEN p7_accuracy_e5 ELSE accuracy_e5 END) DESC,
+                (CASE WHEN p7_grade != '' THEN p7_miss ELSE miss END) ASC,
+                (CASE WHEN p7_grade != '' THEN p7_score ELSE score END) DESC,
+                score DESC,
+                played_at_utc DESC
+            );
+            """;
+
         private readonly string connectionString;
         private readonly object writeLock = new();
         private SqliteConnection? keeperConnection;
@@ -358,7 +391,9 @@ namespace OpenRT.Storage
                 try
                 {
                     connection.Open();
-                    ExecuteSql(connection, null, $"PRAGMA busy_timeout={BusyTimeoutMs}; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;");
+                    ExecuteSql(connection, null, $"PRAGMA busy_timeout={BusyTimeoutMs};");
+                    BackUpBeforeUpgrade(connection);
+                    ExecuteSql(connection, null, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;");
                     if (ReadSchemaVersion(connection, null) != CurrentSchemaVersion)
                         MigrateSchema(connection);
 
@@ -383,6 +418,82 @@ namespace OpenRT.Storage
             }
         }
 
+
+        /// <summary>Where the copy of a database goes before it is brought to the current schema.</summary>
+        public static string BackupPathOf(string databasePath) => $"{databasePath}.before-schema-{CurrentSchemaVersion}.bak";
+
+        // Copies a database of an older schema before anything in it changes; the copy of an earlier upgrade is kept beside
+        // it, and no more than that one. The copy is made under another name and renamed when it is whole, so that a copy cut
+        // short is never taken for one. The upgrade goes on without a copy that cannot be made: it is one transaction, and the
+        // replay files can rebuild the plays. A locked database (SQLite 5 and 6) is not such a failure; opening tries again.
+        private void BackUpBeforeUpgrade(SqliteConnection connection)
+        {
+            int version = ReadSchemaVersion(connection, null);
+            if (version < 1 || version >= CurrentSchemaVersion)
+                return;
+
+            string backup = BackupPathOf(DatabasePath);
+            RemovePartialCopies(backup);
+            // Another start of the game can put its copy in place while this one is made; that copy stands then.
+            DateTime before = File.GetLastWriteTimeUtc(backup);
+            string partial = $"{backup}.{Guid.NewGuid():N}.partial";
+            try
+            {
+                using (var copy = new SqliteConnection(BuildFileConnectionString(partial, SqliteOpenMode.ReadWriteCreate)))
+                {
+                    copy.Open();
+                    connection.BackupDatabase(copy);
+                    // Another start can have upgraded the database since its version was read; a copy made then is no way back.
+                    if (ReadSchemaVersion(copy, null) >= CurrentSchemaVersion)
+                        return;
+                }
+                if (File.GetLastWriteTimeUtc(backup) != before)
+                    return;
+                if (File.Exists(backup))
+                    File.Move(backup, backup + ".old", overwrite: true);
+                File.Move(partial, backup);
+            }
+            // Not an "or" pattern: a filter beside a finally must not use one (docs/testing.md).
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException
+                || (ex is SqliteException sqlite && sqlite.SqliteErrorCode != 5 && sqlite.SqliteErrorCode != 6))
+            {
+                Console.WriteLine($"[WARN] ERR_DB_BACKUP_FAILED: {backup}: {ex.Message}");
+            }
+            finally
+            {
+                DeleteCopy(partial);
+            }
+        }
+
+        // A copy that a power loss or a killed game cut short, and the journal beside it.
+        private static void RemovePartialCopies(string backup)
+        {
+            string[] left;
+            try
+            {
+                left = Directory.GetFiles(Path.GetDirectoryName(Path.GetFullPath(backup))!, Path.GetFileName(backup) + ".*.partial*");
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Console.WriteLine($"[WARN] ERR_DB_BACKUP_CLEANUP_FAILED: {backup}: {ex.Message}");
+                return;
+            }
+            foreach (string file in left)
+                DeleteCopy(file);
+        }
+
+        private static void DeleteCopy(string path)
+        {
+            try
+            {
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Console.WriteLine($"[WARN] ERR_DB_BACKUP_CLEANUP_FAILED: {path}: {ex.Message}");
+            }
+        }
 
         private static void MigrateSchema(SqliteConnection connection)
         {
@@ -426,6 +537,11 @@ namespace OpenRT.Storage
                 if (version < 4)
                 {
                     ExecuteSql(connection, transaction, SchemaV4Sql);
+                }
+
+                if (version < 5)
+                {
+                    ExecuteSql(connection, transaction, SchemaV5Sql);
                 }
 
                 if (version < CurrentSchemaVersion)

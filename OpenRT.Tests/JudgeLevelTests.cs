@@ -168,19 +168,6 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void ConvertingAPlayAtOnePointFiveMatchesJudge4AtTheSameRate()
-        {
-            var chartOffsets = new[] { 33.75, 33.76, 67.5, 202.5, 202.6, 270.0, -270.0 };
-            var live = AtLevel(4, speed: 1.5);
-            foreach (double d in chartOffsets) live.ApplyJudgment(live.JudgeOffset(d), d, 0, "a");
-
-            var converted = JudgeConversion.ToJudge4(chartOffsets.Select(d => d / 1.5), misses: 0);
-
-            Assert.That((converted.Marvelous, converted.Perfect, converted.Great, converted.Good, converted.Bad),
-                Is.EqualTo((live.CountMarvelous, live.CountPerfect, live.CountGreat, live.CountGood, live.CountBad)));
-        }
-
-        [Test]
         public void APressEarlyBeyond180MillisecondsIsIgnoredAndTheNoteStaysHittable()
         {
             var (playfield, scores, diff) = Playfield(4, 1.0, Tap(1000));
@@ -231,7 +218,7 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void AJudge7PlayConvertsToJudge4TiersFromItsPressOffsets()
+        public void AJudge7PlayIsJudgedByItsOwnWindows()
         {
             var (playfield, scores, _) = Playfield(7, 1.0, Tap(1000), Tap(2000), Tap(3000));
             playfield.HandleKeyDown("a", 1100.0);
@@ -241,67 +228,6 @@ namespace OpenRT.Tests
             playfield.HandleKeyDown("a", 3020.0);
 
             Assert.That(scores.Judgments.Select(j => j.Result), Is.EqualTo(new[] { HitResult.Bad, HitResult.Good, HitResult.Perfect }));
-
-            var converted = JudgeConversion.ToJudge4(scores.Judgments.Where(j => j.Result != HitResult.Miss).Select(j => j.TimeOffset), scores.CountMiss);
-
-            Assert.That((converted.Good, converted.Great, converted.Marvelous), Is.EqualTo((1, 1, 1)));
-            double expectedJ7ToJ4Points = TimingAccuracy.HitPoints(100.0, 1.0)
-                + TimingAccuracy.HitPoints(50.0, 1.0)
-                + TimingAccuracy.HitPoints(20.0, 1.0);
-            Assert.That(converted.Accuracy, Is.EqualTo(TimingAccuracy.PercentFromPoints(expectedJ7ToJ4Points, 3)).Within(1e-9));
-        }
-
-        [Test]
-        public void ConvertingOffsetsSortsThemIntoTheJudge4Windows()
-        {
-            var offsets = new[] { 100.0, -50.0, 20.0, 0.0, 135.0, 135.5, 180.0 };
-            var converted = JudgeConversion.ToJudge4(offsets, misses: 2);
-
-            Assert.That(converted.Marvelous, Is.EqualTo(2), "20 and 0");
-            Assert.That(converted.Perfect, Is.EqualTo(0));
-            Assert.That(converted.Great, Is.EqualTo(1), "-50");
-            Assert.That(converted.Good, Is.EqualTo(2), "100 and 135");
-            Assert.That(converted.Bad, Is.EqualTo(2), "135.5 and 180");
-            Assert.That(converted.Miss, Is.EqualTo(2));
-            double expectedPoints = offsets.Sum(o => TimingAccuracy.HitPoints(Math.Abs(o), 1.0)) + 2 * TimingAccuracy.MissPoints;
-            Assert.That(converted.Accuracy, Is.EqualTo(TimingAccuracy.PercentFromPoints(expectedPoints, 9)).Within(1e-9));
-        }
-
-        [Test]
-        public void AFastRoundedOffsetPastTheBadWindowStillCountsAsBad()
-        {
-            var converted = JudgeConversion.ToJudge4(new[] { 180.0000000001 }, misses: 0);
-
-            Assert.That(converted.Bad, Is.EqualTo(1));
-        }
-
-        [Test]
-        public void AnEmptyPlayIsFullAccuracyAndNegativeMissesAreRejected()
-        {
-            Assert.That(JudgeConversion.ToJudge4(Array.Empty<double>(), 0).Accuracy, Is.EqualTo(100.0));
-            Assert.That(JudgeConversion.ToJudge4(Array.Empty<double>(), 3).Accuracy, Is.EqualTo(0.0));
-            Assert.That(() => JudgeConversion.ToJudge4(Array.Empty<double>(), -1), Throws.TypeOf<ArgumentOutOfRangeException>());
-        }
-
-        [Test]
-        public void ConvertingAtJudge4ReproducesAPlayJudgedAtJudge4()
-        {
-            var random = new Random(4242);
-            var offsets = Enumerable.Range(0, 500).Select(_ => (random.NextDouble() * 2 - 1) * 180.0).ToList();
-
-            var live = AtLevel(4);
-            foreach (double offset in offsets) live.ApplyJudgment(live.JudgeOffset(offset), offset, 0, "a");
-            for (int i = 0; i < 25; i++) live.ApplyJudgment(HitResult.Miss, 180, 0, "a");
-
-            var converted = JudgeConversion.ToJudge4(offsets, misses: 25);
-
-            Assert.That(converted.Marvelous, Is.EqualTo(live.CountMarvelous));
-            Assert.That(converted.Perfect, Is.EqualTo(live.CountPerfect));
-            Assert.That(converted.Great, Is.EqualTo(live.CountGreat));
-            Assert.That(converted.Good, Is.EqualTo(live.CountGood));
-            Assert.That(converted.Bad, Is.EqualTo(live.CountBad));
-            Assert.That(converted.Miss, Is.EqualTo(live.CountMiss));
-            Assert.That(converted.Accuracy, Is.EqualTo(live.Accuracy));
         }
 
         [Test]
@@ -314,10 +240,6 @@ namespace OpenRT.Tests
             playfield.HandleKeyUp("a", 1500.0);
 
             Assert.That(scores.Judgments.Select(j => j.Result), Is.EqualTo(new[] { HitResult.Great, HitResult.Miss }));
-
-            var converted = JudgeConversion.ToJudge4(scores.Judgments.Where(j => j.Result != HitResult.Miss).Select(j => j.TimeOffset), scores.CountMiss);
-
-            Assert.That((converted.Perfect, converted.Miss), Is.EqualTo((1, 1)));
         }
 
         [Test]

@@ -241,7 +241,7 @@ namespace OpenRT.Tests.Gameplay
 
             var playResult = mode.BuildPlayResult(
                 modsLabel: "AT", playedText: "Autoplay", hasReplay: false, judgeLabel: "J4",
-                alternateJ4: null, isJ4Selected: false, canExport: false, canWatchReplay: false,
+                alternateP7: null, isP7Selected: false, canExport: false, canWatchReplay: false,
                 primaryActionLabel: PlayResult.RetryAction, replayPath: null,
                 playerName: null, avatarPath: null, avatarWriteTicks: 0L);
             Assert.That(playResult.Score, Is.EqualTo(1_000_000));

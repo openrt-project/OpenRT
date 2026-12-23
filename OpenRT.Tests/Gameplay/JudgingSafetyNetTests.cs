@@ -502,8 +502,12 @@ namespace OpenRT.Tests.Gameplay
             PlayRecord r = PlayEvaluator.Evaluate(replay, "Replays/made-up.ortr", new string('0', 64), 0, 0);
             line.Append(CultureInfo.InvariantCulture,
                 $"{(int)r.Mode},{r.KeyCount},{r.ScratchMask},{r.Ruleset},{r.RulesVersion},{r.Score},{r.AccuracyE5},{r.MaxCombo},{r.Grade},");
+            // A play without its chart has no P7 result. The line keeps the place of three columns that repeated the stored
+            // results of a play made at Judge 4, so that the hash stays what it was.
+            bool j4 = r.JudgeLevel == JudgeLevels.Standard && replay.Results != null;
+            Assert.That(r.P7Version, Is.Zero);
             line.Append(CultureInfo.InvariantCulture,
-                $"{r.Marvelous},{r.Perfect},{r.Great},{r.Good},{r.Bad},{r.Miss},{r.JudgeLevel},{r.OdOverride},{r.J4Score},{r.J4AccuracyE5},{r.J4Grade}\n");
+                $"{r.Marvelous},{r.Perfect},{r.Great},{r.Good},{r.Bad},{r.Miss},{r.JudgeLevel},{r.OdOverride},{(j4 ? r.Score : 0)},{(j4 ? r.AccuracyE5 : 0)},{(j4 ? r.Grade : "")}\n");
         }
     }
 }

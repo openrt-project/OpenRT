@@ -431,6 +431,12 @@ namespace OpenRT.Tests.Formats
             Score = score,
             Accuracy = 95.0,
             AccuracyE5 = 9_500_000,
+            // Only a play judged at P7 counts for a rating.
+            P7Grade = "S",
+            P7Score = score,
+            P7Accuracy = 95.0,
+            P7AccuracyE5 = 9_500_000,
+            P7Version = P7Evaluator.Version,
             PlaybackRate = 1.0,
             RatePermille = 1000,
             PlayedAtUtc = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero).ToString("O", CultureInfo.InvariantCulture)

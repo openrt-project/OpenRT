@@ -24,8 +24,8 @@ namespace OpenRT.UI.Screens
         private const string ModeAggregateSql = """
             SELECT
                 COUNT(*) AS total_plays,
-                AVG(CASE WHEN accuracy >= 0.0 AND accuracy <= 100.0 THEN accuracy END) AS avg_acc,
-                MAX(CASE WHEN accuracy >= 0.0 AND accuracy <= 100.0 THEN accuracy END) AS best_acc
+                AVG(CASE WHEN p7_grade != '' AND p7_accuracy >= 0.0 AND p7_accuracy <= 100.0 THEN p7_accuracy END) AS avg_acc,
+                MAX(CASE WHEN p7_grade != '' AND p7_accuracy >= 0.0 AND p7_accuracy <= 100.0 THEN p7_accuracy END) AS best_acc
             FROM plays
             WHERE mode = $mode AND key_count = $key_count AND scratch_mask = $scratch_mask;
             """;
@@ -48,19 +48,19 @@ namespace OpenRT.UI.Screens
                         ''
                     ) AS resolved_title,
                     p.replay_path,
-                    p.grade,
-                    p.accuracy,
+                    p.p7_grade AS grade,
+                    CASE WHEN p.p7_grade != '' THEN p.p7_accuracy END AS accuracy,
                     p.score,
                     p.max_combo,
                     p.playback_rate,
                     p.mods,
                     p.played_at_utc,
-                    COALESCE(p.rhythm_score, p.pp) AS perf_rating,
+                    CASE WHEN p.p7_grade != '' THEN p.rhythm_score END AS perf_rating,
                     ROW_NUMBER() OVER (
                         PARTITION BY CASE WHEN p.chart_hash != '' THEN current_chart_hash(p.chart_hash) ELSE p.replay_path END
                         ORDER BY
-                            COALESCE(p.rhythm_score, p.pp, -1.0) DESC,
-                            p.accuracy_e5 DESC,
+                            COALESCE(CASE WHEN p.p7_grade != '' THEN p.rhythm_score END, -1.0) DESC,
+                            CASE WHEN p.p7_grade != '' THEN p.p7_accuracy_e5 END DESC,
                             p.score DESC,
                             p.played_at_utc DESC,
                             p.id DESC
@@ -230,7 +230,8 @@ namespace OpenRT.UI.Screens
                     string sqlTitle = reader.GetString(1);
                     string replayPath = reader.GetString(2);
                     string rawGrade = reader.GetString(3);
-                    double rawAcc = reader.GetDouble(4);
+                    // Grade and accuracy are those at P7; a play without a result there has neither.
+                    double rawAcc = reader.IsDBNull(4) ? double.NaN : reader.GetDouble(4);
                     long score = reader.GetInt64(5);
                     int maxCombo = reader.GetInt32(6);
                     double playbackRate = reader.GetDouble(7);
@@ -255,7 +256,7 @@ namespace OpenRT.UI.Screens
                             ? sqlTitle.Trim()
                             : "Untitled Chart";
 
-                    double safeAcc = double.IsFinite(rawAcc) ? Math.Clamp(rawAcc, 0.0, 100.0) : 0.0;
+                    double safeAcc = double.IsFinite(rawAcc) ? Math.Clamp(rawAcc, 0.0, 100.0) : double.NaN;
                     double safeRate = double.IsFinite(playbackRate) && playbackRate > 0.0 ? playbackRate : 1.0;
                     string grade = string.IsNullOrWhiteSpace(rawGrade) ? "-" : rawGrade.Trim();
 
@@ -305,6 +306,8 @@ namespace OpenRT.UI.Screens
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var play = topPlays[i];
+                // A play without a P7 result does not count.
+                if (!double.IsFinite(play.Accuracy)) continue;
                 var entries = skillsetProvider.GetSkillsets(play.ChartHash, keymode, play.PlaybackRate, play.Accuracy);
                 if (entries == null || entries.Count == 0) continue;
 

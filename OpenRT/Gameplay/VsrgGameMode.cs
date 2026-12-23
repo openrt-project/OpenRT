@@ -12,6 +12,7 @@ using OpenRT.Gameplay.Replay;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
 using OpenRT.Input;
+using OpenRT.Rating;
 using OpenRT.Skinning;
 using OpenRT.Timing;
 using OpenRT.UI.Preview;
@@ -505,8 +506,8 @@ namespace OpenRT.Gameplay
             string playedText,
             bool hasReplay,
             string? judgeLabel,
-            PlayResultJ4View? alternateJ4,
-            bool isJ4Selected,
+            PlayResultP7View? alternateP7,
+            bool isP7Selected,
             bool? canExport,
             bool canWatchReplay,
             string primaryActionLabel,
@@ -554,7 +555,7 @@ namespace OpenRT.Gameplay
                 summary.Bad,
                 summary.Miss,
                 activeRuleset?.Name ?? "VSRG Continuous",
-                "--",
+                PlayRating.UnratedText,
                 hitErrors,
                 windowBadMs,
                 windowPerfectMs,
@@ -564,8 +565,8 @@ namespace OpenRT.Gameplay
                 HasReplay: hasReplay,
                 JudgeLabel: judgeLabel,
                 GoodWindowMs: windowGoodMs,
-                AlternateJ4: alternateJ4,
-                IsJ4Selected: isJ4Selected,
+                AlternateP7: alternateP7,
+                IsP7Selected: isP7Selected,
                 CanExport: canExport,
                 CanWatchReplay: canWatchReplay,
                 PrimaryActionLabel: primaryActionLabel,

@@ -294,11 +294,11 @@ namespace OpenRT.Tests.Formats
             Assert.That(record.Bad, Is.EqualTo(2));
             Assert.That(record.JudgeLevel, Is.Null);
             Assert.That(record.OdOverride, Is.Null);
-            Assert.That(record.J4Grade, Is.Empty);
+            Assert.That(record.P7Grade, Is.Empty);
 
             var now = DateTimeOffset.UtcNow;
-            Assert.That(Game.ProjectScoreRow(record, isJ4: true, now).JudgeLabel, Is.Null);
-            PlayResult past = Game.BuildPastPlayResult(record, preferJ4: true, canExport: true, now);
+            Assert.That(Game.ProjectScoreRow(record, isP7: true, now).JudgeLabel, Is.Null);
+            PlayResult past = Game.BuildPastPlayResult(record, preferP7: true, canExport: true, now);
             Assert.That(past.RatingLabel, Is.EqualTo(OpenRT.Rating.PlayRating.LabelFor(false)));
             Assert.That(past.JudgeLabel, Is.Null);
             // Past lane plays offer no watching under any rules.

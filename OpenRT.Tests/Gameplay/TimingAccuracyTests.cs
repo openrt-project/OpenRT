@@ -143,7 +143,7 @@ namespace OpenRT.Tests.Gameplay
             };
             var evalOpenRt = PlayEvaluator.Evaluate(openRtStored, "Replays/2026-08/a.ortr", new string('a', 64), 128, 100L);
             Assert.That(evalOpenRt.Accuracy, Is.EqualTo(98.76543).Within(1e-12));
-            Assert.That(evalOpenRt.J4Accuracy, Is.EqualTo(98.76543).Within(1e-12));
+            Assert.That((evalOpenRt.P7Version, evalOpenRt.P7Grade), Is.EqualTo((0, "")), "no chart, so no P7 result yet");
 
             var rtFallback = new OrtrReplay
             {
@@ -179,11 +179,11 @@ namespace OpenRT.Tests.Gameplay
                     Accuracy = accE5 / 100_000.0,
                     AccuracyE5 = accE5,
                     Grade = "A",
-                    J4Score = j4Score,
-                    J4Accuracy = j4AccE5 / 100_000.0,
-                    J4AccuracyE5 = j4AccE5,
-                    J4Grade = j4Grade,
-                    J4Miss = j4Miss
+                    P7Score = j4Score,
+                    P7Accuracy = j4AccE5 / 100_000.0,
+                    P7AccuracyE5 = j4AccE5,
+                    P7Grade = j4Grade,
+                    P7Miss = j4Miss
                 };
 
                 store.TryEnqueueUpsert(Make("p-low-acc-high-score.ortr", 999_999, 9_500_000, 999_999, 9_500_000, "A", 0, "2026-08-01T10:00:00Z"));
@@ -201,8 +201,8 @@ namespace OpenRT.Tests.Gameplay
                     "p-low-acc-high-score.ortr"
                 };
 
-                Assert.That(store.GetTopPlaysForChart(hash, 10, orderByJ4: false).Select(r => r.ReplayPath), Is.EqualTo(expected));
-                Assert.That(store.GetTopPlaysForChart(hash, 10, orderByJ4: true).Select(r => r.ReplayPath), Is.EqualTo(expected));
+                Assert.That(store.GetTopPlaysForChart(hash, 10, orderByP7: false).Select(r => r.ReplayPath), Is.EqualTo(expected));
+                Assert.That(store.GetTopPlaysForChart(hash, 10, orderByP7: true).Select(r => r.ReplayPath), Is.EqualTo(expected));
             }
             finally
             {

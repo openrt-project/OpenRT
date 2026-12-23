@@ -399,8 +399,8 @@ namespace OpenRT.Tests.Gameplay
                 mode.HandleColumnRelease(0, Ticks(at + 20));
             }
             OrtrReplay replay = Reread(mode.Finish(22_000, 22_000)!);
-            var live = mode.BuildPlayResult(null, "", hasReplay: true, judgeLabel: null, alternateJ4: null,
-                isJ4Selected: false, canExport: null, canWatchReplay: false, primaryActionLabel: "", replayPath: null,
+            var live = mode.BuildPlayResult(null, "", hasReplay: true, judgeLabel: null, alternateP7: null,
+                isP7Selected: false, canExport: null, canWatchReplay: false, primaryActionLabel: "", replayPath: null,
                 playerName: null, avatarPath: null, avatarWriteTicks: 0);
 
             Assert.That(mode.GetCurrentSummary()!.AccuracyE5, Is.EqualTo(accuracy));
@@ -475,8 +475,8 @@ namespace OpenRT.Tests.Gameplay
             mode.HandleColumnRelease(0, Ticks(1900));
             Assert.That(scores.Judgments.Select(j => j.IsRelease), Is.EqualTo(new[] { false, true }));
             Assert.That(mode.VsrgPlayfield.URBar.TickCount, Is.EqualTo(1), "a release has no place on the bar");
-            var result = mode.BuildPlayResult(null, "", hasReplay: false, judgeLabel: null, alternateJ4: null,
-                isJ4Selected: false, canExport: null, canWatchReplay: false, primaryActionLabel: "", replayPath: null,
+            var result = mode.BuildPlayResult(null, "", hasReplay: false, judgeLabel: null, alternateP7: null,
+                isP7Selected: false, canExport: null, canWatchReplay: false, primaryActionLabel: "", replayPath: null,
                 playerName: null, avatarPath: null, avatarWriteTicks: 0);
 
             Assert.That(result.HitErrors, Is.EqualTo(new[] { 10.0 }));

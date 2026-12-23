@@ -44,6 +44,9 @@ namespace OpenRT.UI.Preview
 
         private static string Thousands(long value) => value.ToString("#,0", Invariant);
 
+        /// <summary>The text of a max combo; "-" for a negative one, which stands for a play that kept none.</summary>
+        internal static string ComboText(int maxCombo) => maxCombo < 0 ? "-" : $"{Thousands(maxCombo)}x";
+
         private static string Clock(int seconds) => $"{seconds / 60}:{seconds % 60:00}";
 
         private static string Initial(string title) => title.Length > 0 ? title[..1].ToUpperInvariant() : "?";
@@ -175,11 +178,11 @@ namespace OpenRT.UI.Preview
         }
 
         /// <summary>
-        /// Draws a compact two-option segmented control (<paramref name="playedLabel"/> | <c>J4</c>) right-aligned at
+        /// Draws a compact two-option segmented control (<paramref name="playedLabel"/> | <c>P7</c>) right-aligned at
         /// <paramref name="rightEdge"/> on opaque fills so both labels maintain WCAG AA contrast even over a backdrop.
         /// </summary>
-        private static (RectangleF Group, RectangleF Played, RectangleF J4) DrawModeToggle(
-            UiPainter p, float rightEdge, float centreY, string playedLabel, bool j4Selected)
+        private static (RectangleF Group, RectangleF Played, RectangleF P7) DrawModeToggle(
+            UiPainter p, float rightEdge, float centreY, string playedLabel, bool p7Selected)
         {
             var skin = p.Skin;
             var c = skin.Colours;
@@ -189,8 +192,8 @@ namespace OpenRT.UI.Preview
             const float segGap = 2f;
 
             float playedWidth = p.Measure(playedLabel, fontSize, FontFace.Text, FontWeight.SemiBold) + padX * 2f;
-            float j4Width = Math.Max(44f, p.Measure(PlayResult.J4ModeAction, fontSize, FontFace.Text, FontWeight.SemiBold) + padX * 2f);
-            float groupWidth = playedWidth + segGap + j4Width + 4f;
+            float p7Width = Math.Max(44f, p.Measure(PlayResult.P7ModeLabel, fontSize, FontFace.Text, FontWeight.SemiBold) + padX * 2f);
+            float groupWidth = playedWidth + segGap + p7Width + 4f;
             float groupHeight = segHeight + 4f;
             var group = new RectangleF(rightEdge - groupWidth, centreY - groupHeight / 2f, groupWidth, groupHeight);
 
@@ -200,12 +203,12 @@ namespace OpenRT.UI.Preview
             p.Fill(UiPainter.Inset(group, 1f), c.Raised, Math.Max(0f, outerRadius - 1f));
 
             var playedRect = new RectangleF(group.X + 2f, group.Y + 2f, playedWidth, segHeight);
-            var j4Rect = new RectangleF(playedRect.Right + segGap, group.Y + 2f, j4Width, segHeight);
-            p.Fill(playedRect, !j4Selected ? c.Accent : c.Raised, innerRadius);
-            p.Fill(j4Rect, j4Selected ? c.Accent : c.Raised, innerRadius);
-            p.TextMiddle(playedLabel, playedRect.X + playedWidth / 2f, centreY, fontSize, !j4Selected ? c.OnAccent : c.Muted, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
-            p.TextMiddle(PlayResult.J4ModeAction, j4Rect.X + j4Width / 2f, centreY, fontSize, j4Selected ? c.OnAccent : c.Muted, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
-            return (group, playedRect, j4Rect);
+            var p7Rect = new RectangleF(playedRect.Right + segGap, group.Y + 2f, p7Width, segHeight);
+            p.Fill(playedRect, !p7Selected ? c.Accent : c.Raised, innerRadius);
+            p.Fill(p7Rect, p7Selected ? c.Accent : c.Raised, innerRadius);
+            p.TextMiddle(playedLabel, playedRect.X + playedWidth / 2f, centreY, fontSize, !p7Selected ? c.OnAccent : c.Muted, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+            p.TextMiddle(PlayResult.P7ModeLabel, p7Rect.X + p7Width / 2f, centreY, fontSize, p7Selected ? c.OnAccent : c.Muted, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+            return (group, playedRect, p7Rect);
         }
 
         // ================================================================== song select
@@ -970,12 +973,12 @@ namespace OpenRT.UI.Preview
             ScoreListState effectiveState = !hasLibrary && view.State == LibraryState.Loading
                 ? ScoreListState.Loading
                 : view.ScoreState;
-            bool showToggle = hasLibrary && ((effectiveState == ScoreListState.Ready && view.Scores.Count > 0) || view.IsJ4Scores);
+            bool showToggle = hasLibrary && ((effectiveState == ScoreListState.Ready && view.Scores.Count > 0) || view.IsP7Scores);
             if (showToggle)
             {
-                var (_, playedRect, j4Rect) = DrawModeToggle(p, inner.Right, inner.Y + 9f, PlayResult.PlayedModeAction, view.IsJ4Scores);
+                var (_, playedRect, p7Rect) = DrawModeToggle(p, inner.Right, inner.Y + 9f, PlayResult.PlayedModeAction, view.IsP7Scores);
                 hits.Add(new SongSelectHit(SongSelectHit.ScoreModePlayedAction, -1, playedRect));
-                hits.Add(new SongSelectHit(SongSelectHit.ScoreModeJ4Action, -1, j4Rect));
+                hits.Add(new SongSelectHit(SongSelectHit.ScoreModeP7Action, -1, p7Rect));
             }
             else
             {
@@ -1110,7 +1113,7 @@ namespace OpenRT.UI.Preview
             float scoreWidth = p.TextMiddle(Thousands(s.Score), scoreRight, cy, 18f, c.Text, skin.Type.NumberFace, FontWeight.Bold, TextAlign.Right, tabular: true);
             float accRight = scoreRight - Math.Max(104f, scoreWidth) - 18f;
             float accWidth = p.Text(accText, accRight, cardRect.Y + 7f, 16f, c.Text, skin.Type.NumberFace, FontWeight.SemiBold, TextAlign.Right, tabular: true);
-            float comboWidth = p.Text($"{Thousands(Math.Max(0, s.MaxCombo))}x", accRight, cardRect.Y + 28f, 15f, c.Muted, skin.Type.NumberFace, FontWeight.Medium, TextAlign.Right, tabular: true);
+            float comboWidth = p.Text(ComboText(s.MaxCombo), accRight, cardRect.Y + 28f, 15f, c.Muted, skin.Type.NumberFace, FontWeight.Medium, TextAlign.Right, tabular: true);
             float statsLeft = accRight - Math.Max(74f, Math.Max(accWidth, comboWidth));
 
             float chipRight = statsLeft - 14f;
@@ -1126,7 +1129,7 @@ namespace OpenRT.UI.Preview
                 }
             }
             bool showJudge = !string.IsNullOrEmpty(s.JudgeLabel)
-                && (view.IsJ4Scores || !string.Equals(s.JudgeLabel, "J4", StringComparison.OrdinalIgnoreCase));
+                && (view.IsP7Scores || !string.Equals(s.JudgeLabel, "J4", StringComparison.OrdinalIgnoreCase));
             if (showJudge)
             {
                 float judgeWidth = p.Measure(s.JudgeLabel!, 14f, FontFace.Text, FontWeight.SemiBold) + 24f * 0.9f;
@@ -1422,7 +1425,7 @@ namespace OpenRT.UI.Preview
         /// <summary>
         /// The results screen of <paramref name="result"/> played on <paramref name="chart"/>; returns its interactive controls
         /// in Tab order (canvas units): primary action (<see cref="PlayResult.RetryAction"/> or <see cref="PlayResult.PlayAction"/>),
-        /// replay actions, optional Played | J4 mode segments, and <see cref="PlayResult.DoneAction"/>.
+        /// replay actions, optional Played | P7 mode segments, and <see cref="PlayResult.DoneAction"/>.
         /// </summary>
         public static IReadOnlyList<(string Action, RectangleF Rect)> Results(VeldridRenderer renderer, Func<PreviewChart, UiSkin> skinFor, PreviewChart chart, PlayResult result, UiImageCache? images, float width, float height)
         {
@@ -1432,7 +1435,7 @@ namespace OpenRT.UI.Preview
             var j = skin.Judgements;
             float pad = Math.Max(22f, skin.Shape.Gap * 1.5f);
             var rescore = result.TemporaryRescore;
-            var j4 = rescore == null && result.IsJ4Selected ? result.AlternateJ4 : null;
+            var p7 = rescore == null && result.IsP7Selected ? result.AlternateP7 : null;
             var errors = rescore?.HitErrors ?? result.HitErrors;
             double mean = rescore != null
                 ? (double.IsFinite(rescore.MeanErrorMs) ? rescore.MeanErrorMs : 0.0)
@@ -1461,16 +1464,16 @@ namespace OpenRT.UI.Preview
                         chipsLeft -= modsWidth;
                         p.Chip(result.ModsLabel, chipsLeft, cy - 15f, 30f, c.OnAccent, c.Accent);
                     }
-                    if (result.AlternateJ4 != null)
+                    if (result.AlternateP7 != null)
                     {
                         if (chipsLeft < r.Right) chipsLeft -= 8f;
                         string playedLabel = !string.IsNullOrEmpty(result.JudgeLabel)
                             ? $"{PlayResult.PlayedModeAction} ({result.JudgeLabel})"
                             : PlayResult.PlayedModeAction;
-                        var (groupRect, playedRect, j4Rect) = DrawModeToggle(p, chipsLeft, cy, playedLabel, result.IsJ4Selected);
+                        var (groupRect, playedRect, p7Rect) = DrawModeToggle(p, chipsLeft, cy, playedLabel, result.IsP7Selected);
                         chipsLeft = groupRect.X;
                         headerButtons.Add((PlayResult.PlayedModeAction, playedRect));
-                        headerButtons.Add((PlayResult.J4ModeAction, j4Rect));
+                        headerButtons.Add((PlayResult.P7ModeAction, p7Rect));
                     }
                     else if (result.JudgeLabel != null)
                     {
@@ -1518,9 +1521,9 @@ namespace OpenRT.UI.Preview
 
                 ["grade"] = new(_ => 300f, r =>
                 {
-                    string grade = rescore?.Grade ?? j4?.Grade ?? result.Grade;
-                    long score = rescore?.Score ?? j4?.Score ?? result.Score;
-                    double rawAccuracy = rescore?.Accuracy ?? j4?.Accuracy ?? result.Accuracy;
+                    string grade = rescore?.Grade ?? p7?.Grade ?? result.Grade;
+                    long score = rescore?.Score ?? p7?.Score ?? result.Score;
+                    double rawAccuracy = rescore?.Accuracy ?? p7?.Accuracy ?? result.Accuracy;
                     double accuracy = double.IsFinite(rawAccuracy) ? Math.Clamp(rawAccuracy, 0.0, 100.0) : 0.0;
                     int decimals = rescore != null ? Math.Clamp(rescore.DecimalPlaces, 2, 4) : 2;
                     string accFmt = decimals switch { 3 => "0.000", 4 => "0.0000", _ => "0.00" };
@@ -1545,7 +1548,7 @@ namespace OpenRT.UI.Preview
                     string secondValue = rescore != null ? (rescore.Lamp ?? "Clear") : result.RatingText;
                     var tiles = new (string Label, string Value, Colour4 Colour)[]
                     {
-                        ("Max combo", $"{Thousands(maxCombo)}x", c.Text),
+                        ("Max combo", ComboText(maxCombo), c.Text),
                         (secondLabel, secondValue, c.AccentOn(c.Surface, UiContrastCheck.NormalText)),
                         ("Unstable rate", unstableRate.ToString("0.0", Invariant), c.Text),
                         ("Mean", (mean < 0 ? "−" : "+") + Math.Abs(mean).ToString("0.0", Invariant) + " ms", c.Text),
@@ -1583,12 +1586,12 @@ namespace OpenRT.UI.Preview
                     }
                     else
                     {
-                        rows.Add(("Perfect", j4?.Perfect ?? result.Perfect, j.Perfect));
-                        rows.Add(("Great", j4?.Great ?? result.Great, j.Great));
-                        rows.Add(("Good", j4?.Good ?? result.Good, j.Good));
-                        rows.Add(("Bad", j4?.Bad ?? result.Bad, j.Bad));
-                        rows.Add(("Miss", j4?.Miss ?? result.Miss, j.Miss));
-                        int? shownMarvelous = j4 != null ? j4.Marvelous : result.Marvelous;
+                        rows.Add(("Perfect", p7?.Perfect ?? result.Perfect, j.Perfect));
+                        rows.Add(("Great", p7?.Great ?? result.Great, j.Great));
+                        rows.Add(("Good", p7?.Good ?? result.Good, j.Good));
+                        rows.Add(("Bad", p7?.Bad ?? result.Bad, j.Bad));
+                        rows.Add(("Miss", p7?.Miss ?? result.Miss, j.Miss));
+                        int? shownMarvelous = p7 != null ? p7.Marvelous : result.Marvelous;
                         if (shownMarvelous is int marvelous) rows.Insert(0, ("Marvelous", marvelous, j.Marvelous));
                     }
                     int total = Math.Max(1, rows.Sum(x => x.Count));

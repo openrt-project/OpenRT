@@ -456,11 +456,11 @@ namespace OpenRT.Tests.Gameplay
             var record = new PlayRecord
             {
                 Ruleset = (int)OrtrReplay.RulesetVsrgTimedOd, OverallDifficulty = 8.0, Grade = "S", Accuracy = 99.0, RhythmScore = 12.5,
-                MeanErrorMs = 4.0
+                MeanErrorMs = 4.0, P7Version = P7Evaluator.Version, P7Grade = "S"
             };
 
-            var row = Game.ProjectScoreRow(record, isJ4: false, DateTimeOffset.UtcNow);
-            var past = Game.BuildPastPlayResult(record, preferJ4: false, canExport: true, DateTimeOffset.UtcNow);
+            var row = Game.ProjectScoreRow(record, isP7: false, DateTimeOffset.UtcNow);
+            var past = Game.BuildPastPlayResult(record, preferP7: false, canExport: true, DateTimeOffset.UtcNow);
 
             Assert.That(row.JudgeLabel, Is.EqualTo("OD 8.0"));
             Assert.That(past.RatingText, Is.EqualTo("12.50"));
@@ -477,6 +477,57 @@ namespace OpenRT.Tests.Gameplay
             difficulty.ParentSet = set;
             set.Difficulties.Add(difficulty);
             return difficulty;
+        }
+
+        // The results, once the judging at P7 and the rating it gives have filled them in.
+        private PlayResult JudgedResult()
+        {
+            HangGuard.Until(() => Get<PlayResult>("playResult").RatingText != ShownRating.PendingText, "the play to be judged at P7");
+            return Get<PlayResult>("playResult");
+        }
+
+        // No database here, so no play can be saved; the results still judge it at P7 from its inputs.
+        [Test]
+        public void ALanePlayThatCannotBeSavedStillShowsItsP7Result()
+        {
+            var chart = Chart();
+            Hold(chart);
+            ChooseOd(0);
+            skins.StandardizeP7Scores.Value = true;
+            Play(chart);
+            var mode = Get<VsrgGameMode>("vsrgGameMode");
+            mode.HandleColumnPress(0, ChartTime.FromMilliseconds(600).Ticks);
+            mode.HandleColumnRelease(0, ChartTime.FromMilliseconds(650).Ticks);
+
+            Call("ShowResults");
+            PlayResult result = JudgedResult();
+
+            Assert.That(result.AlternateP7, Is.Not.Null);
+            Assert.That((result.AlternateP7!.Good, result.AlternateP7.Miss), Is.EqualTo((1, 1)), "100 ms late is Good at P7");
+            Assert.That(result.IsP7Selected, Is.True);
+            Assert.That(result.CanExportReplay, Is.False);
+        }
+
+        [Test]
+        public void ARhythmTyperPlayThatCannotBeSavedStillShowsItsP7Result()
+        {
+            var chart = TypingChart();
+            Hold(chart);
+            skins.JudgeLevel.Value = 4;
+            game.StartGameplay(chart.ParentSet!, chart);
+            var recorder = Get<OpenRT.Gameplay.Recording.ReplayRecorder>("replayRecorder");
+            Assert.That(recorder.IsRecording, Is.True, "recorded in memory although nothing can be saved");
+            var playfield = Get<PlayfieldDrawable>("playfield");
+            recorder.RecordKeyDown("F", ChartTime.FromMilliseconds(5080).Ticks);
+            playfield.HandleKeyDown("F", 5080);
+            recorder.RecordKeyUp("F", ChartTime.FromMilliseconds(5120).Ticks);
+            playfield.HandleKeyUp("F", 5120);
+
+            Call("ShowResults");
+            PlayResult result = JudgedResult();
+
+            Assert.That(result.AlternateP7, Is.Not.Null);
+            Assert.That(result.AlternateP7!.Good, Is.EqualTo(1), "80 ms late is Good at P7 and Great at J4");
         }
 
         // A ruleset of the player's own in the mode's library.
@@ -595,8 +646,8 @@ namespace OpenRT.Tests.Gameplay
             replay.WindowsTicks = null;
             var record = PlayEvaluator.Evaluate(replay, "replay.ortr", "", 0, 0);
 
-            var row = Game.ProjectScoreRow(record, isJ4: false, DateTimeOffset.UtcNow);
-            var past = Game.BuildPastPlayResult(record, preferJ4: false, canExport: false, DateTimeOffset.UtcNow);
+            var row = Game.ProjectScoreRow(record, isP7: false, DateTimeOffset.UtcNow);
+            var past = Game.BuildPastPlayResult(record, preferP7: false, canExport: false, DateTimeOffset.UtcNow);
 
             Assert.That(row.JudgeLabel, Is.Null);
             Assert.That(past.RatingLabel, Is.EqualTo(PlayRating.ScoreLabel));

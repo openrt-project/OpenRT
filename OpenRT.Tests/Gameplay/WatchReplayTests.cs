@@ -106,25 +106,25 @@ namespace OpenRT.Tests.Gameplay
                 Mods = "double-time"
             };
 
-            var watchable = Game.BuildPastPlayResult(openRtRecord, preferJ4: false, canExport: true, now);
+            var watchable = Game.BuildPastPlayResult(openRtRecord, preferP7: false, canExport: true, now);
             Assert.That(watchable.CanWatchReplay, Is.True);
             Assert.That(watchable.CanExportReplay, Is.True);
             Assert.That(watchable.PrimaryActionLabel, Is.EqualTo(PlayResult.PlayAction));
 
             var convertedOrigin1 = openRtRecord with { Origin = OrtrReplay.OriginRhythmTyper };
-            Assert.That(Game.BuildPastPlayResult(convertedOrigin1, preferJ4: false, canExport: true, now).CanWatchReplay, Is.True);
+            Assert.That(Game.BuildPastPlayResult(convertedOrigin1, preferP7: false, canExport: true, now).CanWatchReplay, Is.True);
 
-            var missingFile = Game.BuildPastPlayResult(openRtRecord, preferJ4: false, canExport: false, now);
+            var missingFile = Game.BuildPastPlayResult(openRtRecord, preferP7: false, canExport: false, now);
             Assert.That(missingFile.CanWatchReplay, Is.False);
             Assert.That(missingFile.CanExportReplay, Is.False);
 
             var rhythmTyperRuleset = openRtRecord with { Ruleset = (int)OrtrReplay.RulesetRhythmTyper };
-            var rtResult = Game.BuildPastPlayResult(rhythmTyperRuleset, preferJ4: false, canExport: true, now);
+            var rtResult = Game.BuildPastPlayResult(rhythmTyperRuleset, preferP7: false, canExport: true, now);
             Assert.That(rtResult.CanWatchReplay, Is.False);
             Assert.That(rtResult.CanExportReplay, Is.True);
 
             var unknownRuleset = openRtRecord with { Ruleset = 2 };
-            Assert.That(Game.BuildPastPlayResult(unknownRuleset, preferJ4: false, canExport: true, now).CanWatchReplay, Is.False);
+            Assert.That(Game.BuildPastPlayResult(unknownRuleset, preferP7: false, canExport: true, now).CanWatchReplay, Is.False);
         }
 
         [Test]
@@ -261,7 +261,7 @@ namespace OpenRT.Tests.Gameplay
             SetField(game, "currentScreen", ScreenState.Results);
             SetField(game, "playResult", Game.BuildPastPlayResult(
                 new PlayRecord { ReplayPath = "Replays/2026-07/missing.ortr", Ruleset = 0, JudgeLevel = 7, Score = 100, Accuracy = 100.0 },
-                preferJ4: false, canExport: true, DateTimeOffset.UtcNow));
+                preferP7: false, canExport: true, DateTimeOffset.UtcNow));
 
             // 1. Missing/invalid replay from Results posts a warning toast and leaves Results + settings untouched.
             typeof(Game).GetMethod("PerformResultsAction", BindingFlags.NonPublic | BindingFlags.Instance)!

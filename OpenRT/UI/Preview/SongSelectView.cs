@@ -234,7 +234,7 @@ namespace OpenRT.UI.Preview
         MusicPlayerPointer PlayerPointer = default,
         ScoreListState ScoreState = ScoreListState.Ready,
         string? ScoreStatusText = null,
-        bool IsJ4Scores = false,
+        bool IsP7Scores = false,
         float ScoreScrollOffset = 0f,
         int ActiveTabIndex = 0,
         string? ActiveRulesetLabel = null,
@@ -276,7 +276,7 @@ namespace OpenRT.UI.Preview
         public const string ListAction = "list";
         public const string ScoreAction = "score";
         public const string ScoreModePlayedAction = "scoreModePlayed";
-        public const string ScoreModeJ4Action = "scoreModeJ4";
+        public const string ScoreModeP7Action = "scoreModeP7";
         public const string ScoresAreaAction = "scoresArea";
         public const string PreviousSongAction = "player-previous";
         public const string PlayPauseAction = "player-play-pause";
