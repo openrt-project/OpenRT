@@ -5181,8 +5181,7 @@ namespace OpenRT
                 };
                 vsrgGameMode.BeginSession(vsrgConfig);
                 vsrgGameMode.VsrgPlayfield.URBar.SetActiveRuleset(
-                    ResolveLiveUrBarRuleset(GameMode.Vsrg, diff.Keymode, diff.OverallDifficulty, skinManager.JudgeLevel.Value, official),
-                    builtIn: true);
+                    ResolveLiveUrBarRuleset(GameMode.Vsrg, diff.Keymode, diff.OverallDifficulty, skinManager.JudgeLevel.Value, official));
                 ResetPlayEnd(vsrgGameMode.ActiveDifficulty ?? diff);
                 return;
             }
@@ -5194,8 +5193,7 @@ namespace OpenRT
             scoreProcessor.JudgeLevel = official ? null : skinManager.JudgeLevel.Value;
             scoreProcessor.SpeedMultiplier = modManager.GetPlaybackRate();
             playfield.URBar.SetActiveRuleset(
-                ResolveLiveUrBarRuleset(GameMode.Typing, KeymodeKey.Typing, diff.OverallDifficulty, skinManager.JudgeLevel.Value, official),
-                builtIn: true);
+                ResolveLiveUrBarRuleset(GameMode.Typing, KeymodeKey.Typing, diff.OverallDifficulty, skinManager.JudgeLevel.Value, official));
             autoplay.IsEnabled = modManager.IsModActive("autoplay");
             playfield.ScoreHUD.IsAutoplay = autoplay.IsEnabled;
 
@@ -6523,8 +6521,7 @@ namespace OpenRT
                 };
                 vsrgGameMode.BeginSession(replayConfig);
                 vsrgGameMode.VsrgPlayfield.URBar.SetActiveRuleset(
-                    ResolveReplayUrBarRuleset(GameMode.Vsrg, player.Ruleset, replayConfig.JudgeLevel, replayConfig.OdOverride ?? diff.OverallDifficulty),
-                    builtIn: true);
+                    ResolveReplayUrBarRuleset(GameMode.Vsrg, player.Ruleset, replayConfig.JudgeLevel, replayConfig.OdOverride ?? diff.OverallDifficulty));
                 ResetPlayEnd(vsrgGameMode.ActiveDifficulty ?? diff);
                 return;
             }
@@ -6535,8 +6532,7 @@ namespace OpenRT
             scoreProcessor.SetReplayOverride(player.Windows, player.RatePermille);
             int? typingReplayJudge = PlayEvaluator.RecoverJudgeLevel(player.Replay.WindowsTicks, player.Replay.RatePermille);
             playfield.URBar.SetActiveRuleset(
-                ResolveReplayUrBarRuleset(GameMode.Typing, player.Ruleset, typingReplayJudge, diff.OverallDifficulty),
-                builtIn: true);
+                ResolveReplayUrBarRuleset(GameMode.Typing, player.Ruleset, typingReplayJudge, diff.OverallDifficulty));
             playfield.ReplayHiddenOverride = player.HasHiddenMod;
             playfield.ScoreHUD.ReplayBadgeText = player.BadgeText;
 
@@ -7204,10 +7200,10 @@ namespace OpenRT
                 KeymodeKey vsrgKeymode = ActiveSettingsKeymode();
                 if (vsrgKeymode.Mode != GameMode.Vsrg || !vsrgKeymode.IsValid) vsrgKeymode = KeymodeKey.Vsrg(4);
                 vsrgGameMode.VsrgPlayfield.URBar.SetActiveRuleset(
-                    ResolveLiveUrBarRuleset(GameMode.Vsrg, vsrgKeymode, chartOd, judge, official), builtIn: true);
+                    ResolveLiveUrBarRuleset(GameMode.Vsrg, vsrgKeymode, chartOd, judge, official));
             }
             playfield?.URBar.SetActiveRuleset(
-                ResolveLiveUrBarRuleset(GameMode.Typing, KeymodeKey.Typing, chartOd, judge, official), builtIn: true);
+                ResolveLiveUrBarRuleset(GameMode.Typing, KeymodeKey.Typing, chartOd, judge, official));
         }
 
         private string ResolveEtternaLevelLabel(GameMode mode, string activeId)

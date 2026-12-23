@@ -28,7 +28,6 @@ namespace OpenRT.Gameplay.Drawables
         private readonly List<URErrorTick> ticks = new();
         private readonly object tickLock = new();
         private CustomRulesetDefinition? activeRuleset;
-        private bool bandsFollowSkin;
         private readonly Func<SkinData> colourSkin;
         private readonly Colour4[] tierColours = new Colour4[6];
         private readonly string?[] tierHexes = new string?[6];
@@ -102,30 +101,22 @@ namespace OpenRT.Gameplay.Drawables
 
         /// <summary>
         /// Sets the active timing ruleset so the live gameplay UR bar dynamically resizes to its timing windows,
-        /// or clears it (<c>null</c>) to fall back to <see cref="ScoreProcessor"/> windows.
+        /// or clears it (<c>null</c>) to fall back to <see cref="ScoreProcessor"/> windows. Only built-in rules judge a play,
+        /// and their tiers are the standard judgments, so the bands take the skin's judgment colours.
         /// </summary>
-        /// <param name="builtIn">
-        /// The ruleset is one of the built-in ones, whose six tiers are the standard judgments, so its bands take the skin's
-        /// judgment colours. A player's own ruleset keeps the colours it states.
-        /// </param>
-        public void SetActiveRuleset(CustomRulesetDefinition? ruleset, bool builtIn = false)
+        public void SetActiveRuleset(CustomRulesetDefinition? ruleset)
         {
-            lock (tickLock)
-            {
-                activeRuleset = ruleset?.Clone();
-                bandsFollowSkin = builtIn;
-            }
+            lock (tickLock) activeRuleset = ruleset?.Clone();
         }
 
         /// <summary>Returns the current ordered timing bands rendered by this bar.</summary>
         public IReadOnlyList<TimingWindowBand> GetActiveBands()
         {
             CustomRulesetDefinition? rulesetSnapshot;
-            bool followSkin;
-            lock (tickLock) (rulesetSnapshot, followSkin) = (activeRuleset, bandsFollowSkin);
+            lock (tickLock) rulesetSnapshot = activeRuleset;
             return rulesetSnapshot == null
                 ? TimingWindowBarRenderer.BuildBands(scoreProcessor, TierColours())
-                : TimingWindowBarRenderer.BuildBands(rulesetSnapshot, tierColours: followSkin ? TierColours() : null);
+                : TimingWindowBarRenderer.BuildBands(rulesetSnapshot, tierColours: TierColours());
         }
 
         /// <summary>The colour of an error tick judged <paramref name="result"/>.</summary>
