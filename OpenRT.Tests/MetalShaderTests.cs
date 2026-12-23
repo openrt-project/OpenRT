@@ -3,7 +3,6 @@ using System.Text.RegularExpressions;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Shaders;
 using Veldrid;
-using Veldrid.SPIRV;
 
 namespace OpenRT.Tests
 {
@@ -17,8 +16,7 @@ namespace OpenRT.Tests
         [Test]
         public void TheProjectionIsTheFirstBufferAndTheVerticesComeAfterIt()
         {
-            string vertexShader = SpirvCompilation.CompileVertexFragment(Encoding.UTF8.GetBytes(ShaderSources.VertexShader),
-                Encoding.UTF8.GetBytes(ShaderSources.FragmentShader), CrossCompileTarget.MSL).VertexShader;
+            string vertexShader = Encoding.UTF8.GetString(TranslatedShaders.Describe(GraphicsBackend.Metal)[0].ShaderBytes);
 
             // The translator drops the names, so the projection is known by being the only buffer.
             Assert.That(Regex.Matches(vertexShader, @"\[\[buffer\((\d+)\)\]\]").Select(m => m.Groups[1].Value), Is.EqualTo(new[] { "0" }), vertexShader);
