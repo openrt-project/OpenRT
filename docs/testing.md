@@ -43,13 +43,25 @@ dotnet test OpenRT.slnx --configuration Release --filter TestCategory=Performanc
 
 The fast check still runs what these tests check apart from the time: that a saved play is stored exactly as it was judged, the index plans, the ranking order, that a cold load parses no chart, the rating results, and that a storyboard frame allocates nothing. The search claim has no such counterpart: the fast check does not search a library of that size. The precise wait has its own tests in the fast check, which hold the earliest of 60 waits to half a millisecond.
 
-## The Mac test
+## The downloads
 
-Nobody has to own a Mac to find out whether the game opens there. The workflow `Mac test` builds the game on one of GitHub's Macs, opens it, and fails when its window stays blank. It runs only when somebody starts it, because minutes on a Mac cost about ten times as much as on Linux. A run is stopped after 15 minutes.
+The workflow `Downloads` builds what players download, unpacks each one on its own system, opens the game, and fails when its window stays blank. Nobody has to own a Mac to find out whether the game opens there.
 
-Start it on GitHub under Actions, `Mac test`, `Run workflow`, and choose the branch and the Mac. Run it after a change to graphics, windows or threads, and before a release.
+- Every release runs it first. If one download does not open, nothing is published.
+- A pull request that changes how the game is packed runs it for Windows and Linux.
+- Start it by hand under Actions, `Downloads`, `Run workflow` after a change to graphics, windows or threads. It includes the Macs then, whose minutes cost about ten times as much as those of Linux.
 
-The run keeps a picture of the window, a picture of the screen, what the game printed and its log for seven days. Its Macs are virtual, so a real one can still behave differently.
+A run keeps a picture of the window, what the game printed and its log for seven days. The computers are virtual, so a real one can still behave differently.
+
+To try one on your own computer:
+
+```sh
+node scripts/get-default-sounds.mjs
+dotnet publish OpenRT/OpenRT.csproj -p:PublishProfile=linux-x64-portable
+node scripts/start-test.mjs dist/OpenRT-linux-x64.tar.gz start-test
+```
+
+The other profiles are `win-x64-portable`, and on a Mac `osx-arm64-portable` and `osx-x64-portable`. The sounds need the [GitHub command line tool](https://cli.github.com), and the test on Linux needs Xvfb.
 
 ## Catch filters around a lock
 
