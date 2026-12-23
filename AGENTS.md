@@ -39,10 +39,10 @@ request.
   format, ruleset, and headless UI/rendering tests).
 - `docs/` -- Testing (`docs/testing.md`), commit rules (`docs/commits.md`), and
   native format specifications (`docs/formats/`).
-- `scripts/` -- Zero-dependency Node 22 governance checker and `node:test`
-  suite (`check-repo-governance.mjs`, `check-repo-governance.test.mjs`).
-- `.github/` -- CI (`ci.yml`), PR governance (`pr-governance.yml`), structured
-  issue forms (`.github/ISSUE_TEMPLATE/`), and pull request template.
+- `scripts/` -- Zero-dependency Node 22 scripts with `node:test` suites: the
+  governance checker, the default sounds, the start test and the releases.
+- `.github/` -- CI (`ci.yml`), PR governance (`pr-governance.yml`), downloads
+  and releases (`downloads.yml`, `release.yml`), structured issue forms (`.github/ISSUE_TEMPLATE/`), and pull request template.
 - `.husky/` -- Local `commit-msg` hook running `commitlint`.
 
 ## 2. Checks
