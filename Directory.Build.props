@@ -1,14 +1,18 @@
 <Project>
 
   <!-- The ImageSharp releases that fix these advisories need a Six Labors license key for Release builds. Without one,
-       the 3.1 line stays. No file is decoded with that package: it is referenced only because text is still drawn onto
-       its image type, so the advisories about its decoders and encoders cannot be reached from a file. Every project
-       that sees the package reports them, so they are listed once here, and they leave with the package. -->
+       the 3.1 line stays. The game draws text onto its image type, and on Windows it reads JPEG pictures with it. The
+       faults are elsewhere, so no file can reach them: v76p and wmxv in reading TIFF, j9gm and jjfr in writing it, j3p4 in
+       a filter that evens out brightness, and gwg2 in color profiles. The game loads only the JPEG reader, skips color
+       profiles, saves no picture with the package and does not use that filter; ImageSharpReachTests fails when that
+       changes. Every project that sees the package reports the advisories, so they are listed once here, and they leave
+       with the package. -->
   <ItemGroup>
     <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-gwg2-r3hj-4w44" />
     <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-j3p4-wp97-rph4" />
     <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-j9gm-c75j-xc9q" />
     <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-jjfr-hcj7-qf5w" />
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-v76p-62qx-wwq2" />
     <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-wmxv-xphr-5c9g" />
   </ItemGroup>
 
