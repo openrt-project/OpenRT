@@ -481,6 +481,7 @@ namespace OpenRT
         private readonly List<TimestampedScrollEvent> scrollEventBuffer = new();
         private ThreadRunner threadRunner = null!;
         private int pendingWindowMode = -1;
+        private bool firstFrameLogged;
 
         // Set on the main thread when the window loses focus; the update thread then releases held keys.
         private int focusLostPending;
@@ -512,6 +513,7 @@ namespace OpenRT
                 () => VeldridStartup.CreateWindowAndGraphicsDevice(windowCI, gdOptions, out window, out graphicsDevice),
                 () => WindowIcon.Set(window.SdlWindowHandle),
                 () => window.Visible = true);
+            Console.WriteLine($"[INFO] graphics: {graphicsDevice.BackendType}, {graphicsDevice.DeviceName}, window {window.Width}x{window.Height}");
             renderer = new VeldridRenderer(graphicsDevice, window.Width, window.Height);
 
             window.Resized += () =>
@@ -8022,6 +8024,11 @@ namespace OpenRT
                 if (screenshotPath != null) CaptureScreenshot(screenshotPath);
                 else if (Interlocked.Exchange(ref pendingFrameCapture, 0) == 1) CaptureFramePixels();
                 DrawFrame(null);
+                if (!firstFrameLogged)
+                {
+                    firstFrameLogged = true;
+                    Console.WriteLine("[INFO] first frame drawn");
+                }
             }
         }
 

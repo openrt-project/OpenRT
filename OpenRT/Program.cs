@@ -1,6 +1,8 @@
 using System;
+using System.Runtime.InteropServices;
 using OpenRT.Audio;
 using OpenRT.Configuration;
+using OpenRT.Formats;
 using OpenRT.Snapshots;
 using OpenRT.UI.Preview;
 
@@ -65,7 +67,7 @@ namespace OpenRT
             if (run != null) AudioManager.DefaultDevice = AudioManager.NoSoundDevice;
             // Update and draw thread crashes end the process through stderr, which a Windows build has nowhere to show.
             AppDomain.CurrentDomain.UnhandledException += (_, e) => Console.WriteLine($"[ERROR] ERR_UNHANDLED_EXCEPTION: {e.ExceptionObject}");
-            Console.WriteLine("[INFO] Starting OpenRT");
+            Console.WriteLine($"[INFO] Starting OpenRT {GameVersion.Current} on {RuntimeInformation.OSDescription}, {RuntimeInformation.ProcessArchitecture}");
             storageWarnings.ForEach(Console.WriteLine);
             Console.WriteLine($"[INFO] data folder: {storage.Root} ({storage.Kind.ToString().ToLowerInvariant()})");
             bool crashed = false;
