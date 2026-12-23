@@ -9,7 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - The Window mode setting has two choices, Windowed and Fullscreen, and F11 or Alt+Enter switches between them.
-- New players on Windows and Linux start in fullscreen.
+- The game now starts in fullscreen on Windows and Linux, even if it opened in a window before; choose Windowed in Settings to get the window back.
 - On Windows and Linux, maximizing the window switches to fullscreen, and leaving fullscreen puts a normal window back on the same screen.
 
 ### Fixed

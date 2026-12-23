@@ -29,7 +29,7 @@ namespace OpenRT.Configuration
         {
             // Binding the settings later reports whatever is wrong with the file.
             using var settings = new SettingsStore(dataRoot, _ => { }, writable: false);
-            SettingsMigrations.Apply(settings);
+            SettingsMigrations.Apply(settings, macOs);
             var mode = new Bindable<WindowMode>(Default(macOs));
             settings.Bind("display.windowMode", mode);
             return Enum.IsDefined(mode.Value) ? mode.Value : Default(macOs);

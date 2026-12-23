@@ -20,6 +20,9 @@ namespace OpenRT.Configuration
     {
         public const string FileName = "settings.json";
 
+        /// <summary>The number of the last step of <see cref="UpgradeTo"/> the file has had.</summary>
+        public const string VersionKey = "settings.version";
+
         /// <summary>Changes are gathered for this long before the file is written.</summary>
         public const int SaveDelayMs = 500;
 
@@ -187,6 +190,29 @@ namespace OpenRT.Configuration
             lock (sync)
             {
                 if (saved.TryGetValue(key, StringComparison.Ordinal, out var token) && convert(token) is { } replacement) saved[key] = replacement;
+            }
+        }
+
+        /// <summary>
+        /// Runs <paramref name="step"/> for settings saved before version <paramref name="version"/> and numbers them with it,
+        /// so that the step runs once: for a change that cannot be told from the values themselves. Call it before binding
+        /// any setting, in the order of the versions. Settings without a number are older than every version. A newer file,
+        /// or one whose number cannot be read, is left as it is. The number reaches the file with the next save.
+        /// </summary>
+        public void UpgradeTo(int version, Action step)
+        {
+            ArgumentNullException.ThrowIfNull(step);
+            lock (sync)
+            {
+                long current = 0;
+                if (saved.TryGetValue(VersionKey, StringComparison.Ordinal, out var token))
+                {
+                    if (token is not JValue { Value: long number }) return;
+                    current = number;
+                }
+                if (current >= version) return;
+                step();
+                saved[VersionKey] = version;
             }
         }
 
