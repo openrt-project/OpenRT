@@ -12,9 +12,9 @@ namespace OpenRT.Input
     public static class GameInputLayout
     {
         /// <summary>
-        /// Builds the stack. From the bottom: the three screens (one is current), the pause menu over a play, the mod select, the
-        /// settings sidebar with its dropdown and key capture, the settings with its dropdown and key capture, the skin editor with its colour typing, dropdown and
-        /// dialog, the ruleset manager/comparator/editor overlays when provided, the skin gallery, the volume control's card and, above it, the undo toast's card. The settings, the sidebar, the
+        /// Builds the stack. From the bottom: the three screens (one is current), the pause menu over a play, the settings
+        /// panel with its dropdown and key capture, the mod select (which the header can open while the panel is up), the settings with its dropdown and key capture, the skin editor with its colour typing, dropdown and
+        /// dialog, the ruleset manager/comparator/editor overlays when provided, the skin gallery, the volume control's card and, above it, the undo toast's card. The settings, the panel, the
         /// skin editor and the ruleset editor each have a colour picker layer above their other layers. The root holds the shortcuts that work whatever is
         /// open. The skin editor is the host's current one.
         /// <paramref name="focusVisibility"/>, when given, follows the keys and presses the stack routes.
@@ -31,12 +31,12 @@ namespace OpenRT.Input
             stack.Push(new ResultsInputLayer(host));
             stack.Push(new GameplayInputLayer(host));
             stack.Push(new PauseInputLayer(host));
-            stack.Push(new ModSelectInputLayer(host, modSelect));
-            stack.Push(new ModSelectDropdownInputLayer(host, modSelect));
             stack.Push(new SettingsSidebarInputLayer(host, sidebar));
             stack.Push(new SettingsSidebarDropdownInputLayer(host, sidebar));
             stack.Push(new SettingsSidebarKeyCaptureInputLayer(host, sidebar));
             stack.Push(new SettingsSidebarColourPickerInputLayer(host, sidebar));
+            stack.Push(new ModSelectInputLayer(host, modSelect));
+            stack.Push(new ModSelectDropdownInputLayer(host, modSelect));
             stack.Push(new SettingsInputLayer(host, settings));
             stack.Push(new SettingsDropdownInputLayer(host, settings));
             stack.Push(new SettingsKeyCaptureInputLayer(host, settings));

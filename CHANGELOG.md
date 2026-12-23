@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Long notes, mines and scroll speed changes in lane charts, scrolling up or down.
 - Songs from Rhythm Typer, and charts from osu!mania, StepMania, Etterna, BMS and PMS.
 - Song folders anywhere on your computer can be added in Settings without copying the songs.
+- Settings open as a panel attached to the menu rail, with a list of sections, or as a full page.
 - A Song Select with a tab for every mode, search, your best scores, and a music player with a seek bar.
 - Scoring by the rules of Rhythm Typer, by Etterna's Judge 4 to 9, or by osu!mania's OD 0 to 10.
 - Your own rulesets, with an editor and a side-by-side comparison.

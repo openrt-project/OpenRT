@@ -152,9 +152,7 @@ namespace OpenRT.UI.Kit
             /// <summary>An option of the open dropdown (<see cref="RowHit.Sub"/>).</summary>
             Option,
             /// <summary>The open dropdown's list as a whole, so a click inside it that misses every option is not a click on the rows under it.</summary>
-            DropdownList,
-            /// <summary>A collapsible section's header in the settings sidebar (<see cref="RowHit.Sub"/> is the section's position).</summary>
-            Section
+            DropdownList
         }
 
         /// <summary>
@@ -653,7 +651,7 @@ namespace OpenRT.UI.Kit
         }
 
         /// <summary>One report line: the path, a tag coloured by its tone, and the detail, with a divider above when it follows another line.</summary>
-        private static void DrawEntry(UiPainter p, EntryItem entry, float top, float textX, float controlRight, bool dividerAbove)
+        internal static void DrawEntry(UiPainter p, EntryItem entry, float top, float textX, float controlRight, bool dividerAbove)
         {
             var c = p.Skin.Colours;
             float cy = top + EntryHeight / 2f;

@@ -92,10 +92,11 @@ namespace OpenRT.Input
     }
 
     /// <summary>
-    /// The settings sidebar, over the song select. While open it takes every key, text, pointer and wheel event, so the song
-    /// select under it receives none; the sidebar decides what Esc does (revert a number field, clear the search, then leave) and
-    /// Ctrl+O closes it. A press on song select's menu rail goes to the rail; any other press outside the panel closes the sidebar
-    /// and goes no further. A number field's text is kept whenever the sidebar closes.
+    /// The settings panel, beside the menu rail and under song select's header. While open it takes the keyboard, the wheel
+    /// and the pointer over it, and the song list under it receives none; the panel decides what Esc does (revert a number
+    /// field, clear the search, then leave) and Ctrl+O closes it. The rail and the header stay usable: a press on either
+    /// does what it says, and a list the header opened takes the keys and the next press. A press anywhere else closes the
+    /// panel and goes no further. A number field's text is kept whenever the panel closes.
     /// </summary>
     public class SettingsSidebarInputLayer : InputLayer
     {
@@ -120,8 +121,9 @@ namespace OpenRT.Input
 
         public override bool LightDismiss => true;
 
-        // The menu rail beside the panel stays usable: a press on it goes where it points instead of only closing the panel.
-        public override bool Contains(Vector2 point) => screen.PanelContains(ToCanvas(point)) || host.IsOnMenuRail(point);
+        // The menu rail and the header stay usable: a press on them goes where it points instead of only closing the panel.
+        public override bool Contains(Vector2 point) =>
+            screen.PanelContains(ToCanvas(point)) || host.IsOnMenuRail(point) || host.IsForSongSelectHeader(point);
 
         public override void Close() => CloseSidebar();
 
@@ -141,32 +143,60 @@ namespace OpenRT.Input
                 return true;
             }
             if (InputShortcuts.IsRepeatedActivation(e)) return true;
+            // A list the header opened lies over the panel, so it takes the keys it uses first.
+            if (host.IsSongSelectHeaderPopupOpen && (host.HandleSongSelectRulesetMenuKey(e.Key) || host.HandleSongSelectModeMenuKey(e.Key)))
+            {
+                // The space that picks a mode also arrives as text, after the list has closed, and a search on the panel would take it.
+                host.DropTextOfKey(e);
+                return true;
+            }
             return screen.HandleKey(e.Key, e.Modifiers);
         }
 
         public override bool HandleText(char character)
         {
-            screen.HandleText(character);
+            if (!host.IsSongSelectHeaderPopupOpen) screen.HandleText(character);
             return true;
         }
 
         public override bool HandlePointerDown(Vector2 point, double timestampMs)
         {
-            if (!screen.PanelContains(ToCanvas(point)) && host.PressMenuRail(point)) return true;
+            // An open colour picker may lie over the rail or the header; a press that reaches here then is the picker's.
+            if (!screen.HasColourPicker)
+            {
+                bool onRail = host.IsOnMenuRail(point);
+                if (!onRail && !host.IsSongSelectHeaderPopupOpen && screen.PanelContains(ToCanvas(point)))
+                {
+                    screen.PointerDown(ToCanvas(point), timestampMs);
+                    return true;
+                }
+                if (onRail && host.PressMenuRail(point)) return true;
+                if (host.IsForSongSelectHeader(point))
+                {
+                    // What the header does may hide the panel, so a number being typed is kept first.
+                    screen.CommitNumberEdit();
+                    host.PressSongSelectHeader(point, timestampMs);
+                    return true;
+                }
+            }
             screen.PointerDown(ToCanvas(point), timestampMs);
             return true;
         }
 
         public override bool HandlePointerMove(Vector2 point, double timestampMs)
         {
-            screen.PointerMoved(ToCanvas(point), timestampMs);
-            host.MoveMenuRailPointer(point, timestampMs);
+            // While a header list is open a press on the panel only closes it, so nothing there is marked. The rail still works.
+            if (host.IsSongSelectHeaderPopupOpen && !host.IsOnMenuRail(point)) screen.ClearHover();
+            else screen.PointerMoved(ToCanvas(point), timestampMs);
+            // The header beside the panel marks what is under the pointer, and its seek bar follows a drag.
+            host.MovePointerBesidePanel(point, timestampMs);
             return true;
         }
 
         public override bool HandleSecondaryPointerDown(Vector2 point, double timestampMs)
         {
-            if (screen.PanelContains(ToCanvas(point))) screen.SecondaryPointerDown(ToCanvas(point));
+            // As with the left button, a press under an open header list does not reach the panel.
+            if (!host.IsSongSelectHeaderPopupOpen && screen.PanelContains(ToCanvas(point))) screen.SecondaryPointerDown(ToCanvas(point));
             return true;
         }
 
@@ -174,7 +204,8 @@ namespace OpenRT.Input
 
         public override bool HandleWheel(float notches, Vector2 point)
         {
-            screen.Wheel(notches, ToCanvas(point));
+            // Under an open header list the panel stands still, as nothing on it can be pressed.
+            if (!host.IsSongSelectHeaderPopupOpen) screen.Wheel(notches, ToCanvas(point));
             return true;
         }
 
@@ -297,6 +328,13 @@ namespace OpenRT.Input
 
         public override bool HandlePointerDown(Vector2 point, double timestampMs)
         {
+            // The menu rail beside the page. A press while a key or a colour is being chosen is that choice's to end.
+            if (screen.BesideSongSelect && !screen.HasColourPicker && !screen.IsCapturingKey && host.IsOnMenuRail(point))
+            {
+                screen.CommitNumberEdit();
+                host.PressMenuRail(point);
+                return true;
+            }
             screen.PointerDown(ToCanvas(point), timestampMs);
             return true;
         }

@@ -16,44 +16,52 @@ using static OpenRT.UI.Kit.KitControls;
 
 namespace OpenRT.UI.Screens
 {
-    /// <summary>The controls of the settings sidebar that the keyboard focus moves between, in Tab order.</summary>
+    /// <summary>The controls of the settings panel that the keyboard focus moves between, in Tab order.</summary>
     public enum SidebarFocus
     {
         Search,
 
-        /// <summary>The rows of the open section (or of the search results); Up and Down move over them.</summary>
+        /// <summary>The list of sections; Up and Down move over it and Enter opens the focused section.</summary>
+        Sections,
+
+        /// <summary>The button under the sections that chooses which game mode's settings are listed; skipped without one.</summary>
+        ModeFilter,
+
+        /// <summary>The rows of the shown section (or of the search results); Up and Down move over them.</summary>
         Rows,
 
-        /// <summary>The button that leaves the sidebar for the full settings page.</summary>
-        OpenPage
+        /// <summary>The button that leaves the panel for the full settings page.</summary>
+        OpenPage,
+        Close
     }
 
     /// <summary>
-    /// The settings sidebar: a panel on the left of the 1920x1080 canvas over the dimmed song select, with the settings
-    /// catalog as collapsible sections (one open at a time), a search box, and a button that opens the full settings page.
+    /// The settings panel: it grows out of the menu rail under the song select's header and reaches the bottom of the
+    /// 1920x1080 canvas, with a list of sections, the settings of one section or of a search as flat rows, and buttons that
+    /// open the full settings page and close it. Nothing behind it is dimmed, so the song list and the header stay in view.
     /// Its rows are built from the same catalog as <see cref="SettingsScreen"/> and typed into through the same number
     /// editing, so a setting reads and changes the same in both. The game forwards input mapped to the canvas; drawing
     /// returns the hit regions the next input is resolved against.
     /// <para>
     /// Input arrives on the update thread and drawing happens on the draw thread: the state is read once per frame under a
-    /// lock and drawn without it. Whether the sidebar is open is the host's to keep, as for the settings screen.
+    /// lock and drawn without it. Whether the panel is open is the host's to keep, as for the settings screen.
     /// </para>
     /// </summary>
     public sealed class SettingsSidebar
     {
         public const float CanvasWidth = 1920f, CanvasHeight = 1080f;
 
-        private const float PanelWidth = 680f;
-        private const float DimLight = 0.40f;
-        private const float DimDark = 0.48f;
-        private const float Pad = 28f;
+        /// <summary>How wide the panel is on the 1920 unit canvas.</summary>
+        public const float PanelWidth = 900f;
+
+        private const float ShadowWidth = 26f;
+        private const float ShadowOpacity = 0.20f;
         private const int MaxQueryLength = 100;
         private const float WheelNotchPixels = 90f;
-        private const string OpenPageText = "Open settings page";
-        private const string SearchPlaceholder = "Search settings";
 
-        // The Open settings page button sits at the top of the panel and comes last, as Back does on the settings screen.
-        private static readonly SidebarFocus[] FocusOrder = { SidebarFocus.Search, SidebarFocus.Rows, SidebarFocus.OpenPage };
+        // The order of the screen: the search box, the sections and the mode button under them, the rows, then the two buttons.
+        private static readonly SidebarFocus[] FocusOrder =
+            { SidebarFocus.Search, SidebarFocus.Sections, SidebarFocus.ModeFilter, SidebarFocus.Rows, SidebarFocus.OpenPage, SidebarFocus.Close };
 
         private static readonly IReadOnlyList<(string Key, string Label)> IdleHints = new[] { ("Esc", "Close"), ("Ctrl+Tab", "Next section"), ("↑↓", "Select setting") };
         private static readonly IReadOnlyList<(string Key, string Label)> SearchHints = new[] { ("Esc", "Clear search"), ("↑↓", "Select result"), ("Enter", "Go to setting") };
@@ -61,18 +69,30 @@ namespace OpenRT.UI.Screens
 
         private const string SearchKey = "@search";
         private const string OpenPageKey = "@open-page";
+        private const string CloseKey = "@close";
+        private const string ModeFilterKey = "@mode";
+
+        private static string SectionKey(int index) => $"@section:{index}";
+
+        /// <summary>Where the panel lies on the canvas: beside the menu rail, under the header and down to the bottom.</summary>
+        public static RectangleF PanelRect =>
+            new(MenuRail.Width, PreviewScreens.PersistentHeaderHeight, PanelWidth, CanvasHeight - PreviewScreens.PersistentHeaderHeight);
 
         /// <summary>What a drawn frame offered to click; input is resolved against it, not against the state that changed since.</summary>
         private sealed record DrawnFrame(IReadOnlyList<RowHit> Hits, IReadOnlyList<SettingRow?> Rows, RectangleF Panel, RectangleF Search, RectangleF OpenPage, RectangleF List)
         {
             public static DrawnFrame Empty { get; } = new(Array.Empty<RowHit>(), Array.Empty<SettingRow?>(), default, default, default, default);
 
+            public IReadOnlyList<RectangleF> Tabs { get; init; } = Array.Empty<RectangleF>();
+
+            public RectangleF Close { get; init; }
+
             public RectangleF ModeFilterButton { get; init; }
         }
 
         private sealed record State(
-            int Section, string? Focus, string Query, string? OpenDropdown, int Highlight, int DropdownFirst, float Scroll, bool EnsureFocusVisible, int RevealSection,
-            SidebarFocus Zone, Vector2? Hover, bool Dragging, NumberView Numbers, bool Selected, bool CapturingKey, ColourPickerSnapshot? Picker,
+            int Section, string? Focus, string Query, string? OpenDropdown, int Highlight, int DropdownFirst, float Scroll, bool EnsureFocusVisible, bool FocusNearTop,
+            SidebarFocus Zone, int RailFocus, Vector2? Hover, bool Dragging, NumberView Numbers, bool CapturingKey, ColourPickerSnapshot? Picker,
             IReadOnlyList<SettingsSection> Sections, SettingsMatcher Matcher, SettingsMatcher? OtherModeMatcher, GameMode? ModeFilter);
 
         private readonly SettingsEnvironment environment;
@@ -89,10 +109,16 @@ namespace OpenRT.UI.Screens
         private SettingsMatcher matcher = null!;
         private SettingsMatcher? otherModeMatcher;
 
-        // The open section is kept while the game runs, so the sidebar comes back as it was left; -1 is every section collapsed.
-        private int openSection;
+        // The shown section is kept while the game runs, so the panel comes back as it was left.
+        private int sectionIndex;
         private string? focus;
         private SidebarFocus zone = SidebarFocus.Rows;
+        // The section the focus is on while it is in the list; it follows the shown section until the arrow keys move it.
+        private int railFocus;
+        // The mode and keymode the game had when the panel last followed them.
+        private GameMode followedMode;
+        private KeymodeKey followedKeymode;
+        private readonly TextWrapCache wrap = new();
         private readonly DragScroller listDrag = new();
         private readonly NumberEditing numbers = new();
         // The most the list can scroll, from the last frame (the rows are only measured while drawing).
@@ -107,19 +133,16 @@ namespace OpenRT.UI.Screens
         private int dropdownFirst;
         private float scroll;
         private bool ensureFocusVisible;
-        // Whether the player put the selection on the focused row (arrow keys, a click, a typed field, a search result); a row the
-        // focus merely rests on, as in a section that just opened, is not selected. Mouse use hides the ring but never the selection.
-        private bool selected;
-        private int revealSection = -1;
+        private bool focusNearTop;
         private (string Row, int Part, RectangleF Track)? dragging;
         private Vector2 lastPointer = new(float.NaN, float.NaN);
         private volatile DrawnFrame drawn = DrawnFrame.Empty;
 
-        /// <param name="close">Called when the player leaves the sidebar with Esc, with nothing left to revert or clear.</param>
+        /// <param name="close">Called when the player leaves the panel: with its Close button, or with Esc and nothing left to revert or clear.</param>
         /// <param name="openPage">
-        /// Called when the player asks for the full page: with the name of the open section (null when every section is collapsed)
-        /// the search text (empty when not searching), and whether the Space key asked: the space it types next is the callback's to
-        /// keep out of the page's search. The callback closes the sidebar.
+        /// Called when the player asks for the full page: with the name of the shown section, the search text (empty when not
+        /// searching), and whether the Space key asked: the space it types next is the callback's to keep out of the page's
+        /// search. The callback closes the panel.
         /// </param>
         public SettingsSidebar(SettingsEnvironment environment, Action close, Action<string?, string, bool> openPage)
         {
@@ -131,8 +154,10 @@ namespace OpenRT.UI.Screens
             colours = new ColourPickerSession(sync, environment.Skins.ColourPickerMode, toasts, settle: numbers.Commit);
             // A hex typed in place and kept posts the same undo toast as a picker session does.
             numbers.ColourKept = (row, before, after) => colours.PostValueChange(ColourTarget.Of(row)!, before, after);
-            modeFilter = hasModeFilter ? (environment.ActiveMode?.Invoke() ?? GameMode.Typing) : GameMode.Typing;
-            selectedKeymode = environment.ActiveKeymode?.Invoke() is { Mode: GameMode.Vsrg, IsValid: true } active
+            followedMode = environment.ActiveMode?.Invoke() ?? GameMode.Typing;
+            followedKeymode = environment.ActiveKeymode?.Invoke() ?? default;
+            modeFilter = hasModeFilter ? followedMode : GameMode.Typing;
+            selectedKeymode = followedKeymode is { Mode: GameMode.Vsrg, IsValid: true } active
                 ? active
                 : KeymodeKey.Vsrg(4);
             RebuildCatalogLocked();
@@ -169,7 +194,7 @@ namespace OpenRT.UI.Screens
                 WaitingRow()?.Cancel();
                 openDropdown = null;
                 modeFilter = mode;
-                string? currentName = openSection >= 0 && openSection < sections.Count ? sections[openSection].Name : null;
+                string? currentName = ShownSectionName();
                 RebuildCatalogLocked(preferSection: currentName, preferFocus: focus);
                 scroll = 0f;
             }
@@ -194,7 +219,7 @@ namespace OpenRT.UI.Screens
             WaitingRow()?.Cancel();
             openDropdown = null;
             modeFilter = next;
-            string? currentName = openSection >= 0 && openSection < sections.Count ? sections[openSection].Name : null;
+            string? currentName = ShownSectionName();
             RebuildCatalogLocked(preferSection: currentName, preferFocus: focus);
             scroll = 0f;
         }
@@ -211,10 +236,37 @@ namespace OpenRT.UI.Screens
         {
             lock (sync)
             {
-                string? currentName = openSection >= 0 && openSection < sections.Count ? sections[openSection].Name : null;
+                string? currentName = ShownSectionName();
                 RebuildCatalogLocked(preferSection: currentName, preferFocus: focus);
             }
         }
+
+        /// <summary>
+        /// Follows the game to another mode or keymode, as when the player picks a mode tab in the header beside the panel. A
+        /// mode chosen with the panel's own filter stays until the game's mode changes. The game calls it once per update.
+        /// </summary>
+        public void FollowActiveMode()
+        {
+            if (!hasModeFilter) return;
+            lock (sync)
+            {
+                var mode = environment.ActiveMode?.Invoke() ?? GameMode.Typing;
+                var keymode = environment.ActiveKeymode?.Invoke() ?? default;
+                if (mode == followedMode && keymode == followedKeymode) return;
+                followedMode = mode;
+                followedKeymode = keymode;
+                numbers.Commit();
+                WaitingRow()?.Cancel();
+                colours.Keep();
+                openDropdown = null;
+                modeFilter = mode;
+                if (keymode is { Mode: GameMode.Vsrg, IsValid: true }) selectedKeymode = keymode;
+                RebuildCatalogLocked(preferSection: ShownSectionName(), preferFocus: focus);
+                scroll = 0f;
+            }
+        }
+
+        private string? ShownSectionName() => sectionIndex >= 0 && sectionIndex < sections.Count ? sections[sectionIndex].Name : null;
 
         private void OnKeymodeSelectedLocked(KeymodeKey next)
         {
@@ -223,7 +275,7 @@ namespace OpenRT.UI.Screens
             WaitingRow()?.Cancel();
             openDropdown = null;
             selectedKeymode = next;
-            string? currentName = openSection >= 0 && openSection < sections.Count ? sections[openSection].Name : null;
+            string? currentName = ShownSectionName();
             RebuildCatalogLocked(preferSection: currentName, preferFocus: focus);
         }
 
@@ -237,11 +289,11 @@ namespace OpenRT.UI.Screens
             matcher = new SettingsMatcher(sections);
             otherModeMatcher = BuildOtherModeMatcher(filter);
 
-            if (openSection >= 0)
-            {
-                int nextSection = preferSection != null ? sections.ToList().FindIndex(s => s.Name == preferSection) : -1;
-                openSection = nextSection >= 0 ? nextSection : Math.Clamp(openSection, 0, Math.Max(0, sections.Count - 1));
-            }
+            // A focus resting on the shown section stays with it when the list of sections changes under it.
+            bool followsShown = railFocus == sectionIndex;
+            int nextSection = preferSection != null ? sections.ToList().FindIndex(s => s.Name == preferSection) : -1;
+            sectionIndex = nextSection >= 0 ? nextSection : Math.Clamp(sectionIndex, 0, Math.Max(0, sections.Count - 1));
+            railFocus = followsShown ? sectionIndex : Math.Clamp(railFocus, 0, Math.Max(0, sections.Count - 1));
             focus = preferFocus;
             EnsureFocusIn(NavigableRows());
         }
@@ -276,7 +328,7 @@ namespace OpenRT.UI.Screens
             }
         }
 
-        /// <summary>The section names in catalog order.</summary>
+        /// <summary>The section names in list order.</summary>
         public IReadOnlyList<string> SectionNames
         {
             get
@@ -285,12 +337,21 @@ namespace OpenRT.UI.Screens
             }
         }
 
-        /// <summary>The name of the section that is open, or null when every section is collapsed.</summary>
-        public string? OpenSection
+        /// <summary>The name of the section whose rows are shown.</summary>
+        public string OpenSection
         {
             get
             {
-                lock (sync) return openSection >= 0 ? sections[openSection].Name : null;
+                lock (sync) return sections[sectionIndex].Name;
+            }
+        }
+
+        /// <summary>The name of the section the focus is on while it is in the section list.</summary>
+        public string FocusedSection
+        {
+            get
+            {
+                lock (sync) return sections[railFocus].Name;
             }
         }
 
@@ -309,29 +370,6 @@ namespace OpenRT.UI.Screens
             get
             {
                 lock (sync) return focus;
-            }
-        }
-
-        /// <summary>The label of the selected row (see the selection note on the field), or null when the player has selected none.</summary>
-        public string? SelectedRow
-        {
-            get
-            {
-                lock (sync) return selected ? focus : null;
-            }
-        }
-
-        /// <summary>
-        /// Whether row <paramref name="label"/> is drawn with its description line now (for automation such as tests of the layout):
-        /// it is selected, its field is typed in, or a search found it by something other than its label. The focus ring plays no part.
-        /// </summary>
-        public bool ShowsDescription(string label)
-        {
-            lock (sync)
-            {
-                if (FindRow(label) is not { } row) return false;
-                var scene = new SidebarRows.Scene(focus, selected, SettingsSearch.Normalize(query), null, -1, 0f, 0);
-                return SidebarRows.ShowsDescription(NumberEditing.Shown(row.ToSetting(), row, numbers.View), scene);
             }
         }
 
@@ -492,8 +530,8 @@ namespace OpenRT.UI.Screens
         // ---------------------------------------------------------------- state changes
 
         /// <summary>
-        /// Shows the sidebar fresh: the search and any open dropdown are cleared, the open section stays (scrolled into view) and the
-        /// focus returns to the rows.
+        /// Shows the panel fresh: the search and any open dropdown are cleared, the section stays and the focus returns to the
+        /// rows.
         /// </summary>
         public void Open()
         {
@@ -511,29 +549,40 @@ namespace OpenRT.UI.Screens
                 hover = null;
                 if (hasModeFilter)
                 {
-                    modeFilter = environment.ActiveMode?.Invoke() ?? GameMode.Typing;
-                    if (environment.ActiveKeymode?.Invoke() is { Mode: GameMode.Vsrg, IsValid: true } active)
+                    followedMode = environment.ActiveMode?.Invoke() ?? GameMode.Typing;
+                    followedKeymode = environment.ActiveKeymode?.Invoke() ?? default;
+                    modeFilter = followedMode;
+                    if (followedKeymode is { Mode: GameMode.Vsrg, IsValid: true } active)
                         selectedKeymode = active;
                 }
-                string? currentName = openSection >= 0 && openSection < sections.Count ? sections[openSection].Name : null;
+                string? currentName = ShownSectionName();
                 RebuildCatalogLocked(preferSection: currentName);
                 zone = SidebarFocus.Rows;
+                railFocus = sectionIndex;
                 scroll = 0f;
                 ensureFocusVisible = false;
-                revealSection = openSection;
-                selected = false;
+                focusNearTop = false;
                 EnsureFocusIn(NavigableRows());
             }
         }
 
-        /// <summary>Opens the section named <paramref name="name"/>, closing the one that was open, and clears the search; an unknown name changes nothing.</summary>
+        /// <summary>Goes to the section named <paramref name="name"/> and clears the search; an unknown name changes nothing.</summary>
         public void SelectSection(string name)
         {
             lock (sync)
             {
                 int index = sections.ToList().FindIndex(s => s.Name == name);
-                if (index >= 0) OpenSectionAt(index);
+                if (index >= 0) GoToSection(index);
             }
+        }
+
+        /// <summary>
+        /// Treats the next typed space as the one that pressed a control, so it is no search text. For a caller that opened the
+        /// panel with a Space key press, whose space character arrives here after the panel is open.
+        /// </summary>
+        public void IgnoreNextSpace()
+        {
+            lock (sync) spaceActivated = true;
         }
 
         /// <summary>Types <paramref name="text"/> into the search box, replacing what was there.</summary>
@@ -557,7 +606,6 @@ namespace OpenRT.UI.Screens
                 if (FindRow(label) is not { } row) return false;
                 if (!numbers.Begin(row, part)) return false;
                 focus = label;
-                selected = true;
                 zone = SidebarFocus.Rows;
                 ensureFocusVisible = true;
                 return true;
@@ -574,7 +622,6 @@ namespace OpenRT.UI.Screens
             {
                 if (FindRow(label) is not ColourFieldRow row || !numbers.BeginColour(row)) return false;
                 focus = label;
-                selected = true;
                 zone = SidebarFocus.Rows;
                 ensureFocusVisible = true;
                 return true;
@@ -591,10 +638,8 @@ namespace OpenRT.UI.Screens
             {
                 if (FindRow(label) is not TextFieldRow row || !numbers.OpenText(row)) return false;
                 focus = label;
-                selected = true;
                 zone = SidebarFocus.Rows;
                 ensureFocusVisible = true;
-                revealSection = -1;
                 return true;
             }
         }
@@ -610,7 +655,6 @@ namespace OpenRT.UI.Screens
             {
                 if (FindRow(label) is not ColourFieldRow { Enabled: true } row) return false;
                 focus = label;
-                selected = true;
                 zone = SidebarFocus.Rows;
                 ensureFocusVisible = true;
                 OpenPicker(row, editHex);
@@ -618,7 +662,26 @@ namespace OpenRT.UI.Screens
             }
         }
 
-        /// <summary>Whether a colour picker is open beside the sidebar (update thread).</summary>
+        /// <summary>
+        /// Focuses the row named <paramref name="label"/> and opens its dropdown with option <paramref name="highlighted"/>
+        /// highlighted, scrolled to near the top so the dropdown's list opens under it (for automation such as visual snapshots).
+        /// </summary>
+        public void OpenDropdown(string label, int highlighted)
+        {
+            lock (sync)
+            {
+                if (FindRow(label) is not DropdownRow) return;
+                focus = label;
+                openDropdown = label;
+                highlight = highlighted;
+                dropdownFirst = 0;
+                zone = SidebarFocus.Rows;
+                ensureFocusVisible = true;
+                focusNearTop = true;
+            }
+        }
+
+        /// <summary>Whether a colour picker is open beside the panel (update thread).</summary>
         public bool HasColourPicker
         {
             get
@@ -668,40 +731,21 @@ namespace OpenRT.UI.Screens
             colours.Open(ColourTarget.Of(row)!, ColourPickerSession.AnchorOf(frame.Hits, frame.Rows, row), editHex);
         }
 
-        // An open section holds the focus' row; a section that opens, or the closing of the one that was open, ends a field in it.
-        private void OpenSectionAt(int index)
+        // The shown section holds the focus' row; another section ends a field in the one before and the search.
+        private void GoToSection(int index)
         {
             numbers.Commit();
             numbers.ClearNotes();
-            openSection = index;
+            sectionIndex = index;
+            railFocus = index;
             query = "";
             openDropdown = null;
             dragging = null;
             listDrag.Cancel();
             scroll = 0f;
-            focus = index >= 0 ? sections[index].Rows.FirstOrDefault()?.Label : null;
-            selected = false;
+            focus = sections[index].Rows.FirstOrDefault()?.Label;
             ensureFocusVisible = false;
-            revealSection = index;
-        }
-
-        /// <summary>A header press: the section opens and the open one closes, or the open section collapses.</summary>
-        private void ToggleSection(int index)
-        {
-            if (index == openSection)
-            {
-                numbers.Commit();
-                numbers.ClearNotes();
-                openSection = -1;
-                openDropdown = null;
-                dragging = null;
-                focus = null;
-                selected = false;
-                ensureFocusVisible = false;
-                revealSection = -1;
-                return;
-            }
-            OpenSectionAt(index);
+            focusNearTop = false;
         }
 
         private void QueryChanged()
@@ -712,19 +756,17 @@ namespace OpenRT.UI.Screens
             listDrag.Cancel();
             scroll = 0f;
             ensureFocusVisible = false;
-            revealSection = -1;
+            focusNearTop = false;
             focus = NavigableRows().FirstOrDefault()?.Label;
-            // The first result of a search is the one Enter goes to, so it is selected; with no search nothing is.
-            selected = focus != null && SettingsSearch.IsActive(query);
         }
 
         private SettingRow? FindRow(string label) => sections.SelectMany(s => s.Rows).FirstOrDefault(r => r.Label == label);
 
-        /// <summary>The rows the arrow keys move over: the search's matches in section order, or the open section's rows.</summary>
+        /// <summary>The rows the arrow keys move over: the search's matches in section order, or the shown section's rows.</summary>
         private List<SettingRow> NavigableRows()
         {
             string text = SettingsSearch.Normalize(query);
-            if (text.Length == 0) return openSection >= 0 ? sections[openSection].Rows.ToList() : new List<SettingRow>();
+            if (text.Length == 0) return sections[sectionIndex].Rows.ToList();
             return matcher.PerSection(text).SelectMany(rows => rows).ToList();
         }
 
@@ -794,10 +836,8 @@ namespace OpenRT.UI.Screens
                 if (FindRow(label) is not KeyBindingRow row) return false;
                 WaitingRow()?.Cancel();
                 focus = label;
-                selected = true;
                 zone = SidebarFocus.Rows;
                 ensureFocusVisible = true;
-                revealSection = -1;
                 row.Begin();
                 return true;
             }
@@ -841,7 +881,6 @@ namespace OpenRT.UI.Screens
                     if (hit.Part != HitPart.Button || !hit.Rect.Contains(canvasPoint)) continue;
                     if (hit.Index < 0 || hit.Index >= frame.Rows.Count || frame.Rows[hit.Index] is not KeyBindingRow row) continue;
                     focus = row.Label;
-                    selected = true;
                     zone = SidebarFocus.Rows;
                     row.SecondaryActivate();
                     return;
@@ -866,9 +905,10 @@ namespace OpenRT.UI.Screens
             drawn.Hits.Any(h => h.Part is HitPart.Option or HitPart.DropdownList && h.Rect.Contains(canvasPoint));
 
         /// <summary>
-        /// Handles a key press (including auto-repeat); returns whether the sidebar used it. Characters arrive through
+        /// Handles a key press (including auto-repeat); returns whether the panel used it. Characters arrive through
         /// <see cref="HandleText"/>. The keys are the settings screen's: Tab moves between the controls, the arrows over the
-        /// rows, Ctrl+Tab to the next section (or result group), Esc reverts a field, clears the search, then leaves.
+        /// sections or the rows, Ctrl+Tab to the next section (or result group), Esc reverts a field, clears the search, then
+        /// leaves.
         /// </summary>
         public bool HandleKey(Key key, ModifierKeys modifiers)
         {
@@ -904,7 +944,8 @@ namespace OpenRT.UI.Screens
                 {
                     case FocusCommand.NextStop:
                     case FocusCommand.PreviousStop:
-                        zone = FocusNavigator.Next(FocusOrder, zone, command == FocusCommand.PreviousStop ? -1 : 1);
+                        var stops = hasModeFilter ? FocusOrder : FocusOrder.Where(stop => stop != SidebarFocus.ModeFilter).ToArray();
+                        zone = FocusNavigator.Next(stops, zone, command == FocusCommand.PreviousStop ? -1 : 1);
                         // Coming back to the rows shows the focused one, which a scroll may have moved out of view.
                         if (zone == SidebarFocus.Rows) ensureFocusVisible = true;
                         break;
@@ -912,12 +953,13 @@ namespace OpenRT.UI.Screens
                     case FocusCommand.PreviousSection:
                         int by = command == FocusCommand.PreviousSection ? -1 : 1;
                         if (searching) NextResultGroup(by);
-                        else OpenSectionAt(openSection < 0 ? (by > 0 ? 0 : sections.Count - 1) : FocusNavigator.Step(sections.Count, openSection, by));
+                        else GoToSection(FocusNavigator.Step(sections.Count, sectionIndex, by));
                         break;
                     case FocusCommand.Activate:
                         // A space belongs to the search once it holds text or the search box has the focus, and arrives as text; the
-                        // button, which has no use for text, is still pressed by it.
-                        if (key == Key.Space && (zone == SidebarFocus.Search || (query.Length > 0 && zone != SidebarFocus.OpenPage)))
+                        // buttons, which have no use for text, are still pressed by it.
+                        bool onButton = zone is SidebarFocus.ModeFilter or SidebarFocus.OpenPage or SidebarFocus.Close;
+                        if (key == Key.Space && (zone == SidebarFocus.Search || (query.Length > 0 && !onButton)))
                         {
                             handled = false;
                         }
@@ -925,6 +967,7 @@ namespace OpenRT.UI.Screens
                         {
                             spaceActivated = key == Key.Space;
                             if (zone == SidebarFocus.OpenPage) page = PageTarget(key == Key.Space);
+                            else if (zone == SidebarFocus.Close) leave = true;
                             else ActivateFocused(rows, at, searching);
                         }
                         break;
@@ -948,9 +991,13 @@ namespace OpenRT.UI.Screens
                                 break;
                             case Key.Up:
                             case Key.Down:
-                                if (rows.Count > 0)
+                                if (zone == SidebarFocus.Sections)
                                 {
-                                    // An arrow key from the search box or the button goes into the rows, the only control the arrows move inside.
+                                    railFocus = Math.Clamp(railFocus + (key == Key.Down ? 1 : -1), 0, sections.Count - 1);
+                                }
+                                else if (rows.Count > 0)
+                                {
+                                    // An arrow key from the search box or a button goes into the rows.
                                     zone = SidebarFocus.Rows;
                                     MoveFocus(rows, key == Key.Down ? Math.Min(rows.Count - 1, at + 1) : Math.Max(0, at - 1));
                                 }
@@ -984,21 +1031,23 @@ namespace OpenRT.UI.Screens
             return handled;
         }
 
-        /// <summary>What the full page opens on: the open section (null when none is) and the search text (empty when not searching).</summary>
-        private readonly record struct PageRequest(string? Section, string Query, bool BySpace);
+        /// <summary>What the full page opens on: the shown section and the search text (empty when not searching).</summary>
+        private readonly record struct PageRequest(string Section, string Query, bool BySpace);
 
-        /// <summary>The request for the full page. Ends a field being typed in, as leaving the sidebar does.</summary>
+        /// <summary>The request for the full page. Ends a field being typed in, as leaving the panel does.</summary>
         private PageRequest PageTarget(bool bySpace)
         {
             numbers.Commit();
-            return new PageRequest(openSection >= 0 ? sections[openSection].Name : null, SettingsSearch.Normalize(query), bySpace);
+            return new PageRequest(sections[sectionIndex].Name, SettingsSearch.Normalize(query), bySpace);
         }
 
-        /// <summary>Enter or Space on the focused control that is not the button.</summary>
+        /// <summary>Enter or Space on the focused control that is not a button.</summary>
         private void ActivateFocused(List<SettingRow> rows, int at, bool searching)
         {
+            if (zone == SidebarFocus.Sections) GoToSection(railFocus);
+            else if (zone == SidebarFocus.ModeFilter) CycleModeFilterLocked();
             // The search box has no action of its own: Enter there, as in the rows, goes to the focused result.
-            if (searching) GoToFocusedResult();
+            else if (searching) GoToFocusedResult();
             else if (zone == SidebarFocus.Rows && at >= 0) ActivateRow(rows[at]);
         }
 
@@ -1028,16 +1077,13 @@ namespace OpenRT.UI.Screens
         private void MoveFocus(List<SettingRow> rows, int index)
         {
             focus = rows[index].Label;
-            selected = true;
             ensureFocusVisible = true;
-            revealSection = -1;
+            focusNearTop = false;
         }
 
         private void ActivateRow(SettingRow row)
         {
             if (!row.Enabled) return;
-            // Pressing a row with Enter or Space chooses it as a click does, so it keeps its description once a field closes.
-            selected = true;
             if (row is DropdownRow dropdown)
             {
                 openDropdown = row.Label;
@@ -1070,11 +1116,9 @@ namespace OpenRT.UI.Screens
             int index = sections.ToList().FindIndex(s => s.Rows.Any(r => r.Label == focus));
             if (index < 0) return;
             string label = focus;
-            OpenSectionAt(index);
+            GoToSection(index);
             focus = label;
-            selected = true;
             ensureFocusVisible = true;
-            revealSection = -1;
         }
 
         /// <summary>Ctrl+Tab in a search: focuses the first result of the next (or previous) section that has results.</summary>
@@ -1089,7 +1133,6 @@ namespace OpenRT.UI.Screens
             int current = withResults.FindIndex(g => sections[g.Index].Rows.Any(r => r.Label == focus));
             int next = current < 0 ? 0 : (current + direction + withResults.Count) % withResults.Count;
             focus = withResults[next].First!.Label;
-            selected = true;
             ensureFocusVisible = true;
         }
 
@@ -1164,7 +1207,6 @@ namespace OpenRT.UI.Screens
                     {
                         scroll = Math.Clamp(scroll - delta, 0f, maxScroll);
                         ensureFocusVisible = false;
-                        revealSection = -1;
                     }
                     return;
                 }
@@ -1178,12 +1220,13 @@ namespace OpenRT.UI.Screens
 
         /// <summary>
         /// The left button went down at <paramref name="canvasPoint"/>, inside the panel (see <see cref="PanelContains"/>). The
-        /// button, the search box and a slider act at once; a press anywhere else on the list is held until
+        /// buttons, a section, the search box and a slider act at once; a press anywhere else on the list is held until
         /// <see cref="PointerUp"/>, since it may turn into a drag that scrolls the list instead of pressing the row.
         /// </summary>
         public void PointerDown(Vector2 canvasPoint, double timestampMs)
         {
             PageRequest? page = null;
+            bool leave = false;
             lock (sync)
             {
                 lastPointer = canvasPoint;
@@ -1208,10 +1251,26 @@ namespace OpenRT.UI.Screens
                     return;
                 }
 
-                if (frame.OpenPage.Contains(canvasPoint))
+                int tab = -1;
+                for (int i = 0; i < frame.Tabs.Count && tab < 0; i++)
+                {
+                    if (frame.Tabs[i].Contains(canvasPoint)) tab = i;
+                }
+
+                if (frame.Close.Contains(canvasPoint))
+                {
+                    leave = true;
+                }
+                else if (frame.OpenPage.Contains(canvasPoint))
                 {
                     zone = SidebarFocus.OpenPage;
                     page = PageTarget(false);
+                }
+                else if (tab >= 0)
+                {
+                    // The section opens on its first row, which is where the focus goes.
+                    zone = SidebarFocus.Rows;
+                    GoToSection(tab);
                 }
                 else if (frame.ModeFilterButton.Width > 0f && frame.ModeFilterButton.Contains(canvasPoint))
                 {
@@ -1231,6 +1290,7 @@ namespace OpenRT.UI.Screens
                 }
             }
             if (page is { } request) openPage(request.Section, request.Query, request.BySpace);
+            else if (leave) close();
         }
 
         private bool OnActiveField(DrawnFrame frame, Vector2 point) =>
@@ -1241,16 +1301,8 @@ namespace OpenRT.UI.Screens
         {
             foreach (var hit in frame.Hits.Reverse())
             {
-                if (!hit.Rect.Contains(point)) continue;
-                if (hit.Part == HitPart.Section)
-                {
-                    zone = SidebarFocus.Rows;
-                    ToggleSection(hit.Sub);
-                    return;
-                }
-                if (hit.Index < 0 || hit.Index >= frame.Rows.Count || frame.Rows[hit.Index] is not { } row) continue;
+                if (!hit.Rect.Contains(point) || hit.Index < 0 || hit.Index >= frame.Rows.Count || frame.Rows[hit.Index] is not { } row) continue;
                 focus = row.Label;
-                selected = true;
                 zone = SidebarFocus.Rows;
                 switch (hit.Part)
                 {
@@ -1327,7 +1379,6 @@ namespace OpenRT.UI.Screens
                 listDrag.StopGlide();
                 scroll = Math.Clamp(scroll - notches * WheelNotchPixels, 0f, maxScroll);
                 ensureFocusVisible = false;
-                revealSection = -1;
             }
         }
 
@@ -1338,8 +1389,8 @@ namespace OpenRT.UI.Screens
             lock (sync)
             {
                 bool dragged = listDrag.Phase is DragPhase.Dragging or DragPhase.Gliding;
-                return new State(openSection, focus, query, openDropdown, highlight, dropdownFirst, scroll, ensureFocusVisible, revealSection, zone, hover, dragged, numbers.View, selected, WaitingRow() != null, colours.Snapshot,
-                    sections, matcher, otherModeMatcher, modeFilter);
+                return new State(sectionIndex, focus, query, openDropdown, highlight, dropdownFirst, scroll, ensureFocusVisible, focusNearTop, zone, railFocus, hover, dragged, numbers.View,
+                    WaitingRow() != null, colours.Snapshot, sections, matcher, otherModeMatcher, modeFilter);
             }
         }
 
@@ -1358,7 +1409,6 @@ namespace OpenRT.UI.Screens
                 if (next == scroll) listDrag.StopGlide();
                 scroll = next;
                 ensureFocusVisible = false;
-                revealSection = -1;
             }
         }
 
@@ -1372,11 +1422,10 @@ namespace OpenRT.UI.Screens
         }
 
         /// <summary>
-        /// Draws the sidebar on the 1920x1080 canvas over what is already drawn, which it dims (draw thread, inside a frame); the
-        /// caller returns to window units after. <paramref name="song"/> themes the colors and <paramref name="mode"/> sets how far
-        /// the screen under the sidebar is dimmed.
+        /// Draws the panel on the 1920x1080 canvas over what is already drawn (draw thread, inside a frame); the caller returns
+        /// to window units after. <paramref name="song"/> themes the colors.
         /// </summary>
-        public void Draw(VeldridRenderer renderer, Func<PreviewChart, UiSkin> theme, UiImageCache images, PreviewChart song, ThemeMode mode)
+        public void Draw(VeldridRenderer renderer, Func<PreviewChart, UiSkin> theme, UiImageCache images, PreviewChart song)
         {
             AdvanceGlide();
             var state = Snapshot();
@@ -1392,36 +1441,19 @@ namespace OpenRT.UI.Screens
             renderer.SetVirtualViewport(width, height);
             images.BeginFrame();
 
-            // The sidebar sits over the song select's left side, so the song list on the right stays in view; the dim layer pulls
-            // the eye to the sidebar while the list stays readable.
-            // The menu rail stays undimmed and usable beside the panel.
-            p.Fill(new RectangleF(MenuRail.Width, 0, width - MenuRail.Width, height), new Colour4(0f, 0f, 0f, mode == ThemeMode.Dark ? DimDark : DimLight));
-
-            var panel = new RectangleF(MenuRail.Width + margin, margin, PanelWidth, height - margin * 2f - p.PanelDepth());
-            p.Panel(panel);
-            float x0 = panel.X + Pad;
-            float xr = panel.Right - Pad;
-
-            // ---- header: title, optional mode filter, the way to the full page, search
-            p.Text("Settings", x0, panel.Y + 22f, 30f, c.Text, skin.Type.TitleFace, FontWeight.Bold);
-            float buttonWidth = p.Measure(OpenPageText, 16f, FontFace.Text, FontWeight.Medium) + 40f;
-            var openPageRect = new RectangleF(xr - buttonWidth, panel.Y + 24f, buttonWidth, 40f);
-            p.Button(openPageRect, OpenPageText);
-            RectangleF modeFilterRect = default;
-            if (hasModeFilter)
-            {
-                string modeLabel = SettingsLabels.ModeFilterLabel(state.ModeFilter);
-                float modeWidth = p.Measure(modeLabel, 15f, FontFace.Text, FontWeight.Medium) + 28f;
-                modeFilterRect = new RectangleF(openPageRect.X - 10f - modeWidth, panel.Y + 24f, modeWidth, 40f);
-                p.Button(modeFilterRect, modeLabel);
-            }
-
-            var search = new RectangleF(x0, panel.Y + 86f, xr - x0, 50f);
-            SearchBox(p, search, state.Query, SearchPlaceholder);
-            float listTop = search.Bottom + p.PanelDepth(true) + 18f;
+            var panel = PanelRect;
+            // A soft shadow on the side that lies over song select; the rail and the header join the panel without one.
+            p.HorizontalGradient(new RectangleF(panel.Right, panel.Y, ShadowWidth, panel.Height),
+                new Colour4(0f, 0f, 0f, ShadowOpacity), new Colour4(0f, 0f, 0f, 0f));
 
             var stateSections = state.Sections;
             var matches = searching ? state.Matcher.PerSection(text) : null;
+            var tabs = new List<SectionTab>(stateSections.Count);
+            for (int i = 0; i < stateSections.Count; i++)
+                tabs.Add(new SectionTab(stateSections[i].Name, matches?[i].Count ?? 0, !searching && i == state.Section));
+
+            string title = stateSections[state.Section].Name;
+            string? summary = null;
             if (searching)
             {
                 int matchTotal = 0, matchSections = 0;
@@ -1432,19 +1464,17 @@ namespace OpenRT.UI.Screens
                 }
                 int otherMatches = state.OtherModeMatcher?.PerSection(text).Sum(g => g.Count) ?? 0;
                 string otherModeName = SettingsLabels.ModeShortName(state.ModeFilter == GameMode.Vsrg ? GameMode.Typing : GameMode.Vsrg);
-                string summary = SettingsSearch.SummaryWithOtherMode(text, matchTotal, matchSections, otherMatches, otherModeName);
-                p.Text(p.Fit(summary, xr - x0, 15f), x0, search.Bottom + p.PanelDepth(true) + 8f, 15f, c.Muted);
-                listTop += 24f;
+                title = "Search results";
+                summary = SettingsSearch.SummaryWithOtherMode(text, matchTotal, matchSections, otherMatches, otherModeName);
             }
 
-            // ---- footer: key hints
-            float footerTop = panel.Bottom - 62f;
-            p.Divider(panel.X + 24f, footerTop, panel.Width - 48f);
-            float hintX = x0;
-            foreach (var (key, label) in HintsOf(state, searching))
-                hintX += p.KeyHint(hintX, footerTop + 31f, key, label, c.Muted) + 28f;
+            var header = new SheetHeader(title, summary, state.Query, SettingsSheet.Expand, HintsOf(state, searching), null,
+                hasModeFilter ? SettingsLabels.ModeFilterLabel(state.ModeFilter) : null);
+            var tabRects = new List<RectangleF>(tabs.Count);
+            var rects = SettingsSheet.Draw(p, panel, tabs, header, tabRects);
+            p.Fill(new RectangleF(panel.Right - 1f, panel.Y, 1f, panel.Height), c.Edge);
 
-            // ---- list
+            // ---- rows
             var items = new List<Item>();
             var rowOf = new List<SettingRow?>();
             void Add(Item item, SettingRow? row)
@@ -1455,16 +1485,10 @@ namespace OpenRT.UI.Screens
 
             if (!searching)
             {
-                for (int i = 0; i < stateSections.Count; i++)
+                foreach (var entry in stateSections[state.Section].Entries)
                 {
-                    bool open = i == state.Section;
-                    Add(new SidebarRows.SectionItem(stateSections[i].Name, open, i), null);
-                    if (!open) continue;
-                    foreach (var entry in stateSections[i].Entries)
-                    {
-                        if (entry is HeadingEntry heading) Add(new Heading(heading.Text), null);
-                        else if (entry is SettingRow row) Add(NumberEditing.Shown(row.ToSetting(), row, state.Numbers), row);
-                    }
+                    if (entry is HeadingEntry heading) Add(new Heading(heading.Text), null);
+                    else if (entry is SettingRow row) Add(NumberEditing.Shown(row.ToSetting(), row, state.Numbers), row);
                 }
             }
             else
@@ -1478,56 +1502,50 @@ namespace OpenRT.UI.Screens
             }
 
             string? focusLabel = rowOf.Any(r => r?.Label == state.Focus) ? state.Focus : rowOf.FirstOrDefault(r => r != null)?.Label;
-            bool ringVisible = Visibility.Visible;
-            var scene = new SidebarRows.Scene(focusLabel, state.Selected, text, state.OpenDropdown, state.Highlight, state.Scroll, state.DropdownFirst,
-                state.EnsureFocusVisible ? focusLabel : null, state.RevealSection);
+            var scene = new SettingsRowList.Scene(text, state.OpenDropdown, state.Highlight, state.Scroll, state.DropdownFirst,
+                state.EnsureFocusVisible ? focusLabel : null, state.FocusNearTop);
             var hits = new List<RowHit>();
-            var layout = SidebarRows.DrawRows(p, panel, x0, xr, listTop, footerTop - 6f, items, scene, hits);
+            var layout = SettingsRowList.Draw(p, rects.List, rects.Left, rects.Right, panel.Y + 8f, items, scene, wrap, hits);
 
-            var listArea = new RectangleF(panel.X, listTop, panel.Width, layout.ListHeight);
             var targets = new LookTargets();
-            FocusTargets.Rows(p, targets, hits, index => index >= 0 && index < rowOf.Count ? rowOf[index]?.Label : null, listArea);
-            foreach (var hit in hits)
-            {
-                if (hit.Part != HitPart.Section) continue;
-                bool expanded = items[hit.Index] is SidebarRows.SectionItem { Expanded: true };
-                targets.AddHover(new FocusTarget(hit.Rect, skin.Shape.Radius, p.PanelDepth(expanded), listArea));
-            }
-            FocusTargets.Button(p, targets, OpenPageKey, openPageRect);
-            if (modeFilterRect.Width > 0f)
-                targets.AddHover(new FocusTarget(modeFilterRect, skin.Shape.Radius, p.PanelDepth(true)));
-            targets.AddFocus(SearchKey, new FocusTarget(search, skin.Shape.Radius, p.PanelDepth(true)));
+            FocusTargets.Rows(p, targets, hits, index => index >= 0 && index < rowOf.Count ? rowOf[index]?.Label : null, rects.List);
+            SettingsSheet.Targets(p, targets, tabRects, SectionKey, rects, SearchKey, OpenPageKey, CloseKey, ModeFilterKey);
             string? ringKey = state.Zone switch
             {
                 SidebarFocus.Search => SearchKey,
+                SidebarFocus.Sections => SectionKey(state.RailFocus),
+                SidebarFocus.ModeFilter => ModeFilterKey,
                 SidebarFocus.OpenPage => OpenPageKey,
+                SidebarFocus.Close => CloseKey,
                 _ => focusLabel
             };
             // A list being dragged or gliding is not being pointed at, and neither are the rows under an open dropdown's list.
             Vector2? pointer = state.OpenDropdown != null || state.Dragging || state.Picker != null ? null : state.Hover;
             // An open picker covers the rows: they get neither the ring nor the hover, and the picker draws its own ring.
-            targets.Paint(p, ringKey, ringVisible && state.Picker == null, pointer);
-            // The picker is the last thing drawn. It opens beside the panel, over the dimmed song select, and may reach the bottom edge
-            // the panel's own face ends at, since the sidebar's key hints sit inside the panel.
-            if (state.Picker is { } picker) ColourPickerView.Draw(p, picker, ringVisible);
+            targets.Paint(p, ringKey, Visibility.Visible && state.Picker == null, pointer);
+            // While a row waits for its key, a press beside the panel only stops the wait, so nothing there is named.
+            SettingsSheet.Tips(p, rects, SettingsSheet.OpenPageTip, state.CapturingKey ? null : pointer, hasRail: true, environment.Skins.MenuRail.Value, height);
+            // The picker is the last thing drawn. It opens beside its row, over the song select, and may reach the bottom edge,
+            // since the panel's key hints sit inside the panel.
+            if (state.Picker is { } picker) ColourPickerView.Draw(p, picker, Visibility.Visible);
             colours.PublishLimits(new ColourPickerLimits(width, height, margin, height - margin, UiPainter.PanelDepthOf(skin, raised: true)));
 
             SmallestTextSize = UiPainter.SmallestTextSize;
-            drawn = new DrawnFrame(hits, rowOf, panel, search, openPageRect, listArea) { ModeFilterButton = modeFilterRect };
+            drawn = new DrawnFrame(hits, rowOf, panel, rects.Search, rects.Switch, rects.List)
+            {
+                Tabs = tabRects,
+                Close = rects.Close,
+                ModeFilterButton = rects.ModeFilter
+            };
             lock (sync)
             {
                 maxScroll = Math.Max(0f, layout.ContentHeight - layout.ListHeight);
                 // Draw-side corrections are kept only for the state they were made for.
-                if (state.RevealSection >= 0 && revealSection == state.RevealSection)
-                {
-                    scroll = layout.Offset;
-                    revealSection = -1;
-                    ensureFocusVisible = false;
-                }
-                else if (state.EnsureFocusVisible && ensureFocusVisible && focus == state.Focus)
+                if (state.EnsureFocusVisible && ensureFocusVisible && focus == state.Focus)
                 {
                     scroll = layout.Offset;
                     ensureFocusVisible = false;
+                    focusNearTop = false;
                 }
                 else if (scroll > layout.Offset && state.Scroll == scroll)
                 {

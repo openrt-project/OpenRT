@@ -113,7 +113,7 @@ namespace OpenRT
         // thread, but applying it changes live settings (window mode, skin), so that happens on the update thread.
         private SettingsScreen settingsScreen = null!;
         private volatile bool settingsOpen;
-        // The settings sidebar opens over the song select instead of the full page and is modal while it is open. It holds the
+        // The settings sidebar is the panel beside the menu rail that song select opens instead of the full page. It holds the
         // same settings as the page, so a value changed in one reads the same in the other.
         private SettingsSidebar settingsSidebar = null!;
         private volatile bool settingsSidebarOpen;
@@ -704,7 +704,7 @@ namespace OpenRT
                 AddExternalFolder: AddExternalFolderWithPicker,
                 RemoveExternalFolder: RemoveExternalFolderByPath,
                 OpenRulesets: OpenRulesetManager);
-            settingsScreen = new SettingsScreen(settingsEnvironment, CloseSettings)
+            settingsScreen = new SettingsScreen(settingsEnvironment, CloseSettings, OpenSettingsPanelFromPage)
             {
                 Visibility = focusVisibility
             };
@@ -716,6 +716,7 @@ namespace OpenRT
                         var sidebarMode = settingsSidebar.ModeFilter;
                         OpenSettings();
                         settingsScreen.SetModeFilter(sidebarMode);
+                        settingsScreen.SelectSection(SettingsCatalog.SkinSectionName);
                         OpenSkinEditor();
                     }
                 },
@@ -934,6 +935,7 @@ namespace OpenRT
             // The moves of a colour picker drag that the window reported since the last update change their colour once.
             settingsScreen.ApplyPendingColour();
             settingsSidebar.ApplyPendingColour();
+            if (settingsSidebarOpen) settingsSidebar.FollowActiveMode();
             skinEditor.ApplyPendingColour();
             rulesetEditor.ApplyPendingColour();
             Update();
@@ -1691,7 +1693,7 @@ namespace OpenRT
                 if (galleryAccent is { } accent) gallery.Accent = accent;
             }));
 
-            // The settings sidebar over the song select, with the first section open, in light and dark mode; then the Audio offset
+            // The settings sidebar over the song select, on its first section, in light and dark mode; then the Audio offset
             // field under Timing opened for typing, and a search. The focus ring shows only in the shots a keyboard user would be in.
             // Every shot's end puts back the setting, section, search and focus look it changed, so the next starts from the same state.
             var savedAudioOffset = skinManager.AudioOffset.Value;
@@ -3321,7 +3323,7 @@ namespace OpenRT
                 }
             }));
 
-            // The sidebar: the picker opens to the right of its panel, over the dimmed song select.
+            // The sidebar: the picker opens to the right of its row, over the song select.
             snapshotSteps.Add((null, 500, () =>
             {
                 PickerScene(ThemeMode.Light);
@@ -4025,7 +4027,9 @@ namespace OpenRT
             profileOverlay?.Close();
             if (settingsSidebarOpen) CloseSettingsSidebar();
             songSelectScreen.ClearHover();
+            settingsScreen.BesideSongSelect = currentScreen == ScreenState.SongSelect;
             settingsScreen.Open();
+            sidebarOpener = RailDestination.Settings;
             settingsOpen = true;
         }
 
@@ -4034,6 +4038,9 @@ namespace OpenRT
             CloseRulesetScreens();
             profileOverlay?.Close();
             songSelectScreen.ClearHover();
+            // The panel opens with the keyboard, so no list of the header stays open over it.
+            CloseSongSelectRulesetMenu();
+            songSelectScreen.CloseModeMenu();
             settingsSidebar.Open();
             sidebarOpener = RailDestination.Settings;
             settingsSidebarOpen = true;
@@ -4043,6 +4050,8 @@ namespace OpenRT
         {
             CloseRulesetScreens();
             profileOverlay?.Close();
+            // The mod select lies over the panel, whose last pointer position is then out of date.
+            settingsSidebar?.ClearHover();
             modSelect.Open();
         }
 
@@ -4059,17 +4068,21 @@ namespace OpenRT
         {
             var sidebarMode = settingsSidebar.ModeFilter;
             var sidebarKeymode = settingsSidebar.SelectedKeymode;
+            var opener = sidebarOpener;
             OpenSettings();
+            sidebarOpener = opener;
             settingsScreen.SetModeFilter(sidebarMode);
             settingsScreen.SelectKeymode(sidebarKeymode);
+            if (section != null) settingsScreen.SelectSection(section);
             if (query.Length > 0) settingsScreen.SetQuery(query);
-            else if (section != null) settingsScreen.SelectSection(section);
             // The space the key types next goes to the top layer, which is now the page; it must not extend the query.
             if (bySpace) settingsScreen.IgnoreNextSpace();
         }
 
         private void CloseSettings()
         {
+            // The panel opens on the section last looked at, on the page too.
+            if (settingsOpen) settingsSidebar?.SelectSection(settingsScreen.ShownSection);
             settingsOpen = false;
             CloseSkinEditor();
             dropSpaceThisTick = true;
@@ -8119,14 +8132,16 @@ namespace OpenRT
                 var images = skinGallery.Images(renderer);
                 var backdrop = songSelectScreen.ThemeChart(currentBeatmapSet, currentDifficulty, images);
                 if (skinEditorOpen) skinEditor.Draw(renderer, skinGallery.Theme(), images, backdrop);
-                else settingsScreen.Draw(renderer, skinGallery.Theme(), images, backdrop);
+                else settingsScreen.Draw(renderer, skinGallery.Theme(), images, backdrop, ActiveRailEntry());
                 renderer.ResetViewport();
             }
             else if (currentScreen == ScreenState.SongSelect && skinGallery != null)
             {
-                songSelectScreen.UnderOverlay = modSelect.IsOpen || settingsSidebarOpen || IsProfileOverlayOpen;
+                songSelectScreen.UnderOverlay = modSelect.IsOpen || IsProfileOverlayOpen;
+                songSelectScreen.BesidePanel = settingsSidebarOpen;
                 songSelectScreen.RailBesidePanel = IsRailBesidePanel;
-                songSelectScreen.Draw(renderer, skinGallery.Theme(), skinGallery.Images(renderer), SongSelectInputNow());
+                songSelectScreen.Draw(renderer, skinGallery.Theme(), skinGallery.Images(renderer), SongSelectInputNow(),
+                    settingsSidebarOpen ? drawSettingsPanel ??= DrawSettingsPanel : null);
                 renderer.ResetViewport();
             }
             else if (currentScreen == ScreenState.Gameplay)
@@ -8160,12 +8175,6 @@ namespace OpenRT
             if (currentScreen != ScreenState.Results) DrawReadout(skin);
 
             // 3. Modals and Overlays
-            if (settingsSidebarOpen && !settingsOpen && !rulesetOpen && skinGallery != null)
-            {
-                var images = skinGallery.Images(renderer);
-                settingsSidebar.Draw(renderer, skinGallery.Theme(), images, songSelectScreen.ThemeChart(currentBeatmapSet, currentDifficulty, images), skinManager.InterfaceMode.Value);
-                renderer.ResetViewport();
-            }
             if (modSelect.IsOpen && !rulesetOpen && skinGallery != null)
             {
                 var images = skinGallery.Images(renderer);

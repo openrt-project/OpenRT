@@ -216,9 +216,10 @@ namespace OpenRT.UI.Preview
         /// <summary>
         /// The song select screen of <paramref name="view"/>; returns its clickable parts (canvas units).
         /// <paramref name="playerBar"/> draws the view's music player; a screen that draws every frame passes its own so the text it
-        /// fits stays cached.
+        /// fits stays cached. <paramref name="beforePopups"/> draws what lies over the screen and the rail but under the lists
+        /// the header opens, as the settings panel does.
         /// </summary>
-        public static IReadOnlyList<SongSelectHit> SongSelect(VeldridRenderer renderer, Func<PreviewChart, UiSkin> skinFor, SongSelectView view, UiImageCache? images, float width, float height, MusicPlayerBar? playerBar = null)
+        public static IReadOnlyList<SongSelectHit> SongSelect(VeldridRenderer renderer, Func<PreviewChart, UiSkin> skinFor, SongSelectView view, UiImageCache? images, float width, float height, MusicPlayerBar? playerBar = null, Action? beforePopups = null)
         {
             var state = view.State;
             var chart = view.Selected ?? view.Theme;
@@ -568,6 +569,7 @@ namespace OpenRT.UI.Preview
                 for (int i = 0; i < MenuRail.Entries.Count; i++)
                     hits.Add(new SongSelectHit(SongSelectHit.RailAction, i, MenuRail.EntryRect(i, view.RailStyle, height)));
             }
+            beforePopups?.Invoke();
             if (view.ScoringPopover is { IsOpen: true } popover && rulesetPillRect is { } popAnchor)
             {
                 DrawScoringPopover(p, renderer, popAnchor, popover, width, height, hits);

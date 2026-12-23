@@ -17,6 +17,7 @@ using OpenRT.Input;
 using OpenRT.Rating;
 using OpenRT.Skinning;
 using OpenRT.Storage;
+using OpenRT.UI.Audit;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Preview;
 using OpenRT.UI.Screens;
@@ -155,11 +156,29 @@ namespace OpenRT.Tests
     [TestFixture]
     public class MenuRailGameTests
     {
+        private static Stage3UiAuditTests.HeadlessCanvas? canvas;
+
+        [OneTimeSetUp]
+        public void OneTimeSetUp()
+        {
+            UiCapture.EnsureVulkanLoader();
+            canvas = Stage3UiAuditTests.HeadlessCanvas.TryCreate();
+        }
+
+        [OneTimeTearDown]
+        public void OneTimeTearDown()
+        {
+            UiPainter.Audit = null;
+            canvas?.Dispose();
+            canvas = null;
+        }
+
         private string dir = "";
         private Game game = null!;
         private SkinManager skins = null!;
         private AudioManager audio = null!;
         private SettingsSidebar sidebar = null!;
+        private SettingsScreen page = null!;
         private SongSelectScreen songSelect = null!;
         private ProfileOverlayScreen profile = null!;
         private RulesetManagerScreen rulesets = null!;
@@ -175,7 +194,9 @@ namespace OpenRT.Tests
             audio = new AudioManager();
             var mods = new ModManager();
             var environment = new SettingsEnvironment(skins, audio, () => new[] { "default" }, () => "default", _ => { }, () => true, () => { }, () => { });
-            sidebar = new SettingsSidebar(environment, () => { }, (_, _, _) => { });
+            sidebar = new SettingsSidebar(environment, () => { }, (section, query, bySpace) => Invoke<object>("OpenSettingsPageFromSidebar", section, query, bySpace));
+            page = new SettingsScreen(environment, () => Invoke<object>("CloseSettings"),
+                (section, query, bySpace) => Invoke<object>("OpenSettingsPanelFromPage", section, query, bySpace));
             songSelect = new SongSelectScreen(dir);
             profile = new ProfileOverlayScreen((_, _) => new TaskCompletionSource<ProfileModeSummary>().Task);
             var library = new RulesetLibrary(Path.Combine(dir, "Rulesets"));
@@ -190,6 +211,9 @@ namespace OpenRT.Tests
             SetField("modSelect", new ModSelectScreen(mods, skins.JudgeLevel));
             SetField("songSelectScreen", songSelect);
             SetField("settingsSidebar", sidebar);
+            SetField("settingsScreen", page);
+            // Closing the page puts away the skin editor, open or not.
+            SetField("currentSkinEditor", new SkinEditorScreen(new SkinEditorEnvironment(skins, Path.Combine(dir, "Exports"), () => true, (_, _) => { }), () => { }));
             SetField("profileOverlay", profile);
             SetField("rulesetManager", rulesets);
 
@@ -245,15 +269,80 @@ namespace OpenRT.Tests
             Assert.That(Highlighted, Is.EqualTo(RailDestination.Settings));
         }
 
+        private bool PageOpen => (bool)typeof(Game).GetField("settingsOpen", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(game)!;
+
+        [TestCase(RailDestination.Settings)]
+        [TestCase(RailDestination.Import)]
+        [TestCase(RailDestination.Skins)]
+        public void ASecondPressOnTheEntryThatOpenedThePanelClosesIt(RailDestination destination)
+        {
+            Click(destination);
+
+            Click(destination);
+
+            Assert.That((SidebarOpen, Highlighted), Is.EqualTo((false, RailDestination.Play)));
+        }
+
         [Test]
-        public void TheEntryOfThePanelThatIsUpLeavesItsSearchAlone()
+        public void SettingsOpensThePanelAtTheLastSection()
         {
             Click(RailDestination.Settings);
-            sidebar.SetQuery("offset");
+            sidebar.SelectSection("Timing");
+            Click(RailDestination.Settings);
 
             Click(RailDestination.Settings);
 
-            Assert.That(sidebar.Query, Is.EqualTo("offset"));
+            Assert.That((SidebarOpen, sidebar.OpenSection), Is.EqualTo((true, "Timing")));
+        }
+
+        [Test]
+        public void ThePanelAndThePageKeepTheSectionAndTheSearchBetweenThem()
+        {
+            Click(RailDestination.Skins);
+            sidebar.SetQuery("offset");
+
+            sidebar.HandleKey(Key.Tab, ModifierKeys.None);
+            sidebar.HandleKey(Key.Enter, ModifierKeys.None);
+
+            Assert.That((SidebarOpen, PageOpen, page.ShownSection, page.Query), Is.EqualTo((false, true, "Skin", "offset")));
+            Assert.That(page.BesideSongSelect, Is.True);
+
+            page.SelectSection("Timing");
+            page.SetQuery("delay");
+            page.HandleKey(Key.Tab, ModifierKeys.None);
+            page.HandleKey(Key.Enter, ModifierKeys.None);
+
+            Assert.That((SidebarOpen, PageOpen, sidebar.OpenSection, sidebar.Query), Is.EqualTo((true, false, "Timing", "delay")));
+        }
+
+        [Test]
+        public void TheRailBesideThePageChangesItsSectionAndClosesIt()
+        {
+            Click(RailDestination.Settings);
+            sidebar.HandleKey(Key.Tab, ModifierKeys.None);
+            sidebar.HandleKey(Key.Enter, ModifierKeys.None);
+            Assert.That(Highlighted, Is.EqualTo(RailDestination.Settings));
+
+            Click(RailDestination.Skins);
+            Assert.That((PageOpen, page.ShownSection, Highlighted), Is.EqualTo((true, "Skin", RailDestination.Skins)));
+
+            Click(RailDestination.Skins);
+            Assert.That((PageOpen, SidebarOpen), Is.EqualTo((false, false)));
+
+            Click(RailDestination.Settings);
+            Assert.That(sidebar.OpenSection, Is.EqualTo("Skin"), "the panel opens at the section last looked at");
+        }
+
+        [Test]
+        public void PlayClosesThePage()
+        {
+            Click(RailDestination.Settings);
+            sidebar.HandleKey(Key.Tab, ModifierKeys.None);
+            sidebar.HandleKey(Key.Enter, ModifierKeys.None);
+
+            Click(RailDestination.Play);
+
+            Assert.That((PageOpen, SidebarOpen, Highlighted), Is.EqualTo((false, false, RailDestination.Play)));
         }
 
         [Test]
@@ -456,22 +545,45 @@ namespace OpenRT.Tests
             SetField("settingsOpen", true);
             Assert.That(host.VolumeHitAt(AtTheWindowsEdge).Kind, Is.Not.EqualTo(VolumeHitKind.Outside), "over the settings page");
 
+            page.BesideSongSelect = true;
+            Assert.That(host.VolumeHitAt(AtTheWindowsEdge).Kind, Is.EqualTo(VolumeHitKind.Outside), "the page from song select has the rail");
+
+            SetField("skinEditorOpen", true);
+            Assert.That(host.VolumeHitAt(AtTheWindowsEdge).Kind, Is.Not.EqualTo(VolumeHitKind.Outside), "the skin editor over it has none");
+            SetField("skinEditorOpen", false);
+
             SetField("settingsOpen", false);
             rulesets.Open();
             Assert.That(host.VolumeHitAt(AtTheWindowsEdge).Kind, Is.Not.EqualTo(VolumeHitKind.Outside), "over the ruleset manager");
         }
 
-        [Test]
-        public void AListHeldByThePointerDoesNotScrollUnderAPanel()
+        [TestCase(false, TestName = "AListHeldByThePointerDoesNotScrollUnderTheProfile")]
+        [TestCase(true, TestName = "AListHeldByThePointerDoesNotScrollUnderTheSettingsPanel")]
+        public void AListHeldByThePointerDoesNotScrollUnderAPanel(bool settings)
         {
             var row = new RectangleF(900f, 500f, 800f, 80f);
             Drawn(new SongSelectHit(SongSelectHit.ListAction, -1, new RectangleF(900f, 100f, 800f, 900f)),
                 new SongSelectHit(SongSelectHit.RowAction, 0, row));
             host.PressSongSelect(Centre(row), 0);
 
-            host.MoveMenuRailPointer(Centre(row) - new Vector2(0f, 300f), 16);
+            var above = Centre(row) - new Vector2(0f, 300f);
+            if (settings) host.MovePointerBesidePanel(above, 16);
+            else host.MoveMenuRailPointer(above, 16);
 
             Assert.That(songSelect.ReleaseList(Centre(row), 32, out _), Is.EqualTo(DragOutcome.Click), "the held press saw no movement");
+        }
+
+        [Test]
+        public void AHeldSeekBarFollowsThePointerBesideTheSettingsPanel()
+        {
+            var bar = new RectangleF(800f, 36f, 200f, 10f);
+            Drawn(new SongSelectHit(SongSelectHit.SeekAction, -1, bar));
+            host.PressSongSelect(new Vector2(850f, 41f), 0);
+
+            host.MovePointerBesidePanel(new Vector2(950f, 41f), 16);
+
+            var fraction = (double?)typeof(SongSelectScreen).GetField("seekFraction", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(songSelect);
+            Assert.That(fraction, Is.EqualTo(0.75).Within(0.05));
         }
 
         private bool RailBesidePanel => (bool)typeof(Game).GetProperty("IsRailBesidePanel", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(game)!;
@@ -496,6 +608,313 @@ namespace OpenRT.Tests
             sidebar.HandleKey(Key.Enter, ModifierKeys.None);
             Assert.That(sidebar.HasOpenDropdown, Is.True);
             Assert.That(RailBesidePanel, Is.False, "open list");
+        }
+
+        // ---------------------------------------------------------------- the header beside the settings panel
+
+        private static PreviewChart Art => UiCapture.BuildVsrgSampleCharts()[0];
+
+        private static Func<PreviewChart, UiSkin> Theme() => PreviewTheme.For(canvas!.Shipped, new UiPreferences { Mode = ThemeMode.Light });
+
+        private static void NeedCanvas()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+        }
+
+        private (IReadOnlyList<UiTextRecord> Texts, RgbaPixel[] Pixels) DrawPanel()
+        {
+            var (_, texts) = canvas!.DrawAndRecord("panel", r => sidebar.Draw(r, Theme(), canvas.Images, Art));
+            return (texts, canvas.Target.ReadPixels());
+        }
+
+        // The panel drawn by song select between its rail and the header's lists, as the game draws the two.
+        private RgbaPixel[] DrawBesidePanel(SongSelectInput input)
+        {
+            canvas!.DrawAndRecord("beside-the-panel", r =>
+                songSelect.Draw(r, Theme(), canvas.Images, input, () => sidebar.Draw(r, Theme(), canvas.Images, Art)));
+            return canvas.Target.ReadPixels();
+        }
+
+        private static bool Same(RgbaPixel[] a, RgbaPixel[] b, RectangleF rect)
+        {
+            for (int y = (int)rect.Y + 2; y < (int)rect.Bottom - 2; y++)
+            {
+                for (int x = (int)rect.X + 2; x < (int)rect.Right - 2; x++)
+                {
+                    int at = y * (int)UiCapture.Width + x;
+                    if (!a[at].Equals(b[at])) return false;
+                }
+            }
+            return true;
+        }
+
+        // The panel as it is in the game: opened from the rail, its layer on the stack, and a drawn frame to press on.
+        private void PanelUp()
+        {
+            NeedCanvas();
+            stack.Push(new SettingsSidebarInputLayer(host, sidebar));
+            Click(RailDestination.Settings);
+            DrawPanel();
+        }
+
+        private object PanelFrame => typeof(SettingsSidebar).GetField("drawn", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(sidebar)!;
+
+        private T PanelPart<T>(string name) => (T)PanelFrame.GetType().GetProperty(name)!.GetValue(PanelFrame)!;
+
+        private RectangleF SectionTabOnPanel(string section) => PanelPart<IReadOnlyList<RectangleF>>("Tabs")[sidebar.SectionNames.ToList().IndexOf(section)];
+
+        private RectangleF ButtonOnPanel(string row)
+        {
+            var rows = (System.Collections.IList)PanelFrame.GetType().GetProperty("Rows")!.GetValue(PanelFrame)!;
+            foreach (var hit in (System.Collections.IEnumerable)PanelFrame.GetType().GetProperty("Hits")!.GetValue(PanelFrame)!)
+            {
+                var type = hit.GetType();
+                int index = (int)type.GetProperty("Index")!.GetValue(hit)!;
+                if (type.GetProperty("Part")!.GetValue(hit)!.ToString() != "Button" || index < 0 || index >= rows.Count || rows[index] == null) continue;
+                if ((string)rows[index]!.GetType().GetProperty("Label")!.GetValue(rows[index])! == row)
+                    return (RectangleF)type.GetProperty("Rect")!.GetValue(hit)!;
+            }
+            throw new InvalidOperationException($"The panel drew no button for {row}.");
+        }
+
+        private SongSelectKeymodeTabs Tabs =>
+            (SongSelectKeymodeTabs)typeof(Game).GetField("keymodeTabs", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(game)!;
+
+        private int ActiveKeys => Tabs.ActiveKeymode!.Value.KeyCount;
+
+        // A 4K and 7K library with 4K in use; returns the tab of 7K.
+        private int FourAndSevenKeys()
+        {
+            var four = Song("Four", 4);
+            Library(4, new[] { four, Song("Seven", 7) }, four);
+            return Tabs.Labels.ToList().IndexOf("7K");
+        }
+
+        private bool RulesetListOpen => (bool)typeof(Game).GetField("rulesetMenuOpen", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(game)!;
+
+        private static SongSelectHit HeaderTab(int tab) => new(SongSelectHit.TabAction, tab, new RectangleF(420f, 16f, 60f, 32f));
+
+        // More pressed in the header, its list lying over the panel; returns the tab its one row picks.
+        private int OpenMoreOverThePanel()
+        {
+            int seven = FourAndSevenKeys();
+            Drawn(MoreTab, ModeList, ModeRow(seven));
+            stack.PointerDown(Centre(MoreTab.Rect));
+            Assert.That(songSelect.IsModeMenuOpen, Is.True);
+            return seven;
+        }
+
+        [Test]
+        public void BesideThePanelOnlyTheRailAndTheHeaderAreMarkedUnderThePointer()
+        {
+            NeedCanvas();
+            stack.Push(new SettingsSidebarInputLayer(host, sidebar));
+            Click(RailDestination.Settings);
+            var first = Song("First", 4, 4);
+            var second = Song("Second", 4);
+            var items = new[] { first, second }.Select(s => new ChartListItem(s, s.Difficulties[0])).ToList();
+            var input = new SongSelectInput(
+                items, 0, (first, first.Difficulties[0]), LibraryState.Loaded, null, Array.Empty<string>(), "", "Search", "Title",
+                "", Array.Empty<string>(), null, Array.Empty<(string, string)>(), "",
+                ShowPersistentHeader: true, RailActive: RailDestination.Settings);
+            songSelect.SynchronousArt = true;
+            songSelect.BesidePanel = true;
+            songSelect.RailBesidePanel = RailBesidePanel;
+            DrawBesidePanel(input);
+            var row = songSelect.RectOf(SongSelectHit.RowAction, 1)!.Value;
+            var difficulty = songSelect.RectOf(SongSelectHit.PillAction, 1)!.Value;
+            var mods = songSelect.RectOf(SongSelectHit.ModsAction)!.Value;
+            var profileButton = MenuRail.EntryRect(MenuRail.IndexOf(RailDestination.Profile), MenuRailStyle.IconsAndLabels, 1080f);
+            Assert.That(difficulty.Right, Is.LessThan(SettingsSidebar.PanelRect.Right), "the song's details lie under the panel");
+
+            // Whether song select itself marks the control: the panel's own mark is taken away before the frame is drawn.
+            bool Marked(RectangleF control)
+            {
+                songSelect.ClearHover();
+                sidebar.ClearHover();
+                var rest = DrawBesidePanel(input);
+                stack.PointerMove(Centre(control), 1);
+                sidebar.ClearHover();
+                return !Same(rest, DrawBesidePanel(input), control);
+            }
+
+            Assert.That((Marked(row), Marked(difficulty), Marked(mods), Marked(profileButton)), Is.EqualTo((false, false, true, true)));
+
+            sidebar.SelectSection("Gameplay");
+            Assert.That(sidebar.BeginKeyCapture("Free typing key"), Is.True);
+            songSelect.RailBesidePanel = RailBesidePanel;
+            Assert.That((Marked(mods), Marked(profileButton)), Is.EqualTo((false, false)), "a press now only ends the wait for a key");
+
+            songSelect.BesidePanel = false;
+            Assert.That((Marked(row), Marked(difficulty)), Is.EqualTo((true, true)), "without the panel both take the mark");
+        }
+
+        [Test]
+        public void AModeTabPressedBesideThePanelSwitchesTheModeAndLeavesThePanelUp()
+        {
+            PanelUp();
+            int seven = FourAndSevenKeys();
+            Drawn(HeaderTab(seven));
+
+            stack.PointerDown(Centre(HeaderTab(seven).Rect));
+
+            Assert.That((ActiveKeys, SidebarOpen), Is.EqualTo((7, true)));
+        }
+
+        [Test]
+        public void AModeIsPickedFromTheListLyingOverThePanel()
+        {
+            PanelUp();
+            int seven = OpenMoreOverThePanel();
+            Assert.That(sidebar.PanelContains(Centre(ModeRow(seven).Rect)), Is.True);
+
+            stack.PointerDown(Centre(ModeRow(seven).Rect));
+
+            Assert.That((ActiveKeys, songSelect.IsModeMenuOpen, SidebarOpen), Is.EqualTo((7, false, true)));
+        }
+
+        [TestCase(true, TestName = "APressOnThePanelUnderAnOpenListOnlyClosesTheList")]
+        [TestCase(false, TestName = "APressBesideThePanelWithAListOpenOnlyClosesTheList")]
+        public void APressWithAListOpenOnlyClosesIt(bool onPanel)
+        {
+            PanelUp();
+            OpenMoreOverThePanel();
+            string section = sidebar.OpenSection!;
+
+            stack.PointerDown(onPanel ? Centre(SectionTabOnPanel("Timing")) : new Vector2(1500f, 500f));
+
+            Assert.That((songSelect.IsModeMenuOpen, SidebarOpen, sidebar.OpenSection, ActiveKeys), Is.EqualTo((false, true, section, 4)));
+        }
+
+        [Test]
+        public void ModsOpensFromTheHeaderOverThePanel()
+        {
+            PanelUp();
+            var mods = new SongSelectHit(SongSelectHit.ModsAction, -1, new RectangleF(600f, 16f, 80f, 32f));
+            Drawn(mods);
+
+            stack.PointerDown(Centre(mods.Rect));
+
+            var modSelect = (ModSelectScreen)typeof(Game).GetField("modSelect", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(game)!;
+            Assert.That((modSelect.IsOpen, SidebarOpen), Is.EqualTo((true, true)));
+        }
+
+        [TestCase(RailDestination.Play)]
+        [TestCase(RailDestination.Profile)]
+        [TestCase(RailDestination.Rulesets)]
+        public void APressOnTheRailBesideThePanelEndsTheModeListTheHeaderOpened(RailDestination destination)
+        {
+            PanelUp();
+            OpenMoreOverThePanel();
+
+            stack.PointerDown(ButtonOf(destination));
+
+            Assert.That(songSelect.IsModeMenuOpen, Is.False);
+        }
+
+        [Test]
+        public void ThePressThatClosesThePanelFromTheRailEndsTheRulesetListToo()
+        {
+            PanelUp();
+            SetField("rulesetMenuOpen", true);
+
+            stack.PointerDown(ButtonOf(RailDestination.Settings));
+
+            Assert.That((RulesetListOpen, SidebarOpen), Is.EqualTo((false, false)));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ThePanelOpenedByItsShortcutLeavesNoHeaderListOpen(bool rulesetList)
+        {
+            PanelUp();
+            if (rulesetList) SetField("rulesetMenuOpen", true);
+            else OpenMoreOverThePanel();
+            Assert.That(host.IsSongSelectHeaderPopupOpen, Is.True);
+
+            host.OpenSettingsSidebar();
+
+            Assert.That((RulesetListOpen, host.IsSongSelectHeaderPopupOpen, SidebarOpen), Is.EqualTo((false, false, true)));
+        }
+
+        [Test]
+        public void TheSpaceThatPicksAModeOverThePanelIsNoSearchText()
+        {
+            PanelUp();
+            sidebar.SetQuery("offset");
+            OpenMoreOverThePanel();
+            var keyText = (BoundKeyTextGuard)typeof(Game).GetField("keyText", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(game)!;
+
+            // As the game does with one press: the key, then the character it types unless that was taken.
+            keyText.KeyPressed(Key.Space, ModifierKeys.None, 0);
+            stack.KeyDown(new TimestampedKeyEvent(Key.Space, true, ModifierKeys.None, 0));
+            if (!keyText.TakesCharacter(0)) stack.Text(' ');
+
+            Assert.That((ActiveKeys, sidebar.Query), Is.EqualTo((7, "offset")));
+        }
+
+        [Test]
+        public void NothingOnThePanelIsMarkedUnderAnOpenHeaderListAndTheRailStillIs()
+        {
+            skins.MenuRail.Value = MenuRailStyle.IconsOnly;
+            PanelUp();
+            var section = SectionTabOnPanel("Timing");
+            var entry = MenuRail.EntryRect(MenuRail.IndexOf(RailDestination.Import), MenuRailStyle.IconsOnly, 1080f);
+            bool SectionMarked()
+            {
+                sidebar.ClearHover();
+                var rest = DrawPanel().Pixels;
+                stack.PointerMove(Centre(section), 1);
+                return !Same(rest, DrawPanel().Pixels, section);
+            }
+            Assert.That(SectionMarked(), Is.True);
+
+            OpenMoreOverThePanel();
+
+            Assert.That(SectionMarked(), Is.False);
+            stack.PointerMove(Centre(entry), 2);
+            var railName = DrawPanel().Texts.Where(t => t.Text == "Import" && t.Box.Y >= entry.Y && t.Box.Bottom <= entry.Bottom);
+            Assert.That(railName.Count(), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void ARightClickUnderAnOpenHeaderListClearsNoKey()
+        {
+            skins.FreeTypingKey.Value = Key.F6;
+            PanelUp();
+            sidebar.SelectSection("Gameplay");
+            // Starting and ending a wait for the key brings its row into view.
+            Assert.That(sidebar.BeginKeyCapture("Free typing key"), Is.True);
+            sidebar.CancelKeyCapture();
+            DrawPanel();
+            var button = Centre(ButtonOnPanel("Free typing key"));
+            OpenMoreOverThePanel();
+
+            stack.SecondaryPointerDown(button);
+            Assert.That(skins.FreeTypingKey.Value, Is.EqualTo(Key.F6));
+
+            songSelect.CloseModeMenu();
+            stack.SecondaryPointerDown(button);
+            Assert.That(skins.FreeTypingKey.Value, Is.Null, "with no list open the same press clears the key");
+        }
+
+        [Test]
+        public void TheWheelUnderAnOpenHeaderListDoesNotScrollThePanel()
+        {
+            float Scrolled() => (float)typeof(SettingsSidebar).GetField("scroll", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(sidebar)!;
+            PanelUp();
+            sidebar.SelectSection("Gameplay");
+            DrawPanel();
+            var onPanel = new Vector2(SettingsSidebar.PanelRect.X + SettingsSidebar.PanelRect.Width / 2f, SettingsSidebar.PanelRect.Y + SettingsSidebar.PanelRect.Height / 2f);
+            var panel = new SettingsSidebarInputLayer(host, sidebar);
+            OpenMoreOverThePanel();
+
+            panel.HandleWheel(-1f, onPanel);
+            Assert.That(Scrolled(), Is.EqualTo(0f));
+
+            songSelect.CloseModeMenu();
+            panel.HandleWheel(-1f, onPanel);
+            Assert.That(Scrolled(), Is.GreaterThan(0f), "with no list open the same turn scrolls");
         }
 
         [Test]
