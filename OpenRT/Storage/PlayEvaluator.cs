@@ -427,12 +427,15 @@ namespace OpenRT.Storage
             for (int i = 0; i < summary.Events.Count; i++)
             {
                 var ev = summary.Events[i];
-                if (!ev.IsMineHit && ev.Judgement != HitResult.Miss && ev.Judgement != HitResult.None)
+                if (!ev.IsMineHit && ev.Judgement != HitResult.Miss && ev.Judgement != HitResult.None
+                    && !(ev.IsRelease && replay.IsPulseRuleset))
                     hitErrorsMs.Add(InputTiming.TicksToMilliseconds(ev.ErrorTicks) / playbackRate);
             }
 
             double accuracy = summary.AccuracyE5 / AccuracyE5Divisor;
-            string grade = PlayResult.GradeOf(accuracy, summary.Miss);
+            string grade = replay.IsPulseRuleset
+                ? PulseRules.GradeOf(accuracy, (long)summary.Great + summary.Good + summary.Bad + summary.Miss + summary.MineHits)
+                : PlayResult.GradeOf(accuracy, summary.Miss);
             var (meanErrorMs, unstableRate) = ComputeTimingStats(hitErrorsMs);
 
             long j4Score = 0;
@@ -581,7 +584,9 @@ namespace OpenRT.Storage
                     accuracyE5 = Math.Clamp((long)Math.Floor(accuracy * AccuracyE5Divisor + 0.5), 0L, TimingAccuracy.MaxAccuracyE5);
                 else
                     accuracyE5 = Math.Clamp(accuracyE5, 0L, TimingAccuracy.MaxAccuracyE5);
-                grade = PlayResult.GradeOf(accuracy, miss);
+                grade = replay.IsPulseRuleset
+                    ? PulseRules.GradeOf(accuracy, (long)great + good + bad + miss + (stored.MineHits > 0 ? 1 : 0))
+                    : PlayResult.GradeOf(accuracy, miss);
 
                 if (judgeLevel == JudgeLevels.Standard)
                 {

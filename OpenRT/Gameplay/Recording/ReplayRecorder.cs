@@ -46,6 +46,8 @@ namespace OpenRT.Gameplay.Recording
         private long visualOffsetMs;
         private long releaseOffsetMs;
         private long[]? windowsTicks;
+        private long[]? releaseWindowsTicks;
+        private int? activePulseLevel;
         private bool? storyboardVisuals;
 
         private bool hasLastEventTicks;
@@ -63,8 +65,9 @@ namespace OpenRT.Gameplay.Recording
         /// <summary>Whether a non-autoplay recording session is currently active.</summary>
         public bool IsRecording => isRecording;
 
-        /// <summary>Whether the active recording session targets a VSRG ruleset (2 or 3).</summary>
-        public bool IsVsrgRecording => isRecording && (activeRuleset is OrtrReplay.RulesetVsrgContinuous or OrtrReplay.RulesetVsrgTimedOd);
+        /// <summary>Whether the active recording session targets a VSRG ruleset (2, 3 or 5).</summary>
+        public bool IsVsrgRecording =>
+            isRecording && activeRuleset is OrtrReplay.RulesetVsrgContinuous or OrtrReplay.RulesetVsrgTimedOd or OrtrReplay.RulesetPulseLanes;
 
         /// <summary>Active ruleset identifier of the current recording session.</summary>
         public ulong ActiveRuleset => activeRuleset;
@@ -188,10 +191,13 @@ namespace OpenRT.Gameplay.Recording
         }
 
         /// <summary>
-        /// Begins a new VSRG (<c>[2, 0]</c>) recording session for <paramref name="diff"/> under
-        /// <paramref name="ruleset"/> (<see cref="OrtrReplay.RulesetVsrgContinuous"/> or
-        /// <see cref="OrtrReplay.RulesetVsrgTimedOd"/>). Discards any prior session first.
+        /// Begins a new VSRG (<c>[2, 0]</c>, or <c>[2, 1]</c> for Pulse) recording session for <paramref name="diff"/> under
+        /// <paramref name="ruleset"/> (<see cref="OrtrReplay.RulesetVsrgContinuous"/>,
+        /// <see cref="OrtrReplay.RulesetVsrgTimedOd"/> or <see cref="OrtrReplay.RulesetPulseLanes"/>). Discards any prior
+        /// session first.
         /// Returns <c>false</c> without starting when autoplay is active or chart identity cannot be resolved.
+        /// Under <see cref="OrtrReplay.RulesetPulseLanes"/> <paramref name="pulseLevel"/> is required, and the replay
+        /// stores it with the release windows of that level; other rulesets ignore it.
         /// </summary>
         public bool Start(
             BeatmapSet? set,
@@ -211,7 +217,8 @@ namespace OpenRT.Gameplay.Recording
             bool isAutoplay = false,
             DateTimeOffset? playedAtUtc = null,
             string? gameVersion = null,
-            int? randomSeed = null)
+            int? randomSeed = null,
+            int? pulseLevel = null)
         {
             ArgumentNullException.ThrowIfNull(diff);
             Discard();
@@ -240,6 +247,15 @@ namespace OpenRT.Gameplay.Recording
             int permille = InputTiming.RateToPermille(playbackRate);
             ValidateOffsetProducts(permille, audioOffsetMs, visualOffsetMs, releaseOffsetMs);
 
+            TickJudgeWindows? release = null;
+            if (vsrgRuleset.RulesetId == OrtrReplay.RulesetPulseLanes)
+            {
+                if (pulseLevel is not int level)
+                    throw new ArgumentNullException(nameof(pulseLevel),
+                        "ERR_REPLAY_RECORDER_PULSE_LEVEL_MISSING: a Pulse replay needs its level.");
+                release = PulseRules.ReleaseWindows(level, permille);
+            }
+
             string? hashHex = ChartHashResolver.Resolve(set, diff);
             if (hashHex is null)
                 return false;
@@ -260,6 +276,11 @@ namespace OpenRT.Gameplay.Recording
             this.visualOffsetMs = visualOffsetMs;
             this.releaseOffsetMs = releaseOffsetMs;
             windowsTicks = new[] { windows.Marvelous, windows.Perfect, windows.Great, windows.Good, windows.Bad, windows.Miss };
+            if (release is TickJudgeWindows r)
+            {
+                releaseWindowsTicks = new[] { r.Marvelous, r.Perfect, r.Great, r.Good, r.Bad, r.Miss };
+                activePulseLevel = pulseLevel;
+            }
             storyboardVisuals = effectiveSet?.HasStoryboard == true ? storyboardVisualsEnabled : null;
             activeRuleset = vsrgRuleset.RulesetId;
             activeRulesVersion = vsrgRuleset.RulesVersion;
@@ -438,6 +459,8 @@ namespace OpenRT.Gameplay.Recording
             visualOffsetMs = 0;
             releaseOffsetMs = 0;
             windowsTicks = null;
+            releaseWindowsTicks = null;
+            activePulseLevel = null;
             storyboardVisuals = null;
 
             hasLastEventTicks = false;
@@ -488,7 +511,7 @@ namespace OpenRT.Gameplay.Recording
 
         /// <summary>
         /// Completes an active VSRG recording session using the authoritative <see cref="VsrgJudgeSummary"/>,
-        /// producing a canonical <c>[2, 0]</c> <see cref="OrtrReplay"/> package.
+        /// producing a canonical <c>[2, 0]</c> (<c>[2, 1]</c> for Pulse) <see cref="OrtrReplay"/> package.
         /// </summary>
         public OrtrReplay? Finish(VsrgJudgeSummary summary, double? endWallClockMs = null)
         {
@@ -509,7 +532,8 @@ namespace OpenRT.Gameplay.Recording
                 },
                 Score = ClampNonNegativeUlong(summary.Score),
                 Accuracy = ClampNonNegativeUlong(summary.AccuracyE5),
-                MaxCombo = ClampNonNegativeUlong(summary.MaxCombo)
+                MaxCombo = ClampNonNegativeUlong(summary.MaxCombo),
+                MineHits = activeRuleset == OrtrReplay.RulesetPulseLanes && summary.MineHits > 0 ? (ulong)summary.MineHits : null
             };
 
             return BuildAndResetReplay(results, endWallClockMs);
@@ -524,7 +548,7 @@ namespace OpenRT.Gameplay.Recording
             var replay = new OrtrReplay
             {
                 MajorVersion = isVsrg ? OrtrPackage.MaxSupportedMajorVersion : OrtrPackage.SupportedMajorVersion,
-                MinorVersion = OrtrPackage.CurrentMinorVersion,
+                MinorVersion = activePulseLevel is null ? OrtrPackage.CurrentMinorVersion : OrtrPackage.PulseMinorVersion,
                 Origin = OrtrReplay.OriginOpenRt,
                 ChartHash = chartHashBytes!.ToArray(),
                 MapId = mapId,
@@ -541,6 +565,8 @@ namespace OpenRT.Gameplay.Recording
                 VisualOffsetMs = visualOffsetMs,
                 ReleaseOffsetMs = releaseOffsetMs,
                 WindowsTicks = windowsTicks!.ToArray(),
+                ReleaseWindowsTicks = releaseWindowsTicks?.ToArray(),
+                PulseLevel = activePulseLevel,
                 Events = new List<OrtrEvent>(events),
                 Results = results,
                 Import = null,
