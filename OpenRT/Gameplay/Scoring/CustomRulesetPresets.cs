@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using OpenRT.Beatmaps;
 using OpenRT.Skinning;
+using OpenRT.Timing;
 
 namespace OpenRT.Gameplay.Scoring
 {
@@ -13,6 +14,81 @@ namespace OpenRT.Gameplay.Scoring
     public static class CustomRulesetPresets
     {
         public const double DefaultMineHitWindowMs = 90.0;
+
+        /// <summary>
+        /// Pulse at <paramref name="level"/> (P1 to P13) for <paramref name="mode"/>, to show and to compare: its windows at
+        /// normal speed and its grades. It cannot be judged with, see <see cref="CustomRulesetDefinition.PulseLevel"/>.
+        /// </summary>
+        public static CustomRulesetDefinition Pulse(int level = PulseRules.DefaultLevel, GameMode mode = GameMode.Vsrg)
+        {
+            int chosen = Math.Clamp(level, PulseRules.MinLevel, PulseRules.MaxLevel);
+            bool lanes = mode == GameMode.Vsrg;
+            var press = Milliseconds(PulseRules.PressWindows(chosen, InputTiming.RatePermilleScale));
+            var release = Milliseconds(PulseRules.ReleaseWindows(chosen, InputTiming.RatePermilleScale));
+            var levels = new List<CustomRulesetLevel>(PulseRules.MaxLevel);
+            for (int i = PulseRules.MinLevel; i <= PulseRules.MaxLevel; i++)
+                levels.Add(new CustomRulesetLevel(PulseRules.LabelOf(i), 1.0));
+
+            return new CustomRulesetDefinition
+            {
+                PulseLevel = chosen,
+                Name = $"{(lanes ? "Pulse" : "RhythmTyper Pulse")} ({PulseRules.LabelOf(chosen)})",
+                Abbreviation = "Pulse",
+                Description = "OpenRT's own timing levels, P1 (easiest) to P13 (strictest)",
+                TargetMode = mode,
+                DecimalPlaces = 2,
+                Levels = levels,
+                Judgements = BuildContinuousJudgements(press, badBreaksCombo: !lanes),
+                Accuracy = new CustomAccuracyModel
+                {
+                    Kind = CustomAccuracyKind.ContinuousCurve,
+                    PointsPerJudgement = Array.Empty<double>()
+                },
+                HitMechanics = new CustomHitMechanics
+                {
+                    NotePriority = CustomNotePriority.EarliestWithLock,
+                    GhostTapJudgement = null
+                },
+                HoldMechanics = new CustomHoldMechanics
+                {
+                    Kind = CustomHoldKind.JudgeReleasesSeparately,
+                    ReleaseGraceMs = 0.0,
+                    ReleaseWindows = new TimingWindowBounds?[]
+                    {
+                        TimingWindowBounds.Symmetric(release.Marvelous),
+                        TimingWindowBounds.Symmetric(release.Perfect),
+                        TimingWindowBounds.Symmetric(release.Great),
+                        TimingWindowBounds.Symmetric(release.Good),
+                        TimingWindowBounds.Symmetric(release.Bad),
+                        null
+                    },
+                    OverheldJudgement = 5,
+                    DroppedJudgement = 5
+                },
+                MineMechanics = new CustomMineMechanics
+                {
+                    Enabled = lanes,
+                    HitWindowMs = DefaultMineHitWindowMs,
+                    PenaltyPoints = VsrgContinuousRuleset.MinePenaltyPoints,
+                    BreaksCombo = true
+                },
+                // PulseRules.GradeOf decides a play's grade; SS also needs nothing below Perfect.
+                Grades = new List<CustomGradeThreshold>
+                {
+                    new() { MinAccuracy = 0.0, Name = "D", ColorHex = DefaultColours.Miss },
+                    new() { MinAccuracy = 70.0, Name = "C", ColorHex = DefaultColours.Bad },
+                    new() { MinAccuracy = 80.0, Name = "B", ColorHex = DefaultColours.Good },
+                    new() { MinAccuracy = 90.0, Name = "A", ColorHex = DefaultColours.Great },
+                    new() { MinAccuracy = 95.0, Name = "S", ColorHex = DefaultColours.Perfect },
+                    new() { MinAccuracy = 95.0, Name = "SS", ColorHex = DefaultColours.Marvelous }
+                },
+                Lamps = new List<CustomLampRule>()
+            };
+        }
+
+        private static JudgeWindows Milliseconds(TickJudgeWindows w) => new(
+            InputTiming.TicksToMilliseconds(w.Marvelous), InputTiming.TicksToMilliseconds(w.Perfect),
+            InputTiming.TicksToMilliseconds(w.Great), InputTiming.TicksToMilliseconds(w.Good), InputTiming.TicksToMilliseconds(w.Bad));
 
         /// <summary>Standard continuous-curve Typing ruleset at judge level <c>J4..J9</c>.</summary>
         public static CustomRulesetDefinition TypingStandard(int judgeLevel = JudgeLevels.Standard)

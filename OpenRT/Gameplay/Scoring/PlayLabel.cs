@@ -1,0 +1,36 @@
+using System.Globalization;
+using OpenRT.Formats;
+
+namespace OpenRT.Gameplay.Scoring
+{
+    /// <summary>
+    /// The short name of the rules a play is judged by, the same wherever the play is shown: the header, the results, the
+    /// score lists and a watched replay.
+    /// </summary>
+    public static class PlayLabel
+    {
+        /// <summary>The typing mode's official rating, judged by the chart's own OD.</summary>
+        public const string Official = "Official";
+
+        /// <summary>The name of an OD: "OD 8", or "OD 8.5".</summary>
+        public static string OfOd(double overallDifficulty) => "OD " + overallDifficulty.ToString("0.#", CultureInfo.InvariantCulture);
+
+        /// <summary>
+        /// "P7" for a Pulse play, "J4" for a judge level, "OD 8" for osu!mania rules, and <see cref="Official"/> for a typing
+        /// play judged by its chart's OD. Null when the values that name the rules are missing.
+        /// </summary>
+        /// <param name="rulesetId">The <c>.ortr</c> ruleset number of the play.</param>
+        /// <param name="pulseLevel">The Pulse level of a Pulse play.</param>
+        /// <param name="judgeLevel">The judge level of a play judged by one.</param>
+        /// <param name="overallDifficulty">The OD an osu!mania lane play was judged at.</param>
+        public static string? Of(ulong rulesetId, int? pulseLevel = null, int? judgeLevel = null, double? overallDifficulty = null)
+        {
+            if (rulesetId is OrtrReplay.RulesetPulseTyping or OrtrReplay.RulesetPulseLanes)
+                return pulseLevel is int pulse && PulseRules.IsValidLevel(pulse) ? PulseRules.LabelOf(pulse) : null;
+            if (judgeLevel is int judge) return JudgeLevels.LabelOf(judge);
+            if (rulesetId == OrtrReplay.RulesetVsrgTimedOd)
+                return overallDifficulty is double od && double.IsFinite(od) ? OfOd(od) : null;
+            return rulesetId == OrtrReplay.RulesetVsrgContinuous ? null : Official;
+        }
+    }
+}
