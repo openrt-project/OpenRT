@@ -23,6 +23,18 @@ To launch the game from source:
 dotnet run --project OpenRT/OpenRT.csproj
 ```
 
+## Linux menu entry and icon
+
+The window is named `openrt`, and a Linux desktop takes its taskbar icon from the `openrt.desktop` file. Some desktops show the game's picture without it; others show a generic one until it is installed. A Linux publish holds the file and its icons in `share/`:
+
+```sh
+dotnet publish OpenRT/OpenRT.csproj -c Release -r linux-x64 --self-contained -o dist/OpenRT-linux-x64
+mkdir -p ~/.local/share
+cp -r dist/OpenRT-linux-x64/share/. ~/.local/share/
+```
+
+Then set the `Exec=` line of `~/.local/share/applications/openrt.desktop` to the full path of `OpenRT`, in double quotes if it contains spaces, unless it is on your `PATH`. A package installs `share/` under `/usr` and puts `OpenRT` on the `PATH`.
+
 ## Documentation
 
 - [File formats](docs/formats/README.md) -- native `.ortm`, `.ortr`, `.orts`, and `.ortb` package specifications and conversion rules
