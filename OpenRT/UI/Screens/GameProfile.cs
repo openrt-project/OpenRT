@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using OpenRT.Beatmaps;
+using OpenRT.Rating;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Screens;
 
@@ -15,10 +17,12 @@ namespace OpenRT
 
         private void CreateProfile()
         {
-            var service = new ProfileSummaryService(playStore, new RatingStoreSkillsetProvider(ratingStore), earlierChartHashes: EarlierChartHashes);
+            var service = new ProfileSummaryService(playStore, new RatingStoreSkillsetProvider(ratingStore), earlierChartHashes: EarlierChartHashes,
+                chartLookup: ProfileChartLookup);
             profileScreen = new ProfileScreen(new ProfileScreenEnvironment
             {
                 LoadSummary = service.GetModeSummaryAsync,
+                LoadHistory = service.GetHistoryAsync,
                 LoadModeTabs = token => Task.Run(() => service.GetModeTabs(GetInstalledKeymodesForProfile()), token),
                 Identity = GetProfilePlayerIdentity,
                 Player = () => PlayerNow(chartList.Items, highlighted?.Set ?? currentBeatmapSet),
@@ -31,6 +35,27 @@ namespace OpenRT
             })
             {
                 Visibility = focusVisibility
+            };
+        }
+
+        // Titles and difficulties of played charts come from the library as it is when the page is read; the ratings are
+        // the ones already worked out, so nothing is rated here.
+        private Func<string, double, ProfileChartInfo?> ProfileChartLookup()
+        {
+            var byHash = new Dictionary<string, (BeatmapSet Set, BeatmapDifficulty Difficulty)>(StringComparer.OrdinalIgnoreCase);
+            foreach (var set in Volatile.Read(ref loadedBeatmaps))
+            {
+                foreach (var difficulty in set.Difficulties)
+                {
+                    if (!string.IsNullOrEmpty(difficulty.ChartHash)) byHash.TryAdd(difficulty.ChartHash, (set, difficulty));
+                }
+            }
+            return (hash, rate) =>
+            {
+                if (!byHash.TryGetValue(hash, out var chart)) return null;
+                var rating = ratingCache?.RatingAt(chart.Difficulty, rate) ?? ratingCache?.RatingAt(chart.Difficulty, 1.0);
+                double? difficulty = rating is { RrStatus: RatingStatus.Rated, Rr: double value } ? value : null;
+                return new ProfileChartInfo(chart.Set.Meta.SongName, chart.Difficulty.Name, difficulty);
             };
         }
 

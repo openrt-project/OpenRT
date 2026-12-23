@@ -20,6 +20,9 @@ namespace OpenRT.UI.Screens
         Rail,
         Modes,
         Picture,
+        Period,
+        MainChart,
+        Dots,
         Plays,
         FindChart,
         Retry
@@ -29,6 +32,18 @@ namespace OpenRT.UI.Screens
     public sealed class ProfileScreenEnvironment
     {
         public required Func<KeymodeKey, CancellationToken, Task<ProfileModeSummary>> LoadSummary { get; init; }
+
+        /// <summary>Every play of a mode, in the order played, read off the update thread.</summary>
+        public Func<KeymodeKey, CancellationToken, Task<IReadOnlyList<ProfilePlay>>> LoadHistory { get; init; } =
+            (_, _) => Task.FromResult<IReadOnlyList<ProfilePlay>>(Array.Empty<ProfilePlay>());
+
+        /// <summary>Runs work that must not hold up a frame.</summary>
+        public Action<Action> Background { get; init; } = work => Task.Run(work);
+
+        /// <summary>The time zone days are counted in.</summary>
+        public TimeZoneInfo Zone { get; init; } = TimeZoneInfo.Local;
+
+        public Func<DateTime> UtcNow { get; init; } = () => DateTime.UtcNow;
 
         /// <summary>The mode tabs, read off the update thread.</summary>
         public Func<CancellationToken, Task<IReadOnlyList<ProfileModeTab>>> LoadModeTabs { get; init; } =
@@ -60,15 +75,15 @@ namespace OpenRT.UI.Screens
     /// The profile page: its mode, focus and pointer, and its input. Loads run off the update thread and are
     /// generation-counted, so a fast switch of mode never shows the numbers of another mode.
     /// </summary>
-    public sealed class ProfileScreen : IDisposable
+    public sealed partial class ProfileScreen : IDisposable
     {
         private const float WheelStep = 72f;
 
         private static readonly ProfileFocus[] Stops = Enum.GetValues<ProfileFocus>();
 
-        private sealed record DrawnFrame(IReadOnlyList<ProfileHit> Hits, NowPlaying? Player);
+        private sealed record DrawnFrame(IReadOnlyList<ProfileHit> Hits, IReadOnlyList<Vector2> MainPoints, IReadOnlyList<Vector2> DotPoints);
 
-        private static readonly DrawnFrame NothingDrawn = new(Array.Empty<ProfileHit>(), null);
+        private static readonly DrawnFrame NothingDrawn = new(Array.Empty<ProfileHit>(), Array.Empty<Vector2>(), Array.Empty<Vector2>());
 
         private readonly record struct LoadStart(
             long Generation, KeymodeKey Keymode, CancellationTokenSource Cts, CancellationTokenSource? Previous);
@@ -223,6 +238,7 @@ namespace OpenRT.UI.Screens
             var previous = activeCts;
             activeCts = new CancellationTokenSource();
             loadState = ProfileLoadState.Loading;
+            ForgetHistoryUnlocked();
             summary = null;
             scroll = 0f;
             selectedPlay = 0;
@@ -253,12 +269,18 @@ namespace OpenRT.UI.Screens
             try
             {
                 if (token.IsCancellationRequested) return;
+                var reading = environment.LoadHistory(keymode, token);
                 var result = await environment.LoadSummary(keymode, token).ConfigureAwait(false);
+                var plays = await reading.ConfigureAwait(false);
+                ProfileFilter filtered;
+                lock (sync) filtered = Filter;
+                var built = Insights(plays, filtered);
                 lock (sync)
                 {
                     if (disposed || !isOpen || load != generation || token.IsCancellationRequested) return;
                     summary = result ?? throw new InvalidOperationException("ERR_PROFILE_SUMMARY_NULL: profile loader returned null.");
                     loadState = ProfileLoadState.Success;
+                    TakeHistoryUnlocked(plays, filtered, built);
                     if (focus == ProfileFocus.Retry) focus = ProfileFocus.Modes;
                 }
             }
@@ -337,6 +359,7 @@ namespace OpenRT.UI.Screens
             ProfileFocus.Plays => loadState == ProfileLoadState.Success && summary?.TopPlays.Count > 0,
             ProfileFocus.FindChart => loadState == ProfileLoadState.Success && summary is { HasPlays: false },
             ProfileFocus.Retry => loadState == ProfileLoadState.Error,
+            ProfileFocus.Period or ProfileFocus.MainChart or ProfileFocus.Dots => HasGraphsUnlocked(),
             _ => true
         };
 
@@ -386,6 +409,8 @@ namespace OpenRT.UI.Screens
                     return () => environment.OpenRail(entry);
                 case ProfileFocus.Picture:
                     return environment.ChangePicture;
+                case ProfileFocus.Period:
+                    return StepPeriodUnlocked(1, wrap: true);
                 case ProfileFocus.FindChart when OffersUnlocked(ProfileFocus.FindChart):
                     var keymode = ActiveKeymodeUnlocked();
                     return () => environment.FindChart(keymode);
@@ -400,6 +425,7 @@ namespace OpenRT.UI.Screens
         private bool NavigateUnlocked(Key key, ModifierKeys modifiers, out LoadStart? load)
         {
             load = null;
+            if (NavigateGraphsUnlocked(key)) return true;
             switch (key)
             {
                 case Key.Left:
@@ -496,6 +522,16 @@ namespace OpenRT.UI.Screens
                         focus = ProfileFocus.Picture;
                         after = environment.ChangePicture;
                         break;
+                    case ProfileHitKind.Period:
+                        focus = ProfileFocus.Period;
+                        after = SetPeriodUnlocked((ProfilePeriod)hit.Index);
+                        break;
+                    case ProfileHitKind.MainChart:
+                        focus = ProfileFocus.MainChart;
+                        break;
+                    case ProfileHitKind.Dots:
+                        focus = ProfileFocus.Dots;
+                        break;
                     case ProfileHitKind.PlayRow:
                         focus = ProfileFocus.Plays;
                         selectedPlay = hit.Index;
@@ -521,6 +557,7 @@ namespace OpenRT.UI.Screens
             lock (sync)
             {
                 hover = canvasPoint;
+                PointAtGraphsUnlocked(canvasPoint, frame);
                 if (dragSeek == null) return;
                 foreach (var hit in frame.Hits)
                 {
@@ -594,7 +631,11 @@ namespace OpenRT.UI.Screens
                     NowPlaying = player,
                     PlayerPointer = new MusicPlayerPointer(hover, dragSeek),
                     RailStyle = rail,
-                    RailTooltip = NamedRailEntry(rail)
+                    RailTooltip = NamedRailEntry(rail),
+                    Period = period,
+                    Insights = insights,
+                    MainTip = MainTipUnlocked(),
+                    DotTip = DotTipUnlocked()
                 };
                 focused = focus;
                 entry = railEntry;
@@ -603,7 +644,7 @@ namespace OpenRT.UI.Screens
             var hits = view.Draw(p, scene, backdrop);
             PaintLook(p, hits, scene, focused, entry);
             SmallestTextSize = UiPainter.SmallestTextSize;
-            drawn = new DrawnFrame(hits, player);
+            drawn = new DrawnFrame(hits, view.MainPoints, view.DotPoints);
         }
 
         // The entry an icons-only rail names: the one under the pointer, or else the one the keyboard is on.
@@ -621,6 +662,9 @@ namespace OpenRT.UI.Screens
                 ProfileFocus.Rail => (ProfileHitKind.Rail, entry),
                 ProfileFocus.Modes => (ProfileHitKind.Mode, scene.ActiveTab),
                 ProfileFocus.Picture => (ProfileHitKind.Picture, -1),
+                ProfileFocus.Period => (ProfileHitKind.Period, (int)scene.Period),
+                ProfileFocus.MainChart => (ProfileHitKind.MainChart, -1),
+                ProfileFocus.Dots => (ProfileHitKind.Dots, -1),
                 ProfileFocus.Plays => (ProfileHitKind.PlayRow, scene.SelectedPlay),
                 ProfileFocus.FindChart => (ProfileHitKind.FindChart, -1),
                 _ => (ProfileHitKind.Retry, -1)

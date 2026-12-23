@@ -60,6 +60,10 @@ namespace OpenRT.Tests
                 Screen = new ProfileScreen(new ProfileScreenEnvironment
                 {
                     LoadSummary = (k, t) => Load(k, t),
+                    LoadHistory = (_, _) => Task.FromResult(ProfileScenes.History()),
+                    Background = work => work(),
+                    Zone = TimeZoneInfo.Utc,
+                    UtcNow = () => ProfileScenes.Today.ToDateTime(new TimeOnly(23, 0), DateTimeKind.Utc),
                     LoadModeTabs = _ => Task.FromResult<IReadOnlyList<ProfileModeTab>>(new[] { new ProfileModeTab(Four, 20), new ProfileModeTab(Seven, 3) }),
                     Identity = () => new ProfilePlayerIdentity("Mira"),
                     Player = () => player,
@@ -76,7 +80,9 @@ namespace OpenRT.Tests
 
             public void TabTo(ProfileFocus stop)
             {
-                for (int i = 0; i < 12 && Screen.Focus != stop; i++) Key(Veldrid.Key.Tab);
+                // As the input stack does for a key, so that the focus and what it reads out are shown.
+                Screen.Visibility.NoteKey(Veldrid.Key.Tab, ModifierKeys.None);
+                for (int i = 0; i < 20 && Screen.Focus != stop; i++) Key(Veldrid.Key.Tab);
                 Assert.That(Screen.Focus, Is.EqualTo(stop));
             }
 
@@ -152,7 +158,8 @@ namespace OpenRT.Tests
         {
             using var page = new Page();
             page.Screen.Open(Four);
-            Assert.That(page.Screen.FocusOrder(), Is.EqualTo(new[] { ProfileFocus.Rail, ProfileFocus.Modes, ProfileFocus.Picture, ProfileFocus.Plays }));
+            Assert.That(page.Screen.FocusOrder(), Is.EqualTo(new[] { ProfileFocus.Rail, ProfileFocus.Modes, ProfileFocus.Picture, ProfileFocus.Period,
+                ProfileFocus.MainChart, ProfileFocus.Dots, ProfileFocus.Plays }));
 
             page.Key(Key.Right);
             Assert.That(page.Screen.ActiveKeymode, Is.EqualTo(Seven));
@@ -226,6 +233,55 @@ namespace OpenRT.Tests
                 "Previous", "PlayPause", "Next", "Seek 0.50", "Like", "Open",
                 "rail Play", "rail Music", "rail Profile", "rail Import", "rail Rulesets", "rail Skins", "rail Settings"
             }));
+        }
+
+        [Test]
+        public void TheGraphsAreReadWithTheKeyboard()
+        {
+            using var page = new Page();
+            page.Screen.Open(Four);
+            Assert.That(page.Screen.FocusOrder(), Does.Contain(ProfileFocus.MainChart).And.Contain(ProfileFocus.Dots));
+
+            page.TabTo(ProfileFocus.Period);
+            page.Key(Key.Right);
+            Assert.That(page.Screen.Period, Is.EqualTo(ProfilePeriod.Year));
+            page.Key(Key.Enter);
+            page.Key(Key.Enter);
+            Assert.That((page.Screen.Period, page.Screen.ActiveKeymode), Is.EqualTo((ProfilePeriod.Month, Four)), "Enter goes round");
+            Assert.That(page.Screen.Shown!.Rating, Has.Count.EqualTo(30));
+
+            page.TabTo(ProfileFocus.MainChart);
+            page.Key(Key.Left);
+            var texts = page.Draw();
+            var day = page.Screen.Shown!.Rating[28].Day;
+            Assert.That(texts, Does.Contain(day.ToString("MMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture)));
+
+            page.TabTo(ProfileFocus.Dots);
+            page.Key(Key.Right);
+            texts = page.Draw();
+            var first = page.Screen.Shown!.Dots[0];
+            Assert.That(texts.Any(t => t.EndsWith($"difficulty {first.Difficulty:0.0}", StringComparison.Ordinal)), Is.True);
+            Assert.That(page.Screen.ActiveKeymode, Is.EqualTo(Four), "the arrows stayed with the graph");
+        }
+
+        [Test]
+        public void TheGraphsAnswerTheMouse()
+        {
+            using var page = new Page();
+            page.Screen.Open(Four);
+            page.Draw();
+
+            page.Click(ProfileHitKind.Period, (int)ProfilePeriod.All);
+            Assert.That(page.Screen.Period, Is.EqualTo(ProfilePeriod.All));
+            page.Draw();
+            var graph = page.Screen.Hits.Single(h => h.Kind == ProfileHitKind.MainChart).Rect;
+            page.Layer.HandlePointerMove(new Vector2(graph.X + 9f, graph.Y + 9f), 0);
+            var texts = page.Draw();
+
+            var first = page.Screen.Shown!.Rating[0].Day;
+            Assert.That(texts, Does.Contain(first.ToString("MMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture)));
+            page.Layer.HandlePointerMove(new Vector2(4f, 1070f), 0);
+            Assert.That(page.Draw(), Does.Not.Contain(first.ToString("MMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture)));
         }
 
         [Test]

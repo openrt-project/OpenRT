@@ -33,6 +33,49 @@ namespace OpenRT.UI.Preview
             CanOpen = true
         };
 
+        /// <summary>The day the invented plays are looked at from.</summary>
+        public static readonly DateOnly Today = new(2026, 12, 21);
+
+        /// <summary>A year of invented plays of one mode, improving slowly, in the order played.</summary>
+        public static IReadOnlyList<ProfilePlay> History()
+        {
+            var plays = new List<ProfilePlay>();
+            var random = new Random(7);
+            var start = new DateTime(2026, 1, 12, 18, 0, 0, DateTimeKind.Utc);
+            int days = Today.DayNumber - DateOnly.FromDateTime(start).DayNumber;
+            for (int day = 0; day <= days; day++)
+            {
+                if (random.NextDouble() > 0.4 && day < days - 2) continue;
+                int count = 1 + (int)(random.NextDouble() * random.NextDouble() * 6);
+                for (int i = 0; i < count; i++)
+                {
+                    double form = 11.5 + 5.0 * day / days;
+                    double difficulty = Math.Max(6.0, form + (random.NextDouble() - 0.62) * 6.0);
+                    double accuracy = Math.Min(99.92, 98.4 - Math.Max(0.0, difficulty - form + 2.4) * 2.1 - random.NextDouble() * 5.0);
+                    int chart = random.Next(Charts.Length);
+                    plays.Add(new ProfilePlay
+                    {
+                        Id = plays.Count + 1,
+                        ChartHash = $"sample-{chart}-{(int)difficulty}",
+                        Title = Charts[chart].Title,
+                        Level = Charts[chart].Level,
+                        Difficulty = difficulty,
+                        Grade = accuracy >= 95 ? "S" : accuracy >= 90 ? "A" : "B",
+                        Accuracy = accuracy,
+                        AccuracyE5 = (long)(accuracy * 100_000),
+                        Rating = difficulty * Math.Max(0.4, 1.0 - (98.5 - accuracy) * 0.035),
+                        Rate = i % 5 == 4 ? 1.1 : 1.0,
+                        PlayedUtc = start.AddDays(day).AddMinutes(i * 4),
+                        ReplayPath = $"Replays/sample-{plays.Count}.ortr"
+                    });
+                }
+            }
+            return plays;
+        }
+
+        private static ProfileInsights Insights(ProfilePeriod period) =>
+            ProfileInsights.Build(History(), new ProfileFilter(period), Today, TimeZoneInfo.Utc);
+
         /// <summary>A mode with a full list of top plays.</summary>
         public static ProfileScene Overview(KeymodeKey? keymode = null, MenuRailStyle rail = MenuRailStyle.IconsAndLabels)
         {
@@ -48,7 +91,7 @@ namespace OpenRT.UI.Preview
             {
                 PlayingSinceUtc = new DateTime(2026, 1, 12, 0, 0, 0, DateTimeKind.Utc)
             };
-            return Scene(mode, rail) with { LoadState = ProfileLoadState.Success, Summary = summary };
+            return Scene(mode, rail) with { LoadState = ProfileLoadState.Success, Summary = summary, Insights = Insights(ProfilePeriod.Quarter) };
         }
 
         private static ProfileScene Scene(KeymodeKey mode, MenuRailStyle rail) => new()
@@ -76,6 +119,7 @@ namespace OpenRT.UI.Preview
         public static IEnumerable<(string Name, ProfileScene Scene)> All()
         {
             yield return ("overview", Overview());
+            yield return ("overview-reading", Overview() with { MainTip = 50, DotTip = 12 });
             yield return ("overview-scratch", Overview(KeymodeKey.Vsrg(8, 1UL)));
             yield return ("overview-typing", Overview(KeymodeKey.Typing));
             yield return ("icons-only", Overview(rail: MenuRailStyle.IconsOnly));

@@ -16,6 +16,13 @@ namespace OpenRT.UI.Screens
     public sealed class ProfileSummaryService
     {
         public const int TopPlayLimit = 20;
+        private const string HistorySql = """
+            SELECT
+                id, chart_hash, chart_name, replay_path, grade, accuracy, accuracy_e5, score, playback_rate, mods,
+                played_at_utc, COALESCE(rhythm_score, pp)
+            FROM plays
+            WHERE mode = $mode AND key_count = $key_count AND scratch_mask = $scratch_mask;
+            """;
         private const double SkillsetDecayWeight = 0.90;
 
         private const string FirstPlaySql = "SELECT MIN(played_at_utc) FROM plays WHERE played_at_utc != '';";
@@ -88,6 +95,7 @@ namespace OpenRT.UI.Screens
         private readonly Func<DateTimeOffset> clock;
         private readonly Func<string, string?>? chartTitleResolver;
         private readonly Func<IReadOnlyDictionary<string, string>>? earlierChartHashes;
+        private readonly Func<Func<string, double, ProfileChartInfo?>>? chartLookup;
 
         /// <param name="earlierChartHashes">
         /// Identities an earlier build gave charts, each mapped to the chart's current one, so that old and new plays
@@ -98,9 +106,11 @@ namespace OpenRT.UI.Screens
             IProfileSkillsetProvider? skillsetProvider = null,
             Func<DateTimeOffset>? clock = null,
             Func<string, string?>? chartTitleResolver = null,
-            Func<IReadOnlyDictionary<string, string>>? earlierChartHashes = null)
+            Func<IReadOnlyDictionary<string, string>>? earlierChartHashes = null,
+            Func<Func<string, double, ProfileChartInfo?>>? chartLookup = null)
         {
             this.earlierChartHashes = earlierChartHashes;
+            this.chartLookup = chartLookup;
             this.playStore = playStore ?? throw new ArgumentNullException(nameof(playStore));
             this.skillsetProvider = skillsetProvider;
             this.clock = clock ?? (() => DateTimeOffset.UtcNow);
@@ -305,6 +315,72 @@ namespace OpenRT.UI.Screens
             {
                 PlayingSinceUtc = playingSince
             };
+        }
+
+        /// <summary>Runs <see cref="GetHistory"/> on a background worker thread.</summary>
+        public Task<IReadOnlyList<ProfilePlay>> GetHistoryAsync(KeymodeKey keymode, CancellationToken cancellationToken = default) =>
+            Task.Run(() => GetHistory(keymode, cancellationToken), cancellationToken);
+
+        /// <summary>Every saved play of the mode, in the order they were played, read with one query.</summary>
+        public IReadOnlyList<ProfilePlay> GetHistory(KeymodeKey keymode, CancellationToken cancellationToken = default)
+        {
+            if (!keymode.IsValid)
+                throw new ArgumentException($"ERR_PROFILE_KEYMODE_INVALID: keymode {keymode} is invalid.", nameof(keymode));
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var renamed = earlierChartHashes?.Invoke();
+            var lookup = chartLookup?.Invoke();
+            // A chart is looked up once for each speed it was played at, however often it was played.
+            var charts = new Dictionary<(string, double), ProfileChartInfo?>();
+            var plays = new List<ProfilePlay>();
+
+            using var conn = playStore.Database.CreateConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = HistorySql;
+            BindKeymode(cmd, keymode);
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string hash = reader.GetString(1);
+                hash = renamed?.GetValueOrDefault(hash) ?? hash;
+                double rate = reader.GetDouble(8);
+                rate = double.IsFinite(rate) && rate > 0.0 ? rate : 1.0;
+                ProfileChartInfo? chart = null;
+                if (hash.Length > 0 && lookup != null && !charts.TryGetValue((hash, rate), out chart))
+                    charts[(hash, rate)] = chart = lookup(hash, rate);
+
+                string saved = reader.IsDBNull(2) ? "" : reader.GetString(2).Trim();
+                double accuracy = reader.GetDouble(5);
+                double? rating = reader.IsDBNull(11) ? null : reader.GetDouble(11);
+                _ = DateTimeOffset.TryParse(reader.GetString(10), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var played);
+                string grade = reader.GetString(4).Trim();
+
+                plays.Add(new ProfilePlay
+                {
+                    Id = reader.GetInt64(0),
+                    ChartHash = hash,
+                    Title = chart?.Title is { Length: > 0 } title ? title : saved.Length > 0 ? saved : "Untitled Chart",
+                    Level = chart?.Level ?? "",
+                    Difficulty = chart?.Difficulty,
+                    ReplayPath = reader.GetString(3),
+                    Grade = grade.Length > 0 ? grade : "-",
+                    Accuracy = double.IsFinite(accuracy) ? Math.Clamp(accuracy, 0.0, 100.0) : 0.0,
+                    AccuracyE5 = reader.GetInt64(6),
+                    Score = reader.GetInt64(7),
+                    Rate = rate,
+                    Mods = reader.GetString(9),
+                    PlayedUtc = played.UtcDateTime,
+                    Rating = rating is double r && double.IsFinite(r) && r > 0.0 ? r : null
+                });
+            }
+
+            plays.Sort(static (a, b) =>
+            {
+                int by = a.PlayedUtc.CompareTo(b.PlayedUtc);
+                return by != 0 ? by : a.Id.CompareTo(b.Id);
+            });
+            return plays;
         }
 
         private IReadOnlyList<ProfileSkillsetBar> AggregateSkillsets(

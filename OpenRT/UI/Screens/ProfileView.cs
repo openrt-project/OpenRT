@@ -30,6 +30,11 @@ namespace OpenRT.UI.Screens
 
         /// <summary>A row of the top plays; the index is its place.</summary>
         PlayRow,
+
+        /// <summary>A button of the period the graphs look at; the index is its <see cref="ProfilePeriod"/>.</summary>
+        Period,
+        MainChart,
+        Dots,
         FindChart,
         Retry
     }
@@ -46,6 +51,15 @@ namespace OpenRT.UI.Screens
         public ProfileModeSummary? Summary { get; init; }
         public float Scroll { get; init; }
         public int SelectedPlay { get; init; }
+        public ProfilePeriod Period { get; init; } = ProfilePeriod.Quarter;
+
+        /// <summary>What the graphs show; null draws them without points.</summary>
+        public ProfileInsights? Insights { get; init; }
+
+        /// <summary>The point read out of the graph over time and of the dots, or -1.</summary>
+        public int MainTip { get; init; } = -1;
+
+        public int DotTip { get; init; } = -1;
         public NowPlaying? NowPlaying { get; init; }
         public MusicPlayerPointer PlayerPointer { get; init; }
         public MenuRailStyle RailStyle { get; init; } = MenuRailStyle.IconsAndLabels;
@@ -60,14 +74,15 @@ namespace OpenRT.UI.Screens
     /// Draws the profile page on a 1920 by 1080 canvas: the menu rail, the header with the mode tabs and the player, the
     /// player's card at the left and the plays at the right. An instance keeps the player's text, so keep one per page.
     /// </summary>
-    public sealed class ProfileView
+    public sealed partial class ProfileView
     {
         public const float Width = 1920f, Height = 1080f;
         public const float PlayRowPitch = 62f;
 
         public static readonly RectangleF IdentityPanel = new(116f, 88f, 408f, 966f);
         public static readonly RectangleF BodyArea = new(548f, 88f, 1340f, 966f);
-        public static readonly RectangleF TopPlaysArea = new(570f, 142f, 1296f, 896f);
+        public static readonly RectangleF TopPlaysPanel = new(1286f, 594f, 602f, 460f);
+        public static readonly RectangleF TopPlaysArea = new(1300f, 648f, 576f, 392f);
 
         private const float HeaderHeight = 64f;
         private const float PlayerWidth = 470f;
@@ -94,6 +109,7 @@ namespace OpenRT.UI.Screens
             DrawHeader(p, scene, hits);
             DrawIdentity(p, scene, hits);
             DrawBody(p, scene, hits);
+            DrawTips(p, scene);
 
             MenuRail.Draw(p, Height, scene.RailStyle, RailDestination.Profile);
             for (int i = 0; i < MenuRail.Entries.Count; i++)
@@ -228,6 +244,14 @@ namespace OpenRT.UI.Screens
             else
                 p.Text("Unrated", left, y + 30f, 40f, c.Muted, FontFace.Display, FontWeight.SemiBold);
 
+            if (scene.Insights?.RatingChange is double moved)
+            {
+                float tipY = y + 84f, way = moved < 0 ? -1f : 1f;
+                p.Triangle(new Vector2(left, tipY + 9f + 5f * way), new Vector2(left + 12f, tipY + 9f + 5f * way), new Vector2(left + 6f, tipY + 9f - 5f * way), c.Text);
+                float width2 = p.Number(Math.Abs(moved).ToString("0.00", CultureInfo.InvariantCulture), left + 18f, tipY, 15f, c.Text, FontWeight.Bold);
+                p.Text(moved < 0 ? "down in the last 30 days" : "up in the last 30 days", left + 26f + width2, tipY, 15f, c.Muted);
+            }
+
             float stats = y + 112f;
             p.Divider(left, stats, width);
             string plays = summary?.TotalPlays.ToString("N0", CultureInfo.InvariantCulture) ?? "--";
@@ -276,22 +300,21 @@ namespace OpenRT.UI.Screens
 
         // ---------------------------------------------------------------- plays
 
-        private static void DrawBody(UiPainter p, ProfileScene scene, List<ProfileHit> hits)
+        private void DrawBody(UiPainter p, ProfileScene scene, List<ProfileHit> hits)
         {
             var c = p.Skin.Colours;
-            var panel = BodyArea;
-            p.Panel(panel);
-            float cx = panel.X + panel.Width / 2f, cy = panel.Y + panel.Height / 2f;
+            mainPoints = Array.Empty<Vector2>();
+            dotPoints = Array.Empty<Vector2>();
+            float cx = BodyArea.X + BodyArea.Width / 2f, cy = BodyArea.Y + BodyArea.Height / 2f;
 
             if (scene.LoadState == ProfileLoadState.Loading)
             {
-                p.Skeleton(new RectangleF(panel.X + 22f, panel.Y + 20f, 180f, 22f));
-                for (int i = 0; i < 12; i++)
-                    p.Skeleton(new RectangleF(panel.X + 22f, TopPlaysArea.Y + i * PlayRowPitch, panel.Width - 44f, PlayRowPitch - 8f));
+                DrawGraphSkeletons(p);
                 return;
             }
             if (scene.LoadState == ProfileLoadState.Error || scene.Summary is not { } summary)
             {
+                p.Panel(BodyArea);
                 p.TextMiddle("Could not load profile summary.", cx, cy - 56f, 26f, c.Text, FontFace.Display, FontWeight.Bold, TextAlign.Centre);
                 p.TextMiddle("Please try again in a moment.", cx, cy - 18f, 17f, c.Muted, FontFace.Text, FontWeight.Regular, TextAlign.Centre);
                 hits.Add(new ProfileHit(ProfileHitKind.Retry, -1, CentredButton(p, "Retry", cx, cy + 20f)));
@@ -299,12 +322,24 @@ namespace OpenRT.UI.Screens
             }
             if (!summary.HasPlays || summary.TopPlays.Count == 0)
             {
+                p.Panel(BodyArea);
                 p.TextMiddle($"No plays in {scene.ModeLabel} yet", cx, cy - 56f, 26f, c.Text, FontFace.Display, FontWeight.Bold, TextAlign.Centre);
                 p.TextMiddle("Finish a chart to build your rating.", cx, cy - 18f, 17f, c.Muted, FontFace.Text, FontWeight.Regular, TextAlign.Centre);
                 hits.Add(new ProfileHit(ProfileHitKind.FindChart, -1, CentredButton(p, $"Find a {scene.ModeLabel} chart", cx, cy + 20f)));
                 return;
             }
 
+            DrawTools(p, scene, hits);
+            DrawMainGraph(p, scene, hits);
+            DrawDots(p, scene, hits);
+            DrawTopPlays(p, scene, summary, hits);
+        }
+
+        private static void DrawTopPlays(UiPainter p, ProfileScene scene, ProfileModeSummary summary, List<ProfileHit> hits)
+        {
+            var c = p.Skin.Colours;
+            var panel = TopPlaysPanel;
+            p.Panel(panel);
             p.Text("Top Plays", panel.X + 22f, panel.Y + 18f, 18f, c.Text, FontFace.Display, FontWeight.Bold);
             int count = summary.TopPlays.Count;
             p.Text(count == 1 ? "Best 1 chart" : $"Best {count} charts", panel.Right - 22f, panel.Y + 20f, 14f, c.Muted,
@@ -362,23 +397,17 @@ namespace OpenRT.UI.Screens
             var under = selected ? c.Raised : c.Surface;
             p.Fill(rect, under, radius);
             p.Outline(rect, radius, 1f, selected ? c.Accent : c.Edge);
+            DrawGrade(p, play.Grade, rect.X + 8f, cy);
 
-            p.TextMiddle($"#{play.Rank}", rect.X + 26f, cy, 14f, c.Muted, FontFace.Mono, FontWeight.Medium, TextAlign.Centre, tabular: true);
-            DrawGrade(p, play.Grade, rect.X + 52f, cy);
-
-            float right = rect.Right - 18f;
+            float right = rect.Right - 12f;
             p.TextMiddle(play.FormattedRating, right, cy, 16f, play.PerformanceRating > 0.0 ? c.Text : c.Muted,
                 p.Skin.Type.NumberFace, FontWeight.Bold, TextAlign.Right, tabular: true);
-            p.TextMiddle(play.FormattedAccuracy, right - 130f, cy, 15f, c.Text, p.Skin.Type.NumberFace, FontWeight.SemiBold, TextAlign.Right, tabular: true);
-            string mods = play.RateAndModsLabel;
-            float chip = p.Measure(mods, 14f, FontFace.Text, FontWeight.SemiBold) + 24f * 0.9f;
-            float chipX = right - 250f - chip;
-            p.Chip(mods, chipX, cy - 12f, 24f, c.Text, UiPainter.Over(c.Text.MultiplyAlpha(0.08f), under));
+            p.TextMiddle(play.FormattedAccuracy, right - 98f, cy, 15f, c.Text, p.Skin.Type.NumberFace, FontWeight.SemiBold, TextAlign.Right, tabular: true);
 
-            float titleX = rect.X + 104f, titleWidth = chipX - 16f - titleX;
+            float titleX = rect.X + 58f, titleWidth = right - 178f - titleX;
             if (p.FittedGlyph(play.ChartTitle, titleWidth, 16f, FontFace.Text, FontWeight.SemiBold, UiTextRole.Text) is { } title)
                 p.DrawGlyph(title, titleX, rect.Y + 8f, UiPainter.TextAnchor.Top, c.Text);
-            p.Text(p.Fit(play.PlayedAgo, titleWidth, 14f), titleX, rect.Y + 31f, 14f, c.Muted);
+            p.Text(p.Fit($"{play.PlayedAgo} · {play.RateAndModsLabel}", titleWidth, 14f), titleX, rect.Y + 31f, 14f, c.Muted);
         }
     }
 }
