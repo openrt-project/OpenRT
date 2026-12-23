@@ -130,6 +130,9 @@ namespace OpenRT.UI.Screens
         // Every read begun and not yet over, those of loads since replaced included: each one reads the database.
         private readonly List<Task> reads = new();
         private Task activeLoadTask = Task.CompletedTask;
+        // A change no read has begun since, and whether a read for one is under way.
+        private bool refreshDue, refreshRunning;
+        private Task activeRefreshTask = Task.CompletedTask;
         private volatile DrawnFrame drawn = NothingDrawn;
 
         public ProfileScreen(ProfileScreenEnvironment environment)
@@ -150,6 +153,7 @@ namespace OpenRT.UI.Screens
         public int SelectedPlayIndex { get { lock (sync) return selectedPlay; } }
         public ProfileFocus Focus { get { lock (sync) return focus; } }
         public Task ActiveLoadTask { get { lock (sync) return activeLoadTask; } }
+        public Task ActiveRefreshTask { get { lock (sync) return activeRefreshTask; } }
 
         /// <summary>What the last drawn frame can be clicked on.</summary>
         public IReadOnlyList<ProfileHit> Hits => drawn.Hits;
@@ -268,6 +272,90 @@ namespace OpenRT.UI.Screens
             return true;
         }
 
+        /// <summary>
+        /// Reads what an open page shows once more, after plays were saved or judged, without a loading state. Any thread may
+        /// call it.
+        /// </summary>
+        public void Refresh()
+        {
+            lock (sync)
+            {
+                if (disposed || !isOpen) return;
+                refreshDue = true;
+                StartRefreshUnlocked();
+            }
+        }
+
+        // A load still under way may have read before the change, so the refresh starts at its end. A page that failed to
+        // load reads everything anew on Retry.
+        private void StartRefreshUnlocked()
+        {
+            if (!refreshDue || refreshRunning || disposed || !isOpen || loadState != ProfileLoadState.Success) return;
+            refreshRunning = true;
+            activeRefreshTask = Task.Run(RefreshAsync);
+            TrackUnlocked(activeRefreshTask);
+        }
+
+        // One read at a time, and one more for whatever changed while it ran. What is shown stays until a read succeeds.
+        private async Task RefreshAsync()
+        {
+            while (true)
+            {
+                long load;
+                KeymodeKey keymode;
+                CancellationToken token, tabsToken;
+                lock (sync)
+                {
+                    if (!refreshDue || disposed || !isOpen || loadState != ProfileLoadState.Success)
+                    {
+                        refreshRunning = false;
+                        return;
+                    }
+                    refreshDue = false;
+                    load = generation;
+                    keymode = ActiveKeymodeUnlocked();
+                    token = activeCts!.Token;
+                    tabsToken = tabsCts!.Token;
+                }
+
+                try
+                {
+                    var summing = Begin(() => environment.LoadSummary(keymode, token));
+                    var reading = Begin(() => environment.LoadHistory(keymode, token));
+                    await Task.WhenAll(summing, reading, LoadTabsAsync(tabsToken)).ConfigureAwait(false);
+                    var result = await summing.ConfigureAwait(false)
+                        ?? throw new InvalidOperationException("ERR_PROFILE_SUMMARY_NULL: profile loader returned null.");
+                    var plays = await reading.ConfigureAwait(false);
+                    ProfileRequest asked;
+                    lock (sync) asked = Wanted;
+                    while (true)
+                    {
+                        var built = Insights(plays, asked);
+                        lock (sync)
+                        {
+                            // The mode was switched or the page left meanwhile.
+                            if (disposed || !isOpen || load != generation) break;
+                            if (asked == Wanted)
+                            {
+                                TakeRefreshUnlocked(result, plays, built);
+                                break;
+                            }
+                            // A choice made meanwhile is worked out from the new plays.
+                            asked = Wanted;
+                        }
+                    }
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    // Superseded by a newer mode, by leaving the page or by disposal.
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[WARN] ERR_PROFILE_REFRESH_FAILED: {keymode}: {ex.Message}");
+                }
+            }
+        }
+
         private LoadStart? SelectTabUnlocked(int index)
         {
             if (disposed || !isOpen || index < 0 || index >= tabs.Count || index == activeTab) return null;
@@ -294,6 +382,8 @@ namespace OpenRT.UI.Screens
                 tabsCts = new CancellationTokenSource();
             }
             loadState = ProfileLoadState.Loading;
+            // This load reads whatever changed before it.
+            refreshDue = false;
             ForgetHistoryUnlocked();
             summary = null;
             scroll = 0f;
@@ -321,11 +411,13 @@ namespace OpenRT.UI.Screens
 
         private void Track(Task read)
         {
-            lock (sync)
-            {
-                reads.RemoveAll(t => t.IsCompleted);
-                reads.Add(read);
-            }
+            lock (sync) TrackUnlocked(read);
+        }
+
+        private void TrackUnlocked(Task read)
+        {
+            reads.RemoveAll(t => t.IsCompleted);
+            reads.Add(read);
         }
 
         private static void CancelQuietly(CancellationTokenSource? cts)
@@ -368,6 +460,7 @@ namespace OpenRT.UI.Screens
                     summary = result ?? throw new InvalidOperationException("ERR_PROFILE_SUMMARY_NULL: profile loader returned null.");
                     loadState = ProfileLoadState.Success;
                     TakeHistoryUnlocked(plays, asked, built);
+                    StartRefreshUnlocked();
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)

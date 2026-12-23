@@ -25,7 +25,8 @@ namespace OpenRT.UI.Screens
         private ProfileListing listing = ProfileListing.Default;
         private IReadOnlyList<ProfilePlay> history = Array.Empty<ProfilePlay>();
         private ProfileInsights? insights;
-        private long insightsRequest;
+        // The number of the newest request for insights, and of the one shown.
+        private long insightsRequest, insightsShown;
         private float listScroll;
         private int selectedRow, selectedColumn;
         private ProfileSort sortCursor = ProfileSort.Rating;
@@ -83,6 +84,7 @@ namespace OpenRT.UI.Screens
         private void ShowUnlocked(ProfileInsights built)
         {
             insights = built;
+            insightsShown = insightsRequest;
             ForgetCursorsUnlocked();
             int count = built.Listed.Count;
             selectedRow = Math.Clamp(selectedRow, 0, Math.Max(0, count - 1));
@@ -100,6 +102,46 @@ namespace OpenRT.UI.Screens
                 SelectRowUnlocked(i);
                 return;
             }
+        }
+
+        // Shows what was read again without moving the player: the selected play stays selected wherever the new numbers put
+        // it, and the filters, the scroll positions and the points read out on the graphs stay.
+        private void TakeRefreshUnlocked(ProfileModeSummary fresh, IReadOnlyList<ProfilePlay> plays, ProfileInsights built)
+        {
+            // While a choice is still being worked out, the rows shown are not the ones it starts at the top of.
+            var row = insightsShown == insightsRequest && selectedRow < Listed.Count ? Listed[selectedRow] : null;
+            var best = insights != null && selectedPlay < insights.Top.Count ? insights.Top[selectedPlay] : null;
+            var dot = insights != null && dotCursor >= 0 && dotCursor < insights.Dots.Count ? insights.Dots[dotCursor].Play : null;
+            int point = mainCursor;
+            var day = dayCursor;
+
+            summary = fresh;
+            history = plays;
+            // Drops a rebuild from the plays read before.
+            insightsRequest++;
+            ShowUnlocked(built);
+
+            if (row != null && IndexOf(built.Listed, row) is int at)
+            {
+                selectedRow = at;
+                KeepColumnUnlocked();
+            }
+            if (best != null && IndexOf(built.Top, best) is int rank) selectedPlay = rank;
+            mainCursor = Math.Min(point, built.Over.Count - 1);
+            if (dot != null && IndexOf(built.Dots.Select(d => d.Play).ToList(), dot) is int under) dotCursor = under;
+            dayCursor = day;
+        }
+
+        // The play itself, or else the one of its chart, where a better play has taken its place.
+        private static int? IndexOf(IReadOnlyList<ProfilePlay> plays, ProfilePlay play)
+        {
+            int? sameChart = null;
+            for (int i = 0; i < plays.Count; i++)
+            {
+                if (plays[i].Id == play.Id) return i;
+                if (sameChart == null && plays[i].ChartKey == play.ChartKey) sameChart = i;
+            }
+            return sameChart;
         }
 
         // Makes the change to what is wanted and returns the work it asks for, to run outside the lock.

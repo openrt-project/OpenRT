@@ -61,6 +61,12 @@ namespace OpenRT.Storage
         /// <summary>Raised on the scanner's thread when a background pass has ended.</summary>
         public event Action<ReplayRepairReport>? PassCompleted;
 
+        /// <summary>
+        /// Raised on the thread of the pass each time it has saved a batch of plays. A pass stops while a chart is played, so
+        /// it can end long after its first plays are saved.
+        /// </summary>
+        public event Action? BatchSaved;
+
         /// <summary>Whether background scanning is paused for active gameplay.</summary>
         public bool IsPaused
         {
@@ -606,6 +612,7 @@ namespace OpenRT.Storage
         {
             store.UpsertBatchAsync(pendingUpserts, cancellationToken).GetAwaiter().GetResult();
             pendingUpserts.Clear();
+            BatchSaved?.Invoke();
         }
 
         private int PruneStaleRows(

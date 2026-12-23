@@ -594,7 +594,7 @@ namespace OpenRT
             ratingCache = new RatingCache(ratingStore, legacyRatingsPath: ChartLibrary.RatingsPath(dataRoot), persist: snapshotDirectory == null);
             ortmConversionWorker = new OrtmConversionWorker(dataRoot, libraryStore, persist: snapshotDirectory == null);
             replayRepairScanner = new ReplayRepairScanner(dataRoot, playStore, ResolveReplayChart, persist: snapshotDirectory == null);
-            replayRepairScanner.PassCompleted += ShowScannedPlays;
+            WatchScannedPlays(replayRepairScanner);
             odRatings = new OdOverrideRatings();
             shownRatings = new ShownRatings(ratingCache, odRatings);
             // The OD override starts at the OD of the chart highlighted in song select, which is the one a player picking mods has in view.
@@ -1002,6 +1002,7 @@ namespace OpenRT
             UpdateDroppedFiles();
 
             if (Interlocked.Exchange(ref maximizedPending, 0) == 1) skinManager.WindowMode.Value = WindowMode.Fullscreen;
+            TakeSavedBatches(frameStampMs);
 
             bool focusLost = Interlocked.Exchange(ref focusLostPending, 0) == 1;
             if (focusLost)
@@ -6320,8 +6321,7 @@ namespace OpenRT
                         Console.WriteLine($"[WARN] ERR_REPLAY_SAVE_INDEX_SKIPPED: {written.RelativePath}: play store queue rejected upsert");
                     else if (dbWriteQueue != null)
                         await dbWriteQueue.FlushAsync().ConfigureAwait(false);
-                    Interlocked.Increment(ref playSaveGeneration);
-                    RefreshModeRatingAsync(keymodeTabSnapshot.ActiveKeymode ?? KeymodeKey.Typing);
+                    PlaysChanged();
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
@@ -7007,12 +7007,40 @@ namespace OpenRT
                 RefreshModeRatingAsync(km);
         }
 
+        // A pass over a large library saves many batches a second, and each one taken up reads every list again, so they are
+        // taken up at most this often.
+        private const double SavedBatchPaceMs = 1000.0;
+        private int savedBatchPending;
+        private double savedBatchTakenMs = double.NegativeInfinity;
+
+        private void WatchScannedPlays(ReplayRepairScanner scanner)
+        {
+            scanner.BatchSaved += () => Interlocked.Exchange(ref savedBatchPending, 1);
+            scanner.PassCompleted += ShowScannedPlays;
+        }
+
+        // On the update thread. A batch that comes too soon after the last one waits here until its turn, so that the last
+        // batch before a pass stops for a play is not left out.
+        private void TakeSavedBatches(double nowMs)
+        {
+            if (nowMs - savedBatchTakenMs < SavedBatchPaceMs || Interlocked.Exchange(ref savedBatchPending, 0) == 0) return;
+            savedBatchTakenMs = nowMs;
+            PlaysChanged();
+        }
+
         // A pass can bring plays and ratings that are not on screen yet, such as the first P7 results of old plays.
         private void ShowScannedPlays(ReplayRepairReport pass)
         {
             if (pass.IndexedPlays == 0 && pass.PrunedRows == 0 && pass.ScoredAtP7 == 0) return;
+            PlaysChanged();
+        }
+
+        // Plays were saved or judged: song select, the header and the profile page read them again. Any thread may call it.
+        private void PlaysChanged()
+        {
             Interlocked.Increment(ref playSaveGeneration);
             RefreshModeRatingAsync(keymodeTabSnapshot.ActiveKeymode ?? KeymodeKey.Typing);
+            profileScreen?.Refresh();
         }
 
         // What a rating read asks of the library; a test puts its own in.

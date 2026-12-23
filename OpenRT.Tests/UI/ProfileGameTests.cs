@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using OpenRT.Audio;
@@ -171,8 +172,8 @@ namespace OpenRT.Tests
             if (!library.Audio.IsInitialized) Assert.Ignore("BASS audio device not available in this test environment");
         }
 
-        // A saved play of a chart, with the replay file that lets it be watched.
-        private async Task<string> Saved(int chart)
+        // The replay file of a play of a chart, which nothing has indexed yet.
+        private ReplayWriteResult Written(int chart, ulong playedAt = 1_784_116_800UL)
         {
             var replay = new OrtrReplay
             {
@@ -180,7 +181,7 @@ namespace OpenRT.Tests
                 ChartHash = Convert.FromHexString(Hash(chart)),
                 ChartName = "Invented",
                 Player = "Mira",
-                PlayedAtUnixSeconds = 1_784_116_800UL,
+                PlayedAtUnixSeconds = playedAt,
                 GameVersion = "0.1.0",
                 Ruleset = OrtrReplay.RulesetOpenRt,
                 RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
@@ -189,7 +190,13 @@ namespace OpenRT.Tests
                 WindowsTicks = new long[] { 195_000, 495_000, 825_000, 1_125_000, 1_365_000, 1_735_000 },
                 Events = new List<OrtrEvent>()
             };
-            var written = ReplayPath.WriteAtomic(data, replay, "Invented");
+            return ReplayPath.WriteAtomic(data, replay, "Invented");
+        }
+
+        // A saved play of a chart, with the replay file that lets it be watched.
+        private async Task<string> Saved(int chart)
+        {
+            var written = Written(chart);
             await plays.UpsertAsync(new PlayRecord
             {
                 ReplayPath = written.RelativePath,
@@ -219,6 +226,67 @@ namespace OpenRT.Tests
             Assert.That(Profile.IsOpen, Is.False);
             // The replay is read on a worker for the results, which must be over before the folder can be deleted.
             if (!watch) WaitFor(() => Get<PlayResult?>("playResult")?.TimingStatusText != "Loading timing…", "the replay to be read");
+        }
+
+        [Test]
+        public async Task APageLeftOpenShowsThePlaysAPassBrings()
+        {
+            Call("OpenProfile");
+            WaitFor(() => Profile.LoadState != ProfileLoadState.Loading, "the page to load");
+            Assert.That(Profile.Summary!.TotalPlays, Is.Zero);
+            await Saved(1);
+
+            Call("ShowScannedPlays", new ReplayRepairReport(0, 0, 1, 0, 0));
+
+            HangGuard.Until(() => Profile.Summary?.TotalPlays == 1, "the open page to read the play");
+        }
+
+        [Test]
+        public async Task APageLeftOpenAndTheHeaderFollowTheBatchesOfAPass()
+        {
+            Call("OpenProfile");
+            WaitFor(() => Profile.LoadState != ProfileLoadState.Loading, "the page to load");
+            int ratingReads = 0;
+            Set("ratingReader", (Func<PlayStore, KeymodeKey, double?>)((_, _) =>
+            {
+                Interlocked.Increment(ref ratingReads);
+                return 12.5;
+            }));
+            // One more than a batch holds.
+            for (int i = 0; i < 65; i++) Written(1, 1_784_116_800UL + (ulong)i);
+            using var scanner = new ReplayRepairScanner(data, plays);
+            int batches = 0;
+            scanner.BatchSaved += () => batches++;
+            Call("WatchScannedPlays", scanner);
+            int generation = Get<int>("playSaveGeneration");
+
+            // A pass run like this never reports its end, so only its batches can bring the plays to the screen.
+            scanner.ScanOnce();
+            Call("TakeSavedBatches", 10_000.0);
+            await HangGuard.Within(Profile.ActiveRefreshTask, "the page to read again");
+
+            Assert.That((batches, Profile.Summary!.TotalPlays), Is.EqualTo((2, 65L)));
+            Assert.That(Get<int>("playSaveGeneration"), Is.EqualTo(generation + 1), "song select reads its scores once more");
+            HangGuard.Until(() => Volatile.Read(ref ratingReads) == 1, "the header's rating to be read");
+        }
+
+        [Test]
+        public void BatchesAreTakenUpAtMostOnceASecondAndTheLastOneIsNotLeftOut()
+        {
+            Set("ratingReader", (Func<PlayStore, KeymodeKey, double?>)((_, _) => null));
+            int start = Get<int>("playSaveGeneration");
+            int Taken(double atMs, bool saved)
+            {
+                if (saved) Set("savedBatchPending", 1);
+                Call("TakeSavedBatches", atMs);
+                return Get<int>("playSaveGeneration") - start;
+            }
+
+            Assert.That(Taken(10_000, saved: true), Is.EqualTo(1));
+            Assert.That(Taken(10_300, saved: true), Is.EqualTo(1), "too soon");
+            Assert.That(Taken(10_999, saved: true), Is.EqualTo(1), "too soon");
+            Assert.That(Taken(11_000, saved: false), Is.EqualTo(2), "what waited is taken up in its turn");
+            Assert.That(Taken(20_000, saved: false), Is.EqualTo(2), "nothing was saved since");
         }
 
         [Test]

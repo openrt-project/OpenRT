@@ -138,6 +138,184 @@ namespace OpenRT.Tests
             Assert.That((page.Screen.LoadState, page.Screen.Summary!.TotalPlays), Is.EqualTo((ProfileLoadState.Success, 4L)));
         }
 
+        // A loader whose answers the test gives, one for each read.
+        private static List<TaskCompletionSource<ProfileModeSummary>> Held(Page page)
+        {
+            var asked = new List<TaskCompletionSource<ProfileModeSummary>>();
+            page.Load = (_, token) =>
+            {
+                var answer = new TaskCompletionSource<ProfileModeSummary>(TaskCreationOptions.RunContinuationsAsynchronously);
+                lock (asked) asked.Add(answer);
+                return answer.Task.WaitAsync(token);
+            };
+            return asked;
+        }
+
+        private static int Reads(List<TaskCompletionSource<ProfileModeSummary>> asked)
+        {
+            lock (asked) return asked.Count;
+        }
+
+        // A play that is better than every one of the sample history.
+        private static ProfilePlay Best(IReadOnlyList<ProfilePlay> history) =>
+            history[^1] with { Id = 9_000, ChartHash = "sample-new", Rating = 99.0, Grade = "S", Accuracy = 99.99, P7Accuracy = 99.99, P7AccuracyE5 = 9_999_000 };
+
+        [Test]
+        public async Task AnOpenPageReadsAgainWithoutALoadingStateAndKeepsThePlayersPlaceInTheList()
+        {
+            using var page = new Page();
+            var history = ProfileScenes.History();
+            page.History = _ => Task.FromResult(history);
+            page.Screen.Open(Four);
+            await page.Screen.ActiveLoadTask;
+            page.TabTo(ProfileFocus.View);
+            page.Key(Key.Right);
+            page.TabTo(ProfileFocus.Grade);
+            page.Key(Key.Right);
+            page.TabTo(ProfileFocus.List);
+            for (int i = 0; i < 4; i++) page.Key(Key.Down);
+            page.Screen.Wheel(-3f);
+            var filter = page.Screen.Filter;
+            var selected = page.Screen.Shown!.Listed[page.Screen.SelectedRow];
+            float scrolled = page.Screen.ListScroll;
+            Assert.That((filter.Grade, page.Screen.SelectedRow, scrolled > 0f), Is.EqualTo(("S", 4, true)));
+
+            var asked = Held(page);
+            page.History = _ => Task.FromResult<IReadOnlyList<ProfilePlay>>(history.Append(Best(history)).ToList());
+            page.ModeTabs = _ => Task.FromResult<IReadOnlyList<ProfileModeTab>>(new[] { new ProfileModeTab(Four, 21) });
+            page.Screen.Refresh();
+            HangGuard.Until(() => Reads(asked) == 1, "the page to read again");
+
+            Assert.That((page.Screen.LoadState, page.Screen.Summary!.TotalPlays), Is.EqualTo((ProfileLoadState.Success, 20L)));
+            Assert.That(page.Screen.Shown!.Listed.Select(p => p.Id), Does.Not.Contain(9_000L));
+
+            asked[0].SetResult(Summary(Four, 21));
+            await HangGuard.Within(page.Screen.ActiveRefreshTask, "the refresh to end");
+
+            var listed = page.Screen.Shown!.Listed;
+            Assert.That((page.Screen.LoadState, page.Screen.Summary!.TotalPlays, listed[0].Id), Is.EqualTo((ProfileLoadState.Success, 21L, 9_000L)));
+            Assert.That((page.Screen.Tab, page.Screen.Filter, page.Screen.Focus), Is.EqualTo((ProfileTab.Plays, filter, ProfileFocus.List)));
+            Assert.That((listed[page.Screen.SelectedRow].Id, page.Screen.SelectedRow), Is.EqualTo((selected.Id, 5)), "the same play, a row further down");
+            Assert.That(page.Screen.ListScroll, Is.EqualTo(scrolled));
+            Assert.That(page.Screen.Tabs.Single(t => t.Keymode == Four).PlayCount, Is.EqualTo(21L));
+        }
+
+        [Test]
+        public async Task ARefreshKeepsTheChosenBestPlayAndThePointReadOnTheDots()
+        {
+            using var page = new Page();
+            var history = ProfileScenes.History();
+            page.History = _ => Task.FromResult(history);
+            page.Screen.Open(Four);
+            await page.Screen.ActiveLoadTask;
+            page.TabTo(ProfileFocus.Dots);
+            for (int i = 0; i < 3; i++) page.Key(Key.Right);
+            var dot = page.Screen.Shown!.Dots[2].Play;
+            page.TabTo(ProfileFocus.Plays);
+            for (int i = 0; i < 12; i++) page.Key(Key.Down);
+            var best = page.Screen.Shown!.Top[page.Screen.SelectedPlayIndex];
+            float scrolled = page.Screen.ScrollOffset;
+            Assert.That(scrolled, Is.GreaterThan(0f));
+
+            // An easier chart than any, so that every dot moves along by one.
+            var easier = Best(history) with { Difficulty = 1.0 };
+            page.History = _ => Task.FromResult<IReadOnlyList<ProfilePlay>>(history.Append(easier).ToList());
+            page.Screen.Refresh();
+            await HangGuard.Within(page.Screen.ActiveRefreshTask, "the refresh to end");
+
+            var shown = page.Screen.Shown!;
+            Assert.That((shown.Top[page.Screen.SelectedPlayIndex].Id, shown.Top[0].Id), Is.EqualTo((best.Id, 9_000L)));
+            Assert.That(page.Screen.ScrollOffset, Is.EqualTo(scrolled));
+            page.TabTo(ProfileFocus.Dots);
+            page.Key(Key.Enter);
+            Assert.That(page.Screen.Shown!.Listed[page.Screen.SelectedRow].Id, Is.EqualTo(dot.Id), "the dot that was read out");
+        }
+
+        [Test]
+        public async Task ARefreshThatFailsKeepsWhatIsShownAndTheNextChangeReadsAgain()
+        {
+            using var page = new Page();
+            page.Screen.Open(Four);
+            await page.Screen.ActiveLoadTask;
+            var shown = page.Screen.Shown;
+            page.History = _ => Task.FromException<IReadOnlyList<ProfilePlay>>(new InvalidOperationException("ERR_SIMULATED: locked"));
+
+            page.Screen.Refresh();
+            await HangGuard.Within(page.Screen.ActiveRefreshTask, "the refresh to end");
+
+            Assert.That((page.Screen.LoadState, page.Screen.Summary!.TotalPlays), Is.EqualTo((ProfileLoadState.Success, 20L)));
+            Assert.That(page.Screen.Shown, Is.SameAs(shown));
+
+            page.History = _ => Task.FromResult(ProfileScenes.History());
+            page.Load = (k, _) => Task.FromResult(Summary(k, 7));
+            page.Screen.Refresh();
+            await HangGuard.Within(page.Screen.ActiveRefreshTask, "the second refresh to end");
+            Assert.That(page.Screen.Summary!.TotalPlays, Is.EqualTo(7L));
+        }
+
+        [Test]
+        public async Task ChangesDuringAReadAreReadOnceMoreAndOnlyOneReadRunsAtATime()
+        {
+            using var page = new Page();
+            page.Screen.Open(Four);
+            await page.Screen.ActiveLoadTask;
+            var asked = Held(page);
+
+            page.Screen.Refresh();
+            HangGuard.Until(() => Reads(asked) == 1, "the first read");
+            page.Screen.Refresh();
+            page.Screen.Refresh();
+            var refreshing = page.Screen.ActiveRefreshTask;
+            Assert.That(Reads(asked), Is.EqualTo(1), "no second read beside the first");
+            asked[0].SetResult(Summary(Four, 4));
+            HangGuard.Until(() => Reads(asked) == 2, "the read for what changed meanwhile");
+            asked[1].SetResult(Summary(Four, 6));
+            await HangGuard.Within(refreshing, "the refresh to end");
+
+            Assert.That((Reads(asked), page.Screen.Summary!.TotalPlays), Is.EqualTo((2, 6L)));
+        }
+
+        [Test]
+        public async Task APlaySavedWhileThePageLoadsIsReadOnceItHasLoaded()
+        {
+            using var page = new Page();
+            var asked = Held(page);
+            page.Screen.Open(Four);
+            page.Screen.Refresh();
+            Assert.That((Reads(asked), page.Screen.LoadState), Is.EqualTo((1, ProfileLoadState.Loading)));
+
+            asked[0].SetResult(Summary(Four, 4));
+            await HangGuard.Within(page.Screen.ActiveLoadTask, "the page to load");
+            HangGuard.Until(() => Reads(asked) == 2, "the read for the play saved meanwhile");
+            asked[1].SetResult(Summary(Four, 5));
+            await HangGuard.Within(page.Screen.ActiveRefreshTask, "the refresh to end");
+
+            Assert.That(page.Screen.Summary!.TotalPlays, Is.EqualTo(5L));
+        }
+
+        [Test]
+        public async Task ARefreshOfAModeLeftMeanwhileIsDropped()
+        {
+            using var page = new Page();
+            page.Screen.Open(Four);
+            await page.Screen.ActiveLoadTask;
+            var asked = Held(page);
+            page.Screen.Refresh();
+            HangGuard.Until(() => Reads(asked) == 1, "the read");
+            var refreshing = page.Screen.ActiveRefreshTask;
+
+            page.Screen.SelectKeymode(Seven);
+            asked[1].SetResult(Summary(Seven, 3));
+            await HangGuard.Within(page.Screen.ActiveLoadTask, "the mode to load");
+            asked[0].TrySetResult(Summary(Four, 9));
+            await HangGuard.Within(refreshing, "the refresh to end");
+
+            Assert.That((page.Screen.ActiveKeymode, page.Screen.Summary!.TotalPlays, Reads(asked)), Is.EqualTo((Seven, 3L, 2)));
+            page.Screen.Close();
+            page.Screen.Refresh();
+            Assert.That(Reads(asked), Is.EqualTo(2), "a closed page reads nothing");
+        }
+
         [Test]
         public async Task ASwitchOfModeCancelsTheLoadBeforeAndDropsItsAnswer()
         {
