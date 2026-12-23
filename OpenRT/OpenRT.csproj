@@ -51,6 +51,15 @@
   </ItemGroup>
 
   <!--
+    Veldrid.SDL2 brings SDL 2.0.8 to a Mac, for Intel processors only. A current SDL for both kinds of Mac goes beside the
+    program, where Veldrid looks first. Windows gets SDL from Veldrid.SDL2, and Linux has its own.
+    The condition stays on the group: a property is read before a publish profile sets the runtime identifier.
+  -->
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('osx')) Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('OSX')))">
+    <None Include="$(PkgUltz_Native_SDL)\runtimes\osx\native\libSDL2-2.0.dylib" Link="libsdl2.dylib" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!--
     Optional local default sounds (hits, typing, combo break, buttons), kept out of git.
     A build made on a machine that has them ships them in Resources/Sounds.
   -->
@@ -96,6 +105,8 @@
     <PackageReference Include="SixLabors.ImageSharp" Version="3.1.11" />
     <PackageReference Include="SixLabors.ImageSharp.Drawing" Version="2.1.4" />
     <PackageReference Include="System.Formats.Cbor" Version="10.0.16" />
+    <!-- Only its library for Macs is taken, by the item above. -->
+    <PackageReference Include="Ultz.Native.SDL" Version="2.32.10" ExcludeAssets="all" GeneratePathProperty="true" />
     <PackageReference Include="Veldrid" Version="4.9.0" />
     <PackageReference Include="Veldrid.SDL2" Version="4.9.0" />
     <PackageReference Include="Veldrid.SPIRV" Version="1.0.15" />
