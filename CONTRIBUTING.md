@@ -30,8 +30,9 @@ first and clone your fork), then open a [pull request](#pull-requests).
 
 Talk to us first, so you don't work on something we can't merge.
 
-- **Every pull request needs an issue,** even a small one. Use one that exists,
-  or open a new one.
+- **Every pull request closes an issue of its own,** even a small one. Use one
+  that exists, or open a new one. Work that needs several pull requests gets a
+  sub-issue for each.
 - **Small fixes:** open the issue and start right away.
 - **Features and bigger changes:** describe your idea in the issue, and start
   when a maintainer says yes.
@@ -124,9 +125,10 @@ asks for:
 
 - all four headings, each filled in, with no placeholder or HTML comment left
   (code such as `List<T>` goes in backticks);
-- under `## Why`, the reason, and a line of its own that names the issue:
-  `Closes #N`, `Fixes #N` or `Part of #N`. For several issues, repeat the word:
-  "Closes #12, closes #13";
+- under `## Why`, the reason, and a line of its own with the issue it closes:
+  `Closes #N` or `Fixes #N`. For several issues, repeat the word: "Closes #12,
+  closes #13". `Part of #N` may name the plan below it, but alone it links
+  nothing on GitHub;
 - all the boxes of the template under `## Checklist`, each ticked. A box that
   does not apply is ticked with `(not applicable: reason)` after it;
 - no AI attribution trailers.
@@ -300,6 +302,7 @@ An urgent fix is the next release: `alpha.2` after `alpha.1`, `0.1.1` after
 3. The workflow publishes it from there as well. Wait until it is on the
    Releases page before you go on, then close the release's issue.
 4. Bring the fix to `main` in a second `fix/<slug>` pull request cut from `main`.
+   That one closes the issue of the fix.
    Instead of a new entry under `## [Unreleased]`, it adds the dated release
    section, keeping releases newest first. It raises `<Version>` if the check
    asks for it.
