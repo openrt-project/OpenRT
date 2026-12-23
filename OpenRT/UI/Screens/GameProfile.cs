@@ -1,10 +1,15 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Data.Sqlite;
 using OpenRT.Beatmaps;
 using OpenRT.Rating;
+using OpenRT.Storage;
+using OpenRT.UI.Notifications;
+using OpenRT.UI.Preview;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Screens;
 
@@ -14,6 +19,8 @@ namespace OpenRT
     public partial class Game
     {
         private ProfileScreen profileScreen = null!;
+        // Set while the results on screen were opened from the profile page, which leaving them goes back to.
+        private bool returnToProfile;
 
         private void CreateProfile()
         {
@@ -31,6 +38,8 @@ namespace OpenRT
                 OpenRail = OpenFromRail,
                 ChangePicture = ShowPictureSettings,
                 FindChart = FindChartFromProfile,
+                OpenPlay = OpenPlayFromProfile,
+                PlayChart = PlayChartFromProfile,
                 Closed = () => dropSpaceThisTick = true
             })
             {
@@ -124,6 +133,68 @@ namespace OpenRT
             CloseProfile();
             if (keymodeTabs.SelectKeymode(keymode)) ApplyActiveKeymodeSwitch();
             songSelectScreen.SetFocus(SongSelectFocus.List);
+        }
+
+        private (BeatmapSet Set, BeatmapDifficulty Difficulty)? ChartOfHash(string chartHash)
+        {
+            if (string.IsNullOrEmpty(chartHash)) return null;
+            foreach (var set in loadedBeatmaps)
+            {
+                foreach (var difficulty in set.Difficulties)
+                {
+                    if (string.Equals(difficulty.ChartHash, chartHash, StringComparison.OrdinalIgnoreCase)) return (set, difficulty);
+                }
+            }
+            return null;
+        }
+
+        /// <summary>Shows a saved play's results as song select's score cards do, or starts its replay.</summary>
+        private void OpenPlayFromProfile(string replayPath, string chartHash, bool watch)
+        {
+            if (ChartOfHash(chartHash) is not { } chart)
+            {
+                notificationOverlay.Post("Profile", "This chart is no longer in your library.", ToastType.Warning);
+                return;
+            }
+            PlayRecord? record;
+            try
+            {
+                record = playStore.GetByReplayPath(replayPath);
+            }
+            catch (Exception ex) when (ex is SqliteException or IOException or ArgumentException)
+            {
+                Console.WriteLine($"[WARN] ERR_PROFILE_PLAY_OPEN_FAILED: {ex.Message}");
+                record = null;
+            }
+            if (record == null)
+            {
+                notificationOverlay.Post("Profile", "This play can't be opened right now.", ToastType.Warning);
+                return;
+            }
+            CloseProfile();
+            ShowPastPlay(record, chart.Set, chart.Difficulty);
+            returnToProfile = true;
+            if (watch && playResult?.CanWatchReplay == true) PerformResultsAction(PlayResult.WatchReplayAction);
+        }
+
+        private void PlayChartFromProfile(string chartHash)
+        {
+            if (ChartOfHash(chartHash) is not { } chart)
+            {
+                notificationOverlay.Post("Profile", "This chart is no longer in your library.", ToastType.Warning);
+                return;
+            }
+            CloseProfile();
+            SelectInSongSelect(chart.Set, chart.Difficulty);
+            songSelectScreen.SetFocus(SongSelectFocus.List);
+        }
+
+        // Results opened from the profile page go back to it, as it was left.
+        private void LeaveResults()
+        {
+            bool back = returnToProfile && currentScreen == ScreenState.Results;
+            ReturnToSongSelect();
+            if (back) profileScreen.Reopen();
         }
 
         private sealed partial class InputHost

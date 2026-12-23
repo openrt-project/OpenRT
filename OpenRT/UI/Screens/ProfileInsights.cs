@@ -52,8 +52,41 @@ namespace OpenRT.UI.Screens
         All = 0
     }
 
-    /// <summary>What narrows the plays the graphs and lists are made from.</summary>
-    public readonly record struct ProfileFilter(ProfilePeriod Period);
+    /// <summary>What narrows the plays the graphs and the list are made from; null is any.</summary>
+    /// <param name="Mods">The mods as saved; an empty text is a play without any.</param>
+    public readonly record struct ProfileFilter(ProfilePeriod Period, string? Grade = null, int? RatePermille = null, string? Mods = null)
+    {
+        public bool Narrows => Grade != null || RatePermille != null || Mods != null;
+
+        /// <summary>Whether the play passes everything but the period.</summary>
+        public bool Matches(ProfilePlay play) =>
+            (Grade == null || play.Grade == Grade)
+            && (RatePermille == null || PermilleOf(play.Rate) == RatePermille)
+            && (Mods == null || play.Mods == Mods);
+
+        public static int PermilleOf(double rate) => (int)Math.Round(rate * 1000.0);
+    }
+
+    /// <summary>What the list of plays is ordered by.</summary>
+    public enum ProfileSort
+    {
+        Grade,
+        Title,
+        Difficulty,
+        Speed,
+        Accuracy,
+        Misses,
+        Timing,
+        Rating,
+        Date
+    }
+
+    /// <summary>How the list of plays is ordered and searched.</summary>
+    public readonly record struct ProfileListing(ProfileSort Sort, bool Ascending, bool BestOnly, string Query)
+    {
+        public static ProfileListing Default { get; } = new(ProfileSort.Rating, false, true, "");
+    }
+
 
     /// <summary>What the graph over time shows.</summary>
     public enum ProfileMeasure
@@ -108,6 +141,18 @@ namespace OpenRT.UI.Screens
         /// <summary>The time the plays took, from the charts the library still has, or null when it has none of them.</summary>
         public double? SecondsPlayed { get; init; }
 
+        /// <summary>The time zone days are counted in.</summary>
+        public TimeZoneInfo Zone { get; init; } = TimeZoneInfo.Utc;
+
+        /// <summary>The plays of the list, in its order.</summary>
+        public IReadOnlyList<ProfilePlay> Listed { get; init; } = Array.Empty<ProfilePlay>();
+
+        /// <summary>The grades, speeds and mods the plays of the mode have, to choose a filter from.</summary>
+        public IReadOnlyList<string> Grades { get; init; } = Array.Empty<string>();
+
+        public IReadOnlyList<int> Rates { get; init; } = Array.Empty<int>();
+        public IReadOnlyList<string> ModSets { get; init; } = Array.Empty<string>();
+
         /// <summary>How the rating moved in the last 30 days, or null without a rating then or now.</summary>
         public double? RatingChange { get; init; }
 
@@ -116,41 +161,56 @@ namespace OpenRT.UI.Screens
 
         /// <summary>Works out what the graphs show. <paramref name="plays"/> are in the order they were played.</summary>
         public static ProfileInsights Build(IReadOnlyList<ProfilePlay> plays, ProfileFilter filter, ProfileMeasure measure, DateOnly today,
-            TimeZoneInfo zone)
+            TimeZoneInfo zone, ProfileListing? listing = null)
         {
             ArgumentNullException.ThrowIfNull(plays);
             ArgumentNullException.ThrowIfNull(zone);
-            if (plays.Count == 0) return new ProfileInsights { Measure = measure, Today = today };
+            if (plays.Count == 0) return new ProfileInsights { Measure = measure, Today = today, Zone = zone };
 
             var days = new DateOnly[plays.Count];
             for (int i = 0; i < plays.Count; i++) days[i] = DayOf(plays[i].PlayedUtc, zone);
             var from = filter.Period == ProfilePeriod.All ? days[0] : today.AddDays(1 - (int)filter.Period);
 
-            var daily = RatingByDay(plays, days);
+            var every = RatingByDay(plays, days);
+            var shown = new List<ProfilePlay>(plays.Count);
+            var shownDays = new List<DateOnly>(plays.Count);
+            for (int i = 0; i < plays.Count; i++)
+            {
+                if (!filter.Matches(plays[i])) continue;
+                shown.Add(plays[i]);
+                shownDays.Add(days[i]);
+            }
+            var keptDays = shownDays.ToArray();
+            var daily = filter.Narrows ? RatingByDay(shown, keptDays) : every;
             var counting = CountingPlays(plays);
             var inPeriod = new List<ProfilePlay>();
             for (int i = 0; i < plays.Count; i++)
             {
-                if (days[i] >= from) inPeriod.Add(plays[i]);
+                if (days[i] >= from && filter.Matches(plays[i])) inPeriod.Add(plays[i]);
             }
 
-            double? now = ValueAt(daily, today), then = ValueAt(daily, today.AddDays(-DeltaDays));
+            double? now = ValueAt(every, today), then = ValueAt(every, today.AddDays(-DeltaDays));
             var counts = new Dictionary<DateOnly, int>();
-            foreach (var day in days) counts[day] = counts.GetValueOrDefault(day) + 1;
+            foreach (var day in keptDays) counts[day] = counts.GetValueOrDefault(day) + 1;
             int weeks = (Math.Max(0, today.DayNumber - from.DayNumber) / 7) + 1;
             int group = (weeks + MaxBars - 1) / MaxBars;
             double seconds = plays.Sum(p => p.Seconds ?? 0.0);
             return new ProfileInsights
             {
                 Measure = measure,
-                Over = measure == ProfileMeasure.Rating ? Series(daily, from, today) : ByWeek(plays, days, from, today, group, measure),
+                Over = measure == ProfileMeasure.Rating ? Series(daily, from, today) : ByWeek(shown, keptDays, from, today, group, measure),
                 Weeks = group,
                 Days = counts,
                 Today = today,
+                Zone = zone,
                 FullCombos = plays.Count(p => p.Misses == 0),
                 SecondsPlayed = plays.Any(p => p.Seconds != null) ? seconds : null,
                 RatingChange = now is double latest && then is double earlier ? latest - earlier : null,
-                Dots = DotsOf(inPeriod, counting)
+                Dots = DotsOf(inPeriod, counting),
+                Listed = List(inPeriod, listing ?? ProfileListing.Default),
+                Grades = plays.Select(p => p.Grade).Distinct().OrderBy(GradeRank).ThenBy(g => g, StringComparer.Ordinal).ToList(),
+                Rates = plays.Select(p => ProfileFilter.PermilleOf(p.Rate)).Distinct().Order().ToList(),
+                ModSets = plays.Select(p => p.Mods).Distinct().Order(StringComparer.Ordinal).ToList()
             };
         }
 
@@ -281,6 +341,43 @@ namespace OpenRT.UI.Screens
                 else if (counts[bucket] > 0) result.Add(new ProfilePoint(start, sums[bucket] / counts[bucket]));
             }
             return result;
+        }
+
+        private static int GradeRank(string grade) => grade switch
+        {
+            "SS" => 0, "S" => 1, "A" => 2, "B" => 3, "C" => 4, "D" => 5, "F" => 6, _ => 7
+        };
+
+        // Every word of the search has to be in the title or the level. Plays that tie are ordered newest first.
+        private static IReadOnlyList<ProfilePlay> List(IReadOnlyList<ProfilePlay> plays, ProfileListing listing)
+        {
+            var list = listing.BestOnly ? BestPerChart(plays) : plays.ToList();
+            var words = listing.Query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (words.Length > 0)
+                list = list.Where(p => words.All(w => p.Title.Contains(w, StringComparison.OrdinalIgnoreCase)
+                    || p.Level.Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
+
+            Comparison<ProfilePlay> by = listing.Sort switch
+            {
+                ProfileSort.Grade => (a, b) => GradeRank(b.Grade).CompareTo(GradeRank(a.Grade)),
+                ProfileSort.Title => (a, b) => string.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase),
+                ProfileSort.Difficulty => (a, b) => (a.Difficulty ?? -1.0).CompareTo(b.Difficulty ?? -1.0),
+                ProfileSort.Speed => (a, b) => a.Rate.CompareTo(b.Rate),
+                ProfileSort.Accuracy => (a, b) => a.AccuracyE5.CompareTo(b.AccuracyE5),
+                ProfileSort.Misses => (a, b) => a.Misses.CompareTo(b.Misses),
+                // By how far off, early or late alike; a play without a measure counts as furthest.
+                ProfileSort.Timing => (a, b) => Math.Abs(a.TimingMs ?? double.MaxValue).CompareTo(Math.Abs(b.TimingMs ?? double.MaxValue)),
+                ProfileSort.Rating => (a, b) => (a.Rating ?? -1.0).CompareTo(b.Rating ?? -1.0),
+                _ => (a, b) => a.PlayedUtc.CompareTo(b.PlayedUtc)
+            };
+            int direction = listing.Ascending ? 1 : -1;
+            list.Sort((a, b) =>
+            {
+                int order = by(a, b) * direction;
+                if (order == 0) order = b.PlayedUtc.CompareTo(a.PlayedUtc);
+                return order != 0 ? order : b.Id.CompareTo(a.Id);
+            });
+            return list;
         }
 
         private static List<ProfileDot> DotsOf(List<ProfilePlay> plays, HashSet<long> counting)

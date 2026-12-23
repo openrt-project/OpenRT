@@ -13,7 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - On Windows and Linux, maximizing the window switches to fullscreen, and leaving fullscreen puts a normal window back on the same screen.
 - Plays are now judged by Pulse, OpenRT's own timing levels P1 to P13, with P7 as the default in place of Judge 4; Etterna J4 to J9 and osu!mania OD stay as choices in lane modes.
 - Ratings now compare every play by the same timing (P7), whatever rules it was played with, so numbers can change a little.
-- Your profile is now a full page instead of a box over Song Select, with your picture, name, rating and top plays per mode.
+- Your profile is now a full page with graphs of your rating, accuracy, timing and days played, and a list of all your plays that you can search, sort and filter.
 
 ### Fixed
 

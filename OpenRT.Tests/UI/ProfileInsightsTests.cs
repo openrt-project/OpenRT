@@ -122,6 +122,106 @@ namespace OpenRT.Tests
             Assert.That(ProfileView.DayAt(new System.Numerics.Vector2(1340f, 657f), today), Is.Null);
         }
 
+        private static readonly ProfilePlay[] Listing =
+        {
+            Play(1, "Alpha", Utc(11, 1), 10.0, 95.0, 5.0) with { Grade = "S", Misses = 0, TimingMs = -6.0, Rate = 1.1, Mods = "MR" },
+            Play(2, "Bravo", Utc(11, 2), 8.0, 99.0, 8.0) with { Grade = "SS", Misses = 2, TimingMs = 1.0 },
+            Play(3, "Charlie", Utc(11, 3), null, 80.0, null) with { Grade = "B", Misses = 9, Level = "Hard" }
+        };
+
+        private static long[] Listed(ProfileListing listing, ProfileFilter? filter = null) =>
+            ProfileInsights.Build(Listing, filter ?? new ProfileFilter(ProfilePeriod.All), ProfileMeasure.Rating,
+                new DateOnly(2026, 12, 2), TimeZoneInfo.Utc, listing).Listed.Select(p => p.Id).ToArray();
+
+        [TestCase(ProfileSort.Date, false, new long[] { 3, 2, 1 })]
+        [TestCase(ProfileSort.Rating, false, new long[] { 1, 2, 3 })]
+        [TestCase(ProfileSort.Accuracy, false, new long[] { 2, 1, 3 })]
+        [TestCase(ProfileSort.Difficulty, false, new long[] { 2, 1, 3 })]
+        [TestCase(ProfileSort.Title, true, new long[] { 1, 2, 3 })]
+        [TestCase(ProfileSort.Grade, false, new long[] { 2, 1, 3 })]
+        [TestCase(ProfileSort.Speed, false, new long[] { 1, 3, 2 })]
+        [TestCase(ProfileSort.Misses, true, new long[] { 1, 2, 3 })]
+        [TestCase(ProfileSort.Timing, true, new long[] { 2, 1, 3 })]
+        public void TheListIsOrderedByTheColumnChosen(ProfileSort sort, bool ascending, long[] expected) =>
+            Assert.That(Listed(new ProfileListing(sort, ascending, false, "")), Is.EqualTo(expected));
+
+        [Test]
+        public void TheListIsSearchedAndFiltered()
+        {
+            var listing = ProfileListing.Default with { Sort = ProfileSort.Date };
+
+            Assert.That(Listed(listing with { Query = "char HARD" }), Is.EqualTo(new long[] { 3 }));
+            Assert.That(Listed(listing, new ProfileFilter(ProfilePeriod.All, Grade: "S")), Is.EqualTo(new long[] { 1 }));
+            Assert.That(Listed(listing, new ProfileFilter(ProfilePeriod.All, RatePermille: 1100)), Is.EqualTo(new long[] { 1 }));
+            Assert.That(Listed(listing, new ProfileFilter(ProfilePeriod.All, Mods: "")), Is.EqualTo(new long[] { 3, 2 }));
+            var built = ProfileInsights.Build(Listing, new ProfileFilter(ProfilePeriod.All), ProfileMeasure.Rating,
+                new DateOnly(2026, 12, 2), TimeZoneInfo.Utc);
+            Assert.That((string.Join(",", built.Grades), string.Join(",", built.Rates), string.Join(",", built.ModSets)),
+                Is.EqualTo(("SS,S,B", "1000,1100", ",MR")));
+        }
+
+        // What opening costs the update thread, which starts the reads and takes a key while they run elsewhere.
+        [Test, Explicit("a speed claim, for a quiet machine"), Category("Performance")]
+        public async Task TenThousandPlaysOpenWithoutAWait()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "openrt-profile-speed-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try
+            {
+                using var database = OpenRtDatabase.Open(root, writable: true);
+                var store = new PlayStore(database);
+                // All within the 90 days the page opens on.
+                var start = DateTime.UtcNow.AddDays(-80);
+                await store.UpsertBatchAsync(Enumerable.Range(0, 10_000).Select(i => new PlayRecord
+                {
+                    ReplayPath = $"Replays/{i}.ortr",
+                    ChartHash = $"chart {i % 700}",
+                    ChartName = $"Invented Song {i % 700} [Hard]",
+                    Mode = GameMode.Vsrg,
+                    KeyCount = 4,
+                    PlayedAtUtc = start.AddMinutes(i * 11).ToString("O"),
+                    Accuracy = 90.0 + i % 100 / 10.0,
+                    AccuracyE5 = 9_000_000 + i % 100 * 10_000,
+                    Grade = "A",
+                    RhythmScore = 5.0 + i % 1000 / 100.0,
+                    MeanErrorMs = i % 9 - 4.0,
+                    Miss = i % 3
+                }).ToList());
+                var service = new ProfileSummaryService(store);
+                using var screen = new ProfileScreen(new ProfileScreenEnvironment
+                {
+                    LoadSummary = service.GetModeSummaryAsync,
+                    LoadHistory = service.GetHistoryAsync,
+                    LoadModeTabs = token => Task.Run(() => service.GetModeTabs(), token)
+                });
+                // Once first, so that the measure is not of the code being compiled.
+                screen.Open(KeymodeKey.Vsrg(4));
+                await screen.ActiveLoadTask;
+                screen.Close();
+
+                var update = System.Diagnostics.Stopwatch.StartNew();
+                screen.Open(KeymodeKey.Vsrg(4));
+                double opening = update.Elapsed.TotalMilliseconds;
+                await screen.ActiveLoadTask;
+                double ready = update.Elapsed.TotalMilliseconds;
+                screen.HandleKey(Veldrid.Key.Tab, Veldrid.ModifierKeys.Shift);
+                update.Restart();
+                screen.HandleKey(Veldrid.Key.Down, Veldrid.ModifierKeys.None);
+                double key = update.Elapsed.TotalMilliseconds;
+
+                TestContext.Progress.WriteLine($"[INFO] 10,000 plays: open {opening:0.00} ms on the update thread, a key {key:0.00} ms, "
+                    + $"all shown after {ready:0} ms");
+                Assert.That((screen.Summary!.TotalPlays, screen.Shown!.Listed.Count), Is.EqualTo((10_000L, 700)));
+                Assert.That(opening, Is.LessThan(100.0));
+                Assert.That(key, Is.LessThan(100.0));
+            }
+            finally
+            {
+                Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+                Directory.Delete(root, true);
+            }
+        }
+
         [Test]
         public void NoPlaysShowNothing()
         {

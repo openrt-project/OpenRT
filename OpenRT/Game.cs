@@ -4136,7 +4136,7 @@ namespace OpenRT
 
         private void OpenSettings()
         {
-            // The full page replaces the sidebar and any open ruleset or profile overlay.
+            // The full page replaces the sidebar, the profile page and any open ruleset overlay.
             CloseMusic();
             CloseRulesetScreens();
             CloseProfile();
@@ -5396,6 +5396,7 @@ namespace OpenRT
 
         public void ReturnToSongSelect()
         {
+            returnToProfile = false;
             ClearReplayPlayback();
             resultsRescoreSession.Clear();
             playResult = null;
@@ -5740,7 +5741,7 @@ namespace OpenRT
                 return true;
             }
 
-            public void ReturnToSongSelect() => game.ReturnToSongSelect();
+            public void ReturnToSongSelect() => game.LeaveResults();
 
             public void RetryPlay() => game.RetryPlay();
 
@@ -6404,7 +6405,7 @@ namespace OpenRT
                     ExportCurrentReplay();
                     break;
                 case PlayResult.DoneAction:
-                    ReturnToSongSelect();
+                    LeaveResults();
                     break;
             }
         }
@@ -7572,6 +7573,11 @@ namespace OpenRT
             if (string.IsNullOrEmpty(diff.ChartHash) || !string.Equals(cached.ChartHash, diff.ChartHash, StringComparison.OrdinalIgnoreCase))
                 return;
 
+            ShowPastPlay(cached.Records[index], set, diff);
+        }
+
+        private void ShowPastPlay(PlayRecord record, BeatmapSet set, BeatmapDifficulty diff)
+        {
             if (!PlaysSong(set) && previewWanted != null)
             {
                 SwitchBeatmap(set, diff, startImmediately: false);
@@ -7583,7 +7589,6 @@ namespace OpenRT
                 wallpaperPath = diff.BackgroundFilePath ?? set.BackgroundFilePath;
             }
 
-            var record = cached.Records[index];
             bool hasPath = !string.IsNullOrWhiteSpace(record.ReplayPath);
             int gen = Interlocked.Increment(ref resultsGeneration);
             resultsRescoreSession.Clear();

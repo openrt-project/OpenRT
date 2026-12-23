@@ -39,6 +39,24 @@ namespace OpenRT.UI.Screens
         MainChart,
         Dots,
         Calendar,
+
+        /// <summary>A button of the overview or of the list; the index is its <see cref="ProfileTab"/>.</summary>
+        View,
+        Grade,
+        Speed,
+        Mods,
+        Clear,
+        Search,
+        BestOnly,
+
+        /// <summary>A column name of the list; the index is its <see cref="ProfileSort"/>.</summary>
+        Sort,
+
+        /// <summary>A row of the list and its two buttons; the index is the row.</summary>
+        Row,
+        RowWatch,
+        RowChart,
+        SeeAll,
         FindChart,
         Retry
     }
@@ -55,7 +73,14 @@ namespace OpenRT.UI.Screens
         public ProfileModeSummary? Summary { get; init; }
         public float Scroll { get; init; }
         public int SelectedPlay { get; init; }
-        public ProfilePeriod Period { get; init; } = ProfilePeriod.Quarter;
+        public ProfileTab View { get; init; }
+        public ProfileFilter Filter { get; init; } = new(ProfilePeriod.Quarter);
+        public ProfileListing Listing { get; init; } = ProfileListing.Default;
+        public float ListScroll { get; init; }
+        public int SelectedRow { get; init; }
+
+        /// <summary>The row button that has the keyboard focus, or null.</summary>
+        public ProfileHitKind? ActionFocus { get; init; }
 
         /// <summary>What the graphs show; null draws them without points.</summary>
         public ProfileInsights? Insights { get; init; }
@@ -118,7 +143,8 @@ namespace OpenRT.UI.Screens
             DrawHeader(p, scene, hits);
             DrawIdentity(p, scene, hits);
             DrawBody(p, scene, hits);
-            DrawTips(p, scene);
+            if (scene.View == ProfileTab.Overview) DrawTips(p, scene);
+            else DrawActionTip(p, scene, hits);
 
             MenuRail.Draw(p, Height, scene.RailStyle, RailDestination.Profile);
             for (int i = 0; i < MenuRail.Entries.Count; i++)
@@ -349,6 +375,11 @@ namespace OpenRT.UI.Screens
             }
 
             DrawTools(p, scene, hits);
+            if (scene.View == ProfileTab.Plays)
+            {
+                DrawList(p, scene, hits);
+                return;
+            }
             DrawMainGraph(p, scene, hits);
             DrawDots(p, scene, hits);
             DrawDays(p, scene, hits);
@@ -362,8 +393,13 @@ namespace OpenRT.UI.Screens
             p.Panel(panel);
             p.Text("Top Plays", panel.X + 22f, panel.Y + 18f, 18f, c.Text, FontFace.Display, FontWeight.Bold);
             int count = summary.TopPlays.Count;
-            p.Text(count == 1 ? "Best 1 chart" : $"Best {count} charts", panel.Right - 22f, panel.Y + 20f, 14f, c.Muted,
-                FontFace.Text, FontWeight.Medium, TextAlign.Right);
+            const string all = "See all plays";
+            float width = MathF.Ceiling(p.Measure(all, 15f, FontFace.Text, FontWeight.SemiBold) + 26f);
+            var more = new RectangleF(panel.Right - 16f - width, panel.Y + 10f, width, 32f);
+            p.Fill(more, c.Raised, 8f);
+            p.Outline(more, 8f, 1f, c.Edge);
+            p.TextMiddle(all, more.X + more.Width / 2f, more.Y + 16f, 15f, c.Text, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+            hits.Add(new ProfileHit(ProfileHitKind.SeeAll, -1, more));
 
             var area = TopPlaysArea;
             float scroll = Math.Clamp(scene.Scroll, 0f, MaxTopScroll(count));

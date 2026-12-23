@@ -76,8 +76,8 @@ namespace OpenRT.UI.Preview
             return plays;
         }
 
-        private static ProfileInsights Insights(ProfilePeriod period, ProfileMeasure measure = ProfileMeasure.Rating) =>
-            ProfileInsights.Build(History(), new ProfileFilter(period), measure, Today, TimeZoneInfo.Utc);
+        private static ProfileInsights Insights(ProfilePeriod period, ProfileMeasure measure = ProfileMeasure.Rating, ProfileListing? listing = null) =>
+            ProfileInsights.Build(History(), new ProfileFilter(period), measure, Today, TimeZoneInfo.Utc, listing);
 
         /// <summary>A mode with a full list of top plays.</summary>
         public static ProfileScene Overview(KeymodeKey? keymode = null, MenuRailStyle rail = MenuRailStyle.IconsAndLabels)
@@ -126,6 +126,15 @@ namespace OpenRT.UI.Preview
             foreach (var measure in new[] { ProfileMeasure.Accuracy, ProfileMeasure.Timing, ProfileMeasure.Plays })
                 yield return ($"overview-{measure.ToString().ToLowerInvariant()}",
                     Overview() with { Measure = measure, Insights = Insights(ProfilePeriod.Quarter, measure), MainTip = 4 });
+            yield return ("plays", Overview() with { View = ProfileTab.Plays, SelectedRow = 1, ActionFocus = ProfileHitKind.RowWatch });
+            var nothing = ProfileListing.Default with { Query = "zzz" };
+            yield return ("plays-nothing", Overview() with
+            {
+                View = ProfileTab.Plays,
+                Listing = nothing,
+                Filter = new ProfileFilter(ProfilePeriod.Quarter, Grade: "S", RatePermille: 1100, Mods: ""),
+                Insights = Insights(ProfilePeriod.Quarter, listing: nothing)
+            });
             yield return ("overview-scratch", Overview(KeymodeKey.Vsrg(8, 1UL)));
             yield return ("overview-typing", Overview(KeymodeKey.Typing));
             yield return ("icons-only", Overview(rail: MenuRailStyle.IconsOnly));

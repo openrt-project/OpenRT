@@ -7,7 +7,7 @@ namespace OpenRT.Input
 {
     /// <summary>
     /// The modal layer of the <see cref="ProfileScreen"/>, which covers song select: it takes every key, character, click
-    /// and wheel turn while open. Esc and Ctrl+P close it.
+    /// and wheel turn while open. Esc clears the search of the plays, then closes; Ctrl+P closes.
     /// </summary>
     public sealed class ProfileInputLayer : InputLayer
     {
@@ -52,7 +52,11 @@ namespace OpenRT.Input
             return screen.HandleKey(e.Key, e.Modifiers);
         }
 
-        public override bool HandleText(char character) => true;
+        public override bool HandleText(char character)
+        {
+            screen.HandleText(character);
+            return true;
+        }
 
         public override bool HandlePointerDown(Vector2 point, double timestampMs)
         {

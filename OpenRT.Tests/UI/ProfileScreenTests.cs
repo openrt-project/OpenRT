@@ -71,6 +71,8 @@ namespace OpenRT.Tests
                     OpenRail = entry => Calls.Add($"rail {MenuRail.Entries[entry].Label}"),
                     ChangePicture = () => Calls.Add("picture"),
                     FindChart = keymode => Calls.Add($"find {SongSelectKeymodeTabs.DisplayLabel(keymode)}"),
+                    OpenPlay = (replay, _, watch) => Calls.Add($"{(watch ? "watch" : "open")} {replay}"),
+                    PlayChart = hash => Calls.Add($"chart {hash}"),
                     Closed = () => Calls.Add("closed")
                 });
                 Layer = new ProfileInputLayer(QuietHost.Create(), Screen);
@@ -82,7 +84,7 @@ namespace OpenRT.Tests
             {
                 // As the input stack does for a key, so that the focus and what it reads out are shown.
                 Screen.Visibility.NoteKey(Veldrid.Key.Tab, ModifierKeys.None);
-                for (int i = 0; i < 30 && Screen.Focus != stop; i++) Key(Veldrid.Key.Tab);
+                for (int i = 0; i < 60 && Screen.Focus != stop; i++) Key(Veldrid.Key.Tab);
                 Assert.That(Screen.Focus, Is.EqualTo(stop));
             }
 
@@ -158,8 +160,9 @@ namespace OpenRT.Tests
         {
             using var page = new Page();
             page.Screen.Open(Four);
-            Assert.That(page.Screen.FocusOrder(), Is.EqualTo(new[] { ProfileFocus.Rail, ProfileFocus.Modes, ProfileFocus.Picture, ProfileFocus.Period,
-                ProfileFocus.Measure, ProfileFocus.MainChart, ProfileFocus.Dots, ProfileFocus.Calendar, ProfileFocus.Plays }));
+            Assert.That(page.Screen.FocusOrder(), Is.EqualTo(new[] { ProfileFocus.Rail, ProfileFocus.Modes, ProfileFocus.Picture, ProfileFocus.View,
+                ProfileFocus.Period, ProfileFocus.Grade, ProfileFocus.Speed, ProfileFocus.Mods,
+                ProfileFocus.Measure, ProfileFocus.MainChart, ProfileFocus.Dots, ProfileFocus.Calendar, ProfileFocus.Plays, ProfileFocus.SeeAll }));
 
             page.Key(Key.Right);
             Assert.That(page.Screen.ActiveKeymode, Is.EqualTo(Seven));
@@ -170,7 +173,7 @@ namespace OpenRT.Tests
             page.Key(Key.Enter);
             page.Key(Key.Down);
             page.Key(Key.PageDown);
-            Assert.That((page.Screen.Focus, page.Screen.SelectedPlayIndex), Is.EqualTo((ProfileFocus.Plays, 6)));
+            Assert.That((page.Screen.Focus, page.Screen.SelectedPlayIndex), Is.EqualTo((ProfileFocus.Plays, 11)));
             page.Key(Key.End);
             Assert.That((page.Screen.SelectedPlayIndex, page.Screen.ScrollOffset > 0f), Is.EqualTo((19, true)));
 
@@ -229,7 +232,7 @@ namespace OpenRT.Tests
 
             Assert.That(page.Calls, Is.EqualTo(new[]
             {
-                "picture", "picture",
+                "open Replays/sample-2.ortr", "picture", "picture",
                 "Previous", "PlayPause", "Next", "Seek 0.50", "Like", "Open",
                 "rail Play", "rail Music", "rail Profile", "rail Import", "rail Rulesets", "rail Skins", "rail Settings"
             }));
@@ -244,10 +247,10 @@ namespace OpenRT.Tests
 
             page.TabTo(ProfileFocus.Period);
             page.Key(Key.Right);
-            Assert.That(page.Screen.Period, Is.EqualTo(ProfilePeriod.Year));
+            Assert.That(page.Screen.Filter.Period, Is.EqualTo(ProfilePeriod.Year));
             page.Key(Key.Enter);
             page.Key(Key.Enter);
-            Assert.That((page.Screen.Period, page.Screen.ActiveKeymode), Is.EqualTo((ProfilePeriod.Month, Four)), "Enter goes round");
+            Assert.That((page.Screen.Filter.Period, page.Screen.ActiveKeymode), Is.EqualTo((ProfilePeriod.Month, Four)), "Enter goes round");
             Assert.That(page.Screen.Shown!.Over, Has.Count.EqualTo(30));
 
             page.TabTo(ProfileFocus.MainChart);
@@ -297,7 +300,7 @@ namespace OpenRT.Tests
             page.Draw();
 
             page.Click(ProfileHitKind.Period, (int)ProfilePeriod.All);
-            Assert.That(page.Screen.Period, Is.EqualTo(ProfilePeriod.All));
+            Assert.That(page.Screen.Filter.Period, Is.EqualTo(ProfilePeriod.All));
             page.Draw();
             var graph = page.Screen.Hits.Single(h => h.Kind == ProfileHitKind.MainChart).Rect;
             page.Layer.HandlePointerMove(new Vector2(graph.X + 9f, graph.Y + 9f), 0);
@@ -307,6 +310,155 @@ namespace OpenRT.Tests
             Assert.That(texts, Does.Contain(first.ToString("MMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture)));
             page.Layer.HandlePointerMove(new Vector2(4f, 1070f), 0);
             Assert.That(page.Draw(), Does.Not.Contain(first.ToString("MMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture)));
+        }
+
+        private static Page OnThePlays()
+        {
+            var page = new Page();
+            page.Screen.Open(Four);
+            page.TabTo(ProfileFocus.View);
+            page.Key(Key.Right);
+            Assert.That(page.Screen.Tab, Is.EqualTo(ProfileTab.Plays));
+            return page;
+        }
+
+        [Test]
+        public void TheListIsSearchedSortedAndOpenedWithTheKeyboard()
+        {
+            using var page = OnThePlays();
+            foreach (char character in "lantern par") page.Layer.HandleText(character);
+            Assert.That(page.Screen.Shown!.Listed.Select(p => p.Title), Is.Not.Empty.And.All.Contains("Lantern Parade"));
+            page.Key(Key.BackSpace);
+            Assert.That(page.Screen.Listing.Query, Is.EqualTo("lantern pa"));
+            Assert.That((page.Key(Key.Escape), page.Screen.Listing.Query), Is.EqualTo((true, "")));
+            Assert.That(page.Key(Key.Escape), Is.False, "nothing left to clear, so the layer closes the page");
+
+            page.TabTo(ProfileFocus.Columns);
+            page.Key(Key.Right);
+            page.Key(Key.Enter);
+            Assert.That((page.Screen.Listing.Sort, page.Screen.Listing.Ascending), Is.EqualTo((ProfileSort.Date, false)));
+            var played = page.Screen.Shown!.Listed.Select(p => p.PlayedUtc).ToList();
+            Assert.That(played, Is.Ordered.Descending);
+            page.Key(Key.Enter);
+            Assert.That(page.Screen.Shown!.Listed.Select(p => p.PlayedUtc), Is.Ordered.Ascending);
+
+            page.TabTo(ProfileFocus.List);
+            page.Key(Key.Down);
+            var play = page.Screen.Shown!.Listed[1];
+            page.Key(Key.Enter);
+            page.Key(Key.Right);
+            page.Key(Key.Enter);
+            page.Key(Key.Right);
+            page.Key(Key.Enter);
+            Assert.That(page.Calls, Is.EqualTo(new[] { $"open {play.ReplayPath}", $"watch {play.ReplayPath}", $"chart {play.ChartHash}" }));
+            page.Key(Key.End);
+            Assert.That((page.Screen.SelectedRow, page.Screen.ListScroll > 0f),
+                Is.EqualTo((page.Screen.Shown!.Listed.Count - 1, true)));
+        }
+
+        [Test]
+        public void TheFiltersGoThroughWhatThePlaysHaveAndAreCleared()
+        {
+            using var page = OnThePlays();
+            int all = page.Screen.Shown!.Listed.Count;
+            page.TabTo(ProfileFocus.Grade);
+            page.Key(Key.Enter);
+            Assert.That(page.Screen.Filter.Grade, Is.EqualTo("S"));
+            Assert.That(page.Screen.Shown!.Listed.Select(p => p.Grade), Is.All.EqualTo("S"));
+            page.TabTo(ProfileFocus.Speed);
+            page.Key(Key.Left);
+            Assert.That(page.Screen.Filter.RatePermille, Is.EqualTo(1100));
+            page.TabTo(ProfileFocus.Mods);
+            page.Key(Key.Right);
+            Assert.That(page.Screen.Filter.Mods, Is.EqualTo(""));
+            page.TabTo(ProfileFocus.Clear);
+            page.Key(Key.Enter);
+            Assert.That((page.Screen.Filter, page.Screen.Shown!.Listed.Count),
+                Is.EqualTo((new ProfileFilter(ProfilePeriod.Quarter), all)));
+            page.TabTo(ProfileFocus.BestOnly);
+            page.Key(Key.Enter);
+            Assert.That(page.Screen.Shown!.Listed.Count, Is.GreaterThan(all));
+        }
+
+        [Test]
+        public void EveryControlOfTheListAnswersTheMouse()
+        {
+            using var page = new Page();
+            page.Screen.Open(Four);
+            page.Draw();
+            page.Click(ProfileHitKind.SeeAll);
+            Assert.That(page.Screen.Tab, Is.EqualTo(ProfileTab.Plays));
+            page.Draw();
+            page.Click(ProfileHitKind.View, (int)ProfileTab.Overview);
+            Assert.That(page.Screen.Tab, Is.EqualTo(ProfileTab.Overview));
+            page.Draw();
+            page.Click(ProfileHitKind.View, (int)ProfileTab.Plays);
+            page.Draw();
+
+            int best = page.Screen.Shown!.Listed.Count;
+            page.Click(ProfileHitKind.BestOnly);
+            Assert.That(page.Screen.Shown!.Listed.Count, Is.GreaterThan(best));
+            foreach (var sort in Enum.GetValues<ProfileSort>())
+            {
+                page.Draw();
+                page.Click(ProfileHitKind.Sort, (int)sort);
+                Assert.That(page.Screen.Listing.Sort, Is.EqualTo(sort));
+            }
+            page.Draw();
+            page.Click(ProfileHitKind.Search);
+            Assert.That(page.Screen.Focus, Is.EqualTo(ProfileFocus.Search));
+            foreach (var kind in new[] { ProfileHitKind.Grade, ProfileHitKind.Speed, ProfileHitKind.Mods })
+            {
+                page.Draw();
+                page.Click(kind);
+            }
+            Assert.That((page.Screen.Filter.Grade, page.Screen.Filter.RatePermille, page.Screen.Filter.Mods),
+                Is.EqualTo(("S", (int?)1000, "")));
+            page.Draw();
+            page.Click(ProfileHitKind.Clear);
+            Assert.That(page.Screen.Filter.Narrows, Is.False);
+            page.Draw();
+            page.Layer.HandleWheel(-2f, default);
+            Assert.That(page.Screen.ListScroll, Is.GreaterThan(0f));
+            page.Layer.HandleWheel(20f, default);
+            var texts = page.Draw();
+            Assert.That(texts, Does.Contain("Best play per chart only"));
+            Assert.That(page.Screen.Hits.Count(h => h.Kind == ProfileHitKind.Row), Is.LessThanOrEqualTo(14), "only rows in view are drawn");
+            var play = page.Screen.Shown!.Listed[2];
+            page.Click(ProfileHitKind.Row, 2);
+            page.Click(ProfileHitKind.RowWatch, 2);
+            page.Click(ProfileHitKind.RowChart, 2);
+            Assert.That(page.Calls, Is.EqualTo(new[] { $"open {play.ReplayPath}", $"watch {play.ReplayPath}", $"chart {play.ChartHash}" }));
+
+            foreach (char character in "zzz") page.Layer.HandleText(character);
+            var nothing = page.Draw();
+            Assert.That(nothing, Does.Contain("Nothing found"));
+            var button = page.Screen.Hits.Last(h => h.Kind == ProfileHitKind.Clear).Rect;
+            page.Layer.HandlePointerDown(new Vector2(button.X + button.Width / 2f, button.Y + button.Height / 2f), 0);
+            Assert.That(page.Screen.Listing.Query, Is.Empty);
+        }
+
+        [Test]
+        public void ADotOpensTheListOnItsPlayAndReopeningKeepsThePlace()
+        {
+            using var page = new Page();
+            page.Screen.Open(Four);
+            page.TabTo(ProfileFocus.Dots);
+            page.Key(Key.Right);
+            var play = page.Screen.Shown!.Dots[0].Play;
+            page.Key(Key.Enter);
+            Assert.That((page.Screen.Tab, page.Screen.Listing.BestOnly), Is.EqualTo((ProfileTab.Plays, false)));
+            Assert.That(page.Screen.Shown!.Listed[page.Screen.SelectedRow].Id, Is.EqualTo(play.Id));
+
+            float scroll = page.Screen.ListScroll;
+            page.Screen.Close();
+            page.Screen.Reopen();
+            Assert.That((page.Screen.IsOpen, page.Screen.Tab, page.Screen.Focus), Is.EqualTo((true, ProfileTab.Plays, ProfileFocus.List)));
+            Assert.That((page.Screen.Shown!.Listed[page.Screen.SelectedRow].Id, page.Screen.ListScroll), Is.EqualTo((play.Id, scroll)));
+
+            page.Screen.Close();
+            page.Screen.Open(Four);
+            Assert.That((page.Screen.Tab, page.Screen.SelectedRow), Is.EqualTo((ProfileTab.Overview, 0)), "opened anew");
         }
 
         [Test]

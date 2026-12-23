@@ -36,12 +36,6 @@ namespace OpenRT.UI.Screens
         /// <summary>Where the last drawn frame put each dot of accuracy by difficulty.</summary>
         public IReadOnlyList<Vector2> DotPoints => dotPoints;
 
-        private static void DrawTools(UiPainter p, ProfileScene scene, List<ProfileHit> hits)
-        {
-            float x = BodyArea.X;
-            foreach (var (period, label) in Periods)
-                x = Choice(p, x, label, scene.Period == period, ProfileHitKind.Period, (int)period, hits) + 10f;
-        }
 
         // One button of a row of choices; returns its right edge.
         private static float Choice(UiPainter p, float x, string label, bool on, ProfileHitKind kind, int index, List<ProfileHit> hits)
@@ -144,7 +138,9 @@ namespace OpenRT.UI.Screens
             bool bars = measure == ProfileMeasure.Plays;
             if (series.Count < (bars ? 1 : 2))
             {
-                GraphNote(p, panel, "Not enough plays here to draw a line. Pick a longer time.");
+                GraphNote(p, panel, scene.Filter.Narrows
+                    ? "Not enough plays here to draw a line. Pick a longer time or clear a filter."
+                    : "Not enough plays here to draw a line. Pick a longer time.");
                 return;
             }
 
@@ -312,7 +308,7 @@ namespace OpenRT.UI.Screens
             var dots = scene.Insights?.Dots ?? Array.Empty<ProfileDot>();
             if (dots.Count == 0)
             {
-                GraphNote(p, panel, "No rated charts played in this time.");
+                GraphNote(p, panel, scene.Filter.Narrows ? "No plays match these filters." : "No rated charts played in this time.");
                 return;
             }
 
