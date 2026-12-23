@@ -61,8 +61,9 @@ namespace OpenRT.Gameplay.Drawables
 
         private void HandleJudgment(JudgmentEvent evt)
         {
-            // A typing judgment has no timing offset, so it has no place on the bar.
-            if (evt.Result == HitResult.None || evt.IsTyping) return;
+            // A typing judgment has no timing offset, so it has no place on the bar. Nor has a release: its windows are wider
+            // than the ones the bar shows.
+            if (evt.Result == HitResult.None || evt.IsTyping || evt.IsRelease) return;
 
             lock (tickLock)
             {

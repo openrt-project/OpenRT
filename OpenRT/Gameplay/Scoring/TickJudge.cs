@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using OpenRT.Gameplay.Typing;
 using OpenRT.Timing;
 
@@ -120,6 +121,12 @@ namespace OpenRT.Gameplay.Scoring
         long AccuracyE5,
         long MaxCombo);
 
+    /// <summary>
+    /// What Pulse (ruleset 4) adds to the typing judge: the timing level a hit's worth comes from, and the windows the
+    /// release of a hold is judged with.
+    /// </summary>
+    public readonly record struct TickJudgePulse(int Level, TickJudgeWindows ReleaseWindows);
+
     /// <summary>Category of a judgment emitted by <see cref="TickJudge"/>.</summary>
     public enum TickJudgeJudgmentKind
     {
@@ -128,16 +135,31 @@ namespace OpenRT.Gameplay.Scoring
         HoldEarlyRelease,
         SuspendedHoldMiss,
         TypingComplete,
-        TypingTimeout
+        TypingTimeout,
+
+        /// <summary>Pulse only: the second result of a hold, at its release, or a miss when no release can follow.</summary>
+        HoldRelease,
+
+        /// <summary>
+        /// Pulse only: a hold let go too early. It ends the combo but is no result (<see cref="HitResult.None"/>): the hold
+        /// waits to be pressed again.
+        /// </summary>
+        HoldBreak
     }
 
     /// <summary>One judgment emitted by <see cref="TickJudge"/> in exact chronological order.</summary>
+    /// <param name="Points">Under Pulse, what the result is worth, up to <see cref="PulseRules.FullPoints"/>; otherwise 0.</param>
     public readonly record struct TickJudgeJudgment(
         TickJudgeJudgmentKind Kind,
         HitResult Result,
         long ErrorTicks,
         long JudgedAtTicks,
-        int TargetIndex);
+        int TargetIndex,
+        long Points = 0)
+    {
+        /// <summary>Whether this judges the release of a hold under Pulse.</summary>
+        public bool IsRelease => Kind is TickJudgeJudgmentKind.HoldRelease or TickJudgeJudgmentKind.HoldBreak;
+    }
 
     /// <summary>Outcome category of a key press processed by <see cref="TickJudge.ProcessPress"/>.</summary>
     public enum TickJudgePressStatus
@@ -157,11 +179,13 @@ namespace OpenRT.Gameplay.Scoring
         long ErrorTicks);
 
     /// <summary>Outcome for one hold released or settled from suspension.</summary>
+    /// <param name="Broken">Pulse only: let go too early, so the hold is not over and can be pressed again.</param>
     public readonly record struct TickJudgeReleaseOutcome(
         int NoteIndex,
         bool Suspended,
         bool ReleasedWithMiss,
-        long ReleaseTicks);
+        long ReleaseTicks,
+        bool Broken = false);
 
     /// <summary>Result of processing one typed Unicode scalar.</summary>
     public readonly record struct TickJudgeTypingCharOutcome(
@@ -188,6 +212,19 @@ namespace OpenRT.Gameplay.Scoring
     /// Shared 100 ns integer-tick judging engine implementing OpenRT ruleset 0, version 1 (see <c>docs/formats/ortr.md</c>).
     /// Live gameplay drives an instance incrementally; replay re-judging runs the exact same state machine via <see cref="Rejudge"/>.
     /// </summary>
+    /// <remarks>
+    /// With <see cref="Pulse"/> set it judges by Pulse instead (ruleset 4, rules version 1):
+    /// <list type="bullet">
+    /// <item>A hold is two results, one at its press and one at its release.</item>
+    /// <item>A release before the release window breaks the hold: the combo ends, and a press of the key before the hold's
+    /// end takes it up again. So does a press of a hold whose own press was missed. A press takes, in this order: a hold
+    /// let go during a pause, a typing section, a note, a broken hold.</item>
+    /// <item>A release inside the window is judged; after a break or a missed press it is Bad at best.</item>
+    /// <item>A hold still held, or still broken, when the release window has passed on the release clock is a miss.</item>
+    /// <item>A hold let go during a pause and not pressed again in time is released at the pause.</item>
+    /// <item>The accuracy is the mean of what each result is worth (<see cref="PulsePointsOf"/>), rounded down.</item>
+    /// </list>
+    /// </remarks>
     public sealed class TickJudge
     {
         public const byte TypingKindChar = 0;
@@ -218,6 +255,13 @@ namespace OpenRT.Gameplay.Scoring
         private readonly List<int> activeHeldNotes = new();
         private readonly bool[] keyDown = new bool[256];
         private readonly List<SuspendedHold> suspendedHolds = new();
+
+        // Pulse only. A hold marked here was broken or had its press missed; it stays marked once taken up again.
+        private readonly bool[] holdBroken;
+        // Marked holds that are up now: they wait to be pressed again, or for their release window to pass.
+        private readonly List<int> brokenHolds = new();
+        private TickJudgePulse? pulse;
+        private long pulsePoints;
 
         private TypingSectionState[] typingSections = Array.Empty<TypingSectionState>();
         private int nextUnjudgedTypingIndex;
@@ -271,6 +315,7 @@ namespace OpenRT.Gameplay.Scoring
             noteHit = new bool[notes.Count];
             noteMissed = new bool[notes.Count];
             noteHolding = new bool[notes.Count];
+            holdBroken = new bool[notes.Count];
 
             noteOrderByStart = BuildNoteOrderByStart(this.notes);
             notesByKey = BuildNotesByKey(this.notes, noteOrderByStart);
@@ -300,6 +345,31 @@ namespace OpenRT.Gameplay.Scoring
             }
         }
 
+        /// <summary>
+        /// Null judges by ruleset 0; a value judges by Pulse, with <see cref="Windows"/> as the press windows. Set it before
+        /// the first input. Its windows may follow the playback speed during a play.
+        /// </summary>
+        public TickJudgePulse? Pulse
+        {
+            get => pulse;
+            set
+            {
+                if (value is { } rules)
+                {
+                    if (!PulseRules.IsValidLevel(rules.Level))
+                        throw new ArgumentOutOfRangeException(nameof(value), rules.Level, "ERR_TICK_JUDGE_INVALID_LEVEL: the Pulse level is out of range.");
+                    rules.ReleaseWindows.Validate();
+                }
+                pulse = value;
+            }
+        }
+
+        /// <summary>
+        /// Under Pulse, the chart ticks by which the release clock runs behind the press clock: a release at press-clock tick
+        /// <c>t</c> is judged at <c>t - ReleaseOffsetTicks</c>. It moves when a hold that is never released runs out.
+        /// </summary>
+        public long ReleaseOffsetTicks { get; set; }
+
         public bool FreeTypingOpen => freeTypingOpen;
         public int KeptTypingSectionCount => typingSections.Length;
         public long Score => score;
@@ -311,8 +381,20 @@ namespace OpenRT.Gameplay.Scoring
         public long CountGood => countGood;
         public long CountBad => countBad;
         public long CountMiss => countMiss;
-        public double Accuracy => TimingAccuracy.PercentFromPoints(earnedPoints, judgedCount);
-        public long AccuracyE5 => TimingAccuracy.AccuracyE5FromPoints(earnedPoints, judgedCount);
+        public double Accuracy => pulse != null ? AccuracyE5 / 100_000.0 : TimingAccuracy.PercentFromPoints(earnedPoints, judgedCount);
+
+        // Rounded down under Pulse, so that 100 % means that every result was worth everything.
+        public long AccuracyE5
+        {
+            get
+            {
+                // Read once: another thread can load a chart, which starts the count again.
+                long judged = judgedCount;
+                return pulse == null
+                    ? TimingAccuracy.AccuracyE5FromPoints(earnedPoints, judged)
+                    : judged == 0 ? PulseRules.FullPoints : pulsePoints / judged;
+            }
+        }
 
         public TickJudgeSummary GetSummary() =>
             new(countMarvelous, countPerfect, countGreat, countGood, countBad, countMiss, score, AccuracyE5, maxCombo);
@@ -327,6 +409,9 @@ namespace OpenRT.Gameplay.Scoring
             Array.Clear(firstPendingByKey);
             activeHeldNotes.Clear();
             suspendedHolds.Clear();
+            Array.Clear(holdBroken);
+            brokenHolds.Clear();
+            pulsePoints = 0L;
             nextExpiringNotePos = 0;
             ResetTypingState();
 
@@ -389,6 +474,7 @@ namespace OpenRT.Gameplay.Scoring
                 noteHolding[noteIndex] = false;
                 activeHeldNotes.Remove(noteIndex);
             }
+            brokenHolds.Remove(noteIndex);
         }
 
         /// <summary>Returns the index of the kept typing section active at <paramref name="judgedTicks"/>, or <c>-1</c>.</summary>
@@ -493,6 +579,15 @@ namespace OpenRT.Gameplay.Scoring
                     }
                 }
 
+                int releaseNoteIndex = -1;
+                if (pulse is { } releaseRules && NextRelease(releaseRules, out int releasing, out Int128 releaseExpiry)
+                    && (drainAll || releaseExpiry < judgedTicks) && (bestKind < 0 || releaseExpiry < bestExpiry))
+                {
+                    bestKind = 3;
+                    bestExpiry = releaseExpiry;
+                    releaseNoteIndex = releasing;
+                }
+
                 if (bestKind < 0) break;
 
                 if (bestKind == 0)
@@ -508,7 +603,32 @@ namespace OpenRT.Gameplay.Scoring
                 {
                     noteMissed[candidateNoteIndex] = true;
                     nextExpiringNotePos++;
+                    if (pulse != null && notes[candidateNoteIndex].IsHold)
+                    {
+                        holdBroken[candidateNoteIndex] = true;
+                        brokenHolds.Add(candidateNoteIndex);
+                    }
                     RecordJudgment(TickJudgeJudgmentKind.NoteMiss, HitResult.Miss, windows.Miss, ClampInt128ToLong(bestExpiry), candidateNoteIndex);
+                }
+                else if (bestKind == 3)
+                {
+                    // On the release clock the window closed at the note's end plus the release window.
+                    var rules = pulse!.Value;
+                    activeHeldNotes.Remove(releaseNoteIndex);
+                    brokenHolds.Remove(releaseNoteIndex);
+                    noteHolding[releaseNoteIndex] = false;
+                    RecordJudgment(
+                        TickJudgeJudgmentKind.HoldRelease,
+                        HitResult.Miss,
+                        rules.ReleaseWindows.Miss,
+                        ClampInt128ToLong((Int128)notes[releaseNoteIndex].EndTicks + rules.ReleaseWindows.Miss),
+                        releaseNoteIndex);
+                }
+                else if (pulse is { } rules)
+                {
+                    var hold = suspendedHolds[candidateHoldPos];
+                    suspendedHolds.RemoveAt(candidateHoldPos);
+                    ReleasePulseHold(rules, hold.NoteIndex, ClampInt128ToLong((Int128)hold.PausedAtJudgedTicks - ReleaseOffsetTicks));
                 }
                 else
                 {
@@ -520,6 +640,68 @@ namespace OpenRT.Gameplay.Scoring
                         RecordJudgment(TickJudgeJudgmentKind.SuspendedHoldMiss, HitResult.Miss, windows.Miss, hold.PausedAtJudgedTicks, hold.NoteIndex);
                 }
             }
+        }
+
+        // The held or broken hold whose release window closes first, with the press-clock tick it closes at; the first in
+        // chart order on a tie.
+        private bool NextRelease(TickJudgePulse rules, out int noteIndex, out Int128 expiry)
+        {
+            noteIndex = -1;
+            expiry = Int128.MaxValue;
+            // A span reads the size once: another thread can load a chart, which empties the lists.
+            foreach (int index in CollectionsMarshal.AsSpan(activeHeldNotes)) Consider(index, ref noteIndex, ref expiry);
+            foreach (int index in CollectionsMarshal.AsSpan(brokenHolds)) Consider(index, ref noteIndex, ref expiry);
+            return noteIndex >= 0;
+
+            void Consider(int index, ref int best, ref Int128 bestExpiry)
+            {
+                Int128 closes = (Int128)notes[index].EndTicks + rules.ReleaseWindows.Miss + ReleaseOffsetTicks;
+                if (closes < bestExpiry || (closes == bestExpiry && index < best))
+                {
+                    best = index;
+                    bestExpiry = closes;
+                }
+            }
+        }
+
+        // A Pulse hold that stopped being held at releaseTicks on the release clock.
+        private TickJudgeReleaseOutcome ReleasePulseHold(TickJudgePulse rules, int noteIndex, long releaseTicks)
+        {
+            Int128 error = (Int128)releaseTicks - notes[noteIndex].EndTicks;
+            if (error < -(Int128)rules.ReleaseWindows.Miss)
+            {
+                holdBroken[noteIndex] = true;
+                brokenHolds.Add(noteIndex);
+                combo = 0;
+                onJudgment?.Invoke(new TickJudgeJudgment(TickJudgeJudgmentKind.HoldBreak, HitResult.None, ClampInt128ToLong(error), releaseTicks, noteIndex));
+                return new TickJudgeReleaseOutcome(noteIndex, Suspended: false, ReleasedWithMiss: false, releaseTicks, Broken: true);
+            }
+
+            var result = rules.ReleaseWindows.JudgeAbsoluteError(ClampInt128ToLong(Int128.Abs(error)));
+            if (holdBroken[noteIndex]) result = PulseRules.JudgmentAfterBreak(result);
+            RecordJudgment(TickJudgeJudgmentKind.HoldRelease, result, ClampInt128ToLong(error), releaseTicks, noteIndex);
+            return new TickJudgeReleaseOutcome(noteIndex, Suspended: false, result == HitResult.Miss, releaseTicks);
+        }
+
+        // Takes up the earliest broken hold on the key that has not reached its end.
+        private int ResumeBrokenHold(long judgedTicks, byte key)
+        {
+            int chosen = -1;
+            foreach (int index in CollectionsMarshal.AsSpan(brokenHolds))
+            {
+                if (notes[index].Key != key || judgedTicks >= notes[index].EndTicks) continue;
+                if (chosen < 0 || notes[index].StartTicks < notes[chosen].StartTicks
+                    || (notes[index].StartTicks == notes[chosen].StartTicks && index < chosen))
+                    chosen = index;
+            }
+
+            if (chosen >= 0)
+            {
+                brokenHolds.Remove(chosen);
+                noteHolding[chosen] = true;
+                InsertActiveHoldSorted(chosen);
+            }
+            return chosen;
         }
 
         /// <summary>Processes a key press at <paramref name="judgedTicks"/>, expiring overdue objects first.</summary>
@@ -577,7 +759,12 @@ namespace OpenRT.Gameplay.Scoring
             }
 
             if (targetIndex < 0)
-                return new TickJudgePressOutcome(TickJudgePressStatus.NoTarget, -1, HitResult.None, 0L);
+            {
+                int resumed = Pulse != null ? ResumeBrokenHold(judgedTicks, key) : -1;
+                return resumed >= 0
+                    ? new TickJudgePressOutcome(TickJudgePressStatus.ResumedHold, resumed, HitResult.None, 0L)
+                    : new TickJudgePressOutcome(TickJudgePressStatus.NoTarget, -1, HitResult.None, 0L);
+            }
 
             noteHit[targetIndex] = true;
             var result = windows.JudgeAbsoluteError(targetAbsError);
@@ -623,6 +810,10 @@ namespace OpenRT.Gameplay.Scoring
                 {
                     suspendedHolds.Add(new SuspendedHold(idx, pausedAtJudgedTicks));
                     outcomes.Add(new TickJudgeReleaseOutcome(idx, Suspended: true, ReleasedWithMiss: false, pausedAtJudgedTicks));
+                }
+                else if (pulse is { } rules)
+                {
+                    outcomes.Add(ReleasePulseHold(rules, idx, judgedReleaseTicks));
                 }
                 else
                 {
@@ -720,7 +911,8 @@ namespace OpenRT.Gameplay.Scoring
 
         /// <summary>
         /// Re-judges a complete replay under OpenRT ruleset 0, version 1 using exact integer tick judging
-        /// and continuous millisecond accuracy (steps 1 through 6 of <c>docs/formats/ortr.md</c>).
+        /// and continuous millisecond accuracy (steps 1 through 6 of <c>docs/formats/ortr.md</c>), or under Pulse when
+        /// <paramref name="pulse"/> is given.
         /// </summary>
         public static TickJudgeSummary Rejudge(
             IReadOnlyList<TickJudgeNote> notes,
@@ -730,7 +922,8 @@ namespace OpenRT.Gameplay.Scoring
             int audioOffsetMs,
             int releaseOffsetMs,
             IReadOnlyList<TickJudgeKeyEvent> keyEvents,
-            IReadOnlyList<TickJudgeTypingEvent>? typingEvents = null)
+            IReadOnlyList<TickJudgeTypingEvent>? typingEvents = null,
+            TickJudgePulse? pulse = null)
         {
             ArgumentNullException.ThrowIfNull(notes);
             ArgumentNullException.ThrowIfNull(typingSections);
@@ -740,7 +933,11 @@ namespace OpenRT.Gameplay.Scoring
             long pressOffset = InputTiming.PressOffsetTicks(audioOffsetMs, ratePermille);
             long releaseOffsetTotal = InputTiming.ReleaseOffsetTotalTicks(audioOffsetMs, releaseOffsetMs, ratePermille);
 
-            var judge = new TickJudge(notes, typingSections, windows, ratePermille);
+            var judge = new TickJudge(notes, typingSections, windows, ratePermille)
+            {
+                Pulse = pulse,
+                ReleaseOffsetTicks = checked(releaseOffsetTotal - pressOffset)
+            };
 
             int ti = 0;
             int ki = 0;
@@ -812,6 +1009,38 @@ namespace OpenRT.Gameplay.Scoring
             long baseScore = BaseScoreOf(result);
             if (baseScore == 0L || newCombo <= 0L) return 0L;
             return checked(baseScore + checked(baseScore * (newCombo - 1L)) / 20L);
+        }
+
+        /// <summary>
+        /// What a Pulse typing section is worth, in the shares its fixed points have under ruleset 0: everything when typed in
+        /// full, half for Good, nothing for Bad or a miss.
+        /// </summary>
+        public static long PulseTypingPoints(HitResult result) => result switch
+        {
+            HitResult.Marvelous => PulseRules.FullPoints,
+            HitResult.Good => PulseRules.FullPoints / 2,
+            _ => 0L
+        };
+
+        /// <summary>
+        /// What one Pulse result is worth, from <see cref="PulseRules.FullPoints"/> down to 0: a typing section by its
+        /// judgment, a press or a release by its error on the curve, and a miss nothing.
+        /// </summary>
+        public static long PulsePointsOf(
+            HitResult result,
+            long errorTicks,
+            int level,
+            int ratePermille,
+            bool isRelease,
+            bool isTyping = false,
+            bool afterBreak = false)
+        {
+            if (result is HitResult.Miss or HitResult.None) return 0L;
+            if (isTyping) return PulseTypingPoints(result);
+            if (!isRelease) return PulseRules.PressPoints(errorTicks, level, ratePermille);
+            return afterBreak
+                ? PulseRules.ReleasePointsAfterBreak(errorTicks, level, ratePermille)
+                : PulseRules.ReleasePoints(errorTicks, level, ratePermille);
         }
 
         /// <summary>
@@ -901,10 +1130,24 @@ namespace OpenRT.Gameplay.Scoring
                     break;
             }
 
+            long points = 0L;
             if (result != HitResult.None)
             {
                 judgedCount++;
-                if (result == HitResult.Miss)
+                if (pulse is { } rules)
+                {
+                    bool isRelease = kind == TickJudgeJudgmentKind.HoldRelease;
+                    points = PulsePointsOf(
+                        result,
+                        errorTicks,
+                        rules.Level,
+                        ratePermille,
+                        isRelease,
+                        isTyping: kind is TickJudgeJudgmentKind.TypingComplete or TickJudgeJudgmentKind.TypingTimeout,
+                        afterBreak: isRelease && holdBroken[targetIndex]);
+                    pulsePoints += points;
+                }
+                else if (result == HitResult.Miss)
                 {
                     earnedPoints += TimingAccuracy.MissPoints;
                 }
@@ -920,7 +1163,7 @@ namespace OpenRT.Gameplay.Scoring
             }
 
             if (combo > maxCombo) maxCombo = combo;
-            onJudgment?.Invoke(new TickJudgeJudgment(kind, result, errorTicks, judgedAtTicks, targetIndex));
+            onJudgment?.Invoke(new TickJudgeJudgment(kind, result, errorTicks, judgedAtTicks, targetIndex, points));
         }
 
         private void InsertActiveHoldSorted(int noteIndex)

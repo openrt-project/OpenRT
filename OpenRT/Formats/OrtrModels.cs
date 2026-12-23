@@ -62,6 +62,13 @@ namespace OpenRT.Formats
         public ulong Score { get; set; }
         public ulong Accuracy { get; set; }
         public ulong MaxCombo { get; set; }
+
+        /// <summary>
+        /// Mines hit (results key 4), which lane Pulse alone stores: a grade needs it and no other number holds it. Null
+        /// when none were hit, and for every other ruleset.
+        /// </summary>
+        public ulong? MineHits { get; set; }
+
         public Dictionary<ulong, byte[]> UnknownKeys { get; set; } = new();
         internal List<CborRawEntry>? ExtraUnknownEntries { get; set; }
 

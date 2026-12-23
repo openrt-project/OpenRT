@@ -208,8 +208,44 @@ namespace OpenRT.Tests.Formats
             Refused(r => { r.Ruleset = OrtrReplay.RulesetOpenRt; r.PulseLevel = null; });
         }
 
+        [Test]
+        public void ALanePlayStoresItsMineHitsAndNoMoreThanItHasPresses()
+        {
+            OrtrReplay replay = PulseReplay(OrtrReplay.RulesetPulseLanes);
+            replay.Results!.MineHits = 1;
+
+            OrtrReplay read = Read(Package(replay));
+            Assert.That(read.Results!.MineHits, Is.EqualTo(1UL));
+            Assert.That(read.Results.UnknownKeys, Is.Empty);
+            Assert.That(OrtrPackage.EncodeReplayCbor(read), Is.EqualTo(OrtrPackage.EncodeReplayCbor(replay)));
+
+            // The replay holds one press.
+            replay.Results.MineHits = 2;
+            var written = Assert.Throws<InvalidDataException>(() => OrtrPackage.EncodeReplayCbor(replay));
+            Assert.That(written!.Message, Does.StartWith("ERR_ORTR_RESULTS_INVALID"));
+
+            replay.Results.MineHits = null;
+            replay.Results.UnknownKeys[4] = Value(w => w.WriteUInt64(2));
+            var refused = Assert.Throws<InvalidDataException>(() => Read(Package(replay)));
+            Assert.That(refused!.Message, Does.StartWith("ERR_ORTR_RESULTS_INVALID"));
+
+            replay.Results.UnknownKeys[4] = Value(w => w.WriteTextString("1"));
+            Assert.That(() => Read(Package(replay)), Throws.TypeOf<InvalidDataException>().With.Message.StartsWith("ERR_ORTR_RESULTS_INVALID"));
+
+            // Under another ruleset the key means nothing, and is kept as it is.
+            OrtrReplay typing = PulseReplay(OrtrReplay.RulesetPulseTyping);
+            typing.Results!.UnknownKeys[4] = Value(w => w.WriteUInt64(9));
+            OrtrReplay kept = Read(Package(typing));
+            Assert.That(kept.Results!.MineHits, Is.Null);
+            Assert.That(kept.Results.UnknownKeys.Keys, Is.EqualTo(new ulong[] { 4 }));
+
+            typing.Results.UnknownKeys.Clear();
+            typing.Results.MineHits = 1;
+            var misplaced = Assert.Throws<InvalidDataException>(() => OrtrPackage.EncodeReplayCbor(typing));
+            Assert.That(misplaced!.Message, Does.StartWith("ERR_ORTR_FIELD_INVALID"));
+        }
+
         [TestCase(OrtrReplay.RulesetPulseTyping)]
-        [TestCase(OrtrReplay.RulesetPulseLanes)]
         public void JudgingAPulseReplayAgainIsRefused(ulong ruleset)
         {
             OrtrReplay replay = PulseReplay(ruleset);

@@ -1,0 +1,114 @@
+using System;
+using System.Collections.Generic;
+using OpenRT.Formats;
+
+namespace OpenRT.Gameplay.Scoring
+{
+    /// <summary>
+    /// Pulse in lane modes (ruleset 5, version 1): OpenRT's own timing levels, P1 to P13. A tap is one result and a hold
+    /// two, its press and its release, each judged by the windows of <see cref="PulseRules"/> and worth what its distance
+    /// gives. Presses, holds and pauses are handled as under <see cref="VsrgTimedOdRuleset"/>; mines follow
+    /// <see cref="VsrgContinuousRuleset"/>. <c>docs/formats/ortr.md</c> gives the full procedure.
+    /// </summary>
+    /// <remarks>
+    /// The level is <see cref="VsrgJudgeConfig.PulseLevel"/>. The judge level, the overall difficulty and the window
+    /// scale of the configuration have no effect.
+    /// </remarks>
+    public sealed class VsrgPulseRuleset : IVsrgRuleset
+    {
+        public ulong RulesetId => OrtrReplay.RulesetPulseLanes;
+        public uint RulesVersion => (uint)OrtrPackage.PulseRulesVersion;
+        public string Name => "VSRG Pulse";
+
+        public TickJudgeWindows WindowsFor(VsrgJudgeConfig config)
+        {
+            ArgumentNullException.ThrowIfNull(config);
+            config.Validate();
+            return PulseRules.PressWindows(config.PulseLevel, config.RatePermille);
+        }
+
+        public IVsrgJudgeSession CreateSession(IReadOnlyList<VsrgNoteEntry> notes, VsrgJudgeConfig config) =>
+            CreateSession(notes, config, WindowsFor(config));
+
+        /// <summary>Releases are judged with the windows of the configured level, whatever the press windows are.</summary>
+        public IVsrgJudgeSession CreateSession(
+            IReadOnlyList<VsrgNoteEntry> notes,
+            VsrgJudgeConfig config,
+            TickJudgeWindows windows)
+        {
+            ArgumentNullException.ThrowIfNull(config);
+            config.Validate();
+            return VsrgTimedOdRuleset.CreateScoredSession(
+                notes,
+                config,
+                windows,
+                PulseRules.ReleaseWindows(config.PulseLevel, config.RatePermille),
+                new PulseScoring(config.PulseLevel, config.RatePermille));
+        }
+
+        /// <summary>
+        /// Accuracy is the mean worth of the results, rounded down as in <see cref="TickJudge"/>. The score is Etterna's mix over the chart's results, half by
+        /// judgment and half by worth. The totals are whole numbers, so every system gets the same ones.
+        /// </summary>
+        private sealed class PulseScoring : VsrgHoldScoring
+        {
+            // VsrgContinuousRuleset.MinePenaltyPoints is 7 of the 2 points a hit is worth there: three and a half hits.
+            private const long MinePenalty = 7 * PulseRules.FullPoints / 2;
+
+            private const long OnePercent = PulseRules.FullPoints / 100;
+
+            private readonly int level;
+            private readonly int ratePermille;
+
+            public PulseScoring(int level, int ratePermille)
+            {
+                this.level = level;
+                this.ratePermille = ratePermille;
+            }
+
+            public override bool TimesReleases => false;
+
+            public override HitResult CapRescue(HitResult release) => PulseRules.JudgmentAfterBreak(release);
+
+            public override VsrgCredit Judged(HitResult result, long errorTicks, bool isRelease, bool isRescue)
+            {
+                long worth = TickJudge.PulsePointsOf(result, errorTicks, level, ratePermille, isRelease, afterBreak: isRescue);
+                long tierPercent = result switch
+                {
+                    HitResult.Marvelous => 100L,
+                    HitResult.Perfect => 95L,
+                    HitResult.Great => 65L,
+                    HitResult.Good => 35L,
+                    HitResult.Bad => 15L,
+                    _ => 0L
+                };
+
+                // One result counts for twice FullPoints in the score: its judgment's share and its worth.
+                return new VsrgCredit(worth, tierPercent * OnePercent + worth, Counted: true);
+            }
+
+            // A mine is no result of the chart, so it takes worth away without adding to what is averaged over.
+            public override VsrgCredit Mine => new(-MinePenalty, -PulseRules.FullPoints, Counted: false);
+
+            public override (long AccuracyE5, double Percent) Accuracy(long earned, long counted, int mineHits)
+            {
+                long accuracy;
+                if (counted <= 0)
+                    accuracy = mineHits > 0 ? 0L : PulseRules.FullPoints;
+                else
+                    accuracy = Math.Max(0L, earned) / counted;
+                return (accuracy, accuracy / 100_000.0);
+            }
+
+            public override int Score(long accuracyEarned, long scoreEarned, long scorableObjects, int mineHits)
+            {
+                if (scorableObjects <= 0)
+                    return 0;
+
+                Int128 full = (Int128)scorableObjects * 2 * PulseRules.FullPoints;
+                Int128 score = ((Int128)2 * Math.Max(0L, scoreEarned) * 1_000_000 + full) / (2 * full);
+                return (int)Int128.Min(score, 1_000_000);
+            }
+        }
+    }
+}

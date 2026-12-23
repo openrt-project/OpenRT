@@ -31,6 +31,9 @@ namespace OpenRT.Formats
         /// <summary>The minor version that defines the Pulse rulesets and keys 25 and 26.</summary>
         public const int PulseMinorVersion = 1;
 
+        // The key of results.mineHits inside the results map (key 18).
+        private const ulong MineHitsResultKey = 4;
+
         /// <summary>The rules version of Pulse whose windows this reader can derive, and so checks.</summary>
         public const ulong PulseRulesVersion = 1;
 
@@ -425,6 +428,17 @@ namespace OpenRT.Formats
             // Step 10: Results (when key 18 is present).
             OrtrResults? results = known.TryGetValue(18, out var resultsRaw) ? ParseResults(resultsRaw) : null;
 
+            // Key 4 of the results belongs to lane Pulse; under any other ruleset it stays an unknown key.
+            if (ruleset == OrtrReplay.RulesetPulseLanes && results != null
+                && results.UnknownKeys.Remove(MineHitsResultKey, out byte[]? rawMineHits))
+            {
+                var mineReader = DeterministicCbor.CreateReader(rawMineHits, requireCanonical: false);
+                if (mineReader.PeekState() != CborReaderState.UnsignedInteger)
+                    throw new InvalidDataException("ERR_ORTR_RESULTS_INVALID: results.mineHits must be an unsigned integer.");
+                results.MineHits = mineReader.ReadUInt64();
+                ValidateMineHits(rulesVersion, results.MineHits.Value, events);
+            }
+
             var replay = new OrtrReplay
             {
                 MajorVersion = major,
@@ -690,6 +704,21 @@ namespace OpenRT.Formats
                 throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: windows (key 16) are not those of level {pulseLevel} at this speed.");
             if (!WindowsMatchExactly(releaseWindows, PulseRules.ReleaseWindows(pulseLevel, (int)ratePermille)))
                 throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: releaseWindows (key 25) are not those of level {pulseLevel} at this speed.");
+        }
+
+        // Under rules version 1 a mine is hit by a press, so no replay holds more mine hits than presses.
+        private static void ValidateMineHits(ulong rulesVersion, ulong mineHits, List<OrtrEvent>? events)
+        {
+            if (rulesVersion != PulseRulesVersion)
+                return;
+
+            ulong presses = 0;
+            for (int i = 0; i < (events?.Count ?? 0); i++)
+            {
+                if (events![i].Kind == OrtrEventKind.Press) presses++;
+            }
+            if (mineHits > presses)
+                throw new InvalidDataException($"ERR_ORTR_RESULTS_INVALID: results.mineHits {mineHits} is more than the {presses} presses of the replay.");
         }
 
         private static OrtrImport ParseImport(ReadOnlyMemory<byte> raw)
@@ -1336,6 +1365,13 @@ namespace OpenRT.Formats
             else if (replay.ReleaseWindowsTicks != null || replay.PulseLevel != null)
                 throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: releaseWindows and level are only allowed for Pulse rulesets (4 or 5).");
 
+            if (replay.Results?.MineHits is ulong mineHits)
+            {
+                if (replay.Ruleset != OrtrReplay.RulesetPulseLanes)
+                    throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: results.mineHits is only allowed for ruleset 5.");
+                ValidateMineHits(replay.RulesVersion, mineHits, replay.Events);
+            }
+
             if (replay.Origin == OrtrReplay.OriginRhythmTyper && replay.Import is null)
                 throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: import is required when origin is 1.");
             if (replay.Origin == OrtrReplay.OriginOpenRt && replay.Import != null)
@@ -1493,6 +1529,8 @@ namespace OpenRT.Formats
                 (2, cw => cw.WriteUInt64(results.Accuracy)),
                 (3, cw => cw.WriteUInt64(results.MaxCombo))
             };
+            if (results.MineHits is ulong mineHits)
+                fields.Add((MineHitsResultKey, cw => cw.WriteUInt64(mineHits)));
 
             DeterministicCbor.WriteSortedUIntMap(w, fields, ToReadOnlyMemoryMap(results.UnknownKeys), results.ExtraUnknownEntries);
         }
@@ -1664,7 +1702,7 @@ namespace OpenRT.Formats
 
         /// <summary>
         /// Re-judges <paramref name="replay"/> against <paramref name="chart"/> under OpenRT ruleset 0 (Typing) or
-        /// VSRG rulesets 2 and 3, and compares the computed summary against <see cref="OrtrReplay.Results"/>.
+        /// VSRG rulesets 2, 3 and 5, and compares the computed summary against <see cref="OrtrReplay.Results"/>.
         /// </summary>
         public static OrtrRejudgeResult Rejudge(OrtrReplay replay, OrtmChart chart)
         {
@@ -1693,7 +1731,7 @@ namespace OpenRT.Formats
 
         /// <summary>
         /// Re-judges <paramref name="replay"/> against <paramref name="difficulty"/> under OpenRT ruleset 0 (Typing) or
-        /// VSRG rulesets 2 and 3, and compares the computed summary against <see cref="OrtrReplay.Results"/>.
+        /// VSRG rulesets 2, 3 and 5, and compares the computed summary against <see cref="OrtrReplay.Results"/>.
         /// </summary>
         public static OrtrRejudgeResult Rejudge(OrtrReplay replay, BeatmapDifficulty difficulty)
         {
@@ -1722,7 +1760,7 @@ namespace OpenRT.Formats
             return RejudgeCore(replay, notes, typingSections);
         }
 
-        /// <summary>Re-judges a VSRG replay (ruleset 2 or 3) against <paramref name="chart"/>, returning both the full VSRG summary and comparison result.</summary>
+        /// <summary>Re-judges a VSRG replay (ruleset 2, 3 or 5) against <paramref name="chart"/>, returning both the full VSRG summary and comparison result.</summary>
         public static (VsrgJudgeSummary Summary, OrtrRejudgeResult RejudgeResult) RejudgeVsrg(
             OrtrReplay replay,
             OrtmChart chart,
@@ -1740,7 +1778,7 @@ namespace OpenRT.Formats
             return RejudgeVsrgCore(replay, notes, chart.OverallDifficulty, odOverride);
         }
 
-        /// <summary>Re-judges a VSRG replay (ruleset 2 or 3) against <paramref name="difficulty"/>, returning both the full VSRG summary and comparison result.</summary>
+        /// <summary>Re-judges a VSRG replay (ruleset 2, 3 or 5) against <paramref name="difficulty"/>, returning both the full VSRG summary and comparison result.</summary>
         public static (VsrgJudgeSummary Summary, OrtrRejudgeResult RejudgeResult) RejudgeVsrg(
             OrtrReplay replay,
             BeatmapDifficulty difficulty,
@@ -1830,6 +1868,13 @@ namespace OpenRT.Formats
             int audioOffsetMs = (int)replay.AudioOffsetMs;
             int releaseOffsetMs = (int)replay.ReleaseOffsetMs;
             double effectiveOd = ResolveVsrgOd(replay.Mods, chartOverallDifficulty, odOverride);
+            int pulseLevel = PulseRules.DefaultLevel;
+            if (replay.Ruleset == OrtrReplay.RulesetPulseLanes)
+            {
+                if (replay.PulseLevel is not int storedLevel || !PulseRules.IsValidLevel(storedLevel))
+                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: level (key 26) must be {PulseRules.MinLevel}..{PulseRules.MaxLevel} to re-judge a Pulse replay.");
+                pulseLevel = storedLevel;
+            }
 
             var events = replay.Events ?? new List<OrtrEvent>();
             var pauses = replay.Pauses ?? new List<OrtrPause>();
@@ -1851,7 +1896,10 @@ namespace OpenRT.Formats
                     judgeLevel,
                     windowScale,
                     pressOffset,
-                    releaseOffset);
+                    releaseOffset)
+                {
+                    PulseLevel = pulseLevel
+                };
 
                 IReadOnlyList<VsrgNoteEntry> effectiveNotes = VsrgChartTransforms.TryParseFromMods(replay.Mods, out var transformOptions)
                     ? VsrgChartTransforms.ApplyToNoteEntries(notes, keyCount, scratchMask, transformOptions)
@@ -2074,7 +2122,8 @@ namespace OpenRT.Formats
             if (judgeLevelOverride is int forcedLevel)
                 return (JudgeLevels.Clamp(forcedLevel), 1.0);
 
-            if (windowsTicks is not { Length: 6 })
+            // Pulse has no judge level and no window scale: its windows follow from its level and the speed alone.
+            if (windowsTicks is not { Length: 6 } || ruleset == OrtrReplay.RulesetPulseLanes)
                 return (JudgeLevels.Standard, 1.0);
 
             double rate = ratePermille / (double)InputTiming.RatePermilleScale;

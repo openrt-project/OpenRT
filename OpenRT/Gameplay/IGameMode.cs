@@ -44,6 +44,8 @@ namespace OpenRT.Gameplay
         public bool IsAutoplay { get; init; }
         public bool OfficialMode { get; init; }
         public int JudgeLevel { get; init; } = JudgeLevels.Standard;
+        /// <summary>The Pulse level of a play under a Pulse ruleset.</summary>
+        public int PulseLevel { get; init; } = PulseRules.DefaultLevel;
         public double? OdOverride { get; init; }
         public double WindowScale { get; init; } = 1.0;
         public IReadOnlyList<string>? ActiveModIds { get; init; }

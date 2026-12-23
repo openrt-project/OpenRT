@@ -73,6 +73,12 @@ namespace OpenRT.Gameplay.Drawables
         /// <summary>Chart milliseconds subtracted from the clock for the automatic miss check (the audio offset).</summary>
         public double JudgementOffsetMs { get; set; }
 
+        /// <summary>
+        /// Chart milliseconds by which a release's judged time runs behind a press's (the release offset at the playback rate).
+        /// Pulse alone needs it between releases: it moves when a hold that is never released runs out.
+        /// </summary>
+        public double ReleaseOffsetMs { get; set; }
+
         /// <summary>Chart milliseconds subtracted from the clock when drawing (the audio plus visual offset).</summary>
         public double RenderOffsetMs { get; set; }
 
@@ -203,8 +209,10 @@ namespace OpenRT.Gameplay.Drawables
 
             var skin = skinManager.CurrentSkin.Value;
 
-            // 1. Trigger hitsounds
-            if (evt.Result != HitResult.Miss)
+            // 1. Trigger hitsounds. A release is judged under Pulse but is no hit: it shows its judgment without sound,
+            // glow or particles.
+            bool hit = evt.Result != HitResult.Miss && !evt.IsRelease;
+            if (hit)
             {
                 if (evt.Note is HitNote hn && hn.Type == NoteType.Typing)
                     audioManager.PlaySample("typesound");
@@ -219,7 +227,7 @@ namespace OpenRT.Gameplay.Drawables
             Vector2 center = Keyboard.GetKeyCenter(evt.Key);
 
             // 2. Hit glow on the key, in the glow colour of the note's colouring
-            if (evt.Result != HitResult.Miss && evt.Note is HitNote glowNote && glowNote.Type != NoteType.Typing)
+            if (hit && evt.Note is HitNote glowNote && glowNote.Type != NoteType.Typing)
             {
                 var colouring = ColouringOf(glowNote, out int glowIndex);
                 Colour4 glowColour = NoteColours.HitGlow(
@@ -233,7 +241,7 @@ namespace OpenRT.Gameplay.Drawables
             }
 
             // 3. Hit explosion particles, in the note's ring colour as Rhythm Typer tints them
-            if (evt.Result != HitResult.Miss && skinManager.ParticlesEnabled.Value)
+            if (hit && skinManager.ParticlesEnabled.Value)
             {
                 Colour4 particleColor = skin.Colors.Accent;
                 if (evt.Note is HitNote hn && ColouringOf(hn, out int index) is { } c)
@@ -377,7 +385,7 @@ namespace OpenRT.Gameplay.Drawables
                 if ((uint)outcome.NoteIndex >= (uint)currentDifficulty.Notes.Count) continue;
                 var note = currentDifficulty.Notes[outcome.NoteIndex];
                 note.Holding = false;
-                if (!outcome.Suspended && !outcome.ReleasedWithMiss)
+                if (!outcome.Suspended && !outcome.ReleasedWithMiss && !outcome.Broken)
                 {
                     // The draw thread reads the release time first, so the miss flag is written before it.
                     note.ReleasedWithMiss = false;
@@ -403,6 +411,9 @@ namespace OpenRT.Gameplay.Drawables
                 keys = new string[heldKeys.Count];
                 heldKeys.CopyTo(keys);
             }
+            // A replay stores these releases by ascending key number (ReplayRecorder.RecordReleaseAll). Under Pulse the
+            // order can decide the combo, as when one hold breaks and another is judged, so the live play takes the same.
+            Array.Sort(keys, (a, b) => ResolveKeyNumber(a, registerIfMissing: false).CompareTo(ResolveKeyNumber(b, registerIfMissing: false)));
             foreach (var key in keys)
             {
                 HandleKeyUp(key, judgedTime, releaseTime);
@@ -515,7 +526,7 @@ namespace OpenRT.Gameplay.Drawables
                 if ((uint)outcome.NoteIndex >= (uint)currentDifficulty.Notes.Count) continue;
                 var note = currentDifficulty.Notes[outcome.NoteIndex];
                 note.Holding = false;
-                if (!outcome.Suspended && !outcome.ReleasedWithMiss)
+                if (!outcome.Suspended && !outcome.ReleasedWithMiss && !outcome.Broken)
                 {
                     // The draw thread reads the release time first, so the miss flag is written before it.
                     note.ReleasedWithMiss = false;
@@ -565,6 +576,8 @@ namespace OpenRT.Gameplay.Drawables
         private int EffectiveRatePermille =>
             scoreProcessor.HasReplayOverride ? scoreProcessor.RatePermille : InputTiming.RateToPermille(playbackRate);
 
+        private long ReleaseOffsetTicks => InputTiming.MillisecondsToTicks(ReleaseOffsetMs);
+
         private TickJudge CreateTickJudge(IReadOnlyList<TickJudgeNote> notes, IReadOnlyList<TickJudgeTypingSection> typingSections) =>
             new(
                 notes,
@@ -573,12 +586,18 @@ namespace OpenRT.Gameplay.Drawables
                 EffectiveRatePermille,
                 HandleTickJudgeJudgment,
                 HandleSuspendedHoldSettled,
-                Typing.HandleFreeTypingClosed);
+                Typing.HandleFreeTypingClosed)
+            {
+                Pulse = scoreProcessor.TickPulse,
+                ReleaseOffsetTicks = ReleaseOffsetTicks
+            };
 
         private void PrepareTickJudgeForStep()
         {
             tickJudge.Windows = scoreProcessor.TickWindows;
             tickJudge.RatePermille = EffectiveRatePermille;
+            tickJudge.Pulse = scoreProcessor.TickPulse;
+            tickJudge.ReleaseOffsetTicks = ReleaseOffsetTicks;
             if (currentDifficulty == null) return;
 
             var notes = currentDifficulty.Notes;
@@ -630,13 +649,37 @@ namespace OpenRT.Gameplay.Drawables
                     note.HitTimeMs = timeMs;
                     if (note.Type == NoteType.Hold) note.Holding = true;
                     RecordStoryboardNoteJudgment(judgment.JudgedAtTicks, note, isHit: true, judgment.Result);
-                    scoreProcessor.ApplyJudgment(judgment.Result, offsetMs, timeMs, note.Key, note, judgment.ErrorTicks);
+                    scoreProcessor.ApplyJudgment(judgment.Result, offsetMs, timeMs, note.Key, note, judgment.ErrorTicks, points: judgment.Points);
+                    break;
+                case TickJudgeJudgmentKind.HoldRelease:
+                    note.Holding = false;
+                    bool missed = judgment.Result == HitResult.Miss;
+                    // The draw thread reads the release time first, so the miss flag is written before it.
+                    note.ReleasedWithMiss = missed;
+                    note.ReleaseTimeMs = timeMs;
+                    if (missed) RecordStoryboardNoteJudgment(judgment.JudgedAtTicks, note, isHit: false, HitResult.Miss);
+                    scoreProcessor.ApplyJudgment(
+                        judgment.Result,
+                        offsetMs,
+                        drainDisplayTimeMs ?? timeMs,
+                        note.Key,
+                        note,
+                        judgment.ErrorTicks,
+                        isRelease: true,
+                        points: judgment.Points);
+                    break;
+                case TickJudgeJudgmentKind.HoldBreak:
+                    // The hold is not over: it keeps no release time, and can be pressed again.
+                    note.Holding = false;
+                    scoreProcessor.BreakCombo();
+                    if (comboBreakSound.Judged(HitResult.Miss, scoreProcessor.Combo))
+                        audioManager.PlaySample("combobreak");
                     break;
                 case TickJudgeJudgmentKind.NoteMiss:
                     if (judgment.TargetIndex < syncedNoteSettled.Length) syncedNoteSettled[judgment.TargetIndex] = true;
                     note.Missed = true;
                     RecordStoryboardNoteJudgment(judgment.JudgedAtTicks, note, isHit: false, HitResult.Miss);
-                    scoreProcessor.ApplyJudgment(HitResult.Miss, offsetMs, drainDisplayTimeMs ?? timeMs, note.Key, note, judgment.ErrorTicks);
+                    scoreProcessor.ApplyJudgment(HitResult.Miss, offsetMs, drainDisplayTimeMs ?? timeMs, note.Key, note, judgment.ErrorTicks, points: judgment.Points);
                     break;
                 case TickJudgeJudgmentKind.HoldEarlyRelease:
                     note.Holding = false;

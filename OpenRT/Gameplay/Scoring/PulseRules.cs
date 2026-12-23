@@ -146,6 +146,24 @@ namespace OpenRT.Gameplay.Scoring
             return Math.Min(points, limit);
         }
 
+        /// <summary>
+        /// The letter grade of a Pulse play, with osu!lazer's limits for osu!mania: accuracy rounded to two decimals; S
+        /// from 95%, and SS instead of S when <paramref name="belowPerfect"/> is 0; A from 90%, B from 80%, C from 70%,
+        /// and D below.
+        /// </summary>
+        /// <param name="accuracyPercent">The accuracy of the play, 0 to 100.</param>
+        /// <param name="belowPerfect">How many results were Great, Good, Bad or Miss, plus the mines hit.</param>
+        public static string GradeOf(double accuracyPercent, long belowPerfect)
+        {
+            if (!double.IsFinite(accuracyPercent)) return "D";
+            double rounded = Math.Round(accuracyPercent, 2, MidpointRounding.AwayFromZero);
+            if (rounded >= 95) return belowPerfect == 0 ? "SS" : "S";
+            if (rounded >= 90) return "A";
+            if (rounded >= 80) return "B";
+            if (rounded >= 70) return "C";
+            return "D";
+        }
+
         /// <summary>The judgment of a release after a break or a missed press: Bad at best.</summary>
         public static HitResult JudgmentAfterBreak(HitResult release) =>
             release is HitResult.Marvelous or HitResult.Perfect or HitResult.Great or HitResult.Good ? HitResult.Bad : release;

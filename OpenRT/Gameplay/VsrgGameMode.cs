@@ -179,7 +179,12 @@ namespace OpenRT.Gameplay
                 effectiveJudgeLevel,
                 effectiveWindowScale,
                 pressOffsetTicks,
-                releaseOffsetTicks);
+                releaseOffsetTicks)
+            {
+                PulseLevel = watchingReplay
+                    ? activeReplayPlayer!.Replay.PulseLevel ?? PulseRules.DefaultLevel
+                    : config.PulseLevel
+            };
             activeConfig.Validate();
 
             var noteEntries = new VsrgNoteEntry[activeDifficulty.Notes.Count];
@@ -205,8 +210,10 @@ namespace OpenRT.Gameplay
             scoreProcessor.OverallDifficulty = effectiveOd;
             scoreProcessor.MaxOverallDifficulty = config.OdOverride != null ? OdOverrideMod.Max : ScoreProcessor.ChartMaxOverallDifficulty;
             scoreProcessor.JudgeLevel = rulesetId == OrtrReplay.RulesetVsrgContinuous ? effectiveJudgeLevel : null;
-            if (watchingReplay)
-                scoreProcessor.SetReplayOverride(activeWindows, ratePermille);
+            // A live Pulse play takes the override too: it gives the score processor the session's windows and level.
+            bool isPulse = rulesetId == OrtrReplay.RulesetPulseLanes;
+            if (watchingReplay || isPulse)
+                scoreProcessor.SetReplayOverride(activeWindows, ratePermille, isPulse ? activeConfig.PulseLevel : null);
             else
                 scoreProcessor.ClearReplayOverride();
 
@@ -260,7 +267,8 @@ namespace OpenRT.Gameplay
                         storyboardVisualsEnabled: config.StoryboardVisualsEnabled,
                         isAutoplay: false,
                         playedAtUtc: config.PlayedAtUtc ?? DateTimeOffset.UtcNow,
-                        randomSeed: recordedRandomSeed);
+                        randomSeed: recordedRandomSeed,
+                        pulseLevel: activeConfig.PulseLevel);
                 }
                 else
                 {
@@ -510,11 +518,13 @@ namespace OpenRT.Gameplay
                 : 1.0;
             if (rate <= 0.0 || !double.IsFinite(rate)) rate = 1.0;
 
+            bool isPulse = activeRuleset?.RulesetId == OrtrReplay.RulesetPulseLanes;
             var hitErrors = new List<double>(summary.Events.Count);
             for (int i = 0; i < summary.Events.Count; i++)
             {
                 var ev = summary.Events[i];
-                if (!ev.IsMineHit && ev.Judgement != HitResult.Miss && ev.Judgement != HitResult.None)
+                if (!ev.IsMineHit && ev.Judgement != HitResult.Miss && ev.Judgement != HitResult.None
+                    && !(ev.IsRelease && isPulse))
                     hitErrors.Add(InputTiming.TicksToMilliseconds(ev.ErrorTicks) / rate);
             }
 
@@ -523,10 +533,12 @@ namespace OpenRT.Gameplay
             double windowPerfectMs = InputTiming.TicksToMilliseconds(activeWindows.Perfect) / rate;
             double windowGreatMs = InputTiming.TicksToMilliseconds(activeWindows.Great) / rate;
             double windowGoodMs = InputTiming.TicksToMilliseconds(activeWindows.Good) / rate;
-            bool isTimedOd = activeRuleset?.RulesetId == OrtrReplay.RulesetVsrgTimedOd;
+            string grade = isPulse
+                ? PulseRules.GradeOf(accuracy, (long)summary.Great + summary.Good + summary.Bad + summary.Miss + summary.MineHits)
+                : PlayResult.GradeOf(accuracy, summary.Miss);
 
             return new PlayResult(
-                PlayResult.GradeOf(accuracy, summary.Miss),
+                grade,
                 summary.Score,
                 accuracy,
                 summary.MaxCombo,
@@ -536,7 +548,7 @@ namespace OpenRT.Gameplay
                 summary.Good,
                 summary.Bad,
                 summary.Miss,
-                isTimedOd ? "VSRG Timed OD" : "VSRG Continuous",
+                activeRuleset?.Name ?? "VSRG Continuous",
                 "--",
                 hitErrors,
                 windowBadMs,
@@ -652,7 +664,9 @@ namespace OpenRT.Gameplay
                         eventTimeMs,
                         $"C{ev.Column}",
                         note,
-                        ev.ErrorTicks);
+                        ev.ErrorTicks,
+                        // Pulse releases have windows of their own, so they stay off the timing bar.
+                        isRelease: ev.IsRelease && activeRuleset?.RulesetId == OrtrReplay.RulesetPulseLanes);
                 }
             }
 
