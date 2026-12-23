@@ -20,6 +20,7 @@ using OpenRT.Skinning;
 using OpenRT.Storage;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Notifications;
+using OpenRT.UI.Preview;
 using OpenRT.UI.Screens;
 
 namespace OpenRT.Tests
@@ -112,7 +113,15 @@ namespace OpenRT.Tests
         public void TearDown()
         {
             game.Dispose();
-            library.Dispose();
+            try
+            {
+                library.Dispose();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // A replay read begun for results can outlast a test that leaves them, and Windows deletes no open file.
+                HangGuard.Until(() => TryDelete(library.Root), "the game to let go of its files");
+            }
         }
 
         private static string Hash(int chart) => new((char)('a' + chart), 64);
@@ -205,6 +214,8 @@ namespace OpenRT.Tests
             WaitFor(() => Profile.LoadState != ProfileLoadState.Loading, "the page to load");
             Call("OpenPlayFromProfile", replay, Hash(chart), watch);
             Assert.That(Profile.IsOpen, Is.False);
+            // The replay is read on a worker for the results, which must be over before the folder can be deleted.
+            if (!watch) WaitFor(() => Get<PlayResult?>("playResult")?.TimingStatusText != "Loading timing…", "the replay to be read");
         }
 
         [Test]
@@ -266,6 +277,48 @@ namespace OpenRT.Tests
             host.ReturnToSongSelect();
 
             Assert.That((Screen, Profile.IsOpen, game.IsWatchingReplay), Is.EqualTo((ScreenState.SongSelect, true, false)));
+        }
+
+        private static bool TryDelete(string folder)
+        {
+            try
+            {
+                if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
+        // A summary of a chart whose archive is gone, as when it was deleted or its drive unplugged while the game runs.
+        private void LoseArchive(int chart)
+        {
+            var set = sets[chart];
+            set.ArchivePath = Path.Combine(data, "gone.rtm");
+            set.AudioFilePath = null;
+            set.Difficulties[0].IsLoaded = false;
+            set.Difficulties[0].EntryName = "normal.json";
+        }
+
+        [Test]
+        public async Task APlayOfAChartWhoseArchiveIsGoneStillOpens()
+        {
+            string replay = await Saved(0);
+            LoseArchive(0);
+
+            OpenFromProfile(replay, 0);
+
+            Assert.That((Screen, Current?.SetKey), Is.EqualTo((ScreenState.Results, "Alpha")));
+        }
+
+        [Test]
+        public void StartingAChartWhoseArchiveIsGoneDoesNotEndTheGame()
+        {
+            LoseArchive(0);
+
+            Assert.That(() => game.StartGameplay(sets[0], sets[0].Difficulties[0]), Throws.Nothing);
         }
 
         [Test]
