@@ -188,13 +188,13 @@ namespace OpenRT.Tests
                 Assert.That(ordered[0].Id, Is.EqualTo(savedB.Id), "pinned custom ruleset sorts ahead of unpinned entries");
                 Assert.That(ordered[1].Id, Is.EqualTo(clonedA.Id));
 
-                // Level chips scale popover bar, badge, Results rescore label, and live URBarDrawable together.
+                // Level chips scale the bar, badge, Results rescore label, and URBarDrawable together.
                 Assert.That(savedB.Definition.FormatBadge("L3"), Is.EqualTo("ZS · L3"));
                 Assert.That(ScoringPopoverView.FormatResultsRescoreLabel(savedB.Definition, "L3"), Is.EqualTo("Zeta Strict (ZS · L3)"));
                 Assert.That(ScoringPopoverView.FormatResultsRescoreLabel(savedB.Definition, null), Is.EqualTo("Zeta Strict"));
 
-                var l1Bar = ScoringPopoverView.ResolveBarDefinition(false, false, true, 8.0, 4, savedB.Definition, "L1");
-                var l4Bar = ScoringPopoverView.ResolveBarDefinition(false, false, true, 8.0, 4, savedB.Definition, "L4");
+                var l1Bar = savedB.Definition.ApplyLevel("L1");
+                var l4Bar = savedB.Definition.ApplyLevel("L4");
                 var l1Rects = TimingWindowBarRenderer.ComputeBandRects(SampleBar, TimingWindowBarRenderer.BuildBands(l1Bar), 188.0);
                 var l4Rects = TimingWindowBarRenderer.ComputeBandRects(SampleBar, TimingWindowBarRenderer.BuildBands(l4Bar), 188.0);
                 Assert.That(RectOf(l4Rects, 0).Rect.Width, Is.EqualTo(RectOf(l1Rects, 0).Rect.Width * 0.48f).Within(0.1f));

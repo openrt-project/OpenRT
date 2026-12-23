@@ -653,23 +653,13 @@ namespace OpenRT.UI.Preview
 
             if (view.ScoringPopover is { } pop)
             {
-                bool hasBadge = !string.IsNullOrEmpty(pop.ActivePillBadge);
-                float badgeW = hasBadge ? p.Measure(pop.ActivePillBadge, 14f, FontFace.Mono, FontWeight.Bold) + 14f : 0f;
-                string label = p.Fit(pop.ActivePillLabel, hasBadge ? 150f : 196f, 14f, FontFace.Text, FontWeight.SemiBold);
+                string label = p.Fit(pop.ActivePillLabel, 196f, 14f, FontFace.Text, FontWeight.SemiBold);
                 float labelW = p.Measure(label, 14f, FontFace.Text, FontWeight.SemiBold);
-                float pillW = 12f + (hasBadge ? badgeW + 8f : 0f) + labelW + 28f;
+                float pillW = 12f + labelW + 28f;
                 var pillRect = new RectangleF(right - pillW, cy - 19f, pillW, 38f);
                 p.Panel(pillRect, raised: true);
                 if (pop.IsOpen) p.Outline(pillRect, skin.Shape.Radius, 2f, c.Accent);
-                float px = pillRect.X + 12f;
-                if (hasBadge)
-                {
-                    var badgeRect = new RectangleF(px, cy - 12f, badgeW, 24f);
-                    p.Fill(badgeRect, c.Accent, 6f);
-                    p.TextMiddle(pop.ActivePillBadge, badgeRect.X + badgeW / 2f, cy, 14f, c.OnAccent, FontFace.Mono, FontWeight.Bold, TextAlign.Centre);
-                    px += badgeW + 8f;
-                }
-                p.TextMiddle(label, px, cy, 14f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                p.TextMiddle(label, pillRect.X + 12f, cy, 14f, c.Text, FontFace.Text, FontWeight.SemiBold);
                 DrawSmallChevron(p, pillRect.Right - 14f, cy, pop.IsOpen, c.Muted);
                 hits.Add(new SongSelectHit(SongSelectHit.RulesetAction, -1, pillRect));
                 rulesetPillRect = pillRect;
@@ -830,14 +820,7 @@ namespace OpenRT.UI.Preview
             float pad = 12f;
             ScoringPopoverTab tab = ScoringPopoverView.SanitizeTab(pop.ActiveTab, pop.IsRhythmTyperMode);
 
-            int visibleCustomRows = Math.Min(ScoringPopoverView.MaxVisibleCustomRows, pop.CustomRows.Count);
-            bool hasCustomLevels = tab == ScoringPopoverTab.Custom && pop.ActiveCustomLevels is { Count: > 0 };
-            float bodyH = tab switch
-            {
-                ScoringPopoverTab.Etterna => 106f,
-                ScoringPopoverTab.OsuMania => 136f,
-                _ => 30f + 6f + Math.Max(30f, visibleCustomRows * 30f) + (hasCustomLevels ? 32f : 0f) + 20f
-            };
+            float bodyH = tab == ScoringPopoverTab.OsuMania ? 136f : 106f;
             float popH = Math.Min(MaxScoringPopoverHeight, pad + 22f + 8f + 34f + 10f + bodyH + 10f + 34f + pad);
             float popX = Math.Clamp(anchor.Right - popW, margin, Math.Max(margin, width - margin - popW));
             float popY = Math.Min(anchor.Bottom + 8f, Math.Max(PersistentHeaderHeight + 4f, height - margin - 52f - popH));
@@ -856,10 +839,10 @@ namespace OpenRT.UI.Preview
             p.TextMiddle($"{pop.ActiveModeLabel} · {pop.TotalInstalledCount} installed", x + innerW, y + 11f, 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
             y += 30f;
 
-            // Segmented tab bar (2 tabs in RhythmTyper mode, 3 tabs in VSRG mode).
+            // Segmented tab bar, one tab per family of built-in rules.
             var segTabs = pop.IsRhythmTyperMode
-                ? new[] { (ScoringPopoverTab.Etterna, "RhythmTyper"), (ScoringPopoverTab.Custom, $"Custom ({pop.CustomCount})") }
-                : new[] { (ScoringPopoverTab.Etterna, "Etterna (J4–J9)"), (ScoringPopoverTab.OsuMania, "osu!mania (OD)"), (ScoringPopoverTab.Custom, $"Custom ({pop.CustomCount})") };
+                ? new[] { (ScoringPopoverTab.Etterna, "RhythmTyper") }
+                : new[] { (ScoringPopoverTab.Etterna, "Etterna (J4–J9)"), (ScoringPopoverTab.OsuMania, "osu!mania (OD)") };
             var segBar = new RectangleF(x, y, innerW, 34f);
             p.Fill(segBar, UiPainter.Over(c.Text.MultiplyAlpha(0.06f), c.Surface), 9f);
             float segW = (innerW - 6f - (segTabs.Length - 1) * 4f) / segTabs.Length;
@@ -877,10 +860,8 @@ namespace OpenRT.UI.Preview
 
             float footerH = 34f;
             float footerY = popRect.Bottom - pad - footerH;
-            float bodyBottom = footerY - 8f;
-            if (tab == ScoringPopoverTab.Etterna) DrawScoringEtternaBody(p, renderer, pop, x, y, innerW, hits);
-            else if (tab == ScoringPopoverTab.OsuMania) DrawScoringOsuBody(p, renderer, pop, x, y, innerW, hits);
-            else DrawScoringCustomBody(p, renderer, pop, x, y, innerW, bodyBottom, hits);
+            if (tab == ScoringPopoverTab.OsuMania) DrawScoringOsuBody(p, renderer, pop, x, y, innerW, hits);
+            else DrawScoringEtternaBody(p, renderer, pop, x, y, innerW, hits);
 
             p.Divider(x, footerY - 5f, innerW);
             string manageText = $"Manage all ({pop.TotalInstalledCount})…";
@@ -968,88 +949,6 @@ namespace OpenRT.UI.Preview
             double effOd = ScoringPopoverView.EffectiveOd(pop.UseChartOd, pop.ChartOd, pop.OverrideOd);
             p.Text(ScoringPopoverView.FormatOsuMania300Caption(effOd), x, y, 14f, c.Muted, FontFace.Mono, FontWeight.Medium);
             p.Text(ScoringPopoverView.FormatOsuManiaLnReleaseCaption(effOd), x + w, y, 14f, c.Muted, FontFace.Mono, FontWeight.Medium, TextAlign.Right);
-        }
-
-        private static void DrawScoringCustomBody(
-            UiPainter p, VeldridRenderer renderer, ScoringPopoverView pop, float x, float y, float w, float bodyBottom, List<SongSelectHit> hits)
-        {
-            var c = p.Skin.Colours;
-            var searchRect = new RectangleF(x, y, w, 28f);
-            p.Fill(searchRect, c.Raised, 7f);
-            p.Outline(searchRect, 7f, 1f, c.Edge);
-            p.SearchIcon(searchRect.X + 16f, searchRect.Y + 14f, 15f, c.Muted);
-            if (string.IsNullOrEmpty(pop.CustomSearchQuery))
-            {
-                string ph = p.Fit($"Quick search {pop.CustomCount} custom rulesets…", w - 38f, 14f, FontFace.Text, FontWeight.Regular);
-                p.TextMiddle(ph, searchRect.X + 30f, searchRect.Y + 14f, 14f, c.Muted);
-            }
-            else
-            {
-                string shown = p.FitStart(pop.CustomSearchQuery, w - 38f, 14f, FontFace.Text, FontWeight.Medium);
-                float tw = p.TextMiddle(shown, searchRect.X + 30f, searchRect.Y + 14f, 14f, c.Text, FontFace.Text, FontWeight.Medium);
-                p.Fill(new RectangleF(searchRect.X + 32f + tw, searchRect.Y + 6f, 2f, 16f), c.Accent);
-            }
-            hits.Add(new SongSelectHit(SongSelectHit.ScoringCustomSearchAction, -1, searchRect));
-            y += 34f;
-
-            bool hasLevels = pop.ActiveCustomLevels is { Count: > 0 };
-            float reserveBottom = (hasLevels ? 30f : 0f) + 18f;
-            float listMaxBottom = Math.Min(y + 150f, Math.Max(y + 28f, bodyBottom - reserveBottom));
-            int rowCount = Math.Min(ScoringPopoverView.MaxVisibleCustomRows, pop.CustomRows.Count);
-            if (rowCount == 0)
-            {
-                string empty = string.IsNullOrEmpty(pop.CustomSearchQuery) ? "No custom rulesets yet" : "No matching custom rulesets";
-                p.TextMiddle(empty, x + w / 2f, y + 16f, 14f, c.Muted, FontFace.Text, FontWeight.Regular, TextAlign.Centre);
-                y += 32f;
-            }
-            else
-            {
-                float rowH = 26f, rowGap = 3f;
-                for (int i = 0; i < rowCount && y + rowH <= listMaxBottom + 0.5f; i++)
-                {
-                    var row = pop.CustomRows[i];
-                    var rowRect = new RectangleF(x, y, w, rowH);
-                    p.Fill(rowRect, row.IsActive ? UiPainter.Over(c.AccentWash(c.Surface, 0.14f, c.Text), c.Surface) : c.Raised, 7f);
-                    p.Outline(rowRect, 7f, 1f, row.IsActive ? c.Accent : c.Edge);
-                    hits.Add(new SongSelectHit(SongSelectHit.ScoringCustomRowAction, i, rowRect));
-
-                    float abbrW = Math.Max(34f, p.Measure(row.Abbreviation, 14f, FontFace.Mono, FontWeight.Bold) + 10f);
-                    var abbrRect = new RectangleF(rowRect.X + 5f, rowRect.Y + 3f, abbrW, rowH - 6f);
-                    p.Fill(abbrRect, row.IsActive ? c.Accent : UiPainter.Over(c.Text.MultiplyAlpha(0.08f), c.Raised), 5f);
-                    p.TextMiddle(row.Abbreviation, abbrRect.X + abbrW / 2f, rowRect.Y + rowH / 2f, 14f, row.IsActive ? c.OnAccent : c.Text, FontFace.Mono, FontWeight.Bold, TextAlign.Centre);
-
-                    var pinRect = new RectangleF(rowRect.Right - 28f, rowRect.Y, 28f, rowH);
-                    string fittedName = p.Fit(row.Name, Math.Max(40f, pinRect.X - abbrRect.Right - 14f), 14f, FontFace.Text, FontWeight.SemiBold);
-                    p.TextMiddle(fittedName, abbrRect.Right + 8f, rowRect.Y + rowH / 2f, 14f, c.Text, FontFace.Text, FontWeight.SemiBold);
-                    p.Star(pinRect.X + pinRect.Width / 2f, rowRect.Y + rowH / 2f, 6.5f, row.IsPinned ? c.Accent : c.Muted);
-                    hits.Add(new SongSelectHit(SongSelectHit.ScoringCustomPinAction, i, pinRect));
-                    y += rowH + rowGap;
-                }
-            }
-
-            if (hasLevels && pop.ActiveCustomLevels is { } levels)
-            {
-                float lx = x;
-                float chipH = 24f;
-                for (int j = 0; j < levels.Count; j++)
-                {
-                    string lvl = levels[j];
-                    float cw = p.Measure(lvl, 14f, FontFace.Mono, FontWeight.Bold) + 14f;
-                    if (lx + cw > x + w) break;
-                    bool active = string.Equals(pop.ActiveCustomLevel, lvl, StringComparison.OrdinalIgnoreCase);
-                    var rect = new RectangleF(lx, y + 2f, cw, chipH);
-                    p.Fill(rect, active ? c.Accent : c.Raised, 6f);
-                    p.Outline(rect, 6f, 1f, active ? c.Accent : c.Edge);
-                    p.TextMiddle(lvl, rect.X + cw / 2f, rect.Y + chipH / 2f, 14f, active ? c.OnAccent : c.Text, FontFace.Mono, FontWeight.Bold, TextAlign.Centre);
-                    hits.Add(new SongSelectHit(SongSelectHit.ScoringCustomLevelAction, j, rect));
-                    lx += cw + 5f;
-                }
-                y += 30f;
-            }
-
-            float barH = Math.Min(14f, bodyBottom - y - 2f);
-            if (barH >= 8f)
-                DrawScoringPopoverBarSlot(p, renderer, pop, new RectangleF(x, y + 2f, w, barH));
         }
 
         private static void DrawScoresSection(

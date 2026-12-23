@@ -29,8 +29,8 @@ namespace OpenRT.UI.Screens
         Action<string>? OnDeleted = null);
 
     /// <summary>
-    /// Manager screen over <see cref="RulesetLibrary"/> for browsing, filtering, activating, cloning,
-    /// importing, comparing, opening the editor on, and deleting custom rulesets for VSRG and Typing.
+    /// Manager screen over <see cref="RulesetLibrary"/> for VSRG and Typing: browsing, filtering and making built-in rulesets
+    /// active; cloning, importing, comparing, opening the editor on, and deleting custom ones.
     /// </summary>
     public sealed class RulesetManagerScreen
     {
@@ -331,7 +331,10 @@ namespace OpenRT.UI.Screens
             }
         }
 
-        /// <summary>Sets the currently selected ruleset as active for its mode (or the current game mode when mode-agnostic).</summary>
+        /// <summary>
+        /// Sets the currently selected built-in ruleset as active for its mode (or the current game mode when mode-agnostic).
+        /// A ruleset of the player's own only scores finished plays, so it changes nothing and returns false.
+        /// </summary>
         public bool SelectActive()
         {
             string id;
@@ -339,7 +342,7 @@ namespace OpenRT.UI.Screens
             lock (sync)
             {
                 var selected = CurrentSelectedUnlocked();
-                if (selected == null) return false;
+                if (selected == null || !selected.IsBuiltIn) return false;
                 targetMode = ResolveTargetModeUnlocked(selected);
                 id = selected.Id;
                 string name = selected.Definition.Name;
@@ -1127,7 +1130,7 @@ namespace OpenRT.UI.Screens
             var selected = CurrentSelectedUnlocked();
             if (selected != null)
             {
-                stops.Add(FocusSelect);
+                if (selected.IsBuiltIn) stops.Add(FocusSelect);
                 stops.Add(FocusEdit);
                 stops.Add(FocusClone);
                 stops.Add(FocusCompare);

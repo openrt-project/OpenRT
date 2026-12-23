@@ -50,7 +50,8 @@ namespace OpenRT.UI.Preview
                 ModeTabs = modes,
                 ActiveTabIndex = activeMode,
                 Mods = System.Array.Empty<string>(),
-                ScoringPopover = view.ScoringPopover! with { IsOpen = false },
+                // The widest built-in name, so the pill leaves the tabs the least room a lane mode gives them.
+                ScoringPopover = view.ScoringPopover! with { IsOpen = false, ActivePillLabel = "osu!mania · OD 10.0" },
                 Player = new NowPlaying(song.Title, song.Artist, 51_000, 134_000, MusicPlayerState.Playing, CanPrevious: true, CanNext: true)
                 {
                     Liked = true,

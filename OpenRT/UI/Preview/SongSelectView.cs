@@ -44,19 +44,8 @@ namespace OpenRT.UI.Preview
     public enum ScoringPopoverTab
     {
         Etterna = 0,
-        OsuMania = 1,
-        Custom = 2
+        OsuMania = 1
     }
-
-    /// <summary>One compact custom-ruleset row shown in the Scoring System popover.</summary>
-    public sealed record ScoringPopoverCustomRow(
-        string Id,
-        string Abbreviation,
-        string Name,
-        bool IsActive,
-        bool IsPinned,
-        IReadOnlyList<string>? Levels = null,
-        string? ActiveLevel = null);
 
     /// <summary>
     /// State for the compact, non-overlapping Scoring System popover anchored under the top header pill.
@@ -69,29 +58,20 @@ namespace OpenRT.UI.Preview
         bool IsRhythmTyperMode,
         string ActiveModeLabel,
         int TotalInstalledCount,
-        int CustomCount,
-        string ActivePillBadge,
         string ActivePillLabel,
         string ActiveEtternaLevel,
         bool UseChartOd,
         double ChartOd,
         int? OverrideOd,
-        string CustomSearchQuery,
-        IReadOnlyList<ScoringPopoverCustomRow> CustomRows,
-        string? ActiveCustomId,
-        IReadOnlyList<string>? ActiveCustomLevels = null,
-        string? ActiveCustomLevel = null,
         string? BarLeftCaption = null,
         string? BarRightCaption = null,
         CustomRulesetDefinition? ActiveRulesetForBar = null,
         Action<VeldridRenderer, RectangleF>? DrawRulesetBar = null)
     {
-        public const int MaxVisibleCustomRows = 4;
-
         public static readonly string[] EtternaLevels = { "J4", "J5", "J6", "J7", "J8", "J9" };
 
         public static ScoringPopoverTab SanitizeTab(ScoringPopoverTab tab, bool isRhythmTyperMode) =>
-            isRhythmTyperMode && tab == ScoringPopoverTab.OsuMania ? ScoringPopoverTab.Etterna : tab;
+            isRhythmTyperMode ? ScoringPopoverTab.Etterna : tab;
 
         public static double EffectiveOd(bool useChartOd, double chartOd, int? overrideOd)
         {
@@ -115,25 +95,16 @@ namespace OpenRT.UI.Preview
 
         /// <summary>
         /// Resolves the live <see cref="CustomRulesetDefinition"/> passed to the shared timing-window bar renderer
-        /// so <c>osu!mania</c> OD <c>0–10</c> / chart OD, <c>RhythmTyper</c> <c>J4–J9</c>, and custom strictness levels
-        /// dynamically scale their windows.
+        /// so <c>osu!mania</c> OD <c>0–10</c> / chart OD and <c>RhythmTyper</c> <c>J4–J9</c> dynamically scale their
+        /// windows.
         /// </summary>
         public static CustomRulesetDefinition? ResolveBarDefinition(
             bool isRhythmTyperMode,
             bool isTimedOd,
-            bool isCustomActive,
             double effectiveOd,
             int rhythmTyperJudgeLevel,
-            CustomRulesetDefinition? activeDefinition,
-            string? activeCustomLevel = null)
+            CustomRulesetDefinition? activeDefinition)
         {
-            if (isCustomActive)
-            {
-                if (activeDefinition == null) return null;
-                return string.IsNullOrWhiteSpace(activeCustomLevel)
-                    ? activeDefinition
-                    : activeDefinition.ApplyLevel(activeCustomLevel);
-            }
             if (isTimedOd && !isRhythmTyperMode)
                 return CustomRulesetPresets.VsrgTimedOd(effectiveOd);
             if (isRhythmTyperMode)
@@ -299,10 +270,6 @@ namespace OpenRT.UI.Preview
         public const string ScoringEtternaLevelAction = "scoring-etterna-level";
         public const string ScoringOsuAutoOdAction = "scoring-osu-auto-od";
         public const string ScoringOsuOdAction = "scoring-osu-od";
-        public const string ScoringCustomSearchAction = "scoring-custom-search";
-        public const string ScoringCustomRowAction = "scoring-custom-row";
-        public const string ScoringCustomPinAction = "scoring-custom-pin";
-        public const string ScoringCustomLevelAction = "scoring-custom-level";
         public const string ScoringManageAllAction = "scoring-manage-all";
         public const string ScoringDoneAction = "scoring-done";
         public const string SearchAction = "search";
@@ -329,10 +296,6 @@ namespace OpenRT.UI.Preview
             or ScoringEtternaLevelAction
             or ScoringOsuAutoOdAction
             or ScoringOsuOdAction
-            or ScoringCustomSearchAction
-            or ScoringCustomRowAction
-            or ScoringCustomPinAction
-            or ScoringCustomLevelAction
             or ScoringManageAllAction
             or ScoringDoneAction;
 

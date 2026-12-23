@@ -147,8 +147,6 @@ namespace OpenRT.Tests
             Assert.That(leakedCodes, Is.Empty, $"{audit.Shot}: internal error code leaked in UI:\n{Format(leakedCodes)}");
         }
 
-        [TestCase(ThemeMode.Light, ScoringPopoverTab.Custom)]
-        [TestCase(ThemeMode.Dark, ScoringPopoverTab.Custom)]
         [TestCase(ThemeMode.Light, ScoringPopoverTab.Etterna)]
         [TestCase(ThemeMode.Dark, ScoringPopoverTab.Etterna)]
         [TestCase(ThemeMode.Light, ScoringPopoverTab.OsuMania)]
@@ -320,8 +318,7 @@ namespace OpenRT.Tests
             Assert.That(view.UserPill!.ModeAndRatingSubtitle, Is.EqualTo("4K · 14.82 RT"));
             Assert.That(view.ScoringPopover, Is.Not.Null);
             Assert.That(view.ScoringPopover!.IsOpen, Is.True);
-            Assert.That(view.ScoringPopover.ActivePillBadge, Is.EqualTo("TS · L1"));
-            Assert.That(view.ScoringPopover.ActiveCustomLevels, Is.EqualTo(new[] { "L1", "L2", "L3", "L4" }));
+            Assert.That(view.ScoringPopover.ActivePillLabel, Is.EqualTo("Etterna · J4"));
             Assert.That(view.ScoringPopover.ActiveRulesetForBar, Is.Not.Null);
             Assert.That(view.RulesetChoices, Does.Contain(SongSelectKeymodeTabs.ManageRulesetsActionLabel));
             Assert.That(view.EmptyMessage, Does.Not.Contain("ERR_"));

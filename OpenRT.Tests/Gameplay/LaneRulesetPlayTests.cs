@@ -452,6 +452,125 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(past.RatingText, Is.EqualTo("12.50"));
         }
 
+        private static BeatmapDifficulty TypingChart()
+        {
+            var difficulty = new BeatmapDifficulty
+            {
+                Name = "Words", IsLoaded = true, ChartHash = new string('8', 64),
+                Notes = new List<HitNote> { new() { Key = "F", StartTime = ChartTime.FromMilliseconds(5000), TypeString = "tap" } }
+            };
+            var set = new BeatmapSet { Meta = new BeatmapMeta { SongName = "Short Song" } };
+            difficulty.ParentSet = set;
+            set.Difficulties.Add(difficulty);
+            return difficulty;
+        }
+
+        // A ruleset of the player's own in the mode's library.
+        private RulesetEntry Own(GameMode mode) => Get<RulesetLibrary>("rulesetLibrary")
+            .Clone(mode == GameMode.Vsrg ? "builtin:vsrg-continuous-j4" : "builtin:typing-standard-j4", $"Mine {mode}");
+
+        private string ActiveId(GameMode mode, KeymodeKey keymode) => (string)typeof(Game)
+            .GetMethod("ActiveRulesetIdFor", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(game, new object[] { mode, keymode })!;
+
+        private IReadOnlyList<string> HeaderChoices
+        {
+            get
+            {
+                Call("RefreshSongSelectRulesetSnapshot");
+                object snapshot = Field("songSelectRulesetSnapshot").GetValue(game)!;
+                return (IReadOnlyList<string>)snapshot.GetType().GetProperty("Choices")!.GetValue(snapshot)!;
+            }
+        }
+
+        [TestCase(GameMode.Typing)]
+        [TestCase(GameMode.Vsrg)]
+        public void TheHeaderMenuOffersNoRulesetOfThePlayersOwn(GameMode mode)
+        {
+            var own = Own(mode);
+            var songSelect = new SongSelectScreen(root);
+            Set("songSelectScreen", songSelect);
+            var chart = mode == GameMode.Vsrg ? Chart() : TypingChart();
+            Hold(chart);
+            Set("currentScreen", ScreenState.Results);
+
+            Assert.That(HeaderChoices, Has.None.EqualTo(own.Definition.Name));
+
+            // Left and Right go round the list without landing on it.
+            songSelect.SetFocus(SongSelectFocus.Ruleset);
+            for (int i = 0; i < 12; i++)
+            {
+                Call("MoveSongSelectTopControl", 1);
+                Assert.That(ActiveId(mode, chart.Keymode), Does.StartWith("builtin:"));
+            }
+
+            // Nor is there a tab after the built-in ones to choose it from.
+            Call("SelectScoringPopoverTab", (ScoringPopoverTab)2);
+            Assert.That((mode == GameMode.Vsrg ? Settings.ActiveRulesetId : Settings.TypingActiveRulesetId).Value, Does.StartWith("builtin:"));
+        }
+
+        [TestCase("typing")]
+        [TestCase("lanes")]
+        [TestCase("keymode")]
+        public void ASavedRulesetOfThePlayersOwnFallsBackToTheDefault(string where)
+        {
+            var mode = where == "typing" ? GameMode.Typing : GameMode.Vsrg;
+            var own = Own(mode);
+            if (where == "typing") Settings.TypingActiveRulesetId.Value = own.Id;
+            else if (where == "lanes") Settings.ActiveRulesetId.Value = own.Id;
+            else Settings.SetProfileActiveRulesetId(KeymodeKey.Vsrg(4), own.Id);
+            var chart = mode == GameMode.Vsrg ? Chart() : TypingChart();
+            Hold(chart);
+            Set("currentScreen", ScreenState.Results);
+            string fallback = mode == GameMode.Vsrg ? "builtin:vsrg-continuous-j4" : "builtin:typing-standard-j4";
+
+            // The header, and what the Rulesets screen is told is active.
+            Assert.That(Header, Is.EqualTo(mode == GameMode.Vsrg ? "Etterna · J4" : "RhythmTyper · J4"));
+            Assert.That(ActiveId(mode, chart.Keymode), Is.EqualTo(fallback));
+
+            // The play and its timing bar.
+            game.StartGameplay(chart.ParentSet!, chart);
+            if (mode == GameMode.Vsrg)
+            {
+                Assert.That(Judged(), Is.EqualTo(Etterna(4)));
+                Assert.That(TimingBar, Is.EqualTo("Etterna Judge (J4)"));
+            }
+            else
+            {
+                Assert.That(Get<ScoreProcessor>("scoreProcessor").JudgeLevel, Is.EqualTo(4));
+                Assert.That(Get<PlayfieldDrawable>("playfield").URBar.ActiveRuleset?.Name,
+                    Is.EqualTo(CustomRulesetPresets.TypingStandard(4).Name));
+            }
+
+            Assert.That(Get<RulesetLibrary>("rulesetLibrary").TryGetById(own.Id, out _), Is.True, "the player's file is kept");
+        }
+
+        [Test]
+        public void TheResultsStillOfferARulesetOfThePlayersOwn()
+        {
+            var library = Get<RulesetLibrary>("rulesetLibrary");
+            var levelled = Own(GameMode.Vsrg).Definition.Clone();
+            levelled.Name = "Levelled";
+            levelled.Abbreviation = "LV";
+            levelled.Levels = new[] { new CustomRulesetLevel("L1", 1.0), new CustomRulesetLevel("L2", 0.8) };
+            library.SaveCustom("levelled", levelled);
+            var chart = Chart();
+            Hold(chart);
+            database = OpenRtDatabase.Open(root);
+            writes = new DatabaseWriteQueue(database);
+            Set("database", database);
+            Set("dbWriteQueue", writes);
+            Set("playStore", new PlayStore(database, writes));
+            Set("currentBeatmapSet", chart.ParentSet);
+            Play(chart);
+
+            Call("ShowResults");
+
+            var offered = Get<PlayResult>("playResult").AvailableRulesetNames;
+            // One with strictness levels scores at its first.
+            Assert.That(offered, Does.Contain("Mine Vsrg (ET · J4)").And.Contain("Levelled (LV · L1)"));
+            HangGuard.Until(() => Get<PlayResult>("playResult").ReplayPath != null, "the replay to be saved");
+        }
+
         [TestCase("builtin:vsrg-continuous-j7")]
         [TestCase("builtin:vsrg-timed-chart-od")]
         public void ALanePlayOfAMissingChartShowsNoPpOfficialOrOd(string id)

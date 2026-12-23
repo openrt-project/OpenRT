@@ -494,10 +494,11 @@ namespace OpenRT.UI.Kit
             var back = Topbar(p, topbar, "Rulesets", $"{scene.Entries.Count} available", ManagerActions, actionRects);
 
             var hintBar = new RectangleF(margin, height - margin - 30f, width - margin * 2f, 30f);
+            bool canActivate = scene.SelectedIndex >= 0 && scene.SelectedIndex < scene.Entries.Count && scene.Entries[scene.SelectedIndex].IsBuiltIn;
             Hints(p, hintBar, scene.Hints ?? new[]
             {
                 ("Esc", "Back"), ("Ctrl+Tab", "Filter mode"), ("↑↓", "Select ruleset"), ("Enter", "Set active"), ("E", "Edit or clone"), ("C", "Compare")
-            });
+            }.Where(hint => canActivate || hint.Item1 != "Enter").ToArray());
 
             float middleTop = topbar.Bottom + p.PanelDepth(true) + gap * 1.5f;
             float middleBottom = hintBar.Y - gap * 1.5f;
@@ -774,8 +775,9 @@ namespace OpenRT.UI.Kit
             float row1Y = row2Y - btnGap - btnH - p.PanelDepth(true);
             float halfW = (innerW - btnGap) * 0.5f;
 
-            var selectRect = new RectangleF(x, row1Y, halfW, btnH);
-            var editRect = new RectangleF(x + halfW + btnGap, row1Y, halfW, btnH);
+            // A ruleset of the player's own scores finished plays only, so it has no button to make it active.
+            var selectRect = entry.IsBuiltIn ? new RectangleF(x, row1Y, halfW, btnH) : default;
+            var editRect = entry.IsBuiltIn ? new RectangleF(x + halfW + btnGap, row1Y, halfW, btnH) : new RectangleF(x, row1Y, innerW, btnH);
             float thirdW = (innerW - btnGap * 2f) / 3f;
             var cloneRect = new RectangleF(x, row2Y, thirdW, btnH);
             var compareRect = new RectangleF(x + thirdW + btnGap, row2Y, thirdW, btnH);
@@ -784,8 +786,8 @@ namespace OpenRT.UI.Kit
             bool isActive = string.Equals(entry.Id, scene.ActiveVsrgId, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(entry.Id, scene.ActiveTypingId, StringComparison.OrdinalIgnoreCase);
 
-            p.Button(selectRect, isActive ? "Active" : "Set active", primary: !isActive);
-            p.Button(editRect, entry.IsBuiltIn ? "Clone to edit" : "Edit ruleset", primary: isActive);
+            if (entry.IsBuiltIn) p.Button(selectRect, isActive ? "Active" : "Set active", primary: !isActive);
+            p.Button(editRect, entry.IsBuiltIn ? "Clone to edit" : "Edit ruleset", primary: !entry.IsBuiltIn || isActive);
             p.Button(cloneRect, "Clone");
             p.Button(compareRect, "Compare");
             if (entry.IsBuiltIn)

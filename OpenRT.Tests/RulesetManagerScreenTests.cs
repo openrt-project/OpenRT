@@ -125,6 +125,18 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void ARulesetOfThePlayersOwnCannotBeMadeActive()
+        {
+            Assert.That(screen.SelectById(RulesetLibrary.IdVsrgContinuousJ4), Is.True);
+            Assert.That(screen.CloneSelected("My Custom J4"), Is.Not.Null);
+
+            Assert.That(screen.SelectActive(), Is.False);
+            screen.HandleKey(Key.Enter, ModifierKeys.None);
+
+            Assert.That(activeVsrgId, Is.EqualTo(RulesetLibrary.IdVsrgContinuousJ4));
+        }
+
+        [Test]
         public void BuiltInEditClonesFirstAndBuiltInDeleteIsProtected()
         {
             Assert.That(screen.SelectById(RulesetLibrary.IdVsrgContinuousJ4), Is.True);
@@ -145,8 +157,8 @@ namespace OpenRT.Tests
             Assert.That(screen.SelectById(RulesetLibrary.IdVsrgContinuousJ4), Is.True);
             var cloned = screen.CloneSelected("My Custom J4");
             Assert.That(cloned, Is.Not.Null);
-            Assert.That(screen.SelectActive(), Is.True);
-            Assert.That(activeVsrgId, Is.EqualTo(cloned!.Id));
+            // A saved setting may still name it.
+            activeVsrgId = cloned!.Id;
 
             // Request delete opens confirmation dialog; cancel keeps the file.
             Assert.That(screen.RequestDeleteSelected(), Is.True);
