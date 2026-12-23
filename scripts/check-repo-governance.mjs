@@ -38,10 +38,10 @@ export const TEMPLATE_PLACEHOLDERS = [
 // GitHub appends this to the subject of a squash commit.
 const SQUASH_SUFFIX_PATTERN = / \(#\d+\)$/;
 
-// The line under "## Why" that names issues or says there is none. GitHub closes an issue per keyword,
-// so "Closes #1, #2" is not accepted.
+// The line under "## Why" that names issues; every pull request belongs to one. GitHub closes an issue per
+// keyword, so "Closes #1, #2" is not accepted.
 const ISSUE_LINE_PATTERN =
-  /^\s*(?:[-*+]\s+)?(?:(?:closes|fixes|part of) #\d+(?:(?:,| and) (?:closes|fixes|part of) #\d+)*|none)\.?\s*$/i;
+  /^\s*(?:[-*+]\s+)?(?:closes|fixes|part of) #[1-9]\d*(?:(?:,| and) (?:closes|fixes|part of) #[1-9]\d*)*\.?\s*$/i;
 
 // An issue line of the template whose number was never filled in.
 const BLANK_ISSUE_LINE_PATTERN = /^\s*(?:[-*+]\s+)?(?:closes|fixes|part of) #\.?\s*$/i;
@@ -294,7 +294,7 @@ export function validatePrBody(body) {
     if (!prose.some((line) => ISSUE_LINE_PATTERN.test(line))) {
       reject(
         "issue-line",
-        'Under "## Why", add one of these on its own line: "Closes #12", "Fixes #12", "Part of #12", or "None" when there is no issue. For several issues, repeat the word: "Closes #12, closes #13".',
+        'Under "## Why", name the issue on its own line: "Closes #12", "Fixes #12" or "Part of #12". Every pull request needs one, so open it first if there is none. For several issues, repeat the word: "Closes #12, closes #13".',
       );
     }
     for (const line of prose.filter((text) => BLANK_ISSUE_LINE_PATTERN.test(text))) {

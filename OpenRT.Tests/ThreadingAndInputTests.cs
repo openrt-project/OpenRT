@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Threading;
 using NUnit.Framework;
-using OpenRT.Configuration;
 using OpenRT.Input;
 using OpenRT.Threading;
 using Veldrid;
@@ -44,28 +43,18 @@ namespace OpenRT.Tests
                 _ => Interlocked.Increment(ref audioCount),
                 _ => Interlocked.Increment(ref drawCount));
 
-            runner.Start(ExecutionMode.MultiThreaded);
+            runner.Start();
             HangGuard.Until(
                 () => Volatile.Read(ref updateCount) > 0 && Volatile.Read(ref audioCount) > 0 && Volatile.Read(ref drawCount) > 0,
                 "a tick of the update, audio and draw threads");
 
-            runner.SetExecutionMode(ExecutionMode.SingleThreaded);
-            int snapUpdate = updateCount;
-            int snapDraw = drawCount;
+            runner.Dispose();
+            int stoppedUpdate = updateCount;
+            int stoppedDraw = drawCount;
 
             Thread.Sleep(30);
-            Assert.That(updateCount, Is.EqualTo(snapUpdate)); // Stopped in background
-            Assert.That(drawCount, Is.EqualTo(snapDraw));
-
-            // SingleThread manual tick
-            runner.SingleThreadUpdate(16.6);
-            Assert.That(updateCount, Is.EqualTo(snapUpdate + 1));
-
-            // Switching back restarts the background threads.
-            runner.SetExecutionMode(ExecutionMode.MultiThreaded);
-            HangGuard.Until(
-                () => Volatile.Read(ref updateCount) > snapUpdate + 1 && Volatile.Read(ref drawCount) > snapDraw,
-                "the update and draw threads to tick again");
+            Assert.That(updateCount, Is.EqualTo(stoppedUpdate));
+            Assert.That(drawCount, Is.EqualTo(stoppedDraw));
         }
     }
 }

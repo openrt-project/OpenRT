@@ -63,7 +63,7 @@ namespace OpenRT.Threading
             frameStopwatch.Start();
             double elapsedMs = TargetHz > 0 ? 1000.0 / TargetHz : 1.0;
             using var wait = new PreciseWait();
-            long due = Stopwatch.GetTimestamp();
+            var schedule = new FrameSchedule(Stopwatch.Frequency, Stopwatch.GetTimestamp());
 
             while (IsRunning && !token.IsCancellationRequested)
             {
@@ -80,41 +80,13 @@ namespace OpenRT.Threading
                     hzStopwatch.Restart();
                 }
 
-                // Each tick is due one period after the one before was due, not after it ended, so the rate holds however long the
-                // ticks take. A thread that has fallen a whole period behind starts a new schedule instead of rushing to catch up.
-                double targetHz = TargetHz;
-                if (targetHz > 0)
-                {
-                    long period = (long)(Stopwatch.Frequency / targetHz);
-                    due += period;
-                    long now = Stopwatch.GetTimestamp();
-                    if (now - due > period) due = now;
-                    wait.Until(due, token);
-                }
-                else
-                {
-                    due = Stopwatch.GetTimestamp();
-                }
+                // Returns at once when the rate is not limited: the deadline is then the present.
+                wait.Until(schedule.Next(Stopwatch.GetTimestamp(), TargetHz), token);
 
                 long endTicks = Stopwatch.GetTimestamp();
                 elapsedMs = (endTicks - startTicks) * 1000.0 / Stopwatch.Frequency;
                 FrameTimeMs = FrameTimeMs * 0.9 + elapsedMs * 0.1;
             }
-        }
-
-        public virtual void SingleThreadTick(double elapsedMs)
-        {
-            frameCount++;
-            if (!hzStopwatch.IsRunning) hzStopwatch.Start();
-            if (hzStopwatch.ElapsedMilliseconds >= 250)
-            {
-                CurrentHz = (frameCount * 1000.0) / hzStopwatch.ElapsedMilliseconds;
-                frameCount = 0;
-                hzStopwatch.Restart();
-            }
-
-            FrameTimeMs = FrameTimeMs * 0.9 + elapsedMs * 0.1;
-            OnTick(elapsedMs);
         }
 
         protected abstract void OnTick(double elapsedMs);

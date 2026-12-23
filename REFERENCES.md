@@ -23,4 +23,4 @@ This page lists the external projects, games, and file formats that OpenRT draws
 ## Related documents
 
 - [OpenRT file formats](docs/formats/README.md): specifications for OpenRT's own native package formats (`.ortm`, `.ortr`, `.orts`, `.ortb`) and their conversion rules.
-- [Credits](CREDITS.md): third-party libraries, native binaries, and font notices.
+- [Credits](CREDITS.md): Rhythm Typer, third-party libraries, native binaries, and font notices.

@@ -7,9 +7,16 @@ namespace OpenRT.Configuration
         Fullscreen = 2
     }
 
-    public enum ExecutionMode
+    /// <summary>
+    /// How many frames are drawn: in step with the screen, up to a multiple of its refresh rate without vertical sync, or
+    /// as many as the computer can draw.
+    /// </summary>
+    public enum FrameLimit
     {
-        SingleThreaded = 0,
-        MultiThreaded = 1
+        VSync = 0,
+        Refresh2x = 1,
+        Refresh4x = 2,
+        Refresh8x = 3,
+        Unlimited = 4
     }
 }

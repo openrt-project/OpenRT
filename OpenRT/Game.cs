@@ -423,9 +423,12 @@ namespace OpenRT
         private readonly List<int> searchRunFrameMarks = new();
         private TimeSpan perfRunGcPause;
         private int perfRunFullCollections;
-        private bool drawUncapped;
-        private bool cappedVsync;
-        private double cappedDrawHz;
+        // The draw thread's pace from the frame limit and the window; the main thread reads the window, the draw thread applies it.
+        private readonly DrawPacing drawPacing = new();
+        // The screen's refresh rate changes with the screen the window is on and with its display mode, neither of which is
+        // reported as an event here, so the main thread asks again this often.
+        private const double ScreenReadMs = 500.0;
+        private long screenReadTicks;
 
         /// <param name="storage">The data folder (<see cref="UserStorage.Resolve(string, Action{string})"/>).</param>
         /// <param name="visualSnapshotDirectory">When set, the game visits each screen, saves a screenshot of
@@ -448,16 +451,15 @@ namespace OpenRT
             if (visualSnapshotDirectory != null) UiBusy.Track(busyTracker);
         }
 
-        private double smoothedFrameTime = 16.6;
         private long lastDrawTicks;
-        private double lastFpsUpdateTime = 0;
-        private double displayFps = 60.0;
+        private readonly FrameRateMeter frameRate = new(Stopwatch.Frequency);
 
         // The FPS / thread readout owns its texture and redraws it at most every ReadoutRefreshMs, because a cached
         // texture per distinct string would grow without bound as the numbers change.
         private const double ReadoutRefreshMs = 250.0;
         private OpenRT.Graphics.Fonts.FontGlyph? readoutGlyph;
         private string readoutText = "";
+        private bool readoutHasMetrics;
         private long readoutUpdatedTicks;
         // Song select, drawn with the UI kit; the chart list holds the list, search results and selection behind it.
         // Song select, drawn with the UI kit; the carousel stays the list, search and selection model behind it.
@@ -587,12 +589,11 @@ namespace OpenRT
             window.MouseLeft += () => Interlocked.Exchange(ref pointerLeftPending, 1);
             window.DragDrop += e => droppedPaths.Enqueue(e.File);
 
-            // Hook Threading Mode
             threadRunner = new ThreadRunner(UpdateStep, AudioStep, _ => Draw());
-            skinManager.ExecutionMode.ValueChanged += e =>
+            // Visual snapshots keep the default pace whatever the player saved, so their waits compare between machines.
+            skinManager.FrameLimit.ValueChanged += e =>
             {
-                threadRunner.SetExecutionMode(e.NewValue);
-                notificationOverlay.Post("Execution Mode", $"Switched to {e.NewValue}");
+                if (snapshotDirectory == null) drawPacing.SetLimit(e.NewValue);
             };
 
             modManager.OnModsChanged += () =>
@@ -626,7 +627,7 @@ namespace OpenRT
                 StartGameplay(set, diff);
             };
 
-            // Saved settings apply after the handlers above, so a saved window or threading mode takes effect.
+            // Saved settings apply after the handlers above, so a saved window mode or frame limit takes effect.
             BindSettings();
 
             // Load default hitsounds & beatmaps
@@ -702,6 +703,7 @@ namespace OpenRT
                 VsrgSkinNames: () => skinManager.AvailableVsrgSkinNames,
                 VsrgSkin: () => vsrgSettings.ActiveSkin.Value,
                 SelectVsrgSkin: name => skinManager.SelectVsrgSkin(name),
+                ScreenRefreshHz: () => drawPacing.RefreshHz,
                 ExternalFolders: () => ChartLibrary.ExternalFolders(dataRoot),
                 AddExternalFolder: AddExternalFolderWithPicker,
                 RemoveExternalFolder: RemoveExternalFolderByPath,
@@ -730,11 +732,9 @@ namespace OpenRT
                 notificationOverlay, () => new Vector2(window.Width, window.Height),
                 rulesetManager, rulesetCompare, rulesetEditor, profileOverlay);
 
-            // Start Thread Runner (MultiThreaded by default)
-            threadRunner.Start(skinManager.ExecutionMode.Value);
+            threadRunner.Start();
 
-            // 3. Main Draw & Message Pump Loop
-            long drawLastTicks = Stopwatch.GetTimestamp();
+            // 3. Message Pump Loop
             while (isRunning && window.Exists)
             {
                 InputSnapshot snapshot = window.PumpEvents();
@@ -759,26 +759,13 @@ namespace OpenRT
                 // High-Frequency Timestamped Input Enqueueing
                 EnqueueSnapshot(snapshot);
 
-                if (threadRunner.Mode == ExecutionMode.MultiThreaded)
-                {
-                    // The draw thread renders; pumping here about every millisecond keeps key
-                    // timestamps within ~1 ms of the key press instead of one vsync frame.
-                    Thread.Sleep(1);
-                    continue;
-                }
+                // After the input, whose timestamps would otherwise include the time these questions take. Visual snapshots run
+                // without anyone at the window, often without focus, and must not slow down for it.
+                if (snapshotDirectory == null) ReadWindowForPacing();
 
-                threadRunner.SingleThreadUpdate(uiClock.ElapsedFrameTime);
-                Draw();
-
-                // Cap draw framerate to 240 FPS max when vertical sync is unhooked
-                long now = Stopwatch.GetTimestamp();
-                double drawElapsed = (now - drawLastTicks) * 1000.0 / Stopwatch.Frequency;
-                if (drawElapsed < 1000.0 / 240.0)
-                {
-                    double rem = (1000.0 / 240.0) - drawElapsed;
-                    if (rem > 1.5) Thread.Sleep((int)rem);
-                }
-                drawLastTicks = Stopwatch.GetTimestamp();
+                // The draw thread renders; pumping here about every millisecond keeps key
+                // timestamps within ~1 ms of the key press instead of one drawn frame.
+                Thread.Sleep(1);
             }
 
             // The cursor setting outlives the window in the video system, so a play that was left by closing the window must not
@@ -791,6 +778,20 @@ namespace OpenRT
 
             // Stop rendering before the window and device go away.
             threadRunner.DrawThread.Stop();
+        }
+
+        /// <summary>Tells the draw thread's pace what the window is doing and, now and then, its screen's refresh rate (main thread).</summary>
+        private void ReadWindowForPacing()
+        {
+            var flags = Sdl2Native.SDL_GetWindowFlags(window.SdlWindowHandle);
+            drawPacing.SetWindow(
+                hasFocus: (flags & SDL_WindowFlags.InputFocus) != 0,
+                isMinimized: (flags & (SDL_WindowFlags.Minimized | SDL_WindowFlags.Hidden)) != 0);
+
+            long now = Stopwatch.GetTimestamp();
+            if (screenReadTicks != 0 && Stopwatch.GetElapsedTime(screenReadTicks, now).TotalMilliseconds < ScreenReadMs) return;
+            screenReadTicks = now;
+            drawPacing.SetRefreshRate(ScreenRefresh.Of(window));
         }
 
         private void ApplyWindowMode(WindowMode mode)
@@ -819,6 +820,8 @@ namespace OpenRT
 
                 notificationOverlay?.Post("Window Mode", $"Switched to {mode}");
             }
+            // The new mode may show the window on another screen or at another rate.
+            screenReadTicks = 0;
         }
 
         private void EnqueueSnapshot(InputSnapshot snapshot)
@@ -7981,43 +7984,30 @@ namespace OpenRT
             renderer.DrawQuad(Quad.FromRectangle(0, 0, renderer.ViewportWidth, renderer.ViewportHeight), new Colour4(0f, 0f, 0f, Math.Min(1f, alpha)));
         }
 
-        /// <summary>Turns vsync and the draw thread's rate cap off, or back to what they were (draw thread only).</summary>
-        private void SetDrawUncapped(bool uncapped)
+        /// <summary>
+        /// Puts the pace in effect (draw thread only, because the swapchain belongs to the thread that presents). Performance
+        /// runs measure what a frame costs, so they draw without any limit.
+        /// </summary>
+        private void ApplyDrawPace()
         {
-            drawUncapped = uncapped;
-            if (uncapped)
-            {
-                cappedVsync = graphicsDevice.SyncToVerticalBlank;
-                cappedDrawHz = threadRunner.DrawThread.TargetHz;
-                graphicsDevice.SyncToVerticalBlank = false;
-                threadRunner.DrawThread.TargetHz = 0;
-            }
-            else
-            {
-                graphicsDevice.SyncToVerticalBlank = cappedVsync;
-                threadRunner.DrawThread.TargetHz = cappedDrawHz;
-            }
+            var pace = perfRunUncapped ? FramePace.Uncapped : drawPacing.Current;
+            // Setting it can rebuild the swapchain, so only a change is handed over.
+            if (graphicsDevice.SyncToVerticalBlank != pace.VerticalSync) graphicsDevice.SyncToVerticalBlank = pace.VerticalSync;
+            threadRunner.DrawThread.TargetHz = pace.TargetHz;
         }
 
         private void Draw()
         {
             lock (graphicsLock)
             {
-                // One read of the flag: a second read could see it flip and uncap twice, losing the settings to restore.
-                bool uncapped = perfRunUncapped;
-                if (uncapped != drawUncapped) SetDrawUncapped(uncapped);
+                ApplyDrawPace();
 
                 // Time since the previous drawn frame; the UI clock ticks with the update thread, not here.
                 long drawTicks = Stopwatch.GetTimestamp();
                 double elapsedFrameTime = lastDrawTicks == 0 ? 0.0 : (drawTicks - lastDrawTicks) * 1000.0 / Stopwatch.Frequency;
                 lastDrawTicks = drawTicks;
                 if (elapsedFrameTime > 0.0) lock (frameProbeSync) frameProbe?.Add(elapsedFrameTime);
-                smoothedFrameTime = smoothedFrameTime * 0.92 + elapsedFrameTime * 0.08;
-                if (uiClock.CurrentTime - lastFpsUpdateTime > 200.0)
-                {
-                    displayFps = smoothedFrameTime > 0.001 ? 1000.0 / smoothedFrameTime : 0.0;
-                    lastFpsUpdateTime = uiClock.CurrentTime;
-                }
+                frameRate.Frame(drawTicks);
 
                 // A screenshot draws the frame twice: into an offscreen copy that is saved, then to the window.
                 string? screenshotPath = Interlocked.Exchange(ref pendingScreenshot, null);
@@ -8729,17 +8719,23 @@ namespace OpenRT
         /// <summary>Refreshes the readout's text (draw thread) at most every <see cref="ReadoutRefreshMs"/>, releasing the old texture.</summary>
         private void UpdateReadout()
         {
-            string text = skinManager.ShowThreadMetrics.Value
-                ? $"UPD {threadRunner.UpdateThread.CurrentHz:F0} Hz ({threadRunner.UpdateThread.FrameTimeMs:F1} ms)  |  DRW {displayFps:F0} FPS ({smoothedFrameTime:F1} ms)"
-                : skinManager.ShowFps.Value ? $"{Math.Round(displayFps):F0} FPS ({smoothedFrameTime:F1} ms)" : "";
+            bool metrics = skinManager.ShowThreadMetrics.Value;
+            bool shown = metrics || skinManager.ShowFps.Value;
             long now = Stopwatch.GetTimestamp();
+            // Decided before the text is built: a frame that changes nothing allocates nothing.
             bool due = Stopwatch.GetElapsedTime(readoutUpdatedTicks, now).TotalMilliseconds >= ReadoutRefreshMs;
-            if (readoutGlyph != null && text.Length > 0 && (text == readoutText || !due)) return;
+            if (shown ? readoutGlyph != null && metrics == readoutHasMetrics && !due : readoutGlyph == null) return;
+
+            string text = !shown ? ""
+                : metrics ? $"UPD {threadRunner.UpdateThread.CurrentHz:F0} Hz ({threadRunner.UpdateThread.FrameTimeMs:F1} ms)  |  DRW {frameRate.FramesPerSecond:F0} FPS ({frameRate.FrameTimeMs:F1} ms)"
+                : $"{frameRate.FramesPerSecond:F0} FPS ({frameRate.FrameTimeMs:F1} ms)";
+            readoutUpdatedTicks = now;
+            readoutHasMetrics = metrics;
+            if (readoutGlyph != null && text == readoutText) return;
 
             if (readoutGlyph != null) renderer.TextureManager.Release(readoutGlyph.Texture);
-            readoutGlyph = text.Length > 0 ? renderer.FontAtlas.CreateText(text, 11f, true) : null;
+            readoutGlyph = shown ? renderer.FontAtlas.CreateText(text, 11f, true) : null;
             readoutText = text;
-            readoutUpdatedTicks = now;
         }
 
         /// <summary>
@@ -8921,7 +8917,7 @@ namespace OpenRT
             settings.Bind("display.showFps", s.ShowFps);
             settings.Bind("display.showThreadMetrics", s.ShowThreadMetrics);
             settings.Bind("display.windowMode", s.WindowMode);
-            settings.Bind("display.executionMode", s.ExecutionMode);
+            settings.Bind("display.frameLimit", s.FrameLimit);
             settings.Bind("ratings.official", s.ShowOfficialRatings);
             shownRatings.Official = s.ShowOfficialRatings.Value;
             modManager.OfficialMode = s.ShowOfficialRatings.Value;

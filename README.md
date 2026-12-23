@@ -42,4 +42,4 @@ Then set the `Exec=` line of `~/.local/share/applications/openrt.desktop` to the
 - [Contributing](CONTRIBUTING.md) -- branches, pull requests, versions, and how a release is made
 - [Commit messages](docs/commits.md) -- Conventional Commits rules and local hook setup
 - [References](REFERENCES.md) -- architectural inspiration and external format interoperability
-- [Credits](CREDITS.md) -- third-party libraries, native binaries, and font notices
+- [Credits](CREDITS.md) -- Rhythm Typer, third-party libraries, native binaries, and font notices

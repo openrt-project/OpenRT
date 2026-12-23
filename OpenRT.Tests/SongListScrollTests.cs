@@ -205,5 +205,39 @@ namespace OpenRT.Tests
             Assert.That(scroll.Position, Is.EqualTo(0f));
             Assert.That(scroll.Window(Pitch), Is.EqualTo((0, 0f)));
         }
+
+        // A list of thousands of songs is hundreds of thousands of pixels long, and drawing can run thousands of times a
+        // second, so one frame moves it by a tiny part of its position.
+        private const float LongPitch = 64f;
+        private const float LongHeight = 700f;
+
+        [TestCase(240)]
+        [TestCase(2000)]
+        [TestCase(5000)]
+        public void ALongListReachesTheSelectionAtAnyStepLength(int stepsPerSecond)
+        {
+            var scroll = new SongListScroll();
+            scroll.Follow(5000, 10_000, LongPitch, LongHeight);
+            scroll.Follow(5010, 10_000, LongPitch, LongHeight);
+
+            for (int i = 0; i < 3 * stepsPerSecond; i++) scroll.Update(1000.0 / stepsPerSecond);
+
+            Assert.That(scroll.IsEasing, Is.False);
+            Assert.That(scroll.Position, Is.EqualTo(5010 * LongPitch - (LongHeight - LongPitch) / 2f));
+        }
+
+        [Test]
+        public void ASlowDragStillMovesALongListInShortSteps()
+        {
+            var scroll = new SongListScroll();
+            scroll.Follow(5000, 10_000, LongPitch, LongHeight);
+            float from = scroll.Position;
+
+            bool moved = true;
+            for (int i = 0; i < 2000; i++) moved &= scroll.DragBy(0.01f, 10_000, LongPitch, LongHeight);
+
+            Assert.That(moved, Is.True, "a list that does not move reads as having reached its end");
+            Assert.That(scroll.Position - from, Is.EqualTo(20f).Within(0.1f));
+        }
     }
 }

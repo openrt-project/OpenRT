@@ -159,10 +159,10 @@ namespace OpenRT.UI.Preview
                 Slider("Retry delay", "Wait before a retry starts.", 1500, 0, 3000, "1.5 s"),
                 Dropdown("Judge", "How strict hit timing is.", 0, "Judge 4 (standard)", "Judge 5", "Judge 6", "Judge 7", "Judge 8", "Judge 9")
             }),
-            new Section("Display", "Window and threading.", new Item[]
+            new Section("Display", "Window and frame rate.", new Item[]
             {
                 Dropdown("Window mode", "How the game window is shown.", 0, "Windowed", "Borderless", "Fullscreen"),
-                Dropdown("Threading", "Run updating and drawing on one thread or two.", 1, "Single threaded", "Multi threaded"),
+                Dropdown("Frame limit", "Draws one frame for each screen refresh.", 0, "VSync", "2x (480 FPS)", "4x (960 FPS)", "8x (1920 FPS)", "Unlimited"),
                 Toggle("Show FPS", "Show the frame rate in a corner of the screen.", true)
             }),
             new Section("Ratings", "Which ratings the game shows.", new Item[]

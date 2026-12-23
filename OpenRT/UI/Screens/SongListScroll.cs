@@ -17,18 +17,22 @@ namespace OpenRT.UI.Screens
         private bool hasFollowed;
         private object? followedKey;
         private int followedGeneration;
+        // Kept in double: a long list is hundreds of thousands of pixels, where a float cannot hold the thousandth of a pixel
+        // an ease or a glide moves in one frame at a few thousand frames a second, and the list would stop short.
+        private double position;
+        private double target;
 
         /// <summary>Whether a selection has been followed since the last <see cref="Reset"/>.</summary>
         public bool IsFollowing => hasFollowed;
 
         /// <summary>Where the list is drawn from now.</summary>
-        public float Position { get; private set; }
+        public float Position => (float)position;
 
         /// <summary>Where <see cref="Position"/> is heading.</summary>
-        public float Target { get; private set; }
+        public float Target => (float)target;
 
         /// <summary>Whether the list is still easing: <see cref="Update"/> ends the ease by setting the position exactly on the target.</summary>
-        public bool IsEasing => Position != Target;
+        public bool IsEasing => position != target;
 
         /// <summary>
         /// <see cref="Follow(object?, int, int, int, float, float)"/> for a list whose selection is known by its row: the
@@ -53,12 +57,12 @@ namespace OpenRT.UI.Screens
                 hasFollowed |= selectedRow >= 0;
                 followedKey = selectedKey;
                 followedGeneration = generation;
-                if (selectedRow >= 0) Target = selectedRow * pitch - (listHeight - pitch) / 2f;
-                if (jump) Position = Clamp(Target, totalRows, pitch, listHeight);
+                if (selectedRow >= 0) target = selectedRow * pitch - (listHeight - pitch) / 2f;
+                if (jump) position = Clamp(target, totalRows, pitch, listHeight);
             }
-            Target = Clamp(Target, totalRows, pitch, listHeight);
+            target = Clamp(target, totalRows, pitch, listHeight);
             // A list that shrank under the view would otherwise ease back from past its end, drawing no rows on the way.
-            Position = Clamp(Position, totalRows, pitch, listHeight);
+            position = Clamp(position, totalRows, pitch, listHeight);
         }
 
         /// <summary>
@@ -67,13 +71,13 @@ namespace OpenRT.UI.Screens
         /// </summary>
         public void ShiftRows(int rows, float pitch)
         {
-            Position += rows * pitch;
-            Target += rows * pitch;
+            position += rows * pitch;
+            target += rows * pitch;
         }
 
         /// <summary>Moves the target by <paramref name="rows"/> rows (the mouse wheel; positive scrolls down).</summary>
         public void ScrollBy(float rows, int totalRows, float pitch, float listHeight) =>
-            Target = Clamp(Target + rows * pitch, totalRows, pitch, listHeight);
+            target = Clamp(target + rows * pitch, totalRows, pitch, listHeight);
 
         /// <summary>
         /// Moves the list from where it is drawn by <paramref name="pixels"/> at once, with no easing, so a dragged list stays
@@ -82,18 +86,18 @@ namespace OpenRT.UI.Screens
         /// </summary>
         public bool DragBy(float pixels, int totalRows, float pitch, float listHeight)
         {
-            float before = Position;
-            Position = Clamp(Position + pixels, totalRows, pitch, listHeight);
-            Target = Position;
-            return Position != before;
+            double before = position;
+            position = Clamp(position + pixels, totalRows, pitch, listHeight);
+            target = position;
+            return position != before;
         }
 
         /// <summary>Eases <see cref="Position"/> towards <see cref="Target"/> over <paramref name="elapsedMs"/>.</summary>
         public void Update(double elapsedMs)
         {
             double keep = Math.Pow(EasePerSecond, Math.Clamp(elapsedMs, 0.0, 250.0) / 1000.0);
-            Position = Target + (float)((Position - Target) * keep);
-            if (Math.Abs(Position - Target) < 0.25f) Position = Target;
+            position = target + (position - target) * keep;
+            if (Math.Abs(position - target) < 0.25) position = target;
         }
 
         /// <summary>The first row drawn and how far it is scrolled up, for a list whose rows are <paramref name="pitch"/> apart.</summary>
@@ -110,10 +114,10 @@ namespace OpenRT.UI.Screens
             hasFollowed = false;
             followedKey = null;
             followedGeneration = 0;
-            Position = Target = 0f;
+            position = target = 0.0;
         }
 
-        private static float Clamp(float value, int totalRows, float pitch, float listHeight) =>
-            Math.Clamp(value, 0f, Math.Max(0f, totalRows * pitch - listHeight));
+        private static double Clamp(double value, int totalRows, float pitch, float listHeight) =>
+            Math.Clamp(value, 0.0, Math.Max(0f, totalRows * pitch - listHeight));
     }
 }
