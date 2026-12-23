@@ -91,6 +91,8 @@ namespace OpenRT.Audio
         // With no sound device every song fails to open, and skipping on would unpack the whole library.
         private const int MaxBrokenInARow = 5;
 
+        private static readonly TimeSpan ReadDrainTimeout = TimeSpan.FromSeconds(5);
+
         private sealed record Loaded(int Generation, string Key, AudioTrack? Track);
 
         private sealed record Built(int Generation, MusicSongList List, IReadOnlyList<string> Order);
@@ -246,25 +248,71 @@ namespace OpenRT.Audio
         public void RefreshPlays()
         {
             if (environment.LoadPlays is not { } load) return;
+            lock (sync)
+            {
+                if (readingEnded) return;
+                reads++;
+            }
             environment.Background(() =>
             {
-                // The lock stays outside the try: in Release an "is A or B" filter that turns an exception down can leave a lock
-                // inside its try held (https://github.com/dotnet/roslyn/issues/86658).
-                IReadOnlyDictionary<string, ChartPlays> read;
                 try
                 {
-                    read = load();
+                    ReadPlays(load);
                 }
-                catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException || ex is IOException)
+                finally
                 {
-                    Console.WriteLine($"[WARN] ERR_MUSIC_PLAYS_UNREADABLE: {ex.Message}");
-                    return;
+                    lock (sync)
+                    {
+                        reads--;
+                        Monitor.PulseAll(sync);
+                    }
                 }
-                lock (sync) pendingPlays = read;
             });
         }
 
+        private void ReadPlays(Func<IReadOnlyDictionary<string, ChartPlays>> load)
+        {
+            // The lock stays outside the try: in Release an "is A or B" filter that turns an exception down can leave a lock
+            // inside its try held (https://github.com/dotnet/roslyn/issues/86658).
+            IReadOnlyDictionary<string, ChartPlays> read;
+            try
+            {
+                read = load();
+            }
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException || ex is IOException)
+            {
+                Console.WriteLine($"[WARN] ERR_MUSIC_PLAYS_UNREADABLE: {ex.Message}");
+                return;
+            }
+            lock (sync) pendingPlays = read;
+        }
+
+        /// <summary>
+        /// Waits until no read of the plays is under way and starts no other, so that the database can be closed. A read that
+        /// takes longer than <see cref="ReadDrainTimeout"/> is left behind.
+        /// </summary>
+        public void FinishReading()
+        {
+            long end = Environment.TickCount64 + (long)ReadDrainTimeout.TotalMilliseconds;
+            lock (sync)
+            {
+                readingEnded = true;
+                while (reads > 0)
+                {
+                    long left = end - Environment.TickCount64;
+                    if (left <= 0)
+                    {
+                        Console.WriteLine($"[WARN] ERR_MUSIC_READ_DRAIN_TIMEOUT: the plays were still being read after {ReadDrainTimeout.TotalSeconds:F0} s");
+                        return;
+                    }
+                    Monitor.Wait(sync, (int)left);
+                }
+            }
+        }
+
         private IReadOnlyDictionary<string, ChartPlays>? pendingPlays;
+        private int reads;
+        private bool readingEnded;
 
         private void TakeBuiltLibrary()
         {

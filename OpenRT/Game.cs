@@ -9315,6 +9315,7 @@ namespace OpenRT
             WaitForPendingReplaySaves();
             // The queue and its position are saved while the write queue still takes work.
             musicPlayer?.SaveNow();
+            musicPlayer?.FinishReading();
             // Frame, rating, conversion, repair, and play-save work must finish before the write queue drains and the last SQLite handle closes.
             dbWriteQueue?.Dispose();
             database?.Dispose();

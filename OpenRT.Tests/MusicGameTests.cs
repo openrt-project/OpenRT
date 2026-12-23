@@ -512,6 +512,34 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void ClosingTheGameWaitsForAReadOfThePlays()
+        {
+            using var reading = new ManualResetEventSlim();
+            using var goOn = new ManualResetEventSlim();
+            Player.Dispose();
+            Set("musicPlayer", new MusicPlayer(new MusicPlayerEnvironment
+            {
+                Load = _ => null,
+                LoadPlays = () =>
+                {
+                    reading.Set();
+                    HangGuard.Wait(goOn, "the test to let the read go on");
+                    return new Dictionary<string, ChartPlays>();
+                }
+            }));
+            Player.RefreshPlays();
+            HangGuard.Wait(reading, "the read to begin");
+
+            var closing = Task.Run(game.Dispose);
+            bool closedEarly = closing.Wait(200);
+            goOn.Set();
+            HangGuard.Wait("the game to close", closing);
+
+            Assert.That(closedEarly, Is.False, "the database would close under the read");
+            game = new Game(new StorageLocation(library.Root, StorageKind.Temporary));
+        }
+
+        [Test]
         public void TheQueueIsSavedWhenTheGameCloses()
         {
             RequireSound();

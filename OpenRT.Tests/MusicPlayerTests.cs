@@ -489,6 +489,38 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void ClosingWaitsForAReadOfThePlaysAndStartsNoOther()
+        {
+            using var reading = new ManualResetEventSlim();
+            using var goOn = new ManualResetEventSlim();
+            int reads = 0;
+            var player = new MusicPlayer(new MusicPlayerEnvironment
+            {
+                Load = _ => null,
+                LoadPlays = () =>
+                {
+                    Interlocked.Increment(ref reads);
+                    reading.Set();
+                    HangGuard.Wait(goOn, "the test to let the read go on");
+                    return new Dictionary<string, ChartPlays>();
+                }
+            });
+            player.RefreshPlays();
+            HangGuard.Wait(reading, "the read to begin");
+
+            var closing = Task.Run(player.FinishReading);
+            bool closedEarly = closing.Wait(100);
+            goOn.Set();
+            HangGuard.Wait("closing to go on after the read", closing);
+            Assert.That(closedEarly, Is.False, "the read is still under way");
+
+            player.RefreshPlays();
+            player.FinishReading();
+            Assert.That(reads, Is.EqualTo(1));
+            player.Dispose();
+        }
+
+        [Test]
         public void ARemovedSongGivesWayToTheNextOne()
         {
             var sets = library.Songs("Alpha", "Bravo", "Charlie");
