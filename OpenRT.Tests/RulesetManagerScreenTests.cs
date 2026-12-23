@@ -86,6 +86,35 @@ namespace OpenRT.Tests
             Assert.That(screen.VisibleEntries.Any(e => e.Id == "universal-custom"), Is.True);
         }
 
+        [TestCase("builtin:vsrg-timed-od0")]
+        [TestCase("builtin:vsrg-timed-od7")]
+        [TestCase("builtin:vsrg-timed-chart-od")]
+        public void AnOsuManiaChoiceWithoutARowOpensOnOd8(string chosen)
+        {
+            activeVsrgId = chosen;
+            screen.Close();
+            screen.Open();
+
+            Assert.That(screen.SelectedEntry!.Id, Is.EqualTo(RulesetLibrary.IdVsrgTimedOd8));
+            Assert.That(activeVsrgId, Is.EqualTo(chosen), "opening changes nothing");
+        }
+
+        [Test]
+        public void ActivatingAnOsuManiaRowTakesTheOdOnShow()
+        {
+            Assert.That(screen.SelectById(RulesetLibrary.IdVsrgTimedOd8), Is.True);
+            Assert.That(screen.SelectPreviewLevel("OD 6"), Is.True);
+            Assert.That(screen.SelectActive(), Is.True);
+            Assert.That(activeVsrgId, Is.EqualTo("builtin:vsrg-timed-od6"));
+            Assert.That(screen.NoticeText, Does.StartWith("osu!mania OD 6 is now active"));
+
+            // Another row shows its own OD again, so the last row's pick does not come with it.
+            Assert.That(screen.SelectById(RulesetLibrary.IdVsrgTimedOd9), Is.True);
+            Assert.That(screen.SelectedPreviewLevel, Is.EqualTo("OD 9"));
+            Assert.That(screen.SelectActive(), Is.True);
+            Assert.That(activeVsrgId, Is.EqualTo(RulesetLibrary.IdVsrgTimedOd9));
+        }
+
         [Test]
         public void SelectActiveUpdatesModeSpecificRuleset()
         {

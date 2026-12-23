@@ -74,7 +74,7 @@ namespace OpenRT.UI.Screens
         private const string ChooseHint = "Choose a settings file exported from Rhythm Typer.";
 
         /// <summary>What the Judge row says it does; the mod menu's Judge row says the same.</summary>
-        public const string JudgeDescription = "How strict hit timing is.";
+        public const string JudgeDescription = "How strict hit timing is in RhythmTyper.";
 
         private const string NeedsOfficialOn = "Needs Official star rating & pp on.";
         private const string NeedsOfficialOff = "Needs Official star rating & pp off.";
@@ -93,7 +93,7 @@ namespace OpenRT.UI.Screens
             bool Official() => env.Skins.ShowOfficialRatings.Value;
             // Read on the draw thread, where the set of active mods is not safe to read.
             bool On() => mods.OdOverrideSelected;
-            const string Description = "Judges and rates every chart at this OD.";
+            const string Description = "Judges and rates every RhythmTyper chart at this OD.";
 
             yield return new ToggleRow("OD override", Description, On, () => mods.SetOdEnabled(!On()),
                 enabled: Official, describe: () => Official() ? Description : $"{Description} {NeedsOfficialOn}")
@@ -101,7 +101,7 @@ namespace OpenRT.UI.Screens
                 Scope = SettingModeScope.Typing,
                 Keywords = Words("od", "overall", "difficulty", "windows", "strict", "accuracy")
             };
-            const string ValueDescription = "The OD every chart is judged and rated at.";
+            const string ValueDescription = "The OD every RhythmTyper chart is judged and rated at.";
             yield return new SliderRow("OD override value", ValueDescription,
                 new SliderPart(OdOverrideMod.Min, OdOverrideMod.Max, OdOverrideMod.Step, () => mods.OdValue, v => mods.SetOd(v), OdOverrideMod.Format, NumberEntry.Plain),
                 enabled: () => Official() && On(),

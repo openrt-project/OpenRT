@@ -5185,7 +5185,7 @@ namespace OpenRT
                 };
                 vsrgGameMode.BeginSession(vsrgConfig);
                 vsrgGameMode.VsrgPlayfield.URBar.SetActiveRuleset(
-                    ResolveLiveUrBarRuleset(GameMode.Vsrg, diff.Keymode, diff.OverallDifficulty, playOdOverride, skinManager.JudgeLevel.Value, official, out bool builtInRuleset),
+                    ResolveLiveUrBarRuleset(GameMode.Vsrg, diff.Keymode, diff.OverallDifficulty, skinManager.JudgeLevel.Value, official, out bool builtInRuleset),
                     builtInRuleset);
                 ResetPlayEnd(vsrgGameMode.ActiveDifficulty ?? diff);
                 return;
@@ -5198,7 +5198,7 @@ namespace OpenRT
             scoreProcessor.JudgeLevel = official ? null : skinManager.JudgeLevel.Value;
             scoreProcessor.SpeedMultiplier = modManager.GetPlaybackRate();
             playfield.URBar.SetActiveRuleset(
-                ResolveLiveUrBarRuleset(GameMode.Typing, KeymodeKey.Typing, diff.OverallDifficulty, playOdOverride, skinManager.JudgeLevel.Value, official, out bool builtInTyping),
+                ResolveLiveUrBarRuleset(GameMode.Typing, KeymodeKey.Typing, diff.OverallDifficulty, skinManager.JudgeLevel.Value, official, out bool builtInTyping),
                 builtInTyping);
             autoplay.IsEnabled = modManager.IsModActive("autoplay");
             playfield.ScoreHUD.IsAutoplay = autoplay.IsEnabled;
@@ -7318,7 +7318,7 @@ namespace OpenRT
         }
 
         private CustomRulesetDefinition? ResolveLiveUrBarRuleset(
-            GameMode mode, KeymodeKey keymode, double chartOd, double? odOverride, int judgeLevel, bool officialMode, out bool builtIn)
+            GameMode mode, KeymodeKey keymode, double chartOd, int judgeLevel, bool officialMode, out bool builtIn)
         {
             double safeChartOd = double.IsFinite(chartOd) ? chartOd : 8.0;
             string activeId = ActiveRulesetIdFor(mode, keymode);
@@ -7357,20 +7357,19 @@ namespace OpenRT
             double chartOd = highlighted?.Difficulty.OverallDifficulty ?? currentDifficulty?.OverallDifficulty ?? 8.0;
             bool official = skinManager?.ShowOfficialRatings.Value ?? false;
             int judge = skinManager?.JudgeLevel.Value ?? JudgeLevels.Standard;
-            double? odOverride = official ? modManager?.OdOverride : null;
 
             if (vsrgGameMode != null)
             {
                 KeymodeKey vsrgKeymode = ActiveSettingsKeymode();
                 if (vsrgKeymode.Mode != GameMode.Vsrg || !vsrgKeymode.IsValid) vsrgKeymode = KeymodeKey.Vsrg(4);
                 vsrgGameMode.VsrgPlayfield.URBar.SetActiveRuleset(
-                    ResolveLiveUrBarRuleset(GameMode.Vsrg, vsrgKeymode, chartOd, odOverride, judge, official, out bool builtInRuleset),
+                    ResolveLiveUrBarRuleset(GameMode.Vsrg, vsrgKeymode, chartOd, judge, official, out bool builtInRuleset),
                     builtInRuleset);
             }
             if (playfield != null)
             {
                 playfield.URBar.SetActiveRuleset(
-                    ResolveLiveUrBarRuleset(GameMode.Typing, KeymodeKey.Typing, chartOd, odOverride, judge, official, out bool builtInTyping),
+                    ResolveLiveUrBarRuleset(GameMode.Typing, KeymodeKey.Typing, chartOd, judge, official, out bool builtInTyping),
                     builtInTyping);
             }
         }
@@ -7411,13 +7410,8 @@ namespace OpenRT
                 return CycleKeymodeTab(direction);
             if (songSelectScreen.FocusedStop == SongSelectFocus.Ruleset && songSelectRulesetEntries.Count > 1)
             {
-                string activeId = ActiveRulesetIdFor(ActiveSettingsMode(), ActiveSettingsKeymode());
-                // An osu!mania choice without a list entry of its own steps on from the place of OD 8.
-                if (VsrgRulesetChoice.Parse(activeId).IsTimedOd
-                    && !songSelectRulesetEntries.Any(e => string.Equals(e.Id, activeId, StringComparison.OrdinalIgnoreCase)))
-                {
-                    activeId = RulesetLibrary.IdVsrgTimedOd8;
-                }
+                // Steps on from the row that stands for the choice, which for some osu!mania choices is OD 8's.
+                string activeId = VsrgRulesetChoice.RowIdOf(ActiveRulesetIdFor(ActiveSettingsMode(), ActiveSettingsKeymode()));
                 int idx = 0;
                 for (int i = 0; i < songSelectRulesetEntries.Count; i++)
                 {
@@ -7806,13 +7800,15 @@ namespace OpenRT
             long score = useJ4 ? record.J4Score : record.Score;
             double accuracy = useJ4 ? SanitizeAccuracy(record.J4Accuracy) : playedAcc;
             string mods = FormatStoredMods(record, includeRateSuffix: false) ?? "";
-            // "Official" is the typing mode's official rating; an osu!mania play of a lane chart names its OD instead, which
-            // an OD chip already does when the OD is not the chart's own.
+            // "Official" is the typing mode's official rating. An osu!mania lane play names its OD, unless an OD chip already
+            // does. Only a play judged again from its chart has timing figures; without the chart the stored OD is a stand-in.
             string? judgeLabel = record.JudgeLevel is int level
                 ? JudgeLevels.LabelOf(level)
                 : record.OdOverride is double od && double.IsFinite(od) ? null
-                : record.Ruleset == (int)OrtrReplay.RulesetVsrgTimedOd ? OdOverrideMod.ChipText(record.OverallDifficulty)
-                : "Official";
+                : !IsLanePlay(record) ? "Official"
+                : record.Ruleset == (int)OrtrReplay.RulesetVsrgTimedOd && record.MeanErrorMs != null
+                    ? OdOverrideMod.ChipText(record.OverallDifficulty)
+                    : null;
             var identity = ResolvePlayIdentity(record.Player, currentPlayerName, activeAvatar);
             return new ScoreRow(
                 grade, score, accuracy, record.MaxCombo, mods,
@@ -7820,6 +7816,10 @@ namespace OpenRT
                 record.ReplayPath, judgeLabel,
                 identity.PlayerName, identity.IsOwnPlay, identity.AvatarPath, identity.AvatarWriteTicks);
         }
+
+        // By the ruleset number: a lane play without stored windows has no judge level to tell it from a typing one.
+        private static bool IsLanePlay(PlayRecord record) =>
+            record.Ruleset is (int)OrtrReplay.RulesetVsrgContinuous or (int)OrtrReplay.RulesetVsrgTimedOd;
 
         /// <summary>Returns the J4 summary view for <paramref name="record"/> when played windows differ from J4, or null otherwise.</summary>
         public static PlayResultJ4View? BuildAlternateJ4(PlayRecord record)
@@ -7899,7 +7899,7 @@ namespace OpenRT
             ArgumentNullException.ThrowIfNull(record);
             double rate = SanitizeRate(record.PlaybackRate);
             // Lane plays have no pp, under either rules.
-            bool official = record.JudgeLevel is null && record.Ruleset != (int)OrtrReplay.RulesetVsrgTimedOd;
+            bool official = record.JudgeLevel is null && !IsLanePlay(record);
             double? ratingValue = official ? record.Pp : record.RhythmScore;
             string ratingText = ratingValue is double rv && double.IsFinite(rv)
                 ? rv.ToString("0.00", CultureInfo.InvariantCulture)

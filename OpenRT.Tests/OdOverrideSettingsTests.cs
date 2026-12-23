@@ -108,8 +108,8 @@ namespace OpenRT.Tests
         {
             SetOfficial(false);
 
-            Assert.That(Describe("OD override"), Is.EqualTo($"Judges and rates every chart at this OD. {NeedsOfficialOn}"));
-            Assert.That(Describe("OD override value"), Is.EqualTo($"The OD every chart is judged and rated at. {NeedsOfficialOn}"));
+            Assert.That(Describe("OD override"), Is.EqualTo($"Judges and rates every RhythmTyper chart at this OD. {NeedsOfficialOn}"));
+            Assert.That(Describe("OD override value"), Is.EqualTo($"The OD every RhythmTyper chart is judged and rated at. {NeedsOfficialOn}"));
 
             Focus("OD override");
             settings.HandleKey(Key.Enter, ModifierKeys.None);
@@ -122,13 +122,13 @@ namespace OpenRT.Tests
         {
             SetOfficial(true);
 
-            Assert.That(Describe("OD override"), Is.EqualTo("Judges and rates every chart at this OD."), "no reason while the row is usable");
-            Assert.That(Describe("OD override value"), Is.EqualTo("The OD every chart is judged and rated at. Needs OD override on."));
+            Assert.That(Describe("OD override"), Is.EqualTo("Judges and rates every RhythmTyper chart at this OD."), "no reason while the row is usable");
+            Assert.That(Describe("OD override value"), Is.EqualTo("The OD every RhythmTyper chart is judged and rated at. Needs OD override on."));
             Assert.That(settings.EditNumber("OD override value"), Is.False);
 
             mods.ToggleMod(OdOverrideMod.Id);
 
-            Assert.That(Describe("OD override value"), Is.EqualTo("The OD every chart is judged and rated at."));
+            Assert.That(Describe("OD override value"), Is.EqualTo("The OD every RhythmTyper chart is judged and rated at."));
             Assert.That(settings.EditNumber("OD override value"), Is.True);
         }
 
@@ -136,10 +136,10 @@ namespace OpenRT.Tests
         public void TheJudgeRowSaysWhyOnlyWhileItIsDimmedInOfficialMode()
         {
             SetOfficial(false);
-            Assert.That(Describe("Judge"), Is.EqualTo("How strict hit timing is."));
+            Assert.That(Describe("Judge"), Is.EqualTo("How strict hit timing is in RhythmTyper."));
 
             SetOfficial(true);
-            Assert.That(Describe("Judge"), Is.EqualTo($"How strict hit timing is. {NeedsOfficialOff}"));
+            Assert.That(Describe("Judge"), Is.EqualTo($"How strict hit timing is in RhythmTyper. {NeedsOfficialOff}"));
         }
 
         [Test]

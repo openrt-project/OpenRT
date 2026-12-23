@@ -91,6 +91,8 @@ namespace OpenRT.UI.Screens
         private List<RulesetEntry> visibleEntries = new();
         private int selectedIndex;
         private string? previewLevelLabel;
+        // The row the preview level was last set for.
+        private string? previewRowId;
         private float scroll;
         private bool isImporting;
         private string? noticeText;
@@ -203,7 +205,8 @@ namespace OpenRT.UI.Screens
                 isImporting = false;
                 focus = FocusList;
                 hover = null;
-                ReloadUnlocked(selectId: GetCurrentModeActiveIdUnlocked());
+                // Some osu!mania choices have no row: the screen opens on OD 8's, which is not marked as active.
+                ReloadUnlocked(selectId: VsrgRulesetChoice.RowIdOf(GetCurrentModeActiveIdUnlocked()));
             }
         }
 
@@ -331,17 +334,26 @@ namespace OpenRT.UI.Screens
         /// <summary>Sets the currently selected ruleset as active for its mode (or the current game mode when mode-agnostic).</summary>
         public bool SelectActive()
         {
-            RulesetEntry? selected;
+            string id;
             GameMode targetMode;
             lock (sync)
             {
-                selected = CurrentSelectedUnlocked();
+                var selected = CurrentSelectedUnlocked();
                 if (selected == null) return false;
                 targetMode = ResolveTargetModeUnlocked(selected);
-                noticeText = $"{selected.Definition.Name} is now active for {RulesetVisualMath.FormatModeLabel(targetMode)}.";
+                id = selected.Id;
+                string name = selected.Definition.Name;
+                // An osu!mania row previews other ODs too; activating it takes the one on show.
+                if (IsBuiltInOdPreset(selected) && BuildInspectedDefinitionUnlocked(selected, previewLevelLabel) is { } shown
+                    && previewLevelLabel is { } label && int.TryParse(label.AsSpan(3), out int od))
+                {
+                    id = VsrgRulesetChoice.IdOfOd(od);
+                    name = shown.Name;
+                }
+                noticeText = $"{name} is now active for {RulesetVisualMath.FormatModeLabel(targetMode)}.";
                 noticeIsError = false;
             }
-            env.SelectActiveRuleset(targetMode, selected.Id);
+            env.SelectActiveRuleset(targetMode, id);
             return true;
         }
 
@@ -1034,6 +1046,10 @@ namespace OpenRT.UI.Screens
                 previewLevelLabel = null;
                 return;
             }
+            // An osu!mania row opens on its own OD: activating takes the OD on show, so another row's pick must not come along.
+            if (IsBuiltInOdPreset(selected) && !string.Equals(selected.Id, previewRowId, StringComparison.OrdinalIgnoreCase))
+                previewLevelLabel = null;
+            previewRowId = selected.Id;
             var levels = GetPreviewLevelsUnlocked(selected);
             if (levels.Count == 0)
             {

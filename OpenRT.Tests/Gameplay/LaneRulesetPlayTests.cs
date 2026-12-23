@@ -145,6 +145,11 @@ namespace OpenRT.Tests.Gameplay
         private (ulong Ruleset, int? Judge, double? Od) Play(BeatmapDifficulty difficulty)
         {
             game.StartGameplay(difficulty.ParentSet!, difficulty);
+            return Judged();
+        }
+
+        private (ulong Ruleset, int? Judge, double? Od) Judged()
+        {
             var mode = Get<VsrgGameMode>("vsrgGameMode");
             ulong ruleset = mode.ActiveRuleset!.RulesetId;
             var config = mode.ActiveConfig!;
@@ -433,9 +438,11 @@ namespace OpenRT.Tests.Gameplay
         [Test]
         public void APastOsuManiaLanePlayIsNotCalledOfficial()
         {
+            // Timing figures say the play was judged again from its chart, so the OD is the chart's.
             var record = new PlayRecord
             {
-                Ruleset = (int)OrtrReplay.RulesetVsrgTimedOd, OverallDifficulty = 8.0, Grade = "S", Accuracy = 99.0, RhythmScore = 12.5
+                Ruleset = (int)OrtrReplay.RulesetVsrgTimedOd, OverallDifficulty = 8.0, Grade = "S", Accuracy = 99.0, RhythmScore = 12.5,
+                MeanErrorMs = 4.0
             };
 
             var row = Game.ProjectScoreRow(record, isJ4: false, DateTimeOffset.UtcNow);
@@ -443,6 +450,93 @@ namespace OpenRT.Tests.Gameplay
 
             Assert.That(row.JudgeLabel, Is.EqualTo("OD 8.0"));
             Assert.That(past.RatingText, Is.EqualTo("12.50"));
+        }
+
+        [TestCase("builtin:vsrg-continuous-j7")]
+        [TestCase("builtin:vsrg-timed-chart-od")]
+        public void ALanePlayOfAMissingChartShowsNoPpOfficialOrOd(string id)
+        {
+            var chart = Chart();
+            Settings.ActiveRulesetId.Value = id;
+            var replay = Record(chart);
+            replay.WindowsTicks = null;
+            var record = PlayEvaluator.Evaluate(replay, "replay.ortr", "", 0, 0);
+
+            var row = Game.ProjectScoreRow(record, isJ4: false, DateTimeOffset.UtcNow);
+            var past = Game.BuildPastPlayResult(record, preferJ4: false, canExport: false, DateTimeOffset.UtcNow);
+
+            Assert.That(row.JudgeLabel, Is.Null);
+            Assert.That(past.RatingLabel, Is.EqualTo(PlayRating.ScoreLabel));
+        }
+
+        [Test]
+        public void DoubleTimeScalesTheWindowsOfTheChosenOd()
+        {
+            var chart = Chart();
+            Hold(chart);
+            ChooseOd(7);
+            mods.ActiveMode = GameMode.Vsrg;
+            mods.ToggleMod("double-time");
+
+            var replay = Record(chart);
+
+            var mode = Get<VsrgGameMode>("vsrgGameMode");
+            var judged = (TickJudgeWindows)typeof(VsrgGameMode)
+                .GetField("activeWindows", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(mode)!;
+            // The 300 window of OD 7 is 64 - 3 x 7 = 43 ms, and 64.5 ms of chart time at 1.5x.
+            Assert.That(judged.Perfect, Is.EqualTo(645_000L));
+            Assert.That(replay.RatePermille, Is.EqualTo(1500UL));
+            Assert.That(replay.WindowsTicks,
+                Is.EqualTo(new[] { judged.Marvelous, judged.Perfect, judged.Great, judged.Good, judged.Bad, judged.Miss }));
+        }
+
+        [Test]
+        public void ARetryTakesTheMenusChoiceOfThatMoment()
+        {
+            var chart = Chart();
+            Hold(chart);
+            ChooseEtterna(7);
+            Assert.That(Play(chart), Is.EqualTo(Etterna(7)));
+
+            ChooseOd(3);
+            Call("RetryPlay");
+
+            Assert.That(Judged(), Is.EqualTo(OsuMania(3)));
+        }
+
+        [Test]
+        public void TheOsuManiaTabChoosesTheChartsOdAndKeepsAChosenOne()
+        {
+            var chart = Chart();
+            Hold(chart);
+            Set("currentScreen", ScreenState.Results);
+
+            Call("SelectScoringPopoverTab", ScoringPopoverTab.OsuMania);
+            Assert.That(Settings.ActiveRulesetId.Value, Is.EqualTo("builtin:vsrg-timed-chart-od"));
+            Assert.That(Play(chart), Is.EqualTo(OsuMania(ChartOd)));
+
+            ChooseOd(3);
+            Call("SelectScoringPopoverTab", ScoringPopoverTab.OsuMania);
+            Assert.That(Play(chart), Is.EqualTo(OsuMania(3)));
+        }
+
+        [TestCase("builtin:vsrg-timed-od3", 1, "builtin:vsrg-timed-od9")]
+        [TestCase("builtin:vsrg-timed-od3", -1, "builtin:vsrg-continuous-j9")]
+        [TestCase("builtin:vsrg-timed-chart-od", 1, "builtin:vsrg-timed-od9")]
+        public void LeftAndRightStepOnFromOd8ForAnOdWithoutARow(string chosen, int direction, string next)
+        {
+            var songSelect = new SongSelectScreen(root);
+            Set("songSelectScreen", songSelect);
+            var chart = Chart();
+            Hold(chart);
+            Set("currentScreen", ScreenState.Results);
+            Settings.ActiveRulesetId.Value = chosen;
+            Call("RefreshSongSelectRulesetSnapshot");
+            songSelect.SetFocus(SongSelectFocus.Ruleset);
+
+            Call("MoveSongSelectTopControl", direction);
+
+            Assert.That(Settings.ActiveRulesetId.Value, Is.EqualTo(next));
         }
 
         [Test]

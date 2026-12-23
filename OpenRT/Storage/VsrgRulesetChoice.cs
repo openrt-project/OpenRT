@@ -29,6 +29,16 @@ namespace OpenRT.Storage
         public static VsrgRulesetChoice Parse(string? id) =>
             id != null && ById.TryGetValue(id.Trim(), out var choice) ? choice : Default;
 
+        /// <summary>
+        /// The id of the ruleset list's row that stands for <paramref name="id"/>: an osu!mania choice without a row of its
+        /// own (the chart's OD, or OD 0 to 7) stands at OD 8's, and every other id at its own.
+        /// </summary>
+        public static string RowIdOf(string id)
+        {
+            var choice = Parse(id);
+            return choice.IsTimedOd && choice.OverallDifficulty is not >= 8 ? RulesetLibrary.IdVsrgTimedOd8 : id;
+        }
+
         private static Dictionary<string, VsrgRulesetChoice> BuildById()
         {
             var byId = new Dictionary<string, VsrgRulesetChoice>(StringComparer.OrdinalIgnoreCase);

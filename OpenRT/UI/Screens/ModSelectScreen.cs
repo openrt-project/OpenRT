@@ -22,9 +22,9 @@ namespace OpenRT.UI.Screens
     /// row per mod (short name chip, name, one-line description, switch) under the category headings, and the Deselect all
     /// and Close buttons. While it is open it takes every key, so nothing reaches the screen under it.
     /// <para>
-    /// The OD override row shows only for the typing mode in official rating mode, and carries a number field beside its switch while the mod is
-    /// on. The field is typed in as the settings' number fields are (see <see cref="NumberEditing"/>); while it is, the screen
-    /// takes the text, and Esc reverts the field before it closes the screen.
+    /// The OD override row shows only for the typing mode in official rating mode, and carries a number field beside its
+    /// switch while the mod is on. The field is typed in as the settings' number fields are (see <see cref="NumberEditing"/>);
+    /// while it is, the screen takes the text, and Esc reverts the field before it closes the screen.
     /// </para>
     /// <para>
     /// Input arrives on the update thread and drawing happens on the draw thread. What the draw thread needs of the mods is

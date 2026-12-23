@@ -104,7 +104,7 @@ namespace OpenRT.Gameplay.Mods
                 Id = OdOverrideMod.Id,
                 Name = "OD override",
                 ShortName = "OD",
-                Description = "Judges and rates every chart at this OD.",
+                Description = "Judges and rates every RhythmTyper chart at this OD.",
                 Category = ModCategory.Special,
                 // The lane modes take their OD from the ruleset menu alone.
                 ApplicableMode = GameMode.Typing
@@ -299,14 +299,15 @@ namespace OpenRT.Gameplay.Mods
             return activeModIds.Contains(modId);
         }
 
+        /// <summary>
+        /// Deselects every mod, except that outside the typing mode the OD override stays as it is: no lane mode lists it.
+        /// </summary>
         public void ClearMods()
         {
-            if (activeModIds.Count > 0)
-            {
-                activeModIds.Clear();
-                odSelected = false;
-                OnModsChanged?.Invoke();
-            }
+            bool typing = activeMode == GameMode.Typing;
+            if (activeModIds.RemoveWhere(id => typing || id != OdOverrideMod.Id) == 0) return;
+            odSelected = activeModIds.Contains(OdOverrideMod.Id);
+            OnModsChanged?.Invoke();
         }
 
         /// <summary>The mods in effect for <see cref="ActiveMode"/>: the OD override is left out in Rhythm Rating mode, where it has no effect.</summary>

@@ -318,6 +318,31 @@ namespace OpenRT.Tests
             Assert.That(seen, Is.EqualTo(new[] { true, false }));
         }
 
+        [Test]
+        public void TestDeselectAllInALaneModeLeavesTheOdOverrideOfTheTypingMode()
+        {
+            var manager = new ModManager { OfficialMode = true };
+            manager.ToggleMod("od-override");
+            manager.SetOd(3.5);
+            manager.ActiveMode = OpenRT.Beatmaps.GameMode.Vsrg;
+            int changes = 0;
+            manager.OnModsChanged += () => changes++;
+
+            manager.ClearMods();
+            Assert.That(changes, Is.EqualTo(0), "nothing the lane mode may deselect was on");
+
+            manager.ToggleMod("mirror");
+            changes = 0;
+            manager.ClearMods();
+            Assert.That((manager.IsModActive("mirror"), manager.OdOverrideSelected, changes), Is.EqualTo((false, true, 1)));
+
+            manager.ActiveMode = OpenRT.Beatmaps.GameMode.Typing;
+            Assert.That(manager.OdOverride, Is.EqualTo(3.5));
+
+            manager.ClearMods();
+            Assert.That((manager.IsModActive("od-override"), manager.OdOverrideSelected), Is.EqualTo((false, false)));
+        }
+
         [TestCase("hidden")]
         [TestCase("mirror")]
         [TestCase("no-fail")]
