@@ -1,39 +1,54 @@
 # OpenRT
 
-OpenRT is a standalone .NET 10 rhythm typing game built on Veldrid for graphics and windowing and BASS (via ManagedBass) for low-latency audio playback.
+OpenRT is a rhythm game for Windows, Linux and Macs. Type along to a song on the keyboard, or play falling notes with 1 to 18 keys.
 
-It defines compact native package formats (`.ortm`, `.ortr`, `.orts`, `.ortb`) and supports importing existing Rhythm Typer charts, skins, and settings. OpenRT is an independent project and is not affiliated with Rhythm Typer.
+- Plays songs from Rhythm Typer, osu!mania, StepMania, Etterna, BMS and PMS, and has formats of its own.
+- Keeps a profile, difficulty ratings and replays for each mode.
+- Lets you choose or build the rules you are judged by, and make your own skins.
+- Has a Music screen that plays your songs while you do something else.
 
-## Prerequisites
+OpenRT is in its alpha: things can still change or break. It is an independent project and not affiliated with any of these games.
 
-- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
+## Download
 
-## Build and test
+Get the newest version from the [Releases page](https://github.com/openrt-project/OpenRT/releases). There is nothing to install.
 
-Run commands from the repository root:
+| Your computer | File | Needs |
+| :--- | :--- | :--- |
+| Windows | `OpenRT-win-x64.zip` | Windows 11; Windows 10 may work |
+| Linux | `OpenRT-linux-x64.tar.gz` | A system from 2022 or later, such as Ubuntu 22.04 or Debian 12 |
+| Mac with an Apple processor | `OpenRT-mac-apple.zip` | macOS 15 or later; 12 to 14 may work |
+| Mac with an Intel processor | `OpenRT-mac-intel.zip` | The same |
+
+Unpack the file and open `OpenRT`. Windows and Macs warn about it the first time, because it is not signed yet; each release explains how to open it anyway.
+
+On Windows and Linux everything you add stays in the folder of the game, so you can move it or copy it as a backup. On a Mac it is in `~/Library/Application Support/OpenRT`.
+
+## Build from source
+
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). From the repository root, start the game with
+
+```sh
+dotnet run --project OpenRT/OpenRT.csproj
+```
+
+and build and test everything with
 
 ```sh
 dotnet build OpenRT.slnx
 dotnet test OpenRT.slnx --no-build
 ```
 
-To launch the game from source:
-
-```sh
-dotnet run --project OpenRT/OpenRT.csproj
-```
-
 ## Linux menu entry and icon
 
-The window is named `openrt`, and a Linux desktop takes its taskbar icon from the `openrt.desktop` file. Some desktops show the game's picture without it; others show a generic one until it is installed. A Linux publish holds the file and its icons in `share/`:
+The window is named `openrt`, and a Linux desktop takes its taskbar icon from the `openrt.desktop` file. Some desktops show the game's picture without it; others show a generic one until it is installed. The Linux download holds the file and its icons in `share/`. From the folder of the game:
 
 ```sh
-dotnet publish OpenRT/OpenRT.csproj -c Release -r linux-x64 --self-contained -o dist/linux-package
 mkdir -p ~/.local/share
-cp -r dist/linux-package/share/. ~/.local/share/
+cp -r share/. ~/.local/share/
 ```
 
-Then set the `Exec=` line of `~/.local/share/applications/openrt.desktop` to the full path of `OpenRT`, in double quotes if it contains spaces, unless it is on your `PATH`. A package installs `share/` under `/usr` and puts `OpenRT` on the `PATH`.
+Then set the `Exec=` line of `~/.local/share/applications/openrt.desktop` to the full path of `OpenRT`, in double quotes if it contains spaces, unless it is on your `PATH`. A package for a Linux distribution comes from a plain `dotnet publish OpenRT/OpenRT.csproj -r linux-x64 --self-contained`; it installs `share/` under `/usr` and puts `OpenRT` on the `PATH`.
 
 ## Documentation
 
