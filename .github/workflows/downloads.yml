@@ -2,6 +2,7 @@ name: Downloads
 
 # Builds what players download and opens each one once on its own system. The workflow "Release" uses it. A pull request that
 # changes how the game is packed runs it without the Macs, because their minutes cost about ten times as much as those of Linux.
+# The pull request of a release includes them: a Mac app that fails after the merge would need another pull request.
 on:
   workflow_call:
     inputs:
@@ -108,7 +109,7 @@ jobs:
 
   mac:
     name: build for Macs and open the Apple one
-    if: inputs.macs
+    if: inputs.macs || startsWith(github.head_ref, 'chore/release-')
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -146,7 +147,7 @@ jobs:
 
   open-mac-intel:
     name: open it on an Intel Mac
-    if: inputs.macs
+    if: inputs.macs || startsWith(github.head_ref, 'chore/release-')
     needs: mac
     runs-on: macos-15-intel
     timeout-minutes: 10

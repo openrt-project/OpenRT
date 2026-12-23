@@ -257,7 +257,8 @@ in the `0.Y.Z` series and
 3. Read that section once and make its lines fit together. `node
    scripts/release-notes.mjs 0.1.0-alpha.1` shows the page players will see.
 4. Open the pull request `chore(release): 0.1.0-alpha.1`. It changes nothing
-   else. Run the full gate, then merge it.
+   else. Run the full gate. GitHub then opens all six downloads, Macs included;
+   merge when all is green.
 
 The rest happens by itself: once `main` is green, the workflow `Release` builds
 every download, opens each one on its own system, makes the tag
