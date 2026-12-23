@@ -317,33 +317,49 @@ namespace OpenRT.UI.Screens
         public void PointerDown(Vector2 canvasPoint)
         {
             var frame = drawn;
-            Action? deferred = null;
-            lock (sync)
-            {
-                if (!isOpen) return;
-                if (openDropdownSide is 0 or 1)
-                {
-                    foreach (var (idx, rect) in frame.Hits.DropdownOptions)
-                    {
-                        if (!rect.Contains(canvasPoint)) continue;
-                        if (idx >= 0 && idx < entries.Count)
-                        {
-                            if (openDropdownSide == 0) leftIndex = idx;
-                            else rightIndex = idx;
-                        }
-                        openDropdownSide = -1;
-                        return;
-                    }
-                    if (!frame.Hits.DropdownList.Contains(canvasPoint)) openDropdownSide = -1;
-                    return;
-                }
+            Action? action;
+            lock (sync) action = PressUnlocked(frame, canvasPoint);
+            action?.Invoke();
+        }
 
-                if (frame.Hits.Back.Contains(canvasPoint)) { deferred = Close; return; }
-                if (frame.Hits.Swap.Contains(canvasPoint)) { (leftIndex, rightIndex) = (rightIndex, leftIndex); return; }
-                if (frame.Hits.LeftDropdown.Contains(canvasPoint)) { focus = FocusLeft; OpenDropdownUnlocked(0); return; }
-                if (frame.Hits.RightDropdown.Contains(canvasPoint)) { focus = FocusRight; OpenDropdownUnlocked(1); return; }
+        // What the press asks to run once the lock is let go, or null for nothing. It is the return value, so no early
+        // return can leave it behind.
+        private Action? PressUnlocked(DrawnFrame frame, Vector2 point)
+        {
+            if (!isOpen) return null;
+            if (openDropdownSide is 0 or 1)
+            {
+                foreach (var (idx, rect) in frame.Hits.DropdownOptions)
+                {
+                    if (!rect.Contains(point)) continue;
+                    if (idx >= 0 && idx < entries.Count)
+                    {
+                        if (openDropdownSide == 0) leftIndex = idx;
+                        else rightIndex = idx;
+                    }
+                    openDropdownSide = -1;
+                    return null;
+                }
+                if (!frame.Hits.DropdownList.Contains(point)) openDropdownSide = -1;
+                return null;
             }
-            deferred?.Invoke();
+
+            if (frame.Hits.Back.Contains(point)) return Close;
+            if (frame.Hits.Swap.Contains(point))
+            {
+                (leftIndex, rightIndex) = (rightIndex, leftIndex);
+            }
+            else if (frame.Hits.LeftDropdown.Contains(point))
+            {
+                focus = FocusLeft;
+                OpenDropdownUnlocked(0);
+            }
+            else if (frame.Hits.RightDropdown.Contains(point))
+            {
+                focus = FocusRight;
+                OpenDropdownUnlocked(1);
+            }
+            return null;
         }
 
         // ---------------------------------------------------------------- drawing
