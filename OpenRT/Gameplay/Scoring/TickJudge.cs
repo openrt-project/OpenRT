@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using OpenRT.Gameplay.Typing;
 using OpenRT.Timing;
 
@@ -383,9 +384,17 @@ namespace OpenRT.Gameplay.Scoring
         public double Accuracy => pulse != null ? AccuracyE5 / 100_000.0 : TimingAccuracy.PercentFromPoints(earnedPoints, judgedCount);
 
         // Rounded down under Pulse, so that 100 % means that every result was worth everything.
-        public long AccuracyE5 => pulse == null
-            ? TimingAccuracy.AccuracyE5FromPoints(earnedPoints, judgedCount)
-            : judgedCount == 0 ? PulseRules.FullPoints : pulsePoints / judgedCount;
+        public long AccuracyE5
+        {
+            get
+            {
+                // Read once: another thread can load a chart, which starts the count again.
+                long judged = judgedCount;
+                return pulse == null
+                    ? TimingAccuracy.AccuracyE5FromPoints(earnedPoints, judged)
+                    : judged == 0 ? PulseRules.FullPoints : pulsePoints / judged;
+            }
+        }
 
         public TickJudgeSummary GetSummary() =>
             new(countMarvelous, countPerfect, countGreat, countGood, countBad, countMiss, score, AccuracyE5, maxCombo);
@@ -639,8 +648,9 @@ namespace OpenRT.Gameplay.Scoring
         {
             noteIndex = -1;
             expiry = Int128.MaxValue;
-            foreach (int index in activeHeldNotes) Consider(index, ref noteIndex, ref expiry);
-            foreach (int index in brokenHolds) Consider(index, ref noteIndex, ref expiry);
+            // A span reads the size once: another thread can load a chart, which empties the lists.
+            foreach (int index in CollectionsMarshal.AsSpan(activeHeldNotes)) Consider(index, ref noteIndex, ref expiry);
+            foreach (int index in CollectionsMarshal.AsSpan(brokenHolds)) Consider(index, ref noteIndex, ref expiry);
             return noteIndex >= 0;
 
             void Consider(int index, ref int best, ref Int128 bestExpiry)
@@ -677,7 +687,7 @@ namespace OpenRT.Gameplay.Scoring
         private int ResumeBrokenHold(long judgedTicks, byte key)
         {
             int chosen = -1;
-            foreach (int index in brokenHolds)
+            foreach (int index in CollectionsMarshal.AsSpan(brokenHolds))
             {
                 if (notes[index].Key != key || judgedTicks >= notes[index].EndTicks) continue;
                 if (chosen < 0 || notes[index].StartTicks < notes[chosen].StartTicks
@@ -750,7 +760,7 @@ namespace OpenRT.Gameplay.Scoring
 
             if (targetIndex < 0)
             {
-                int resumed = ResumeBrokenHold(judgedTicks, key);
+                int resumed = Pulse != null ? ResumeBrokenHold(judgedTicks, key) : -1;
                 return resumed >= 0
                     ? new TickJudgePressOutcome(TickJudgePressStatus.ResumedHold, resumed, HitResult.None, 0L)
                     : new TickJudgePressOutcome(TickJudgePressStatus.NoTarget, -1, HitResult.None, 0L);
