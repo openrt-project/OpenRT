@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using OpenRT.Beatmaps;
 using OpenRT.Framework.Bindables;
 using OpenRT.Framework.Graphics;
 using OpenRT.Gameplay.Mods;
@@ -103,7 +104,9 @@ namespace OpenRT.UI.Screens
         private volatile ModsView view = ModsView.Empty;
         private volatile DrawnFrame drawn = DrawnFrame.Empty;
 
-        /// <param name="judge">The Judge setting, shown as a row in Rhythm Rating mode; no Judge row when null.</param>
+        /// <param name="judge">
+        /// The Judge setting, shown as a row for the typing mode in Rhythm Rating mode; no Judge row when null.
+        /// </param>
         public ModSelectScreen(ModManager manager, BindableInt? judge = null)
         {
             this.manager = manager;
@@ -204,8 +207,10 @@ namespace OpenRT.UI.Screens
             // Resolve mode-scoped mods dynamically so switching between Typing and VSRG exposes each mode's mods.
             var available = Enum.GetValues<ModCategory>().SelectMany(manager.GetModsByCategory).ToList();
             if (judge != null) available.Add(JudgeMod);
-            // The OD override applies in official mode and the Judge in Rhythm Rating mode: exactly one of the two rows is listed.
-            var shown = available.Where(m => m.Id == OdOverrideMod.Id ? manager.OfficialMode : m.Id != JudgeId || !manager.OfficialMode).ToList();
+            // The OD override applies in official mode. The Judge is the typing mode's level in Rhythm Rating mode: the lane
+            // modes are judged by the ruleset chosen in song select.
+            bool judgeApplies = !manager.OfficialMode && manager.ActiveMode != GameMode.Vsrg;
+            var shown = available.Where(m => m.Id == OdOverrideMod.Id ? manager.OfficialMode : m.Id != JudgeId || judgeApplies).ToList();
             int level = JudgeLevels.Clamp(judge?.Value ?? JudgeLevels.Standard);
             var chips = shown.ToDictionary(m => m.Id, m => m.Id == JudgeId ? JudgeLevels.LabelOf(level) : manager.ChipOf(m));
             return new ModsView(shown, manager.GetActiveMods().Select(m => m.Id).ToHashSet(), chips, OdOverrideMod.Format(manager.OdValue),

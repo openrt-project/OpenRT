@@ -1,0 +1,437 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
+using NUnit.Framework;
+using OpenRT.Audio;
+using OpenRT.Beatmaps;
+using OpenRT.Configuration;
+using OpenRT.Formats;
+using OpenRT.Gameplay;
+using OpenRT.Gameplay.Autoplay;
+using OpenRT.Gameplay.Drawables;
+using OpenRT.Gameplay.Mods;
+using OpenRT.Gameplay.Scoring;
+using OpenRT.Skinning;
+using OpenRT.Storage;
+using OpenRT.UI.Preview;
+using OpenRT.UI.Screens;
+
+namespace OpenRT.Tests.Gameplay
+{
+    /// <summary>
+    /// The ruleset chosen in the header menu judges a lane play: the choice is made with the game's own menu handlers, the
+    /// play started the way the game starts one, and the running session and its replay are read back.
+    /// </summary>
+    [TestFixture]
+    public class LaneRulesetPlayTests
+    {
+        private const double ChartOd = 5.5;
+
+        private string root = "";
+        private AudioManager audio = null!;
+        private SkinManager skins = null!;
+        private ModManager mods = null!;
+        private Game game = null!;
+        private OpenRtDatabase? database;
+        private DatabaseWriteQueue? writes;
+        private SettingsStore? store;
+
+        [SetUp]
+        public void SetUp()
+        {
+            root = Path.Combine(Path.GetTempPath(), "openrt-lane-ruleset-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            audio = new AudioManager();
+            NewGame();
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            CloseGame();
+            audio.Dispose();
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+
+        // A game with what starting a lane play needs, without a window.
+        private void NewGame()
+        {
+            game = new Game(new StorageLocation(root, StorageKind.Temporary));
+            skins = new SkinManager(Path.Combine(root, "Skins"));
+            mods = new ModManager();
+            var scores = new ScoreProcessor();
+            var playfield = new PlayfieldDrawable(skins, audio, scores);
+            Set("audioManager", audio);
+            Set("skinManager", skins);
+            Set("scoreProcessor", scores);
+            Set("modManager", mods);
+            Set("playfield", playfield);
+            Set("autoplay", new AutoplayEngine(playfield, null!, scores) { IsEnabled = false });
+            Set("rulesetLibrary", new RulesetLibrary(root));
+            // The background work a play pauses does not exist without a window.
+            Set("ratingsPausedForPlay", true);
+        }
+
+        private void CloseGame()
+        {
+            game.Dispose();
+            store?.Dispose();
+            store = null;
+            writes?.Dispose();
+            writes = null;
+            database?.Dispose();
+            database = null;
+        }
+
+        private static FieldInfo Field(string name) => typeof(Game).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+        private void Set(string name, object? value) => Field(name).SetValue(game, value);
+
+        private T Get<T>(string name) => (T)Field(name).GetValue(game)!;
+
+        private void Call(string method, params object?[] arguments) =>
+            typeof(Game).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(game, arguments);
+
+        private VsrgSettings Settings => Get<VsrgSettings>("vsrgSettings");
+
+        private static BeatmapDifficulty Chart(int keys = 4, double od = ChartOd)
+        {
+            var difficulty = new BeatmapDifficulty
+            {
+                Name = $"Lanes {keys}K", Mode = GameMode.Vsrg, KeyCount = keys, IsLoaded = true, ChartHash = new string('7', 64),
+                OverallDifficulty = od,
+                Notes = new List<HitNote>
+                {
+                    new() { Column = 0, StartTime = ChartTime.FromMilliseconds(500), TypeString = "tap" },
+                    new() { Column = 1, StartTime = ChartTime.FromMilliseconds(5000), TypeString = "tap" }
+                }
+            };
+            var set = new BeatmapSet { Meta = new BeatmapMeta { SongName = "Short Song" } };
+            difficulty.ParentSet = set;
+            set.Difficulties.Add(difficulty);
+            return difficulty;
+        }
+
+        // Song select's menu works on the chart in hand.
+        private void Hold(BeatmapDifficulty difficulty) => Set("currentDifficulty", difficulty);
+
+        // The header menu's three built-in choices, as a click on them runs them.
+        private void ChooseEtterna(int judge)
+        {
+            Set("currentScreen", ScreenState.Results);
+            Call("SelectScoringEtternaLevel", judge - JudgeLevels.Min);
+        }
+
+        private void ChooseOd(int od)
+        {
+            Set("currentScreen", ScreenState.Results);
+            Call("SelectScoringOsuOd", od);
+        }
+
+        private void ChooseChartOd()
+        {
+            Set("currentScreen", ScreenState.Results);
+            Call("SelectScoringOsuAutoOd");
+        }
+
+        /// <summary>What a started play is judged by; the judge level counts for Etterna and the OD for osu!mania.</summary>
+        private (ulong Ruleset, int? Judge, double? Od) Play(BeatmapDifficulty difficulty)
+        {
+            game.StartGameplay(difficulty.ParentSet!, difficulty);
+            var mode = Get<VsrgGameMode>("vsrgGameMode");
+            ulong ruleset = mode.ActiveRuleset!.RulesetId;
+            var config = mode.ActiveConfig!;
+            return ruleset == OrtrReplay.RulesetVsrgContinuous
+                ? (ruleset, config.EffectiveJudgeLevel, null)
+                : (ruleset, null, config.EffectiveOverallDifficulty);
+        }
+
+        private static (ulong, int?, double?) Etterna(int judge) => (OrtrReplay.RulesetVsrgContinuous, judge, null);
+
+        private static (ulong, int?, double?) OsuMania(double od) => (OrtrReplay.RulesetVsrgTimedOd, null, od);
+
+        private string? TimingBar => Get<VsrgGameMode>("vsrgGameMode").VsrgPlayfield.URBar.ActiveRuleset?.Name;
+
+        private string? Header
+        {
+            get
+            {
+                Call("RefreshSongSelectRulesetSnapshot");
+                object snapshot = Field("songSelectRulesetSnapshot").GetValue(game)!;
+                return (string?)snapshot.GetType().GetProperty("ActiveLabel")!.GetValue(snapshot);
+            }
+        }
+
+        [TestCase(4)]
+        [TestCase(5)]
+        [TestCase(6)]
+        [TestCase(7)]
+        [TestCase(8)]
+        [TestCase(9)]
+        public void TheChosenEtternaLevelJudgesTheLanePlay(int judge)
+        {
+            var chart = Chart();
+            Hold(chart);
+            // The Judge setting is the typing mode's, so it is set to another level here.
+            skins.JudgeLevel.Value = judge == 9 ? 4 : 9;
+
+            ChooseEtterna(judge);
+
+            Assert.That(Play(chart), Is.EqualTo(Etterna(judge)));
+            Assert.That(TimingBar, Is.EqualTo($"Etterna Judge (J{judge})"));
+            Assert.That(Header, Is.EqualTo($"Etterna · J{judge}"));
+        }
+
+        [TestCase(0)]
+        [TestCase(7)]
+        [TestCase(10)]
+        public void TheChosenOdJudgesTheLanePlayByOsuManiaRules(int od)
+        {
+            var chart = Chart();
+            Hold(chart);
+
+            ChooseOd(od);
+
+            Assert.That(Play(chart), Is.EqualTo(OsuMania(od)));
+            Assert.That(TimingBar, Is.EqualTo($"osu!mania OD {od}"));
+            Assert.That(Header, Is.EqualTo($"osu!mania · OD {od}"));
+        }
+
+        [Test]
+        public void TheChartsOdFollowsEachChart()
+        {
+            var chart = Chart();
+            Hold(chart);
+
+            ChooseOd(9);
+            ChooseChartOd();
+
+            Assert.That(Play(chart), Is.EqualTo(OsuMania(ChartOd)));
+            Assert.That(TimingBar, Is.EqualTo("osu!mania OD 5.5"));
+            Assert.That(Header, Is.EqualTo("osu!mania · OD 5.5"));
+            Assert.That(Play(Chart(od: 8.2)), Is.EqualTo(OsuMania(8.2)));
+        }
+
+        [Test]
+        public void AKeyModeWithItsOwnChoiceKeepsIt()
+        {
+            var four = Chart(4);
+            var seven = Chart(7);
+            Hold(four);
+            ChooseEtterna(6);
+            Settings.SetProfileActiveRulesetId(KeymodeKey.Vsrg(7), "builtin:vsrg-continuous-j4");
+
+            Hold(seven);
+            ChooseOd(7);
+
+            Assert.That(Play(four), Is.EqualTo(Etterna(6)));
+            Assert.That(Play(seven), Is.EqualTo(OsuMania(7)));
+        }
+
+        [TestCase("etterna")]
+        [TestCase("od")]
+        [TestCase("chart")]
+        public void TheChoiceSurvivesARestart(string choice)
+        {
+            var chart = Chart();
+            store = new SettingsStore(root, _ => { });
+            Settings.BindTo(store);
+            Hold(chart);
+            if (choice == "etterna") ChooseEtterna(7);
+            else if (choice == "od") ChooseOd(3);
+            else ChooseChartOd();
+            CloseGame();
+
+            NewGame();
+            store = new SettingsStore(root, _ => { });
+            Settings.BindTo(store);
+
+            var expected = choice == "etterna" ? Etterna(7) : OsuMania(choice == "od" ? 3 : ChartOd);
+            Assert.That(Play(chart), Is.EqualTo(expected));
+        }
+
+        [TestCase("builtin:vsrg-timed-od11")]
+        [TestCase("builtin:vsrg-continuous-j3")]
+        [TestCase("something-else")]
+        public void AnUnknownSavedChoiceIsJudgedAsTheDefault(string id)
+        {
+            skins.JudgeLevel.Value = 8;
+            Settings.ActiveRulesetId.Value = id;
+
+            Assert.That(Play(Chart()), Is.EqualTo(Etterna(4)));
+        }
+
+        [TestCase("builtin:vsrg-continuous-j7")]
+        [TestCase("builtin:vsrg-timed-od9")]
+        [TestCase("builtin:vsrg-timed-od2")]
+        [TestCase("builtin:vsrg-timed-chart-od")]
+        public void TheOfficialRatingSettingDoesNotChangeTheJudging(string id)
+        {
+            var chart = Chart();
+            Settings.ActiveRulesetId.Value = id;
+            var expected = id.EndsWith("j7", StringComparison.Ordinal) ? Etterna(7)
+                : OsuMania(id.EndsWith("od9", StringComparison.Ordinal) ? 9 : id.EndsWith("od2", StringComparison.Ordinal) ? 2 : ChartOd);
+
+            var off = Play(chart);
+            string? barOff = TimingBar;
+            skins.ShowOfficialRatings.Value = true;
+            mods.OfficialMode = true;
+            var on = Play(chart);
+
+            Assert.That((off, on), Is.EqualTo((expected, expected)));
+            Assert.That(TimingBar, Is.EqualTo(barOff));
+        }
+
+        // The play's replay as saving would get it; only a game that can save records one.
+        private OrtrReplay Record(BeatmapDifficulty difficulty)
+        {
+            database ??= OpenRtDatabase.Open(root);
+            Set("database", database);
+            Play(difficulty);
+            return Get<VsrgGameMode>("vsrgGameMode").Finish(6000.0, 6000.0)!;
+        }
+
+        private static PlayRecord Evaluate(OrtrReplay replay, BeatmapDifficulty difficulty) =>
+            PlayEvaluator.Evaluate(replay, "replay.ortr", "", 0, 0, difficulty.ParentSet, difficulty);
+
+        [Test]
+        public void TheReplayIsSavedUnderTheChosenRules()
+        {
+            var chart = Chart();
+            Hold(chart);
+
+            ChooseEtterna(7);
+            var etterna = Record(chart);
+            ChooseOd(7);
+            var chosen = Record(chart);
+            ChooseChartOd();
+            var own = Record(chart);
+
+            Assert.That(etterna.Ruleset, Is.EqualTo(OrtrReplay.RulesetVsrgContinuous));
+            Assert.That(Evaluate(etterna, chart).JudgeLevel, Is.EqualTo(7));
+            Assert.That(PlayEvaluator.ParseOdOverride(etterna.Mods), Is.Null);
+            Assert.That(chosen.Ruleset, Is.EqualTo(OrtrReplay.RulesetVsrgTimedOd));
+            Assert.That(PlayEvaluator.ParseOdOverride(chosen.Mods), Is.EqualTo(7.0));
+            Assert.That(Evaluate(chosen, chart).OdOverride, Is.EqualTo(7.0));
+            Assert.That(own.Ruleset, Is.EqualTo(OrtrReplay.RulesetVsrgTimedOd));
+            Assert.That(PlayEvaluator.ParseOdOverride(own.Mods), Is.Null);
+        }
+
+        [Test]
+        public void TheOdOverrideModReplacesTheOdOfOsuManiaRulesOnly()
+        {
+            var chart = Chart();
+            Hold(chart);
+            skins.ShowOfficialRatings.Value = true;
+            mods.OfficialMode = true;
+            mods.ActiveMode = GameMode.Vsrg;
+            mods.ToggleMod(OdOverrideMod.Id);
+            mods.SetOd(3.5);
+
+            ChooseOd(7);
+            Assert.That(Play(chart), Is.EqualTo(OsuMania(3.5)));
+            Assert.That(Header, Is.EqualTo("osu!mania · OD 3.5"));
+            Assert.That(TimingBar, Is.EqualTo("osu!mania OD 3.5"));
+
+            ChooseEtterna(5);
+            var replay = Record(chart);
+            Assert.That(replay.Ruleset, Is.EqualTo(OrtrReplay.RulesetVsrgContinuous));
+            Assert.That(PlayEvaluator.ParseOdOverride(replay.Mods), Is.Null);
+            Assert.That(Header, Is.EqualTo("Etterna · J5"));
+        }
+
+        [Test]
+        public void ACustomRulesetIsJudgedAndShownAsTheDefault()
+        {
+            var custom = Get<RulesetLibrary>("rulesetLibrary").Clone("builtin:vsrg-timed-od9", "Mine");
+            Settings.ActiveRulesetId.Value = custom.Id;
+            skins.JudgeLevel.Value = 8;
+
+            Assert.That(Play(Chart()), Is.EqualTo(Etterna(4)));
+            Assert.That(TimingBar, Is.EqualTo("Etterna Judge (J4)"));
+        }
+
+        [Test]
+        public void TheResultsNameTheOdThePlayWasJudgedAt()
+        {
+            var chart = Chart();
+            Hold(chart);
+            database = OpenRtDatabase.Open(root);
+            writes = new DatabaseWriteQueue(database);
+            Set("database", database);
+            Set("dbWriteQueue", writes);
+            Set("playStore", new PlayStore(database, writes));
+            Set("currentBeatmapSet", chart.ParentSet);
+            ChooseOd(7);
+            Play(chart);
+
+            Call("ShowResults");
+
+            var result = Get<PlayResult>("playResult");
+            Assert.That(result.ActiveRulesetName, Is.EqualTo("osu!mania OD 7"));
+            Assert.That(result.ModsLabel, Is.EqualTo("OD 7.0"));
+            HangGuard.Until(() => Get<PlayResult>("playResult").ReplayPath != null, "the replay to be saved");
+        }
+
+        [Test]
+        public void APastOsuManiaLanePlayIsNotCalledOfficial()
+        {
+            var record = new PlayRecord
+            {
+                Ruleset = (int)OrtrReplay.RulesetVsrgTimedOd, OverallDifficulty = 8.0, Grade = "S", Accuracy = 99.0, RhythmScore = 12.5
+            };
+
+            var row = Game.ProjectScoreRow(record, isJ4: false, DateTimeOffset.UtcNow);
+            var past = Game.BuildPastPlayResult(record, preferJ4: false, canExport: true, DateTimeOffset.UtcNow);
+
+            Assert.That(row.JudgeLabel, Is.EqualTo("OD 8.0"));
+            Assert.That(past.RatingText, Is.EqualTo("12.50"));
+        }
+
+        [Test]
+        public void TheModMenuListsNoJudgeForTheLaneModes()
+        {
+            var menu = new ModSelectScreen(mods, skins.JudgeLevel);
+            Assert.That(Listed(menu), Does.Contain(ModSelectScreen.JudgeId));
+
+            mods.ActiveMode = GameMode.Vsrg;
+
+            Assert.That(Listed(menu), Does.Contain("autoplay").And.Not.Contain(ModSelectScreen.JudgeId));
+        }
+
+        // Every row the keys reach, walked from the top.
+        private static List<string> Listed(ModSelectScreen menu)
+        {
+            menu.Open();
+            var seen = new List<string>();
+            for (int i = 0; i < 40; i++)
+            {
+                if (menu.FocusedModId is { } id && !seen.Contains(id)) seen.Add(id);
+                menu.HandleKey(Veldrid.Key.Down, Veldrid.ModifierKeys.None);
+            }
+            return seen;
+        }
+
+        [Test]
+        public void TheJudgeSettingIsListedForTheTypingModeOnly()
+        {
+            var environment = new SettingsEnvironment(skins, audio, () => new[] { "default" }, () => "default", _ => { }, () => true, () => { }, () => { },
+                Vsrg: Settings);
+
+            bool Lists(GameMode mode)
+            {
+                foreach (var section in SettingsCatalog.Build(environment, mode))
+                {
+                    foreach (var entry in section.Entries)
+                    {
+                        if (entry is SettingRow { Label: "Judge" }) return true;
+                    }
+                }
+                return false;
+            }
+
+            Assert.That((Lists(GameMode.Typing), Lists(GameMode.Vsrg)), Is.EqualTo((true, false)));
+        }
+    }
+}

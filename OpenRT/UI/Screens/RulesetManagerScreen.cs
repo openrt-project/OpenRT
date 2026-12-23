@@ -1048,8 +1048,7 @@ namespace OpenRT.UI.Screens
             previewLevelLabel = DefaultPreviewLevelUnlocked(selected);
         }
 
-        private static bool IsBuiltInOdPreset(RulesetEntry entry) =>
-            entry.IsBuiltIn && entry.Id.StartsWith("builtin:vsrg-timed-od", StringComparison.OrdinalIgnoreCase);
+        private static bool IsBuiltInOdPreset(RulesetEntry entry) => entry.IsBuiltIn && VsrgRulesetChoice.Parse(entry.Id).IsTimedOd;
 
         private static bool IsBuiltInJudgePreset(RulesetEntry entry) =>
             entry.IsBuiltIn && (entry.Id.StartsWith("builtin:vsrg-continuous-", StringComparison.OrdinalIgnoreCase)
@@ -1065,12 +1064,7 @@ namespace OpenRT.UI.Screens
 
         private static string? DefaultPreviewLevelUnlocked(RulesetEntry entry)
         {
-            if (IsBuiltInOdPreset(entry))
-            {
-                if (entry.Id.EndsWith("od8", StringComparison.OrdinalIgnoreCase)) return "OD 8";
-                if (entry.Id.EndsWith("od10", StringComparison.OrdinalIgnoreCase)) return "OD 10";
-                return "OD 9";
-            }
+            if (IsBuiltInOdPreset(entry)) return $"OD {VsrgRulesetChoice.Parse(entry.Id).OverallDifficulty}";
 
             if (entry.Definition.Levels is not { Count: > 0 } lvls)
                 return null;

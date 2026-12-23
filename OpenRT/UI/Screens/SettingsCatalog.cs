@@ -807,12 +807,15 @@ namespace OpenRT.UI.Screens
                     {
                         Keywords = Words("restart", "reset", "again")
                     },
-                    // Official mode takes its windows from the chart, so the row stays visible but cannot change anything; the reason shows only while it is dimmed.
+                    // The typing mode's level; the lane modes are judged by the ruleset chosen in song select. Official mode takes its
+                    // windows from the chart, so the row stays visible but cannot change anything; the reason shows only while it is
+                    // dimmed.
                     new DropdownRow("Judge", JudgeDescription, () => SettingsLabels.JudgeOptions,
                         () => s.JudgeLevel.Value - Gameplay.Scoring.JudgeLevels.Min, i => s.JudgeLevel.Value = Gameplay.Scoring.JudgeLevels.Min + i,
                         enabled: () => !s.ShowOfficialRatings.Value,
                         describe: () => s.ShowOfficialRatings.Value ? $"{JudgeDescription} {NeedsOfficialOff}" : JudgeDescription)
                     {
+                        Scope = SettingModeScope.Typing,
                         Keywords = Words("od", "overall", "difficulty", "windows", "accuracy", "j4")
                     }
                 }.Concat(OdOverrideRows(env)).Concat(RulesetRows(env)).ToArray()),

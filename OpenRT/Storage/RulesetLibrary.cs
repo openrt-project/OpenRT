@@ -50,6 +50,9 @@ namespace OpenRT.Storage
         public const string IdVsrgTimedOd9 = "builtin:vsrg-timed-od9";
         public const string IdVsrgTimedOd10 = "builtin:vsrg-timed-od10";
 
+        /// <summary>osu!mania rules at each chart's own OD: a saved choice, not a listed ruleset.</summary>
+        public const string IdVsrgTimedChartOd = "builtin:vsrg-timed-chart-od";
+
         private static readonly HashSet<char> InvalidFileChars = BuildInvalidFileChars();
         private static readonly (string Id, CustomRulesetDefinition Definition, string FunctionalHash)[] BuiltIns = BuildBuiltIns();
         private static readonly Dictionary<string, int> BuiltInIndex = BuildBuiltInIndex();
