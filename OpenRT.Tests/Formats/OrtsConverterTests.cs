@@ -421,6 +421,12 @@ namespace OpenRT.Tests.Formats
             Assert.That(c2.GetProperty("unknownColorField").GetInt32(), Is.EqualTo(42));
         }
 
+        private static int[] VersionOf(string skinJson)
+        {
+            using var document = JsonDocument.Parse(skinJson);
+            return document.RootElement.GetProperty("version").EnumerateArray().Select(part => part.GetInt32()).ToArray();
+        }
+
         private static string SkinJsonOf(string packagePath) =>
             Encoding.UTF8.GetString(ReadZipBytes(packagePath, OrtsPackage.SkinEntryName));
 
@@ -458,7 +464,7 @@ namespace OpenRT.Tests.Formats
             Assert.That(skin.Keys.PressedImages[a].Value!.File, Is.EqualTo("images/a-down.png"));
             Assert.That(skin.Keys.Image.Value!.File, Is.EqualTo("images/all.png"));
             Assert.That(skin.Keys.PressedImage.Value!.File, Is.EqualTo("images/all-down.png"));
-            Assert.That(SkinJsonOf(orts1), Does.Contain("\"version\": [\n    1,\n    2\n  ]"));
+            Assert.That(VersionOf(SkinJsonOf(orts1)), Is.EqualTo(new[] { 1, 2 }));
 
             Assert.That(OrtsConverter.ConvertOrtsToRts(orts1, rts2).Succeeded, Is.True);
             using (var exported = ReadZipJson(rts2))
@@ -515,7 +521,7 @@ namespace OpenRT.Tests.Formats
 
             string json = Encoding.UTF8.GetString(OrtsPackage.EncodeSkinJson(skin));
 
-            Assert.That(json, Does.Contain("\"version\": [\n    1,\n    0\n  ]"));
+            Assert.That(VersionOf(json), Is.EqualTo(new[] { 1, 0 }));
             Assert.That(json, Does.Not.Contain("pressedImage"));
             Assert.That(json, Does.Not.Contain("\"image\""));
         }
