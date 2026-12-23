@@ -354,23 +354,6 @@ namespace OpenRT.Gameplay.Scoring
             Accuracy = pulseScored ? AccuracyE5 / 100_000.0 : TimingAccuracy.PercentFromPoints(earnedPoints, judgedCount);
 
         /// <summary>
-        /// The letter grade of a Pulse play, after osu!lazer: SS when there is nothing but Marvelous and Perfect; else S from
-        /// 95 %, A from 90 %, B from 80 %, C from 70 % and D below, on the accuracy rounded to two decimals.
-        /// </summary>
-        public static string PulseGradeOf(double accuracyPercent, int great, int good, int bad, int miss)
-        {
-            if (great == 0 && good == 0 && bad == 0 && miss == 0) return "SS";
-            double rounded = double.IsFinite(accuracyPercent)
-                ? Math.Round(accuracyPercent, 2, MidpointRounding.AwayFromZero)
-                : 0.0;
-            if (rounded >= 95) return "S";
-            if (rounded >= 90) return "A";
-            if (rounded >= 80) return "B";
-            if (rounded >= 70) return "C";
-            return "D";
-        }
-
-        /// <summary>
         /// Count-only tier accuracy fallback in percent for ruleset 1 imports (100 for zero judgments): marvelous and perfect
         /// earn 300 points of a possible 300, great 200, good 100, bad 50, miss 0.
         /// </summary>

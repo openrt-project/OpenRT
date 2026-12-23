@@ -778,12 +778,14 @@ namespace OpenRT.Tests.Gameplay
         [TestCase(96.0, 0, 0, 0, 0, "SS")]
         [TestCase(99.99, 1, 0, 0, 0, "S")]
         [TestCase(95.0, 0, 0, 0, 3, "S")]
+        [TestCase(94.99, 0, 0, 0, 0, "A")]
+        [TestCase(80.0, 0, 0, 0, 0, "B")]
         [TestCase(94.99, 1, 0, 0, 0, "A")]
         [TestCase(90.0, 0, 1, 0, 0, "A")]
         [TestCase(80.0, 0, 0, 1, 0, "B")]
         [TestCase(70.0, 0, 0, 1, 0, "C")]
         [TestCase(69.99, 0, 0, 0, 1, "D")]
         public void PulseGradesFollowOsuLazer(double accuracy, int great, int good, int bad, int miss, string grade) =>
-            Assert.That(ScoreProcessor.PulseGradeOf(accuracy, great, good, bad, miss), Is.EqualTo(grade));
+            Assert.That(PulseRules.GradeOf(accuracy, great + good + bad + miss), Is.EqualTo(grade));
     }
 }
