@@ -18,6 +18,8 @@ namespace OpenRT.UI.Screens
         public const int TopPlayLimit = 20;
         private const double SkillsetDecayWeight = 0.90;
 
+        private const string FirstPlaySql = "SELECT MIN(played_at_utc) FROM plays WHERE played_at_utc != '';";
+
         private const string ModeCountsSql =
             "SELECT mode, key_count, scratch_mask, COUNT(*) FROM plays GROUP BY mode, key_count, scratch_mask;";
 
@@ -195,6 +197,15 @@ namespace OpenRT.UI.Screens
                 }
             }
 
+            DateTime? playingSince = null;
+            using (var firstCmd = conn.CreateCommand())
+            {
+                firstCmd.CommandText = FirstPlaySql;
+                if (firstCmd.ExecuteScalar() is string first
+                    && DateTimeOffset.TryParse(first, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed))
+                    playingSince = parsed.UtcDateTime;
+            }
+
             if (totalPlays == 0)
             {
                 return new ProfileModeSummary(
@@ -204,7 +215,10 @@ namespace OpenRT.UI.Screens
                     AverageAccuracy: null,
                     BestAccuracy: null,
                     Skillsets: BuildEmptySkillsets(keymode),
-                    TopPlays: Array.Empty<ProfileTopPlayRow>());
+                    TopPlays: Array.Empty<ProfileTopPlayRow>())
+                {
+                    PlayingSinceUtc = playingSince
+                };
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -287,7 +301,10 @@ namespace OpenRT.UI.Screens
                 avgAccuracy,
                 bestAccuracy,
                 skillsets,
-                topPlays);
+                topPlays)
+            {
+                PlayingSinceUtc = playingSince
+            };
         }
 
         private IReadOnlyList<ProfileSkillsetBar> AggregateSkillsets(

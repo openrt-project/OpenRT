@@ -2851,20 +2851,6 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void APressOnTheMenuRailBesideTheProfileGoesThereToo()
-        {
-            var profile = new ProfileOverlayScreen((_, _) => new System.Threading.Tasks.TaskCompletionSource<ProfileModeSummary>().Task);
-            var layer = new ProfileOverlayInputLayer(host, profile);
-            host.RailButton = new Vector2(42f, 200f);
-
-            Assert.That(layer.Contains(host.RailButton), Is.True, "a press there does not dismiss the sheet");
-            layer.HandlePointerDown(host.RailButton, 0);
-
-            Assert.That(host.Calls, Is.EqualTo(new[] { "PressMenuRail" }));
-            profile.Dispose();
-        }
-
-        [Test]
         public void TheModeListTakesSongSelectsKeysBeforeTheyMoveAnything()
         {
             host.IsModeMenuOpen = true;
@@ -2895,18 +2881,6 @@ namespace OpenRT.Tests
             stack.PointerMove(new Vector2(42f, 200f), 5);
 
             Assert.That(host.Calls, Does.Contain("MovePointerBesidePanel:5"));
-        }
-
-        [Test]
-        public void ThePointerOverTheProfileReachesSongSelectsRail()
-        {
-            var profile = new ProfileOverlayScreen((_, _) => new System.Threading.Tasks.TaskCompletionSource<ProfileModeSummary>().Task);
-            var layer = new ProfileOverlayInputLayer(host, profile);
-
-            layer.HandlePointerMove(new Vector2(42f, 200f), 5);
-
-            Assert.That(host.Calls, Is.EqualTo(new[] { "MoveMenuRailPointer:5" }));
-            profile.Dispose();
         }
 
         [Test]

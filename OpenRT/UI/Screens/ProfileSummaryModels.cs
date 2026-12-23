@@ -5,7 +5,7 @@ using OpenRT.Beatmaps;
 
 namespace OpenRT.UI.Screens
 {
-    /// <summary>Explicit four-state loading lifecycle for the mode-partitioned profile overlay.</summary>
+    /// <summary>Explicit four-state loading lifecycle of the profile page.</summary>
     public enum ProfileLoadState
     {
         Idle = 0,
@@ -123,13 +123,13 @@ namespace OpenRT.UI.Screens
             : "--";
     }
 
-    /// <summary>One mode tab shown in the profile overlay header.</summary>
+    /// <summary>One mode tab shown in the profile page.</summary>
     public readonly record struct ProfileModeTab(KeymodeKey Keymode, long PlayCount)
     {
         public string Label => SongSelectKeymodeTabs.DisplayLabel(Keymode);
     }
 
-    /// <summary>Player identity shown in the profile overlay header.</summary>
+    /// <summary>Player identity shown in the profile page.</summary>
     public sealed record ProfilePlayerIdentity(string DisplayName, string? AvatarPath = null, long AvatarWriteTicks = 0)
     {
         public static ProfilePlayerIdentity Default { get; } = new("Player");
@@ -147,6 +147,9 @@ namespace OpenRT.UI.Screens
         IReadOnlyList<ProfileSkillsetBar> Skillsets,
         IReadOnlyList<ProfileTopPlayRow> TopPlays)
     {
+        /// <summary>When the first saved play of any mode was made, or null without one.</summary>
+        public DateTime? PlayingSinceUtc { get; init; }
+
         public string ModeLabel => SongSelectKeymodeTabs.DisplayLabel(Keymode);
         public bool HasPlays => TotalPlays > 0;
         public bool HasOverallRating => OverallRating is double r && double.IsFinite(r) && r > 0.0;

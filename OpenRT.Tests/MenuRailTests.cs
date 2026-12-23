@@ -181,7 +181,7 @@ namespace OpenRT.Tests
         private SettingsSidebar sidebar = null!;
         private SettingsScreen page = null!;
         private SongSelectScreen songSelect = null!;
-        private ProfileOverlayScreen profile = null!;
+        private ProfileScreen profile = null!;
         private RulesetManagerScreen rulesets = null!;
         private InputStack stack = null!;
         private IGameInputHost host = null!;
@@ -199,7 +199,7 @@ namespace OpenRT.Tests
             page = new SettingsScreen(environment, () => Invoke<object>("CloseSettings"),
                 (section, query, bySpace) => Invoke<object>("OpenSettingsPanelFromPage", section, query, bySpace));
             songSelect = new SongSelectScreen(dir);
-            profile = new ProfileOverlayScreen((_, _) => new TaskCompletionSource<ProfileModeSummary>().Task);
+            profile = new ProfileScreen(new ProfileScreenEnvironment { LoadSummary = (_, _) => new TaskCompletionSource<ProfileModeSummary>().Task });
             var library = new RulesetLibrary(Path.Combine(dir, "Rulesets"));
             rulesets = new RulesetManagerScreen(new RulesetManagerEnvironment(
                 library, () => GameMode.Typing, _ => RulesetLibrary.IdTypingStandardJ4, (_, _) => { }, () => false,
@@ -215,7 +215,7 @@ namespace OpenRT.Tests
             SetField("settingsScreen", page);
             // Closing the page puts away the skin editor, open or not.
             SetField("currentSkinEditor", new SkinEditorScreen(new SkinEditorEnvironment(skins, Path.Combine(dir, "Exports"), () => true, (_, _) => { }), () => { }));
-            SetField("profileOverlay", profile);
+            SetField("profileScreen", profile);
             SetField("rulesetManager", rulesets);
 
             var hostType = typeof(Game).GetNestedType("InputHost", BindingFlags.NonPublic)!;

@@ -130,8 +130,6 @@ namespace OpenRT
         private RulesetManagerScreen rulesetManager = null!;
         private RulesetCompareScreen rulesetCompare = null!;
         private RulesetEditorScreen rulesetEditor = null!;
-        private ProfileSummaryService profileSummaryService = null!;
-        private ProfileOverlayScreen profileOverlay = null!;
         private Task<FilePickerResult>? rulesetPick;
         private Action<string>? rulesetPicked;
         /// <summary>Optional handler that opens the ruleset manager from the song select quick switcher.</summary>
@@ -593,7 +591,6 @@ namespace OpenRT
             libraryStore = new LibraryStore(database, dbWriteQueue);
             ratingStore = new RatingStore(database, dbWriteQueue);
             playStore = new PlayStore(database, dbWriteQueue);
-            profileSummaryService = new ProfileSummaryService(playStore, new RatingStoreSkillsetProvider(ratingStore), earlierChartHashes: EarlierChartHashes);
             ratingCache = new RatingCache(ratingStore, legacyRatingsPath: ChartLibrary.RatingsPath(dataRoot), persist: snapshotDirectory == null);
             ortmConversionWorker = new OrtmConversionWorker(dataRoot, libraryStore, persist: snapshotDirectory == null);
             replayRepairScanner = new ReplayRepairScanner(dataRoot, playStore, ResolveReplayChart, persist: snapshotDirectory == null);
@@ -733,14 +730,7 @@ namespace OpenRT
             {
                 Visibility = focusVisibility
             };
-            profileOverlay = new ProfileOverlayScreen(
-                profileSummaryService,
-                GetProfilePlayerIdentity,
-                GetInstalledKeymodesForProfile,
-                CloseProfileOverlay)
-            {
-                Visibility = focusVisibility
-            };
+            CreateProfile();
             OpenRulesetsHandler = OpenRulesetManager;
             var settingsEnvironment = new SettingsEnvironment(
                 skinManager, audioManager,
@@ -788,7 +778,7 @@ namespace OpenRT
             CreateMusic();
             inputStack = GameInputLayout.Create(new InputHost(this), settingsScreen, settingsSidebar, modSelect, focusVisibility,
                 notificationOverlay, () => new Vector2(window.Width, window.Height),
-                rulesetManager, rulesetCompare, rulesetEditor, profileOverlay, musicScreen);
+                rulesetManager, rulesetCompare, rulesetEditor, profileScreen, musicScreen);
 
             threadRunner.Start();
 
@@ -1022,6 +1012,7 @@ namespace OpenRT
                 settingsSidebar.CancelPointer();
                 skinEditor.CancelPointer();
                 musicScreen.CancelPointer();
+                profileScreen.CancelPointer();
                 ReleaseKeysOnFocusLoss();
                 // The key-up of a held Esc or ` never arrives either, and its meter would stay full of a key no longer held.
                 playHolds.ReleaseAll(HoldClockMs(frameStampMs));
@@ -1118,7 +1109,7 @@ namespace OpenRT
                     : rulesetEditor.IsOpen ? rulesetEditor.SmallestTextSize
                     : rulesetCompare.IsOpen ? rulesetCompare.SmallestTextSize
                     : rulesetManager.IsOpen ? rulesetManager.SmallestTextSize
-                    : profileOverlay?.IsOpen == true ? profileOverlay.SmallestTextSize
+                    : IsProfileOpen ? profileScreen.SmallestTextSize
                     : musicScreen.IsOpen ? musicScreen.SmallestTextSize
                     : modSelect.IsOpen ? modSelect.SmallestTextSize
                     : settingsSidebarOpen && !settingsOpen ? settingsSidebar.SmallestTextSize
@@ -4148,7 +4139,7 @@ namespace OpenRT
             // The full page replaces the sidebar and any open ruleset or profile overlay.
             CloseMusic();
             CloseRulesetScreens();
-            profileOverlay?.Close();
+            CloseProfile();
             if (settingsSidebarOpen) CloseSettingsSidebar();
             songSelectScreen.ClearHover();
             settingsScreen.BesideSongSelect = currentScreen == ScreenState.SongSelect;
@@ -4161,7 +4152,7 @@ namespace OpenRT
         {
             CloseMusic();
             CloseRulesetScreens();
-            profileOverlay?.Close();
+            CloseProfile();
             songSelectScreen.ClearHover();
             // The panel opens with the keyboard, so no list of the header stays open over it.
             CloseSongSelectRulesetMenu();
@@ -4175,7 +4166,7 @@ namespace OpenRT
         {
             CloseMusic();
             CloseRulesetScreens();
-            profileOverlay?.Close();
+            CloseProfile();
             // The mod select lies over the panel, whose last pointer position is then out of date.
             settingsSidebar?.ClearHover();
             modSelect.Open();
@@ -4239,7 +4230,7 @@ namespace OpenRT
         {
             CloseMusic();
             CloseSongSelectRulesetMenu();
-            profileOverlay?.Close();
+            CloseProfile();
             modSelect.Close();
             if (settingsSidebarOpen) CloseSettingsSidebar();
             if (skinEditorOpen) CloseSkinEditor();
@@ -4294,8 +4285,6 @@ namespace OpenRT
         private bool IsRulesetOverlayOpen =>
             rulesetEditor?.IsOpen == true || rulesetCompare?.IsOpen == true || rulesetManager?.IsOpen == true;
 
-        private bool IsProfileOverlayOpen => profileOverlay?.IsOpen == true;
-
         private SkillsetRatings? SkillsetsOfDifficulty(BeatmapDifficulty difficulty) =>
             difficulty.Mode == GameMode.Vsrg ? ratingCache?.TryGetSkillsets(difficulty, shownRatings.Rate) : null;
 
@@ -4329,32 +4318,6 @@ namespace OpenRT
                 }
             }
             return unique.ToArray();
-        }
-
-        private void OpenProfileOverlay()
-        {
-            CloseMusic();
-            CloseSongSelectRulesetMenu();
-            modSelect.Close();
-            if (settingsSidebarOpen) CloseSettingsSidebar();
-            if (skinEditorOpen) CloseSkinEditor();
-            if (settingsOpen) CloseSettings();
-            CloseRulesetScreens();
-            if (skinGallery?.IsOpen == true) skinGallery.IsOpen = false;
-            songSelectScreen.ClearHover();
-            profileOverlay?.Open(keymodeTabSnapshot.ActiveKeymode ?? KeymodeKey.Typing);
-        }
-
-        private void CloseProfileOverlay()
-        {
-            dropSpaceThisTick = true;
-        }
-
-        private void ToggleProfileOverlay()
-        {
-            if (profileOverlay == null) return;
-            if (profileOverlay.IsOpen) profileOverlay.Close();
-            else OpenProfileOverlay();
         }
 
         private void OnRulesetSaved(RulesetEntry saved)
@@ -4791,6 +4754,7 @@ namespace OpenRT
             if (startImmediately)
             {
                 CloseMusic();
+                CloseProfile();
                 musicPlayer?.BeforePlay();
             }
             // Coming back to the chart just played leaves the next button with the queue. A player that still sounds gives way
@@ -5716,7 +5680,6 @@ namespace OpenRT
 
             public bool MoveSongSelectTopControl(int direction) => game.MoveSongSelectTopControl(direction);
 
-            public void ToggleProfileOverlay() => game.ToggleProfileOverlay();
 
             public void PressSongSelect(Vector2 windowPoint, double timestampMs)
             {
@@ -5914,7 +5877,7 @@ namespace OpenRT
             volumeControl.Update(volumeNowMs);
             volumeSnapshot = volumeControl.Snapshot(volumeNowMs);
 
-            Volatile.Write(ref desiredCursorVisible, CursorRule.IsVisible(currentScreen, paused, settingsOpen || IsRulesetOverlayOpen || IsProfileOverlayOpen, skinGallery?.IsOpen == true) ? 1 : 0);
+            Volatile.Write(ref desiredCursorVisible, CursorRule.IsVisible(currentScreen, paused, settingsOpen || IsRulesetOverlayOpen || IsProfileOpen, skinGallery?.IsOpen == true) ? 1 : 0);
 
             if (currentScreen == ScreenState.Gameplay)
             {
@@ -6948,7 +6911,7 @@ namespace OpenRT
                     CloseSongSelectRulesetMenu();
                     break;
                 case SongSelectHit.UserPillAction:
-                    OpenProfileOverlay();
+                    OpenProfile();
                     break;
                 case SongSelectHit.RailAction:
                     OpenFromRail(hit.Index);
@@ -8272,7 +8235,7 @@ namespace OpenRT
 
             StoryboardRenderer? sbRenderer = null;
             StoryboardFrameState? sbState = null;
-            if (currentScreen == ScreenState.Gameplay && !playfield.IsClockPending && !settingsOpen && !IsRulesetOverlayOpen && !IsProfileOverlayOpen)
+            if (currentScreen == ScreenState.Gameplay && !playfield.IsClockPending && !settingsOpen && !IsRulesetOverlayOpen && !IsProfileOpen)
             {
                 sbRenderer = Volatile.Read(ref activeStoryboard);
                 if (sbRenderer != null)
@@ -8317,6 +8280,12 @@ namespace OpenRT
                 else settingsScreen.Draw(renderer, skinGallery.Theme(), images, backdrop, ActiveRailEntry());
                 renderer.ResetViewport();
             }
+            else if (currentScreen == ScreenState.SongSelect && IsProfileOpen && skinGallery != null)
+            {
+                var images = skinGallery.Images(renderer);
+                profileScreen.Draw(renderer, skinGallery.Theme(), images, songSelectScreen.ThemeChart(currentBeatmapSet, currentDifficulty, images));
+                renderer.ResetViewport();
+            }
             else if (currentScreen == ScreenState.SongSelect && musicScreen.IsOpen && skinGallery != null)
             {
                 var images = skinGallery.Images(renderer);
@@ -8325,7 +8294,7 @@ namespace OpenRT
             }
             else if (currentScreen == ScreenState.SongSelect && skinGallery != null)
             {
-                songSelectScreen.UnderOverlay = modSelect.IsOpen || IsProfileOverlayOpen;
+                songSelectScreen.UnderOverlay = modSelect.IsOpen;
                 songSelectScreen.BesidePanel = settingsSidebarOpen;
                 songSelectScreen.RailBesidePanel = IsRailBesidePanel;
                 songSelectScreen.Draw(renderer, skinGallery.Theme(), skinGallery.Images(renderer), SongSelectInputNow(),
@@ -8369,13 +8338,7 @@ namespace OpenRT
                 modSelect.Draw(renderer, skinGallery.Theme(), images, songSelectScreen.ThemeChart(currentBeatmapSet, currentDifficulty, images));
                 renderer.ResetViewport();
             }
-            if (IsProfileOverlayOpen && !rulesetOpen && !settingsOpen && skinGallery != null)
-            {
-                var images = skinGallery.Images(renderer);
-                profileOverlay.Draw(renderer, skinGallery.Theme(), images, songSelectScreen.ThemeChart(currentBeatmapSet, currentDifficulty, images));
-                renderer.ResetViewport();
-            }
-            if (currentScreen == ScreenState.SongSelect && !settingsOpen && !rulesetOpen) DrawRailNameOverPanel();
+            if (currentScreen == ScreenState.SongSelect && !settingsOpen && !rulesetOpen && !IsProfileOpen) DrawRailNameOverPanel();
             // Toasts (including "screenshot saved") belong to the window, not to screenshots, except in the visual
             // snapshots of the toasts themselves.
             if (target == null || captureToasts)
@@ -8952,7 +8915,7 @@ namespace OpenRT
             // count at the right edge.
             float scale = VeldridRenderer.Letterbox(renderer.ViewportWidth, renderer.ViewportHeight, SongSelectScreen.CanvasWidth, SongSelectScreen.CanvasHeight).Scale;
             float lift = ReadoutLift(scale);
-            float right = renderer.ViewportWidth - 12 - (settingsOpen || IsRulesetOverlayOpen || IsProfileOverlayOpen ? 170f * scale : 0f);
+            float right = renderer.ViewportWidth - 12 - (settingsOpen || IsRulesetOverlayOpen ? 170f * scale : 0f);
             float centreY = renderer.ViewportHeight - 8 - height / 2f - lift;
             renderer.DrawCard(Quad.FromRectangle(right - width, centreY - height / 2f, width, height), new Colour4(0.04f, 0.05f, 0.09f, 0.85f), new Colour4(0.2f, 0.25f, 0.38f, 0.6f), 4f);
             var colour = skinManager.ShowThreadMetrics.Value ? skin.Colors.Accent : new Colour4(0.85f, 0.85f, 0.9f, 0.9f);
@@ -8960,8 +8923,8 @@ namespace OpenRT
         }
 
         /// <summary>How far (window pixels) the readout, and the toasts above it, are lifted off the bottom edge.</summary>
-        // The music screen's panels reach to the foot of the window, so the readout stays in the corner there.
-        private float ReadoutLift(float scale) => currentScreen == ScreenState.SongSelect && !settingsOpen && !IsRulesetOverlayOpen && !IsProfileOverlayOpen && musicScreen?.IsOpen != true ? 76f * scale : 0f;
+        // The panels of the music screen and the profile page reach to the foot of the window, so the readout stays in the corner there.
+        private float ReadoutLift(float scale) => currentScreen == ScreenState.SongSelect && !settingsOpen && !IsRulesetOverlayOpen && !IsProfileOpen && musicScreen?.IsOpen != true ? 76f * scale : 0f;
 
         /// <summary>
         /// The space (1080p units) at the window's bottom edge that toasts leave free: the readout when it is drawn, and the
@@ -9438,7 +9401,7 @@ namespace OpenRT
             // failure here would replace the startup error in the log.
             if (snapshotDirectory != null) UiBusy.Track(null);
             ClearReplayPlayback();
-            profileOverlay?.Dispose();
+            profileScreen?.Dispose();
             settings?.Dispose();
             ratingCache?.Dispose();
             odRatings?.Dispose();

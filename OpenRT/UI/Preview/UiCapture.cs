@@ -198,6 +198,35 @@ namespace OpenRT.UI.Preview
                 yield return scene;
         }
 
+        private static IEnumerable<PreviewScene> ProfileCaptures(UiSkin shipped, PreviewChart backdrop, UiImageCache images)
+        {
+            var black = new RgbaFloat(0f, 0f, 0f, 1f);
+
+            PreviewScene Scene(string name, ThemeMode mode, ProfileScene scene, uint width = Width, uint height = Height)
+            {
+                var theme = PreviewTheme.For(shipped, new UiPreferences { Mode = mode });
+                // A scene drawn in another window size has its own renderer, whose textures this cache does not hold.
+                bool sameWindow = width == Width && height == Height;
+                return new PreviewScene(name, black, renderer =>
+                {
+                    renderer.SetVirtualViewport(ProfileView.Width, ProfileView.Height);
+                    var painter = new UiPainter(renderer, theme(backdrop), sameWindow ? images : null);
+                    new ProfileView().Draw(painter, scene, sameWindow ? backdrop.BackgroundPath : null);
+                    renderer.ResetViewport();
+                })
+                { Width = width, Height = height };
+            }
+
+            foreach (var mode in new[] { ThemeMode.Light, ThemeMode.Dark })
+            {
+                string m = $"profile-{mode.ToString().ToLowerInvariant()}";
+                foreach (var (state, scene) in ProfileScenes.All())
+                    yield return Scene($"{m}-{state}", mode, scene);
+                yield return Scene($"{m}-overview-21x9", mode, ProfileScenes.Overview(), 2560, 1080);
+                yield return Scene($"{m}-overview-4x3", mode, ProfileScenes.Overview(), 1440, 1080);
+            }
+        }
+
         private static IEnumerable<PreviewScene> MusicCaptures(UiSkin shipped, PreviewChart backdrop, UiImageCache images)
         {
             var black = new RgbaFloat(0f, 0f, 0f, 1f);
@@ -292,8 +321,8 @@ namespace OpenRT.UI.Preview
             yield return new PreviewScene("ruleset-compare", black, r =>
                 DrawRulesetComparePreview(r, theme, images, sampleChart, storageRoot));
 
-            yield return new PreviewScene("profile-overlay", black, r =>
-                DrawProfileOverlayPreview(r, theme, images, sampleChart, KeymodeKey.Vsrg(4)));
+            foreach (var scene in ProfileCaptures(shipped, sampleChart, images))
+                yield return scene;
         }
 
         public static IReadOnlyList<PreviewChart> BuildVsrgSampleCharts() => new[]
@@ -303,86 +332,6 @@ namespace OpenRT.UI.Preview
             new PreviewChart("Skyline Cascade", "Natsumi", "OpenRT", "7K Another", ShownRating.Rated(RatingKind.Official, 5.9), 182, 148, 1320, 8.0, "instrumental", 2, null, Colour4.FromHex("#7B3FE4"), Colour4.FromHex("#A46CFF"), Keymode: KeymodeKey.Vsrg(7), Skillsets: new SkillsetRatings(17.9, 16.8, 18.7, 16.1, 13.4, 15.9, 17.2, 0.0)),
             new PreviewChart("Turntable Horizon", "K. Ren", "OpenRT", "7K+1 Another", ShownRating.Rated(RatingKind.Official, 6.7), 156, 126, 1410, 9.0, "instrumental", 2, null, Colour4.FromHex("#D95B38"), Colour4.FromHex("#F08050"), Keymode: KeymodeKey.Vsrg(8, 1UL << 0), Skillsets: new SkillsetRatings(16.9, 14.3, 13.8, 15.4, 12.1, 11.7, 16.2, 19.4))
         };
-
-        /// <summary>Builds a populated sample <see cref="ProfileOverlayScene"/> for offscreen preview captures and UI audits.</summary>
-        public static ProfileOverlayScene BuildSampleProfileOverlayScene(
-            KeymodeKey keymode,
-            ProfileLoadState loadState = ProfileLoadState.Success,
-            bool emptyMode = false)
-        {
-            var tabs = SongSelectKeymodeTabs.CoreKeymodes
-                .Select(k => new ProfileModeTab(k, k == keymode && emptyMode ? 0L : 14L))
-                .ToList();
-            int activeTab = tabs.FindIndex(t => t.Keymode == keymode);
-            if (activeTab < 0)
-            {
-                tabs.Add(new ProfileModeTab(keymode, emptyMode ? 0L : 14L));
-                tabs.Sort(static (a, b) => SongSelectKeymodeTabs.CompareKeymodes(a.Keymode, b.Keymode));
-                activeTab = tabs.FindIndex(t => t.Keymode == keymode);
-            }
-
-            ProfileModeSummary? summary = null;
-            if (loadState == ProfileLoadState.Success)
-            {
-                if (emptyMode)
-                {
-                    var emptyBars = keymode.Mode == GameMode.Vsrg
-                        ? (keymode.HasScratch ? ProfileSkillsetLabels.VsrgScratch : ProfileSkillsetLabels.VsrgNonScratch)
-                            .Select(label => new ProfileSkillsetBar(label, 0.0, 0.0))
-                            .ToArray()
-                        : Array.Empty<ProfileSkillsetBar>();
-                    summary = new ProfileModeSummary(keymode, 0, null, null, null, emptyBars, Array.Empty<ProfileTopPlayRow>());
-                }
-                else
-                {
-                    var labels = keymode.Mode == GameMode.Vsrg
-                        ? (keymode.HasScratch ? ProfileSkillsetLabels.VsrgScratch : ProfileSkillsetLabels.VsrgNonScratch)
-                        : Array.Empty<string>();
-                    var bars = new ProfileSkillsetBar[labels.Count];
-                    for (int i = 0; i < labels.Count; i++)
-                    {
-                        double val = labels[i] == ProfileSkillsetLabels.Scratch ? 18.92 : 17.85 - i * 0.82;
-                        bars[i] = new ProfileSkillsetBar(labels[i], val, Math.Clamp(val / 19.5, 0.0, 1.0));
-                    }
-
-                    var plays = new[]
-                    {
-                        new ProfileTopPlayRow(1, "hash-01", "Midnight Pulse [Another]", "S", 98.42, 18.64, 1.0, "", "2026-12-21T08:00:00Z", "2h ago", 984200, 612, "Replays/sample-1.ortr"),
-                        new ProfileTopPlayRow(2, "hash-02", "Turntable Horizon [Another]", "S", 97.15, 17.48, 1.1, "MR", "2026-12-20T21:30:00Z", "1d ago", 951400, 524, "Replays/sample-2.ortr"),
-                        new ProfileTopPlayRow(3, "hash-03", "Skyline Cascade [Hyper]", "A", 95.36, 16.21, 1.0, "", "2026-12-19T19:15:00Z", "2d ago", 918300, 445, "Replays/sample-3.ortr"),
-                        new ProfileTopPlayRow(4, "hash-04", "Amber Drift [Insane]", "A", 94.08, 15.10, 1.2, "", "2026-12-18T14:00:00Z", "3d ago", 894100, 389, "Replays/sample-4.ortr")
-                    };
-                    summary = new ProfileModeSummary(keymode, 14, 16.86, 96.25, 98.42, bars, plays);
-                }
-            }
-
-            return new ProfileOverlayScene(
-                new ProfilePlayerIdentity("Player"),
-                tabs,
-                Math.Max(0, activeTab),
-                loadState,
-                summary,
-                Scroll: 0f,
-                SelectedPlayIndex: 0);
-        }
-
-        public static void DrawProfileOverlayPreview(
-            VeldridRenderer renderer,
-            Func<PreviewChart, UiSkin> theme,
-            UiImageCache images,
-            PreviewChart sampleChart,
-            KeymodeKey keymode,
-            ProfileLoadState loadState = ProfileLoadState.Success,
-            bool emptyMode = false,
-            float width = Width,
-            float height = Height)
-        {
-            var scene = BuildSampleProfileOverlayScene(keymode, loadState, emptyMode);
-            renderer.SetVirtualViewport(width, height);
-            images.BeginFrame();
-            var painter = new UiPainter(renderer, theme(sampleChart), images);
-            ProfileOverlayView.Draw(painter, scene, width, height, new ProfileOverlayHits());
-        }
 
         /// <summary>
         /// A typing section part way typed over a dark playfield, drawn as gameplay draws it, with <paramref name="skinColours"/>

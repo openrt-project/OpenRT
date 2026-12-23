@@ -15,7 +15,7 @@ namespace OpenRT
 
         private RailDestination ActiveRailEntry() => musicScreen?.IsOpen == true
             ? RailDestination.Music
-            : MenuRail.ActiveFor(IsProfileOverlayOpen, settingsSidebarOpen || settingsOpen, sidebarOpener,
+            : MenuRail.ActiveFor(IsProfileOpen, settingsSidebarOpen || settingsOpen, sidebarOpener,
                 settingsOpen ? settingsScreen.ShownSection : settingsSidebarOpen ? settingsSidebar.OpenSection : null);
 
         private void OpenFromRail(int entry) => MenuRail.Entries[entry].Open(new RailTargets(this));
@@ -27,11 +27,11 @@ namespace OpenRT
 
         // A press on the rail beside a panel, and on the header beside the settings panel, does what it points at, unless an
         // open list, a wait for a key or the colour picker takes that press.
-        private bool IsRailBesidePanel => !modSelect.IsOpen && (IsProfileOverlayOpen
-            || settingsSidebarOpen && !settingsSidebar.HasOpenDropdown && !settingsSidebar.IsCapturingKey && !settingsSidebar.HasColourPicker);
+        private bool IsRailBesidePanel => !modSelect.IsOpen
+            && settingsSidebarOpen && !settingsSidebar.HasOpenDropdown && !settingsSidebar.IsCapturingKey && !settingsSidebar.HasColourPicker;
 
-        // The profile is drawn over song select, so a name the rail shows beside it is drawn again on top. The settings panel
-        // draws that name itself.
+        // An overlay over song select would hide the name the rail shows beside a button, so it is drawn again on top. The
+        // settings panel draws that name itself.
         private void DrawRailNameOverPanel()
         {
             songSelectScreen.DrawRailNameOverPanel(renderer);
@@ -76,7 +76,7 @@ namespace OpenRT
                 game.CloseMusic();
                 game.CloseSongSelectRulesetMenu();
                 game.modSelect.Close();
-                game.profileOverlay?.Close();
+                game.CloseProfile();
                 if (game.settingsSidebarOpen) game.CloseSettingsSidebar();
                 if (game.settingsOpen) game.CloseSettings();
                 game.songSelectScreen.SetFocus(SongSelectFocus.List);
@@ -86,7 +86,7 @@ namespace OpenRT
 
             public void ShowProfile()
             {
-                if (!game.IsProfileOverlayOpen) game.OpenProfileOverlay();
+                game.OpenProfile();
             }
 
             public void ShowSettingsPanel(RailDestination opener, string? section)

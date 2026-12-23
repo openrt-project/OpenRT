@@ -370,8 +370,11 @@ namespace OpenRT.Tests.Storage
             var preview = PreviewData.FromSets(new[] { set }, images: null, skillsetsOf: _ => sk4k);
             Assert.That(preview.Charts[0].Skillsets, Is.EqualTo(sk4k));
 
-            using var profileScreen = new ProfileOverlayScreen(
-                (km, _) => System.Threading.Tasks.Task.FromResult(new ProfileModeSummary(km, 0, null, null, null, Array.Empty<ProfileSkillsetBar>(), Array.Empty<ProfileTopPlayRow>())));
+            using var profileScreen = new ProfileScreen(new ProfileScreenEnvironment
+            {
+                LoadSummary =
+                    (km, _) => System.Threading.Tasks.Task.FromResult(new ProfileModeSummary(km, 0, null, null, null, Array.Empty<ProfileSkillsetBar>(), Array.Empty<ProfileTopPlayRow>()))
+            });
             var skinManager = new SkinManager(Path.Combine(root, "Skins"));
             using var audioManager = new AudioManager();
             var host = new ProfileRoutingHost(profileScreen, new VolumeControlState(new AudioVolumeLevels(audioManager)));
@@ -380,17 +383,17 @@ namespace OpenRT.Tests.Storage
             var settings = new SettingsScreen(env, () => { });
             var sidebar = new SettingsSidebar(env, () => { }, (_, _, _) => { });
             var mods = new ModSelectScreen(modManager, skinManager.PulseLevel);
-            var stack = GameInputLayout.Create(host, settings, sidebar, mods, profileOverlay: profileScreen);
+            var stack = GameInputLayout.Create(host, settings, sidebar, mods, profile: profileScreen);
 
             Assert.That(profileScreen.IsOpen, Is.False);
             stack.KeyDown(new TimestampedKeyEvent(Key.P, true, ModifierKeys.Control, 10.0));
             Assert.That(profileScreen.IsOpen, Is.True);
 
-            // Song Select confirmation is blocked while profile overlay is open.
+            // Song Select confirmation is blocked while profile page is open.
             stack.KeyDown(new TimestampedKeyEvent(Key.Enter, true, ModifierKeys.None, 20.0));
             Assert.That(host.Confirmed, Is.False);
 
-            // Ctrl+P closes the open profile overlay; Esc also closes it after reopening.
+            // Ctrl+P closes the open profile page; Esc also closes it after reopening.
             stack.KeyDown(new TimestampedKeyEvent(Key.P, true, ModifierKeys.Control, 30.0));
             Assert.That(profileScreen.IsOpen, Is.False);
 
@@ -482,9 +485,9 @@ namespace OpenRT.Tests.Storage
 
         private sealed class ProfileRoutingHost : IGameInputHost
         {
-            private readonly ProfileOverlayScreen profile;
+            private readonly ProfileScreen profile;
             public bool Confirmed { get; private set; }
-            public ProfileRoutingHost(ProfileOverlayScreen profile, VolumeControlState volume)
+            public ProfileRoutingHost(ProfileScreen profile, VolumeControlState volume)
             {
                 this.profile = profile;
                 Volume = volume;
@@ -523,7 +526,11 @@ namespace OpenRT.Tests.Storage
             public void MoveSongSelectPointer(Vector2 p, double t) { }
             public void ReleaseSongSelect(Vector2 p, double t) { }
             public void ScrollSongList(float n) { }
-            public void ToggleProfileOverlay() => profile.Toggle(KeymodeKey.Vsrg(4));
+            public void ToggleProfile()
+            {
+                if (profile.IsOpen) profile.Close();
+                else profile.Open(KeymodeKey.Vsrg(4));
+            }
             public void ReturnToSongSelect() { }
             public void MoveResultsFocus(int d) { }
             public void ActivateResultsFocus() { }

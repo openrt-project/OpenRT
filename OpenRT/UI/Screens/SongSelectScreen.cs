@@ -297,7 +297,7 @@ namespace OpenRT.UI.Screens
             return false;
         }
 
-        /// <summary>Whether an overlay (the mod select or the profile) is drawn over the screen; the focus ring and the hover wash are then left out.</summary>
+        /// <summary>Whether an overlay (the mod select) is drawn over the screen; the focus ring and the hover wash are then left out.</summary>
         public bool UnderOverlay
         {
             get => underOverlay;

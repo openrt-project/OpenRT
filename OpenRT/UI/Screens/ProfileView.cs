@@ -1,0 +1,384 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Numerics;
+using OpenRT.Beatmaps;
+using OpenRT.Configuration;
+using OpenRT.Framework.Graphics;
+using OpenRT.Graphics;
+using OpenRT.Graphics.Fonts;
+using OpenRT.UI.Audit;
+using OpenRT.UI.Kit;
+
+namespace OpenRT.UI.Screens
+{
+    /// <summary>A clickable part of the profile page.</summary>
+    public enum ProfileHitKind
+    {
+        /// <summary>A menu rail entry; the index is its position in the rail.</summary>
+        Rail,
+
+        /// <summary>A mode tab; the index is its position.</summary>
+        Mode,
+
+        /// <summary>The arrows beside mode tabs that do not all fit; the index is -1 or 1.</summary>
+        ModeStep,
+
+        /// <summary>A part of the header player; the index is its <see cref="MusicPlayerAction"/>.</summary>
+        Player,
+        Picture,
+
+        /// <summary>A row of the top plays; the index is its place.</summary>
+        PlayRow,
+        FindChart,
+        Retry
+    }
+
+    public readonly record struct ProfileHit(ProfileHitKind Kind, int Index, RectangleF Rect);
+
+    /// <summary>Everything one frame of the profile page shows.</summary>
+    public sealed record ProfileScene
+    {
+        public ProfilePlayerIdentity Player { get; init; } = ProfilePlayerIdentity.Default;
+        public IReadOnlyList<ProfileModeTab> Tabs { get; init; } = Array.Empty<ProfileModeTab>();
+        public int ActiveTab { get; init; }
+        public ProfileLoadState LoadState { get; init; } = ProfileLoadState.Loading;
+        public ProfileModeSummary? Summary { get; init; }
+        public float Scroll { get; init; }
+        public int SelectedPlay { get; init; }
+        public NowPlaying? NowPlaying { get; init; }
+        public MusicPlayerPointer PlayerPointer { get; init; }
+        public MenuRailStyle RailStyle { get; init; } = MenuRailStyle.IconsAndLabels;
+
+        /// <summary>The rail entry whose name shows beside it, or -1.</summary>
+        public int RailTooltip { get; init; } = -1;
+
+        public string ModeLabel => ActiveTab >= 0 && ActiveTab < Tabs.Count ? Tabs[ActiveTab].Label : "";
+    }
+
+    /// <summary>
+    /// Draws the profile page on a 1920 by 1080 canvas: the menu rail, the header with the mode tabs and the player, the
+    /// player's card at the left and the plays at the right. An instance keeps the player's text, so keep one per page.
+    /// </summary>
+    public sealed class ProfileView
+    {
+        public const float Width = 1920f, Height = 1080f;
+        public const float PlayRowPitch = 62f;
+
+        public static readonly RectangleF IdentityPanel = new(116f, 88f, 408f, 966f);
+        public static readonly RectangleF BodyArea = new(548f, 88f, 1340f, 966f);
+        public static readonly RectangleF TopPlaysArea = new(570f, 142f, 1296f, 896f);
+
+        private const float HeaderHeight = 64f;
+        private const float PlayerWidth = 470f;
+        private const float TabHeight = 36f, TabGap = 8f, StepWidth = 32f;
+
+        private readonly MusicPlayerBar playerBar = new();
+
+        public static float MaxTopScroll(int plays) => Math.Max(0f, plays * PlayRowPitch - TopPlaysArea.Height);
+
+        /// <summary>The page's background, the one place that decides how it reaches the window's edges.</summary>
+        private static void DrawBackground(UiPainter p, string? backdrop)
+        {
+            p.FillScreen(p.Skin.Colours.Background);
+            p.Backdrop(backdrop);
+        }
+
+        /// <summary>Draws the page and returns what can be clicked, the most specific part last.</summary>
+        public List<ProfileHit> Draw(UiPainter p, ProfileScene scene, string? backdrop = null)
+        {
+            ArgumentNullException.ThrowIfNull(p);
+            ArgumentNullException.ThrowIfNull(scene);
+            var hits = new List<ProfileHit>(48);
+            DrawBackground(p, backdrop);
+            DrawHeader(p, scene, hits);
+            DrawIdentity(p, scene, hits);
+            DrawBody(p, scene, hits);
+
+            MenuRail.Draw(p, Height, scene.RailStyle, RailDestination.Profile);
+            for (int i = 0; i < MenuRail.Entries.Count; i++)
+                hits.Add(new ProfileHit(ProfileHitKind.Rail, i, MenuRail.EntryRect(i, scene.RailStyle, Height)));
+            if (scene.RailStyle == MenuRailStyle.IconsOnly && scene.RailTooltip >= 0) MenuRail.DrawTooltip(p, scene.RailTooltip, Height);
+            return hits;
+        }
+
+        // ---------------------------------------------------------------- header
+
+        private void DrawHeader(UiPainter p, ProfileScene scene, List<ProfileHit> hits)
+        {
+            var c = p.Skin.Colours;
+            var bar = p.ToScreenEdges(new RectangleF(MenuRail.Width, 0f, Width - MenuRail.Width, HeaderHeight));
+            p.Shadow(new RectangleF(bar.X, bar.Bottom - 2f, bar.Width, 4f), 0f, 10f, 0.14f, 3f);
+            p.Fill(bar, c.Surface);
+            p.Fill(new RectangleF(bar.X, bar.Bottom - 1f, bar.Width, 1f), c.Edge);
+
+            float cy = HeaderHeight / 2f;
+            float x = bar.X + 24f;
+            x += p.TextMiddle("Profile", x, cy, 24f, c.Text, FontFace.Display, FontWeight.Bold) + 28f;
+
+            var player = new RectangleF(Width - 24f - PlayerWidth, (HeaderHeight - MusicPlayerBar.Height) / 2f, PlayerWidth, MusicPlayerBar.Height);
+            DrawTabs(p, scene, x, player.X - 24f, hits);
+            if (scene.NowPlaying is { } model)
+            {
+                foreach (var hit in playerBar.Draw(p, player, model, scene.PlayerPointer))
+                    hits.Add(new ProfileHit(ProfileHitKind.Player, (int)hit.Action, hit.Rect));
+            }
+        }
+
+        // Tabs that do not all fit are shown as a run around the mode shown, with an arrow at each end to step on.
+        private static void DrawTabs(UiPainter p, ProfileScene scene, float left, float right, List<ProfileHit> hits)
+        {
+            var c = p.Skin.Colours;
+            int count = scene.Tabs.Count;
+            if (count == 0) return;
+            var widths = new float[count];
+            float total = -TabGap;
+            for (int i = 0; i < count; i++)
+            {
+                widths[i] = MathF.Ceiling(p.Measure(scene.Tabs[i].Label, 15f, FontFace.Text, FontWeight.SemiBold) + 28f);
+                total += widths[i] + TabGap;
+            }
+
+            int active = Math.Clamp(scene.ActiveTab, 0, count - 1);
+            int first = 0, last = count - 1;
+            bool overflow = total > right - left;
+            if (overflow)
+            {
+                float room = right - left - (StepWidth + TabGap) * 2f - widths[active];
+                first = last = active;
+                while (true)
+                {
+                    bool grew = false;
+                    if (last + 1 < count && widths[last + 1] + TabGap <= room) { room -= widths[++last] + TabGap; grew = true; }
+                    if (first > 0 && widths[first - 1] + TabGap <= room) { room -= widths[--first] + TabGap; grew = true; }
+                    if (!grew) break;
+                }
+            }
+
+            float y = (HeaderHeight - TabHeight) / 2f;
+            float radius = p.Skin.Shape.Style == SurfaceStyle.Hairline ? MathF.Min(4f, p.Skin.Shape.Radius) : 8f;
+            float x = left;
+
+            void Step(int direction)
+            {
+                var r = new RectangleF(x, y, StepWidth, TabHeight);
+                p.Fill(r, c.Raised, radius);
+                p.Outline(r, radius, 1f, c.Edge);
+                float mid = r.X + r.Width / 2f, tip = mid + 5f * direction, back = mid - 4f * direction;
+                p.Triangle(new Vector2(tip, r.Y + 18f), new Vector2(back, r.Y + 11f), new Vector2(back, r.Y + 25f), c.Text);
+                hits.Add(new ProfileHit(ProfileHitKind.ModeStep, direction, r));
+                x += StepWidth + TabGap;
+            }
+
+            if (overflow) Step(-1);
+            for (int i = first; i <= last; i++)
+            {
+                var r = new RectangleF(x, y, widths[i], TabHeight);
+                bool on = i == active;
+                p.Fill(r, on ? c.Accent : c.Raised, radius);
+                if (!on) p.Outline(r, radius, 1f, c.Edge);
+                p.TextMiddle(scene.Tabs[i].Label, r.X + r.Width / 2f, r.Y + r.Height / 2f, 15f, on ? c.OnAccent : c.Text,
+                    FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+                hits.Add(new ProfileHit(ProfileHitKind.Mode, i, r));
+                x += widths[i] + TabGap;
+            }
+            if (overflow) Step(1);
+        }
+
+        // ---------------------------------------------------------------- the player's card
+
+        private static void DrawIdentity(UiPainter p, ProfileScene scene, List<ProfileHit> hits)
+        {
+            var c = p.Skin.Colours;
+            var panel = IdentityPanel;
+            p.Panel(panel);
+            float left = panel.X + 24f, right = panel.Right - 24f, width = right - left;
+
+            string name = scene.Player.EffectiveName;
+            var face = new RectangleF(left, panel.Y + 24f, 112f, 112f);
+            p.PlayerAvatar(face, name, scene.Player.AvatarPath, scene.Player.AvatarWriteTicks, MathF.Min(18f, p.Skin.Shape.Radius * 1.5f));
+            hits.Add(new ProfileHit(ProfileHitKind.Picture, -1, face));
+
+            float nameX = face.Right + 18f, nameWidth = right - nameX;
+            if (p.FittedGlyph(name, nameWidth, 28f, FontFace.Display, FontWeight.Bold, UiTextRole.Text) is { } glyph)
+                p.DrawGlyph(glyph, nameX, face.Y + 8f, UiPainter.TextAnchor.Top, c.Text);
+            if (scene.Summary?.PlayingSinceUtc is DateTime since)
+                p.Text(p.Fit($"Playing since {since.ToString("MMMM yyyy", CultureInfo.InvariantCulture)}", nameWidth, 15f), nameX, face.Y + 46f, 15f, c.Muted);
+            float changeWidth = MathF.Min(nameWidth, MathF.Ceiling(p.Measure("Change picture", 15f, FontFace.Text, FontWeight.SemiBold) + 30f));
+            var change = new RectangleF(nameX, face.Bottom - 40f, changeWidth, 36f);
+            p.Button(change, "Change picture");
+            hits.Add(new ProfileHit(ProfileHitKind.Picture, -1, change));
+
+            float y = face.Bottom + 24f;
+            if (scene.LoadState == ProfileLoadState.Loading)
+            {
+                p.Skeleton(new RectangleF(left, y, width * 0.5f, 16f));
+                p.Skeleton(new RectangleF(left, y + 26f, width * 0.7f, 50f));
+                p.Skeleton(new RectangleF(left, y + 112f, width, 130f));
+                for (int i = 0; i < 7; i++) p.Skeleton(new RectangleF(left, y + 300f + i * 44f, width, 30f));
+                return;
+            }
+
+            var summary = scene.Summary;
+            p.Text("Overall Rating", left, y, 15f, c.Muted, FontFace.Text, FontWeight.Medium);
+            float chip = p.Measure(scene.ModeLabel, 14f, FontFace.Text, FontWeight.SemiBold) + 26f * 0.9f;
+            p.Chip(scene.ModeLabel, right - chip, y - 4f, 26f, c.Text, c.Raised);
+            if (summary is { HasOverallRating: true })
+                p.Number(summary.FormattedOverallRating, left, y + 24f, 48f, c.Text, FontWeight.Bold);
+            else
+                p.Text("Unrated", left, y + 30f, 40f, c.Muted, FontFace.Display, FontWeight.SemiBold);
+
+            float stats = y + 112f;
+            p.Divider(left, stats, width);
+            string plays = summary?.TotalPlays.ToString("N0", CultureInfo.InvariantCulture) ?? "--";
+            DrawStat(p, left, stats + 16f, "Plays", plays);
+            DrawStat(p, left + width / 2f, stats + 16f, "Avg Acc", Percent(summary?.AverageAccuracy));
+            DrawStat(p, left, stats + 72f, "Best Acc", Percent(summary?.BestAccuracy));
+            p.Divider(left, stats + 128f, width);
+
+            DrawSkillsets(p, scene, left, stats + 148f, width);
+        }
+
+        private static string Percent(double? value) =>
+            value is double v ? v.ToString("0.00", CultureInfo.InvariantCulture) + "%" : "--";
+
+        private static void DrawStat(UiPainter p, float x, float y, string label, string value)
+        {
+            var c = p.Skin.Colours;
+            p.Number(value, x, y, 22f, c.Text, FontWeight.SemiBold);
+            p.Text(label, x, y + 28f, 14f, c.Muted, FontFace.Text, FontWeight.Medium);
+        }
+
+        private static void DrawSkillsets(UiPainter p, ProfileScene scene, float left, float top, float width)
+        {
+            var c = p.Skin.Colours;
+            p.Text("Skillsets", left, top, 18f, c.Text, FontFace.Display, FontWeight.Bold);
+            if (scene.Summary is not { } summary) return;
+            if (summary.Skillsets.Count == 0)
+            {
+                string first = summary.Keymode.Mode == GameMode.Vsrg ? "Finish a chart to see your skillsets." : "Skillsets are for the key modes.";
+                p.Text(first, left, top + 34f, 15f, c.Muted);
+                if (summary.Keymode.Mode != GameMode.Vsrg) p.Text("Pick 4K, 7K or 7K+1 to see them.", left, top + 56f, 15f, c.Muted);
+                return;
+            }
+
+            var track = UiPainter.Over(c.Text.MultiplyAlpha(0.12f), c.Surface);
+            var fill = c.AccentOn(c.Surface);
+            float y = top + 34f;
+            foreach (var bar in summary.Skillsets)
+            {
+                p.Text(bar.Label, left, y, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                p.Number(bar.FormattedValue, left + width, y, 15f, bar.HasValue ? c.Text : c.Muted, FontWeight.SemiBold, TextAlign.Right);
+                p.Bar(new RectangleF(left, y + 24f, width, 8f), (float)bar.FillFraction, bar.HasValue ? fill : track, track);
+                y += 44f;
+            }
+        }
+
+        // ---------------------------------------------------------------- plays
+
+        private static void DrawBody(UiPainter p, ProfileScene scene, List<ProfileHit> hits)
+        {
+            var c = p.Skin.Colours;
+            var panel = BodyArea;
+            p.Panel(panel);
+            float cx = panel.X + panel.Width / 2f, cy = panel.Y + panel.Height / 2f;
+
+            if (scene.LoadState == ProfileLoadState.Loading)
+            {
+                p.Skeleton(new RectangleF(panel.X + 22f, panel.Y + 20f, 180f, 22f));
+                for (int i = 0; i < 12; i++)
+                    p.Skeleton(new RectangleF(panel.X + 22f, TopPlaysArea.Y + i * PlayRowPitch, panel.Width - 44f, PlayRowPitch - 8f));
+                return;
+            }
+            if (scene.LoadState == ProfileLoadState.Error || scene.Summary is not { } summary)
+            {
+                p.TextMiddle("Could not load profile summary.", cx, cy - 56f, 26f, c.Text, FontFace.Display, FontWeight.Bold, TextAlign.Centre);
+                p.TextMiddle("Please try again in a moment.", cx, cy - 18f, 17f, c.Muted, FontFace.Text, FontWeight.Regular, TextAlign.Centre);
+                hits.Add(new ProfileHit(ProfileHitKind.Retry, -1, CentredButton(p, "Retry", cx, cy + 20f)));
+                return;
+            }
+            if (!summary.HasPlays || summary.TopPlays.Count == 0)
+            {
+                p.TextMiddle($"No plays in {scene.ModeLabel} yet", cx, cy - 56f, 26f, c.Text, FontFace.Display, FontWeight.Bold, TextAlign.Centre);
+                p.TextMiddle("Finish a chart to build your rating.", cx, cy - 18f, 17f, c.Muted, FontFace.Text, FontWeight.Regular, TextAlign.Centre);
+                hits.Add(new ProfileHit(ProfileHitKind.FindChart, -1, CentredButton(p, $"Find a {scene.ModeLabel} chart", cx, cy + 20f)));
+                return;
+            }
+
+            p.Text("Top Plays", panel.X + 22f, panel.Y + 18f, 18f, c.Text, FontFace.Display, FontWeight.Bold);
+            int count = summary.TopPlays.Count;
+            p.Text(count == 1 ? "Best 1 chart" : $"Best {count} charts", panel.Right - 22f, panel.Y + 20f, 14f, c.Muted,
+                FontFace.Text, FontWeight.Medium, TextAlign.Right);
+
+            var area = TopPlaysArea;
+            float scroll = Math.Clamp(scene.Scroll, 0f, MaxTopScroll(count));
+            p.Renderer.PushScissor(area);
+            for (int i = 0; i < count; i++)
+            {
+                float top = area.Y + i * PlayRowPitch - scroll;
+                if (top + PlayRowPitch <= area.Y) continue;
+                if (top >= area.Bottom) break;
+                var row = new RectangleF(area.X, top, area.Width - 12f, PlayRowPitch - 6f);
+                DrawPlayRow(p, summary.TopPlays[i], i == scene.SelectedPlay, row);
+                // Clicks outside the list's area belong to whatever is drawn there.
+                float shownTop = MathF.Max(row.Y, area.Y), shownBottom = MathF.Min(row.Bottom, area.Bottom);
+                if (shownBottom > shownTop)
+                    hits.Add(new ProfileHit(ProfileHitKind.PlayRow, i, new RectangleF(row.X, shownTop, row.Width, shownBottom - shownTop)));
+            }
+            p.Renderer.PopScissor();
+            Scrollbar(p, new RectangleF(area.Right - 4f, area.Y, 4f, area.Height), scroll, count * PlayRowPitch);
+        }
+
+        private static RectangleF CentredButton(UiPainter p, string label, float cx, float top)
+        {
+            float width = MathF.Max(136f, MathF.Ceiling(p.Measure(label, 16f, FontFace.Text, FontWeight.SemiBold) + 48f));
+            var r = new RectangleF(MathF.Round(cx - width / 2f), top, width, 44f);
+            p.Button(r, label, primary: true);
+            return r;
+        }
+
+        private static void Scrollbar(UiPainter p, RectangleF track, float scroll, float content)
+        {
+            if (content <= track.Height) return;
+            var c = p.Skin.Colours;
+            p.Fill(track, UiPainter.Over(c.Text.MultiplyAlpha(0.10f), c.Surface), 2f);
+            float thumb = Math.Clamp(track.Height * track.Height / content, 28f, track.Height);
+            p.Fill(new RectangleF(track.X, track.Y + (track.Height - thumb) * (scroll / (content - track.Height)), track.Width, thumb), c.Muted, 2f);
+        }
+
+        private static void DrawGrade(UiPainter p, string grade, float x, float cy)
+        {
+            var c = p.Skin.Colours;
+            var r = new RectangleF(x, cy - 19f, 38f, 38f);
+            bool top = grade is "SS" or "S";
+            p.Fill(r, top ? c.Accent : UiPainter.Over(c.Text.MultiplyAlpha(0.09f), c.Surface), MathF.Min(8f, p.Skin.Shape.Radius));
+            p.TextMiddle(grade, r.X + r.Width / 2f, cy, 17f, top ? c.OnAccent : c.Text, FontFace.Display, FontWeight.Bold, TextAlign.Centre);
+        }
+
+        private static void DrawPlayRow(UiPainter p, ProfileTopPlayRow play, bool selected, RectangleF rect)
+        {
+            var c = p.Skin.Colours;
+            float cy = rect.Y + rect.Height / 2f, radius = MathF.Min(10f, p.Skin.Shape.Radius);
+            var under = selected ? c.Raised : c.Surface;
+            p.Fill(rect, under, radius);
+            p.Outline(rect, radius, 1f, selected ? c.Accent : c.Edge);
+
+            p.TextMiddle($"#{play.Rank}", rect.X + 26f, cy, 14f, c.Muted, FontFace.Mono, FontWeight.Medium, TextAlign.Centre, tabular: true);
+            DrawGrade(p, play.Grade, rect.X + 52f, cy);
+
+            float right = rect.Right - 18f;
+            p.TextMiddle(play.FormattedRating, right, cy, 16f, play.PerformanceRating > 0.0 ? c.Text : c.Muted,
+                p.Skin.Type.NumberFace, FontWeight.Bold, TextAlign.Right, tabular: true);
+            p.TextMiddle(play.FormattedAccuracy, right - 130f, cy, 15f, c.Text, p.Skin.Type.NumberFace, FontWeight.SemiBold, TextAlign.Right, tabular: true);
+            string mods = play.RateAndModsLabel;
+            float chip = p.Measure(mods, 14f, FontFace.Text, FontWeight.SemiBold) + 24f * 0.9f;
+            float chipX = right - 250f - chip;
+            p.Chip(mods, chipX, cy - 12f, 24f, c.Text, UiPainter.Over(c.Text.MultiplyAlpha(0.08f), under));
+
+            float titleX = rect.X + 104f, titleWidth = chipX - 16f - titleX;
+            if (p.FittedGlyph(play.ChartTitle, titleWidth, 16f, FontFace.Text, FontWeight.SemiBold, UiTextRole.Text) is { } title)
+                p.DrawGlyph(title, titleX, rect.Y + 8f, UiPainter.TextAnchor.Top, c.Text);
+            p.Text(p.Fit(play.PlayedAgo, titleWidth, 14f), titleX, rect.Y + 31f, 14f, c.Muted);
+        }
+    }
+}
