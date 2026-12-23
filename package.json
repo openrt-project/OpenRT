@@ -9,7 +9,7 @@
     "commitlint": "commitlint",
     "lint:commits": "commitlint --cwd . --config commitlint.config.mjs",
     "check:governance": "node scripts/check-repo-governance.mjs",
-    "test:governance": "node --test scripts/check-repo-governance.test.mjs"
+    "test:governance": "node --test \"scripts/*.test.mjs\""
   },
   "devDependencies": {
     "@commitlint/cli": "21.2.3",

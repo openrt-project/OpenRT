@@ -1,6 +1,6 @@
 # Testing OpenRT
 
-OpenRT has two kinds of checks: unit tests that run in a few seconds, and a visual snapshot run that plays through the game's screens and compares them with approved pictures.
+OpenRT has two kinds of checks that run on your own computer: unit tests that run in a few seconds, and a visual snapshot run that plays through the game's screens and compares them with approved pictures.
 
 Run every command from the repository root. Both kinds of check are silent: they open the audio library's "No sound" device (device 0), so nothing plays through the speakers.
 
@@ -42,6 +42,14 @@ dotnet test OpenRT.slnx --configuration Release --filter TestCategory=Performanc
 | `AWaitUsuallyEndsWithinHalfAMillisecond` | A precise wait ends less than 0.5 ms late (median) |
 
 The fast check still runs what these tests check apart from the time: that a saved play is stored exactly as it was judged, the index plans, the ranking order, that a cold load parses no chart, the rating results, and that a storyboard frame allocates nothing. The search claim has no such counterpart: the fast check does not search a library of that size. The precise wait has its own tests in the fast check, which hold the earliest of 60 waits to half a millisecond.
+
+## The Mac test
+
+Nobody has to own a Mac to find out whether the game opens there. The workflow `Mac test` builds the game on one of GitHub's Macs, opens it, and fails when its window stays blank. It runs only when somebody starts it, because minutes on a Mac cost about ten times as much as on Linux. A run is stopped after 15 minutes.
+
+Start it on GitHub under Actions, `Mac test`, `Run workflow`, and choose the branch and the Mac. Run it after a change to graphics, windows or threads, and before a release.
+
+The run keeps a picture of the window, a picture of the screen, what the game printed and its log for seven days. Its Macs are virtual, so a real one can still behave differently.
 
 ## Catch filters around a lock
 
