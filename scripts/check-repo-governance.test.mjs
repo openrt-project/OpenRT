@@ -196,14 +196,13 @@ describe("validatePrBody", () => {
     assert.match(findings[0].message, /under "## How it was checked"/);
   });
 
-  it("requires an issue line or None under Why", () => {
+  it("requires an issue line under Why", () => {
     const links = "Closes #12\nPart of #3";
     for (const line of [
       "Fixes #7",
       "Part of #3",
-      "None.",
+      "Fixes #7.",
       "- Closes #12",
-      "- None",
       "Closes #12, closes #13",
       "Closes #12 and fixes #13",
     ]) {
@@ -215,7 +214,10 @@ describe("validatePrBody", () => {
       "This closes #12",
       "Closes #12 for good.",
       "Closes #12, #13",
-      "```\nNone\n```",
+      "None",
+      "- None.",
+      "Closes #0",
+      "```\nCloses #12\n```",
     ]) {
       assertOneFinding(links, line, /"Closes #12"/);
     }
