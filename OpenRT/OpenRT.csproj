@@ -100,6 +100,17 @@
            Text="This release would ship .NET '$(_ShippedRuntimeVersion)'. Build it with an SDK that ships .NET 10.0.16 or newer, because older versions have a known security fault." />
   </Target>
 
+  <!--
+    Notes for debugging the drawing library itself. No player needs them, and they are a third of the Windows download. They leave
+    the files of the package, not only the published ones, so that OpenRT.deps.json names no missing file.
+  -->
+  <Target Name="LeaveOutDrawingLibraryNotes" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)" Condition="'%(Filename)%(Extension)' == 'libSkiaSharp.pdb'" />
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)" Condition="'%(Filename)%(Extension)' == 'libSkiaSharp.pdb'" />
+    </ItemGroup>
+  </Target>
+
   <!-- A test run of the portable build writes settings, logs and caches into its folder; publish never removes them. -->
   <Target Name="CleanPortableRelease" BeforeTargets="PrepareForPublish" Condition="'$(PortableRelease)' == 'true'">
     <RemoveDir Directories="$(PublishDir)" />
