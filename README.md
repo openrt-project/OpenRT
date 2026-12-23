@@ -16,7 +16,9 @@ Get the newest version from the [Releases page](https://github.com/openrt-projec
 | Your computer | File | Needs |
 | :--- | :--- | :--- |
 | Windows | `OpenRT-win-x64.zip` | Windows 11; Windows 10 may work |
+| Windows on ARM | `OpenRT-win-arm64.zip` | Windows 11 |
 | Linux | `OpenRT-linux-x64.tar.gz` | A system from 2022 or later, such as Ubuntu 22.04 or Debian 12 |
+| Linux on ARM | `OpenRT-linux-arm64.tar.gz` | The same, with a 64-bit processor |
 | Mac with an Apple processor | `OpenRT-mac-apple.zip` | macOS 15 or later; 12 to 14 may work |
 | Mac with an Intel processor | `OpenRT-mac-intel.zip` | The same |
 

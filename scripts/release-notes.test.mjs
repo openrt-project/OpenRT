@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { buildPage, changelogSection, changesFrom, DOWNLOADS, releasePage } from "./release-notes.mjs";
 
@@ -41,6 +44,14 @@ describe("the page of a release", () => {
     }
     assert.ok(page.indexOf(DOWNLOADS[0].file) < page.indexOf("The second one."));
     assert.ok(!page.includes("The first one."));
+  });
+
+  it("offers nothing that is not opened first", () => {
+    const workflow = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", ".github", "workflows", "downloads.yml"), "utf8");
+    // A matrix entry, or the start test itself.
+    const opened = [...workflow.matchAll(/(?:file: |start-test\.mjs (?:dist\/)?)(OpenRT-[\w.-]+)/g)].map(([, file]) => file);
+
+    assert.deepEqual(opened.sort(), DOWNLOADS.map(({ file }) => file).sort());
   });
 
   it("calls a full version neither alpha nor beta", () => {
