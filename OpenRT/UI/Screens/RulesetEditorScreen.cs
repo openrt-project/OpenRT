@@ -284,7 +284,8 @@ namespace OpenRT.UI.Screens
                 env.OnSaved?.Invoke(saved);
                 return true;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+            // Keep "||": an "or" pattern here can leave the lock held (docs/testing.md).
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException || ex is ArgumentException)
             {
                 Console.WriteLine($"[WARN] ERR_RULESET_SAVE_FAILED: {id}: {ex.Message}");
                 lock (sync)

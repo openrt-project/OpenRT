@@ -172,7 +172,11 @@ namespace OpenRT.Storage
         /// Copies an <c>.ortr</c> package from <c>Replays/</c> into <c>Exports/</c> via a flushed <c>.part</c> file
         /// and atomic rename, appending <c>-2</c>, <c>-3</c>, ... when the destination name is already occupied.
         /// </summary>
-        public static ReplayExportResult ExportOrtr(string dataRoot, string replayRelativeOrFullPath)
+        public static ReplayExportResult ExportOrtr(string dataRoot, string replayRelativeOrFullPath) =>
+            ExportOrtr(dataRoot, replayRelativeOrFullPath, FileReplacement.Move);
+
+        /// <summary>The export with its move into <c>Exports/</c> given, for tests.</summary>
+        public static ReplayExportResult ExportOrtr(string dataRoot, string replayRelativeOrFullPath, Action<string, string, bool> move)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
 
@@ -211,7 +215,7 @@ namespace OpenRT.Storage
 
                         try
                         {
-                            FileReplacement.Move(tempPath, candidatePath, overwrite: false);
+                            move(tempPath, candidatePath, false);
                         }
                         catch (IOException) when (File.Exists(candidatePath))
                         {
@@ -227,11 +231,12 @@ namespace OpenRT.Storage
                 Console.WriteLine($"[WARN] {limitMsg}");
                 return new ReplayExportResult(false, null, ErrReplayExportFailed, limitMsg);
             }
-            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException && !File.Exists(sourceFullPath))
+            // Keep "||": an "or" pattern here can leave the lock held (docs/testing.md).
+            catch (Exception ex) when ((ex is FileNotFoundException || ex is DirectoryNotFoundException) && !File.Exists(sourceFullPath))
             {
                 return new ReplayExportResult(false, null, ErrReplayNotFound, $"{ErrReplayNotFound}: {ex.Message}");
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
                 string message = $"{ErrReplayExportFailed}: {ex.Message}";
                 Console.WriteLine($"[WARN] {message}");
