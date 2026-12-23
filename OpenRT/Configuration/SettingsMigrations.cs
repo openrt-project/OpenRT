@@ -1,5 +1,6 @@
 using System;
 using Newtonsoft.Json.Linq;
+using OpenRT.Storage;
 
 namespace OpenRT.Configuration
 {
@@ -23,6 +24,11 @@ namespace OpenRT.Configuration
             {
                 if (!(macOs ?? OperatingSystem.IsMacOS())) store.Rewrite("display.windowMode", WithoutWindowed);
             });
+            // The typing mode's judge level becomes the Pulse level about as strict. An older build still reads its own key.
+            store.Migrate("timing.judge", "timing.pulse", token => PulseFromJudge(token.Value<int>()));
+            // Version 2. Pulse became the default. A shared "Etterna J4" saved before is mostly no one's choice, because every
+            // setting is saved on any change; a choice made for one key count is somebody's.
+            store.UpgradeTo(2, () => store.MigrateObject(VsrgSettings.ModesKey, ReplaceFormerDefaults));
         }
 
         // Saved by name, or as 0 in a file edited by hand.
@@ -47,6 +53,30 @@ namespace OpenRT.Configuration
                 _ => false
             };
             return borderless ? new JValue(nameof(WindowMode.Fullscreen)) : null;
+        }
+
+        /// <summary>The Pulse level for judge level <paramref name="judge"/> of the typing mode: J4 P7, J5 P9, J6 P11, J7 and up P13.</summary>
+        public static int PulseFromJudge(int judge) => judge switch
+        {
+            <= 4 => 7,
+            5 => 9,
+            6 => 11,
+            _ => 13
+        };
+
+        private static void ReplaceFormerDefaults(JObject modes)
+        {
+            Replace(modes["typing"], RulesetLibrary.IdTypingStandardJ4, VsrgSettings.DefaultTypingActiveRulesetId);
+            Replace(modes["vsrg"]?["defaults"], RulesetLibrary.IdVsrgContinuousJ4, VsrgSettings.DefaultActiveRulesetId);
+        }
+
+        private static void Replace(JToken? section, string former, string current)
+        {
+            if (section is JObject chosen && chosen["activeRulesetId"] is JValue { Value: string id }
+                && string.Equals(id.Trim(), former, StringComparison.OrdinalIgnoreCase))
+            {
+                chosen["activeRulesetId"] = current;
+            }
         }
 
         /// <summary>

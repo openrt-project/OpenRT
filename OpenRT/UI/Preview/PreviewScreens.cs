@@ -7,6 +7,7 @@ using OpenRT.Beatmaps;
 using OpenRT.Configuration;
 using OpenRT.Framework.Graphics;
 using OpenRT.Gameplay.Drawables;
+using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
 using OpenRT.Rating;
@@ -845,8 +846,13 @@ namespace OpenRT.UI.Preview
 
             // Segmented tab bar, one tab per family of built-in rules.
             var segTabs = pop.IsRhythmTyperMode
-                ? new[] { (ScoringPopoverTab.Etterna, "RhythmTyper") }
-                : new[] { (ScoringPopoverTab.Etterna, "Etterna (J4–J9)"), (ScoringPopoverTab.OsuMania, "osu!mania (OD)") };
+                ? new[] { (ScoringPopoverTab.Pulse, "Pulse") }
+                : new[]
+                {
+                    (ScoringPopoverTab.Pulse, "Pulse"),
+                    (ScoringPopoverTab.Etterna, "Etterna (J4–J9)"),
+                    (ScoringPopoverTab.OsuMania, "osu!mania (OD)")
+                };
             var segBar = new RectangleF(x, y, innerW, 34f);
             p.Fill(segBar, UiPainter.Over(c.Text.MultiplyAlpha(0.06f), c.Surface), 9f);
             float segW = (innerW - 6f - (segTabs.Length - 1) * 4f) / segTabs.Length;
@@ -865,7 +871,7 @@ namespace OpenRT.UI.Preview
             float footerH = 34f;
             float footerY = popRect.Bottom - pad - footerH;
             if (tab == ScoringPopoverTab.OsuMania) DrawScoringOsuBody(p, renderer, pop, x, y, innerW, hits);
-            else DrawScoringEtternaBody(p, renderer, pop, x, y, innerW, hits);
+            else DrawScoringLevelBody(p, renderer, pop, tab == ScoringPopoverTab.Pulse, x, y, innerW, hits);
 
             p.Divider(x, footerY - 5f, innerW);
             string manageText = $"Manage all ({pop.TotalInstalledCount})…";
@@ -893,25 +899,32 @@ namespace OpenRT.UI.Preview
             TimingWindowBarRenderer.DrawBar(renderer, barRect, bands, axisMs, alpha: 1f, scale: 1f, drawCenterLine: true);
         }
 
-        private static void DrawScoringEtternaBody(
-            UiPainter p, VeldridRenderer renderer, ScoringPopoverView pop, float x, float y, float w, List<SongSelectHit> hits)
+        // The Pulse and Etterna tabs: a line about the levels, one chip per level and the windows of the chosen one.
+        private static void DrawScoringLevelBody(
+            UiPainter p, VeldridRenderer renderer, ScoringPopoverView pop, bool pulse, float x, float y, float w, List<SongSelectHit> hits)
         {
             var c = p.Skin.Colours;
-            string desc = pop.IsRhythmTyperMode ? "RhythmTyper Judge scoring (J4–J9)" : "Etterna Judge scoring (J4–J9)";
+            string desc = !pulse ? "Etterna Judge scoring (J4–J9)"
+                : pop.PulseUnused ? ScoringPopoverView.PulseUnusedText
+                : "P1 is the easiest, P13 the strictest.";
             p.Text(desc, x, y, 14f, c.Muted);
             y += 22f;
 
-            var levels = ScoringPopoverView.EtternaLevels;
-            float gap = 6f;
-            float chipW = (w - gap * (levels.Length - 1)) / levels.Length;
-            for (int i = 0; i < levels.Length; i++)
+            // Thirteen Pulse chips fit the row by their numbers alone, as the OD chips do.
+            int count = pulse ? PulseRules.MaxLevel : ScoringPopoverView.EtternaLevels.Length;
+            float gap = pulse ? 4f : 6f;
+            float chipW = (w - gap * (count - 1)) / count;
+            for (int i = 0; i < count; i++)
             {
-                bool active = string.Equals(pop.ActiveEtternaLevel, levels[i], StringComparison.OrdinalIgnoreCase);
+                string label = pulse ? (PulseRules.MinLevel + i).ToString(Invariant) : ScoringPopoverView.EtternaLevels[i];
+                bool active = pulse
+                    ? pop.ActivePulseLevel == PulseRules.MinLevel + i
+                    : string.Equals(pop.ActiveEtternaLevel, label, StringComparison.OrdinalIgnoreCase);
                 var rect = new RectangleF(x + i * (chipW + gap), y, chipW, 30f);
                 p.Fill(rect, active ? c.Accent : c.Raised, 7f);
                 p.Outline(rect, 7f, 1f, active ? c.Accent : c.Edge);
-                p.TextMiddle(levels[i], rect.X + chipW / 2f, rect.Y + 15f, 14f, active ? c.OnAccent : c.Text, FontFace.Mono, FontWeight.Bold, TextAlign.Centre);
-                hits.Add(new SongSelectHit(SongSelectHit.ScoringEtternaLevelAction, i, rect));
+                p.TextMiddle(label, rect.X + chipW / 2f, rect.Y + 15f, 14f, active ? c.OnAccent : c.Text, FontFace.Mono, FontWeight.Bold, TextAlign.Centre);
+                hits.Add(new SongSelectHit(pulse ? SongSelectHit.ScoringPulseLevelAction : SongSelectHit.ScoringEtternaLevelAction, i, rect));
             }
             y += 38f;
 
@@ -1128,9 +1141,7 @@ namespace OpenRT.UI.Preview
                     chipRight -= 6f;
                 }
             }
-            bool showJudge = !string.IsNullOrEmpty(s.JudgeLabel)
-                && (view.IsP7Scores || !string.Equals(s.JudgeLabel, "J4", StringComparison.OrdinalIgnoreCase));
-            if (showJudge)
+            if (!string.IsNullOrEmpty(s.JudgeLabel))
             {
                 float judgeWidth = p.Measure(s.JudgeLabel!, 14f, FontFace.Text, FontWeight.SemiBold) + 24f * 0.9f;
                 if (chipRight - judgeWidth >= textX + 140f)

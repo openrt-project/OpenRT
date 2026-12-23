@@ -58,33 +58,33 @@ namespace OpenRT.UI.Screens
             /// <summary>The OD override's number field, or an empty rectangle while the row is not drawn or the mod is off.</summary>
             public RectangleF OdField { get; init; }
 
-            /// <summary>The Judge list while it is open: its rectangle and the options shown; no options while it is closed.</summary>
+            /// <summary>The Pulse list while it is open: its rectangle and the options shown; no options while it is closed.</summary>
             public DropdownGeometry DropdownList { get; init; }
         }
 
-        /// <summary>What the draw thread reads of the mods: the rows shown (in drawing order), the active ids, the chip texts, the OD override's value and the Judge's level name.</summary>
-        private sealed record ModsView(IReadOnlyList<Mod> Shown, IReadOnlySet<string> Active, IReadOnlyDictionary<string, string> Chips, string OdText, string JudgeText)
+        /// <summary>What the draw thread reads of the mods: the rows shown (in drawing order), the active ids, the chip texts, the OD override's value and the Pulse level's name.</summary>
+        private sealed record ModsView(IReadOnlyList<Mod> Shown, IReadOnlySet<string> Active, IReadOnlyDictionary<string, string> Chips, string OdText, string PulseText)
         {
             public static ModsView Empty { get; } = new(Array.Empty<Mod>(), new HashSet<string>(), new Dictionary<string, string>(), OdOverrideMod.Format(OdOverrideMod.DefaultValue), "");
         }
 
         /// <summary>
-        /// The id of the Judge row. The Judge is a setting, not a mod: the row is in the list in Rhythm Rating mode, where the OD
+        /// The id of the Pulse row. The level is a setting, not a mod: the row is in the list in Rhythm Rating mode, where the OD
         /// override row is not, and the manager knows nothing of it, so it is never an active mod, a chip on the Mods button or on the results.
         /// </summary>
-        public const string JudgeId = "judge";
+        public const string PulseId = "pulse";
 
-        private static readonly Mod JudgeMod = new()
+        private static readonly Mod PulseMod = new()
         {
-            Id = JudgeId,
-            Name = "Judge",
-            ShortName = JudgeLevels.LabelOf(JudgeLevels.Standard),
-            Description = SettingsCatalog.JudgeDescription,
+            Id = PulseId,
+            Name = "Pulse",
+            ShortName = PulseRules.LabelOf(PulseRules.DefaultLevel),
+            Description = SettingsCatalog.PulseDescription,
             Category = ModCategory.Special
         };
 
         private readonly ModManager manager;
-        private readonly BindableInt? judge;
+        private readonly BindableInt? pulse;
         private readonly NumberEditing numbers = new();
         private readonly SliderRow odRow;
         private readonly object sync = new();
@@ -93,7 +93,7 @@ namespace OpenRT.UI.Screens
         private const int ModsZone = -1;
 
         private int focus;
-        // The Judge's list, opened by Enter or a click on its row: the option the highlight is on, which Enter picks.
+        // The Pulse list, opened by Enter or a click on its row: the option the highlight is on, which Enter picks.
         private bool dropdownOpen;
         private int highlight;
         // The mod the focus was on when it last left the list, where Tab comes back to.
@@ -104,14 +104,14 @@ namespace OpenRT.UI.Screens
         private volatile ModsView view = ModsView.Empty;
         private volatile DrawnFrame drawn = DrawnFrame.Empty;
 
-        /// <param name="judge">
-        /// The Judge setting, shown as a row for the typing mode in Rhythm Rating mode; no Judge row when null.
+        /// <param name="pulse">
+        /// The Pulse level setting, shown as a row for the typing mode in Rhythm Rating mode; no Pulse row when null.
         /// </param>
-        public ModSelectScreen(ModManager manager, BindableInt? judge = null)
+        public ModSelectScreen(ModManager manager, BindableInt? pulse = null)
         {
             this.manager = manager;
-            this.judge = judge;
-            if (judge != null) judge.ValueChanged += _ => RefreshView();
+            this.pulse = pulse;
+            if (pulse != null) pulse.ValueChanged += _ => RefreshView();
             odRow = new SliderRow(
                 OdLabel, "",
                 new SliderPart(OdOverrideMod.Min, OdOverrideMod.Max, OdOverrideMod.Step, () => manager.OdValue, v => manager.SetOd(v), OdOverrideMod.Format, NumberEntry.Plain),
@@ -202,19 +202,23 @@ namespace OpenRT.UI.Screens
             _ => "Special"
         };
 
+        private int PulseLevelNow => Math.Clamp(pulse?.Value ?? PulseRules.DefaultLevel, PulseRules.MinLevel, PulseRules.MaxLevel);
+
+        private const int PulseCount = PulseRules.MaxLevel - PulseRules.MinLevel + 1;
+
         private ModsView BuildView()
         {
             // Resolve mode-scoped mods dynamically so switching between Typing and VSRG exposes each mode's mods.
             var available = Enum.GetValues<ModCategory>().SelectMany(manager.GetModsByCategory).ToList();
-            if (judge != null) available.Add(JudgeMod);
-            // The OD override applies in official mode and the Judge in Rhythm Rating mode, both to the typing mode only (the
+            if (pulse != null) available.Add(PulseMod);
+            // The OD override applies in official mode and Pulse in Rhythm Rating mode, both to the typing mode only (the
             // override is its mod): the lane modes are judged by the ruleset chosen in song select.
-            bool judgeApplies = !manager.OfficialMode && manager.ActiveMode != GameMode.Vsrg;
-            var shown = available.Where(m => m.Id == OdOverrideMod.Id ? manager.OfficialMode : m.Id != JudgeId || judgeApplies).ToList();
-            int level = JudgeLevels.Clamp(judge?.Value ?? JudgeLevels.Standard);
-            var chips = shown.ToDictionary(m => m.Id, m => m.Id == JudgeId ? JudgeLevels.LabelOf(level) : manager.ChipOf(m));
+            bool pulseApplies = !manager.OfficialMode && manager.ActiveMode != GameMode.Vsrg;
+            var shown = available.Where(m => m.Id == OdOverrideMod.Id ? manager.OfficialMode : m.Id != PulseId || pulseApplies).ToList();
+            int level = PulseLevelNow;
+            var chips = shown.ToDictionary(m => m.Id, m => m.Id == PulseId ? PulseRules.LabelOf(level) : manager.ChipOf(m));
             return new ModsView(shown, manager.GetActiveMods().Select(m => m.Id).ToHashSet(), chips, OdOverrideMod.Format(manager.OdValue),
-                SettingsLabels.JudgeOptions[level - JudgeLevels.Min]);
+                SettingsLabels.PulseOptions[level - PulseRules.MinLevel]);
         }
 
         private void RefreshView()
@@ -286,20 +290,20 @@ namespace OpenRT.UI.Screens
         private void Activate(int stop)
         {
             var shown = view.Shown;
-            if (stop < shown.Count && shown[stop].Id == JudgeId) OpenJudgeList();
+            if (stop < shown.Count && shown[stop].Id == PulseId) OpenPulseList();
             else if (stop < shown.Count) manager.ToggleMod(shown[stop].Id);
             else if (stop == DeselectAllStop) manager.ClearMods();
             else Close();
         }
 
-        // Left and Right step the level without opening the list, and stop at J4 and J9.
-        private void StepJudge(int direction)
+        // Left and Right step the level without opening the list, and stop at P1 and P13.
+        private void StepPulse(int direction)
         {
-            if (judge == null) return;
-            judge.Value = JudgeLevels.Clamp(judge.Value + direction);
+            if (pulse == null) return;
+            pulse.Value = Math.Clamp(pulse.Value + direction, PulseRules.MinLevel, PulseRules.MaxLevel);
         }
 
-        /// <summary>Whether the Judge's list is open; it then takes every key.</summary>
+        /// <summary>Whether the Pulse list is open; it then takes every key.</summary>
         public bool HasOpenDropdown
         {
             get
@@ -308,7 +312,7 @@ namespace OpenRT.UI.Screens
             }
         }
 
-        /// <summary>The option the open list's highlight is on, as an index into the judge levels from J4 (Enter picks it); 0 while it is closed.</summary>
+        /// <summary>The option the open list's highlight is on, as an index into the levels from P1 (Enter picks it); 0 while it is closed.</summary>
         public int DropdownHighlight
         {
             get
@@ -317,18 +321,18 @@ namespace OpenRT.UI.Screens
             }
         }
 
-        /// <summary>Opens the Judge's list with the highlight on the current level; does nothing without a Judge setting.</summary>
-        private void OpenJudgeList()
+        /// <summary>Opens the Pulse list with the highlight on the current level; does nothing without a Pulse setting.</summary>
+        private void OpenPulseList()
         {
-            if (judge == null) return;
+            if (pulse == null) return;
             lock (sync)
             {
-                highlight = JudgeLevels.Clamp(judge.Value) - JudgeLevels.Min;
+                highlight = PulseLevelNow - PulseRules.MinLevel;
                 dropdownOpen = true;
             }
         }
 
-        /// <summary>Closes the Judge's list without choosing (Esc, or a press outside it).</summary>
+        /// <summary>Closes the Pulse list without choosing (Esc, or a press outside it).</summary>
         public void CloseDropdown()
         {
             lock (sync) dropdownOpen = false;
@@ -352,15 +356,14 @@ namespace OpenRT.UI.Screens
             return -1;
         }
 
-        private void SelectJudge(int option)
+        private void SelectPulse(int option)
         {
-            if (judge != null) judge.Value = JudgeLevels.Min + Math.Clamp(option, 0, JudgeLevels.Max - JudgeLevels.Min);
+            if (pulse != null) pulse.Value = PulseRules.MinLevel + Math.Clamp(option, 0, PulseCount - 1);
         }
 
         // Up and Down move the highlight, Enter and Space pick it, Esc closes; every other key is used and does nothing.
         private void HandleDropdownKey(Key key)
         {
-            int count = JudgeLevels.Max - JudgeLevels.Min + 1;
             switch (key)
             {
                 case Key.Escape:
@@ -370,12 +373,12 @@ namespace OpenRT.UI.Screens
                     highlight = Math.Max(0, highlight - 1);
                     break;
                 case Key.Down:
-                    highlight = Math.Min(count - 1, highlight + 1);
+                    highlight = Math.Min(PulseCount - 1, highlight + 1);
                     break;
                 case Key.Enter:
                 case Key.KeypadEnter:
                 case Key.Space:
-                    SelectJudge(highlight);
+                    SelectPulse(highlight);
                     dropdownOpen = false;
                     break;
             }
@@ -415,7 +418,7 @@ namespace OpenRT.UI.Screens
         /// mods and then the two buttons; Tab and Shift+Tab move it between the mod list, Deselect all and Close; Enter and
         /// Space press the focused row or button; Right on the OD override row starts typing in its number field. While the
         /// field is typed in it takes Enter, Esc, Up, Down, Backspace and Tab as <see cref="NumberEditing"/> defines them. Enter or
-        /// Space on the Judge row opens its list, and Left and Right on it step the level; while the list is open it takes every key.
+        /// Space on the Pulse row opens its list, and Left and Right on it step the level; while the list is open it takes every key.
         /// </summary>
         public bool HandleKey(Key key, ModifierKeys modifiers)
         {
@@ -455,7 +458,7 @@ namespace OpenRT.UI.Screens
                             case Key.Right:
                                 var shown = view.Shown;
                                 if (focus >= shown.Count) break;
-                                if (shown[focus].Id == JudgeId) StepJudge(key == Key.Right ? 1 : -1);
+                                if (shown[focus].Id == PulseId) StepPulse(key == Key.Right ? 1 : -1);
                                 else if (key == Key.Right && shown[focus].Id == OdOverrideMod.Id) numbers.Begin(odRow, 0);
                                 break;
                         }
@@ -488,7 +491,7 @@ namespace OpenRT.UI.Screens
                 {
                     // The list's own press: an option picks it; any other press ends the list (the input stack takes the ones outside it first).
                     int option = OptionAt(frame, canvasPoint);
-                    if (option >= 0) SelectJudge(option);
+                    if (option >= 0) SelectPulse(option);
                     dropdownOpen = false;
                     return;
                 }
@@ -580,7 +583,7 @@ namespace OpenRT.UI.Screens
 
             var rows = new List<RectangleF>();
             var odField = default(RectangleF);
-            var judgeAnchor = default(RectangleF);
+            var pulseAnchor = default(RectangleF);
             float y = listTop;
             int index = 0;
             foreach (var category in categories)
@@ -595,9 +598,9 @@ namespace OpenRT.UI.Screens
                     bool selected = on.Contains(mod.Id);
                     var number = mod.Id == OdOverrideMod.Id && selected ? new NumberDraw(snapshot.OdText, numberView) : null;
                     var field = DrawRow(p, mod, snapshot.Chips.GetValueOrDefault(mod.Id, mod.ShortName), rect, textX, controlRight, selected, number,
-                        mod.Id == JudgeId ? snapshot.JudgeText : null, listOpen);
+                        mod.Id == PulseId ? snapshot.PulseText : null, listOpen);
                     if (field is { } drawnField) odField = drawnField;
-                    if (mod.Id == JudgeId) judgeAnchor = JudgeAnchor(rect, controlRight);
+                    if (mod.Id == PulseId) pulseAnchor = PulseAnchor(rect, controlRight);
                     rows.Add(rect);
                     first = false;
                     y += RowHeight;
@@ -619,42 +622,43 @@ namespace OpenRT.UI.Screens
 
             float hintX = textX;
             bool onActiveOdRow = focused < shown.Count && shown[focused].Id == OdOverrideMod.Id && on.Contains(OdOverrideMod.Id);
-            bool onJudgeRow = focused < shown.Count && shown[focused].Id == JudgeId;
-            foreach (var (key, label) in HintsFor(numberView.IsEditing, onActiveOdRow, onJudgeRow, listOpen))
+            bool onPulseRow = focused < shown.Count && shown[focused].Id == PulseId;
+            foreach (var (key, label) in HintsFor(numberView.IsEditing, onActiveOdRow, onPulseRow, listOpen))
                 hintX += p.KeyHint(hintX, buttonCentre, key, label) + 24f;
 
             string focusKey = focused < shown.Count ? ModKey(focused) : focused == shown.Count ? DeselectKey : CloseKey;
             FocusTargets.ModSelect(p, rows, ModKey, DeselectKey, deselectRect, CloseKey, closeRect)
                 .Paint(p, focusKey, Visibility.Visible, pointer);
 
-            // The open list goes over everything else, below the Judge row's control or above it when there is no room below.
+            // The open list goes over everything else, below the Pulse row's control or above it when there is no room below.
             var list = default(DropdownGeometry);
-            if (listOpen && judgeAnchor.Width > 0f)
+            if (listOpen && pulseAnchor.Width > 0f)
             {
-                list = DropdownListGeometry(p, judgeAnchor, JudgeLevels.Max - JudgeLevels.Min + 1, listHighlight, 0, panel.Y + 8f, height - 24f);
-                DrawDropdownList(p, list, SettingsLabels.JudgeOptions, JudgeLevels.Clamp(judge?.Value ?? JudgeLevels.Standard) - JudgeLevels.Min, listHighlight);
+                // Past the panel's top edge if need be: the list has no wheel, so the mouse can only reach what is shown.
+                list = DropdownListGeometry(p, pulseAnchor, PulseCount, listHighlight, 0, 24f, height - 24f);
+                DrawDropdownList(p, list, SettingsLabels.PulseOptions, PulseLevelNow - PulseRules.MinLevel, listHighlight);
             }
 
             SmallestTextSize = UiPainter.SmallestTextSize;
             drawn = new DrawnFrame(rows, deselectRect, closeRect, panel) { OdField = odField, DropdownList = list };
         }
 
-        // The closed dropdown of the Judge row, at the right edge of the row's controls.
-        private static RectangleF JudgeAnchor(RectangleF rect, float controlRight) =>
+        // The closed dropdown of the Pulse row, at the right edge of the row's controls.
+        private static RectangleF PulseAnchor(RectangleF rect, float controlRight) =>
             new(controlRight - DropdownWidth, rect.Y + rect.Height / 2f - 21f, DropdownWidth, 42f);
 
         /// <summary>
         /// The key hints under the mods: while the OD override's number field is typed in, the number-field hints the settings show for
         /// any field; otherwise the menu's own, with "→ Edit OD" added while the focus is on the OD override row and the mod is on,
-        /// and "←→ Change judge" while it is on the Judge row. While the Judge's list is open: the hints of any open dropdown.
+        /// and "←→ Change level" while it is on the Pulse row. While the Pulse list is open: the hints of any open dropdown.
         /// </summary>
-        public static IReadOnlyList<(string Key, string Label)> HintsFor(bool editingNumber, bool onActiveOdRow, bool onJudgeRow = false, bool listOpen = false)
+        public static IReadOnlyList<(string Key, string Label)> HintsFor(bool editingNumber, bool onActiveOdRow, bool onPulseRow = false, bool listOpen = false)
         {
             if (listOpen) return DropdownHints;
             if (editingNumber) return NumberEditing.Hints;
             var hints = new List<(string, string)> { ("Esc", "Close"), ("↑↓", "Select mod"), ("Enter", "Toggle") };
             if (onActiveOdRow) hints.Add(("→", "Edit OD"));
-            if (onJudgeRow) hints.Add(("←→", "Change judge"));
+            if (onPulseRow) hints.Add(("←→", "Change level"));
             return hints;
         }
 
@@ -671,7 +675,7 @@ namespace OpenRT.UI.Screens
         /// <summary>
         /// One mod: a wash while it is on, the chip, the name over its description, and the switch. The OD override row also has
         /// its number field left of the switch while it is on, and the field's remark left of that; returns the field's bounds,
-        /// or null for any other row. The Judge row, given its level name, has a closed dropdown in place of the switch.
+        /// or null for any other row. The Pulse row, given its level name, has a closed dropdown in place of the switch.
         /// </summary>
         private static RectangleF? DrawRow(UiPainter p, Mod mod, string chip, RectangleF rect, float textX, float controlRight, bool selected, NumberDraw? number,
             string? levelName, bool listOpen)
@@ -707,7 +711,7 @@ namespace OpenRT.UI.Screens
             }
             p.Text(p.Fit(mod.Description, descriptionRoom, 15f), nameX, textTop + 25f, 15f, c.Muted);
 
-            if (levelName != null) DrawDropdown(p, JudgeAnchor(rect, controlRight), levelName, open: listOpen);
+            if (levelName != null) DrawDropdown(p, PulseAnchor(rect, controlRight), levelName, open: listOpen);
             else DrawToggle(p, controlRight, cy, selected);
             return field;
         }

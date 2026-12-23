@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
@@ -67,7 +68,10 @@ namespace OpenRT.UI.Preview
     /// </param>
     /// <param name="ModsLabel">The mods chip ("DT 1.5×"), or null without mods.</param>
     /// <param name="HasReplay">Default availability for replay export when <paramref name="CanExport"/> is null.</param>
-    /// <param name="JudgeLabel">The judge level chip ("J7"), or null when the play was not judged by a judge level.</param>
+    /// <param name="JudgeLabel">
+    /// The rules the play was judged by ("P7", "J4", "OD 8", "Official"), or null when a chip already names them or they
+    /// are unknown.
+    /// </param>
     public sealed record PlayResult(
         string Grade, long Score, double Accuracy, int MaxCombo,
         int? Marvelous, int Perfect, int Great, int Good, int Bad, int Miss,
@@ -170,8 +174,9 @@ namespace OpenRT.UI.Preview
     }
 
     /// <summary>
-    /// Manages temporary, strictly in-memory replay rescoring on the Results screen using
-    /// <see cref="CustomRulesetSession.RescoreReplay(OrtrReplay, IReadOnlyList{VsrgNoteEntry}, CustomRulesetDefinition)"/>.
+    /// Manages temporary, strictly in-memory replay rescoring on the Results screen, using
+    /// <see cref="CustomRulesetSession.RescoreReplay(OrtrReplay, IReadOnlyList{VsrgNoteEntry}, CustomRulesetDefinition)"/>
+    /// and, for Pulse, the judges the library evaluates saved plays with.
     /// Never writes to the play database or replay files; <see cref="Clear"/> reverts all state on exit.
     /// </summary>
     public sealed class ResultsLiveRescoreSession
@@ -179,6 +184,7 @@ namespace OpenRT.UI.Preview
         private readonly object sync = new();
         private OrtrReplay? replay;
         private IReadOnlyList<VsrgNoteEntry>? notes;
+        private BeatmapDifficulty? difficulty;
         private IReadOnlyList<RulesetEntry> rulesets = Array.Empty<RulesetEntry>();
         private string[] names = Array.Empty<string>();
         private int playedIndex = -1;
@@ -220,21 +226,25 @@ namespace OpenRT.UI.Preview
             get { lock (sync) return currentPreview; }
         }
 
-        /// <summary>Configures the session for a finished or hydrated replay. Resets any active preview.</summary>
+        /// <summary>
+        /// Configures the session for a finished or hydrated replay. Resets any active preview. Pulse is offered when
+        /// <paramref name="sourceDifficulty"/> is given and the replay holds the inputs its judge needs: at the level of a
+        /// Pulse play, and at P7 for any other.
+        /// </summary>
         public void Configure(
             OrtrReplay? sourceReplay,
             IReadOnlyList<VsrgNoteEntry>? sourceNotes,
             IReadOnlyList<RulesetEntry>? compatibleRulesets,
             string? playedRulesetId = null,
-            string? playedRulesetLabel = null)
+            string? playedRulesetLabel = null,
+            BeatmapDifficulty? sourceDifficulty = null)
         {
             lock (sync)
             {
                 currentPreview = null;
 
-                // A Pulse play is shown as stored: other rules cannot be compared with it yet.
-                if (sourceReplay == null || sourceReplay.IsPulseRuleset || sourceNotes == null
-                    || compatibleRulesets == null || compatibleRulesets.Count <= 1)
+                var offered = sourceReplay == null ? null : OfferedFor(sourceReplay, sourceDifficulty, compatibleRulesets);
+                if (sourceReplay == null || sourceNotes == null || offered == null || offered.Count <= 1)
                 {
                     ClearLocked();
                     return;
@@ -242,7 +252,8 @@ namespace OpenRT.UI.Preview
 
                 replay = sourceReplay;
                 notes = sourceNotes;
-                rulesets = compatibleRulesets.ToArray();
+                difficulty = sourceDifficulty;
+                rulesets = offered;
                 names = new string[rulesets.Count];
                 playedIndex = -1;
                 for (int i = 0; i < rulesets.Count; i++)
@@ -267,6 +278,7 @@ namespace OpenRT.UI.Preview
         {
             OrtrReplay? localReplay;
             IReadOnlyList<VsrgNoteEntry>? localNotes;
+            BeatmapDifficulty? localDifficulty;
             RulesetEntry? targetEntry = null;
             int nextIdx;
             string? resolvedName;
@@ -305,10 +317,11 @@ namespace OpenRT.UI.Preview
 
                 localReplay = replay;
                 localNotes = notes;
+                localDifficulty = difficulty;
                 targetEntry = rulesets[nextIdx];
             }
 
-            PlayResultRescoreView computed = RescoreToView(localReplay!, localNotes!, targetEntry!);
+            PlayResultRescoreView computed = RescoreToView(localReplay!, localNotes!, targetEntry!, localDifficulty);
             lock (sync)
             {
                 if (!ReferenceEquals(replay, localReplay))
@@ -364,6 +377,7 @@ namespace OpenRT.UI.Preview
         {
             replay = null;
             notes = null;
+            difficulty = null;
             rulesets = Array.Empty<RulesetEntry>();
             names = Array.Empty<string>();
             playedIndex = -1;
@@ -404,17 +418,43 @@ namespace OpenRT.UI.Preview
             return typing;
         }
 
-        /// <summary>Rescores <paramref name="replay"/> in memory under <paramref name="entry"/> into a display view.</summary>
+        // The entries this replay can be shown under. A Pulse entry stands at the level of a Pulse play, so that the play
+        // itself is found in the list, and at P7 for any other.
+        private static IReadOnlyList<RulesetEntry>? OfferedFor(
+            OrtrReplay source, BeatmapDifficulty? chart, IReadOnlyList<RulesetEntry>? candidates)
+        {
+            if (candidates == null) return null;
+            bool pulseJudgeable = chart is { IsLoaded: true } && P7Evaluator.CanJudge(source, chart);
+            int level = source.IsPulseRuleset && source.PulseLevel is int played && PulseRules.IsValidLevel(played)
+                ? played
+                : PulseRules.DefaultLevel;
+
+            var offered = new List<RulesetEntry>(candidates.Count);
+            foreach (var entry in candidates)
+            {
+                if (entry.Definition.PulseLevel == null) offered.Add(entry);
+                else if (pulseJudgeable) offered.Add(entry with { Definition = entry.Definition.ApplyLevel(PulseRules.LabelOf(level)) });
+            }
+            return offered;
+        }
+
+        /// <summary>
+        /// Rescores <paramref name="replay"/> in memory under <paramref name="entry"/> into a display view. A Pulse entry is
+        /// judged against <paramref name="difficulty"/> by the Pulse judge of the replay's mode.
+        /// </summary>
+        /// <exception cref="InvalidDataException">The replay cannot be judged under <paramref name="entry"/>.</exception>
         public static PlayResultRescoreView RescoreToView(
             OrtrReplay replay,
             IReadOnlyList<VsrgNoteEntry> notes,
-            RulesetEntry entry)
+            RulesetEntry entry,
+            BeatmapDifficulty? difficulty = null)
         {
             ArgumentNullException.ThrowIfNull(replay);
             ArgumentNullException.ThrowIfNull(notes);
             ArgumentNullException.ThrowIfNull(entry);
 
             CustomRulesetDefinition def = entry.Definition;
+            if (def.PulseLevel is int level) return RescoreAtPulse(replay, difficulty, entry, level);
             CustomRulesetSummary summary = CustomRulesetSession.RescoreReplay(replay, notes, def);
             VsrgJudgeSummary baseSummary = summary.BaseSummary;
 
@@ -434,21 +474,7 @@ namespace OpenRT.UI.Preview
                 hitErrors.Add(InputTiming.TicksToMilliseconds(ev.ErrorTicks) / rate);
             }
 
-            var rows = new PlayResultJudgementRow[def.Judgements.Count];
-            var windowMagnitudes = new List<double>(def.Judgements.Count);
-            for (int i = 0; i < def.Judgements.Count; i++)
-            {
-                var tier = def.Judgements[i];
-                int count = i < summary.TierCounts.Length ? summary.TierCounts[i] : 0;
-                rows[i] = new PlayResultJudgementRow(tier.Name, count, tier.ColorHex);
-                if (tier.TimingWindow is TimingWindowBounds w)
-                    windowMagnitudes.Add(Math.Max(Math.Abs(w.EarlyMs), Math.Abs(w.LateMs)));
-            }
-
-            double timingRangeMs = windowMagnitudes.Count > 0 ? Math.Max(1.0, Math.Round(windowMagnitudes[^1])) : 180.0;
-            double perfectMs = windowMagnitudes.Count >= 2 ? windowMagnitudes[1] : (windowMagnitudes.Count == 1 ? windowMagnitudes[0] : 45.0);
-            double greatMs = windowMagnitudes.Count >= 3 ? windowMagnitudes[2] : timingRangeMs;
-            double goodMs = windowMagnitudes.Count >= 4 ? windowMagnitudes[3] : double.PositiveInfinity;
+            var (rows, timingRangeMs, perfectMs, greatMs, goodMs) = TiersOf(def, summary.TierCounts);
 
             double accuracy = baseSummary.AccuracyE5 / 100_000.0;
             string grade = !string.IsNullOrWhiteSpace(summary.AchievedGrade)
@@ -468,6 +494,67 @@ namespace OpenRT.UI.Preview
                 hitErrors,
                 double.IsFinite(baseSummary.MeanErrorMs) ? baseSummary.MeanErrorMs : 0.0,
                 double.IsFinite(baseSummary.UnstableRate) && baseSummary.UnstableRate >= 0.0 ? baseSummary.UnstableRate : 0.0,
+                timingRangeMs,
+                perfectMs,
+                greatMs,
+                goodMs,
+                entry.IsBuiltIn);
+        }
+
+        // The judgment rows with their counts, and the windows the timing graph is drawn with.
+        private static (PlayResultJudgementRow[] Rows, double TimingRangeMs, double PerfectMs, double GreatMs, double GoodMs) TiersOf(
+            CustomRulesetDefinition def, IReadOnlyList<int> counts)
+        {
+            var rows = new PlayResultJudgementRow[def.Judgements.Count];
+            var windowMagnitudes = new List<double>(def.Judgements.Count);
+            for (int i = 0; i < def.Judgements.Count; i++)
+            {
+                var tier = def.Judgements[i];
+                int count = i < counts.Count ? counts[i] : 0;
+                rows[i] = new PlayResultJudgementRow(tier.Name, count, tier.ColorHex);
+                if (tier.TimingWindow is TimingWindowBounds w)
+                    windowMagnitudes.Add(Math.Max(Math.Abs(w.EarlyMs), Math.Abs(w.LateMs)));
+            }
+
+            double timingRangeMs = windowMagnitudes.Count > 0 ? Math.Max(1.0, Math.Round(windowMagnitudes[^1])) : 180.0;
+            double perfectMs = windowMagnitudes.Count >= 2 ? windowMagnitudes[1] : (windowMagnitudes.Count == 1 ? windowMagnitudes[0] : 45.0);
+            double greatMs = windowMagnitudes.Count >= 3 ? windowMagnitudes[2] : timingRangeMs;
+            double goodMs = windowMagnitudes.Count >= 4 ? windowMagnitudes[3] : double.PositiveInfinity;
+            return (rows, timingRangeMs, perfectMs, greatMs, goodMs);
+        }
+
+        // Judged as the library judges a saved Pulse play, so the numbers are those the play would have had at this level.
+        private static PlayResultRescoreView RescoreAtPulse(OrtrReplay replay, BeatmapDifficulty? difficulty, RulesetEntry entry, int level)
+        {
+            if (difficulty == null || !difficulty.IsLoaded || !P7Evaluator.CanJudge(replay, difficulty))
+                throw new InvalidDataException("ERR_RESULTS_RESCORE_UNAVAILABLE: the play cannot be judged by Pulse.");
+
+            // The copy is never written, so it needs no file hash of its own.
+            // Nor is it rated: a P7 judging with no result keeps the evaluator from judging the play twice and rating the chart.
+            var evaluation = PlayEvaluator.EvaluateDetailed(
+                P7Evaluator.AsPulse(replay, level), "rescore", new string('0', 64), 0, 0, difficulty.ParentSet, difficulty,
+                judged: new P7Judgement(null, Failed: false));
+            if (!evaluation.Rejudged)
+                throw new InvalidDataException("ERR_RESULTS_RESCORE_UNAVAILABLE: the play cannot be judged by Pulse.");
+
+            PlayRecord record = evaluation.Record;
+            CustomRulesetDefinition def = entry.Definition;
+            var (rows, timingRangeMs, perfectMs, greatMs, goodMs) = TiersOf(
+                def, new[] { record.Marvelous, record.Perfect, record.Great, record.Good, record.Bad, record.Miss });
+
+            return new PlayResultRescoreView(
+                entry.Id,
+                def.Name,
+                record.Grade,
+                record.Score,
+                record.Accuracy,
+                def.DecimalPlaces,
+                record.MaxCombo,
+                Lamp: null,
+                rows,
+                evaluation.HitErrorsMs,
+                record.MeanErrorMs ?? 0.0,
+                record.UnstableRate ?? 0.0,
                 timingRangeMs,
                 perfectMs,
                 greatMs,

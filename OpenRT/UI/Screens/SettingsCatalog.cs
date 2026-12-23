@@ -73,8 +73,8 @@ namespace OpenRT.UI.Screens
 
         private const string ChooseHint = "Choose a settings file exported from Rhythm Typer.";
 
-        /// <summary>What the Judge row says it does; the mod menu's Judge row says the same.</summary>
-        public const string JudgeDescription = "How strict hit timing is in RhythmTyper.";
+        /// <summary>What the Pulse row says it does; the mod menu's Pulse row says the same.</summary>
+        public const string PulseDescription = "How strict hit timing is in RhythmTyper.";
 
         private const string NeedsOfficialOn = "Needs Official star rating & pp on.";
         private const string NeedsOfficialOff = "Needs Official star rating & pp off.";
@@ -813,13 +813,13 @@ namespace OpenRT.UI.Screens
                     // The typing mode's level; the lane modes are judged by the ruleset chosen in song select. Official mode takes its
                     // windows from the chart, so the row stays visible but cannot change anything; the reason shows only while it is
                     // dimmed.
-                    new DropdownRow("Judge", JudgeDescription, () => SettingsLabels.JudgeOptions,
-                        () => s.JudgeLevel.Value - Gameplay.Scoring.JudgeLevels.Min, i => s.JudgeLevel.Value = Gameplay.Scoring.JudgeLevels.Min + i,
+                    new DropdownRow("Pulse", PulseDescription, () => SettingsLabels.PulseOptions,
+                        () => s.PulseLevel.Value - Gameplay.Scoring.PulseRules.MinLevel, i => s.PulseLevel.Value = Gameplay.Scoring.PulseRules.MinLevel + i,
                         enabled: () => !s.ShowOfficialRatings.Value,
-                        describe: () => s.ShowOfficialRatings.Value ? $"{JudgeDescription} {NeedsOfficialOff}" : JudgeDescription)
+                        describe: () => s.ShowOfficialRatings.Value ? $"{PulseDescription} {NeedsOfficialOff}" : PulseDescription)
                     {
                         Scope = SettingModeScope.Typing,
-                        Keywords = Words("od", "overall", "difficulty", "windows", "accuracy", "j4")
+                        Keywords = Words("judge", "od", "difficulty", "windows", "accuracy", "level")
                     }
                 }.Concat(OdOverrideRows(env)).Concat(RulesetRows(env)).ToArray()),
                 new SettingsSection("Display", "Window and frame rate.", new CatalogEntry[]

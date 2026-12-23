@@ -6,16 +6,16 @@ namespace OpenRT.Gameplay.Scoring
     public readonly record struct JudgeWindows(double Marvelous, double Perfect, double Great, double Good, double Bad);
 
     /// <summary>
-    /// The judge levels of Rhythm Rating mode. A level scales one fixed window table, so a play at any level can be
-    /// compared with a play at any other, and the chart's overall difficulty does not move the windows. Windows are in real
-    /// milliseconds: the score processor stretches them to chart time by the playback rate.
+    /// The judge levels of Etterna's rules, and of older RhythmTyper plays. A level scales one fixed window table, so a
+    /// play at any level can be compared with a play at any other, and the chart's overall difficulty does not move the
+    /// windows. Windows are in real milliseconds: the score processor stretches them to chart time by the playback rate.
     /// </summary>
     public static class JudgeLevels
     {
         public const int Min = 4;
         public const int Max = 9;
 
-        /// <summary>The level the table is written for, and the one Rhythm Score is worked out at.</summary>
+        /// <summary>The level the table is written for.</summary>
         public const int Standard = 4;
 
         /// <summary>The Bad window, which is also where a miss starts, at every level.</summary>

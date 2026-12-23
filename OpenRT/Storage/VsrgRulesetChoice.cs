@@ -6,18 +6,20 @@ using OpenRT.Gameplay.Scoring;
 namespace OpenRT.Storage
 {
     /// <summary>
-    /// The rules a built-in lane-mode ruleset id stands for: the <c>.ortr</c> ruleset number, the Etterna judge level, and
-    /// the OD of osu!mania rules (null for each chart's own). Etterna rules ignore the OD, and osu!mania rules the level.
+    /// The rules a built-in lane-mode ruleset id stands for: the <c>.ortr</c> ruleset number, the Etterna judge level, the
+    /// OD of osu!mania rules (null for each chart's own) and the Pulse level (null for other rules). Etterna rules ignore the
+    /// OD, osu!mania rules the judge level, and Pulse rules both.
     /// </summary>
-    public readonly record struct VsrgRulesetChoice(ulong RulesetId, int JudgeLevel, int? OverallDifficulty)
+    public readonly record struct VsrgRulesetChoice(ulong RulesetId, int JudgeLevel, int? OverallDifficulty, int? PulseLevel = null)
     {
         public const int MinOd = 0;
         public const int MaxOd = 10;
 
         private static readonly Dictionary<string, VsrgRulesetChoice> ById = BuildById();
 
-        /// <summary>Etterna at Judge 4.</summary>
-        public static VsrgRulesetChoice Default { get; } = new(OrtrReplay.RulesetVsrgContinuous, JudgeLevels.Standard, null);
+        /// <summary>Pulse P7.</summary>
+        public static VsrgRulesetChoice Default { get; } =
+            new(OrtrReplay.RulesetPulseLanes, JudgeLevels.Standard, null, PulseRules.DefaultLevel);
 
         public bool IsTimedOd => RulesetId == OrtrReplay.RulesetVsrgTimedOd;
 
@@ -25,17 +27,21 @@ namespace OpenRT.Storage
 
         public static string IdOfOd(int od) => $"builtin:vsrg-timed-od{Math.Clamp(od, MinOd, MaxOd)}";
 
+        public static string IdOfPulse(int level) =>
+            $"builtin:vsrg-pulse-p{Math.Clamp(level, PulseRules.MinLevel, PulseRules.MaxLevel)}";
+
         /// <summary>The rules <paramref name="id"/> names, or <see cref="Default"/> for an id that names no built-in rules.</summary>
         public static VsrgRulesetChoice Parse(string? id) =>
             id != null && ById.TryGetValue(id.Trim(), out var choice) ? choice : Default;
 
         /// <summary>
-        /// The id of the ruleset list's row that stands for <paramref name="id"/>: an osu!mania choice without a row of its
-        /// own (the chart's OD, or OD 0 to 7) stands at OD 8's, and every other id at its own.
+        /// The id of the ruleset list's row that stands for <paramref name="id"/>: every Pulse level stands at P7's, an
+        /// osu!mania choice without a row of its own (the chart's OD, or OD 0 to 7) at OD 8's, and every other id at its own.
         /// </summary>
         public static string RowIdOf(string id)
         {
-            var choice = Parse(id);
+            if (id == null || !ById.TryGetValue(id.Trim(), out var choice)) return id!;
+            if (choice.PulseLevel != null) return RulesetLibrary.IdVsrgPulse;
             return choice.IsTimedOd && choice.OverallDifficulty is not >= 8 ? RulesetLibrary.IdVsrgTimedOd8 : id;
         }
 
@@ -47,6 +53,8 @@ namespace OpenRT.Storage
             for (int od = MinOd; od <= MaxOd; od++)
                 byId[IdOfOd(od)] = new(OrtrReplay.RulesetVsrgTimedOd, JudgeLevels.Standard, od);
             byId[RulesetLibrary.IdVsrgTimedChartOd] = new(OrtrReplay.RulesetVsrgTimedOd, JudgeLevels.Standard, null);
+            for (int level = PulseRules.MinLevel; level <= PulseRules.MaxLevel; level++)
+                byId[IdOfPulse(level)] = new(OrtrReplay.RulesetPulseLanes, JudgeLevels.Standard, null, level);
             return byId;
         }
     }

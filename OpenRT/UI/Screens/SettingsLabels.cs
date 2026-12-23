@@ -169,9 +169,15 @@ namespace OpenRT.UI.Screens
             return string.IsNullOrWhiteSpace(name) ? trimmed : name;
         }
 
-        /// <summary>The options of the Judge dropdown, strictest last: option <c>i</c> is judge level <c>JudgeLevels.Min + i</c>.</summary>
-        public static IReadOnlyList<string> JudgeOptions { get; } = Enumerable.Range(Gameplay.Scoring.JudgeLevels.Min, Gameplay.Scoring.JudgeLevels.Max - Gameplay.Scoring.JudgeLevels.Min + 1)
-            .Select(level => level == Gameplay.Scoring.JudgeLevels.Standard ? $"Judge {level} (standard)" : $"Judge {level}")
+        /// <summary>The options of the Pulse dropdown, strictest last: option <c>i</c> is level <c>PulseRules.MinLevel + i</c>.</summary>
+        public static IReadOnlyList<string> PulseOptions { get; } = Enumerable.Range(Gameplay.Scoring.PulseRules.MinLevel, Gameplay.Scoring.PulseRules.MaxLevel - Gameplay.Scoring.PulseRules.MinLevel + 1)
+            .Select(level => Gameplay.Scoring.PulseRules.LabelOf(level) + level switch
+            {
+                Gameplay.Scoring.PulseRules.MinLevel => " (easiest)",
+                Gameplay.Scoring.PulseRules.DefaultLevel => " (standard)",
+                Gameplay.Scoring.PulseRules.MaxLevel => " (strictest)",
+                _ => ""
+            })
             .ToList();
 
         /// <summary>The labels of every value of an enum, in declaration order, as <paramref name="label"/> names them.</summary>

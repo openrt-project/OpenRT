@@ -26,7 +26,10 @@ namespace OpenRT.UI.Screens
         Action<string>? OpenFolder = null,
         Action<RulesetEntry>? OpenEditor = null,
         Action<RulesetEntry, RulesetEntry?>? OpenCompare = null,
-        Action<string>? OnDeleted = null);
+        Action<string>? OnDeleted = null,
+        Func<int>? TypingPulseLevel = null,
+        Action<int>? SelectTypingPulseLevel = null,
+        Func<bool>? TypingIsOfficial = null);
 
     /// <summary>
     /// Manager screen over <see cref="RulesetLibrary"/> for VSRG and Typing: browsing, filtering and making built-in rulesets
@@ -61,6 +64,7 @@ namespace OpenRT.UI.Screens
             string? NoticeText,
             bool NoticeIsError,
             string? ActivationId,
+            bool? IsSelectionActive,
             RulesetDialogView? Dialog,
             string Focus,
             Vector2? Hover);
@@ -340,19 +344,25 @@ namespace OpenRT.UI.Screens
         {
             string id;
             GameMode targetMode;
+            int? typingPulse = null;
             lock (sync)
             {
                 var selected = CurrentSelectedUnlocked();
-                if (selected == null || !selected.IsBuiltIn) return false;
+                if (selected == null || !RulesetLibrary.JudgesPlays(selected.Id)) return false;
                 targetMode = ResolveTargetModeUnlocked(selected);
                 id = ActivationIdUnlocked(selected, previewLevelLabel);
-                string name = string.Equals(id, selected.Id, StringComparison.OrdinalIgnoreCase)
+                var inspected = BuildInspectedDefinitionUnlocked(selected, previewLevelLabel)!;
+                if (targetMode == GameMode.Typing) typingPulse = inspected.PulseLevel;
+                string name = string.Equals(id, selected.Id, StringComparison.OrdinalIgnoreCase) && selected.Definition.PulseLevel == null
                     ? selected.Definition.Name
-                    : BuildInspectedDefinitionUnlocked(selected, previewLevelLabel)!.Name;
-                noticeText = $"{name} is now active for {RulesetVisualMath.FormatModeLabel(targetMode)}.";
+                    : inspected.Name;
+                noticeText = targetMode == GameMode.Typing && env.TypingIsOfficial?.Invoke() == true
+                    ? ScoringPopoverView.PulseUnusedText
+                    : $"{name} is now active for {RulesetVisualMath.FormatModeLabel(targetMode)}.";
                 noticeIsError = false;
             }
             env.SelectActiveRuleset(targetMode, id);
+            if (typingPulse is int level) env.SelectTypingPulseLevel?.Invoke(level);
             return true;
         }
 
@@ -361,7 +371,7 @@ namespace OpenRT.UI.Screens
         {
             RulesetEntry? selected;
             lock (sync) selected = CurrentSelectedUnlocked();
-            if (selected == null) return null;
+            if (selected == null || RefuseCopy(selected)) return null;
 
             try
             {
@@ -395,11 +405,23 @@ namespace OpenRT.UI.Screens
         {
             RulesetEntry? selected;
             lock (sync) selected = CurrentSelectedUnlocked();
-            if (selected == null) return null;
+            if (selected == null || RefuseCopy(selected)) return null;
 
             RulesetEntry? editable = selected.IsBuiltIn ? CloneSelected() : selected;
             if (editable != null) env.OpenEditor?.Invoke(editable);
             return editable;
+        }
+
+        // Pulse has nothing to copy or edit; the key for either says why.
+        private bool RefuseCopy(RulesetEntry entry)
+        {
+            if (!RulesetLibrary.IsPulseId(entry.Id)) return false;
+            lock (sync)
+            {
+                noticeText = "Pulse cannot be edited or cloned.";
+                noticeIsError = false;
+            }
+            return true;
         }
 
         /// <summary>Opens a confirmation dialog to delete the selected custom ruleset; built-ins are protected.</summary>
@@ -723,6 +745,9 @@ namespace OpenRT.UI.Screens
                     if (focus == FocusFilter) CycleFilterUnlocked(1);
                     else MoveSelectionUnlocked(1);
                     return true;
+                case Key.Left:
+                case Key.Right:
+                    return StepPreviewLevelUnlocked(key == Key.Right ? 1 : -1);
                 case Key.Home:
                     if (visibleEntries.Count > 0) { selectedIndex = 0; SyncPreviewLevelUnlocked(); }
                     return true;
@@ -882,7 +907,8 @@ namespace OpenRT.UI.Screens
                 state.NoticeText,
                 state.NoticeIsError,
                 state.Dialog,
-                ActivationId: state.ActivationId);
+                ActivationId: state.ActivationId,
+                IsSelectionActive: state.IsSelectionActive);
 
             float settledScroll = RulesetEditorView.DrawManager(p, scene, song.BackgroundPath, CanvasWidth, CanvasHeight, hits);
 
@@ -920,7 +946,7 @@ namespace OpenRT.UI.Screens
                 var inspected = BuildInspectedDefinitionUnlocked(selected, previewLevelLabel);
                 return new State(
                     isOpen,
-                    visibleEntries.ToList(),
+                    visibleEntries.Select(AtLevelInUse).ToList(),
                     selectedIndex,
                     modeFilter,
                     env.GetActiveRulesetId(GameMode.Typing),
@@ -935,6 +961,9 @@ namespace OpenRT.UI.Screens
                     noticeText,
                     noticeIsError,
                     selected == null ? null : ActivationIdUnlocked(selected, previewLevelLabel),
+                    inspected is { PulseLevel: int level, TargetMode: GameMode.Typing }
+                        ? RulesetLibrary.IsPulseId(env.GetActiveRulesetId(GameMode.Typing)) && level == ActivePulseLevel(GameMode.Typing)
+                        : null,
                     dialogView,
                     focus,
                     hover);
@@ -1038,6 +1067,17 @@ namespace OpenRT.UI.Screens
             SyncPreviewLevelUnlocked();
         }
 
+        // Left and Right step the level on show, as its chips do, and stop at either end.
+        private bool StepPreviewLevelUnlocked(int direction)
+        {
+            var levels = GetPreviewLevelsUnlocked(CurrentSelectedUnlocked());
+            if (levels.Count == 0) return false;
+            int at = 0;
+            while (at < levels.Count && !string.Equals(levels[at], previewLevelLabel, StringComparison.OrdinalIgnoreCase)) at++;
+            previewLevelLabel = levels[Math.Clamp((at < levels.Count ? at : 0) + direction, 0, levels.Count - 1)];
+            return true;
+        }
+
         private void SyncPreviewLevelUnlocked()
         {
             var selected = CurrentSelectedUnlocked();
@@ -1046,11 +1086,12 @@ namespace OpenRT.UI.Screens
                 previewLevelLabel = null;
                 return;
             }
-            // A player's own ruleset has no activate button, so the focus cannot stay on it.
-            if (focus == FocusSelect && !selected.IsBuiltIn) focus = FocusEdit;
-            // An osu!mania or Etterna row opens on its own level: activating takes the level on show, so another row's pick
-            // must not come along.
-            if ((IsBuiltInOdPreset(selected) || IsBuiltInEtternaPreset(selected))
+            // The focus cannot stay on a button the row does not have.
+            if (focus == FocusSelect && !RulesetLibrary.JudgesPlays(selected.Id)) focus = FocusEdit;
+            if (focus is FocusEdit or FocusClone && RulesetLibrary.IsPulseId(selected.Id)) focus = FocusSelect;
+            // An osu!mania, Etterna or Pulse row opens on its own level: activating takes the level on show, so another row's
+            // pick must not come along.
+            if ((IsBuiltInOdPreset(selected) || IsBuiltInEtternaPreset(selected) || selected.Definition.PulseLevel != null)
                 && !string.Equals(selected.Id, previewRowId, StringComparison.OrdinalIgnoreCase))
             {
                 previewLevelLabel = null;
@@ -1086,6 +1127,9 @@ namespace OpenRT.UI.Screens
                 return VsrgRulesetChoice.IdOfOd(od);
             if (IsBuiltInEtternaPreset(entry) && levelLabel is { Length: > 1 } && int.TryParse(levelLabel.AsSpan(1), out int judge))
                 return VsrgRulesetChoice.IdOfJudge(judge);
+            if (entry.Definition is { PulseLevel: not null, TargetMode: GameMode.Vsrg }
+                && levelLabel is { Length: > 1 } && int.TryParse(levelLabel.AsSpan(1), out int pulse))
+                return VsrgRulesetChoice.IdOfPulse(pulse);
             return entry.Id;
         }
 
@@ -1097,8 +1141,23 @@ namespace OpenRT.UI.Screens
             return lvls.Where(l => !string.IsNullOrWhiteSpace(l?.Label)).Select(l => l.Label.Trim()).ToList();
         }
 
-        private static string? DefaultPreviewLevelUnlocked(RulesetEntry entry)
+        // The Pulse level in effect for the row's mode, or the default while other rules are.
+        private int ActivePulseLevel(GameMode mode) =>
+            (mode == GameMode.Typing
+                ? env.TypingPulseLevel?.Invoke()
+                : VsrgRulesetChoice.Parse(env.GetActiveRulesetId(mode)).PulseLevel)
+            ?? PulseRules.DefaultLevel;
+
+        // A Pulse row is drawn at the level in use, so that it never calls another level active.
+        private RulesetEntry AtLevelInUse(RulesetEntry entry) =>
+            entry.Definition is { PulseLevel: not null, TargetMode: GameMode mode }
+                ? entry with { Definition = entry.Definition.ApplyLevel(PulseRules.LabelOf(ActivePulseLevel(mode))) }
+                : entry;
+
+        private string? DefaultPreviewLevelUnlocked(RulesetEntry entry)
         {
+            if (entry.Definition is { PulseLevel: not null, TargetMode: GameMode mode })
+                return PulseRules.LabelOf(ActivePulseLevel(mode));
             if (IsBuiltInOdPreset(entry)) return $"OD {VsrgRulesetChoice.Parse(entry.Id).OverallDifficulty}";
 
             if (entry.Definition.Levels is not { Count: > 0 } lvls)
@@ -1146,9 +1205,12 @@ namespace OpenRT.UI.Screens
             var selected = CurrentSelectedUnlocked();
             if (selected != null)
             {
-                if (selected.IsBuiltIn) stops.Add(FocusSelect);
-                stops.Add(FocusEdit);
-                stops.Add(FocusClone);
+                if (RulesetLibrary.JudgesPlays(selected.Id)) stops.Add(FocusSelect);
+                if (!RulesetLibrary.IsPulseId(selected.Id))
+                {
+                    stops.Add(FocusEdit);
+                    stops.Add(FocusClone);
+                }
                 stops.Add(FocusCompare);
                 if (!selected.IsBuiltIn) stops.Add(FocusDelete);
             }

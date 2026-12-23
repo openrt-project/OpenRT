@@ -401,9 +401,9 @@ namespace OpenRT.Tests.Formats
             var store = new PlayStore(database);
             store.UpsertBatchAsync(new[]
             {
-                Play("old.ortr", "old-hash", score: 1) with { RhythmScore = 10.0 },
-                Play("new.ortr", "new-hash", score: 1) with { RhythmScore = 20.0 },
-                Play("other.ortr", "other-hash", score: 1) with { RhythmScore = 30.0 }
+                Play("old.ortr", "old-hash", score: 1) with { RhythmScore = 10.0, P7Grade = "A" },
+                Play("new.ortr", "new-hash", score: 1) with { RhythmScore = 20.0, P7Grade = "A" },
+                Play("other.ortr", "other-hash", score: 1) with { RhythmScore = 30.0, P7Grade = "A" }
             }).GetAwaiter().GetResult();
             var keymode = KeymodeKey.Vsrg(6, 1UL);
             var renamed = new Dictionary<string, string> { ["old-hash"] = "new-hash" };

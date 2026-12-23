@@ -225,7 +225,7 @@ namespace OpenRT.Tests.Gameplay
         {
             using var game = new Game(new OpenRT.Configuration.StorageLocation(root, OpenRT.Configuration.StorageKind.Temporary));
             var skinMgr = new SkinManager(Path.Combine(root, "Skins"));
-            skinMgr.JudgeLevel.Value = 6;
+            skinMgr.PulseLevel.Value = 6;
             skinMgr.HiddenApproach.Value = false;
             skinMgr.FreeTypingKey.Value = Key.Tab;
             var scores = new ScoreProcessor { JudgeLevel = 6, SpeedMultiplier = 1.0 };
@@ -269,7 +269,7 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(game.IsWatchingReplay, Is.False);
             Assert.That(GetField<ScreenState>(game, "currentScreen"), Is.EqualTo(ScreenState.Results));
             Assert.That(scores.HasReplayOverride, Is.False);
-            Assert.That(skinMgr.JudgeLevel.Value, Is.EqualTo(6));
+            Assert.That(skinMgr.PulseLevel.Value, Is.EqualTo(6));
             var activeToasts = GetField<List<NotificationToast>>(toasts, "activeToasts");
             Assert.That(activeToasts, Has.Count.EqualTo(1));
             Assert.That(activeToasts[0].Type, Is.EqualTo(ToastType.Warning));
@@ -315,7 +315,7 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(scores.HasReplayOverride, Is.False);
             Assert.That(pf.ReplayHiddenOverride, Is.Null);
             Assert.That(pf.ScoreHUD.ReplayBadgeText, Is.Null);
-            Assert.That((skinMgr.JudgeLevel.Value, skinMgr.HiddenApproach.Value), Is.EqualTo((6, false)));
+            Assert.That((skinMgr.PulseLevel.Value, skinMgr.HiddenApproach.Value), Is.EqualTo((6, false)));
 
             var finishedResult = GetField<PlayResult>(game, "playResult");
             Assert.That((finishedResult.CanWatchReplay, finishedResult.CanExport, finishedResult.HasReplay), Is.EqualTo((true, true, true)));

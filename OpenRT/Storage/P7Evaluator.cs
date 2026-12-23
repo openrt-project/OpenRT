@@ -122,28 +122,46 @@ namespace OpenRT.Storage
                 Count(summary.Miss));
         }
 
-        // The lane judge already re-judges a Pulse lane replay, chart mods and pauses included, so the play is handed to it
-        // as one of level P7.
-        private static P7Result JudgeLanes(OrtrReplay replay, BeatmapDifficulty difficulty)
+        /// <summary>
+        /// The inputs of <paramref name="replay"/> as a Pulse replay of its mode at <paramref name="level"/>, so that the
+        /// Pulse judges can judge it at that level. It holds no results.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">The level is not one of the thirteen, or the speed is not positive.</exception>
+        public static OrtrReplay AsPulse(OrtrReplay replay, int level)
         {
+            ArgumentNullException.ThrowIfNull(replay);
             int ratePermille = (int)replay.RatePermille;
-            var asP7 = new OrtrReplay
+            return new OrtrReplay
             {
-                Ruleset = OrtrReplay.RulesetPulseLanes,
+                MinorVersion = OrtrPackage.PulseMinorVersion,
+                Origin = replay.Origin,
+                ChartHash = replay.ChartHash,
+                Player = replay.Player,
+                PlayedAtUnixSeconds = replay.PlayedAtUnixSeconds,
+                GameVersion = replay.GameVersion,
+                Ruleset = replay.IsVsrgRuleset ? OrtrReplay.RulesetPulseLanes : OrtrReplay.RulesetPulseTyping,
                 RulesVersion = OrtrPackage.PulseRulesVersion,
                 KeyCount = replay.KeyCount,
                 ScratchMask = replay.ScratchMask,
                 RatePermille = replay.RatePermille,
                 AudioOffsetMs = replay.AudioOffsetMs,
+                VisualOffsetMs = replay.VisualOffsetMs,
                 ReleaseOffsetMs = replay.ReleaseOffsetMs,
                 Mods = replay.Mods,
                 Events = replay.Events,
+                Typing = replay.Typing,
                 Pauses = replay.Pauses,
-                PulseLevel = Level,
-                WindowsTicks = Ticks(PulseRules.PressWindows(Level, ratePermille)),
-                ReleaseWindowsTicks = Ticks(PulseRules.ReleaseWindows(Level, ratePermille))
+                PulseLevel = level,
+                WindowsTicks = Ticks(PulseRules.PressWindows(level, ratePermille)),
+                ReleaseWindowsTicks = Ticks(PulseRules.ReleaseWindows(level, ratePermille))
             };
-            var (summary, _) = OrtrPackage.RejudgeVsrg(asP7, difficulty);
+        }
+
+        // The lane judge already re-judges a Pulse lane replay, chart mods and pauses included, so the play is handed to it
+        // as one of level P7.
+        private static P7Result JudgeLanes(OrtrReplay replay, BeatmapDifficulty difficulty)
+        {
+            var (summary, _) = OrtrPackage.RejudgeVsrg(AsPulse(replay, Level), difficulty);
 
             double accuracy = summary.AccuracyE5 / 100_000.0;
             return new P7Result(

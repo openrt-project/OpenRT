@@ -128,8 +128,8 @@ namespace OpenRT.Configuration
         public const double ReceptorPositionStep = 0.01;
 
         public const string DefaultActiveSkin = "OpenRT VSRG";
-        public const string DefaultActiveRulesetId = RulesetLibrary.IdVsrgContinuousJ4;
-        public const string DefaultTypingActiveRulesetId = RulesetLibrary.IdTypingStandardJ4;
+        public const string DefaultActiveRulesetId = RulesetLibrary.IdVsrgPulse;
+        public const string DefaultTypingActiveRulesetId = RulesetLibrary.IdTypingPulse;
 
         /// <summary>Common VSRG keymodes offered in settings dropdowns when not overridden by the active chart.</summary>
         public static IReadOnlyList<KeymodeKey> StandardKeymodes { get; } = new[]

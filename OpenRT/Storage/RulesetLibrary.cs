@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using OpenRT.Beatmaps;
 using OpenRT.Gameplay.Scoring;
 
 namespace OpenRT.Storage
@@ -39,7 +40,16 @@ namespace OpenRT.Storage
         public const int MaxFileNameStemLength = 64;
         public const string FallbackStem = "custom-ruleset";
 
+        /// <summary>
+        /// Rhythm Typer's judge-level scoring. It scores finished plays again and can be cloned; no play is judged by it.
+        /// </summary>
         public const string IdTypingStandardJ4 = "builtin:typing-standard-j4";
+
+        /// <summary>The typing mode's Pulse rules; the level chosen is a setting of its own.</summary>
+        public const string IdTypingPulse = "builtin:typing-pulse";
+
+        /// <summary>The lane modes' Pulse row. It stands for every level; a saved choice names its level.</summary>
+        public const string IdVsrgPulse = "builtin:vsrg-pulse-p7";
         public const string IdVsrgContinuousJ4 = "builtin:vsrg-continuous-j4";
         public const string IdVsrgContinuousJ5 = "builtin:vsrg-continuous-j5";
         public const string IdVsrgContinuousJ6 = "builtin:vsrg-continuous-j6";
@@ -70,6 +80,19 @@ namespace OpenRT.Storage
             DataRoot = Path.GetFullPath(dataRoot);
             RulesetsDirectory = Path.Combine(DataRoot, RulesetsFolderName);
         }
+
+        /// <summary>Whether <paramref name="id"/> names Pulse, which no ruleset of the player's own can express.</summary>
+        public static bool IsPulseId(string? id) =>
+            id != null && (id.Equals(IdTypingPulse, StringComparison.OrdinalIgnoreCase)
+                || id.StartsWith("builtin:vsrg-pulse-", StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>
+        /// Whether a play can be judged by <paramref name="id"/>: the built-in rules can, except Rhythm Typer's judge-level
+        /// scoring, which Pulse replaces for plays.
+        /// </summary>
+        public static bool JudgesPlays(string? id) =>
+            id != null && id.StartsWith(BuiltInIdPrefix, StringComparison.OrdinalIgnoreCase)
+            && !id.Equals(IdTypingStandardJ4, StringComparison.OrdinalIgnoreCase);
 
         /// <summary>Snapshot of all pinned ruleset identifiers persisted in <c>pinned.json</c>.</summary>
         public IReadOnlySet<string> PinnedIds
@@ -236,6 +259,8 @@ namespace OpenRT.Storage
         /// <summary>Clones an existing built-in or custom ruleset into a new editable <c>.ruleset</c> file.</summary>
         public RulesetEntry Clone(string sourceId, string? newName = null)
         {
+            if (IsPulseId(sourceId))
+                throw new InvalidOperationException($"ERR_RULESET_NOT_CLONABLE: ruleset '{sourceId}' cannot be copied.");
             if (!TryGetById(sourceId, out var source))
                 throw new KeyNotFoundException($"ERR_RULESET_NOT_FOUND: ruleset '{sourceId}' was not found.");
 
@@ -692,7 +717,9 @@ namespace OpenRT.Storage
         {
             var entries = new (string Id, CustomRulesetDefinition Def)[]
             {
+                (IdTypingPulse, CustomRulesetPresets.Pulse(PulseRules.DefaultLevel, GameMode.Typing)),
                 (IdTypingStandardJ4, CustomRulesetPresets.TypingStandard(4)),
+                (IdVsrgPulse, CustomRulesetPresets.Pulse(PulseRules.DefaultLevel, GameMode.Vsrg)),
                 (IdVsrgContinuousJ4, CustomRulesetPresets.VsrgContinuous(4)),
                 (IdVsrgContinuousJ5, CustomRulesetPresets.VsrgContinuous(5)),
                 (IdVsrgContinuousJ6, CustomRulesetPresets.VsrgContinuous(6)),

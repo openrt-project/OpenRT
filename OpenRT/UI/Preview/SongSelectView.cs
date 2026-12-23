@@ -43,8 +43,9 @@ namespace OpenRT.UI.Preview
     /// <summary>Active tab inside the compact Song Select Scoring System popover.</summary>
     public enum ScoringPopoverTab
     {
-        Etterna = 0,
-        OsuMania = 1
+        Pulse = 0,
+        Etterna = 1,
+        OsuMania = 2
     }
 
     /// <summary>
@@ -66,12 +67,18 @@ namespace OpenRT.UI.Preview
         string? BarLeftCaption = null,
         string? BarRightCaption = null,
         CustomRulesetDefinition? ActiveRulesetForBar = null,
-        Action<VeldridRenderer, RectangleF>? DrawRulesetBar = null)
+        Action<VeldridRenderer, RectangleF>? DrawRulesetBar = null,
+        int? ActivePulseLevel = null,
+        bool PulseUnused = false)
     {
+        /// <summary>Said of a Pulse level chosen while the typing mode's official rating judges by the chart's OD.</summary>
+        public const string PulseUnusedText = "Used when Official star rating & pp is off.";
+
         public static readonly string[] EtternaLevels = { "J4", "J5", "J6", "J7", "J8", "J9" };
 
+        /// <summary>The typing mode has Pulse alone.</summary>
         public static ScoringPopoverTab SanitizeTab(ScoringPopoverTab tab, bool isRhythmTyperMode) =>
-            isRhythmTyperMode ? ScoringPopoverTab.Etterna : tab;
+            isRhythmTyperMode ? ScoringPopoverTab.Pulse : tab;
 
         public static double EffectiveOd(bool useChartOd, double chartOd, int? overrideOd)
         {
@@ -95,20 +102,19 @@ namespace OpenRT.UI.Preview
 
         /// <summary>
         /// Resolves the live <see cref="CustomRulesetDefinition"/> passed to the shared timing-window bar renderer
-        /// so <c>osu!mania</c> OD <c>0–10</c> / chart OD and <c>RhythmTyper</c> <c>J4–J9</c> dynamically scale their
-        /// windows.
+        /// so <c>osu!mania</c> OD <c>0–10</c> / chart OD and Pulse <c>P1–P13</c> dynamically scale their windows.
         /// </summary>
         public static CustomRulesetDefinition? ResolveBarDefinition(
             bool isRhythmTyperMode,
             bool isTimedOd,
             double effectiveOd,
-            int rhythmTyperJudgeLevel,
+            int? pulseLevel,
             CustomRulesetDefinition? activeDefinition)
         {
             if (isTimedOd && !isRhythmTyperMode)
                 return CustomRulesetPresets.VsrgTimedOd(effectiveOd);
-            if (isRhythmTyperMode)
-                return CustomRulesetPresets.TypingStandard(Math.Clamp(rhythmTyperJudgeLevel, JudgeLevels.Min, JudgeLevels.Max));
+            if (pulseLevel is int pulse)
+                return CustomRulesetPresets.Pulse(pulse, isRhythmTyperMode ? GameMode.Typing : GameMode.Vsrg);
             return activeDefinition;
         }
 
@@ -267,6 +273,7 @@ namespace OpenRT.UI.Preview
         public const string UserPillAction = "user-pill";
         public const string ScoringPopoverAreaAction = "scoring-popover-area";
         public const string ScoringTabAction = "scoring-tab";
+        public const string ScoringPulseLevelAction = "scoring-pulse-level";
         public const string ScoringEtternaLevelAction = "scoring-etterna-level";
         public const string ScoringOsuAutoOdAction = "scoring-osu-auto-od";
         public const string ScoringOsuOdAction = "scoring-osu-od";
@@ -293,6 +300,7 @@ namespace OpenRT.UI.Preview
         public static bool IsScoringPopoverAction(string action) => action is
             ScoringPopoverAreaAction
             or ScoringTabAction
+            or ScoringPulseLevelAction
             or ScoringEtternaLevelAction
             or ScoringOsuAutoOdAction
             or ScoringOsuOdAction

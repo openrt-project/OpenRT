@@ -244,7 +244,7 @@ namespace OpenRT.Tests
                     ("page", Drawn(r => page.Draw(r, Theme(), canvas!.Images, Charts[0])))
                 })
                 {
-                    foreach (var setting in panel.Settings.Where(s => s.Label is "Judge" or "OD override" or "OD override value"))
+                    foreach (var setting in panel.Settings.Where(s => s.Label is "Pulse" or "OD override" or "OD override value"))
                         Assert.That(drawn, Does.Contain(setting.Description), $"{name}: {setting.Label}");
                 }
             }

@@ -11,8 +11,8 @@ using Veldrid;
 namespace OpenRT.Tests
 {
     /// <summary>
-    /// The OD override rows in Settings > Timing beside the Judge row: they edit the mod menu's state, are dimmed in Rhythm Rating
-    /// mode (the Judge row in official mode), and say why only while dimmed. Judge and OD override are each offered in both places.
+    /// The OD override rows in Settings > Timing beside the Pulse row: they edit the mod menu's state, are dimmed in Rhythm Rating
+    /// mode (the Pulse row in official mode), and say why only while dimmed. Pulse and OD override are each offered in both places.
     /// </summary>
     [TestFixture]
     public class OdOverrideSettingsTests
@@ -71,7 +71,7 @@ namespace OpenRT.Tests
         {
             var timing = settings.Settings.Where(s => s.Section == "Timing").Select(s => s.Label).ToList();
 
-            Assert.That(timing.SkipWhile(l => l != "Judge").Take(3), Is.EqualTo(new[] { "Judge", "OD override", "OD override value" }));
+            Assert.That(timing.SkipWhile(l => l != "Pulse").Take(3), Is.EqualTo(new[] { "Pulse", "OD override", "OD override value" }));
         }
 
         [Test]
@@ -81,7 +81,7 @@ namespace OpenRT.Tests
 
             Assert.That(bare.Settings.Select(s => s.Label), Does.Not.Contain("OD override"));
             Assert.That(bare.Settings.Select(s => s.Label), Does.Not.Contain("OD override value"));
-            Assert.That(bare.Settings.Select(s => s.Label), Does.Contain("Judge"));
+            Assert.That(bare.Settings.Select(s => s.Label), Does.Contain("Pulse"));
         }
 
         [Test]
@@ -136,10 +136,10 @@ namespace OpenRT.Tests
         public void TheJudgeRowSaysWhyOnlyWhileItIsDimmedInOfficialMode()
         {
             SetOfficial(false);
-            Assert.That(Describe("Judge"), Is.EqualTo("How strict hit timing is in RhythmTyper."));
+            Assert.That(Describe("Pulse"), Is.EqualTo("How strict hit timing is in RhythmTyper."));
 
             SetOfficial(true);
-            Assert.That(Describe("Judge"), Is.EqualTo($"How strict hit timing is in RhythmTyper. {NeedsOfficialOff}"));
+            Assert.That(Describe("Pulse"), Is.EqualTo($"How strict hit timing is in RhythmTyper. {NeedsOfficialOff}"));
         }
 
         [Test]
@@ -163,7 +163,7 @@ namespace OpenRT.Tests
         {
             SetOfficial(true);
             mods.ToggleMod(OdOverrideMod.Id);
-            var menu = new ModSelectScreen(mods, skins.JudgeLevel);
+            var menu = new ModSelectScreen(mods, skins.PulseLevel);
             menu.Open();
             while (menu.FocusedModId != OdOverrideMod.Id) menu.HandleKey(Key.Down, ModifierKeys.None);
             menu.HandleKey(Key.Right, ModifierKeys.None);
@@ -183,19 +183,19 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void TheJudgeRowAndTheModMenuEditOneLevel()
+        public void ThePulseRowAndTheModMenuEditOneLevel()
         {
             SetOfficial(false);
-            var menu = new ModSelectScreen(mods, skins.JudgeLevel);
+            var menu = new ModSelectScreen(mods, skins.PulseLevel);
             menu.Open();
-            while (menu.FocusedModId != ModSelectScreen.JudgeId) menu.HandleKey(Key.Down, ModifierKeys.None);
+            while (menu.FocusedModId != ModSelectScreen.PulseId) menu.HandleKey(Key.Down, ModifierKeys.None);
             menu.HandleKey(Key.Right, ModifierKeys.None);
             menu.HandleKey(Key.Right, ModifierKeys.None);
-            Assert.That(skins.JudgeLevel.Value, Is.EqualTo(6));
+            Assert.That(skins.PulseLevel.Value, Is.EqualTo(9));
 
-            Focus("Judge");
+            Focus("Pulse");
             settings.HandleKey(Key.Right, ModifierKeys.None);
-            Assert.That(skins.JudgeLevel.Value, Is.EqualTo(7));
+            Assert.That(skins.PulseLevel.Value, Is.EqualTo(10));
         }
     }
 }

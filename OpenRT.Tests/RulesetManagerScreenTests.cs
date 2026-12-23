@@ -27,6 +27,8 @@ namespace OpenRT.Tests
         private GameMode activeMode;
         private string activeVsrgId = RulesetLibrary.IdVsrgContinuousJ4;
         private string activeTypingId = RulesetLibrary.IdTypingStandardJ4;
+        private int typingLevel;
+        private bool typingOfficial;
         private int closedCount;
         private readonly List<string> openedFolders = new();
         private readonly List<RulesetEntry> openedEditors = new();
@@ -42,6 +44,8 @@ namespace OpenRT.Tests
             activeMode = GameMode.Vsrg;
             activeVsrgId = RulesetLibrary.IdVsrgContinuousJ4;
             activeTypingId = RulesetLibrary.IdTypingStandardJ4;
+            typingLevel = 7;
+            typingOfficial = false;
             closedCount = 0;
             openedFolders.Clear();
             openedEditors.Clear();
@@ -58,7 +62,10 @@ namespace OpenRT.Tests
                     (req, cb) => filePicks.Add((req, cb)),
                     dir => openedFolders.Add(dir),
                     entry => openedEditors.Add(entry),
-                    (l, r) => openedCompares.Add((l, r))),
+                    (l, r) => openedCompares.Add((l, r)),
+                    TypingPulseLevel: () => typingLevel,
+                    SelectTypingPulseLevel: level => typingLevel = level,
+                    TypingIsOfficial: () => typingOfficial),
                 () => closedCount++);
             screen.Open();
         }
@@ -178,6 +185,113 @@ namespace OpenRT.Tests
 
             Assert.That(screen.SelectedEntry!.IsBuiltIn, Is.False);
             Assert.That(screen.FocusedControl, Is.EqualTo("@edit"));
+        }
+
+        private bool Press(Veldrid.Key key) => screen.HandleKey(key, ModifierKeys.None);
+
+        [TestCase(RulesetModeFilter.Vsrg, RulesetLibrary.IdVsrgPulse, "Pulse (P7)")]
+        [TestCase(RulesetModeFilter.Typing, RulesetLibrary.IdTypingPulse, "RhythmTyper Pulse (P7)")]
+        public void PulseIsListedForBothModesWithTheWindowsOfEveryLevel(RulesetModeFilter filter, string id, string name)
+        {
+            screen.SetModeFilter(filter);
+            Assert.That(screen.SelectById(id), Is.True);
+
+            Assert.That(screen.SelectedEntry!.Definition.Name, Is.EqualTo(name));
+            Assert.That(screen.AvailablePreviewLevels, Has.Count.EqualTo(13));
+            Assert.That(screen.SelectPreviewLevel("P13"), Is.True);
+            var inspected = screen.GetInspectedDefinition()!;
+            Assert.That(inspected.PulseLevel, Is.EqualTo(13));
+            Assert.That(inspected.Judgements[0].TimingWindow!.Value.LateMs, Is.EqualTo(7.75).Within(1e-9));
+            Assert.That(inspected.HoldMechanics.ReleaseWindows![0]!.Value.LateMs, Is.EqualTo(14.625).Within(1e-9));
+        }
+
+        [Test]
+        public void LeftAndRightChooseAPulseLevelAndEnterMakesItActive()
+        {
+            Assert.That(screen.SelectById(RulesetLibrary.IdVsrgPulse), Is.True);
+            Assert.That(screen.SelectedPreviewLevel, Is.EqualTo("P7"));
+
+            Assert.That(Press(Veldrid.Key.Right), Is.True);
+            Press(Veldrid.Key.Right);
+            Assert.That(Press(Veldrid.Key.Enter), Is.True);
+
+            Assert.That(activeVsrgId, Is.EqualTo("builtin:vsrg-pulse-p9"));
+            Assert.That(screen.NoticeText, Is.EqualTo("Pulse (P9) is now active for VSRG."));
+
+            // Opened again, the screen is on the row and the level in use.
+            screen.Open();
+            Assert.That((screen.SelectedEntry!.Id, screen.SelectedPreviewLevel), Is.EqualTo((RulesetLibrary.IdVsrgPulse, "P9")));
+        }
+
+        [Test]
+        public void ATypingPulseLevelIsSavedAsTheTypingModesLevel()
+        {
+            screen.SetModeFilter(RulesetModeFilter.Typing);
+            Assert.That(screen.SelectById(RulesetLibrary.IdTypingPulse), Is.True);
+            Press(Veldrid.Key.Left);
+            Press(Veldrid.Key.Enter);
+
+            Assert.That((activeTypingId, typingLevel), Is.EqualTo((RulesetLibrary.IdTypingPulse, 6)));
+            Assert.That(screen.NoticeText, Is.EqualTo("RhythmTyper Pulse (P6) is now active for RhythmTyper."));
+        }
+
+        [Test]
+        public void ATypingLevelChosenUnderOfficialRatingsIsNotCalledActive()
+        {
+            typingOfficial = true;
+            screen.SetModeFilter(RulesetModeFilter.Typing);
+            Assert.That(screen.SelectById(RulesetLibrary.IdTypingPulse), Is.True);
+            Press(Veldrid.Key.Right);
+            Press(Veldrid.Key.Right);
+            Press(Veldrid.Key.Enter);
+
+            Assert.That(typingLevel, Is.EqualTo(9), "the level is saved for when it is used");
+            Assert.That(screen.NoticeText, Is.EqualTo("Used when Official star rating & pp is off."));
+        }
+
+        [Test]
+        public void RhythmTypersJudgeLevelsCanNoLongerBeMadeActive()
+        {
+            screen.SetModeFilter(RulesetModeFilter.Typing);
+            Assert.That(screen.SelectById(RulesetLibrary.IdTypingStandardJ4), Is.True);
+
+            Assert.That(screen.SelectActive(), Is.False);
+        }
+
+        [Test]
+        public void PulseCannotBeEditedOrClonedAndTheScreenSaysSo()
+        {
+            int before = library.ListAll().Count;
+            Assert.That(screen.SelectById(RulesetLibrary.IdVsrgPulse), Is.True);
+
+            Press(Veldrid.Key.E);
+
+            Assert.That(screen.NoticeText, Is.EqualTo("Pulse cannot be edited or cloned."));
+            Assert.That(screen.CloneSelected(), Is.Null);
+            Assert.That(library.ListAll(), Has.Count.EqualTo(before));
+            Assert.That(openedEditors, Is.Empty);
+            Assert.That(() => library.Clone(RulesetLibrary.IdTypingPulse), Throws.InvalidOperationException);
+            for (int i = 0; i < 12; i++)
+            {
+                Press(Veldrid.Key.Tab);
+                Assert.That(screen.FocusedControl, Is.Not.EqualTo("@edit").And.Not.EqualTo("@clone"));
+            }
+        }
+
+        [Test]
+        public void PulseIsComparedWithAnotherRuleset()
+        {
+            var compare = new RulesetCompareScreen(library, () => { });
+            compare.Open(RulesetLibrary.IdVsrgPulse, RulesetLibrary.IdVsrgContinuousJ4);
+
+            var snapshot = compare.BuildSnapshot();
+
+            Assert.That(snapshot.LeftSegments, Has.Count.EqualTo(5));
+            Assert.That(snapshot.LeftCurve[0].AccuracyPercent, Is.EqualTo(100.0));
+            // A hit 120 ms off is still inside P7's Bad window and worth something; one past 124.5 ms is a miss.
+            Assert.That(snapshot.LeftCurve.Where(p => p.Ms <= 110.0).All(p => p.AccuracyPercent > 0.0), Is.True);
+            Assert.That(snapshot.LeftCurve.Where(p => p.Ms > 124.5).All(p => p.AccuracyPercent == 0.0), Is.True);
+            Assert.That(snapshot.SummaryRows.Single(r => r.Label == "Accuracy").LeftValue, Is.EqualTo("Continuous curve (P7)"));
         }
 
         [Test]
