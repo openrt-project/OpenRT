@@ -476,8 +476,8 @@ function hasCommitShaOrSourcePath(line) {
   return false;
 }
 
-// The parts of a version as numbers in SemVer 2.0.0 precedence order, or null for any other text.
-function parseVersion(version) {
+/** The parts of a version as numbers in SemVer 2.0.0 precedence order, or null for any other text. */
+export function parseVersion(version) {
   const match = version.match(VERSION_PATTERN);
   if (!match) return null;
   const [, major, minor, patch, stage, number, dev] = match;

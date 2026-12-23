@@ -8,7 +8,7 @@ Background reading: [README.md](README.md), [docs/testing.md](docs/testing.md),
 ## Your first change
 
 You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
-and Node.js 22.12 or newer. Node only runs the commit and pull request checks;
+and Node.js 22.12 or newer. Node only runs the checks and the release scripts;
 the game does not use it.
 
 ```sh
@@ -250,15 +250,30 @@ in the `0.Y.Z` series and
 
 ### Releasing
 
-1. Open a `[TASK]` issue for the release, then its pull request from
-   `chore/release-0-1-0-alpha-1`, titled `chore(release): 0.1.0-alpha.1`. It renames
-   `## [Unreleased]` to `## [0.1.0-alpha.1] - YYYY-MM-DD`, edits the entries so
-   they read well together, sets `<Version>` and the version test to the same
-   version, and changes nothing else.
-2. Run the full gate on that branch, then merge it.
-3. Tag the merged commit on `main` with an annotated tag `v0.1.0-alpha.1`. A tag
-   is never moved or reused. Mark the GitHub release of an alpha or beta as a
-   pre-release; close the milestone at the full release.
+1. Open a `[TASK]` issue for the release, and a branch such as
+   `chore/release-0-1-0-alpha-1`.
+2. Run `node scripts/prepare-release.mjs 0.1.0-alpha.1`. It sets `<Version>` and
+   the version test, and turns `## [Unreleased]` into the section of the release.
+3. Read that section once and make its lines fit together. `node
+   scripts/release-notes.mjs 0.1.0-alpha.1` shows the page players will see.
+4. Open the pull request `chore(release): 0.1.0-alpha.1`. It changes nothing
+   else. Run the full gate, then merge it.
+
+The rest happens by itself: once `main` is green, the workflow `Release` builds
+every download, opens each one on its own system, makes the tag
+`v0.1.0-alpha.1` and publishes the page.
+
+If a step fails, nothing is published. When the cause is outside the
+repository, such as a lost connection, choose "Re-run failed jobs". A re-run
+uses the same commit, so a fault in the code needs a pull request: keep
+`<Version>` as it is, and add the line to the section of the release instead of
+a new `## [Unreleased]`. Merging it publishes the release. A tag is never moved
+or reused.
+
+A full release tells the whole story: the script joins the lines of its alphas
+and betas into one list. Drop what only an alpha had, such as the fix of a bug
+that no full release contained, and put a short introduction with the highlights
+above the list. Close the milestone afterwards.
 
 ### Urgent fixes
 
@@ -271,7 +286,8 @@ An urgent fix is the next release: `alpha.2` after `alpha.1`, `0.1.1` after
    it. Wherever this guide says `main` for checks and pull requests, use
    `release/X.Y`. Write `Part of #N` in both, because GitHub closes issues only
    from `main`.
-3. Tag the result as under "Releasing", and close the release's issue.
+3. The workflow publishes it from there as well. Wait until it is on the
+   Releases page before you go on, then close the release's issue.
 4. Bring the fix to `main` in a second `fix/<slug>` pull request cut from `main`.
    Instead of a new entry under `## [Unreleased]`, it adds the dated release
    section, keeping releases newest first. It raises `<Version>` if the check

@@ -1,0 +1,68 @@
+name: Release
+
+# Runs after every green test run of main, and publishes when the version of that commit is a release that nobody has published
+# yet. Merging the release pull request is therefore all it takes. A failed run publishes nothing; "Re-run failed jobs" is safe.
+on:
+  workflow_run:
+    workflows: [ "OpenRT CI / Build & Automated Test Suite" ]
+    types: [ completed ]
+    branches: [ main, 'release/**' ]
+
+permissions:
+  contents: read
+
+# One run per commit at a time. A shared group would drop a waiting run, and with it a release.
+concurrency:
+  group: release-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+# Third-party actions are pinned by 40-hex commit SHA so a moved tag cannot change what runs here.
+jobs:
+  plan:
+    name: look for an unpublished release
+    # A pull request from a fork can have a branch called main; only a push to this repository counts.
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      publish: ${{ steps.plan.outputs.publish }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - id: plan
+        run: node scripts/publish-release.mjs plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  downloads:
+    needs: plan
+    if: needs.plan.outputs.publish == 'true'
+    uses: ./.github/workflows/downloads.yml
+    with:
+      commit: ${{ github.event.workflow_run.head_sha }}
+
+  publish:
+    name: publish the release
+    needs: [ plan, downloads ]
+    # Two commits can have the same version. The second one waits, and then finds the release published.
+    concurrency:
+      group: publish-${{ needs.plan.outputs.version }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: download-*
+          path: downloads
+          merge-multiple: true
+      - run: node scripts/publish-release.mjs publish downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
