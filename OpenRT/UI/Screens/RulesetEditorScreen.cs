@@ -1491,56 +1491,60 @@ namespace OpenRT.UI.Screens
         public void PointerDown(Vector2 canvasPoint)
         {
             var frame = drawn;
-            Action? deferred = null;
-            lock (sync)
+            Action? action;
+            lock (sync) action = PressUnlocked(frame, canvasPoint);
+            action?.Invoke();
+        }
+
+        // What the press asks to run once the lock is let go, or null for nothing. It is the return value, so no early
+        // return can leave it behind.
+        private Action? PressUnlocked(DrawnFrame frame, Vector2 point)
+        {
+            if (!isOpen) return null;
+            if (colours.IsOpen)
             {
-                if (!isOpen) return;
-                if (colours.IsOpen)
-                {
-                    colours.PointerDown(canvasPoint);
-                    return;
-                }
-
-                if (discardDialogOpen)
-                {
-                    if (frame.Hits.DialogButtons.Count >= 1 && frame.Hits.DialogButtons[0].Contains(canvasPoint))
-                    {
-                        discardDialogOpen = false;
-                        dialogButton = 0;
-                    }
-                    else if (frame.Hits.DialogButtons.Count >= 2 && frame.Hits.DialogButtons[1].Contains(canvasPoint))
-                    {
-                        deferred = Close;
-                    }
-                    return;
-                }
-
-                if (openDropdown != null)
-                {
-                    PressOpenDropdownUnlocked(frame, canvasPoint);
-                    return;
-                }
-
-                numbers.Commit();
-
-                if (frame.Hits.Back.Contains(canvasPoint)) { deferred = RequestClose; return; }
-                if (frame.Hits.Revert.Width > 0f && frame.Hits.Revert.Contains(canvasPoint)) { deferred = Revert; return; }
-                if (frame.Hits.Save.Width > 0f && frame.Hits.Save.Contains(canvasPoint)) { deferred = () => TrySave(out _); return; }
-
-                for (int i = 0; i < frame.Hits.Tabs.Count && i < RulesetEditorView.Spokes.Length; i++)
-                {
-                    if (!frame.Hits.Tabs[i].Contains(canvasPoint)) continue;
-                    spoke = RulesetEditorView.Spokes[i].Spoke;
-                    scroll = 0f;
-                    RebuildRowsUnlocked();
-                    focus = FirstRowLabelUnlocked() ?? FocusTabs;
-                    return;
-                }
-
-                if (PressSpokeHeaderUnlocked(frame.Hits, canvasPoint)) return;
-                PressRowUnlocked(frame, canvasPoint);
+                colours.PointerDown(point);
+                return null;
             }
-            deferred?.Invoke();
+
+            if (discardDialogOpen)
+            {
+                if (frame.Hits.DialogButtons.Count >= 1 && frame.Hits.DialogButtons[0].Contains(point))
+                {
+                    discardDialogOpen = false;
+                    dialogButton = 0;
+                }
+                else if (frame.Hits.DialogButtons.Count >= 2 && frame.Hits.DialogButtons[1].Contains(point))
+                {
+                    return Close;
+                }
+                return null;
+            }
+
+            if (openDropdown != null)
+            {
+                PressOpenDropdownUnlocked(frame, point);
+                return null;
+            }
+
+            numbers.Commit();
+
+            if (frame.Hits.Back.Contains(point)) return RequestClose;
+            if (frame.Hits.Revert.Width > 0f && frame.Hits.Revert.Contains(point)) return Revert;
+            if (frame.Hits.Save.Width > 0f && frame.Hits.Save.Contains(point)) return () => TrySave(out _);
+
+            for (int i = 0; i < frame.Hits.Tabs.Count && i < RulesetEditorView.Spokes.Length; i++)
+            {
+                if (!frame.Hits.Tabs[i].Contains(point)) continue;
+                spoke = RulesetEditorView.Spokes[i].Spoke;
+                scroll = 0f;
+                RebuildRowsUnlocked();
+                focus = FirstRowLabelUnlocked() ?? FocusTabs;
+                return null;
+            }
+
+            if (!PressSpokeHeaderUnlocked(frame.Hits, point)) PressRowUnlocked(frame, point);
+            return null;
         }
 
         private void PressOpenDropdownUnlocked(DrawnFrame frame, Vector2 point)

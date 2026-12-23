@@ -767,86 +767,90 @@ namespace OpenRT.UI.Screens
         public void PointerDown(Vector2 canvasPoint)
         {
             var frame = drawn;
-            Action? deferred = null;
-            lock (sync)
+            Action? action;
+            lock (sync) action = PressUnlocked(frame, canvasPoint);
+            action?.Invoke();
+        }
+
+        // What the press asks to run once the lock is let go, or null for nothing. It is the return value, so no early
+        // return can leave it behind.
+        private Action? PressUnlocked(DrawnFrame frame, Vector2 point)
+        {
+            if (!isOpen) return null;
+            if (pendingDelete != null)
             {
-                if (!isOpen) return;
-                if (pendingDelete != null)
+                if (frame.Hits.DialogButtons.Count >= 1 && frame.Hits.DialogButtons[0].Contains(point))
                 {
-                    if (frame.Hits.DialogButtons.Count >= 1 && frame.Hits.DialogButtons[0].Contains(canvasPoint))
-                    {
-                        pendingDelete = null;
-                        dialogButton = 0;
-                    }
-                    else if (frame.Hits.DialogButtons.Count >= 2 && frame.Hits.DialogButtons[1].Contains(canvasPoint))
-                    {
-                        deferred = () => ConfirmDelete();
-                    }
-                    return;
+                    pendingDelete = null;
+                    dialogButton = 0;
                 }
-
-                if (frame.Hits.Back.Contains(canvasPoint)) { deferred = Close; return; }
-                if (frame.Hits.Actions.Count >= 1 && frame.Hits.Actions[0].Contains(canvasPoint)) { deferred = () => RequestImport(); return; }
-                if (frame.Hits.Actions.Count >= 2 && frame.Hits.Actions[1].Contains(canvasPoint)) { deferred = () => OpenRulesetsFolder(); return; }
-                if (frame.Hits.Actions.Count >= 3 && frame.Hits.Actions[2].Contains(canvasPoint)) { deferred = () => OpenCompareSelected(); return; }
-
-                if (frame.Hits.SearchBox.Width > 0f && frame.Hits.SearchBox.Contains(canvasPoint))
+                else if (frame.Hits.DialogButtons.Count >= 2 && frame.Hits.DialogButtons[1].Contains(point))
                 {
-                    isSearching = true;
-                    focus = FocusSearch;
-                    return;
+                    return () => ConfirmDelete();
                 }
-                isSearching = false;
-
-                for (int i = 0; i < frame.Hits.FilterTabs.Count && i < RulesetEditorView.ModeFilters.Length; i++)
-                {
-                    if (!frame.Hits.FilterTabs[i].Contains(canvasPoint)) continue;
-                    modeFilter = RulesetEditorView.ModeFilters[i].Filter;
-                    scroll = 0f;
-                    ApplyFilterUnlocked(CurrentSelectedIdUnlocked());
-                    return;
-                }
-
-                if (frame.Hits.ListArea.Contains(canvasPoint))
-                {
-                    for (int i = 0; i < frame.Hits.PinButtons.Count && i < frame.Entries.Count; i++)
-                    {
-                        if (!frame.Hits.PinButtons[i].Contains(canvasPoint)) continue;
-                        string pinId = frame.Entries[i].Id;
-                        deferred = () => TogglePinById(pinId);
-                        return;
-                    }
-
-                    for (int i = 0; i < frame.Hits.EntryRows.Count && i < frame.Entries.Count; i++)
-                    {
-                        if (!frame.Hits.EntryRows[i].Contains(canvasPoint)) continue;
-                        string id = frame.Entries[i].Id;
-                        int idx = visibleEntries.FindIndex(e => string.Equals(e.Id, id, StringComparison.OrdinalIgnoreCase));
-                        if (idx >= 0)
-                        {
-                            selectedIndex = idx;
-                            SyncPreviewLevelUnlocked();
-                        }
-                        focus = FocusList;
-                        return;
-                    }
-                }
-
-                for (int i = 0; i < frame.Hits.LevelChips.Count; i++)
-                {
-                    var (lvlLabel, chipRect) = frame.Hits.LevelChips[i];
-                    if (!chipRect.Contains(canvasPoint)) continue;
-                    previewLevelLabel = lvlLabel;
-                    return;
-                }
-
-                if (frame.Hits.SelectButton.Contains(canvasPoint)) { deferred = () => SelectActive(); return; }
-                if (frame.Hits.EditOrCloneButton.Contains(canvasPoint)) { deferred = () => EditOrCloneSelected(); return; }
-                if (frame.Hits.CloneButton.Contains(canvasPoint)) { deferred = () => CloneSelected(); return; }
-                if (frame.Hits.CompareButton.Contains(canvasPoint)) { deferred = () => OpenCompareSelected(); return; }
-                if (frame.Hits.DeleteButton.Width > 0f && frame.Hits.DeleteButton.Contains(canvasPoint)) { RequestDeleteSelected(); return; }
+                return null;
             }
-            deferred?.Invoke();
+
+            if (frame.Hits.Back.Contains(point)) return Close;
+            if (frame.Hits.Actions.Count >= 1 && frame.Hits.Actions[0].Contains(point)) return () => RequestImport();
+            if (frame.Hits.Actions.Count >= 2 && frame.Hits.Actions[1].Contains(point)) return () => OpenRulesetsFolder();
+            if (frame.Hits.Actions.Count >= 3 && frame.Hits.Actions[2].Contains(point)) return () => OpenCompareSelected();
+
+            if (frame.Hits.SearchBox.Width > 0f && frame.Hits.SearchBox.Contains(point))
+            {
+                isSearching = true;
+                focus = FocusSearch;
+                return null;
+            }
+            isSearching = false;
+
+            for (int i = 0; i < frame.Hits.FilterTabs.Count && i < RulesetEditorView.ModeFilters.Length; i++)
+            {
+                if (!frame.Hits.FilterTabs[i].Contains(point)) continue;
+                modeFilter = RulesetEditorView.ModeFilters[i].Filter;
+                scroll = 0f;
+                ApplyFilterUnlocked(CurrentSelectedIdUnlocked());
+                return null;
+            }
+
+            if (frame.Hits.ListArea.Contains(point))
+            {
+                for (int i = 0; i < frame.Hits.PinButtons.Count && i < frame.Entries.Count; i++)
+                {
+                    if (!frame.Hits.PinButtons[i].Contains(point)) continue;
+                    string pinId = frame.Entries[i].Id;
+                    return () => TogglePinById(pinId);
+                }
+
+                for (int i = 0; i < frame.Hits.EntryRows.Count && i < frame.Entries.Count; i++)
+                {
+                    if (!frame.Hits.EntryRows[i].Contains(point)) continue;
+                    string id = frame.Entries[i].Id;
+                    int idx = visibleEntries.FindIndex(e => string.Equals(e.Id, id, StringComparison.OrdinalIgnoreCase));
+                    if (idx >= 0)
+                    {
+                        selectedIndex = idx;
+                        SyncPreviewLevelUnlocked();
+                    }
+                    focus = FocusList;
+                    return null;
+                }
+            }
+
+            for (int i = 0; i < frame.Hits.LevelChips.Count; i++)
+            {
+                var (lvlLabel, chipRect) = frame.Hits.LevelChips[i];
+                if (!chipRect.Contains(point)) continue;
+                previewLevelLabel = lvlLabel;
+                return null;
+            }
+
+            if (frame.Hits.SelectButton.Contains(point)) return () => SelectActive();
+            if (frame.Hits.EditOrCloneButton.Contains(point)) return () => EditOrCloneSelected();
+            if (frame.Hits.CloneButton.Contains(point)) return () => CloneSelected();
+            if (frame.Hits.CompareButton.Contains(point)) return () => OpenCompareSelected();
+            if (frame.Hits.DeleteButton.Width > 0f && frame.Hits.DeleteButton.Contains(point)) RequestDeleteSelected();
+            return null;
         }
 
         // ---------------------------------------------------------------- drawing
