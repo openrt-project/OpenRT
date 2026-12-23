@@ -1,14 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using System.Text;
 using OpenRT.Framework.Graphics;
 using OpenRT.Graphics.Batches;
 using OpenRT.Graphics.Fonts;
 using OpenRT.Graphics.Shaders;
 using OpenRT.Graphics.Textures;
 using Veldrid;
-using Veldrid.SPIRV;
 
 namespace OpenRT.Graphics
 {
@@ -98,11 +96,7 @@ namespace OpenRT.Graphics
             // Eagerly bind ResourceSet for default 1x1 WhitePixel texture
             TextureManager.WhitePixel.ResourceSet = factory.CreateResourceSet(new ResourceSetDescription(textureLayout, TextureManager.WhitePixel.TextureView, linearSampler));
 
-            // SPIR-V Shaders Compilation
-            var vertexShaderDesc = new ShaderDescription(ShaderStages.Vertex, Encoding.UTF8.GetBytes(ShaderSources.VertexShader), "main");
-            var fragmentShaderDesc = new ShaderDescription(ShaderStages.Fragment, Encoding.UTF8.GetBytes(ShaderSources.FragmentShader), "main");
-
-            Shader[] shaders = factory.CreateFromSpirv(vertexShaderDesc, fragmentShaderDesc);
+            Shader[] shaders = TranslatedShaders.Create(factory);
 
             // Pipeline Creation
             pipeline = factory.CreateGraphicsPipeline(DescribePipeline(new[] { projLayout, textureLayout }, shaders, outputDescription));

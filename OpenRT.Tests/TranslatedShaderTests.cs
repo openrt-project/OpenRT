@@ -1,0 +1,126 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using OpenRT.Graphics.Shaders;
+using OpenRT.Snapshots;
+using Veldrid;
+using Veldrid.SPIRV;
+
+namespace OpenRT.Tests
+{
+    /// <summary>
+    /// The game loads shaders that were translated ahead of time. These tests translate <see cref="ShaderSources"/> again and
+    /// hold the checked-in files to the result, for every backend and without a graphics device, so a shader cannot change
+    /// without them. They are skipped on Windows and Linux on ARM, where the translator has no library.
+    /// </summary>
+    [TestFixture]
+    public class TranslatedShaderTests
+    {
+        private const string Renew = "dotnet test OpenRT.slnx --filter Name=RenewTheTranslatedShaders";
+
+        private static readonly GraphicsBackend[] Backends =
+        {
+            GraphicsBackend.Direct3D11, GraphicsBackend.Vulkan, GraphicsBackend.OpenGL, GraphicsBackend.OpenGLES, GraphicsBackend.Metal
+        };
+
+        [TestCaseSource(nameof(Backends))]
+        public void TheGameLoadsWhatTheTranslatorMakes(GraphicsBackend backend)
+        {
+            ShaderDescription[] translated = Translate(backend);
+            ShaderDescription[] loaded = TranslatedShaders.Describe(backend);
+
+            Assert.That(loaded.Select(d => (d.Stage, d.EntryPoint, d.Debug)), Is.EqualTo(translated.Select(d => (d.Stage, d.EntryPoint, d.Debug))));
+            for (int i = 0; i < translated.Length; i++)
+            {
+                string message = $"The {translated[i].Stage} shader checked in for {backend} is not what ShaderSources translates to. " +
+                    $"Renew the files and commit them: {Renew}";
+                // Text is compared as text, so that the failure shows the line that differs.
+                if (backend == GraphicsBackend.Vulkan)
+                    Assert.That(loaded[i].ShaderBytes, Is.EqualTo(translated[i].ShaderBytes), message);
+                else
+                    Assert.That(Encoding.UTF8.GetString(loaded[i].ShaderBytes), Is.EqualTo(Encoding.UTF8.GetString(translated[i].ShaderBytes)), message);
+            }
+        }
+
+        [Test]
+        public void ABackendWithoutShadersIsReported()
+        {
+            var error = Assert.Throws<NotSupportedException>(() => TranslatedShaders.Describe((GraphicsBackend)byte.MaxValue));
+
+            Assert.That(error!.Message, Does.StartWith("ERR_GRAPHICS_BACKEND_UNSUPPORTED"));
+        }
+
+        [Test, Explicit("Writes the translated shaders into the source tree")]
+        public void RenewTheTranslatedShaders()
+        {
+            string? root = SourceCheckout.FindRoot(AppContext.BaseDirectory);
+            Assert.That(root, Is.Not.Null, "the files are written into the source checkout");
+            string folder = Path.Combine(root!, "OpenRT", "Graphics", "Shaders", "Translated");
+            Directory.CreateDirectory(folder);
+
+            foreach (GraphicsBackend backend in Backends)
+            {
+                string extension = backend switch
+                {
+                    GraphicsBackend.Vulkan => "spv",
+                    GraphicsBackend.Direct3D11 => "hlsl",
+                    GraphicsBackend.OpenGL => "glsl",
+                    GraphicsBackend.OpenGLES => "essl",
+                    _ => "msl"
+                };
+                foreach (ShaderDescription shader in Translate(backend))
+                    File.WriteAllBytes(Path.Combine(folder, $"{shader.Stage}.{extension}"), shader.ShaderBytes);
+            }
+        }
+
+        /// <summary>
+        /// What <c>CreateFromSpirv</c> of Veldrid.SPIRV hands to a factory of this backend: the translated code, the entry
+        /// point's name and the compile options.
+        /// </summary>
+        private static ShaderDescription[] Translate(GraphicsBackend backend)
+        {
+            if (RuntimeInformation.ProcessArchitecture == Architecture.Arm64 && !OperatingSystem.IsMacOS())
+                Assert.Ignore("Veldrid.SPIRV has no library for Windows or Linux on ARM.");
+
+            var factory = new RecordingFactory(backend);
+            factory.CreateFromSpirv(
+                new ShaderDescription(ShaderStages.Vertex, Encoding.UTF8.GetBytes(ShaderSources.VertexShader), "main"),
+                new ShaderDescription(ShaderStages.Fragment, Encoding.UTF8.GetBytes(ShaderSources.FragmentShader), "main"));
+            return factory.Shaders.ToArray();
+        }
+
+        /// <summary>
+        /// A factory of any backend that needs no graphics device: it keeps what it is asked to make a shader from and makes
+        /// nothing. A Shader cannot be subclassed outside Veldrid, so it answers null.
+        /// </summary>
+        private sealed class RecordingFactory : ResourceFactory
+        {
+            // Creating a shader asks the device's features what the stage needs; with every feature off, vertex and fragment pass.
+            public RecordingFactory(GraphicsBackend backend)
+                : base((GraphicsDeviceFeatures)RuntimeHelpers.GetUninitializedObject(typeof(GraphicsDeviceFeatures))) => BackendType = backend;
+
+            public override GraphicsBackend BackendType { get; }
+            public List<ShaderDescription> Shaders { get; } = new();
+
+            protected override Shader CreateShaderCore(ref ShaderDescription description)
+            {
+                Shaders.Add(description);
+                return null!;
+            }
+
+            protected override Pipeline CreateGraphicsPipelineCore(ref GraphicsPipelineDescription description) => throw new NotSupportedException();
+            public override Pipeline CreateComputePipeline(ref ComputePipelineDescription description) => throw new NotSupportedException();
+            public override Framebuffer CreateFramebuffer(ref FramebufferDescription description) => throw new NotSupportedException();
+            protected override Texture CreateTextureCore(ulong nativeTexture, ref TextureDescription description) => throw new NotSupportedException();
+            protected override Texture CreateTextureCore(ref TextureDescription description) => throw new NotSupportedException();
+            protected override TextureView CreateTextureViewCore(ref TextureViewDescription description) => throw new NotSupportedException();
+            protected override DeviceBuffer CreateBufferCore(ref BufferDescription description) => throw new NotSupportedException();
+            protected override Sampler CreateSamplerCore(ref SamplerDescription description) => throw new NotSupportedException();
+            public override CommandList CreateCommandList(ref CommandListDescription description) => throw new NotSupportedException();
+            public override ResourceLayout CreateResourceLayout(ref ResourceLayoutDescription description) => throw new NotSupportedException();
+            public override ResourceSet CreateResourceSet(ref ResourceSetDescription description) => throw new NotSupportedException();
+            public override Fence CreateFence(bool signaled) => throw new NotSupportedException();
+            public override Swapchain CreateSwapchain(ref SwapchainDescription description) => throw new NotSupportedException();
+        }
+    }
+}

@@ -43,6 +43,16 @@ dotnet test OpenRT.slnx --configuration Release --filter TestCategory=Performanc
 
 The fast check still runs what these tests check apart from the time: that a saved play is stored exactly as it was judged, the index plans, the ranking order, that a cold load parses no chart, the rating results, and that a storyboard frame allocates nothing. The search claim has no such counterpart: the fast check does not search a library of that size. The precise wait has its own tests in the fast check, which hold the earliest of 60 waits to half a millisecond.
 
+## Translated shaders
+
+The game does not translate its shaders while it runs: it loads the files in `OpenRT/Graphics/Shaders/Translated`, one vertex and one fragment shader for each graphics backend. They are made from `OpenRT/Graphics/Shaders/ShaderSources.cs`, and `TranslatedShaderTests` fails when the two no longer agree. After a change to the sources, renew the files and commit them with it:
+
+```sh
+dotnet test OpenRT.slnx --filter Name=RenewTheTranslatedShaders
+```
+
+The translator does not run on Windows or Linux on ARM: the check is skipped there, and the files are renewed on another computer.
+
 ## The downloads
 
 The workflow `Downloads` builds what players download, unpacks each one on its own system, opens the game, and fails when its window stays blank. Nobody has to own a Mac to find out whether the game opens there.

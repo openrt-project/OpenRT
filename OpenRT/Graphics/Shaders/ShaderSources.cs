@@ -1,5 +1,9 @@
 namespace OpenRT.Graphics.Shaders
 {
+    /// <summary>
+    /// The one shader pair, in Vulkan GLSL. The game loads translations of it (<see cref="TranslatedShaders"/>), which are
+    /// renewed after every change here; docs/testing.md says how.
+    /// </summary>
     public static class ShaderSources
     {
         public const string VertexShader = @"
