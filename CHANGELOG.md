@@ -21,6 +21,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Mods such as Half Time, Double Time and autoplay, plus Mirror, Random, No Long Notes and No Mines for lane charts.
 - The OpenRT logo as the icon of the window, the taskbar and the Windows program file, with a menu entry for Linux desktops.
 - Skins for typing and lane modes, with a skin editor and an accent color of your choice.
-- Skins and settings from Rhythm Typer can be imported.
+- Skins and settings from the current Rhythm Typer can be imported, and the game tells you what it does not use yet.
 - Storyboards for typing charts, made in OpenRT's own format.
 - A menu rail at the left of Song Select opens Play, Profile, Import, Rulesets, Skins and Settings.

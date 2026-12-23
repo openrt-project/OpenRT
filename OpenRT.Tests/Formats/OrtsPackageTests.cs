@@ -613,8 +613,8 @@ namespace OpenRT.Tests.Formats
             Assert.That((data.Visual.ShapeType, data.Visual.ParticlesEnabled, data.Visual.KeyPressAnimation, data.Visual.KeyPressGlowIntensity, data.Visual.HitGlowIntensity),
                 Is.EqualTo(("triangle_flipped", true, false, 35.0f, 65.0f)));
 
-            Assert.That(data.Keys["a"], Is.EqualTo("images/key-a.png"));
-            Assert.That(data.Keys.ContainsKey("space"), Is.False);
+            Assert.That(data.Keys["key-a"], Is.EqualTo("images/key-a.png"));
+            Assert.That(data.Keys.ContainsKey("key-space"), Is.False);
             Assert.That(data.Judgments["caught"], Is.EqualTo("images/caught.jpg"));
             Assert.That(data.Judgments["perfect"], Is.InstanceOf<JObject>());
             Assert.That(((JObject)data.Judgments["perfect"])["scale"]!.Value<double>(), Is.EqualTo(1.2));

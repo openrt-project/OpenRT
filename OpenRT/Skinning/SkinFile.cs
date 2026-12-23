@@ -8,6 +8,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using OpenRT.Formats;
 using OpenRT.Framework.Graphics;
+using OpenRT.Gameplay;
 using OpenRT.Storage;
 
 namespace OpenRT.Skinning
@@ -159,6 +160,8 @@ namespace OpenRT.Skinning
         public static JObject ExportDocument(JObject document, SkinData skin, IEnumerable<string> keys)
         {
             var export = (JObject)document.DeepClone();
+            // Before the custom colours are filled in, so that a table's "space" entry counts as the space bar's.
+            WriteColorsForTheGame(export);
             var colors = (JObject)export["colors"]!;
             var c = skin.Colors;
 
@@ -166,6 +169,10 @@ namespace OpenRT.Skinning
             // the triangle it comes closest to.
             if (export["visual"] is JObject visual && string.Equals(visual.Value<string>("shapeType"), "triangle_flipped", StringComparison.OrdinalIgnoreCase))
                 visual["shapeType"] = "triangle";
+
+            // The game finds a key picture only under its "key-" names, and names a skin's maker "creator".
+            if (export["keys"] is JObject pictures) PrefixKeyPictures(pictures);
+            if (export["author"] is { } author && export["creator"] == null) export["creator"] = author.DeepClone();
 
             if (c.UsesCustomColours)
             {
@@ -210,7 +217,60 @@ namespace OpenRT.Skinning
             if ((c.ApproachCircle ?? c.ApproachCircleColor) is { } approach) colors["approachCircle"] = Resolve(approach, CustomSkinDefaults.Approach);
             if ((c.HoldNote ?? c.HoldNoteColor ?? c.HoldNoteBorderColor) is { } hold) colors["holdNote"] = Resolve(hold, CustomSkinDefaults.HoldFill);
             if ((c.HoldNoteActive ?? c.HoldNoteActiveColor) is { } held) colors["holdNoteActive"] = Resolve(held, CustomSkinDefaults.HoldActive);
+            WriteColorsForTheGame(export);
             return export;
+        }
+
+        // The game hands some colours to its canvas as they are, which takes text only, and looks a key's entry up under one
+        // name (see RtsColorText).
+        private static void WriteColorsForTheGame(JObject export)
+        {
+            if (export["snapColors"] is JObject snap)
+            {
+                foreach (string division in OrtsDefaults.SnapDivisions) WriteColorAsText(snap, division);
+            }
+            if (export["colors"] is not JObject colors) return;
+            foreach (string name in RtsColorText.Names) WriteColorAsText(colors, name);
+            foreach (string table in RtsColorText.KeyTables)
+            {
+                if (colors[table] is not JObject entries) continue;
+                foreach (var entry in entries.Properties().ToList())
+                {
+                    if (RtsColorText.LookedUpName(entry.Name) is not { } lookedUp) continue;
+                    string written = entry.Name;
+                    if (written != lookedUp && !entries.ContainsKey(lookedUp))
+                    {
+                        entries[lookedUp] = entry.Value.DeepClone();
+                        entry.Remove();
+                        written = lookedUp;
+                    }
+                    WriteColorAsText(entries, written);
+                }
+            }
+        }
+
+        private static void WriteColorAsText(JObject target, string name)
+        {
+            if (target[name] is not JObject color) return;
+            if (Channel(color["r"]) is not { } r || Channel(color["g"]) is not { } g || Channel(color["b"]) is not { } b) return;
+            if ((color["a"] == null ? 1.0 : Channel(color["a"])) is not { } a) return;
+            target[name] = RtsColorText.Of(r, g, b, a);
+        }
+
+        private static double? Channel(JToken? token) =>
+            token is { Type: JTokenType.Integer or JTokenType.Float } ? (double)token : null;
+
+        // A bare key name ("a") beside its "key-a" stays as it is: the game reads the prefixed one.
+        private static void PrefixKeyPictures(JObject keys)
+        {
+            foreach (var entry in keys.Properties().ToList())
+            {
+                if (!FormatKeys.TryFromRhythmTyper(entry.Name, out byte key)) continue;
+                string name = RtsKeyImages.NameOf(key, pressed: false);
+                if (keys.ContainsKey(name)) continue;
+                keys[name] = entry.Value.DeepClone();
+                entry.Remove();
+            }
         }
 
         /// <summary>The files <paramref name="skin"/> refers to (key images, judgement images, sounds and hitsounds), as paths relative to the skin's folder, each once.</summary>
@@ -444,11 +504,11 @@ namespace OpenRT.Skinning
 
             if (skin.SnapColoringEnabled is bool snapEnabled)
             {
-                var snap = new OrtsSnapColoring { Enabled = snapEnabled };
+                object? mode = null;
+                skin.SnapColors?.TryGetValue("relativeSnapMode", out mode);
+                var snap = new OrtsSnapColoring { Enabled = snapEnabled, Mode = RelativeSnapModes.Format(RelativeSnapModes.Parse(mode?.ToString())) };
                 if (skin.SnapColors is { } snapMap)
                 {
-                    if (snapMap.TryGetValue("relativeSnapMode", out var modeObj) && modeObj?.ToString() is string mode && OrtsDefaults.ValidSnapModes.Contains(mode))
-                        snap.Mode = mode;
                     if (snapMap.TryGetValue("holdNoteSnapColoringEnabled", out var hrObj) && TryReadBool(hrObj, out bool holdRings))
                         snap.HoldRings = holdRings;
                     foreach (string div in OrtsDefaults.SnapDivisions)
@@ -517,7 +577,8 @@ namespace OpenRT.Skinning
 
         private static void CopyPerKeyColors(IReadOnlyDictionary<string, object> source, Dictionary<byte, string> target)
         {
-            foreach (var (key, value) in source)
+            // The space bar's " " entry is read last, so it wins over one named "space".
+            foreach (var (key, value) in source.OrderBy(entry => entry.Key == " "))
             {
                 if (!FormatKeys.TryFromRhythmTyper(key, out byte keyNum)) continue;
                 if (FormatOptionalOrtsColor(value) is string hex) target[keyNum] = hex;

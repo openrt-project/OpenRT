@@ -47,6 +47,9 @@ namespace OpenRT.Configuration
 
         public float? UrBarScale { get; internal set; }
 
+        /// <summary>"#RRGGBB", the accent of the export's interface theme when the player changed it; it becomes OpenRT's accent color.</summary>
+        public string? AccentColour { get; internal set; }
+
         public string? ShapeType { get; internal set; }
         public bool? ParticlesEnabled { get; internal set; }
         public bool? KeyPressAnimation { get; internal set; }

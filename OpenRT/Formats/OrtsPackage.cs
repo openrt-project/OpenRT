@@ -14,7 +14,7 @@ using OpenRT.Skinning;
 namespace OpenRT.Formats
 {
     /// <summary>
-    /// Reads, validates, encodes, and writes <c>.orts</c> skin packages (format versions <c>[1, 0]</c> and <c>[1, 1]</c>)
+    /// Reads, validates, encodes, and writes <c>.orts</c> skin packages (format versions <c>[1, 0]</c> to <c>[1, 2]</c>)
     /// according to <c>docs/formats/orts.md</c>, and projects them onto OpenRT's runtime <see cref="SkinData"/> model.
     /// </summary>
     public static class OrtsPackage
@@ -24,6 +24,7 @@ namespace OpenRT.Formats
         public const int SupportedMajorVersion = 1;
         public const int CurrentMinorVersion = 0;
         public const int VsrgMinorVersion = 1;
+        public const int KeyImageMinorVersion = 2;
         public const int MaxSkinJsonBytes = 1024 * 1024;
 
         private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
@@ -303,6 +304,15 @@ namespace OpenRT.Formats
                         break;
                     case "images":
                         ReadPerKeyImageMap(prop.Value, archive, keys.Images, "keys.images", warnings);
+                        break;
+                    case "pressedImages":
+                        ReadPerKeyImageMap(prop.Value, archive, keys.PressedImages, "keys.pressedImages", warnings);
+                        break;
+                    case "image":
+                        keys.Image = ReadImageRef(prop.Value, archive, "keys.image", warnings);
+                        break;
+                    case "pressedImage":
+                        keys.PressedImage = ReadImageRef(prop.Value, archive, "keys.pressedImage", warnings);
                         break;
                     default:
                         keys.UnknownFields[prop.Name] = prop.Value.Clone();
@@ -1266,9 +1276,14 @@ namespace OpenRT.Formats
             ArgumentNullException.ThrowIfNull(skin);
 
             int majorToWrite = skin.FormatMajorVersion;
-            int minorToWrite = skin.Vsrg != null && majorToWrite == SupportedMajorVersion
-                ? Math.Max(skin.FormatMinorVersion, VsrgMinorVersion)
-                : skin.FormatMinorVersion;
+            int minorToWrite = skin.FormatMinorVersion;
+            if (majorToWrite == SupportedMajorVersion)
+            {
+                if (skin.Vsrg != null)
+                    minorToWrite = Math.Max(minorToWrite, VsrgMinorVersion);
+                if (UsesKeyImageFields(skin.Keys))
+                    minorToWrite = Math.Max(minorToWrite, KeyImageMinorVersion);
+            }
 
             using var ms = new MemoryStream();
             using (var writer = new Utf8JsonWriter(ms, WriterOptions))
@@ -1347,14 +1362,28 @@ namespace OpenRT.Formats
             WritePerKeyColorMap(writer, "pressedFills", keys.PressedFills);
             WritePerKeyColorMap(writer, "borders", keys.Borders);
             WritePerKeyImageMap(writer, "images", keys.Images);
+            WritePerKeyImageMap(writer, "pressedImages", keys.PressedImages);
+            WriteOptionalImageRef(writer, "image", keys.Image);
+            WriteOptionalImageRef(writer, "pressedImage", keys.PressedImage);
             WriteUnknownFields(writer, keys.UnknownFields, KeysKnownFields);
             writer.WriteEndObject();
         }
 
         private static readonly HashSet<string> KeysKnownFields = new(StringComparer.Ordinal)
         {
-            "fill", "pressedFill", "border", "borderWidth", "fills", "pressedFills", "borders", "images"
+            "fill", "pressedFill", "border", "borderWidth", "fills", "pressedFills", "borders", "images",
+            "pressedImages", "image", "pressedImage"
         };
+
+        private static bool UsesKeyImageFields(OrtsKeys keys) =>
+            !keys.Image.IsMissing || !keys.PressedImage.IsMissing || keys.PressedImages.Values.Any(v => !v.IsMissing);
+
+        private static void WriteOptionalImageRef(Utf8JsonWriter writer, string name, OrtsAssetRef<OrtsImage> assetRef)
+        {
+            if (assetRef.IsMissing) return;
+            writer.WritePropertyName(name);
+            WriteImageRef(writer, assetRef);
+        }
 
         private static void WriteLabels(Utf8JsonWriter writer, OrtsLabels labels)
         {
@@ -1908,8 +1937,17 @@ namespace OpenRT.Formats
             foreach (var (k, assetRef) in skin.Keys.Images)
             {
                 if (assetRef.TryGetValue(out var img))
-                    data.Keys[FormatKeys.ToRtsKey(k)] = img.File;
+                    data.Keys[RtsKeyImages.NameOf(k, pressed: false)] = img.File;
             }
+            foreach (var (k, assetRef) in skin.Keys.PressedImages)
+            {
+                if (assetRef.TryGetValue(out var img))
+                    data.Keys[RtsKeyImages.NameOf(k, pressed: true)] = img.File;
+            }
+            if (skin.Keys.Image.TryGetValue(out var every))
+                data.Keys[RtsKeyImages.All] = every.File;
+            if (skin.Keys.PressedImage.TryGetValue(out var everyPressed))
+                data.Keys[RtsKeyImages.PressedAll] = everyPressed.File;
             foreach (var (name, assetRef) in skin.Judgments.Images.Entries)
             {
                 if (!assetRef.TryGetValue(out var img)) continue;
@@ -1940,7 +1978,8 @@ namespace OpenRT.Formats
         /// <summary>
         /// Converts a runtime <see cref="SkinData"/> to an <see cref="OrtsSkin"/> package model: emits format version
         /// <c>[1, 0]</c> with no <c>vsrg</c> block when <see cref="SkinData.Vsrg"/> is null, and <c>[1, 1]</c> with a
-        /// populated <c>vsrg</c> block when <see cref="SkinData.Vsrg"/> is present.
+        /// populated <c>vsrg</c> block when <see cref="SkinData.Vsrg"/> is present. Writing the model raises the minor
+        /// version further for a field a later version added.
         /// </summary>
         public static OrtsSkin FromSkinData(SkinData skin)
         {
@@ -1949,8 +1988,16 @@ namespace OpenRT.Formats
 
             foreach (var (keyName, file) in skin.Keys)
             {
-                if (FormatKeys.TryFromRhythmTyper(keyName, out byte keyNum) && IsValidAssetPath(file))
-                    orts.Keys.Images[keyNum] = OrtsAssetRef<OrtsImage>.Present(new OrtsImage(file, 1.0));
+                if (!IsValidAssetPath(file)) continue;
+                var image = OrtsAssetRef<OrtsImage>.Present(new OrtsImage(file, 1.0));
+                if (keyName == RtsKeyImages.All)
+                    orts.Keys.Image = image;
+                else if (keyName == RtsKeyImages.PressedAll)
+                    orts.Keys.PressedImage = image;
+                else if (RtsKeyImages.TryParse(keyName, out byte named, out bool pressed))
+                    (pressed ? orts.Keys.PressedImages : orts.Keys.Images)[named] = image;
+                else if (FormatKeys.TryFromRhythmTyper(keyName, out byte bare) && !skin.Keys.ContainsKey(RtsKeyImages.NameOf(bare, pressed: false)))
+                    orts.Keys.Images[bare] = image;
             }
             foreach (var (name, entry) in skin.Judgments)
             {

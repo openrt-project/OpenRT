@@ -1,5 +1,7 @@
 using System.Linq;
+using Newtonsoft.Json.Linq;
 using OpenRT.Configuration;
+using OpenRT.Framework.Graphics;
 using OpenRT.UI.Screens;
 
 namespace OpenRT.Tests
@@ -80,6 +82,65 @@ namespace OpenRT.Tests
             Assert.That(summary.Headline, Is.EqualTo("This file is not a Rhythm Typer settings export"));
             Assert.That(summary.Counts, Is.Empty);
             Assert.That(summary.Entries, Is.Empty);
+        }
+
+        [Test]
+        public void EachLineNamesItsSettingInAPlayersWords()
+        {
+            var entries = ImportSummary.Of(RtSettingsImport.Parse(Export).Report).Entries;
+
+            Assert.That(entries.Single(e => e.Path == "visual.approachRate").Name, Is.EqualTo("Approach rate"));
+            Assert.That(entries.Single(e => e.Path == "audio.onlineOffsets").Name, Is.EqualTo("Online offsets"));
+            Assert.That(entries.Single(e => e.Path == "game.madeUpSetting").Name, Is.EqualTo("game.madeUpSetting"), "nothing is known about it");
+        }
+
+        private static string[] NotesOf(string skinJson) => SkinImportSummary.Notes(JObject.Parse(skinJson)).ToArray();
+
+        [Test]
+        public void ASkinThatIsUsedWholeHasNoNotes()
+        {
+            Assert.That(NotesOf("""{ "name": "Plain", "keys": {}, "colors": { "keyColor": "#101010", "keyColors": { "a": "#101010" }, "border": "rgb(1, 2, 3)", "label": { "r": 1, "g": 2, "b": 3, "a": 1 }, "simultaneousNoteColor": "#FFFFFF", "simultaneousNoteGlowColor": "#ffffff" } }"""), Is.Empty);
+            Assert.That(NotesOf("""{ "colors": { "keyColors": { "a": "#AA0000" } } }"""), Is.Empty, "without one color for all keys the single-key colors are drawn");
+        }
+
+        [Test]
+        public void ASkinsPicturesAndSoundsAreNamedAsNotShown()
+        {
+            Assert.That(NotesOf("""{ "keys": { "key-a": "a.png" }, "judgments": { "perfect": "p.png" }, "hitsounds": { "soft-hitclap": "c.wav" } }"""),
+                Is.EqualTo(new[] { "OpenRT does not show or play its key pictures, judgment pictures and sounds yet." }));
+            Assert.That(NotesOf("""{ "sounds": { "burstsound": "b.ogg" } }"""),
+                Is.EqualTo(new[] { "OpenRT does not show or play its sounds yet." }));
+        }
+
+        [TestCase("""{ "keyHoverColors": { "a": "#AA0000" } }""", "Colors for a hovered key are not used.")]
+        [TestCase("""{ "keyColor": "#101010", "keyColors": { "a": "#AA0000" } }""", "It has one color for all keys, so its colors for single keys are not used.")]
+        [TestCase("""{ "keyColor": "#101010", "keyBorderColors": { "a": "#101010" } }""", "It has one color for all keys, so its colors for single keys are not used.")]
+        [TestCase("""{ "simultaneousNoteColor": "#FFFFFF", "simultaneousNoteGlowColor": "#FF0000" }""", "Notes hit together have one color, without a separate glow.")]
+        [TestCase("""{ "label": "tomato" }""", "Some of its colors cannot be read and show as white.")]
+        [TestCase("""{ "keyColors": { "a": "#AAAA" } }""", "Some of its colors cannot be read and show as white.")]
+        public void AColorOpenRtDoesNotUseIsNamed(string colors, string note)
+        {
+            Assert.That(NotesOf($$"""{ "colors": {{colors}} }"""), Is.EqualTo(new[] { note }));
+        }
+
+        [TestCase("""{ "simultaneousNoteColor": "#FFFFFF", "simultaneousNoteGlowColor": { "r": null } }""")]
+        [TestCase("""{ "simultaneousNoteColor": "#FFFFFF", "simultaneousNoteGlowColor": { "r": "x" } }""")]
+        [TestCase("""{ "simultaneousNoteColor": { "a": [] }, "simultaneousNoteGlowColor": "#FFFFFF" }""")]
+        [TestCase("""{ "keyColor": { "r": null }, "keyColors": { "a": { "g": "x" } } }""")]
+        public void ADamagedColorIsNamedAndDoesNotStopTheImport(string colors)
+        {
+            Assert.That(NotesOf($$"""{ "colors": {{colors}} }"""), Does.Contain("Some of its colors cannot be read and show as white."));
+        }
+
+        [TestCase("""{ "r": null }""")]
+        [TestCase("""{ "r": "x" }""")]
+        [TestCase("""{ "r": 1, "g": 2, "b": 3, "a": {} }""")]
+        public void ADamagedColorDrawsAsItsFallback(string color)
+        {
+            var fallback = Colour4.FromHex("#123456");
+
+            Assert.That(Colour4.FromObject(JObject.Parse(color), fallback), Is.EqualTo(fallback));
+            Assert.That(Colour4.FromObject(System.Text.Json.JsonDocument.Parse(color).RootElement, fallback), Is.EqualTo(fallback));
         }
 
         [TestCase("not json at all", "ERR_RT_IMPORT_NOT_JSON")]

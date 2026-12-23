@@ -1562,7 +1562,7 @@ namespace OpenRT.UI.Screens
                 if (shown.Name == SettingsCatalog.ImportSectionName && state.Import is { } result)
                 {
                     Add(new StatusItem(result.Failed, result.Headline, result.Counts), null);
-                    foreach (var e in result.Entries) Add(new EntryItem(e.Path, e.Outcome, ToneOf(e.Kind), e.Detail), null);
+                    foreach (var e in result.Entries) Add(new EntryItem(e.Name, e.Outcome, ToneOf(e.Kind), e.Detail), null);
                 }
             }
             else

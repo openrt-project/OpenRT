@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using NUnit.Framework;
 using OpenRT.Formats;
+using OpenRT.Framework.Graphics;
 using OpenRT.Graphics;
 
 namespace OpenRT.Tests.Formats
@@ -155,8 +156,8 @@ namespace OpenRT.Tests.Formats
             Assert.That(OrtsConverter.ConvertRtsToOrts(rts1, orts1).Succeeded, Is.True);
             var read1 = OrtsPackage.Read(orts1);
             Assert.That(read1.Warnings, Is.Empty);
-            Assert.That(read1.Skin.Keys.Fills, Is.Empty);
-            Assert.That(read1.Skin.RhythmTyper.ContainsKey("colors.keyColors"), Is.True);
+            // Rhythm Typer draws a skin file's per-key colors even beside keyColor.
+            Assert.That(read1.Skin.Keys.Fills[FormatKeys.FromRhythmTyper("a")], Is.EqualTo("#AA0000"));
             Assert.That(read1.Skin.RhythmTyper.ContainsKey("colors.border"), Is.True);
             Assert.That(read1.Skin.Visual.ShapeType, Is.EqualTo("rounded_square"));
 
@@ -247,7 +248,8 @@ namespace OpenRT.Tests.Formats
             var kc2 = c2.GetProperty("keyColors");
             Assert.That(kc2.GetProperty("q").GetString(), Is.EqualTo("#112233"));
             Assert.That(kc2.GetProperty("a").GetString(), Is.EqualTo("#334455"));
-            Assert.That(kc2.GetProperty("space").GetString(), Is.EqualTo("#556677"));
+            Assert.That(kc2.GetProperty(" ").GetString(), Is.EqualTo("#556677"));
+            Assert.That(kc2.TryGetProperty("space", out _), Is.False, "the game looks the space bar up under \" \" only");
             Assert.That(kc2.GetProperty("enter").GetString(), Is.EqualTo("#778899"));
             Assert.That(kc2.GetProperty("s").GetString(), Is.EqualTo("#2A2A3E"));
             Assert.That(c2.GetProperty("keyPressedColors").GetProperty("a").GetString(), Is.EqualTo("#FF5500"));
@@ -403,8 +405,8 @@ namespace OpenRT.Tests.Formats
             var r2 = doc2.RootElement;
             var c2 = r2.GetProperty("colors");
             Assert.That(r2.GetProperty("customTopLevel").GetProperty("tag").GetString(), Is.EqualTo("kept"));
-            Assert.That(c2.GetProperty("keyColors").GetProperty("space").GetString(), Is.EqualTo("#102820"));
-            Assert.That(c2.GetProperty("keyApproachCircles").GetProperty("space").GetString(), Is.EqualTo("#202830"));
+            Assert.That(c2.GetProperty("keyColors").GetProperty(" ").GetString(), Is.EqualTo("#102820"));
+            Assert.That(c2.GetProperty("keyApproachCircles").GetProperty(" ").GetString(), Is.EqualTo("#202830"));
             Assert.That(c2.GetProperty("keyColors").GetProperty("1").GetString(), Is.EqualTo("#101E20"));
             Assert.That(c2.GetProperty("keyColors").GetProperty("0").GetString(), Is.EqualTo("#102720"));
             Assert.That(c2.GetProperty("holdNoteThickness").GetDouble(), Is.EqualTo(6.5));
@@ -417,6 +419,241 @@ namespace OpenRT.Tests.Formats
             Assert.That(c2.GetProperty("keyPressed").GetString(), Is.EqualTo("#0E0F10"));
             Assert.That(c2.GetProperty("noteDefault").GetString(), Is.EqualTo("#111213"));
             Assert.That(c2.GetProperty("unknownColorField").GetInt32(), Is.EqualTo(42));
+        }
+
+        private static int[] VersionOf(string skinJson)
+        {
+            using var document = JsonDocument.Parse(skinJson);
+            return document.RootElement.GetProperty("version").EnumerateArray().Select(part => part.GetInt32()).ToArray();
+        }
+
+        private static string SkinJsonOf(string packagePath) =>
+            Encoding.UTF8.GetString(ReadZipBytes(packagePath, OrtsPackage.SkinEntryName));
+
+        [Test]
+        public void EveryKeyPictureNameSurvivesTheRoundTrip()
+        {
+            string rtsJson = """
+            {
+              "name": "Picture Names",
+              "creator": "Invented Maker",
+              "colors": { "keyColor": "#101010" },
+              "keys": {
+                "key-a": "images/a.png", "key-down-a": "images/a-down.png",
+                "key-all": "images/all.png", "key-down-all": "images/all-down.png",
+                "key-;": "images/semi.png", "s": "images/s.png", "a": "images/old-a.png",
+                "key-enter": "images/enter.png"
+              }
+            }
+            """;
+            string[] files = { "a", "a-down", "all", "all-down", "semi", "s", "old-a", "enter" };
+            string rts1 = WriteRtsZip("names.rts", rtsJson, files.Select(f => ($"images/{f}.png", ValidPng)).ToArray());
+            string orts1 = Path.Combine(root, "names.orts");
+            string rts2 = Path.Combine(root, "names-out.rts");
+            string orts2 = Path.Combine(root, "names-again.orts");
+
+            var import = OrtsConverter.ConvertRtsToOrts(rts1, orts1);
+            Assert.That(import.Warnings, Is.Empty);
+            var skin = OrtsPackage.Read(orts1).Skin;
+            byte a = FormatKeys.FromRhythmTyper("a"), s = FormatKeys.FromRhythmTyper("s"), semi = FormatKeys.FromRhythmTyper(";");
+
+            Assert.That(skin.Author, Is.EqualTo("Invented Maker"));
+            Assert.That(skin.Keys.Images[a].Value!.File, Is.EqualTo("images/a.png"), "the name the game reads wins over the bare one");
+            Assert.That(skin.Keys.Images[s].Value!.File, Is.EqualTo("images/s.png"), "a bare name is still read");
+            Assert.That(skin.Keys.Images[semi].Value!.File, Is.EqualTo("images/semi.png"));
+            Assert.That(skin.Keys.PressedImages[a].Value!.File, Is.EqualTo("images/a-down.png"));
+            Assert.That(skin.Keys.Image.Value!.File, Is.EqualTo("images/all.png"));
+            Assert.That(skin.Keys.PressedImage.Value!.File, Is.EqualTo("images/all-down.png"));
+            Assert.That(VersionOf(SkinJsonOf(orts1)), Is.EqualTo(new[] { 1, 2 }));
+
+            Assert.That(OrtsConverter.ConvertOrtsToRts(orts1, rts2).Succeeded, Is.True);
+            using (var exported = ReadZipJson(rts2))
+            {
+                var keys = exported.RootElement.GetProperty("keys");
+                foreach (var (name, file) in new[]
+                {
+                    ("key-a", "a"), ("key-down-a", "a-down"), ("key-all", "all"), ("key-down-all", "all-down"),
+                    ("key-;", "semi"), ("key-s", "s"), ("a", "old-a"), ("key-enter", "enter"),
+                })
+                {
+                    Assert.That(keys.GetProperty(name).GetString(), Is.EqualTo($"images/{file}.png"), name);
+                }
+                Assert.That(exported.RootElement.GetProperty("creator").GetString(), Is.EqualTo("Invented Maker"));
+            }
+
+            Assert.That(OrtsConverter.ConvertRtsToOrts(rts2, orts2).Succeeded, Is.True);
+            var again = OrtsPackage.Read(orts2).Skin;
+            Assert.That(again.Keys.Images, Is.EquivalentTo(skin.Keys.Images));
+            Assert.That(again.Keys.PressedImages, Is.EquivalentTo(skin.Keys.PressedImages));
+            Assert.That((again.Keys.Image, again.Keys.PressedImage, again.Author), Is.EqualTo((skin.Keys.Image, skin.Keys.PressedImage, skin.Author)));
+            Assert.That(again.RhythmTyper.ContainsKey("creator"), Is.False);
+        }
+
+        [Test]
+        public void PressedAndAllKeyPicturesPassThroughTheGamesSkinModel()
+        {
+            var skin = new OrtsSkin { Name = "Model" };
+            skin.Keys.Images[0] = OrtsAssetRef<OrtsImage>.Present(new OrtsImage("images/q.png"));
+            skin.Keys.PressedImages[0] = OrtsAssetRef<OrtsImage>.Present(new OrtsImage("images/q-down.png"));
+            skin.Keys.Image = OrtsAssetRef<OrtsImage>.Present(new OrtsImage("images/all.png"));
+            skin.Keys.PressedImage = OrtsAssetRef<OrtsImage>.Present(new OrtsImage("images/all-down.png"));
+
+            var data = OrtsPackage.ToSkinData(skin);
+            Assert.That(data.Keys, Is.EquivalentTo(new Dictionary<string, string>
+            {
+                ["key-q"] = "images/q.png",
+                ["key-down-q"] = "images/q-down.png",
+                ["key-all"] = "images/all.png",
+                ["key-down-all"] = "images/all-down.png",
+            }));
+
+            var back = OrtsPackage.FromSkinData(data);
+            Assert.That(back.Keys.Images, Is.EquivalentTo(skin.Keys.Images));
+            Assert.That(back.Keys.PressedImages, Is.EquivalentTo(skin.Keys.PressedImages));
+            Assert.That((back.Keys.Image, back.Keys.PressedImage), Is.EqualTo((skin.Keys.Image, skin.Keys.PressedImage)));
+        }
+
+        [Test]
+        public void ASkinWithoutTheNewPictureFieldsIsWrittenAsVersionOneZero()
+        {
+            var skin = new OrtsSkin { Name = "Plain" };
+            skin.Keys.Images[0] = OrtsAssetRef<OrtsImage>.Present(new OrtsImage("images/q.png"));
+
+            string json = Encoding.UTF8.GetString(OrtsPackage.EncodeSkinJson(skin));
+
+            Assert.That(VersionOf(json), Is.EqualTo(new[] { 1, 0 }));
+            Assert.That(json, Does.Not.Contain("pressedImage"));
+            Assert.That(json, Does.Not.Contain("\"image\""));
+        }
+
+        [TestCase(false, "w", "key-w")]
+        [TestCase(true, "w", "key-down-w")]
+        [TestCase(false, "Q", "key-all")]
+        [TestCase(true, "Q", "key-down-all")]
+        [TestCase(true, "e", "key-e")]
+        [TestCase(false, "r", "r")]
+        [TestCase(true, "space", null)]
+        [TestCase(false, " ", null)]
+        public void AKeysPictureIsChosenInTheGamesOrder(bool pressed, string label, string? expected)
+        {
+            var keys = new Dictionary<string, string>
+            {
+                ["key-w"] = "key-w",
+                ["key-down-w"] = "key-down-w",
+                ["key-all"] = "key-all",
+                ["key-down-all"] = "key-down-all",
+                ["key-e"] = "key-e",
+                ["r"] = "r",
+            };
+
+            Assert.That(RtsKeyImages.Find(keys, label, pressed), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void PerKeyColorsOfAnOrtsSkinComeBackFromAnRtsExport()
+        {
+            var skin = new OrtsSkin { Name = "Per Key" };
+            skin.Keys.Fill = "#101010";
+            skin.Keys.Fills[0] = "#AA0000";
+            skin.Keys.PressedFills[1] = "#00AA00";
+            skin.Keys.Borders[2] = "#0000AA";
+            skin.Labels.Colors[3] = "#AAAA00";
+            string orts1 = Path.Combine(root, "per-key.orts");
+            string rts = Path.Combine(root, "per-key.rts");
+            string orts2 = Path.Combine(root, "per-key-again.orts");
+            OrtsPackage.Write(skin, orts1);
+
+            Assert.That(OrtsConverter.ConvertOrtsToRts(orts1, rts).Succeeded, Is.True);
+            Assert.That(OrtsConverter.ConvertRtsToOrts(rts, orts2).Succeeded, Is.True);
+            var again = OrtsPackage.Read(orts2).Skin;
+
+            Assert.That(again.Keys.Fills, Is.EquivalentTo(skin.Keys.Fills), "the fills an export adds for the other keys are not read as per-key colors");
+            Assert.That(again.Keys.PressedFills, Is.EquivalentTo(skin.Keys.PressedFills));
+            Assert.That(again.Keys.Borders, Is.EquivalentTo(skin.Keys.Borders));
+            Assert.That(again.Labels.Colors, Is.EquivalentTo(skin.Labels.Colors));
+        }
+
+        [Test]
+        public void ColorsTheGameHandsToItsCanvasAreExportedAsText()
+        {
+            var skin = new OrtsSkin { Name = "Text Colors" };
+            skin.Keys.Fill = "#10101080";
+            skin.Keys.Border = "#202020";
+            skin.Labels.Color = "#303030";
+            skin.Approach.Color = "#404040";
+            skin.Hold.Color = "#50505099";
+            skin.Hold.HeldColor = "#606060";
+            skin.Keys.Fills[0] = "#70707080";
+            skin.Keys.PressedFills[0] = "#80808080";
+            skin.Keys.Borders[0] = "#90909080";
+            skin.Labels.Colors[0] = "#A0A0A080";
+            skin.Approach.Colors[0] = "#B0B0B080";
+            skin.Hold.Colors[0] = "#C0C0C080";
+            skin.Hold.HeldColors[0] = "#D0D0D080";
+            skin.NoteColoring.Snap = new OrtsSnapColoring { Enabled = true };
+            skin.NoteColoring.Snap.Colors["4"] = "#E0E0E080";
+            string orts = Path.Combine(root, "text.orts");
+            string rts = Path.Combine(root, "text.rts");
+            OrtsPackage.Write(skin, orts);
+
+            Assert.That(OrtsConverter.ConvertOrtsToRts(orts, rts).Succeeded, Is.True);
+
+            using var document = ReadZipJson(rts);
+            var colors = document.RootElement.GetProperty("colors");
+            foreach (var (name, text) in new[]
+            {
+                ("border", "#202020"), ("label", "#303030"), ("approachCircle", "#404040"), ("holdNote", "#50505099"), ("holdNoteActive", "#606060"),
+            })
+            {
+                Assert.That(colors.GetProperty(name).ValueKind, Is.EqualTo(JsonValueKind.String), name);
+                Assert.That(colors.GetProperty(name).GetString(), Is.EqualTo(text), name);
+            }
+            foreach (string table in new[] { "keyColors", "keyPressedColors", "keyBorderColors", "keyLabelColors", "keyApproachCircles", "keyHoldNotes", "keyHoldNotesActive" })
+                Assert.That(colors.GetProperty(table).EnumerateObject().Select(p => p.Value.ValueKind), Is.All.EqualTo(JsonValueKind.String), table);
+            Assert.That(colors.GetProperty("keyColors").GetProperty("w").GetString(), Is.EqualTo("#10101080"), "a filled-in key");
+            Assert.That(document.RootElement.GetProperty("snapColors").GetProperty("4").GetString(), Is.EqualTo("#E0E0E080"));
+        }
+
+        [Test]
+        public void TheSpaceBarsColorIsReadAndWrittenUnderTheGamesName()
+        {
+            string rts = WriteRtsZip("space.rts",
+                """{ "colors": { "keyColors": { " ": "#111111", "space": "#222222" }, "keyHoldNotes": { "space": "#333333" } } }""");
+            string orts = Path.Combine(root, "space.orts");
+            string back = Path.Combine(root, "space-out.rts");
+
+            Assert.That(OrtsConverter.ConvertRtsToOrts(rts, orts).Succeeded, Is.True);
+            var skin = OrtsPackage.Read(orts).Skin;
+            Assert.That(skin.Keys.Fills[FormatKeys.SpaceKey], Is.EqualTo("#111111"), "\" \" wins over \"space\"");
+            Assert.That(skin.Hold.Colors[FormatKeys.SpaceKey], Is.EqualTo("#333333"), "\"space\" alone is still read");
+
+            var drawn = OrtsPackage.ToSkinData(skin);
+            drawn.Colors.KeyColors = new Dictionary<string, object> { [" "] = "#111111" };
+            Assert.That(drawn.Colors.GetKeyColor("SPACE"), Is.EqualTo(Colour4.FromHex("#111111")), "the game asks for the space bar as SPACE");
+
+            Assert.That(OrtsConverter.ConvertOrtsToRts(orts, back).Succeeded, Is.True);
+            using var document = ReadZipJson(back);
+            var colors = document.RootElement.GetProperty("colors");
+            Assert.That(colors.GetProperty("keyColors").GetProperty(" ").GetString(), Is.EqualTo("#111111"));
+            Assert.That(colors.GetProperty("keyHoldNotes").GetProperty(" ").GetString(), Is.EqualTo("#333333"));
+        }
+
+        [TestCase("""{ "snapColoringEnabled": true, "colors": {} }""", "forward")]
+        [TestCase("""{ "snapColoringEnabled": true, "snapColors": { "4": "#FFFFFF" }, "colors": {} }""", "forward")]
+        [TestCase("""{ "snapColoringEnabled": true, "snapColors": { "relativeSnapMode": null }, "colors": {} }""", "forward")]
+        [TestCase("""{ "snapColoringEnabled": true, "snapColors": { "relativeSnapMode": "nearest" }, "colors": {} }""", "nearest")]
+        [TestCase("""{ "snapColoringEnabled": true, "snapColors": { "relativeSnapMode": "sideways" }, "colors": {} }""", "global")]
+        public void ASkinsSnapModeMeansWhatItMeansInTheGame(string json, string mode)
+        {
+            string rts = WriteRtsZip("snap.rts", json);
+            string orts = Path.Combine(root, "snap.orts");
+
+            Assert.That(OrtsConverter.ConvertRtsToOrts(rts, orts).Succeeded, Is.True);
+            Assert.That(OrtsPackage.Read(orts).Skin.NoteColoring.Snap!.Mode, Is.EqualTo(mode));
+
+            // The same skin file drawn without conversion, and exported from the game's model.
+            var data = Newtonsoft.Json.JsonConvert.DeserializeObject<OpenRT.Skinning.SkinData>(json)!;
+            Assert.That(OrtsPackage.FromSkinData(data).NoteColoring.Snap!.Mode, Is.EqualTo(mode));
         }
 
         [Test]
@@ -502,8 +739,8 @@ namespace OpenRT.Tests.Formats
             var rootEl = doc.RootElement;
             var colors = rootEl.GetProperty("colors");
             Assert.That(rootEl.GetProperty("visual").GetProperty("shapeType").GetString(), Is.EqualTo("triangle"));
-            Assert.That(rootEl.GetProperty("keys").GetProperty("q").GetString(), Is.EqualTo("images/q.png"));
-            Assert.That(rootEl.GetProperty("keys").TryGetProperty("w", out _), Is.False);
+            Assert.That(rootEl.GetProperty("keys").GetProperty("key-q").GetString(), Is.EqualTo("images/q.png"));
+            Assert.That(rootEl.GetProperty("keys").TryGetProperty("key-w", out _), Is.False);
             Assert.That(colors.TryGetProperty("holdNote", out _), Is.False);
             Assert.That(colors.TryGetProperty("holdNoteActive", out _), Is.False);
             Assert.That(colors.GetProperty("judgmentMarvelous").GetProperty("r").GetInt32(), Is.EqualTo(0xC3));

@@ -127,7 +127,8 @@ namespace OpenRT.UI.Notifications
             Size = Vector2.One;
         }
 
-        public void Post(string title, string description, ToastType type = ToastType.Info)
+        /// <summary>Shows a plain toast for <paramref name="durationMs"/>; a longer text needs longer than the default.</summary>
+        public void Post(string title, string description, ToastType type = ToastType.Info, double durationMs = 2400.0)
         {
             lock (toastLock)
             {
@@ -136,7 +137,8 @@ namespace OpenRT.UI.Notifications
                     Title = title,
                     Description = description,
                     Type = type,
-                    SpawnTime = -1 // stamped on first update
+                    SpawnTime = -1, // stamped on first update
+                    DurationMs = durationMs
                 };
                 activeToasts.Insert(0, toast);
 

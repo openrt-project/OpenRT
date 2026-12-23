@@ -21,7 +21,7 @@ namespace OpenRT.Gameplay
     {
         /// <summary>
         /// Resolves the options as Rhythm Typer does. Snap colouring follows the player unless the skin sets its own
-        /// switch, in which case the skin's table, mode (nearest when unset) and hold rule (on when unset) apply too.
+        /// switch, in which case the skin's table, mode (forward when unset) and hold rule (on when unset) apply too.
         /// Simultaneous-note colouring takes each value from the skin when it sets one, else from the player.
         /// </summary>
         public static NoteColouringOptions Resolve(SkinData skin, NoteColouringOptions player)

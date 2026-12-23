@@ -77,9 +77,9 @@ namespace OpenRT.Tests
 
             Assert.That(skinManager.AvailableSkinNames, Contains.Item("OpenRT"));
             Assert.That(skinManager.AvailableSkinNames, Contains.Item("Classic"));
-            Assert.That(skinManager.AvailableSkinNames, Contains.Item("Emerald Diamond"));
             Assert.That(skinManager.AvailableSkinNames, Does.Not.Contain("Default Purple"));
             Assert.That(skinManager.AvailableSkinNames, Does.Not.Contain("Neon Cyberpunk"));
+            Assert.That(skinManager.AvailableSkinNames, Does.Not.Contain("Emerald Diamond"));
 
             skinManager.SelectSkin("Classic");
             Assert.That(skinManager.CurrentSkin.Value.Name, Is.EqualTo("Classic"));
@@ -91,9 +91,13 @@ namespace OpenRT.Tests
             Assert.That(skinManager.KeyPressGlowIntensity.Value, Is.EqualTo(30f));
             Assert.That(skinManager.HitGlowIntensity.Value, Is.EqualTo(80f));
 
+            skinManager.SelectSkin("OpenRT");
+            Assert.That(skinManager.CurrentSkin.Value.Name, Is.EqualTo("OpenRT"));
+            Assert.That(skinManager.ShapeType.Value, Is.EqualTo("rounded_square"));
+
+            // A saved choice can name a skin that is gone: the one in use stays.
             skinManager.SelectSkin("Emerald Diamond");
-            Assert.That(skinManager.CurrentSkin.Value.Name, Is.EqualTo("Emerald Diamond"));
-            Assert.That(skinManager.ShapeType.Value, Is.EqualTo("diamond"));
+            Assert.That(skinManager.CurrentSkin.Value.Name, Is.EqualTo("OpenRT"));
 
             // Changing bindables mutates skin data
             skinManager.KeySize.Value = 1.75f;

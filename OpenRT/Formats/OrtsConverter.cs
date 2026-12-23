@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OpenRT.Gameplay;
 
 namespace OpenRT.Formats
 {
@@ -490,6 +491,7 @@ namespace OpenRT.Formats
                     skin.ExtraEntries[k] = v;
 
                 JsonElement? colorsEl = null;
+                JsonElement? creatorEl = null;
                 JsonElement? snapEnabledEl = null;
                 JsonElement? snapColorsEl = null;
 
@@ -513,6 +515,7 @@ namespace OpenRT.Formats
                             if (prop.Value.ValueKind == JsonValueKind.String) skin.Description = prop.Value.GetString() ?? "";
                             else { warnings.Add(new OrtsDiagnostic("ERR_ORTS_FIELD_TYPE", "Invalid 'description'; kept in rhythmTyper.", "description")); skin.RhythmTyper["description"] = prop.Value.Clone(); }
                             break;
+                        case "creator": creatorEl = prop.Value; break;
                         case "colors": colorsEl = prop.Value; break;
                         case "keys": ImportRtsKeyImages(prop.Value, source.ExtraEntries, skin, warnings); break;
                         case "judgments": ImportRtsJudgmentImages(prop.Value, source.ExtraEntries, skin, warnings); break;
@@ -531,10 +534,23 @@ namespace OpenRT.Formats
                 if (string.IsNullOrEmpty(skin.Name) && !string.IsNullOrEmpty(fallbackName))
                     skin.Name = fallbackName;
 
+                ImportRtsCreator(creatorEl, skin);
                 ImportRtsColors(colorsEl, skin, warnings);
                 ImportRtsSnap(snapEnabledEl, snapColorsEl, skin, warnings);
                 return skin;
             }
+        }
+
+        // Rhythm Typer's skin files name their maker "creator". It fills the author when the file has none; one that says
+        // something else than the author is kept.
+        private static void ImportRtsCreator(JsonElement? creatorEl, OrtsSkin skin)
+        {
+            if (creatorEl is not { } creator) return;
+            string? name = creator.ValueKind == JsonValueKind.String ? creator.GetString() : null;
+            if (name != null && string.IsNullOrEmpty(skin.Author))
+                skin.Author = name;
+            else if (name == null || !string.Equals(name, skin.Author, StringComparison.Ordinal))
+                skin.RhythmTyper["creator"] = creator.Clone();
         }
 
         private static void ImportRtsColors(JsonElement? colorsEl, OrtsSkin skin, List<OrtsDiagnostic> warnings)
@@ -597,10 +613,11 @@ namespace OpenRT.Formats
                 KeepIfPresent(props, "border", "colors.border", skin);
                 KeepIfPresent(props, "label", "colors.label", skin);
                 KeepIfPresent(props, "labelSize", "colors.labelSize", skin);
-                KeepIfPresent(props, "keyColors", "colors.keyColors", skin);
-                KeepIfPresent(props, "keyPressedColors", "colors.keyPressedColors", skin);
-                KeepIfPresent(props, "keyBorderColors", "colors.keyBorderColors", skin);
-                KeepIfPresent(props, "keyLabelColors", "colors.keyLabelColors", skin);
+                ImportPerKeyKeyColors(props, skin, warnings);
+                // An export writes keyColor into keyColors for every key without a colour of its own, so such an entry
+                // says nothing beyond keys.fill.
+                foreach (var key in skin.Keys.Fills.Where(f => f.Value == skin.Keys.Fill).Select(f => f.Key).ToList())
+                    skin.Keys.Fills.Remove(key);
             }
             else
             {
@@ -619,10 +636,7 @@ namespace OpenRT.Formats
                     ? ImportNumber(lsEl, "colors.labelSize", 0.0, 50.0, 18.0, skin, warnings)
                     : 18.0;
                 skin.Labels.PressedSize = skin.Labels.Size;
-                if (props.TryGetValue("keyColors", out var kcm)) ImportPerKeyColorMap(kcm, "colors.keyColors", skin.Keys.Fills, skin, warnings);
-                if (props.TryGetValue("keyPressedColors", out var kpcm)) ImportPerKeyColorMap(kpcm, "colors.keyPressedColors", skin.Keys.PressedFills, skin, warnings);
-                if (props.TryGetValue("keyBorderColors", out var kbcm)) ImportPerKeyColorMap(kbcm, "colors.keyBorderColors", skin.Keys.Borders, skin, warnings);
-                if (props.TryGetValue("keyLabelColors", out var klcm)) ImportPerKeyColorMap(klcm, "colors.keyLabelColors", skin.Labels.Colors, skin, warnings);
+                ImportPerKeyKeyColors(props, skin, warnings);
 
                 KeepIfPresent(props, "keyColor", "colors.keyColor", skin);
                 KeepIfPresent(props, "keyBorderColor", "colors.keyBorderColor", skin);
@@ -632,6 +646,15 @@ namespace OpenRT.Formats
             }
 
             ImportRtsColorsShared(props, skin, warnings);
+        }
+
+        // Rhythm Typer draws a skin file's keys from these tables whether or not the file also has keyColor.
+        private static void ImportPerKeyKeyColors(Dictionary<string, JsonElement> props, OrtsSkin skin, List<OrtsDiagnostic> warnings)
+        {
+            if (props.TryGetValue("keyColors", out var fills)) ImportPerKeyColorMap(fills, "colors.keyColors", skin.Keys.Fills, skin, warnings);
+            if (props.TryGetValue("keyPressedColors", out var pressed)) ImportPerKeyColorMap(pressed, "colors.keyPressedColors", skin.Keys.PressedFills, skin, warnings);
+            if (props.TryGetValue("keyBorderColors", out var borders)) ImportPerKeyColorMap(borders, "colors.keyBorderColors", skin.Keys.Borders, skin, warnings);
+            if (props.TryGetValue("keyLabelColors", out var labels)) ImportPerKeyColorMap(labels, "colors.keyLabelColors", skin.Labels.Colors, skin, warnings);
         }
 
         private static void ApplyLegacyKeyDefaults(OrtsSkin skin)
@@ -756,7 +779,8 @@ namespace OpenRT.Formats
                 return;
             }
 
-            var snap = new OrtsSnapColoring { Enabled = snapEnabledEl.Value.GetBoolean() };
+            // A skin that names no mode snaps forward in Rhythm Typer, which is not this format's default.
+            var snap = new OrtsSnapColoring { Enabled = snapEnabledEl.Value.GetBoolean(), Mode = RelativeSnapModes.ForwardName };
             skin.NoteColoring.Snap = snap;
             if (snapColorsEl == null) return;
             if (snapColorsEl.Value.ValueKind != JsonValueKind.Object)
@@ -773,9 +797,10 @@ namespace OpenRT.Formats
                 {
                     if (prop.Value.ValueKind == JsonValueKind.String && OrtsDefaults.ValidSnapModes.Contains(prop.Value.GetString()!))
                         snap.Mode = prop.Value.GetString()!;
-                    else
+                    else if (prop.Value.ValueKind != JsonValueKind.Null)
                     {
-                        warnings.Add(new OrtsDiagnostic("ERR_ORTS_FIELD_INVALID", "Invalid 'snapColors.relativeSnapMode'; using default 'nearest'.", path));
+                        warnings.Add(new OrtsDiagnostic("ERR_ORTS_FIELD_INVALID", "Unknown 'snapColors.relativeSnapMode'; using 'global', as Rhythm Typer does.", path));
+                        snap.Mode = RelativeSnapModes.GlobalName;
                         skin.RhythmTyper[path] = prop.Value.Clone();
                     }
                 }
@@ -902,23 +927,34 @@ namespace OpenRT.Formats
             foreach (var prop in el.EnumerateObject())
             {
                 string path = $"keys.{prop.Name}";
-                if (!FormatKeys.TryFromRhythmTyper(prop.Name, out byte keyNum))
-                {
-                    kept[prop.Name] = JsonNode.Parse(prop.Value.GetRawText());
-                    continue;
-                }
-                if (prop.Value.ValueKind == JsonValueKind.String &&
+                Action<OrtsAssetRef<OrtsImage>>? assign = KeyImageTarget(prop.Name, el, skin.Keys);
+                if (assign != null && prop.Value.ValueKind == JsonValueKind.String &&
                     TryValidateImportedImage(prop.Value.GetString(), entries, path, warnings, out string normPath))
                 {
-                    skin.Keys.Images[keyNum] = OrtsAssetRef<OrtsImage>.Present(new OrtsImage(normPath, 1.0));
+                    assign(OrtsAssetRef<OrtsImage>.Present(new OrtsImage(normPath, 1.0)));
                 }
                 else
                 {
+                    if (assign != null && prop.Value.ValueKind != JsonValueKind.String)
+                        warnings.Add(new OrtsDiagnostic("ERR_ORTS_IMAGE_INVALID", $"Missing image path at '{path}'.", path));
                     kept[prop.Name] = JsonNode.Parse(prop.Value.GetRawText());
                 }
             }
             if (kept.Count > 0)
                 skin.RhythmTyper["keys"] = ToJsonElement(kept);
+        }
+
+        // Where the image of the keys entry called name goes, or null for a name no key is looked up by. A bare key name
+        // ("a") counts only when the table has no "key-a", which is the name Rhythm Typer reads.
+        private static Action<OrtsAssetRef<OrtsImage>>? KeyImageTarget(string name, JsonElement table, OrtsKeys keys)
+        {
+            if (name == RtsKeyImages.All) return image => keys.Image = image;
+            if (name == RtsKeyImages.PressedAll) return image => keys.PressedImage = image;
+            if (RtsKeyImages.TryParse(name, out byte named, out bool pressed))
+                return image => (pressed ? keys.PressedImages : keys.Images)[named] = image;
+            if (FormatKeys.TryFromRhythmTyper(name, out byte bare) && !table.TryGetProperty(RtsKeyImages.NameOf(bare, pressed: false), out _))
+                return image => keys.Images[bare] = image;
+            return null;
         }
 
         private static void ImportRtsJudgmentImages(JsonElement el, Dictionary<string, byte[]> entries, OrtsSkin skin, List<OrtsDiagnostic> warnings)
@@ -1006,10 +1042,12 @@ namespace OpenRT.Formats
                 skin.RhythmTyper[rtsPath] = el.Clone();
                 return;
             }
+            // Rhythm Typer looks the space bar up under " " only, so that entry wins over one named "space".
+            bool hasSpaceEntry = el.TryGetProperty(" ", out _);
             var kept = new JsonObject();
             foreach (var prop in el.EnumerateObject())
             {
-                if (!FormatKeys.TryFromRhythmTyper(prop.Name, out byte keyNum))
+                if (!FormatKeys.TryFromRhythmTyper(prop.Name, out byte keyNum) || (hasSpaceEntry && keyNum == FormatKeys.SpaceKey && prop.Name != " "))
                 {
                     kept[prop.Name] = JsonNode.Parse(prop.Value.GetRawText());
                     continue;
@@ -1349,15 +1387,51 @@ namespace OpenRT.Formats
         private static JsonNode MakeRtsPerKeyColorNode(string ortsHex)
         {
             var (r, g, b, a) = ParseOrtsHexRgba(ortsHex);
-            return a == 255
-                ? JsonValue.Create($"#{r:X2}{g:X2}{b:X2}")!
-                : new JsonObject
+            return JsonValue.Create(FormatOrtsHex(r, g, b, a))!;
+        }
+
+        // Run over the finished document, so that values kept from the source are written for the game too: text where it
+        // hands a color to its canvas as it is, and a key's entry under the one name it looks up.
+        private static void WriteColorsForTheGame(JsonObject root)
+        {
+            if (root["snapColors"] is JsonObject snap)
+            {
+                foreach (string division in OrtsDefaults.SnapDivisions)
+                    WriteColorAsText(snap, division);
+            }
+            if (root["colors"] is not JsonObject colors) return;
+            foreach (string name in RtsColorText.Names)
+                WriteColorAsText(colors, name);
+            foreach (string table in RtsColorText.KeyTables)
+            {
+                if (colors[table] is not JsonObject entries) continue;
+                foreach (string name in entries.Select(entry => entry.Key).ToList())
                 {
-                    ["r"] = r,
-                    ["g"] = g,
-                    ["b"] = b,
-                    ["a"] = Math.Round(a / 255.0, 3, MidpointRounding.AwayFromZero)
-                };
+                    if (RtsColorText.LookedUpName(name) is not { } lookedUp) continue;
+                    string written = name;
+                    if (name != lookedUp && !entries.ContainsKey(lookedUp))
+                    {
+                        var value = entries[name];
+                        entries.Remove(name);
+                        entries[lookedUp] = value;
+                        written = lookedUp;
+                    }
+                    WriteColorAsText(entries, written);
+                }
+            }
+        }
+
+        private static void WriteColorAsText(JsonObject target, string name)
+        {
+            if (target[name] is not JsonObject color) return;
+            var element = JsonSerializer.SerializeToElement(color);
+            if (!element.TryGetProperty("r", out var rEl) || !OrtsPackage.TryReadFiniteDouble(rEl, out double r) ||
+                !element.TryGetProperty("g", out var gEl) || !OrtsPackage.TryReadFiniteDouble(gEl, out double g) ||
+                !element.TryGetProperty("b", out var bEl) || !OrtsPackage.TryReadFiniteDouble(bEl, out double b))
+                return;
+            double a = 1.0;
+            if (element.TryGetProperty("a", out var aEl) && !OrtsPackage.TryReadFiniteDouble(aEl, out a)) return;
+            target[name] = RtsColorText.Of(r, g, b, a);
         }
 
         private static OrtsConvertResult ExportSkinToRts(
@@ -1404,6 +1478,8 @@ namespace OpenRT.Formats
 
             root["name"] = skin.Name;
             root["author"] = skin.Author;
+            if (!string.IsNullOrEmpty(skin.Author) && !skin.RhythmTyper.ContainsKey("creator"))
+                root["creator"] = skin.Author;
             root["version"] = string.IsNullOrEmpty(skin.SkinVersion) ? "1.0" : skin.SkinVersion;
             root["description"] = skin.Description;
 
@@ -1422,7 +1498,7 @@ namespace OpenRT.Formats
             MergePerKeyColorMap(colors, "keyPressedColors", "colors.keyPressedColors", skin.Keys.PressedFills, skin.RhythmTyper);
 
             WriteRtsSingleColor(colors, "keyBorderColor", "colors.keyBorderColor", skin.Keys.Border, skin.RhythmTyper);
-            WriteRtsSingleColor(colors, "border", "colors.border", skin.Keys.Border, skin.RhythmTyper);
+            WriteRtsMapEntryColor(colors, "border", "colors.border", skin.Keys.Border, skin.RhythmTyper);
             MergePerKeyColorMap(colors, "keyBorderColors", "colors.keyBorderColors", skin.Keys.Borders, skin.RhythmTyper);
             colors["keyBorderThickness"] = skin.Keys.BorderWidth;
 
@@ -1430,7 +1506,7 @@ namespace OpenRT.Formats
             colors["keyLabelSize"] = skin.Labels.Size;
             colors["labelSize"] = skin.Labels.Size;
             WriteRtsSingleColor(colors, "keyLabelColor", "colors.keyLabelColor", skin.Labels.Color, skin.RhythmTyper);
-            WriteRtsSingleColor(colors, "label", "colors.label", skin.Labels.Color, skin.RhythmTyper);
+            WriteRtsMapEntryColor(colors, "label", "colors.label", skin.Labels.Color, skin.RhythmTyper);
             WriteRtsSingleColor(colors, "keyLabelPressedColor", "colors.keyLabelPressedColor", skin.Labels.PressedColor, skin.RhythmTyper);
             MergePerKeyColorMap(colors, "keyLabelColors", "colors.keyLabelColors", skin.Labels.Colors, skin.RhythmTyper);
             if (skin.Labels.PressedSize is double pressedSize && Math.Abs(pressedSize - (skin.Labels.Size + 2.0)) > 1e-6)
@@ -1438,14 +1514,14 @@ namespace OpenRT.Formats
                     $"Rhythm Typer draws pressed labels at size + 2; custom labels.pressedSize ({pressedSize}) cannot be represented in .rts.",
                     "labels.pressedSize"));
 
-            WriteRtsSingleColor(colors, "approachCircle", "colors.approachCircle", skin.Approach.Color, skin.RhythmTyper);
+            WriteRtsMapEntryColor(colors, "approachCircle", "colors.approachCircle", skin.Approach.Color, skin.RhythmTyper);
             WriteRtsSingleColor(colors, "approachCircleColor", "colors.approachCircleColor", skin.Approach.Color, skin.RhythmTyper);
             colors["approachCircleThickness"] = skin.Approach.Thickness;
             MergePerKeyColorMap(colors, "keyApproachCircles", "colors.keyApproachCircles", skin.Approach.Colors, skin.RhythmTyper);
 
             if (skin.Hold.Color != null)
             {
-                WriteRtsSingleColor(colors, "holdNote", "colors.holdNote", skin.Hold.Color, skin.RhythmTyper);
+                WriteRtsMapEntryColor(colors, "holdNote", "colors.holdNote", skin.Hold.Color, skin.RhythmTyper);
                 WriteRtsSingleColor(colors, "holdNoteColor", "colors.holdNoteColor", skin.Hold.Color, skin.RhythmTyper);
                 WriteRtsSingleColor(colors, "holdNoteBorderColor", "colors.holdNoteBorderColor", skin.Hold.Color, skin.RhythmTyper);
             }
@@ -1458,7 +1534,7 @@ namespace OpenRT.Formats
 
             if (skin.Hold.HeldColor != null)
             {
-                WriteRtsSingleColor(colors, "holdNoteActive", "colors.holdNoteActive", skin.Hold.HeldColor, skin.RhythmTyper);
+                WriteRtsMapEntryColor(colors, "holdNoteActive", "colors.holdNoteActive", skin.Hold.HeldColor, skin.RhythmTyper);
                 WriteRtsSingleColor(colors, "holdNoteActiveColor", "colors.holdNoteActiveColor", skin.Hold.HeldColor, skin.RhythmTyper);
             }
             else
@@ -1472,6 +1548,7 @@ namespace OpenRT.Formats
             MergePerKeyColorMap(colors, "keyHoldNotesActive", "colors.keyHoldNotesActive", skin.Hold.HeldColors, skin.RhythmTyper);
 
             WriteRtsExtraSections(root, colors, skin, warnings);
+            WriteColorsForTheGame(root);
             return root;
         }
 
@@ -1552,24 +1629,12 @@ namespace OpenRT.Formats
 
         private static void WriteRtsAssetSections(JsonObject root, OrtsSkin skin, List<OrtsDiagnostic> warnings)
         {
-            if (skin.Keys.Images.Count > 0)
-            {
-                var keysObj = EnsureObject(root, "keys");
-                foreach (var (keyNum, assetRef) in skin.Keys.Images.OrderBy(kv => kv.Key))
-                {
-                    string rtsKey = FormatKeys.ToRtsKey(keyNum);
-                    if (assetRef.IsNull)
-                    {
-                        warnings.Add(new OrtsDiagnostic("ERR_ORTS_EXPORT_NULL_UNSUPPORTED", $"Null suppression at 'keys.images.{keyNum}' has no .rts form and is omitted.", $"keys.images.{keyNum}"));
-                        keysObj.Remove(rtsKey);
-                        continue;
-                    }
-                    if (!assetRef.TryGetValue(out var img)) continue;
-                    keysObj[rtsKey] = img.File;
-                    if (Math.Abs(img.Scale - 1.0) > 1e-9)
-                        warnings.Add(new OrtsDiagnostic("ERR_ORTS_EXPORT_KEY_IMAGE_SCALE_DROPPED", $"Key image scale ({img.Scale}) at 'keys.images.{keyNum}' is dropped on .rts export.", $"keys.images.{keyNum}"));
-                }
-            }
+            foreach (var (keyNum, assetRef) in skin.Keys.Images.OrderBy(kv => kv.Key))
+                WriteRtsKeyImage(root, RtsKeyImages.NameOf(keyNum, pressed: false), FormatKeys.ToRtsKey(keyNum), $"keys.images.{keyNum}", assetRef, warnings);
+            foreach (var (keyNum, assetRef) in skin.Keys.PressedImages.OrderBy(kv => kv.Key))
+                WriteRtsKeyImage(root, RtsKeyImages.NameOf(keyNum, pressed: true), null, $"keys.pressedImages.{keyNum}", assetRef, warnings);
+            WriteRtsKeyImage(root, RtsKeyImages.All, null, "keys.image", skin.Keys.Image, warnings);
+            WriteRtsKeyImage(root, RtsKeyImages.PressedAll, null, "keys.pressedImage", skin.Keys.PressedImage, warnings);
 
             if (skin.Judgments.Images.Entries.Count > 0)
             {
@@ -1591,6 +1656,29 @@ namespace OpenRT.Formats
 
             WriteRtsAudioSection(root, "sounds", skin.Sounds.Entries, warnings);
             WriteRtsAudioSection(root, "hitsounds", skin.Hitsounds.Entries, warnings);
+        }
+
+        // bareName is the key's name without the "key-" prefix, which a hidden image must not leave behind.
+        private static void WriteRtsKeyImage(
+            JsonObject root,
+            string name,
+            string? bareName,
+            string ortsPath,
+            OrtsAssetRef<OrtsImage> assetRef,
+            List<OrtsDiagnostic> warnings)
+        {
+            if (assetRef.IsMissing) return;
+            var keys = EnsureObject(root, "keys");
+            if (!assetRef.TryGetValue(out var img))
+            {
+                warnings.Add(new OrtsDiagnostic("ERR_ORTS_EXPORT_NULL_UNSUPPORTED", $"Null suppression at '{ortsPath}' has no .rts form and is omitted.", ortsPath));
+                keys.Remove(name);
+                if (bareName != null) keys.Remove(bareName);
+                return;
+            }
+            keys[name] = img.File;
+            if (Math.Abs(img.Scale - 1.0) > 1e-9)
+                warnings.Add(new OrtsDiagnostic("ERR_ORTS_EXPORT_KEY_IMAGE_SCALE_DROPPED", $"Key image scale ({img.Scale}) at '{ortsPath}' is dropped on .rts export.", ortsPath));
         }
 
         private static void WriteRtsAudioSection(
@@ -1657,10 +1745,9 @@ namespace OpenRT.Formats
 
             for (int k = 0; k < FormatKeys.KeyCount; k++)
             {
-                string rtsKey = FormatKeys.ToRtsKey(k);
-                if (FindCaseInsensitiveKey(mapObj, rtsKey) != null)
+                if (FindKeyEntry(mapObj, k) != null)
                     continue;
-                mapObj[rtsKey] = MakeRtsPerKeyColorNode(baseFill);
+                mapObj[FormatKeys.ToRtmKey(k)] = MakeRtsPerKeyColorNode(baseFill);
             }
         }
 
@@ -1686,8 +1773,9 @@ namespace OpenRT.Formats
             rhythmTyper.TryGetValue(rtsPath, out JsonElement keptMap);
             foreach (var (keyNum, ortsColor) in source.OrderBy(kv => kv.Key))
             {
-                string rtsKey = FormatKeys.ToRtsKey(keyNum);
-                string? existingKey = FindCaseInsensitiveKey(mapObj, rtsKey);
+                // " " for the space bar, the one name the game looks it up by.
+                string rtsKey = FormatKeys.ToRtmKey(keyNum);
+                string? existingKey = FindKeyEntry(mapObj, keyNum);
                 if (keptMap.ValueKind == JsonValueKind.Object &&
                     TryGetKeptKeyEntry(keptMap, keyNum, out JsonElement keptVal) &&
                     TryParseRtsColor(keptVal, out string keptHex, out _) &&
@@ -1703,6 +1791,8 @@ namespace OpenRT.Formats
 
         private static bool TryGetKeptKeyEntry(JsonElement keptMap, byte keyNum, out JsonElement value)
         {
+            if (keptMap.TryGetProperty(FormatKeys.ToRtmKey(keyNum), out value))
+                return true;
             foreach (var prop in keptMap.EnumerateObject())
             {
                 if (FormatKeys.TryFromRhythmTyper(prop.Name, out byte k) && k == keyNum)
@@ -1715,16 +1805,12 @@ namespace OpenRT.Formats
             return false;
         }
 
-        private static string? FindCaseInsensitiveKey(JsonObject obj, string rtsKey)
+        // The name of the table's entry for a key, the one the game looks up before any other spelling.
+        private static string? FindKeyEntry(JsonObject obj, int keyNum)
         {
-            foreach (var kv in obj)
-            {
-                if (string.Equals(kv.Key, rtsKey, StringComparison.OrdinalIgnoreCase))
-                    return kv.Key;
-                if (string.Equals(rtsKey, FormatKeys.RtsSpaceKey, StringComparison.Ordinal) && kv.Key == " ")
-                    return kv.Key;
-            }
-            return null;
+            string lookedUp = FormatKeys.ToRtmKey(keyNum);
+            if (obj.ContainsKey(lookedUp)) return lookedUp;
+            return obj.Select(entry => entry.Key).FirstOrDefault(name => FormatKeys.TryFromRhythmTyper(name, out byte k) && k == keyNum);
         }
 
         private static void SetDotPath(JsonObject root, string dotPath, JsonNode? value)

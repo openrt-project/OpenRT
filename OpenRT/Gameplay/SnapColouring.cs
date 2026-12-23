@@ -25,12 +25,15 @@ namespace OpenRT.Gameplay
         public const string ForwardName = "forward";
         public const string GlobalName = "global";
 
-        /// <summary>Reads a stored mode; null and any unrecognised string select <see cref="RelativeSnapMode.Nearest"/>, as the game does.</summary>
+        /// <summary>
+        /// Reads a stored mode as the game does: <see cref="RelativeSnapMode.Forward"/> when none is stored, and the global
+        /// rule for a name it does not know.
+        /// </summary>
         public static RelativeSnapMode Parse(string? value) => value switch
         {
-            ForwardName => RelativeSnapMode.Forward,
-            GlobalName => RelativeSnapMode.Global,
-            _ => RelativeSnapMode.Nearest,
+            null or ForwardName => RelativeSnapMode.Forward,
+            NearestName => RelativeSnapMode.Nearest,
+            _ => RelativeSnapMode.Global,
         };
 
         /// <summary>The string a skin stores for <paramref name="mode"/>.</summary>

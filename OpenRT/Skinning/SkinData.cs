@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.Serialization;
 using Newtonsoft.Json;
 using OpenRT.Framework.Graphics;
 
@@ -10,8 +11,33 @@ namespace OpenRT.Skinning
         [JsonProperty("name")]
         public string Name { get; set; } = "Default Skin";
 
+        private string author = "OpenRT";
+        private bool statesAuthor;
+        private string? creator;
+
         [JsonProperty("author")]
-        public string Author { get; set; } = "OpenRT";
+        public string Author
+        {
+            get => author;
+            set
+            {
+                author = value;
+                statesAuthor = !string.IsNullOrEmpty(value);
+            }
+        }
+
+        // Rhythm Typer's skin files name their maker "creator"; it is read when the file names no author.
+        [JsonProperty("creator")]
+        private string? Creator
+        {
+            set => creator = value;
+        }
+
+        [OnDeserialized]
+        private void TakeCreatorAsAuthor(StreamingContext context)
+        {
+            if (!statesAuthor && !string.IsNullOrEmpty(creator)) author = creator;
+        }
 
         [JsonProperty("version")]
         public string Version { get; set; } = "1.0";
@@ -395,9 +421,21 @@ namespace OpenRT.Skinning
         public Colour4 Judgment50 => Colour4.FromHex(Judgment50Hex);
         public Colour4 JudgmentMiss => Colour4.FromHex(JudgmentMissHex);
 
+        /// <summary>
+        /// A key table's entry for <paramref name="key"/>, or null. A skin file names the space bar <c>" "</c> or
+        /// <c>"space"</c>, and the game asks with either or with <c>"SPACE"</c>; <c>" "</c> wins.
+        /// </summary>
+        internal static object? KeyEntry(Dictionary<string, object> map, string key)
+        {
+            if (string.IsNullOrEmpty(key)) return null;
+            if (key == " " || key.Equals("space", StringComparison.OrdinalIgnoreCase))
+                return map.TryGetValue(" ", out var spaced) ? spaced : map.TryGetValue("space", out var named) ? named : null;
+            return map.TryGetValue(key, out var value) ? value : null;
+        }
+
         public Colour4 GetKeyColor(string key)
         {
-            if (!string.IsNullOrEmpty(key) && KeyColors.TryGetValue(key, out var val))
+            if (KeyEntry(KeyColors, key) is { } val)
             {
                 return Colour4.FromObject(val, KeyDefault);
             }
@@ -406,7 +444,7 @@ namespace OpenRT.Skinning
 
         public Colour4 GetKeyPressedColor(string key)
         {
-            if (!string.IsNullOrEmpty(key) && KeyPressedColors.TryGetValue(key, out var val))
+            if (KeyEntry(KeyPressedColors, key) is { } val)
             {
                 return Colour4.FromObject(val, KeyPressed);
             }
@@ -416,7 +454,7 @@ namespace OpenRT.Skinning
         public Colour4 GetKeyBorderColor(string key)
         {
             var fallback = Colour4.FromObject(Border, new Colour4(0.35f, 0.35f, 0.45f, 0.85f));
-            if (!string.IsNullOrEmpty(key) && KeyBorderColors.TryGetValue(key, out var val))
+            if (KeyEntry(KeyBorderColors, key) is { } val)
             {
                 return Colour4.FromObject(val, fallback);
             }
@@ -429,7 +467,7 @@ namespace OpenRT.Skinning
             {
                 return Colour4.FromObject(KeyLabelPressedColor, Colour4.White);
             }
-            if (!string.IsNullOrEmpty(key) && KeyLabelColors.TryGetValue(key, out var val))
+            if (KeyEntry(KeyLabelColors, key) is { } val)
             {
                 return Colour4.FromObject(val, Colour4.White);
             }

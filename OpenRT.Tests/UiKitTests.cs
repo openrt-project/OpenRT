@@ -307,6 +307,24 @@ namespace OpenRT.Tests
             Assert.That(UiSkinLoader.ApplySettings(shipped, new Dictionary<string, string> { ["songRows"] = "spotlight" }).ListStyle, Is.EqualTo(ListStyle.Spotlight));
         }
 
+        [TestCase("{ 'r': 'x', 'g': 1, 'b': 1 }")]
+        [TestCase("{ 'r': null }")]
+        public void ADamagedColourLeavesOutTheSkinOrTheSettingChoiceItIsIn(string colour)
+        {
+            File.WriteAllText(Path.Combine(dir, "bad.json"), "{ 'name': 'bad', 'colors': { 'background': " + colour + " } }");
+            File.WriteAllText(Path.Combine(dir, "half.json"), "{ 'name': 'half', 'settings': { 'rows': { 'label': 'Rows', 'default': 'ok', 'choices': {"
+                + " 'ok': { 'label': 'Ok', 'patch': { 'listStyle': 'banner' } },"
+                + " 'broken': { 'label': 'Broken', 'patch': { 'colors': { 'background': " + colour + " } } } } } } }");
+            var problems = new List<string>();
+
+            var skins = UiSkinLoader.LoadAll(dir, problems.Add);
+
+            Assert.That(skins.ContainsKey("bad"), Is.False);
+            Assert.That(problems, Has.Some.Contains("ERR_UI_SKIN_INVALID"));
+            Assert.That(skins["half"].Settings["rows"].Choices.Keys, Is.EqualTo(new[] { "ok" }));
+            Assert.That(problems, Has.Some.Contains("ERR_UI_SKIN_SETTING_INVALID"));
+        }
+
         [Test]
         public void MalformedShadePairsAreRejectedWhenTheSkinLoads()
         {

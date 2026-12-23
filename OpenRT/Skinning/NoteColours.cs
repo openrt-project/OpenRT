@@ -223,12 +223,6 @@ namespace OpenRT.Skinning
             return colour == null ? null : Colour4.FromObject(colour, c.Accent);
         }
 
-        private static object? Lookup(System.Collections.Generic.Dictionary<string, object> map, string key)
-        {
-            if (string.IsNullOrEmpty(key)) return null;
-            if (map.TryGetValue(key, out var value)) return value;
-            if (key == " " && map.TryGetValue("space", out var spaceValue)) return spaceValue;
-            return null;
-        }
+        private static object? Lookup(System.Collections.Generic.Dictionary<string, object> map, string key) => SkinColors.KeyEntry(map, key);
     }
 }

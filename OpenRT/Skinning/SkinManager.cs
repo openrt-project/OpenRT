@@ -417,30 +417,6 @@ namespace OpenRT.Skinning
             };
             loadedSkins[classicSkin.Name] = classicSkin;
 
-            var diamondSkin = new SkinData
-            {
-                Name = "Emerald Diamond",
-                Author = "OpenRT",
-                Colors = new SkinColors
-                {
-                    AccentHex = "#10B981",
-                    BackgroundHex = "#061A14",
-                    KeyboardBackgroundHex = "#0D2E24",
-                    KeyDefaultHex = "#154738",
-                    KeyPressedHex = "#34D399",
-                    NoteDefaultHex = "#6EE7B7",
-                    Judgment300Hex = "#34D399",
-                    Judgment100Hex = "#60A5FA",
-                    Judgment50Hex = "#FBBF24",
-                    JudgmentMissHex = "#EF4444"
-                },
-                Visual = new SkinVisual
-                {
-                    ShapeType = "diamond",
-                }
-            };
-            loadedSkins[diamondSkin.Name] = diamondSkin;
-
             foreach (var preset in loadedSkins.Values) preset.IsBuiltIn = true;
 
             AvailableSkinNames.AddRange(loadedSkins.Keys);

@@ -350,6 +350,7 @@ namespace OpenRT.UI.Screens
                 bool imported = false;
                 string? folder = null;
                 ImportAround(() => (imported = env.Skins.TryImportSkin(path, replace: true, out folder)) ? folder : null);
+                if (imported && env.Toasts is { } toasts) SkinImportSummary.Post(toasts, folder);
                 var next = imported && !string.IsNullOrEmpty(folder) ? SkinEditSession.OpenFolder(env.Skins, folder) : null;
                 if (next != null)
                 {
