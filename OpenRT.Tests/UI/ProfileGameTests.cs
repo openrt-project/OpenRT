@@ -13,6 +13,7 @@ using OpenRT.Formats;
 using OpenRT.Gameplay.Autoplay;
 using OpenRT.Gameplay.Drawables;
 using OpenRT.Gameplay.Mods;
+using OpenRT.Gameplay.Recording;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Input;
 using OpenRT.Rating;
@@ -49,6 +50,8 @@ namespace OpenRT.Tests
                 sets[i].Meta.PreviewTime = TimeSpan.FromSeconds(10 + i * 20);
                 sets[i].Difficulties[0].ChartHash = Hash(i);
                 sets[i].Difficulties[0].ParentSet = sets[i];
+                // Read already, as a chart chosen in song select is.
+                sets[i].Difficulties[0].IsLoaded = true;
             }
             // Only a typing play's replay can be watched from its results.
             sets[1].Difficulties[0].Mode = GameMode.Typing;
@@ -292,14 +295,22 @@ namespace OpenRT.Tests
             }
         }
 
-        // A summary of a chart whose archive is gone, as when it was deleted or its drive unplugged while the game runs.
-        private void LoseArchive(int chart)
+        // A summary of a chart whose archive is gone, as when it was deleted or its drive unplugged while the game runs,
+        // or is no longer an archive. Music unpacked earlier stays.
+        private void LoseArchive(int chart, bool damaged = false)
         {
             var set = sets[chart];
-            set.ArchivePath = Path.Combine(data, "gone.rtm");
-            set.AudioFilePath = null;
+            set.ArchivePath = Path.Combine(data, damaged ? "damaged.rtm" : "gone.rtm");
+            if (damaged) File.WriteAllText(set.ArchivePath, "not an archive");
             set.Difficulties[0].IsLoaded = false;
             set.Difficulties[0].EntryName = "normal.json";
+        }
+
+        private int ReplaysWritten()
+        {
+            Call("WaitForPendingReplaySaves");
+            string folder = ChartLibrary.ReplaysDirectory(data);
+            return Directory.Exists(folder) ? Directory.GetFiles(folder, "*.ortr", SearchOption.AllDirectories).Length : 0;
         }
 
         [Test]
@@ -313,12 +324,50 @@ namespace OpenRT.Tests
             Assert.That((Screen, Current?.SetKey), Is.EqualTo((ScreenState.Results, "Alpha")));
         }
 
-        [Test]
-        public void StartingAChartWhoseArchiveIsGoneDoesNotEndTheGame()
+        [TestCase(0, false)]
+        [TestCase(0, true)]
+        [TestCase(1, false)]
+        [TestCase(1, true)]
+        public void StartingAChartWhoseArchiveIsGoneDoesNotEndTheGame(int chart, bool damaged)
         {
-            LoseArchive(0);
+            LoseArchive(chart, damaged);
 
-            Assert.That(() => game.StartGameplay(sets[0], sets[0].Difficulties[0]), Throws.Nothing);
+            Assert.That(() => game.StartGameplay(sets[chart], sets[chart].Difficulties[0]), Throws.Nothing);
+
+            Assert.That((Screen, Get<ReplayRecorder>("replayRecorder").IsRecording, ReplaysWritten()),
+                Is.EqualTo((ScreenState.SongSelect, false, 0)));
+        }
+
+        [Test]
+        public async Task WatchingAReplayOfAChartThatCannotBeReadGoesBackToThePage()
+        {
+            string replay = await Saved(1);
+            LoseArchive(1);
+            Call("OpenProfile");
+            WaitFor(() => Profile.LoadState != ProfileLoadState.Loading, "the page to load");
+
+            Call("OpenPlayFromProfile", replay, Hash(1), true);
+
+            Assert.That((Screen, Profile.IsOpen, game.IsWatchingReplay), Is.EqualTo((ScreenState.SongSelect, true, false)));
+        }
+
+        // A play of a chart with one note is saved; one of a chart with none has nothing to judge.
+        [TestCase(0, 1)]
+        [TestCase(0, 0)]
+        [TestCase(1, 1)]
+        [TestCase(1, 0)]
+        public void APlayIsSavedOnlyWhenItsChartHasSomethingToJudge(int chart, int notes)
+        {
+            var difficulty = sets[chart].Difficulties[0];
+            difficulty.Notes = Enumerable.Range(0, notes)
+                .Select(i => new HitNote { Column = 0, StartTime = ChartTime.FromMilliseconds(500), TypeString = "tap" })
+                .ToList();
+            game.StartGameplay(sets[chart], difficulty);
+
+            // As the end of the play does.
+            Call("ShowResults");
+
+            Assert.That((Screen, ReplaysWritten()), Is.EqualTo((ScreenState.Results, notes)));
         }
 
         [Test]

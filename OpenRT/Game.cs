@@ -5188,6 +5188,15 @@ namespace OpenRT
             track.CurrentTime = Math.Min(Math.Clamp(fraction, 0.0, 1.0) * track.Length, track.Length - 50.0);
         }
 
+        // A chart whose notes cannot be read has nothing to judge, and its empty play would be saved as a perfect one.
+        private bool LeaveUnreadable(BeatmapDifficulty diff)
+        {
+            if (diff.IsLoaded) return false;
+            LeavePlay();
+            notificationOverlay.Post("Song", "This song's file can't be read. Check that it is still there.", ToastType.Warning);
+            return true;
+        }
+
         public void StartGameplay(BeatmapSet set, BeatmapDifficulty diff, PlayStart start = PlayStart.First)
         {
             returnToProfile = false;
@@ -5215,6 +5224,7 @@ namespace OpenRT
                 bool isAuto = modManager.IsModActive("autoplay");
                 autoplay.IsEnabled = false;
                 SwitchBeatmap(set, diff, true, start);
+                if (LeaveUnreadable(diff)) return;
 
                 VsrgModFlags vsrgFlags = modManager.GetActiveVsrgModFlags();
                 int randomSeed = (vsrgFlags & VsrgModFlags.Random) != 0 ? Random.Shared.Next(1, int.MaxValue) : 0;
@@ -5271,6 +5281,7 @@ namespace OpenRT
             playfield.ScoreHUD.IsAutoplay = autoplay.IsEnabled;
 
             SwitchBeatmap(set, diff, true, start);
+            if (LeaveUnreadable(diff)) return;
             ResetPlayEnd(diff);
 
             // Recorded even when it cannot be saved: the results judge the play again from its inputs.
@@ -6279,6 +6290,9 @@ namespace OpenRT
             OrtrReplay replay, BeatmapSet set, BeatmapDifficulty diff, double? odOverride, int resultGeneration,
             Task<P7Judgement?> judging)
         {
+            // With nothing judged, as on a chart without notes, the accuracy reads as 100 %, so such a play is not kept.
+            if (replay.Results is { } results && results.Counts.All(count => count == 0)) return;
+
             string? chartTitle = string.IsNullOrWhiteSpace(set.Meta.SongName) ? diff.Name : set.Meta.SongName;
             var saveTask = Task.Run(async () =>
             {
@@ -6617,6 +6631,7 @@ namespace OpenRT
                 activeGameMode = vsrgGameMode;
                 autoplay.IsEnabled = false;
                 SwitchBeatmap(set, diff, startImmediately: true, start: start);
+                if (LeaveUnreadable(diff)) return;
 
                 VsrgChartTransforms.TryParseFromMods(player.Replay.Mods, out var replayTransform);
                 ResolvedVsrgSettings resolvedReplayVsrg = vsrgSettings.Resolve(diff.Keymode);
@@ -6665,6 +6680,7 @@ namespace OpenRT
             playfield.ScoreHUD.ReplayBadgeText = ReplayBadge(player, diff);
 
             SwitchBeatmap(set, diff, startImmediately: true, start: start);
+            if (LeaveUnreadable(diff)) return;
             playfield.PlaybackRate = player.PlaybackRate;
             ResetPlayEnd(diff);
         }
