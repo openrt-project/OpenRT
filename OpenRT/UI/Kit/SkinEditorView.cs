@@ -181,8 +181,8 @@ namespace OpenRT.UI.Kit
             var activePages = PagesFor(vsrgMode);
             var activeActions = vsrgMode ? VsrgActions : Actions;
 
-            p.Fill(new RectangleF(0, 0, width, height), c.Background);
-            p.Backdrop(backdrop, width, height);
+            p.FillScreen(c.Background);
+            p.Backdrop(backdrop);
 
             var topbar = new RectangleF(margin, margin, width - margin * 2, 48f);
             var actionRects = new List<RectangleF>();
@@ -341,7 +341,7 @@ namespace OpenRT.UI.Kit
         private static void DrawDialog(UiPainter p, EditorDialog dialog, float width, float height, EditorHits? hits)
         {
             var c = p.Skin.Colours;
-            p.Fill(new RectangleF(0, 0, width, height), new Colour4(0f, 0f, 0f, 0.55f));
+            p.FillScreen(new Colour4(0f, 0f, 0f, 0.55f));
 
             float optionsHeight = dialog.Options.Count * DialogOptionHeight;
             float cardHeight = 36f + 34f + dialog.Lines.Count * 28f + (dialog.Options.Count > 0 ? 12f + optionsHeight : 0f) + 28f + DialogButtonHeight + 32f;

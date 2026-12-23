@@ -1526,11 +1526,11 @@ namespace OpenRT.UI.Screens
             renderer.SetVirtualViewport(width, height);
             images.BeginFrame();
 
-            p.Fill(new RectangleF(0, 0, width, height), c.Background);
-            p.Backdrop(song.BackgroundPath, width, height);
+            p.FillScreen(c.Background);
+            p.Backdrop(song.BackgroundPath);
 
             var outer = new RectangleF(state.BesideSongSelect ? MenuRail.Width : 0f, 0f, SettingsSheet.SectionListWidth + ContentWidth, height);
-            p.HorizontalGradient(new RectangleF(outer.Right, 0f, ShadowWidth, height),
+            p.HorizontalGradient(p.ToScreenEdges(new RectangleF(outer.Right, 0f, ShadowWidth, height)),
                 new Colour4(0f, 0f, 0f, ShadowOpacity), new Colour4(0f, 0f, 0f, 0f));
 
             var stateSections = state.Sections;
@@ -1589,7 +1589,7 @@ namespace OpenRT.UI.Screens
                 hasModeFilter ? SettingsLabels.ModeFilterLabel(state.ModeFilter) : null);
             var tabRects = new List<RectangleF>(tabs.Count);
             var rects = SettingsSheet.Draw(p, outer, tabs, header, tabRects);
-            p.Fill(new RectangleF(outer.Right - 1f, 0f, 1f, height), c.Edge);
+            p.Fill(p.ToScreenEdges(new RectangleF(outer.Right - 1f, 0f, 1f, height)), c.Edge);
 
             string? focusLabel = rowOf.Any(r => r?.Label == state.Focus) ? state.Focus : rowOf.FirstOrDefault(r => r != null)?.Label;
             var hits = new List<RowHit>();

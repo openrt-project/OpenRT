@@ -155,7 +155,7 @@ namespace OpenRT.Tests
                 store.Bind("timing.audioOffset", skins.AudioOffset);
 
                 Assert.That(skins.FrameLimit.Value, Is.EqualTo(FrameLimit.VSync), "the pace the game had before");
-                Assert.That(skins.WindowMode.Value, Is.EqualTo(WindowMode.Borderless));
+                Assert.That(skins.WindowMode.Value, Is.EqualTo(WindowMode.Fullscreen));
                 Assert.That(skins.ShowFps.Value, Is.False);
                 Assert.That(skins.AudioOffset.Value, Is.EqualTo(-30));
                 skins.FrameLimit.Value = FrameLimit.Unlimited;
@@ -164,7 +164,7 @@ namespace OpenRT.Tests
             Assert.That(reports, Is.Empty);
             var saved = JObject.Parse(File.ReadAllText(path));
             Assert.That((string?)saved["display.frameLimit"], Is.EqualTo("Unlimited"));
-            Assert.That((string?)saved["display.windowMode"], Is.EqualTo("Borderless"));
+            Assert.That((string?)saved["display.windowMode"], Is.EqualTo("Fullscreen"));
             Assert.That((int?)saved["timing.audioOffset"], Is.EqualTo(-30));
             Assert.That((string?)saved["display.executionMode"], Is.EqualTo("SingleThreaded"), "kept for older builds");
         }

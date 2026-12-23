@@ -231,8 +231,8 @@ namespace OpenRT.UI.Preview
             var hits = new List<SongSelectHit>();
             RectangleF? rulesetPillRect = null;
 
-            p.Fill(new RectangleF(0, 0, width, height), c.Background);
-            if (hasLibrary) p.Backdrop(chart.BackgroundPath, width, height);
+            p.FillScreen(c.Background);
+            if (hasLibrary) p.Backdrop(chart.BackgroundPath);
 
             var sections = new Dictionary<string, Section>
             {
@@ -615,9 +615,10 @@ namespace OpenRT.UI.Preview
             float padX = 24f;
 
             // Elevated opaque header bar with subtle bottom shadow and 1px divider so contrast holds over any backdrop.
-            p.Shadow(new RectangleF(r.X, r.Bottom - 2f, r.Width, 4f), 0f, 10f, 0.14f, 3f);
-            p.Fill(r, c.Surface);
-            p.Fill(new RectangleF(r.X, r.Bottom - 1f, r.Width, 1f), c.Edge);
+            var bar = p.ToScreenEdges(r);
+            p.Shadow(new RectangleF(bar.X, bar.Bottom - 2f, bar.Width, 4f), 0f, 10f, 0.14f, 3f);
+            p.Fill(bar, c.Surface);
+            p.Fill(new RectangleF(bar.X, bar.Bottom - 1f, bar.Width, 1f), c.Edge);
 
             float left = r.X + padX;
             Colour4 pillBg = UiPainter.Over(c.Text.MultiplyAlpha(0.06f), c.Surface);
@@ -1443,8 +1444,8 @@ namespace OpenRT.UI.Preview
             var buttons = new List<(string Action, RectangleF Rect)>();
             var headerButtons = new List<(string Action, RectangleF Rect)>();
 
-            p.Fill(new RectangleF(0, 0, width, height), c.Background);
-            p.Backdrop(chart.BackgroundPath, width, height);
+            p.FillScreen(c.Background);
+            p.Backdrop(chart.BackgroundPath);
 
             var sections = new Dictionary<string, Section>
             {
@@ -1725,8 +1726,8 @@ namespace OpenRT.UI.Preview
             float margin = skin.Shape.Margin;
             float gap = skin.Shape.Gap;
 
-            p.Fill(new RectangleF(0, 0, width, height), c.Background);
-            p.Backdrop(chart.BackgroundPath, width, height);
+            p.FillScreen(c.Background);
+            p.Backdrop(chart.BackgroundPath);
 
             // The playfield the HUD sits around: a staggered keyboard with a few notes approaching.
             string[] rows = { "qwertyuiop", "asdfghjkl;", "zxcvbnm,./" };

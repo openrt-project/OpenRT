@@ -824,7 +824,7 @@ namespace OpenRT.UI.Screens
                 }.Concat(OdOverrideRows(env)).Concat(RulesetRows(env)).ToArray()),
                 new SettingsSection("Display", "Window and frame rate.", new CatalogEntry[]
                 {
-                    DropdownRow.ForEnum("Window mode", "How the game window is shown.", s.WindowMode, SettingsLabels.Window, Words("fullscreen", "borderless", "windowed", "screen")),
+                    DropdownRow.ForEnum("Window mode", "How the game window is shown.", s.WindowMode, SettingsLabels.Window, Words("fullscreen", "windowed", "screen")),
                     FrameLimitRow(env),
                     new ToggleRow("Show FPS", "Show the frame rate in a corner of the screen.", s.ShowFps)
                     {

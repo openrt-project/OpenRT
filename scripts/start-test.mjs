@@ -115,7 +115,9 @@ const SYSTEMS = {
   },
 
   linux(work, file) {
-    // Without a window manager the game's window stays 100 pixels from the corner, so the screen is larger than the window.
+    // Without a window manager the window stays 1280x720, 100 pixels from the corner, so the screen is larger than that. A new
+    // player's game asks for fullscreen, which only a window manager grants: it draws for the whole screen into that window,
+    // and the picture shows the part that fits.
     const screen = spawn("Xvfb", [":77", "-screen", "0", "1480x920x24", "-fbdir", work], { stdio: "ignore" });
     screen.on("error", (error) => console.error(`[ERROR] ERR_START_TEST_SCREEN: ${error.message}`));
     return {

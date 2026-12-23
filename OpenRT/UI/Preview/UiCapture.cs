@@ -194,6 +194,8 @@ namespace OpenRT.UI.Preview
                 yield return scene;
             foreach (var scene in MusicCaptures(shipped, data.Charts[first], images))
                 yield return scene;
+            foreach (var scene in WindowShapeScenes.All(shipped, audio, storageRoot))
+                yield return scene;
         }
 
         private static IEnumerable<PreviewScene> MusicCaptures(UiSkin shipped, PreviewChart backdrop, UiImageCache images)

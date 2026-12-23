@@ -6,9 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- The Window mode setting has two choices, Windowed and Fullscreen, and F11 or Alt+Enter switches between them.
+- The game now starts in fullscreen on Windows and Linux, even if it opened in a window before; choose Windowed in Settings to get the window back.
+- On Windows and Linux, maximizing the window switches to fullscreen, and leaving fullscreen puts a normal window back on the same screen.
+
 ### Fixed
 
 - Buttons such as Back, Save and Delete on the Rulesets screen, the compare screen and the ruleset editor now work with the mouse.
+- Menus reach the edges of the window at any window shape, with no black bars beside them.
+- The empty Song Select shows its sentence about adding charts in full.
 
 ## [0.1.0-alpha.1] - 2026-12-23
 

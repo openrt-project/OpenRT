@@ -161,7 +161,7 @@ namespace OpenRT.UI.Preview
             }),
             new Section("Display", "Window and frame rate.", new Item[]
             {
-                Dropdown("Window mode", "How the game window is shown.", 0, "Windowed", "Borderless", "Fullscreen"),
+                Dropdown("Window mode", "How the game window is shown.", 0, "Windowed", "Fullscreen"),
                 Dropdown("Frame limit", "Draws one frame for each screen refresh.", 0, "VSync", "2x (480 FPS)", "4x (960 FPS)", "8x (1920 FPS)", "Unlimited"),
                 Toggle("Show FPS", "Show the frame rate in a corner of the screen.", true)
             }),
@@ -218,8 +218,8 @@ namespace OpenRT.UI.Preview
             float gap = skin.Shape.Gap;
             int total = sections.Sum(s => SettingsOf(s).Count());
 
-            p.Fill(new RectangleF(0, 0, width, height), c.Background);
-            p.Backdrop(song.BackgroundPath, width, height);
+            p.FillScreen(c.Background);
+            p.Backdrop(song.BackgroundPath);
 
             // ---- top bar, search box and hints share the song select's geometry
             var topbar = new RectangleF(margin, margin, width - margin * 2, 48f);

@@ -147,11 +147,12 @@ namespace OpenRT.UI.Kit
         {
             var c = p.Skin.Colours;
             bool searching = SettingsSearch.IsActive(header.Query);
-            p.Fill(outer, c.Surface);
+            var surface = p.ToScreenEdges(outer);
+            p.Fill(surface, c.Surface);
 
             // ---- the sections
             var sections = new RectangleF(outer.X, outer.Y, SectionListWidth, outer.Height);
-            p.Fill(new RectangleF(sections.Right - 1f, outer.Y, 1f, outer.Height), c.Edge);
+            p.Fill(new RectangleF(sections.Right - 1f, surface.Y, 1f, surface.Height), c.Edge);
             float y = outer.Y + 18f;
             var currentFace = c.AccentWash(c.Surface, 0.15f, c.Text);
             foreach (var tab in tabs)

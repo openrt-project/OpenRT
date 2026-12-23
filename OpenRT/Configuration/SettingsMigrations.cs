@@ -10,11 +10,43 @@ namespace OpenRT.Configuration
     public static class SettingsMigrations
     {
         /// <summary>Runs every migration on <paramref name="store"/>; call it before binding any setting.</summary>
-        public static void Apply(SettingsStore store)
+        /// <param name="macOs">Whether the game runs on a Mac; the system it runs on when null.</param>
+        public static void Apply(SettingsStore store, bool? macOs = null)
         {
             store.Migrate("gameplay.approachRate", "gameplay.approachTimeMs", token => ApproachTimeFromLegacyRate(token.Value<double>()));
             store.Migrate("timing.initialDelay", "timing.initialDelayMs", token => MillisecondsFromSeconds(token.Value<double>()));
             store.MigrateObject(VsrgSettings.ModesKey, EnsureModeSections);
+            store.Rewrite("display.windowMode", WithoutBorderless);
+            // Version 1. 0.1.0-alpha.1 opened in a window and saved every setting on any change, so its "Windowed" is
+            // mostly no one's choice. A Mac still opens in a window (WindowModes.Default).
+            store.UpgradeTo(1, () =>
+            {
+                if (!(macOs ?? OperatingSystem.IsMacOS())) store.Rewrite("display.windowMode", WithoutWindowed);
+            });
+        }
+
+        // Saved by name, or as 0 in a file edited by hand.
+        private static JToken? WithoutWindowed(JToken saved)
+        {
+            bool windowed = saved.Type switch
+            {
+                JTokenType.String => string.Equals(saved.Value<string>(), nameof(WindowMode.Windowed), StringComparison.OrdinalIgnoreCase),
+                JTokenType.Integer => JToken.DeepEquals(saved, new JValue((int)WindowMode.Windowed)),
+                _ => false
+            };
+            return windowed ? new JValue(nameof(WindowMode.Fullscreen)) : null;
+        }
+
+        // "Borderless" (saved by name, or as 1 in a file edited by hand) was the same window as Fullscreen.
+        private static JToken? WithoutBorderless(JToken saved)
+        {
+            bool borderless = saved.Type switch
+            {
+                JTokenType.String => string.Equals(saved.Value<string>(), "Borderless", StringComparison.OrdinalIgnoreCase),
+                JTokenType.Integer => JToken.DeepEquals(saved, new JValue(1)),
+                _ => false
+            };
+            return borderless ? new JValue(nameof(WindowMode.Fullscreen)) : null;
         }
 
         /// <summary>

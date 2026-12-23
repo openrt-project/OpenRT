@@ -39,8 +39,8 @@ namespace OpenRT.UI.Preview
             var p = new UiPainter(renderer, skin, images);
             var c = skin.Colours;
 
-            p.Fill(new RectangleF(0, 0, width, height), c.Background);
-            p.Backdrop(chart.BackgroundPath, width, height);
+            p.FillScreen(c.Background);
+            p.Backdrop(chart.BackgroundPath);
 
             var card = new RectangleF((width - 1240f) / 2f, 70f, 1240f, height - 140f);
             p.Panel(card);

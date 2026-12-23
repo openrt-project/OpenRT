@@ -136,10 +136,11 @@ namespace OpenRT.UI.Kit
         public static void Draw(UiPainter p, float height, MenuRailStyle style, RailDestination active)
         {
             var c = p.Skin.Colours;
-            p.Fill(new RectangleF(0f, 0f, Width, height), c.Surface);
-            p.Fill(new RectangleF(Width - 1f, 0f, 1f, height), c.Edge);
+            var rail = p.ToScreenEdges(new RectangleF(0f, 0f, Width, height));
+            p.Fill(rail, c.Surface);
+            p.Fill(new RectangleF(Width - 1f, rail.Y, 1f, rail.Height), c.Edge);
             p.Logo(Width / 2f, LogoHeight / 2f, LogoSize);
-            p.Fill(new RectangleF(0f, LogoHeight - 1f, Width, 1f), c.Edge);
+            p.Fill(new RectangleF(rail.X, LogoHeight - 1f, rail.Width, 1f), c.Edge);
 
             for (int i = 0; i < Entries.Count; i++)
             {

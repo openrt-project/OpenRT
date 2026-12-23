@@ -261,13 +261,14 @@ namespace OpenRT.UI.Screens
                 ? $"No {DisplayLabel(km)} charts yet"
                 : "Your library is empty";
 
-        /// <summary>Mode-aware guidance shown when no charts exist in the library or active keymode tab.</summary>
-        public static string EmptyLibraryMessage(KeymodeKey? activeKeymode)
-        {
-            if (activeKeymode is { Mode: GameMode.Vsrg } km)
-                return $"No {km.Label} charts yet — Only {km.Label} charts appear in this mode. Add a song folder in Settings or drop chart packages.";
-            return $"No {RhythmTyperLabel} charts yet — Only {RhythmTyperLabel} charts appear in this mode. Drop .rtm or .ortm files here, or open your Beatmaps folder.";
-        }
+        /// <summary>
+        /// How to get charts into an empty library or mode, in one short sentence under <see cref="EmptyLibraryHeading"/>, which
+        /// says what is missing.
+        /// </summary>
+        public static string EmptyLibraryMessage(KeymodeKey? activeKeymode) =>
+            activeKeymode is { Mode: GameMode.Vsrg }
+                ? "Drop .osz or .ortm files here, or add a song folder."
+                : "Drop .rtm or .ortm files here, or add a song folder.";
 
         /// <summary>Primary and secondary action buttons for an empty library in <paramref name="activeKeymode"/>.</summary>
         public static IReadOnlyList<string> EmptyLibraryActions(KeymodeKey? activeKeymode) =>

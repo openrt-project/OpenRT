@@ -24,7 +24,7 @@ namespace OpenRT.Input
         /// <summary>Takes a screenshot of the next frame.</summary>
         void RequestScreenshot();
 
-        /// <summary>Moves to the next window mode (windowed, borderless, fullscreen).</summary>
+        /// <summary>Switches between the window and fullscreen.</summary>
         void CycleWindowMode();
 
         /// <summary>The global volume control, which the root shortcuts and the pointer layer on top of the stack drive.</summary>

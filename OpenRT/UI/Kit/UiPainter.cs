@@ -265,6 +265,26 @@ namespace OpenRT.UI.Kit
 
         // ---------------------------------------------------------------- shapes
 
+        /// <summary>
+        /// Fills everything the window shows, the margins beside the canvas included: a screen's background, or what dims it
+        /// under an overlay.
+        /// </summary>
+        public void FillScreen(Colour4 colour) => Fill(Renderer.VisibleArea, colour);
+
+        /// <summary>
+        /// <paramref name="r"/> with each side that lies on an edge of the canvas moved out to that edge of the window, for a
+        /// bar or a panel that must not stop short of it where the window has another shape than the canvas.
+        /// </summary>
+        public RectangleF ToScreenEdges(RectangleF r)
+        {
+            var screen = Renderer.VisibleArea;
+            float left = r.X <= 0f ? screen.X : r.X;
+            float top = r.Y <= 0f ? screen.Y : r.Y;
+            float right = r.Right >= Renderer.ViewportWidth ? screen.Right : r.Right;
+            float bottom = r.Bottom >= Renderer.ViewportHeight ? screen.Bottom : r.Bottom;
+            return new RectangleF(left, top, right - left, bottom - top);
+        }
+
         public void Fill(RectangleF r, Colour4 colour, float radius = 0f)
         {
             if (r.Width <= 0 || r.Height <= 0) return;
@@ -625,16 +645,21 @@ namespace OpenRT.UI.Kit
                 return DrawGlyph(glyph, x, top, TextAnchor.Top, colour, align);
         }
 
-        /// <summary>The skin's backdrop: the song's background, blurred and dimmed, over the whole screen.</summary>
-        public void Backdrop(string? path, float width, float height)
+        /// <summary>The skin's backdrop: the song's background, blurred and dimmed, over everything the window shows.</summary>
+        public void Backdrop(string? path)
         {
             var backdrop = Skin.Backdrop;
             if (!backdrop.Show) return;
-            var texture = Images?.Cover(path, 480, 270, backdrop.Blur);
+            const int width = 480, height = 270;
+            var texture = Images?.Cover(path, width, height, backdrop.Blur);
             if (texture == null) return;
-            Audit?.NoteImage(new RectangleF(0, 0, width, height));
-            Renderer.DrawTexturedQuad(texture, Quad.FromRectangle(0, 0, width, height), Colour4.White);
-            Fill(new RectangleF(0, 0, width, height), backdrop.Colour.MultiplyAlpha(Math.Clamp(backdrop.Dim, 0f, 1f)));
+            // The picture keeps its shape and covers the window; what hangs over an edge is not shown.
+            var screen = Renderer.VisibleArea;
+            float scale = Math.Max(screen.Width / width, screen.Height / height);
+            var art = new RectangleF(screen.X + (screen.Width - width * scale) / 2f, screen.Y + (screen.Height - height * scale) / 2f, width * scale, height * scale);
+            Audit?.NoteImage(art);
+            Renderer.DrawTexturedQuad(texture, Quad.FromRectangle(art.X, art.Y, art.Width, art.Height), Colour4.White);
+            FillScreen(backdrop.Colour.MultiplyAlpha(Math.Clamp(backdrop.Dim, 0f, 1f)));
             BackdropDrawn = true;
         }
 

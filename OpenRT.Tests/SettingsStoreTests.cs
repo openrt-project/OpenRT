@@ -43,11 +43,11 @@ namespace OpenRT.Tests
                 store.Bind("timing.audioOffset", offset);
                 store.Bind("display.windowMode", mode);
                 offset.Value = -24.0;
-                mode.Value = WindowMode.Borderless;
+                mode.Value = WindowMode.Fullscreen;
                 store.Flush();
             }
 
-            Assert.That((string?)JObject.Parse(File.ReadAllText(FilePath))["display.windowMode"], Is.EqualTo("Borderless"), "enums are saved by name");
+            Assert.That((string?)JObject.Parse(File.ReadAllText(FilePath))["display.windowMode"], Is.EqualTo("Fullscreen"), "enums are saved by name");
 
             using var next = new SettingsStore(dir, reports.Add);
             var restoredOffset = new BindableDouble(0.0, -1000.0, 1000.0, 1.0);
@@ -55,7 +55,7 @@ namespace OpenRT.Tests
             next.Bind("timing.audioOffset", restoredOffset);
             next.Bind("display.windowMode", restoredMode);
             Assert.That(restoredOffset.Value, Is.EqualTo(-24.0));
-            Assert.That(restoredMode.Value, Is.EqualTo(WindowMode.Borderless));
+            Assert.That(restoredMode.Value, Is.EqualTo(WindowMode.Fullscreen));
             Assert.That(reports, Is.Empty);
         }
 

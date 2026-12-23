@@ -919,6 +919,43 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void InAWideWindowTheMarginsBesideTheCanvasTakeNoClicks()
+        {
+            // 21:9: the canvas is drawn at its own size with 320 units of margin on each side of it.
+            const float margin = 320f;
+            SetField("canvasWindowSize", (Func<(int Width, int Height)>)(() => (2560, 1080)));
+            var button = MenuRail.EntryRect(MenuRail.IndexOf(RailDestination.Music), skins.MenuRail.Value, 1080f);
+            var onButton = new Vector2(margin + button.X + button.Width / 2f, button.Y + button.Height / 2f);
+            var besideButton = new Vector2(margin / 2f, onButton.Y);
+            float headerY = PreviewScreens.PersistentHeaderHeight / 2f;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(host.IsOnMenuRail(onButton), Is.True, "the button stays where it is on the canvas");
+                Assert.That(host.IsOnMenuRail(besideButton), Is.False, "the rail's surface reaches into the margin");
+                Assert.That(host.PressMenuRail(besideButton), Is.False);
+                Assert.That(host.IsForSongSelectHeader(new Vector2(margin + 1000f, headerY)), Is.True);
+                Assert.That(host.IsForSongSelectHeader(new Vector2(2560f - margin / 2f, headerY)), Is.False, "so does the header's");
+                Assert.That(host.IsForSongSelectHeader(new Vector2(margin / 2f, headerY)), Is.False);
+            });
+        }
+
+        [Test]
+        public void InATallWindowAPressOnThePanelBelowTheCanvasKeepsSettingsOpen()
+        {
+            PanelUp();
+            // 4:3: the canvas is drawn at three quarters, with a margin of 135 window units above and below it.
+            SetField("canvasWindowSize", (Func<(int Width, int Height)>)(() => (1440, 1080)));
+            var panel = SettingsSidebar.PanelRect;
+
+            stack.PointerDown(new Vector2((panel.X + panel.Width / 2f) * 0.75f, 1040f));
+            Assert.That(SidebarOpen, Is.True);
+
+            stack.PointerDown(new Vector2((panel.Right + 100f) * 0.75f, 1040f));
+            Assert.That(SidebarOpen, Is.False, "beside the panel, as anywhere else");
+        }
+
+        [Test]
         public void TheRailStyleIsSavedAndLoadedByTheGame()
         {
             SetField("shownRatings", new ShownRatings(new RatingCache(Path.Combine(dir, "ratings.json"), persist: false)));
