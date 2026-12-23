@@ -44,7 +44,7 @@ The file holds one CBOR map. The encoding rules of the [overview](README.md#data
 | 8 | `gameVersion` | text | Yes | The version of OpenRT that recorded the replay (or, for `origin` `1`, that converted it). |
 | 9 | `ruleset` | unsigned integer | Yes | The set of judging rules. `0`: OpenRT Typing rules. `1`: Rhythm Typer rules. `2`: VSRG continuous rules (v2.0+). `3`: VSRG timed-OD rules (v2.0+). `4`: Pulse, Typing (v1.1+). `5`: Pulse, VSRG (v2.1+). Other values are reserved. |
 | 10 | `rulesVersion` | unsigned integer | Yes | The revision of the rules inside the ruleset, starting at `1`. It changes whenever a change to the rules could change a judgment, a score or an accuracy. |
-| 11 | `mods` | array of text | Yes | The ids of the mods that were on, such as `"double-time"`. Empty when none were. For display only: the effect of every mod on judging is carried by keys 12 to 16. |
+| 11 | `mods` | array of text | Yes | The ids of the mods that were on, such as `"double-time"`. Empty when none were. For display only, except the [chart mods](#re-judging-a-vsrg-replay) of a VSRG replay, which change its notes: the effect of every other mod on judging is carried by keys 12 to 16. |
 | 12 | `ratePermille` | unsigned integer | Yes | Playback rate in thousandths: `1000` is normal speed, `1500` is 1.5 times, `750` is 0.75 times. Greater than 0. |
 | 13 | `audioOffset` | integer | Yes | The audio offset that was applied, in milliseconds. |
 | 14 | `visualOffset` | integer | Yes | The visual offset that was applied, in milliseconds. It changes drawing only and plays no part in judging. |
@@ -67,7 +67,7 @@ Notes on the header:
 - **Offsets and rate are stored as integers.** Offsets are whole milliseconds, and the rate is a whole number of thousandths, so judging needs no floating-point arithmetic.
 - **The windows are stored, not recomputed.** A recorder derives them from a judge level (for ruleset `0` the player's Judge setting, for ruleset `2` the level chosen in the ruleset menu) or from an overall difficulty (for ruleset `0` the official windows' OD, for ruleset `3` the OD chosen in the ruleset menu, else the chart's), and from the playback rate, and writes the result in ticks, rounded down to a whole tick. Errors are whole ticks, so rounding down judges every press as the exact window does. A reader that re-judges uses the stored values and needs no judge table or difficulty formula. A reader that can derive the windows itself may check them against the stored values; a difference means the replay was made with other rules.
 - **The scoring version is `ruleset` plus `rulesVersion`.** A reader that does not know a ruleset, or a rules version it cannot reproduce, shows the stored results but does not re-judge.
-- **Mods reach judging only through keys 12 to 16.** A mod that would change judging in some other way gets a new rules version.
+- **Mods reach judging only through keys 12 to 16,** except the chart mods of a VSRG replay, which change its notes. A mod that would change judging in some other way gets a new rules version.
 - **Storyboard visuals.** A storyboard can hide or move notes. Key 22 tells anyone who watches or ranks the replay whether the player saw the storyboard or the plain look. It is recorded as a fact and has no effect on re-judging.
 
 ### Events
@@ -129,6 +129,7 @@ Key 18 holds what the recorder computed during the play. A reader never relies o
 | 1 | `score` | unsigned integer | The score. |
 | 2 | `accuracy` | unsigned integer | The accuracy in hundred-thousandths of a percent: `10000000` is 100%. Step 6 of [Re-judging](#re-judging) gives the continuous millisecond formula. |
 | 3 | `maxCombo` | unsigned integer | The longest run of judgments that were not misses. |
+| 4 | `mineHits` | unsigned integer | Ruleset `5` only (v2.1+): the number of mines hit, which a grade needs and no other key holds. Left out when none were hit. Under any other ruleset, key `4` is an unknown key. |
 
 **A reader re-judges and compares.** The results are a convenience for lists and previews. A reader that needs the real numbers re-judges the replay from its events and header. If its counts, score, accuracy or maximum combo differ from the stored results, the replay was made with different judging rules, or the recorder judged a window edge differently (see [Re-judging](#re-judging)). The reader then reports the difference, uses its own numbers, and does not treat the file as damaged. The hash catches damage; this comparison catches a rules change.
 
@@ -192,7 +193,7 @@ A hold gets one judgment, at its press, plus a Miss if it is released early. Hol
 
 ## Pulse
 
-Pulse (rulesets `4` and `5`, rules version 1) is OpenRT's set of timing levels, `P1` (easiest) to `P13` (strictest), with `P7` the default. This version of the page defines its levels, its windows and what one hit is worth. It does not define yet how a whole replay is re-judged into counts, a score and an accuracy, so a reader shows the [stored results](#results) of a Pulse replay and does not re-judge it.
+Pulse (rulesets `4` and `5`, rules version 1) is OpenRT's set of timing levels, `P1` (easiest) to `P13` (strictest), with `P7` the default. This section defines its levels, its windows, what one hit is worth, and how a [Typing replay](#re-judging-a-typing-replay) (ruleset `4`) and a [VSRG replay](#re-judging-a-vsrg-replay) (ruleset `5`) are re-judged. OpenRT does not re-judge a ruleset `4` file yet; it shows the [stored results](#results).
 
 Everything in this section is whole-number arithmetic, so it gives the same result on every system. The game holds the tables in [`PulseRules.cs`](../../OpenRT/Gameplay/Scoring/PulseRules.cs).
 
@@ -263,6 +264,89 @@ The windows decide the judgment and this curve the worth, each on its own: a Bad
 ### A release after a break
 
 A hold that was let go and pressed again, or whose press missed, can still have its release judged. Such a release is judged Bad at best, and is worth at most `1404900` at level 1 and `591958` at every other level: a press at the edge of the level's Good window at normal speed.
+
+### Re-judging a Typing replay
+
+A replay of ruleset `4`, rules version 1, is re-judged from its header, events, typing inputs, pauses and the chart. All arithmetic is on whole numbers. OpenRT judges a Typing play by these steps in [`TickJudge.cs`](../../OpenRT/Gameplay/Scoring/TickJudge.cs).
+
+**Chart, times and state.** As in steps 1 to 3 of [Re-judging](#re-judging): the offsets, the free-typing quiet window, the judged times, the notes, the typing sections and the initial state. `W` is `windows`, the press windows, `R` is `releaseWindows`, and `shift` is `releaseOffsetTotal - pressOffset`. No hold is marked at the start, and none is waiting to be pressed.
+
+**Results.** A tap is one result, a hold two (its press and its release) and a typing section one.
+
+**Order of inputs.** As in step 4: `typing` and `events` are merged by raw tick `T`, typing first on a tie. With `s = T - pressOffset`, what is overdue at `s` is settled before the item is processed.
+
+**Expiry.** First, free typing closes as in step 4.1. Then the earliest of these is settled, again and again, each at its own tick:
+
+- A typing section with `deadline <= s`, at `deadline`: judged as in step 4.1.
+- A note not yet pressed, at `note.start + W.Miss < s`: a miss. A hold missed this way is marked and waits to be pressed.
+- A hold set aside by a pause at `q`, at `q + W.Miss < s`: released, as below, at the tick `q - shift`.
+- A hold that is held or waits to be pressed, at `note.end + R.Miss + shift < s`: its release is a miss, and the hold is over.
+
+On equal ticks the order is the order of this list. Among notes it is the earlier start, then chart order; among holds set aside, the earlier `q`, then the one set aside first; among releases, chart order.
+
+**Press.** It is ignored when the key is already down. Otherwise the key is down, and the first of these applies:
+
+1. Unless free typing is open: the first hold set aside by a pause, in the order they were set aside, that is on this key and has `s <= q + W.Miss` is held again.
+2. When free typing is open or a typing section is active at `s`, the press does nothing.
+3. The note on this key, not yet judged, with the earliest start among those within `W.Miss` of `s` (chart order on a tie) is judged by that distance and `W`. A hold is now held. `Miss` equals `Bad`, so a press never takes a note as a miss.
+4. A hold on this key that waits to be pressed and ends after `s` is held again: the earliest start, then chart order.
+
+**Release.** It is ignored when the key is up. Otherwise the key is up, and every hold held on it stops being held, in chart order. In a pause's slice, each is set aside with `q = times[p] - pressOffset` and judges nothing yet. Outside one, each is released at the tick `t = T - releaseOffsetTotal`:
+
+- With `t < note.end - R.Miss` it is let go early: the combo is `0`, there is no result, and the hold is marked and waits to be pressed.
+- Otherwise its release is judged by `|t - note.end|` and `R`, a miss beyond `R.Miss`, and the hold is over.
+
+**After a break or a missed press.** A marked hold has its release judged and valued as [A release after a break](#a-release-after-a-break) says.
+
+**Typing entries.** As in step 4.2.
+
+**End.** As in step 5: everything still open is settled with `s` past every deadline, in the same order.
+
+**Totals.** Counts, combo, score and maximum combo are those of step 6, over all results, and a hold let go early also sets the combo to `0`. A press or a release is worth what [What one hit is worth](#what-one-hit-is-worth) gives. A typing section is worth `10000000` when `Marvelous`, `5000000` when `Good` and `0` when `Bad`. A miss is worth `0`. The accuracy is the sum of what the results are worth divided by their number, rounded down, and `10000000` when there is none.
+
+### Re-judging a VSRG replay
+
+A replay of ruleset `5`, rules version 1, re-judged against its chart gives the stored counts, score, accuracy and maximum combo exactly. All arithmetic is on whole numbers.
+
+**Chart and times.** The notes are the chart's, after the replay's chart mods (`mirror`, `random=`, `no-ln`, `no-mines`). A hold that ends before it starts ends at its start. Kinds `0`, `2` and `3` are taps, kind `1` holds, kind `4` mines; a note on a column outside `keyCount` is left out. With `pressOffset` and `releaseOffsetTotal` as in [Re-judging](#re-judging), a press or pause at raw tick `t` is judged at `t - pressOffset`, and a release at `t - releaseOffsetTotal`. `W` is `windows`, the press windows, and `R` is `releaseWindows`.
+
+**Chart mods.** The ids in `mods` are read ignoring case. `no-mines` drops every mine, and `no-ln` turns every hold into a tap at its start. Then lanes move, except scratch lanes. With `c[0]` to `c[m - 1]` the other lanes in ascending order, `to[i]` starts as `c[i]`:
+
+- `mirror` sets `to[i] = c[m - 1 - i]`.
+- `random=<seed>`, with `<seed>` a signed 32-bit number, then shuffles `to`; `random` alone is seed `0`, and of several seeds the last counts. `x` starts as the seed, read as an unsigned 32-bit number, XOR `0x9E3779B97F4A7C15`, and for `i` from `m - 1` down to `1`, `to[i]` and `to[next() mod (i + 1)]` change places.
+
+Last, the notes of lane `c[i]` move to lane `to[i]`. `next()` is SplitMix64, modulo `2^64`: `x += 0x9E3779B97F4A7C15`, then `z = x`, `z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9`, `z = (z ^ (z >> 27)) * 0x94D049BB133111EB`, and the result is `z ^ (z >> 31)`.
+
+**Results.** A tap is one result and a hold two, its press and its release. A mine is no result. A press result is judged by its distance from the note's start and `W`, a release result by its distance from the hold's end and `R`, each window inclusive.
+
+**Expiry.** Before an event is processed, everything overdue at the event's raw tick `T` is settled, earliest deadline first:
+
+- A note not yet pressed is a miss when `note.start + W.Miss + pressOffset < T`. A hold missed this way is waiting to be pressed.
+- A hold that is held, let go early or waiting to be pressed misses its release when `note.end + R.Miss + releaseOffsetTotal < T`.
+- A hold set aside by a pause at judged tick `q` is settled when `q + W.Miss + pressOffset < T`, as a release at judged tick `q - releaseOffset` (`releaseOffset` in ticks at the replay's speed). Before `note.end - R.Miss` it is let go early instead; after `note.end + R.Miss` its release is a miss.
+
+On equal deadlines the order is: the note not yet pressed, the holds, the holds set aside by a pause; among holds, the earlier note of the chart.
+
+**Press.** It is ignored when the key is already down. Otherwise, in this order:
+
+1. A hold of this column set aside by a pause at `q` is held again when the press is judged no later than `q + W.Miss`. The press does nothing else.
+2. The press takes the earliest note of the column that is not yet judged and within `W.Miss` of it. The earliest mine not yet hit of the column within 90 ms (scaled by the speed) is taken instead when there is no such note, or when the mine starts before the note and is nearer to the press.
+3. Otherwise, a hold of the column that was let go early or missed, whose release is not yet judged and whose end is after the press, is held again (the earliest start, then the one let go or missed first).
+
+**Release.** It is ignored when the key is up. Every held hold of the column, judged at tick `s`: with `s < note.end - R.Miss` the hold is let go early, which sets the combo to `0` and judges nothing; otherwise its release is judged at `s`.
+
+**After a break or a missed press.** A hold that was let go early at least once, or whose press was a miss, has its release judged and valued as [A release after a break](#a-release-after-a-break) says.
+
+**Pauses.** As in [Re-judging](#re-judging), the events of a pause's slice happen while the game stands still at the pause's time `q = times[p] - pressOffset`. What is overdue at `times[p]` is settled before the first of them, and nothing expires between them. A release of the slice sets the column's held holds aside at `q` and judges nothing; a press of the slice only marks the key down.
+
+**Mines.** A mine hit sets the combo to `0`. A mine not pressed counts for nothing.
+
+**End.** After the last event, everything still open is settled by the rules of expiry, with `T` past every deadline.
+
+**Totals.** In the order the results are made, a miss sets the combo to `0` and any other result adds `1` to it. A result is worth what [What one hit is worth](#what-one-hit-is-worth) gives, and a miss `0`. Let `n` be the number of results and `h` the number of mines hit.
+
+- **Accuracy.** Let `e` be the sum of what the results are worth, less `35000000` for each mine hit, and not below `0`. The accuracy is `floor(e / n)`. With `n = 0` it is `10000000`, or `0` when `h > 0`.
+- **Score.** Each result earns its judgment's share (Marvelous `10000000`, Perfect `9500000`, Great `6500000`, Good `3500000`, Bad `1500000`, Miss `0`) plus what it is worth. Each mine hit takes `10000000` away. Let `s` be that sum, not below `0`, and `o` the number of results the chart holds. The score is `floor((2 × s × 1000000 + F) / (2 × F))` with `F = o × 20000000`, at most `1000000`, and `0` when `o = 0`.
 
 ### Older readers
 
@@ -419,7 +503,7 @@ A reader checks a file in this order and stops at the first failure, saying whic
    - Every difference in `times` after the first is at least 0.
    - Every `durationsMs[i]` is an unsigned integer.
    - Indices satisfy `0 <= startEvents[i] <= endEvents[i] <= events.length` and `endEvents[i] <= startEvents[i + 1]`.
-10. **Results.** If `results` is present, `counts` has 6 entries and every number is an unsigned integer. The results are not checked against the events at this step; see [Results](#results).
+10. **Results.** If `results` is present, `counts` has 6 entries and every number is an unsigned integer. For ruleset `5` with rules version 1, `mineHits` is at most the number of presses in `events`. The results are not checked against the events in any other way at this step; see [Results](#results).
 
 After the checks:
 

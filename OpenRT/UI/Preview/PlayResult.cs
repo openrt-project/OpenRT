@@ -229,7 +229,7 @@ namespace OpenRT.UI.Preview
             {
                 currentPreview = null;
 
-                // A Pulse play is shown as stored: no judge for it exists yet to compare other rules with.
+                // A Pulse play is shown as stored: other rules cannot be compared with it yet.
                 if (sourceReplay == null || sourceReplay.IsPulseRuleset || sourceNotes == null
                     || compatibleRulesets == null || compatibleRulesets.Count <= 1)
                 {

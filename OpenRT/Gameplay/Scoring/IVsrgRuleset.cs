@@ -32,6 +32,9 @@ namespace OpenRT.Gameplay.Scoring
         public long PressOffsetTicks { get; init; }
         public long ReleaseOffsetTicks { get; init; }
 
+        /// <summary>The Pulse level; only the Pulse ruleset reads it.</summary>
+        public int PulseLevel { get; init; } = PulseRules.DefaultLevel;
+
         public VsrgJudgeConfig() { }
 
         public VsrgJudgeConfig(
@@ -189,6 +192,7 @@ namespace OpenRT.Gameplay.Scoring
     {
         private static readonly IVsrgRuleset Continuous = new VsrgContinuousRuleset();
         private static readonly IVsrgRuleset TimedOd = new VsrgTimedOdRuleset();
+        private static readonly IVsrgRuleset Pulse = new VsrgPulseRuleset();
 
         public static bool TryGet(ulong rulesetId, out IVsrgRuleset ruleset)
         {
@@ -199,6 +203,9 @@ namespace OpenRT.Gameplay.Scoring
                     return true;
                 case OrtrReplay.RulesetVsrgTimedOd:
                     ruleset = TimedOd;
+                    return true;
+                case OrtrReplay.RulesetPulseLanes:
+                    ruleset = Pulse;
                     return true;
                 default:
                     ruleset = null!;
@@ -218,7 +225,8 @@ namespace OpenRT.Gameplay.Scoring
 
         internal static (double MeanErrorMs, double UnstableRate) ComputeTimingStats(
             ReadOnlySpan<VsrgJudgeEvent> events,
-            int ratePermille)
+            int ratePermille,
+            bool includeReleases = true)
         {
             double divisor = 10.0 * ratePermille;
             int count = 0;
@@ -226,7 +234,8 @@ namespace OpenRT.Gameplay.Scoring
             for (int i = 0; i < events.Length; i++)
             {
                 var ev = events[i];
-                if (ev.IsMineHit || ev.Judgement == HitResult.Miss || ev.Judgement == HitResult.None)
+                if (ev.IsMineHit || ev.Judgement == HitResult.Miss || ev.Judgement == HitResult.None
+                    || (ev.IsRelease && !includeReleases))
                     continue;
                 double errMs = ev.ErrorTicks / divisor;
                 sum += errMs;
@@ -241,7 +250,8 @@ namespace OpenRT.Gameplay.Scoring
             for (int i = 0; i < events.Length; i++)
             {
                 var ev = events[i];
-                if (ev.IsMineHit || ev.Judgement == HitResult.Miss || ev.Judgement == HitResult.None)
+                if (ev.IsMineHit || ev.Judgement == HitResult.Miss || ev.Judgement == HitResult.None
+                    || (ev.IsRelease && !includeReleases))
                     continue;
                 double delta = (ev.ErrorTicks / divisor) - mean;
                 varianceSum += delta * delta;
