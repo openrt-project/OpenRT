@@ -343,11 +343,11 @@ namespace OpenRT
         private int resultsGeneration;
         private int playSaveGeneration;
         private int avatarGeneration;
-        private volatile bool isJ4Scores;
+        private volatile bool isP7Scores;
         private sealed record CachedChartScores(
             string ChartHash,
             string EarlierChartHash,
-            bool IsJ4,
+            bool IsP7,
             int SaveGeneration,
             int ConversionGeneration,
             int AvatarGeneration,
@@ -498,6 +498,33 @@ namespace OpenRT
         // Set on the main thread when the pointer leaves the window.
         private int pointerLeftPending;
 
+        /// <summary>
+        /// Opens the database of a data folder. One that cannot be opened or brought to the current schema, or that belongs to
+        /// a newer game, ends the start, after <paramref name="tell"/> has given the player a title and a message. Nothing in
+        /// it is lost: an upgrade is one transaction.
+        /// </summary>
+        internal static OpenRtDatabase OpenDatabase(string dataRoot, bool writable, Action<string, string> tell)
+        {
+            try
+            {
+                return OpenRtDatabase.Open(dataRoot, writable);
+            }
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
+            {
+                Console.WriteLine($"[ERROR] ERR_DB_OPEN_FAILED: {OpenRtDatabase.PathIn(dataRoot)}: {ex.Message}");
+                tell("OpenRT cannot start",
+                    "Your saved songs and plays could not be opened. Close any other OpenRT and make sure the disk has free space, then start OpenRT again. Nothing was deleted.");
+                throw;
+            }
+            catch (InvalidOperationException ex) when (ex.Message.StartsWith("ERR_DB_SCHEMA_VERSION_UNSUPPORTED", StringComparison.Ordinal))
+            {
+                Console.WriteLine($"[ERROR] ERR_DB_OPEN_FAILED: {OpenRtDatabase.PathIn(dataRoot)}: {ex.Message}");
+                tell("OpenRT cannot start",
+                    "Your songs and plays were last used with a newer version of OpenRT. Please update the game. Nothing was deleted.");
+                throw;
+            }
+        }
+
         public void Run()
         {
             // 1. Initialize Window and Graphics Device
@@ -560,7 +587,10 @@ namespace OpenRT
             scoreProcessor = new ScoreProcessor();
             modManager = new ModManager();
             // Visual snapshots read existing data without modifying the data folder or creating files on disk.
-            database = OpenRtDatabase.Open(dataRoot, writable: snapshotDirectory == null);
+            database = OpenDatabase(dataRoot, writable: snapshotDirectory == null, (title, message) =>
+            {
+                if (snapshotDirectory == null) ErrorDialog.Show(window.SdlWindowHandle, title, message);
+            });
             dbWriteQueue = new DatabaseWriteQueue(database);
             libraryStore = new LibraryStore(database, dbWriteQueue);
             ratingStore = new RatingStore(database, dbWriteQueue);
@@ -569,6 +599,7 @@ namespace OpenRT
             ratingCache = new RatingCache(ratingStore, legacyRatingsPath: ChartLibrary.RatingsPath(dataRoot), persist: snapshotDirectory == null);
             ortmConversionWorker = new OrtmConversionWorker(dataRoot, libraryStore, persist: snapshotDirectory == null);
             replayRepairScanner = new ReplayRepairScanner(dataRoot, playStore, ResolveReplayChart, persist: snapshotDirectory == null);
+            replayRepairScanner.PassCompleted += ShowScannedPlays;
             odRatings = new OdOverrideRatings();
             shownRatings = new ShownRatings(ratingCache, odRatings);
             // The OD override starts at the OD of the chart highlighted in song select, which is the one a player picking mods has in view.
@@ -595,7 +626,7 @@ namespace OpenRT
                 SkillsetsOf = SkillsetsOfDifficulty,
                 OdOf = PlayOdOf
             };
-            songSelectScreen.OnScoreModeChanged += j4 => isJ4Scores = j4;
+            songSelectScreen.OnScoreModeChanged += p7 => isP7Scores = p7;
             songSelectScreen.OnScoreSelected += OpenSelectedScoreCard;
             notificationOverlay = new NotificationOverlay(ToastSkin);
 
@@ -5243,7 +5274,8 @@ namespace OpenRT
                     VsrgScratchSide = resolvedVsrg.ScratchSide,
                     KeybindMap = vsrgKeybinds,
                     ReplayRecorder = replayRecorder,
-                    RecordReplay = CanSavePlays && !isAuto,
+                    // Recorded even when it cannot be saved: the results judge the play again from its inputs.
+                    RecordReplay = !isAuto,
                     PlayerName = skinManager.PlayerName.Value,
                     StoryboardVisualsEnabled = false,
                     PlayedAtUtc = DateTimeOffset.UtcNow
@@ -5270,7 +5302,8 @@ namespace OpenRT
             SwitchBeatmap(set, diff, true, start);
             ResetPlayEnd(diff);
 
-            if (CanSavePlays && !autoplay.IsEnabled && !modManager.IsModActive("autoplay"))
+            // Recorded even when it cannot be saved: the results judge the play again from its inputs.
+            if (!autoplay.IsEnabled && !modManager.IsModActive("autoplay"))
             {
                 BeatmapSet replaySet = activeStoryboardHasAny && !set.HasStoryboard
                     ? new BeatmapSet { Meta = set.Meta, TimingPoints = set.TimingPoints, HasStoryboard = true }
@@ -5986,45 +6019,35 @@ namespace OpenRT
             }
         }
 
-        private static PlayResultJ4View? ComputeLiveAlternateJ4(ScoreProcessor processor, double rate)
+        // Judging a dense chart at P7 takes several frames, so it runs beside the results screen. The replay save asks the same
+        // task, so that a play is judged once. Null without a replay.
+        private static Task<P7Judgement?> JudgeAtP7InBackground(OrtrReplay? replay, BeatmapDifficulty diff) =>
+            replay == null
+                ? Task.FromResult<P7Judgement?>(null)
+                : Task.Run<P7Judgement?>(() => P7Evaluator.TryJudge(replay, diff, diff.Name));
+
+        // Adds the P7 view to the results once it is known, and hands the P7 result on.
+        private async Task<P7Result?> ShowP7Async(Task<P7Judgement?> judging, OrtrReplay? replay, int resultGeneration, bool preferP7)
         {
-            // A Pulse play has releases among its results and windows J4 cannot be read off from, as its stored row has no J4.
-            if (processor.ActivePulseLevel != null) return null;
-
-            int ratePermille = processor.HasReplayOverride ? processor.RatePermille : InputTiming.RateToPermille(rate);
-            double effectiveRate = rate > 0.0 && double.IsFinite(rate) ? rate : 1.0;
-            var j4Windows = PlayEvaluator.JudgeLevelWindowsTicks(JudgeLevels.Standard, ratePermille);
-            if (processor.TickWindows == j4Windows) return null;
-
-            long j4Score = 0;
-            int combo = 0;
-            int marv = 0, perf = 0, great = 0, good = 0, bad = 0, miss = 0;
-            double earnedPoints = 0.0;
-            long judgedCount = 0L;
-            foreach (var evt in processor.Judgments)
+            P7Result? p7 = (await judging.ConfigureAwait(false))?.Result;
+            if (AlternateP7Of(replay, p7) is { } view)
             {
-                long errTicks = evt.HasPressOffset ? (evt.ExactErrorTicks ?? InputTiming.MillisecondsToTicks(evt.TimeOffset)) : 0L;
-                HitResult res = evt.HasPressOffset ? j4Windows.JudgeOffset(errTicks) : evt.Result;
-                if (res == HitResult.None) continue;
-                judgedCount++;
-                if (res == HitResult.Miss) { miss++; combo = 0; earnedPoints += TimingAccuracy.MissPoints; continue; }
-                combo++;
-                j4Score = checked(j4Score + TickJudge.ScoreDelta(res, combo));
-                switch (res)
+                // A choice made on a view that was already there stays.
+                TryUpdatePlayResult(resultGeneration, cur => cur with
                 {
-                    case HitResult.Marvelous: marv++; break;
-                    case HitResult.Perfect: perf++; break;
-                    case HitResult.Great: great++; break;
-                    case HitResult.Good: good++; break;
-                    case HitResult.Bad: bad++; break;
-                }
-                if (evt.IsTyping) earnedPoints += TimingAccuracy.TypingPoints(res);
-                else if (evt.ExactErrorTicks is long exactTicks) earnedPoints += TimingAccuracy.HitPointsFromTicks(exactTicks, ratePermille, 1.0);
-                else earnedPoints += TimingAccuracy.HitPoints(Math.Abs(evt.TimeOffset) / effectiveRate, 1.0);
+                    AlternateP7 = view,
+                    IsP7Selected = cur.AlternateP7 == null ? preferP7 : cur.IsP7Selected
+                });
             }
-            double j4Acc = TimingAccuracy.AccuracyE5FromPoints(earnedPoints, judgedCount) / 100_000.0;
-            return new PlayResultJ4View(PlayResult.GradeOf(j4Acc, miss), j4Score, j4Acc, marv, perf, great, good, bad, miss);
+            return p7;
         }
+
+        // A play made at P7 has no other view to switch to.
+        private static PlayResultP7View? AlternateP7Of(OrtrReplay? replay, P7Result? p7) =>
+            p7 == null || (replay is { IsPulseRuleset: true } && replay.PulseLevel == P7Evaluator.Level)
+                ? null
+                : new PlayResultP7View(
+                    p7.Grade, p7.Score, p7.AccuracyE5 / 100_000.0, p7.Marvelous, p7.Perfect, p7.Great, p7.Good, p7.Bad, p7.Miss);
 
         /// <summary>Freezes the play's numbers into the results screen and starts the transition to it (update thread).</summary>
         private void ShowResults()
@@ -6046,9 +6069,10 @@ namespace OpenRT
             if (activeGameMode is VsrgGameMode finishedVsrg)
             {
                 bool vsrgAutoplay = !wasWatchingReplay && (finishedVsrg.IsAutoplay || modManager.IsModActive("autoplay"));
-                OrtrReplay? vsrgReplay = finishedVsrg.Finish(masterClock.CurrentTime, NowMs());
-                if (wasWatchingReplay || vsrgAutoplay || !CanSavePlays)
-                    vsrgReplay = null;
+                OrtrReplay? vsrgPlayed = finishedVsrg.Finish(masterClock.CurrentTime, NowMs());
+                OrtrReplay? vsrgReplay = wasWatchingReplay || vsrgAutoplay || !CanSavePlays ? null : vsrgPlayed;
+                OrtrReplay? vsrgJudged = wasWatchingReplay ? watchedPlayer!.Replay : vsrgAutoplay ? null : vsrgPlayed;
+                Task<P7Judgement?> vsrgJudging = JudgeAtP7InBackground(vsrgJudged, diff);
 
                 double vsrgRate = wasWatchingReplay ? watchedPlayer!.PlaybackRate : modManager.GetPlaybackRate();
                 int? vsrgJudgeLevel = finishedVsrg.ActiveRuleset?.RulesetId == OrtrReplay.RulesetVsrgContinuous
@@ -6093,8 +6117,9 @@ namespace OpenRT
                     vsrgPlayedText,
                     hasReplay: wasWatchingReplay,
                     judgeLabel: vsrgJudgeLevel is int vjl ? JudgeLevels.LabelOf(vjl) : null,
-                    alternateJ4: null,
-                    isJ4Selected: false,
+                    // Filled in below, once the play has been judged at P7.
+                    alternateP7: null,
+                    isP7Selected: false,
                     canExport: wasWatchingReplay ? true : null,
                     canWatchReplay: wasWatchingReplay,
                     primaryActionLabel: wasWatchingReplay ? watchedPrimaryAction : PlayResult.RetryAction,
@@ -6104,7 +6129,8 @@ namespace OpenRT
                     avatarWriteTicks: vsrgAutoplay ? 0L : vsrgIdentity.AvatarWriteTicks) with
                 {
                     ActiveRulesetName = vsrgActiveRuleset,
-                    AvailableRulesetNames = vsrgAvailableRulesets
+                    AvailableRulesetNames = vsrgAvailableRulesets,
+                    RatingText = vsrgJudged == null ? PlayRating.UnratedText : ShownRating.PendingText
                 };
                 resultsChart = null;
                 resultsButtons = null;
@@ -6113,19 +6139,22 @@ namespace OpenRT
                 DisposeActiveStoryboard();
                 currentScreen = ScreenState.Results;
 
-                double vsrgAcc = playResult.Accuracy;
-                Task.Run(() =>
+                // The Rhythm Score compares plays across rules, so it reads the accuracy at P7.
+                bool vsrgPreferP7 = skinManager.StandardizeP7Scores.Value;
+                if (vsrgJudged != null) Task.Run(async () =>
                 {
+                    P7Result? p7 = await ShowP7Async(vsrgJudging, vsrgJudged, vsrgResultGen, vsrgPreferP7).ConfigureAwait(false);
+                    string ratingText = PlayRating.UnratedText;
                     try
                     {
-                        var breakdown = MultiKeyRatingCalculator.Instance.CalculateBreakdown(diff, vsrgRate);
-                        if (double.IsFinite(breakdown.Overall) && breakdown.Overall > 0.0)
+                        if (p7 != null)
                         {
-                            var perf = VsrgPerformanceCalculator.Calculate(breakdown, vsrgAcc);
-                            if (double.IsFinite(perf.Overall) && perf.Overall > 0.0)
+                            var breakdown = MultiKeyRatingCalculator.Instance.CalculateBreakdown(diff, vsrgRate);
+                            if (double.IsFinite(breakdown.Overall) && breakdown.Overall > 0.0)
                             {
-                                string ratingText = $"{perf.Overall.ToString("0.00", CultureInfo.InvariantCulture)} RT";
-                                TryUpdatePlayResult(vsrgResultGen, cur => cur with { RatingText = ratingText });
+                                var perf = VsrgPerformanceCalculator.Calculate(breakdown, p7.AccuracyE5 / 100_000.0);
+                                if (double.IsFinite(perf.Overall) && perf.Overall > 0.0)
+                                    ratingText = $"{perf.Overall.ToString("0.00", CultureInfo.InvariantCulture)} RT";
                             }
                         }
                     }
@@ -6133,10 +6162,11 @@ namespace OpenRT
                     {
                         Console.WriteLine($"[WARN] ERR_RATING_PERFORMANCE_FAILED: {diff.Name}: {ex.Message}");
                     }
+                    TryUpdatePlayResult(vsrgResultGen, cur => cur with { RatingText = ratingText });
                 });
 
                 if (!wasWatchingReplay && vsrgReplay != null)
-                    EnqueueReplaySave(vsrgReplay, set, diff, vsrgOdOverride, vsrgResultGen);
+                    EnqueueReplaySave(vsrgReplay, set, diff, vsrgOdOverride, vsrgResultGen, vsrgJudging);
                 return;
             }
 
@@ -6147,11 +6177,14 @@ namespace OpenRT
             playfield.MissUnjudged(masterClock.CurrentTime - playfield.JudgementOffsetMs);
 
             bool isAutoplay = !wasWatchingReplay && (autoplay.IsEnabled || modManager.IsModActive("autoplay"));
-            OrtrReplay? completedReplay = null;
-            if (wasWatchingReplay || isAutoplay || !CanSavePlays)
+            OrtrReplay? playedReplay = null;
+            if (wasWatchingReplay || isAutoplay)
                 replayRecorder.Discard();
             else
-                completedReplay = replayRecorder.Finish(scoreProcessor, NowMs());
+                playedReplay = replayRecorder.Finish(scoreProcessor, NowMs());
+            OrtrReplay? completedReplay = CanSavePlays ? playedReplay : null;
+            OrtrReplay? judgedReplay = wasWatchingReplay ? watchedPlayer!.Replay : playedReplay;
+            Task<P7Judgement?> judging = JudgeAtP7InBackground(judgedReplay, diff);
 
             double rate = wasWatchingReplay ? watchedPlayer!.PlaybackRate : modManager.GetPlaybackRate();
             double accuracy = scoreProcessor.AccuracyE5 / 100_000.0;
@@ -6168,7 +6201,7 @@ namespace OpenRT
             int? judgeLevel = wasWatchingReplay
                 ? (pulsePlay ? null : PlayEvaluator.RecoverJudgeLevel(watchedPlayer!.Replay.WindowsTicks, watchedPlayer.Replay.RatePermille))
                 : scoreProcessor.JudgeLevel;
-            bool official = judgeLevel is null;
+            bool official = judgeLevel is null && !pulsePlay;
             double? odOverride = wasWatchingReplay
                 ? (official ? PlayEvaluator.ParseOdOverride(watchedPlayer!.Replay.Mods) : null)
                 : playOdOverride;
@@ -6179,23 +6212,11 @@ namespace OpenRT
                 ? FormatModsSummary(PlayEvaluator.FormatMods(watchedPlayer!.Replay.Mods), judgeLevel, odOverride, rate, includeRateSuffix: true)
                 : (chipMods.Count == 0 ? null
                     : string.Join(" ", chipMods.Select(modManager.ChipOf)) + (Math.Abs(rate - 1.0) > 0.001 ? $" {rate.ToString("0.##", CultureInfo.InvariantCulture)}×" : ""));
-            PlayRecord? watchedEvalRecord = wasWatchingReplay
-                ? PlayEvaluator.Evaluate(watchedPlayer!.Replay, string.IsNullOrWhiteSpace(watchedPath) ? "replay.ortr" : watchedPath!, "", 0, 0, set, diff, odOverride: odOverride)
-                : null;
-            // The Rhythm Score compares plays across judge levels, so it reads the accuracy the play would have had at Judge 4.
-            double ratingAccuracy = official
-                ? accuracy
-                : (watchedEvalRecord != null
-                    ? SanitizeAccuracy(watchedEvalRecord.J4Accuracy)
-                    : JudgeConversion.ToJudge4(hitErrors, scoreProcessor.CountMiss, FixedResults.Of(scoreProcessor.Judgments)).Accuracy);
             var counts = new JudgmentCounts(
                 scoreProcessor.CountMarvelous, scoreProcessor.CountPerfect, scoreProcessor.CountGreat, scoreProcessor.CountGood, scoreProcessor.CountBad, scoreProcessor.CountMiss);
             var officialMods = wasWatchingReplay
                 ? OfficialModResolver.FromNames(watchedPlayer!.Replay.Mods)
                 : OfficialModResolver.FromMods(mods);
-            PlayResultJ4View? alternateJ4 = watchedEvalRecord != null
-                ? BuildAlternateJ4(watchedEvalRecord)
-                : (!isAutoplay ? ComputeLiveAlternateJ4(scoreProcessor, rate) : null);
             string playedText = wasWatchingReplay
                 ? FormatReplayPlayedText(watchedPlayer!.Replay.PlayedAtUnixSeconds)
                 : (autoplay.IsEnabled ? "Autoplay" : "Played just now");
@@ -6226,8 +6247,6 @@ namespace OpenRT
                 PlayRating.LabelFor(official), ShownRating.PendingText, hitErrors, windowBadMs, windowPerfectMs, windowGreatMs,
                 modsLabel, playedText, HasReplay: wasWatchingReplay,
                 JudgeLabel: judgeLevel is int level ? JudgeLevels.LabelOf(level) : null, GoodWindowMs: windowGoodMs,
-                AlternateJ4: alternateJ4,
-                IsJ4Selected: skinManager.StandardizeJ4Scores.Value && alternateJ4 != null,
                 CanExport: wasWatchingReplay ? true : null,
                 CanWatchReplay: wasWatchingReplay,
                 PrimaryActionLabel: wasWatchingReplay ? watchedPrimaryAction : PlayResult.RetryAction,
@@ -6248,15 +6267,23 @@ namespace OpenRT
             // The Rhythm Score needs the chart's Rhythm Rating, and the pp its notes, which takes a fraction of a second to work
             // out. Both use OpenRT's accuracy and judgments until the Rhythm Typer ruleset is in, so they are close to the
             // game's but not exact.
-            Task.Run(() =>
+            bool preferP7 = skinManager.StandardizeP7Scores.Value;
+            Task.Run(async () =>
             {
-                string text = PlayRating.TextFor(official, set, diff, rate, ratingAccuracy, counts, officialMods, odOverride);
-                // Guarded by resultsGeneration so concurrent replay-save updates or J4 toggles are preserved.
+                P7Result? p7 = await ShowP7Async(judging, judgedReplay, resultGen, preferP7).ConfigureAwait(false);
+                // The Rhythm Score compares plays across rules, so it reads the accuracy at P7; a play that cannot be judged
+                // there has none.
+                bool unrated = !official && p7 == null;
+                double ratingAccuracy = official ? accuracy : (p7?.AccuracyE5 ?? 0L) / 100_000.0;
+                string text = unrated
+                    ? PlayRating.UnratedText
+                    : PlayRating.TextFor(official, set, diff, rate, ratingAccuracy, counts, officialMods, odOverride);
+                // Guarded by resultsGeneration so concurrent replay-save updates or P7 toggles are preserved.
                 TryUpdatePlayResult(resultGen, cur => cur with { RatingText = text });
             });
 
             if (!wasWatchingReplay && completedReplay != null)
-                EnqueueReplaySave(completedReplay, set, diff, odOverride, resultGen);
+                EnqueueReplaySave(completedReplay, set, diff, odOverride, resultGen, judging);
         }
 
         private static string FormatReplayPlayedText(ulong? playedAtUnixSeconds)
@@ -6267,7 +6294,9 @@ namespace OpenRT
             return when == "Unknown" ? "Played" : $"Played {(when == "Yesterday" ? "yesterday" : when)}";
         }
 
-        private void EnqueueReplaySave(OrtrReplay replay, BeatmapSet set, BeatmapDifficulty diff, double? odOverride, int resultGeneration)
+        private void EnqueueReplaySave(
+            OrtrReplay replay, BeatmapSet set, BeatmapDifficulty diff, double? odOverride, int resultGeneration,
+            Task<P7Judgement?> judging)
         {
             string? chartTitle = string.IsNullOrWhiteSpace(set.Meta.SongName) ? diff.Name : set.Meta.SongName;
             var saveTask = Task.Run(async () =>
@@ -6284,13 +6313,13 @@ namespace OpenRT
                         set,
                         diff,
                         odOverride: odOverride,
-                        fallbackPlayedAtUtc: new DateTimeOffset(written.WriteTicks, TimeSpan.Zero));
+                        fallbackPlayedAtUtc: new DateTimeOffset(written.WriteTicks, TimeSpan.Zero),
+                        judged: await judging.ConfigureAwait(false));
                     TryUpdatePlayResult(resultGeneration, cur => cur with
                     {
                         ReplayPath = record.ReplayPath,
                         CanExport = true,
-                        CanWatchReplay = true,
-                        AlternateJ4 = BuildAlternateJ4(record) ?? cur.AlternateJ4
+                        CanWatchReplay = true
                     });
                     if (!playStore.TryEnqueueUpsert(record))
                         Console.WriteLine($"[WARN] ERR_REPLAY_SAVE_INDEX_SKIPPED: {written.RelativePath}: play store queue rejected upsert");
@@ -6378,10 +6407,10 @@ namespace OpenRT
                     StartReplayPlayback(playResult?.ReplayPath);
                     break;
                 case PlayResult.PlayedModeAction:
-                    SetResultsJ4Mode(false);
+                    SetResultsP7Mode(false);
                     break;
-                case PlayResult.J4ModeAction:
-                    SetResultsJ4Mode(true);
+                case PlayResult.P7ModeAction:
+                    SetResultsP7Mode(true);
                     break;
                 case PlayResult.RescorePreviousAction:
                     CycleResultsRuleset(-1);
@@ -6486,25 +6515,25 @@ namespace OpenRT
             });
         }
 
-        private void SetResultsJ4Mode(bool j4)
+        private void SetResultsP7Mode(bool p7)
         {
-            if (playResult?.AlternateJ4 == null) return;
+            if (playResult?.AlternateP7 == null) return;
             bool hadRescore = resultsRescoreSession.TryReset(out var activeName);
             int gen = Volatile.Read(ref resultsGeneration);
-            TryUpdatePlayResult(gen, cur => cur.AlternateJ4 == null
+            TryUpdatePlayResult(gen, cur => cur.AlternateP7 == null
                 ? cur
                 : (hadRescore
-                    ? cur with { IsJ4Selected = j4, TemporaryRescore = null, ActiveRulesetName = activeName ?? cur.ActiveRulesetName }
-                    : cur with { IsJ4Selected = j4 }));
+                    ? cur with { IsP7Selected = p7, TemporaryRescore = null, ActiveRulesetName = activeName ?? cur.ActiveRulesetName }
+                    : cur with { IsP7Selected = p7 }));
         }
 
         private bool MoveResultsScoreMode(int direction)
         {
-            if (playResult?.AlternateJ4 == null) return false;
-            bool j4 = direction > 0;
-            SetResultsJ4Mode(j4);
-            if (resultsControls.FocusedAction is PlayResult.PlayedModeAction or PlayResult.J4ModeAction)
-                resultsControls.SetFocus(j4 ? PlayResult.J4ModeAction : PlayResult.PlayedModeAction);
+            if (playResult?.AlternateP7 == null) return false;
+            bool p7 = direction > 0;
+            SetResultsP7Mode(p7);
+            if (resultsControls.FocusedAction is PlayResult.PlayedModeAction or PlayResult.P7ModeAction)
+                resultsControls.SetFocus(p7 ? PlayResult.P7ModeAction : PlayResult.PlayedModeAction);
             return true;
         }
 
@@ -6960,6 +6989,21 @@ namespace OpenRT
                 RefreshModeRatingAsync(km);
         }
 
+        // A pass can bring plays and ratings that are not on screen yet, such as the first P7 results of old plays.
+        private void ShowScannedPlays(ReplayRepairReport pass)
+        {
+            if (pass.IndexedPlays == 0 && pass.PrunedRows == 0 && pass.ScoredAtP7 == 0) return;
+            Interlocked.Increment(ref playSaveGeneration);
+            RefreshModeRatingAsync(keymodeTabSnapshot.ActiveKeymode ?? KeymodeKey.Typing);
+        }
+
+        // What a rating read asks of the library; a test puts its own in.
+        private Func<PlayStore, KeymodeKey, double?>? ratingReader;
+
+        // The rating reads still under way, which the database stays open for.
+        private readonly object ratingReadsLock = new();
+        private readonly List<Task> ratingReads = new();
+
         private void RefreshModeRatingAsync(KeymodeKey keymode)
         {
             if (playStore == null)
@@ -6969,12 +7013,12 @@ namespace OpenRT
             }
             int gen = Interlocked.Increment(ref modeRatingGeneration);
             var store = playStore;
-            Task.Run(() =>
+            Task reading = Task.Run(() =>
             {
                 double? avg = null;
                 try
                 {
-                    avg = ReadModeRating(store, keymode, EarlierChartHashes());
+                    avg = ratingReader != null ? ratingReader(store, keymode) : ReadModeRating(store, keymode, EarlierChartHashes());
                 }
                 catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or ObjectDisposedException or InvalidOperationException)
                 {
@@ -6982,11 +7026,31 @@ namespace OpenRT
                 if (Volatile.Read(ref modeRatingGeneration) == gen)
                     cachedModeRating = new ModeRatingCache(keymode, avg);
             });
+            lock (ratingReadsLock)
+            {
+                ratingReads.RemoveAll(t => t.IsCompleted);
+                ratingReads.Add(reading);
+            }
+        }
+
+        private void WaitForRatingReads()
+        {
+            Task[] inFlight;
+            lock (ratingReadsLock) inFlight = ratingReads.ToArray();
+            try
+            {
+                if (!Task.WaitAll(inFlight, ReplaySaveDrainTimeout))
+                    Console.WriteLine($"[WARN] ERR_RATING_READ_DRAIN_TIMEOUT: a rating read did not finish within {ReplaySaveDrainTimeout.TotalSeconds:F0} s");
+            }
+            catch (AggregateException ex)
+            {
+                Console.WriteLine($"[ERROR] ERR_RATING_READ_FAILED: {ex.GetBaseException().Message}");
+            }
         }
 
         /// <summary>
-        /// The player's rating in <paramref name="keymode"/>: the average of the best performance on each of the 20 best
-        /// charts, or null without a rated play. <paramref name="earlierChartHashes"/> maps identities an earlier build
+        /// The player's rating in <paramref name="keymode"/>: the average of the best performance at P7 on each of the 20
+        /// best charts, or null without a rated play. <paramref name="earlierChartHashes"/> maps identities an earlier build
         /// gave charts to their current ones, so that old and new plays of a chart count as one chart.
         /// </summary>
         public static double? ReadModeRating(PlayStore store, KeymodeKey keymode, IReadOnlyDictionary<string, string> earlierChartHashes)
@@ -6999,10 +7063,10 @@ namespace OpenRT
             using var cmd = conn.CreateCommand();
             cmd.CommandText = """
                 SELECT AVG(top_rs) FROM (
-                    SELECT MAX(COALESCE(rhythm_score, pp)) AS top_rs
+                    SELECT MAX(rhythm_score) AS top_rs
                     FROM plays
                     WHERE mode = $mode AND key_count = $key_count AND scratch_mask = $scratch_mask
-                      AND COALESCE(rhythm_score, pp) > 0
+                      AND p7_grade != '' AND rhythm_score > 0
                     GROUP BY CASE WHEN chart_hash != '' THEN current_chart_hash(chart_hash) ELSE replay_path END
                     ORDER BY top_rs DESC
                     LIMIT 20
@@ -7445,7 +7509,7 @@ namespace OpenRT
             bool hasPath = !string.IsNullOrWhiteSpace(record.ReplayPath);
             int gen = Interlocked.Increment(ref resultsGeneration);
             resultsRescoreSession.Clear();
-            playResult = BuildPastPlayResult(record, isJ4Scores, hasPath, DateTimeOffset.UtcNow, skinManager.PlayerName.Value, avatarStore, skinManager.PlayerAvatar.Value);
+            playResult = BuildPastPlayResult(record, isP7Scores, hasPath, DateTimeOffset.UtcNow, skinManager.PlayerName.Value, avatarStore, skinManager.PlayerAvatar.Value);
             resultsChart = null;
             resultsButtons = null;
             // Skip the gameplay-playfield fade-out phase when entering Results directly from Song Select.
@@ -7529,7 +7593,7 @@ namespace OpenRT
                     PerfectWindowMs = wt is { Length: 6 } ? InputTiming.TicksToMilliseconds(wt[1]) / rate : cur.PerfectWindowMs,
                     GreatWindowMs = wt is { Length: 6 } ? InputTiming.TicksToMilliseconds(wt[2]) / rate : cur.GreatWindowMs,
                     GoodWindowMs = wt is { Length: 6 } ? InputTiming.TicksToMilliseconds(wt[3]) / rate : cur.GoodWindowMs,
-                    AlternateJ4 = BuildAlternateJ4(eval.Record) ?? cur.AlternateJ4,
+                    AlternateP7 = BuildAlternateP7(eval.Record) ?? cur.AlternateP7,
                     CanExport = true,
                     CanWatchReplay = IsTypingPlayable(readResult.Replay.Ruleset, readResult.Replay.RulesVersion),
                     TimingStatusText = eval.Rejudged ? null : "Timing data unavailable",
@@ -7593,7 +7657,7 @@ namespace OpenRT
             if (query.Length > 0) hints.Add(("Esc", "Clear search"));
             string count = query.Length > 0 ? $"{Math.Max(0, searchMatches):N0} of {difficulties:N0}" : $"{difficulties:N0} difficulties";
 
-            var (scores, scoreState, scoreStatusText, j4Scores, scoreChartKey) = ResolveSongSelectScores(state, diff);
+            var (scores, scoreState, scoreStatusText, p7Scores, scoreChartKey) = ResolveSongSelectScores(state, diff);
             string? listMessage = query.Length > 0
                 ? "No matches. Esc clears the search."
                 : (items.Count == 0 && state == LibraryState.Loaded ? SongSelectKeymodeTabs.EmptyLibraryMessage(activeKm) : null);
@@ -7605,7 +7669,7 @@ namespace OpenRT
                 SongSelectKeymodeTabs.EmptyLibraryActions(activeKm),
                 listMessage, hints, count, chartList.KeptView,
                 PlayerNow(items, set),
-                Scores: scores, ScoreState: scoreState, ScoreStatusText: scoreStatusText, IsJ4Scores: j4Scores, ScoreChartKey: scoreChartKey,
+                Scores: scores, ScoreState: scoreState, ScoreStatusText: scoreStatusText, IsP7Scores: p7Scores, ScoreChartKey: scoreChartKey,
                 Tabs: tabSnap.VisibleTabs, ActiveTabIndex: tabSnap.ActiveIndex,
                 ActiveRulesetLabel: rulesetSnap.ActiveLabel, RulesetChoices: rulesetSnap.Choices,
                 RulesetMenuOpen: rulesetSnap.MenuOpen, RulesetMenuHighlight: rulesetSnap.Highlight,
@@ -7614,24 +7678,24 @@ namespace OpenRT
                 ModeTabs: tabSnap.ModeTabs, RailStyle: skinManager.MenuRail.Value, RailActive: ActiveRailEntry());
         }
 
-        private (IReadOnlyList<ScoreRow> Scores, ScoreListState State, string? StatusText, bool IsJ4, string? ChartKey) ResolveSongSelectScores(
+        private (IReadOnlyList<ScoreRow> Scores, ScoreListState State, string? StatusText, bool IsP7, string? ChartKey) ResolveSongSelectScores(
             LibraryState state, BeatmapDifficulty? diff)
         {
-            bool j4 = isJ4Scores;
+            bool p7 = isP7Scores;
             string? chartKey = diff == null
                 ? null
                 : (!string.IsNullOrEmpty(diff.ChartHash) ? $"{RuntimeHelpers.GetHashCode(diff):X8}:{diff.ChartHash}" : $"{RuntimeHelpers.GetHashCode(diff):X8}");
             if (state == LibraryState.Loading)
-                return (Array.Empty<ScoreRow>(), ScoreListState.Loading, null, j4, chartKey);
+                return (Array.Empty<ScoreRow>(), ScoreListState.Loading, null, p7, chartKey);
             if (state == LibraryState.Empty || diff == null)
-                return (Array.Empty<ScoreRow>(), ScoreListState.Empty, null, j4, chartKey);
+                return (Array.Empty<ScoreRow>(), ScoreListState.Empty, null, p7, chartKey);
 
             string chartHash = diff.ChartHash ?? "";
             if (string.IsNullOrEmpty(chartHash))
             {
                 // Keep ScoreStatusText null in snapshot mode so empty-DB visual snapshots render "No plays yet".
                 string? statusText = !diff.IsLoaded && ortmConversionWorker != null && snapshotDirectory == null ? "Indexing chart…" : null;
-                return (Array.Empty<ScoreRow>(), ScoreListState.Empty, statusText, j4, chartKey);
+                return (Array.Empty<ScoreRow>(), ScoreListState.Empty, statusText, p7, chartKey);
             }
 
             int saveGen = Volatile.Read(ref playSaveGeneration);
@@ -7642,34 +7706,34 @@ namespace OpenRT
             if (cached != null
                 && string.Equals(cached.ChartHash, chartHash, StringComparison.Ordinal)
                 && string.Equals(cached.EarlierChartHash, diff.EarlierChartHash, StringComparison.Ordinal)
-                && cached.IsJ4 == j4
+                && cached.IsP7 == p7
                 && cached.SaveGeneration == saveGen
                 && cached.ConversionGeneration == convGen
                 && cached.AvatarGeneration == avatarGen
                 && ReferenceEquals(cached.RepairReport, repairRep))
             {
-                return (cached.Rows, cached.State, cached.StatusText, j4, chartKey);
+                return (cached.Rows, cached.State, cached.StatusText, p7, chartKey);
             }
 
             try
             {
-                var records = playStore.GetTopPlaysForChart(chartHash, limit: 50, orderByJ4: j4, earlierChartHash: diff.EarlierChartHash);
+                var records = playStore.GetTopPlaysForChart(chartHash, limit: 50, orderByP7: p7, earlierChartHash: diff.EarlierChartHash);
                 var nowUtc = DateTimeOffset.UtcNow;
                 string currentPlayer = skinManager.PlayerName.Value;
                 string selectedAvatar = skinManager.PlayerAvatar.Value;
                 AvatarEntry? activeAvatar = !string.IsNullOrWhiteSpace(selectedAvatar) ? avatarStore.ResolveAvatar(selectedAvatar) : null;
                 var rows = new ScoreRow[records.Count];
                 for (int i = 0; i < records.Count; i++)
-                    rows[i] = ProjectScoreRow(records[i], j4, nowUtc, currentPlayer, activeAvatar);
+                    rows[i] = ProjectScoreRow(records[i], p7, nowUtc, currentPlayer, activeAvatar);
                 var listState = rows.Length > 0 ? ScoreListState.Ready : ScoreListState.Empty;
-                cachedSongSelectScores = new CachedChartScores(chartHash, diff.EarlierChartHash, j4, saveGen, convGen, avatarGen, repairRep, listState, null, records, rows);
-                return (rows, listState, null, j4, chartKey);
+                cachedSongSelectScores = new CachedChartScores(chartHash, diff.EarlierChartHash, p7, saveGen, convGen, avatarGen, repairRep, listState, null, records, rows);
+                return (rows, listState, null, p7, chartKey);
             }
             catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or ObjectDisposedException or InvalidOperationException)
             {
                 Console.WriteLine($"[WARN] ERR_PLAY_STORE_READ_FAILED: {ex.Message}");
-                cachedSongSelectScores = new CachedChartScores(chartHash, diff.EarlierChartHash, j4, saveGen, convGen, avatarGen, repairRep, ScoreListState.Error, "Scores unavailable", Array.Empty<PlayRecord>(), Array.Empty<ScoreRow>());
-                return (Array.Empty<ScoreRow>(), ScoreListState.Error, "Scores unavailable", j4, chartKey);
+                cachedSongSelectScores = new CachedChartScores(chartHash, diff.EarlierChartHash, p7, saveGen, convGen, avatarGen, repairRep, ScoreListState.Error, "Scores unavailable", Array.Empty<PlayRecord>(), Array.Empty<ScoreRow>());
+                return (Array.Empty<ScoreRow>(), ScoreListState.Error, "Scores unavailable", p7, chartKey);
             }
         }
 
@@ -7714,10 +7778,10 @@ namespace OpenRT
             return new PlayIdentity(foreignDisplay.Length > 0 ? foreignDisplay : "Player", IsOwnPlay: false, AvatarPath: null, AvatarWriteTicks: 0L);
         }
 
-        /// <summary>Projects a stored <see cref="PlayRecord"/> into a Song Select <see cref="ScoreRow"/> in Played or J4 mode.</summary>
+        /// <summary>Projects a stored <see cref="PlayRecord"/> into a Song Select <see cref="ScoreRow"/> in Played or P7 mode.</summary>
         public static ScoreRow ProjectScoreRow(
             PlayRecord record,
-            bool isJ4,
+            bool isP7,
             DateTimeOffset nowUtc,
             string? currentPlayerName = null,
             AvatarStore? avatarStore = null,
@@ -7726,22 +7790,23 @@ namespace OpenRT
             AvatarEntry? active = avatarStore != null && !string.IsNullOrWhiteSpace(selectedAvatarFile)
                 ? avatarStore.ResolveAvatar(selectedAvatarFile)
                 : null;
-            return ProjectScoreRow(record, isJ4, nowUtc, currentPlayerName, active);
+            return ProjectScoreRow(record, isP7, nowUtc, currentPlayerName, active);
         }
 
-        private static ScoreRow ProjectScoreRow(PlayRecord record, bool isJ4, DateTimeOffset nowUtc, string? currentPlayerName, AvatarEntry? activeAvatar)
+        private static ScoreRow ProjectScoreRow(PlayRecord record, bool isP7, DateTimeOffset nowUtc, string? currentPlayerName, AvatarEntry? activeAvatar)
         {
             ArgumentNullException.ThrowIfNull(record);
-            bool useJ4 = isJ4 && !string.IsNullOrEmpty(record.J4Grade);
+            bool useP7 = (isP7 || record.HasOnlyP7) && !string.IsNullOrEmpty(record.P7Grade);
             double playedAcc = SanitizeAccuracy(record.Accuracy);
-            string grade = useJ4 ? record.J4Grade : (string.IsNullOrEmpty(record.Grade) ? PlayResult.GradeOf(playedAcc, record.Miss) : record.Grade);
-            long score = useJ4 ? record.J4Score : record.Score;
-            double accuracy = useJ4 ? SanitizeAccuracy(record.J4Accuracy) : playedAcc;
+            string grade = useP7 ? record.P7Grade : (string.IsNullOrEmpty(record.Grade) ? PlayResult.GradeOf(playedAcc, record.Miss) : record.Grade);
+            long score = useP7 ? record.P7Score : record.Score;
+            double accuracy = useP7 ? SanitizeAccuracy(record.P7Accuracy) : playedAcc;
             string mods = FormatStoredMods(record, includeRateSuffix: false) ?? "";
             // "Official" is the typing mode's official rating. An osu!mania lane play names its OD, unless an OD chip already
             // does. Only a play judged again from its chart has timing figures; without the chart the stored OD is a stand-in.
-            // The library does not keep a Pulse play's level, so its row names no rules.
-            string? judgeLabel = record.JudgeLevel is int level
+            // A Pulse play's row names no rules.
+            string? judgeLabel = record.HasOnlyP7 ? PlayResult.P7ModeLabel
+                : record.JudgeLevel is int level
                 ? JudgeLevels.LabelOf(level)
                 : IsPulsePlay(record) ? null
                 : record.OdOverride is double od && double.IsFinite(od) ? null
@@ -7751,7 +7816,7 @@ namespace OpenRT
                     : null;
             var identity = ResolvePlayIdentity(record.Player, currentPlayerName, activeAvatar);
             return new ScoreRow(
-                grade, score, accuracy, record.MaxCombo, mods,
+                grade, score, accuracy, ShownCombo(record), mods,
                 RelativeTime.Format(record.PlayedAtUtc, nowUtc),
                 record.ReplayPath, judgeLabel,
                 identity.PlayerName, identity.IsOwnPlay, identity.AvatarPath, identity.AvatarWriteTicks);
@@ -7762,25 +7827,29 @@ namespace OpenRT
             record.Ruleset is (int)OrtrReplay.RulesetVsrgContinuous or (int)OrtrReplay.RulesetVsrgTimedOd
                 or (int)OrtrReplay.RulesetPulseLanes;
 
+        // A play from another game has no result as played, and so no combo; negative is shown as "-".
+        private static int ShownCombo(PlayRecord record) =>
+            record.Grade.Length == 0 && record.MaxCombo == 0 ? -1 : record.MaxCombo;
+
         private static bool IsPulsePlay(PlayRecord record) =>
             record.Ruleset is (int)OrtrReplay.RulesetPulseTyping or (int)OrtrReplay.RulesetPulseLanes;
 
-        /// <summary>Returns the J4 summary view for <paramref name="record"/> when played windows differ from J4, or null otherwise.</summary>
-        public static PlayResultJ4View? BuildAlternateJ4(PlayRecord record)
+        /// <summary>Returns the P7 view of <paramref name="record"/>, or null when it has no P7 result or was played at P7.</summary>
+        public static PlayResultP7View? BuildAlternateP7(PlayRecord record)
         {
             ArgumentNullException.ThrowIfNull(record);
-            if (record.JudgeLevel == JudgeLevels.Standard || string.IsNullOrEmpty(record.J4Grade))
+            if (record.PulseLevel == P7Evaluator.Level || record.HasOnlyP7 || string.IsNullOrEmpty(record.P7Grade))
                 return null;
-            return new PlayResultJ4View(
-                record.J4Grade,
-                record.J4Score,
-                SanitizeAccuracy(record.J4Accuracy),
-                record.J4Marvelous,
-                record.J4Perfect,
-                record.J4Great,
-                record.J4Good,
-                record.J4Bad,
-                record.J4Miss);
+            return new PlayResultP7View(
+                record.P7Grade,
+                record.P7Score,
+                SanitizeAccuracy(record.P7Accuracy),
+                record.P7Marvelous,
+                record.P7Perfect,
+                record.P7Great,
+                record.P7Good,
+                record.P7Bad,
+                record.P7Miss);
         }
 
         private static string? FormatStoredMods(PlayRecord record, bool includeRateSuffix) =>
@@ -7833,7 +7902,7 @@ namespace OpenRT
         /// <summary>Builds the immediate past-play <see cref="PlayResult"/> from SQLite columns before background <c>.ortr</c> timing hydration.</summary>
         public static PlayResult BuildPastPlayResult(
             PlayRecord record,
-            bool preferJ4,
+            bool preferP7,
             bool canExport,
             DateTimeOffset nowUtc,
             string? currentPlayerName = null,
@@ -7842,9 +7911,13 @@ namespace OpenRT
         {
             ArgumentNullException.ThrowIfNull(record);
             double rate = SanitizeRate(record.PlaybackRate);
+            // A converted replay of another game holds no result of its own: its P7 one is shown, and rated, as every list
+            // and the header's rating do.
+            bool onlyP7 = record.HasOnlyP7;
             // Lane plays have no pp, under either rules, and neither has a Pulse play.
-            bool official = record.JudgeLevel is null && !IsLanePlay(record) && !IsPulsePlay(record);
-            double? ratingValue = official ? record.Pp : record.RhythmScore;
+            bool official = !onlyP7 && record.JudgeLevel is null && !IsLanePlay(record) && !IsPulsePlay(record);
+            // A Rhythm Score counts only when it was worked out from a P7 result.
+            double? ratingValue = official ? record.Pp : record.P7Grade.Length > 0 ? record.RhythmScore : null;
             string ratingText = ratingValue is double rv && double.IsFinite(rv)
                 ? rv.ToString("0.00", CultureInfo.InvariantCulture)
                 : PlayRating.UnratedText;
@@ -7880,19 +7953,27 @@ namespace OpenRT
             string playedText = when == "Unknown" ? "Played" : $"Played {(when == "Yesterday" ? "yesterday" : when)}";
             string grade = string.IsNullOrEmpty(record.Grade) ? PlayResult.GradeOf(playedAcc, record.Miss) : record.Grade;
             int? marvelous = record.Ruleset == (int)OrtrReplay.RulesetOpenRt ? record.Marvelous : (record.Marvelous > 0 ? record.Marvelous : null);
-            var alternateJ4 = BuildAlternateJ4(record);
+            var alternateP7 = BuildAlternateP7(record);
             var identity = ResolvePlayIdentity(record.Player, currentPlayerName, avatarStore, selectedAvatarFile);
 
             return new PlayResult(
-                grade, record.Score, playedAcc, record.MaxCombo,
-                marvelous, record.Perfect, record.Great, record.Good, record.Bad, record.Miss,
+                onlyP7 ? record.P7Grade : grade,
+                onlyP7 ? record.P7Score : record.Score,
+                onlyP7 ? SanitizeAccuracy(record.P7Accuracy) : playedAcc,
+                ShownCombo(record),
+                onlyP7 ? record.P7Marvelous : marvelous,
+                onlyP7 ? record.P7Perfect : record.Perfect,
+                onlyP7 ? record.P7Great : record.Great,
+                onlyP7 ? record.P7Good : record.Good,
+                onlyP7 ? record.P7Bad : record.Bad,
+                onlyP7 ? record.P7Miss : record.Miss,
                 PlayRating.LabelFor(official), ratingText,
                 Array.Empty<double>(), timingRangeMs, perfectMs, greatMs,
                 FormatStoredMods(record, includeRateSuffix: true), playedText, HasReplay: canExport,
-                JudgeLabel: record.JudgeLevel is int jl ? JudgeLevels.LabelOf(jl) : null,
+                JudgeLabel: onlyP7 ? PlayResult.P7ModeLabel : record.JudgeLevel is int jl ? JudgeLevels.LabelOf(jl) : null,
                 GoodWindowMs: goodMs,
-                AlternateJ4: alternateJ4,
-                IsJ4Selected: preferJ4 && alternateJ4 != null,
+                AlternateP7: alternateP7,
+                IsP7Selected: preferP7 && alternateP7 != null,
                 CanExport: canExport,
                 CanWatchReplay: canExport && IsTypingPlayable((ulong)record.Ruleset, (ulong)record.RulesVersion),
                 PrimaryActionLabel: PlayResult.PlayAction,
@@ -8336,12 +8417,31 @@ namespace OpenRT
             return current;
         }
 
+        // Charts of the library last searched whose identity could not be worked out, so that no later search opens their
+        // archives again. A library loaded again has new charts, which are tried once more. The scanner's thread alone uses both.
+        private readonly HashSet<BeatmapDifficulty> unidentifiedCharts = new();
+        private object? unidentifiedChartsLibrary;
+
+        // The scanner opens no chart while one is played; false once it has been stopped.
+        private bool WaitToOpenCharts() => replayRepairScanner?.WaitWhilePaused() != false;
+
+        // A chart is taken only for the notes it holds now. A file edited while the game runs keeps its place in the library,
+        // and a play judged on its new notes would be stored that way.
+        private static bool IsChart(BeatmapSet set, BeatmapDifficulty loaded, string chartHash) =>
+            string.Equals(ChartHashResolver.Resolve(set, loaded), chartHash, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(loaded.EarlierChartHash, chartHash, StringComparison.OrdinalIgnoreCase);
+
         private ResolvedReplayChart ResolveReplayChart(string chartHash)
         {
             if (string.IsNullOrEmpty(chartHash))
                 return default;
 
             var library = Volatile.Read(ref loadedBeatmaps);
+            if (!ReferenceEquals(library, unidentifiedChartsLibrary))
+            {
+                unidentifiedCharts.Clear();
+                unidentifiedChartsLibrary = library;
+            }
             // Pass 1: match charts that already have a cached or in-memory ChartHash without reading archives from disk.
             for (int s = 0; s < library.Count; s++)
             {
@@ -8358,8 +8458,9 @@ namespace OpenRT
                         && !string.Equals(diff.EarlierChartHash, chartHash, StringComparison.OrdinalIgnoreCase))
                         continue;
 
+                    if (!WaitToOpenCharts()) return default;
                     var loaded = RtmParser.ReadDetached(diff);
-                    if (loaded != null && loaded.IsLoaded)
+                    if (loaded != null && loaded.IsLoaded && IsChart(set, loaded, chartHash))
                         return new ResolvedReplayChart(set, loaded);
                 }
             }
@@ -8372,16 +8473,18 @@ namespace OpenRT
                 for (int d = 0; d < diffs.Count; d++)
                 {
                     var diff = diffs[d];
-                    if (!string.IsNullOrEmpty(diff.ChartHash) || diff.IsLoaded)
+                    if (!string.IsNullOrEmpty(diff.ChartHash) || diff.IsLoaded || unidentifiedCharts.Contains(diff))
                         continue;
 
+                    if (!WaitToOpenCharts()) return default;
                     var detached = RtmParser.ReadDetached(diff);
-                    if (detached == null || !detached.IsLoaded)
+                    string? computed = detached is { IsLoaded: true } ? ChartHashResolver.Resolve(set, detached) : null;
+                    if (string.IsNullOrEmpty(computed))
+                    {
+                        unidentifiedCharts.Add(diff);
                         continue;
-
-                    string? computed = ChartHashResolver.Resolve(set, detached);
-                    if (!string.IsNullOrEmpty(computed))
-                        diff.ChartHash = computed;
+                    }
+                    diff.ChartHash = computed;
 
                     if (string.Equals(computed, chartHash, StringComparison.OrdinalIgnoreCase))
                         return new ResolvedReplayChart(set, detached);
@@ -8883,16 +8986,16 @@ namespace OpenRT
             settings.Bind("gameplay.storyboardVisuals", s.StoryboardVisuals);
             settings.Bind("player.name", s.PlayerName);
             settings.Bind("player.avatar", s.PlayerAvatar);
-            settings.Bind("scores.standardizeJ4", s.StandardizeJ4Scores);
+            settings.Bind("scores.standardizeJ4", s.StandardizeP7Scores);
             s.PlayerName.ValueChanged += _ => InvalidateAvatarProjection();
             s.PlayerAvatar.ValueChanged += _ => InvalidateAvatarProjection();
-            isJ4Scores = s.StandardizeJ4Scores.Value;
-            songSelectScreen?.SelectScoreMode(s.StandardizeJ4Scores.Value);
-            s.StandardizeJ4Scores.ValueChanged += e =>
+            isP7Scores = s.StandardizeP7Scores.Value;
+            songSelectScreen?.SelectScoreMode(s.StandardizeP7Scores.Value);
+            s.StandardizeP7Scores.ValueChanged += e =>
             {
-                isJ4Scores = e.NewValue;
+                isP7Scores = e.NewValue;
                 songSelectScreen?.SelectScoreMode(e.NewValue);
-                SetResultsJ4Mode(e.NewValue);
+                SetResultsP7Mode(e.NewValue);
             };
             settings.Bind("timing.audioOffset", s.AudioOffset);
             settings.Bind("timing.visualOffset", s.VisualOffset);
@@ -9232,6 +9335,8 @@ namespace OpenRT
             skinEditor?.Dispose();
             threadRunner?.Dispose();
             WaitForPendingReplaySaves();
+            // After the saves, which each end with a rating read.
+            WaitForRatingReads();
             // The queue and its position are saved while the write queue still takes work.
             musicPlayer?.SaveNow();
             musicPlayer?.FinishReading();

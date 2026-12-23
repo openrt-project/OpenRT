@@ -47,7 +47,7 @@ namespace OpenRT.Tests.Storage
         [Test]
         public void SchemaVersionIsFourAndRatingCacheRatesAreUnchanged()
         {
-            Assert.That(OpenRtDatabase.CurrentSchemaVersion, Is.EqualTo(4));
+            Assert.That(OpenRtDatabase.CurrentSchemaVersion, Is.EqualTo(5));
             Assert.That(RatingCache.Rates, Is.EqualTo(new[] { 0.75, 1.0, 1.5 }));
 
             using var db = OpenRtDatabase.Open(root);
@@ -55,7 +55,7 @@ namespace OpenRT.Tests.Storage
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "PRAGMA user_version;";
             long userVersion = Convert.ToInt64(cmd.ExecuteScalar());
-            Assert.That(userVersion, Is.EqualTo(4));
+            Assert.That(userVersion, Is.EqualTo(OpenRtDatabase.CurrentSchemaVersion));
         }
 
         [Test]
@@ -295,7 +295,7 @@ namespace OpenRT.Tests.Storage
             Assert.That(eval.Record.RhythmScore!.Value, Is.GreaterThan(0.0));
 
             var expectedBreakdown = MultiKeyRatingCalculator.Instance.CalculateBreakdown(diff, 1.0);
-            var expectedPerf = VsrgPerformanceCalculator.Calculate(expectedBreakdown, eval.Record.Accuracy);
+            var expectedPerf = VsrgPerformanceCalculator.Calculate(expectedBreakdown, eval.Record.P7Accuracy);
             Assert.That(eval.Record.RhythmScore!.Value, Is.EqualTo(expectedPerf.Overall).Within(1e-9));
         }
 
@@ -443,7 +443,11 @@ namespace OpenRT.Tests.Storage
                 OverallDifficulty = 8.0,
                 PlaybackRate = 1.0,
                 RatePermille = 1000,
-                RhythmScore = rhythmScore
+                RhythmScore = rhythmScore,
+                P7Version = P7Evaluator.Version,
+                P7Grade = "S",
+                P7Accuracy = accuracy,
+                P7AccuracyE5 = (long)Math.Round(accuracy * 100_000.0)
             };
 
         private static BeatmapDifficulty BuildLoaded4kChart(string name, int noteCount)

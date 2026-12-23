@@ -261,8 +261,8 @@ namespace OpenRT.Skinning
         /// <summary>Selected profile image filename inside <c>Avatars/</c>, or <c>""</c> to render initials.</summary>
         public Bindable<string> PlayerAvatar { get; } = new NormalizedStringBindable("", NormalizeAvatarFileName);
 
-        /// <summary>Whether Song Select and Results display standardized Judge 4 values by default.</summary>
-        public BindableBool StandardizeJ4Scores { get; } = new(false);
+        /// <summary>Whether Song Select and Results show P7 values by default.</summary>
+        public BindableBool StandardizeP7Scores { get; } = new(false);
 
         /// <summary>Normalizes a stored avatar setting to a bare supported image filename, or <c>""</c> for initials.</summary>
         public static string NormalizeAvatarFileName(string? value) =>

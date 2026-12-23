@@ -696,9 +696,9 @@ namespace OpenRT.Tests.Gameplay
             if (rulesetId == OrtrReplay.RulesetVsrgContinuous)
             {
                 // Verifies J4 secondary pass also applies replay.Mods!
-                Assert.That(eval.Record.J4Score, Is.EqualTo(1_000_000L));
-                Assert.That(eval.Record.J4AccuracyE5, Is.EqualTo(TimingAccuracy.MaxAccuracyE5));
-                Assert.That(eval.Record.J4Miss, Is.EqualTo(0));
+                Assert.That(eval.Record.P7Score, Is.EqualTo(1_000_000L));
+                Assert.That(eval.Record.P7AccuracyE5, Is.EqualTo(TimingAccuracy.MaxAccuracyE5));
+                Assert.That(eval.Record.P7Miss, Is.EqualTo(0));
             }
         }
 

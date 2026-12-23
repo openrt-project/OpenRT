@@ -118,8 +118,9 @@ namespace OpenRT.UI.Screens
             ? $"{PerformanceRating.ToString("0.00", CultureInfo.InvariantCulture)} RT"
             : "Unrated";
 
-        public string FormattedAccuracy =>
-            $"{(double.IsFinite(Accuracy) ? Math.Clamp(Accuracy, 0.0, 100.0) : 0.0).ToString("0.00", CultureInfo.InvariantCulture)}%";
+        public string FormattedAccuracy => double.IsFinite(Accuracy)
+            ? $"{Math.Clamp(Accuracy, 0.0, 100.0).ToString("0.00", CultureInfo.InvariantCulture)}%"
+            : "--";
     }
 
     /// <summary>One mode tab shown in the profile overlay header.</summary>

@@ -231,9 +231,9 @@ namespace OpenRT.UI.Screens
                 };
             }
 
-            yield return new ToggleRow("Standardize scores to J4", "Show Judge 4 standardized accuracy and grades by default.", s.StandardizeJ4Scores)
+            yield return new ToggleRow("Standardize scores to P7", "Show P7 accuracy and grades by default.", s.StandardizeP7Scores)
             {
-                Keywords = Words("j4", "standard", "scores", "leaderboard", "grade", "compare")
+                Keywords = Words("p7", "standard", "scores", "leaderboard", "grade", "compare")
             };
         }
 

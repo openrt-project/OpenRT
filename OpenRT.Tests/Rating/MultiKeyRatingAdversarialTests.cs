@@ -410,7 +410,7 @@ namespace OpenRT.Tests.Rating
         [Test]
         public void CurrentSchemaAndMultiKeyRatingStoreOperationsPreserveTypingCacheIntact()
         {
-            Assert.That(OpenRtDatabase.CurrentSchemaVersion, Is.EqualTo(4));
+            Assert.That(OpenRtDatabase.CurrentSchemaVersion, Is.EqualTo(5));
 
             string modelPath = Path.Combine(tempRoot, "typing-model.json");
             File.WriteAllText(modelPath, "{\"intercept\":1.0,\"weights\":{\"stream\":2.0}}");
@@ -454,7 +454,7 @@ namespace OpenRT.Tests.Rating
             using (var db = OpenRtDatabase.Open(tempRoot))
             {
                 using (var verConn = db.CreateConnection())
-                    Assert.That(ScalarLong(verConn, "PRAGMA user_version;"), Is.EqualTo(4L));
+                    Assert.That(ScalarLong(verConn, "PRAGMA user_version;"), Is.EqualTo(OpenRtDatabase.CurrentSchemaVersion));
 
                 var store = new RatingStore(db);
                 store.SaveChanges(

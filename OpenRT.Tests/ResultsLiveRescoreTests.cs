@@ -234,7 +234,7 @@ namespace OpenRT.Tests
                 // Verify disk .ortr bytes and SQLite row are untouched.
                 byte[] hashAfter = SHA256.HashData(File.ReadAllBytes(replayFullPath));
                 Assert.That(hashAfter, Is.EqualTo(hashBefore));
-                var stored = playStore.GetTopPlaysForChart("abcd1234", limit: 5, orderByJ4: false);
+                var stored = playStore.GetTopPlaysForChart("abcd1234", limit: 5, orderByP7: false);
                 Assert.That(stored.Count, Is.EqualTo(1));
                 Assert.That(stored[0].Score, Is.EqualTo(990_000));
                 Assert.That(stored[0].Accuracy, Is.EqualTo(99.50));

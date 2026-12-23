@@ -51,7 +51,7 @@ namespace OpenRT.Tests
             {
                 MakePlay("t1.ortr", "hash-t1", typing, "Typing Song", 99.0, 21.5, null, "SS"),
                 MakePlay("4k1.ortr", "hash-4k1", fourK, "Four Key Alpha", 97.5, 14.0, null, "S"),
-                MakePlay("4k2.ortr", "hash-4k2", fourK, "Four Key Beta", 95.5, null, 16.0, "A"),
+                MakePlay("4k2.ortr", "hash-4k2", fourK, "Four Key Beta", 95.5, 16.0, null, "A"),
                 MakePlay("7k1.ortr", "hash-7k1", sevenK, "Seven Key Gamma", 94.0, 18.2, null, "A"),
                 MakePlay("7k1s.ortr", "hash-7k1s", sevenPlusOne, "Turntable Delta", 96.2, 19.4, null, "S"),
                 MakePlay("8k1.ortr", "hash-8k1", eightK, "Eight Key Plain", 92.0, 12.1, null, "B")
@@ -102,7 +102,7 @@ namespace OpenRT.Tests
 
             // Duplicate plays on chart 25: one worse, one better via pp fallback (rhythmScore = null).
             batch.Add(MakePlay("chart-25-low.ortr", "hash-25", fourK, "Chart 25", 91.0, 20.0, null, "B"));
-            batch.Add(MakePlay("chart-25-best.ortr", "hash-25", fourK, "Chart 25", 99.4, null, 40.0, "SS"));
+            batch.Add(MakePlay("chart-25-best.ortr", "hash-25", fourK, "Chart 25", 99.4, 40.0, null, "SS"));
             batch.Add(MakePlay("chart-10-low.ortr", "hash-10", fourK, "Chart 10", 88.0, 11.0, null, "C"));
 
             await playStore.UpsertBatchAsync(batch);
@@ -236,6 +236,25 @@ namespace OpenRT.Tests
             Assert.Throws<ObjectDisposedException>(() => service.GetModeSummary(KeymodeKey.Vsrg(4)));
         }
 
+        [Test]
+        public async Task AccuracyAndGradeAreThoseAtP7AndAPlayWithoutThemShowsNone()
+        {
+            var fourK = KeymodeKey.Vsrg(4);
+            await playStore.UpsertAsync(MakePlay("judged.ortr", "h-judged", fourK, "Judged", 95.0, 14.0, null, "A"));
+            // A play whose chart is missing: it has its values as played and none at P7.
+            await playStore.UpsertAsync(MakePlay("waiting.ortr", "h-waiting", fourK, "Waiting", 99.0, null, null, "SS") with
+            {
+                P7Version = 0, P7Grade = "", P7Accuracy = 99.9, P7AccuracyE5 = 9_990_000, Accuracy = 99.8, Grade = "SS"
+            });
+
+            var summary = new ProfileSummaryService(playStore, clock: () => FixedNow).GetModeSummary(fourK);
+
+            Assert.That((summary.TotalPlays, summary.AverageAccuracy, summary.BestAccuracy), Is.EqualTo((2L, (double?)95.0, (double?)95.0)));
+            Assert.That(
+                summary.TopPlays.Select(p => (p.ChartHash, p.Grade, p.FormattedAccuracy)),
+                Is.EqualTo(new[] { ("h-judged", "A", "95.00%"), ("h-waiting", "-", "--") }));
+        }
+
         private static PlayRecord MakePlay(
             string replayPath,
             string chartHash,
@@ -257,15 +276,20 @@ namespace OpenRT.Tests
                 KeyCount = keymode.KeyCount,
                 ScratchMask = keymode.ScratchMask,
                 Score = 950_000,
-                Accuracy = accuracy,
-                AccuracyE5 = (long)Math.Round(accuracy * 100_000.0),
+                // As played, three points and the grade apart from the P7 values the profile shows.
+                Accuracy = accuracy - 3.0,
+                AccuracyE5 = (long)Math.Round((accuracy - 3.0) * 100_000.0),
                 MaxCombo = 512,
-                Grade = grade,
+                Grade = "D",
                 PlaybackRate = playbackRate,
                 RatePermille = (int)Math.Round(playbackRate * 1000.0),
                 Mods = mods,
                 PlayedAtUtc = FixedNow.AddHours(-2).ToString("O", CultureInfo.InvariantCulture),
                 RhythmScore = rhythmScore,
+                P7Version = P7Evaluator.Version,
+                P7Grade = grade,
+                P7Accuracy = accuracy,
+                P7AccuracyE5 = (long)Math.Round(accuracy * 100_000.0),
                 Pp = pp
             };
         }

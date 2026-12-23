@@ -30,7 +30,7 @@ namespace OpenRT.Gameplay.Scoring
 
         /// <summary>
         /// Whether this judges a typing section (<see cref="Note"/> is the section). It is a fixed result with no timing offset,
-        /// so it is no timing error: hit error lists, the UR bar and judge conversion leave its offset out.
+        /// so it is no timing error: hit error lists and the UR bar leave its offset out.
         /// </summary>
         public bool IsTyping => Note is TypingSection;
 

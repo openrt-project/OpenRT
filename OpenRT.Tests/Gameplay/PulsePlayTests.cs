@@ -250,7 +250,9 @@ namespace OpenRT.Tests.Gameplay
         {
             MoveClock(at);
             Call("ShowResults");
-            HangGuard.Until(() => Get<PlayResult>("playResult").ReplayPath != null, "the replay to be saved");
+            HangGuard.Until(
+                () => Get<PlayResult>("playResult") is { ReplayPath: not null } result && result.RatingText != ShownRating.PendingText,
+                "the replay to be saved and the play to be judged at P7");
             return Path.Combine(root, Get<PlayResult>("playResult").ReplayPath!);
         }
 
@@ -425,9 +427,14 @@ namespace OpenRT.Tests.Gameplay
             HangGuard.Until(() => store.GetBestPlayForChart(chart.ChartHash!) != null, "the play to be in the library");
             PlayRecord row = store.GetBestPlayForChart(chart.ChartHash!)!;
             Assert.That(Stored(row), Is.EqualTo(Shown(live)));
-            Assert.That((row.JudgeLevel, row.J4Grade), Is.EqualTo(((int?)null, "")));
-            Assert.That(Game.ProjectScoreRow(row, isJ4: true, DateTimeOffset.UtcNow).Grade, Is.EqualTo(live.Grade));
-            Assert.That(live.AlternateJ4, Is.Null);
+            Assert.That((row.JudgeLevel, row.PulseLevel, row.P7Version), Is.EqualTo(((int?)null, (int?)9, P7Evaluator.Version)));
+            Assert.That(Game.ProjectScoreRow(row, isP7: false, DateTimeOffset.UtcNow).Grade, Is.EqualTo(live.Grade));
+            Assert.That(Game.ProjectScoreRow(row, isP7: true, DateTimeOffset.UtcNow).Grade, Is.EqualTo(row.P7Grade));
+            // P9 is stricter than P7, and the results screen offers the same P7 result as the library's row.
+            Assert.That(row.P7Accuracy, Is.GreaterThan(live.Accuracy));
+            Assert.That(live.AlternateP7!.Accuracy, Is.EqualTo(row.P7Accuracy).Within(1e-9));
+            if (mode == GameMode.Typing)
+                Assert.That(live.RatingLabel, Is.EqualTo(PlayRating.LabelFor(official: false)), "a Pulse play has no official rating");
 
             // Watched.
             Call("StartReplayPlayback", Get<PlayResult>("playResult").ReplayPath);
@@ -491,11 +498,11 @@ namespace OpenRT.Tests.Gameplay
             PlayStore store = Get<PlayStore>("playStore");
             HangGuard.Until(() => store.GetBestPlayForChart(chart.ChartHash!) != null, "the play to be in the library");
 
-            PlayResult past = Game.BuildPastPlayResult(store.GetBestPlayForChart(chart.ChartHash!)!, preferJ4: true, canExport: true, DateTimeOffset.UtcNow);
+            PlayResult past = Game.BuildPastPlayResult(store.GetBestPlayForChart(chart.ChartHash!)!, preferP7: true, canExport: true, DateTimeOffset.UtcNow);
 
             // Past lane plays offer no watching under any rules.
             Assert.That(past.CanWatchReplay, Is.EqualTo(mode == GameMode.Typing));
-            Assert.That(past.AlternateJ4, Is.Null);
+            Assert.That(past.AlternateP7, Is.Null, "a play at P7 has no other view");
         }
 
         [TestCase(GameMode.Typing, "half-time")]
@@ -516,6 +523,9 @@ namespace OpenRT.Tests.Gameplay
             PlayResult result = Get<PlayResult>("playResult");
             Assert.That((result.Marvelous, result.Miss, result.Grade), Is.EqualTo((mode == GameMode.Typing ? 11 : 10, 0, "SS")));
             Assert.That(result.Accuracy, Is.EqualTo(100.0));
+            // An autoplay has no rating, and both modes say so in the same word.
+            HangGuard.Until(() => Get<PlayResult>("playResult").RatingText != ShownRating.PendingText, "the rating tile");
+            Assert.That(Get<PlayResult>("playResult").RatingText, Is.EqualTo(PlayRating.UnratedText));
         }
 
         // The typing game mode, which drives a play without the host, with inputs given as raw ticks and judged times.
