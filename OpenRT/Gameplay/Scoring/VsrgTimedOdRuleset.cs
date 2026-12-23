@@ -66,6 +66,8 @@ namespace OpenRT.Gameplay.Scoring
                 missMs * factor);
         }
 
+        public TickJudgeWindows WindowsFor(VsrgJudgeConfig config) => ComputeWindows(config);
+
         public IVsrgJudgeSession CreateSession(IReadOnlyList<VsrgNoteEntry> notes, VsrgJudgeConfig config)
         {
             ArgumentNullException.ThrowIfNull(notes);
@@ -73,6 +75,13 @@ namespace OpenRT.Gameplay.Scoring
             config.Validate();
             return new TimedOdSession(notes, config, ComputeWindows(config), ComputeReleaseWindows(config));
         }
+
+        /// <summary>Releases are judged with the windows <paramref name="config"/> gives, whatever the press windows are.</summary>
+        public IVsrgJudgeSession CreateSession(
+            IReadOnlyList<VsrgNoteEntry> notes,
+            VsrgJudgeConfig config,
+            TickJudgeWindows windows) =>
+            CreateSession(notes, config, windows, ComputeReleaseWindows(config));
 
         internal IVsrgJudgeSession CreateSession(
             IReadOnlyList<VsrgNoteEntry> notes,

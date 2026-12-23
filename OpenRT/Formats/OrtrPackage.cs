@@ -15,7 +15,7 @@ namespace OpenRT.Formats
 {
     /// <summary>
     /// Reads, validates, encodes, writes, and re-judges <c>.ortr</c> replay packages (format versions <c>[1, 0]</c>
-    /// and <c>[2, 0]</c>) according to <c>docs/formats/ortr.md</c>.
+    /// and <c>[2, 0]</c>, and <c>[1, 1]</c> and <c>[2, 1]</c> for Pulse) according to <c>docs/formats/ortr.md</c>.
     /// </summary>
     public static class OrtrPackage
     {
@@ -27,6 +27,12 @@ namespace OpenRT.Formats
         public const int MaxSupportedMajorVersion = 2;
         public const int CurrentMinorVersion = 0;
         public const ulong SupportedOpenRtRulesVersion = 1;
+
+        /// <summary>The minor version that defines the Pulse rulesets and keys 25 and 26.</summary>
+        public const int PulseMinorVersion = 1;
+
+        /// <summary>The rules version of Pulse whose windows this reader can derive, and so checks.</summary>
+        public const ulong PulseRulesVersion = 1;
 
         public const int MaxReplayCborBytes = 64 * 1024 * 1024;
         public const int MaxEvents = 5_000_000;
@@ -315,9 +321,29 @@ namespace OpenRT.Formats
             long releaseOffset = ReadRequiredInt64(known, 15, "releaseOffset");
             ValidateOffsetProducts(ratePermille, audioOffset, visualOffset, releaseOffset);
 
-            long[]? windows = ReadOptionalWindows(known, 16);
+            long[]? windows = ReadOptionalWindows(known, 16, "windows");
             if (ruleset == OrtrReplay.RulesetOpenRt && windows is null)
                 throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: windows (key 16) is required when ruleset is 0.");
+
+            // Keys 25 and 26 belong to Pulse; under any other ruleset they stay unknown keys.
+            long[]? releaseWindows = null;
+            int? pulseLevel = null;
+            if (ruleset is OrtrReplay.RulesetPulseTyping or OrtrReplay.RulesetPulseLanes)
+            {
+                if (unknownTopKeys.Remove(25, out byte[]? rawReleaseWindows))
+                    known[25] = rawReleaseWindows;
+                if (unknownTopKeys.Remove(26, out byte[]? rawLevel))
+                    known[26] = rawLevel;
+
+                if (minor < PulseMinorVersion)
+                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: ruleset {ruleset} requires format minor version {PulseMinorVersion} or later.");
+                releaseWindows = ReadOptionalWindows(known, 25, "releaseWindows");
+                ulong level = ReadRequiredUInt(known, 26, "level");
+                if (level > int.MaxValue)
+                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: level (key 26) {level} is out of range.");
+                pulseLevel = (int)level;
+                ValidatePulse(ruleset, rulesVersion, ratePermille, windows, releaseWindows, pulseLevel);
+            }
 
             if (!known.TryGetValue(17, out var eventsRaw))
                 throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: replay.cbor is missing key 17 (events).");
@@ -348,7 +374,7 @@ namespace OpenRT.Formats
             ulong? scratchMask = null;
             byte maxEventKey;
 
-            bool isVsrgRuleset = ruleset is OrtrReplay.RulesetVsrgContinuous or OrtrReplay.RulesetVsrgTimedOd;
+            bool isVsrgRuleset = ruleset is OrtrReplay.RulesetVsrgContinuous or OrtrReplay.RulesetVsrgTimedOd or OrtrReplay.RulesetPulseLanes;
             if (isVsrgRuleset)
             {
                 if (major < 2)
@@ -367,12 +393,12 @@ namespace OpenRT.Formats
             }
             else
             {
-                if (ruleset is OrtrReplay.RulesetOpenRt or OrtrReplay.RulesetRhythmTyper)
+                if (ruleset is OrtrReplay.RulesetOpenRt or OrtrReplay.RulesetRhythmTyper or OrtrReplay.RulesetPulseTyping)
                 {
                     if (rawKeyCountVal is not null)
-                        throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: keyCount (key 23) is only allowed for VSRG rulesets (2 or 3).");
+                        throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: keyCount (key 23) is only allowed for VSRG rulesets (2, 3 or 5).");
                     if (rawScratchMaskVal is not null)
-                        throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: scratchMask (key 24) is only allowed for VSRG rulesets (2 or 3).");
+                        throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: scratchMask (key 24) is only allowed for VSRG rulesets (2, 3 or 5).");
                 }
                 maxEventKey = (byte)(FormatKeys.KeyCount - 1);
             }
@@ -419,6 +445,8 @@ namespace OpenRT.Formats
                 VisualOffsetMs = visualOffset,
                 ReleaseOffsetMs = releaseOffset,
                 WindowsTicks = windows,
+                ReleaseWindowsTicks = releaseWindows,
+                PulseLevel = pulseLevel,
                 Events = events,
                 Results = results,
                 Import = importData,
@@ -605,31 +633,63 @@ namespace OpenRT.Formats
             return list;
         }
 
-        private static long[]? ReadOptionalWindows(Dictionary<int, ReadOnlyMemory<byte>> known, int key)
+        private static long[]? ReadOptionalWindows(Dictionary<int, ReadOnlyMemory<byte>> known, int key, string name)
         {
             if (!known.TryGetValue(key, out var raw))
                 return null;
             var reader = DeterministicCbor.CreateReader(raw, requireCanonical: false);
             if (reader.PeekState() != CborReaderState.StartArray)
-                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: windows (key 16) must be a CBOR array.");
+                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: {name} (key {key}) must be a CBOR array.");
             int count = DeterministicCbor.ReadDefiniteArrayLength(reader, MaxCborDepth);
             if (count != 6)
-                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: windows (key 16) must have 6 entries, found {count}.");
+                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: {name} (key {key}) must have 6 entries, found {count}.");
 
             var windows = new long[6];
             for (int i = 0; i < 6; i++)
             {
                 if (reader.PeekState() != CborReaderState.UnsignedInteger)
-                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: windows[{i}] must be an unsigned integer.");
+                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: {name}[{i}] must be an unsigned integer.");
                 ulong val = reader.ReadUInt64();
                 if (val > (ulong)MaxTimeMagnitudeTicks)
-                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: windows[{i}] exceeds tick range.");
+                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: {name}[{i}] exceeds tick range.");
                 windows[i] = (long)val;
                 if (i > 0 && windows[i] < windows[i - 1])
-                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: windows must be non-decreasing (windows[{i}] < windows[{i - 1}]).");
+                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: {name} must be non-decreasing ({name}[{i}] < {name}[{i - 1}]).");
             }
             reader.ReadEndArray();
             return windows;
+        }
+
+        // What a Pulse replay must hold, when it is read and when it is written. A rules version this program does not know
+        // may set other levels and windows, so only the presence of the three fields is asked of it.
+        private static void ValidatePulse(
+            ulong ruleset,
+            ulong rulesVersion,
+            ulong ratePermille,
+            long[]? windows,
+            long[]? releaseWindows,
+            int? level)
+        {
+            if (windows is null)
+                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: windows (key 16) is required when ruleset is {ruleset}.");
+            if (releaseWindows is null)
+                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: releaseWindows (key 25) is required when ruleset is {ruleset}.");
+            if (level is not int pulseLevel)
+                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: level (key 26) is required when ruleset is {ruleset}.");
+            if (pulseLevel < 0)
+                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: level (key 26) cannot be negative, found {pulseLevel}.");
+            if (rulesVersion != PulseRulesVersion)
+                return;
+
+            if (!PulseRules.IsValidLevel(pulseLevel))
+                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: level (key 26) must be {PulseRules.MinLevel}..{PulseRules.MaxLevel}, found {pulseLevel}.");
+            if (ratePermille > int.MaxValue)
+                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: ratePermille {ratePermille} is outside the range of ruleset {ruleset}.");
+
+            if (!WindowsMatchExactly(windows, PulseRules.PressWindows(pulseLevel, (int)ratePermille)))
+                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: windows (key 16) are not those of level {pulseLevel} at this speed.");
+            if (!WindowsMatchExactly(releaseWindows, PulseRules.ReleaseWindows(pulseLevel, (int)ratePermille)))
+                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: releaseWindows (key 25) are not those of level {pulseLevel} at this speed.");
         }
 
         private static OrtrImport ParseImport(ReadOnlyMemory<byte> raw)
@@ -1120,6 +1180,8 @@ namespace OpenRT.Formats
             int minorToWrite = isVsrg && replay.MajorVersion <= 1
                 ? CurrentMinorVersion
                 : replay.MinorVersion;
+            if (replay.IsPulseRuleset)
+                minorToWrite = Math.Max(minorToWrite, PulseMinorVersion);
 
             var fields = new List<(ulong Key, Action<CborWriter> WriteValue)>(25)
             {
@@ -1174,6 +1236,12 @@ namespace OpenRT.Formats
                 fields.Add((23, w => w.WriteUInt64(kc)));
                 if (replay.ScratchMask is ulong mask && mask != 0UL)
                     fields.Add((24, w => w.WriteUInt64(mask)));
+            }
+            if (replay.IsPulseRuleset)
+            {
+                ulong level = (ulong)replay.PulseLevel!.Value;
+                fields.Add((25, w => WriteWindowsArray(w, replay.ReleaseWindowsTicks!)));
+                fields.Add((26, w => w.WriteUInt64(level)));
             }
 
             byte[] encoded = DeterministicCbor.Encode(w =>
@@ -1261,18 +1329,12 @@ namespace OpenRT.Formats
 
             if (replay.Ruleset == OrtrReplay.RulesetOpenRt && replay.WindowsTicks is null)
                 throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: windows is required when ruleset is 0.");
-            if (replay.WindowsTicks != null)
-            {
-                if (replay.WindowsTicks.Length != 6)
-                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: windows must have 6 entries, found {replay.WindowsTicks.Length}.");
-                for (int i = 0; i < 6; i++)
-                {
-                    if (replay.WindowsTicks[i] < 0 || replay.WindowsTicks[i] > MaxTimeMagnitudeTicks)
-                        throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: windows[{i}] must be in 0..{MaxTimeMagnitudeTicks}.");
-                    if (i > 0 && replay.WindowsTicks[i] < replay.WindowsTicks[i - 1])
-                        throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: windows must be non-decreasing.");
-                }
-            }
+            ValidateWindowsForWrite(replay.WindowsTicks, "windows");
+            ValidateWindowsForWrite(replay.ReleaseWindowsTicks, "releaseWindows");
+            if (replay.IsPulseRuleset)
+                ValidatePulse(replay.Ruleset, replay.RulesVersion, replay.RatePermille, replay.WindowsTicks, replay.ReleaseWindowsTicks, replay.PulseLevel);
+            else if (replay.ReleaseWindowsTicks != null || replay.PulseLevel != null)
+                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: releaseWindows and level are only allowed for Pulse rulesets (4 or 5).");
 
             if (replay.Origin == OrtrReplay.OriginRhythmTyper && replay.Import is null)
                 throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: import is required when origin is 1.");
@@ -1289,15 +1351,30 @@ namespace OpenRT.Formats
                         throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: scratchMask 0x{mask:X} has bits outside 0..{kc - 1}.");
                 }
             }
-            else if (replay.Ruleset is OrtrReplay.RulesetOpenRt or OrtrReplay.RulesetRhythmTyper)
+            else if (replay.Ruleset is OrtrReplay.RulesetOpenRt or OrtrReplay.RulesetRhythmTyper or OrtrReplay.RulesetPulseTyping)
             {
                 if (replay.KeyCount is not null)
-                    throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: keyCount is only allowed for VSRG rulesets (2 or 3).");
+                    throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: keyCount is only allowed for VSRG rulesets (2, 3 or 5).");
                 if (replay.ScratchMask is ulong mask && mask != 0UL)
-                    throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: scratchMask is only allowed for VSRG rulesets (2 or 3).");
+                    throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: scratchMask is only allowed for VSRG rulesets (2, 3 or 5).");
             }
             if (replay.Events is null)
                 throw new InvalidDataException("ERR_ORTR_EVENTS_INVALID: events cannot be null.");
+        }
+
+        private static void ValidateWindowsForWrite(long[]? windows, string name)
+        {
+            if (windows is null)
+                return;
+            if (windows.Length != 6)
+                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: {name} must have 6 entries, found {windows.Length}.");
+            for (int i = 0; i < 6; i++)
+            {
+                if (windows[i] < 0 || windows[i] > MaxTimeMagnitudeTicks)
+                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: {name}[{i}] must be in 0..{MaxTimeMagnitudeTicks}.");
+                if (i > 0 && windows[i] < windows[i - 1])
+                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: {name} must be non-decreasing.");
+            }
         }
 
         private static void AddOptionalText(List<(ulong Key, Action<CborWriter> WriteValue)> fields, ulong key, string? value, string name)
@@ -1785,12 +1862,7 @@ namespace OpenRT.Formats
                 {
                     var storedWindows = new TickJudgeWindows(wt[0], wt[1], wt[2], wt[3], wt[4], wt[5]);
                     storedWindows.Validate();
-                    if (ruleset is VsrgContinuousRuleset contRuleset)
-                        session = contRuleset.CreateSession(effectiveNotes, config, storedWindows);
-                    else if (ruleset is VsrgTimedOdRuleset timedRuleset)
-                        session = timedRuleset.CreateSession(effectiveNotes, config, storedWindows, VsrgTimedOdRuleset.ComputeReleaseWindows(config));
-                    else
-                        session = ruleset.CreateSession(effectiveNotes, config);
+                    session = ruleset.CreateSession(effectiveNotes, config, storedWindows);
                 }
                 else
                 {

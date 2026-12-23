@@ -47,6 +47,8 @@ namespace OpenRT.Gameplay.Scoring
                 missMs * rate);
         }
 
+        public TickJudgeWindows WindowsFor(VsrgJudgeConfig config) => ComputeWindows(config);
+
         public IVsrgJudgeSession CreateSession(IReadOnlyList<VsrgNoteEntry> notes, VsrgJudgeConfig config)
         {
             ArgumentNullException.ThrowIfNull(notes);
@@ -55,16 +57,16 @@ namespace OpenRT.Gameplay.Scoring
             return new ContinuousSession(notes, config, ComputeWindows(config));
         }
 
-        internal IVsrgJudgeSession CreateSession(
+        public IVsrgJudgeSession CreateSession(
             IReadOnlyList<VsrgNoteEntry> notes,
             VsrgJudgeConfig config,
-            TickJudgeWindows windowsOverride)
+            TickJudgeWindows windows)
         {
             ArgumentNullException.ThrowIfNull(notes);
             ArgumentNullException.ThrowIfNull(config);
             config.Validate();
-            windowsOverride.Validate();
-            return new ContinuousSession(notes, config, windowsOverride);
+            windows.Validate();
+            return new ContinuousSession(notes, config, windows);
         }
 
         private sealed class ContinuousSession : IVsrgJudgeSession
