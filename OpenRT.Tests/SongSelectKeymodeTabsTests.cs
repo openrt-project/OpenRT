@@ -160,12 +160,9 @@ namespace OpenRT.Tests
             string vsrg4Hint = SongSelectKeymodeTabs.EmptyLibraryMessage(KeymodeKey.Vsrg(4));
             string vsrg7p1Hint = SongSelectKeymodeTabs.EmptyLibraryMessage(KeymodeKey.Vsrg(8, 1UL));
 
-            Assert.That(rtHint, Does.Contain("RhythmTyper"));
-            Assert.That(rtHint, Does.Not.Contain("ERR_"));
-            Assert.That(vsrg4Hint, Does.Contain("No 4K charts yet"));
-            Assert.That(vsrg4Hint, Does.Contain("Only 4K charts appear in this mode"));
-            Assert.That(vsrg4Hint, Does.Contain("song folder"));
-            Assert.That(vsrg7p1Hint, Does.Contain("7K+1"));
+            Assert.That(rtHint, Is.EqualTo("Drop .rtm or .ortm files here, or add a song folder."));
+            Assert.That(vsrg4Hint, Is.EqualTo("Drop .osz or .ortm files here, or add a song folder."));
+            Assert.That(vsrg7p1Hint, Is.EqualTo(vsrg4Hint), "the heading above names the mode");
             Assert.That(SongSelectKeymodeTabs.EmptyLibraryHeading(KeymodeKey.Typing), Is.EqualTo("No RhythmTyper charts yet"));
             Assert.That(SongSelectKeymodeTabs.EmptyLibraryHeading(KeymodeKey.Vsrg(4)), Is.EqualTo("No 4K charts yet"));
             Assert.That(SongSelectKeymodeTabs.EmptyLibraryActions(KeymodeKey.Vsrg(4))[0], Is.EqualTo(SongSelectKeymodeTabs.AddSongFolderAction));

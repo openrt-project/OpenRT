@@ -125,6 +125,24 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void TheSentenceOfAnEmptyLibraryIsShownInFullForEveryMode()
+        {
+            foreach (var mode in new[] { KeymodeKey.Typing, KeymodeKey.Vsrg(4), KeymodeKey.Vsrg(8, 1UL), KeymodeKey.Vsrg(18) })
+            {
+                string message = SongSelectKeymodeTabs.EmptyLibraryMessage(mode);
+                var view = MenuRailScenes.NoSong(Charts) with
+                {
+                    EmptyHeading = SongSelectKeymodeTabs.EmptyLibraryHeading(mode),
+                    EmptyMessage = message
+                };
+
+                var (_, texts) = Draw(view);
+
+                Assert.That(texts.Select(t => t.Text), Does.Contain(message), mode.Label);
+            }
+        }
+
+        [Test]
         public void WithoutAnySongTheHeaderHasNoPlayer()
         {
             var (hits, texts) = Draw(MenuRailScenes.NoSong(Charts));
