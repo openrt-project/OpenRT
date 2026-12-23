@@ -562,7 +562,7 @@ namespace OpenRT.UI.Screens
             renderer.SetVirtualViewport(width, height);
             images.BeginFrame();
 
-            p.Fill(new RectangleF(0, 0, width, height), new Colour4(0f, 0f, 0f, 0.6f));
+            p.FillScreen(new Colour4(0f, 0f, 0f, 0.6f));
 
             var categories = Enum.GetValues<ModCategory>().Where(cat => shown.Any(m => m.Category == cat)).ToList();
             float listHeight = categories.Count * HeadingHeight + shown.Count * RowHeight;

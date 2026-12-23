@@ -44,6 +44,12 @@ namespace OpenRT.Graphics
         public float ViewportHeight { get; private set; }
 
         /// <summary>
+        /// Everything the framebuffer shows, in the units being drawn in: the canvas together with the margins that
+        /// <see cref="SetVirtualViewport"/> leaves beside it where the window has another shape.
+        /// </summary>
+        public RectangleF VisibleArea => new(-scissorOffsetX, -scissorOffsetY, ViewportWidth + scissorOffsetX * 2f, ViewportHeight + scissorOffsetY * 2f);
+
+        /// <summary>
         /// A factor from 0 to 1 on the alpha of everything drawn while it is set, for fading a whole overlay. Each shape is scaled
         /// on its own, so overlapping translucent pieces (a panel's edge under its face) show through each other slightly;
         /// set it back to 1 after the overlay.

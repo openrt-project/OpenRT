@@ -73,7 +73,7 @@ namespace OpenRT.UI.Screens
             ArgumentNullException.ThrowIfNull(hits);
 
             // The first `undimmedLeft` units, where the menu rail is, stay undimmed.
-            p.Fill(new RectangleF(undimmedLeft, 0f, width - undimmedLeft, height), new Colour4(0f, 0f, 0f, 0.62f));
+            p.Fill(p.ToScreenEdges(new RectangleF(undimmedLeft, 0f, width - undimmedLeft, height)), new Colour4(0f, 0f, 0f, 0.62f));
 
             var sheet = ComputeSheetRect(width, height);
             hits.Sheet = sheet;

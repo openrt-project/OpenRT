@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 
 - Buttons such as Back, Save and Delete on the Rulesets screen, the compare screen and the ruleset editor now work with the mouse.
+- Menus reach the edges of the window at any window shape, with no black bars beside them.
 
 ## [0.1.0-alpha.1] - 2026-12-23
 

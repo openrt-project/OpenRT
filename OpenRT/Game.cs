@@ -8520,15 +8520,13 @@ namespace OpenRT
             var (scale, _, offsetY) = VeldridRenderer.Letterbox(renderer.ViewportWidth, renderer.ViewportHeight, ResultsCanvasWidth, ResultsCanvasHeight);
             renderer.SetVirtualViewport(ResultsCanvasWidth, ResultsCanvasHeight);
             var p = new UiPainter(renderer, theme, images);
-            var screen = new RectangleF(0f, 0f, ResultsCanvasWidth, ResultsCanvasHeight);
             if (isPaused)
             {
-                p.Fill(screen, new Colour4(0f, 0f, 0f, PauseMenu.Dimming));
-                pauseMenu.Paint(p, focusVisibility.Visible);
+                pauseMenu.PaintOver(p, focusVisibility.Visible);
             }
             else if (held is { } meter)
             {
-                if (meter.Action == HoldAction.Retry) p.Fill(screen, new Colour4(0f, 0f, 0f, HoldMeterView.RetryDimming(meter.Progress)));
+                if (meter.Action == HoldAction.Retry) p.FillScreen(new Colour4(0f, 0f, 0f, HoldMeterView.RetryDimming(meter.Progress)));
                 HoldMeterView.Paint(p, meter.Action, meter.Progress, HoldMeterView.CentreYFor(scale, offsetY));
             }
             renderer.ResetViewport();

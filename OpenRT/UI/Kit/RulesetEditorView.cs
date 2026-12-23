@@ -487,8 +487,8 @@ namespace OpenRT.UI.Kit
             float margin = p.Skin.Shape.Margin;
             float gap = p.Skin.Shape.Gap;
 
-            p.Fill(new RectangleF(0, 0, width, height), c.Background);
-            p.Backdrop(backdrop, width, height);
+            p.FillScreen(c.Background);
+            p.Backdrop(backdrop);
 
             var topbar = new RectangleF(margin, margin, width - margin * 2f, 48f);
             var actionRects = new List<RectangleF>();
@@ -820,8 +820,8 @@ namespace OpenRT.UI.Kit
             float margin = p.Skin.Shape.Margin;
             float gap = p.Skin.Shape.Gap;
 
-            p.Fill(new RectangleF(0, 0, width, height), c.Background);
-            p.Backdrop(backdrop, width, height);
+            p.FillScreen(c.Background);
+            p.Backdrop(backdrop);
 
             var topbar = new RectangleF(margin, margin, width - margin * 2f, 48f);
             var actionRects = new List<RectangleF>();
@@ -952,8 +952,8 @@ namespace OpenRT.UI.Kit
             float margin = p.Skin.Shape.Margin;
             float gap = p.Skin.Shape.Gap;
 
-            p.Fill(new RectangleF(0, 0, width, height), c.Background);
-            p.Backdrop(backdrop, width, height);
+            p.FillScreen(c.Background);
+            p.Backdrop(backdrop);
 
             string? activeLevelLabel = scene.Definition.Levels is { Count: > 0 } lvls
                 && scene.SelectedLevelIndex >= 0
@@ -1436,7 +1436,7 @@ namespace OpenRT.UI.Kit
         internal static void DrawDialog(UiPainter p, RulesetDialogView dialog, float width, float height, out RectangleF card, IList<RectangleF>? buttons)
         {
             var c = p.Skin.Colours;
-            p.Fill(new RectangleF(0, 0, width, height), new Colour4(0f, 0f, 0f, 0.55f));
+            p.FillScreen(new Colour4(0f, 0f, 0f, 0.55f));
 
             float cardHeight = 36f + 34f + dialog.Lines.Count * 28f + 28f + DialogButtonHeight + 32f;
             card = new RectangleF((width - DialogWidth) / 2f, (height - cardHeight) / 2f, DialogWidth, cardHeight);

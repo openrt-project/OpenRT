@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using OpenRT.Framework.Graphics;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
 using OpenRT.Input;
@@ -115,6 +116,13 @@ namespace OpenRT.UI.Screens
         {
             var card = Card;
             return new RectangleF(card.X + CardPadding, card.Y + CardPadding + TitleHeight + TitleGap + index * ButtonStep, card.Width - CardPadding * 2f, ButtonHeight);
+        }
+
+        /// <summary>Dims the play over the whole window and draws the menu card on it, as <see cref="Paint"/> does.</summary>
+        public void PaintOver(UiPainter p, bool ringVisible)
+        {
+            p.FillScreen(new Colour4(0f, 0f, 0f, Dimming));
+            Paint(p, ringVisible);
         }
 
         /// <summary>

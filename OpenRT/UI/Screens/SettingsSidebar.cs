@@ -494,7 +494,10 @@ namespace OpenRT.UI.Screens
         /// Whether <paramref name="canvasPoint"/> is over the panel of the last drawn frame; nothing is before the first frame is
         /// drawn. A press outside it is the player leaving, which the input stack's light dismiss acts on.
         /// </summary>
-        public bool PanelContains(Vector2 canvasPoint) => drawn.Panel.Contains(canvasPoint);
+        public bool PanelContains(Vector2 canvasPoint) =>
+            // The panel's surface goes on to the foot of a window that is taller than the canvas.
+            drawn.Panel.Contains(canvasPoint)
+            || canvasPoint.Y >= CanvasHeight && canvasPoint.X >= drawn.Panel.X && canvasPoint.X < drawn.Panel.Right;
 
         /// <summary>Forgets the pointer's position, as when another screen was over this one and the pointer moved there.</summary>
         public void ClearHover()
@@ -1443,7 +1446,7 @@ namespace OpenRT.UI.Screens
 
             var panel = PanelRect;
             // A soft shadow on the side that lies over song select; the rail and the header join the panel without one.
-            p.HorizontalGradient(new RectangleF(panel.Right, panel.Y, ShadowWidth, panel.Height),
+            p.HorizontalGradient(p.ToScreenEdges(new RectangleF(panel.Right, panel.Y, ShadowWidth, panel.Height)),
                 new Colour4(0f, 0f, 0f, ShadowOpacity), new Colour4(0f, 0f, 0f, 0f));
 
             var stateSections = state.Sections;
@@ -1472,7 +1475,7 @@ namespace OpenRT.UI.Screens
                 hasModeFilter ? SettingsLabels.ModeFilterLabel(state.ModeFilter) : null);
             var tabRects = new List<RectangleF>(tabs.Count);
             var rects = SettingsSheet.Draw(p, panel, tabs, header, tabRects);
-            p.Fill(new RectangleF(panel.Right - 1f, panel.Y, 1f, panel.Height), c.Edge);
+            p.Fill(p.ToScreenEdges(new RectangleF(panel.Right - 1f, panel.Y, 1f, panel.Height)), c.Edge);
 
             // ---- rows
             var items = new List<Item>();

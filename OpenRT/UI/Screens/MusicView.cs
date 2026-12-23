@@ -197,8 +197,8 @@ namespace OpenRT.UI.Screens
         {
             var hits = new List<MusicHit>(64);
             var c = p.Skin.Colours;
-            p.Fill(new RectangleF(0f, 0f, Width, Height), c.Background);
-            p.Backdrop(backdrop, Width, Height);
+            p.FillScreen(c.Background);
+            p.Backdrop(backdrop);
 
             DrawHeader(p, m, hits);
             p.Panel(LibraryPanel);
@@ -229,7 +229,7 @@ namespace OpenRT.UI.Screens
         private static void DrawHeader(UiPainter p, MusicViewModel m, List<MusicHit> hits)
         {
             var c = p.Skin.Colours;
-            var bar = new RectangleF(MenuRail.Width, 0f, Width - MenuRail.Width, HeaderHeight);
+            var bar = p.ToScreenEdges(new RectangleF(MenuRail.Width, 0f, Width - MenuRail.Width, HeaderHeight));
             p.Shadow(new RectangleF(bar.X, bar.Bottom - 2f, bar.Width, 4f), 0f, 10f, 0.14f, 3f);
             p.Fill(bar, c.Surface);
             p.Fill(new RectangleF(bar.X, bar.Bottom - 1f, bar.Width, 1f), c.Edge);

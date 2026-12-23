@@ -218,8 +218,8 @@ namespace OpenRT.UI.Preview
             float gap = skin.Shape.Gap;
             int total = sections.Sum(s => SettingsOf(s).Count());
 
-            p.Fill(new RectangleF(0, 0, width, height), c.Background);
-            p.Backdrop(song.BackgroundPath, width, height);
+            p.FillScreen(c.Background);
+            p.Backdrop(song.BackgroundPath);
 
             // ---- top bar, search box and hints share the song select's geometry
             var topbar = new RectangleF(margin, margin, width - margin * 2, 48f);
