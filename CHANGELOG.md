@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- OpenRT is open source under the MIT license, and every download carries a copy of it.
+
 ### Changed
 
 - The Window mode setting has two choices, Windowed and Fullscreen, and F11 or Alt+Enter switches between them.

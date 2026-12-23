@@ -203,6 +203,8 @@ Tests play no sound (`SilentAudioFixture`, audio device 0).
   ruleset clearer; no internal engineering terms.
 - **Every control works by mouse and by key.** A test uses both, through the real
   input path.
+- **License.** OpenRT is under the [MIT license](LICENSE). What you write for it
+  is too; code from elsewhere keeps its own.
 - **Code from elsewhere.** Check that its license allows it, and name the source in
   the code and in `CREDITS.md`.
 - **Windows and Linux.** CI runs both. Mind Windows file sharing and path rules,
