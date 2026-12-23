@@ -193,20 +193,12 @@ namespace OpenRT.Gameplay
             {
                 activeWindows = new TickJudgeWindows(storedWt[0], storedWt[1], storedWt[2], storedWt[3], storedWt[4], storedWt[5]);
                 activeWindows.Validate();
-                if (ruleset is VsrgContinuousRuleset contRuleset)
-                    judgeSession = contRuleset.CreateSession(noteEntries, activeConfig, activeWindows);
-                else if (ruleset is VsrgTimedOdRuleset timedRuleset)
-                    judgeSession = timedRuleset.CreateSession(noteEntries, activeConfig, activeWindows, VsrgTimedOdRuleset.ComputeReleaseWindows(activeConfig));
-                else
-                    judgeSession = ruleset.CreateSession(noteEntries, activeConfig);
             }
             else
             {
-                activeWindows = ruleset is VsrgTimedOdRuleset
-                    ? VsrgTimedOdRuleset.ComputeWindows(activeConfig)
-                    : VsrgContinuousRuleset.ComputeWindows(activeConfig);
-                judgeSession = ruleset.CreateSession(noteEntries, activeConfig);
+                activeWindows = ruleset.WindowsFor(activeConfig);
             }
+            judgeSession = ruleset.CreateSession(noteEntries, activeConfig, activeWindows);
 
             scoreProcessor.Reset();
             scoreProcessor.SpeedMultiplier = effectiveRate;

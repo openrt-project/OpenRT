@@ -170,7 +170,18 @@ namespace OpenRT.Gameplay.Scoring
         ulong RulesetId { get; }
         uint RulesVersion { get; }
         string Name { get; }
+
+        /// <summary>The press windows this ruleset judges with under <paramref name="config"/>.</summary>
+        TickJudgeWindows WindowsFor(VsrgJudgeConfig config);
+
+        /// <summary>A session that judges with the windows the ruleset derives from <paramref name="config"/>.</summary>
         IVsrgJudgeSession CreateSession(IReadOnlyList<VsrgNoteEntry> notes, VsrgJudgeConfig config);
+
+        /// <summary>
+        /// A session that judges presses with <paramref name="windows"/>, such as the ones a replay stores. Whatever else
+        /// the ruleset needs comes from <paramref name="config"/>.
+        /// </summary>
+        IVsrgJudgeSession CreateSession(IReadOnlyList<VsrgNoteEntry> notes, VsrgJudgeConfig config, TickJudgeWindows windows);
     }
 
     /// <summary>Built-in registry mapping VSRG <c>.ortr</c> ruleset identifiers to deterministic rulesets.</summary>
