@@ -74,7 +74,7 @@ namespace OpenRT.UI.Screens
         private const string ChooseHint = "Choose a settings file exported from Rhythm Typer.";
 
         /// <summary>What the Judge row says it does; the mod menu's Judge row says the same.</summary>
-        public const string JudgeDescription = "How strict hit timing is.";
+        public const string JudgeDescription = "How strict hit timing is in RhythmTyper.";
 
         private const string NeedsOfficialOn = "Needs Official star rating & pp on.";
         private const string NeedsOfficialOff = "Needs Official star rating & pp off.";
@@ -83,8 +83,9 @@ namespace OpenRT.UI.Screens
         private static string[] Words(params string[] words) => words;
 
         /// <summary>
-        /// The OD override's switch and value, which edit the same state as the mod menu's row. Both are dimmed in Rhythm Rating mode,
-        /// where the override has no effect, and the value also while the override is off; each says why only while it is dimmed.
+        /// The OD override's switch and value, rows of the typing mode which edit the same state as the mod menu's row. Both are
+        /// dimmed in Rhythm Rating mode, where the override has no effect, and the value also while the override is off; each says
+        /// why only while it is dimmed.
         /// </summary>
         private static IEnumerable<CatalogEntry> OdOverrideRows(SettingsEnvironment env)
         {
@@ -92,19 +93,21 @@ namespace OpenRT.UI.Screens
             bool Official() => env.Skins.ShowOfficialRatings.Value;
             // Read on the draw thread, where the set of active mods is not safe to read.
             bool On() => mods.OdOverrideSelected;
-            const string Description = "Judges and rates every chart at this OD.";
+            const string Description = "Judges and rates every RhythmTyper chart at this OD.";
 
-            yield return new ToggleRow("OD override", Description, On, () => mods.ToggleMod(OdOverrideMod.Id),
+            yield return new ToggleRow("OD override", Description, On, () => mods.SetOdEnabled(!On()),
                 enabled: Official, describe: () => Official() ? Description : $"{Description} {NeedsOfficialOn}")
             {
+                Scope = SettingModeScope.Typing,
                 Keywords = Words("od", "overall", "difficulty", "windows", "strict", "accuracy")
             };
-            const string ValueDescription = "The OD every chart is judged and rated at.";
+            const string ValueDescription = "The OD every RhythmTyper chart is judged and rated at.";
             yield return new SliderRow("OD override value", ValueDescription,
                 new SliderPart(OdOverrideMod.Min, OdOverrideMod.Max, OdOverrideMod.Step, () => mods.OdValue, v => mods.SetOd(v), OdOverrideMod.Format, NumberEntry.Plain),
                 enabled: () => Official() && On(),
                 describe: () => !Official() ? $"{ValueDescription} {NeedsOfficialOn}" : !On() ? $"{ValueDescription} {NeedsOdOverrideOn}" : ValueDescription)
             {
+                Scope = SettingModeScope.Typing,
                 Keywords = Words("od", "overall", "difficulty", "windows", "value", "strict")
             };
         }
@@ -807,12 +810,15 @@ namespace OpenRT.UI.Screens
                     {
                         Keywords = Words("restart", "reset", "again")
                     },
-                    // Official mode takes its windows from the chart, so the row stays visible but cannot change anything; the reason shows only while it is dimmed.
+                    // The typing mode's level; the lane modes are judged by the ruleset chosen in song select. Official mode takes its
+                    // windows from the chart, so the row stays visible but cannot change anything; the reason shows only while it is
+                    // dimmed.
                     new DropdownRow("Judge", JudgeDescription, () => SettingsLabels.JudgeOptions,
                         () => s.JudgeLevel.Value - Gameplay.Scoring.JudgeLevels.Min, i => s.JudgeLevel.Value = Gameplay.Scoring.JudgeLevels.Min + i,
                         enabled: () => !s.ShowOfficialRatings.Value,
                         describe: () => s.ShowOfficialRatings.Value ? $"{JudgeDescription} {NeedsOfficialOff}" : JudgeDescription)
                     {
+                        Scope = SettingModeScope.Typing,
                         Keywords = Words("od", "overall", "difficulty", "windows", "accuracy", "j4")
                     }
                 }.Concat(OdOverrideRows(env)).Concat(RulesetRows(env)).ToArray()),

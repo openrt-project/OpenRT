@@ -90,7 +90,7 @@ namespace OpenRT.Tests
             var row = settings.Settings.Single(s => s.Label == "Judge");
 
             Assert.That(row.Section, Is.EqualTo("Timing"));
-            Assert.That(row.Description, Is.EqualTo("How strict hit timing is."));
+            Assert.That(row.Description, Is.EqualTo("How strict hit timing is in RhythmTyper."));
             Assert.That(row.Keywords, Does.Contain("od").And.Contain("windows").And.Contain("j4"));
             Assert.That(SettingsLabels.JudgeOptions, Is.EqualTo(new[] { "Judge 4 (standard)", "Judge 5", "Judge 6", "Judge 7", "Judge 8", "Judge 9" }));
         }

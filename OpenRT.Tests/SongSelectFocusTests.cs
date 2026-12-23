@@ -273,12 +273,12 @@ namespace OpenRT.Tests
         {
             var row = Row(0, 100f);
             var area = new SongSelectHit(SongSelectHit.ScoringPopoverAreaAction, -1, new RectangleF(50f, 70f, 440f, 260f));
-            var customRow = new SongSelectHit(SongSelectHit.ScoringCustomRowAction, 0, new RectangleF(62f, 160f, 416f, 28f));
-            var customPin = new SongSelectHit(SongSelectHit.ScoringCustomPinAction, 0, new RectangleF(450f, 160f, 28f, 28f));
-            Draw(List(), row, area, customRow, customPin);
+            var tab = new SongSelectHit(SongSelectHit.ScoringTabAction, 0, new RectangleF(62f, 160f, 416f, 28f));
+            var chip = new SongSelectHit(SongSelectHit.ScoringEtternaLevelAction, 0, new RectangleF(450f, 160f, 28f, 28f));
+            Draw(List(), row, area, tab, chip);
 
-            Assert.That(screen.HitAt(new Vector2(464f, 174f))?.Hit.Action, Is.EqualTo(SongSelectHit.ScoringCustomPinAction));
-            Assert.That(screen.HitAt(new Vector2(200f, 174f))?.Hit.Action, Is.EqualTo(SongSelectHit.ScoringCustomRowAction));
+            Assert.That(screen.HitAt(new Vector2(464f, 174f))?.Hit.Action, Is.EqualTo(SongSelectHit.ScoringEtternaLevelAction));
+            Assert.That(screen.HitAt(new Vector2(200f, 174f))?.Hit.Action, Is.EqualTo(SongSelectHit.ScoringTabAction));
             Assert.That(screen.HitAt(new Vector2(100f, 100f))?.Hit.Action, Is.EqualTo(SongSelectHit.ScoringPopoverAreaAction));
         }
 

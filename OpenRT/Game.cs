@@ -156,15 +156,10 @@ namespace OpenRT
         }
         private sealed record ModeRatingCache(KeymodeKey Keymode, double? Rating);
         private IReadOnlyList<RulesetEntry> songSelectRulesetEntries = Array.Empty<RulesetEntry>();
-        private IReadOnlyList<RulesetEntry> scoringPopoverVisibleCustoms = Array.Empty<RulesetEntry>();
         private volatile SongSelectRulesetSnapshot songSelectRulesetSnapshot = SongSelectRulesetSnapshot.Hidden;
         private bool rulesetMenuOpen;
         private int rulesetMenuHighlight = -1;
         private ScoringPopoverTab scoringPopoverTab = ScoringPopoverTab.Etterna;
-        private bool scoringPopoverUseChartOd = true;
-        private int? scoringPopoverOverrideOd;
-        private string scoringPopoverCustomQuery = "";
-        private readonly Dictionary<string, string> activeCustomRulesetLevels = new(StringComparer.OrdinalIgnoreCase);
         private volatile ModeRatingCache? cachedModeRating;
         private int modeRatingGeneration;
         private volatile AvatarEntry? cachedHeaderAvatar;
@@ -577,8 +572,7 @@ namespace OpenRT
                 Visibility = focusVisibility,
                 RatingOf = shownRatings.Of,
                 SkillsetsOf = SkillsetsOfDifficulty,
-                // The details tile shows the OD the play will use.
-                OdOf = d => shownRatings.OdOverride ?? d.OverallDifficulty
+                OdOf = PlayOdOf
             };
             songSelectScreen.OnScoreModeChanged += j4 => isJ4Scores = j4;
             songSelectScreen.OnScoreSelected += OpenSelectedScoreCard;
@@ -4268,7 +4262,6 @@ namespace OpenRT
         private void OnRulesetDeleted(string deletedId)
         {
             vsrgSettings.ClearRulesetReferences(deletedId);
-            activeCustomRulesetLevels.Remove(deletedId);
             rulesetCompare?.Reload();
             RefreshSongSelectRulesetSnapshot();
         }
@@ -5136,7 +5129,8 @@ namespace OpenRT
             SetRatingsPausedForPlay(true);
             modManager.ActiveMode = diff.Mode;
 
-            // Rhythm Rating mode judges by the player's judge level; official mode keeps the chart's own windows, or the OD override's.
+            // Typing: Rhythm Rating mode judges by the player's judge level; official mode keeps the chart's own windows, or the OD
+            // override's. The lane modes are judged by the ruleset chosen in the header menu, which alone sets their OD.
             bool official = skinManager.ShowOfficialRatings.Value;
             playOdOverride = official ? modManager.OdOverride : null;
             playAudioOffsetMs = skinManager.AudioOffset.Value;
@@ -5156,6 +5150,9 @@ namespace OpenRT
                 ResolvedVsrgSettings resolvedVsrg = vsrgSettings.Resolve(diff.Keymode);
                 ApplyKeymodeVsrgSkin(resolvedVsrg.ActiveSkin);
                 VsrgKeybindMap vsrgKeybinds = vsrgSettings.GetKeybindMap(diff.Keymode);
+                VsrgRulesetChoice rules = VsrgRulesetChoice.Parse(resolvedVsrg.ActiveRulesetId);
+                // Null for the chart's own OD, and for Etterna rules, which judge by their level.
+                playOdOverride = rules.OverallDifficulty;
                 var vsrgConfig = new GameModeSessionConfig
                 {
                     Set = set,
@@ -5166,12 +5163,12 @@ namespace OpenRT
                     ReleaseOffsetMs = playReleaseOffsetMs,
                     IsAutoplay = isAuto,
                     OfficialMode = official,
-                    JudgeLevel = skinManager.JudgeLevel.Value,
+                    JudgeLevel = rules.JudgeLevel,
                     OdOverride = playOdOverride,
                     ActiveModIds = modManager.GetActiveMods().Select(m => m.Id).ToList(),
                     VsrgModFlags = vsrgFlags,
                     RandomSeed = randomSeed,
-                    VsrgRulesetId = official ? OrtrReplay.RulesetVsrgTimedOd : OrtrReplay.RulesetVsrgContinuous,
+                    VsrgRulesetId = rules.RulesetId,
                     VsrgScrollPixelsPerSecond = resolvedVsrg.ScrollSpeedPxPerSec,
                     VsrgUpscroll = resolvedVsrg.Upscroll,
                     VsrgScratchSide = resolvedVsrg.ScratchSide,
@@ -5184,8 +5181,7 @@ namespace OpenRT
                 };
                 vsrgGameMode.BeginSession(vsrgConfig);
                 vsrgGameMode.VsrgPlayfield.URBar.SetActiveRuleset(
-                    ResolveLiveUrBarRuleset(GameMode.Vsrg, diff.Keymode, diff.OverallDifficulty, playOdOverride, skinManager.JudgeLevel.Value, official, out bool builtInRuleset),
-                    builtInRuleset);
+                    ResolveLiveUrBarRuleset(GameMode.Vsrg, diff.Keymode, diff.OverallDifficulty, skinManager.JudgeLevel.Value, official));
                 ResetPlayEnd(vsrgGameMode.ActiveDifficulty ?? diff);
                 return;
             }
@@ -5197,8 +5193,7 @@ namespace OpenRT
             scoreProcessor.JudgeLevel = official ? null : skinManager.JudgeLevel.Value;
             scoreProcessor.SpeedMultiplier = modManager.GetPlaybackRate();
             playfield.URBar.SetActiveRuleset(
-                ResolveLiveUrBarRuleset(GameMode.Typing, KeymodeKey.Typing, diff.OverallDifficulty, playOdOverride, skinManager.JudgeLevel.Value, official, out bool builtInTyping),
-                builtInTyping);
+                ResolveLiveUrBarRuleset(GameMode.Typing, KeymodeKey.Typing, diff.OverallDifficulty, skinManager.JudgeLevel.Value, official));
             autoplay.IsEnabled = modManager.IsModActive("autoplay");
             playfield.ScoreHUD.IsAutoplay = autoplay.IsEnabled;
 
@@ -5973,11 +5968,13 @@ namespace OpenRT
                 double? vsrgOdOverride = wasWatchingReplay
                     ? PlayEvaluator.ParseOdOverride(watchedPlayer!.Replay.Mods)
                     : playOdOverride;
-                var vsrgMods = modManager.GetActiveMods();
+                var vsrgChips = modManager.GetActiveMods().Select(modManager.ChipOf).ToList();
+                // An OD chosen in the ruleset menu shows as a chip, as it does on the saved score.
+                if (vsrgOdOverride is double judgedOd) vsrgChips.Add(OdOverrideMod.ChipText(judgedOd));
                 string? vsrgModsLabel = wasWatchingReplay
                     ? FormatModsSummary(PlayEvaluator.FormatMods(watchedPlayer!.Replay.Mods), vsrgJudgeLevel, vsrgOdOverride, vsrgRate, includeRateSuffix: true)
-                    : (vsrgMods.Count == 0 ? null
-                        : string.Join(" ", vsrgMods.Select(modManager.ChipOf)) + (Math.Abs(vsrgRate - 1.0) > 0.001 ? $" {vsrgRate.ToString("0.##", CultureInfo.InvariantCulture)}×" : ""));
+                    : (vsrgChips.Count == 0 ? null
+                        : string.Join(" ", vsrgChips) + (Math.Abs(vsrgRate - 1.0) > 0.001 ? $" {vsrgRate.ToString("0.##", CultureInfo.InvariantCulture)}×" : ""));
                 string vsrgPlayedText = wasWatchingReplay
                     ? FormatReplayPlayedText(watchedPlayer!.Replay.PlayedAtUnixSeconds)
                     : (vsrgAutoplay ? "Autoplay" : "Played just now");
@@ -5999,7 +5996,7 @@ namespace OpenRT
                     vsrgRescoreReplay,
                     diff,
                     ResolvePlayedRulesetId(vsrgRescoreReplay, diff, vsrgJudgeLevel),
-                    vsrgJudgeLevel is int vjlLbl ? $"J{vjlLbl}" : null);
+                    ResolvePlayedRulesetLabel(vsrgRescoreReplay, diff, vsrgJudgeLevel));
                 playResult = finishedVsrg.BuildPlayResult(
                     vsrgModsLabel,
                     vsrgPlayedText,
@@ -6319,7 +6316,7 @@ namespace OpenRT
                 return (null, null);
             }
 
-            var rulesets = ResolveRulesetsWithActiveLevels(RulesetsForMode(diff.Mode));
+            var rulesets = ResolveRulesetsAtFirstLevel(RulesetsForMode(diff.Mode));
             if (rulesets.Count <= 1 || Volatile.Read(ref resultsGeneration) != generation)
             {
                 if (Volatile.Read(ref resultsGeneration) == generation) resultsRescoreSession.Clear();
@@ -6333,6 +6330,12 @@ namespace OpenRT
             resultsRescoreSession.Configure(replay, notes, rulesets, playedRulesetId, playedLabel);
             return (resultsRescoreSession.ActiveRulesetName, resultsRescoreSession.AvailableNames);
         }
+
+        // What the results call the played rules when the list has no entry for them, as for an osu!mania play at OD 7.
+        private static string? ResolvePlayedRulesetLabel(OrtrReplay? replay, BeatmapDifficulty diff, int? judgeLevel) =>
+            replay?.Ruleset == OrtrReplay.RulesetVsrgTimedOd
+                ? CustomRulesetPresets.VsrgTimedOd(PlayEvaluator.ParseOdOverride(replay.Mods) ?? diff.OverallDifficulty).Name
+                : judgeLevel is int level ? JudgeLevels.LabelOf(level) : null;
 
         private static string? ResolvePlayedRulesetId(OrtrReplay? replay, BeatmapDifficulty diff, int? judgeLevel)
         {
@@ -6518,8 +6521,7 @@ namespace OpenRT
                 };
                 vsrgGameMode.BeginSession(replayConfig);
                 vsrgGameMode.VsrgPlayfield.URBar.SetActiveRuleset(
-                    ResolveReplayUrBarRuleset(GameMode.Vsrg, player.Ruleset, replayConfig.JudgeLevel, replayConfig.OdOverride ?? diff.OverallDifficulty),
-                    builtIn: true);
+                    ResolveReplayUrBarRuleset(GameMode.Vsrg, player.Ruleset, replayConfig.JudgeLevel, replayConfig.OdOverride ?? diff.OverallDifficulty));
                 ResetPlayEnd(vsrgGameMode.ActiveDifficulty ?? diff);
                 return;
             }
@@ -6530,8 +6532,7 @@ namespace OpenRT
             scoreProcessor.SetReplayOverride(player.Windows, player.RatePermille);
             int? typingReplayJudge = PlayEvaluator.RecoverJudgeLevel(player.Replay.WindowsTicks, player.Replay.RatePermille);
             playfield.URBar.SetActiveRuleset(
-                ResolveReplayUrBarRuleset(GameMode.Typing, player.Ruleset, typingReplayJudge, diff.OverallDifficulty),
-                builtIn: true);
+                ResolveReplayUrBarRuleset(GameMode.Typing, player.Ruleset, typingReplayJudge, diff.OverallDifficulty));
             playfield.ReplayHiddenOverride = player.HasHiddenMod;
             playfield.ScoreHUD.ReplayBadgeText = player.BadgeText;
 
@@ -6755,7 +6756,6 @@ namespace OpenRT
                     SelectSongSelectRulesetChoice(hit.Index);
                     break;
                 case SongSelectHit.ScoringPopoverAreaAction:
-                case SongSelectHit.ScoringCustomSearchAction:
                     break;
                 case SongSelectHit.ScoringTabAction:
                     SelectScoringPopoverTab((ScoringPopoverTab)hit.Index);
@@ -6768,15 +6768,6 @@ namespace OpenRT
                     break;
                 case SongSelectHit.ScoringOsuOdAction:
                     SelectScoringOsuOd(hit.Index);
-                    break;
-                case SongSelectHit.ScoringCustomRowAction:
-                    SelectScoringCustomRow(hit.Index);
-                    break;
-                case SongSelectHit.ScoringCustomPinAction:
-                    ToggleScoringCustomPin(hit.Index);
-                    break;
-                case SongSelectHit.ScoringCustomLevelAction:
-                    SelectScoringCustomLevel(hit.Index);
                     break;
                 case SongSelectHit.ScoringManageAllAction:
                     CloseSongSelectRulesetMenu();
@@ -6974,17 +6965,28 @@ namespace OpenRT
             return matches;
         }
 
-        private string ActiveRulesetIdFor(GameMode mode, KeymodeKey keymode) =>
-            mode == GameMode.Vsrg && keymode.Mode == GameMode.Vsrg && keymode.IsValid
+        // Only built-in rules judge a play: a saved id that names a ruleset of the player's own stands for the mode's default.
+        private string ActiveRulesetIdFor(GameMode mode, KeymodeKey keymode)
+        {
+            string saved = mode == GameMode.Vsrg && keymode.Mode == GameMode.Vsrg && keymode.IsValid
                 ? vsrgSettings.Resolve(keymode).ActiveRulesetId
                 : (mode == GameMode.Vsrg ? vsrgSettings.ActiveRulesetId.Value : vsrgSettings.TypingActiveRulesetId.Value);
+            if (IsBuiltInRulesetId(saved)) return saved;
+            return mode == GameMode.Vsrg ? VsrgSettings.DefaultActiveRulesetId : VsrgSettings.DefaultTypingActiveRulesetId;
+        }
+
+        // The details tile shows the OD the play will use.
+        private double PlayOdOf(BeatmapDifficulty difficulty) =>
+            (difficulty.Mode == GameMode.Vsrg
+                ? VsrgRulesetChoice.Parse(ActiveRulesetIdFor(GameMode.Vsrg, difficulty.Keymode)).OverallDifficulty
+                : shownRatings.OdOverride)
+            ?? difficulty.OverallDifficulty;
 
         private void RefreshSongSelectRulesetSnapshot()
         {
             if (rulesetLibrary == null)
             {
                 songSelectRulesetEntries = Array.Empty<RulesetEntry>();
-                scoringPopoverVisibleCustoms = Array.Empty<RulesetEntry>();
                 songSelectRulesetSnapshot = SongSelectRulesetSnapshot.Hidden;
                 songSelectScreen?.SyncTopControls(keymodeTabs.VisibleLabels.Count, keymodeTabs.ActiveIndex, false);
                 return;
@@ -6992,7 +6994,8 @@ namespace OpenRT
             GameMode mode = ActiveSettingsMode();
             KeymodeKey keymode = ActiveSettingsKeymode();
             bool isRhythmTyper = mode == GameMode.Typing;
-            var entries = RulesetsForMode(mode);
+            // The menu offers the rules a play can be judged by; the player's own rulesets score finished plays on the results.
+            var entries = RulesetsForMode(mode).Where(e => e.IsBuiltIn).ToList();
             songSelectRulesetEntries = entries;
 
             string activeId = ActiveRulesetIdFor(mode, keymode);
@@ -7007,56 +7010,24 @@ namespace OpenRT
             }
 
             RulesetEntry? activeEntry = entries.Count > 0 ? entries[activeIdx] : null;
-            var allCustoms = entries.Where(e => !e.IsBuiltIn).ToList();
-            string q = scoringPopoverCustomQuery.Trim();
-            var filteredCustoms = allCustoms
-                .Where(e => string.IsNullOrEmpty(q)
-                    || e.Definition.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
-                    || e.Definition.EffectiveAbbreviation().Contains(q, StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(e => rulesetLibrary.IsPinned(e.Id))
-                .ThenBy(e => e.Definition.Name, StringComparer.OrdinalIgnoreCase)
-                .Take(ScoringPopoverView.MaxVisibleCustomRows)
-                .ToList();
-            scoringPopoverVisibleCustoms = filteredCustoms;
-
-            var customRows = filteredCustoms.Select(e => new ScoringPopoverCustomRow(
-                e.Id,
-                e.Definition.EffectiveAbbreviation(),
-                e.Definition.Name,
-                activeEntry != null && string.Equals(e.Id, activeEntry.Id, StringComparison.OrdinalIgnoreCase),
-                rulesetLibrary.IsPinned(e.Id),
-                e.Definition.Levels is { Count: > 0 } rowLvls ? rowLvls.Select(l => l.Label).ToArray() : null,
-                ResolveActiveCustomLevel(e))).ToList();
-
             double chartOd = highlighted?.Difficulty.OverallDifficulty ?? currentDifficulty?.OverallDifficulty ?? 8.0;
             if (!double.IsFinite(chartOd)) chartOd = 8.0;
             string etternaLvl = ResolveEtternaLevelLabel(mode, activeId);
-            bool isTimedOd = !isRhythmTyper && IsOsuManiaTimedId(activeId);
-            bool isCustomActive = activeEntry is { IsBuiltIn: false };
-            string? activeCustomLevel = isCustomActive ? ResolveActiveCustomLevel(activeEntry) : null;
-            IReadOnlyList<string>? activeCustomLevels = isCustomActive && activeEntry!.Definition.Levels is { Count: > 0 } lvls
-                ? lvls.Select(l => l.Label).ToArray()
-                : null;
+            VsrgRulesetChoice rules = VsrgRulesetChoice.Parse(activeId);
+            bool isTimedOd = !isRhythmTyper && rules.IsTimedOd;
 
-            string pillBadge = isCustomActive ? activeEntry!.Definition.FormatBadge(activeCustomLevel) : "";
-            string pillLabel = isCustomActive
-                ? activeEntry!.Definition.Name
-                : isTimedOd
-                    ? (scoringPopoverUseChartOd
-                        ? $"osu!mania · OD {chartOd.ToString("0.0", CultureInfo.InvariantCulture)}"
-                        : $"osu!mania · OD {scoringPopoverOverrideOd ?? ResolveOdFromBuiltInId(activeId)}")
-                    : (isRhythmTyper ? $"{SongSelectKeymodeTabs.RhythmTyperLabel} · {etternaLvl}" : $"Etterna · {etternaLvl}");
+            string pillLabel = isTimedOd
+                ? $"osu!mania · OD {rules.OverallDifficulty?.ToString(CultureInfo.InvariantCulture) ?? chartOd.ToString("0.0", CultureInfo.InvariantCulture)}"
+                : (isRhythmTyper ? $"{SongSelectKeymodeTabs.RhythmTyperLabel} · {etternaLvl}" : $"Etterna · {etternaLvl}");
 
-            double effOd = ScoringPopoverView.EffectiveOd(
-                scoringPopoverUseChartOd, chartOd, scoringPopoverOverrideOd ?? ResolveOdFromBuiltInId(activeId));
+            bool useChartOd = rules.OverallDifficulty == null;
+            double effOd = ScoringPopoverView.EffectiveOd(useChartOd, chartOd, rules.OverallDifficulty);
             CustomRulesetDefinition? barDef = ScoringPopoverView.ResolveBarDefinition(
                 isRhythmTyper,
                 isTimedOd,
-                isCustomActive,
                 effOd,
                 skinManager.JudgeLevel.Value,
-                activeEntry?.Definition,
-                activeCustomLevel);
+                activeEntry?.Definition);
             var (leftCap, rightCap) = BuildScoringBarCaptions(barDef);
             var popover = new ScoringPopoverView(
                 IsOpen: rulesetMenuOpen,
@@ -7064,18 +7035,11 @@ namespace OpenRT
                 IsRhythmTyperMode: isRhythmTyper,
                 ActiveModeLabel: SongSelectKeymodeTabs.DisplayLabel(keymode),
                 TotalInstalledCount: rulesetLibrary.ListAll().Count,
-                CustomCount: allCustoms.Count,
-                ActivePillBadge: pillBadge,
                 ActivePillLabel: pillLabel,
                 ActiveEtternaLevel: etternaLvl,
-                UseChartOd: scoringPopoverUseChartOd,
+                UseChartOd: useChartOd,
                 ChartOd: chartOd,
-                OverrideOd: scoringPopoverOverrideOd ?? ResolveOdFromBuiltInId(activeId),
-                CustomSearchQuery: scoringPopoverCustomQuery,
-                CustomRows: customRows,
-                ActiveCustomId: isCustomActive ? activeEntry!.Id : null,
-                ActiveCustomLevels: activeCustomLevels,
-                ActiveCustomLevel: activeCustomLevel,
+                OverrideOd: rules.OverallDifficulty,
                 BarLeftCaption: leftCap,
                 BarRightCaption: rightCap,
                 ActiveRulesetForBar: barDef);
@@ -7101,14 +7065,9 @@ namespace OpenRT
             {
                 GameMode mode = ActiveSettingsMode();
                 string activeId = ActiveRulesetIdFor(mode, ActiveSettingsKeymode());
-                if (mode == GameMode.Typing)
-                    scoringPopoverTab = IsBuiltInRulesetId(activeId) ? ScoringPopoverTab.Etterna : ScoringPopoverTab.Custom;
-                else if (IsOsuManiaTimedId(activeId))
-                    scoringPopoverTab = ScoringPopoverTab.OsuMania;
-                else if (IsBuiltInRulesetId(activeId))
-                    scoringPopoverTab = ScoringPopoverTab.Etterna;
-                else
-                    scoringPopoverTab = ScoringPopoverTab.Custom;
+                scoringPopoverTab = mode == GameMode.Vsrg && VsrgRulesetChoice.Parse(activeId).IsTimedOd
+                    ? ScoringPopoverTab.OsuMania
+                    : ScoringPopoverTab.Etterna;
                 rulesetMenuHighlight = 0;
             }
             else
@@ -7130,56 +7089,12 @@ namespace OpenRT
         private bool HandleSongSelectRulesetMenuKey(Key key)
         {
             if (!rulesetMenuOpen) return false;
-            if (key == Key.Escape)
-            {
-                if (scoringPopoverTab == ScoringPopoverTab.Custom && scoringPopoverCustomQuery.Length > 0)
-                {
-                    scoringPopoverCustomQuery = "";
-                    RefreshSongSelectRulesetSnapshot();
-                    return true;
-                }
-                CloseSongSelectRulesetMenu();
-                return true;
-            }
-            if (scoringPopoverTab == ScoringPopoverTab.Custom)
-            {
-                if (key == Key.BackSpace && scoringPopoverCustomQuery.Length > 0)
-                {
-                    scoringPopoverCustomQuery = scoringPopoverCustomQuery[..^1];
-                    RefreshSongSelectRulesetSnapshot();
-                    return true;
-                }
-                if (TryMapPopoverSearchKey(key, out char ch) && scoringPopoverCustomQuery.Length < 40)
-                {
-                    scoringPopoverCustomQuery += ch;
-                    RefreshSongSelectRulesetSnapshot();
-                    return true;
-                }
-            }
-            if (key is Key.Enter or Key.KeypadEnter)
+            if (key is Key.Escape or Key.Enter or Key.KeypadEnter)
             {
                 CloseSongSelectRulesetMenu();
                 return true;
             }
             return key is Key.Up or Key.Down or Key.Left or Key.Right or Key.Space;
-        }
-
-        private static bool TryMapPopoverSearchKey(Key key, out char ch)
-        {
-            if (key is >= Key.A and <= Key.Z)
-            {
-                ch = (char)('a' + (key - Key.A));
-                return true;
-            }
-            if (key is >= Key.Number0 and <= Key.Number9)
-            {
-                ch = (char)('0' + (key - Key.Number0));
-                return true;
-            }
-            if (key == Key.Space) { ch = ' '; return true; }
-            if (key == Key.Minus) { ch = '-'; return true; }
-            ch = '\0';
-            return false;
         }
 
         private void SelectScoringPopoverTab(ScoringPopoverTab tab)
@@ -7193,23 +7108,11 @@ namespace OpenRT
                 if (!currentId.StartsWith("builtin:vsrg-continuous-j", StringComparison.OrdinalIgnoreCase))
                     ApplySelectedRulesetId(mode, RulesetLibrary.IdVsrgContinuousJ4);
             }
-            else if (scoringPopoverTab == ScoringPopoverTab.Etterna && mode == GameMode.Typing)
-            {
-                string currentId = ActiveRulesetIdFor(mode, ActiveSettingsKeymode());
-                if (!IsBuiltInRulesetId(currentId))
-                    ApplySelectedRulesetId(mode, RulesetLibrary.IdTypingStandardJ4);
-            }
             else if (scoringPopoverTab == ScoringPopoverTab.OsuMania && mode == GameMode.Vsrg)
             {
                 string currentId = ActiveRulesetIdFor(mode, ActiveSettingsKeymode());
-                if (!IsOsuManiaTimedId(currentId))
-                    ApplySelectedRulesetId(mode, RulesetLibrary.IdVsrgTimedOd8);
-            }
-            else if (scoringPopoverTab == ScoringPopoverTab.Custom && scoringPopoverVisibleCustoms.Count > 0)
-            {
-                string currentId = ActiveRulesetIdFor(mode, ActiveSettingsKeymode());
-                if (IsBuiltInRulesetId(currentId))
-                    ApplySelectedRulesetId(mode, scoringPopoverVisibleCustoms[0].Id);
+                if (!VsrgRulesetChoice.Parse(currentId).IsTimedOd)
+                    ApplySelectedRulesetId(mode, RulesetLibrary.IdVsrgTimedChartOd);
             }
             RefreshSongSelectRulesetSnapshot();
         }
@@ -7224,87 +7127,30 @@ namespace OpenRT
                 ApplySelectedRulesetId(mode, RulesetLibrary.IdTypingStandardJ4);
                 return;
             }
-            string id = judge switch
-            {
-                5 => RulesetLibrary.IdVsrgContinuousJ5,
-                6 => RulesetLibrary.IdVsrgContinuousJ6,
-                7 => RulesetLibrary.IdVsrgContinuousJ7,
-                8 => RulesetLibrary.IdVsrgContinuousJ8,
-                9 => RulesetLibrary.IdVsrgContinuousJ9,
-                _ => RulesetLibrary.IdVsrgContinuousJ4
-            };
-            ApplySelectedRulesetId(mode, id);
+            ApplySelectedRulesetId(mode, VsrgRulesetChoice.IdOfJudge(judge));
         }
 
         private void SelectScoringOsuAutoOd()
         {
             if (ActiveSettingsMode() == GameMode.Typing) return;
-            scoringPopoverUseChartOd = true;
-            scoringPopoverOverrideOd = null;
-            double chartOd = highlighted?.Difficulty.OverallDifficulty ?? currentDifficulty?.OverallDifficulty ?? 8.0;
-            ApplySelectedRulesetId(GameMode.Vsrg, ResolveBuiltInOsuOdId(chartOd));
+            ApplySelectedRulesetId(GameMode.Vsrg, RulesetLibrary.IdVsrgTimedChartOd);
         }
 
         private void SelectScoringOsuOd(int od)
         {
             if (ActiveSettingsMode() == GameMode.Typing) return;
-            int clamped = Math.Clamp(od, 0, 10);
-            scoringPopoverUseChartOd = false;
-            scoringPopoverOverrideOd = clamped;
-            ApplySelectedRulesetId(GameMode.Vsrg, ResolveBuiltInOsuOdId(clamped));
+            ApplySelectedRulesetId(GameMode.Vsrg, VsrgRulesetChoice.IdOfOd(od));
         }
 
-        private void SelectScoringCustomRow(int rowIndex)
-        {
-            if (rowIndex < 0 || rowIndex >= scoringPopoverVisibleCustoms.Count) return;
-            ApplySelectedRulesetId(ActiveSettingsMode(), scoringPopoverVisibleCustoms[rowIndex].Id);
-        }
-
-        private void ToggleScoringCustomPin(int rowIndex)
-        {
-            if (rulesetLibrary == null || rowIndex < 0 || rowIndex >= scoringPopoverVisibleCustoms.Count) return;
-            string id = scoringPopoverVisibleCustoms[rowIndex].Id;
-            rulesetLibrary.TogglePinned(id);
-            RefreshSongSelectRulesetSnapshot();
-        }
-
-        private void SelectScoringCustomLevel(int levelIndex)
-        {
-            if (rulesetLibrary == null || levelIndex < 0) return;
-            GameMode mode = ActiveSettingsMode();
-            string activeId = ActiveRulesetIdFor(mode, ActiveSettingsKeymode());
-            if (!rulesetLibrary.TryGetById(activeId, out var activeEntry) || activeEntry.IsBuiltIn) return;
-            var levels = activeEntry.Definition.Levels;
-            if (levels == null || levelIndex >= levels.Count) return;
-
-            activeCustomRulesetLevels[activeEntry.Id] = levels[levelIndex].Label;
-            RefreshSongSelectRulesetSnapshot();
-        }
-
-        private string? ResolveActiveCustomLevel(RulesetEntry? entry)
-        {
-            if (entry == null || entry.IsBuiltIn || entry.Definition.Levels is not { Count: > 0 } levels)
-                return null;
-            if (activeCustomRulesetLevels.TryGetValue(entry.Id, out string? selected)
-                && !string.IsNullOrWhiteSpace(selected))
-            {
-                for (int i = 0; i < levels.Count; i++)
-                {
-                    if (string.Equals(levels[i].Label, selected, StringComparison.OrdinalIgnoreCase))
-                        return levels[i].Label;
-                }
-            }
-            return levels[0].Label;
-        }
-
-        private IReadOnlyList<RulesetEntry> ResolveRulesetsWithActiveLevels(IReadOnlyList<RulesetEntry> entries)
+        // A ruleset of the player's own with strictness levels scores a finished play at its first.
+        private static IReadOnlyList<RulesetEntry> ResolveRulesetsAtFirstLevel(IReadOnlyList<RulesetEntry> entries)
         {
             if (entries.Count == 0) return entries;
             var resolved = new RulesetEntry[entries.Count];
             for (int i = 0; i < entries.Count; i++)
             {
                 var entry = entries[i];
-                string? level = ResolveActiveCustomLevel(entry);
+                string? level = !entry.IsBuiltIn && entry.Definition.Levels is { Count: > 0 } levels ? levels[0].Label : null;
                 if (string.IsNullOrWhiteSpace(level))
                 {
                     resolved[i] = entry;
@@ -7317,39 +7163,18 @@ namespace OpenRT
             return resolved;
         }
 
+        // The built-in rules a play in the mode is judged by, for its timing bar.
         private CustomRulesetDefinition? ResolveLiveUrBarRuleset(
-            GameMode mode, KeymodeKey keymode, double chartOd, double? odOverride, int judgeLevel, bool officialMode, out bool builtIn)
+            GameMode mode, KeymodeKey keymode, double chartOd, int judgeLevel, bool officialMode)
         {
-            double safeChartOd = double.IsFinite(chartOd) ? chartOd : 8.0;
-            string activeId = ActiveRulesetIdFor(mode, keymode);
-            builtIn = true;
-            if (rulesetLibrary != null && rulesetLibrary.TryGetById(activeId, out var entry) && !entry.IsBuiltIn)
-            {
-                builtIn = false;
-                string? level = ResolveActiveCustomLevel(entry);
-                return string.IsNullOrWhiteSpace(level) ? entry.Definition.Clone() : entry.Definition.ApplyLevel(level);
-            }
-
             if (mode == GameMode.Typing)
                 return officialMode ? null : CustomRulesetPresets.TypingStandard(judgeLevel);
 
-            if (IsOsuManiaTimedId(activeId) || officialMode)
-            {
-                double effOd = odOverride ?? ScoringPopoverView.EffectiveOd(
-                    scoringPopoverUseChartOd, safeChartOd, scoringPopoverOverrideOd ?? ResolveOdFromBuiltInId(activeId));
-                return CustomRulesetPresets.VsrgTimedOd(effOd);
-            }
-
-            int etternaJudge = activeId switch
-            {
-                RulesetLibrary.IdVsrgContinuousJ5 => 5,
-                RulesetLibrary.IdVsrgContinuousJ6 => 6,
-                RulesetLibrary.IdVsrgContinuousJ7 => 7,
-                RulesetLibrary.IdVsrgContinuousJ8 => 8,
-                RulesetLibrary.IdVsrgContinuousJ9 => 9,
-                _ => JudgeLevels.Standard
-            };
-            return CustomRulesetPresets.VsrgContinuous(etternaJudge);
+            double safeChartOd = double.IsFinite(chartOd) ? chartOd : 8.0;
+            VsrgRulesetChoice rules = VsrgRulesetChoice.Parse(ActiveRulesetIdFor(mode, keymode));
+            return rules.IsTimedOd
+                ? CustomRulesetPresets.VsrgTimedOd(rules.OverallDifficulty ?? safeChartOd)
+                : CustomRulesetPresets.VsrgContinuous(rules.JudgeLevel);
         }
 
         private static CustomRulesetDefinition? ResolveReplayUrBarRuleset(
@@ -7369,56 +7194,27 @@ namespace OpenRT
             double chartOd = highlighted?.Difficulty.OverallDifficulty ?? currentDifficulty?.OverallDifficulty ?? 8.0;
             bool official = skinManager?.ShowOfficialRatings.Value ?? false;
             int judge = skinManager?.JudgeLevel.Value ?? JudgeLevels.Standard;
-            double? odOverride = official ? modManager?.OdOverride : null;
 
             if (vsrgGameMode != null)
             {
                 KeymodeKey vsrgKeymode = ActiveSettingsKeymode();
                 if (vsrgKeymode.Mode != GameMode.Vsrg || !vsrgKeymode.IsValid) vsrgKeymode = KeymodeKey.Vsrg(4);
                 vsrgGameMode.VsrgPlayfield.URBar.SetActiveRuleset(
-                    ResolveLiveUrBarRuleset(GameMode.Vsrg, vsrgKeymode, chartOd, odOverride, judge, official, out bool builtInRuleset),
-                    builtInRuleset);
+                    ResolveLiveUrBarRuleset(GameMode.Vsrg, vsrgKeymode, chartOd, judge, official));
             }
-            if (playfield != null)
-            {
-                playfield.URBar.SetActiveRuleset(
-                    ResolveLiveUrBarRuleset(GameMode.Typing, KeymodeKey.Typing, chartOd, odOverride, judge, official, out bool builtInTyping),
-                    builtInTyping);
-            }
+            playfield?.URBar.SetActiveRuleset(
+                ResolveLiveUrBarRuleset(GameMode.Typing, KeymodeKey.Typing, chartOd, judge, official));
         }
 
         private string ResolveEtternaLevelLabel(GameMode mode, string activeId)
         {
             if (mode == GameMode.Typing)
                 return $"J{Math.Clamp(skinManager.JudgeLevel.Value, Gameplay.Scoring.JudgeLevels.Min, Gameplay.Scoring.JudgeLevels.Max)}";
-            return activeId switch
-            {
-                RulesetLibrary.IdVsrgContinuousJ5 => "J5",
-                RulesetLibrary.IdVsrgContinuousJ6 => "J6",
-                RulesetLibrary.IdVsrgContinuousJ7 => "J7",
-                RulesetLibrary.IdVsrgContinuousJ8 => "J8",
-                RulesetLibrary.IdVsrgContinuousJ9 => "J9",
-                _ => "J4"
-            };
+            return Gameplay.Scoring.JudgeLevels.LabelOf(VsrgRulesetChoice.Parse(activeId).JudgeLevel);
         }
 
         private static bool IsBuiltInRulesetId(string id) =>
             !string.IsNullOrWhiteSpace(id) && id.StartsWith(RulesetLibrary.BuiltInIdPrefix, StringComparison.OrdinalIgnoreCase);
-
-        private static bool IsOsuManiaTimedId(string id) =>
-            string.Equals(id, RulesetLibrary.IdVsrgTimedOd8, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(id, RulesetLibrary.IdVsrgTimedOd9, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(id, RulesetLibrary.IdVsrgTimedOd10, StringComparison.OrdinalIgnoreCase);
-
-        private static int ResolveOdFromBuiltInId(string id) =>
-            string.Equals(id, RulesetLibrary.IdVsrgTimedOd10, StringComparison.OrdinalIgnoreCase) ? 10
-            : string.Equals(id, RulesetLibrary.IdVsrgTimedOd9, StringComparison.OrdinalIgnoreCase) ? 9
-            : 8;
-
-        private static string ResolveBuiltInOsuOdId(double od) =>
-            od >= 9.5 ? RulesetLibrary.IdVsrgTimedOd10
-            : od >= 8.5 ? RulesetLibrary.IdVsrgTimedOd9
-            : RulesetLibrary.IdVsrgTimedOd8;
 
         private static (string? Left, string? Right) BuildScoringBarCaptions(CustomRulesetDefinition? def)
         {
@@ -7446,7 +7242,8 @@ namespace OpenRT
                 return CycleKeymodeTab(direction);
             if (songSelectScreen.FocusedStop == SongSelectFocus.Ruleset && songSelectRulesetEntries.Count > 1)
             {
-                string activeId = ActiveRulesetIdFor(ActiveSettingsMode(), ActiveSettingsKeymode());
+                // Steps on from the row that stands for the choice, which for some osu!mania choices is OD 8's.
+                string activeId = VsrgRulesetChoice.RowIdOf(ActiveRulesetIdFor(ActiveSettingsMode(), ActiveSettingsKeymode()));
                 int idx = 0;
                 for (int i = 0; i < songSelectRulesetEntries.Count; i++)
                 {
@@ -7616,7 +7413,7 @@ namespace OpenRT
                         readResult.Replay,
                         evalDiff,
                         ResolvePlayedRulesetId(readResult.Replay, evalDiff, eval.Record.JudgeLevel),
-                        eval.Record.JudgeLevel is int hjl ? JudgeLevels.LabelOf(hjl) : null)
+                        ResolvePlayedRulesetLabel(readResult.Replay, evalDiff, eval.Record.JudgeLevel))
                     : (null, null);
                 TryUpdatePlayResult(generation, cur => cur with
                 {
@@ -7835,9 +7632,15 @@ namespace OpenRT
             long score = useJ4 ? record.J4Score : record.Score;
             double accuracy = useJ4 ? SanitizeAccuracy(record.J4Accuracy) : playedAcc;
             string mods = FormatStoredMods(record, includeRateSuffix: false) ?? "";
+            // "Official" is the typing mode's official rating. An osu!mania lane play names its OD, unless an OD chip already
+            // does. Only a play judged again from its chart has timing figures; without the chart the stored OD is a stand-in.
             string? judgeLabel = record.JudgeLevel is int level
                 ? JudgeLevels.LabelOf(level)
-                : (record.OdOverride is double od && double.IsFinite(od) ? null : "Official");
+                : record.OdOverride is double od && double.IsFinite(od) ? null
+                : !IsLanePlay(record) ? "Official"
+                : record.Ruleset == (int)OrtrReplay.RulesetVsrgTimedOd && record.MeanErrorMs != null
+                    ? OdOverrideMod.ChipText(record.OverallDifficulty)
+                    : null;
             var identity = ResolvePlayIdentity(record.Player, currentPlayerName, activeAvatar);
             return new ScoreRow(
                 grade, score, accuracy, record.MaxCombo, mods,
@@ -7845,6 +7648,10 @@ namespace OpenRT
                 record.ReplayPath, judgeLabel,
                 identity.PlayerName, identity.IsOwnPlay, identity.AvatarPath, identity.AvatarWriteTicks);
         }
+
+        // By the ruleset number: a lane play without stored windows has no judge level to tell it from a typing one.
+        private static bool IsLanePlay(PlayRecord record) =>
+            record.Ruleset is (int)OrtrReplay.RulesetVsrgContinuous or (int)OrtrReplay.RulesetVsrgTimedOd;
 
         /// <summary>Returns the J4 summary view for <paramref name="record"/> when played windows differ from J4, or null otherwise.</summary>
         public static PlayResultJ4View? BuildAlternateJ4(PlayRecord record)
@@ -7923,7 +7730,8 @@ namespace OpenRT
         {
             ArgumentNullException.ThrowIfNull(record);
             double rate = SanitizeRate(record.PlaybackRate);
-            bool official = record.JudgeLevel is null;
+            // Lane plays have no pp, under either rules.
+            bool official = record.JudgeLevel is null && !IsLanePlay(record);
             double? ratingValue = official ? record.Pp : record.RhythmScore;
             string ratingText = ratingValue is double rv && double.IsFinite(rv)
                 ? rv.ToString("0.00", CultureInfo.InvariantCulture)

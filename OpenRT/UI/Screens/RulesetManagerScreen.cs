@@ -29,8 +29,8 @@ namespace OpenRT.UI.Screens
         Action<string>? OnDeleted = null);
 
     /// <summary>
-    /// Manager screen over <see cref="RulesetLibrary"/> for browsing, filtering, activating, cloning,
-    /// importing, comparing, opening the editor on, and deleting custom rulesets for VSRG and Typing.
+    /// Manager screen over <see cref="RulesetLibrary"/> for VSRG and Typing: browsing, filtering and making built-in rulesets
+    /// active; cloning, importing, comparing, opening the editor on, and deleting custom ones.
     /// </summary>
     public sealed class RulesetManagerScreen
     {
@@ -60,6 +60,7 @@ namespace OpenRT.UI.Screens
             bool Importing,
             string? NoticeText,
             bool NoticeIsError,
+            string? ActivationId,
             RulesetDialogView? Dialog,
             string Focus,
             Vector2? Hover);
@@ -91,6 +92,8 @@ namespace OpenRT.UI.Screens
         private List<RulesetEntry> visibleEntries = new();
         private int selectedIndex;
         private string? previewLevelLabel;
+        // The row the preview level was last set for.
+        private string? previewRowId;
         private float scroll;
         private bool isImporting;
         private string? noticeText;
@@ -203,7 +206,8 @@ namespace OpenRT.UI.Screens
                 isImporting = false;
                 focus = FocusList;
                 hover = null;
-                ReloadUnlocked(selectId: GetCurrentModeActiveIdUnlocked());
+                // Some osu!mania choices have no row: the screen opens on OD 8's, which is not marked as active.
+                ReloadUnlocked(selectId: VsrgRulesetChoice.RowIdOf(GetCurrentModeActiveIdUnlocked()));
             }
         }
 
@@ -328,20 +332,27 @@ namespace OpenRT.UI.Screens
             }
         }
 
-        /// <summary>Sets the currently selected ruleset as active for its mode (or the current game mode when mode-agnostic).</summary>
+        /// <summary>
+        /// Sets the currently selected built-in ruleset as active for its mode (or the current game mode when mode-agnostic).
+        /// A ruleset of the player's own only scores finished plays, so it changes nothing and returns false.
+        /// </summary>
         public bool SelectActive()
         {
-            RulesetEntry? selected;
+            string id;
             GameMode targetMode;
             lock (sync)
             {
-                selected = CurrentSelectedUnlocked();
-                if (selected == null) return false;
+                var selected = CurrentSelectedUnlocked();
+                if (selected == null || !selected.IsBuiltIn) return false;
                 targetMode = ResolveTargetModeUnlocked(selected);
-                noticeText = $"{selected.Definition.Name} is now active for {RulesetVisualMath.FormatModeLabel(targetMode)}.";
+                id = ActivationIdUnlocked(selected, previewLevelLabel);
+                string name = string.Equals(id, selected.Id, StringComparison.OrdinalIgnoreCase)
+                    ? selected.Definition.Name
+                    : BuildInspectedDefinitionUnlocked(selected, previewLevelLabel)!.Name;
+                noticeText = $"{name} is now active for {RulesetVisualMath.FormatModeLabel(targetMode)}.";
                 noticeIsError = false;
             }
-            env.SelectActiveRuleset(targetMode, selected.Id);
+            env.SelectActiveRuleset(targetMode, id);
             return true;
         }
 
@@ -412,7 +423,7 @@ namespace OpenRT.UI.Screens
             }
         }
 
-        /// <summary>Confirms deletion of the pending custom ruleset and falls back to built-in default if it was active.</summary>
+        /// <summary>Confirms deletion of the pending custom ruleset.</summary>
         public bool ConfirmDelete()
         {
             RulesetEntry? toDelete;
@@ -439,11 +450,6 @@ namespace OpenRT.UI.Screens
                 }
 
                 env.OnDeleted?.Invoke(toDelete.Id);
-
-                if (string.Equals(env.GetActiveRulesetId(GameMode.Vsrg), toDelete.Id, StringComparison.OrdinalIgnoreCase))
-                    env.SelectActiveRuleset(GameMode.Vsrg, RulesetLibrary.IdVsrgContinuousJ4);
-                if (string.Equals(env.GetActiveRulesetId(GameMode.Typing), toDelete.Id, StringComparison.OrdinalIgnoreCase))
-                    env.SelectActiveRuleset(GameMode.Typing, RulesetLibrary.IdTypingStandardJ4);
 
                 lock (sync)
                 {
@@ -871,7 +877,8 @@ namespace OpenRT.UI.Screens
                 state.Importing,
                 state.NoticeText,
                 state.NoticeIsError,
-                state.Dialog);
+                state.Dialog,
+                ActivationId: state.ActivationId);
 
             float settledScroll = RulesetEditorView.DrawManager(p, scene, song.BackgroundPath, CanvasWidth, CanvasHeight, hits);
 
@@ -923,6 +930,7 @@ namespace OpenRT.UI.Screens
                     isImporting,
                     noticeText,
                     noticeIsError,
+                    selected == null ? null : ActivationIdUnlocked(selected, previewLevelLabel),
                     dialogView,
                     focus,
                     hover);
@@ -1034,6 +1042,16 @@ namespace OpenRT.UI.Screens
                 previewLevelLabel = null;
                 return;
             }
+            // A player's own ruleset has no activate button, so the focus cannot stay on it.
+            if (focus == FocusSelect && !selected.IsBuiltIn) focus = FocusEdit;
+            // An osu!mania or Etterna row opens on its own level: activating takes the level on show, so another row's pick
+            // must not come along.
+            if ((IsBuiltInOdPreset(selected) || IsBuiltInEtternaPreset(selected))
+                && !string.Equals(selected.Id, previewRowId, StringComparison.OrdinalIgnoreCase))
+            {
+                previewLevelLabel = null;
+            }
+            previewRowId = selected.Id;
             var levels = GetPreviewLevelsUnlocked(selected);
             if (levels.Count == 0)
             {
@@ -1048,12 +1066,24 @@ namespace OpenRT.UI.Screens
             previewLevelLabel = DefaultPreviewLevelUnlocked(selected);
         }
 
-        private static bool IsBuiltInOdPreset(RulesetEntry entry) =>
-            entry.IsBuiltIn && entry.Id.StartsWith("builtin:vsrg-timed-od", StringComparison.OrdinalIgnoreCase);
+        private static bool IsBuiltInOdPreset(RulesetEntry entry) => entry.IsBuiltIn && VsrgRulesetChoice.Parse(entry.Id).IsTimedOd;
+
+        private static bool IsBuiltInEtternaPreset(RulesetEntry entry) =>
+            entry.IsBuiltIn && entry.Id.StartsWith("builtin:vsrg-continuous-", StringComparison.OrdinalIgnoreCase);
 
         private static bool IsBuiltInJudgePreset(RulesetEntry entry) =>
-            entry.IsBuiltIn && (entry.Id.StartsWith("builtin:vsrg-continuous-", StringComparison.OrdinalIgnoreCase)
-                || entry.Id.StartsWith("builtin:typing-standard-", StringComparison.OrdinalIgnoreCase));
+            IsBuiltInEtternaPreset(entry)
+            || (entry.IsBuiltIn && entry.Id.StartsWith("builtin:typing-standard-", StringComparison.OrdinalIgnoreCase));
+
+        // What activating a built-in row chooses: the OD or judge level on show, for the rows that stand for other ones too.
+        private static string ActivationIdUnlocked(RulesetEntry entry, string? levelLabel)
+        {
+            if (IsBuiltInOdPreset(entry) && levelLabel is { Length: > 3 } && int.TryParse(levelLabel.AsSpan(3), out int od))
+                return VsrgRulesetChoice.IdOfOd(od);
+            if (IsBuiltInEtternaPreset(entry) && levelLabel is { Length: > 1 } && int.TryParse(levelLabel.AsSpan(1), out int judge))
+                return VsrgRulesetChoice.IdOfJudge(judge);
+            return entry.Id;
+        }
 
         private static IReadOnlyList<string> GetPreviewLevelsUnlocked(RulesetEntry? entry)
         {
@@ -1065,12 +1095,7 @@ namespace OpenRT.UI.Screens
 
         private static string? DefaultPreviewLevelUnlocked(RulesetEntry entry)
         {
-            if (IsBuiltInOdPreset(entry))
-            {
-                if (entry.Id.EndsWith("od8", StringComparison.OrdinalIgnoreCase)) return "OD 8";
-                if (entry.Id.EndsWith("od10", StringComparison.OrdinalIgnoreCase)) return "OD 10";
-                return "OD 9";
-            }
+            if (IsBuiltInOdPreset(entry)) return $"OD {VsrgRulesetChoice.Parse(entry.Id).OverallDifficulty}";
 
             if (entry.Definition.Levels is not { Count: > 0 } lvls)
                 return null;
@@ -1117,7 +1142,7 @@ namespace OpenRT.UI.Screens
             var selected = CurrentSelectedUnlocked();
             if (selected != null)
             {
-                stops.Add(FocusSelect);
+                if (selected.IsBuiltIn) stops.Add(FocusSelect);
                 stops.Add(FocusEdit);
                 stops.Add(FocusClone);
                 stops.Add(FocusCompare);

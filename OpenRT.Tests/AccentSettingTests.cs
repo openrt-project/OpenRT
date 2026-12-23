@@ -560,11 +560,8 @@ namespace OpenRT.Tests
             Assert.That(bar.TickColour(HitResult.Miss), Is.EqualTo(Colour4.FromHex("#040506")));
             Assert.That(bar.GetActiveBands()[0].Color, Is.EqualTo(marvelous), "score processor windows");
 
-            bar.SetActiveRuleset(CustomRulesetPresets.VsrgContinuous(4), builtIn: true);
-            Assert.That(bar.GetActiveBands()[0].Color, Is.EqualTo(marvelous), "a built-in ruleset");
-
             bar.SetActiveRuleset(CustomRulesetPresets.VsrgContinuous(4));
-            Assert.That(bar.GetActiveBands()[0].Color, Is.EqualTo(Colour4.FromHex("#2EF0F5")), "the player's own ruleset");
+            Assert.That(bar.GetActiveBands()[0].Color, Is.EqualTo(marvelous), "the play's ruleset");
         }
 
         [Test]

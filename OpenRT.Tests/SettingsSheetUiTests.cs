@@ -214,6 +214,42 @@ namespace OpenRT.Tests
             }
         }
 
+        // Rows wrap a description and the mod menu cuts one with an ellipsis, so the lines drawn must add up to the whole text.
+        [Test]
+        public void TheDescriptionsNamingRhythmTyperAreShownInFull()
+        {
+            Build();
+            var mods = new OpenRT.Gameplay.Mods.ModManager { OfficialMode = true };
+            mods.ToggleMod("od-override");
+            var judge = new OpenRT.Framework.Bindables.BindableInt(4, 4, 9, 1);
+            var menu = new ModSelectScreen(mods, judge);
+            menu.Open();
+
+            string Drawn(Action<OpenRT.Graphics.VeldridRenderer> draw) =>
+                string.Join(" ", canvas!.DrawAndRecord("descriptions", draw).Texts.Select(t => t.Text));
+
+            string modsOfficial = Drawn(r => menu.Draw(r, Theme(), canvas!.Images, Charts[0]));
+            Assert.That(modsOfficial, Does.Contain("Judges and rates every RhythmTyper chart at this OD."));
+            mods.OfficialMode = false;
+            Assert.That(Drawn(r => menu.Draw(r, Theme(), canvas!.Images, Charts[0])), Does.Contain("How strict hit timing is in RhythmTyper."));
+
+            foreach (bool official in new[] { false, true })
+            {
+                skins.ShowOfficialRatings.Value = official;
+                panel.SelectSection("Timing");
+                page.SelectSection("Timing");
+                foreach (var (name, drawn) in new[]
+                {
+                    ("panel", Drawn(r => panel.Draw(r, Theme(), canvas!.Images, Charts[0]))),
+                    ("page", Drawn(r => page.Draw(r, Theme(), canvas!.Images, Charts[0])))
+                })
+                {
+                    foreach (var setting in panel.Settings.Where(s => s.Label is "Judge" or "OD override" or "OD override value"))
+                        Assert.That(drawn, Does.Contain(setting.Description), $"{name}: {setting.Label}");
+                }
+            }
+        }
+
         [Test]
         public void TheSearchListsTheMatchesUnderTheirSectionNames()
         {

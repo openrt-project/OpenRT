@@ -418,7 +418,7 @@ namespace OpenRT.UI.Preview
 
         public static SongSelectView BuildVsrgSongSelectView(
             IReadOnlyList<PreviewChart> charts,
-            ScoringPopoverTab popoverTab = ScoringPopoverTab.Custom,
+            ScoringPopoverTab popoverTab = ScoringPopoverTab.Etterna,
             int? overrideOd = null)
         {
             var modeCharts = charts.Where(c => c.Keymode == KeymodeKey.Vsrg(4)).ToList();
@@ -427,31 +427,20 @@ namespace OpenRT.UI.Preview
             var setCharts = modeCharts.Where(c => c.Title == selected.Title).ToList();
             var scores = new[]
             {
-                new ScoreRow("S", 964200, 98.42, 612, "NM", "2h ago", JudgeLabel: "TS · L1", PlayerName: "Player"),
+                new ScoreRow("S", 964200, 98.42, 612, "NM", "2h ago", JudgeLabel: "J7", PlayerName: "Player"),
                 new ScoreRow("A", 912500, 95.18, 438, "MR", "1d ago", JudgeLabel: "J4", PlayerName: "Player")
             };
 
-            var customDef = BuildSampleLeveledCustomRuleset();
-            bool isCustomTab = popoverTab == ScoringPopoverTab.Custom;
             bool isOsuTab = popoverTab == ScoringPopoverTab.OsuMania;
             bool useChartOd = !overrideOd.HasValue;
             int resolvedOverrideOd = overrideOd ?? 8;
             double effectiveOd = ScoringPopoverView.EffectiveOd(useChartOd, selected.Od, resolvedOverrideOd);
-            string activeCustomLevel = "L1";
             var barDef = ScoringPopoverView.ResolveBarDefinition(
                 isRhythmTyperMode: false,
                 isTimedOd: isOsuTab,
-                isCustomActive: isCustomTab,
                 effectiveOd: effectiveOd,
                 rhythmTyperJudgeLevel: JudgeLevels.Standard,
-                activeDefinition: isCustomTab ? customDef : CustomRulesetPresets.VsrgContinuous(JudgeLevels.Standard),
-                activeCustomLevel: isCustomTab ? activeCustomLevel : null);
-            var customRows = new[]
-            {
-                new ScoringPopoverCustomRow("tournament-strict", customDef.EffectiveAbbreviation(), customDef.Name, IsActive: isCustomTab, IsPinned: true, Levels: new[] { "L1", "L2", "L3", "L4" }, ActiveLevel: activeCustomLevel),
-                new ScoringPopoverCustomRow("pro-ladder", "PRO", "Pro Ladder", IsActive: false, IsPinned: true, Levels: new[] { "T1", "T2", "T3" }, ActiveLevel: "T1"),
-                new ScoringPopoverCustomRow("arcade-classic", "ARC", "Arcade Classic", IsActive: false, IsPinned: false)
-            };
+                activeDefinition: CustomRulesetPresets.VsrgContinuous(JudgeLevels.Standard));
             string osuPillLabel = useChartOd
                 ? $"osu!mania · OD {selected.Od.ToString("0.0", CultureInfo.InvariantCulture)}"
                 : $"osu!mania · OD {resolvedOverrideOd}";
@@ -461,18 +450,11 @@ namespace OpenRT.UI.Preview
                 IsRhythmTyperMode: false,
                 ActiveModeLabel: "4K",
                 TotalInstalledCount: 13,
-                CustomCount: customRows.Length,
-                ActivePillBadge: isCustomTab ? customDef.FormatBadge(activeCustomLevel) : "",
-                ActivePillLabel: isCustomTab ? customDef.Name : (isOsuTab ? osuPillLabel : "Etterna · J4"),
+                ActivePillLabel: isOsuTab ? osuPillLabel : "Etterna · J4",
                 ActiveEtternaLevel: "J4",
                 UseChartOd: useChartOd,
                 ChartOd: selected.Od,
                 OverrideOd: resolvedOverrideOd,
-                CustomSearchQuery: "",
-                CustomRows: customRows,
-                ActiveCustomId: isCustomTab ? "tournament-strict" : null,
-                ActiveCustomLevels: isCustomTab ? new[] { "L1", "L2", "L3", "L4" } : null,
-                ActiveCustomLevel: isCustomTab ? activeCustomLevel : null,
                 BarLeftCaption: "Marvelous ±22.5 ms",
                 BarRightCaption: "Bad ±180 ms",
                 ActiveRulesetForBar: barDef);
@@ -501,7 +483,7 @@ namespace OpenRT.UI.Preview
                 CountText: $"{modeCharts.Count} difficulties",
                 ActiveTabIndex: 1,
                 ActiveRulesetLabel: popover.ActivePillLabel,
-                RulesetChoices: new[] { "Etterna · J4", "osu!mania · OD 8.0", customDef.Name, SongSelectKeymodeTabs.ManageRulesetsActionLabel },
+                RulesetChoices: new[] { "Etterna · J4", "osu!mania · OD 8.0", SongSelectKeymodeTabs.ManageRulesetsActionLabel },
                 ShowPersistentHeader: true,
                 UserPill: SongSelectUserPill.Build("Player", KeymodeKey.Vsrg(4), 14.82),
                 ScoringPopover: popover,
