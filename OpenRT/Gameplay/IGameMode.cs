@@ -46,6 +46,8 @@ namespace OpenRT.Gameplay
         public int JudgeLevel { get; init; } = JudgeLevels.Standard;
         /// <summary>The Pulse level of a play under a Pulse ruleset.</summary>
         public int PulseLevel { get; init; } = PulseRules.DefaultLevel;
+        /// <summary>The rules of a typing play: <see cref="OrtrReplay.RulesetPulseTyping"/> judges it by <see cref="PulseLevel"/>.</summary>
+        public ulong TypingRulesetId { get; init; } = OrtrReplay.RulesetOpenRt;
         public double? OdOverride { get; init; }
         public double WindowScale { get; init; } = 1.0;
         public IReadOnlyList<string>? ActiveModIds { get; init; }

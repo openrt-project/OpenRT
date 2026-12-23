@@ -206,6 +206,8 @@ namespace OpenRT.Gameplay
             judgeSession = ruleset.CreateSession(noteEntries, activeConfig, activeWindows);
 
             scoreProcessor.Reset();
+            // A lane play gives the score processor its Pulse level with the replay override below, never as the typing level.
+            scoreProcessor.PulseLevel = null;
             scoreProcessor.SpeedMultiplier = effectiveRate;
             scoreProcessor.OverallDifficulty = effectiveOd;
             scoreProcessor.MaxOverallDifficulty = config.OdOverride != null ? OdOverrideMod.Max : ScoreProcessor.ChartMaxOverallDifficulty;
@@ -349,6 +351,7 @@ namespace OpenRT.Gameplay
             if (IsWatchingReplay || judgeSession == null)
                 return;
 
+            long judgedTicks = replayRecorder?.JudgedEventTicks(rawChartTicks) ?? rawChartTicks;
             for (int c = 0; c < heldKeysByColumn.Length; c++)
             {
                 bool hadActiveOwner = activeOwnerKeyByColumn[c] != null;
@@ -357,7 +360,7 @@ namespace OpenRT.Gameplay
                 if (hadActiveOwner)
                 {
                     playfield.SetColumnPressed((byte)c, false);
-                    judgeSession.Release((byte)c, rawChartTicks);
+                    judgeSession.Release((byte)c, judgedTicks);
                 }
             }
 
@@ -398,7 +401,9 @@ namespace OpenRT.Gameplay
             }
             else
             {
-                judgeSession.AdvanceTo(rawTicks);
+                bool isPulse = activeRuleset?.RulesetId == OrtrReplay.RulesetPulseLanes;
+                double behindMs = isPulse ? PulseRules.LateInputMs * activeConfig!.RatePermille / 1000.0 : 0.0;
+                judgeSession.AdvanceTo(rawTicks - InputTiming.MillisecondsToTicks(behindMs));
             }
 
             SyncNewEvents();
@@ -593,7 +598,7 @@ namespace OpenRT.Gameplay
         private void EmitColumnPress(byte column, long rawChartTicks)
         {
             playfield.SetColumnPressed(column, true);
-            judgeSession!.Press(column, rawChartTicks);
+            judgeSession!.Press(column, replayRecorder?.JudgedEventTicks(rawChartTicks) ?? rawChartTicks);
             replayRecorder?.RecordColumnPress(column, rawChartTicks);
             SyncNewEvents();
         }
@@ -601,7 +606,7 @@ namespace OpenRT.Gameplay
         private void EmitColumnRelease(byte column, long rawChartTicks)
         {
             playfield.SetColumnPressed(column, false);
-            judgeSession!.Release(column, rawChartTicks);
+            judgeSession!.Release(column, replayRecorder?.JudgedEventTicks(rawChartTicks) ?? rawChartTicks);
             replayRecorder?.RecordColumnRelease(column, rawChartTicks);
             SyncNewEvents();
         }

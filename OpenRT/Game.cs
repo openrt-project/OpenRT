@@ -83,6 +83,12 @@ namespace OpenRT
         private ShownRatings shownRatings = null!;
 
         private bool CanSavePlays => snapshotDirectory == null && database?.IsWritable == true;
+
+        /// <summary>
+        /// The Pulse level the next play is judged, recorded and saved by, in typing and lane modes; null for the rules chosen
+        /// otherwise. It is read when a play starts.
+        /// </summary>
+        internal int? PulseLevel { get; set; }
         private OdOverrideRatings odRatings = null!;
         // The OD the play being played or just played was judged at when the OD override is on; null for the chart's own.
         private double? playOdOverride;
@@ -865,6 +871,59 @@ namespace OpenRT
             }
         }
 
+        // The offsets the play is judged and drawn with, set before each tick's input.
+        private void ApplyPlayOffsets()
+        {
+            bool offsetsApply = !autoplay.IsEnabled;
+            double rate = activeReplayPlayer?.PlaybackRate ?? masterClock.Rate;
+            bool useFrozenOffsets = playOffsetsLocked && currentScreen == ScreenState.Gameplay;
+            int audioOffsetMs = useFrozenOffsets ? playAudioOffsetMs : skinManager.AudioOffset.Value;
+            int releaseOffsetMs = useFrozenOffsets ? playReleaseOffsetMs : skinManager.ReleaseOffsetMs.Value;
+            playfield.JudgementOffsetMs = offsetsApply ? InputTiming.JudgementOffset(audioOffsetMs, rate) : 0.0;
+            playfield.ReleaseOffsetMs = offsetsApply ? releaseOffsetMs * rate : 0.0;
+            playfield.RenderOffsetMs = offsetsApply ? InputTiming.RenderOffset(audioOffsetMs, skinManager.VisualOffset.Value, rate) : 0.0;
+            playfield.PlaybackRate = rate;
+            releaseJudgementOffsetMs = offsetsApply ? InputTiming.ReleaseJudgementOffset(audioOffsetMs, releaseOffsetMs, rate) : 0.0;
+        }
+
+        // A window that loses focus never reports the keys coming up, so a play lets them all go.
+        private void ReleaseKeysOnFocusLoss()
+        {
+            if (IsWatchingReplay) return;
+
+            double rawChartMs = masterClock.CurrentTime;
+            if (activeGameMode is VsrgGameMode vsrgMode)
+            {
+                vsrgMode.HandleReleaseAll(
+                    InputTiming.MillisecondsToTicks(rawChartMs),
+                    rawChartMs - vsrgMode.VsrgPlayfield.JudgementOffsetMs,
+                    rawChartMs - releaseJudgementOffsetMs);
+            }
+            else
+            {
+                var (rawTicks, judgedMs, releasedMs) = TypingInputTimes(rawChartMs);
+                playfield.ReleaseAllKeys(judgedMs, releasedMs);
+                if (currentScreen == ScreenState.Gameplay && replayRecorder.IsRecording)
+                    replayRecorder.RecordReleaseAll(rawTicks);
+            }
+        }
+
+        // The tick a live typing input is recorded at and the times it is judged at. A Pulse play is judged in whole ticks at
+        // the tick the replay stores, which is never before the input stored ahead of it, so the saved file judges every input
+        // as the play did. Any other play is judged at the input's own time.
+        private (long RawTicks, double JudgedMs, double ReleasedMs) TypingInputTimes(double rawChartMs, bool typed = false)
+        {
+            long rawTicks = InputTiming.MillisecondsToTicks(rawChartMs);
+            if (!replayRecorder.IsPulseRecording)
+                return (rawTicks, JudgedEventTime(rawChartMs), ReleasedEventTime(rawChartMs));
+
+            long stored = typed ? replayRecorder.JudgedTypingTicks(rawTicks) : replayRecorder.JudgedEventTicks(rawTicks);
+            int permille = scoreProcessor.RatePermille;
+            long judged = stored - InputTiming.PressOffsetTicks(playAudioOffsetMs, permille);
+            long released = stored - InputTiming.ReleaseOffsetTotalTicks(playAudioOffsetMs, playReleaseOffsetMs, permille);
+            return (rawTicks, InputTiming.TicksToMilliseconds(judged), InputTiming.TicksToMilliseconds(released));
+        }
+
         private void UpdateStep(double elapsedMs)
         {
             // Clock first, then input, then the miss check: a press stamped before a note's deadline
@@ -874,15 +933,7 @@ namespace OpenRT
             masterClock.ProcessFrame();
             double frameStampMs = Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency;
 
-            bool offsetsApply = !autoplay.IsEnabled;
-            double rate = activeReplayPlayer?.PlaybackRate ?? masterClock.Rate;
-            bool useFrozenOffsets = playOffsetsLocked && currentScreen == ScreenState.Gameplay;
-            int audioOffsetMs = useFrozenOffsets ? playAudioOffsetMs : skinManager.AudioOffset.Value;
-            int releaseOffsetMs = useFrozenOffsets ? playReleaseOffsetMs : skinManager.ReleaseOffsetMs.Value;
-            playfield.JudgementOffsetMs = offsetsApply ? InputTiming.JudgementOffset(audioOffsetMs, rate) : 0.0;
-            playfield.RenderOffsetMs = offsetsApply ? InputTiming.RenderOffset(audioOffsetMs, skinManager.VisualOffset.Value, rate) : 0.0;
-            playfield.PlaybackRate = rate;
-            releaseJudgementOffsetMs = offsetsApply ? InputTiming.ReleaseJudgementOffset(audioOffsetMs, releaseOffsetMs, rate) : 0.0;
+            ApplyPlayOffsets();
 
             // A reloaded library replaces the chart list and switches the music, so it waits for song select.
             if ((currentScreen == ScreenState.SongSelect || !libraryApplied) && Interlocked.Exchange(ref pendingLibrary, null) is { } library)
@@ -900,25 +951,7 @@ namespace OpenRT
                 settingsSidebar.CancelPointer();
                 skinEditor.CancelPointer();
                 musicScreen.CancelPointer();
-                if (!IsWatchingReplay)
-                {
-                    double rawChartMs = masterClock.CurrentTime;
-                    if (activeGameMode is VsrgGameMode vsrgMode)
-                    {
-                        vsrgMode.HandleReleaseAll(
-                            InputTiming.MillisecondsToTicks(rawChartMs),
-                            rawChartMs - vsrgMode.VsrgPlayfield.JudgementOffsetMs,
-                            rawChartMs - releaseJudgementOffsetMs);
-                    }
-                    else
-                    {
-                        playfield.ReleaseAllKeys(
-                            rawChartMs - playfield.JudgementOffsetMs,
-                            rawChartMs - releaseJudgementOffsetMs);
-                        if (currentScreen == ScreenState.Gameplay && replayRecorder.IsRecording)
-                            replayRecorder.RecordReleaseAll(InputTiming.MillisecondsToTicks(rawChartMs));
-                    }
-                }
+                ReleaseKeysOnFocusLoss();
                 // The key-up of a held Esc or ` never arrives either, and its meter would stay full of a key no longer held.
                 playHolds.ReleaseAll(HoldClockMs(frameStampMs));
             }
@@ -5132,7 +5165,9 @@ namespace OpenRT
             // Typing: Rhythm Rating mode judges by the player's judge level; official mode keeps the chart's own windows, or the OD
             // override's. The lane modes are judged by the ruleset chosen in the header menu, which alone sets their OD.
             bool official = skinManager.ShowOfficialRatings.Value;
-            playOdOverride = official ? modManager.OdOverride : null;
+            // A Pulse level takes the place of both, and of the overall difficulty.
+            int? pulse = PulseLevel is int asked ? Math.Clamp(asked, PulseRules.MinLevel, PulseRules.MaxLevel) : null;
+            playOdOverride = official && pulse == null ? modManager.OdOverride : null;
             playAudioOffsetMs = skinManager.AudioOffset.Value;
             playReleaseOffsetMs = skinManager.ReleaseOffsetMs.Value;
             playOffsetsLocked = true;
@@ -5151,8 +5186,8 @@ namespace OpenRT
                 ApplyKeymodeVsrgSkin(resolvedVsrg.ActiveSkin);
                 VsrgKeybindMap vsrgKeybinds = vsrgSettings.GetKeybindMap(diff.Keymode);
                 VsrgRulesetChoice rules = VsrgRulesetChoice.Parse(resolvedVsrg.ActiveRulesetId);
-                // Null for the chart's own OD, and for Etterna rules, which judge by their level.
-                playOdOverride = rules.OverallDifficulty;
+                // Null for the chart's own OD, and for Etterna and Pulse rules, which judge by their level.
+                playOdOverride = pulse == null ? rules.OverallDifficulty : null;
                 var vsrgConfig = new GameModeSessionConfig
                 {
                     Set = set,
@@ -5168,7 +5203,8 @@ namespace OpenRT
                     ActiveModIds = modManager.GetActiveMods().Select(m => m.Id).ToList(),
                     VsrgModFlags = vsrgFlags,
                     RandomSeed = randomSeed,
-                    VsrgRulesetId = rules.RulesetId,
+                    VsrgRulesetId = pulse == null ? rules.RulesetId : OrtrReplay.RulesetPulseLanes,
+                    PulseLevel = pulse ?? PulseRules.DefaultLevel,
                     VsrgScrollPixelsPerSecond = resolvedVsrg.ScrollSpeedPxPerSec,
                     VsrgUpscroll = resolvedVsrg.Upscroll,
                     VsrgScratchSide = resolvedVsrg.ScratchSide,
@@ -5190,7 +5226,8 @@ namespace OpenRT
             scoreProcessor.OverallDifficulty = playOdOverride ?? diff.OverallDifficulty;
             // Only the override goes past OD 10; a chart's own OD stops there, as in the original game.
             scoreProcessor.MaxOverallDifficulty = playOdOverride != null ? OdOverrideMod.Max : ScoreProcessor.ChartMaxOverallDifficulty;
-            scoreProcessor.JudgeLevel = official ? null : skinManager.JudgeLevel.Value;
+            scoreProcessor.JudgeLevel = official || pulse != null ? null : skinManager.JudgeLevel.Value;
+            scoreProcessor.PulseLevel = pulse;
             scoreProcessor.SpeedMultiplier = modManager.GetPlaybackRate();
             playfield.URBar.SetActiveRuleset(
                 ResolveLiveUrBarRuleset(GameMode.Typing, KeymodeKey.Typing, diff.OverallDifficulty, skinManager.JudgeLevel.Value, official));
@@ -5218,7 +5255,8 @@ namespace OpenRT
                     playerName: skinManager.PlayerName.Value,
                     storyboardVisualsEnabled: skinManager.StoryboardVisuals.Value,
                     isAutoplay: false,
-                    playedAtUtc: DateTimeOffset.UtcNow);
+                    playedAtUtc: DateTimeOffset.UtcNow,
+                    pulseLevel: pulse);
             }
         }
 
@@ -5245,8 +5283,12 @@ namespace OpenRT
                 }
                 else
                 {
-                    playfield.PauseHolds(rawChartMs - playfield.JudgementOffsetMs);
-                    replayRecorder.BeginPause(InputTiming.MillisecondsToTicks(rawChartMs), pausedAtWallMs);
+                    // The clock does not go back into a pause, so its tick is stored as it is; Pulse judges it in whole ticks.
+                    long pauseTicks = InputTiming.MillisecondsToTicks(rawChartMs);
+                    playfield.PauseHolds(replayRecorder.IsPulseRecording
+                        ? InputTiming.TicksToMilliseconds(pauseTicks - InputTiming.PressOffsetTicks(playAudioOffsetMs, scoreProcessor.RatePermille))
+                        : JudgedEventTime(rawChartMs));
+                    replayRecorder.BeginPause(pauseTicks, pausedAtWallMs);
                 }
             }
             playHolds.Reset();
@@ -5705,7 +5747,7 @@ namespace OpenRT
             {
                 if (game.activeGameMode is VsrgGameMode) return false;
                 double rawMs = game.RawEventTime(e.TimestampMs, game.inputFrameStampMs);
-                if (IsAutoplay || !game.playfield.ToggleFreeTyping(game.JudgedEventTime(rawMs))) return false;
+                if (IsAutoplay || !game.playfield.ToggleFreeTyping(game.TypingInputTimes(rawMs, typed: true).JudgedMs)) return false;
                 game.replayRecorder.RecordFreeTypingToggle(InputTiming.MillisecondsToTicks(rawMs));
                 DropTextOfKey(e);
                 return true;
@@ -5719,7 +5761,7 @@ namespace OpenRT
                 // A held key repeats its character; only the first press types.
                 if (game.routedText.Repeat) return;
                 double rawMs = game.RawEventTime(game.routedText.TimestampMs, game.inputFrameStampMs);
-                double time = game.JudgedEventTime(rawMs);
+                double time = game.TypingInputTimes(rawMs, typed: true).JudgedMs;
                 bool typingActive = game.playfield.Typing.Free.IsOpen || game.playfield.Typing.IsActive(time);
                 game.playfield.HandleText(character, time);
                 if (typingActive)
@@ -5740,15 +5782,16 @@ namespace OpenRT
 
                 if (e.Key is Key.BackSpace or Key.Delete && !e.Repeat)
                 {
-                    bool typingActive = game.playfield.Typing.Free.IsOpen || game.playfield.Typing.IsActive(judgedTime);
-                    game.playfield.HandleBackspace(judgedTime);
+                    double typedAt = game.TypingInputTimes(rawMs, typed: true).JudgedMs;
+                    bool typingActive = game.playfield.Typing.Free.IsOpen || game.playfield.Typing.IsActive(typedAt);
+                    game.playfield.HandleBackspace(typedAt);
                     if (typingActive)
                         game.replayRecorder.RecordTypingBackspace(rawTicks);
                 }
                 string key = KeyToString(e.Key);
                 if (!string.IsNullOrEmpty(key))
                 {
-                    game.playfield.HandleKeyDown(key, judgedTime);
+                    game.playfield.HandleKeyDown(key, game.TypingInputTimes(rawMs).JudgedMs);
                     if (!e.Repeat)
                         game.replayRecorder.RecordKeyDown(key, rawTicks);
                 }
@@ -5770,11 +5813,9 @@ namespace OpenRT
                 string key = KeyToString(e.Key);
                 if (!string.IsNullOrEmpty(key))
                 {
-                    game.playfield.HandleKeyUp(
-                        key,
-                        game.JudgedEventTime(rawMs),
-                        game.ReleasedEventTime(rawMs));
-                    game.replayRecorder.RecordKeyUp(key, InputTiming.MillisecondsToTicks(rawMs));
+                    var (rawTicks, judgedMs, releasedMs) = game.TypingInputTimes(rawMs);
+                    game.playfield.HandleKeyUp(key, judgedMs, releasedMs);
+                    game.replayRecorder.RecordKeyUp(key, rawTicks);
                 }
             }
 
@@ -5827,27 +5868,33 @@ namespace OpenRT
                     return;
                 }
 
-                Volatile.Write(ref gameplayTimeMs, currentTime);
-                if (activeGameMode is VsrgGameMode activeVsrg)
-                {
-                    activeVsrg.Update(currentTime, elapsedFrameTime);
-                    activeVsrg.Playfield.UpdateLayout((int)viewport.X, (int)viewport.Y);
-                }
-                else
-                {
-                    playfield.CurrentTrackTime = currentTime;
-                    if (activeReplayPlayer != null)
-                        activeReplayPlayer.AdvanceTo(currentTime, playfield);
-                    else
-                        autoplay.UpdateTyping(currentTime);
-                    playfield.Update(currentTime, elapsedFrameTime);
-                    playfield.UpdateLayout(viewport, Vector2.Zero);
-
-                    if (activeReplayPlayer == null)
-                        autoplay.Update(currentTime);
-                }
-                UpdatePlayEnd(currentTime);
+                UpdatePlay(currentTime, elapsedFrameTime, viewport);
             }
+        }
+
+        // One tick of a running play after its input: the judging that time alone brings, watched replays, autoplay and the end.
+        private void UpdatePlay(double currentTime, double elapsedFrameTime, Vector2 viewport)
+        {
+            Volatile.Write(ref gameplayTimeMs, currentTime);
+            if (activeGameMode is VsrgGameMode activeVsrg)
+            {
+                activeVsrg.Update(currentTime, elapsedFrameTime);
+                activeVsrg.Playfield.UpdateLayout((int)viewport.X, (int)viewport.Y);
+            }
+            else
+            {
+                playfield.CurrentTrackTime = currentTime;
+                if (activeReplayPlayer != null)
+                    activeReplayPlayer.AdvanceTo(currentTime, playfield);
+                else
+                    autoplay.UpdateTyping(currentTime);
+                playfield.Update(currentTime, elapsedFrameTime);
+                playfield.UpdateLayout(viewport, Vector2.Zero);
+
+                if (activeReplayPlayer == null)
+                    autoplay.Update(currentTime);
+            }
+            UpdatePlayEnd(currentTime);
         }
 
         /// <summary>
@@ -5873,16 +5920,29 @@ namespace OpenRT
         private void ResetPlayEnd(BeatmapDifficulty? diff)
         {
             Interlocked.Increment(ref resultsGeneration);
-            double extraOffsetMs = activeReplayPlayer != null
-                ? Math.Max(0.0, InputTiming.JudgementOffset(playAudioOffsetMs, activeReplayPlayer.PlaybackRate))
-                : 0.0;
             playEndMs = diff != null && GameplayTimeline.EndOf(diff.Notes, diff.TypingSections) is TimeSpan end
-                ? end.TotalMilliseconds + scoreProcessor.WindowMiss + extraOffsetMs
+                ? end.TotalMilliseconds + WaitAfterLastObjectMs()
                 : double.NaN;
             resultsDueMs = double.NaN;
             playResult = null;
             resultsChart = null;
             resultsButtons = null;
+        }
+
+        // How far past the chart's last object the clock runs before nothing is left to judge: the miss window, and under Pulse,
+        // which judges a hold at its release too, the release window with the offsets of the release clock.
+        private double WaitAfterLastObjectMs()
+        {
+            double extraOffsetMs = activeReplayPlayer != null
+                ? Math.Max(0.0, InputTiming.JudgementOffset(playAudioOffsetMs, activeReplayPlayer.PlaybackRate))
+                : 0.0;
+            double wait = scoreProcessor.WindowMiss + extraOffsetMs;
+            if (scoreProcessor.TickPulse is not { } pulse)
+                return wait;
+
+            double rate = scoreProcessor.RatePermille / (double)InputTiming.RatePermilleScale;
+            double releaseClock = Math.Max(0.0, InputTiming.ReleaseJudgementOffset(playAudioOffsetMs, playReleaseOffsetMs, rate));
+            return Math.Max(wait, InputTiming.TicksToMilliseconds(pulse.ReleaseWindows.Miss) + releaseClock);
         }
 
         private bool TryUpdatePlayResult(int expectedGeneration, Func<PlayResult, PlayResult> update)
@@ -5900,6 +5960,9 @@ namespace OpenRT
 
         private static PlayResultJ4View? ComputeLiveAlternateJ4(ScoreProcessor processor, double rate)
         {
+            // A Pulse play has releases among its results and windows J4 cannot be read off from, as its stored row has no J4.
+            if (processor.ActivePulseLevel != null) return null;
+
             int ratePermille = processor.HasReplayOverride ? processor.RatePermille : InputTiming.RateToPermille(rate);
             double effectiveRate = rate > 0.0 && double.IsFinite(rate) ? rate : 1.0;
             var j4Windows = PlayEvaluator.JudgeLevelWindowsTicks(JudgeLevels.Standard, ratePermille);
@@ -6064,6 +6127,8 @@ namespace OpenRT
 
             double rate = wasWatchingReplay ? watchedPlayer!.PlaybackRate : modManager.GetPlaybackRate();
             double accuracy = scoreProcessor.AccuracyE5 / 100_000.0;
+            // Asked while a watched replay's override still stands.
+            bool pulsePlay = scoreProcessor.ActivePulseLevel != null;
             double windowBadMs = Math.Round(scoreProcessor.WindowBad / rate);
             double windowPerfectMs = scoreProcessor.WindowPerfect / rate;
             double windowGreatMs = scoreProcessor.WindowGreat / rate;
@@ -6073,17 +6138,19 @@ namespace OpenRT
             // The play's own windows name its mode: a judge level means Rhythm Rating mode. The setting may have changed since
             // the play started, so it is not read again here.
             int? judgeLevel = wasWatchingReplay
-                ? PlayEvaluator.RecoverJudgeLevel(watchedPlayer!.Replay.WindowsTicks, watchedPlayer.Replay.RatePermille)
+                ? (pulsePlay ? null : PlayEvaluator.RecoverJudgeLevel(watchedPlayer!.Replay.WindowsTicks, watchedPlayer.Replay.RatePermille))
                 : scoreProcessor.JudgeLevel;
             bool official = judgeLevel is null;
             double? odOverride = wasWatchingReplay
                 ? (official ? PlayEvaluator.ParseOdOverride(watchedPlayer!.Replay.Mods) : null)
                 : playOdOverride;
             var mods = modManager.GetActiveMods();
+            // A Pulse play has no overall difficulty, so the OD override says nothing about it.
+            var chipMods = mods.Where(m => !pulsePlay || m.Id != OdOverrideMod.Id).ToList();
             string? modsLabel = wasWatchingReplay
                 ? FormatModsSummary(PlayEvaluator.FormatMods(watchedPlayer!.Replay.Mods), judgeLevel, odOverride, rate, includeRateSuffix: true)
-                : (mods.Count == 0 ? null
-                    : string.Join(" ", mods.Select(modManager.ChipOf)) + (Math.Abs(rate - 1.0) > 0.001 ? $" {rate.ToString("0.##", CultureInfo.InvariantCulture)}×" : ""));
+                : (chipMods.Count == 0 ? null
+                    : string.Join(" ", chipMods.Select(modManager.ChipOf)) + (Math.Abs(rate - 1.0) > 0.001 ? $" {rate.ToString("0.##", CultureInfo.InvariantCulture)}×" : ""));
             PlayRecord? watchedEvalRecord = wasWatchingReplay
                 ? PlayEvaluator.Evaluate(watchedPlayer!.Replay, string.IsNullOrWhiteSpace(watchedPath) ? "replay.ortr" : watchedPath!, "", 0, 0, set, diff, odOverride: odOverride)
                 : null;
@@ -6122,8 +6189,11 @@ namespace OpenRT
                 diff,
                 ResolvePlayedRulesetId(typingRescoreReplay, diff, judgeLevel),
                 judgeLevel is int tjl ? JudgeLevels.LabelOf(tjl) : null);
+            string grade = pulsePlay
+                ? PulseRules.GradeOf(accuracy, (long)scoreProcessor.CountGreat + scoreProcessor.CountGood + scoreProcessor.CountBad + scoreProcessor.CountMiss)
+                : PlayResult.GradeOf(accuracy, scoreProcessor.CountMiss);
             var result = new PlayResult(
-                PlayResult.GradeOf(accuracy, scoreProcessor.CountMiss), scoreProcessor.Score, accuracy, scoreProcessor.MaxCombo,
+                grade, scoreProcessor.Score, accuracy, scoreProcessor.MaxCombo,
                 scoreProcessor.CountMarvelous, scoreProcessor.CountPerfect, scoreProcessor.CountGreat, scoreProcessor.CountGood, scoreProcessor.CountBad, scoreProcessor.CountMiss,
                 PlayRating.LabelFor(official), ShownRating.PendingText, hitErrors, windowBadMs, windowPerfectMs, windowGreatMs,
                 modsLabel, playedText, HasReplay: wasWatchingReplay,
@@ -6529,8 +6599,10 @@ namespace OpenRT
             activeGameMode = typingGameMode;
             autoplay.IsEnabled = false;
             playfield.ScoreHUD.IsAutoplay = false;
-            scoreProcessor.SetReplayOverride(player.Windows, player.RatePermille);
-            int? typingReplayJudge = PlayEvaluator.RecoverJudgeLevel(player.Replay.WindowsTicks, player.Replay.RatePermille);
+            scoreProcessor.SetReplayOverride(player.Windows, player.RatePermille, player.Replay.PulseLevel);
+            int? typingReplayJudge = player.Replay.IsPulseRuleset
+                ? null
+                : PlayEvaluator.RecoverJudgeLevel(player.Replay.WindowsTicks, player.Replay.RatePermille);
             playfield.URBar.SetActiveRuleset(
                 ResolveReplayUrBarRuleset(GameMode.Typing, player.Ruleset, typingReplayJudge, diff.OverallDifficulty));
             playfield.ReplayHiddenOverride = player.HasHiddenMod;
@@ -6540,6 +6612,11 @@ namespace OpenRT
             playfield.PlaybackRate = player.PlaybackRate;
             ResetPlayEnd(diff);
         }
+
+        // The typing replays this build can play back: ruleset 0, and Pulse (4).
+        private static bool IsTypingPlayable(ulong ruleset, ulong rulesVersion) =>
+            (ruleset == OrtrReplay.RulesetOpenRt && rulesVersion == OrtrPackage.SupportedOpenRtRulesVersion)
+            || (ruleset == OrtrReplay.RulesetPulseTyping && rulesVersion == OrtrPackage.PulseRulesVersion);
 
         /// <summary>Outcome of validating and compiling an <c>.ortr</c> package for live replay playback.</summary>
         public readonly record struct ReplayPlaybackLoadResult(
@@ -6558,7 +6635,7 @@ namespace OpenRT
 
         /// <summary>
         /// Validates that <paramref name="replayRelativePath"/> stays strictly inside <paramref name="dataRoot"/> without
-        /// traversal or symlink escapes, reads it via <see cref="OrtrPackage.Read(string)"/>, verifies OpenRT ruleset 0
+        /// traversal or symlink escapes, reads it via <see cref="OrtrPackage.Read(string)"/>, verifies OpenRT ruleset
         /// parameters and optional <paramref name="expectedChartHash"/>, and compiles a <see cref="ReplayPlayer"/>.
         /// A replay carrying <paramref name="earlierChartHash"/>, an identity an earlier build gave the same chart,
         /// is accepted too.
@@ -6582,18 +6659,10 @@ namespace OpenRT
                 }
 
                 var replay = OrtrPackage.Read(resolvedFullPath).Replay;
-                bool isTypingReplay = replay.Ruleset == OrtrReplay.RulesetOpenRt
-                    && replay.RulesVersion == OrtrPackage.SupportedOpenRtRulesVersion;
+                bool isTypingReplay = IsTypingPlayable(replay.Ruleset, replay.RulesVersion);
                 bool isVsrgReplay = replay.IsVsrgRuleset
                     && VsrgRulesetRegistry.TryGet(replay.Ruleset, out var vsrgRuleset)
                     && replay.RulesVersion == vsrgRuleset.RulesVersion;
-
-                if (replay.IsPulseRuleset)
-                {
-                    return ReplayPlaybackLoadResult.Fail(
-                        "ERR_ORTR_RULESET_UNSUPPORTED",
-                        "Pulse replays cannot be watched yet.");
-                }
 
                 if (!isTypingReplay && !isVsrgReplay)
                 {
@@ -7174,6 +7243,8 @@ namespace OpenRT
         private CustomRulesetDefinition? ResolveLiveUrBarRuleset(
             GameMode mode, KeymodeKey keymode, double chartOd, int judgeLevel, bool officialMode)
         {
+            // Without a ruleset the bar draws the windows the play is judged with, which under Pulse are its level's.
+            if (PulseLevel != null) return null;
             if (mode == GameMode.Typing)
                 return officialMode ? null : CustomRulesetPresets.TypingStandard(judgeLevel);
 
@@ -7187,6 +7258,7 @@ namespace OpenRT
         private static CustomRulesetDefinition? ResolveReplayUrBarRuleset(
             GameMode mode, ulong replayRulesetId, int? judgeLevel, double effectiveOd)
         {
+            if (replayRulesetId is OrtrReplay.RulesetPulseTyping or OrtrReplay.RulesetPulseLanes) return null;
             if (mode == GameMode.Vsrg)
             {
                 return replayRulesetId == OrtrReplay.RulesetVsrgTimedOd
@@ -7431,8 +7503,7 @@ namespace OpenRT
                     GoodWindowMs = wt is { Length: 6 } ? InputTiming.TicksToMilliseconds(wt[3]) / rate : cur.GoodWindowMs,
                     AlternateJ4 = BuildAlternateJ4(eval.Record) ?? cur.AlternateJ4,
                     CanExport = true,
-                    CanWatchReplay = readResult.Replay.Ruleset == OrtrReplay.RulesetOpenRt
-                        && readResult.Replay.RulesVersion == OrtrPackage.SupportedOpenRtRulesVersion,
+                    CanWatchReplay = IsTypingPlayable(readResult.Replay.Ruleset, readResult.Replay.RulesVersion),
                     TimingStatusText = eval.Rejudged ? null : "Timing data unavailable",
                     ActiveRulesetName = hydratedActiveRuleset ?? cur.ActiveRulesetName,
                     AvailableRulesetNames = hydratedAvailableRulesets ?? cur.AvailableRulesetNames
@@ -7795,9 +7866,7 @@ namespace OpenRT
                 AlternateJ4: alternateJ4,
                 IsJ4Selected: preferJ4 && alternateJ4 != null,
                 CanExport: canExport,
-                CanWatchReplay: canExport
-                    && record.Ruleset == (int)OrtrReplay.RulesetOpenRt
-                    && record.RulesVersion == (int)OrtrPackage.SupportedOpenRtRulesVersion,
+                CanWatchReplay: canExport && IsTypingPlayable((ulong)record.Ruleset, (ulong)record.RulesVersion),
                 PrimaryActionLabel: PlayResult.PlayAction,
                 TimingStatusText: canExport ? "Loading timing…" : "Timing data unavailable",
                 ReplayPath: record.ReplayPath,
