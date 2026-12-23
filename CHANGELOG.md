@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
-- Downloads for Windows and Linux that need no installation, with sounds for hits, typing, combo breaks and buttons.
+- Downloads for Windows, Linux and Macs that need no installation, with sounds for hits, typing, combo breaks and buttons.
 - Typing charts for up to 41 keys of the keyboard, and lane charts with 1 to 18 keys, with a scratch lane where the chart has one.
 - Long notes, mines and scroll speed changes in lane charts, scrolling up or down.
 - Songs from Rhythm Typer, and charts from osu!mania, StepMania, Etterna, BMS and PMS.
@@ -24,7 +24,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The game draws less often while its window is in the background, to save power.
 - Difficulty ratings for every chart, and a profile for each mode with your rating, skills and best plays.
 - Mods such as Half Time, Double Time and autoplay, plus Mirror, Random, No Long Notes and No Mines for lane charts.
-- OpenRT starts on Macs with Apple and Intel processors, but little of it has been tried there yet.
+- OpenRT comes as an app for Macs with Apple and Intel processors, but little of it has been tried there yet.
 - The OpenRT logo as the icon of the window, the taskbar and the Windows program file, with a menu entry for Linux desktops.
 - Skins for typing and lane modes, with a skin editor and an accent color of your choice.
 - Skins and settings from the current Rhythm Typer can be imported, and the game tells you what it does not use yet.

@@ -42,9 +42,9 @@
 
   <!--
     What a Linux package or player installs into a share folder, so the desktop knows the window by name: the menu entry and
-    the icons it looks up (README.md). Every publish but one for a Windows runtime identifier carries it.
+    the icons it looks up (README.md). Every publish carries it but those for a Windows or Mac runtime identifier.
   -->
-  <ItemGroup Condition="!$(RuntimeIdentifier.StartsWith('win'))">
+  <ItemGroup Condition="!$(RuntimeIdentifier.StartsWith('win')) And !$(RuntimeIdentifier.StartsWith('osx'))">
     <None Include="Packaging\linux\openrt.desktop" Link="share\applications\openrt.desktop" CopyToPublishDirectory="PreserveNewest" />
     <None Include="Resources\Icons\hicolor\*x*\apps\openrt.png" Link="share\icons\hicolor\%(RecursiveDir)openrt.png" CopyToPublishDirectory="PreserveNewest" />
     <None Include="Resources\Icons\openrt.svg" Link="share\icons\hicolor\scalable\apps\openrt.svg" CopyToPublishDirectory="PreserveNewest" />
@@ -74,11 +74,13 @@
            Text="This release would be silent. Fetch the default sounds first: node scripts/get-default-sounds.mjs" />
   </Target>
 
-  <!-- Portable releases (Properties/PublishProfiles): data next to the program, then packed into one file. -->
+  <!-- Portable releases (Properties/PublishProfiles), packed into one file. portable.ini keeps the player's files next to the program. -->
   <ItemGroup Condition="'$(PortableRelease)' == 'true'">
+    <None Include="..\CREDITS.md" Link="CREDITS.md" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(PortableRelease)' == 'true' And '$(MacApp)' == ''">
     <None Include="Packaging\portable.ini" Link="portable.ini" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
     <None Include="Packaging\README.txt" Link="README.txt" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
-    <None Include="..\CREDITS.md" Link="CREDITS.md" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- A portable Linux release brings SDL too, so that it opens on a computer without it. Veldrid looks beside the program first. -->
@@ -113,14 +115,32 @@
 
   <!-- A test run of the portable build writes settings, logs and caches into its folder; publish never removes them. -->
   <Target Name="CleanPortableRelease" BeforeTargets="PrepareForPublish" Condition="'$(PortableRelease)' == 'true'">
-    <RemoveDir Directories="$(PublishDir)" />
+    <RemoveDir Directories="$(PortableFolder)$(PortableName)" />
+    <Delete Files="$(PortableFolder)$(PortableName).zip;$(PortableFolder)$(PortableName).tar.gz" />
   </Target>
 
-  <Target Name="PackPortableRelease" AfterTargets="Publish" Condition="'$(PortableRelease)' == 'true'">
+  <Target Name="PackPortableRelease" AfterTargets="Publish" Condition="'$(PortableRelease)' == 'true' And '$(MacApp)' == ''">
     <MakeDir Directories="$(PublishDir)Beatmaps" />
-    <ZipDirectory SourceDirectory="$(PublishDir)" DestinationFile="$(PortableFolder)$(PortableName).zip" Overwrite="true" Condition="!$(RuntimeIdentifier.StartsWith('linux'))" />
+    <ZipDirectory SourceDirectory="$(PublishDir)" DestinationFile="$(PortableFolder)$(PortableName).zip" Overwrite="true" Condition="$(RuntimeIdentifier.StartsWith('win'))" />
     <!-- A tar file keeps the mark that makes the program executable, which players would otherwise have to set. It names no account. -->
     <Exec Command="tar --owner=0 --group=0 --numeric-owner -czf &quot;$(PortableName).tar.gz&quot; &quot;$(PortableName)&quot;" WorkingDirectory="$(PortableFolder)" Condition="$(RuntimeIdentifier.StartsWith('linux'))" />
+  </Target>
+
+  <!--
+    A Mac opens a program with an icon and a name only as an app. codesign seals it without a paid certificate: a downloaded app
+    that is not sealed counts as damaged, and the player gets no way to open it. ditto keeps the seals of files that are not programs.
+  -->
+  <Target Name="PackMacApp" AfterTargets="Publish" Condition="'$(PortableRelease)' == 'true' And '$(MacApp)' != ''">
+    <PropertyGroup>
+      <MacAppDescription>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/Packaging/mac/Info.plist').Replace('@VERSION@', '$(Version.Split('-')[0])'))</MacAppDescription>
+      <OnMac>$([MSBuild]::IsOSPlatform('OSX'))</OnMac>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(MacApp)Contents/Info.plist" Lines="$([MSBuild]::Escape($(MacAppDescription)))" Overwrite="true" />
+    <Copy SourceFiles="Resources/Icons/openrt.icns" DestinationFolder="$(MacApp)Contents/Resources" />
+    <Exec Command="codesign --force --deep --sign - OpenRT.app &amp;&amp; codesign --verify --deep --strict OpenRT.app" WorkingDirectory="$(MacApp).." Condition="$(OnMac)" />
+    <Exec Command="ditto -c -k --sequesterRsrc --keepParent OpenRT.app &quot;../$(PortableName).zip&quot;" WorkingDirectory="$(MacApp).." Condition="$(OnMac)" />
+    <ZipDirectory SourceDirectory="$(PortableFolder)$(PortableName)" DestinationFile="$(PortableFolder)$(PortableName).zip" Overwrite="true" Condition="!$(OnMac)" />
+    <Warning Text="This app is not sealed and does not open once downloaded. Build it on a Mac to give it to players." Condition="!$(OnMac)" />
   </Target>
 
   <ItemGroup>
