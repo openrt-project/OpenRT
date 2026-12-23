@@ -83,8 +83,9 @@ namespace OpenRT.UI.Screens
         private static string[] Words(params string[] words) => words;
 
         /// <summary>
-        /// The OD override's switch and value, which edit the same state as the mod menu's row. Both are dimmed in Rhythm Rating mode,
-        /// where the override has no effect, and the value also while the override is off; each says why only while it is dimmed.
+        /// The OD override's switch and value, rows of the typing mode which edit the same state as the mod menu's row. Both are
+        /// dimmed in Rhythm Rating mode, where the override has no effect, and the value also while the override is off; each says
+        /// why only while it is dimmed.
         /// </summary>
         private static IEnumerable<CatalogEntry> OdOverrideRows(SettingsEnvironment env)
         {
@@ -94,9 +95,10 @@ namespace OpenRT.UI.Screens
             bool On() => mods.OdOverrideSelected;
             const string Description = "Judges and rates every chart at this OD.";
 
-            yield return new ToggleRow("OD override", Description, On, () => mods.ToggleMod(OdOverrideMod.Id),
+            yield return new ToggleRow("OD override", Description, On, () => mods.SetOdEnabled(!On()),
                 enabled: Official, describe: () => Official() ? Description : $"{Description} {NeedsOfficialOn}")
             {
+                Scope = SettingModeScope.Typing,
                 Keywords = Words("od", "overall", "difficulty", "windows", "strict", "accuracy")
             };
             const string ValueDescription = "The OD every chart is judged and rated at.";
@@ -105,6 +107,7 @@ namespace OpenRT.UI.Screens
                 enabled: () => Official() && On(),
                 describe: () => !Official() ? $"{ValueDescription} {NeedsOfficialOn}" : !On() ? $"{ValueDescription} {NeedsOdOverrideOn}" : ValueDescription)
             {
+                Scope = SettingModeScope.Typing,
                 Keywords = Words("od", "overall", "difficulty", "windows", "value", "strict")
             };
         }

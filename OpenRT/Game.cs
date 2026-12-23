@@ -607,8 +607,6 @@ namespace OpenRT
                 // A new OD has no ratings, so the rows in view are handed over again to rate first.
                 ratedViewItems = null;
                 RatingDisplayChanged();
-                // The header pill names the OD override.
-                RefreshSongSelectRulesetSnapshot();
             };
 
             chartList.OnDifficultySelected += (set, diff) =>
@@ -5136,7 +5134,7 @@ namespace OpenRT
             modManager.ActiveMode = diff.Mode;
 
             // Typing: Rhythm Rating mode judges by the player's judge level; official mode keeps the chart's own windows, or the OD
-            // override's. The lane modes are judged by the ruleset chosen in the header menu, in either rating mode.
+            // override's. The lane modes are judged by the ruleset chosen in the header menu, which alone sets their OD.
             bool official = skinManager.ShowOfficialRatings.Value;
             playOdOverride = official ? modManager.OdOverride : null;
             playAudioOffsetMs = skinManager.AudioOffset.Value;
@@ -5157,8 +5155,8 @@ namespace OpenRT
                 ApplyKeymodeVsrgSkin(resolvedVsrg.ActiveSkin);
                 VsrgKeybindMap vsrgKeybinds = vsrgSettings.GetKeybindMap(diff.Keymode);
                 VsrgRulesetChoice rules = VsrgRulesetChoice.Parse(resolvedVsrg.ActiveRulesetId);
-                // The OD override mod replaces the OD of osu!mania rules; Etterna rules judge by their level alone.
-                playOdOverride = rules.IsTimedOd ? playOdOverride ?? rules.OverallDifficulty : null;
+                // Null for the chart's own OD, and for Etterna rules, which judge by their level.
+                playOdOverride = rules.OverallDifficulty;
                 var vsrgConfig = new GameModeSessionConfig
                 {
                     Set = set,
@@ -5976,9 +5974,8 @@ namespace OpenRT
                 double? vsrgOdOverride = wasWatchingReplay
                     ? PlayEvaluator.ParseOdOverride(watchedPlayer!.Replay.Mods)
                     : playOdOverride;
-                var vsrgMods = modManager.GetActiveMods();
-                // The OD chip says what the play was judged at, whether the menu or the mod chose it; Etterna rules use none.
-                var vsrgChips = vsrgMods.Where(m => m.Id != OdOverrideMod.Id).Select(modManager.ChipOf).ToList();
+                var vsrgChips = modManager.GetActiveMods().Select(modManager.ChipOf).ToList();
+                // An OD chosen in the ruleset menu shows as a chip, as it does on the saved score.
                 if (vsrgOdOverride is double judgedOd) vsrgChips.Add(OdOverrideMod.ChipText(judgedOd));
                 string? vsrgModsLabel = wasWatchingReplay
                     ? FormatModsSummary(PlayEvaluator.FormatMods(watchedPlayer!.Replay.Mods), vsrgJudgeLevel, vsrgOdOverride, vsrgRate, includeRateSuffix: true)
@@ -6993,10 +6990,9 @@ namespace OpenRT
 
         // The details tile shows the OD the play will use.
         private double PlayOdOf(BeatmapDifficulty difficulty) =>
-            shownRatings.OdOverride
-            ?? (difficulty.Mode == GameMode.Vsrg
+            (difficulty.Mode == GameMode.Vsrg
                 ? VsrgRulesetChoice.Parse(ActiveRulesetIdFor(GameMode.Vsrg, difficulty.Keymode)).OverallDifficulty
-                : null)
+                : shownRatings.OdOverride)
             ?? difficulty.OverallDifficulty;
 
         private void RefreshSongSelectRulesetSnapshot()
@@ -7053,10 +7049,6 @@ namespace OpenRT
             string etternaLvl = ResolveEtternaLevelLabel(mode, activeId);
             VsrgRulesetChoice rules = VsrgRulesetChoice.Parse(activeId);
             bool isTimedOd = !isRhythmTyper && rules.IsTimedOd;
-            // The pill names the OD a play gets, which the OD override mod replaces.
-            string timedOd = modManager?.OdOverride is double modOd
-                ? OdOverrideMod.Format(Math.Min(modOd, VsrgJudgeConfig.MaxOverallDifficulty))
-                : rules.OverallDifficulty?.ToString(CultureInfo.InvariantCulture) ?? chartOd.ToString("0.0", CultureInfo.InvariantCulture);
             bool isCustomActive = activeEntry is { IsBuiltIn: false };
             string? activeCustomLevel = isCustomActive ? ResolveActiveCustomLevel(activeEntry) : null;
             IReadOnlyList<string>? activeCustomLevels = isCustomActive && activeEntry!.Definition.Levels is { Count: > 0 } lvls
@@ -7067,7 +7059,7 @@ namespace OpenRT
             string pillLabel = isCustomActive
                 ? activeEntry!.Definition.Name
                 : isTimedOd
-                    ? $"osu!mania · OD {timedOd}"
+                    ? $"osu!mania · OD {rules.OverallDifficulty?.ToString(CultureInfo.InvariantCulture) ?? chartOd.ToString("0.0", CultureInfo.InvariantCulture)}"
                     : (isRhythmTyper ? $"{SongSelectKeymodeTabs.RhythmTyperLabel} · {etternaLvl}" : $"Etterna · {etternaLvl}");
 
             bool useChartOd = rules.OverallDifficulty == null;
@@ -7344,7 +7336,7 @@ namespace OpenRT
 
             VsrgRulesetChoice rules = VsrgRulesetChoice.Parse(activeId);
             return rules.IsTimedOd
-                ? CustomRulesetPresets.VsrgTimedOd(odOverride ?? rules.OverallDifficulty ?? safeChartOd)
+                ? CustomRulesetPresets.VsrgTimedOd(rules.OverallDifficulty ?? safeChartOd)
                 : CustomRulesetPresets.VsrgContinuous(rules.JudgeLevel);
         }
 

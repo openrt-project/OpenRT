@@ -12,6 +12,7 @@ using OpenRT.Gameplay.Autoplay;
 using OpenRT.Gameplay.Drawables;
 using OpenRT.Gameplay.Mods;
 using OpenRT.Gameplay.Scoring;
+using OpenRT.Rating;
 using OpenRT.Skinning;
 using OpenRT.Storage;
 using OpenRT.UI.Preview;
@@ -69,6 +70,11 @@ namespace OpenRT.Tests.Gameplay
             Set("playfield", playfield);
             Set("autoplay", new AutoplayEngine(playfield, null!, scores) { IsEnabled = false });
             Set("rulesetLibrary", new RulesetLibrary(root));
+            // The details tile reads the OD the shown ratings are at, which the game keeps on the mods' override.
+            var shown = new ShownRatings(new RatingCache(Path.Combine(root, "ratings.json"), persist: false));
+            var mine = mods;
+            mine.OnModsChanged += () => shown.OdOverride = mine.OdOverride;
+            Set("shownRatings", shown);
             // The background work a play pauses does not exist without a window.
             Set("ratingsPausedForPlay", true);
         }
@@ -318,27 +324,77 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(PlayEvaluator.ParseOdOverride(own.Mods), Is.Null);
         }
 
-        [Test]
-        public void TheOdOverrideModReplacesTheOdOfOsuManiaRulesOnly()
+        [TestCase(false, "etterna")]
+        [TestCase(false, "od")]
+        [TestCase(false, "chart")]
+        [TestCase(true, "etterna")]
+        [TestCase(true, "od")]
+        [TestCase(true, "chart")]
+        public void TheTypingModesOdOverrideNeverReachesALanePlay(bool official, string choice)
         {
-            var chart = Chart();
-            Hold(chart);
+            // Switched on in the typing mode, the one place that offers it.
             skins.ShowOfficialRatings.Value = true;
             mods.OfficialMode = true;
-            mods.ActiveMode = GameMode.Vsrg;
             mods.ToggleMod(OdOverrideMod.Id);
             mods.SetOd(3.5);
+            skins.ShowOfficialRatings.Value = official;
+            mods.OfficialMode = official;
 
-            ChooseOd(7);
-            Assert.That(Play(chart), Is.EqualTo(OsuMania(3.5)));
-            Assert.That(Header, Is.EqualTo("osu!mania · OD 3.5"));
-            Assert.That(TimingBar, Is.EqualTo("osu!mania OD 3.5"));
+            var chart = Chart();
+            Hold(chart);
+            mods.ActiveMode = GameMode.Vsrg;
+            if (choice == "etterna") ChooseEtterna(5);
+            else if (choice == "od") ChooseOd(7);
+            else ChooseChartOd();
 
-            ChooseEtterna(5);
-            var replay = Record(chart);
-            Assert.That(replay.Ruleset, Is.EqualTo(OrtrReplay.RulesetVsrgContinuous));
-            Assert.That(PlayEvaluator.ParseOdOverride(replay.Mods), Is.Null);
-            Assert.That(Header, Is.EqualTo("Etterna · J5"));
+            var expected = choice == "etterna" ? Etterna(5) : OsuMania(choice == "od" ? 7 : ChartOd);
+            Assert.That(Play(chart), Is.EqualTo(expected));
+            Assert.That(Header, Is.EqualTo(choice == "etterna" ? "Etterna · J5" : choice == "od" ? "osu!mania · OD 7" : "osu!mania · OD 5.5"));
+            Assert.That(TimingBar, Is.EqualTo(choice == "etterna" ? "Etterna Judge (J5)" : choice == "od" ? "osu!mania OD 7" : "osu!mania OD 5.5"));
+            Assert.That(Record(chart).Mods, Is.EqualTo(choice == "od" ? new[] { "od-override=7.0" } : Array.Empty<string>()));
+            Assert.That(TileOd(chart), Is.EqualTo(choice == "od" ? 7.0 : ChartOd));
+
+            // The lane modes neither list the mod nor let it be switched.
+            Assert.That(mods.OdOverride, Is.Null);
+            Assert.That(mods.GetActiveMods(), Is.Empty);
+            Assert.That(mods.ToggleMod(OdOverrideMod.Id), Is.False);
+            Assert.That(Listed(new ModSelectScreen(mods, skins.JudgeLevel)), Does.Not.Contain(OdOverrideMod.Id));
+            Assert.That((ListsSetting(GameMode.Vsrg, "OD override"), ListsSetting(GameMode.Vsrg, "OD override value")), Is.EqualTo((false, false)));
+
+            mods.ActiveMode = GameMode.Typing;
+            mods.OfficialMode = true;
+            Assert.That(mods.OdOverride, Is.EqualTo(3.5));
+            Assert.That((ListsSetting(GameMode.Typing, "OD override"), ListsSetting(GameMode.Typing, "OD override value")), Is.EqualTo((true, true)));
+        }
+
+        // Settings > all modes and an import of the game's settings switch the typing mode's override while a lane mode is active.
+        [Test]
+        public void TheOdOverrideCanBeSwitchedForTheTypingModeFromALaneMode()
+        {
+            mods.OfficialMode = true;
+            mods.ActiveMode = GameMode.Vsrg;
+
+            mods.SetOdEnabled(true);
+            mods.ActiveMode = GameMode.Typing;
+
+            Assert.That(mods.OdOverride, Is.Not.Null);
+        }
+
+        private double TileOd(BeatmapDifficulty difficulty) =>
+            (double)typeof(Game).GetMethod("PlayOdOf", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(game, new object[] { difficulty })!;
+
+        private bool ListsSetting(GameMode mode, string label)
+        {
+            var environment = new SettingsEnvironment(skins, audio, () => new[] { "default" }, () => "default", _ => { }, () => true, () => { }, () => { },
+                Mods: mods, Vsrg: Settings);
+            foreach (var section in SettingsCatalog.Build(environment, mode))
+            {
+                foreach (var entry in section.Entries)
+                {
+                    if (entry is SettingRow row && row.Label == label) return true;
+                }
+            }
+            return false;
         }
 
         [Test]
@@ -414,24 +470,7 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
-        public void TheJudgeSettingIsListedForTheTypingModeOnly()
-        {
-            var environment = new SettingsEnvironment(skins, audio, () => new[] { "default" }, () => "default", _ => { }, () => true, () => { }, () => { },
-                Vsrg: Settings);
-
-            bool Lists(GameMode mode)
-            {
-                foreach (var section in SettingsCatalog.Build(environment, mode))
-                {
-                    foreach (var entry in section.Entries)
-                    {
-                        if (entry is SettingRow { Label: "Judge" }) return true;
-                    }
-                }
-                return false;
-            }
-
-            Assert.That((Lists(GameMode.Typing), Lists(GameMode.Vsrg)), Is.EqualTo((true, false)));
-        }
+        public void TheJudgeSettingIsListedForTheTypingModeOnly() =>
+            Assert.That((ListsSetting(GameMode.Typing, "Judge"), ListsSetting(GameMode.Vsrg, "Judge")), Is.EqualTo((true, false)));
     }
 }

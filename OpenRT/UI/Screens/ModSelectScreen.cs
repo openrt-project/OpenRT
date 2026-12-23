@@ -22,7 +22,7 @@ namespace OpenRT.UI.Screens
     /// row per mod (short name chip, name, one-line description, switch) under the category headings, and the Deselect all
     /// and Close buttons. While it is open it takes every key, so nothing reaches the screen under it.
     /// <para>
-    /// The OD override row shows only in official rating mode, and carries a number field beside its switch while the mod is
+    /// The OD override row shows only for the typing mode in official rating mode, and carries a number field beside its switch while the mod is
     /// on. The field is typed in as the settings' number fields are (see <see cref="NumberEditing"/>); while it is, the screen
     /// takes the text, and Esc reverts the field before it closes the screen.
     /// </para>
@@ -207,8 +207,8 @@ namespace OpenRT.UI.Screens
             // Resolve mode-scoped mods dynamically so switching between Typing and VSRG exposes each mode's mods.
             var available = Enum.GetValues<ModCategory>().SelectMany(manager.GetModsByCategory).ToList();
             if (judge != null) available.Add(JudgeMod);
-            // The OD override applies in official mode. The Judge is the typing mode's level in Rhythm Rating mode: the lane
-            // modes are judged by the ruleset chosen in song select.
+            // The OD override applies in official mode and the Judge in Rhythm Rating mode, both to the typing mode only (the
+            // override is its mod): the lane modes are judged by the ruleset chosen in song select.
             bool judgeApplies = !manager.OfficialMode && manager.ActiveMode != GameMode.Vsrg;
             var shown = available.Where(m => m.Id == OdOverrideMod.Id ? manager.OfficialMode : m.Id != JudgeId || judgeApplies).ToList();
             int level = JudgeLevels.Clamp(judge?.Value ?? JudgeLevels.Standard);

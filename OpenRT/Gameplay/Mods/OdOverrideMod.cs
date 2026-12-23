@@ -5,9 +5,9 @@ using OpenRT.UI.Kit;
 namespace OpenRT.Gameplay.Mods
 {
     /// <summary>
-    /// The OD override mod: while it is on in official rating mode, every chart is judged and rated at one overall difficulty
-    /// the player chose, in place of its own; a lane chart is judged by it only under osu!mania rules. This holds the rules
-    /// of that value; <see cref="ModManager"/> holds the value.
+    /// The OD override mod, a mod of the typing mode: while it is on in official rating mode, every chart is judged and rated
+    /// at one overall difficulty the player chose, in place of its own. This holds the rules of that value;
+    /// <see cref="ModManager"/> holds the value.
     /// </summary>
     public static class OdOverrideMod
     {
