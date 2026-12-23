@@ -303,7 +303,7 @@ namespace OpenRT.Skinning
         // A number in a settings file that names no mode reads as the default.
         private sealed class WindowModeBindable : Bindable<OpenRT.Configuration.WindowMode>
         {
-            public WindowModeBindable() : base(OpenRT.Configuration.WindowMode.Windowed) { }
+            public WindowModeBindable() : base(OpenRT.Configuration.WindowModes.Default(OperatingSystem.IsMacOS())) { }
             public override OpenRT.Configuration.WindowMode Value
             {
                 get => base.Value;

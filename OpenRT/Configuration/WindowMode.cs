@@ -1,3 +1,5 @@
+using OpenRT.Framework.Bindables;
+
 namespace OpenRT.Configuration
 {
     /// <summary>
@@ -14,6 +16,24 @@ namespace OpenRT.Configuration
     {
         /// <summary>The mode F11 and Alt+Enter change to from <paramref name="mode"/>.</summary>
         public static WindowMode Other(WindowMode mode) => mode == WindowMode.Windowed ? WindowMode.Fullscreen : WindowMode.Windowed;
+
+        /// <summary>The mode of a player who has not chosen one.</summary>
+        // A Mac keeps the window: the fullscreen window has not been seen on a real Mac yet.
+        public static WindowMode Default(bool macOs) => macOs ? WindowMode.Windowed : WindowMode.Fullscreen;
+
+        /// <summary>
+        /// The mode the game's window opens in: the one saved in <paramref name="dataRoot"/>, or <see cref="Default"/>. It is
+        /// read ahead of the other settings, before there is a window, so a fullscreen start never shows the small window.
+        /// </summary>
+        public static WindowMode AtStartup(string dataRoot, bool macOs)
+        {
+            // Binding the settings later reports whatever is wrong with the file.
+            using var settings = new SettingsStore(dataRoot, _ => { }, writable: false);
+            SettingsMigrations.Apply(settings);
+            var mode = new Bindable<WindowMode>(Default(macOs));
+            settings.Bind("display.windowMode", mode);
+            return Enum.IsDefined(mode.Value) ? mode.Value : Default(macOs);
+        }
     }
 
     /// <summary>

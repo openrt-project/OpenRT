@@ -70,6 +70,38 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void ANewPlayerStartsFullscreenExceptOnAMac()
+        {
+            Assert.That(WindowModes.AtStartup(dir, macOs: false), Is.EqualTo(WindowMode.Fullscreen));
+            Assert.That(WindowModes.AtStartup(dir, macOs: true), Is.EqualTo(WindowMode.Windowed));
+            Assert.That(new SkinManager(Path.Combine(dir, "Skins")).WindowMode.Value,
+                Is.EqualTo(WindowModes.Default(OperatingSystem.IsMacOS())), "the settings screen shows what the window does");
+            Assert.That(File.Exists(FilePath), Is.False, "looking writes nothing");
+        }
+
+        [TestCase("\"Windowed\"", WindowMode.Windowed)]
+        [TestCase("\"Borderless\"", WindowMode.Fullscreen)]
+        [TestCase("\"Fullscreen\"", WindowMode.Fullscreen)]
+        public void ASavedChoiceIsKeptOnEverySystem(string saved, WindowMode expected)
+        {
+            File.WriteAllText(FilePath, $$"""{ "display.windowMode": {{saved}} }""");
+
+            Assert.That(WindowModes.AtStartup(dir, macOs: false), Is.EqualTo(expected));
+            Assert.That(WindowModes.AtStartup(dir, macOs: true), Is.EqualTo(expected));
+        }
+
+        [TestCase("{ \"display.windowMode\": 99 }")]
+        [TestCase("{ \"display.windowMode\": \"Tiny\" }")]
+        [TestCase("not a settings file")]
+        public void AValueOrFileThatCannotBeReadStartsAsForANewPlayer(string file)
+        {
+            File.WriteAllText(FilePath, file);
+
+            Assert.That(WindowModes.AtStartup(dir, macOs: false), Is.EqualTo(WindowMode.Fullscreen));
+            Assert.That(WindowModes.AtStartup(dir, macOs: true), Is.EqualTo(WindowMode.Windowed));
+        }
+
+        [Test]
         public void TheWindowKeysChangeBetweenTheTwoModes()
         {
             Assert.That(WindowModes.Other(WindowMode.Windowed), Is.EqualTo(WindowMode.Fullscreen));

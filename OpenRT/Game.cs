@@ -479,6 +479,8 @@ namespace OpenRT
         private readonly List<TimestampedScrollEvent> scrollEventBuffer = new();
         private ThreadRunner threadRunner = null!;
         private int pendingWindowMode = -1;
+        // The mode the window is in, which the setting is a step ahead of until the main thread applies it (main thread).
+        private WindowMode appliedWindowMode = WindowMode.Windowed;
         private bool firstFrameLogged;
 
         // Set on the main thread when the window loses focus; the update thread then releases held keys.
@@ -507,9 +509,17 @@ namespace OpenRT
                 SyncToVerticalBlank = true
             };
 
+            // Visual snapshots and performance runs keep the window above, so their pictures and numbers compare between machines.
+            if (snapshotDirectory == null) appliedWindowMode = WindowModes.AtStartup(dataRoot, OperatingSystem.IsMacOS());
+
             WindowIcon.Open(
                 () => VeldridStartup.CreateWindowAndGraphicsDevice(windowCI, gdOptions, out window, out graphicsDevice),
-                () => WindowIcon.Set(window.SdlWindowHandle),
+                () =>
+                {
+                    WindowIcon.Set(window.SdlWindowHandle);
+                    // Asked for while the window is still hidden, so it opens at this size.
+                    if (appliedWindowMode == WindowMode.Fullscreen) window.WindowState = WindowState.BorderlessFullScreen;
+                },
                 () => window.Visible = true);
             Console.WriteLine($"[INFO] graphics: {graphicsDevice.BackendType}, {graphicsDevice.DeviceName}, window {window.Width}x{window.Height}");
             renderer = new VeldridRenderer(graphicsDevice, window.Width, window.Height);
@@ -579,7 +589,10 @@ namespace OpenRT
             notificationOverlay = new NotificationOverlay(ToastSkin);
 
             // Hook Window Modes to be processed safely on the main thread
-            skinManager.WindowMode.ValueChanged += e => Interlocked.Exchange(ref pendingWindowMode, (int)e.NewValue);
+            skinManager.WindowMode.ValueChanged += e =>
+            {
+                if (snapshotDirectory == null) Interlocked.Exchange(ref pendingWindowMode, (int)e.NewValue);
+            };
             window.FocusLost += () => Interlocked.Exchange(ref focusLostPending, 1);
             window.MouseLeft += () => Interlocked.Exchange(ref pointerLeftPending, 1);
             window.DragDrop += e => droppedPaths.Enqueue(e.File);
@@ -792,6 +805,9 @@ namespace OpenRT
 
         private void ApplyWindowMode(WindowMode mode)
         {
+            // Loading the saved settings asks for the mode the window already opened in.
+            if (mode == appliedWindowMode) return;
+            appliedWindowMode = mode;
             lock (graphicsLock)
             {
                 switch (mode)
