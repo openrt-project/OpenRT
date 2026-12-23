@@ -200,8 +200,9 @@ describe("validatePrBody", () => {
     const links = "Closes #12\nPart of #3";
     for (const line of [
       "Fixes #7",
-      "Part of #3",
       "Fixes #7.",
+      "Part of #3\nCloses #12",
+      "Closes #12, part of #3",
       "- Closes #12",
       "Closes #12, closes #13",
       "Closes #12 and fixes #13",
@@ -221,6 +222,21 @@ describe("validatePrBody", () => {
     ]) {
       assertOneFinding(links, line, /"Closes #12"/);
     }
+  });
+
+  it("asks for an issue that the pull request closes, except on a release branch", () => {
+    const body = VALID_PR_BODY.replace("Closes #12\nPart of #3", "Part of #3");
+    const [finding, ...rest] = validatePrBody(body);
+    assert.deepEqual(rest, []);
+    assert.equal(finding.rule, "closing-issue");
+    assert.match(finding.message, /sub-issue/);
+    assert.deepEqual(validatePrBody(body, { mustClose: false }), []);
+
+    const env = { GITHUB_EVENT_NAME: "pull_request", PR_TITLE: "fix(ui): keep the focus", PR_BODY: body };
+    const rules = (base) =>
+      runGovernanceChecks({ env: { ...env, PR_HEAD_REF: "fix/focus", PR_BASE_REF: base } }).map((found) => found.rule);
+    assert.deepEqual(rules("main"), ["closing-issue"]);
+    assert.deepEqual(rules("release/0.1"), []);
   });
 
   it("does not count a listed issue line as the reason", () => {

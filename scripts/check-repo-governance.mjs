@@ -38,10 +38,13 @@ export const TEMPLATE_PLACEHOLDERS = [
 // GitHub appends this to the subject of a squash commit.
 const SQUASH_SUFFIX_PATTERN = / \(#\d+\)$/;
 
-// The line under "## Why" that names issues; every pull request belongs to one. GitHub closes an issue per
-// keyword, so "Closes #1, #2" is not accepted.
+// The line under "## Why" that names issues. GitHub closes an issue per keyword, so "Closes #1, #2" is not
+// accepted.
 const ISSUE_LINE_PATTERN =
   /^\s*(?:[-*+]\s+)?(?:closes|fixes|part of) #[1-9]\d*(?:(?:,| and) (?:closes|fixes|part of) #[1-9]\d*)*\.?\s*$/i;
+
+// GitHub links a pull request only to an issue it closes; "Part of #1" is plain text there.
+const CLOSING_WORD_PATTERN = /\b(?:closes|fixes) #[1-9]/i;
 
 // An issue line of the template whose number was never filled in.
 const BLANK_ISSUE_LINE_PATTERN = /^\s*(?:[-*+]\s+)?(?:closes|fixes|part of) #\.?\s*$/i;
@@ -262,8 +265,11 @@ function findPlaceholders(prose, proseWithoutSpans) {
   return [...placeholders];
 }
 
-/** Returns findings for a pull request body that does not fill in the template. */
-export function validatePrBody(body) {
+/**
+ * Returns findings for a pull request body that does not fill in the template. `mustClose` is false for a pull
+ * request into a release branch, because GitHub closes issues only from `main`.
+ */
+export function validatePrBody(body, { mustClose = true } = {}) {
   const findings = [];
   const reject = (rule, message, code = "ERR_GOV_PR_BODY_INVALID") =>
     findings.push({ code, rule, message });
@@ -291,10 +297,16 @@ export function validatePrBody(body) {
   if (why) {
     // An issue line inside code does not link anything on GitHub, so it does not count.
     const prose = why.filter((line) => line.kind === "prose").map((line) => line.text);
-    if (!prose.some((line) => ISSUE_LINE_PATTERN.test(line))) {
+    const issueLines = prose.filter((line) => ISSUE_LINE_PATTERN.test(line));
+    if (issueLines.length === 0) {
       reject(
         "issue-line",
-        'Under "## Why", name the issue on its own line: "Closes #12", "Fixes #12" or "Part of #12". Every pull request needs one, so open it first if there is none. For several issues, repeat the word: "Closes #12, closes #13".',
+        'Under "## Why", name the issue on its own line: "Closes #12" or "Fixes #12". Every pull request needs one, so open it first if there is none. For several issues, repeat the word: "Closes #12, closes #13".',
+      );
+    } else if (mustClose && !issueLines.some((line) => CLOSING_WORD_PATTERN.test(line))) {
+      reject(
+        "closing-issue",
+        'Under "## Why", "Part of" alone links nothing on GitHub. Open an issue for this step and add "Closes #<its number>" above that line; a maintainer makes it a sub-issue of the bigger one.',
       );
     }
     for (const line of prose.filter((text) => BLANK_ISSUE_LINE_PATTERN.test(text))) {
@@ -708,7 +720,8 @@ export function runGovernanceChecks({ cwd = process.cwd(), env = process.env } =
     findings.push(...validatePrTitle(env.PR_TITLE || ""));
   }
   if (eventName === "pull_request" || (env.PR_BODY || "").trim().length > 0) {
-    findings.push(...validatePrBody(env.PR_BODY || ""));
+    const mustClose = !RELEASE_BRANCH_PATTERN.test((env.PR_BASE_REF || "").trim());
+    findings.push(...validatePrBody(env.PR_BODY || "", { mustClose }));
   }
 
   const onMain = eventName === "push" && refName === "main";
