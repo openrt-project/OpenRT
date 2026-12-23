@@ -348,7 +348,8 @@ namespace OpenRT.UI.Kit
         string? NoticeText,
         bool NoticeIsError,
         RulesetDialogView? Dialog,
-        IReadOnlyList<(string Key, string Label)>? Hints = null);
+        IReadOnlyList<(string Key, string Label)>? Hints = null,
+        string? ActivationId = null);
 
     internal sealed class RulesetManagerHits
     {
@@ -783,8 +784,10 @@ namespace OpenRT.UI.Kit
             var compareRect = new RectangleF(x + thirdW + btnGap, row2Y, thirdW, btnH);
             var deleteRect = new RectangleF(x + (thirdW + btnGap) * 2f, row2Y, thirdW, btnH);
 
-            bool isActive = string.Equals(entry.Id, scene.ActiveVsrgId, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(entry.Id, scene.ActiveTypingId, StringComparison.OrdinalIgnoreCase);
+            // The button says what pressing it does: a row can stand for another level than its own.
+            string activates = scene.ActivationId ?? entry.Id;
+            bool isActive = string.Equals(activates, scene.ActiveVsrgId, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(activates, scene.ActiveTypingId, StringComparison.OrdinalIgnoreCase);
 
             if (entry.IsBuiltIn) p.Button(selectRect, isActive ? "Active" : "Set active", primary: !isActive);
             p.Button(editRect, entry.IsBuiltIn ? "Clone to edit" : "Edit ruleset", primary: !entry.IsBuiltIn || isActive);

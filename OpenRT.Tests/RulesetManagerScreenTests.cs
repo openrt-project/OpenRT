@@ -3,11 +3,14 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using System.Reflection;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Gameplay.Drawables;
 using OpenRT.Gameplay.Scoring;
+using OpenRT.Graphics;
 using OpenRT.Input;
+using OpenRT.UI.Preview;
 using OpenRT.Storage;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Screens;
@@ -115,6 +118,68 @@ namespace OpenRT.Tests
             Assert.That(activeVsrgId, Is.EqualTo(RulesetLibrary.IdVsrgTimedOd9));
         }
 
+        [TestCase("builtin:vsrg-timed-od8", "OD 6", "builtin:vsrg-timed-od6")]
+        [TestCase("builtin:vsrg-continuous-j4", "J7", "builtin:vsrg-continuous-j7")]
+        public void TheActivateButtonFollowsTheLevelOnShow(string row, string previewed, string activated)
+        {
+            UiCapture.EnsureVulkanLoader();
+            using var canvas = Stage3UiAuditTests.HeadlessCanvas.TryCreate();
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            var theme = PreviewTheme.For(canvas.Shipped, new UiPreferences { Mode = ThemeMode.Light });
+            var chart = UiCapture.BuildVsrgSampleCharts()[0];
+
+            // The text drawn on the activate button.
+            string Button()
+            {
+                var (_, texts) = canvas.DrawAndRecord("ruleset-manager", r => screen.Draw(r, theme, canvas.Images, chart));
+                object frame = typeof(RulesetManagerScreen).GetField("drawn", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(screen)!;
+                object hits = frame.GetType().GetProperty("Hits")!.GetValue(frame)!;
+                var button = (RectangleF)hits.GetType().GetField("SelectButton")!.GetValue(hits)!;
+                return string.Join(" ", texts.Where(t => button.Contains(new Vector2(t.Box.X + t.Box.Width / 2f, t.Box.Y + t.Box.Height / 2f))).Select(t => t.Text));
+            }
+
+            activeVsrgId = row;
+            Assert.That(screen.SelectById(row), Is.True);
+            Assert.That(Button(), Is.EqualTo("Active"));
+
+            Assert.That(screen.SelectPreviewLevel(previewed), Is.True);
+            Assert.That(Button(), Is.EqualTo("Set active"));
+
+            Assert.That(screen.SelectActive(), Is.True);
+            Assert.That(activeVsrgId, Is.EqualTo(activated));
+            Assert.That(Button(), Is.EqualTo("Active"));
+        }
+
+        [Test]
+        public void AnEtternaRowStartsOnItsOwnLevel()
+        {
+            Assert.That(screen.SelectById(RulesetLibrary.IdVsrgContinuousJ4), Is.True);
+            Assert.That(screen.SelectPreviewLevel("J7"), Is.True);
+
+            Assert.That(screen.SelectById(RulesetLibrary.IdVsrgContinuousJ5), Is.True);
+
+            Assert.That(screen.SelectedPreviewLevel, Is.EqualTo("J5"));
+            Assert.That(screen.SelectActive(), Is.True);
+            Assert.That(activeVsrgId, Is.EqualTo(RulesetLibrary.IdVsrgContinuousJ5));
+        }
+
+        [Test]
+        public void TheFocusLeavesTheActivateButtonOnARowThatHasNone()
+        {
+            Assert.That(screen.SelectById(RulesetLibrary.IdVsrgTimedOd10), Is.True);
+            var own = screen.CloneSelected("My Custom OD");
+            Assert.That(own, Is.Not.Null);
+            // The player's own rulesets are listed after the built-in ones.
+            Assert.That(screen.SelectById(RulesetLibrary.IdVsrgTimedOd10), Is.True);
+            for (int i = 0; i < 12 && screen.FocusedControl != "@select"; i++) screen.HandleKey(Key.Tab, ModifierKeys.None);
+            Assert.That(screen.FocusedControl, Is.EqualTo("@select"));
+
+            screen.HandleKey(Key.Down, ModifierKeys.None);
+
+            Assert.That(screen.SelectedEntry!.IsBuiltIn, Is.False);
+            Assert.That(screen.FocusedControl, Is.EqualTo("@edit"));
+        }
+
         [Test]
         public void SelectActiveUpdatesModeSpecificRuleset()
         {
@@ -152,13 +217,11 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void DeleteCustomRequiresConfirmationAndResetsActiveFallback()
+        public void DeleteCustomRequiresConfirmation()
         {
             Assert.That(screen.SelectById(RulesetLibrary.IdVsrgContinuousJ4), Is.True);
             var cloned = screen.CloneSelected("My Custom J4");
             Assert.That(cloned, Is.Not.Null);
-            // A saved setting may still name it.
-            activeVsrgId = cloned!.Id;
 
             // Request delete opens confirmation dialog; cancel keeps the file.
             Assert.That(screen.RequestDeleteSelected(), Is.True);
@@ -167,11 +230,10 @@ namespace OpenRT.Tests
             Assert.That(screen.HasDialog, Is.False);
             Assert.That(library.TryGetById(cloned.Id, out _), Is.True);
 
-            // Confirming delete removes file and falls back to built-in default.
+            // Confirming delete removes the file.
             Assert.That(screen.RequestDeleteSelected(), Is.True);
             Assert.That(screen.ConfirmDelete(), Is.True);
             Assert.That(library.TryGetById(cloned.Id, out _), Is.False);
-            Assert.That(activeVsrgId, Is.EqualTo(RulesetLibrary.IdVsrgContinuousJ4));
         }
 
         [Test]
