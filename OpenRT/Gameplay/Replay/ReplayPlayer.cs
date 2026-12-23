@@ -13,7 +13,7 @@ using OpenRT.Timing;
 namespace OpenRT.Gameplay.Replay
 {
     /// <summary>
-    /// Compiles an <see cref="OrtrReplay"/> (Typing ruleset 0 v1 or VSRG rulesets 2/3 v1) into a deterministic
+    /// Compiles an <see cref="OrtrReplay"/> (Typing ruleset 0 v1 or VSRG rulesets 2/3/5 v1) into a deterministic
     /// chronological tick stream and drives <see cref="PlayfieldDrawable"/> or VSRG column callbacks frame-by-frame
     /// with zero floating-point drift.
     /// </summary>
@@ -71,7 +71,7 @@ namespace OpenRT.Gameplay.Replay
             if (!isTyping && !isVsrg)
             {
                 throw new NotSupportedException(
-                    $"ERR_ORTR_RULESET_UNSUPPORTED: cannot play ruleset {replay.Ruleset} version {replay.RulesVersion}; only Typing ruleset 0 v{OrtrPackage.SupportedOpenRtRulesVersion} and VSRG rulesets 2/3 v1 are supported.");
+                    $"ERR_ORTR_RULESET_UNSUPPORTED: cannot play ruleset {replay.Ruleset} version {replay.RulesVersion}; only Typing ruleset 0 v{OrtrPackage.SupportedOpenRtRulesVersion} and VSRG rulesets 2/3/5 v1 are supported.");
             }
 
             int keyCount = FormatKeys.KeyCount;

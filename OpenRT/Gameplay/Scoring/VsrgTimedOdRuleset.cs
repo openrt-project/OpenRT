@@ -6,6 +6,30 @@ using OpenRT.Timing;
 
 namespace OpenRT.Gameplay.Scoring
 {
+    /// <summary>What one judgment or mine hit adds to the running totals of a session that times releases.</summary>
+    internal readonly record struct VsrgCredit(long Accuracy, long Score, bool Counted);
+
+    /// <summary>
+    /// What may differ between rulesets that judge holds by their press and their release: the limit on a release after
+    /// a break or a missed press, what a judgment is worth, and how the totals become accuracy and score.
+    /// </summary>
+    internal abstract class VsrgHoldScoring
+    {
+        /// <summary>Whether releases enter the mean error and the unstable rate.</summary>
+        public virtual bool TimesReleases => true;
+
+        /// <summary>The judgment of a release after a break or a missed press, from the one its timing gives.</summary>
+        public abstract HitResult CapRescue(HitResult release);
+
+        public abstract VsrgCredit Judged(HitResult result, long errorTicks, bool isRelease, bool isRescue);
+
+        public abstract VsrgCredit Mine { get; }
+
+        public abstract (long AccuracyE5, double Percent) Accuracy(long earned, long counted, int mineHits);
+
+        public abstract int Score(long accuracyEarned, long scoreEarned, long scorableObjects, int mineHits);
+    }
+
     /// <summary>
     /// Deterministic 100 ns tick VSRG timed-OD ruleset (ruleset 3, version 1).
     /// Uses OD 0..10 discrete hit windows with 1.5x hold release windows, dropped-hold
@@ -73,7 +97,7 @@ namespace OpenRT.Gameplay.Scoring
             ArgumentNullException.ThrowIfNull(notes);
             ArgumentNullException.ThrowIfNull(config);
             config.Validate();
-            return new TimedOdSession(notes, config, ComputeWindows(config), ComputeReleaseWindows(config));
+            return new TimedOdSession(notes, config, ComputeWindows(config), ComputeReleaseWindows(config), OdScoring.Instance);
         }
 
         /// <summary>Releases are judged with the windows <paramref name="config"/> gives, whatever the press windows are.</summary>
@@ -87,14 +111,77 @@ namespace OpenRT.Gameplay.Scoring
             IReadOnlyList<VsrgNoteEntry> notes,
             VsrgJudgeConfig config,
             TickJudgeWindows tapWindowsOverride,
-            TickJudgeWindows releaseWindowsOverride)
+            TickJudgeWindows releaseWindowsOverride) =>
+            CreateScoredSession(notes, config, tapWindowsOverride, releaseWindowsOverride, OdScoring.Instance);
+
+        /// <summary>
+        /// A session with this ruleset's handling of presses, holds and pauses, judging with the given windows and worth.
+        /// </summary>
+        internal static IVsrgJudgeSession CreateScoredSession(
+            IReadOnlyList<VsrgNoteEntry> notes,
+            VsrgJudgeConfig config,
+            TickJudgeWindows tapWindows,
+            TickJudgeWindows releaseWindows,
+            VsrgHoldScoring scoring)
         {
             ArgumentNullException.ThrowIfNull(notes);
             ArgumentNullException.ThrowIfNull(config);
             config.Validate();
-            tapWindowsOverride.Validate();
-            releaseWindowsOverride.Validate();
-            return new TimedOdSession(notes, config, tapWindowsOverride, releaseWindowsOverride);
+            ArgumentNullException.ThrowIfNull(scoring);
+            tapWindows.Validate();
+            releaseWindows.Validate();
+            return new TimedOdSession(notes, config, tapWindows, releaseWindows, scoring);
+        }
+
+        /// <summary>Ruleset 3's worth: a fixed weight per judgment, and a release after a break shows Good at best.</summary>
+        private sealed class OdScoring : VsrgHoldScoring
+        {
+            public static readonly OdScoring Instance = new();
+
+            public override HitResult CapRescue(HitResult release) => release switch
+            {
+                HitResult.Marvelous or HitResult.Perfect or HitResult.Great => HitResult.Good,
+                _ => release
+            };
+
+            public override VsrgCredit Judged(HitResult result, long errorTicks, bool isRelease, bool isRescue)
+            {
+                long weight = result switch
+                {
+                    HitResult.Marvelous => WeightMarvelous,
+                    HitResult.Perfect => WeightPerfect,
+                    HitResult.Great => WeightGreat,
+                    HitResult.Good => WeightGood,
+                    HitResult.Bad => WeightBad,
+                    _ => WeightMiss
+                };
+                return new VsrgCredit(weight, 0L, Counted: true);
+            }
+
+            // A mine hit counts as an object that earned nothing.
+            public override VsrgCredit Mine => new(WeightMiss, 0L, Counted: true);
+
+            public override (long AccuracyE5, double Percent) Accuracy(long earned, long counted, int mineHits)
+            {
+                if (counted <= 0)
+                    return (TimingAccuracy.MaxAccuracyE5, 100.0);
+
+                Int128 maxWeight = (Int128)WeightMarvelous * counted;
+                Int128 roundedE5 = ((Int128)2 * earned * TimingAccuracy.MaxAccuracyE5 + maxWeight) / ((Int128)2 * maxWeight);
+                return (Math.Clamp((long)roundedE5, 0L, TimingAccuracy.MaxAccuracyE5),
+                    Math.Clamp((earned / (double)maxWeight) * 100.0, 0.0, 100.0));
+            }
+
+            public override int Score(long accuracyEarned, long scoreEarned, long scorableObjects, int mineHits)
+            {
+                long denomObjects = scorableObjects + mineHits;
+                if (scorableObjects <= 0 || denomObjects <= 0)
+                    return 0;
+
+                Int128 maxScoreWeight = (Int128)WeightMarvelous * denomObjects;
+                Int128 roundedScore = ((Int128)2 * accuracyEarned * 1_000_000L + maxScoreWeight) / ((Int128)2 * maxScoreWeight);
+                return (int)Math.Clamp((long)roundedScore, 0L, 1_000_000L);
+            }
         }
 
         private sealed class TimedOdSession : IVsrgJudgeSession
@@ -115,8 +202,9 @@ namespace OpenRT.Gameplay.Scoring
                 int Miss,
                 int MineHits,
                 int HoldDrops,
-                long EarnedWeight,
-                long WeightCount);
+                long AccuracyEarned,
+                long ScoreEarned,
+                long CountedObjects);
 
             private readonly VsrgNoteEntry[] notes;
             private readonly Dictionary<int, int>? noteIndexToSlot;
@@ -145,6 +233,7 @@ namespace OpenRT.Gameplay.Scoring
             private readonly TickJudgeWindows releaseWindows;
             private readonly long mineWindowTicks;
             private readonly long totalScorableObjects;
+            private readonly VsrgHoldScoring scoring;
 
             private int nextExpiringNotePos;
             private bool isPaused;
@@ -161,8 +250,9 @@ namespace OpenRT.Gameplay.Scoring
             private int countMiss;
             private int mineHits;
             private int holdDrops;
-            private long earnedWeight;
-            private long weightCount;
+            private long accuracyEarned;
+            private long scoreEarned;
+            private long countedObjects;
 
             private VsrgJudgeSummary? summary;
             private SummaryState summaryState;
@@ -174,8 +264,10 @@ namespace OpenRT.Gameplay.Scoring
                 IReadOnlyList<VsrgNoteEntry> sourceNotes,
                 VsrgJudgeConfig config,
                 TickJudgeWindows tapWindows,
-                TickJudgeWindows releaseWindows)
+                TickJudgeWindows releaseWindows,
+                VsrgHoldScoring scoring)
             {
+                this.scoring = scoring;
                 keyCount = config.KeyCount;
                 ratePermille = config.RatePermille;
                 pressOffsetTicks = config.PressOffsetTicks;
@@ -380,8 +472,9 @@ namespace OpenRT.Gameplay.Scoring
                     countMiss,
                     mineHits,
                     holdDrops,
-                    earnedWeight,
-                    weightCount);
+                    accuracyEarned,
+                    scoreEarned,
+                    countedObjects);
                 if (summary == null || state != summaryState)
                 {
                     summary = BuildSummary();
@@ -392,33 +485,13 @@ namespace OpenRT.Gameplay.Scoring
 
             private VsrgJudgeSummary BuildSummary()
             {
-                long accE5;
-                double accPct;
-                if (weightCount <= 0)
-                {
-                    accE5 = TimingAccuracy.MaxAccuracyE5;
-                    accPct = 100.0;
-                }
-                else
-                {
-                    Int128 maxWeight = (Int128)WeightMarvelous * weightCount;
-                    Int128 roundedE5 = ((Int128)2 * earnedWeight * TimingAccuracy.MaxAccuracyE5 + maxWeight) / ((Int128)2 * maxWeight);
-                    accE5 = Math.Clamp((long)roundedE5, 0L, TimingAccuracy.MaxAccuracyE5);
-                    accPct = Math.Clamp((earnedWeight / (double)maxWeight) * 100.0, 0.0, 100.0);
-                }
-
-                int score = 0;
-                long scoreDenomObjects = totalScorableObjects + mineHits;
-                if (totalScorableObjects > 0 && scoreDenomObjects > 0)
-                {
-                    Int128 maxScoreWeight = (Int128)WeightMarvelous * scoreDenomObjects;
-                    Int128 roundedScore = ((Int128)2 * earnedWeight * 1_000_000L + maxScoreWeight) / ((Int128)2 * maxScoreWeight);
-                    score = (int)Math.Clamp((long)roundedScore, 0L, 1_000_000L);
-                }
+                (long accE5, double accPct) = scoring.Accuracy(accuracyEarned, countedObjects, mineHits);
+                int score = scoring.Score(accuracyEarned, scoreEarned, totalScorableObjects, mineHits);
 
                 if (timedEventCount != events.Count)
                 {
-                    (meanErrorMs, unstableRate) = VsrgRulesetRegistry.ComputeTimingStats(events.AsSpan(), ratePermille);
+                    (meanErrorMs, unstableRate) =
+                        VsrgRulesetRegistry.ComputeTimingStats(events.AsSpan(), ratePermille, scoring.TimesReleases);
                     timedEventCount = events.Count;
                 }
                 int totalJudged = countMarvelous + countPerfect + countGreat + countGood + countBad + countMiss + mineHits;
@@ -718,7 +791,7 @@ namespace OpenRT.Gameplay.Scoring
                 noteJudged[slot] = true;
                 mineHits++;
                 combo = 0;
-                weightCount++;
+                AddCredit(scoring.Mine);
                 events.Add(new VsrgJudgeEvent(
                     notes[slot].NoteIndex,
                     notes[slot].Column,
@@ -806,7 +879,7 @@ namespace OpenRT.Gameplay.Scoring
                 Int128 diff = (Int128)judgedReleaseTicks - notes[slot].EndTicks;
                 Int128 absDiff = diff < 0 ? -diff : diff;
                 HitResult raw = releaseWindows.JudgeAbsoluteError(VsrgRulesetRegistry.ClampInt128ToLong(absDiff));
-                HitResult finalResult = isRescue ? CapRescueResult(raw) : raw;
+                HitResult finalResult = isRescue ? scoring.CapRescue(raw) : raw;
 
                 holdTailJudged[slot] = true;
                 if (finalResult == HitResult.Miss)
@@ -823,14 +896,16 @@ namespace OpenRT.Gameplay.Scoring
                     holdStates[slot] = VsrgHoldVisualState.Completed;
                 }
 
-                RecordJudgment(slot, finalResult, VsrgRulesetRegistry.ClampInt128ToLong(diff), isRelease: true, judgedReleaseTicks);
+                RecordJudgment(
+                    slot, finalResult, VsrgRulesetRegistry.ClampInt128ToLong(diff), isRelease: true, judgedReleaseTicks, isRescue);
             }
 
-            private static HitResult CapRescueResult(HitResult raw) => raw switch
+            private void AddCredit(VsrgCredit credit)
             {
-                HitResult.Marvelous or HitResult.Perfect or HitResult.Great => HitResult.Good,
-                _ => raw
-            };
+                accuracyEarned += credit.Accuracy;
+                scoreEarned += credit.Score;
+                if (credit.Counted) countedObjects++;
+            }
 
             private void AddDroppedHold(int slot)
             {
@@ -838,18 +913,14 @@ namespace OpenRT.Gameplay.Scoring
                     droppedHolds.Add(slot);
             }
 
-            private void RecordJudgment(int slot, HitResult result, long errorTicks, bool isRelease, long judgedTicks)
+            private void RecordJudgment(
+                int slot,
+                HitResult result,
+                long errorTicks,
+                bool isRelease,
+                long judgedTicks,
+                bool isRescue = false)
             {
-                long weight = result switch
-                {
-                    HitResult.Marvelous => WeightMarvelous,
-                    HitResult.Perfect => WeightPerfect,
-                    HitResult.Great => WeightGreat,
-                    HitResult.Good => WeightGood,
-                    HitResult.Bad => WeightBad,
-                    _ => WeightMiss
-                };
-
                 switch (result)
                 {
                     case HitResult.Marvelous: countMarvelous++; combo++; break;
@@ -861,8 +932,7 @@ namespace OpenRT.Gameplay.Scoring
                 }
 
                 if (combo > maxCombo) maxCombo = combo;
-                earnedWeight += weight;
-                weightCount++;
+                AddCredit(scoring.Judged(result, errorTicks, isRelease, isRescue));
 
                 events.Add(new VsrgJudgeEvent(
                     notes[slot].NoteIndex,

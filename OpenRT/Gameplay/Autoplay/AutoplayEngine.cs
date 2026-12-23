@@ -104,6 +104,10 @@ namespace OpenRT.Gameplay.Autoplay
                     hold.ReleaseTimeMs = hold.EffectiveEndTime.TotalMilliseconds;
                     activeHolds.Remove(hold);
                     playfield.Keyboard.ReleaseKey(hold.Key);
+
+                    // Pulse judges the release too.
+                    if (scoreProcessor.ActivePulseLevel != null)
+                        scoreProcessor.ApplyJudgment(HitResult.Marvelous, 0.0, currentTime, hold.Key, hold, isRelease: true);
                 }
             }
         }
