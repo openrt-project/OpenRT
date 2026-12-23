@@ -11,12 +11,20 @@ on:
       macs:
         type: boolean
         default: true
+      keep:
+        description: Leave the downloads for the workflow that called this one
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       macs:
         description: Also build and open the Mac apps
         type: boolean
         default: true
+      keep:
+        description: Keep the downloads for a week, to hand them to a tester
+        type: boolean
+        default: false
   pull_request:
     branches: [ main, 'release/**' ]
     paths:
@@ -24,6 +32,7 @@ on:
       - 'OpenRT/OpenRT.csproj'
       - 'OpenRT/Packaging/**'
       - 'OpenRT/Properties/PublishProfiles/**'
+      - 'scripts/delete-run-downloads.mjs'
       - 'scripts/get-default-sounds.mjs'
       - 'scripts/start-test.mjs'
       - 'scripts/window-picture.ps1'
@@ -60,7 +69,7 @@ jobs:
             dist/OpenRT-win-*.zip
             dist/OpenRT-linux-*.tar.gz
           compression-level: 0
-          retention-days: 7
+          retention-days: ${{ inputs.keep && 7 || 1 }}
           if-no-files-found: error
 
   open:
@@ -132,7 +141,7 @@ jobs:
           name: download-macs
           path: dist/OpenRT-mac-*.zip
           compression-level: 0
-          retention-days: 7
+          retention-days: ${{ inputs.keep && 7 || 1 }}
           if-no-files-found: error
 
   open-mac-intel:
@@ -158,3 +167,22 @@ jobs:
           path: start-test
           retention-days: 7
           if-no-files-found: warn
+
+  tidy-up:
+    name: delete the downloads again
+    needs: [ build, open, mac, open-mac-intel ]
+    # One run leaves more than 300 MB, and a full storage would stop every later run. After a failure they stay for a day,
+    # because "Re-run failed jobs" needs them. A release deletes them after publishing.
+    if: ${{ !cancelled() && !inputs.keep && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.commit }}
+      - run: node scripts/delete-run-downloads.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
