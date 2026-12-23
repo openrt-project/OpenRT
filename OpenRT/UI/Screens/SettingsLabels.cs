@@ -9,6 +9,7 @@ using OpenRT.Configuration;
 using OpenRT.Gameplay;
 using OpenRT.Input;
 using OpenRT.Skinning;
+using OpenRT.Threading;
 
 namespace OpenRT.UI.Screens
 {
@@ -96,11 +97,18 @@ namespace OpenRT.UI.Screens
             _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "ERR_SETTINGS_LABEL_UNKNOWN_WINDOW_MODE")
         };
 
-        public static string Threading(ExecutionMode mode) => mode switch
+        /// <summary>
+        /// A frame limit on a screen of <paramref name="refreshHz"/> (0 when unknown), with the frames it allows where it is
+        /// a multiple of that rate: "4x (960 FPS)".
+        /// </summary>
+        public static string FrameLimit(FrameLimit limit, double refreshHz) => limit switch
         {
-            ExecutionMode.SingleThreaded => "Single threaded",
-            ExecutionMode.MultiThreaded => "Multi threaded",
-            _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "ERR_SETTINGS_LABEL_UNKNOWN_EXECUTION_MODE")
+            Configuration.FrameLimit.VSync => "VSync",
+            Configuration.FrameLimit.Refresh2x => $"2x ({FramesAt(limit, refreshHz)} FPS)",
+            Configuration.FrameLimit.Refresh4x => $"4x ({FramesAt(limit, refreshHz)} FPS)",
+            Configuration.FrameLimit.Refresh8x => $"8x ({FramesAt(limit, refreshHz)} FPS)",
+            Configuration.FrameLimit.Unlimited => "Unlimited",
+            _ => throw new ArgumentOutOfRangeException(nameof(limit), limit, "ERR_SETTINGS_LABEL_UNKNOWN_FRAME_LIMIT")
         };
 
         public static string MenuRail(OpenRT.Configuration.MenuRailStyle style) => style switch
@@ -109,6 +117,18 @@ namespace OpenRT.UI.Screens
             OpenRT.Configuration.MenuRailStyle.IconsOnly => "Icons only",
             _ => throw new ArgumentOutOfRangeException(nameof(style), style, "ERR_SETTINGS_LABEL_UNKNOWN_MENU_RAIL")
         };
+
+        /// <summary>What a frame limit does on a screen of <paramref name="refreshHz"/>, in one sentence.</summary>
+        public static string FrameLimitDescription(FrameLimit limit, double refreshHz) => limit switch
+        {
+            Configuration.FrameLimit.Refresh2x or Configuration.FrameLimit.Refresh4x or Configuration.FrameLimit.Refresh8x =>
+                $"Draws up to {FramesAt(limit, refreshHz)} frames a second.",
+            Configuration.FrameLimit.Unlimited => "Draws as many frames as it can; uses more power.",
+            _ => "Draws one frame for each screen refresh."
+        };
+
+        private static string FramesAt(FrameLimit limit, double refreshHz) =>
+            Whole(DrawPacing.Resolve(limit, refreshHz, focused: true, minimized: false).TargetHz);
 
         public static string Theme(OpenRT.UI.Kit.ThemeMode mode) => mode switch
         {

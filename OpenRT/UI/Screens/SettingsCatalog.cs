@@ -8,6 +8,7 @@ using OpenRT.Gameplay;
 using OpenRT.Gameplay.Mods;
 using OpenRT.Input;
 using OpenRT.Skinning;
+using OpenRT.Threading;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Notifications;
 
@@ -27,6 +28,7 @@ namespace OpenRT.UI.Screens
     /// <param name="Mods">The mods, whose OD override the Timing rows edit (the same state as the mod menu's row); the rows are left out when null.</param>
     /// <param name="Toasts">Where a kept colour change posts its undo toast; no toast is posted when null.</param>
     /// <param name="AccentSkin">The UI skin whose ready accent colours the Accent color rows offer; the rows are left out when null.</param>
+    /// <param name="ScreenRefreshHz">The refresh rate of the screen the window is on, for the Frame limit row's numbers; unknown when null or 0.</param>
     public sealed record SettingsEnvironment(
         SkinManager Skins,
         AudioManager Audio,
@@ -52,7 +54,8 @@ namespace OpenRT.UI.Screens
         Action? AddExternalFolder = null,
         Action<string>? RemoveExternalFolder = null,
         Action? OpenRulesets = null,
-        Func<UiSkin>? AccentSkin = null);
+        Func<UiSkin>? AccentSkin = null,
+        Func<double>? ScreenRefreshHz = null);
 
     /// <summary>A named group of settings, one tab of the screen's rail.</summary>
     internal sealed record SettingsSection(string Name, string Blurb, IReadOnlyList<CatalogEntry> Entries, SettingModeScope Scope = SettingModeScope.Shared)
@@ -813,10 +816,10 @@ namespace OpenRT.UI.Screens
                         Keywords = Words("od", "overall", "difficulty", "windows", "accuracy", "j4")
                     }
                 }.Concat(OdOverrideRows(env)).Concat(RulesetRows(env)).ToArray()),
-                new SettingsSection("Display", "Window and threading.", new CatalogEntry[]
+                new SettingsSection("Display", "Window and frame rate.", new CatalogEntry[]
                 {
                     DropdownRow.ForEnum("Window mode", "How the game window is shown.", s.WindowMode, SettingsLabels.Window, Words("fullscreen", "borderless", "windowed", "screen")),
-                    DropdownRow.ForEnum("Threading", "Run updating and drawing on one thread or two.", s.ExecutionMode, SettingsLabels.Threading, Words("performance", "cpu", "fps", "stutter", "lag")),
+                    FrameLimitRow(env),
                     new ToggleRow("Show FPS", "Show the frame rate in a corner of the screen.", s.ShowFps)
                     {
                         Keywords = Words("framerate", "counter", "performance", "overlay")
@@ -854,6 +857,44 @@ namespace OpenRT.UI.Screens
             }
 
             return FilterForMode(all, modeFilter);
+        }
+
+        /// <summary>
+        /// The frame limit, whose options and description carry the numbers of the screen the window is on. They are built
+        /// again only when the screen's refresh rate or the choice changes, not in every frame.
+        /// </summary>
+        private static DropdownRow FrameLimitRow(SettingsEnvironment env)
+        {
+            var limit = env.Skins.FrameLimit;
+            var values = Enum.GetValues<FrameLimit>();
+            double Refresh() => DrawPacing.RefreshOrFallback(env.ScreenRefreshHz?.Invoke() ?? 0.0);
+
+            // Each cache is one reference, because the update and the draw thread both read the row.
+            Tuple<double, IReadOnlyList<string>>? options = null;
+            IReadOnlyList<string> Options()
+            {
+                double hz = Refresh();
+                var built = options;
+                if (built == null || built.Item1 != hz)
+                    options = built = Tuple.Create(hz, SettingsLabels.EnumOptions<FrameLimit>(value => SettingsLabels.FrameLimit(value, hz)));
+                return built.Item2;
+            }
+
+            Tuple<double, FrameLimit, string>? description = null;
+            string Describe()
+            {
+                double hz = Refresh();
+                var chosen = limit.Value;
+                var built = description;
+                if (built == null || built.Item1 != hz || built.Item2 != chosen)
+                    description = built = Tuple.Create(hz, chosen, SettingsLabels.FrameLimitDescription(chosen, hz));
+                return built.Item3;
+            }
+
+            return new DropdownRow("Frame limit", "", Options, () => Array.IndexOf(values, limit.Value), i => limit.Value = values[i], describe: Describe)
+            {
+                Keywords = Words("fps", "vsync", "framerate", "performance", "lag", "unlimited")
+            };
         }
 
         internal static int IndexOf(IReadOnlyList<string> list, string value)

@@ -287,6 +287,18 @@ namespace OpenRT.Skinning
             return trimmed;
         }
 
+        // A settings file edited by hand can hold a number that names no choice; it reads as the default, and is saved as that.
+        private sealed class FrameLimitBindable : Bindable<OpenRT.Configuration.FrameLimit>
+        {
+            public FrameLimitBindable() : base(OpenRT.Configuration.FrameLimit.VSync) { }
+
+            public override OpenRT.Configuration.FrameLimit Value
+            {
+                get => base.Value;
+                set => base.Value = Enum.IsDefined(value) ? value : Default;
+            }
+        }
+
         private sealed class NormalizedStringBindable : Bindable<string>
         {
             private readonly Func<string?, string> normalize;
@@ -295,7 +307,7 @@ namespace OpenRT.Skinning
         }
 
         public Bindable<OpenRT.Configuration.WindowMode> WindowMode { get; } = new(OpenRT.Configuration.WindowMode.Windowed);
-        public Bindable<OpenRT.Configuration.ExecutionMode> ExecutionMode { get; } = new(OpenRT.Configuration.ExecutionMode.MultiThreaded);
+        public Bindable<OpenRT.Configuration.FrameLimit> FrameLimit { get; } = new FrameLimitBindable();
 
         private readonly object skinSync = new();
         private readonly Dictionary<string, SkinData> loadedSkins = new(StringComparer.OrdinalIgnoreCase);

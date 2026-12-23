@@ -821,7 +821,6 @@ namespace OpenRT.Gameplay.Drawables
         public override void Update(double currentTime, double elapsedFrameTime)
         {
             base.Update(currentTime, elapsedFrameTime);
-            float dt = (float)(elapsedFrameTime / 1000.0);
             clockPending = false;
 
             // Draw shows the indicator on the render clock (this clock less the audio and visual offsets), so it expires on
@@ -847,8 +846,7 @@ namespace OpenRT.Gameplay.Drawables
                         continue;
                     }
 
-                    p.Position += p.Velocity * dt;
-                    p.Velocity = new Vector2(p.Velocity.X * 0.98f, p.Velocity.Y + 300f * dt);
+                    (p.Position, p.Velocity) = ParticleMotion.Step(p.Position, p.Velocity, elapsedFrameTime);
                 }
             }
 
