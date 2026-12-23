@@ -801,7 +801,6 @@ namespace OpenRT
                         window.Width = 1280;
                         window.Height = 720;
                         break;
-                    case WindowMode.Borderless:
                     case WindowMode.Fullscreen:
                         // Borderless fullscreen (SDL_WINDOW_FULLSCREEN_DESKTOP) prevents D3D11 exclusive mode loss / black screens
                         window.WindowState = WindowState.BorderlessFullScreen;
@@ -5436,12 +5435,7 @@ namespace OpenRT
 
         private void CycleWindowMode()
         {
-            skinManager.WindowMode.Value = skinManager.WindowMode.Value switch
-            {
-                WindowMode.Windowed => WindowMode.Borderless,
-                WindowMode.Borderless => WindowMode.Fullscreen,
-                _ => WindowMode.Windowed
-            };
+            skinManager.WindowMode.Value = WindowModes.Other(skinManager.WindowMode.Value);
         }
 
         /// <summary>

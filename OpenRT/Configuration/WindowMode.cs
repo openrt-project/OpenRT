@@ -1,10 +1,19 @@
 namespace OpenRT.Configuration
 {
+    /// <summary>
+    /// How the game's window is shown. The numbers are those a settings file may hold; 1 was a second name for the
+    /// fullscreen window and is read as <see cref="Fullscreen"/> (<see cref="SettingsMigrations"/>).
+    /// </summary>
     public enum WindowMode
     {
         Windowed = 0,
-        Borderless = 1,
         Fullscreen = 2
+    }
+
+    public static class WindowModes
+    {
+        /// <summary>The mode F11 and Alt+Enter change to from <paramref name="mode"/>.</summary>
+        public static WindowMode Other(WindowMode mode) => mode == WindowMode.Windowed ? WindowMode.Fullscreen : WindowMode.Windowed;
     }
 
     /// <summary>

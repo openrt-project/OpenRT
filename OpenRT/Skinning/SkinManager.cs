@@ -300,6 +300,17 @@ namespace OpenRT.Skinning
             }
         }
 
+        // A number in a settings file that names no mode reads as the default.
+        private sealed class WindowModeBindable : Bindable<OpenRT.Configuration.WindowMode>
+        {
+            public WindowModeBindable() : base(OpenRT.Configuration.WindowMode.Windowed) { }
+            public override OpenRT.Configuration.WindowMode Value
+            {
+                get => base.Value;
+                set => base.Value = Enum.IsDefined(value) ? value : Default;
+            }
+        }
+
         private sealed class NormalizedStringBindable : Bindable<string>
         {
             private readonly Func<string?, string> normalize;
@@ -307,7 +318,7 @@ namespace OpenRT.Skinning
             public override string Value { get => base.Value; set => base.Value = normalize(value); }
         }
 
-        public Bindable<OpenRT.Configuration.WindowMode> WindowMode { get; } = new(OpenRT.Configuration.WindowMode.Windowed);
+        public Bindable<OpenRT.Configuration.WindowMode> WindowMode { get; } = new WindowModeBindable();
         public Bindable<OpenRT.Configuration.FrameLimit> FrameLimit { get; } = new FrameLimitBindable();
 
         private readonly object skinSync = new();

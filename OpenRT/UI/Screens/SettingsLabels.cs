@@ -92,7 +92,6 @@ namespace OpenRT.UI.Screens
         public static string Window(WindowMode mode) => mode switch
         {
             WindowMode.Windowed => "Windowed",
-            WindowMode.Borderless => "Borderless",
             WindowMode.Fullscreen => "Fullscreen",
             _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "ERR_SETTINGS_LABEL_UNKNOWN_WINDOW_MODE")
         };

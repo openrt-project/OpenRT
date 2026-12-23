@@ -15,6 +15,19 @@ namespace OpenRT.Configuration
             store.Migrate("gameplay.approachRate", "gameplay.approachTimeMs", token => ApproachTimeFromLegacyRate(token.Value<double>()));
             store.Migrate("timing.initialDelay", "timing.initialDelayMs", token => MillisecondsFromSeconds(token.Value<double>()));
             store.MigrateObject(VsrgSettings.ModesKey, EnsureModeSections);
+            store.Rewrite("display.windowMode", WithoutBorderless);
+        }
+
+        // "Borderless" (saved by name, or as 1 in a file edited by hand) was the same window as Fullscreen.
+        private static JToken? WithoutBorderless(JToken saved)
+        {
+            bool borderless = saved.Type switch
+            {
+                JTokenType.String => string.Equals(saved.Value<string>(), "Borderless", StringComparison.OrdinalIgnoreCase),
+                JTokenType.Integer => JToken.DeepEquals(saved, new JValue(1)),
+                _ => false
+            };
+            return borderless ? new JValue(nameof(WindowMode.Fullscreen)) : null;
         }
 
         /// <summary>

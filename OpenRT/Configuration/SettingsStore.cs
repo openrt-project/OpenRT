@@ -178,6 +178,18 @@ namespace OpenRT.Configuration
             }
         }
 
+        /// <summary>
+        /// Replaces the saved value under <paramref name="key"/>, for a setting whose values changed; call it before binding
+        /// the key. A value <paramref name="convert"/> returns null for is left as it is.
+        /// </summary>
+        public void Rewrite(string key, Func<JToken, JToken?> convert)
+        {
+            lock (sync)
+            {
+                if (saved.TryGetValue(key, StringComparison.Ordinal, out var token) && convert(token) is { } replacement) saved[key] = replacement;
+            }
+        }
+
         /// <summary>Writes the settings now if a change is waiting (called on exit).</summary>
         public void Flush()
         {

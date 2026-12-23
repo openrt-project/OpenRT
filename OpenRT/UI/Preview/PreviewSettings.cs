@@ -161,7 +161,7 @@ namespace OpenRT.UI.Preview
             }),
             new Section("Display", "Window and frame rate.", new Item[]
             {
-                Dropdown("Window mode", "How the game window is shown.", 0, "Windowed", "Borderless", "Fullscreen"),
+                Dropdown("Window mode", "How the game window is shown.", 0, "Windowed", "Fullscreen"),
                 Dropdown("Frame limit", "Draws one frame for each screen refresh.", 0, "VSync", "2x (480 FPS)", "4x (960 FPS)", "8x (1920 FPS)", "Unlimited"),
                 Toggle("Show FPS", "Show the frame rate in a corner of the screen.", true)
             }),
