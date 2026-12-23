@@ -525,7 +525,9 @@ namespace OpenRT.Graphics
         // the process on Windows. Route JPEG identify/decode through managed ImageSharp on Windows.
         private static readonly bool UseManagedJpegDecoder = OperatingSystem.IsWindows();
 
-        private static readonly DecoderOptions ManagedJpegDecoderOptions = new()
+        // Only the JPEG reader, and no color profile or other extra data: known faults of this ImageSharp version are in the parts
+        // that are left out (Directory.Build.props). ImageSharpReachTests holds the game to it.
+        internal static readonly DecoderOptions ManagedJpegDecoderOptions = new()
         {
             Configuration = new SixLabors.ImageSharp.Configuration(new JpegConfigurationModule()),
             SkipMetadata = true

@@ -49,7 +49,7 @@ Each component keeps its own license; see its project page.
 | [ManagedBass](https://github.com/ManagedBass/ManagedBass) and [BASS](https://www.un4seen.com) | Audio playback |
 | [osu!framework native libraries](https://github.com/ppy/osu-framework) | BASS and FFmpeg binaries for each platform |
 | [SDL](https://www.libsdl.org), for Macs, Windows on ARM and the Linux downloads from [Silk.NET](https://github.com/dotnet/Silk.NET) | The window, keyboard and mouse |
-| [ImageSharp and Fonts](https://github.com/SixLabors) by Six Labors | Drawing text |
+| [ImageSharp and Fonts](https://github.com/SixLabors) by Six Labors | Drawing text, and reading JPEG pictures on Windows |
 | [SkiaSharp](https://github.com/mono/SkiaSharp) and [Skia](https://skia.org) | Reading, resizing, blurring and writing pictures |
 | [Newtonsoft.Json](https://www.newtonsoft.com/json) | Reading and writing JSON files |
 | [System.Formats.Cbor](https://github.com/dotnet/runtime) | Reading and writing deterministic CBOR data in native package formats |
