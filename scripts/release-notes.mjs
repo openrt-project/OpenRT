@@ -9,7 +9,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 /** What a release offers, in the order players see it. The names never change, so links to them keep working. */
 export const DOWNLOADS = [
   { system: "Windows", file: "OpenRT-win-x64.zip" },
+  { system: "Windows on ARM", file: "OpenRT-win-arm64.zip" },
   { system: "Linux", file: "OpenRT-linux-x64.tar.gz" },
+  { system: "Linux on ARM", file: "OpenRT-linux-arm64.tar.gz" },
   { system: "Mac with an Apple processor", file: "OpenRT-mac-apple.zip" },
   { system: "Mac with an Intel processor", file: "OpenRT-mac-intel.zip" },
 ];

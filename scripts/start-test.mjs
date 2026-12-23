@@ -121,7 +121,7 @@ const SYSTEMS = {
     return {
       unpack(download) {
         call("tar", ["-xzf", download, "-C", work], unpacking);
-        const folder = path.join(work, "OpenRT-linux-x64");
+        const folder = path.join(work, path.basename(download, ".tar.gz"));
         return { program: path.join(folder, "OpenRT"), cwd: folder, env: { DISPLAY: ":77" } };
       },
       picture() {

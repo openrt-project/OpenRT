@@ -40,12 +40,19 @@ jobs:
     needs: plan
     if: needs.plan.outputs.publish == 'true'
     uses: ./.github/workflows/downloads.yml
+    # The most that a job of the called workflow asks for, even though its tidy-up is skipped here.
+    permissions:
+      actions: write
+      contents: read
     with:
       commit: ${{ github.event.workflow_run.head_sha }}
+      keep: true
 
   publish:
     name: publish the release
     needs: [ plan, downloads ]
+    # A skipped job further up, such as tidy-up, must not skip this one.
+    if: ${{ !cancelled() && needs.plan.outputs.publish == 'true' && needs.downloads.result == 'success' }}
     # Two commits can have the same version. The second one waits, and then finds the release published.
     concurrency:
       group: publish-${{ needs.plan.outputs.version }}
@@ -53,6 +60,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
+      actions: write
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -64,5 +72,9 @@ jobs:
           path: downloads
           merge-multiple: true
       - run: node scripts/publish-release.mjs publish downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # Only after a success: "Re-run failed jobs" needs them again. The Releases page has its own copy.
+      - run: node scripts/delete-run-downloads.mjs
         env:
           GH_TOKEN: ${{ github.token }}

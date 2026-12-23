@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
-- Downloads for Windows, Linux and Macs that need no installation, with sounds for hits, typing, combo breaks and buttons.
+- Downloads for Windows, Linux and Macs, also with ARM processors, that need no installation and bring sounds for hits, typing, combo breaks and buttons.
 - Typing charts for up to 41 keys of the keyboard, and lane charts with 1 to 18 keys, with a scratch lane where the chart has one.
 - Long notes, mines and scroll speed changes in lane charts, scrolling up or down.
 - Songs from Rhythm Typer, and charts from osu!mania, StepMania, Etterna, BMS and PMS.
