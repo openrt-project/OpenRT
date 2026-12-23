@@ -74,6 +74,9 @@ benchmarks (`docs/testing.md`).
   is described under `docs/formats/`.
 - Players never see `ERR_*` codes or internal terms.
 - Windows and Linux both work.
+- Every control works by mouse and by key, and a test uses both.
+- Write as if everything were public, issues and pull requests included: never how
+  our servers and storage work inside or are protected.
 - No secrets, personal paths, real personal data, copyrighted songs, chart
   libraries, audio assets or `.local/` baselines in the repository.
 - GitHub Actions stay pinned to commit SHAs.

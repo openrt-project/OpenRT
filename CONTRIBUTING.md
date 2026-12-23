@@ -137,6 +137,9 @@ For anything on screen, add before and after pictures or a clip.
 [checks](#checks), and add the `CHANGELOG.md` line if players can notice the
 change ([versions](#versions-and-changelog)).
 
+**Depending on another one.** If yours needs a pull request that is not merged
+yet, open it after that one is on `main`; otherwise its checks run without it.
+
 **Review.** A maintainer looks at every pull request. If you hear nothing for a
 week, ask again. If you can't finish yours, say so, and someone else can take over.
 
@@ -196,15 +199,22 @@ Tests play no sound (`SilentAudioFixture`, audio device 0).
 - **Words on screen.** Short, everyday rhythm-game English. Well-known names
   (`RhythmTyper`, `Etterna`, `osu!mania`) are fine where they make a mode or
   ruleset clearer; no internal engineering terms.
+- **Every control works by mouse and by key.** A test uses both, through the real
+  input path.
 - **Code from elsewhere.** Check that its license allows it, and name the source in
   the code and in `CREDITS.md`.
 - **Windows and Linux.** CI runs both. Mind Windows file sharing and path rules,
-  and machines with only software or headless Vulkan in rendering tests.
+  and machines with only software or headless Vulkan in rendering tests. Windows
+  does not delete an open file, so a test waits for the game's background work
+  before it removes its folder.
 - **Pinned tools.** Third-party GitHub Actions are pinned to a 40-character
   commit SHA, and `package-lock.json` stays committed and in step with
   `package.json`.
 
 ## Privacy
+
+Write everything here, issues and pull requests included, as if it were public:
+never how our servers and storage work inside or are protected.
 
 Never commit secrets, licence keys, personal file paths, real personal data,
 copyrighted songs, chart libraries (`Beatmaps/`), audio assets
