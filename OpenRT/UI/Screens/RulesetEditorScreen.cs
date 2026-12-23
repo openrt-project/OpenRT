@@ -891,7 +891,7 @@ namespace OpenRT.UI.Screens
         private void BuildOverviewRowsUnlocked(CustomRulesetDefinition def)
         {
             entries.Add(new HeadingEntry("Details"));
-            entries.Add(BoundTextRow("Ruleset name", "Shown in song select, settings, and results.", def.Name, "Enter a name…", 64, SetName));
+            entries.Add(BoundTextRow("Ruleset name", "Shown on the Rulesets screen and in results.", def.Name, "Enter a name…", 64, SetName));
             entries.Add(BoundTextRow("Abbreviation", "Optional 1 to 6 character badge shown with the ruleset's name.", def.Abbreviation ?? "", def.EffectiveAbbreviation(), CustomRulesetDefinition.MaxAbbreviationLength, SetAbbreviation));
             entries.Add(BoundTextRow("Description", "Short note describing how this ruleset scores.", def.Description, "Optional description…", 160, SetDescription));
             entries.Add(new DropdownRow(
