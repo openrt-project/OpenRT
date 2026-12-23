@@ -177,6 +177,9 @@ namespace OpenRT.Input
         /// <summary>Opens or closes the mode-partitioned player profile overlay over Song Select.</summary>
         void ToggleProfileOverlay() { }
 
+        /// <summary>Opens the music screen over Song Select.</summary>
+        void OpenMusic() { }
+
         // ---------------------------------------------------------------- results
 
         void ReturnToSongSelect();

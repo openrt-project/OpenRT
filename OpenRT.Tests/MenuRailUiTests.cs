@@ -117,7 +117,7 @@ namespace OpenRT.Tests
         {
             var (hits, texts) = Draw(MenuRailScenes.Build(Charts, MenuRailScenes.FourModes));
 
-            Assert.That(hits.Where(h => h.Action == SongSelectHit.RailAction).Select(h => h.Index), Is.EqualTo(new[] { 0, 1, 2, 3, 4, 5 }));
+            Assert.That(hits.Where(h => h.Action == SongSelectHit.RailAction).Select(h => h.Index), Is.EqualTo(new[] { 0, 1, 2, 3, 4, 5, 6 }));
             Assert.That(hits.Any(h => h.Action == SongSelectHit.SettingsAction), Is.False);
             Assert.That(texts.Select(t => t.Text), Does.Not.Contain("OpenRT"));
             foreach (var entry in MenuRail.Entries)
@@ -203,7 +203,7 @@ namespace OpenRT.Tests
             screen.Visibility.NoteKey(Key.Down);
             screen.MoveRail(1);
             var named = DrawScreen(screen, MenuRailStyle.IconsOnly);
-            Assert.That(named, Does.Contain("Profile"));
+            Assert.That(named, Does.Contain("Music"));
             Assert.That(named, Does.Not.Contain("Import"));
         }
 

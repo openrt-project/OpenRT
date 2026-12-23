@@ -122,6 +122,21 @@ namespace OpenRT.Tests.Storage
         }
 
         [Test]
+        public void ASaveCanLeaveUpNextAlone()
+        {
+            Run(store =>
+            {
+                store.TrySaveQueue(SavedMusic.Empty with { Current = Alpha, UpNext = new[] { Beta, Alpha } });
+                store.TrySaveQueue(SavedMusic.Empty with { Current = Beta, PositionMs = 1500 }, replaceUpNext: false);
+            });
+
+            var loaded = Read(store => store.LoadQueue());
+
+            Assert.That((loaded.Current?.Key, loaded.PositionMs), Is.EqualTo(("beta", 1500.0)));
+            Assert.That(loaded.UpNext.Select(s => s.Key), Is.EqualTo(new[] { "beta", "alpha" }));
+        }
+
+        [Test]
         public void ANeverUsedDatabaseGivesAnEmptyPlayer()
         {
             var loaded = Read(store => store.LoadQueue());

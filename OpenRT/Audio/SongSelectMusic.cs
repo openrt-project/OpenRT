@@ -61,6 +61,21 @@ namespace OpenRT.Audio
         }
 
         /// <summary>
+        /// Takes over a track that is already playing or paused and carries on from where it is, at full level: no seek and no
+        /// fade, so a change of owner is not heard.
+        /// </summary>
+        public void Continue(AudioTrack track, bool isPaused, long nowMs)
+        {
+            fader.Forget(track);
+            track.Fade = 1f;
+            Volatile.Write(ref paused, isPaused ? 1 : 0);
+            playedMs = 0;
+            lastTickMs = nowMs;
+            Volatile.Write(ref positionMs, track.CurrentTime);
+            Volatile.Write(ref lengthMs, Math.Max(0.0, track.Length));
+        }
+
+        /// <summary>
         /// Lets go of the track the music is leaving: it fades out and is then disposed. A track that is paused or has already
         /// stopped is silent, so it is disposed at once.
         /// </summary>

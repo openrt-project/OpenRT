@@ -34,6 +34,7 @@ namespace OpenRT.Tests
             public List<string> Calls { get; } = new();
 
             public void ShowSongSelect() => Calls.Add("song select");
+            public void ShowMusic() => Calls.Add("music");
             public void ShowProfile() => Calls.Add("profile");
             public void ShowSettingsPanel(RailDestination opener, string? section) => Calls.Add($"panel {opener} {section ?? "as left"}");
             public void ShowRulesets() => Calls.Add("rulesets");
@@ -47,7 +48,7 @@ namespace OpenRT.Tests
         {
             var rects = Enumerable.Range(0, MenuRail.Entries.Count).Select(i => MenuRail.EntryRect(i, style, 1080f)).ToList();
 
-            Assert.That(MenuRail.Entries.Select(e => e.Label), Is.EqualTo(new[] { "Play", "Profile", "Import", "Rulesets", "Skins", "Settings" }));
+            Assert.That(MenuRail.Entries.Select(e => e.Label), Is.EqualTo(new[] { "Play", "Music", "Profile", "Import", "Rulesets", "Skins", "Settings" }));
             Assert.Multiple(() =>
             {
                 foreach (var r in rects)
@@ -82,7 +83,7 @@ namespace OpenRT.Tests
 
             Assert.That(targets.Calls, Is.EqualTo(new[]
             {
-                "song select", "profile", "panel Import Import", "rulesets", "panel Skins Skin", "panel Settings as left"
+                "song select", "music", "profile", "panel Import Import", "rulesets", "panel Skins Skin", "panel Settings as left"
             }));
         }
 
@@ -364,7 +365,7 @@ namespace OpenRT.Tests
         {
             songSelect.SyncRail(true, RailDestination.Play);
 
-            foreach (var key in new[] { Key.Tab, Key.Down, Key.Down, Key.Enter })
+            foreach (var key in new[] { Key.Tab, Key.Down, Key.Down, Key.Down, Key.Enter })
                 stack.KeyDown(new TimestampedKeyEvent(key, true, ModifierKeys.None, 0));
 
             Assert.That(SidebarOpen, Is.True);

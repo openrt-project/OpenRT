@@ -13,8 +13,9 @@ namespace OpenRT
     {
         private Action? drawSettingsPanel;
 
-        private RailDestination ActiveRailEntry() =>
-            MenuRail.ActiveFor(IsProfileOverlayOpen, settingsSidebarOpen || settingsOpen, sidebarOpener,
+        private RailDestination ActiveRailEntry() => musicScreen?.IsOpen == true
+            ? RailDestination.Music
+            : MenuRail.ActiveFor(IsProfileOverlayOpen, settingsSidebarOpen || settingsOpen, sidebarOpener,
                 settingsOpen ? settingsScreen.ShownSection : settingsSidebarOpen ? settingsSidebar.OpenSection : null);
 
         private void OpenFromRail(int entry) => MenuRail.Entries[entry].Open(new RailTargets(this));
@@ -72,6 +73,7 @@ namespace OpenRT
 
             public void ShowSongSelect()
             {
+                game.CloseMusic();
                 game.CloseSongSelectRulesetMenu();
                 game.modSelect.Close();
                 game.profileOverlay?.Close();
@@ -79,6 +81,8 @@ namespace OpenRT
                 if (game.settingsOpen) game.CloseSettings();
                 game.songSelectScreen.SetFocus(SongSelectFocus.List);
             }
+
+            public void ShowMusic() => game.OpenMusic();
 
             public void ShowProfile()
             {

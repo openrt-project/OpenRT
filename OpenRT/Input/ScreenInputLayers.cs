@@ -68,6 +68,12 @@ namespace OpenRT.Input
                 return true;
             }
 
+            if (InputShortcuts.IsMusicToggle(e))
+            {
+                if (!e.Repeat) Host.OpenMusic();
+                return true;
+            }
+
             if (Host.IsSongSelectRulesetMenuOpen && Host.HandleSongSelectRulesetMenuKey(e.Key))
                 return true;
 

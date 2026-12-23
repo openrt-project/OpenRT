@@ -155,14 +155,17 @@ namespace OpenRT.Storage
             return songs;
         }
 
-        /// <summary>Replaces the saved queue and player state in one transaction.</summary>
-        public bool TrySaveQueue(SavedMusic music)
+        /// <summary>
+        /// Saves the queue and player state in one transaction. With <paramref name="replaceUpNext"/> false the saved Up next
+        /// stays as it is and <see cref="SavedMusic.UpNext"/> is not read, for a save after a change that left it alone.
+        /// </summary>
+        public bool TrySaveQueue(SavedMusic music, bool replaceUpNext = true)
         {
             ArgumentNullException.ThrowIfNull(music);
             ArgumentNullException.ThrowIfNull(music.UpNext);
 
             // The write runs later on another thread, so it works from its own copy of the queue.
-            var upNext = music.UpNext.ToArray();
+            var upNext = replaceUpNext ? music.UpNext.ToArray() : Array.Empty<SongRef>();
             var current = music.Current;
             double position = double.IsFinite(music.PositionMs) ? Math.Max(0.0, music.PositionMs) : 0.0;
             double speed = double.IsFinite(music.Speed) && music.Speed > 0.0 ? music.Speed : 1.0;
@@ -171,7 +174,7 @@ namespace OpenRT.Storage
 
             return TryWrite((conn, tx) =>
             {
-                Execute(conn, tx, "DELETE FROM music_queue;");
+                if (replaceUpNext) Execute(conn, tx, "DELETE FROM music_queue;");
 
                 using (var insert = conn.CreateCommand())
                 {

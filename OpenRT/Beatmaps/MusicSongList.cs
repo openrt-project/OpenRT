@@ -80,11 +80,15 @@ namespace OpenRT.Beatmaps
         private readonly IReadOnlyList<MusicSong> songs;
         private readonly Dictionary<string, MusicSong> byKey;
 
-        private MusicSongList(IReadOnlyList<MusicSong> songs, Dictionary<string, MusicSong> byKey)
+        private MusicSongList(IReadOnlyList<MusicSong> songs, Dictionary<string, MusicSong> byKey, bool leftOutSongs)
         {
             this.songs = songs;
             this.byKey = byKey;
+            LeftOutSongs = leftOutSongs;
         }
+
+        /// <summary>Whether a set with charts is not listed because it has no music of its own (<see cref="HasMusic"/>).</summary>
+        public bool LeftOutSongs { get; }
 
         /// <summary>Every song, by title.</summary>
         public IReadOnlyList<MusicSong> Songs => songs;
@@ -111,11 +115,17 @@ namespace OpenRT.Beatmaps
             var rows = new List<MusicSong>(sets.Count);
             var byKey = new Dictionary<string, MusicSong>(sets.Count, StringComparer.Ordinal);
             var modes = new List<KeymodeKey>();
+            bool leftOutSongs = false;
             foreach (var set in sets)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 // Likes and the queue name a song by its key, so a set without one cannot be listed.
-                if (string.IsNullOrEmpty(set.SetKey) || set.Difficulties.Count == 0 || !HasMusic(set) || byKey.ContainsKey(set.SetKey)) continue;
+                if (string.IsNullOrEmpty(set.SetKey) || set.Difficulties.Count == 0 || byKey.ContainsKey(set.SetKey)) continue;
+                if (!HasMusic(set))
+                {
+                    leftOutSongs = true;
+                    continue;
+                }
 
                 var length = TimeSpan.Zero;
                 modes.Clear();
@@ -143,7 +153,7 @@ namespace OpenRT.Beatmaps
             }
 
             rows.Sort(CompareTitles);
-            return new MusicSongList(rows.AsReadOnly(), byKey);
+            return new MusicSongList(rows.AsReadOnly(), byKey, leftOutSongs);
         }
 
         /// <summary>

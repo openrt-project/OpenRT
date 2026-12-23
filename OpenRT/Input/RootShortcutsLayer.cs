@@ -14,6 +14,9 @@ namespace OpenRT.Input
         /// <summary>Ctrl+P: opens the player profile overlay, and closes it again from inside.</summary>
         public static bool IsProfileToggle(in TimestampedKeyEvent e) => e.Key == Key.P && e.Modifiers.HasFlag(ModifierKeys.Control);
 
+        /// <summary>Ctrl+M: opens the music screen over song select, and closes it again from inside.</summary>
+        public static bool IsMusicToggle(in TimestampedKeyEvent e) => e.Key == Key.M && e.Modifiers.HasFlag(ModifierKeys.Control);
+
         /// <summary>
         /// An auto-repeat of Enter or Space. A held activation key must not carry on into the overlay it opened (it would toggle
         /// the first row there), so the overlays that open from a key ignore the repeats.

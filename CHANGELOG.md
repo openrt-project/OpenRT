@@ -14,6 +14,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Song folders anywhere on your computer can be added in Settings without copying the songs.
 - Settings open as a panel attached to the menu rail, with a list of sections, or as a full page.
 - A Song Select with a tab for every mode, search, your best scores, and a music player with a seek bar.
+- A Music screen (Ctrl+M) plays your songs with likes, search, a queue, shuffle, repeat and playback speed, and keeps the queue for next time.
+- The header player has a heart to like the song, and its cover or title opens the Music screen.
 - Scoring by the rules of Rhythm Typer, by Etterna's Judge 4 to 9, or by osu!mania's OD 0 to 10.
 - Your own rulesets, with an editor and a side-by-side comparison.
 - Every finished play is saved as a replay that you can watch or score again under other rules.
@@ -26,4 +28,4 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Skins for typing and lane modes, with a skin editor and an accent color of your choice.
 - Skins and settings from the current Rhythm Typer can be imported, and the game tells you what it does not use yet.
 - Storyboards for typing charts, made in OpenRT's own format.
-- A menu rail at the left of Song Select opens Play, Profile, Import, Rulesets, Skins and Settings.
+- A menu rail at the left of Song Select opens Play, Music, Profile, Import, Rulesets, Skins and Settings.

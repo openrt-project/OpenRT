@@ -463,6 +463,76 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void AQueuedSongKeepsItsIdWhereverItGoes()
+        {
+            var queue = Queue();
+            foreach (string key in Keys("a", "b", "a")) queue.Add(key);
+            long first = queue.EntryId(0), second = queue.EntryId(1), third = queue.EntryId(2);
+            Assert.That(new[] { first, second, third, 0L }, Is.Unique, "the same song twice is two entries, and 0 names none");
+
+            queue.Move(2, 0);
+            Assert.That(new[] { first, second, third }.Select(queue.IndexOfEntry), Is.EqualTo(new[] { 1, 2, 0 }));
+
+            queue.Rename(new Dictionary<string, string> { ["b"] = "c" });
+            Assert.That(queue.UpNext[queue.IndexOfEntry(second)], Is.EqualTo("c"));
+
+            queue.Clear();
+            Assert.That(queue.IndexOfEntry(first), Is.EqualTo(-1));
+            queue.UndoClear();
+            Assert.That(new[] { first, second, third }.Select(queue.IndexOfEntry), Is.EqualTo(new[] { 1, 2, 0 }));
+
+            queue.RemoveAt(0);
+            queue.Add("a");
+            Assert.That(queue.IndexOfEntry(third), Is.EqualTo(-1));
+            Assert.That(new[] { first, second, third }, Does.Not.Contain(queue.EntryId(2)), "an id is never given twice");
+        }
+
+        [Test]
+        public void TheListEndsOnlyAtItsLastPlayableSongPlayedInOrder()
+        {
+            var queue = Queue(repeat: RepeatMode.Off);
+            queue.Play("d");
+            Assert.That(queue.ListEndsHere, Is.False);
+            library.Remove("e");
+            Assert.That(queue.ListEndsHere, Is.True, "nothing after it can be played");
+            library.Add("e");
+            queue.Next();
+            Assert.That(queue.ListEndsHere, Is.True);
+
+            queue.Repeat = RepeatMode.All;
+            Assert.That(queue.ListEndsHere, Is.False);
+            queue.Repeat = RepeatMode.Off;
+            queue.Shuffle = true;
+            Assert.That(queue.ListEndsHere, Is.False);
+        }
+
+        [Test]
+        public void AShuffledRoundWithoutRepeatEndsAtItsLastUnheardSong()
+        {
+            var queue = Queue(repeat: RepeatMode.Off);
+            queue.Shuffle = true;
+            queue.Play("a");
+            var heard = new List<string> { "a" };
+            for (int i = 0; i < 3; i++) heard.Add(queue.Next()!);
+            string unheard = Keys("a", "b", "c", "d", "e").Except(heard).Single();
+            Assert.That(queue.ListEndsHere, Is.False, "one song is left to hear");
+
+            library.Remove(unheard);
+            Assert.That(queue.ListEndsHere, Is.True, "the only unheard song cannot be played");
+            library.Add(unheard);
+
+            Assert.That(queue.Next(), Is.EqualTo(unheard));
+            Assert.That(queue.ListEndsHere, Is.True, "every song has been heard");
+            queue.Add("a");
+            Assert.That(queue.Next(), Is.EqualTo("a"), "what is queued still plays");
+            Assert.That(queue.ListEndsHere, Is.True);
+            Assert.That(queue.Next(), Is.Null);
+
+            queue.Repeat = RepeatMode.All;
+            Assert.That(queue.ListEndsHere, Is.False);
+        }
+
+        [Test]
         public void ShuffleAllOrdersTheSongsAtRandom()
         {
             var orders = new HashSet<string>();

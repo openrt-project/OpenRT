@@ -28,6 +28,12 @@ namespace OpenRT.UI.Kit
     {
         /// <summary>The song's cover, drawn before the buttons; null draws the player without one.</summary>
         public PlayerCover? Cover { get; init; }
+
+        /// <summary>Whether the song is liked, which draws the heart after the title; null draws none.</summary>
+        public bool? Liked { get; init; }
+
+        /// <summary>Whether a click on the cover or the title opens the music screen.</summary>
+        public bool CanOpen { get; init; }
     }
 
     /// <summary>The cover art the music player shows.</summary>
@@ -44,7 +50,13 @@ namespace OpenRT.UI.Kit
         Next,
 
         /// <summary>The seek bar; <see cref="MusicPlayerBar.SeekFraction"/> turns the pointer's x into where it points.</summary>
-        Seek
+        Seek,
+
+        /// <summary>The heart.</summary>
+        Like,
+
+        /// <summary>The cover and the title.</summary>
+        Open
     }
 
     /// <summary>A clickable part of the music player, in the units of the rectangle it was drawn in.</summary>
@@ -85,6 +97,10 @@ namespace OpenRT.UI.Kit
         private const float ButtonGap = 4f;
         private const float TextGap = 14f;
         private const float TextRight = 16f;
+        private const float HeartRadius = 15f;
+        // The heart's share of the panel, between the end of the text and the panel's edge.
+        private const float HeartRoom = 34f;
+        private const float TitleRowHeight = 27f;
         private const float TitleSize = 16f;
         private const float ArtistSize = 15f;
         private const float TimeSize = 14f;
@@ -126,9 +142,16 @@ namespace OpenRT.UI.Kit
         /// </summary>
         public static IReadOnlyList<MusicPlayerHit> HitRegions(RectangleF box, NowPlaying model)
         {
-            var hits = new List<MusicPlayerHit>(4);
+            var hits = new List<MusicPlayerHit>(7);
             if (box.Width <= 0f || box.Height <= 0f) return hits;
             var layout = LayoutOf(box, model);
+            bool song = model.State != MusicPlayerState.NothingToPlay;
+            if (song && model.CanOpen)
+            {
+                if (model.Cover != null) hits.Add(new MusicPlayerHit(MusicPlayerAction.Open, CoverRect(box)));
+                hits.Add(new MusicPlayerHit(MusicPlayerAction.Open, new RectangleF(layout.TextLeft, box.Y, layout.TextRight - layout.TextLeft, TitleRowHeight)));
+            }
+            if (song && model.Liked != null) hits.Add(new MusicPlayerHit(MusicPlayerAction.Like, Around(HeartCentre(box), HeartRadius)));
             if (model.CanPrevious) hits.Add(new MusicPlayerHit(MusicPlayerAction.Previous, Around(layout.Previous, SmallButtonRadius)));
             if (model.State is MusicPlayerState.Playing or MusicPlayerState.Paused)
                 hits.Add(new MusicPlayerHit(MusicPlayerAction.PlayPause, Around(layout.Play, PlayButtonRadius)));
@@ -168,7 +191,8 @@ namespace OpenRT.UI.Kit
             float playX = previousX + SmallButtonRadius + ButtonGap + PlayButtonRadius;
             float nextX = playX + PlayButtonRadius + ButtonGap + SmallButtonRadius;
             float textLeft = nextX + SmallButtonRadius + TextGap;
-            float textRight = box.Right - TextRight;
+            bool heart = model.Liked != null && model.State != MusicPlayerState.NothingToPlay;
+            float textRight = box.Right - TextRight - (heart ? HeartRoom : 0f);
             float rowY = box.Bottom - 15f;
 
             float slot = MusicTiming.TimeLabelLength(model.LengthMs) * TimeCharWidth;
@@ -182,6 +206,11 @@ namespace OpenRT.UI.Kit
                 && (model.State == MusicPlayerState.Loading || model.LengthMs > 0.0);
             return new Layout(new Vector2(previousX, cy), new Vector2(playX, cy), new Vector2(nextX, cy), textLeft, textRight, box.Y + 17f, rowY, bar, slot, hasBar);
         }
+
+        private static RectangleF CoverRect(RectangleF box) =>
+            new(box.X + CoverPadding, box.Y + (box.Height - CoverSize) / 2f, CoverSize, CoverSize);
+
+        private static Vector2 HeartCentre(RectangleF box) => new(box.Right - 8f - HeartRadius, box.Y + box.Height / 2f);
 
         // ---------------------------------------------------------------- drawing
 
@@ -223,10 +252,15 @@ namespace OpenRT.UI.Kit
 
             if (model.Cover is { } cover)
             {
-                var art = new RectangleF(box.X + CoverPadding, box.Y + (box.Height - CoverSize) / 2f, CoverSize, CoverSize);
-                p.SongArt(art, cover.Path, cover.Pending, cover.Seed, Math.Min(7f, skin.Shape.Radius));
+                p.SongArt(CoverRect(box), cover.Path, cover.Pending, cover.Seed, Math.Min(7f, skin.Shape.Radius));
             }
             DrawButtons(p, layout, model, hover, under);
+            if (model.Liked is bool liked && model.State != MusicPlayerState.NothingToPlay)
+            {
+                var heart = HeartCentre(box);
+                if (hover == MusicPlayerAction.Like) p.Circle(heart.X, heart.Y, HeartRadius, UiPainter.Over(c.Text.MultiplyAlpha(0.10f), under));
+                p.HeartIcon(heart.X, heart.Y, 19f, liked, liked ? c.AccentOn(under) : c.Muted);
+            }
 
             bool nothing = model.State == MusicPlayerState.NothingToPlay;
             float width = layout.TextRight - layout.TextLeft;
