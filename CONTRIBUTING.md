@@ -26,6 +26,24 @@ and [commit it](docs/commits.md). Upload the branch with
 `git push -u origin fix/short-name` (without write access, fork the repository
 first and clone your fork), then open a [pull request](#pull-requests).
 
+## Before you write code
+
+Talk to us first, so you don't work on something we can't merge.
+
+- **Every pull request needs an issue,** even a small one. Use one that exists,
+  or open a new one.
+- **Small fixes:** open the issue and start right away.
+- **Features and bigger changes:** describe your idea in the issue, and start
+  when a maintainer says yes.
+- **Comment that you're working on it,** so nobody does it twice. Issues labelled
+  `good first issue` or `help wanted` are free to take.
+
+We probably won't merge big changes nobody agreed on, cleanups nobody asked for,
+or anything that breaks old scores, replays, skins or settings.
+
+**AI tools are fine.** You're responsible for what you send in, so make sure you
+understand it and have tried it out.
+
 ## Issues
 
 Use one of the four forms; blank issues are off.
@@ -37,11 +55,13 @@ Use one of the four forms; blank issues are off.
 | `[TASK]` | Work players do not see: cleanup, tests, tools. |
 | `[SPEC]` | A goal that needs several pull requests. |
 
+Report a security problem privately instead: [SECURITY.md](SECURITY.md).
+
 - A `[SPEC]` lists at most 10 steps, one pull request each. Each step is a
   GitHub sub-issue, so the plan shows its own progress.
 - Issues carry no time estimates.
 - A milestone is a full version (`0.1.0`, not each alpha or beta) and says what
-  ships in it.
+  ships in it. A maintainer sets it on the issue and on its pull request.
 - The project board has the columns Backlog (not chosen yet), Ready (clear
   enough to start), In progress, In review (a pull request is open) and Done.
 
@@ -58,6 +78,7 @@ Use one of the four forms; blank issues are off.
 | `blocked` | Waiting for something else. |
 | `needs-decision` | Waiting for a choice before work can start. |
 | `good first issue` | Small and clear enough for a first change. |
+| `help wanted` | Free for anyone to take. |
 | `area:gameplay` | Playing, judging and ratings. |
 | `area:audio-input` | Sound, timing and keyboard input. |
 | `area:ui` | Menus, screens and settings. |
@@ -88,7 +109,8 @@ builds and passes its tests. The full rules and examples are in
 ## Pull requests
 
 **Size.** One goal per pull request, about 100 to 400 changed lines, not counting
-tests and generated files. Split larger work into the steps of a `[SPEC]`.
+tests and generated files. Split larger work into the steps of a `[SPEC]`, and
+keep cleanups out of fixes and features.
 Changes to repository rules, templates or CI go in their own pull request without
 game code, merged before the game changes that rely on them.
 
@@ -102,8 +124,8 @@ asks for:
 
 - all four headings, each filled in, with no placeholder or HTML comment left
   (code such as `List<T>` goes in backticks);
-- under `## Why`, the reason, and a line of its own with `Closes #N`,
-  `Fixes #N`, `Part of #N` or `None`. For several issues, repeat the word:
+- under `## Why`, the reason, and a line of its own that names the issue:
+  `Closes #N`, `Fixes #N` or `Part of #N`. For several issues, repeat the word:
   "Closes #12, closes #13";
 - all the boxes of the template under `## Checklist`, each ticked. A box that
   does not apply is ticked with `(not applicable: reason)` after it;
@@ -112,9 +134,11 @@ asks for:
 For anything on screen, add before and after pictures or a clip.
 
 **Before opening it.** Rebase onto `main`, run the
-[checks](#checks), add the `CHANGELOG.md` line if players can notice the change
-([versions](#versions-and-changelog)), and if the change ships in the game, set
-the milestone of its version (or a maintainer sets it).
+[checks](#checks), and add the `CHANGELOG.md` line if players can notice the
+change ([versions](#versions-and-changelog)).
+
+**Review.** A maintainer looks at every pull request. If you hear nothing for a
+week, ask again. If you can't finish yours, say so, and someone else can take over.
 
 **Merging.** Both `OpenRT CI / Build & Automated Test Suite` and `pr-governance`
 must pass. Merge with **Squash and merge**. Replace the suggested commit body with
@@ -172,6 +196,8 @@ Tests play no sound (`SilentAudioFixture`, audio device 0).
 - **Words on screen.** Short, everyday rhythm-game English. Well-known names
   (`RhythmTyper`, `Etterna`, `osu!mania`) are fine where they make a mode or
   ruleset clearer; no internal engineering terms.
+- **Code from elsewhere.** Check that its license allows it, and name the source in
+  the code and in `CREDITS.md`.
 - **Windows and Linux.** CI runs both. Mind Windows file sharing and path rules,
   and machines with only software or headless Vulkan in rendering tests.
 - **Pinned tools.** Third-party GitHub Actions are pinned to a 40-character
@@ -224,8 +250,8 @@ in the `0.Y.Z` series and
 
 ### Releasing
 
-1. Open a pull request from `chore/release-0-1-0-alpha-1`, titled
-   `chore(release): 0.1.0-alpha.1`, with the usual template. It renames
+1. Open a `[TASK]` issue for the release, then its pull request from
+   `chore/release-0-1-0-alpha-1`, titled `chore(release): 0.1.0-alpha.1`. It renames
    `## [Unreleased]` to `## [0.1.0-alpha.1] - YYYY-MM-DD`, edits the entries so
    they read well together, sets `<Version>` and the version test to the same
    version, and changes nothing else.
@@ -243,8 +269,9 @@ An urgent fix is the next release: `alpha.2` after `alpha.1`, `0.1.1` after
 2. Branch `fix/<slug>`, then the release pull request's branch (such as
    `chore/release-0-1-0-alpha-2`), from `release/X.Y`, and squash-merge both into
    it. Wherever this guide says `main` for checks and pull requests, use
-   `release/X.Y`.
-3. Tag the result as under "Releasing".
+   `release/X.Y`. Write `Part of #N` in both, because GitHub closes issues only
+   from `main`.
+3. Tag the result as under "Releasing", and close the release's issue.
 4. Bring the fix to `main` in a second `fix/<slug>` pull request cut from `main`.
    Instead of a new entry under `## [Unreleased]`, it adds the dated release
    section, keeping releases newest first. It raises `<Version>` if the check

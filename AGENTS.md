@@ -82,6 +82,8 @@ benchmarks (`docs/testing.md`).
 
 - Branch from `main` as `<type>/<plain-slug>`; never commit to `main`, `master`
   or `release/X.Y`.
+- Every pull request belongs to an issue. Bigger work waits until a maintainer
+  agrees in the issue.
 - One commit is one change that builds and passes its tests, with code, tests and
   docs together; never one per file. Subject `type(scope): summary`, at most 50
   characters.
