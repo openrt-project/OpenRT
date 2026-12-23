@@ -4,7 +4,7 @@ OpenRT is a rhythm game for Windows, Linux and Macs. Type along to a song on the
 
 - Plays songs from Rhythm Typer, osu!mania, StepMania, Etterna, BMS and PMS, and has formats of its own.
 - Keeps a profile, difficulty ratings and replays for each mode.
-- Lets you choose or build the rules you are judged by, and make your own skins.
+- Lets you choose the rules you are judged by, score finished plays again with rules of your own, and make your own skins.
 - Has a Music screen that plays your songs while you do something else.
 
 OpenRT is in its alpha: things can still change or break. It is an independent project and not affiliated with any of these games.
