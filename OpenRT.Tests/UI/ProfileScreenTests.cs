@@ -82,7 +82,7 @@ namespace OpenRT.Tests
             {
                 // As the input stack does for a key, so that the focus and what it reads out are shown.
                 Screen.Visibility.NoteKey(Veldrid.Key.Tab, ModifierKeys.None);
-                for (int i = 0; i < 20 && Screen.Focus != stop; i++) Key(Veldrid.Key.Tab);
+                for (int i = 0; i < 30 && Screen.Focus != stop; i++) Key(Veldrid.Key.Tab);
                 Assert.That(Screen.Focus, Is.EqualTo(stop));
             }
 
@@ -159,7 +159,7 @@ namespace OpenRT.Tests
             using var page = new Page();
             page.Screen.Open(Four);
             Assert.That(page.Screen.FocusOrder(), Is.EqualTo(new[] { ProfileFocus.Rail, ProfileFocus.Modes, ProfileFocus.Picture, ProfileFocus.Period,
-                ProfileFocus.MainChart, ProfileFocus.Dots, ProfileFocus.Plays }));
+                ProfileFocus.Measure, ProfileFocus.MainChart, ProfileFocus.Dots, ProfileFocus.Calendar, ProfileFocus.Plays }));
 
             page.Key(Key.Right);
             Assert.That(page.Screen.ActiveKeymode, Is.EqualTo(Seven));
@@ -248,12 +248,12 @@ namespace OpenRT.Tests
             page.Key(Key.Enter);
             page.Key(Key.Enter);
             Assert.That((page.Screen.Period, page.Screen.ActiveKeymode), Is.EqualTo((ProfilePeriod.Month, Four)), "Enter goes round");
-            Assert.That(page.Screen.Shown!.Rating, Has.Count.EqualTo(30));
+            Assert.That(page.Screen.Shown!.Over, Has.Count.EqualTo(30));
 
             page.TabTo(ProfileFocus.MainChart);
             page.Key(Key.Left);
             var texts = page.Draw();
-            var day = page.Screen.Shown!.Rating[28].Day;
+            var day = page.Screen.Shown!.Over[28].Day;
             Assert.That(texts, Does.Contain(day.ToString("MMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture)));
 
             page.TabTo(ProfileFocus.Dots);
@@ -262,6 +262,31 @@ namespace OpenRT.Tests
             var first = page.Screen.Shown!.Dots[0];
             Assert.That(texts.Any(t => t.EndsWith($"difficulty {first.Difficulty:0.0}", StringComparison.Ordinal)), Is.True);
             Assert.That(page.Screen.ActiveKeymode, Is.EqualTo(Four), "the arrows stayed with the graph");
+        }
+
+        [Test]
+        public void TheMeasuresAndTheCalendarAnswerKeyboardAndMouse()
+        {
+            using var page = new Page();
+            page.Screen.Open(Four);
+
+            page.TabTo(ProfileFocus.Measure);
+            page.Key(Key.Right);
+            page.Key(Key.Enter);
+            Assert.That((page.Screen.Measure, page.Screen.Shown!.Measure), Is.EqualTo((ProfileMeasure.Timing, ProfileMeasure.Timing)));
+            page.TabTo(ProfileFocus.Calendar);
+            page.Key(Key.Left);
+            page.Key(Key.Up);
+            var day = ProfileScenes.Today.AddDays(-8);
+            Assert.That(page.Draw(), Does.Contain(day.ToString("MMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture)));
+
+            page.Click(ProfileHitKind.Measure, (int)ProfileMeasure.Plays);
+            Assert.That(page.Screen.Measure, Is.EqualTo(ProfileMeasure.Plays));
+            page.Draw();
+            var grid = page.Screen.Hits.Single(h => h.Kind == ProfileHitKind.Calendar).Rect;
+            page.Layer.HandlePointerMove(new Vector2(grid.X + 3f, grid.Y + 3f), 0);
+            var first = ProfileView.FirstDay(ProfileScenes.Today);
+            Assert.That(page.Draw(), Does.Contain(first.ToString("MMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture)));
         }
 
         [Test]
@@ -278,7 +303,7 @@ namespace OpenRT.Tests
             page.Layer.HandlePointerMove(new Vector2(graph.X + 9f, graph.Y + 9f), 0);
             var texts = page.Draw();
 
-            var first = page.Screen.Shown!.Rating[0].Day;
+            var first = page.Screen.Shown!.Over[0].Day;
             Assert.That(texts, Does.Contain(first.ToString("MMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture)));
             page.Layer.HandlePointerMove(new Vector2(4f, 1070f), 0);
             Assert.That(page.Draw(), Does.Not.Contain(first.ToString("MMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture)));

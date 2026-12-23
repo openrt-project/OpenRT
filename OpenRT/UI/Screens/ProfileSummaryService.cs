@@ -19,7 +19,7 @@ namespace OpenRT.UI.Screens
         private const string HistorySql = """
             SELECT
                 id, chart_hash, chart_name, replay_path, grade, accuracy, accuracy_e5, score, playback_rate, mods,
-                played_at_utc, COALESCE(rhythm_score, pp)
+                played_at_utc, COALESCE(rhythm_score, pp), miss, mean_error_ms
             FROM plays
             WHERE mode = $mode AND key_count = $key_count AND scratch_mask = $scratch_mask;
             """;
@@ -371,7 +371,10 @@ namespace OpenRT.UI.Screens
                     Rate = rate,
                     Mods = reader.GetString(9),
                     PlayedUtc = played.UtcDateTime,
-                    Rating = rating is double r && double.IsFinite(r) && r > 0.0 ? r : null
+                    Rating = rating is double r && double.IsFinite(r) && r > 0.0 ? r : null,
+                    Misses = reader.GetInt32(12),
+                    TimingMs = reader.IsDBNull(13) ? null : reader.GetDouble(13),
+                    Seconds = chart?.LengthSeconds is double length && length > 0.0 ? length / rate : null
                 });
             }
 

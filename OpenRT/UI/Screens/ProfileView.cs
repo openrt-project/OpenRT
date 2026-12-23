@@ -33,8 +33,12 @@ namespace OpenRT.UI.Screens
 
         /// <summary>A button of the period the graphs look at; the index is its <see cref="ProfilePeriod"/>.</summary>
         Period,
+
+        /// <summary>A button of what the graph over time shows; the index is its <see cref="ProfileMeasure"/>.</summary>
+        Measure,
         MainChart,
         Dots,
+        Calendar,
         FindChart,
         Retry
     }
@@ -60,6 +64,11 @@ namespace OpenRT.UI.Screens
         public int MainTip { get; init; } = -1;
 
         public int DotTip { get; init; } = -1;
+
+        /// <summary>The day read out of the calendar, or null.</summary>
+        public DateOnly? DayTip { get; init; }
+
+        public ProfileMeasure Measure { get; init; }
         public NowPlaying? NowPlaying { get; init; }
         public MusicPlayerPointer PlayerPointer { get; init; }
         public MenuRailStyle RailStyle { get; init; } = MenuRailStyle.IconsAndLabels;
@@ -77,12 +86,12 @@ namespace OpenRT.UI.Screens
     public sealed partial class ProfileView
     {
         public const float Width = 1920f, Height = 1080f;
-        public const float PlayRowPitch = 62f;
+        public const float PlayRowPitch = 56f;
 
         public static readonly RectangleF IdentityPanel = new(116f, 88f, 408f, 966f);
         public static readonly RectangleF BodyArea = new(548f, 88f, 1340f, 966f);
-        public static readonly RectangleF TopPlaysPanel = new(1286f, 594f, 602f, 460f);
-        public static readonly RectangleF TopPlaysArea = new(1300f, 648f, 576f, 392f);
+        public static readonly RectangleF TopPlaysPanel = new(1286f, 822f, 602f, 232f);
+        public static readonly RectangleF TopPlaysArea = new(1300f, 872f, 576f, 168f);
 
         private const float HeaderHeight = 64f;
         private const float PlayerWidth = 470f;
@@ -255,12 +264,22 @@ namespace OpenRT.UI.Screens
             float stats = y + 112f;
             p.Divider(left, stats, width);
             string plays = summary?.TotalPlays.ToString("N0", CultureInfo.InvariantCulture) ?? "--";
+            var insights = scene.Insights;
             DrawStat(p, left, stats + 16f, "Plays", plays);
-            DrawStat(p, left + width / 2f, stats + 16f, "Avg Acc", Percent(summary?.AverageAccuracy));
-            DrawStat(p, left, stats + 72f, "Best Acc", Percent(summary?.BestAccuracy));
-            p.Divider(left, stats + 128f, width);
+            DrawStat(p, left + width / 2f, stats + 16f, "Time played (estimate)", Duration(insights?.SecondsPlayed));
+            DrawStat(p, left, stats + 70f, "Avg Acc", Percent(summary?.AverageAccuracy));
+            DrawStat(p, left + width / 2f, stats + 70f, "Best Acc", Percent(summary?.BestAccuracy));
+            DrawStat(p, left, stats + 124f, "Full combos", insights?.FullCombos.ToString("N0", CultureInfo.InvariantCulture) ?? "--");
+            p.Divider(left, stats + 180f, width);
 
-            DrawSkillsets(p, scene, left, stats + 148f, width);
+            DrawSkillsets(p, scene, left, stats + 198f, width);
+        }
+
+        private static string Duration(double? seconds)
+        {
+            if (seconds is not double s || !double.IsFinite(s) || s < 0.0) return "--";
+            int minutes = (int)Math.Round(s / 60.0);
+            return minutes < 60 ? $"{minutes} min" : $"{minutes / 60:N0} h {minutes % 60} min";
         }
 
         private static string Percent(double? value) =>
@@ -332,6 +351,7 @@ namespace OpenRT.UI.Screens
             DrawTools(p, scene, hits);
             DrawMainGraph(p, scene, hits);
             DrawDots(p, scene, hits);
+            DrawDays(p, scene, hits);
             DrawTopPlays(p, scene, summary, hits);
         }
 
@@ -353,7 +373,7 @@ namespace OpenRT.UI.Screens
                 float top = area.Y + i * PlayRowPitch - scroll;
                 if (top + PlayRowPitch <= area.Y) continue;
                 if (top >= area.Bottom) break;
-                var row = new RectangleF(area.X, top, area.Width - 12f, PlayRowPitch - 6f);
+                var row = new RectangleF(area.X, top, area.Width - 12f, PlayRowPitch - 4f);
                 DrawPlayRow(p, summary.TopPlays[i], i == scene.SelectedPlay, row);
                 // Clicks outside the list's area belong to whatever is drawn there.
                 float shownTop = MathF.Max(row.Y, area.Y), shownBottom = MathF.Min(row.Bottom, area.Bottom);
@@ -406,8 +426,8 @@ namespace OpenRT.UI.Screens
 
             float titleX = rect.X + 58f, titleWidth = right - 178f - titleX;
             if (p.FittedGlyph(play.ChartTitle, titleWidth, 16f, FontFace.Text, FontWeight.SemiBold, UiTextRole.Text) is { } title)
-                p.DrawGlyph(title, titleX, rect.Y + 8f, UiPainter.TextAnchor.Top, c.Text);
-            p.Text(p.Fit($"{play.PlayedAgo} · {play.RateAndModsLabel}", titleWidth, 14f), titleX, rect.Y + 31f, 14f, c.Muted);
+                p.DrawGlyph(title, titleX, rect.Y + 5f, UiPainter.TextAnchor.Top, c.Text);
+            p.Text(p.Fit($"{play.PlayedAgo} · {play.RateAndModsLabel}", titleWidth, 14f), titleX, rect.Y + 28f, 14f, c.Muted);
         }
     }
 }

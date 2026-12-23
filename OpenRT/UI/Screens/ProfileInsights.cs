@@ -5,7 +5,7 @@ using System.Linq;
 namespace OpenRT.UI.Screens
 {
     /// <summary>What the library knows of a played chart at the speed it was played.</summary>
-    public sealed record ProfileChartInfo(string Title, string Level, double? Difficulty);
+    public sealed record ProfileChartInfo(string Title, string Level, double? Difficulty, double? LengthSeconds = null);
 
     /// <summary>One saved play of the mode shown.</summary>
     public sealed record ProfilePlay
@@ -25,6 +25,14 @@ namespace OpenRT.UI.Screens
 
         /// <summary>The play's stored rating, or null when it has none.</summary>
         public double? Rating { get; init; }
+
+        public int Misses { get; init; }
+
+        /// <summary>The average timing error in milliseconds, negative when early, or null when the play has none saved.</summary>
+        public double? TimingMs { get; init; }
+
+        /// <summary>How long the play took, or null when the library no longer has the chart.</summary>
+        public double? Seconds { get; init; }
 
         public double Rate { get; init; } = 1.0;
         public string Mods { get; init; } = "";
@@ -47,6 +55,15 @@ namespace OpenRT.UI.Screens
     /// <summary>What narrows the plays the graphs and lists are made from.</summary>
     public readonly record struct ProfileFilter(ProfilePeriod Period);
 
+    /// <summary>What the graph over time shows.</summary>
+    public enum ProfileMeasure
+    {
+        Rating,
+        Accuracy,
+        Timing,
+        Plays
+    }
+
     /// <summary>One point of the graph over time.</summary>
     public readonly record struct ProfilePoint(DateOnly Day, double Value);
 
@@ -65,11 +82,31 @@ namespace OpenRT.UI.Screens
 
         private const int DotColumns = 160, DotRows = 90;
         private const int DeltaDays = 30;
+        private const int MaxBars = 120;
 
         public static ProfileInsights Empty { get; } = new();
 
-        /// <summary>The rating after each day shown.</summary>
-        public IReadOnlyList<ProfilePoint> Rating { get; init; } = Array.Empty<ProfilePoint>();
+        public ProfileMeasure Measure { get; init; }
+
+        /// <summary>
+        /// The graph over time: the rating after each day, or for each week the average accuracy, the average timing or the
+        /// number of plays.
+        /// </summary>
+        public IReadOnlyList<ProfilePoint> Over { get; init; } = Array.Empty<ProfilePoint>();
+
+        /// <summary>How many weeks one point of a weekly graph stands for.</summary>
+        public int Weeks { get; init; } = 1;
+
+        /// <summary>How many plays each day had.</summary>
+        public IReadOnlyDictionary<DateOnly, int> Days { get; init; } = new Dictionary<DateOnly, int>();
+
+        /// <summary>The day the graphs are looked at from.</summary>
+        public DateOnly Today { get; init; }
+
+        public int FullCombos { get; init; }
+
+        /// <summary>The time the plays took, from the charts the library still has, or null when it has none of them.</summary>
+        public double? SecondsPlayed { get; init; }
 
         /// <summary>How the rating moved in the last 30 days, or null without a rating then or now.</summary>
         public double? RatingChange { get; init; }
@@ -78,11 +115,12 @@ namespace OpenRT.UI.Screens
         public IReadOnlyList<ProfileDot> Dots { get; init; } = Array.Empty<ProfileDot>();
 
         /// <summary>Works out what the graphs show. <paramref name="plays"/> are in the order they were played.</summary>
-        public static ProfileInsights Build(IReadOnlyList<ProfilePlay> plays, ProfileFilter filter, DateOnly today, TimeZoneInfo zone)
+        public static ProfileInsights Build(IReadOnlyList<ProfilePlay> plays, ProfileFilter filter, ProfileMeasure measure, DateOnly today,
+            TimeZoneInfo zone)
         {
             ArgumentNullException.ThrowIfNull(plays);
             ArgumentNullException.ThrowIfNull(zone);
-            if (plays.Count == 0) return Empty;
+            if (plays.Count == 0) return new ProfileInsights { Measure = measure, Today = today };
 
             var days = new DateOnly[plays.Count];
             for (int i = 0; i < plays.Count; i++) days[i] = DayOf(plays[i].PlayedUtc, zone);
@@ -97,9 +135,20 @@ namespace OpenRT.UI.Screens
             }
 
             double? now = ValueAt(daily, today), then = ValueAt(daily, today.AddDays(-DeltaDays));
+            var counts = new Dictionary<DateOnly, int>();
+            foreach (var day in days) counts[day] = counts.GetValueOrDefault(day) + 1;
+            int weeks = (Math.Max(0, today.DayNumber - from.DayNumber) / 7) + 1;
+            int group = (weeks + MaxBars - 1) / MaxBars;
+            double seconds = plays.Sum(p => p.Seconds ?? 0.0);
             return new ProfileInsights
             {
-                Rating = Series(daily, from, today),
+                Measure = measure,
+                Over = measure == ProfileMeasure.Rating ? Series(daily, from, today) : ByWeek(plays, days, from, today, group, measure),
+                Weeks = group,
+                Days = counts,
+                Today = today,
+                FullCombos = plays.Count(p => p.Misses == 0),
+                SecondsPlayed = plays.Any(p => p.Seconds != null) ? seconds : null,
                 RatingChange = now is double latest && then is double earlier ? latest - earlier : null,
                 Dots = DotsOf(inPeriod, counting)
             };
@@ -196,6 +245,40 @@ namespace OpenRT.UI.Screens
                 var day = steps == 0 ? to : from.AddDays((int)Math.Round((double)span * i / steps));
                 while (next < daily.Count && daily[next].Day <= day) value = daily[next++].Value;
                 result.Add(new ProfilePoint(day, value));
+            }
+            return result;
+        }
+
+        // Weeks of seven days counted back from today, oldest first. A week without plays is a gap of the averages and an
+        // empty bar of the number of plays.
+        private static List<ProfilePoint> ByWeek(IReadOnlyList<ProfilePlay> plays, DateOnly[] days, DateOnly from, DateOnly today,
+            int group, ProfileMeasure measure)
+        {
+            int length = 7 * group;
+            int buckets = Math.Max(0, today.DayNumber - from.DayNumber) / length + 1;
+            var sums = new double[buckets];
+            var counts = new int[buckets];
+            for (int i = 0; i < plays.Count; i++)
+            {
+                if (days[i] < from || days[i] > today) continue;
+                double? value = measure switch
+                {
+                    ProfileMeasure.Accuracy => plays[i].Accuracy,
+                    ProfileMeasure.Timing => plays[i].TimingMs,
+                    _ => 1.0
+                };
+                if (value is not double v || !double.IsFinite(v)) continue;
+                int bucket = (today.DayNumber - days[i].DayNumber) / length;
+                sums[bucket] += v;
+                counts[bucket]++;
+            }
+
+            var result = new List<ProfilePoint>(buckets);
+            for (int bucket = buckets - 1; bucket >= 0; bucket--)
+            {
+                var start = today.AddDays(-(bucket * length + length - 1));
+                if (measure == ProfileMeasure.Plays) result.Add(new ProfilePoint(start, counts[bucket]));
+                else if (counts[bucket] > 0) result.Add(new ProfilePoint(start, sums[bucket] / counts[bucket]));
             }
             return result;
         }

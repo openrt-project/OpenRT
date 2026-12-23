@@ -36,17 +36,17 @@ namespace OpenRT.Tests
             Play(4, "C", Utc(12, 1), null, 80.0, null)
         };
 
-        private static ProfileInsights Build(IReadOnlyList<ProfilePlay> plays, ProfilePeriod period) =>
-            ProfileInsights.Build(plays, new ProfileFilter(period), new DateOnly(2026, 12, 2), TimeZoneInfo.Utc);
+        private static ProfileInsights Build(IReadOnlyList<ProfilePlay> plays, ProfilePeriod period, ProfileMeasure measure = ProfileMeasure.Rating) =>
+            ProfileInsights.Build(plays, new ProfileFilter(period), measure, new DateOnly(2026, 12, 2), TimeZoneInfo.Utc);
 
         [Test]
         public void TheRatingAfterEachDayIsTheMeanOfTheBestOfEveryChart()
         {
             var all = Build(Few, ProfilePeriod.All);
 
-            Assert.That(all.Rating, Has.Count.EqualTo(32));
-            Assert.That(all.Rating.Take(3).Select(p => p.Value), Is.EqualTo(new[] { 10.0, 9.0, 10.0 }));
-            Assert.That((all.Rating[^1].Day, all.Rating[^1].Value), Is.EqualTo((new DateOnly(2026, 12, 2), 10.0)));
+            Assert.That(all.Over, Has.Count.EqualTo(32));
+            Assert.That(all.Over.Take(3).Select(p => p.Value), Is.EqualTo(new[] { 10.0, 9.0, 10.0 }));
+            Assert.That((all.Over[^1].Day, all.Over[^1].Value), Is.EqualTo((new DateOnly(2026, 12, 2), 10.0)));
             // 30 days before, on the 2nd of November, the rating was 9.
             Assert.That(all.RatingChange, Is.EqualTo(1.0).Within(1e-9));
         }
@@ -56,8 +56,8 @@ namespace OpenRT.Tests
         {
             var month = Build(Few, ProfilePeriod.Month);
 
-            Assert.That((month.Rating[0].Day, month.Rating.Count), Is.EqualTo((new DateOnly(2026, 11, 3), 30)));
-            Assert.That(month.Rating.Select(p => p.Value).Distinct(), Is.EqualTo(new[] { 10.0 }));
+            Assert.That((month.Over[0].Day, month.Over.Count), Is.EqualTo((new DateOnly(2026, 11, 3), 30)));
+            Assert.That(month.Over.Select(p => p.Value).Distinct(), Is.EqualTo(new[] { 10.0 }));
             Assert.That(month.Dots.Select(d => d.Play.Id), Is.EqualTo(new long[] { 3 }));
             Assert.That(Build(Few, ProfilePeriod.All).Dots.Select(d => (d.Play.Id, d.Counts)),
                 Is.EqualTo(new[] { (1L, false), (3L, true), (2L, true) }));
@@ -70,8 +70,56 @@ namespace OpenRT.Tests
 
             var built = Build(plays, ProfilePeriod.All);
 
-            Assert.That(built.Rating[^1].Value, Is.EqualTo(11.5).Within(1e-9), "the mean of 2 to 21");
+            Assert.That(built.Over[^1].Value, Is.EqualTo(11.5).Within(1e-9), "the mean of 2 to 21");
             Assert.That(built.Dots.Where(d => !d.Counts).Select(d => d.Play.Id), Is.EqualTo(new long[] { 1 }));
+        }
+
+        // Today is the 2nd of December: the play of the 1st falls in the week from the 26th of November, those of the 1st to
+        // the 3rd of November in the week from the 29th of October.
+        [Test]
+        public void TheWeeklyGraphsAverageEachWeekCountedBackFromToday()
+        {
+            var plays = Few.Select((p, i) => p with { TimingMs = i == 3 ? null : -4.0 + i * 3.0 }).ToArray();
+
+            var accuracy = Build(plays, ProfilePeriod.All, ProfileMeasure.Accuracy).Over;
+            var timing = Build(plays, ProfilePeriod.All, ProfileMeasure.Timing).Over;
+            var count = Build(plays, ProfilePeriod.All, ProfileMeasure.Plays).Over;
+
+            Assert.That(accuracy.Select(p => (p.Day, p.Value)), Is.EqualTo(new[]
+            {
+                (new DateOnly(2026, 10, 29), (95.0 + 90.0 + 97.0) / 3.0),
+                (new DateOnly(2026, 11, 26), 80.0)
+            }));
+            Assert.That(timing.Select(p => p.Value), Is.EqualTo(new[] { -1.0 }), "the week of the unmeasured play has no point");
+            Assert.That(count.Select(p => p.Value), Is.EqualTo(new[] { 3.0, 0.0, 0.0, 0.0, 1.0 }));
+        }
+
+        [Test]
+        public void DaysCombosAndTimeAreCountedOverEveryPlay()
+        {
+            var plays = new[]
+            {
+                Play(1, "A", Utc(11, 1), 10.0, 95.0, 5.0) with { Seconds = 100.0 },
+                Play(2, "B", Utc(11, 1), 8.0, 90.0, 8.0) with { Misses = 3 },
+                Play(3, "A", Utc(12, 1), 12.0, 97.0, 5.0) with { Seconds = 50.0 }
+            };
+
+            var built = Build(plays, ProfilePeriod.Month);
+
+            Assert.That(built.Days.OrderBy(d => d.Key).Select(d => (d.Key.Month, d.Value)), Is.EqualTo(new[] { (11, 2), (12, 1) }));
+            Assert.That((built.FullCombos, built.SecondsPlayed), Is.EqualTo((2, (double?)150.0)));
+            Assert.That(Build(Few, ProfilePeriod.All).SecondsPlayed, Is.Null, "no chart's length is known");
+        }
+
+        [Test]
+        public void TheCalendarStartsOnAMondayTwentyEightWeeksBack()
+        {
+            var today = new DateOnly(2026, 12, 23);
+            var first = ProfileView.FirstDay(today);
+
+            Assert.That((first.DayOfWeek, (today.DayNumber - first.DayNumber) / 7), Is.EqualTo((DayOfWeek.Monday, 27)));
+            Assert.That(ProfileView.DayAt(new System.Numerics.Vector2(1351f, 657f), today), Is.EqualTo(first));
+            Assert.That(ProfileView.DayAt(new System.Numerics.Vector2(1340f, 657f), today), Is.Null);
         }
 
         [Test]
@@ -79,7 +127,7 @@ namespace OpenRT.Tests
         {
             var built = Build(Array.Empty<ProfilePlay>(), ProfilePeriod.All);
 
-            Assert.That((built.Rating.Count, built.Dots.Count, built.RatingChange), Is.EqualTo((0, 0, (double?)null)));
+            Assert.That((built.Over.Count, built.Dots.Count, built.RatingChange), Is.EqualTo((0, 0, (double?)null)));
         }
 
         [Test]

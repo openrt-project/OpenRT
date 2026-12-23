@@ -21,8 +21,10 @@ namespace OpenRT.UI.Screens
         Modes,
         Picture,
         Period,
+        Measure,
         MainChart,
         Dots,
+        Calendar,
         Plays,
         FindChart,
         Retry
@@ -272,8 +274,8 @@ namespace OpenRT.UI.Screens
                 var reading = environment.LoadHistory(keymode, token);
                 var result = await environment.LoadSummary(keymode, token).ConfigureAwait(false);
                 var plays = await reading.ConfigureAwait(false);
-                ProfileFilter filtered;
-                lock (sync) filtered = Filter;
+                (ProfileFilter, ProfileMeasure) filtered;
+                lock (sync) filtered = Wanted;
                 var built = Insights(plays, filtered);
                 lock (sync)
                 {
@@ -359,7 +361,7 @@ namespace OpenRT.UI.Screens
             ProfileFocus.Plays => loadState == ProfileLoadState.Success && summary?.TopPlays.Count > 0,
             ProfileFocus.FindChart => loadState == ProfileLoadState.Success && summary is { HasPlays: false },
             ProfileFocus.Retry => loadState == ProfileLoadState.Error,
-            ProfileFocus.Period or ProfileFocus.MainChart or ProfileFocus.Dots => HasGraphsUnlocked(),
+            ProfileFocus.Period or ProfileFocus.Measure or ProfileFocus.MainChart or ProfileFocus.Dots or ProfileFocus.Calendar => HasGraphsUnlocked(),
             _ => true
         };
 
@@ -411,6 +413,8 @@ namespace OpenRT.UI.Screens
                     return environment.ChangePicture;
                 case ProfileFocus.Period:
                     return StepPeriodUnlocked(1, wrap: true);
+                case ProfileFocus.Measure:
+                    return StepMeasureUnlocked(1, wrap: true);
                 case ProfileFocus.FindChart when OffersUnlocked(ProfileFocus.FindChart):
                     var keymode = ActiveKeymodeUnlocked();
                     return () => environment.FindChart(keymode);
@@ -526,6 +530,13 @@ namespace OpenRT.UI.Screens
                         focus = ProfileFocus.Period;
                         after = SetPeriodUnlocked((ProfilePeriod)hit.Index);
                         break;
+                    case ProfileHitKind.Measure:
+                        focus = ProfileFocus.Measure;
+                        after = SetMeasureUnlocked((ProfileMeasure)hit.Index);
+                        break;
+                    case ProfileHitKind.Calendar:
+                        focus = ProfileFocus.Calendar;
+                        break;
                     case ProfileHitKind.MainChart:
                         focus = ProfileFocus.MainChart;
                         break;
@@ -635,7 +646,9 @@ namespace OpenRT.UI.Screens
                     Period = period,
                     Insights = insights,
                     MainTip = MainTipUnlocked(),
-                    DotTip = DotTipUnlocked()
+                    DotTip = DotTipUnlocked(),
+                    Measure = measure,
+                    DayTip = DayTipUnlocked()
                 };
                 focused = focus;
                 entry = railEntry;
@@ -665,6 +678,8 @@ namespace OpenRT.UI.Screens
                 ProfileFocus.Period => (ProfileHitKind.Period, (int)scene.Period),
                 ProfileFocus.MainChart => (ProfileHitKind.MainChart, -1),
                 ProfileFocus.Dots => (ProfileHitKind.Dots, -1),
+                ProfileFocus.Measure => (ProfileHitKind.Measure, (int)scene.Measure),
+                ProfileFocus.Calendar => (ProfileHitKind.Calendar, -1),
                 ProfileFocus.Plays => (ProfileHitKind.PlayRow, scene.SelectedPlay),
                 ProfileFocus.FindChart => (ProfileHitKind.FindChart, -1),
                 _ => (ProfileHitKind.Retry, -1)

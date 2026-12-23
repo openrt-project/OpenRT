@@ -55,7 +55,7 @@ namespace OpenRT
                 if (!byHash.TryGetValue(hash, out var chart)) return null;
                 var rating = ratingCache?.RatingAt(chart.Difficulty, rate) ?? ratingCache?.RatingAt(chart.Difficulty, 1.0);
                 double? difficulty = rating is { RrStatus: RatingStatus.Rated, Rr: double value } ? value : null;
-                return new ProfileChartInfo(chart.Set.Meta.SongName, chart.Difficulty.Name, difficulty);
+                return new ProfileChartInfo(chart.Set.Meta.SongName, chart.Difficulty.Name, difficulty, chart.Difficulty.Length.TotalSeconds);
             };
         }
 

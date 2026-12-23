@@ -65,6 +65,9 @@ namespace OpenRT.UI.Preview
                         AccuracyE5 = (long)(accuracy * 100_000),
                         Rating = difficulty * Math.Max(0.4, 1.0 - (98.5 - accuracy) * 0.035),
                         Rate = i % 5 == 4 ? 1.1 : 1.0,
+                        Misses = accuracy >= 95 ? 0 : (int)(95 - accuracy) + 1,
+                        TimingMs = -5.0 * (days - day) / days + random.NextDouble() * 4.0 - 2.0,
+                        Seconds = 118 + chart * 3,
                         PlayedUtc = start.AddDays(day).AddMinutes(i * 4),
                         ReplayPath = $"Replays/sample-{plays.Count}.ortr"
                     });
@@ -73,8 +76,8 @@ namespace OpenRT.UI.Preview
             return plays;
         }
 
-        private static ProfileInsights Insights(ProfilePeriod period) =>
-            ProfileInsights.Build(History(), new ProfileFilter(period), Today, TimeZoneInfo.Utc);
+        private static ProfileInsights Insights(ProfilePeriod period, ProfileMeasure measure = ProfileMeasure.Rating) =>
+            ProfileInsights.Build(History(), new ProfileFilter(period), measure, Today, TimeZoneInfo.Utc);
 
         /// <summary>A mode with a full list of top plays.</summary>
         public static ProfileScene Overview(KeymodeKey? keymode = null, MenuRailStyle rail = MenuRailStyle.IconsAndLabels)
@@ -119,7 +122,10 @@ namespace OpenRT.UI.Preview
         public static IEnumerable<(string Name, ProfileScene Scene)> All()
         {
             yield return ("overview", Overview());
-            yield return ("overview-reading", Overview() with { MainTip = 50, DotTip = 12 });
+            yield return ("overview-reading", Overview() with { MainTip = 50, DotTip = 12, DayTip = Today.AddDays(-9) });
+            foreach (var measure in new[] { ProfileMeasure.Accuracy, ProfileMeasure.Timing, ProfileMeasure.Plays })
+                yield return ($"overview-{measure.ToString().ToLowerInvariant()}",
+                    Overview() with { Measure = measure, Insights = Insights(ProfilePeriod.Quarter, measure), MainTip = 4 });
             yield return ("overview-scratch", Overview(KeymodeKey.Vsrg(8, 1UL)));
             yield return ("overview-typing", Overview(KeymodeKey.Typing));
             yield return ("icons-only", Overview(rail: MenuRailStyle.IconsOnly));
