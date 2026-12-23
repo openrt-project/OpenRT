@@ -4,7 +4,7 @@ All notable changes to OpenRT are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.1.0-alpha.1] - 2026-12-23
 
 ### Added
 
@@ -17,9 +17,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A Song Select with a tab for every mode, search, your best scores, and a music player with a seek bar.
 - A Music screen (Ctrl+M) plays your songs with likes, search, a queue, shuffle, repeat and playback speed, and keeps the queue for next time.
 - The header player has a heart to like the song, and its cover or title opens the Music screen.
-- RhythmTyper charts are judged at levels J4 to J9, lane charts by Etterna's Judge 4 to 9 or osu!mania's OD 0 to 10.
-- Your own rulesets, with an editor and a side-by-side comparison, to score finished plays again.
-- Every finished play is saved as a replay that you can watch or score again under other rules.
+- RhythmTyper charts are judged at levels J4 to J9, or by their OD with "Official star rating & pp" on; lane charts by Etterna's Judge 4 to 9 or osu!mania's OD 0 to 10.
+- Your own rulesets, with an editor and a side-by-side comparison.
+- Every finished play is saved as a replay that you can watch or score again under other rules, your own included.
 - A Frame limit setting: VSync, 2x, 4x or 8x your screen's refresh rate, or Unlimited.
 - The game draws less often while its window is in the background, to save power.
 - Difficulty ratings for every chart, and a profile for each mode with your rating, skills and best plays.
