@@ -105,27 +105,7 @@ namespace OpenRT.Graphics
             Shader[] shaders = factory.CreateFromSpirv(vertexShaderDesc, fragmentShaderDesc);
 
             // Pipeline Creation
-            var pipelineDesc = new GraphicsPipelineDescription
-            {
-                BlendState = BlendStateDescription.SingleAlphaBlend,
-                DepthStencilState = DepthStencilStateDescription.Disabled,
-                RasterizerState = new RasterizerStateDescription(
-                    FaceCullMode.None,
-                    PolygonFillMode.Solid,
-                    FrontFace.Clockwise,
-                    true, // Depth clip enabled
-                    true  // Scissor test enabled
-                ),
-                PrimitiveTopology = PrimitiveTopology.TriangleList,
-                ResourceLayouts = new[] { projLayout, textureLayout },
-                ShaderSet = new ShaderSetDescription(
-                    new[] { Vertex2D.VertexLayout },
-                    shaders
-                ),
-                Outputs = outputDescription
-            };
-
-            pipeline = factory.CreateGraphicsPipeline(pipelineDesc);
+            pipeline = factory.CreateGraphicsPipeline(DescribePipeline(new[] { projLayout, textureLayout }, shaders, outputDescription));
 
             quadBatch = new QuadBatch(GraphicsDevice, (tex, indexCount, indexOffset) =>
             {
@@ -145,6 +125,27 @@ namespace OpenRT.Graphics
                 CommandList.DrawIndexed(indexCount, 1, indexOffset, 0, 0);
             });
         }
+
+        internal static GraphicsPipelineDescription DescribePipeline(ResourceLayout[] layouts, Shader[] shaders, OutputDescription outputs) => new()
+        {
+            BlendState = BlendStateDescription.SingleAlphaBlend,
+            DepthStencilState = DepthStencilStateDescription.Disabled,
+            RasterizerState = new RasterizerStateDescription(
+                FaceCullMode.None,
+                PolygonFillMode.Solid,
+                FrontFace.Clockwise,
+                true, // Depth clip enabled
+                true  // Scissor test enabled
+            ),
+            PrimitiveTopology = PrimitiveTopology.TriangleList,
+            ResourceLayouts = layouts,
+            // Metal numbers vertex and uniform buffers together, and the translated shaders count uniform buffers from 0. Only this
+            // model puts the vertex buffer after them; with the default one the shader reads vertices as its projection and nothing
+            // appears. The other backends ignore it.
+            ResourceBindingModel = ResourceBindingModel.Improved,
+            ShaderSet = new ShaderSetDescription(new[] { Vertex2D.VertexLayout }, shaders),
+            Outputs = outputs
+        };
 
         public void Resize(float width, float height)
         {
