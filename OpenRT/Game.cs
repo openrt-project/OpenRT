@@ -3946,6 +3946,8 @@ namespace OpenRT
             // Every set of the new library is a new object, so the songs remembered by reference are all gone.
             shuffle.Clear();
             dateAdded.Clear();
+            // A search typed and not yet answered: the rows shown until now are not what it finds.
+            bool searchUnanswered = searchMatches < 0;
             searchMatches = -1;
 
             // A chart dropped onto the window is selected, and shown even when the current search would hide it.
@@ -3980,11 +3982,13 @@ namespace OpenRT
                 chartList.PopulateFiltered(found.Select(f => (f.Set, f.Difficulties)), keepView: false);
                 searchMatches = found.Sum(f => f.Difficulties.Count);
                 listedBySearch = true;
-                // Selected even when the list leaves it out, so that no search loses it to a reload.
                 var preferred = dropped?.Difficulties.FirstOrDefault(d => d.Keymode == activeKm) is { } added
                     ? new ChartListItem(dropped, added)
                     : chosen ?? playing;
-                if (preferred != null && preferred.Difficulty.Keymode == activeKm)
+                // Selected even when the list leaves it out, so that no search loses it to a reload. A search only now
+                // answered chooses from what it lists, as it would have without the reload.
+                if (preferred != null && preferred.Difficulty.Keymode == activeKm
+                    && (!searchUnanswered || chartList.Items.Count == 0 || chartList.Items.Any(i => ReferenceEquals(i.Difficulty, preferred.Difficulty))))
                     chartList.Select(preferred.Set, preferred.Difficulty);
                 ForgetSelectionOfAnotherMode(activeKm);
             }
@@ -4016,11 +4020,16 @@ namespace OpenRT
             libraryRefreshRequested = false;
         }
 
-        /// <summary>A chart of the library before, as <paramref name="sets"/> has it: the same archive and difficulty name, or null.</summary>
+        /// <summary>
+        /// A chart of the library before, as <paramref name="sets"/> has it: the same archive or song folder and difficulty
+        /// name, or null.
+        /// </summary>
         private static ChartListItem? ReadAgain(List<BeatmapSet> sets, BeatmapSet? set, BeatmapDifficulty? difficulty)
         {
-            if (set?.ArchivePath == null) return null;
-            var again = sets.FirstOrDefault(s => s.ArchivePath == set.ArchivePath);
+            // A song read from a folder has no archive.
+            string? place = set == null ? null : set.ArchivePath ?? set.FolderPath;
+            if (string.IsNullOrEmpty(place)) return null;
+            var again = sets.FirstOrDefault(s => (s.ArchivePath ?? s.FolderPath) == place);
             var match = again?.Difficulties.FirstOrDefault(d => d.Name == difficulty?.Name);
             return match == null ? null : new ChartListItem(again!, match);
         }
@@ -7258,7 +7267,8 @@ namespace OpenRT
             PublishKeymodeTabSnapshot();
             modManager.ActiveMode = keymodeTabs.ActiveMode;
             RefreshSongSelectRulesetSnapshot();
-            songSelectScreen.StopGlide();
+            // Stops a glide, and drops a row held over from the tab left, which would be chosen on release.
+            songSelectScreen.CancelPointer();
 
             var library = loadedBeatmaps;
             if (keymodeTabs.ActiveKeymode is not KeymodeKey activeKm) return;

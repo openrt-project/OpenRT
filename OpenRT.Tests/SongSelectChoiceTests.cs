@@ -24,7 +24,8 @@ namespace OpenRT.Tests
     /// <summary>
     /// The chosen song of song select, in the game itself: its own list, tabs, search, library and preview code, driven by
     /// the keys and pointer presses of the real input layers on the silent device. What the last frame drew is set by hand,
-    /// and a selection loads only when a test lets it, so nothing depends on how fast the machine is.
+    /// except where the list has to move, and a selection loads only when a test lets it, so nothing depends on how fast
+    /// the machine is.
     /// </summary>
     [TestFixture]
     public class SongSelectChoiceTests
@@ -154,13 +155,13 @@ namespace OpenRT.Tests
 
         // Three songs of four keys and three of seven, read afresh: the same files and names every time, in new objects.
         // Songs from a chart folder have no archive.
-        private List<BeatmapSet> ReadLibrary(bool folders = false)
+        private List<BeatmapSet> ReadLibrary(bool folders = false, string? folderSong = null)
         {
             var read = new List<BeatmapSet>();
             foreach (var (title, keys) in new[] { ("Alpha", 4), ("Bravo", 4), ("Charlie", 4), ("Delta", 7), ("Echo", 7), ("Foxtrot", 7) })
             {
                 var set = library.Song(title);
-                if (!folders) set.ArchivePath = Path.Combine(data, title + ".rtm");
+                if (!folders && title != folderSong) set.ArchivePath = Path.Combine(data, title + ".rtm");
                 var difficulty = set.Difficulties[0];
                 difficulty.KeyCount = keys;
                 difficulty.ParentSet = set;
@@ -443,6 +444,58 @@ namespace OpenRT.Tests
             Search();
 
             Assert.That((Chosen, List.SelectedIndex), Is.EqualTo(("Bravo", 1)));
+        }
+
+        [Test]
+        public void AReadLibraryKeepsAFolderSongChosenWhileAnArchiveSongPlays()
+        {
+            Call("ApplyLibrary", ReadLibrary(folderSong: "Charlie"), true);
+            Settle();
+            var track = Loaded;
+            // Chosen, and not yet loaded: the music is still Alpha's.
+            Choose("Charlie", mouse: false);
+            Assert.That(track, Is.EqualTo("Alpha"));
+
+            Call("ApplyLibrary", ReadLibrary(folderSong: "Charlie"), true);
+
+            Assert.That((Chosen, List.SelectedIndex), Is.EqualTo(("Charlie", 2)));
+        }
+
+        // The typed search has not run, or has run and its result is not listed yet.
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ASearchNotAnsweredWhenTheLibraryIsReadChoosesWhatItLists(bool running)
+        {
+            Settle();
+            Type("li");
+            if (running)
+            {
+                Set("searchDueMs", 0.0);
+                Call("UpdateSearch");
+                HangGuard.Until(() => Get<Task?>("searchTask") is not { IsCompleted: false }, "the search to finish");
+            }
+
+            Call("ApplyLibrary", ReadLibrary(), true);
+            Search();
+            Assert.That((Chosen, string.Join(", ", Listed)), Is.EqualTo(("Charlie", "Charlie")));
+            var starts = new List<string>();
+            List.OnStartGame += (set, _) => starts.Add(set.Meta.SongName);
+            Press(Key.Enter);
+
+            Assert.That(starts, Is.EqualTo(new[] { "Charlie" }));
+        }
+
+        [Test]
+        public void ARowHeldWhileTheModeChangesIsNotChosenOnRelease()
+        {
+            Draw();
+            var held = Row("Bravo");
+            PointerDown(held);
+
+            SwitchTab("7K", 1, mouse: false);
+            PointerUp(held);
+
+            Assert.That(Chosen, Is.EqualTo("Delta"));
         }
 
         // ---------------------------------------------------------------- clicks
