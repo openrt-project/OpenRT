@@ -114,7 +114,7 @@ namespace OpenRT.Storyboards
 
     /// <summary>
     /// Loads a storyboard for a chart: checks <c>charts</c> applicability, resolves the generated-timeline cache,
-    /// executes scripts in a fresh sandboxed Jint 4.18.0 engine, merges output after static <c>storyboard.cbor</c>
+    /// executes scripts in a fresh sandboxed Jint engine, merges output after static <c>storyboard.cbor</c>
     /// data, and validates the complete timeline all-or-nothing.
     /// </summary>
     public static class StoryboardSandbox
