@@ -2,7 +2,7 @@
 Type=Application
 Name=OpenRT
 GenericName=Rhythm Game
-Comment=Play typing and lane rhythm charts
+Comment=Rhythm game with Mania (1-18 key VSRG) and RhythmTyper
 Exec=OpenRT
 Icon=openrt
 Terminal=false
