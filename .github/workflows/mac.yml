@@ -21,7 +21,9 @@ concurrency:
 jobs:
   test:
     name: Mac
-    runs-on: macos-26
+    # An Intel Mac: GitHub has too few Apple ones, and many jobs that ask for one never start. The downloads are still opened
+    # on both kinds.
+    runs-on: macos-26-intel
     timeout-minutes: 20
 
     steps:
