@@ -168,6 +168,16 @@ namespace OpenRT.Beatmaps
         /// </summary>
         public static BeatmapSet? ReadArchive(string rtmFilePath)
         {
+            // Taken before the read, so that a file replaced meanwhile is not taken for the one that was read.
+            var file = new FileInfo(rtmFilePath);
+            (long, long)? stamp = file.Exists ? (file.Length, file.LastWriteTimeUtc.Ticks) : null;
+            var set = ReadArchiveSummaries(rtmFilePath);
+            if (set != null) set.ListedFile = stamp;
+            return set;
+        }
+
+        private static BeatmapSet? ReadArchiveSummaries(string rtmFilePath)
+        {
             if (IsOrtmArchive(rtmFilePath))
                 return ReadOrtmArchive(rtmFilePath);
             if (IsOszArchive(rtmFilePath))

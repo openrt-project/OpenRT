@@ -150,14 +150,14 @@ namespace OpenRT.Tests.Storage
                     AssertRatingsEqual(cache.TryGet(setA.Difficulties[0], out var loadedA0) ? loadedA0 : null!, RatingsFor(setA.Difficulties[0]));
                     AssertRatingsEqual(cache.TryGet(setB.Difficulties[0], out var loadedB0) ? loadedB0 : null!, RatingsFor(setB.Difficulties[0]));
 
-                    // Removing setB from the library prunes its rows from chart_ratings.
+                    // A set that is away keeps its rows.
                     cache.Start(new[] { setA });
                     WaitUntilIdle(cache);
                 }
                 queue.FlushAsync().GetAwaiter().GetResult();
 
                 using var verifyConn = reopened.CreateConnection();
-                Assert.That(ScalarLong(verifyConn, "SELECT COUNT(*) FROM chart_ratings;"), Is.EqualTo(2 * RatingCache.Rates.Count));
+                Assert.That(ScalarLong(verifyConn, "SELECT COUNT(*) FROM chart_ratings;"), Is.EqualTo(3 * RatingCache.Rates.Count));
             }
         }
 

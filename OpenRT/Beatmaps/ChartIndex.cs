@@ -151,6 +151,7 @@ namespace OpenRT.Beatmaps
             var set = new BeatmapSet
             {
                 ArchivePath = IsFolder ? null : path,
+                ListedFile = IsFolder ? null : (Length, WriteTicks),
                 FolderPath = IsFolder ? path : Path.GetDirectoryName(path) ?? "",
                 SetKey = SetKey,
                 SourceKind = SourceKind,
