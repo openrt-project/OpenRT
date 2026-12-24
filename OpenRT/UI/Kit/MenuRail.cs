@@ -169,8 +169,7 @@ namespace OpenRT.UI.Kit
             string label = Entries[index].Label;
             float width = p.Measure(label, LabelSize, FontFace.Text, FontWeight.SemiBold) + TooltipPad * 2f;
             var tip = new RectangleF(button.Right + 10f, button.Y + (button.Height - TooltipHeight) / 2f, width, TooltipHeight);
-            p.Shadow(tip, 8f, 8f, 0.18f, 3f);
-            p.Fill(tip, c.Text, 8f);
+            KitControls.TooltipBox(p, tip);
             p.TextMiddle(label, tip.X + TooltipPad, tip.Y + tip.Height / 2f, LabelSize, c.Surface, FontFace.Text, FontWeight.SemiBold);
         }
 

@@ -263,6 +263,13 @@ namespace OpenRT.UI.Kit
             if (right != null) p.TextMiddle(right, r.Right, y, 15f, p.OnBackdropMuted, FontFace.Text, FontWeight.Regular, TextAlign.Right);
         }
 
+        /// <summary>The box of a tooltip, dark on a light skin; its text is drawn in the surface colour.</summary>
+        internal static void TooltipBox(UiPainter p, RectangleF box)
+        {
+            p.Shadow(box, 8f, 8f, 0.18f, 3f);
+            p.Fill(box, p.Skin.Colours.Text, 8f);
+        }
+
         /// <summary>The search box: a magnifier, then the query or the placeholder, with the caret after it.</summary>
         internal static void SearchBox(UiPainter p, RectangleF box, string query, string placeholder)
         {

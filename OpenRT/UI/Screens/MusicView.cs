@@ -78,7 +78,7 @@ namespace OpenRT.UI.Screens
         public string Summary { get; init; } = "";
 
         public MusicSet Set { get; init; }
-        public string SortLabel { get; init; } = "Title";
+        public string SortLabel { get; init; } = Texts.Common.SongTitle();
         public string Query { get; init; } = "";
         public IReadOnlyList<MusicSong> Rows { get; init; } = Array.Empty<MusicSong>();
 
@@ -125,7 +125,7 @@ namespace OpenRT.UI.Screens
 
     /// <summary>
     /// Draws the music screen on a 1920 by 1080 canvas: the menu rail, the header, the song list at the left, and at the
-    /// right the playing song with its controls and Up next. Only the rows in view are drawn. An instance keeps the labels
+    /// right the playing song with its controls and Up next. Only the rows in view are drawn. An instance keeps the numbers
     /// it formats, so keep one per screen.
     /// </summary>
     public sealed class MusicView
@@ -153,15 +153,27 @@ namespace OpenRT.UI.Screens
         private const float BpmRight = 786f, LengthRight = 878f;
         private const float LikeLeft = 896f, QueueLeft = 954f, ActionSize = 46f;
 
-        public static readonly IReadOnlyList<(MusicSet Set, string Label)> Sets = new[]
+        /// <summary>The tabs above the song list, from the left.</summary>
+        public static readonly IReadOnlyList<MusicSet> Sets = new[]
         {
-            (MusicSet.AllSongs, "All songs"),
-            (MusicSet.Liked, "Liked"),
-            (MusicSet.RecentlyPlayed, "Recently played"),
-            (MusicSet.MostPlayed, "Most played")
+            MusicSet.AllSongs, MusicSet.Liked, MusicSet.RecentlyPlayed, MusicSet.MostPlayed
         };
 
-        private sealed record RowLabels(string Bpm, string Length, string[] Modes);
+        private static string SetLabel(MusicSet set) => set switch
+        {
+            MusicSet.Liked => Texts.Music.ShowHeartedSongs(),
+            MusicSet.RecentlyPlayed => Texts.Music.ShowListeningHistory(),
+            MusicSet.MostPlayed => Texts.Music.ShowFrequentSongs(),
+            _ => Texts.Music.ShowWholeLibrary()
+        };
+
+        // A mode's name is chosen as it is drawn, so that nothing keeps it in the words of one language.
+        private static string ModeLabel(KeymodeKey mode) =>
+            mode.Mode == GameMode.Typing ? Texts.Common.TypingMode()
+            : mode.HasScratch ? Texts.Common.ModeKeysScratch(mode.KeyCount - mode.ScratchCount, mode.ScratchCount)
+            : Texts.Common.ModeKeys(mode.KeyCount);
+
+        private sealed record RowLabels(string Bpm, string Length);
 
         private readonly ConditionalWeakTable<MusicSong, RowLabels> labels = new();
         private long positionSecond = -1;
@@ -169,15 +181,9 @@ namespace OpenRT.UI.Screens
         private double lengthOfLabel = double.NaN;
         private string lengthLabel = "";
 
-        private RowLabels LabelsOf(MusicSong song) => labels.GetValue(song, static s =>
-        {
-            var modes = new string[s.Modes.Count];
-            for (int i = 0; i < modes.Length; i++) modes[i] = SongSelectKeymodeTabs.DisplayLabel(s.Modes[i]);
-            return new RowLabels(
-                Math.Round(s.Bpm).ToString(CultureInfo.InvariantCulture),
-                MusicTiming.FormatTime(s.Length.TotalMilliseconds),
-                modes);
-        });
+        private RowLabels LabelsOf(MusicSong song) => labels.GetValue(song, static s => new RowLabels(
+            Math.Round(s.Bpm).ToString(CultureInfo.InvariantCulture),
+            MusicTiming.FormatTime(s.Length.TotalMilliseconds)));
 
         /// <summary>The rows in view for a list scrolled by <paramref name="scroll"/>: the first one and how many.</summary>
         public static (int First, int Count) VisibleRows(float scroll, int total)
@@ -236,11 +242,11 @@ namespace OpenRT.UI.Screens
 
             float cy = HeaderHeight / 2f;
             float x = bar.X + 24f;
-            x += p.TextMiddle("Music", x, cy, 24f, c.Text, FontFace.Display, FontWeight.Bold) + 24f;
+            x += p.TextMiddle(Texts.Common.MusicScreen(), x, cy, 24f, c.Text, FontFace.Display, FontWeight.Bold) + 24f;
             string summary = m.Library switch
             {
-                MusicLibraryState.Loading => "Loading your songs...",
-                MusicLibraryState.Empty => "No songs yet",
+                MusicLibraryState.Loading => Texts.Music.SongsBusy(),
+                MusicLibraryState.Empty => Texts.Music.LibraryEmpty(),
                 _ => m.Summary
             };
             p.TextMiddle(summary, x, cy, 16f, c.Muted);
@@ -256,8 +262,11 @@ namespace OpenRT.UI.Screens
             float left = ListArea.X, right = ListArea.Right;
 
             float x = left;
-            foreach (var (set, label) in Sets)
+            // By index, as the other loops of a frame are: walking the list as an interface would allocate.
+            for (int i = 0; i < Sets.Count; i++)
             {
+                var set = Sets[i];
+                string label = SetLabel(set);
                 float width = p.Measure(label, 15f, FontFace.Text, FontWeight.SemiBold) + 32f;
                 var tab = new RectangleF(x, 112f, width, 38f);
                 bool on = m.Set == set;
@@ -267,12 +276,12 @@ namespace OpenRT.UI.Screens
                 x += width + 10f;
             }
 
-            float shuffleWidth = p.Measure("Shuffle all", 15f, FontFace.Text, FontWeight.SemiBold) + 62f;
+            float shuffleWidth = p.Measure(Texts.Music.PlayRandomOrder(), 15f, FontFace.Text, FontWeight.SemiBold) + 62f;
             const float sortWidth = 168f;
             var shuffle = new RectangleF(right - shuffleWidth, 166f, shuffleWidth, 42f);
             var sort = new RectangleF(shuffle.X - 12f - sortWidth, 166f, sortWidth, 42f);
             var search = new RectangleF(left, 166f, sort.X - 12f - left, 42f);
-            KitControls.SearchBox(p, search, m.Query, "Search songs, artists, mappers...");
+            KitControls.SearchBox(p, search, m.Query, Texts.Music.SearchBoxHint());
             hits.Add(new MusicHit(MusicHitKind.Search, -1, search));
 
             p.Panel(sort, raised: true);
@@ -282,13 +291,13 @@ namespace OpenRT.UI.Screens
 
             p.Panel(shuffle, raised: true);
             p.ShuffleIcon(shuffle.X + 24f, shuffle.Y + 21f, 18f, c.Text);
-            p.TextMiddle("Shuffle all", shuffle.X + 44f, shuffle.Y + 21f, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
+            p.TextMiddle(Texts.Music.PlayRandomOrder(), shuffle.X + 44f, shuffle.Y + 21f, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
             hits.Add(new MusicHit(MusicHitKind.ShuffleAll, -1, shuffle));
 
-            p.TextMiddle("Song", left + TitleLeft, 232f, 14f, c.Muted);
-            p.TextMiddle("Modes", left + ModesLeft, 232f, 14f, c.Muted);
-            p.TextMiddle("BPM", left + BpmRight, 232f, 14f, c.Muted, FontFace.Text, FontWeight.Regular, TextAlign.Right);
-            p.TextMiddle("Length", left + LengthRight, 232f, 14f, c.Muted, FontFace.Text, FontWeight.Regular, TextAlign.Right);
+            p.TextMiddle(Texts.Common.SongHeading(), left + TitleLeft, 232f, 14f, c.Muted);
+            p.TextMiddle(Texts.Music.ModesHeading(), left + ModesLeft, 232f, 14f, c.Muted);
+            p.TextMiddle(Texts.Common.SongTempo(), left + BpmRight, 232f, 14f, c.Muted, FontFace.Text, FontWeight.Regular, TextAlign.Right);
+            p.TextMiddle(Texts.Common.SongLength(), left + LengthRight, 232f, 14f, c.Muted, FontFace.Text, FontWeight.Regular, TextAlign.Right);
             p.Divider(left, 247f, ListArea.Width);
         }
 
@@ -321,14 +330,14 @@ namespace OpenRT.UI.Screens
             float cx = ListArea.X + ListArea.Width / 2f, cy = ListArea.Y + ListArea.Height / 2f - 40f;
             bool searching = m.Query.Length > 0;
             string line = searching
-                ? p.Fit($"No song matches \"{m.Query}\".", ListArea.Width - 80f, 17f)
+                ? p.Fit(Texts.Music.SearchListEmpty(m.Query), ListArea.Width - 80f, 17f)
                 : m.Set switch
                 {
-                    MusicSet.Liked => "Songs you like will show up here.",
-                    MusicSet.AllSongs => "Songs with music of their own show up here.",
-                    _ => "Songs you play or listen to show up here."
+                    MusicSet.Liked => Texts.Music.HeartedListEmpty(),
+                    MusicSet.AllSongs => Texts.Music.LibraryNoAudio(),
+                    _ => Texts.Music.HistoryListEmpty()
                 };
-            p.TextMiddle(searching ? "Nothing found" : "Nothing here yet", cx, cy, 26f, c.Text, FontFace.Display, FontWeight.Bold, TextAlign.Centre);
+            p.TextMiddle(searching ? Texts.Common.SearchNoResults() : Texts.Music.ListEmpty(), cx, cy, 26f, c.Text, FontFace.Display, FontWeight.Bold, TextAlign.Centre);
             p.TextMiddle(line, cx, cy + 40f, 17f, c.Muted, FontFace.Text, FontWeight.Regular, TextAlign.Centre);
         }
 
@@ -355,11 +364,11 @@ namespace OpenRT.UI.Screens
             var title = current ? c.AccentOn(under, UiContrastCheck.NormalText) : c.Text;
             p.Text(p.Fit(song.Title, TitleWidth, 17f, FontFace.Text, FontWeight.SemiBold), row.X + TitleLeft, row.Y + 11f, 17f, title, FontFace.Text, FontWeight.SemiBold);
             bool broken = m.Broken.Contains(song.Key);
-            string second = broken ? "Music file can't be played" : p.Fit(song.Artist, TitleWidth, 15f);
+            string second = broken ? Texts.Music.RowAudioBroken() : p.Fit(song.Artist, TitleWidth, 15f);
             p.Text(second, row.X + TitleLeft, row.Y + 36f, 15f, broken ? DangerText(c, under) : c.Muted);
 
             var values = LabelsOf(song);
-            DrawModes(p, values.Modes, row.X + ModesLeft, row.Y + 21f, under);
+            DrawModes(p, song.Modes, row.X + ModesLeft, row.Y + 21f, under);
             float cy = row.Y + row.Height / 2f;
             p.TextMiddle(values.Bpm, row.X + BpmRight, cy, 15f, c.Text, FontFace.Mono, FontWeight.Medium, TextAlign.Right, tabular: true);
             p.TextMiddle(values.Length, row.X + LengthRight, cy, 15f, c.Text, FontFace.Mono, FontWeight.Medium, TextAlign.Right, tabular: true);
@@ -373,23 +382,24 @@ namespace OpenRT.UI.Screens
             if (Clip(queue, ListArea) is { Height: > 0f } queueShown) hits.Add(new MusicHit(MusicHitKind.RowQueue, index, queueShown));
         }
 
-        private static void DrawModes(UiPainter p, string[] modes, float x, float y, Colour4 under)
+        private static void DrawModes(UiPainter p, IReadOnlyList<KeymodeKey> modes, float x, float y, Colour4 under)
         {
             var c = p.Skin.Colours;
             var chip = UiPainter.Over(c.Text.MultiplyAlpha(0.08f), under);
             float right = x + ModesWidth;
-            for (int i = 0; i < modes.Length; i++)
+            for (int i = 0; i < modes.Count; i++)
             {
-                float width = p.Measure(modes[i], 14f, FontFace.Text, FontWeight.SemiBold) + 16f;
+                string name = ModeLabel(modes[i]);
+                float width = p.Measure(name, 14f, FontFace.Text, FontWeight.SemiBold) + 16f;
                 // What does not fit is counted, so that no mode goes missing without a sign.
-                float room = i == modes.Length - 1 ? 0f : 30f;
+                float room = i == modes.Count - 1 ? 0f : 30f;
                 if (x + width + room > right)
                 {
-                    p.TextMiddle($"+{modes.Length - i}", x, y + 12f, 14f, c.Muted, FontFace.Text, FontWeight.SemiBold);
+                    p.TextMiddle($"+{modes.Count - i}", x, y + 12f, 14f, c.Muted, FontFace.Text, FontWeight.SemiBold);
                     return;
                 }
                 p.Fill(new RectangleF(x, y, width, 24f), chip, 12f);
-                p.TextMiddle(modes[i], x + width / 2f, y + 12f, 14f, c.Text, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+                p.TextMiddle(name, x + width / 2f, y + 12f, 14f, c.Text, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
                 x += width + 4f;
             }
         }
@@ -433,7 +443,7 @@ namespace OpenRT.UI.Screens
             if (m.Now is not { } now)
             {
                 // The controls and the queue stay below, so the message sits where the song would.
-                Blank(p, NowPanel, 200f, "Nothing playing", "Pick a song, or press play.");
+                Blank(p, NowPanel, 200f, Texts.Music.PlayerIdle(), Texts.Music.PlayerIdleHint());
             }
             else
             {
@@ -455,7 +465,7 @@ namespace OpenRT.UI.Screens
             if (now.Song is not { } song)
             {
                 p.SongArt(cover, null, false, ArtPlaceholder.SeedOf("", ""), radius);
-                p.Text("Not in your library", textLeft, 120f, 28f, c.Text, FontFace.Display, FontWeight.Bold);
+                p.Text(Texts.Music.SongGone(), textLeft, 120f, 28f, c.Text, FontFace.Display, FontWeight.Bold);
                 return;
             }
 
@@ -466,9 +476,9 @@ namespace OpenRT.UI.Screens
             var chip = UiPainter.Over(c.Text.MultiplyAlpha(0.08f), face);
             float x = textLeft, y = 188f;
             var values = LabelsOf(song);
-            foreach (string mode in values.Modes) Chip(mode);
-            Chip($"{values.Bpm} BPM");
-            if (song.Mapper.Length > 0) Chip(p.Fit($"mapped by {song.Mapper}", textWidth - 24f, 14f, FontFace.Text, FontWeight.SemiBold));
+            for (int i = 0; i < song.Modes.Count; i++) Chip(ModeLabel(song.Modes[i]));
+            Chip(Texts.Music.CurrentTempo(values.Bpm));
+            if (song.Mapper.Length > 0) Chip(p.Fit(Texts.Common.ChartAuthor(song.Mapper), textWidth - 24f, 14f, FontFace.Text, FontWeight.SemiBold));
 
             void Chip(string text)
             {
@@ -485,9 +495,9 @@ namespace OpenRT.UI.Screens
                 x += width + 7f;
             }
 
-            float playWidth = p.Measure("Play this map", 16f, FontFace.Text, FontWeight.SemiBold) + 40f;
+            float playWidth = p.Measure(Texts.Music.ShowInSongSelect(), 16f, FontFace.Text, FontWeight.SemiBold) + 40f;
             var play = new RectangleF(textLeft, 264f, playWidth, 42f);
-            p.Button(play, "Play this map", primary: true);
+            p.Button(play, Texts.Music.ShowInSongSelect(), primary: true);
             hits.Add(new MusicHit(MusicHitKind.PlayMap, -1, play));
 
             var like = new RectangleF(play.Right + 10f, 264f, 42f, 42f);
@@ -533,7 +543,7 @@ namespace OpenRT.UI.Screens
                 lengthLabel = MusicTiming.FormatTime(now.LengthMs);
             }
             p.Text(positionLabel, wave.X, 403f, 15f, c.Muted, FontFace.Mono, FontWeight.Medium, TextAlign.Left, tabular: true);
-            if (now.Loading) p.Text("Loading", wave.X + wave.Width / 2f, 403f, 15f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
+            if (now.Loading) p.Text(Texts.Common.AudioOpening(), wave.X + wave.Width / 2f, 403f, 15f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
             p.Text(lengthLabel, wave.Right, 403f, 15f, c.Muted, FontFace.Mono, FontWeight.Medium, TextAlign.Right, tabular: true);
         }
 
@@ -597,16 +607,18 @@ namespace OpenRT.UI.Screens
         /// <summary>The volume slider, with 8 pixels of room at each end of its track.</summary>
         public static readonly RectangleF VolumeRect = new(1430f, 511f, 438f, 28f);
 
-        private static readonly Dictionary<double, string> SpeedLabels = BuildSpeedLabels();
+        // The number of each speed, written once: the label around it is a text, which keeps what it built for each number.
+        private static readonly Dictionary<double, string> SpeedNumbers = BuildSpeedNumbers();
 
-        private static Dictionary<double, string> BuildSpeedLabels()
+        private static Dictionary<double, string> BuildSpeedNumbers()
         {
             var result = new Dictionary<double, string>();
-            foreach (double speed in MusicPlayer.Speeds) result[speed] = speed.ToString("0.0#", CultureInfo.InvariantCulture) + "x";
+            foreach (double speed in MusicPlayer.Speeds) result[speed] = speed.ToString("0.0#", CultureInfo.InvariantCulture);
             return result;
         }
 
-        private static string SpeedLabel(double speed) => SpeedLabels.TryGetValue(speed, out var label) ? label : "1.0x";
+        private static string SpeedLabel(double speed) =>
+            Texts.Common.SpeedFactor(SpeedNumbers.TryGetValue(speed, out var number) ? number : "1.0");
 
         // ---------------------------------------------------------------- up next
 
@@ -615,14 +627,14 @@ namespace OpenRT.UI.Screens
             var c = p.Skin.Colours;
             var face = p.PanelFace().Fill;
             p.Divider(NowLeft, 562f, NowWidth);
-            float width = p.TextMiddle("Up next", NowLeft, 589f, 17f, c.Text, FontFace.Text, FontWeight.Bold);
+            float width = p.TextMiddle(Texts.Music.QueueHeading(), NowLeft, 589f, 17f, c.Text, FontFace.Text, FontWeight.Bold);
             int count = m.UpNext.Count;
             if (count > 0)
             {
-                p.TextMiddle(count == 1 ? "1 song" : $"{count:N0} songs", NowLeft + width + 10f, 589f, 15f, c.Muted);
-                float clearWidth = p.Measure("Clear", 15f, FontFace.Text, FontWeight.SemiBold) + 20f;
+                p.TextMiddle(Texts.Common.SongCount(count), NowLeft + width + 10f, 589f, 15f, c.Muted);
+                float clearWidth = p.Measure(Texts.Music.RemoveQueuedSongs(), 15f, FontFace.Text, FontWeight.SemiBold) + 20f;
                 var clear = new RectangleF(NowLeft + NowWidth - clearWidth, 573f, clearWidth, 32f);
-                p.TextMiddle("Clear", clear.X + clearWidth / 2f, 589f, 15f, c.AccentOn(face, UiContrastCheck.NormalText), FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+                p.TextMiddle(Texts.Music.RemoveQueuedSongs(), clear.X + clearWidth / 2f, 589f, 15f, c.AccentOn(face, UiContrastCheck.NormalText), FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
                 hits.Add(new MusicHit(MusicHitKind.Clear, -1, clear));
             }
 
@@ -653,14 +665,14 @@ namespace OpenRT.UI.Screens
                 if (song == null)
                 {
                     p.SongArt(cover, null, false, ArtPlaceholder.SeedOf("", ""), 8f);
-                    p.TextMiddle("Not in your library", row.X + textLeft, cy, 15f, c.Muted);
+                    p.TextMiddle(Texts.Music.SongGone(), row.X + textLeft, cy, 15f, c.Muted);
                 }
                 else
                 {
                     Cover(p, cover, song, Math.Min(8f, p.Skin.Shape.Radius), i - first, art);
                     p.Text(p.Fit(song.Title, textWidth, 16f, FontFace.Text, FontWeight.SemiBold), row.X + textLeft, row.Y + 8f, 16f, c.Text, FontFace.Text, FontWeight.SemiBold);
                     bool broken = m.Broken.Contains(song.Key);
-                    p.Text(broken ? "Music file can't be played" : p.Fit(song.Artist, textWidth, 14f), row.X + textLeft, row.Y + 30f, 14f, broken ? DangerText(c, face) : c.Muted);
+                    p.Text(broken ? Texts.Music.RowAudioBroken() : p.Fit(song.Artist, textWidth, 14f), row.X + textLeft, row.Y + 30f, 14f, broken ? DangerText(c, face) : c.Muted);
                     p.TextMiddle(LabelsOf(song).Length, row.Right - 48f, cy, 14f, c.Muted, FontFace.Mono, FontWeight.Medium, TextAlign.Right, tabular: true);
                 }
 
@@ -675,10 +687,10 @@ namespace OpenRT.UI.Screens
         // What plays after this song while nothing is queued; null with no song, or one that cannot be played.
         private static string? WhatFollows(MusicViewModel m) =>
             m.Now is not { Warning: null } ? null
-            : m.Repeat == RepeatMode.One ? "This song repeats."
-            : m.ListEnds ? "Playback stops after this song."
-            : m.Shuffle ? "Shuffle picks the next song."
-            : "The next song in the list plays after this one.";
+            : m.Repeat == RepeatMode.One ? Texts.Music.QueueEmptyRepeatOne()
+            : m.ListEnds ? Texts.Music.QueueEmptyListEnds()
+            : m.Shuffle ? Texts.Music.QueueEmptyShuffle()
+            : Texts.Music.QueueEmptyListOrder();
 
         // ---------------------------------------------------------------- states
 
@@ -693,18 +705,18 @@ namespace OpenRT.UI.Screens
 
         private static void DrawNoSongs(UiPainter p, MusicViewModel m, List<MusicHit> hits)
         {
-            string line = m.SongsLeftOut ? "Songs with music of their own show up here." : "Import some songs and they will play here too.";
-            Blank(p, LibraryPanel, LibraryPanel.Y + LibraryPanel.Height / 2f - 40f, "No songs yet", line);
+            string line = m.SongsLeftOut ? Texts.Music.LibraryNoAudio() : Texts.Music.LibraryEmptyHint();
+            Blank(p, LibraryPanel, LibraryPanel.Y + LibraryPanel.Height / 2f - 40f, Texts.Music.LibraryEmpty(), line);
             var c = p.Skin.Colours;
             float cx = LibraryPanel.X + LibraryPanel.Width / 2f, cy = LibraryPanel.Y + LibraryPanel.Height / 2f;
-            float width = p.Measure("Import songs", 16f, FontFace.Text, FontWeight.SemiBold) + 44f;
+            float width = p.Measure(Texts.Music.AddSongs(), 16f, FontFace.Text, FontWeight.SemiBold) + 44f;
             var import = new RectangleF(cx - width / 2f, cy + 36f, width, 44f);
-            p.Button(import, "Import songs", primary: true);
+            p.Button(import, Texts.Music.AddSongs(), primary: true);
             hits.Add(new MusicHit(MusicHitKind.Import, -1, import));
 
             float nx = NowPanel.X + NowPanel.Width / 2f;
-            p.TextMiddle("Nothing playing", nx, cy - 40f, 26f, c.Text, FontFace.Display, FontWeight.Bold, TextAlign.Centre);
-            p.TextMiddle("Your music and the queue show up here.", nx, cy, 17f, c.Muted, FontFace.Text, FontWeight.Regular, TextAlign.Centre);
+            p.TextMiddle(Texts.Music.PlayerIdle(), nx, cy - 40f, 26f, c.Text, FontFace.Display, FontWeight.Bold, TextAlign.Centre);
+            p.TextMiddle(Texts.Music.PlayerEmptyHint(), nx, cy, 17f, c.Muted, FontFace.Text, FontWeight.Regular, TextAlign.Centre);
         }
 
         private static void DrawLoading(UiPainter p)

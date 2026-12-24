@@ -2,6 +2,8 @@ using System.Reflection;
 using OpenRT.Audio;
 using OpenRT.Beatmaps;
 using OpenRT.Configuration;
+using OpenRT.Localization;
+using OpenRT.Tests.Localization;
 using OpenRT.UI.Screens;
 using Veldrid;
 
@@ -100,6 +102,22 @@ namespace OpenRT.Tests
         {
             for (int i = 0; i < 40 && screen.Focus != focus; i++) Press(Key.Tab);
             Assert.That(screen.Focus, Is.EqualTo(focus), "Tab reaches it");
+        }
+
+        [Test]
+        public void TheSummaryIsWordedWhenTheModelIsBuilt()
+        {
+            string before = Model.Summary;
+            using var folder = new TextFolder();
+            folder.Write("en", "music",
+                "music-songs-total-minutes = { $songs } in { $minutes }, anew\nmusic-songs-total-hours = { $songs } in { $hours }, anew\n");
+            using var used = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }));
+
+            // Another tab builds the model again from the same library.
+            screen.SelectSet(MusicSet.Liked);
+            screen.Publish();
+
+            Assert.That(Model.Summary, Does.EndWith("anew").And.Not.EqualTo(before));
         }
 
         [Test]
@@ -412,16 +430,16 @@ namespace OpenRT.Tests
             screen.Close();
             Open(songs);
             (string, string) Shown() => (Model.SortLabel, string.Join(" ", screen.Rows.Select(r => r.Key)));
-            Assert.That(Shown(), Is.EqualTo(("Title", "Alpha Bravo Charlie")));
+            Assert.That(Shown(), Is.EqualTo((Texts.Common.SongTitle(), "Alpha Bravo Charlie")));
             TabTo(MusicFocus.Sort);
 
             foreach (var expected in new[]
             {
-                ("Artist", "Charlie Bravo Alpha"),
-                ("BPM", "Charlie Alpha Bravo"),
-                ("Length", "Bravo Charlie Alpha"),
-                ("Newest", "Alpha Bravo Charlie"),
-                ("Title", "Alpha Bravo Charlie")
+                (Texts.Common.SongArtist(), "Charlie Bravo Alpha"),
+                (Texts.Common.SongTempo(), "Charlie Alpha Bravo"),
+                (Texts.Common.SongLength(), "Bravo Charlie Alpha"),
+                (Texts.Music.OrderDateAdded(), "Alpha Bravo Charlie"),
+                (Texts.Common.SongTitle(), "Alpha Bravo Charlie")
             })
             {
                 Press(Key.Enter);

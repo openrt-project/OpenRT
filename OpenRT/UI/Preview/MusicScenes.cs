@@ -59,7 +59,7 @@ namespace OpenRT.UI.Preview
                 density[i] = (float)(0.25 + 0.75 * Math.Abs(Math.Sin(i * 0.33) * Math.Cos(i * 0.11 + 1.0)));
             return new MusicViewModel
             {
-                Summary = "1,807 songs, about 81 hours",
+                Summary = Texts.Music.SongsTotalHours(1807, 81),
                 Rows = rows,
                 Now = new MusicNowView(current.Key, current, Playing: true, Loading: false, Warning: null, current.Length.TotalMilliseconds, density),
                 Liked = new HashSet<string> { current.Key, rows[0].Key },
@@ -92,7 +92,7 @@ namespace OpenRT.UI.Preview
             var now = playing.Now!;
             return playing with
             {
-                Now = now with { Playing = false, Warning = "This song's music file can't be played. Skipping to the next one." },
+                Now = now with { Playing = false, Warning = Texts.Music.AudioUnreadableSkipping() },
                 Broken = new HashSet<string> { now.Key, playing.UpNext[1] }
             };
         }

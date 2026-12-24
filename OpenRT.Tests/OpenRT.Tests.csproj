@@ -10,6 +10,8 @@
 
   <ItemGroup>
     <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <!-- Runs the text generator on code of a test's own (TextToolTests). -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.0" />
     <PackageReference Include="NUnit" Version="4.3.2" />
     <PackageReference Include="NUnit.Analyzers" Version="4.7.0" />
@@ -24,6 +26,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\OpenRT\OpenRT.csproj" />
+    <ProjectReference Include="..\OpenRT.TextGenerator\OpenRT.TextGenerator.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- What the generator puts on every download, read by TextToolTests. -->
+    <None Include="..\OpenRT\Properties\PublishProfiles\portable.props" Link="portable.props" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

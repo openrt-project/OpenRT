@@ -14,6 +14,8 @@
     <!-- The SDK imports a profile after the project's own properties, so OutputType is repeated here. -->
     <OutputType Condition="$(RuntimeIdentifier.StartsWith('win'))">WinExe</OutputType>
     <PortableRelease>true</PortableRelease>
+    <!-- What players download has all its words: the build fails while an English text is open (docs/texts.md). -->
+    <RequireAllTexts>true</RequireAllTexts>
     <PortableName Condition="'$(PortableName)' == ''">OpenRT-$(RuntimeIdentifier)</PortableName>
     <PortableFolder>$(MSBuildThisFileDirectory)../../../dist/</PortableFolder>
     <PublishDir>$(PortableFolder)$(PortableName)/</PublishDir>
