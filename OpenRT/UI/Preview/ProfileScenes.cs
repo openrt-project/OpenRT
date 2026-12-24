@@ -67,7 +67,7 @@ namespace OpenRT.UI.Preview
                         P7Accuracy = accuracy,
                         P7AccuracyE5 = (long)(accuracy * 100_000),
                         P7Misses = accuracy >= 95 ? 0 : (int)(95 - accuracy) + 1,
-                        Rules = "P7",
+                        Rules = StandInWords.Say("P7"),
                         Rating = difficulty * Math.Max(0.4, 1.0 - (98.5 - accuracy) * 0.035),
                         Rate = i % 5 == 4 ? 1.1 : 1.0,
                         Misses = accuracy >= 95 ? 0 : (int)(95 - accuracy) + 1,
@@ -95,7 +95,7 @@ namespace OpenRT.UI.Preview
                 P7Accuracy = 94.10,
                 P7AccuracyE5 = 9_410_000,
                 P7Misses = 3,
-                Rules = "P9",
+                Rules = StandInWords.Say("P9"),
                 Rating = 13.62,
                 TimingMs = -0.6,
                 Seconds = 134,
@@ -111,7 +111,7 @@ namespace OpenRT.UI.Preview
                 Level = "Another",
                 Difficulty = 15.4,
                 Grade = "-",
-                Rules = "P7",
+                Rules = StandInWords.Say("P7"),
                 Seconds = 121,
                 PlayedUtc = last.AddHours(2),
                 ReplayPath = "Replays/sample-waiting.ortr",
@@ -176,7 +176,7 @@ namespace OpenRT.UI.Preview
             yield return ("plays", Overview() with { View = ProfileTab.Plays, SelectedRow = 1, ActionFocus = ProfileHitKind.RowWatch });
             var newest = new ProfileListing(ProfileSort.Date, false, true, "");
             yield return ("plays-newest", Overview() with { View = ProfileTab.Plays, Listing = newest, Insights = Insights(ProfilePeriod.Quarter, listing: newest) });
-            var nothing = ProfileListing.Default with { Query = "zzz" };
+            var nothing = ProfileListing.Default with { Query = StandInWords.Say("zzz") };
             yield return ("plays-nothing", Overview() with
             {
                 View = ProfileTab.Plays,

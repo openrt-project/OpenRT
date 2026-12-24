@@ -401,6 +401,12 @@ namespace OpenRT.Graphics.Fonts
         };
 
         /// <summary>
+        /// Told every text asked of <see cref="GetOrCreateText"/> and <see cref="GetPinnedText"/>, which gameplay draws with
+        /// and no painter sees. A test of the words on screen sets it; null in play, where it costs one null check.
+        /// </summary>
+        internal Action<string>? TextAsked { get; set; }
+
+        /// <summary>
         /// A text drawn as <see cref="CreateText"/> draws it, kept for the next call with the same arguments. The cache is bounded
         /// by texture memory and drops the least recently asked for first, so text that changes all the time (a score) costs
         /// memory only for what was drawn lately. A glyph is for the frame that asked: an evicted texture stays valid for the frames
@@ -408,6 +414,7 @@ namespace OpenRT.Graphics.Fonts
         /// </summary>
         public FontGlyph GetOrCreateText(string text, float fontSize = 20f, bool isBold = false)
         {
+            TextAsked?.Invoke(text);
             if (string.IsNullOrEmpty(text)) text = " ";
             string key = $"{text}_{fontSize}_{(isBold ? "b" : "r")}";
             lock (glyphSync)
@@ -424,6 +431,7 @@ namespace OpenRT.Graphics.Fonts
         /// </summary>
         public FontGlyph GetPinnedText(string text, float fontSize, bool isBold)
         {
+            TextAsked?.Invoke(text);
             var key = (text, fontSize, isBold);
             lock (glyphSync)
             {

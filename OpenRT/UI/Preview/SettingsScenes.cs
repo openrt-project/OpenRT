@@ -108,7 +108,7 @@ namespace OpenRT.UI.Preview
             foreach (var mode in new[] { light, dark })
             {
                 string m = mode.ToString().ToLowerInvariant();
-                yield return Panel($"panel-{m}-search", mode, panel => panel.SetQuery("offset"));
+                yield return Panel($"panel-{m}-search", mode, panel => panel.SetQuery(StandInWords.Say("offset")));
                 yield return Panel($"panel-{m}-dropdown", mode, panel =>
                 {
                     panel.SelectSection(Texts.Settings.SectionDuringPlay());
@@ -121,7 +121,7 @@ namespace OpenRT.UI.Preview
                     for (int i = 0; i < 20; i++) Keyboard(panel);
                 });
                 yield return Page($"page-{m}", mode, page => page.SelectSection(Texts.Settings.SectionMenuLook()));
-                yield return Page($"page-{m}-search", mode, page => page.SetQuery("offset"));
+                yield return Page($"page-{m}-search", mode, page => page.SetQuery(StandInWords.Say("offset")));
             }
 
             yield return Page("page-light-import", light, page => page.ShowImportResult(ImportSummary.NotAnExport()));

@@ -134,7 +134,7 @@ namespace OpenRT.UI.Preview
             }
         }
 
-        private static IEnumerable<PreviewScene> Scenes(PreviewData data, UiImageCache images, AudioManager audio, string storageRoot)
+        internal static IEnumerable<PreviewScene> Scenes(PreviewData data, UiImageCache images, AudioManager audio, string storageRoot)
         {
             // The first difficulty of the first three sets, so captures show different songs.
             var firsts = data.Charts.Select((chart, index) => (chart, index))
@@ -358,6 +358,8 @@ namespace OpenRT.UI.Preview
             custom.Name = "Tournament Strict";
             custom.Abbreviation = "TS";
             custom.Description = "Etterna-style custom ruleset with 4 strictness levels.";
+            // A copy of a shipped ruleset keeps the judgment names it was copied with, which are then the player's own.
+            foreach (var tier in custom.Judgements) tier.Name = StandInWords.Say(tier.Name);
             custom.Levels = new[]
             {
                 new CustomRulesetLevel("L1", 1.00),
@@ -377,10 +379,11 @@ namespace OpenRT.UI.Preview
             if (modeCharts.Count == 0) modeCharts = charts.ToList();
             var selected = modeCharts[0];
             var setCharts = modeCharts.Where(c => c.Title == selected.Title).ToList();
+            var say = StandInWords.Say;
             var scores = new[]
             {
-                new ScoreRow("S", 964200, 98.42, 612, "NM", "2h ago", JudgeLabel: "J7", PlayerName: "Player"),
-                new ScoreRow("A", 912500, 95.18, 438, "MR", "1d ago", JudgeLabel: "J4", PlayerName: "Player")
+                new ScoreRow("S", 964200, 98.42, 612, say("NM"), say("2h ago"), JudgeLabel: say("J7"), PlayerName: say("Player")),
+                new ScoreRow("A", 912500, 95.18, 438, say("MR"), say("1d ago"), JudgeLabel: say("J4"), PlayerName: say("Player"))
             };
 
             bool isOsuTab = popoverTab == ScoringPopoverTab.OsuMania;
@@ -401,15 +404,15 @@ namespace OpenRT.UI.Preview
                 IsOpen: true,
                 ActiveTab: popoverTab,
                 IsRhythmTyperMode: false,
-                ActiveModeLabel: "4K",
+                ActiveModeLabel: say("4K"),
                 TotalInstalledCount: 13,
-                ActivePillLabel: isOsuTab ? osuPillLabel : pulse != null ? "Pulse · P7" : "Etterna · J4",
+                ActivePillLabel: say(isOsuTab ? osuPillLabel : pulse != null ? "Pulse · P7" : "Etterna · J4"),
                 ActiveEtternaLevel: "J4",
                 UseChartOd: useChartOd,
                 ChartOd: selected.Od,
                 OverrideOd: resolvedOverrideOd,
-                BarLeftCaption: pulse != null ? "Marvelous ±15.5 ms" : "Marvelous ±22.5 ms",
-                BarRightCaption: pulse != null ? "Bad ±124.5 ms" : "Bad ±180 ms",
+                BarLeftCaption: say(pulse != null ? "Marvelous ±15.5 ms" : "Marvelous ±22.5 ms"),
+                BarRightCaption: say(pulse != null ? "Bad ±124.5 ms" : "Bad ±180 ms"),
                 ActiveRulesetForBar: barDef,
                 ActivePulseLevel: pulse);
 
@@ -423,23 +426,23 @@ namespace OpenRT.UI.Preview
                 RowOffset: 0f,
                 SelectedRow: 0,
                 TotalRows: modeCharts.Count,
-                Tabs: new[] { TextNames.Mode(KeymodeKey.Typing), "4K", "7K", "7K+1" },
-                Mods: new[] { "Mirror" },
+                Tabs: new[] { TextNames.Mode(KeymodeKey.Typing), say("4K"), say("7K"), say("7K+1") },
+                Mods: new[] { say("Mirror") },
                 SearchText: "",
-                SearchPlaceholder: "Search 4K songs, artists…",
-                SortLabel: "Difficulty",
+                SearchPlaceholder: say("Search 4K songs, artists…"),
+                SortLabel: say("Difficulty"),
                 Scores: scores,
                 Status: null,
                 EmptyMessage: SongSelectKeymodeTabs.EmptyLibraryMessage(KeymodeKey.Vsrg(4)),
                 EmptyActions: SongSelectKeymodeTabs.EmptyLibraryActions(KeymodeKey.Vsrg(4)),
                 ListMessage: null,
-                Hints: new[] { ("Enter", "Play"), ("Ctrl+Tab", "Mode"), ("F1", "Mods"), ("Ctrl+O", "Settings") },
-                CountText: $"{modeCharts.Count} difficulties",
+                Hints: new[] { ("Enter", say("Play")), ("Ctrl+Tab", say("Mode")), ("F1", say("Mods")), ("Ctrl+O", say("Settings")) },
+                CountText: say($"{modeCharts.Count} difficulties"),
                 ActiveTabIndex: 1,
                 ActiveRulesetLabel: popover.ActivePillLabel,
-                RulesetChoices: new[] { "Etterna · J4", "osu!mania · OD 8.0" },
+                RulesetChoices: new[] { say("Etterna · J4"), say("osu!mania · OD 8.0") },
                 ShowPersistentHeader: true,
-                UserPill: SongSelectUserPill.Build("Player", KeymodeKey.Vsrg(4), 14.82),
+                UserPill: SongSelectUserPill.Build(say("Player"), KeymodeKey.Vsrg(4), 14.82),
                 ScoringPopover: popover,
                 EmptyHeading: SongSelectKeymodeTabs.EmptyLibraryHeading(KeymodeKey.Vsrg(4)));
         }
@@ -527,15 +530,20 @@ namespace OpenRT.UI.Preview
             var stageBg = new RgbaFloat(0.03f, 0.04f, 0.07f, 1f);
             string skinsDir = Path.Combine(storageRoot, "Skins");
 
-            yield return new PreviewScene("vsrg-4k", stageBg, r =>
-                DrawSyntheticVsrgScene(r, skinsDir, "4K Synthetic Showcase", "4K Insane", keyCount: 4, scratchMask: 0UL, ScratchSide.Left));
-
-            yield return new PreviewScene("vsrg-7k", stageBg, r =>
-                DrawSyntheticVsrgScene(r, skinsDir, "7K Synthetic Showcase", "7K Hyper", keyCount: 7, scratchMask: 0UL, ScratchSide.Left));
-
-            yield return new PreviewScene("vsrg-7k1-scratch", stageBg, r =>
-                DrawSyntheticVsrgScene(r, skinsDir, "7K+1 Synthetic Showcase", "7K+1 Another", keyCount: 8, scratchMask: 1UL << 0, ScratchSide.Left));
+            foreach (var (scene, title, difficulty, keyCount, scratchMask) in SyntheticPlayfields)
+            {
+                yield return new PreviewScene(scene, stageBg, r =>
+                    DrawSyntheticVsrgScene(r, skinsDir, title, difficulty, keyCount, scratchMask, ScratchSide.Left));
+            }
         }
+
+        /// <summary>The invented songs of the playfield scenes.</summary>
+        internal static readonly (string Scene, string Title, string Difficulty, int KeyCount, ulong ScratchMask)[] SyntheticPlayfields =
+        {
+            ("vsrg-4k", "4K Synthetic Showcase", "4K Insane", 4, 0UL),
+            ("vsrg-7k", "7K Synthetic Showcase", "7K Hyper", 7, 0UL),
+            ("vsrg-7k1-scratch", "7K+1 Synthetic Showcase", "7K+1 Another", 8, 1UL << 0)
+        };
 
         private static void DrawSyntheticVsrgScene(
             VeldridRenderer renderer,
