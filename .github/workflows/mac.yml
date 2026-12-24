@@ -21,6 +21,9 @@ concurrency:
 jobs:
   test:
     name: Mac
+    # GitHub's Macs at times hang or never start, so this job is skipped unless the repository variable MAC_RUNNERS is
+    # "true". docs/testing.md says how to turn the Mac jobs on.
+    if: vars.MAC_RUNNERS == 'true'
     # An Intel Mac: GitHub has too few Apple ones, and many jobs that ask for one never start. "Downloads" says how the
     # download for Apple processors is checked.
     runs-on: macos-26-intel

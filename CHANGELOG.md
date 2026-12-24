@@ -24,6 +24,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Large numbers look the same on every computer, such as 1,807.
 - The results of a Mania play call its rating Rhythm Score, also right after the play.
 
+### Removed
+
+- There are no new downloads for Macs for now; support for Macs is planned.
+
 ### Fixed
 
 - Buttons such as Back, Save and Delete on the Rulesets screen, the compare screen and the ruleset editor now work with the mouse.

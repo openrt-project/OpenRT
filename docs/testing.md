@@ -13,7 +13,7 @@ dotnet test OpenRT.slnx --no-build
 
 The unit tests use NUnit and run in under a minute. They open the "No sound" device through the `SilentAudioFixture` setup fixture, which sets `AudioManager.DefaultDevice` before any test creates an audio manager. The device keeps real-time timing, so the tests that measure playback rates and positions still measure something.
 
-GitHub runs them on Linux, Windows and a Mac, as `Linux`, `Windows` and `Mac`. A test that fails on `Mac` is a fault to fix before the merge. A `Mac` job that GitHub never started, for want of a free Mac, says nothing about the change: start it again.
+GitHub runs them on Linux and Windows, as `Linux` and `Windows`. The job `Mac` is skipped for now ([Macs](#macs)). With the Mac jobs on, a test that fails on `Mac` is a fault to fix before the merge, and a `Mac` job that GitHub never started, for want of a free Mac, says nothing about the change: start it again.
 
 Several hundred tests draw screens and need a Vulkan driver. Without one they skip themselves, and the run still passes. The `Linux` check installs a driver that draws on the processor and sets `OPENRT_TESTS_DRAW=1`, which fails the run when drawing is not possible; `Windows` and `Mac` skip these tests. On your own computer, look at the number of skipped tests after a change to a screen. On Ubuntu, the package `mesa-vulkan-drivers` brings the same driver.
 
@@ -59,9 +59,9 @@ The translator does not run on Windows or Linux on ARM: the check is skipped the
 
 ## The downloads
 
-The workflow `Downloads` builds what players download, unpacks each one on its own system, opens the game, and fails when its window stays blank. Nobody has to own a Mac to find out whether the game opens there.
+The workflow `Downloads` builds what players download, unpacks each one on its own system, opens the game, and fails when its window stays blank. That covers Windows and Linux; with the Mac jobs on ([Macs](#macs)) it covers Macs too, and nobody has to own one to find out whether the game opens there.
 
-The download for Macs with Apple processors is the exception, because GitHub has too few of those. A Mac with an Intel processor builds it and checks it without starting it (`scripts/check-apple-download.mjs`): it has to hold every file that the Intel download holds, every program and library in it needs code for Apple processors, and its signature has to be whole. The job that opens it runs only when the repository variable `APPLE_MAC` is set ([Releasing](../CONTRIBUTING.md#releasing)). That check cannot find a game that crashes or stays blank on such a Mac.
+The download for Macs with Apple processors is then the exception, because GitHub has too few of those. A Mac with an Intel processor builds it and checks it without starting it (`scripts/check-apple-download.mjs`): it has to hold every file that the Intel download holds, every program and library in it needs code for Apple processors, and its signature has to be whole. The job that opens it runs only when the repository variable `APPLE_MAC` is set ([Releasing](../CONTRIBUTING.md#releasing)). That check cannot find a game that crashes or stays blank on such a Mac.
 
 - Every release runs it first. If one download fails to open, or the Apple one fails its check, nothing is published.
 - A pull request that changes how the game is packed runs it too, and so does the one of a release.
@@ -78,6 +78,19 @@ node scripts/start-test.mjs dist/OpenRT-linux-x64.tar.gz start-test
 ```
 
 The other profiles are `linux-arm64-portable`, `win-x64-portable`, `win-arm64-portable`, and on a Mac `osx-arm64-portable` and `osx-x64-portable`. The sounds need the [GitHub command line tool](https://cli.github.com), and the test on Linux needs Xvfb.
+
+## Macs
+
+Support for Macs is planned, but not there yet. GitHub's Macs at times hang or never start, so every job that needs one is skipped, and a release offers downloads for Windows and Linux only. The game's code for Macs, the publish profiles, the check scripts and their tests stay in the repository. Whoever has a Mac can build the game from source, as the [README](../README.md#build-from-source) shows.
+
+To turn the Mac jobs on, add a repository variable `MAC_RUNNERS` with the value `true` (on GitHub under Settings, Secrets and variables, Actions, Variables). Then:
+
+- `Checks` runs the tests on a Mac too, as `Mac`.
+- `Downloads` builds, checks and opens the Mac downloads. The one for Apple processors is opened only when `APPLE_MAC` is set as well.
+- A release publishes the two Mac downloads, and its page offers them. `MAC_RUNNERS=true node scripts/release-notes.mjs <version>` shows that page beforehand.
+- `FFmpeg` builds its Mac sets, and a run by hand on `main` can publish again.
+
+Then bring Macs back into the README too: its first sentence, the two downloads, the warning at the first start and the folder of the player's files, and take out the sentence that says support for Macs is planned.
 
 ## Catch filters around a lock
 

@@ -1,6 +1,6 @@
 # OpenRT
 
-OpenRT is a rhythm game for Windows, Linux and Macs. Type along to a song on the keyboard, or play falling notes with 1 to 18 keys.
+OpenRT is a rhythm game for Windows and Linux. Type along to a song on the keyboard, or play falling notes with 1 to 18 keys.
 
 - Plays songs from Rhythm Typer, osu!mania, StepMania, Etterna, BMS and PMS, and has formats of its own.
 - Keeps a profile, difficulty ratings and replays for each mode.
@@ -19,12 +19,12 @@ Get the newest version from the [Releases page](https://github.com/openrt-projec
 | Windows on ARM | `OpenRT-win-arm64.zip` | Windows 11 |
 | Linux | `OpenRT-linux-x64.tar.gz` | A system from 2022 or later, such as Ubuntu 22.04 or Debian 12 |
 | Linux on ARM | `OpenRT-linux-arm64.tar.gz` | The same, with a 64-bit processor |
-| Mac with an Apple processor | `OpenRT-mac-apple.zip` | macOS 15 or later; 12 to 14 may work |
-| Mac with an Intel processor | `OpenRT-mac-intel.zip` | The same |
 
-Unpack the file and open `OpenRT`. Windows and Macs warn about it the first time, because it is not signed yet; each release explains how to open it anyway.
+Support for Macs is planned, but not there yet.
 
-On Windows and Linux everything you add stays in the folder of the game, so you can move it or copy it as a backup. On a Mac it is in `~/Library/Application Support/OpenRT`.
+Unpack the file and open `OpenRT`. Windows warns about it the first time, because it is not signed yet; each release explains how to open it anyway.
+
+On Windows and Linux everything you add stays in the folder of the game, so you can move it or copy it as a backup.
 
 ## Build from source
 

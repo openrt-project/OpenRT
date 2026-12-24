@@ -4,8 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 
-import { appleWasOpened, checkFolder, checkUploads, main, plan, publish } from "./publish-release.mjs";
-import { DOWNLOADS } from "./release-notes.mjs";
+import { appleWasOpened, checkFolder, checkUploads, macIsIncluded, main, plan, publish } from "./publish-release.mjs";
+import { DOWNLOADS, downloadsFor } from "./release-notes.mjs";
 
 const COMMIT = "a".repeat(40);
 const OTHER = "b".repeat(40);
@@ -47,6 +47,14 @@ describe("the downloads of a release", () => {
     assert.throws(() => checkFolder([...files, "notes.txt"]), /missing: none; not expected: notes\.txt/);
   });
 
+  it("are those for Windows and Linux when there are none for Macs", () => {
+    const four = downloadsFor(false).map(({ file }) => file);
+
+    assert.doesNotThrow(() => checkFolder(four, four));
+    assert.throws(() => checkFolder(files, four), /missing: none; not expected: OpenRT-mac-apple\.zip, OpenRT-mac-intel\.zip/);
+    assert.throws(() => checkFolder(four.slice(1), four), new RegExp(`missing: ${four[0]}; not expected: none`));
+  });
+
   it("have to arrive on GitHub as they are here", () => {
     const local = [{ name: "a.zip", size: 10 }, { name: "b.zip", size: 20 }];
     const arrived = local.map((file) => ({ ...file, state: "uploaded" }));
@@ -68,6 +76,19 @@ describe("the job that opens the Apple download", () => {
   it("stops the release with any other result, and without one", () => {
     for (const result of ["failure", "cancelled", "", undefined]) {
       assert.throws(() => appleWasOpened(result), /ERR_RELEASE_APPLE_MAC/, String(result));
+    }
+  });
+});
+
+describe("the job that opens the Intel Mac download", () => {
+  it("says whether the release has Mac downloads", () => {
+    assert.equal(macIsIncluded("success"), true);
+    assert.equal(macIsIncluded("skipped"), false);
+  });
+
+  it("stops the release with any other result, and without one", () => {
+    for (const result of ["failure", "cancelled", "", undefined]) {
+      assert.throws(() => macIsIncluded(result), /ERR_RELEASE_MAC/, String(result));
     }
   });
 });
@@ -104,21 +125,45 @@ describe("publishing", () => {
     ]);
   });
 
-  it("says on the page whether the run opened the Apple download", (context) => {
+  /** Runs "publish" on a folder that holds these made-up downloads, and returns what was asked of GitHub. */
+  function publishFolder(context, names, env) {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), "openrt-release-test-"));
     context.after(() => fs.rmSync(folder, { recursive: true, force: true }));
-    for (const file of files) fs.writeFileSync(path.join(folder, file), "made up");
-    const pageAfter = (result) => {
-      const github = standIn();
-      main("publish", folder, "someone/game", {
-        github,
-        head: () => COMMIT,
-        find: () => ({ ...next, publish: true, reason: "made up" }),
-        changelog: () => "## [0.1.0-alpha.1] - 2026-12-24\n\n- The first one.\n",
-        env: { APPLE_MAC_RESULT: result },
-      });
-      return github.calls[0][1].body;
-    };
+    for (const file of names) fs.writeFileSync(path.join(folder, file), "made up");
+    const github = standIn();
+    main("publish", folder, "someone/game", {
+      github,
+      head: () => COMMIT,
+      find: () => ({ ...next, publish: true, reason: "made up" }),
+      changelog: () => "## [0.1.0-alpha.1] - 2026-12-24\n\n- The first one.\n",
+      env,
+    });
+    return github.calls;
+  }
+
+  it("publishes the four downloads for Windows and Linux when the Mac jobs were skipped", (context) => {
+    const four = downloadsFor(false).map(({ file }) => file);
+    const skipped = { MAC_RESULT: "skipped", APPLE_MAC_RESULT: "skipped" };
+    const calls = publishFolder(context, four, skipped);
+
+    assert.deepEqual(calls.filter((call) => String(call).startsWith("upload")).sort(), four.map((file) => `upload ${file} to 7`).sort());
+    assert.doesNotMatch(calls[0][1].body, /mac/i);
+    assert.equal(calls.at(-1)[0], "change 7");
+    assert.throws(() => publishFolder(context, files, skipped), /ERR_RELEASE_DOWNLOADS: missing: none; not expected: OpenRT-mac-/);
+  });
+
+  it("publishes all six when the Mac jobs ran, and nothing without their result", (context) => {
+    const ran = { MAC_RESULT: "success", APPLE_MAC_RESULT: "skipped" };
+    const calls = publishFolder(context, files, ran);
+
+    assert.equal(calls.filter((call) => String(call).startsWith("upload")).length, 6);
+    assert.match(calls[0][1].body, /OpenRT-mac-intel\.zip[\s\S]*\*\*Mac:\*\*/);
+    assert.throws(() => publishFolder(context, downloadsFor(false).map(({ file }) => file), ran), /missing: OpenRT-mac-apple\.zip, OpenRT-mac-intel\.zip/);
+    assert.throws(() => publishFolder(context, files, { APPLE_MAC_RESULT: "skipped" }), /ERR_RELEASE_MAC/);
+  });
+
+  it("says on the page whether the run opened the Apple download", (context) => {
+    const pageAfter = (result) => publishFolder(context, files, { MAC_RESULT: "success", APPLE_MAC_RESULT: result })[0][1].body;
 
     assert.match(pageAfter("skipped"), /has not been opened/);
     assert.doesNotMatch(pageAfter("success"), /has not been opened/);

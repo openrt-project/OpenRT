@@ -1,7 +1,8 @@
 // Publishes the release that the current commit describes. The workflow "Release" runs it; it needs the GitHub command line tool.
 // usage: node scripts/publish-release.mjs plan               says whether this commit still has a release to publish
 //        node scripts/publish-release.mjs publish <folder>   publishes it with the downloads in the folder
-// To publish, APPLE_MAC_RESULT says how the job that opens the Apple download ended: "success" or "skipped".
+// To publish, APPLE_MAC_RESULT says how the job that opens the Apple download ended: "success" or "skipped". MAC_RESULT says
+// the same of the job that opens the Intel Mac download; after "skipped" the release has no Mac download.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -9,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { parseVersion } from "./check-repo-governance.mjs";
 import { releasedVersions } from "./prepare-release.mjs";
-import { DOWNLOADS, releasePage } from "./release-notes.mjs";
+import { DOWNLOADS, downloadsFor, releasePage } from "./release-notes.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -41,9 +42,18 @@ export function appleWasOpened(result) {
   throw new Error(`ERR_RELEASE_APPLE_MAC: the job that opens the Apple download has to have passed or been skipped; its result is "${result ?? ""}"`);
 }
 
+/**
+ * Whether the release has the Mac downloads, from the result of the job that opens the Intel one: it passed, or the Mac jobs
+ * are switched off and it was skipped. Anything else, also no result at all, stops the release.
+ */
+export function macIsIncluded(result) {
+  if (result === "success") return true;
+  if (result === "skipped") return false;
+  throw new Error(`ERR_RELEASE_MAC: the job that opens the Intel Mac download has to have passed or been skipped; its result is "${result ?? ""}"`);
+}
+
 /** Refuses a folder that lacks a download or holds something else, so that nothing incomplete or unknown is published. */
-export function checkFolder(names) {
-  const expected = DOWNLOADS.map(({ file }) => file);
+export function checkFolder(names, expected = DOWNLOADS.map(({ file }) => file)) {
   const missing = expected.filter((name) => !names.includes(name));
   const unknown = names.filter((name) => !expected.includes(name));
   if (missing.length > 0 || unknown.length > 0) {
@@ -137,10 +147,11 @@ export function main(what, folder, repository, {
   if (!next.publish) return;
 
   const appleOpened = appleWasOpened(env.APPLE_MAC_RESULT);
+  const expected = downloadsFor(macIsIncluded(env.MAC_RESULT)).map(({ file }) => file);
   const names = fs.readdirSync(folder).sort();
-  checkFolder(names);
+  checkFolder(names, expected);
   const files = names.map((name) => ({ name, place: path.resolve(folder, name), size: fs.statSync(path.join(folder, name)).size }));
-  const page = releasePage({ version: next.version, changelog: changelog(), repository, appleOpened });
+  const page = releasePage({ version: next.version, changelog: changelog(), repository, appleOpened, files: names });
   console.log(`[SUCCESS] published ${next.version}: ${publish({ next, commit, page, files, github }).html_url}`);
 }
 

@@ -3,9 +3,10 @@ name: Downloads
 # Builds what players download and opens each one once on its own system. The workflow "Release" uses it. A pull request that
 # changes how the game is packed runs it too, and so does the one of a release: a download that fails after the merge would
 # need another pull request.
-# The download for Macs with Apple processors is the exception: GitHub has too few such Macs, and a job that asks for one
-# often never starts. It is built and checked on an Intel Mac, and opened only when the repository variable APPLE_MAC holds
-# the label of a runner to open it on.
+# The jobs for Macs run only when the repository variable MAC_RUNNERS is "true". Without it there is no Mac download.
+# With them on, the download for Macs with Apple processors is the exception: GitHub has too few such Macs, and a job that
+# asks for one often never starts. It is built and checked on an Intel Mac, and opened only when the repository variable
+# APPLE_MAC holds the label of a runner to open it on.
 on:
   workflow_call:
     inputs:
@@ -17,6 +18,9 @@ on:
         type: boolean
         default: false
     outputs:
+      mac:
+        description: How the job that opens the Intel Mac download ended, "success" or "skipped"
+        value: ${{ jobs.open-mac-intel.result }}
       apple-mac:
         description: How the job that opens the Apple download ended, "success" or "skipped"
         value: ${{ jobs.open-mac-apple.result }}
@@ -112,7 +116,12 @@ jobs:
 
   mac:
     name: Build and check for Mac
-    # An Intel Mac builds both downloads: GitHub has enough of them, and one can build and sign for Apple processors.
+    # GitHub's Macs at times hang or never start, so this job and the two that open its downloads are skipped unless the
+    # repository variable MAC_RUNNERS is "true". A skipped job waits for no machine, and a release goes on with the
+    # downloads for Windows and Linux. docs/testing.md says how to turn the Mac jobs on.
+    if: vars.MAC_RUNNERS == 'true'
+    # An Intel Mac builds both downloads: GitHub has more of them than of Apple ones, and one can build and sign for Apple
+    # processors.
     runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
@@ -146,6 +155,7 @@ jobs:
   open-mac-intel:
     name: Open on Mac (Intel)
     needs: mac
+    if: vars.MAC_RUNNERS == 'true'
     runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
@@ -169,10 +179,10 @@ jobs:
   open-mac-apple:
     name: Open on Mac (Apple)
     needs: mac
-    # Without the variable this job is skipped and waits for no machine. A release goes on then, and its page says that the
+    # Without APPLE_MAC this job is skipped and waits for no machine. A release goes on then, and its page says that the
     # download was not opened. A job that runs and fails stops the release. A pull request from a fork is left out, because
     # its code would run on that machine.
-    if: vars.APPLE_MAC != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: vars.MAC_RUNNERS == 'true' && vars.APPLE_MAC != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ${{ vars.APPLE_MAC }}
     timeout-minutes: 10
     steps:

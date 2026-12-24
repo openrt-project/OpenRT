@@ -55,16 +55,19 @@ right, as H.264 in MP4 and VP9 in WebM.
 
 ## What a pull request does not prove
 
-A pull request builds all six sets and looks at their files, but runs only five. The `osx-arm64` set is built on an
+The two Mac sets are built only when the repository variable `MAC_RUNNERS` is `true`
+([Macs](../../docs/testing.md#macs)). Without it a pull request builds and runs the four others, and nothing is published.
+
+With it, a pull request builds all six sets and looks at their files, but runs only five. The `osx-arm64` set is built on an
 Intel Mac, and only a run of the workflow by hand on `main` runs it, on an Apple Mac, before anything is published: those
 Macs are scarce on GitHub. So a pull request does not prove that the `osx-arm64` libraries load or decode.
 
 ## Publishing
 
-On GitHub, run the workflow `FFmpeg` by hand on `main`. It builds and tests all six, then publishes the entry
-`ffmpeg-<version>` on the Releases page, with the archives, FFmpeg's source and signature, these scripts and
-`SHA256SUMS`. A published entry is never changed: the run stops at once when the entry is there already. To publish the
-same version again, raise `FFMPEG_BUILD`.
+On GitHub, with `MAC_RUNNERS` set, run the workflow `FFmpeg` by hand on `main`. It builds and tests all six, then
+publishes the entry `ffmpeg-<version>` on the Releases page, with the archives, FFmpeg's source and signature, these
+scripts and `SHA256SUMS`. A published entry is never changed: the run stops at once when the entry is there already. To
+publish the same version again, raise `FFMPEG_BUILD`.
 
 ## Move to a newer version
 
@@ -86,7 +89,8 @@ same version again, raise `FFMPEG_BUILD`.
    `libavformat/version_major.h` of the source. A new major version also changes what the game's code assumes about
    these libraries, so it follows in the same pull request or before it.
 5. Build one target and read what the check says. Update `formats.txt` only for a format you mean to add or lose.
-6. Open a pull request. It builds all six and tests all but `osx-arm64`.
+6. Open a pull request. With the Mac jobs on, it builds all six and tests all but `osx-arm64`; without them it builds and
+   tests the four for Windows and Linux.
 
 Newer images or a newer llvm-mingw: change `LINUX_IMAGE`, `WINDOWS_IMAGE` (`docker buildx imagetools inspect <name>`
 shows the digest) or `LLVM_MINGW_VERSION` with its checksum. The Linux image must not have a newer glibc than

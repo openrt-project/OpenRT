@@ -515,6 +515,27 @@ describe("commit message and trailers", () => {
     assert.equal(new Set(checks.map(groupOf)).size, checks.length);
   });
 
+  it("starts no Mac unless the repository variable MAC_RUNNERS says so", () => {
+    const folder = new URL("../.github/workflows/", import.meta.url);
+    const found = [];
+    for (const file of fs.readdirSync(folder).sort()) {
+      const text = fs.readFileSync(new URL(file, folder), "utf8").replace(/\r\n/g, "\n").replace(/^ *#.*\n/gm, "");
+      const jobs = (text.split(/^jobs:\n/m)[1] ?? "").split(/^(?= {2}[\w-]+:$)/m);
+      // A job that calls a workflow takes no machine of its own. publish-ffmpeg.test.mjs looks at the one that hands a Mac on.
+      for (const job of jobs.filter((job) => /\bmacos-|vars\.APPLE_MAC\b/.test(job) && !/^ {4}uses: /m.test(job))) {
+        const name = `${file} ${job.match(/^ {2}([\w-]+):/)[1]}`;
+        found.push(name);
+        const condition = job.match(/^ {4}if: (.*)$/m)?.[1] ?? "";
+        assert.match(condition, /^vars\.MAC_RUNNERS == 'true'( && |$)/, name);
+        // An "or" outside parentheses would let the job run without the variable.
+        let outside = condition;
+        while (/\([^()]*\)/.test(outside)) outside = outside.replace(/\([^()]*\)/g, "");
+        assert.doesNotMatch(outside, /\|\|/, name);
+      }
+    }
+    assert.deepEqual(found, ["downloads.yml mac", "downloads.yml open-mac-intel", "downloads.yml open-mac-apple", "mac.yml test"]);
+  });
+
   it("rejects attribution trailers of AI tools", () => {
     for (const trailer of [
       "Co-Authored-By: Claude <noreply@anthropic.com>",
