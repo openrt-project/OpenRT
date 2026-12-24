@@ -485,9 +485,22 @@ describe("commit message and trailers", () => {
   });
 
   it("runs commitlint on pull requests only, not on squash commits on main", () => {
-    const workflow = fs.readFileSync(new URL("../.github/workflows/pr-governance.yml", import.meta.url), "utf8");
+    const workflow = fs.readFileSync(new URL("../.github/workflows/rules.yml", import.meta.url), "utf8");
     const step = workflow.split("- name: ").find((part) => part.startsWith("lint commit messages"));
     assert.match(step, /^\s+if: github\.event_name == 'pull_request'$/m);
+  });
+
+  it("starts a release after the tests only, though the rules share their name", () => {
+    const read = (file) => fs.readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8");
+    const [tests, rules, release] = ["ci.yml", "rules.yml", "release.yml"].map(read);
+    const nameOf = (workflow) => workflow.match(/^name: (.+)$/m)[1];
+
+    assert.equal(nameOf(rules), nameOf(tests));
+    assert.ok(release.includes(`workflows: [ "${nameOf(tests)}",`));
+    assert.match(release, /startsWith\(github\.event\.workflow_run\.path, '\.github\/workflows\/ci\.yml'\)/);
+    // One group for two workflows of one name would let a run of the rules cancel a run of the tests.
+    const groupOf = (workflow) => workflow.match(/^ {2}group: (\S+?)-\$\{\{/m)[1];
+    assert.notEqual(groupOf(rules), groupOf(tests));
   });
 
   it("rejects attribution trailers of AI tools", () => {

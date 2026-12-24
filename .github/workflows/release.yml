@@ -4,24 +4,32 @@ name: Release
 # yet. Merging the release pull request is therefore all it takes. A failed run publishes nothing; "Re-run failed jobs" is safe.
 on:
   workflow_run:
-    workflows: [ "OpenRT CI / Build & Automated Test Suite" ]
+    # ci.yml and rules.yml are both called "Checks", so a run of either starts this workflow; the job "plan" lets only the
+    # tests through. The second name is the one ci.yml has at the tag v0.1.0-alpha.1: a release branch for an urgent fix
+    # starts at such a tag.
+    workflows: [ "Checks", "OpenRT CI / Build & Automated Test Suite" ]
     types: [ completed ]
     branches: [ main, 'release/**' ]
 
 permissions:
   contents: read
 
-# One run per commit at a time. A shared group would drop a waiting run, and with it a release.
+# One run per commit and test or rules file at a time. A shared group would drop a waiting run, and with it a release.
 concurrency:
-  group: release-${{ github.event.workflow_run.head_sha }}
+  group: release-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.path }}
   cancel-in-progress: false
 
 # Third-party actions are pinned by 40-hex commit SHA so a moved tag cannot change what runs here.
 jobs:
   plan:
-    name: look for an unpublished release
+    name: Look for a release
+    # Only after the tests, never after the rules alone. Their run fails when any system fails, so a release waits for all
+    # of them, whatever a merge asks for. startsWith, because the path of a run may carry "@<ref>".
     # A pull request from a fork can have a branch called main; only a push to this repository counts.
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    if: >-
+      startsWith(github.event.workflow_run.path, '.github/workflows/ci.yml') &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -37,6 +45,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   downloads:
+    name: Downloads
     needs: plan
     if: needs.plan.outputs.publish == 'true'
     uses: ./.github/workflows/downloads.yml
@@ -49,7 +58,7 @@ jobs:
       keep: true
 
   publish:
-    name: publish the release
+    name: Publish
     needs: [ plan, downloads ]
     # A skipped job further up, such as tidy-up, must not skip this one.
     if: ${{ !cancelled() && needs.plan.outputs.publish == 'true' && needs.downloads.result == 'success' }}

@@ -1,5 +1,7 @@
-name: OpenRT CI / Build & Automated Test Suite
+name: Checks
 
+# The tests on each system, listed as "Checks / Linux" and so on. rules.yml holds the repository rules under the same name.
+# The workflow "Release" starts after a run of this file, which it knows by the path: a new file name goes there too.
 on:
   push:
     branches: [ main, 'release/**' ]
@@ -9,19 +11,25 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request stops the older run. A push to a branch gets a group of its own: every commit's result
+# counts. The group starts with a word of its own, because the workflow's name is also that of rules.yml.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 # Third-party actions are pinned by 40-hex commit SHA so a moved tag cannot change what runs here.
 jobs:
-  build-and-test:
+  test:
+    name: ${{ matrix.system }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
+      # The names are what a merge asks for, so a newer system image does not rename a check.
       matrix:
-        os: [ windows-latest, ubuntu-latest ]
+        include:
+          - { system: Linux, os: ubuntu-latest }
+          - { system: Windows, os: windows-latest }
 
     steps:
     - name: Checkout Code

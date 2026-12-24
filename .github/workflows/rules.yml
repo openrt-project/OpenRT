@@ -1,4 +1,7 @@
-name: pr-governance
+name: Checks
+
+# The rules of the repository, listed as "Checks / Rules". ci.yml holds the tests under the same name, in a file of its
+# own: a change to a pull request's title or text ("edited") has to repeat the rules and not the tests.
 
 on:
   pull_request:
@@ -9,14 +12,16 @@ on:
 permissions:
   contents: read
 
+# A newer run of a pull request stops the older one. A push gets a group of its own: every commit's result counts.
+# The group starts with a word of its own, because the workflow's name is also that of ci.yml.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: rules-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 # Third-party actions are pinned by 40-hex commit SHA and untrusted PR fields pass via env only.
 jobs:
-  governance:
-    name: repository governance checks
+  rules:
+    name: Rules
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

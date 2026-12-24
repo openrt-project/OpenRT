@@ -120,7 +120,7 @@ the commit on `main`. The number GitHub adds there, such as ` (#12)`, does not
 count.
 
 **Description.** Fill in
-[the template](.github/PULL_REQUEST_TEMPLATE.md). The `pr-governance` check
+[the template](.github/PULL_REQUEST_TEMPLATE.md). The `Rules` check
 asks for:
 
 - all four headings, each filled in, with no placeholder or HTML comment left
@@ -145,9 +145,9 @@ yet, open it after that one is on `main`; otherwise its checks run without it.
 **Review.** A maintainer looks at every pull request. If you hear nothing for a
 week, ask again. If you can't finish yours, say so, and someone else can take over.
 
-**Merging.** Both `OpenRT CI / Build & Automated Test Suite` and `pr-governance`
-must pass. Merge with **Squash and merge**. Replace the suggested commit body with
-a short summary of what changed and why, in lines of at most 100 characters.
+**Merging.** `Rules`, `Linux` and `Windows` must pass. Merge with **Squash and
+merge**. Replace the suggested commit body with a short summary of what changed and
+why, in lines of at most 100 characters.
 
 **Keep `main` green.** A check that passed only on a repeat is not green: find the
 cause, or file a `[BUG]`. Look at `main` after each merge. While `main` is red,

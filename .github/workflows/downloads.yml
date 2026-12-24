@@ -44,7 +44,7 @@ permissions:
 # Third-party actions are pinned by 40-hex commit SHA so a moved tag cannot change what runs here.
 jobs:
   build:
-    name: build for Windows and Linux
+    name: Build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -74,7 +74,7 @@ jobs:
           if-no-files-found: error
 
   open:
-    name: open it on ${{ matrix.system }}
+    name: Open on ${{ matrix.system }}
     needs: build
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
@@ -108,7 +108,7 @@ jobs:
           if-no-files-found: warn
 
   mac:
-    name: build for Macs and open the Apple one
+    name: Build and open on Mac (Apple)
     if: inputs.macs || startsWith(github.head_ref, 'chore/release-')
     runs-on: macos-26
     timeout-minutes: 20
@@ -146,7 +146,7 @@ jobs:
           if-no-files-found: error
 
   open-mac-intel:
-    name: open it on an Intel Mac
+    name: Open on Mac (Intel)
     if: inputs.macs || startsWith(github.head_ref, 'chore/release-')
     needs: mac
     runs-on: macos-15-intel
@@ -170,7 +170,7 @@ jobs:
           if-no-files-found: warn
 
   tidy-up:
-    name: delete the downloads again
+    name: Tidy up
     needs: [ build, open, mac, open-mac-intel ]
     # One run leaves more than 300 MB, and a full storage would stop every later run. After a failure they stay for a day,
     # because "Re-run failed jobs" needs them. A release deletes them after publishing.
