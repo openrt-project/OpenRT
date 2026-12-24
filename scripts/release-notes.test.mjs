@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { buildPage, changelogSection, changesFrom, DOWNLOADS, releasePage } from "./release-notes.mjs";
+import { buildPage, changelogSection, changesFrom, DOWNLOADS, downloadsFor, releasePage } from "./release-notes.mjs";
 
 const CHANGELOG = `# Changelog
 
@@ -59,19 +60,51 @@ describe("the page of a release", () => {
     assert.equal(opened, skipped.replace(`${note}\n\n`, ""));
   });
 
+  it("offers the Mac downloads and the steps for a Mac only with the Mac jobs on", () => {
+    const page = { version: "0.1.0-alpha.2", changelog: CHANGELOG, repository: "someone/game" };
+    const without = downloadsFor(false).map(({ file }) => file);
+
+    assert.deepEqual(without, ["OpenRT-win-x64.zip", "OpenRT-win-arm64.zip", "OpenRT-linux-x64.tar.gz", "OpenRT-linux-arm64.tar.gz"]);
+    assert.deepEqual(downloadsFor(true), DOWNLOADS);
+
+    const off = releasePage({ ...page, files: without });
+    assert.doesNotMatch(off, /mac/i);
+    assert.equal(off.match(/^\| (?!System|:---)/gm).length, 4);
+    assert.match(off, /so Windows warns about it once\.\n\n- \*\*Windows:\*\* .*\n- \*\*Linux:\*\* .*\n\n<\/details>\n/);
+
+    const on = releasePage({ ...page, files: downloadsFor(true).map(({ file }) => file) });
+    assert.equal(on, releasePage(page));
+    assert.match(on, /so Windows and Macs warn about it once\.\n\n- \*\*Windows:\*\* .*\n- \*\*Mac:\*\* .*\n- \*\*Linux:\*\* .*\n\n<\/details>\n/);
+  });
+
+  it("previews the page as the repository variable says", () => {
+    const script = fileURLToPath(new URL("./release-notes.mjs", import.meta.url));
+    const preview = (value) =>
+      execFileSync(process.execPath, [script, "0.1.0-alpha.1"], { encoding: "utf8", env: { ...process.env, MAC_RUNNERS: value } });
+
+    assert.doesNotMatch(preview(""), /OpenRT-mac-|\*\*Mac:\*\*/);
+    assert.match(preview("true"), /OpenRT-mac-intel\.zip[\s\S]*\*\*Mac:\*\*/);
+  });
+
   const workflowFile = (name) =>
-    fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", ".github", "workflows", name), "utf8");
+    fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", ".github", "workflows", name), "utf8")
+      .replace(/\r\n/g, "\n");
 
   it("hands the release the result of opening the Apple download", () => {
     const downloads = workflowFile("downloads.yml");
     const job = downloads.match(/\n  open-mac-apple:\n([\s\S]*?)\n  [\w-]+:\n/)?.[1] ?? "";
 
     // A fork's code must not reach the machine that the variable names.
-    const condition = "vars.APPLE_MAC != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)";
+    const condition = "vars.MAC_RUNNERS == 'true' && vars.APPLE_MAC != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)";
     assert.ok(job.includes(`\n    if: ${condition}\n    runs-on: \${{ vars.APPLE_MAC }}\n`), job);
     assert.ok(job.includes("start-test.mjs OpenRT-mac-apple.zip"));
     assert.ok(downloads.includes("value: ${{ jobs.open-mac-apple.result }}"));
     assert.ok(workflowFile("release.yml").includes("APPLE_MAC_RESULT: ${{ needs.downloads.outputs.apple-mac }}"));
+  });
+
+  it("hands the release the result of opening the Intel Mac download", () => {
+    assert.ok(workflowFile("downloads.yml").includes("value: ${{ jobs.open-mac-intel.result }}"));
+    assert.ok(workflowFile("release.yml").includes(" MAC_RESULT: ${{ needs.downloads.outputs.mac }}"));
   });
 
   it("offers nothing that no job opens", () => {
@@ -120,6 +153,11 @@ describe("the page of a build of main", () => {
     const first = buildPage({ subjects, since: null });
     assert.match(first, /## Changes so far\n/);
     assert.doesNotMatch(first, /latest release/);
+  });
+
+  it("leaves out the steps for a Mac while the Mac jobs are off", () => {
+    assert.doesNotMatch(buildPage({ subjects: [], since: null, mac: false }), /mac/i);
+    assert.match(buildPage({ subjects: [], since: null, mac: true }), /\*\*Mac:\*\*/);
   });
 
   it("says so when there is nothing to notice", () => {
