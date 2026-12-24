@@ -218,6 +218,9 @@ namespace OpenRT.UI.Screens
                 {
                     discardDialogOpen = true;
                     dialogButton = 0;
+                    // The question can come while a list is open or a slider is held, when a settings file lands on the window.
+                    openDropdown = null;
+                    dragging = null;
                     shouldClose = false;
                 }
                 else

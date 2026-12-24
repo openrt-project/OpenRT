@@ -192,6 +192,8 @@ namespace OpenRT
         private Task<FilePickerResult>? editorPick;
         private Action<string>? editorPicked;
         private Task<SettingsFileRead>? settingsRead;
+        // A file read while the ruleset editor had unsaved edits, held until the editor's question is answered.
+        private SettingsFileRead? settingsFileOnHold;
         private readonly Queue<string> settingsFiles = new();
         private readonly List<string> pendingDrops = new();
 
@@ -4584,7 +4586,15 @@ namespace OpenRT
                 else Console.WriteLine($"[ERROR] ERR_RT_IMPORT_FAILED: {read.Exception?.GetBaseException().Message}");
             }
 
-            if (settingsRead == null && settingsFiles.Count > 0)
+            if (settingsFileOnHold is { } held && rulesetEditor?.HasDialog != true)
+            {
+                settingsFileOnHold = null;
+                // "Keep editing" leaves the editor open, and the file is then not imported.
+                if (rulesetEditor?.IsOpen != true) ApplySettingsFile(held);
+                else notificationOverlay.Post("Not imported", Path.GetFileName(held.Path), ToastType.Warning);
+            }
+
+            if (settingsRead == null && settingsFileOnHold == null && settingsFiles.Count > 0)
             {
                 string path = settingsFiles.Dequeue();
                 settingsRead = Task.Run(() => ReadSettingsFile(path));
@@ -4647,6 +4657,26 @@ namespace OpenRT
                 return;
             }
 
+            // The page would close the ruleset editor, so unsaved edits are asked about first, as on any way out of it.
+            if (rulesetEditor?.IsOpen == true)
+            {
+                // A file with nothing to import is no reason to ask about unsaved edits: it is named where the player is.
+                if (read.Plan == null && (rulesetEditor.IsDirty || rulesetEditor.IsEditingField))
+                {
+                    notificationOverlay.Post("Not imported", $"{Path.GetFileName(read.Path)}: {ImportSummary.NotAnExportHeadline}", ToastType.Warning);
+                    return;
+                }
+
+                rulesetEditor.RequestClose();
+                if (rulesetEditor.IsOpen)
+                {
+                    settingsFileOnHold = read;
+                    return;
+                }
+            }
+
+            // The mod select would stay over the page without reacting, as the page takes the input first.
+            modSelect.Close();
             if (!settingsOpen) OpenSettings();
             if (read.Plan == null)
             {
