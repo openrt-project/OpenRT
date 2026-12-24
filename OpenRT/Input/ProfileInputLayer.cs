@@ -6,25 +6,17 @@ using Veldrid;
 namespace OpenRT.Input
 {
     /// <summary>
-    /// Modal input layer for <see cref="ProfileOverlayScreen"/>. Captures keyboard, text, pointer, and wheel events
-    /// while open so screens underneath cannot launch charts or scroll; closes on Esc, Ctrl+P, or clicking outside the sheet.
-    /// A press on song select's menu rail goes to the rail.
+    /// The modal layer of the <see cref="ProfileScreen"/>, which covers song select: it takes every key, character, click
+    /// and wheel turn while open. Esc clears the search of the plays, then closes; Ctrl+P closes.
     /// </summary>
-    public sealed class ProfileOverlayInputLayer : InputLayer
+    public sealed class ProfileInputLayer : InputLayer
     {
-        private readonly Func<Vector2, float, float, Vector2> toCanvas;
-        private readonly ProfileOverlayScreen screen;
-        private readonly IGameInputHost? menuRail;
+        private readonly IGameInputHost host;
+        private readonly ProfileScreen screen;
 
-        public ProfileOverlayInputLayer(IGameInputHost host, ProfileOverlayScreen screen)
-            : this((host ?? throw new ArgumentNullException(nameof(host))).ToCanvas, screen)
+        public ProfileInputLayer(IGameInputHost host, ProfileScreen screen)
         {
-            menuRail = host;
-        }
-
-        public ProfileOverlayInputLayer(Func<Vector2, float, float, Vector2> toCanvas, ProfileOverlayScreen screen)
-        {
-            this.toCanvas = toCanvas ?? throw new ArgumentNullException(nameof(toCanvas));
+            this.host = host ?? throw new ArgumentNullException(nameof(host));
             this.screen = screen ?? throw new ArgumentNullException(nameof(screen));
         }
 
@@ -34,30 +26,40 @@ namespace OpenRT.Input
 
         public override bool IsClosable => true;
 
-        public override bool LightDismiss => true;
-
-        // The menu rail beside the sheet stays usable: a press on it goes where it points instead of only closing the sheet.
-        public override bool Contains(Vector2 point) => screen.PanelContains(ToCanvas(point)) || menuRail?.IsOnMenuRail(point) == true;
+        public override bool Contains(Vector2 point) => true;
 
         public override void Close() => screen.Close();
 
         public override bool HandleKeyDown(in TimestampedKeyEvent e)
         {
-            if (e.Key == Key.Escape) return false;
             if (InputShortcuts.IsProfileToggle(e))
             {
                 if (!e.Repeat) screen.Close();
+                return true;
+            }
+            if (InputShortcuts.IsMusicToggle(e))
+            {
+                if (!e.Repeat) host.OpenMusic();
+                return true;
+            }
+            if (InputShortcuts.IsSettingsToggle(e))
+            {
+                screen.Close();
+                host.OpenSettingsSidebar();
                 return true;
             }
             if (InputShortcuts.IsRepeatedActivation(e)) return true;
             return screen.HandleKey(e.Key, e.Modifiers);
         }
 
-        public override bool HandleText(char character) => true;
+        public override bool HandleText(char character)
+        {
+            screen.HandleText(character);
+            return true;
+        }
 
         public override bool HandlePointerDown(Vector2 point, double timestampMs)
         {
-            if (!screen.PanelContains(ToCanvas(point)) && menuRail?.PressMenuRail(point) == true) return true;
             screen.PointerDown(ToCanvas(point));
             return true;
         }
@@ -65,7 +67,6 @@ namespace OpenRT.Input
         public override bool HandlePointerMove(Vector2 point, double timestampMs)
         {
             screen.PointerMoved(ToCanvas(point));
-            menuRail?.MoveMenuRailPointer(point, timestampMs);
             return true;
         }
 
@@ -77,7 +78,6 @@ namespace OpenRT.Input
             return true;
         }
 
-        private Vector2 ToCanvas(Vector2 point) =>
-            toCanvas(point, ProfileOverlayScreen.CanvasWidth, ProfileOverlayScreen.CanvasHeight);
+        private Vector2 ToCanvas(Vector2 point) => host.ToCanvas(point, ProfileView.Width, ProfileView.Height);
     }
 }

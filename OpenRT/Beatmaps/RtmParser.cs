@@ -479,6 +479,13 @@ namespace OpenRT.Beatmaps
             string folder = Path.Combine(mediaRoot, SafeFolderName(set.SetKey));
             string stampPath = Path.Combine(folder, ExtractionStampFile);
             var archive = new FileInfo(archivePath);
+            // A set whose archive was deleted, or whose drive was unplugged while the game runs, keeps the media it has.
+            if (!archive.Exists)
+            {
+                Console.WriteLine($"[ERROR] ERR_RTM_MEDIA_UNREADABLE: {archivePath} no longer exists");
+                return;
+            }
+
             string stamp = $"{archive.Length}:{archive.LastWriteTimeUtc.Ticks}";
             var wanted = new[] { set.AudioEntryName, set.BackgroundEntryName }
                 .Concat(set.Difficulties.Select(d => d.BackgroundEntryName))

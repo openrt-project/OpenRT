@@ -62,7 +62,7 @@ namespace OpenRT
                 UserPill = () => CurrentUserPill(keymodeTabSnapshot.ActiveKeymode),
                 RailStyle = () => skinManager.MenuRail.Value,
                 OpenRail = OpenFromRail,
-                OpenProfile = OpenProfileOverlay,
+                OpenProfile = OpenProfile,
                 Import = () => OpenFromRail(MenuRail.IndexOf(RailDestination.Import)),
                 PlayMap = ShowInSongSelect,
                 Cleared = undo => notificationOverlay.PostAction("Up next", "The queue was cleared.", "Undo", "Ctrl+Z", undo),
@@ -81,7 +81,7 @@ namespace OpenRT
             CloseSongSelectRulesetMenu();
             songSelectScreen.CloseModeMenu();
             modSelect.Close();
-            profileOverlay?.Close();
+            CloseProfile();
             if (settingsSidebarOpen) CloseSettingsSidebar();
             // The rail stays live beside the settings page, which would otherwise stay over the screen.
             if (settingsOpen) CloseSettings();
@@ -143,8 +143,9 @@ namespace OpenRT
         private bool KeepListening(BeatmapSet set)
         {
             if (musicPlayer?.IsListening != true) return false;
-            // The music screen takes every key and click, so a selection that moves under it came from an import or a reload.
-            if (musicScreen?.IsOpen != true && set.SetKey != listeningSelectionKey && set.SetKey != musicPlayer.CurrentKey) return false;
+            // The music screen and the profile page take every key and click, so a selection that moves under them came from an
+            // import or a reload.
+            if (musicScreen?.IsOpen != true && !IsProfileOpen && set.SetKey != listeningSelectionKey && set.SetKey != musicPlayer.CurrentKey) return false;
             listeningSelectionKey = set.SetKey;
             return true;
         }

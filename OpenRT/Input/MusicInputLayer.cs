@@ -39,7 +39,7 @@ namespace OpenRT.Input
             }
             if (InputShortcuts.IsProfileToggle(e))
             {
-                if (!e.Repeat) host.ToggleProfileOverlay();
+                if (!e.Repeat) host.ToggleProfile();
                 return true;
             }
             if (InputShortcuts.IsSettingsToggle(e))

@@ -16,7 +16,7 @@ namespace OpenRT.Tests
 {
     /// <summary>
     /// Headless Vulkan UI audits (text size, WCAG AA contrast, truncation, and zero leaked error codes)
-    /// across <see cref="ProfileOverlayScreen"/> states and the VSRG Song Select hero skillset strip
+    /// for the VSRG Song Select hero skillset strip
     /// in Light and Dark themes at 1920x1080 and 1280x720.
     /// </summary>
     [TestFixture]
@@ -61,53 +61,6 @@ namespace OpenRT.Tests
 
         [TearDown]
         public void TearDown() => UiPainter.Audit = null;
-
-        [TestCase(ThemeMode.Light, 1920, 1080)]
-        [TestCase(ThemeMode.Dark, 1920, 1080)]
-        [TestCase(ThemeMode.Light, 1280, 720)]
-        [TestCase(ThemeMode.Dark, 1280, 720)]
-        public void ProfileOverlayAllStatesPassUiAuditsInLightAndDarkThemes(ThemeMode mode, int width, int height)
-        {
-            if (sharedDevice == null || shippedSkin == null)
-                Assert.Ignore("Headless Vulkan device unavailable.");
-
-            var accents = AuditAccents.In(shippedSkin, mode);
-            var sampleChart = UiCapture.BuildVsrgSampleCharts()[0];
-
-            var cases = new (string Name, KeymodeKey Keymode, ProfileLoadState State, bool Empty)[]
-            {
-                ("loading", KeymodeKey.Vsrg(4), ProfileLoadState.Loading, false),
-                ("success-4k", KeymodeKey.Vsrg(4), ProfileLoadState.Success, false),
-                ("success-7k1", KeymodeKey.Vsrg(8, 1UL), ProfileLoadState.Success, false),
-                ("empty-7k", KeymodeKey.Vsrg(7), ProfileLoadState.Success, true),
-                ("error", KeymodeKey.Vsrg(4), ProfileLoadState.Error, false)
-            };
-
-            using var target = new OffscreenTarget(sharedDevice, (uint)width, (uint)height);
-            using var renderer = new VeldridRenderer(sharedDevice, (uint)width, (uint)height, target.Framebuffer.OutputDescription);
-            using var images = new UiImageCache(renderer.TextureManager);
-
-            foreach (var (accent, preferences) in accents)
-            {
-                var theme = PreviewTheme.For(shippedSkin, preferences);
-                foreach (var (name, keymode, state, empty) in cases)
-                {
-                    var (audit, texts) = DrawAndRecord(
-                        renderer,
-                        target,
-                        $"profile-overlay-{name}-{mode}-{width}x{height}-{accent}",
-                        r => UiCapture.DrawProfileOverlayPreview(r, theme, images, sampleChart, keymode, state, empty, width, height));
-
-                    AssertAuditClean(audit, texts);
-                    Assert.That(UiPainter.SmallestTextSize, Is.GreaterThanOrEqualTo(UiPainter.MinimumReadableTextSize));
-
-                    if (name == "success-7k1")
-                        Assert.That(texts.Any(t => string.Equals(t.Text, ProfileSkillsetLabels.Scratch, StringComparison.Ordinal)), Is.True);
-                    else if (name == "success-4k")
-                        Assert.That(texts.Any(t => string.Equals(t.Text, ProfileSkillsetLabels.Scratch, StringComparison.Ordinal)), Is.False);
-                }
-            }
-        }
 
         [TestCase(ThemeMode.Light, 1920, 1080, false)]
         [TestCase(ThemeMode.Dark, 1920, 1080, false)]

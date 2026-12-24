@@ -12,7 +12,7 @@ namespace OpenRT.Input
     public static class GameInputLayout
     {
         /// <summary>
-        /// Builds the stack. From the bottom: the three screens (one is current), the pause menu over a play, the music screen, the settings
+        /// Builds the stack. From the bottom: the three screens (one is current), the pause menu over a play, the music screen, the profile page, the settings
         /// panel with its dropdown and key capture, the mod select (which the header can open while the panel is up), the settings with its dropdown and key capture, the skin editor with its colour typing, dropdown and
         /// dialog, the ruleset manager/comparator/editor overlays when provided, the skin gallery, the volume control's card and, above it, the undo toast's card. The settings, the panel, the
         /// skin editor and the ruleset editor each have a colour picker layer above their other layers. The root holds the shortcuts that work whatever is
@@ -24,7 +24,7 @@ namespace OpenRT.Input
         public static InputStack Create(IGameInputHost host, SettingsScreen settings, SettingsSidebar sidebar, ModSelectScreen modSelect, FocusVisibility? focusVisibility = null,
             NotificationOverlay? toasts = null, Func<Vector2>? windowSize = null,
             RulesetManagerScreen? rulesetManager = null, RulesetCompareScreen? rulesetCompare = null, RulesetEditorScreen? rulesetEditor = null,
-            ProfileOverlayScreen? profileOverlay = null, MusicScreen? music = null)
+            ProfileScreen? profile = null, MusicScreen? music = null)
         {
             var stack = new InputStack(new RootShortcutsLayer(host), focusVisibility);
             stack.Push(new SongSelectInputLayer(host));
@@ -34,6 +34,8 @@ namespace OpenRT.Input
             // Under the overlays, which close it before they open, and over song select, which it covers.
             if (music != null)
                 stack.Push(new MusicInputLayer(host, music));
+            if (profile != null)
+                stack.Push(new ProfileInputLayer(host, profile));
             stack.Push(new SettingsSidebarInputLayer(host, sidebar));
             stack.Push(new SettingsSidebarDropdownInputLayer(host, sidebar));
             stack.Push(new SettingsSidebarKeyCaptureInputLayer(host, sidebar));
@@ -51,8 +53,6 @@ namespace OpenRT.Input
             stack.Push(new SkinEditorColourPickerInputLayer(host));
             if (rulesetManager != null && rulesetCompare != null && rulesetEditor != null)
                 RulesetInputLayers.PushAll(stack, host, rulesetManager, rulesetCompare, rulesetEditor);
-            if (profileOverlay != null)
-                stack.Push(new ProfileOverlayInputLayer(host, profileOverlay));
             stack.Push(new SkinGalleryInputLayer(host));
             stack.Push(new VolumeControlInputLayer(host));
             if (toasts != null && windowSize != null) stack.Push(new UndoToastInputLayer(toasts, windowSize));

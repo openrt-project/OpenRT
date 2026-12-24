@@ -95,9 +95,6 @@ namespace OpenRT.Tests
                     var open = drawn[$"shape-song-select-{shape}"];
                     var mods = drawn[$"shape-mods-{shape}"];
                     for (int i = 0; i < 4; i++) Assert.That(Light(mods[i]), Is.LessThan(Light(open[i]) * 0.6f), $"mods, {shape}, corner {i}");
-                    // The profile leaves the menu rail at the left as it is.
-                    var profile = drawn[$"shape-profile-{shape}"];
-                    foreach (int i in new[] { 1, 3 }) Assert.That(Light(profile[i]), Is.LessThan(Light(open[i]) * 0.6f), $"profile, {shape}, corner {i}");
                     Assert.That(drawn[$"shape-pause-{shape}"].Select(Light), Has.All.LessThan(100), $"pause, {shape}");
                 }
             });

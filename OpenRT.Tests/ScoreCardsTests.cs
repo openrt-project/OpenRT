@@ -5,11 +5,13 @@ using System.Numerics;
 using System.Reflection;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
+using OpenRT.Configuration;
 using OpenRT.Formats;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
 using OpenRT.Input;
 using OpenRT.Storage;
+using OpenRT.UI.Kit;
 using OpenRT.UI.Preview;
 using OpenRT.UI.Screens;
 using Veldrid;
@@ -277,6 +279,39 @@ namespace OpenRT.Tests
             Assert.That(Game.BuildAlternateP7(p7Native), Is.Null, "plays made at P7 omit AlternateP7");
             Assert.That(Game.BuildPastPlayResult(p7Native, preferP7: true, canExport: false, now).IsP7Selected, Is.False);
             Assert.That(Game.BuildPastPlayResult(p7Native, preferP7: true, canExport: false, now).TimingStatusText, Is.EqualTo("Timing data unavailable"));
+        }
+
+        [Test]
+        public void APlayNotJudgedYetShowsDashesOnItsScoreCard()
+        {
+            UiCapture.EnsureVulkanLoader();
+            using var canvas = Stage3UiAuditTests.HeadlessCanvas.TryCreate();
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            var charts = UiCapture.BuildVsrgSampleCharts();
+            var now = new DateTimeOffset(2026, 7, 15, 12, 0, 0, TimeSpan.Zero);
+            var judged = new PlayRecord
+            {
+                PlayedAtUtc = "2026-07-15T11:50:00Z", Grade = "SS", Score = 987_654, Accuracy = 99.9, MaxCombo = 412,
+                P7Grade = "A", P7Score = 912_345, P7Accuracy = 95.5
+            };
+            var waiting = judged with { P7Grade = "", P7Score = 0, P7Accuracy = 0.0 };
+
+            List<string> Draw(PlayRecord record)
+            {
+                var view = UiCapture.BuildVsrgSongSelectView(charts) with { Scores = new[] { Game.ProjectScoreRow(record, isP7: false, now) } };
+                var theme = PreviewTheme.For(canvas!.Shipped, new UiPreferences { Mode = ThemeMode.Light });
+                var (_, texts) = canvas.DrawAndRecord("score-card", r =>
+                    PreviewScreens.SongSelect(r, theme, view, canvas.Images, UiCapture.Width, UiCapture.Height));
+                return texts.Select(t => t.Text).ToList();
+            }
+
+            var played = Draw(judged);
+            var unjudged = Draw(waiting);
+
+            Assert.That(played, Does.Contain("99.90%").And.Contain("987,654").And.Contain("412x"));
+            Assert.That(unjudged, Does.Not.Contain("99.90%").And.Not.Contain("0.00%").And.Not.Contain("987,654").And.Not.Contain("412x"));
+            Assert.That(unjudged.Count(t => t == "--") - played.Count(t => t == "--"), Is.EqualTo(2), "the accuracy and the score");
+            Assert.That(unjudged.Count(t => t == "-") - played.Count(t => t == "-"), Is.EqualTo(2), "the grade and the combo");
         }
 
         private sealed class ScoreRoutingHost : IGameInputHost

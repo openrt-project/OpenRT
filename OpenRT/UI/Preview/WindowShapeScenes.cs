@@ -87,9 +87,8 @@ namespace OpenRT.UI.Preview
                 })),
                 ("profile", r =>
                 {
-                    SongSelect(r, library with { RailActive = RailDestination.Profile });
-                    var scene = UiCapture.BuildSampleProfileOverlayScene(KeymodeKey.Vsrg(4));
-                    ProfileOverlayView.Draw(new UiPainter(r, theme(chart)), scene, CanvasWidth, CanvasHeight, new ProfileOverlayHits(), MenuRail.Width);
+                    r.SetVirtualViewport(ProfileView.Width, ProfileView.Height);
+                    new ProfileView().Draw(new UiPainter(r, theme(chart)), ProfileScenes.Overview());
                 }),
                 ("music", r =>
                 {

@@ -172,7 +172,10 @@ namespace OpenRT.UI.Preview
         Error
     }
 
-    /// <summary>One score card row in the song select "Scores" panel.</summary>
+    /// <summary>
+    /// One score card row in the song select "Scores" panel. An <see cref="Accuracy"/> that is not a number is a play that
+    /// shows no result, neither accuracy nor score. A negative <see cref="MaxCombo"/> is a combo that is not shown.
+    /// </summary>
     public sealed record ScoreRow(
         string Grade,
         long Score,

@@ -226,44 +226,6 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void BesideAPanelTheNameUnderThePointerIsDrawnAfterThePanel()
-        {
-            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
-            var screen = new SongSelectScreen(Path.GetTempPath()) { SynchronousArt = true, UnderOverlay = true, RailBesidePanel = true };
-            var import = MenuRail.EntryRect(MenuRail.IndexOf(RailDestination.Import), MenuRailStyle.IconsOnly, 1080f);
-            screen.PointerMoved(new Vector2(import.X + 10f, import.Y + 10f), 0);
-            IReadOnlyList<string> Over() => canvas.DrawAndRecord("menu-rail-over-panel", screen.DrawRailNameOverPanel).Texts.Select(t => t.Text).ToList();
-
-            Assert.That(DrawScreen(screen, MenuRailStyle.IconsOnly), Does.Not.Contain("Import"), "the panel would cover it there");
-            Assert.That(Over(), Is.EqualTo(new[] { "Import" }));
-
-            screen.RailBesidePanel = false;
-            DrawScreen(screen, MenuRailStyle.IconsOnly);
-            Assert.That(Over(), Is.Empty, "under the mod menu the rail names nothing");
-        }
-
-        [TestCase(true)]
-        [TestCase(false)]
-        public void TheRailMarksTheButtonUnderThePointerOnlyWhileItIsUsableBesideAPanel(bool usable)
-        {
-            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
-            var screen = new SongSelectScreen(Path.GetTempPath()) { SynchronousArt = true, UnderOverlay = true, RailBesidePanel = usable };
-            var button = MenuRail.EntryRect(MenuRail.IndexOf(RailDestination.Profile), MenuRailStyle.IconsAndLabels, 1080f);
-            // A point of the button that its icon and name leave bare.
-            (int x, int y) = ((int)button.X + 6, (int)button.Y + 20);
-            RgbaPixel Pixel()
-            {
-                DrawScreen(screen, MenuRailStyle.IconsAndLabels);
-                return canvas.Target.ReadPixels()[y * (int)UiCapture.Width + x];
-            }
-            var bare = Pixel();
-
-            screen.PointerMoved(new Vector2(button.X + 10f, button.Y + 10f), 0);
-
-            Assert.That(Pixel(), usable ? Is.Not.EqualTo(bare) : Is.EqualTo(bare));
-        }
-
-        [Test]
         public void ADrawnRailJoinsTheTabOrderAndIsClickable()
         {
             if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");

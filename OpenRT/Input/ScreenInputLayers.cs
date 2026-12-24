@@ -64,7 +64,7 @@ namespace OpenRT.Input
         {
             if (InputShortcuts.IsProfileToggle(e))
             {
-                if (!e.Repeat) Host.ToggleProfileOverlay();
+                if (!e.Repeat) Host.ToggleProfile();
                 return true;
             }
 

@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Storage;
+using OpenRT.UI.Preview;
 using OpenRT.UI.Screens;
 
 namespace OpenRT.Tests
@@ -253,6 +254,43 @@ namespace OpenRT.Tests
             Assert.That(
                 summary.TopPlays.Select(p => (p.ChartHash, p.Grade, p.FormattedAccuracy)),
                 Is.EqualTo(new[] { ("h-judged", "A", "95.00%"), ("h-waiting", "-", "--") }));
+        }
+
+        // A play whose chart is missing: it has its result as played and none at P7.
+        private static PlayRecord Unjudged(string replayPath, string chartHash) =>
+            MakePlay(replayPath, chartHash, KeymodeKey.Vsrg(4), "Waiting", 99.0, null, null, "SS") with
+            {
+                P7Version = 0, P7Grade = "", P7Accuracy = 0.0, P7AccuracyE5 = 0,
+                Accuracy = 99.9, AccuracyE5 = 9_990_000, Grade = "SS", MaxCombo = 512
+            };
+
+        [Test]
+        public async Task APlayNotJudgedYetReadsTheSameInSongSelectAndOnThePage()
+        {
+            await playStore.UpsertAsync(Unjudged("waiting.ortr", "h-waiting"));
+
+            var page = new ProfileSummaryService(playStore, clock: () => FixedNow).GetHistory(KeymodeKey.Vsrg(4)).Single();
+            var record = playStore.GetByReplayPath("waiting.ortr")!;
+
+            Assert.That((page.Grade, page.Accuracy), Is.EqualTo(("-", (double?)null)));
+            foreach (bool p7 in new[] { false, true })
+            {
+                var row = Game.ProjectScoreRow(record, p7, FixedNow);
+                Assert.That((row.Grade, row.Score, double.IsNaN(row.Accuracy)), Is.EqualTo((page.Grade, 0L, page.Accuracy == null)),
+                    $"song select, with its P7 switch {(p7 ? "on" : "off")}");
+                Assert.That(PreviewScreens.ComboText(row.MaxCombo), Is.EqualTo("-"), "the combo is part of the result");
+            }
+        }
+
+        [Test]
+        public async Task APlayNotJudgedYetRanksBelowEveryJudgedPlayOfItsChart()
+        {
+            var fourK = KeymodeKey.Vsrg(4);
+            await playStore.UpsertAsync(Unjudged("waiting.ortr", "h-one"));
+            await playStore.UpsertAsync(MakePlay("judged.ortr", "h-one", fourK, "Judged", 60.0, 3.0, null, "D"));
+
+            Assert.That(playStore.GetTopPlaysForChart("h-one").Select(p => p.ReplayPath),
+                Is.EqualTo(new[] { "judged.ortr", "waiting.ortr" }));
         }
 
         private static PlayRecord MakePlay(

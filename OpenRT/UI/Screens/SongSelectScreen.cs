@@ -266,9 +266,6 @@ namespace OpenRT.UI.Screens
 
         private volatile bool underOverlay;
         private volatile bool railBesidePanel;
-        // Draw thread only: the skin of the last frame, and the rail button whose name goes over the panel, or -1.
-        private UiSkin? drawnSkin;
-        private int panelTooltip = -1;
 
         /// <summary>
         /// Whether the settings panel is up beside the rail and under the header. It has the keyboard, so no focus ring is
@@ -297,7 +294,7 @@ namespace OpenRT.UI.Screens
             return false;
         }
 
-        /// <summary>Whether an overlay (the mod select or the profile) is drawn over the screen; the focus ring and the hover wash are then left out.</summary>
+        /// <summary>Whether an overlay (the mod select) is drawn over the screen; the focus ring and the hover wash are then left out.</summary>
         public bool UnderOverlay
         {
             get => underOverlay;
@@ -311,24 +308,13 @@ namespace OpenRT.UI.Screens
         }
 
         /// <summary>
-        /// Whether a press on the menu rail beside the profile or the settings panel, and on the header beside the latter, does
+        /// Whether a press on the menu rail beside the settings panel, and on the header beside it, does
         /// what it points at. While it does not, neither is marked under the pointer.
         /// </summary>
         public bool RailBesidePanel
         {
             get => railBesidePanel;
             set => railBesidePanel = value;
-        }
-
-        /// <summary>
-        /// Draws the name of the rail button under the pointer while a panel is over the screen (draw thread, after the panel);
-        /// draws nothing otherwise. The caller returns to window units after.
-        /// </summary>
-        public void DrawRailNameOverPanel(VeldridRenderer renderer)
-        {
-            if (panelTooltip < 0 || drawnSkin == null) return;
-            renderer.SetVirtualViewport(CanvasWidth, CanvasHeight);
-            MenuRail.DrawTooltip(new UiPainter(renderer, drawnSkin), panelTooltip, CanvasHeight);
         }
 
         /// <summary>Raised when the "Your best" mode toggle switches between Played (<c>false</c>) and P7 (<c>true</c>).</summary>
@@ -1078,13 +1064,11 @@ namespace OpenRT.UI.Screens
                 // A rail tooltip names the entry under the pointer, or else the one the keyboard is on.
                 int tooltip = -1;
                 // Beside the settings panel the panel draws that name, over itself.
-                if (hasRail && input.RailStyle == MenuRailStyle.IconsOnly && (!UnderOverlay || RailBesidePanel) && !BesidePanel)
+                if (hasRail && input.RailStyle == MenuRailStyle.IconsOnly && !UnderOverlay && !BesidePanel)
                 {
                     if (hover is { } over) tooltip = MenuRail.IndexAt(over, input.RailStyle, CanvasHeight);
-                    if (tooltip < 0 && !UnderOverlay && focusStop == SongSelectFocus.Rail && Visibility.Visible) tooltip = railFocus;
+                    if (tooltip < 0 && focusStop == SongSelectFocus.Rail && Visibility.Visible) tooltip = railFocus;
                 }
-                // A panel is drawn over this screen afterwards and would cover a name drawn now.
-                panelTooltip = UnderOverlay ? tooltip : -1;
                 // The pointer over an open More list marks the row it is on.
                 if (modeMenuOpen && hover is { } pointed)
                 {
@@ -1110,7 +1094,7 @@ namespace OpenRT.UI.Screens
                     ShowPersistentHeader: input.ShowPersistentHeader, UserPill: input.UserPill,
                     ScoringPopover: input.ScoringPopover, EmptyHeading: input.EmptyHeading,
                     ModeTabs: input.ModeTabs, ModeMenuOpen: modeMenuOpen, ModeMenuHighlight: modeMenuHighlight,
-                    RailStyle: input.RailStyle, RailActive: input.RailActive, RailTooltip: UnderOverlay ? -1 : tooltip);
+                    RailStyle: input.RailStyle, RailActive: input.RailActive, RailTooltip: tooltip);
             }
 
             if (SynchronousArt) Art.Drain();
@@ -1216,12 +1200,9 @@ namespace OpenRT.UI.Screens
                     targets.AddHover(new FocusTarget(hit.Rect, Math.Min(8f, radius)));
                 }
             }
-            // An overlay over the screen has the focus and the pointer, so the screen below shows neither; a rail left usable
-            // beside a panel still marks the button under the pointer.
+            // An overlay over the screen has the focus and the pointer, so the screen below shows neither.
             bool covered = UnderOverlay;
-            bool onLiveRail = RailBesidePanel && pointer is { X: < MenuRail.Width };
-            targets.Paint(painter, focusKey, Visibility.Visible && !covered && !BesidePanel, covered && !onLiveRail ? null : pointer);
-            drawnSkin = skin;
+            targets.Paint(painter, focusKey, Visibility.Visible && !covered && !BesidePanel, covered ? null : pointer);
         }
 
         /// <summary>

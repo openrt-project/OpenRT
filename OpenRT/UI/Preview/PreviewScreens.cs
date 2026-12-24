@@ -1090,8 +1090,11 @@ namespace OpenRT.UI.Preview
 
             string playerName = string.IsNullOrWhiteSpace(s.PlayerName) ? "Player" : s.PlayerName.Trim();
             string whenText = string.IsNullOrWhiteSpace(s.When) ? "Unknown" : s.When;
+            // Not a number is a play that shows no result, so it has no score either.
+            bool noResult = double.IsNaN(s.Accuracy);
             double safeAcc = double.IsFinite(s.Accuracy) ? Math.Clamp(s.Accuracy, 0.0, 100.0) : 0.0;
-            string accText = safeAcc.ToString("0.00", Invariant) + "%";
+            string accText = noResult ? "--" : safeAcc.ToString("0.00", Invariant) + "%";
+            string scoreText = noResult ? "--" : Thousands(s.Score);
 
             p.TextMiddle($"#{rankIndex + 1}", cardRect.X + 20f, cy, 14f, s.IsOwnPlay ? c.Text : c.Muted, FontFace.Mono, FontWeight.Medium, TextAlign.Centre, tabular: true);
             p.PlayerAvatar(new RectangleF(cardRect.X + 38f, cy - 19f, 38f, 38f), playerName, s.AvatarPath, s.AvatarWriteTicks, Math.Min(8f, cardRadius));
@@ -1103,7 +1106,7 @@ namespace OpenRT.UI.Preview
             p.TextMiddle(string.IsNullOrWhiteSpace(s.Grade) ? "-" : s.Grade, gradeRect.X + gradeRect.Width / 2f, cy, 18f, topGrade ? c.OnAccent : c.Text, FontFace.Display, FontWeight.Bold, TextAlign.Centre);
 
             float textX = cardRect.X + 86f;
-            float statsLeft = DrawScoreCardStats(p, view, s, accText, cardRect, cy, textX, gradeRect.X - 10f);
+            float statsLeft = DrawScoreCardStats(p, view, s, accText, scoreText, cardRect, cy, textX, gradeRect.X - 10f);
             float availWidth = Math.Max(60f, statsLeft - textX - 10f);
             if (p.FittedGlyph(playerName, availWidth, 16f, FontFace.Text, FontWeight.SemiBold) is { } nameGlyph)
                 p.DrawGlyph(nameGlyph, textX, cardRect.Y + 7f, UiPainter.TextAnchor.Top, c.Text);
@@ -1112,18 +1115,19 @@ namespace OpenRT.UI.Preview
         }
 
         private static float DrawScoreCardStats(
-            UiPainter p, SongSelectView view, ScoreRow s, string accText, RectangleF cardRect, float cy, float textX, float scoreRight)
+            UiPainter p, SongSelectView view, ScoreRow s, string accText, string scoreText, RectangleF cardRect, float cy, float textX,
+            float scoreRight)
         {
             var skin = p.Skin;
             var c = skin.Colours;
             if (cardRect.Width < 460f)
             {
-                float narrowScoreW = p.Text(Thousands(s.Score), scoreRight, cardRect.Y + 6f, 18f, c.Text, skin.Type.NumberFace, FontWeight.Bold, TextAlign.Right, tabular: true);
+                float narrowScoreW = p.Text(scoreText, scoreRight, cardRect.Y + 6f, 18f, c.Text, skin.Type.NumberFace, FontWeight.Bold, TextAlign.Right, tabular: true);
                 float narrowAccW = p.Text(accText, scoreRight, cardRect.Y + 28f, 14f, c.Muted, skin.Type.NumberFace, FontWeight.Medium, TextAlign.Right, tabular: true);
                 return scoreRight - Math.Max(narrowScoreW, narrowAccW);
             }
 
-            float scoreWidth = p.TextMiddle(Thousands(s.Score), scoreRight, cy, 18f, c.Text, skin.Type.NumberFace, FontWeight.Bold, TextAlign.Right, tabular: true);
+            float scoreWidth = p.TextMiddle(scoreText, scoreRight, cy, 18f, c.Text, skin.Type.NumberFace, FontWeight.Bold, TextAlign.Right, tabular: true);
             float accRight = scoreRight - Math.Max(104f, scoreWidth) - 18f;
             float accWidth = p.Text(accText, accRight, cardRect.Y + 7f, 16f, c.Text, skin.Type.NumberFace, FontWeight.SemiBold, TextAlign.Right, tabular: true);
             float comboWidth = p.Text(ComboText(s.MaxCombo), accRight, cardRect.Y + 28f, 15f, c.Muted, skin.Type.NumberFace, FontWeight.Medium, TextAlign.Right, tabular: true);

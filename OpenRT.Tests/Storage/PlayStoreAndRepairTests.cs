@@ -160,10 +160,11 @@ namespace OpenRT.Tests.Storage
 
                 string standardizedPlan = ExplainQueryPlan(
                     conn,
-                    "SELECT id FROM plays WHERE chart_hash = $chart_hash ORDER BY (CASE WHEN p7_grade != '' THEN p7_accuracy_e5 ELSE accuracy_e5 END) DESC, (CASE WHEN p7_grade != '' THEN p7_miss ELSE miss END) ASC, (CASE WHEN p7_grade != '' THEN p7_score ELSE score END) DESC, score DESC, played_at_utc DESC LIMIT 50;",
+                    "SELECT id FROM plays WHERE chart_hash = $chart_hash" + PlayStore.TopStandardizedOrder.Replace("$limit", "50"),
                     hotChartHash);
-                Assert.That(standardizedPlan, Does.Contain("idx_plays_chart_std_rank"));
-                Assert.That(standardizedPlan, Does.Not.Contain("SCAN plays").And.Not.Contain("USE TEMP B-TREE"));
+                // Unjudged plays sort last, which no index orders by: the chart's plays are found through one and then sorted.
+                Assert.That(standardizedPlan, Does.Match(@"SEARCH plays USING (COVERING )?INDEX \w+ \(chart_hash=\?"));
+                Assert.That(standardizedPlan, Does.Not.Contain("SCAN plays"));
             }
 
             // Warm OS page cache and JIT for cold LibraryStore.LoadEntries() reopen.
@@ -244,7 +245,9 @@ namespace OpenRT.Tests.Storage
                 int curMiss = curHasJ4 ? cur.P7Miss : cur.Miss;
                 long prevJ4Score = prevHasJ4 ? prev.P7Score : prev.Score;
                 long curJ4Score = curHasJ4 ? cur.P7Score : cur.Score;
-                int cmp = curAcc.CompareTo(prevAcc);
+                // Judged plays first.
+                int cmp = curHasJ4.CompareTo(prevHasJ4);
+                if (cmp == 0) cmp = curAcc.CompareTo(prevAcc);
                 if (cmp == 0) cmp = prevMiss.CompareTo(curMiss);
                 if (cmp == 0) cmp = curJ4Score.CompareTo(prevJ4Score);
                 if (cmp == 0) cmp = cur.Score.CompareTo(prev.Score);

@@ -659,7 +659,8 @@ namespace OpenRT.Tests
                     var topFalse = store.GetTopPlaysForChart(chartHash, cohort.Limit, orderByP7: false);
                     var topTrue = store.GetTopPlaysForChart(chartHash, cohort.Limit, orderByP7: true);
                     var expectedPaths = records
-                        .OrderByDescending(r => r.P7Grade.Length > 0 ? r.P7AccuracyE5 : r.AccuracyE5)
+                        .OrderBy(r => r.P7Grade.Length == 0)
+                        .ThenByDescending(r => r.P7Grade.Length > 0 ? r.P7AccuracyE5 : r.AccuracyE5)
                         .ThenBy(r => r.P7Grade.Length > 0 ? r.P7Miss : r.Miss)
                         .ThenByDescending(r => r.P7Grade.Length > 0 ? r.P7Score : r.Score)
                         .ThenByDescending(r => r.Score)
@@ -754,7 +755,8 @@ namespace OpenRT.Tests
             };
             store.UpsertBatchAsync(new[] { terriblePlay, legacyRec }).GetAwaiter().GetResult();
             var ranked = store.GetTopPlaysForChart(chartHash, 10, orderByP7: false);
-            Assert.That(ranked[0].ReplayPath, Is.EqualTo(legacyRec.ReplayPath));
+            Assert.That(ranked.Select(r => r.ReplayPath), Is.EqualTo(new[] { terriblePlay.ReplayPath, legacyRec.ReplayPath }),
+                "a play not judged at P7 follows every judged one");
         }
 
         // ================================================================== Vector 2: AvatarStore Security & Concurrency

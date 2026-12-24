@@ -17,12 +17,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - On Windows and Linux, maximizing the window switches to fullscreen, and leaving fullscreen puts a normal window back on the same screen.
 - Plays are now judged by Pulse, OpenRT's own timing levels P1 to P13, with P7 as the default in place of Judge 4; Etterna J4 to J9 and osu!mania OD stay as choices in lane modes.
 - Ratings now compare every play by the same timing (P7), whatever rules it was played with, so numbers can change a little.
+- Your profile is now a full page with graphs of your rating, accuracy, timing and days played, and a list of all your plays that you can search, sort and filter.
 
 ### Fixed
 
 - Buttons such as Back, Save and Delete on the Rulesets screen, the compare screen and the ruleset editor now work with the mouse.
 - Menus reach the edges of the window at any window shape, with no black bars beside them.
 - The empty Song Select shows its sentence about adding charts in full.
+- Starting a song whose file was deleted or unplugged now shows a message instead of closing the game.
 
 ## [0.1.0-alpha.1] - 2026-12-23
 

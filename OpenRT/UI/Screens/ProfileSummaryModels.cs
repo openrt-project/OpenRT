@@ -5,7 +5,7 @@ using OpenRT.Beatmaps;
 
 namespace OpenRT.UI.Screens
 {
-    /// <summary>Explicit four-state loading lifecycle for the mode-partitioned profile overlay.</summary>
+    /// <summary>Explicit four-state loading lifecycle of the profile page.</summary>
     public enum ProfileLoadState
     {
         Idle = 0,
@@ -102,34 +102,18 @@ namespace OpenRT.UI.Screens
         int MaxCombo,
         string ReplayPath)
     {
-        /// <summary>Compact player-facing rate and mod tag (for example <c>"1.00x"</c> or <c>"1.20x · MR"</c>).</summary>
-        public string RateAndModsLabel
-        {
-            get
-            {
-                double safeRate = double.IsFinite(PlaybackRate) && PlaybackRate > 0.0 ? PlaybackRate : 1.0;
-                string rateText = safeRate.ToString("0.00", CultureInfo.InvariantCulture) + "x";
-                string mods = string.IsNullOrWhiteSpace(Mods) ? "" : Mods.Trim();
-                return mods.Length > 0 ? $"{rateText} · {mods}" : rateText;
-            }
-        }
-
-        public string FormattedRating => double.IsFinite(PerformanceRating) && PerformanceRating > 0.0
-            ? $"{PerformanceRating.ToString("0.00", CultureInfo.InvariantCulture)} RT"
-            : "Unrated";
-
         public string FormattedAccuracy => double.IsFinite(Accuracy)
             ? $"{Math.Clamp(Accuracy, 0.0, 100.0).ToString("0.00", CultureInfo.InvariantCulture)}%"
             : "--";
     }
 
-    /// <summary>One mode tab shown in the profile overlay header.</summary>
+    /// <summary>One mode tab shown in the profile page.</summary>
     public readonly record struct ProfileModeTab(KeymodeKey Keymode, long PlayCount)
     {
         public string Label => SongSelectKeymodeTabs.DisplayLabel(Keymode);
     }
 
-    /// <summary>Player identity shown in the profile overlay header.</summary>
+    /// <summary>Player identity shown in the profile page.</summary>
     public sealed record ProfilePlayerIdentity(string DisplayName, string? AvatarPath = null, long AvatarWriteTicks = 0)
     {
         public static ProfilePlayerIdentity Default { get; } = new("Player");
@@ -147,6 +131,9 @@ namespace OpenRT.UI.Screens
         IReadOnlyList<ProfileSkillsetBar> Skillsets,
         IReadOnlyList<ProfileTopPlayRow> TopPlays)
     {
+        /// <summary>When the first saved play of any mode was made, or null without one.</summary>
+        public DateTime? PlayingSinceUtc { get; init; }
+
         public string ModeLabel => SongSelectKeymodeTabs.DisplayLabel(Keymode);
         public bool HasPlays => TotalPlays > 0;
         public bool HasOverallRating => OverallRating is double r && double.IsFinite(r) && r > 0.0;

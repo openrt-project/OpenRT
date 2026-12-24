@@ -130,8 +130,6 @@ namespace OpenRT
         private RulesetManagerScreen rulesetManager = null!;
         private RulesetCompareScreen rulesetCompare = null!;
         private RulesetEditorScreen rulesetEditor = null!;
-        private ProfileSummaryService profileSummaryService = null!;
-        private ProfileOverlayScreen profileOverlay = null!;
         private Task<FilePickerResult>? rulesetPick;
         private Action<string>? rulesetPicked;
         /// <summary>Optional handler that opens the ruleset manager from the song select quick switcher.</summary>
@@ -593,11 +591,10 @@ namespace OpenRT
             libraryStore = new LibraryStore(database, dbWriteQueue);
             ratingStore = new RatingStore(database, dbWriteQueue);
             playStore = new PlayStore(database, dbWriteQueue);
-            profileSummaryService = new ProfileSummaryService(playStore, new RatingStoreSkillsetProvider(ratingStore), earlierChartHashes: EarlierChartHashes);
             ratingCache = new RatingCache(ratingStore, legacyRatingsPath: ChartLibrary.RatingsPath(dataRoot), persist: snapshotDirectory == null);
             ortmConversionWorker = new OrtmConversionWorker(dataRoot, libraryStore, persist: snapshotDirectory == null);
             replayRepairScanner = new ReplayRepairScanner(dataRoot, playStore, ResolveReplayChart, persist: snapshotDirectory == null);
-            replayRepairScanner.PassCompleted += ShowScannedPlays;
+            WatchScannedPlays(replayRepairScanner);
             odRatings = new OdOverrideRatings();
             shownRatings = new ShownRatings(ratingCache, odRatings);
             // The OD override starts at the OD of the chart highlighted in song select, which is the one a player picking mods has in view.
@@ -733,14 +730,7 @@ namespace OpenRT
             {
                 Visibility = focusVisibility
             };
-            profileOverlay = new ProfileOverlayScreen(
-                profileSummaryService,
-                GetProfilePlayerIdentity,
-                GetInstalledKeymodesForProfile,
-                CloseProfileOverlay)
-            {
-                Visibility = focusVisibility
-            };
+            CreateProfile();
             OpenRulesetsHandler = OpenRulesetManager;
             var settingsEnvironment = new SettingsEnvironment(
                 skinManager, audioManager,
@@ -788,7 +778,7 @@ namespace OpenRT
             CreateMusic();
             inputStack = GameInputLayout.Create(new InputHost(this), settingsScreen, settingsSidebar, modSelect, focusVisibility,
                 notificationOverlay, () => new Vector2(window.Width, window.Height),
-                rulesetManager, rulesetCompare, rulesetEditor, profileOverlay, musicScreen);
+                rulesetManager, rulesetCompare, rulesetEditor, profileScreen, musicScreen);
 
             threadRunner.Start();
 
@@ -1012,6 +1002,7 @@ namespace OpenRT
             UpdateDroppedFiles();
 
             if (Interlocked.Exchange(ref maximizedPending, 0) == 1) skinManager.WindowMode.Value = WindowMode.Fullscreen;
+            TakeSavedBatches(frameStampMs);
 
             bool focusLost = Interlocked.Exchange(ref focusLostPending, 0) == 1;
             if (focusLost)
@@ -1022,6 +1013,7 @@ namespace OpenRT
                 settingsSidebar.CancelPointer();
                 skinEditor.CancelPointer();
                 musicScreen.CancelPointer();
+                profileScreen.CancelPointer();
                 ReleaseKeysOnFocusLoss();
                 // The key-up of a held Esc or ` never arrives either, and its meter would stay full of a key no longer held.
                 playHolds.ReleaseAll(HoldClockMs(frameStampMs));
@@ -1118,7 +1110,7 @@ namespace OpenRT
                     : rulesetEditor.IsOpen ? rulesetEditor.SmallestTextSize
                     : rulesetCompare.IsOpen ? rulesetCompare.SmallestTextSize
                     : rulesetManager.IsOpen ? rulesetManager.SmallestTextSize
-                    : profileOverlay?.IsOpen == true ? profileOverlay.SmallestTextSize
+                    : IsProfileOpen ? profileScreen.SmallestTextSize
                     : musicScreen.IsOpen ? musicScreen.SmallestTextSize
                     : modSelect.IsOpen ? modSelect.SmallestTextSize
                     : settingsSidebarOpen && !settingsOpen ? settingsSidebar.SmallestTextSize
@@ -4145,10 +4137,10 @@ namespace OpenRT
 
         private void OpenSettings()
         {
-            // The full page replaces the sidebar and any open ruleset or profile overlay.
+            // The full page replaces the sidebar, the profile page and any open ruleset overlay.
             CloseMusic();
             CloseRulesetScreens();
-            profileOverlay?.Close();
+            CloseProfile();
             if (settingsSidebarOpen) CloseSettingsSidebar();
             songSelectScreen.ClearHover();
             settingsScreen.BesideSongSelect = currentScreen == ScreenState.SongSelect;
@@ -4161,7 +4153,7 @@ namespace OpenRT
         {
             CloseMusic();
             CloseRulesetScreens();
-            profileOverlay?.Close();
+            CloseProfile();
             songSelectScreen.ClearHover();
             // The panel opens with the keyboard, so no list of the header stays open over it.
             CloseSongSelectRulesetMenu();
@@ -4175,7 +4167,7 @@ namespace OpenRT
         {
             CloseMusic();
             CloseRulesetScreens();
-            profileOverlay?.Close();
+            CloseProfile();
             // The mod select lies over the panel, whose last pointer position is then out of date.
             settingsSidebar?.ClearHover();
             modSelect.Open();
@@ -4239,7 +4231,7 @@ namespace OpenRT
         {
             CloseMusic();
             CloseSongSelectRulesetMenu();
-            profileOverlay?.Close();
+            CloseProfile();
             modSelect.Close();
             if (settingsSidebarOpen) CloseSettingsSidebar();
             if (skinEditorOpen) CloseSkinEditor();
@@ -4294,8 +4286,6 @@ namespace OpenRT
         private bool IsRulesetOverlayOpen =>
             rulesetEditor?.IsOpen == true || rulesetCompare?.IsOpen == true || rulesetManager?.IsOpen == true;
 
-        private bool IsProfileOverlayOpen => profileOverlay?.IsOpen == true;
-
         private SkillsetRatings? SkillsetsOfDifficulty(BeatmapDifficulty difficulty) =>
             difficulty.Mode == GameMode.Vsrg ? ratingCache?.TryGetSkillsets(difficulty, shownRatings.Rate) : null;
 
@@ -4329,32 +4319,6 @@ namespace OpenRT
                 }
             }
             return unique.ToArray();
-        }
-
-        private void OpenProfileOverlay()
-        {
-            CloseMusic();
-            CloseSongSelectRulesetMenu();
-            modSelect.Close();
-            if (settingsSidebarOpen) CloseSettingsSidebar();
-            if (skinEditorOpen) CloseSkinEditor();
-            if (settingsOpen) CloseSettings();
-            CloseRulesetScreens();
-            if (skinGallery?.IsOpen == true) skinGallery.IsOpen = false;
-            songSelectScreen.ClearHover();
-            profileOverlay?.Open(keymodeTabSnapshot.ActiveKeymode ?? KeymodeKey.Typing);
-        }
-
-        private void CloseProfileOverlay()
-        {
-            dropSpaceThisTick = true;
-        }
-
-        private void ToggleProfileOverlay()
-        {
-            if (profileOverlay == null) return;
-            if (profileOverlay.IsOpen) profileOverlay.Close();
-            else OpenProfileOverlay();
         }
 
         private void OnRulesetSaved(RulesetEntry saved)
@@ -4791,6 +4755,7 @@ namespace OpenRT
             if (startImmediately)
             {
                 CloseMusic();
+                CloseProfile();
                 musicPlayer?.BeforePlay();
             }
             // Coming back to the chart just played leaves the next button with the queue. A player that still sounds gives way
@@ -5224,8 +5189,18 @@ namespace OpenRT
             track.CurrentTime = Math.Min(Math.Clamp(fraction, 0.0, 1.0) * track.Length, track.Length - 50.0);
         }
 
+        // A chart whose notes cannot be read has nothing to judge, and its empty play would be saved as a perfect one.
+        private bool LeaveUnreadable(BeatmapDifficulty diff)
+        {
+            if (diff.IsLoaded) return false;
+            LeavePlay();
+            notificationOverlay.Post("Song", "This song's file can't be read. Check that it is still there.", ToastType.Warning);
+            return true;
+        }
+
         public void StartGameplay(BeatmapSet set, BeatmapDifficulty diff, PlayStart start = PlayStart.First)
         {
+            returnToProfile = false;
             ClearReplayPlayback();
             resultsRescoreSession.Clear();
             CloseSongSelectRulesetMenu();
@@ -5250,6 +5225,7 @@ namespace OpenRT
                 bool isAuto = modManager.IsModActive("autoplay");
                 autoplay.IsEnabled = false;
                 SwitchBeatmap(set, diff, true, start);
+                if (LeaveUnreadable(diff)) return;
 
                 VsrgModFlags vsrgFlags = modManager.GetActiveVsrgModFlags();
                 int randomSeed = (vsrgFlags & VsrgModFlags.Random) != 0 ? Random.Shared.Next(1, int.MaxValue) : 0;
@@ -5306,6 +5282,7 @@ namespace OpenRT
             playfield.ScoreHUD.IsAutoplay = autoplay.IsEnabled;
 
             SwitchBeatmap(set, diff, true, start);
+            if (LeaveUnreadable(diff)) return;
             ResetPlayEnd(diff);
 
             // Recorded even when it cannot be saved: the results judge the play again from its inputs.
@@ -5432,6 +5409,7 @@ namespace OpenRT
 
         public void ReturnToSongSelect()
         {
+            returnToProfile = false;
             ClearReplayPlayback();
             resultsRescoreSession.Clear();
             playResult = null;
@@ -5716,7 +5694,6 @@ namespace OpenRT
 
             public bool MoveSongSelectTopControl(int direction) => game.MoveSongSelectTopControl(direction);
 
-            public void ToggleProfileOverlay() => game.ToggleProfileOverlay();
 
             public void PressSongSelect(Vector2 windowPoint, double timestampMs)
             {
@@ -5777,7 +5754,7 @@ namespace OpenRT
                 return true;
             }
 
-            public void ReturnToSongSelect() => game.ReturnToSongSelect();
+            public void ReturnToSongSelect() => game.LeavePlay();
 
             public void RetryPlay() => game.RetryPlay();
 
@@ -5914,7 +5891,7 @@ namespace OpenRT
             volumeControl.Update(volumeNowMs);
             volumeSnapshot = volumeControl.Snapshot(volumeNowMs);
 
-            Volatile.Write(ref desiredCursorVisible, CursorRule.IsVisible(currentScreen, paused, settingsOpen || IsRulesetOverlayOpen || IsProfileOverlayOpen, skinGallery?.IsOpen == true) ? 1 : 0);
+            Volatile.Write(ref desiredCursorVisible, CursorRule.IsVisible(currentScreen, paused, settingsOpen || IsRulesetOverlayOpen || IsProfileOpen, skinGallery?.IsOpen == true) ? 1 : 0);
 
             if (currentScreen == ScreenState.Gameplay)
             {
@@ -6314,6 +6291,9 @@ namespace OpenRT
             OrtrReplay replay, BeatmapSet set, BeatmapDifficulty diff, double? odOverride, int resultGeneration,
             Task<P7Judgement?> judging)
         {
+            // With nothing judged, as on a chart without notes, the accuracy reads as 100 %, so such a play is not kept.
+            if (replay.Results is { } results && results.Counts.All(count => count == 0)) return;
+
             string? chartTitle = string.IsNullOrWhiteSpace(set.Meta.SongName) ? diff.Name : set.Meta.SongName;
             var saveTask = Task.Run(async () =>
             {
@@ -6341,8 +6321,7 @@ namespace OpenRT
                         Console.WriteLine($"[WARN] ERR_REPLAY_SAVE_INDEX_SKIPPED: {written.RelativePath}: play store queue rejected upsert");
                     else if (dbWriteQueue != null)
                         await dbWriteQueue.FlushAsync().ConfigureAwait(false);
-                    Interlocked.Increment(ref playSaveGeneration);
-                    RefreshModeRatingAsync(keymodeTabSnapshot.ActiveKeymode ?? KeymodeKey.Typing);
+                    PlaysChanged();
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
@@ -6441,7 +6420,7 @@ namespace OpenRT
                     ExportCurrentReplay();
                     break;
                 case PlayResult.DoneAction:
-                    ReturnToSongSelect();
+                    LeavePlay();
                     break;
             }
         }
@@ -6652,6 +6631,7 @@ namespace OpenRT
                 activeGameMode = vsrgGameMode;
                 autoplay.IsEnabled = false;
                 SwitchBeatmap(set, diff, startImmediately: true, start: start);
+                if (LeaveUnreadable(diff)) return;
 
                 VsrgChartTransforms.TryParseFromMods(player.Replay.Mods, out var replayTransform);
                 ResolvedVsrgSettings resolvedReplayVsrg = vsrgSettings.Resolve(diff.Keymode);
@@ -6700,12 +6680,13 @@ namespace OpenRT
             playfield.ScoreHUD.ReplayBadgeText = ReplayBadge(player, diff);
 
             SwitchBeatmap(set, diff, startImmediately: true, start: start);
+            if (LeaveUnreadable(diff)) return;
             playfield.PlaybackRate = player.PlaybackRate;
             ResetPlayEnd(diff);
         }
 
         // The typing replays this build can play back: ruleset 0, and Pulse (4).
-        private static bool IsTypingPlayable(ulong ruleset, ulong rulesVersion) =>
+        internal static bool IsTypingPlayable(ulong ruleset, ulong rulesVersion) =>
             (ruleset == OrtrReplay.RulesetOpenRt && rulesVersion == OrtrPackage.SupportedOpenRtRulesVersion)
             || (ruleset == OrtrReplay.RulesetPulseTyping && rulesVersion == OrtrPackage.PulseRulesVersion);
 
@@ -6948,7 +6929,7 @@ namespace OpenRT
                     CloseSongSelectRulesetMenu();
                     break;
                 case SongSelectHit.UserPillAction:
-                    OpenProfileOverlay();
+                    OpenProfile();
                     break;
                 case SongSelectHit.RailAction:
                     OpenFromRail(hit.Index);
@@ -7026,12 +7007,40 @@ namespace OpenRT
                 RefreshModeRatingAsync(km);
         }
 
+        // A pass over a large library saves many batches a second, and each one taken up reads every list again, so they are
+        // taken up at most this often.
+        private const double SavedBatchPaceMs = 1000.0;
+        private int savedBatchPending;
+        private double savedBatchTakenMs = double.NegativeInfinity;
+
+        private void WatchScannedPlays(ReplayRepairScanner scanner)
+        {
+            scanner.BatchSaved += () => Interlocked.Exchange(ref savedBatchPending, 1);
+            scanner.PassCompleted += ShowScannedPlays;
+        }
+
+        // On the update thread. A batch that comes too soon after the last one waits here until its turn, so that the last
+        // batch before a pass stops for a play is not left out.
+        private void TakeSavedBatches(double nowMs)
+        {
+            if (nowMs - savedBatchTakenMs < SavedBatchPaceMs || Interlocked.Exchange(ref savedBatchPending, 0) == 0) return;
+            savedBatchTakenMs = nowMs;
+            PlaysChanged();
+        }
+
         // A pass can bring plays and ratings that are not on screen yet, such as the first P7 results of old plays.
         private void ShowScannedPlays(ReplayRepairReport pass)
         {
             if (pass.IndexedPlays == 0 && pass.PrunedRows == 0 && pass.ScoredAtP7 == 0) return;
+            PlaysChanged();
+        }
+
+        // Plays were saved or judged: song select, the header and the profile page read them again. Any thread may call it.
+        private void PlaysChanged()
+        {
             Interlocked.Increment(ref playSaveGeneration);
             RefreshModeRatingAsync(keymodeTabSnapshot.ActiveKeymode ?? KeymodeKey.Typing);
+            profileScreen?.Refresh();
         }
 
         // What a rating read asks of the library; a test puts its own in.
@@ -7609,6 +7618,11 @@ namespace OpenRT
             if (string.IsNullOrEmpty(diff.ChartHash) || !string.Equals(cached.ChartHash, diff.ChartHash, StringComparison.OrdinalIgnoreCase))
                 return;
 
+            ShowPastPlay(cached.Records[index], set, diff);
+        }
+
+        private void ShowPastPlay(PlayRecord record, BeatmapSet set, BeatmapDifficulty diff)
+        {
             if (!PlaysSong(set) && previewWanted != null)
             {
                 SwitchBeatmap(set, diff, startImmediately: false);
@@ -7620,7 +7634,6 @@ namespace OpenRT
                 wallpaperPath = diff.BackgroundFilePath ?? set.BackgroundFilePath;
             }
 
-            var record = cached.Records[index];
             bool hasPath = !string.IsNullOrWhiteSpace(record.ReplayPath);
             int gen = Interlocked.Increment(ref resultsGeneration);
             resultsRescoreSession.Clear();
@@ -7908,18 +7921,27 @@ namespace OpenRT
             return ProjectScoreRow(record, isP7, nowUtc, currentPlayerName, active);
         }
 
+        // The result a saved play shows in a list: as it was played, or at P7 when that is asked for or is the only one it
+        // has. The accuracy is not a number for a play that shows none.
+        internal static (string Grade, long Score, double Accuracy, int Misses) ShownResult(PlayRecord record, bool atP7)
+        {
+            // A play without a result at P7 shows none, in any list.
+            if (string.IsNullOrEmpty(record.P7Grade)) return ("-", 0, double.NaN, 0);
+            if (atP7 || record.HasOnlyP7)
+                return (record.P7Grade, record.P7Score, SanitizeAccuracy(record.P7Accuracy), record.P7Miss);
+            double accuracy = SanitizeAccuracy(record.Accuracy);
+            string grade = string.IsNullOrEmpty(record.Grade) ? PlayResult.GradeOf(accuracy, record.Miss) : record.Grade;
+            return (grade, record.Score, accuracy, record.Miss);
+        }
+
         private static ScoreRow ProjectScoreRow(PlayRecord record, bool isP7, DateTimeOffset nowUtc, string? currentPlayerName, AvatarEntry? activeAvatar)
         {
             ArgumentNullException.ThrowIfNull(record);
-            bool useP7 = (isP7 || record.HasOnlyP7) && !string.IsNullOrEmpty(record.P7Grade);
-            double playedAcc = SanitizeAccuracy(record.Accuracy);
-            string grade = useP7 ? record.P7Grade : (string.IsNullOrEmpty(record.Grade) ? PlayResult.GradeOf(playedAcc, record.Miss) : record.Grade);
-            long score = useP7 ? record.P7Score : record.Score;
-            double accuracy = useP7 ? SanitizeAccuracy(record.P7Accuracy) : playedAcc;
+            var (grade, score, accuracy, _) = ShownResult(record, isP7);
             string mods = FormatStoredMods(record, includeRateSuffix: false) ?? "";
             var identity = ResolvePlayIdentity(record.Player, currentPlayerName, activeAvatar);
             return new ScoreRow(
-                grade, score, accuracy, ShownCombo(record), mods,
+                grade, score, accuracy, double.IsNaN(accuracy) ? -1 : ShownCombo(record), mods,
                 RelativeTime.Format(record.PlayedAtUtc, nowUtc),
                 record.ReplayPath, StoredLabel(record),
                 identity.PlayerName, identity.IsOwnPlay, identity.AvatarPath, identity.AvatarWriteTicks);
@@ -7927,7 +7949,7 @@ namespace OpenRT
 
         // The rules of a saved play. An OD chosen for it shows as a mod chip, so it is not named twice. Only a play judged
         // again from its chart has timing figures; without the chart the stored OD is a stand-in.
-        private static string? StoredLabel(PlayRecord record) =>
+        internal static string? StoredLabel(PlayRecord record) =>
             record.HasOnlyP7 ? PlayResult.P7ModeLabel
             : record.JudgeLevel == null && !IsPulsePlay(record) && record.OdOverride is double chosen && double.IsFinite(chosen)
                 ? null
@@ -7967,7 +7989,7 @@ namespace OpenRT
         private static string? FormatStoredMods(PlayRecord record, bool includeRateSuffix) =>
             FormatModsSummary(record.Mods, record.JudgeLevel, record.OdOverride, record.PlaybackRate, includeRateSuffix);
 
-        private static string? FormatModsSummary(
+        internal static string? FormatModsSummary(
             string? modsText,
             int? judgeLevel,
             double? odOverride,
@@ -8272,7 +8294,7 @@ namespace OpenRT
 
             StoryboardRenderer? sbRenderer = null;
             StoryboardFrameState? sbState = null;
-            if (currentScreen == ScreenState.Gameplay && !playfield.IsClockPending && !settingsOpen && !IsRulesetOverlayOpen && !IsProfileOverlayOpen)
+            if (currentScreen == ScreenState.Gameplay && !playfield.IsClockPending && !settingsOpen && !IsRulesetOverlayOpen && !IsProfileOpen)
             {
                 sbRenderer = Volatile.Read(ref activeStoryboard);
                 if (sbRenderer != null)
@@ -8317,6 +8339,12 @@ namespace OpenRT
                 else settingsScreen.Draw(renderer, skinGallery.Theme(), images, backdrop, ActiveRailEntry());
                 renderer.ResetViewport();
             }
+            else if (currentScreen == ScreenState.SongSelect && IsProfileOpen && skinGallery != null)
+            {
+                var images = skinGallery.Images(renderer);
+                profileScreen.Draw(renderer, skinGallery.Theme(), images, songSelectScreen.ThemeChart(currentBeatmapSet, currentDifficulty, images));
+                renderer.ResetViewport();
+            }
             else if (currentScreen == ScreenState.SongSelect && musicScreen.IsOpen && skinGallery != null)
             {
                 var images = skinGallery.Images(renderer);
@@ -8325,7 +8353,7 @@ namespace OpenRT
             }
             else if (currentScreen == ScreenState.SongSelect && skinGallery != null)
             {
-                songSelectScreen.UnderOverlay = modSelect.IsOpen || IsProfileOverlayOpen;
+                songSelectScreen.UnderOverlay = modSelect.IsOpen;
                 songSelectScreen.BesidePanel = settingsSidebarOpen;
                 songSelectScreen.RailBesidePanel = IsRailBesidePanel;
                 songSelectScreen.Draw(renderer, skinGallery.Theme(), skinGallery.Images(renderer), SongSelectInputNow(),
@@ -8369,13 +8397,6 @@ namespace OpenRT
                 modSelect.Draw(renderer, skinGallery.Theme(), images, songSelectScreen.ThemeChart(currentBeatmapSet, currentDifficulty, images));
                 renderer.ResetViewport();
             }
-            if (IsProfileOverlayOpen && !rulesetOpen && !settingsOpen && skinGallery != null)
-            {
-                var images = skinGallery.Images(renderer);
-                profileOverlay.Draw(renderer, skinGallery.Theme(), images, songSelectScreen.ThemeChart(currentBeatmapSet, currentDifficulty, images));
-                renderer.ResetViewport();
-            }
-            if (currentScreen == ScreenState.SongSelect && !settingsOpen && !rulesetOpen) DrawRailNameOverPanel();
             // Toasts (including "screenshot saved") belong to the window, not to screenshots, except in the visual
             // snapshots of the toasts themselves.
             if (target == null || captureToasts)
@@ -8952,7 +8973,7 @@ namespace OpenRT
             // count at the right edge.
             float scale = VeldridRenderer.Letterbox(renderer.ViewportWidth, renderer.ViewportHeight, SongSelectScreen.CanvasWidth, SongSelectScreen.CanvasHeight).Scale;
             float lift = ReadoutLift(scale);
-            float right = renderer.ViewportWidth - 12 - (settingsOpen || IsRulesetOverlayOpen || IsProfileOverlayOpen ? 170f * scale : 0f);
+            float right = renderer.ViewportWidth - 12 - (settingsOpen || IsRulesetOverlayOpen ? 170f * scale : 0f);
             float centreY = renderer.ViewportHeight - 8 - height / 2f - lift;
             renderer.DrawCard(Quad.FromRectangle(right - width, centreY - height / 2f, width, height), new Colour4(0.04f, 0.05f, 0.09f, 0.85f), new Colour4(0.2f, 0.25f, 0.38f, 0.6f), 4f);
             var colour = skinManager.ShowThreadMetrics.Value ? skin.Colors.Accent : new Colour4(0.85f, 0.85f, 0.9f, 0.9f);
@@ -8960,8 +8981,8 @@ namespace OpenRT
         }
 
         /// <summary>How far (window pixels) the readout, and the toasts above it, are lifted off the bottom edge.</summary>
-        // The music screen's panels reach to the foot of the window, so the readout stays in the corner there.
-        private float ReadoutLift(float scale) => currentScreen == ScreenState.SongSelect && !settingsOpen && !IsRulesetOverlayOpen && !IsProfileOverlayOpen && musicScreen?.IsOpen != true ? 76f * scale : 0f;
+        // The panels of the music screen and the profile page reach to the foot of the window, so the readout stays in the corner there.
+        private float ReadoutLift(float scale) => currentScreen == ScreenState.SongSelect && !settingsOpen && !IsRulesetOverlayOpen && !IsProfileOpen && musicScreen?.IsOpen != true ? 76f * scale : 0f;
 
         /// <summary>
         /// The space (1080p units) at the window's bottom edge that toasts leave free: the readout when it is drawn, and the
@@ -9438,7 +9459,7 @@ namespace OpenRT
             // failure here would replace the startup error in the log.
             if (snapshotDirectory != null) UiBusy.Track(null);
             ClearReplayPlayback();
-            profileOverlay?.Dispose();
+            profileScreen?.Dispose();
             settings?.Dispose();
             ratingCache?.Dispose();
             odRatings?.Dispose();
@@ -9452,6 +9473,9 @@ namespace OpenRT
             // The queue and its position are saved while the write queue still takes work.
             musicPlayer?.SaveNow();
             musicPlayer?.FinishReading();
+            // The profile page reads plays on workers, which must be done before the database closes.
+            if (profileScreen?.WaitForReads(TimeSpan.FromSeconds(5)) == false)
+                Console.WriteLine("[WARN] ERR_PROFILE_READS_UNFINISHED: closing the database while the profile page still reads it.");
             // Frame, rating, conversion, repair, and play-save work must finish before the write queue drains and the last SQLite handle closes.
             dbWriteQueue?.Dispose();
             database?.Dispose();

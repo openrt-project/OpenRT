@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using OpenRT.Beatmaps;
+using OpenRT.Formats;
 using OpenRT.Storage;
 
 namespace OpenRT.UI.Screens
@@ -16,7 +17,25 @@ namespace OpenRT.UI.Screens
     public sealed class ProfileSummaryService
     {
         public const int TopPlayLimit = 20;
+        // Ratings are the ones at P7, which only a play judged there has; its own result is read beside them, to be
+        // shown as it was played.
+        private const string HistorySql = """
+            SELECT
+                id, chart_hash, chart_name, replay_path, grade, accuracy,
+                CASE WHEN p7_grade != '' THEN p7_accuracy END,
+                CASE WHEN grade = '' AND p7_grade != '' THEN p7_score ELSE score END,
+                playback_rate, mods, played_at_utc,
+                CASE WHEN p7_grade != '' THEN rhythm_score END,
+                miss, mean_error_ms, ruleset, rules_version, p7_grade,
+                CASE WHEN p7_grade != '' THEN p7_accuracy_e5 END,
+                CASE WHEN p7_grade != '' THEN p7_miss END,
+                pulse_level, judge_level, od_override, overall_difficulty
+            FROM plays
+            WHERE mode = $mode AND key_count = $key_count AND scratch_mask = $scratch_mask;
+            """;
         private const double SkillsetDecayWeight = 0.90;
+
+        private const string FirstPlaySql = "SELECT MIN(played_at_utc) FROM plays WHERE played_at_utc != '';";
 
         private const string ModeCountsSql =
             "SELECT mode, key_count, scratch_mask, COUNT(*) FROM plays GROUP BY mode, key_count, scratch_mask;";
@@ -86,6 +105,7 @@ namespace OpenRT.UI.Screens
         private readonly Func<DateTimeOffset> clock;
         private readonly Func<string, string?>? chartTitleResolver;
         private readonly Func<IReadOnlyDictionary<string, string>>? earlierChartHashes;
+        private readonly Func<Func<string, double, ProfileChartInfo?>>? chartLookup;
 
         /// <param name="earlierChartHashes">
         /// Identities an earlier build gave charts, each mapped to the chart's current one, so that old and new plays
@@ -96,9 +116,11 @@ namespace OpenRT.UI.Screens
             IProfileSkillsetProvider? skillsetProvider = null,
             Func<DateTimeOffset>? clock = null,
             Func<string, string?>? chartTitleResolver = null,
-            Func<IReadOnlyDictionary<string, string>>? earlierChartHashes = null)
+            Func<IReadOnlyDictionary<string, string>>? earlierChartHashes = null,
+            Func<Func<string, double, ProfileChartInfo?>>? chartLookup = null)
         {
             this.earlierChartHashes = earlierChartHashes;
+            this.chartLookup = chartLookup;
             this.playStore = playStore ?? throw new ArgumentNullException(nameof(playStore));
             this.skillsetProvider = skillsetProvider;
             this.clock = clock ?? (() => DateTimeOffset.UtcNow);
@@ -195,6 +217,15 @@ namespace OpenRT.UI.Screens
                 }
             }
 
+            DateTime? playingSince = null;
+            using (var firstCmd = conn.CreateCommand())
+            {
+                firstCmd.CommandText = FirstPlaySql;
+                if (firstCmd.ExecuteScalar() is string first
+                    && DateTimeOffset.TryParse(first, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed))
+                    playingSince = parsed.UtcDateTime;
+            }
+
             if (totalPlays == 0)
             {
                 return new ProfileModeSummary(
@@ -204,7 +235,10 @@ namespace OpenRT.UI.Screens
                     AverageAccuracy: null,
                     BestAccuracy: null,
                     Skillsets: BuildEmptySkillsets(keymode),
-                    TopPlays: Array.Empty<ProfileTopPlayRow>());
+                    TopPlays: Array.Empty<ProfileTopPlayRow>())
+                {
+                    PlayingSinceUtc = playingSince
+                };
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -287,7 +321,107 @@ namespace OpenRT.UI.Screens
                 avgAccuracy,
                 bestAccuracy,
                 skillsets,
-                topPlays);
+                topPlays)
+            {
+                PlayingSinceUtc = playingSince
+            };
+        }
+
+        /// <summary>Runs <see cref="GetHistory"/> on a background worker thread.</summary>
+        public Task<IReadOnlyList<ProfilePlay>> GetHistoryAsync(KeymodeKey keymode, CancellationToken cancellationToken = default) =>
+            Task.Run(() => GetHistory(keymode, cancellationToken), cancellationToken);
+
+        /// <summary>Every saved play of the mode, in the order they were played, read with one query.</summary>
+        public IReadOnlyList<ProfilePlay> GetHistory(KeymodeKey keymode, CancellationToken cancellationToken = default)
+        {
+            if (!keymode.IsValid)
+                throw new ArgumentException($"ERR_PROFILE_KEYMODE_INVALID: keymode {keymode} is invalid.", nameof(keymode));
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var renamed = earlierChartHashes?.Invoke();
+            var lookup = chartLookup?.Invoke();
+            // A chart is looked up once for each speed it was played at, however often it was played.
+            var charts = new Dictionary<(string, double), ProfileChartInfo?>();
+            var plays = new List<ProfilePlay>();
+
+            using var conn = playStore.Database.CreateConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = HistorySql;
+            BindKeymode(cmd, keymode);
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string hash = reader.GetString(1);
+                hash = renamed?.GetValueOrDefault(hash) ?? hash;
+                double rate = reader.GetDouble(8);
+                rate = double.IsFinite(rate) && rate > 0.0 ? rate : 1.0;
+                ProfileChartInfo? chart = null;
+                if (hash.Length > 0 && lookup != null && !charts.TryGetValue((hash, rate), out chart))
+                    charts[(hash, rate)] = chart = lookup(hash, rate);
+
+                string saved = reader.IsDBNull(2) ? "" : reader.GetString(2).Trim();
+                double? rating = reader.IsDBNull(11) ? null : reader.GetDouble(11);
+                _ = DateTimeOffset.TryParse(reader.GetString(10), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var played);
+                // What the game's own rules for a saved play read, so that the page shows and names a play as song select does.
+                var record = new PlayRecord
+                {
+                    Grade = reader.GetString(4).Trim(),
+                    Accuracy = reader.GetDouble(5),
+                    Score = reader.GetInt64(7),
+                    PlaybackRate = rate,
+                    Mods = reader.GetString(9),
+                    Miss = reader.GetInt32(12),
+                    MeanErrorMs = reader.IsDBNull(13) ? null : reader.GetDouble(13),
+                    Ruleset = reader.GetInt32(14),
+                    RulesVersion = reader.GetInt32(15),
+                    P7Grade = reader.GetString(16),
+                    P7Accuracy = reader.IsDBNull(6) ? 0.0 : reader.GetDouble(6),
+                    P7Score = reader.GetInt64(7),
+                    P7Miss = reader.IsDBNull(18) ? 0 : reader.GetInt32(18),
+                    PulseLevel = reader.IsDBNull(19) ? null : reader.GetInt32(19),
+                    JudgeLevel = reader.IsDBNull(20) ? null : reader.GetInt32(20),
+                    OdOverride = reader.IsDBNull(21) ? null : reader.GetDouble(21),
+                    OverallDifficulty = reader.GetDouble(22)
+                };
+                // A play without a result at P7 is listed, and none of its results is shown or counted.
+                bool judged = record.P7Grade.Length > 0;
+                var shown = Game.ShownResult(record, atP7: false);
+
+                plays.Add(new ProfilePlay
+                {
+                    Id = reader.GetInt64(0),
+                    ChartHash = hash,
+                    Title = chart?.Title is { Length: > 0 } title ? title : saved.Length > 0 ? saved : "Untitled Chart",
+                    Level = chart?.Level ?? "",
+                    Difficulty = chart?.Difficulty,
+                    OtherSpeed = chart?.OtherSpeed ?? false,
+                    ReplayPath = reader.GetString(3),
+                    Grade = shown.Grade,
+                    Accuracy = double.IsNaN(shown.Accuracy) ? null : shown.Accuracy,
+                    Misses = judged ? shown.Misses : null,
+                    TimingMs = judged ? record.MeanErrorMs : null,
+                    P7Accuracy = judged && double.IsFinite(record.P7Accuracy) ? Math.Clamp(record.P7Accuracy, 0.0, 100.0) : null,
+                    P7AccuracyE5 = reader.IsDBNull(17) ? -1 : reader.GetInt64(17),
+                    P7Misses = judged ? record.P7Miss : null,
+                    Score = record.Score,
+                    Rate = rate,
+                    // The speed has its own column, so the mods are formatted without it.
+                    Mods = Game.FormatModsSummary(record.Mods, record.JudgeLevel, record.OdOverride, 1.0, includeRateSuffix: false) ?? "",
+                    Rules = Game.StoredLabel(record),
+                    PlayedUtc = played.UtcDateTime,
+                    Rating = rating is double r && double.IsFinite(r) && r > 0.0 ? r : null,
+                    CanWatch = Game.IsTypingPlayable((ulong)record.Ruleset, (ulong)record.RulesVersion),
+                    Seconds = chart?.LengthSeconds is double length && length > 0.0 ? length / rate : null
+                });
+            }
+
+            plays.Sort(static (a, b) =>
+            {
+                int by = a.PlayedUtc.CompareTo(b.PlayedUtc);
+                return by != 0 ? by : a.Id.CompareTo(b.Id);
+            });
+            return plays;
         }
 
         private IReadOnlyList<ProfileSkillsetBar> AggregateSkillsets(

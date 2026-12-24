@@ -416,8 +416,8 @@ namespace OpenRT.Tests
         [Test]
         public void SettingsModsAndProfileOpenedOverTheScreenCloseIt()
         {
-            using var profile = new ProfileOverlayScreen((_, _) => new TaskCompletionSource<ProfileModeSummary>().Task);
-            Set("profileOverlay", profile);
+            using var profile = new ProfileScreen(new ProfileScreenEnvironment { LoadSummary = (_, token) => new TaskCompletionSource<ProfileModeSummary>().Task.WaitAsync(token) });
+            Set("profileScreen", profile);
             var host = (IGameInputHost)Activator.CreateInstance(typeof(Game).GetNestedType("InputHost", BindingFlags.NonPublic)!, game)!;
             bool SidebarOpen() => Get<bool>("settingsSidebarOpen");
 

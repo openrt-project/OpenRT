@@ -174,8 +174,8 @@ namespace OpenRT.Input
         /// <summary>Moves across top-bar keymode tabs or cycles the quick ruleset switcher when focused with Left (-1) or Right (1); false otherwise.</summary>
         bool MoveSongSelectTopControl(int direction) => false;
 
-        /// <summary>Opens or closes the mode-partitioned player profile overlay over Song Select.</summary>
-        void ToggleProfileOverlay() { }
+        /// <summary>Opens or closes the profile page.</summary>
+        void ToggleProfile() { }
 
         /// <summary>Opens the music screen over Song Select.</summary>
         void OpenMusic() { }
