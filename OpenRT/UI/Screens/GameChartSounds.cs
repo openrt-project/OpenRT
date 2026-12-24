@@ -1,0 +1,174 @@
+using System.Threading;
+using OpenRT.Audio;
+using OpenRT.Beatmaps;
+using OpenRT.Framework.Graphics;
+using OpenRT.Gameplay;
+using OpenRT.Gameplay.Mods;
+using OpenRT.Skinning;
+using OpenRT.Timing;
+
+namespace OpenRT
+{
+    // The game's side of charts that are made of their own sounds: which music such a chart gets, and the wait for it.
+    public partial class Game
+    {
+        private ChartSoundLoader? chartSoundLoader;
+        private ChartSoundLoader ChartSounds => chartSoundLoader ??= new ChartSoundLoader(audioManager);
+
+        // The last track made from a chart's mixed sounds, and which mix that was.
+        private AudioTrack? soundsTrack;
+        private int soundsTrackVersion;
+        // A play that is up but not started, because its sounds are still loading. Read by the draw thread.
+        private volatile bool awaitingSounds;
+        private PlayStart awaitedStart;
+
+        private bool PlaysSoundMix => currentTrack != null && ReferenceEquals(currentTrack, soundsTrack);
+
+        /// <summary>The sounds a chart needs, for a play of it or for its preview in song select; null for none.</summary>
+        private ChartSoundRequest? SoundRequest(BeatmapSet set, BeatmapDifficulty diff, bool forPlay)
+        {
+            if (!NoteSounds.PlaysNoteSounds(diff)) return null;
+            // A watched replay is played with its own speed and mods, not with the ones selected now.
+            var replay = activeReplayPlayer;
+            bool noLongNotes = replay == null
+                ? modManager.IsModActive(VsrgModIds.NoLongNotes)
+                : VsrgChartTransforms.TryParseFromMods(replay.Replay.Mods, out var recorded) && recorded.NoLongNotes;
+            double rate = replay?.PlaybackRate ?? modManager.GetPlaybackRate();
+            bool preservePitch = replay?.PreservesPitch ?? modManager.PreservesPitch();
+            bool notesInMusic = forPlay && (replay != null || modManager.IsModActive("autoplay"));
+            return ChartSoundRequest.Of(set, diff, noLongNotes, rate, preservePitch, notesInMusic);
+        }
+
+        /// <summary>
+        /// The music of a chart that is applied at once, or null when it gets none yet or <paramref name="listening"/> to the
+        /// music player. A chart that plays no music file never gets the set's, which is one of its sounds.
+        /// </summary>
+        private AudioTrack? OpenChartMusic(BeatmapSet set, BeatmapDifficulty diff, bool listening, bool play)
+        {
+            ChartSounds.Want(SoundRequest(set, diff, play));
+            ChartSounds.Update();
+            if (listening) return null;
+            if (!diff.PlaysNoMusic) return string.IsNullOrEmpty(set.AudioFilePath) ? null : audioManager.LoadTrack(set.AudioFilePath);
+            return ChartSounds.IsReady ? OpenSoundMix() : null;
+        }
+
+        private AudioTrack? OpenSoundMix()
+        {
+            byte[]? music = ChartSounds.Music;
+            soundsTrack = music == null ? null : audioManager.LoadTrack(music);
+            soundsTrackVersion = ChartSounds.MusicVersion;
+            return soundsTrack;
+        }
+
+        // The play is on screen with its clock held before the start until the sounds are there.
+        private void AwaitSounds(PlayStart start)
+        {
+            awaitedStart = start;
+            awaitingSounds = true;
+            leadIn?.Pause();
+        }
+
+        private void StartAwaitedPlay()
+        {
+            awaitingSounds = false;
+            if (currentBeatmapSet is not { } set) return;
+            double rate = activeReplayPlayer?.PlaybackRate ?? modManager.GetPlaybackRate();
+            currentTrack = OpenSoundMix();
+            currentTrackSetKey = currentTrack != null ? set.SetKey : null;
+            currentTrack?.SetRate(rate, activeReplayPlayer?.PreservesPitch ?? modManager.PreservesPitch());
+            StartLeadIn(songClock = new SongClock(currentTrack, rate), awaitedStart);
+            // The player opened the pause menu while waiting, and closes it to begin.
+            if (paused) leadIn!.Pause();
+        }
+
+        // Ends a wait and silences the note sounds, for a play that starts or ends.
+        private void EndChartSoundPlay()
+        {
+            awaitingSounds = false;
+            chartSoundLoader?.StopAll();
+        }
+
+        // Whether a newer selection than the chart applied is still to come.
+        private bool SelectionPending => previewWanted != null || Volatile.Read(ref previewGeneration) != Volatile.Read(ref previewAppliedGeneration);
+
+        /// <summary>Follows the loading of the current chart's sounds and hands them on when they are there (update thread, each tick).</summary>
+        private void UpdateChartSounds()
+        {
+            // The mods can change under a chart in song select; a play keeps what it started with.
+            if (currentScreen == ScreenState.SongSelect && !SelectionPending
+                && currentBeatmapSet is { } set && currentDifficulty is { } diff)
+            {
+                ChartSounds.Want(SoundRequest(set, diff, forPlay: false));
+            }
+            if (chartSoundLoader is not { } sounds) return;
+            sounds.Update();
+            if (!sounds.IsReady) return;
+            if (awaitingSounds) StartAwaitedPlay();
+            else if (currentScreen == ScreenState.SongSelect) AttachPreviewMix();
+        }
+
+        // Gives song select the chart's mix once it is made, or the newer one in place of the mix that plays.
+        private void AttachPreviewMix()
+        {
+            if (SelectionPending || currentBeatmapSet is not { } set || currentDifficulty is not { } diff
+                || !NoteSounds.PlaysNoteSounds(diff) || musicPlayer?.IsListening == true)
+            {
+                return;
+            }
+            double rate = modManager.GetPlaybackRate();
+            if (ChartSounds.Music == null)
+            {
+                // Nothing is to be had for this chart, so the mix of the difficulty before must not stand in for it.
+                if (PlaysSoundMix)
+                {
+                    LeaveTrack();
+                    masterClock.ChangeSource(songClock = new SongClock(null, rate));
+                }
+                return;
+            }
+            // A mix that could not be opened is not tried again on every update.
+            if (soundsTrackVersion == ChartSounds.MusicVersion && (PlaysSoundMix || soundsTrack == null)) return;
+
+            // A mix that already plays is another difficulty of the song or the same one with its notes, so it goes on.
+            AudioTrack? playing = PlaysSoundMix && currentTrackSetKey == set.SetKey ? currentTrack : null;
+            if (currentTrack != null && playing == null) return;
+            double? position = playing?.CurrentTime;
+            bool pausedByPlayer = playing != null && songMusic.Paused;
+            // Where a refreshed library left the music, which there was no mix to take up with until now.
+            if (previewResume is { } resume && ReferenceEquals(resume.Difficulty, diff))
+            {
+                position = resume.PositionMs;
+                pausedByPlayer = resume.Paused;
+            }
+            if (OpenSoundMix() is not { } track) return;
+            if (playing != null) ReleaseTrack();
+            previewResume = null;
+
+            currentTrack = track;
+            currentTrackSetKey = set.SetKey;
+            track.SetRate(rate, modManager.PreservesPitch());
+            scoreProcessor.SpeedMultiplier = rate;
+            songClock = new SongClock(track, rate);
+            masterClock.ChangeSource(track);
+            songMusic.Begin(track, set.Meta.PreviewTime.TotalMilliseconds, MusicClockMs(), position);
+            if (pausedByPlayer) songMusic.Pause(track);
+            if (musicScreen?.IsOpen == true) SettleMusic();
+        }
+
+        // Whether song select has no music only because the chart's mix is still being made.
+        private bool AwaitsPreviewMix() =>
+            currentScreen == ScreenState.SongSelect && currentTrack == null && currentDifficulty is { } diff
+            && NoteSounds.PlaysNoteSounds(diff) && chartSoundLoader is { IsReady: false } && musicPlayer?.IsListening != true;
+
+        private void DrawSoundWait(SkinData skin)
+        {
+            if (!awaitingSounds) return;
+            var accent = skin.Colors.Accent;
+            float width = 260f, height = 64f;
+            float x = (renderer.ViewportWidth - width) / 2f, y = renderer.ViewportHeight * 0.3f;
+            renderer.DrawCard(Quad.FromRectangle(x, y, width, height), new Colour4(0.04f, 0.05f, 0.09f, 0.85f), accent.MultiplyAlpha(0.6f), 8f, 1.5f);
+            var label = renderer.FontAtlas.GetOrCreateText("Loading sounds", 16f, true);
+            renderer.DrawTexturedQuad(label.Texture, Quad.FromRectangle(x + (width - label.Width) / 2f, y + (height - label.Height) / 2f, label.Width, label.Height), Colour4.White);
+        }
+    }
+}

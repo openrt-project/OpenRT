@@ -242,19 +242,19 @@ namespace OpenRT.Gameplay.Scoring
                 isPaused = false;
             }
 
-            public void Press(byte column, long chartTicks)
+            public VsrgPress Press(byte column, long chartTicks)
             {
-                if (finished) return;
+                if (finished) return VsrgPress.Other;
                 if (isPaused)
                 {
                     if (column < keyCount) keyDown[column] = true;
-                    return;
+                    return VsrgPress.Other;
                 }
 
                 long judgedTicks = checked(chartTicks - pressOffsetTicks);
                 ExpireUpTo(judgedTicks, drainAll: false);
 
-                if (column >= keyCount || keyDown[column]) return;
+                if (column >= keyCount || keyDown[column]) return VsrgPress.Other;
                 keyDown[column] = true;
 
                 // Resume a suspended hold before targeting any new note or mine.
@@ -274,7 +274,7 @@ namespace OpenRT.Gameplay.Scoring
                         holdStates[hold.Slot] = VsrgHoldVisualState.Active;
                         activeHolds.Add(hold.Slot);
                     }
-                    return;
+                    return VsrgPress.Other;
                 }
 
                 FindTargetNote(column, judgedTicks, out int noteSlot, out long noteErr, out long noteAbsErr);
@@ -285,16 +285,16 @@ namespace OpenRT.Gameplay.Scoring
                     || noteAbsErr <= mineAbsErr))
                 {
                     HitNoteSlot(noteSlot, noteErr, noteAbsErr, judgedTicks);
-                    return;
+                    return VsrgPress.Note(notes[noteSlot].NoteIndex);
                 }
 
                 if (mineSlot >= 0)
                 {
                     HitMineSlot(mineSlot, mineErr, judgedTicks);
-                    return;
+                    return VsrgPress.Other;
                 }
 
-                TryRelightDroppedHold(column, judgedTicks);
+                return TryRelightDroppedHold(column, judgedTicks) ? VsrgPress.Other : VsrgPress.Nothing;
             }
 
             public void Release(byte column, long chartTicks)
@@ -663,7 +663,7 @@ namespace OpenRT.Gameplay.Scoring
                     judgedTicks));
             }
 
-            private void TryRelightDroppedHold(byte column, long judgedTicks)
+            private bool TryRelightDroppedHold(byte column, long judgedTicks)
             {
                 int bestPos = -1;
                 long bestStart = long.MaxValue;
@@ -679,11 +679,12 @@ namespace OpenRT.Gameplay.Scoring
                     }
                 }
 
-                if (bestPos < 0) return;
+                if (bestPos < 0) return false;
                 int chosen = droppedHolds[bestPos];
                 droppedHolds.RemoveAt(bestPos);
                 holdStates[chosen] = VsrgHoldVisualState.DroppedRelit;
                 relitHolds.Add(chosen);
+                return true;
             }
 
             private void SuspendActiveHoldsOnColumn(byte column, long pausedTicks)

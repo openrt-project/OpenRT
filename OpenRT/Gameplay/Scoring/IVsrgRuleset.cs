@@ -150,13 +150,35 @@ namespace OpenRT.Gameplay.Scoring
             new(Marvelous, Perfect, Great, Good, Bad, Miss, Score, AccuracyE5, MaxCombo);
     }
 
+    /// <summary>What a press did in a judging session.</summary>
+    public enum VsrgPressKind : byte
+    {
+        /// <summary>No note, mine or hold answered it: an empty press, whether or not the ruleset counts it.</summary>
+        Nothing = 0,
+
+        /// <summary>It judged a note, whatever the judgment.</summary>
+        Note = 1,
+
+        /// <summary>It did something else, or the session takes no presses: a mine, a hold taken up again, a pause.</summary>
+        Other = 2
+    }
+
+    /// <summary>The outcome of <see cref="IVsrgJudgeSession.Press"/>.</summary>
+    /// <param name="NoteIndex">The <see cref="VsrgNoteEntry.NoteIndex"/> judged; it means nothing for another kind.</param>
+    public readonly record struct VsrgPress(VsrgPressKind Kind, int NoteIndex)
+    {
+        public static VsrgPress Nothing => new(VsrgPressKind.Nothing, -1);
+        public static VsrgPress Other => new(VsrgPressKind.Other, -1);
+        public static VsrgPress Note(int noteIndex) => new(VsrgPressKind.Note, noteIndex);
+    }
+
     /// <summary>
     /// Stateful 100 ns tick judging session shared identically between live VSRG gameplay and replay re-judging.
     /// Callers pass raw chart-clock ticks; the session applies configured press and release offsets internally.
     /// </summary>
     public interface IVsrgJudgeSession
     {
-        void Press(byte column, long chartTicks);
+        VsrgPress Press(byte column, long chartTicks);
         void Release(byte column, long chartTicks);
         void AdvanceTo(long chartTicks);
         void Pause(long chartTicks);

@@ -27,7 +27,7 @@ namespace OpenRT.Tests.Gameplay
 
             public VsrgHoldVisualState GetHoldState(int noteIndex) => Holds[noteIndex];
             public bool IsNoteJudged(int noteIndex) => Judged[noteIndex];
-            public void Press(byte column, long chartTicks) => throw new NotSupportedException();
+            public VsrgPress Press(byte column, long chartTicks) => throw new NotSupportedException();
             public void Release(byte column, long chartTicks) => throw new NotSupportedException();
             public void AdvanceTo(long chartTicks) => throw new NotSupportedException();
             public void Pause(long chartTicks) => throw new NotSupportedException();

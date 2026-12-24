@@ -55,6 +55,13 @@ namespace OpenRT.Gameplay
         private long pausedAtTicks;
         private int syncedEventCount;
         private int lastKnownCombo;
+        // Set for a chart that plays its own sounds, whose notes leave the skin's hit sound out.
+        private bool playsNoteSounds;
+        // Which sound a press makes; null unless the player's own presses are heard as the chart's sounds.
+        private NoteSounds? noteSounds;
+
+        /// <summary>Where the note sounds of a live play go; while it is null, presses make none.</summary>
+        public INoteSoundOutput? NoteSoundOutput { get; set; }
 
         public VsrgGameMode(SkinManager skinManager, ISamplePlayer audioManager, ScoreProcessor scoreProcessor)
         {
@@ -236,6 +243,10 @@ namespace OpenRT.Gameplay
             lastSummary = judgeSession.GetCurrentSummary();
             playfield.UpdateSummary(lastSummary);
 
+            playsNoteSounds = NoteSounds.PlaysNoteSounds(activeDifficulty);
+            // Autoplay and replays have their note sounds in the music, placed exactly, so their presses add none.
+            noteSounds = playsNoteSounds && !watchingReplay && !isAutoplay ? new NoteSounds(activeDifficulty, keyCount, ratePermille) : null;
+
             if (watchingReplay)
             {
                 activeReplayPlayer!.Reset();
@@ -368,6 +379,8 @@ namespace OpenRT.Gameplay
             if (replayRecorder?.IsRecording == true)
                 replayRecorder.RecordReleaseAll(rawChartTicks);
 
+            // The player did not let these go, so no hold ends with a sound.
+            noteSounds?.ForgetHolds();
             SyncNewEvents();
         }
 
@@ -405,6 +418,7 @@ namespace OpenRT.Gameplay
                 bool isPulse = activeRuleset?.RulesetId == OrtrReplay.RulesetPulseLanes;
                 double behindMs = isPulse ? PulseRules.LateInputMs * activeConfig!.RatePermille / 1000.0 : 0.0;
                 judgeSession.AdvanceTo(rawTicks - InputTiming.MillisecondsToTicks(behindMs));
+                SettleHoldSounds();
             }
 
             SyncNewEvents();
@@ -489,6 +503,8 @@ namespace OpenRT.Gameplay
             syncedEventCount = 0;
             lastKnownCombo = 0;
             lastSummary = null;
+            playsNoteSounds = false;
+            noteSounds = null;
             for (int c = 0; c < heldKeysByColumn.Length; c++)
             {
                 heldKeysByColumn[c].Clear();
@@ -599,7 +615,11 @@ namespace OpenRT.Gameplay
         private void EmitColumnPress(byte column, long rawChartTicks)
         {
             playfield.SetColumnPressed(column, true);
-            judgeSession!.Press(column, replayRecorder?.JudgedEventTicks(rawChartTicks) ?? rawChartTicks);
+            long eventTicks = replayRecorder?.JudgedEventTicks(rawChartTicks) ?? rawChartTicks;
+            VsrgPress press = judgeSession!.Press(column, eventTicks);
+            // Started before anything else is done with the press, so that nothing adds to its delay.
+            if (noteSounds != null && NoteSoundOutput is { } output)
+                noteSounds.Press(column, press, eventTicks - activeConfig!.PressOffsetTicks, activeWindows.Miss, judgeSession, output);
             replayRecorder?.RecordColumnPress(column, rawChartTicks);
             SyncNewEvents();
         }
@@ -608,8 +628,15 @@ namespace OpenRT.Gameplay
         {
             playfield.SetColumnPressed(column, false);
             judgeSession!.Release(column, replayRecorder?.JudgedEventTicks(rawChartTicks) ?? rawChartTicks);
+            SettleHoldSounds();
             replayRecorder?.RecordColumnRelease(column, rawChartTicks);
             SyncNewEvents();
+        }
+
+        // A release itself is silent; only the hold it completes can have an end to play.
+        private void SettleHoldSounds()
+        {
+            if (noteSounds != null && NoteSoundOutput is { } output) noteSounds.SettleHolds(judgeSession!, output);
         }
 
         private void OnReplayColumnEvent(byte column, long rawChartTicks, bool isPress)
@@ -652,7 +679,7 @@ namespace OpenRT.Gameplay
                 }
                 else if (ev.Judgement != HitResult.Miss && ev.Judgement != HitResult.None)
                 {
-                    audioManager.PlaySample("hitsound");
+                    if (!playsNoteSounds) audioManager.PlaySample("hitsound");
                 }
                 else if (brokeCombo)
                 {

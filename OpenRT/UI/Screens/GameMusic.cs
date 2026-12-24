@@ -103,7 +103,8 @@ namespace OpenRT
             // While a newer selection is loading, the track is the song being left; its load settles the music again.
             if (musicPlayer.IsListening || MusicLoading() || currentTrack is not { } track || currentTrackSetKey is not { } key) return;
             bool paused = PausedByPlayer;
-            if (musicPlayer.TryAdopt(key, track, paused))
+            // A mix is one chart's sounds, not the song listed under this key, so it stays with song select.
+            if (!PlaysSoundMix && musicPlayer.TryAdopt(key, track, paused))
             {
                 songMusic.Release(track);
                 currentTrack = null;
