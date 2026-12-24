@@ -52,6 +52,32 @@ namespace OpenRT.UI
             return string.IsNullOrWhiteSpace(levelLabel) ? badge : $"{badge} · {levelLabel.Trim()}";
         }
 
+        /// <summary>
+        /// A timing grade of <paramref name="definition"/> as a player reads it: a shipped ruleset's are words of the game, a
+        /// player's stay as written.
+        /// </summary>
+        public static string TierOf(CustomRulesetDefinition definition, string name) => definition.Shipped == null ? name : name switch
+        {
+            "Marvelous" => Texts.Common.FirstTier(),
+            "Perfect" => Texts.Common.SecondTier(),
+            "Great" => Texts.Common.ThirdTier(),
+            "Good" => Texts.Common.FourthTier(),
+            "Bad" => Texts.Common.FifthTier(),
+            "Miss" => Texts.Common.SixthTier(),
+            _ => name
+        };
+
+        /// <summary>A clear award of <paramref name="definition"/> as a player reads it, as <see cref="TierOf"/> does a grade.</summary>
+        public static string AwardOf(CustomRulesetDefinition definition, string name) => definition.Shipped == null ? name : name switch
+        {
+            "SDCB" => Texts.Common.AwardFewBreaks(),
+            "FC" => Texts.Common.AwardUnbroken(),
+            "GFC" => Texts.Common.AwardTopThree(),
+            "PFC" => Texts.Common.AwardTopTwo(),
+            "MFC" => Texts.Common.AwardTopOnly(),
+            _ => name
+        };
+
         /// <summary>The name a copy of <paramref name="definition"/> is given, which is then stored as the player's own.</summary>
         public static string CopyNameOf(CustomRulesetDefinition definition) => Texts.Rulesets.CopiedName(NameOf(definition));
 

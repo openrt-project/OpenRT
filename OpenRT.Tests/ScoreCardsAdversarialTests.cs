@@ -576,7 +576,7 @@ namespace OpenRT.Tests
                                 var playRes = new PlayResult(
                                     "S", 9_000_000, 99.1, 400, 350, 40, 8, 2, 0, 0,
                                     "Rhythm Score", "30.10", new[] { -4.0, 3.5 }, 180, 22.5, 45.0,
-                                    "DT 1.5×", "Played just now", HasReplay: drawCount > 0, JudgeLabel: "J7",
+                                    "DT 1.5×", "Played just now", HasReplay: drawCount > 0, JudgeLabelWords: "J7",
                                     GoodWindowMs: 67.5,
                                     AlternateP7: drawCount > 0 ? new PlayResultP7View("SS", 9_800_000, 100.0, 390, 10, 0, 0, 0, 0) : null,
                                     IsP7Selected: j4 && drawCount > 0,
@@ -855,7 +855,7 @@ namespace OpenRT.Tests
                         GoodWindowMs: tc.GoodWindowMs,
                         AlternateP7: tc.HasAlternateJ4 ? new PlayResultP7View("S", 8_900_000, tc.P7Accuracy, 300, 50, 10, 2, 0, 1) : null,
                         IsP7Selected: tc.IsP7Selected,
-                        TimingStatusText: tc.NullTimingStatus ? null : "Loading timing…",
+                        TimingStatusWords: tc.NullTimingStatus ? null : "Loading timing…",
                         StoredMeanErrorMs: tc.StoredMeanErrorMs,
                         StoredUnstableRate: tc.StoredUnstableRate);
                     UiPainter.Audit = recorder;
@@ -892,13 +892,13 @@ namespace OpenRT.Tests
                         "Rhythm Score", "29.40",
                         tc.HitErrors, tc.TimingRangeMs, tc.PerfectWindowMs, tc.GreatWindowMs,
                         "DT 1.5×", "Played 5m ago", HasReplay: true,
-                        JudgeLabel: tc.JudgeLevel is int jl ? JudgeLevels.LabelOf(jl) : null,
+                        JudgeLabelWords: tc.JudgeLevel is int jl ? JudgeLevels.LabelOf(jl) : null,
                         GoodWindowMs: tc.GoodWindowMs,
                         AlternateP7: altJ4,
                         IsP7Selected: tc.IsP7Selected,
                         CanExport: true,
                         PrimaryActionLabel: PlayResult.PlayAction,
-                        TimingStatusText: tc.NullTimingStatus ? null : "Loading timing…",
+                        TimingStatusWords: tc.NullTimingStatus ? null : "Loading timing…",
                         ReplayPath: "Replays/2026-07/play.ortr",
                         StoredMeanErrorMs: tc.StoredMeanErrorMs,
                         StoredUnstableRate: tc.StoredUnstableRate);

@@ -35,20 +35,28 @@ namespace OpenRT.Rating
             new(counts.Marvelous + counts.Perfect, counts.Great, counts.Good + counts.Bad, counts.Miss);
 
         /// <summary>
-        /// The tile value for a play of a loaded <paramref name="difficulty"/> at playback <paramref name="rate"/>, with two
-        /// decimals; <see cref="UnratedText"/> when the chart has no Rhythm Rating at that rate or the official calculation fails (logged).
+        /// The tile value for a play of a loaded <paramref name="difficulty"/> at playback <paramref name="rate"/>:
+        /// <see cref="NumberFor"/>, or <see cref="UnratedText"/> where that has none.
+        /// </summary>
+        public static string TextFor(bool official, BeatmapSet set, BeatmapDifficulty difficulty, double rate, double accuracy, JudgmentCounts counts, OfficialMods mods,
+            double? overallDifficulty = null) =>
+            NumberFor(official, set, difficulty, rate, accuracy, counts, mods, overallDifficulty) ?? UnratedText;
+
+        /// <summary>
+        /// The number of the tile for a play of a loaded <paramref name="difficulty"/> at playback <paramref name="rate"/>, with two
+        /// decimals; null when the chart has no Rhythm Rating at that rate or the official calculation fails (logged).
         /// Rating takes a fraction of a second, so call it off the frame thread.
         /// </summary>
         /// <param name="accuracy">The play's accuracy in percent, 0 to 100.</param>
         /// <param name="mods">The active mods as the official formula knows them; only speed mods change the pp.</param>
         /// <param name="overallDifficulty">The OD override the play was judged at, or null for the chart's own; ignored for the Rhythm Score.</param>
-        public static string TextFor(bool official, BeatmapSet set, BeatmapDifficulty difficulty, double rate, double accuracy, JudgmentCounts counts, OfficialMods mods,
+        public static string? NumberFor(bool official, BeatmapSet set, BeatmapDifficulty difficulty, double rate, double accuracy, JudgmentCounts counts, OfficialMods mods,
             double? overallDifficulty = null)
         {
             if (!official)
             {
                 var rating = RhythmRating.Rate(set, difficulty, rate);
-                return rating.Rr is double rr ? Format(RhythmScore.Calculate(rr, accuracy)) : UnratedText;
+                return rating.Rr is double rr ? Format(RhythmScore.Calculate(rr, accuracy)) : null;
             }
 
             try
@@ -61,7 +69,7 @@ namespace OpenRT.Rating
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NullReferenceException or IndexOutOfRangeException or KeyNotFoundException)
             {
                 Console.WriteLine($"[WARN] ERR_RATING_PERFORMANCE_FAILED: {difficulty.Name}: {ex.Message}");
-                return UnratedText;
+                return null;
             }
         }
 

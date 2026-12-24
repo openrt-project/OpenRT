@@ -63,10 +63,16 @@ namespace OpenRT.UI.Screens
             public DropdownGeometry DropdownList { get; init; }
         }
 
-        /// <summary>What the draw thread reads of the mods: the rows shown (in drawing order), the active ids, the chip texts, the OD override's value and the Pulse level's name.</summary>
-        private sealed record ModsView(IReadOnlyList<Mod> Shown, IReadOnlySet<string> Active, IReadOnlyDictionary<string, string> Chips, string OdText, string PulseText)
+        /// <summary>What the draw thread reads of the mods: the rows shown (in drawing order), the active ids, the Pulse level and the OD override's value. It holds no words; they are asked for as the screen is drawn.</summary>
+        private sealed record ModsView(IReadOnlyList<Mod> Shown, IReadOnlySet<string> Active, int Level, string OdText)
         {
-            public static ModsView Empty { get; } = new(Array.Empty<Mod>(), new HashSet<string>(), new Dictionary<string, string>(), OdOverrideMod.Format(OdOverrideMod.DefaultValue), "");
+            public static ModsView Empty { get; } = new(Array.Empty<Mod>(), new HashSet<string>(), PulseRules.DefaultLevel, OdOverrideMod.Format(OdOverrideMod.DefaultValue));
+
+            /// <summary>The text of the chip of <paramref name="mod"/>'s row.</summary>
+            public string ChipOf(Mod mod) =>
+                mod.Id == PulseId ? Texts.Common.PulseLevel(Level)
+                : mod.Id == OdOverrideMod.Id && Active.Contains(mod.Id) ? Texts.Common.OdValue(OdText)
+                : mod.ShortName;
         }
 
         /// <summary>
@@ -216,10 +222,7 @@ namespace OpenRT.UI.Screens
             // override is its mod): the lane modes are judged by the ruleset chosen in song select.
             bool pulseApplies = !manager.OfficialMode && manager.ActiveMode != GameMode.Vsrg;
             var shown = available.Where(m => m.Id == OdOverrideMod.Id ? manager.OfficialMode : m.Id != PulseId || pulseApplies).ToList();
-            int level = PulseLevelNow;
-            var chips = shown.ToDictionary(m => m.Id, m => m.Id == PulseId ? Texts.Common.PulseLevel(level) : manager.ChipOf(m));
-            return new ModsView(shown, manager.GetActiveMods().Select(m => m.Id).ToHashSet(), chips, OdOverrideMod.Format(manager.OdValue),
-                SettingsLabels.PulseOptions[level - PulseRules.MinLevel]);
+            return new ModsView(shown, manager.GetActiveMods().Select(m => m.Id).ToHashSet(), PulseLevelNow, OdOverrideMod.Format(manager.OdValue));
         }
 
         private void RefreshView()
@@ -606,8 +609,8 @@ namespace OpenRT.UI.Screens
                     if (!first) p.Divider(textX, y, controlRight - textX);
                     bool selected = on.Contains(mod.Id);
                     var number = mod.Id == OdOverrideMod.Id && selected ? new NumberDraw(snapshot.OdText, numberView) : null;
-                    var field = DrawRow(p, mod, snapshot.Chips.GetValueOrDefault(mod.Id, mod.ShortName), rect, textX, controlRight, selected, number,
-                        mod.Id == PulseId ? snapshot.PulseText : null, listOpen);
+                    var field = DrawRow(p, mod, snapshot.ChipOf(mod), rect, textX, controlRight, selected, number,
+                        mod.Id == PulseId ? SettingsLabels.PulseOptions[snapshot.Level - PulseRules.MinLevel] : null, listOpen);
                     if (field is { } drawnField) odField = drawnField;
                     if (mod.Id == PulseId) pulseAnchor = PulseAnchor(rect, controlRight);
                     rows.Add(rect);

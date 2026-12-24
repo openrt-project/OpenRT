@@ -17,9 +17,11 @@ using OpenRT.Gameplay.Drawables;
 using OpenRT.Gameplay.Mods;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.Rating;
 using OpenRT.Skinning;
 using OpenRT.Storage;
+using OpenRT.Tests.Localization;
 using OpenRT.Timing;
 using OpenRT.UI.Preview;
 using Veldrid;
@@ -105,6 +107,16 @@ namespace OpenRT.Tests.Gameplay
                     return false;
                 }
             }, "the game to let go of its files");
+        }
+
+        // A player who set no name is called by the words in use, also in a result built before they changed.
+        private static void AssertTheUnnamedPlayerFollowsTheWords(PlayResult result)
+        {
+            Assert.That(result.PlayerName, Is.EqualTo(Texts.Common.PlayerUnnamed()));
+            using var folder = new TextFolder();
+            folder.Write("en", "common", "common-player-unnamed = Somebody\n");
+            using (TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn())))
+                Assert.That(result.PlayerName, Is.EqualTo("Somebody"));
         }
 
         private static FieldInfo Field(string name) => typeof(Game).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -409,6 +421,7 @@ namespace OpenRT.Tests.Gameplay
             string file = Finish(20_000);
             PlayResult live = Get<PlayResult>("playResult");
             List<string> judged = Judgments(mode);
+            AssertTheUnnamedPlayerFollowsTheWords(live);
 
             // Two taps and four holds, each hold twice, and in the typing mode one section. Two holds were broken, so their
             // releases are Bad at best; nothing was missed, the late last release included.

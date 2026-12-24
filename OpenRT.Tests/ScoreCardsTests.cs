@@ -283,7 +283,7 @@ namespace OpenRT.Tests
             Assert.That(pastResult.MeanError, Is.EqualTo(-4.25).Within(1e-9), "falls back to stored SQLite MeanErrorMs before .ortr hydration");
             Assert.That(pastResult.UnstableRate, Is.EqualTo(82.6).Within(1e-9), "falls back to stored SQLite UnstableRate before .ortr hydration");
 
-            var hydrated = pastResult with { HitErrors = new double[] { -10.0, 10.0 }, TimingStatusText = null };
+            var hydrated = pastResult with { HitErrors = new double[] { -10.0, 10.0 }, TimingStatusWords = null };
             Assert.That(hydrated.MeanError, Is.EqualTo(0.0).Within(1e-9));
             Assert.That(hydrated.UnstableRate, Is.EqualTo(100.0).Within(1e-9));
 

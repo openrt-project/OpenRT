@@ -72,7 +72,7 @@ namespace OpenRT.UI.Preview
         public static PlayResult Result() => new(
             "S", 8_412_660, 97.84, 1187, null, 1203, 98, 21, 6, 14, "Rating", "31.42",
             HitErrors(), TimingRangeMs: 60, PerfectWindowMs: 16, GreatWindowMs: 40, "DT 1.5×", "Played just now",
-            HasReplay: true, JudgeLabel: "J4", CanWatchReplay: true, PlayerName: "Nova");
+            HasReplay: true, JudgeLabelWords: "J4", CanWatchReplay: true, PlayerNameWords: "Nova");
 
         /// <summary>Hit errors in milliseconds (negative = early) for the results graph, deterministic.</summary>
         public static IReadOnlyList<double> HitErrors()

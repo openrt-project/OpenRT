@@ -12,6 +12,7 @@ using OpenRT.Gameplay.Replay;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.Rating;
 using OpenRT.Skinning;
 using OpenRT.Timing;
@@ -237,7 +238,7 @@ namespace OpenRT.Gameplay
             playfield.JudgementOffsetMs = offsetsApply ? InputTiming.JudgementOffset(effectiveAudioOffsetMs, effectiveRate) : 0.0;
             playfield.RenderOffsetMs = offsetsApply ? InputTiming.RenderOffset(effectiveAudioOffsetMs, effectiveVisualOffsetMs, effectiveRate) : 0.0;
             playfield.ScoreHUD.IsAutoplay = isAutoplay;
-            playfield.ScoreHUD.ReplayBadgeText = activeReplayPlayer?.BadgeText;
+            playfield.ScoreHUD.ReplayBadge = activeReplayPlayer is { } replaying ? new Worded(() => replaying.BadgeText) : null;
             playfield.LoadDifficulty(activeDifficulty);
             playfield.AttachSession(judgeSession);
 
@@ -541,17 +542,17 @@ namespace OpenRT.Gameplay
         /// so the Results screen displays exact VSRG score, accuracy, combo, judgment counts, UR, and hit errors.
         /// </summary>
         public PlayResult BuildPlayResult(
-            string? modsLabel,
-            string playedText,
+            Worded? modsLabel,
+            Worded playedText,
             bool hasReplay,
-            string? judgeLabel,
+            Worded? judgeLabel,
             PlayResultP7View? alternateP7,
             bool isP7Selected,
             bool? canExport,
             bool canWatchReplay,
             string primaryActionLabel,
             string? replayPath,
-            string? playerName,
+            Worded? playerName,
             string? avatarPath,
             long avatarWriteTicks)
         {
@@ -582,6 +583,7 @@ namespace OpenRT.Gameplay
                 ? PulseRules.GradeOf(accuracy, (long)summary.Great + summary.Good + summary.Bad + summary.Miss + summary.MineHits)
                 : PlayResult.GradeOf(accuracy, summary.Miss);
 
+            var ruleset = activeRuleset;
             return new PlayResult(
                 grade,
                 summary.Score,
@@ -593,8 +595,8 @@ namespace OpenRT.Gameplay
                 summary.Good,
                 summary.Bad,
                 summary.Miss,
-                activeRuleset?.Name ?? "VSRG Continuous",
-                PlayRating.UnratedText,
+                new Worded(() => ruleset?.Name ?? "VSRG Continuous"),
+                new Worded(() => PlayRating.UnratedText),
                 hitErrors,
                 windowBadMs,
                 windowPerfectMs,
@@ -602,7 +604,7 @@ namespace OpenRT.Gameplay
                 modsLabel,
                 playedText,
                 HasReplay: hasReplay,
-                JudgeLabel: judgeLabel,
+                JudgeLabelWords: judgeLabel,
                 GoodWindowMs: windowGoodMs,
                 AlternateP7: alternateP7,
                 IsP7Selected: isP7Selected,
@@ -612,7 +614,7 @@ namespace OpenRT.Gameplay
                 ReplayPath: replayPath,
                 StoredMeanErrorMs: summary.MeanErrorMs,
                 StoredUnstableRate: summary.UnstableRate,
-                PlayerName: playerName,
+                PlayerNameWords: playerName,
                 AvatarPath: avatarPath,
                 AvatarWriteTicks: avatarWriteTicks);
         }

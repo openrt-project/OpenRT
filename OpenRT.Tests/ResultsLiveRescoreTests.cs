@@ -7,6 +7,8 @@ using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
 using OpenRT.Gameplay.Scoring;
+using OpenRT.Localization;
+using OpenRT.Tests.Localization;
 using OpenRT.Storage;
 using OpenRT.UI.Preview;
 
@@ -165,6 +167,39 @@ namespace OpenRT.Tests
                 Assert.That(preview!.RulesetName, Is.EqualTo("Typing Strict J9"));
                 Assert.That(preview.BannerText, Is.EqualTo(Texts.Results.TemporaryViewNotice("Typing Strict J9")));
                 Assert.That(preview.HitErrors.Count, Is.EqualTo(2));
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+            }
+        }
+
+        [Test]
+        public void AnOpenPreviewFollowsTheWordsInUse()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "openrt-preview-words-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var rulesets = new RulesetLibrary(tempDir).ListAll()
+                    .Where(r => r.Definition.TargetMode == GameMode.Vsrg && r.Definition.PulseLevel == null).ToList();
+                var replay = MakeVsrg4KReplay();
+                var session = new ResultsLiveRescoreSession();
+                session.Configure(replay, ResultsLiveRescoreSession.BuildNoteEntries(MakeVsrg4KChart(), replay.Mods), rulesets,
+                    RulesetLibrary.IdVsrgContinuousJ4, "J4");
+                Assert.That(session.TryCycle(1, out var preview, out _), Is.True);
+                Assert.That((preview!.RulesetName, preview.Judgements[0].Name, preview.Lamp),
+                    Is.EqualTo((Texts.Rulesets.NameEtterna("J5"), Texts.Common.FirstTier(), Texts.Common.AwardTopThree())));
+
+                using var folder = new TextFolder();
+                folder.Write("en", "rulesets", "rulesets-name-etterna = Strictness { $level }\n");
+                folder.Write("en", "common", "common-first-tier = Spotless\ncommon-award-top-three = Clean\n");
+                using var words = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn()));
+
+                Assert.That((preview.RulesetName, preview.Judgements[0].Name, preview.Lamp),
+                    Is.EqualTo((Texts.Rulesets.NameEtterna("J5"), Texts.Common.FirstTier(), Texts.Common.AwardTopThree())));
+                Assert.That((preview.Judgements[0].Name, preview.Lamp), Is.EqualTo(("Spotless", "Clean")), "the new words are in use");
+                Assert.That(session.ActiveRulesetName, Is.EqualTo(preview.RulesetName));
             }
             finally
             {

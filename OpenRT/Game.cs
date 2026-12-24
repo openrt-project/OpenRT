@@ -6272,16 +6272,13 @@ namespace OpenRT
                 double? vsrgOdOverride = wasWatchingReplay
                     ? PlayEvaluator.ParseOdOverride(watchedPlayer!.Replay.Mods)
                     : playOdOverride;
-                var vsrgChips = modManager.GetActiveMods().Select(modManager.ChipOf).ToList();
                 // An OD chosen in the ruleset menu shows as a chip, as it does on the saved score.
-                if (vsrgOdOverride is double judgedOd) vsrgChips.Add(OdOverrideMod.ChipText(judgedOd));
-                string? vsrgModsLabel = wasWatchingReplay
-                    ? FormatModsSummary(PlayEvaluator.FormatMods(watchedPlayer!.Replay.Mods), vsrgJudgeLevel, vsrgOdOverride, vsrgRate, includeRateSuffix: true)
-                    : (vsrgChips.Count == 0 ? null
-                        : string.Join(" ", vsrgChips) + (Math.Abs(vsrgRate - 1.0) > 0.001 ? " " + Texts.Common.FactorTimes(vsrgRate.ToString("0.##", CultureInfo.InvariantCulture)) : ""));
-                string vsrgPlayedText = wasWatchingReplay
-                    ? FormatReplayPlayedText(watchedPlayer!.Replay.PlayedAtUnixSeconds)
-                    : (vsrgAutoplay ? Texts.Common.AutomaticPlay() : Texts.Results.FinishedNow());
+                Worded? vsrgModsLabel = wasWatchingReplay
+                    ? ReplayModsLabel(watchedPlayer!.Replay, vsrgJudgeLevel, vsrgOdOverride, vsrgRate)
+                    : PlayedModsLabel(modManager.GetActiveMods(), modManager.OdValue, vsrgOdOverride, vsrgRate);
+                Worded vsrgPlayedText = wasWatchingReplay
+                    ? ReplayPlayedText(watchedPlayer!.Replay.PlayedAtUnixSeconds)
+                    : new Worded(vsrgAutoplay ? Texts.Common.AutomaticPlay : Texts.Results.FinishedNow);
                 var vsrgIdentity = vsrgAutoplay
                     ? default
                     : ResolvePlayIdentity(
@@ -6289,6 +6286,10 @@ namespace OpenRT
                         skinManager.PlayerName.Value,
                         avatarStore,
                         skinManager.PlayerAvatar.Value);
+                // Asked while the watched replay is still held.
+                Worded? vsrgPlayerName = vsrgAutoplay
+                    ? null
+                    : PlayerWords(wasWatchingReplay ? watchedPlayer!.Replay.Player : skinManager.PlayerName.Value, skinManager.PlayerName.Value);
 
                 if (wasWatchingReplay)
                     ClearReplayPlayback();
@@ -6301,16 +6302,15 @@ namespace OpenRT
                     diff,
                     ResolvePlayedRulesetId(vsrgRescoreReplay, diff, vsrgJudgeLevel),
                     ResolvePlayedRulesetLabel(vsrgRescoreReplay, diff, vsrgJudgeLevel));
+                ulong vsrgPlayedRules = finishedVsrg.ActiveRuleset?.RulesetId ?? OrtrReplay.RulesetVsrgContinuous;
+                int? vsrgPlayedPulse = finishedVsrg.ActiveConfig?.PulseLevel;
+                double? vsrgPlayedOd = vsrgOdOverride == null ? finishedVsrg.ActiveConfig?.EffectiveOverallDifficulty : null;
                 playResult = finishedVsrg.BuildPlayResult(
                     vsrgModsLabel,
                     vsrgPlayedText,
                     hasReplay: wasWatchingReplay,
                     // An OD chosen in the ruleset menu is named by its chip, so it is not named twice.
-                    judgeLabel: PlayLabel.Of(
-                        finishedVsrg.ActiveRuleset?.RulesetId ?? OrtrReplay.RulesetVsrgContinuous,
-                        finishedVsrg.ActiveConfig?.PulseLevel,
-                        vsrgJudgeLevel,
-                        vsrgOdOverride == null ? finishedVsrg.ActiveConfig?.EffectiveOverallDifficulty : null),
+                    judgeLabel: Worded.IfAny(() => PlayLabel.Of(vsrgPlayedRules, vsrgPlayedPulse, vsrgJudgeLevel, vsrgPlayedOd)),
                     // Filled in below, once the play has been judged at P7.
                     alternateP7: null,
                     isP7Selected: false,
@@ -6318,13 +6318,13 @@ namespace OpenRT
                     canWatchReplay: wasWatchingReplay,
                     primaryActionLabel: wasWatchingReplay ? watchedPrimaryAction : PlayResult.RetryAction,
                     replayPath: wasWatchingReplay ? watchedPath : null,
-                    playerName: vsrgAutoplay ? null : vsrgIdentity.PlayerName,
+                    playerName: vsrgPlayerName,
                     avatarPath: vsrgAutoplay ? null : vsrgIdentity.AvatarPath,
                     avatarWriteTicks: vsrgAutoplay ? 0L : vsrgIdentity.AvatarWriteTicks) with
                 {
-                    ActiveRulesetName = vsrgActiveRuleset,
+                    ActiveRulesetWords = vsrgActiveRuleset,
                     AvailableRulesetNames = vsrgAvailableRulesets,
-                    RatingText = vsrgJudged == null ? PlayRating.UnratedText : ShownRating.PendingText
+                    RatingTextWords = vsrgJudged == null ? new Worded(() => PlayRating.UnratedText) : ShownRating.PendingText
                 };
                 resultsChart = null;
                 resultsButtons = null;
@@ -6338,7 +6338,7 @@ namespace OpenRT
                 if (vsrgJudged != null) Task.Run(async () =>
                 {
                     P7Result? p7 = await ShowP7Async(vsrgJudging, vsrgJudged, vsrgResultGen, vsrgPreferP7).ConfigureAwait(false);
-                    string ratingText = PlayRating.UnratedText;
+                    Worded ratingText = new(() => PlayRating.UnratedText);
                     try
                     {
                         if (p7 != null)
@@ -6348,7 +6348,10 @@ namespace OpenRT
                             {
                                 var perf = VsrgPerformanceCalculator.Calculate(breakdown, p7.AccuracyE5 / 100_000.0);
                                 if (double.IsFinite(perf.Overall) && perf.Overall > 0.0)
-                                    ratingText = Texts.Common.RatingValue(perf.Overall.ToString("0.00", CultureInfo.InvariantCulture));
+                                {
+                                    string rated = perf.Overall.ToString("0.00", CultureInfo.InvariantCulture);
+                                    ratingText = new(() => Texts.Common.RatingValue(rated));
+                                }
                             }
                         }
                     }
@@ -6356,7 +6359,7 @@ namespace OpenRT
                     {
                         Console.WriteLine($"[WARN] ERR_RATING_PERFORMANCE_FAILED: {diff.Name}: {ex.Message}");
                     }
-                    TryUpdatePlayResult(vsrgResultGen, cur => cur with { RatingText = ratingText });
+                    TryUpdatePlayResult(vsrgResultGen, cur => cur with { RatingTextWords = ratingText });
                 });
 
                 if (!wasWatchingReplay && vsrgReplay != null)
@@ -6403,18 +6406,17 @@ namespace OpenRT
             var mods = modManager.GetActiveMods();
             // A Pulse play has no overall difficulty, so the OD override says nothing about it.
             var chipMods = mods.Where(m => !pulsePlay || m.Id != OdOverrideMod.Id).ToList();
-            string? modsLabel = wasWatchingReplay
-                ? FormatModsSummary(PlayEvaluator.FormatMods(watchedPlayer!.Replay.Mods), judgeLevel, odOverride, rate, includeRateSuffix: true)
-                : (chipMods.Count == 0 ? null
-                    : string.Join(" ", chipMods.Select(modManager.ChipOf)) + (Math.Abs(rate - 1.0) > 0.001 ? " " + Texts.Common.FactorTimes(rate.ToString("0.##", CultureInfo.InvariantCulture)) : ""));
+            Worded? modsLabel = wasWatchingReplay
+                ? ReplayModsLabel(watchedPlayer!.Replay, judgeLevel, odOverride, rate)
+                : PlayedModsLabel(chipMods, modManager.OdValue, null, rate);
             var counts = new JudgmentCounts(
                 scoreProcessor.CountMarvelous, scoreProcessor.CountPerfect, scoreProcessor.CountGreat, scoreProcessor.CountGood, scoreProcessor.CountBad, scoreProcessor.CountMiss);
             var officialMods = wasWatchingReplay
                 ? OfficialModResolver.FromNames(watchedPlayer!.Replay.Mods)
                 : OfficialModResolver.FromMods(mods);
-            string playedText = wasWatchingReplay
-                ? FormatReplayPlayedText(watchedPlayer!.Replay.PlayedAtUnixSeconds)
-                : (autoplay.IsEnabled ? Texts.Common.AutomaticPlay() : Texts.Results.FinishedNow());
+            Worded playedText = wasWatchingReplay
+                ? ReplayPlayedText(watchedPlayer!.Replay.PlayedAtUnixSeconds)
+                : new Worded(autoplay.IsEnabled ? Texts.Common.AutomaticPlay : Texts.Results.FinishedNow);
             var resultIdentity = isAutoplay
                 ? default
                 : ResolvePlayIdentity(
@@ -6422,6 +6424,9 @@ namespace OpenRT
                     skinManager.PlayerName.Value,
                     avatarStore,
                     skinManager.PlayerAvatar.Value);
+            Worded? resultPlayerName = isAutoplay
+                ? null
+                : PlayerWords(wasWatchingReplay ? watchedPlayer!.Replay.Player : skinManager.PlayerName.Value, skinManager.PlayerName.Value);
             if (wasWatchingReplay)
                 ClearReplayPlayback();
 
@@ -6439,21 +6444,21 @@ namespace OpenRT
             var result = new PlayResult(
                 grade, scoreProcessor.Score, accuracy, scoreProcessor.MaxCombo,
                 scoreProcessor.CountMarvelous, scoreProcessor.CountPerfect, scoreProcessor.CountGreat, scoreProcessor.CountGood, scoreProcessor.CountBad, scoreProcessor.CountMiss,
-                PlayRating.LabelFor(official), ShownRating.PendingText, hitErrors, windowBadMs, windowPerfectMs, windowGreatMs,
+                new Worded(() => PlayRating.LabelFor(official)), ShownRating.PendingText, hitErrors, windowBadMs, windowPerfectMs, windowGreatMs,
                 modsLabel, playedText, HasReplay: wasWatchingReplay,
                 // An OD chosen for an official play is named by its chip, so it is not named twice.
-                JudgeLabel: official && odOverride != null
+                JudgeLabelWords: official && odOverride != null
                     ? null
-                    : PlayLabel.Of(pulsePlay ? OrtrReplay.RulesetPulseTyping : OrtrReplay.RulesetOpenRt, playedPulse, judgeLevel),
+                    : Worded.IfAny(() => PlayLabel.Of(pulsePlay ? OrtrReplay.RulesetPulseTyping : OrtrReplay.RulesetOpenRt, playedPulse, judgeLevel)),
                 GoodWindowMs: windowGoodMs,
                 CanExport: wasWatchingReplay ? true : null,
                 CanWatchReplay: wasWatchingReplay,
                 PrimaryActionLabel: wasWatchingReplay ? watchedPrimaryAction : PlayResult.RetryAction,
                 ReplayPath: wasWatchingReplay ? watchedPath : null,
-                PlayerName: isAutoplay ? null : resultIdentity.PlayerName,
+                PlayerNameWords: resultPlayerName,
                 AvatarPath: isAutoplay ? null : resultIdentity.AvatarPath,
                 AvatarWriteTicks: isAutoplay ? 0L : resultIdentity.AvatarWriteTicks,
-                ActiveRulesetName: typingActiveRuleset,
+                ActiveRulesetWords: typingActiveRuleset,
                 AvailableRulesetNames: typingAvailableRulesets);
             playResult = result;
             resultsChart = null;
@@ -6474,23 +6479,49 @@ namespace OpenRT
                 // there has none.
                 bool unrated = !official && p7 == null;
                 double ratingAccuracy = official ? accuracy : (p7?.AccuracyE5 ?? 0L) / 100_000.0;
-                string text = unrated
-                    ? PlayRating.UnratedText
-                    : PlayRating.TextFor(official, set, diff, rate, ratingAccuracy, counts, officialMods, odOverride);
+                string? rated = unrated
+                    ? null
+                    : PlayRating.NumberFor(official, set, diff, rate, ratingAccuracy, counts, officialMods, odOverride);
+                Worded text = rated ?? new Worded(() => PlayRating.UnratedText);
                 // Guarded by resultsGeneration so concurrent replay-save updates or P7 toggles are preserved.
-                TryUpdatePlayResult(resultGen, cur => cur with { RatingText = text });
+                TryUpdatePlayResult(resultGen, cur => cur with { RatingTextWords = text });
             });
 
             if (!wasWatchingReplay && completedReplay != null)
                 EnqueueReplaySave(completedReplay, set, diff, odOverride, resultGen, judging);
         }
 
-        private static string FormatReplayPlayedText(ulong? playedAtUnixSeconds)
+        // The mods chip of a play just ended. It keeps the mods and the numbers, and asks for their marks when it is read.
+        private static Worded? PlayedModsLabel(IReadOnlyList<Mod> mods, double odValue, double? judgedOd, double rate) =>
+            mods.Count == 0 && judgedOd == null
+                ? null
+                : new Worded(() =>
+                {
+                    var chips = mods.Select(m => m.Id == OdOverrideMod.Id ? OdOverrideMod.ChipText(odValue) : m.ShortName).ToList();
+                    // An OD chosen in the ruleset menu shows as a chip, as it does on the saved score.
+                    if (judgedOd is double od) chips.Add(OdOverrideMod.ChipText(od));
+                    return string.Join(" ", chips) + (Math.Abs(rate - 1.0) > 0.001
+                        ? " " + Texts.Common.FactorTimes(rate.ToString("0.##", CultureInfo.InvariantCulture))
+                        : "");
+                });
+
+        // The mods chip of a watched replay, from the ids it was saved with.
+        private static Worded? ReplayModsLabel(OrtrReplay replay, int? judgeLevel, double? odOverride, double rate)
         {
-            if (playedAtUnixSeconds is not ulong unix)
-                return Texts.Results.FinishedUndated();
-            return RelativeTime.PlayedSentence(PlayEvaluator.FormatPlayedAtUtc(unix), DateTimeOffset.UtcNow);
+            var ids = PlayEvaluator.FormatMods(replay.Mods);
+            return Worded.IfAny(() => FormatModsSummary(ids, judgeLevel, odOverride, rate, includeRateSuffix: true));
         }
+
+        private static Worded ReplayPlayedText(ulong? playedAtUnixSeconds) => PlayedWhen(
+            playedAtUnixSeconds is ulong unix ? PlayEvaluator.FormatPlayedAtUtc(unix) : null, DateTimeOffset.UtcNow);
+
+        // The name a result shows. A player who set none is called by the words in use, so the name is asked for when read.
+        private static Worded PlayerWords(string? stored, string? current) =>
+            new(() => ResolvePlayIdentity(stored, current).PlayerName);
+
+        // When a saved play was made, as the results say it. The age is counted to the moment the result was opened.
+        private static Worded PlayedWhen(string? playedAtUtc, DateTimeOffset openedAt) =>
+            new(() => RelativeTime.PlayedSentence(playedAtUtc, openedAt));
 
         private void EnqueueReplaySave(
             OrtrReplay replay, BeatmapSet set, BeatmapDifficulty diff, double? odOverride, int resultGeneration,
@@ -6633,12 +6664,12 @@ namespace OpenRT
             }
         }
 
-        private (string? ActiveName, IReadOnlyList<string>? AvailableNames) ConfigureResultsRescore(
+        private (Worded? Active, IReadOnlyList<string>? AvailableNames) ConfigureResultsRescore(
             int generation,
             OrtrReplay? replay,
             BeatmapDifficulty diff,
             string? playedRulesetId,
-            string? playedLabel)
+            Worded? playedLabel)
         {
             if (replay == null || !diff.IsLoaded)
             {
@@ -6658,15 +6689,18 @@ namespace OpenRT
                 return (null, null);
 
             resultsRescoreSession.Configure(replay, notes, rulesets, playedRulesetId, playedLabel, diff);
-            return (resultsRescoreSession.ActiveRulesetName, resultsRescoreSession.AvailableNames);
+            return (resultsRescoreSession.ActiveRuleset, resultsRescoreSession.AvailableNames);
         }
 
         // What the results call the played rules when the list has no entry for them, as for an osu!mania play at OD 7.
-        private static string? ResolvePlayedRulesetLabel(OrtrReplay? replay, BeatmapDifficulty diff, int? judgeLevel) =>
-            replay == null ? null
-            : replay.Ruleset == OrtrReplay.RulesetVsrgTimedOd
-                ? OpenRT.UI.ShippedNames.NameOf(CustomRulesetPresets.VsrgTimedOd(PlayEvaluator.ParseOdOverride(replay.Mods) ?? diff.OverallDifficulty))
-                : PlayLabel.Of(replay.Ruleset, replay.PulseLevel, judgeLevel);
+        private static Worded? ResolvePlayedRulesetLabel(OrtrReplay? replay, BeatmapDifficulty diff, int? judgeLevel)
+        {
+            if (replay == null) return null;
+            if (replay.Ruleset != OrtrReplay.RulesetVsrgTimedOd)
+                return Worded.IfAny(() => PlayLabel.Of(replay.Ruleset, replay.PulseLevel, judgeLevel));
+            var preset = CustomRulesetPresets.VsrgTimedOd(PlayEvaluator.ParseOdOverride(replay.Mods) ?? diff.OverallDifficulty);
+            return new Worded(() => OpenRT.UI.ShippedNames.NameOf(preset));
+        }
 
         private static string? ResolvePlayedRulesetId(OrtrReplay? replay, BeatmapDifficulty diff, int? judgeLevel)
         {
@@ -6692,13 +6726,13 @@ namespace OpenRT
         {
             try
             {
-                if (!resultsRescoreSession.TryCycle(direction, out var preview, out var activeName))
+                if (!resultsRescoreSession.TryCycle(direction, out var preview, out _))
                     return false;
                 int gen = Volatile.Read(ref resultsGeneration);
                 TryUpdatePlayResult(gen, cur => cur with
                 {
                     TemporaryRescore = preview,
-                    ActiveRulesetName = activeName ?? cur.ActiveRulesetName
+                    ActiveRulesetWords = resultsRescoreSession.ActiveRuleset ?? cur.ActiveRulesetWords
                 });
                 return true;
             }
@@ -6711,25 +6745,25 @@ namespace OpenRT
 
         private void ResetResultsRuleset()
         {
-            if (!resultsRescoreSession.TryReset(out var activeName))
+            if (!resultsRescoreSession.TryReset(out _))
                 return;
             int gen = Volatile.Read(ref resultsGeneration);
             TryUpdatePlayResult(gen, cur => cur with
             {
                 TemporaryRescore = null,
-                ActiveRulesetName = activeName ?? cur.ActiveRulesetName
+                ActiveRulesetWords = resultsRescoreSession.ActiveRuleset ?? cur.ActiveRulesetWords
             });
         }
 
         private void SetResultsP7Mode(bool p7)
         {
             if (playResult?.AlternateP7 == null) return;
-            bool hadRescore = resultsRescoreSession.TryReset(out var activeName);
+            bool hadRescore = resultsRescoreSession.TryReset(out _);
             int gen = Volatile.Read(ref resultsGeneration);
             TryUpdatePlayResult(gen, cur => cur.AlternateP7 == null
                 ? cur
                 : (hadRescore
-                    ? cur with { IsP7Selected = p7, TemporaryRescore = null, ActiveRulesetName = activeName ?? cur.ActiveRulesetName }
+                    ? cur with { IsP7Selected = p7, TemporaryRescore = null, ActiveRulesetWords = resultsRescoreSession.ActiveRuleset ?? cur.ActiveRulesetWords }
                     : cur with { IsP7Selected = p7 }));
         }
 
@@ -6800,17 +6834,17 @@ namespace OpenRT
         }
 
         // The badge of a watched replay, with the rules its play is judged by.
-        private static string ReplayBadge(ReplayPlayer player, BeatmapDifficulty diff)
+        private static Worded ReplayBadge(ReplayPlayer player, BeatmapDifficulty diff)
         {
             OrtrReplay replay = player.Replay;
             int? judge = replay.IsPulseRuleset || replay.Ruleset == OrtrReplay.RulesetVsrgTimedOd
                 ? null
                 : PlayEvaluator.RecoverJudgeLevel(replay.WindowsTicks, replay.RatePermille);
             double? chosenOd = replay.IsPulseRuleset || judge != null ? null : PlayEvaluator.ParseOdOverride(replay.Mods);
-            string? rules = chosenOd is double od
+            double chartOd = diff.OverallDifficulty;
+            return new Worded(() => player.BadgeWith(chosenOd is double od
                 ? PlayLabel.OfOd(od)
-                : PlayLabel.Of(replay.Ruleset, replay.PulseLevel, judge, diff.OverallDifficulty);
-            return player.BadgeWith(rules);
+                : PlayLabel.Of(replay.Ruleset, replay.PulseLevel, judge, chartOd)));
         }
 
         private void BeginReplayGameplay(
@@ -6869,7 +6903,7 @@ namespace OpenRT
                     ReplayPlayer = player
                 };
                 vsrgGameMode.BeginSession(replayConfig);
-                vsrgGameMode.VsrgPlayfield.ScoreHUD.ReplayBadgeText = ReplayBadge(player, diff);
+                vsrgGameMode.VsrgPlayfield.ScoreHUD.ReplayBadge = ReplayBadge(player, diff);
                 vsrgGameMode.VsrgPlayfield.URBar.SetActiveRuleset(
                     ResolveReplayUrBarRuleset(GameMode.Vsrg, player.Ruleset, replayConfig.JudgeLevel, replayConfig.OdOverride ?? diff.OverallDifficulty));
                 ResetPlayEnd(vsrgGameMode.ActiveDifficulty ?? diff);
@@ -6886,7 +6920,7 @@ namespace OpenRT
             playfield.URBar.SetActiveRuleset(
                 ResolveReplayUrBarRuleset(GameMode.Typing, player.Ruleset, typingReplayJudge, diff.OverallDifficulty));
             playfield.ReplayHiddenOverride = player.HasHiddenMod;
-            playfield.ScoreHUD.ReplayBadgeText = ReplayBadge(player, diff);
+            playfield.ScoreHUD.ReplayBadge = ReplayBadge(player, diff);
 
             SwitchBeatmap(set, diff, startImmediately: true, start: start);
             if (LeaveUnreadable(diff)) return;
@@ -7911,7 +7945,7 @@ namespace OpenRT
                 {
                     TryUpdatePlayResult(generation, cur => cur with
                     {
-                        TimingStatusText = Texts.Results.ErrorGraphMissing(),
+                        TimingStatusWords = new Worded(Texts.Results.ErrorGraphMissing),
                         CanExport = false,
                         CanWatchReplay = false
                     });
@@ -7927,7 +7961,7 @@ namespace OpenRT
                 {
                     TryUpdatePlayResult(generation, cur => cur with
                     {
-                        TimingStatusText = Texts.Results.ErrorGraphMissing(),
+                        TimingStatusWords = new Worded(Texts.Results.ErrorGraphMissing),
                         CanExport = false,
                         CanWatchReplay = false
                     });
@@ -7968,8 +8002,8 @@ namespace OpenRT
                     AlternateP7 = BuildAlternateP7(eval.Record) ?? cur.AlternateP7,
                     CanExport = true,
                     CanWatchReplay = IsTypingPlayable(readResult.Replay.Ruleset, readResult.Replay.RulesVersion),
-                    TimingStatusText = eval.Rejudged ? null : Texts.Results.ErrorGraphMissing(),
-                    ActiveRulesetName = hydratedActiveRuleset ?? cur.ActiveRulesetName,
+                    TimingStatusWords = eval.Rejudged ? null : new Worded(Texts.Results.ErrorGraphMissing),
+                    ActiveRulesetWords = hydratedActiveRuleset ?? cur.ActiveRulesetWords,
                     AvailableRulesetNames = hydratedAvailableRulesets ?? cur.AvailableRulesetNames
                 });
             }
@@ -7978,7 +8012,7 @@ namespace OpenRT
                 Console.WriteLine($"[WARN] ERR_REPLAY_TIMING_UNAVAILABLE: {record.ReplayPath}: {ex.Message}");
                 TryUpdatePlayResult(generation, cur => cur with
                 {
-                    TimingStatusText = Texts.Results.ErrorGraphMissing(),
+                    TimingStatusWords = new Worded(Texts.Results.ErrorGraphMissing),
                     CanExport = false,
                     CanWatchReplay = false
                 });
@@ -8300,9 +8334,9 @@ namespace OpenRT
             bool official = !onlyP7 && record.JudgeLevel is null && !IsLanePlay(record) && !IsPulsePlay(record);
             // A Rhythm Score counts only when it was worked out from a P7 result.
             double? ratingValue = official ? record.Pp : record.P7Grade.Length > 0 ? record.RhythmScore : null;
-            string ratingText = ratingValue is double rv && double.IsFinite(rv)
+            Worded ratingText = ratingValue is double rv && double.IsFinite(rv)
                 ? rv.ToString("0.00", CultureInfo.InvariantCulture)
-                : PlayRating.UnratedText;
+                : new Worded(() => PlayRating.UnratedText);
 
             double timingRangeMs, perfectMs, greatMs, goodMs;
             if (record.JudgeLevel is int level)
@@ -8331,7 +8365,7 @@ namespace OpenRT
             }
 
             double playedAcc = SanitizeAccuracy(record.Accuracy);
-            string playedText = RelativeTime.PlayedSentence(record.PlayedAtUtc, nowUtc);
+            Worded playedText = PlayedWhen(record.PlayedAtUtc, nowUtc);
             string grade = string.IsNullOrEmpty(record.Grade) ? PlayResult.GradeOf(playedAcc, record.Miss) : record.Grade;
             int? marvelous = record.Ruleset == (int)OrtrReplay.RulesetOpenRt ? record.Marvelous : (record.Marvelous > 0 ? record.Marvelous : null);
             var alternateP7 = BuildAlternateP7(record);
@@ -8348,36 +8382,39 @@ namespace OpenRT
                 onlyP7 ? record.P7Good : record.Good,
                 onlyP7 ? record.P7Bad : record.Bad,
                 onlyP7 ? record.P7Miss : record.Miss,
-                PlayRating.LabelFor(official), ratingText,
+                new Worded(() => PlayRating.LabelFor(official)), ratingText,
                 Array.Empty<double>(), timingRangeMs, perfectMs, greatMs,
-                FormatStoredMods(record, includeRateSuffix: true), playedText, HasReplay: canExport,
-                JudgeLabel: StoredLabel(record),
+                Worded.IfAny(() => FormatStoredMods(record, includeRateSuffix: true)), playedText, HasReplay: canExport,
+                JudgeLabelWords: Worded.IfAny(() => StoredLabel(record)),
                 GoodWindowMs: goodMs,
                 AlternateP7: alternateP7,
                 IsP7Selected: preferP7 && alternateP7 != null,
                 CanExport: canExport,
                 CanWatchReplay: canExport && IsTypingPlayable((ulong)record.Ruleset, (ulong)record.RulesVersion),
                 PrimaryActionLabel: PlayResult.PlayAction,
-                TimingStatusText: canExport ? Texts.Results.ErrorGraphPending() : Texts.Results.ErrorGraphMissing(),
+                TimingStatusWords: new Worded(canExport ? Texts.Results.ErrorGraphPending : Texts.Results.ErrorGraphMissing),
                 ReplayPath: record.ReplayPath,
                 StoredMeanErrorMs: record.MeanErrorMs,
                 StoredUnstableRate: record.UnstableRate,
-                PlayerName: identity.PlayerName,
+                PlayerNameWords: PlayerWords(record.Player, currentPlayerName),
                 AvatarPath: identity.AvatarPath,
                 AvatarWriteTicks: identity.AvatarWriteTicks);
         }
 
         /// <summary>
         /// Labels of the active mods, the speed mods with their rate ("DT 1.5×"); built on the update thread when mods
-        /// change, because the mod set is not safe to walk from the draw thread while it changes.
+        /// change, because the mod set is not safe to walk from the draw thread while it changes. Each label asks for its words
+        /// when it is read.
         /// </summary>
         private IReadOnlyList<string> ModLabels()
         {
             double rate = modManager.GetPlaybackRate();
             string rateText = rate.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
-            return modManager.GetActiveMods()
-                .Select(m => m.Id is "double-time" or "nightcore" or "half-time" or "daycore" ? $"{m.ShortName} {Texts.Common.FactorTimes(rateText)}" : modManager.ChipOf(m))
-                .ToList();
+            double od = modManager.OdValue;
+            return new WordedList(modManager.GetActiveMods()
+                .Select(m => new Worded(() => m.Id is "double-time" or "nightcore" or "half-time" or "daycore" ? $"{m.ShortName} {Texts.Common.FactorTimes(rateText)}"
+                    : m.Id == OdOverrideMod.Id ? OdOverrideMod.ChipText(od) : m.ShortName))
+                .ToList());
         }
 
         private static int FindIndex(IReadOnlyList<ChartListItem> items, BeatmapDifficulty difficulty)

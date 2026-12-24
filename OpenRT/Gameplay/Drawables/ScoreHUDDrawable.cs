@@ -4,6 +4,7 @@ using OpenRT.Framework.Graphics;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
+using OpenRT.Localization;
 using OpenRT.Skinning;
 
 namespace OpenRT.Gameplay.Drawables
@@ -21,6 +22,10 @@ namespace OpenRT.Gameplay.Drawables
         private readonly NumberText comboText = new(38f, true);
         private readonly NumberText countsText = new(13f, false);
         private readonly CountLine countLine = new();
+        // The words the count line was last built from.
+        private TextSet? countWords;
+        // The words the combo was last built from; a combo of zero is not drawn, so it keeps its own.
+        private TextSet? comboWords;
         private long shownScore = -1;
         private double shownAccuracy = double.NaN;
         private int shownCombo = -1;
@@ -36,8 +41,21 @@ namespace OpenRT.Gameplay.Drawables
 
         /// <summary>Shows the autoplay badge; set when gameplay starts from the autoplay mod.</summary>
         public bool IsAutoplay { get; set; }
-        /// <summary>Replay status badge text drawn below the song header when non-empty and <see cref="IsAutoplay"/> is false.</summary>
-        public string? ReplayBadgeText { get; set; }
+        /// <summary>The replay badge drawn below the song header when it has words and <see cref="IsAutoplay"/> is false.</summary>
+        public Worded? ReplayBadge { get; set; }
+
+        /// <summary>What <see cref="ReplayBadge"/> says in the words in use.</summary>
+        public string? ReplayBadgeText
+        {
+            get => ReplayBadge?.Words;
+            set => ReplayBadge = value;
+        }
+
+        /// <summary>The line of judgment counts as last drawn.</summary>
+        internal string CountsShown => countsText.Text;
+
+        /// <summary>The combo as last drawn.</summary>
+        internal string ComboShown => comboText.Text;
 
         /// <param name="colourSkin">The skin whose accent the HUD draws with; the current typing skin when null.</param>
         public ScoreHUDDrawable(ScoreProcessor scoreProcessor, SkinManager skinManager, Func<SkinData>? colourSkin = null)
@@ -125,9 +143,10 @@ namespace OpenRT.Gameplay.Drawables
             int combo = vsrg is not null ? vsrg.Combo : scoreProcessor.Combo;
             if (combo > 0)
             {
-                if (combo != shownCombo)
+                if (combo != shownCombo || !ReferenceEquals(comboWords, TextStore.Current))
                 {
                     shownCombo = combo;
+                    comboWords = TextStore.Current;
                     comboText.Set(atlas, countLine.Combo(combo));
                 }
                 comboText.Draw(renderer, 35, renderer.ViewportHeight - 110, skin.Colors.Accent);
@@ -139,9 +158,10 @@ namespace OpenRT.Gameplay.Drawables
                 ? new JudgmentCounts(vsrg.Marvelous, vsrg.Perfect, vsrg.Great, vsrg.Good, vsrg.Bad, vsrg.Miss)
                 : new JudgmentCounts(scoreProcessor.CountMarvelous, scoreProcessor.CountPerfect, scoreProcessor.CountGreat,
                     scoreProcessor.CountGood, scoreProcessor.CountBad, scoreProcessor.CountMiss);
-            if (counts != shownCounts)
+            if (counts != shownCounts || !ReferenceEquals(countWords, TextStore.Current))
             {
                 shownCounts = counts;
+                countWords = TextStore.Current;
                 countsText.Set(atlas, countLine.Of(counts.Marvelous, counts.Perfect, counts.Great, counts.Good, counts.Bad, counts.Miss));
             }
             countsText.Draw(renderer, 35, hudBottomY, new Colour4(0.75f, 0.75f, 0.85f, 0.8f));

@@ -60,6 +60,8 @@ computer (`1,807`). Pass anything with another format, such as a rating with two
   those change.
 - While a map is played, a frame and a judged note neither look a text up nor build one. A text with a number is kept
   with `KeptText`, which builds it again only when the number or the words in use change.
+- Data that outlives a frame, such as a play result, keeps a `Worded`: how to ask for a line from ids and numbers. It
+  builds the words when first read, and again only when the words in use change.
 - The words stay as they were: the pictures of the screen are byte for byte the same before and after.
 
 ## Names
