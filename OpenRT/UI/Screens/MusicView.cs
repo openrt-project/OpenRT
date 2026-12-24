@@ -9,6 +9,7 @@ using OpenRT.Configuration;
 using OpenRT.Framework.Graphics;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
+using OpenRT.Localization;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Preview;
 
@@ -166,12 +167,6 @@ namespace OpenRT.UI.Screens
             MusicSet.MostPlayed => Texts.Music.ShowFrequentSongs(),
             _ => Texts.Music.ShowWholeLibrary()
         };
-
-        // A mode's name is chosen as it is drawn, so that nothing keeps it in the words of one language.
-        internal static string ModeLabel(KeymodeKey mode) =>
-            mode.Mode == GameMode.Typing ? Texts.Common.TypingMode()
-            : mode.HasScratch ? Texts.Common.ModeKeysScratch(mode.KeyCount - mode.ScratchCount, mode.ScratchCount)
-            : Texts.Common.ModeKeys(mode.KeyCount);
 
         private sealed record RowLabels(string Bpm, string Length);
 
@@ -389,7 +384,7 @@ namespace OpenRT.UI.Screens
             float right = x + ModesWidth;
             for (int i = 0; i < modes.Count; i++)
             {
-                string name = ModeLabel(modes[i]);
+                string name = TextNames.Mode(modes[i]);
                 float width = p.Measure(name, 14f, FontFace.Text, FontWeight.SemiBold) + 16f;
                 // What does not fit is counted, so that no mode goes missing without a sign.
                 float room = i == modes.Count - 1 ? 0f : 30f;
@@ -476,7 +471,7 @@ namespace OpenRT.UI.Screens
             var chip = UiPainter.Over(c.Text.MultiplyAlpha(0.08f), face);
             float x = textLeft, y = 188f;
             var values = LabelsOf(song);
-            for (int i = 0; i < song.Modes.Count; i++) Chip(ModeLabel(song.Modes[i]));
+            for (int i = 0; i < song.Modes.Count; i++) Chip(TextNames.Mode(song.Modes[i]));
             Chip(Texts.Music.CurrentTempo(values.Bpm));
             if (song.Mapper.Length > 0) Chip(p.Fit(Texts.Common.ChartAuthor(song.Mapper), textWidth - 24f, 14f, FontFace.Text, FontWeight.SemiBold));
 

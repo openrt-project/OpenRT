@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using OpenRT.Beatmaps;
+using OpenRT.Localization;
 
 namespace OpenRT.UI.Screens
 {
@@ -110,7 +111,7 @@ namespace OpenRT.UI.Screens
     /// <summary>One mode tab shown in the profile page.</summary>
     public readonly record struct ProfileModeTab(KeymodeKey Keymode, long PlayCount)
     {
-        public string Label => MusicView.ModeLabel(Keymode);
+        public string Label => TextNames.Mode(Keymode);
     }
 
     /// <summary>Player identity shown in the profile page.</summary>
@@ -134,7 +135,7 @@ namespace OpenRT.UI.Screens
         /// <summary>When the first saved play of any mode was made, or null without one.</summary>
         public DateTime? PlayingSinceUtc { get; init; }
 
-        public string ModeLabel => MusicView.ModeLabel(Keymode);
+        public string ModeLabel => TextNames.Mode(Keymode);
         public bool HasPlays => TotalPlays > 0;
         public bool HasOverallRating => OverallRating is double r && double.IsFinite(r) && r > 0.0;
 

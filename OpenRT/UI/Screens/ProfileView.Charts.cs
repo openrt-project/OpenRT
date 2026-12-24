@@ -5,6 +5,7 @@ using System.Numerics;
 using OpenRT.Framework.Graphics;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
+using OpenRT.Localization;
 using OpenRT.UI.Kit;
 
 namespace OpenRT.UI.Screens
@@ -53,8 +54,6 @@ namespace OpenRT.UI.Screens
             return r.Right;
         }
 
-        private static string Day(DateOnly day) => day.ToString("MMM d", CultureInfo.InvariantCulture);
-        private static string FullDay(DateOnly day) => day.ToString("MMM d, yyyy", CultureInfo.InvariantCulture);
         private static string Number(double value) => value.ToString("0.00", CultureInfo.InvariantCulture);
 
         /// <summary>Round values from at or under <paramref name="low"/> to at or over <paramref name="high"/>, about <paramref name="count"/> apart.</summary>
@@ -220,7 +219,7 @@ namespace OpenRT.UI.Screens
             for (int i = 0; i <= 4; i++)
             {
                 var day = DateOnly.FromDayNumber(first + (int)Math.Round(span * i / 4.0));
-                p.TextMiddle(Day(day), left + (right - left) * i / 4f, bottom + 22f, 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
+                p.TextMiddle(TextNames.MonthAndDay(day), left + (right - left) * i / 4f, bottom + 22f, 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
             }
 
             if (bars)
@@ -401,13 +400,13 @@ namespace OpenRT.UI.Screens
             {
                 var point = insights.Over[scene.MainTip];
                 Tip(p, mainPoints[scene.MainTip], Words(insights.Measure, point.Value),
-                    insights.Measure == ProfileMeasure.Rating ? FullDay(point.Day) : Texts.Profile.GraphWeekTip(FullDay(point.Day)));
+                    insights.Measure == ProfileMeasure.Rating ? TextNames.FullDate(point.Day) : Texts.Profile.GraphWeekTip(TextNames.FullDate(point.Day)));
             }
             if (scene.DayTip is { } day)
             {
                 insights.Days.TryGetValue(day, out int plays);
                 var cell = CellAt(day, insights.Today) + new Vector2(CellSize / 2f, CellSize / 2f);
-                Tip(p, cell, plays == 0 ? Texts.Profile.CalendarEmptyTip() : Words(ProfileMeasure.Plays, plays), FullDay(day));
+                Tip(p, cell, plays == 0 ? Texts.Profile.CalendarEmptyTip() : Words(ProfileMeasure.Plays, plays), TextNames.FullDate(day));
             }
             if (scene.DotTip >= 0 && scene.DotTip < dotPoints.Length && scene.DotTip < insights.Dots.Count)
             {

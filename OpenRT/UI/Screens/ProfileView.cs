@@ -7,6 +7,7 @@ using OpenRT.Configuration;
 using OpenRT.Framework.Graphics;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
+using OpenRT.Localization;
 using OpenRT.UI.Audit;
 using OpenRT.UI.Kit;
 
@@ -259,7 +260,7 @@ namespace OpenRT.UI.Screens
             if (scene.Summary?.PlayingSinceUtc is DateTime since)
             {
                 var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(since, DateTimeKind.Utc), scene.Zone);
-                p.Text(p.Fit(Texts.Profile.FirstPlayDate(local.ToString("MMMM yyyy", CultureInfo.InvariantCulture)), nameWidth, 15f), nameX, face.Y + 46f, 15f, c.Muted);
+                p.Text(p.Fit(Texts.Profile.FirstPlayDate(TextNames.MonthAndYear(local)), nameWidth, 15f), nameX, face.Y + 46f, 15f, c.Muted);
             }
             float changeWidth = MathF.Min(nameWidth, MathF.Ceiling(p.Measure(Texts.Profile.ChoosePicture(), 15f, FontFace.Text, FontWeight.SemiBold) + 30f));
             var change = new RectangleF(nameX, face.Bottom - 40f, changeWidth, 36f);
@@ -317,36 +318,6 @@ namespace OpenRT.UI.Screens
 
         private static string Percent(double? value) => value is double v ? Texts.Common.PercentValue(Number(v)) : "--";
 
-        // A skillset bar is kept under a fixed name; a name this page does not know is drawn as it is.
-        private static string PatternName(string label) => label switch
-        {
-            ProfileSkillsetLabels.Stream => Texts.Common.PatternStream(),
-            ProfileSkillsetLabels.Jumpstream => Texts.Common.PatternJumpstream(),
-            ProfileSkillsetLabels.Handstream => Texts.Common.PatternHandstream(),
-            ProfileSkillsetLabels.Stamina => Texts.Common.PatternStamina(),
-            ProfileSkillsetLabels.Jack => Texts.Common.PatternJack(),
-            ProfileSkillsetLabels.Chordjack => Texts.Common.PatternChordjack(),
-            ProfileSkillsetLabels.Technical => Texts.Common.PatternTechnical(),
-            ProfileSkillsetLabels.Scratch => Texts.Common.PatternScratch(),
-            _ => label
-        };
-
-        // A play keeps its grade as saved; a grade of a player's own ruleset is drawn as it is.
-        private static string GradeName(string grade) => grade switch
-        {
-            "SS" => Texts.Common.GradeFirst(),
-            "S" => Texts.Common.GradeSecond(),
-            "A" => Texts.Common.GradeThird(),
-            "B" => Texts.Common.GradeFourth(),
-            "C" => Texts.Common.GradeFifth(),
-            "D" => Texts.Common.GradeSixth(),
-            "F" => Texts.Common.GradeFailed(),
-            "AA" => Texts.Common.GradeAboveThird(),
-            "AAA" => Texts.Common.GradeTwoAboveThird(),
-            "AAAA" => Texts.Common.GradeThreeAboveThird(),
-            _ => grade
-        };
-
         private static void DrawStat(UiPainter p, float x, float y, string label, string value)
         {
             var c = p.Skin.Colours;
@@ -372,7 +343,7 @@ namespace OpenRT.UI.Screens
             float y = top + 34f;
             foreach (var bar in summary.Skillsets)
             {
-                p.Text(PatternName(bar.Label), left, y, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                p.Text(TextNames.Pattern(bar.Label), left, y, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
                 p.Number(bar.FormattedValue, left + width, y, 15f, bar.HasValue ? c.Text : c.Muted, FontWeight.SemiBold, TextAlign.Right);
                 p.Bar(new RectangleF(left, y + 24f, width, 8f), (float)bar.FillFraction, bar.HasValue ? fill : track, track);
                 y += 44f;
@@ -483,7 +454,7 @@ namespace OpenRT.UI.Screens
             var r = new RectangleF(x, cy - 19f, 38f, 38f);
             bool top = grade is "SS" or "S";
             p.Fill(r, top ? c.Accent : UiPainter.Over(c.Text.MultiplyAlpha(0.09f), c.Surface), MathF.Min(8f, p.Skin.Shape.Radius));
-            p.TextMiddle(GradeName(grade), r.X + r.Width / 2f, cy, 17f, top ? c.OnAccent : c.Text, FontFace.Display, FontWeight.Bold, TextAlign.Centre);
+            p.TextMiddle(TextNames.Grade(grade), r.X + r.Width / 2f, cy, 17f, top ? c.OnAccent : c.Text, FontFace.Display, FontWeight.Bold, TextAlign.Centre);
         }
 
         private static void DrawPlayRow(UiPainter p, ProfileInsights insights, ProfilePlay play, bool selected, RectangleF rect)

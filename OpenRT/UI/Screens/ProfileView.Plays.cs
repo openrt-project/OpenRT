@@ -4,6 +4,7 @@ using System.Globalization;
 using OpenRT.Framework.Graphics;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
+using OpenRT.Localization;
 using OpenRT.UI.Audit;
 using OpenRT.UI.Kit;
 
@@ -65,7 +66,7 @@ namespace OpenRT.UI.Screens
             x += 13f;
 
             var filter = scene.Filter;
-            x = Choice(p, x, Texts.Profile.FilterByGrade(filter.Grade is { } grade ? GradeName(grade) : Texts.Profile.FilterUnrestricted()), filter.Grade != null, ProfileHitKind.Grade, -1, hits) + 8f;
+            x = Choice(p, x, Texts.Profile.FilterByGrade(filter.Grade is { } grade ? TextNames.Grade(grade) : Texts.Profile.FilterUnrestricted()), filter.Grade != null, ProfileHitKind.Grade, -1, hits) + 8f;
             string speed = filter.RatePermille is int rate
                 ? Texts.Common.SpeedFactor((rate / 1000.0).ToString("0.00", CultureInfo.InvariantCulture))
                 : Texts.Profile.FilterUnrestricted();
@@ -157,7 +158,7 @@ namespace OpenRT.UI.Screens
             return ago <= 0 ? Texts.Profile.DateSameDay()
                 : ago == 1 ? Texts.Common.AgeOneDay()
                 : ago < 14 ? Texts.Profile.DateDaysBack(ago)
-                : FullDay(day);
+                : TextNames.FullDate(day);
         }
 
         private static void DrawListRow(UiPainter p, ProfileScene scene, ProfilePlay play, int index, RectangleF row, List<ProfileHit> hits)
