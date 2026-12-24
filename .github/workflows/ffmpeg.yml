@@ -1,6 +1,6 @@
 name: FFmpeg
 
-# Builds the FFmpeg libraries of native/ffmpeg for all six systems and runs each set on its own system. A pull request that
+# Builds the FFmpeg libraries of native/ffmpeg for all six systems and runs each set on its own system, as soon as its own build is done. A pull request that
 # changes them does that. Started by hand on main, it also publishes them as one permanent entry on the Releases page.
 on:
   pull_request:
@@ -8,6 +8,7 @@ on:
     paths:
       - 'native/ffmpeg/**'
       - '.github/workflows/ffmpeg.yml'
+      - '.github/workflows/ffmpeg-system.yml'
   workflow_dispatch:
 
 permissions:
@@ -34,76 +35,29 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-  build:
-    name: build for ${{ matrix.target }}
+  system:
+    name: ${{ matrix.target }}
     needs: free
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { target: win-x64, os: ubuntu-latest }
-          - { target: win-arm64, os: ubuntu-latest }
-          - { target: linux-x64, os: ubuntu-latest }
-          - { target: linux-arm64, os: ubuntu-24.04-arm }
-          - { target: osx-arm64, os: macos-26 }
-          - { target: osx-x64, os: macos-15-intel }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Get the assembler for Intel processors
-        if: matrix.target == 'osx-x64'
-        run: command -v nasm || brew install nasm
-      - name: Build, look at the files and, where the system allows it, run them
-        run: bash native/ffmpeg/build.sh ${{ matrix.target }} out
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: lib-${{ matrix.target }}
-          path: out/dist/*.tar.gz
-          compression-level: 0
-          retention-days: 7
-          if-no-files-found: error
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: check-${{ matrix.target }}
-          path: out/check/*.tar.gz
-          compression-level: 0
-          retention-days: 7
-          if-no-files-found: error
-
-  test:
-    name: test on ${{ matrix.target }}
-    needs: build
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { target: win-x64, os: windows-latest }
-          - { target: win-arm64, os: windows-11-arm }
-          - { target: linux-x64, os: ubuntu-latest }
-          - { target: linux-arm64, os: ubuntu-24.04-arm }
-          - { target: osx-arm64, os: macos-26 }
-          - { target: osx-x64, os: macos-15-intel }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: lib-${{ matrix.target }}
-          path: lib
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: check-${{ matrix.target }}
-          path: check
-      - name: Load the libraries and decode the test videos
-        shell: bash
-        run: bash native/ffmpeg/test.sh lib/*.tar.gz check/*.tar.gz
+          - { target: win-x64, build-on: ubuntu-latest, test-on: windows-latest }
+          - { target: win-arm64, build-on: ubuntu-latest, test-on: windows-11-arm }
+          - { target: linux-x64, build-on: ubuntu-latest, test-on: ubuntu-latest }
+          - { target: linux-arm64, build-on: ubuntu-24.04-arm, test-on: ubuntu-24.04-arm }
+          - { target: osx-arm64, build-on: macos-26, test-on: macos-26 }
+          - { target: osx-x64, build-on: macos-15-intel, test-on: macos-15-intel }
+    uses: ./.github/workflows/ffmpeg-system.yml
+    with:
+      target: ${{ matrix.target }}
+      build-on: ${{ matrix.build-on }}
+      test-on: ${{ matrix.test-on }}
 
   publish:
     name: publish the libraries
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: test
+    needs: system
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Two runs at once would both find no entry. The second one waits, and then finds it published.

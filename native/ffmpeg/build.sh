@@ -215,7 +215,7 @@ case $target in
         get_source
         ;;
     scripts)
-        git -C "$here/../.." archive --format=tar HEAD native/ffmpeg .github/workflows/ffmpeg.yml | gzip -n -9 >"$out/$name-build-scripts.tar.gz"
+        git -C "$here/../.." archive --format=tar HEAD native/ffmpeg .github/workflows/ffmpeg.yml .github/workflows/ffmpeg-system.yml | gzip -n -9 >"$out/$name-build-scripts.tar.gz"
         ;;
     linux-x64 | linux-arm64)
         if [ -z "${FFMPEG_IN_CONTAINER:-}" ]; then

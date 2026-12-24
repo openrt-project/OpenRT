@@ -11,6 +11,13 @@ const read = (...parts) => fs.readFileSync(path.join(ROOT, ...parts), "utf8");
 const COMMIT = "a".repeat(40);
 const OTHER = "b".repeat(40);
 const settings = readSettings(read("native", "ffmpeg", "release.conf"));
+const workflowText = (file) => read(".github", "workflows", file).replace(/\r\n/g, "\n");
+/** The lines of one job of a workflow, from its name to the next job. */
+const job = (workflow, name) => workflow.split(`\n  ${name}:\n`)[1].split(/\n\n {2}(?=\S)/)[0].replace(/^/, "\n");
+/** The rows of the matrix that the workflow "FFmpeg" runs. */
+const systems = () =>
+  [...workflowText("ffmpeg.yml").matchAll(/- \{ target: ([\w-]+), build-on: ([\w.-]+), test-on: ([\w.-]+) \}/g)]
+    .map(([, target, buildOn, testOn]) => ({ target, buildOn, testOn }));
 
 describe("what the build and the entry agree on", () => {
   it("names the version and pins everything that is fetched", () => {
@@ -26,17 +33,26 @@ describe("what the build and the entry agree on", () => {
   });
 
   it("builds and tests every system that the entry offers", () => {
-    const workflow = read(".github", "workflows", "ffmpeg.yml");
+    const system = workflowText("ffmpeg-system.yml");
 
-    for (const target of TARGETS) assert.equal(workflow.split(`target: ${target},`).length - 1, 2, `${target}: one build and one test`);
+    assert.deepEqual(systems().map(({ target }) => target).sort(), [...TARGETS].sort());
+    assert.match(job(system, "build"), /runs-on: \$\{\{ inputs\.build-on \}\}\n/);
+    assert.match(job(system, "test"), /\n {4}needs: build\n {4}runs-on: \$\{\{ inputs\.test-on \}\}\n/);
+  });
+
+  it("publishes only when every system is built and tested", () => {
+    const workflow = workflowText("ffmpeg.yml");
+
+    assert.match(job(workflow, "system"), /\n {4}uses: \.\/\.github\/workflows\/ffmpeg-system\.yml\n/);
+    assert.match(job(workflow, "system"), /\n {6}fail-fast: false\n/);
+    assert.match(job(workflow, "publish"), /\n {4}needs: system\n/);
   });
 
   it("looks for the entry before it builds anything", () => {
-    const workflow = read(".github", "workflows", "ffmpeg.yml").replace(/\r\n/g, "\n");
-    const build = workflow.slice(workflow.indexOf("\n  build:\n"), workflow.indexOf("\n  test:\n"));
+    const workflow = workflowText("ffmpeg.yml");
 
-    assert.match(workflow, /run: node scripts\/publish-ffmpeg\.mjs check\n/);
-    assert.match(build, /\n {4}needs: free\n/);
+    assert.match(job(workflow, "free"), /run: node scripts\/publish-ffmpeg\.mjs check\n/);
+    assert.match(job(workflow, "system"), /\n {4}needs: free\n/);
   });
 });
 
