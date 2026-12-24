@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
+using OpenRT.Localization;
 using OpenRT.Storage;
 
 namespace OpenRT.UI.Screens
@@ -304,7 +305,6 @@ namespace OpenRT.UI.Screens
                         PlaybackRate: safeRate,
                         Mods: mods ?? "",
                         PlayedAtUtc: playedAtUtc ?? "",
-                        PlayedAgo: RelativeTime.Format(playedAtUtc, nowUtc),
                         Score: score,
                         MaxCombo: Math.Max(0, maxCombo),
                         ReplayPath: replayPath));
@@ -407,8 +407,9 @@ namespace OpenRT.UI.Screens
                     Score = record.Score,
                     Rate = rate,
                     // The speed has its own column, so the mods are formatted without it.
-                    Mods = Game.FormatModsSummary(record.Mods, record.JudgeLevel, record.OdOverride, 1.0, includeRateSuffix: false) ?? "",
-                    Rules = Game.StoredLabel(record),
+                    Mods = new TextBuilt<string>(() =>
+                        Game.FormatModsSummary(record.Mods, record.JudgeLevel, record.OdOverride, 1.0, includeRateSuffix: false) ?? ""),
+                    Rules = TextBuilt.IfAny(() => Game.StoredLabel(record)),
                     PlayedUtc = played.UtcDateTime,
                     Rating = rating is double r && double.IsFinite(r) && r > 0.0 ? r : null,
                     CanWatch = Game.IsTypingPlayable((ulong)record.Ruleset, (ulong)record.RulesVersion),

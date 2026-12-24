@@ -618,7 +618,7 @@ namespace OpenRT.Tests
             Assert.That(page.Screen.Filter.RatePermille, Is.EqualTo(1100));
             page.TabTo(ProfileFocus.Mods);
             page.Key(Key.Right);
-            Assert.That(page.Screen.Filter.Mods, Is.EqualTo(""));
+            Assert.That(page.Screen.Filter.Mods?.Value, Is.EqualTo(""));
             page.TabTo(ProfileFocus.Clear);
             page.Key(Key.Enter);
             Assert.That((page.Screen.Filter, page.Screen.Shown!.Listed.Count),
@@ -660,7 +660,7 @@ namespace OpenRT.Tests
                 page.Draw();
                 page.Click(kind);
             }
-            Assert.That((page.Screen.Filter.Grade, page.Screen.Filter.RatePermille, page.Screen.Filter.Mods),
+            Assert.That((page.Screen.Filter.Grade, page.Screen.Filter.RatePermille, page.Screen.Filter.Mods?.Value),
                 Is.EqualTo(("S", (int?)1000, "")));
             page.Draw();
             page.Click(ProfileHitKind.Clear);

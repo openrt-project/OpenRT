@@ -190,7 +190,7 @@ namespace OpenRT.Tests
                 var history = await service.GetHistoryAsync(KeymodeKey.Vsrg(4));
                 var summary = await service.GetModeSummaryAsync(KeymodeKey.Vsrg(4));
 
-                Assert.That(history.Select(p => (p.Title, p.Grade, p.Accuracy, p.Misses, p.Rules, p.Rating, p.TimingMs)), Is.EqualTo(new[]
+                Assert.That(history.Select(p => (p.Title, p.Grade, p.Accuracy, p.Misses, p.Rules?.Value, p.Rating, p.TimingMs)), Is.EqualTo(new[]
                 {
                     ("strict", "A", (double?)92.0, (int?)3, (string?)"P9", (double?)9.0, (double?)-2.0),
                     ("waiting", "-", null, null, "P7", null, null),
@@ -239,7 +239,7 @@ namespace OpenRT.Tests
             Assert.That(Listed(listing, new ProfileFilter(ProfilePeriod.All, Mods: "")), Is.EqualTo(new long[] { 3, 2 }));
             var built = ProfileInsights.Build(Listing, new ProfileFilter(ProfilePeriod.All), ProfileMeasure.Rating,
                 new DateOnly(2026, 12, 2), TimeZoneInfo.Utc);
-            Assert.That((string.Join(",", built.Grades), string.Join(",", built.Rates), string.Join(",", built.ModSets)),
+            Assert.That((string.Join(",", built.Grades), string.Join(",", built.Rates), string.Join(",", built.ModSets.Select(mods => mods.Value))),
                 Is.EqualTo(("SS,S,B", "1000,1100", ",MR")));
         }
 

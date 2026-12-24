@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using OpenRT.Localization;
 
 namespace OpenRT.UI.Screens
 {
@@ -43,7 +44,7 @@ namespace OpenRT.UI.Screens
         public bool Judged => P7Accuracy != null;
 
         /// <summary>The rules it was played with, as song select names them ("P9", "J4", "OD 8"), or null.</summary>
-        public string? Rules { get; init; }
+        public TextBuilt<string>? Rules { get; init; }
         public long Score { get; init; }
 
         /// <summary>The play's stored rating, or null when it has none.</summary>
@@ -59,7 +60,8 @@ namespace OpenRT.UI.Screens
         public double? Seconds { get; init; }
 
         public double Rate { get; init; } = 1.0;
-        public string Mods { get; init; } = "";
+        /// <summary>The mods as their chips read, in the words in use; empty for a play without any.</summary>
+        public TextBuilt<string> Mods { get; init; } = new(static () => "");
 
         /// <summary>When the play was made, or <see cref="DateTime.MinValue"/> when the saved date cannot be read.</summary>
         public DateTime PlayedUtc { get; init; }
@@ -82,8 +84,8 @@ namespace OpenRT.UI.Screens
     }
 
     /// <summary>What narrows the plays the graphs and the list are made from; null is any.</summary>
-    /// <param name="Mods">The mods as saved; an empty text is a play without any.</param>
-    public readonly record struct ProfileFilter(ProfilePeriod Period, string? Grade = null, int? RatePermille = null, string? Mods = null)
+    /// <param name="Mods">The mods of the plays to keep; an empty text is a play without any.</param>
+    public readonly record struct ProfileFilter(ProfilePeriod Period, string? Grade = null, int? RatePermille = null, TextBuilt<string>? Mods = null)
     {
         public bool Narrows => Grade != null || RatePermille != null || Mods != null;
 
@@ -91,7 +93,7 @@ namespace OpenRT.UI.Screens
         public bool Matches(ProfilePlay play) =>
             (Grade == null || play.Grade == Grade)
             && (RatePermille == null || PermilleOf(play.Rate) == RatePermille)
-            && (Mods == null || play.Mods == Mods);
+            && (Mods == null || play.Mods.Value == Mods.Value);
 
         public static int PermilleOf(double rate) => (int)Math.Round(rate * 1000.0);
     }
@@ -189,7 +191,7 @@ namespace OpenRT.UI.Screens
         public IReadOnlyList<string> Grades { get; init; } = Array.Empty<string>();
 
         public IReadOnlyList<int> Rates { get; init; } = Array.Empty<int>();
-        public IReadOnlyList<string> ModSets { get; init; } = Array.Empty<string>();
+        public IReadOnlyList<TextBuilt<string>> ModSets { get; init; } = Array.Empty<TextBuilt<string>>();
 
         /// <summary>How the rating moved in the last 30 days, or null without a rating then or now.</summary>
         public double? RatingChange { get; init; }
@@ -255,7 +257,7 @@ namespace OpenRT.UI.Screens
                 Listed = List(inPeriod, listing ?? ProfileListing.Default),
                 Grades = plays.Where(p => p.Judged).Select(p => p.Grade).Distinct().OrderBy(GradeRank).ThenBy(g => g, StringComparer.Ordinal).ToList(),
                 Rates = plays.Select(p => ProfileFilter.PermilleOf(p.Rate)).Distinct().Order().ToList(),
-                ModSets = plays.Select(p => p.Mods).Distinct().Order(StringComparer.Ordinal).ToList()
+                ModSets = plays.Select(p => p.Mods).DistinctBy(mods => mods.Value).OrderBy(mods => mods.Value, StringComparer.Ordinal).ToList()
             };
         }
 

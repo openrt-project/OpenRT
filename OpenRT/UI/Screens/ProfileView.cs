@@ -477,8 +477,8 @@ namespace OpenRT.UI.Screens
             if (p.FittedGlyph(chart, titleWidth, 16f, FontFace.Text, FontWeight.SemiBold, UiTextRole.Text) is { } title)
                 p.DrawGlyph(title, titleX, rect.Y + 5f, UiPainter.TextAnchor.Top, c.Text);
             string speed = Texts.Common.SpeedFactor(play.Rate.ToString("0.00", CultureInfo.InvariantCulture));
-            string mods = play.Mods.Length > 0 ? $" · {play.Mods}" : "";
-            string rules = play.Rules != null ? $" · {play.Rules}" : "";
+            string mods = play.Mods.Value.Length > 0 ? $" · {play.Mods.Value}" : "";
+            string rules = play.Rules != null ? $" · {play.Rules.Value}" : "";
             p.Text(p.Fit($"{When(play, insights)} · {speed}{rules}{mods}", titleWidth, 14f), titleX, rect.Y + 28f, 14f, c.Muted);
         }
     }

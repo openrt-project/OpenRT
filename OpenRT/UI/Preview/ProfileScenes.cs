@@ -132,8 +132,8 @@ namespace OpenRT.UI.Preview
             // The card's numbers are worked out from the same plays as the graphs, so that they say the same.
             double overall = Insights(ProfilePeriod.All).Over[^1].Value;
             var top = ProfileInsights.BestPerChart(history).Take(ProfileInsights.RatedCharts).Select((play, i) => new ProfileTopPlayRow(
-                i + 1, play.ChartHash, $"{play.Title} [{play.Level}]", play.Grade, play.P7Accuracy ?? double.NaN, play.Rating ?? 0.0, play.Rate, play.Mods,
-                play.PlayedUtc.ToString("O"), "", 0, 0, play.ReplayPath)).ToList();
+                i + 1, play.ChartHash, $"{play.Title} [{play.Level}]", play.Grade, play.P7Accuracy ?? double.NaN, play.Rating ?? 0.0, play.Rate, play.Mods.Value,
+                play.PlayedUtc.ToString("O"), 0, 0, play.ReplayPath)).ToList();
             string[] labels = mode.Mode != GameMode.Vsrg ? Array.Empty<string>()
                 : (mode.HasScratch ? ProfileSkillsetLabels.VsrgScratch : ProfileSkillsetLabels.VsrgNonScratch).ToArray();
             var bars = labels.Select((label, i) => new ProfileSkillsetBar(label, overall * (1.06 - i * 0.034), 0.97 - i * 0.031)).ToList();

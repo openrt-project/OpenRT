@@ -317,6 +317,26 @@ namespace OpenRT.Tests
             Assert.That(listed.Select(p => p.Title), Is.EqualTo(new[] { "Nameless" }));
         }
 
+        [Test]
+        public async Task APlaysModsAndRulesAreNamedAsTheyAreRead()
+        {
+            var fourK = KeymodeKey.Vsrg(4);
+            await playStore.UpsertAsync(MakePlay("fast.ortr", "h-fast", fourK, "Fast", 97.0, 15.0, null, "S", mods: "double-time")
+                with { JudgeLevel = 7 });
+            var plays = new ProfileSummaryService(playStore, clock: () => FixedNow).GetHistory(fourK);
+            var play = plays.Single();
+            var chosen = new ProfileFilter(ProfilePeriod.All, Mods: play.Mods);
+            Assert.That((play.Mods.Value, play.Rules?.Value), Is.EqualTo((Texts.Mods.FasterSpeedBadge(), Texts.Common.JudgeLevel(7))));
+
+            using var folder = new TextFolder();
+            folder.Write("en", "mods", "mods-faster-speed-badge = Quick\n");
+            folder.Write("en", "common", "common-judge-level = Judge { $level }\n");
+            using var used = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }));
+
+            Assert.That((play.Mods.Value, play.Rules?.Value), Is.EqualTo(("Quick", "Judge 7")));
+            Assert.That(chosen.Matches(play), Is.True, "a filter chosen before the words changed keeps the same plays");
+        }
+
         private static PlayRecord MakePlay(
             string replayPath,
             string chartHash,

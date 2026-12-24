@@ -98,7 +98,6 @@ namespace OpenRT.UI.Screens
         double PlaybackRate,
         string Mods,
         string PlayedAtUtc,
-        string PlayedAgo,
         long Score,
         int MaxCombo,
         string ReplayPath)

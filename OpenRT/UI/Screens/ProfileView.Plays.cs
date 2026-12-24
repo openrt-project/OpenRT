@@ -72,8 +72,8 @@ namespace OpenRT.UI.Screens
                 : Texts.Profile.FilterUnrestricted();
             x = Choice(p, x, Texts.Profile.FilterBySpeed(speed), filter.RatePermille != null, ProfileHitKind.Speed, -1, hits) + 8f;
             string mods = filter.Mods == null ? Texts.Profile.FilterUnrestricted()
-                : filter.Mods.Length == 0 ? Texts.Profile.FilterWithoutMods()
-                : p.Fit(filter.Mods, 110f, 15f, FontFace.Text, FontWeight.SemiBold);
+                : filter.Mods.Value.Length == 0 ? Texts.Profile.FilterWithoutMods()
+                : p.Fit(filter.Mods.Value, 110f, 15f, FontFace.Text, FontWeight.SemiBold);
             x = Choice(p, x, Texts.Profile.FilterByMods(mods), filter.Mods != null, ProfileHitKind.Mods, -1, hits) + 8f;
             if (filter.Narrows || scene.View == ProfileTab.Plays && scene.Listing.Query.Length > 0)
                 Choice(p, x, Texts.Profile.ResetFilters(), false, ProfileHitKind.Clear, -1, hits);
@@ -184,7 +184,7 @@ namespace OpenRT.UI.Screens
             DrawGrade(p, play.Grade, row.X + GradeLeft, cy);
             p.Text(p.Fit(play.Title, TitleWidth, 16f, FontFace.Text, FontWeight.SemiBold), row.X + TitleLeft, row.Y + 8f, 16f, c.Text,
                 FontFace.Text, FontWeight.SemiBold);
-            string rules = play.Rules == null ? play.Level : play.Level.Length == 0 ? play.Rules : $"{play.Level} · {play.Rules}";
+            string rules = play.Rules == null ? play.Level : play.Level.Length == 0 ? play.Rules.Value : $"{play.Level} · {play.Rules.Value}";
             p.Text(p.Fit(rules, TitleWidth, 14f), row.X + TitleLeft, row.Y + 31f, 14f, c.Muted);
 
             void Value(float right, string text, Colour4 colour, FontWeight weight = FontWeight.Medium) =>
@@ -192,11 +192,11 @@ namespace OpenRT.UI.Screens
 
             Value(DifficultyRight, play.Difficulty is double d ? d.ToString("0.0", CultureInfo.InvariantCulture) : "--", c.Text);
             string rate = Texts.Common.SpeedFactor(play.Rate.ToString("0.00", CultureInfo.InvariantCulture));
-            if (play.Mods.Length == 0) Value(SpeedRight, rate, c.Text);
+            if (play.Mods.Value.Length == 0) Value(SpeedRight, rate, c.Text);
             else
             {
                 p.TextMiddle(rate, row.X + SpeedRight, row.Y + 18f, 15f, c.Text, FontFace.Text, FontWeight.Medium, TextAlign.Right, tabular: true);
-                p.TextMiddle(p.Fit(play.Mods, 110f, 14f), row.X + SpeedRight, row.Y + 39f, 14f, c.Muted, FontFace.Text, FontWeight.Regular, TextAlign.Right);
+                p.TextMiddle(p.Fit(play.Mods.Value, 110f, 14f), row.X + SpeedRight, row.Y + 39f, 14f, c.Muted, FontFace.Text, FontWeight.Regular, TextAlign.Right);
             }
             Value(AccuracyRight, PlayAccuracy(play), c.Text, FontWeight.SemiBold);
             Value(MissesRight, play.Misses is not int misses ? "--" : misses == 0 ? Texts.Profile.MissesNone() : misses.ToString("N0", CultureInfo.InvariantCulture), c.Text);
