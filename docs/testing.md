@@ -60,8 +60,8 @@ The translator does not run on Windows or Linux on ARM: the check is skipped the
 The workflow `Downloads` builds what players download, unpacks each one on its own system, opens the game, and fails when its window stays blank. Nobody has to own a Mac to find out whether the game opens there.
 
 - Every release runs it first. If one download does not open, nothing is published.
-- A pull request that changes how the game is packed runs it for Windows and Linux, and the pull request of a release for the Macs too.
-- Start it by hand under Actions, `Downloads`, `Run workflow` after a change to graphics, windows or threads. It includes the Macs then, whose minutes cost about ten times as much as those of Linux.
+- A pull request that changes how the game is packed runs it too, and so does the one of a release.
+- Start it by hand under Actions, `Downloads`, `Run workflow` after a change to graphics, windows or threads.
 
 A run keeps a picture of the window, what the game printed and its log for seven days. The downloads themselves are deleted when every job has passed, because they would soon fill the storage that GitHub gives us; `keep` leaves them there for a week. After a failure they stay for a day, so that "Re-run failed jobs" works; later, choose "Re-run all jobs". The computers are virtual, so a real one can still behave differently.
 

@@ -1,27 +1,20 @@
 name: Downloads
 
 # Builds what players download and opens each one once on its own system. The workflow "Release" uses it. A pull request that
-# changes how the game is packed runs it without the Macs, because their minutes cost about ten times as much as those of Linux.
-# The pull request of a release includes them: a Mac app that fails after the merge would need another pull request.
+# changes how the game is packed runs it too, and so does the one of a release: a download that fails after the merge would
+# need another pull request.
 on:
   workflow_call:
     inputs:
       commit:
         type: string
         required: true
-      macs:
-        type: boolean
-        default: true
       keep:
         description: Leave the downloads for the workflow that called this one
         type: boolean
         default: false
   workflow_dispatch:
     inputs:
-      macs:
-        description: Also build and open the Mac apps
-        type: boolean
-        default: true
       keep:
         description: Keep the downloads for a week, to hand them to a tester
         type: boolean
@@ -35,6 +28,7 @@ on:
       - 'OpenRT/Properties/PublishProfiles/**'
       - 'scripts/delete-run-downloads.mjs'
       - 'scripts/get-default-sounds.mjs'
+      - 'scripts/mac-window-id.swift'
       - 'scripts/start-test.mjs'
       - 'scripts/window-picture.ps1'
 
@@ -109,7 +103,6 @@ jobs:
 
   mac:
     name: Build and open on Mac (Apple)
-    if: inputs.macs || startsWith(github.head_ref, 'chore/release-')
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -147,7 +140,6 @@ jobs:
 
   open-mac-intel:
     name: Open on Mac (Intel)
-    if: inputs.macs || startsWith(github.head_ref, 'chore/release-')
     needs: mac
     runs-on: macos-15-intel
     timeout-minutes: 10
