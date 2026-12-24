@@ -18,6 +18,7 @@ using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
 using OpenRT.Skinning;
 using OpenRT.Storyboards;
+using OpenRT.UI.Screens;
 using SixLabors.Fonts;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
@@ -508,7 +509,7 @@ namespace OpenRT.Tests.Storyboards
             Assert.That(added.Outcome, Is.EqualTo(DropOutcome.Added));
             Assert.That(added.Destination, Is.EqualTo(Path.GetFullPath(Path.Combine(storyboardsDir, "fx.ortb"))));
             Assert.That(Directory.GetFiles(storyboardsDir, "*.part"), Is.Empty);
-            Assert.That(FileDropImport.Summarize(new[] { added }), Is.EqualTo("1 storyboard added"));
+            Assert.That(DropImportWords.Summary(new[] { added }), Is.EqualTo(Texts.Import.SummaryStoryboardsAdded(1)));
 
             var duplicate = FileDropImport.Import(new[] { validOrtb }, chartsDir, skinsDir, storyboardsDir).Single();
             Assert.That(duplicate.Outcome, Is.EqualTo(DropOutcome.AlreadyPresent));
@@ -527,7 +528,7 @@ namespace OpenRT.Tests.Storyboards
             var broken = FileDropImport.Import(new[] { corruptOrtb }, chartsDir, skinsDir, storyboardsDir).Single();
             Assert.That(broken.Kind, Is.EqualTo(DropKind.Storyboard));
             Assert.That(broken.Outcome, Is.EqualTo(DropOutcome.Unreadable));
-            Assert.That(broken.Error, Does.Contain("not a readable .ortb storyboard package"));
+            Assert.That(broken.Error!.Fault, Is.EqualTo(DropFault.StoryboardUnreadable));
             Assert.That(File.Exists(Path.Combine(storyboardsDir, "broken.ortb")), Is.False);
         }
 

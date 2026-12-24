@@ -129,7 +129,8 @@ namespace OpenRT.Formats.Importers
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                return ChartImportResult.Failure("ERR_IMPORT_ARCHIVE_INVALID", $"Failed to read .osz archive: {ex.Message}", FormatId);
+                return ChartImportResult.Failure("ERR_IMPORT_ARCHIVE_INVALID", $"Failed to read .osz archive: {ex.Message}", FormatId)
+                    .Because(ImportFaultKind.Unreadable, ex.Message);
             }
         }
 
@@ -152,7 +153,8 @@ namespace OpenRT.Formats.Importers
                 warnings = imported.Warnings;
 
                 if (!assetMap.TryGetValue(map.Audio, out string? audioName) || files.Find(audioName) is not { } audio)
-                    return ChartImportResult.Failure("ERR_IMPORT_AUDIO_MISSING", $"Referenced audio entry '{map.Audio}' was not found in .osz archive.", FormatId, warnings);
+                    return ChartImportResult.Failure("ERR_IMPORT_AUDIO_MISSING", $"Referenced audio entry '{map.Audio}' was not found in .osz archive.", FormatId, warnings)
+                        .Because(ImportFaultKind.AudioMissing, map.Audio);
 
                 using var assets = PackageArchive.Create();
                 AddAsset(assets, map.Audio, audio, maxUnpackedBytes);
@@ -184,7 +186,8 @@ namespace OpenRT.Formats.Importers
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
             {
-                return ChartImportResult.Failure("ERR_IMPORT_WRITE_FAILED", $"Failed to convert .osz archive: {ex.Message}", FormatId, warnings);
+                return ChartImportResult.Failure("ERR_IMPORT_WRITE_FAILED", $"Failed to convert .osz archive: {ex.Message}", FormatId, warnings)
+                    .Because(ImportFaultKind.Unwritable, ex.Message);
             }
         }
 
@@ -202,7 +205,8 @@ namespace OpenRT.Formats.Importers
             if (charts.Count == 0)
             {
                 string nothing = files.IsPacked ? $"Archive '{songName}' contains no .osu files." : $"No .osu charts found in '{songName}'.";
-                return ChartImportResult.Failure("ERR_IMPORT_NO_SUPPORTED_CHARTS", nothing, FormatId);
+                var empty = ChartImportResult.Failure("ERR_IMPORT_NO_SUPPORTED_CHARTS", nothing, FormatId);
+                return files.IsPacked ? empty.Because(ImportFaultKind.NoCharts, songName) : empty;
             }
 
             var warnings = new List<OrtmDiagnostic>();
@@ -229,7 +233,8 @@ namespace OpenRT.Formats.Importers
                 if (parsedCharts.Count == 0)
                 {
                     string message = files.IsPacked ? $"Archive '{songName}' contains no mode-3 charts." : "No mode-3 charts found.";
-                    return ChartImportResult.Failure("ERR_IMPORT_NO_SUPPORTED_CHARTS", message, FormatId, warnings);
+                    var none = ChartImportResult.Failure("ERR_IMPORT_NO_SUPPORTED_CHARTS", message, FormatId, warnings);
+                    return files.IsPacked ? none.Because(ImportFaultKind.NoPlayableCharts, songName) : none;
                 }
 
                 string fallbackTitle = files.IsPacked ? Path.GetFileNameWithoutExtension(files.Name) : files.Name;
@@ -252,7 +257,8 @@ namespace OpenRT.Formats.Importers
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                return ChartImportResult.Failure("ERR_IMPORT_ARCHIVE_INVALID", $"Failed to read .osz archive: {ex.Message}", FormatId, warnings);
+                var unread = ChartImportResult.Failure("ERR_IMPORT_ARCHIVE_INVALID", $"Failed to read .osz archive: {ex.Message}", FormatId, warnings);
+                return files.IsPacked ? unread.Because(ImportFaultKind.Unreadable, ex.Message) : unread;
             }
         }
 

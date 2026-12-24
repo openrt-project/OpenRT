@@ -40,11 +40,43 @@ namespace OpenRT.Beatmaps
         Other
     }
 
+    /// <summary>Why a dropped file was not imported. The screen words it.</summary>
+    public enum DropFault
+    {
+        /// <summary>A message of the system or of a reader, passed on as it is.</summary>
+        Reported,
+        ChartUnreadable,
+        OrtsUnreadable,
+        SkinFileMisplaced,
+        RtsUnreadable,
+        StoryboardUnreadable,
+        OszUnreadable,
+        OszUnconvertible,
+        OszEmpty,
+        OszOtherModes,
+        OszAudioMissing,
+        OszDamaged,
+        OszUnwritten,
+        RulesetMissing,
+        RulesetLink,
+        RulesetPath,
+        RulesetSize,
+        RulesetUnreadable,
+        RulesetValues,
+        RulesetUncopied,
+        RulesetInvalid
+    }
+
+    /// <param name="Fault">What went wrong.</param>
+    /// <param name="Detail">What the words name, a file or a message of the system or of a reader; null when they name nothing.</param>
+    /// <param name="Code">The reader's error code, which players see in front of the words; null for most.</param>
+    public sealed record DropReason(DropFault Fault, string? Detail = null, string? Code = null);
+
     /// <param name="Source">The dropped path.</param>
     /// <param name="Destination">Where the file is now (also for <see cref="DropOutcome.AlreadyPresent"/>); null when nothing was kept.</param>
     /// <param name="MapsetId">A chart's mapset id, to find it in the library even when a newer copy elsewhere wins.</param>
     /// <param name="Error">Why it was not imported, for <see cref="DropOutcome.Unreadable"/> and <see cref="DropOutcome.Failed"/>.</param>
-    public sealed record DroppedFile(string Source, DropKind Kind, DropOutcome Outcome, string? Destination = null, string? MapsetId = null, string? Error = null)
+    public sealed record DroppedFile(string Source, DropKind Kind, DropOutcome Outcome, string? Destination = null, string? MapsetId = null, DropReason? Error = null)
     {
         /// <summary>Whether the file was copied, so the library or skin list must be read again.</summary>
         public bool Copied => Outcome is DropOutcome.Added or DropOutcome.Replaced;
@@ -99,32 +131,6 @@ namespace OpenRT.Beatmaps
             return results;
         }
 
-        /// <summary>A short summary for a notice ("2 charts added, 1 already in the library"); empty when nothing was dropped.</summary>
-        public static string Summarize(IReadOnlyCollection<DroppedFile> results)
-        {
-            var parts = new List<string>();
-            void Count(DropKind kind, DropOutcome outcome, string singular, string plural, string verb)
-            {
-                int n = results.Count(r => r.Kind == kind && r.Outcome == outcome);
-                if (n > 0) parts.Add($"{n} {(n == 1 ? singular : plural)} {verb}");
-            }
-            Count(DropKind.Chart, DropOutcome.Added, "chart", "charts", "added");
-            Count(DropKind.Chart, DropOutcome.Replaced, "chart", "charts", "updated");
-            Count(DropKind.Chart, DropOutcome.AlreadyPresent, "chart", "charts", "already in the library");
-            Count(DropKind.Skin, DropOutcome.Added, "skin", "skins", "added");
-            Count(DropKind.Skin, DropOutcome.Replaced, "skin", "skins", "updated");
-            Count(DropKind.Skin, DropOutcome.AlreadyPresent, "skin", "skins", "already installed");
-            Count(DropKind.Storyboard, DropOutcome.Added, "storyboard", "storyboards", "added");
-            Count(DropKind.Storyboard, DropOutcome.Replaced, "storyboard", "storyboards", "updated");
-            Count(DropKind.Storyboard, DropOutcome.AlreadyPresent, "storyboard", "storyboards", "already installed");
-            Count(DropKind.Ruleset, DropOutcome.Added, "ruleset", "rulesets", "added");
-            Count(DropKind.Ruleset, DropOutcome.Replaced, "ruleset", "rulesets", "updated");
-            Count(DropKind.Ruleset, DropOutcome.AlreadyPresent, "ruleset", "rulesets", "already installed");
-            int problems = results.Count(r => r.Outcome is DropOutcome.Unreadable or DropOutcome.Failed or DropOutcome.Unsupported);
-            if (problems > 0) parts.Add($"{problems} not imported");
-            return string.Join(", ", parts);
-        }
-
         private static List<string> FilesIn(string folder)
         {
             try
@@ -168,7 +174,7 @@ namespace OpenRT.Beatmaps
                 var set = RtmParser.ReadArchive(source);
                 // Reading a package for the library unpacks only what it needs, so a copy is checked as a whole first.
                 if (set == null || set.Difficulties.Count == 0 || IsDamagedPackage(source))
-                    return new DroppedFile(source, kind, DropOutcome.Unreadable, Error: "not a readable chart package");
+                    return new DroppedFile(source, kind, DropOutcome.Unreadable, Error: new DropReason(DropFault.ChartUnreadable));
                 mapsetId = set.Meta.MapsetId;
             }
             else if (kind == DropKind.Skin)
@@ -217,7 +223,7 @@ namespace OpenRT.Beatmaps
                     try { File.Delete(temporary); }
                     catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
                 }
-                return new DroppedFile(source, kind, DropOutcome.Failed, Error: ex.Message);
+                return new DroppedFile(source, kind, DropOutcome.Failed, Error: new DropReason(DropFault.Reported, ex.Message));
             }
         }
 
@@ -246,13 +252,13 @@ namespace OpenRT.Beatmaps
             if (string.IsNullOrWhiteSpace(source) || source.IndexOf('\0') >= 0)
             {
                 Console.WriteLine($"[WARN] ERR_RULESET_IMPORT_PATH_INVALID: empty or invalid drop path.");
-                return new DroppedFile(source, DropKind.Ruleset, DropOutcome.Unreadable, Error: "file path is not allowed");
+                return new DroppedFile(source, DropKind.Ruleset, DropOutcome.Unreadable, Error: new DropReason(DropFault.RulesetPath));
             }
 
             if (source.Split(new[] { '/', '\\' }, StringSplitOptions.None).Any(s => s == ".."))
             {
                 Console.WriteLine($"[WARN] ERR_RULESET_IMPORT_TRAVERSAL: rejected drop path with parent segment: {source}");
-                return new DroppedFile(source, DropKind.Ruleset, DropOutcome.Unreadable, Error: "file path is not allowed");
+                return new DroppedFile(source, DropKind.Ruleset, DropOutcome.Unreadable, Error: new DropReason(DropFault.RulesetPath));
             }
 
             string fullRulesetsDir;
@@ -265,7 +271,7 @@ namespace OpenRT.Beatmaps
             catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
             {
                 Console.WriteLine($"[WARN] ERR_RULESET_IMPORT_PATH_INVALID: {source}: {ex.Message}");
-                return new DroppedFile(source, DropKind.Ruleset, DropOutcome.Unreadable, Error: "file path is not allowed");
+                return new DroppedFile(source, DropKind.Ruleset, DropOutcome.Unreadable, Error: new DropReason(DropFault.RulesetPath));
             }
 
             var pathCmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
@@ -273,7 +279,7 @@ namespace OpenRT.Beatmaps
             if (string.Equals(sourceDir, fullRulesetsDir, pathCmp))
             {
                 // A valid ruleset dropped straight from Rulesets/ is already installed; do not create a duplicate copy.
-                if (ValidateExistingRuleset(fullSource, out string? existingError))
+                if (ValidateExistingRuleset(fullSource, out DropReason? existingError))
                     return new DroppedFile(source, DropKind.Ruleset, DropOutcome.AlreadyPresent, fullSource);
                 return new DroppedFile(source, DropKind.Ruleset, DropOutcome.Unreadable, Error: existingError);
             }
@@ -322,7 +328,7 @@ namespace OpenRT.Beatmaps
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
                 Console.WriteLine($"[WARN] ERR_DROP_RULESET_FAILED: {source}: {ex.Message}");
-                return new DroppedFile(source, DropKind.Ruleset, DropOutcome.Failed, Error: "could not copy ruleset file");
+                return new DroppedFile(source, DropKind.Ruleset, DropOutcome.Failed, Error: new DropReason(DropFault.RulesetUncopied));
             }
             finally
             {
@@ -340,21 +346,21 @@ namespace OpenRT.Beatmaps
                 "ERR_RULESET_IMPORT_IO_ERROR" or "ERR_RULESET_IMPORT_SAVE_FAILED" => DropOutcome.Failed,
                 _ => DropOutcome.Unreadable
             };
-            string playerError = errorCode switch
+            var fault = errorCode switch
             {
-                "ERR_RULESET_IMPORT_NOT_FOUND" => "ruleset file could not be found",
-                "ERR_RULESET_IMPORT_SYMLINK_REJECTED" => "shortcut or link files cannot be imported",
-                "ERR_RULESET_IMPORT_TRAVERSAL" or "ERR_RULESET_IMPORT_PATH_INVALID" => "file path is not allowed",
-                "ERR_RULESET_IMPORT_SIZE_INVALID" => "ruleset file is empty or too large",
-                "ERR_RULESET_IMPORT_INVALID_JSON" => "not a readable ruleset file",
-                "ERR_RULESET_IMPORT_VALIDATION_FAILED" => "ruleset has invalid timing windows or settings",
-                "ERR_RULESET_IMPORT_IO_ERROR" or "ERR_RULESET_IMPORT_SAVE_FAILED" => "could not copy ruleset file",
-                _ => "not a valid ruleset file"
+                "ERR_RULESET_IMPORT_NOT_FOUND" => DropFault.RulesetMissing,
+                "ERR_RULESET_IMPORT_SYMLINK_REJECTED" => DropFault.RulesetLink,
+                "ERR_RULESET_IMPORT_TRAVERSAL" or "ERR_RULESET_IMPORT_PATH_INVALID" => DropFault.RulesetPath,
+                "ERR_RULESET_IMPORT_SIZE_INVALID" => DropFault.RulesetSize,
+                "ERR_RULESET_IMPORT_INVALID_JSON" => DropFault.RulesetUnreadable,
+                "ERR_RULESET_IMPORT_VALIDATION_FAILED" => DropFault.RulesetValues,
+                "ERR_RULESET_IMPORT_IO_ERROR" or "ERR_RULESET_IMPORT_SAVE_FAILED" => DropFault.RulesetUncopied,
+                _ => DropFault.RulesetInvalid
             };
-            return new DroppedFile(source, DropKind.Ruleset, outcome, Error: playerError);
+            return new DroppedFile(source, DropKind.Ruleset, outcome, Error: new DropReason(fault));
         }
 
-        private static bool ValidateExistingRuleset(string fullPath, out string? error)
+        private static bool ValidateExistingRuleset(string fullPath, out DropReason? error)
         {
             error = null;
             try
@@ -363,13 +369,13 @@ namespace OpenRT.Beatmaps
                 if ((info.Attributes & FileAttributes.ReparsePoint) != 0 || info.LinkTarget != null)
                 {
                     Console.WriteLine($"[WARN] ERR_RULESET_IMPORT_SYMLINK_REJECTED: {fullPath}");
-                    error = "shortcut or link files cannot be imported";
+                    error = new DropReason(DropFault.RulesetLink);
                     return false;
                 }
                 if (info.Length <= 0 || info.Length > RulesetLibrary.MaxRulesetBytes)
                 {
                     Console.WriteLine($"[WARN] ERR_RULESET_IMPORT_SIZE_INVALID: {fullPath}: {info.Length} bytes");
-                    error = "ruleset file is empty or too large";
+                    error = new DropReason(DropFault.RulesetSize);
                     return false;
                 }
                 string text = File.ReadAllText(fullPath);
@@ -378,7 +384,7 @@ namespace OpenRT.Beatmaps
                 if (!validation.IsValid)
                 {
                     Console.WriteLine($"[WARN] ERR_RULESET_IMPORT_VALIDATION_FAILED: {fullPath}: " + string.Join("; ", validation.Errors.Select(e => $"{e.Code}: {e.Message}")));
-                    error = "ruleset has invalid timing windows or settings";
+                    error = new DropReason(DropFault.RulesetValues);
                     return false;
                 }
                 return true;
@@ -386,7 +392,7 @@ namespace OpenRT.Beatmaps
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException)
             {
                 Console.WriteLine($"[WARN] ERR_RULESET_IMPORT_INVALID_JSON: {fullPath}: {ex.Message}");
-                error = "not a readable ruleset file";
+                error = new DropReason(DropFault.RulesetUnreadable);
                 return false;
             }
         }
@@ -407,10 +413,7 @@ namespace OpenRT.Beatmaps
             var preview = ChartImporterRegistry.Default.ImportFile(source);
             if (!preview.Succeeded || preview.Map == null)
             {
-                string err = preview.Errors.Count > 0
-                    ? $"{preview.Errors[0].Code}: {preview.Errors[0].Message}"
-                    : "not a readable .osz chart archive";
-                return new DroppedFile(source, DropKind.Chart, DropOutcome.Unreadable, Error: err);
+                return new DroppedFile(source, DropKind.Chart, DropOutcome.Unreadable, Error: OszReason(preview.Errors, DropFault.OszUnreadable));
             }
 
             string mapsetId = preview.Map.OnlineId ?? "";
@@ -431,10 +434,7 @@ namespace OpenRT.Beatmaps
                 if (!converted.Succeeded)
                 {
                     if (File.Exists(temporary)) File.Delete(temporary);
-                    string err = converted.Errors.Count > 0
-                        ? $"{converted.Errors[0].Code}: {converted.Errors[0].Message}"
-                        : "failed to convert .osz archive";
-                    return new DroppedFile(source, DropKind.Chart, DropOutcome.Unreadable, Error: err);
+                    return new DroppedFile(source, DropKind.Chart, DropOutcome.Unreadable, Error: OszReason(converted.Errors, DropFault.OszUnconvertible));
                 }
 
                 File.SetLastWriteTimeUtc(temporary, sourceInfo.LastWriteTimeUtc);
@@ -450,8 +450,25 @@ namespace OpenRT.Beatmaps
                     try { File.Delete(temporary); }
                     catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
                 }
-                return new DroppedFile(source, DropKind.Chart, DropOutcome.Failed, Error: ex.Message);
+                return new DroppedFile(source, DropKind.Chart, DropOutcome.Failed, Error: new DropReason(DropFault.Reported, ex.Message));
             }
+        }
+
+        // The importer's first error decides; one it does not name is shown in its own English words.
+        private static DropReason OszReason(IReadOnlyList<OrtmDiagnostic> errors, DropFault unexplained)
+        {
+            if (errors.Count == 0) return new DropReason(unexplained);
+            var error = errors[0];
+            if (error.Fault is not { } fault) return new DropReason(DropFault.Reported, error.Message, error.Code);
+            var said = fault.Kind switch
+            {
+                ImportFaultKind.NoCharts => DropFault.OszEmpty,
+                ImportFaultKind.NoPlayableCharts => DropFault.OszOtherModes,
+                ImportFaultKind.AudioMissing => DropFault.OszAudioMissing,
+                ImportFaultKind.Unreadable => DropFault.OszDamaged,
+                _ => DropFault.OszUnwritten
+            };
+            return new DropReason(said, fault.Value, error.Code);
         }
 
         /// <summary>
@@ -469,7 +486,7 @@ namespace OpenRT.Beatmaps
         }
 
         /// <summary>Why a skin archive cannot be used, or null. Validates <c>.orts</c> packages with <see cref="OrtsPackage.Read"/> and checks <c>.rts</c> archives for a root <c>skin.json</c>.</summary>
-        private static string? SkinProblem(string path)
+        private static DropReason? SkinProblem(string path)
         {
             if (string.Equals(Path.GetExtension(path), OrtsSkinExtension, StringComparison.OrdinalIgnoreCase))
             {
@@ -480,35 +497,35 @@ namespace OpenRT.Beatmaps
                 }
                 catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
                 {
-                    return $"not a readable .orts skin package ({ex.Message})";
+                    return new DropReason(DropFault.OrtsUnreadable, ex.Message);
                 }
             }
 
             try
             {
                 using var zip = ZipFile.OpenRead(path);
-                return zip.GetEntry("skin.json") == null ? "skin.json is not at the archive's root" : null;
+                return zip.GetEntry("skin.json") == null ? new DropReason(DropFault.SkinFileMisplaced) : null;
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
             {
-                return $"not a readable skin archive ({ex.Message})";
+                return new DropReason(DropFault.RtsUnreadable, ex.Message);
             }
         }
 
         /// <summary>Why a storyboard archive cannot be used, or null. Validates <c>.ortb</c> packages with <see cref="OrtbPackage.Read(string, OrtbLimits?)"/>.</summary>
-        private static string? StoryboardProblem(string path)
+        private static DropReason? StoryboardProblem(string path)
         {
             try
             {
                 OrtbLoadResult result = OrtbPackage.Read(path);
                 if (result.Succeeded)
                     return null;
-                string detail = result.Error != null ? $"{result.Error.Code}: {result.Error.Message}" : "invalid storyboard package";
-                return $"not a readable .ortb storyboard package ({detail})";
+                string? detail = result.Error != null ? $"{result.Error.Code}: {result.Error.Message}" : null;
+                return new DropReason(DropFault.StoryboardUnreadable, detail);
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
             {
-                return $"not a readable .ortb storyboard package ({ex.Message})";
+                return new DropReason(DropFault.StoryboardUnreadable, ex.Message);
             }
         }
     }

@@ -524,7 +524,7 @@ namespace OpenRT.Tests.Formats
                 ("track.ogg", "a"));
             var traversalDrop = FileDropImport.Import(new[] { traversalOsz }, chartsDir, skinsDir).Single();
             Assert.That(traversalDrop.Outcome, Is.EqualTo(DropOutcome.Unreadable));
-            Assert.That(traversalDrop.Error, Does.Contain("ERR_IMPORT_PATH_TRAVERSAL"));
+            Assert.That(traversalDrop.Error!.Code, Is.EqualTo("ERR_IMPORT_PATH_TRAVERSAL"));
 
             // Absolute path inside zip.
             string absOsz = WriteZip(
@@ -533,7 +533,7 @@ namespace OpenRT.Tests.Formats
                 ("track.ogg", "a"));
             var absDrop = FileDropImport.Import(new[] { absOsz }, chartsDir, skinsDir).Single();
             Assert.That(absDrop.Outcome, Is.EqualTo(DropOutcome.Unreadable));
-            Assert.That(absDrop.Error, Does.Contain("ERR_IMPORT_PATH_TRAVERSAL"));
+            Assert.That(absDrop.Error!.Code, Is.EqualTo("ERR_IMPORT_PATH_TRAVERSAL"));
 
             // Backslash path traversal inside zip.
             string backslashOsz = WriteZip(
@@ -554,7 +554,7 @@ namespace OpenRT.Tests.Formats
             }
             var dupDrop = FileDropImport.Import(new[] { dupOsz }, chartsDir, skinsDir).Single();
             Assert.That(dupDrop.Outcome, Is.EqualTo(DropOutcome.Unreadable));
-            Assert.That(dupDrop.Error, Does.Contain("ERR_IMPORT_DUPLICATE_ENTRY"));
+            Assert.That(dupDrop.Error!.Code, Is.EqualTo("ERR_IMPORT_DUPLICATE_ENTRY"));
 
             // Unpack size limit enforcement (tested via bounded internal limit without writing 2 GiB).
             var mania = new ManiaChartImporter();
@@ -638,6 +638,29 @@ namespace OpenRT.Tests.Formats
             var readSsc = OrtmPackage.Read(sscOrtm);
             Assert.That(sscSet.Difficulties.Select(d => d.ChartHash).ToArray(),
                 Is.EqualTo(readSsc.Map.Charts.Select(c => c.ChartHash).ToArray()));
+        }
+
+        // The screen words these two by their kind; without it a player reads the reader's own message.
+        [Test]
+        public void AnOszThatCannotBeReadOrWrittenSaysSo()
+        {
+            var mania = new ManiaChartImporter();
+            var unread = mania.ImportOszArchive(Path.Combine(root, "absent.osz"));
+            Assert.That(unread.Errors.Single().Fault?.Kind, Is.EqualTo(ImportFaultKind.Unreadable));
+
+            string osz = Path.Combine(root, "song.osz");
+            using (var zip = ZipFile.Open(osz, ZipArchiveMode.Create))
+            {
+                using (var chart = new StreamWriter(zip.CreateEntry("a.osu").Open()))
+                    chart.Write("osu file format v14\n[General]\nAudioFilename: audio.ogg\nMode: 3\n[Difficulty]\nCircleSize:4\n" +
+                        "[TimingPoints]\n0,500\n[HitObjects]\n64,192,1000,1,0,0:0:0:0:\n");
+                using var audio = new StreamWriter(zip.CreateEntry("audio.ogg").Open());
+                audio.Write("sound");
+            }
+
+            // A folder stands where the package should go.
+            var unwritten = mania.ConvertOszToOrtm(osz, Directory.CreateDirectory(Path.Combine(root, "taken.ortm")).FullName);
+            Assert.That(unwritten.Errors.Single().Fault?.Kind, Is.EqualTo(ImportFaultKind.Unwritable));
         }
 
         [Test]

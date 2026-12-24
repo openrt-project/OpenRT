@@ -204,7 +204,8 @@ namespace OpenRT
         /// <param name="Plan">The parsed plan, or null.</param>
         /// <param name="NotAnExport">The file is readable but is not a Rhythm Typer settings export.</param>
         /// <param name="Error">Set when the file could not be read at all.</param>
-        private sealed record SettingsFileRead(string Path, RtSettingsImportPlan? Plan, bool NotAnExport, string? Error);
+        /// <param name="Gone">The file was not there; <see cref="Error"/> then holds the log's words.</param>
+        private sealed record SettingsFileRead(string Path, RtSettingsImportPlan? Plan, bool NotAnExport, string? Error, bool Gone = false);
 
         private const long MaxSettingsFileBytes = 8L * 1024 * 1024;
 
@@ -4135,13 +4136,13 @@ namespace OpenRT
             }
 
             foreach (var problem in result.Where(r => r.Outcome is DropOutcome.Unreadable or DropOutcome.Failed).Take(3))
-                notificationOverlay.Post("Not imported", $"{Path.GetFileName(problem.Source)}: {problem.Error}", ToastType.Warning);
+                notificationOverlay.Post(Texts.Import.FailureTitle(), DropImportWords.Refusal(problem), ToastType.Warning);
             if (result.Any(r => r.Outcome == DropOutcome.Unsupported))
-                notificationOverlay.Post("Not imported", "OpenRT imports charts (.rtm, .ortm), skins (.rts, .orts), storyboards (.ortb), and rulesets (.ruleset)", ToastType.Warning);
+                notificationOverlay.Post(Texts.Import.FailureTitle(), Texts.Import.FileKindUnsupported(), ToastType.Warning);
 
-            string summary = FileDropImport.Summarize(result);
+            string summary = DropImportWords.Summary(result);
             if (result.Any(r => r.Kind != DropKind.Other && r.Destination != null))
-                notificationOverlay.Post("Import", summary, ToastType.Success);
+                notificationOverlay.Post(Texts.Import.NoticeTitle(), summary, ToastType.Success);
 
             var chart = result.FirstOrDefault(r => r.Kind == DropKind.Chart && r.Destination != null);
             if (chart == null) return;
@@ -4677,7 +4678,7 @@ namespace OpenRT
                 settingsFileOnHold = null;
                 // "Keep editing" leaves the editor open, and the file is then not imported.
                 if (rulesetEditor?.IsOpen != true) ApplySettingsFile(held);
-                else notificationOverlay.Post("Not imported", Path.GetFileName(held.Path), ToastType.Warning);
+                else notificationOverlay.Post(Texts.Import.FailureTitle(), Path.GetFileName(held.Path), ToastType.Warning);
             }
 
             if (settingsRead == null && settingsFileOnHold == null && settingsFiles.Count > 0)
@@ -4714,7 +4715,7 @@ namespace OpenRT
             try
             {
                 var info = new FileInfo(path);
-                if (!info.Exists) return new SettingsFileRead(path, null, false, "the file does not exist");
+                if (!info.Exists) return new SettingsFileRead(path, null, false, "the file does not exist", Gone: true);
                 if (info.Length > MaxSettingsFileBytes)
                 {
                     Console.WriteLine($"[WARN] ERR_RT_IMPORT_NOT_AN_EXPORT: {path} is {info.Length:N0} bytes, too large for a settings export");
@@ -4739,7 +4740,8 @@ namespace OpenRT
             if (read.Error != null)
             {
                 Console.WriteLine($"[ERROR] ERR_RT_IMPORT_UNREADABLE: {read.Path}: {read.Error}");
-                notificationOverlay.Post(Texts.Import.FailureTitle(), $"{Path.GetFileName(read.Path)}: {read.Error}", ToastType.Warning);
+                notificationOverlay.Post(Texts.Import.FailureTitle(), Texts.Import.FailureLine(Path.GetFileName(read.Path),
+                    read.Gone ? Texts.Import.DroppedSettingsMissing() : read.Error), ToastType.Warning);
                 return;
             }
 
@@ -4749,7 +4751,7 @@ namespace OpenRT
                 // A file with nothing to import is no reason to ask about unsaved edits: it is named where the player is.
                 if (read.Plan == null && (rulesetEditor.IsDirty || rulesetEditor.IsEditingField))
                 {
-                    notificationOverlay.Post("Not imported", $"{Path.GetFileName(read.Path)}: {ImportSummary.NotAnExportHeadline}", ToastType.Warning);
+                    notificationOverlay.Post(Texts.Import.FailureTitle(), Texts.Import.FailureLine(Path.GetFileName(read.Path), ImportSummary.NotAnExportHeadline), ToastType.Warning);
                     return;
                 }
 
@@ -4790,7 +4792,7 @@ namespace OpenRT
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
                 Console.WriteLine($"[ERROR] ERR_RT_IMPORT_APPLY_FAILED: {read.Path}: {ex.Message}");
-                notificationOverlay.Post(Texts.Import.FailureTitle(), $"{Path.GetFileName(read.Path)}: {ex.Message}", ToastType.Warning);
+                notificationOverlay.Post(Texts.Import.FailureTitle(), Texts.Import.FailureLine(Path.GetFileName(read.Path), ex.Message), ToastType.Warning);
             }
         }
 

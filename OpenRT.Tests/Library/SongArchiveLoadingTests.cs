@@ -150,7 +150,7 @@ namespace OpenRT.Tests.Library
             string charts = Path.Combine(root, "charts");
             string skins = Path.Combine(root, "skins");
             var first = FileDropImport.Import(new[] { dropped }, charts, skins).Single();
-            Assert.That(first.Outcome, Is.EqualTo(DropOutcome.Added), first.Error);
+            Assert.That(first.Outcome, Is.EqualTo(DropOutcome.Added), $"{first.Error}");
             // The map still reads, so the library lists the song.
             ZipDamage.StateSize(first.Destination!, "audio.ogg", 100_000);
             Assert.That(RtmParser.ReadArchive(first.Destination!), Is.Not.Null);

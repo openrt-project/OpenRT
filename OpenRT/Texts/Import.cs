@@ -200,6 +200,290 @@ namespace OpenRT
             /// Room: about 45 letters, one line
             /// </summary>
             public static partial string FailureTitle();
+
+            /// <summary>
+            /// Where: body of the toast titled import-failure-title, one toast for each of the first three refused files
+            /// Means: which file was refused and why
+            /// Room: wraps, about 45 letters a line
+            /// </summary>
+            /// <param name="file">such as song.osz</param>
+            /// <param name="reason">one of the texts under the heading about reasons, or a message from the operating system</param>
+            public static partial string FailureLine(string file, string reason);
+
+            /// <summary>
+            /// Where: body of a toast titled import-failure-title
+            /// Means: something dragged in has an ending the game does not read; lists the endings that work, which stay as they are
+            /// Room: wraps, about 45 letters a line
+            /// </summary>
+            public static partial string FileKindUnsupported();
+
+            /// <summary>
+            /// Where: body of the toast titled import-notice-title, first part of a list joined with commas
+            /// Means: how many charts are new in the game
+            /// Room: wraps, about 45 letters a line
+            /// </summary>
+            /// <param name="count">1 or more</param>
+            public static partial string SummaryChartsAdded(int count);
+
+            /// <summary>
+            /// Where: the list described at import-summary-charts-added
+            /// Means: how many charts replaced an older copy
+            /// Room: part of a wrapping line
+            /// </summary>
+            /// <param name="count">1 or more</param>
+            public static partial string SummaryChartsUpdated(int count);
+
+            /// <summary>
+            /// Where: the list described at import-summary-charts-added
+            /// Means: how many charts were there before, so nothing was copied
+            /// Room: part of a wrapping line
+            /// </summary>
+            /// <param name="count">1 or more</param>
+            public static partial string SummaryChartsPresent(int count);
+
+            /// <summary>
+            /// Where: the list described at import-summary-charts-added
+            /// Means: how many skins are new in the game
+            /// Room: part of a wrapping line
+            /// </summary>
+            /// <param name="count">1 or more</param>
+            public static partial string SummarySkinsAdded(int count);
+
+            /// <summary>
+            /// Where: the list described at import-summary-charts-added
+            /// Means: how many skins replaced an older copy
+            /// Room: part of a wrapping line
+            /// </summary>
+            /// <param name="count">1 or more</param>
+            public static partial string SummarySkinsUpdated(int count);
+
+            /// <summary>
+            /// Where: the list described at import-summary-charts-added
+            /// Means: how many skins were there before, so nothing was copied
+            /// Room: part of a wrapping line
+            /// </summary>
+            /// <param name="count">1 or more</param>
+            public static partial string SummarySkinsPresent(int count);
+
+            /// <summary>
+            /// Where: the list described at import-summary-charts-added
+            /// Means: how many storyboards (moving scenery behind a song) are new in the game
+            /// Room: part of a wrapping line
+            /// </summary>
+            /// <param name="count">1 or more</param>
+            public static partial string SummaryStoryboardsAdded(int count);
+
+            /// <summary>
+            /// Where: the list described at import-summary-charts-added
+            /// Means: how many storyboards replaced an older copy
+            /// Room: part of a wrapping line
+            /// </summary>
+            /// <param name="count">1 or more</param>
+            public static partial string SummaryStoryboardsUpdated(int count);
+
+            /// <summary>
+            /// Where: the list described at import-summary-charts-added
+            /// Means: how many storyboards were there before, so nothing was copied
+            /// Room: part of a wrapping line
+            /// </summary>
+            /// <param name="count">1 or more</param>
+            public static partial string SummaryStoryboardsPresent(int count);
+
+            /// <summary>
+            /// Where: the list described at import-summary-charts-added
+            /// Means: how many rulesets (sets of scoring rules) are new in the game
+            /// Room: part of a wrapping line
+            /// </summary>
+            /// <param name="count">1 or more</param>
+            public static partial string SummaryRulesetsAdded(int count);
+
+            /// <summary>
+            /// Where: the list described at import-summary-charts-added
+            /// Means: how many rulesets replaced an older copy
+            /// Room: part of a wrapping line
+            /// </summary>
+            /// <param name="count">1 or more</param>
+            public static partial string SummaryRulesetsUpdated(int count);
+
+            /// <summary>
+            /// Where: the list described at import-summary-charts-added
+            /// Means: how many rulesets were there before, so nothing was copied
+            /// Room: part of a wrapping line
+            /// </summary>
+            /// <param name="count">1 or more</param>
+            public static partial string SummaryRulesetsPresent(int count);
+
+            /// <summary>
+            /// Where: last part of the list described at import-summary-charts-added
+            /// Means: how many of the dragged files were refused
+            /// Room: part of a wrapping line
+            /// </summary>
+            /// <param name="count">1 or more</param>
+            public static partial string SummaryRefusedCount(int count);
+
+            // ---------------------------------------------------------------- reasons shown after a file name
+
+            /// <summary>
+            /// Where: $reason of import-failure-line
+            /// Means: the chart package is damaged or holds no chart
+            /// Room: part of a wrapping line
+            /// </summary>
+            public static partial string DroppedChartUnreadable();
+
+            /// <summary>
+            /// Where: $reason of import-failure-line
+            /// Means: the skin file with the .orts ending is damaged or wrong
+            /// Room: part of a wrapping line
+            /// </summary>
+            /// <param name="detail">a technical message in English, often starting with an error code</param>
+            public static partial string DroppedOrtsUnreadable(string detail);
+
+            /// <summary>
+            /// Where: $reason of import-failure-line
+            /// Means: the skin archive lacks the file skin.json at its top level, often because the files sit inside one more folder
+            /// Room: part of a wrapping line
+            /// </summary>
+            public static partial string DroppedSkinFileMisplaced();
+
+            /// <summary>
+            /// Where: $reason of import-failure-line
+            /// Means: the skin archive is damaged
+            /// Room: part of a wrapping line
+            /// </summary>
+            /// <param name="detail">a technical message in English from the system</param>
+            public static partial string DroppedRtsUnreadable(string detail);
+
+            /// <summary>
+            /// Where: $reason of import-failure-line
+            /// Means: the storyboard file with the .ortb ending is damaged or wrong
+            /// Room: part of a wrapping line
+            /// </summary>
+            /// <param name="detail">a technical message in English, or import-dropped-storyboard-unexplained</param>
+            public static partial string DroppedStoryboardUnreadable(string detail);
+
+            /// <summary>
+            /// Where: $detail of import-dropped-storyboard-unreadable
+            /// Means: the reader gave no reason
+            /// Room: part of a wrapping line
+            /// </summary>
+            public static partial string DroppedStoryboardUnexplained();
+
+            /// <summary>
+            /// Where: $reason of import-failure-line, for a file with the .osz ending (an osu! song package)
+            /// Means: the package cannot be read and there is no more precise reason
+            /// Room: part of a wrapping line
+            /// </summary>
+            public static partial string DroppedOszUnreadable();
+
+            /// <summary>
+            /// Where: $reason of import-failure-line, for a file with the .osz ending
+            /// Means: turning the package into the game's own format did not work and there is no more precise reason
+            /// Room: part of a wrapping line
+            /// </summary>
+            public static partial string DroppedOszUnconvertible();
+
+            /// <summary>
+            /// Where: $reason of import-failure-line, after an error code that the game prints in front
+            /// Means: the package holds no chart file (ending .osu)
+            /// Room: part of a wrapping line
+            /// </summary>
+            /// <param name="file">the package, such as song.osz</param>
+            public static partial string DroppedOszEmpty(string file);
+
+            /// <summary>
+            /// Where: $reason of import-failure-line, after an error code that the game prints in front
+            /// Means: the package has charts only for other osu! game types; only osu!mania (type 3 in the file) works
+            /// Room: part of a wrapping line
+            /// </summary>
+            /// <param name="file">the package, such as song.osz</param>
+            public static partial string DroppedOszOtherModes(string file);
+
+            /// <summary>
+            /// Where: $reason of import-failure-line, after an error code that the game prints in front
+            /// Means: the music file a chart names is missing from the package
+            /// Room: part of a wrapping line
+            /// </summary>
+            /// <param name="audio">the missing file, such as audio.mp3</param>
+            public static partial string DroppedOszAudioMissing(string audio);
+
+            /// <summary>
+            /// Where: $reason of import-failure-line, after an error code that the game prints in front
+            /// Means: reading the package from disk did not work
+            /// Room: part of a wrapping line
+            /// </summary>
+            /// <param name="detail">a message from the operating system</param>
+            public static partial string DroppedOszDamaged(string detail);
+
+            /// <summary>
+            /// Where: $reason of import-failure-line, after an error code that the game prints in front
+            /// Means: writing the converted chart did not work
+            /// Room: part of a wrapping line
+            /// </summary>
+            /// <param name="detail">a message from the operating system</param>
+            public static partial string DroppedOszWriteFailed(string detail);
+
+            /// <summary>
+            /// Where: $reason of import-failure-line, for a ruleset file
+            /// Means: there is no such file
+            /// Room: part of a wrapping line
+            /// </summary>
+            public static partial string DroppedRulesetMissing();
+
+            /// <summary>
+            /// Where: $reason of import-failure-line, for a ruleset file
+            /// Means: the file is only a link to another file, which is not accepted
+            /// Room: part of a wrapping line
+            /// </summary>
+            public static partial string DroppedRulesetLink();
+
+            /// <summary>
+            /// Where: $reason of import-failure-line, for a ruleset file
+            /// Means: the file's location on disk is not accepted
+            /// Room: part of a wrapping line
+            /// </summary>
+            public static partial string DroppedRulesetPath();
+
+            /// <summary>
+            /// Where: $reason of import-failure-line, for a ruleset file
+            /// Means: the file holds nothing or is over the size limit of 1 MB
+            /// Room: part of a wrapping line
+            /// </summary>
+            public static partial string DroppedRulesetSize();
+
+            /// <summary>
+            /// Where: $reason of import-failure-line, for a ruleset file
+            /// Means: the file's contents cannot be read
+            /// Room: part of a wrapping line
+            /// </summary>
+            public static partial string DroppedRulesetUnreadable();
+
+            /// <summary>
+            /// Where: $reason of import-failure-line, for a ruleset file
+            /// Means: the file can be read, but its hit timing or other values are wrong
+            /// Room: part of a wrapping line
+            /// </summary>
+            public static partial string DroppedRulesetValues();
+
+            /// <summary>
+            /// Where: $reason of import-failure-line, for a ruleset file
+            /// Means: writing the file into the game's folder did not work
+            /// Room: part of a wrapping line
+            /// </summary>
+            public static partial string DroppedRulesetUncopied();
+
+            /// <summary>
+            /// Where: $reason of import-failure-line, for a ruleset file
+            /// Means: the file was refused for any other reason
+            /// Room: part of a wrapping line
+            /// </summary>
+            public static partial string DroppedRulesetInvalid();
+
+            /// <summary>
+            /// Where: $reason of import-failure-line, for a settings file
+            /// Means: the file is gone by the time the game reads it
+            /// Room: part of a wrapping line
+            /// </summary>
+            public static partial string DroppedSettingsMissing();
         }
     }
 }

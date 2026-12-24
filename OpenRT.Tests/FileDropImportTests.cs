@@ -6,7 +6,9 @@ using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
 using OpenRT.Gameplay.Scoring;
+using OpenRT.Localization;
 using OpenRT.Storage;
+using OpenRT.UI.Screens;
 
 namespace OpenRT.Tests
 {
@@ -149,8 +151,45 @@ namespace OpenRT.Tests
             var results = FileDropImport.Import(new[] { brokenChart, skinInFolder, text, emptyFolder }, charts, skins);
 
             Assert.That(results.Select(r => r.Outcome), Is.EqualTo(new[] { DropOutcome.Unreadable, DropOutcome.Unreadable, DropOutcome.Unsupported, DropOutcome.Unsupported }));
-            Assert.That(results[1].Error, Does.Contain("skin.json is not at the archive's root"));
+            Assert.That(results[1].Error, Is.EqualTo(new DropReason(DropFault.SkinFileMisplaced)));
+            Assert.That(DropImportWords.Refusal(results[1]), Is.EqualTo(Texts.Import.FailureLine("wrapped.rts", Texts.Import.DroppedSkinFileMisplaced())));
             Assert.That(Directory.Exists(charts) ? Directory.GetFiles(charts) : Array.Empty<string>(), Is.Empty, "nothing unreadable is copied");
+        }
+
+        private const string ManiaHead = "osu file format v14\n[General]\nAudioFilename: song.mp3\n";
+
+        private const string ManiaTail = "[Difficulty]\nCircleSize:4\n[TimingPoints]\n0,500,4,2,0,100,1,0\n[HitObjects]\n64,192,1000,1,0,0:0:0:0:\n";
+
+        [Test]
+        public void ARefusedOsuPackageSaysWhyAfterTheImportersCode()
+        {
+            string nothing = WriteZip(Path.Combine(drops, "empty.osz"), ("readme.txt", "no chart"));
+            string otherGame = WriteZip(Path.Combine(drops, "other.osz"), ("a.osu", ManiaHead + "Mode: 0\n" + ManiaTail));
+            string silent = WriteZip(Path.Combine(drops, "silent.osz"), ("a.osu", ManiaHead + "Mode: 3\n" + ManiaTail));
+
+            var results = FileDropImport.Import(new[] { nothing, otherGame, silent }, charts, skins);
+
+            // The importer's English message reads like the game's words, so only the reason shows which one was chosen.
+            Assert.That(results.Select(r => r.Error), Is.EqualTo(new[]
+            {
+                new DropReason(DropFault.OszEmpty, "empty.osz", "ERR_IMPORT_NO_SUPPORTED_CHARTS"),
+                new DropReason(DropFault.OszOtherModes, "other.osz", "ERR_IMPORT_NO_SUPPORTED_CHARTS"),
+                new DropReason(DropFault.OszAudioMissing, "song.mp3", "ERR_IMPORT_AUDIO_MISSING")
+            }));
+            Assert.That(results.Select(r => DropImportWords.Reason(r.Error!)), Is.EqualTo(new[]
+            {
+                "ERR_IMPORT_NO_SUPPORTED_CHARTS: " + Texts.Import.DroppedOszEmpty("empty.osz"),
+                "ERR_IMPORT_NO_SUPPORTED_CHARTS: " + Texts.Import.DroppedOszOtherModes("other.osz"),
+                "ERR_IMPORT_AUDIO_MISSING: " + Texts.Import.DroppedOszAudioMissing("song.mp3")
+            }));
+        }
+
+        [Test]
+        public void EveryFaultHasWords()
+        {
+            foreach (var fault in Enum.GetValues<DropFault>())
+                Assert.That(DropImportWords.Reason(new DropReason(fault, "x")),
+                    Is.Not.Empty.And.Not.StartWith(TextSet.OpenMark.ToString()), fault.ToString());
         }
 
         [Test]
@@ -165,8 +204,9 @@ namespace OpenRT.Tests
                 new DroppedFile("e.txt", DropKind.Other, DropOutcome.Unsupported)
             };
 
-            Assert.That(FileDropImport.Summarize(results), Is.EqualTo("2 charts added, 1 chart already in the library, 1 skin updated, 1 not imported"));
-            Assert.That(FileDropImport.Summarize(Array.Empty<DroppedFile>()), Is.Empty);
+            Assert.That(DropImportWords.Summary(results), Is.EqualTo(string.Join(", ", Texts.Import.SummaryChartsAdded(2),
+                Texts.Import.SummaryChartsPresent(1), Texts.Import.SummarySkinsUpdated(1), Texts.Import.SummaryRefusedCount(1))));
+            Assert.That(DropImportWords.Summary(Array.Empty<DroppedFile>()), Is.Empty);
         }
 
         [Test]
@@ -183,7 +223,7 @@ namespace OpenRT.Tests
             Assert.That(result.Destination, Is.EqualTo(Path.GetFullPath(Path.Combine(skins, "neon.orts"))));
             Assert.That(File.ReadAllBytes(result.Destination!), Is.EqualTo(File.ReadAllBytes(source)));
             Assert.That(Directory.GetFiles(skins, "*.part"), Is.Empty);
-            Assert.That(FileDropImport.Summarize(new[] { result }), Is.EqualTo("1 skin added"));
+            Assert.That(DropImportWords.Summary(new[] { result }), Is.EqualTo(Texts.Import.SummarySkinsAdded(1)));
 
             // Case-insensitive .ORTS inside a dropped folder and missing .orts files both resolve as DropKind.Skin.
             string folder = Path.Combine(drops, "pack");
@@ -243,9 +283,10 @@ namespace OpenRT.Tests
 
             Assert.That(results.Select(r => r.Kind), Is.All.EqualTo(DropKind.Skin));
             Assert.That(results.Select(r => r.Outcome), Is.All.EqualTo(DropOutcome.Unreadable));
-            Assert.That(results[0].Error, Does.Contain("not a readable .orts skin package").And.Contain("ERR_ORTS_VERSION_UNSUPPORTED"));
-            Assert.That(results[1].Error, Does.Contain("not a readable .orts skin package").And.Contain("ERR_ORTS_SKIN_MISSING"));
-            Assert.That(results[2].Error, Does.Contain("not a readable .orts skin package"));
+            Assert.That(results.Select(r => r.Error!.Fault), Is.All.EqualTo(DropFault.OrtsUnreadable));
+            Assert.That(results[0].Error!.Detail, Does.Contain("ERR_ORTS_VERSION_UNSUPPORTED"));
+            Assert.That(results[1].Error!.Detail, Does.Contain("ERR_ORTS_SKIN_MISSING"));
+            Assert.That(DropImportWords.Reason(results[2].Error!), Is.EqualTo(Texts.Import.DroppedOrtsUnreadable(results[2].Error!.Detail!)));
             Assert.That(Directory.Exists(skins) ? Directory.GetFiles(skins) : Array.Empty<string>(), Is.Empty);
         }
 
@@ -267,7 +308,7 @@ namespace OpenRT.Tests
             Assert.That(Path.GetDirectoryName(result.Destination), Is.EqualTo(Path.GetFullPath(rulesetsDir)));
             Assert.That(File.Exists(result.Destination), Is.True);
             Assert.That(Directory.GetFiles(rulesetsDir, "*.part"), Is.Empty);
-            Assert.That(FileDropImport.Summarize(new[] { result }), Is.EqualTo("1 ruleset added"));
+            Assert.That(DropImportWords.Summary(new[] { result }), Is.EqualTo(Texts.Import.SummaryRulesetsAdded(1)));
 
             // Dropping the installed file from Rulesets/ reports AlreadyPresent without duplicating it.
             var fromLibrary = FileDropImport.Import(new[] { result.Destination! }, charts, skins).Single();
@@ -315,11 +356,9 @@ namespace OpenRT.Tests
 
             Assert.That(results.Select(r => r.Kind), Is.All.EqualTo(DropKind.Ruleset));
             Assert.That(results.Select(r => r.Outcome), Is.All.EqualTo(DropOutcome.Unreadable));
-            Assert.That(results.Select(r => r.Error), Is.All.Not.Null.And.All.Not.Empty);
-            Assert.That(results.Select(r => r.Error), Is.All.Not.Contain("ERR_"));
-            Assert.That(results[0].Error, Does.Contain("not a readable ruleset file"));
-            Assert.That(results[1].Error, Does.Contain("invalid timing windows or settings"));
-            Assert.That(results[2].Error, Does.Contain("file path is not allowed"));
+            Assert.That(results.Select(r => r.Error!.Fault),
+                Is.EqualTo(new[] { DropFault.RulesetUnreadable, DropFault.RulesetValues, DropFault.RulesetPath }));
+            Assert.That(results.Select(r => DropImportWords.Reason(r.Error!)), Is.All.Not.Empty.And.All.Not.Contain("ERR_"));
             Assert.That(Directory.Exists(rulesetsDir) ? Directory.GetFiles(rulesetsDir) : Array.Empty<string>(), Is.Empty);
         }
 

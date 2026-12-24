@@ -143,3 +143,249 @@ import-notice-title = Import
 # Means: a file was refused; the body names the file or the kinds of files that work
 # Room: about 45 letters, one line
 import-failure-title = Not imported
+
+# Where: body of the toast titled import-failure-title, one toast for each of the first three refused files
+# Means: which file was refused and why
+# Room: wraps, about 45 letters a line
+# $file: such as song.osz
+# $reason: one of the texts under the heading about reasons, or a message from the operating system
+import-failure-line = { $file }: { $reason }
+
+# Where: body of a toast titled import-failure-title
+# Means: something dragged in has an ending the game does not read; lists the endings that work, which stay as they are
+# Room: wraps, about 45 letters a line
+import-file-kind-unsupported = OpenRT imports charts (.rtm, .ortm), skins (.rts, .orts), storyboards (.ortb), and rulesets (.ruleset)
+
+# Where: body of the toast titled import-notice-title, first part of a list joined with commas
+# Means: how many charts are new in the game
+# Room: wraps, about 45 letters a line
+# $count: 1 or more
+import-summary-charts-added = { $count ->
+    [one] { $count } chart added
+   *[other] { $count } charts added
+}
+
+# Where: the list described at import-summary-charts-added
+# Means: how many charts replaced an older copy
+# Room: part of a wrapping line
+# $count: 1 or more
+import-summary-charts-updated = { $count ->
+    [one] { $count } chart updated
+   *[other] { $count } charts updated
+}
+
+# Where: the list described at import-summary-charts-added
+# Means: how many charts were there before, so nothing was copied
+# Room: part of a wrapping line
+# $count: 1 or more
+import-summary-charts-present = { $count ->
+    [one] { $count } chart already in the library
+   *[other] { $count } charts already in the library
+}
+
+# Where: the list described at import-summary-charts-added
+# Means: how many skins are new in the game
+# Room: part of a wrapping line
+# $count: 1 or more
+import-summary-skins-added = { $count ->
+    [one] { $count } skin added
+   *[other] { $count } skins added
+}
+
+# Where: the list described at import-summary-charts-added
+# Means: how many skins replaced an older copy
+# Room: part of a wrapping line
+# $count: 1 or more
+import-summary-skins-updated = { $count ->
+    [one] { $count } skin updated
+   *[other] { $count } skins updated
+}
+
+# Where: the list described at import-summary-charts-added
+# Means: how many skins were there before, so nothing was copied
+# Room: part of a wrapping line
+# $count: 1 or more
+import-summary-skins-present = { $count ->
+    [one] { $count } skin already installed
+   *[other] { $count } skins already installed
+}
+
+# Where: the list described at import-summary-charts-added
+# Means: how many storyboards (moving scenery behind a song) are new in the game
+# Room: part of a wrapping line
+# $count: 1 or more
+import-summary-storyboards-added = { $count ->
+    [one] { $count } storyboard added
+   *[other] { $count } storyboards added
+}
+
+# Where: the list described at import-summary-charts-added
+# Means: how many storyboards replaced an older copy
+# Room: part of a wrapping line
+# $count: 1 or more
+import-summary-storyboards-updated = { $count ->
+    [one] { $count } storyboard updated
+   *[other] { $count } storyboards updated
+}
+
+# Where: the list described at import-summary-charts-added
+# Means: how many storyboards were there before, so nothing was copied
+# Room: part of a wrapping line
+# $count: 1 or more
+import-summary-storyboards-present = { $count ->
+    [one] { $count } storyboard already installed
+   *[other] { $count } storyboards already installed
+}
+
+# Where: the list described at import-summary-charts-added
+# Means: how many rulesets (sets of scoring rules) are new in the game
+# Room: part of a wrapping line
+# $count: 1 or more
+import-summary-rulesets-added = { $count ->
+    [one] { $count } ruleset added
+   *[other] { $count } rulesets added
+}
+
+# Where: the list described at import-summary-charts-added
+# Means: how many rulesets replaced an older copy
+# Room: part of a wrapping line
+# $count: 1 or more
+import-summary-rulesets-updated = { $count ->
+    [one] { $count } ruleset updated
+   *[other] { $count } rulesets updated
+}
+
+# Where: the list described at import-summary-charts-added
+# Means: how many rulesets were there before, so nothing was copied
+# Room: part of a wrapping line
+# $count: 1 or more
+import-summary-rulesets-present = { $count ->
+    [one] { $count } ruleset already installed
+   *[other] { $count } rulesets already installed
+}
+
+# Where: last part of the list described at import-summary-charts-added
+# Means: how many of the dragged files were refused
+# Room: part of a wrapping line
+# $count: 1 or more
+import-summary-refused-count = { $count } not imported
+
+## Reasons shown after a file name
+
+# Where: $reason of import-failure-line
+# Means: the chart package is damaged or holds no chart
+# Room: part of a wrapping line
+import-dropped-chart-unreadable = not a readable chart package
+
+# Where: $reason of import-failure-line
+# Means: the skin file with the .orts ending is damaged or wrong
+# Room: part of a wrapping line
+# $detail: a technical message in English, often starting with an error code
+import-dropped-orts-unreadable = not a readable .orts skin package ({ $detail })
+
+# Where: $reason of import-failure-line
+# Means: the skin archive lacks the file skin.json at its top level, often because the files sit inside one more folder
+# Room: part of a wrapping line
+import-dropped-skin-file-misplaced = skin.json is not at the archive's root
+
+# Where: $reason of import-failure-line
+# Means: the skin archive is damaged
+# Room: part of a wrapping line
+# $detail: a technical message in English from the system
+import-dropped-rts-unreadable = not a readable skin archive ({ $detail })
+
+# Where: $reason of import-failure-line
+# Means: the storyboard file with the .ortb ending is damaged or wrong
+# Room: part of a wrapping line
+# $detail: a technical message in English, or import-dropped-storyboard-unexplained
+import-dropped-storyboard-unreadable = not a readable .ortb storyboard package ({ $detail })
+
+# Where: $detail of import-dropped-storyboard-unreadable
+# Means: the reader gave no reason
+# Room: part of a wrapping line
+import-dropped-storyboard-unexplained = invalid storyboard package
+
+# Where: $reason of import-failure-line, for a file with the .osz ending (an osu! song package)
+# Means: the package cannot be read and there is no more precise reason
+# Room: part of a wrapping line
+import-dropped-osz-unreadable = not a readable .osz chart archive
+
+# Where: $reason of import-failure-line, for a file with the .osz ending
+# Means: turning the package into the game's own format did not work and there is no more precise reason
+# Room: part of a wrapping line
+import-dropped-osz-unconvertible = failed to convert .osz archive
+
+# Where: $reason of import-failure-line, after an error code that the game prints in front
+# Means: the package holds no chart file (ending .osu)
+# Room: part of a wrapping line
+# $file: the package, such as song.osz
+import-dropped-osz-empty = Archive '{ $file }' contains no .osu files.
+
+# Where: $reason of import-failure-line, after an error code that the game prints in front
+# Means: the package has charts only for other osu! game types; only osu!mania (type 3 in the file) works
+# Room: part of a wrapping line
+# $file: the package, such as song.osz
+import-dropped-osz-other-modes = Archive '{ $file }' contains no mode-3 charts.
+
+# Where: $reason of import-failure-line, after an error code that the game prints in front
+# Means: the music file a chart names is missing from the package
+# Room: part of a wrapping line
+# $audio: the missing file, such as audio.mp3
+import-dropped-osz-audio-missing = Referenced audio entry '{ $audio }' was not found in .osz archive.
+
+# Where: $reason of import-failure-line, after an error code that the game prints in front
+# Means: reading the package from disk did not work
+# Room: part of a wrapping line
+# $detail: a message from the operating system
+import-dropped-osz-damaged = Failed to read .osz archive: { $detail }
+
+# Where: $reason of import-failure-line, after an error code that the game prints in front
+# Means: writing the converted chart did not work
+# Room: part of a wrapping line
+# $detail: a message from the operating system
+import-dropped-osz-write-failed = Failed to convert .osz archive: { $detail }
+
+# Where: $reason of import-failure-line, for a ruleset file
+# Means: there is no such file
+# Room: part of a wrapping line
+import-dropped-ruleset-missing = ruleset file could not be found
+
+# Where: $reason of import-failure-line, for a ruleset file
+# Means: the file is only a link to another file, which is not accepted
+# Room: part of a wrapping line
+import-dropped-ruleset-link = shortcut or link files cannot be imported
+
+# Where: $reason of import-failure-line, for a ruleset file
+# Means: the file's location on disk is not accepted
+# Room: part of a wrapping line
+import-dropped-ruleset-path = file path is not allowed
+
+# Where: $reason of import-failure-line, for a ruleset file
+# Means: the file holds nothing or is over the size limit of 1 MB
+# Room: part of a wrapping line
+import-dropped-ruleset-size = ruleset file is empty or too large
+
+# Where: $reason of import-failure-line, for a ruleset file
+# Means: the file's contents cannot be read
+# Room: part of a wrapping line
+import-dropped-ruleset-unreadable = not a readable ruleset file
+
+# Where: $reason of import-failure-line, for a ruleset file
+# Means: the file can be read, but its hit timing or other values are wrong
+# Room: part of a wrapping line
+import-dropped-ruleset-values = ruleset has invalid timing windows or settings
+
+# Where: $reason of import-failure-line, for a ruleset file
+# Means: writing the file into the game's folder did not work
+# Room: part of a wrapping line
+import-dropped-ruleset-uncopied = could not copy ruleset file
+
+# Where: $reason of import-failure-line, for a ruleset file
+# Means: the file was refused for any other reason
+# Room: part of a wrapping line
+import-dropped-ruleset-invalid = not a valid ruleset file
+
+# Where: $reason of import-failure-line, for a settings file
+# Means: the file is gone by the time the game reads it
+# Room: part of a wrapping line
+import-dropped-settings-missing = the file does not exist
