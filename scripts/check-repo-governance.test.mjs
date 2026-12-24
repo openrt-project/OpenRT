@@ -23,6 +23,16 @@ import {
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
+// A hook or "git rebase --exec" starts its processes with variables that name its repository and override cwd. Cleared here,
+// before any test starts git, they cannot lead a helper of these tests, or the checker they call, out of a temporary
+// repository.
+for (const name of execFileSync("git", ["rev-parse", "--local-env-vars"], { encoding: "utf8" }).split(/\s+/).filter(Boolean)) {
+  delete process.env[name];
+}
+
+// Set for the run of this file that the last test starts, so that it does not start another one.
+const NESTED_RUN = "OPENRT_NESTED_TEST_RUN";
+
 const VALID_PR_BODY = `## What changes
 
 A score upload that times out can be sent again.
@@ -955,6 +965,44 @@ describe("runGovernanceChecks integration", () => {
       }
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the temporary repositories of these tests", () => {
+  it("leave the surrounding repository unchanged when git starts the run", { skip: Boolean(process.env[NESTED_RUN]) }, () => {
+    const outer = fs.mkdtempSync(path.join(os.tmpdir(), "openrt-gov-outer-"));
+    try {
+      const git = (args) => execFileSync("git", args, { cwd: outer, stdio: "pipe" });
+      git(["init", "-b", "main"]);
+      // Names the tests do not use, so that a test that writes its own here changes the file.
+      git(["config", "user.name", "Surrounding Repository"]);
+      git(["config", "user.email", "surrounding@example.com"]);
+      fs.writeFileSync(path.join(outer, "kept.txt"), "kept\n");
+      git(["add", "kept.txt"]);
+      git(["commit", "-m", "chore(repo): seed the repository"]);
+
+      const gitDir = path.join(outer, ".git");
+      const state = () => {
+        const branches = fs.readdirSync(path.join(gitDir, "refs", "heads"), { recursive: true })
+          .map((name) => path.join("refs", "heads", name));
+        const files = ["config", "HEAD", "index", ...branches].filter((name) => fs.statSync(path.join(gitDir, name)).isFile());
+        // The index is binary; as base64 it stays readable in a failure message.
+        return Object.fromEntries(
+          files.map((name) => [name, fs.readFileSync(path.join(gitDir, name), name === "index" ? "base64" : "utf8")]),
+        );
+      };
+      const before = state();
+
+      const env = { ...process.env, [NESTED_RUN]: "1", GIT_DIR: gitDir, GIT_INDEX_FILE: path.join(gitDir, "index") };
+      // With this variable the run would report to the runner of this one instead of having a result of its own.
+      delete env.NODE_TEST_CONTEXT;
+      const run = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { env, encoding: "utf8" });
+
+      assert.deepEqual(state(), before, "the surrounding repository changed");
+      assert.equal(run.status, 0, run.stdout);
+    } finally {
+      fs.rmSync(outer, { recursive: true, force: true });
     }
   });
 });
