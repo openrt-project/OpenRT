@@ -108,7 +108,7 @@ namespace OpenRT.Gameplay
                 scoreProcessor.SetReplayOverride(activeReplayPlayer.Windows, activeReplayPlayer.RatePermille, activeReplayPlayer.Replay.PulseLevel);
                 playfield.ReplayHiddenOverride = activeReplayPlayer.HasHiddenMod;
                 var replaying = activeReplayPlayer;
-                playfield.ScoreHUD.ReplayBadge = new Worded(() => replaying.BadgeText);
+                playfield.ScoreHUD.ReplayBadge = new TextBuilt<string>(() => replaying.BadgeText);
                 playfield.PlaybackRate = activeReplayPlayer.PlaybackRate;
                 playfield.ReleaseOffsetMs = activeReplayPlayer.Replay.ReleaseOffsetMs * activeReplayPlayer.PlaybackRate;
             }

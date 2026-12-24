@@ -58,10 +58,10 @@ computer (`1,807`). Pass anything with another format, such as a rating with two
 - A list made from texts, such as the choices of a dropdown or a line of key hints, or a text made from a number that is
   formatted first, is kept in a `TextBuilt<T>` (`OpenRT.Localization`): built once from the words in use, and again when
   those change.
+- Data that outlives a frame, such as a play result, keeps a `TextBuilt<string>` as well: how to ask for a line from ids
+  and numbers, never the line alone.
 - While a map is played, a frame and a judged note build no text. A text with a number is already kept by its value; a
   line whose numbers change with every note keeps the words around them, as `CountLine` does.
-- Data that outlives a frame, such as a play result, keeps a `Worded`: how to ask for a line from ids and numbers. It
-  builds the words when first read, and again only when the words in use change.
 - Names of modes, grades and patterns, and dates, come from `TextNames`. Add a missing one there, not in the screen.
 - The words stay as they were: the pictures of the screen are byte for byte the same before and after.
 

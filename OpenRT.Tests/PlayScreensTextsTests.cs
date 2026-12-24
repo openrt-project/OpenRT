@@ -170,7 +170,7 @@ namespace OpenRT.Tests
             scores.ApplyJudgment(HitResult.Marvelous, 0.0, 0.0, "");
             var hud = new ScoreHUDDrawable(scores, skins)
             {
-                ReplayBadge = new Worded(() => Texts.Play.ReplayBadgeRules(Texts.Common.JudgeLevel(7)))
+                ReplayBadge = new TextBuilt<string>(() => Texts.Play.ReplayBadgeRules(Texts.Common.JudgeLevel(7)))
             };
             var keyboard = new VirtualKeyboardDrawable(skins);
             keyboard.ConfigureKeysForBeatmap(new[] { new OpenRT.Beatmaps.HitNote { Key = "SPACE" } });

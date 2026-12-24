@@ -238,7 +238,7 @@ namespace OpenRT.Gameplay
             playfield.JudgementOffsetMs = offsetsApply ? InputTiming.JudgementOffset(effectiveAudioOffsetMs, effectiveRate) : 0.0;
             playfield.RenderOffsetMs = offsetsApply ? InputTiming.RenderOffset(effectiveAudioOffsetMs, effectiveVisualOffsetMs, effectiveRate) : 0.0;
             playfield.ScoreHUD.IsAutoplay = isAutoplay;
-            playfield.ScoreHUD.ReplayBadge = activeReplayPlayer is { } replaying ? new Worded(() => replaying.BadgeText) : null;
+            playfield.ScoreHUD.ReplayBadge = activeReplayPlayer is { } replaying ? new TextBuilt<string>(() => replaying.BadgeText) : null;
             playfield.LoadDifficulty(activeDifficulty);
             playfield.AttachSession(judgeSession);
 
@@ -542,17 +542,17 @@ namespace OpenRT.Gameplay
         /// so the Results screen displays exact VSRG score, accuracy, combo, judgment counts, UR, and hit errors.
         /// </summary>
         public PlayResult BuildPlayResult(
-            Worded? modsLabel,
-            Worded playedText,
+            TextBuilt<string>? modsLabel,
+            TextBuilt<string> playedText,
             bool hasReplay,
-            Worded? judgeLabel,
+            TextBuilt<string>? judgeLabel,
             PlayResultP7View? alternateP7,
             bool isP7Selected,
             bool? canExport,
             bool canWatchReplay,
             string primaryActionLabel,
             string? replayPath,
-            Worded? playerName,
+            TextBuilt<string>? playerName,
             string? avatarPath,
             long avatarWriteTicks)
         {
@@ -595,8 +595,8 @@ namespace OpenRT.Gameplay
                 summary.Good,
                 summary.Bad,
                 summary.Miss,
-                new Worded(() => RatingWords.LaneHeading(rulesetId)),
-                new Worded(() => RatingWords.Unrated()),
+                new TextBuilt<string>(() => RatingWords.LaneHeading(rulesetId)),
+                new TextBuilt<string>(() => RatingWords.Unrated()),
                 hitErrors,
                 windowBadMs,
                 windowPerfectMs,

@@ -42,12 +42,12 @@ namespace OpenRT.Gameplay.Drawables
         /// <summary>Shows the autoplay badge; set when gameplay starts from the autoplay mod.</summary>
         public bool IsAutoplay { get; set; }
         /// <summary>The replay badge drawn below the song header when it has words and <see cref="IsAutoplay"/> is false.</summary>
-        public Worded? ReplayBadge { get; set; }
+        public TextBuilt<string>? ReplayBadge { get; set; }
 
         /// <summary>What <see cref="ReplayBadge"/> says in the words in use.</summary>
         public string? ReplayBadgeText
         {
-            get => ReplayBadge?.Words;
+            get => ReplayBadge?.Value;
             set => ReplayBadge = value;
         }
 

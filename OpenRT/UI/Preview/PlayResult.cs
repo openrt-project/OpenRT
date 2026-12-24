@@ -13,9 +13,9 @@ using OpenRT.Timing;
 namespace OpenRT.UI.Preview
 {
     /// <summary>One judgement tier row for a temporary custom-ruleset rescore preview.</summary>
-    public sealed record PlayResultJudgementRow(Worded NameWords, int Count, string ColorHex)
+    public sealed record PlayResultJudgementRow(TextBuilt<string> NameWords, int Count, string ColorHex)
     {
-        public string Name => NameWords.Words;
+        public string Name => NameWords.Value;
     }
 
     /// <summary>
@@ -24,13 +24,13 @@ namespace OpenRT.UI.Preview
     /// </summary>
     public sealed record PlayResultRescoreView(
         string RulesetId,
-        Worded RulesetWords,
+        TextBuilt<string> RulesetWords,
         string Grade,
         long Score,
         double Accuracy,
         int DecimalPlaces,
         int MaxCombo,
-        Worded? LampWords,
+        TextBuilt<string>? LampWords,
         IReadOnlyList<PlayResultJudgementRow> Judgements,
         IReadOnlyList<double> HitErrors,
         double MeanErrorMs,
@@ -42,8 +42,8 @@ namespace OpenRT.UI.Preview
         bool BuiltIn = false)
     {
         // As a play result does, a preview holds how to ask for its lines.
-        public string RulesetName => RulesetWords.Words;
-        public string? Lamp => LampWords?.Words;
+        public string RulesetName => RulesetWords.Value;
+        public string? Lamp => LampWords?.Value;
 
         /// <summary>Player-facing non-destructive banner text shown while previewing this ruleset.</summary>
         public string BannerText => Texts.Results.TemporaryViewNotice(RulesetName);
@@ -83,36 +83,36 @@ namespace OpenRT.UI.Preview
     public sealed record PlayResult(
         string Grade, long Score, double Accuracy, int MaxCombo,
         int? Marvelous, int Perfect, int Great, int Good, int Bad, int Miss,
-        Worded RatingLabelWords, Worded RatingTextWords,
+        TextBuilt<string> RatingLabelWords, TextBuilt<string> RatingTextWords,
         IReadOnlyList<double> HitErrors, double TimingRangeMs, double PerfectWindowMs, double GreatWindowMs,
-        Worded? ModsLabelWords, Worded PlayedTextWords, bool HasReplay,
-        Worded? JudgeLabelWords = null,
+        TextBuilt<string>? ModsLabelWords, TextBuilt<string> PlayedTextWords, bool HasReplay,
+        TextBuilt<string>? JudgeLabelWords = null,
         double GoodWindowMs = double.PositiveInfinity,
         PlayResultP7View? AlternateP7 = null,
         bool IsP7Selected = false,
         bool? CanExport = null,
         bool CanWatchReplay = false,
         string PrimaryActionLabel = PlayResult.RetryAction,
-        Worded? TimingStatusWords = null,
+        TextBuilt<string>? TimingStatusWords = null,
         string? ReplayPath = null,
         double? StoredMeanErrorMs = null,
         double? StoredUnstableRate = null,
-        Worded? PlayerNameWords = null,
+        TextBuilt<string>? PlayerNameWords = null,
         string? AvatarPath = null,
         long AvatarWriteTicks = 0,
         PlayResultRescoreView? TemporaryRescore = null,
-        Worded? ActiveRulesetWords = null,
+        TextBuilt<string>? ActiveRulesetWords = null,
         IReadOnlyList<string>? AvailableRulesetNames = null)
     {
         // A play result holds how to ask for its lines, never the words, so that it follows the words in use.
-        public string RatingLabel => RatingLabelWords.Words;
-        public string RatingText => RatingTextWords.Words;
-        public string? ModsLabel => ModsLabelWords?.Words;
-        public string PlayedText => PlayedTextWords.Words;
-        public string? JudgeLabel => JudgeLabelWords?.Words;
-        public string? TimingStatusText => TimingStatusWords?.Words;
-        public string? ActiveRulesetName => ActiveRulesetWords?.Words;
-        public string? PlayerName => PlayerNameWords?.Words;
+        public string RatingLabel => RatingLabelWords.Value;
+        public string RatingText => RatingTextWords.Value;
+        public string? ModsLabel => ModsLabelWords?.Value;
+        public string PlayedText => PlayedTextWords.Value;
+        public string? JudgeLabel => JudgeLabelWords?.Value;
+        public string? TimingStatusText => TimingStatusWords?.Value;
+        public string? ActiveRulesetName => ActiveRulesetWords?.Value;
+        public string? PlayerName => PlayerNameWords?.Value;
 
         // The actions of the results screen are ids; what a button says is ActionText.
         public const string RetryAction = "Retry";
@@ -218,7 +218,7 @@ namespace OpenRT.UI.Preview
         private IReadOnlyList<RulesetEntry> rulesets = Array.Empty<RulesetEntry>();
         private string[] names = Array.Empty<string>();
         private int playedIndex = -1;
-        private Worded? playedLabel;
+        private TextBuilt<string>? playedLabel;
         private int activeIndex = -1;
         private PlayResultRescoreView? currentPreview;
 
@@ -238,12 +238,12 @@ namespace OpenRT.UI.Preview
         }
 
         /// <summary>The ruleset the numbers are shown under, as a result holds it.</summary>
-        public Worded? ActiveRuleset
+        public TextBuilt<string>? ActiveRuleset
         {
             get { lock (sync) return ActiveRulesetLocked(); }
         }
 
-        public string? ActiveRulesetName => ActiveRuleset?.Words;
+        public string? ActiveRulesetName => ActiveRuleset?.Value;
 
         public PlayResultRescoreView? CurrentPreview
         {
@@ -260,7 +260,7 @@ namespace OpenRT.UI.Preview
             IReadOnlyList<VsrgNoteEntry>? sourceNotes,
             IReadOnlyList<RulesetEntry>? compatibleRulesets,
             string? playedRulesetId = null,
-            Worded? playedRulesetLabel = null,
+            TextBuilt<string>? playedRulesetLabel = null,
             BeatmapDifficulty? sourceDifficulty = null)
         {
             lock (sync)
@@ -335,7 +335,7 @@ namespace OpenRT.UI.Preview
                     activeIndex = playedIndex;
                     currentPreview = null;
                     preview = null;
-                    activeName = ActiveRulesetLocked()?.Words;
+                    activeName = ActiveRulesetLocked()?.Value;
                     return true;
                 }
 
@@ -351,7 +351,7 @@ namespace OpenRT.UI.Preview
                 if (!ReferenceEquals(replay, localReplay))
                 {
                     preview = currentPreview;
-                    activeName = ActiveRulesetLocked()?.Words;
+                    activeName = ActiveRulesetLocked()?.Value;
                     return false;
                 }
                 activeIndex = nextIdx;
@@ -371,12 +371,12 @@ namespace OpenRT.UI.Preview
             {
                 if (!IsAvailableLocked() || currentPreview == null)
                 {
-                    activeName = ActiveRulesetLocked()?.Words;
+                    activeName = ActiveRulesetLocked()?.Value;
                     return false;
                 }
                 activeIndex = playedIndex;
                 currentPreview = null;
-                activeName = ActiveRulesetLocked()?.Words;
+                activeName = ActiveRulesetLocked()?.Value;
                 return true;
             }
         }
@@ -389,18 +389,18 @@ namespace OpenRT.UI.Preview
 
         private bool IsAvailableLocked() => replay != null && notes != null && rulesets.Count > 1;
 
-        private Worded? ActiveRulesetLocked()
+        private TextBuilt<string>? ActiveRulesetLocked()
         {
             if (!IsAvailableLocked()) return null;
             if (currentPreview != null) return currentPreview.RulesetWords;
             if (playedIndex >= 0 && playedIndex < rulesets.Count)
             {
                 var definition = rulesets[playedIndex].Definition;
-                return new Worded(() => ShippedNames.NameOf(definition));
+                return new TextBuilt<string>(() => ShippedNames.NameOf(definition));
             }
-            return playedLabel != null && !string.IsNullOrWhiteSpace(playedLabel.Words)
+            return playedLabel != null && !string.IsNullOrWhiteSpace(playedLabel.Value)
                 ? playedLabel
-                : new Worded(Texts.Common.ShowRecordedResult);
+                : new TextBuilt<string>(Texts.Common.ShowRecordedResult);
         }
 
         private void ClearLocked()
@@ -513,13 +513,13 @@ namespace OpenRT.UI.Preview
 
             return new PlayResultRescoreView(
                 entry.Id,
-                new Worded(() => ShippedNames.NameOf(def)),
+                new TextBuilt<string>(() => ShippedNames.NameOf(def)),
                 grade,
                 baseSummary.Score,
                 accuracy,
                 Math.Clamp(def.DecimalPlaces, CustomRulesetDefinition.MinDecimalPlaces, CustomRulesetDefinition.MaxDecimalPlaces),
                 baseSummary.MaxCombo,
-                summary.AchievedLamp is { } lamp ? new Worded(() => ShippedNames.AwardOf(def, lamp)) : null,
+                summary.AchievedLamp is { } lamp ? new TextBuilt<string>(() => ShippedNames.AwardOf(def, lamp)) : null,
                 rows,
                 hitErrors,
                 double.IsFinite(baseSummary.MeanErrorMs) ? baseSummary.MeanErrorMs : 0.0,
@@ -541,7 +541,7 @@ namespace OpenRT.UI.Preview
             {
                 var tier = def.Judgements[i];
                 int count = i < counts.Count ? counts[i] : 0;
-                rows[i] = new PlayResultJudgementRow(new Worded(() => ShippedNames.TierOf(def, tier.Name)), count, tier.ColorHex);
+                rows[i] = new PlayResultJudgementRow(new TextBuilt<string>(() => ShippedNames.TierOf(def, tier.Name)), count, tier.ColorHex);
                 if (tier.TimingWindow is TimingWindowBounds w)
                     windowMagnitudes.Add(Math.Max(Math.Abs(w.EarlyMs), Math.Abs(w.LateMs)));
             }
@@ -574,7 +574,7 @@ namespace OpenRT.UI.Preview
 
             return new PlayResultRescoreView(
                 entry.Id,
-                new Worded(() => ShippedNames.NameOf(def)),
+                new TextBuilt<string>(() => ShippedNames.NameOf(def)),
                 record.Grade,
                 record.Score,
                 record.Accuracy,
