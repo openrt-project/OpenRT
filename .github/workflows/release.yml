@@ -24,7 +24,8 @@ jobs:
   plan:
     name: Look for a release
     # Only after ci.yml, the tests on Linux and Windows, never after the rules or the Mac tests alone. A release does not
-    # wait for mac.yml; "Downloads" still builds and opens both Mac apps before anything is published.
+    # wait for mac.yml; "Downloads" still builds both Mac apps, opens the Intel one and checks the Apple one before anything
+    # is published.
     # startsWith, because the path of a run may carry "@<ref>".
     # A pull request from a fork can have a branch called main; only a push to this repository counts.
     if: >-
@@ -84,6 +85,7 @@ jobs:
       - run: node scripts/publish-release.mjs publish downloads
         env:
           GH_TOKEN: ${{ github.token }}
+          APPLE_MAC_RESULT: ${{ needs.downloads.outputs.apple-mac }}
       # Only after a success: "Re-run failed jobs" needs them again. The Releases page has its own copy.
       - run: node scripts/delete-run-downloads.mjs
         env:

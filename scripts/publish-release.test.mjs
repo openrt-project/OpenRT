@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it } from "node:test";
 
-import { checkFolder, checkUploads, plan, publish } from "./publish-release.mjs";
+import { appleWasOpened, checkFolder, checkUploads, main, plan, publish } from "./publish-release.mjs";
 import { DOWNLOADS } from "./release-notes.mjs";
 
 const COMMIT = "a".repeat(40);
@@ -56,6 +59,19 @@ describe("the downloads of a release", () => {
   });
 });
 
+describe("the job that opens the Apple download", () => {
+  it("lets a release go on when it passed or was skipped", () => {
+    assert.equal(appleWasOpened("success"), true);
+    assert.equal(appleWasOpened("skipped"), false);
+  });
+
+  it("stops the release with any other result, and without one", () => {
+    for (const result of ["failure", "cancelled", "", undefined]) {
+      assert.throws(() => appleWasOpened(result), /ERR_RELEASE_APPLE_MAC/, String(result));
+    }
+  });
+});
+
 describe("publishing", () => {
   const next = { version: "0.1.0-alpha.1", tag: "v0.1.0-alpha.1" };
   const downloads = [{ name: "a.zip", size: 10 }, { name: "b.zip", size: 20 }];
@@ -86,6 +102,27 @@ describe("publishing", () => {
       "upload b.zip to 7",
       ["change 7", { draft: false, prerelease: true, make_latest: "false" }],
     ]);
+  });
+
+  it("says on the page whether the run opened the Apple download", (context) => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "openrt-release-test-"));
+    context.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+    for (const file of files) fs.writeFileSync(path.join(folder, file), "made up");
+    const pageAfter = (result) => {
+      const github = standIn();
+      main("publish", folder, "someone/game", {
+        github,
+        head: () => COMMIT,
+        find: () => ({ ...next, publish: true, reason: "made up" }),
+        changelog: () => "## [0.1.0-alpha.1] - 2026-12-24\n\n- The first one.\n",
+        env: { APPLE_MAC_RESULT: result },
+      });
+      return github.calls[0][1].body;
+    };
+
+    assert.match(pageAfter("skipped"), /has not been opened/);
+    assert.doesNotMatch(pageAfter("success"), /has not been opened/);
+    assert.throws(() => pageAfter(undefined), /ERR_RELEASE_APPLE_MAC/);
   });
 
   it("stays invisible when a file arrives damaged", () => {

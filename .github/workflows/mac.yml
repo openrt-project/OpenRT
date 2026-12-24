@@ -21,8 +21,8 @@ concurrency:
 jobs:
   test:
     name: Mac
-    # An Intel Mac: GitHub has too few Apple ones, and many jobs that ask for one never start. The downloads are still opened
-    # on both kinds.
+    # An Intel Mac: GitHub has too few Apple ones, and many jobs that ask for one never start. "Downloads" says how the
+    # download for Apple processors is checked.
     runs-on: macos-26-intel
     timeout-minutes: 20
 
