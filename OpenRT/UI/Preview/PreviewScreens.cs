@@ -1589,7 +1589,7 @@ namespace OpenRT.UI.Preview
 
                 ["grade"] = new(_ => 300f, r =>
                 {
-                    string grade = rescore?.Grade ?? p7?.Grade ?? result.Grade;
+                    string grade = TextNames.Grade(rescore?.Grade ?? p7?.Grade ?? result.Grade);
                     long score = rescore?.Score ?? p7?.Score ?? result.Score;
                     double rawAccuracy = rescore?.Accuracy ?? p7?.Accuracy ?? result.Accuracy;
                     double accuracy = double.IsFinite(rawAccuracy) ? Math.Clamp(rawAccuracy, 0.0, 100.0) : 0.0;
