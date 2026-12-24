@@ -389,3 +389,58 @@ import-dropped-ruleset-invalid = not a valid ruleset file
 # Means: the file is gone by the time the game reads it
 # Room: part of a wrapping line
 import-dropped-settings-missing = the file does not exist
+
+## Parts of a skin that have no effect
+
+# Where: title of a toast after a skin was brought in
+# Means: the skin works, but some of what it contains is ignored; the body lists what
+# Room: about 45 letters, one line
+import-skin-leftovers-title = Not all of this skin is used
+
+# Where: body of the toast under import-skin-leftovers-title, one sentence among several
+# Means: the game ignores these kinds of files in the skin for now
+# Room: wraps, about 45 letters a line; the toast stays 9 seconds
+# $parts: one, two or three of the next three entries, joined with commas and the word "and"
+import-skin-files-unused = OpenRT does not show or play its { $parts } yet.
+
+# Where: inside $parts of import-skin-files-unused
+# Means: the skin's own pictures for keys
+# Room: part of a wrapping line
+import-skin-part-keys = key pictures
+
+# Where: inside $parts of import-skin-files-unused
+# Means: the skin's own pictures for the hit grades
+# Room: part of a wrapping line
+import-skin-part-judgments = judgment pictures
+
+# Where: inside $parts of import-skin-files-unused
+# Means: the skin's own audio files
+# Room: part of a wrapping line
+import-skin-part-audio = sounds
+
+# Where: body of the toast under import-skin-leftovers-title
+# Means: the skin sets how a key looks while the mouse pointer is over it, which has no effect
+# Room: wraps, about 45 letters a line
+import-skin-hover-unused = Colors for a hovered key are not used.
+
+# Where: body of the toast under import-skin-leftovers-title
+# Means: the skin sets both a shared key colour and separate ones; the shared one wins
+# Room: wraps, about 45 letters a line
+import-skin-single-colors-unused = It has one color for all keys, so its colors for single keys are not used.
+
+# Where: body of the toast under import-skin-leftovers-title
+# Means: notes pressed at the same moment get their colour, but the extra glow the skin asks for is missing
+# Room: wraps, about 45 letters a line
+import-skin-chord-glow-unused = Notes hit together have one color, without a separate glow.
+
+# Where: body of the toast under import-skin-leftovers-title
+# Means: the skin writes some colours in a form the game does not understand; those appear white
+# Room: wraps, about 45 letters a line
+import-skin-colors-unreadable = Some of its colors cannot be read and show as white.
+
+# Where: inside import-skin-files-unused, joining the last two entries of the list; earlier ones are joined with commas
+# Means: the end of a list such as the one in import-skin-files-unused
+# Room: free
+# $first: the entries before the last one
+# $last: the last entry
+import-list-last-pair = { $first } and { $last }

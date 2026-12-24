@@ -30,8 +30,6 @@ namespace OpenRT.UI.Screens
     /// </summary>
     public static class SkinImportSummary
     {
-        public const string Title = "Not all of this skin is used";
-
         // Long enough to read a few sentences.
         private const double ShownMs = 9000.0;
 
@@ -47,22 +45,22 @@ namespace OpenRT.UI.Screens
             var notes = new List<string>();
 
             var unused = new List<string>();
-            if (HasEntries(skin["keys"])) unused.Add("key pictures");
-            if (HasEntries(skin["judgments"])) unused.Add("judgment pictures");
-            if (HasEntries(skin["sounds"]) || HasEntries(skin["hitsounds"])) unused.Add("sounds");
-            if (unused.Count > 0) notes.Add($"OpenRT does not show or play its {Listed(unused)} yet.");
+            if (HasEntries(skin["keys"])) unused.Add(Texts.Import.SkinPartKeys());
+            if (HasEntries(skin["judgments"])) unused.Add(Texts.Import.SkinPartJudgments());
+            if (HasEntries(skin["sounds"]) || HasEntries(skin["hitsounds"])) unused.Add(Texts.Import.SkinPartAudio());
+            if (unused.Count > 0) notes.Add(Texts.Import.SkinFilesUnused(Listed(unused)));
 
             if (skin["colors"] is not JObject colours) return notes;
 
             if (HasEntries(colours["keyHoverColors"]) || colours["keyHoverColor"] != null || colours["keyLabelHoverColor"] != null)
-                notes.Add("Colors for a hovered key are not used.");
+                notes.Add(Texts.Import.SkinHoverUnused());
             if (colours["keyColor"] is { Type: not JTokenType.Null } && HasSingleKeyColours(colours))
-                notes.Add("It has one color for all keys, so its colors for single keys are not used.");
+                notes.Add(Texts.Import.SkinSingleColorsUnused());
             if (colours["simultaneousNoteGlowColor"] is { Type: not JTokenType.Null } glow && IsReadableColour(glow)
                 && !SameColour(glow, colours["simultaneousNoteColor"]))
-                notes.Add("Notes hit together have one color, without a separate glow.");
+                notes.Add(Texts.Import.SkinChordGlowUnused());
             if (HasUnreadableColour(colours))
-                notes.Add("Some of its colors cannot be read and show as white.");
+                notes.Add(Texts.Import.SkinColorsUnreadable());
             return notes;
         }
 
@@ -84,13 +82,13 @@ namespace OpenRT.UI.Screens
                 Console.WriteLine($"[WARN] ERR_SKIN_IMPORT_SUMMARY_UNREADABLE: {folder}: {ex.Message}");
                 return;
             }
-            if (notes.Count > 0) toasts.Post(Title, string.Join(" ", notes), ToastType.Info, ShownMs);
+            if (notes.Count > 0) toasts.Post(Texts.Import.SkinLeftoversTitle(), string.Join(" ", notes), ToastType.Info, ShownMs);
         }
 
         private static bool HasEntries(JToken? token) => token is JObject { Count: > 0 };
 
         private static string Listed(IReadOnlyList<string> items) =>
-            items.Count == 1 ? items[0] : $"{string.Join(", ", items.Take(items.Count - 1))} and {items[^1]}";
+            items.Count == 1 ? items[0] : Texts.Import.ListLastPair(string.Join(", ", items.Take(items.Count - 1)), items[^1]);
 
         // An entry that repeats keyColor is what an export writes for a key without a color of its own.
         private static bool HasSingleKeyColours(JObject colours) =>

@@ -107,20 +107,33 @@ namespace OpenRT.Tests
         public void ASkinsPicturesAndSoundsAreNamedAsNotShown()
         {
             Assert.That(NotesOf("""{ "keys": { "key-a": "a.png" }, "judgments": { "perfect": "p.png" }, "hitsounds": { "soft-hitclap": "c.wav" } }"""),
-                Is.EqualTo(new[] { "OpenRT does not show or play its key pictures, judgment pictures and sounds yet." }));
+                Is.EqualTo(new[]
+                {
+                    Texts.Import.SkinFilesUnused(Texts.Import.ListLastPair(
+                        $"{Texts.Import.SkinPartKeys()}, {Texts.Import.SkinPartJudgments()}", Texts.Import.SkinPartAudio()))
+                }));
             Assert.That(NotesOf("""{ "sounds": { "burstsound": "b.ogg" } }"""),
-                Is.EqualTo(new[] { "OpenRT does not show or play its sounds yet." }));
+                Is.EqualTo(new[] { Texts.Import.SkinFilesUnused(Texts.Import.SkinPartAudio()) }));
         }
 
-        [TestCase("""{ "keyHoverColors": { "a": "#AA0000" } }""", "Colors for a hovered key are not used.")]
-        [TestCase("""{ "keyColor": "#101010", "keyColors": { "a": "#AA0000" } }""", "It has one color for all keys, so its colors for single keys are not used.")]
-        [TestCase("""{ "keyColor": "#101010", "keyBorderColors": { "a": "#101010" } }""", "It has one color for all keys, so its colors for single keys are not used.")]
-        [TestCase("""{ "simultaneousNoteColor": "#FFFFFF", "simultaneousNoteGlowColor": "#FF0000" }""", "Notes hit together have one color, without a separate glow.")]
-        [TestCase("""{ "label": "tomato" }""", "Some of its colors cannot be read and show as white.")]
-        [TestCase("""{ "keyColors": { "a": "#AAAA" } }""", "Some of its colors cannot be read and show as white.")]
+        private static string Said(string note) => note switch
+        {
+            nameof(Texts.Import.SkinHoverUnused) => Texts.Import.SkinHoverUnused(),
+            nameof(Texts.Import.SkinSingleColorsUnused) => Texts.Import.SkinSingleColorsUnused(),
+            nameof(Texts.Import.SkinChordGlowUnused) => Texts.Import.SkinChordGlowUnused(),
+            nameof(Texts.Import.SkinColorsUnreadable) => Texts.Import.SkinColorsUnreadable(),
+            _ => throw new ArgumentException("ERR_TEST_NOTE_UNKNOWN", nameof(note))
+        };
+
+        [TestCase("""{ "keyHoverColors": { "a": "#AA0000" } }""", nameof(Texts.Import.SkinHoverUnused))]
+        [TestCase("""{ "keyColor": "#101010", "keyColors": { "a": "#AA0000" } }""", nameof(Texts.Import.SkinSingleColorsUnused))]
+        [TestCase("""{ "keyColor": "#101010", "keyBorderColors": { "a": "#101010" } }""", nameof(Texts.Import.SkinSingleColorsUnused))]
+        [TestCase("""{ "simultaneousNoteColor": "#FFFFFF", "simultaneousNoteGlowColor": "#FF0000" }""", nameof(Texts.Import.SkinChordGlowUnused))]
+        [TestCase("""{ "label": "tomato" }""", nameof(Texts.Import.SkinColorsUnreadable))]
+        [TestCase("""{ "keyColors": { "a": "#AAAA" } }""", nameof(Texts.Import.SkinColorsUnreadable))]
         public void AColorOpenRtDoesNotUseIsNamed(string colors, string note)
         {
-            Assert.That(NotesOf($$"""{ "colors": {{colors}} }"""), Is.EqualTo(new[] { note }));
+            Assert.That(NotesOf($$"""{ "colors": {{colors}} }"""), Is.EqualTo(new[] { Said(note) }));
         }
 
         [TestCase("""{ "simultaneousNoteColor": "#FFFFFF", "simultaneousNoteGlowColor": { "r": null } }""")]
@@ -129,7 +142,7 @@ namespace OpenRT.Tests
         [TestCase("""{ "keyColor": { "r": null }, "keyColors": { "a": { "g": "x" } } }""")]
         public void ADamagedColorIsNamedAndDoesNotStopTheImport(string colors)
         {
-            Assert.That(NotesOf($$"""{ "colors": {{colors}} }"""), Does.Contain("Some of its colors cannot be read and show as white."));
+            Assert.That(NotesOf($$"""{ "colors": {{colors}} }"""), Does.Contain(Texts.Import.SkinColorsUnreadable()));
         }
 
         [TestCase("""{ "r": null }""")]

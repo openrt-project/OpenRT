@@ -484,6 +484,81 @@ namespace OpenRT
             /// Room: part of a wrapping line
             /// </summary>
             public static partial string DroppedSettingsMissing();
+
+            // ---------------------------------------------------------------- parts of a skin that have no effect
+
+            /// <summary>
+            /// Where: title of a toast after a skin was brought in
+            /// Means: the skin works, but some of what it contains is ignored; the body lists what
+            /// Room: about 45 letters, one line
+            /// </summary>
+            public static partial string SkinLeftoversTitle();
+
+            /// <summary>
+            /// Where: body of the toast under import-skin-leftovers-title, one sentence among several
+            /// Means: the game ignores these kinds of files in the skin for now
+            /// Room: wraps, about 45 letters a line; the toast stays 9 seconds
+            /// </summary>
+            /// <param name="parts">one, two or three of the next three entries, joined with commas and the word "and"</param>
+            public static partial string SkinFilesUnused(string parts);
+
+            /// <summary>
+            /// Where: inside $parts of import-skin-files-unused
+            /// Means: the skin's own pictures for keys
+            /// Room: part of a wrapping line
+            /// </summary>
+            public static partial string SkinPartKeys();
+
+            /// <summary>
+            /// Where: inside $parts of import-skin-files-unused
+            /// Means: the skin's own pictures for the hit grades
+            /// Room: part of a wrapping line
+            /// </summary>
+            public static partial string SkinPartJudgments();
+
+            /// <summary>
+            /// Where: inside $parts of import-skin-files-unused
+            /// Means: the skin's own audio files
+            /// Room: part of a wrapping line
+            /// </summary>
+            public static partial string SkinPartAudio();
+
+            /// <summary>
+            /// Where: body of the toast under import-skin-leftovers-title
+            /// Means: the skin sets how a key looks while the mouse pointer is over it, which has no effect
+            /// Room: wraps, about 45 letters a line
+            /// </summary>
+            public static partial string SkinHoverUnused();
+
+            /// <summary>
+            /// Where: body of the toast under import-skin-leftovers-title
+            /// Means: the skin sets both a shared key colour and separate ones; the shared one wins
+            /// Room: wraps, about 45 letters a line
+            /// </summary>
+            public static partial string SkinSingleColorsUnused();
+
+            /// <summary>
+            /// Where: body of the toast under import-skin-leftovers-title
+            /// Means: notes pressed at the same moment get their colour, but the extra glow the skin asks for is missing
+            /// Room: wraps, about 45 letters a line
+            /// </summary>
+            public static partial string SkinChordGlowUnused();
+
+            /// <summary>
+            /// Where: body of the toast under import-skin-leftovers-title
+            /// Means: the skin writes some colours in a form the game does not understand; those appear white
+            /// Room: wraps, about 45 letters a line
+            /// </summary>
+            public static partial string SkinColorsUnreadable();
+
+            /// <summary>
+            /// Where: inside import-skin-files-unused, joining the last two entries of the list; earlier ones are joined with commas
+            /// Means: the end of a list such as the one in import-skin-files-unused
+            /// Room: free
+            /// </summary>
+            /// <param name="first">the entries before the last one</param>
+            /// <param name="last">the last entry</param>
+            public static partial string ListLastPair(string first, string last);
         }
     }
 }
