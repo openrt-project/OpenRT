@@ -294,7 +294,7 @@ On equal ticks the order is the order of this list. Among notes it is the earlie
 
 **Release.** It is ignored when the key is up. Otherwise the key is up, and every hold held on it stops being held, in chart order. In a pause's slice, each is set aside with `q = times[p] - pressOffset` and judges nothing yet. Outside one, each is released at the tick `t = T - releaseOffsetTotal`:
 
-- With `t < note.end - R.Miss` it is let go early: the combo is `0`, there is no result, and the hold is marked and waits to be pressed.
+- With `t < note.end - R.Miss` it is let go early: there is no result, and the hold is marked and waits to be pressed. The first time a hold is let go early, the combo is `0`; a later time leaves the combo as it is. A missed press is not a time the hold was let go early.
 - Otherwise its release is judged by `|t - note.end|` and `R`, a miss beyond `R.Miss`, and the hold is over.
 
 **After a break or a missed press.** A marked hold has its release judged and valued as [A release after a break](#a-release-after-a-break) says.
@@ -303,7 +303,7 @@ On equal ticks the order is the order of this list. Among notes it is the earlie
 
 **End.** As in step 5: everything still open is settled with `s` past every deadline, in the same order.
 
-**Totals.** Counts, combo, score and maximum combo are those of step 6, over all results, and a hold let go early also sets the combo to `0`. A press or a release is worth what [What one hit is worth](#what-one-hit-is-worth) gives. A typing section is worth `10000000` when `Marvelous`, `5000000` when `Good` and `0` when `Bad`. A miss is worth `0`. The accuracy is the sum of what the results are worth divided by their number, rounded down, and `10000000` when there is none.
+**Totals.** Counts, combo, score and maximum combo are those of step 6, over all results, and a hold let go early for the first time also sets the combo to `0`. A press or a release is worth what [What one hit is worth](#what-one-hit-is-worth) gives. A typing section is worth `10000000` when `Marvelous`, `5000000` when `Good` and `0` when `Bad`. A miss is worth `0`. The accuracy is the sum of what the results are worth divided by their number, rounded down, and `10000000` when there is none.
 
 ### Re-judging a VSRG replay
 
@@ -324,7 +324,7 @@ Last, the notes of lane `c[i]` move to lane `to[i]`. `next()` is SplitMix64, mod
 
 - A note not yet pressed is a miss when `note.start + W.Miss + pressOffset < T`. A hold missed this way is waiting to be pressed.
 - A hold that is held, let go early or waiting to be pressed misses its release when `note.end + R.Miss + releaseOffsetTotal < T`.
-- A hold set aside by a pause at judged tick `q` is settled when `q + W.Miss + pressOffset < T`, as a release at judged tick `q - releaseOffset` (`releaseOffset` in ticks at the replay's speed). Before `note.end - R.Miss` it is let go early instead; after `note.end + R.Miss` its release is a miss.
+- A hold set aside by a pause at judged tick `q` is settled when `q + W.Miss + pressOffset < T`, as a release at judged tick `q - releaseOffset` (`releaseOffset` in ticks at the replay's speed). Before `note.end - R.Miss` it is let go early instead, with the effect on the combo given under **Release**; after `note.end + R.Miss` its release is a miss.
 
 On equal deadlines the order is: the note not yet pressed, the holds, the holds set aside by a pause; among holds, the earlier note of the chart.
 
@@ -334,7 +334,7 @@ On equal deadlines the order is: the note not yet pressed, the holds, the holds 
 2. The press takes the earliest note of the column that is not yet judged and within `W.Miss` of it. The earliest mine not yet hit of the column within 90 ms (scaled by the speed) is taken instead when there is no such note, or when the mine starts before the note and is nearer to the press.
 3. Otherwise, a hold of the column that was let go early or missed, whose release is not yet judged and whose end is after the press, is held again (the earliest start, then the one let go or missed first).
 
-**Release.** It is ignored when the key is up. Every held hold of the column, judged at tick `s`: with `s < note.end - R.Miss` the hold is let go early, which sets the combo to `0` and judges nothing; otherwise its release is judged at `s`.
+**Release.** It is ignored when the key is up. Every held hold of the column, judged at tick `s`: with `s < note.end - R.Miss` the hold is let go early, which judges nothing; otherwise its release is judged at `s`. The first time a hold is let go early, the combo is `0`; a later time leaves the combo as it is. A missed press is not a time the hold was let go early.
 
 **After a break or a missed press.** A hold that was let go early at least once, or whose press was a miss, has its release judged and valued as [A release after a break](#a-release-after-a-break) says.
 

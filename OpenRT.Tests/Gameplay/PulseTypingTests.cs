@@ -739,6 +739,25 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
+        public void ASecondDropLeavesTheComboOnScreen()
+        {
+            var scores = new ScoreProcessor { PulseLevel = 7 };
+            var play = new Play { Notes = { Hold(1000, 3000), Tap(2000, KeyS) } };
+            var chart = ChartOf(play);
+            var playfield = NewPlayfield(play, scores, chart);
+
+            playfield.HandleKeyDown("A", 1000);
+            playfield.HandleKeyUp("A", 1500);
+            playfield.HandleKeyDown(FormatKeys.ToPlayfieldKey(KeyS), 2000);
+            playfield.HandleKeyUp(FormatKeys.ToPlayfieldKey(KeyS), 2010);
+            playfield.HandleKeyDown("A", 2200);
+            playfield.HandleKeyUp("A", 2300);
+
+            Assert.That(scores.Combo, Is.EqualTo(1));
+            Assert.That(chart.Notes[0].Holding, Is.False);
+        }
+
+        [Test]
         public void LosingFocusReleasesKeysInTheOrderAReplayStoresThem()
         {
             // S was pressed first, but A has the lower key number: A breaks, then S is judged, and the combo counts it.

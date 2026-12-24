@@ -7,8 +7,9 @@ namespace OpenRT.Gameplay.Scoring
     /// <summary>
     /// Pulse in lane modes (ruleset 5, version 1): OpenRT's own timing levels, R1 to R13. A tap is one result and a hold
     /// two, its press and its release, each judged by the windows of <see cref="PulseRules"/> and worth what its distance
-    /// gives. Presses, holds and pauses are handled as under <see cref="VsrgTimedOdRuleset"/>; mines follow
-    /// <see cref="VsrgContinuousRuleset"/>. <c>docs/formats/ortr.md</c> gives the full procedure.
+    /// gives. Presses, holds and pauses are handled as under <see cref="VsrgTimedOdRuleset"/>, except that only the first
+    /// time a hold is let go early ends the combo; mines follow <see cref="VsrgContinuousRuleset"/>.
+    /// <c>docs/formats/ortr.md</c> gives the full procedure.
     /// </summary>
     /// <remarks>
     /// The level is <see cref="VsrgJudgeConfig.PulseLevel"/>. The judge level, the overall difficulty and the window
@@ -67,6 +68,8 @@ namespace OpenRT.Gameplay.Scoring
             }
 
             public override bool TimesReleases => false;
+
+            public override bool EveryDropEndsCombo => false;
 
             public override HitResult CapRescue(HitResult release) => PulseRules.JudgmentAfterBreak(release);
 

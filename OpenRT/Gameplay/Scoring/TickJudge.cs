@@ -141,21 +141,25 @@ namespace OpenRT.Gameplay.Scoring
         HoldRelease,
 
         /// <summary>
-        /// Pulse only: a hold let go too early. It ends the combo but is no result (<see cref="HitResult.None"/>): the hold
-        /// waits to be pressed again.
+        /// Rhythm Judge only: a hold let go too early. It is no result (<see cref="HitResult.None"/>): the hold waits to be pressed
+        /// again. The first time for a hold, it ends the combo.
         /// </summary>
         HoldBreak
     }
 
     /// <summary>One judgment emitted by <see cref="TickJudge"/> in exact chronological order.</summary>
     /// <param name="Points">Under Pulse, what the result is worth, up to <see cref="PulseRules.FullPoints"/>; otherwise 0.</param>
+    /// <param name="EndsCombo">
+    /// Set on a <see cref="TickJudgeJudgmentKind.HoldBreak"/> that ends the combo; a miss ends it by its result.
+    /// </param>
     public readonly record struct TickJudgeJudgment(
         TickJudgeJudgmentKind Kind,
         HitResult Result,
         long ErrorTicks,
         long JudgedAtTicks,
         int TargetIndex,
-        long Points = 0)
+        long Points = 0,
+        bool EndsCombo = false)
     {
         /// <summary>Whether this judges the release of a hold under Pulse.</summary>
         public bool IsRelease => Kind is TickJudgeJudgmentKind.HoldRelease or TickJudgeJudgmentKind.HoldBreak;
@@ -216,9 +220,10 @@ namespace OpenRT.Gameplay.Scoring
     /// With <see cref="Pulse"/> set it judges by Pulse instead (ruleset 4, rules version 1):
     /// <list type="bullet">
     /// <item>A hold is two results, one at its press and one at its release.</item>
-    /// <item>A release before the release window breaks the hold: the combo ends, and a press of the key before the hold's
-    /// end takes it up again. So does a press of a hold whose own press was missed. A press takes, in this order: a hold
-    /// let go during a pause, a typing section, a note, a broken hold.</item>
+    /// <item>A release before the release window breaks the hold, and a press of the key before the hold's end takes it up
+    /// again. So does a press of a hold whose own press was missed. A press takes, in this order: a hold let go during a
+    /// pause, a typing section, a note, a broken hold.</item>
+    /// <item>Only the first break of a hold ends the combo. A missed press is no break.</item>
     /// <item>A release inside the window is judged; after a break or a missed press it is Bad at best.</item>
     /// <item>A hold still held, or still broken, when the release window has passed on the release clock is a miss.</item>
     /// <item>A hold let go during a pause and not pressed again in time is released at the pause.</item>
@@ -258,6 +263,8 @@ namespace OpenRT.Gameplay.Scoring
 
         // Pulse only. A hold marked here was broken or had its press missed; it stays marked once taken up again.
         private readonly bool[] holdBroken;
+        // Rhythm Judge only: holds let go early at least once, which a missed press alone does not make them.
+        private readonly bool[] holdLetGo;
         // Marked holds that are up now: they wait to be pressed again, or for their release window to pass.
         private readonly List<int> brokenHolds = new();
         private TickJudgePulse? pulse;
@@ -316,6 +323,7 @@ namespace OpenRT.Gameplay.Scoring
             noteMissed = new bool[notes.Count];
             noteHolding = new bool[notes.Count];
             holdBroken = new bool[notes.Count];
+            holdLetGo = new bool[notes.Count];
 
             noteOrderByStart = BuildNoteOrderByStart(this.notes);
             notesByKey = BuildNotesByKey(this.notes, noteOrderByStart);
@@ -410,6 +418,7 @@ namespace OpenRT.Gameplay.Scoring
             activeHeldNotes.Clear();
             suspendedHolds.Clear();
             Array.Clear(holdBroken);
+            Array.Clear(holdLetGo);
             brokenHolds.Clear();
             pulsePoints = 0L;
             nextExpiringNotePos = 0;
@@ -672,8 +681,11 @@ namespace OpenRT.Gameplay.Scoring
             {
                 holdBroken[noteIndex] = true;
                 brokenHolds.Add(noteIndex);
-                combo = 0;
-                onJudgment?.Invoke(new TickJudgeJudgment(TickJudgeJudgmentKind.HoldBreak, HitResult.None, ClampInt128ToLong(error), releaseTicks, noteIndex));
+                bool endsCombo = !holdLetGo[noteIndex];
+                holdLetGo[noteIndex] = true;
+                if (endsCombo) combo = 0;
+                onJudgment?.Invoke(new TickJudgeJudgment(
+                    TickJudgeJudgmentKind.HoldBreak, HitResult.None, ClampInt128ToLong(error), releaseTicks, noteIndex, EndsCombo: endsCombo));
                 return new TickJudgeReleaseOutcome(noteIndex, Suspended: false, ReleasedWithMiss: false, releaseTicks, Broken: true);
             }
 

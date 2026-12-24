@@ -18,6 +18,9 @@ namespace OpenRT.Gameplay.Scoring
         /// <summary>Whether releases enter the mean error and the unstable rate.</summary>
         public virtual bool TimesReleases => true;
 
+        /// <summary>Whether a hold let go early ends the combo every time, or only the first time.</summary>
+        public virtual bool EveryDropEndsCombo => true;
+
         /// <summary>The judgment of a release after a break or a missed press, from the one its timing gives.</summary>
         public abstract HitResult CapRescue(HitResult release);
 
@@ -211,6 +214,8 @@ namespace OpenRT.Gameplay.Scoring
             private readonly bool[] noteJudged;
             private readonly bool[] holdTailJudged;
             private readonly bool[] holdWasDropped;
+            // Holds let go early. A missed press marks a hold as dropped and leaves this unset.
+            private readonly bool[] holdWasLetGo;
             private readonly VsrgHoldVisualState[] holdStates;
             private readonly int[] noteOrderByStart;
             private readonly int[][] notesByColumn;
@@ -281,6 +286,7 @@ namespace OpenRT.Gameplay.Scoring
                 noteJudged = new bool[sourceNotes.Count];
                 holdTailJudged = new bool[sourceNotes.Count];
                 holdWasDropped = new bool[sourceNotes.Count];
+                holdWasLetGo = new bool[sourceNotes.Count];
                 holdStates = new VsrgHoldVisualState[sourceNotes.Count];
                 keyDown = new bool[keyCount];
                 firstPendingByColumn = new int[keyCount];
@@ -634,7 +640,7 @@ namespace OpenRT.Gameplay.Scoring
                                 holdWasDropped[hold.Slot] = true;
                                 holdDrops++;
                             }
-                            combo = 0;
+                            BreakComboForDrop(hold.Slot);
                             AddDroppedHold(hold.Slot);
                         }
                         else if ((Int128)pausedRel <= (Int128)endTicks + releaseWindows.Miss)
@@ -865,7 +871,7 @@ namespace OpenRT.Gameplay.Scoring
                             holdWasDropped[slot] = true;
                             holdDrops++;
                         }
-                        combo = 0;
+                        BreakComboForDrop(slot);
                         AddDroppedHold(slot);
                     }
                     else
@@ -873,6 +879,13 @@ namespace OpenRT.Gameplay.Scoring
                         SettleHoldRelease(slot, judgedReleaseTicks, isRescue: holdWasDropped[slot]);
                     }
                 }
+            }
+
+            // A hold let go early ends the combo, as often as the ruleset counts it.
+            private void BreakComboForDrop(int slot)
+            {
+                if (scoring.EveryDropEndsCombo || !holdWasLetGo[slot]) combo = 0;
+                holdWasLetGo[slot] = true;
             }
 
             private void SettleHoldRelease(int slot, long judgedReleaseTicks, bool isRescue)

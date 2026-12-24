@@ -36,7 +36,7 @@ namespace OpenRT.Storage
         /// Stored beside an R7 score. A change that could alter an R7 score raises it, and every play below it is judged
         /// again.
         /// </summary>
-        public const int Version = 1;
+        public const int Version = 2;
 
         /// <summary>The level every play is judged at.</summary>
         public const int Level = PulseRules.DefaultLevel;
