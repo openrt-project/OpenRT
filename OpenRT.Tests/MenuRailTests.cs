@@ -36,7 +36,8 @@ namespace OpenRT.Tests
             public void ShowSongSelect() => Calls.Add("song select");
             public void ShowMusic() => Calls.Add("music");
             public void ShowProfile() => Calls.Add("profile");
-            public void ShowSettingsPanel(RailDestination opener, string? section) => Calls.Add($"panel {opener} {section ?? "as left"}");
+            public void ShowSettingsPanel(RailDestination opener, SettingsSectionId? section) =>
+                Calls.Add($"panel {opener} {section?.ToString() ?? "as left"}");
             public void ShowRulesets() => Calls.Add("rulesets");
         }
 
@@ -87,7 +88,7 @@ namespace OpenRT.Tests
 
             Assert.That(targets.Calls, Is.EqualTo(new[]
             {
-                "song select", "music", "profile", $"panel Import {Texts.Settings.SectionBringOver()}", "rulesets", $"panel Skins {Texts.Settings.SectionSkin()}",
+                "song select", "music", "profile", "panel Import BringOver", "rulesets", "panel Skins Skin",
                 "panel Settings as left"
             }));
         }
@@ -105,15 +106,15 @@ namespace OpenRT.Tests
 
         [TestCase(false, false, RailDestination.Settings, null, RailDestination.Play)]
         [TestCase(true, false, RailDestination.Settings, null, RailDestination.Profile)]
-        [TestCase(false, true, RailDestination.Settings, nameof(Texts.Settings.SectionMenuLook), RailDestination.Settings)]
-        [TestCase(false, true, RailDestination.Settings, nameof(Texts.Settings.SectionBringOver), RailDestination.Settings)]
-        [TestCase(false, true, RailDestination.Import, nameof(Texts.Settings.SectionBringOver), RailDestination.Import)]
-        [TestCase(false, true, RailDestination.Import, nameof(Texts.Settings.SectionSound), RailDestination.Settings)]
-        [TestCase(false, true, RailDestination.Skins, nameof(Texts.Settings.SectionSkin), RailDestination.Skins)]
+        [TestCase(false, true, RailDestination.Settings, SettingsSectionId.MenuLook, RailDestination.Settings)]
+        [TestCase(false, true, RailDestination.Settings, SettingsSectionId.BringOver, RailDestination.Settings)]
+        [TestCase(false, true, RailDestination.Import, SettingsSectionId.BringOver, RailDestination.Import)]
+        [TestCase(false, true, RailDestination.Import, SettingsSectionId.Sound, RailDestination.Settings)]
+        [TestCase(false, true, RailDestination.Skins, SettingsSectionId.Skin, RailDestination.Skins)]
         [TestCase(false, true, RailDestination.Skins, null, RailDestination.Settings)]
-        public void TheHighlightFollowsTheScreenThatIsUp(bool profile, bool panel, RailDestination opener, string? section, RailDestination expected)
+        public void TheHighlightFollowsTheScreenThatIsUp(bool profile, bool panel, RailDestination opener, SettingsSectionId? section, RailDestination expected)
         {
-            Assert.That(MenuRail.ActiveFor(profile, panel, opener, SectionName(section)), Is.EqualTo(expected));
+            Assert.That(MenuRail.ActiveFor(profile, panel, opener, section), Is.EqualTo(expected));
         }
 
         // ---------------------------------------------------------------- keyboard on song select

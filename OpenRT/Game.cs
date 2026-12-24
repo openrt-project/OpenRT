@@ -763,7 +763,7 @@ namespace OpenRT
                         var sidebarMode = settingsSidebar.ModeFilter;
                         OpenSettings();
                         settingsScreen.SetModeFilter(sidebarMode);
-                        settingsScreen.SelectSection(SettingsCatalog.SkinSectionName);
+                        settingsScreen.SelectSection(SettingsSectionId.Skin);
                         OpenSkinEditor();
                     }
                 },
@@ -4283,8 +4283,9 @@ namespace OpenRT
             var opener = sidebarOpener;
             OpenSettings();
             sidebarOpener = opener;
-            // The mode filter, the section or the search, the chosen row and the scroll position come along.
-            settingsScreen.Resume(place with { Section = section ?? place.Section, Query = query });
+            // The mode filter, the section or the search, the chosen row and the scroll position come along. The place
+            // names the section by id, so the name the panel hands over is not asked.
+            settingsScreen.Resume(place with { Query = query });
             // The space the key types next goes to the top layer, which is now the page; it must not extend the query.
             if (bySpace) settingsScreen.IgnoreNextSpace();
         }

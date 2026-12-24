@@ -16,7 +16,7 @@ namespace OpenRT
         private RailDestination ActiveRailEntry() => musicScreen?.IsOpen == true
             ? RailDestination.Music
             : MenuRail.ActiveFor(IsProfileOpen, settingsSidebarOpen || settingsOpen, sidebarOpener,
-                settingsOpen ? settingsScreen.ShownSection : settingsSidebarOpen ? settingsSidebar.OpenSection : null);
+                settingsOpen ? settingsScreen.ShownSectionId : settingsSidebarOpen ? settingsSidebar.OpenSectionId : null);
 
         private void OpenFromRail(int entry) => MenuRail.Entries[entry].Open(new RailTargets(this));
 
@@ -47,8 +47,9 @@ namespace OpenRT
             CloseSettings();
             OpenSettingsSidebar();
             sidebarOpener = opener;
-            // The mode filter, the section or the search, the chosen row and the scroll position come along.
-            settingsSidebar.Resume(place with { Section = section, Query = query });
+            // The mode filter, the section or the search, the chosen row and the scroll position come along. The place
+            // names the section by id, so the name the page hands over is not asked.
+            settingsSidebar.Resume(place with { Query = query });
             // The space the key types next goes to the panel, which is now the top layer; it must not extend the query.
             if (bySpace) settingsSidebar.IgnoreNextSpace();
         }
@@ -78,7 +79,7 @@ namespace OpenRT
                 game.OpenProfile();
             }
 
-            public void ShowSettingsPanel(RailDestination opener, string? section)
+            public void ShowSettingsPanel(RailDestination opener, SettingsSectionId? section)
             {
                 // The highlighted entry's second press closes what it opened, the panel or the full page.
                 if ((game.settingsSidebarOpen || game.settingsOpen) && game.ActiveRailEntry() == opener)
@@ -91,12 +92,12 @@ namespace OpenRT
                 // Beside the full page the rail keeps the page, and only changes its section.
                 if (game.settingsOpen)
                 {
-                    if (section != null) game.settingsScreen.SelectSection(section);
+                    if (section is { } shown) game.settingsScreen.SelectSection(shown);
                 }
                 else
                 {
                     game.OpenSettingsSidebar();
-                    if (section != null) game.settingsSidebar.SelectSection(section);
+                    if (section is { } opened) game.settingsSidebar.SelectSection(opened);
                 }
                 game.sidebarOpener = opener;
             }

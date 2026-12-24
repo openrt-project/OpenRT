@@ -126,7 +126,7 @@ namespace OpenRT.Tests
             Discard(byMouse);
 
             Assert.That((rig.Editor.IsOpen, rig.Manager.IsOpen, rig.PageOpen), Is.EqualTo((false, false, true)));
-            Assert.That(rig.Page.ShownSection, Is.EqualTo(SettingsCatalog.ImportSectionName));
+            Assert.That(rig.Page.ShownSectionId, Is.EqualTo(SettingsSectionId.BringOver));
             Assert.That(MasterVolume, Is.LessThan(100.0), "the file turns the volume down");
         }
 

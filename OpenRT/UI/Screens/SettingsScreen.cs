@@ -584,6 +584,15 @@ namespace OpenRT.UI.Screens
             }
         }
 
+        /// <summary>Which section the rows are shown for, whatever words name it.</summary>
+        internal SettingsSectionId ShownSectionId
+        {
+            get
+            {
+                lock (sync) return sections[sectionIndex].Id;
+            }
+        }
+
         /// <summary>Forgets the pointer's position, as when another screen was over this one and the pointer moved there.</summary>
         public void ClearHover()
         {
@@ -664,7 +673,7 @@ namespace OpenRT.UI.Screens
         {
             get
             {
-                lock (sync) return new SettingsPlace(sections[sectionIndex].Name, query, focus, scroll, modeFilter, selectedKeymode);
+                lock (sync) return new SettingsPlace(sections[sectionIndex].Id, query, focus, scroll, modeFilter, selectedKeymode);
             }
         }
 
@@ -676,7 +685,7 @@ namespace OpenRT.UI.Screens
                 // The rows are those of this mode and key mode; Open sees a change from them when the game plays another.
                 SetModeFilter(place.ModeFilter);
                 SelectKeymode(place.Keymode);
-                int index = sections.ToList().FindIndex(s => s.Name == place.Section);
+                int index = sections.ToList().FindIndex(s => s.Id == place.Section);
                 if (index < 0) return;
                 GoToSection(index);
                 if (place.Query.Length > 0)
@@ -696,6 +705,16 @@ namespace OpenRT.UI.Screens
             lock (sync)
             {
                 int index = sections.ToList().FindIndex(s => s.Name == name);
+                if (index >= 0) GoToSection(index);
+            }
+        }
+
+        /// <summary>Goes to <paramref name="section"/> and clears the search; a section that is not listed leaves the screen as it is.</summary>
+        internal void SelectSection(SettingsSectionId section)
+        {
+            lock (sync)
+            {
+                int index = sections.ToList().FindIndex(s => s.Id == section);
                 if (index >= 0) GoToSection(index);
             }
         }

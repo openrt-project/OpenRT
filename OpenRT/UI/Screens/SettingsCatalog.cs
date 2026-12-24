@@ -59,7 +59,7 @@ namespace OpenRT.UI.Screens
         Func<double>? ScreenRefreshHz = null);
 
     /// <summary>Which section is meant, whatever words name it.</summary>
-    internal enum SettingsSectionId
+    public enum SettingsSectionId
     {
         MenuLook,
         Skin,
@@ -90,12 +90,6 @@ namespace OpenRT.UI.Screens
     /// <summary>The settings screen's sections and rows, each row bound to the setting it shows.</summary>
     internal static class SettingsCatalog
     {
-        /// <summary>The name of the Import section in the words in use.</summary>
-        public static string ImportSectionName => Texts.Settings.SectionBringOver();
-
-        /// <summary>The name of the Skin section in the words in use.</summary>
-        public static string SkinSectionName => Texts.Settings.SectionSkin();
-
         public static string DropHint => Texts.Settings.OtherGameFileDrop();
 
         /// <summary>What the Pulse row says it does; the mod menu's Pulse row says the same.</summary>

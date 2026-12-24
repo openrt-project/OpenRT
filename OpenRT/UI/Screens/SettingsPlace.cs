@@ -7,5 +7,5 @@ namespace OpenRT.UI.Screens
     /// search text (empty when not searching), the chosen row, how far the rows are scrolled up, and the mode filter and key
     /// mode whose rows these are.
     /// </summary>
-    public readonly record struct SettingsPlace(string Section, string Query, string? Row, float Scroll, GameMode? ModeFilter, KeymodeKey Keymode);
+    public readonly record struct SettingsPlace(SettingsSectionId Section, string Query, string? Row, float Scroll, GameMode? ModeFilter, KeymodeKey Keymode);
 }

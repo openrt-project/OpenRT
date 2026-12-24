@@ -32,10 +32,10 @@ namespace OpenRT.UI.Kit
         void ShowMusic();
 
         /// <summary>
-        /// Opens the settings panel for the rail entry <paramref name="opener"/>, on the section named
-        /// <paramref name="section"/>, or on the section it had open when null.
+        /// Opens the settings panel for the rail entry <paramref name="opener"/>, on <paramref name="section"/>, or on the
+        /// section it had open when null.
         /// </summary>
-        void ShowSettingsPanel(RailDestination opener, string? section);
+        void ShowSettingsPanel(RailDestination opener, SettingsSectionId? section);
 
         void ShowRulesets();
     }
@@ -89,9 +89,9 @@ namespace OpenRT.UI.Kit
             new MenuRailEntry(RailDestination.Play, MenuRailGlyphs.Play, t => t.ShowSongSelect()),
             new MenuRailEntry(RailDestination.Music, MenuRailGlyphs.Music, t => t.ShowMusic()),
             new MenuRailEntry(RailDestination.Profile, MenuRailGlyphs.Profile, t => t.ShowProfile()),
-            new MenuRailEntry(RailDestination.Import, MenuRailGlyphs.Import, t => t.ShowSettingsPanel(RailDestination.Import, SettingsCatalog.ImportSectionName)),
+            new MenuRailEntry(RailDestination.Import, MenuRailGlyphs.Import, t => t.ShowSettingsPanel(RailDestination.Import, SettingsSectionId.BringOver)),
             new MenuRailEntry(RailDestination.Rulesets, MenuRailGlyphs.Rulesets, t => t.ShowRulesets()),
-            new MenuRailEntry(RailDestination.Skins, MenuRailGlyphs.Skins, t => t.ShowSettingsPanel(RailDestination.Skins, SettingsCatalog.SkinSectionName)),
+            new MenuRailEntry(RailDestination.Skins, MenuRailGlyphs.Skins, t => t.ShowSettingsPanel(RailDestination.Skins, SettingsSectionId.Skin)),
             new MenuRailEntry(RailDestination.Settings, MenuRailGlyphs.Settings, t => t.ShowSettingsPanel(RailDestination.Settings, null), AtBottom: true)
         };
 
@@ -109,12 +109,12 @@ namespace OpenRT.UI.Kit
         /// The entry to highlight: the one whose screen is up. The settings panel counts as Import or Skins only while it was
         /// opened by that entry and still shows its section.
         /// </summary>
-        public static RailDestination ActiveFor(bool profileOpen, bool settingsPanelOpen, RailDestination panelOpener, string? openSection)
+        public static RailDestination ActiveFor(bool profileOpen, bool settingsPanelOpen, RailDestination panelOpener, SettingsSectionId? openSection)
         {
             if (profileOpen) return RailDestination.Profile;
             if (!settingsPanelOpen) return RailDestination.Play;
-            if (panelOpener == RailDestination.Import && openSection == SettingsCatalog.ImportSectionName) return RailDestination.Import;
-            if (panelOpener == RailDestination.Skins && openSection == SettingsCatalog.SkinSectionName) return RailDestination.Skins;
+            if (panelOpener == RailDestination.Import && openSection == SettingsSectionId.BringOver) return RailDestination.Import;
+            if (panelOpener == RailDestination.Skins && openSection == SettingsSectionId.Skin) return RailDestination.Skins;
             return RailDestination.Settings;
         }
 
