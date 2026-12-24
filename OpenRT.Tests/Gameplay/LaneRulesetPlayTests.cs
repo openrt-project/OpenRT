@@ -559,7 +559,7 @@ namespace OpenRT.Tests.Gameplay
             player.Key(Veldrid.Key.Down);
             Assert.That(skins.PulseLevel.Value, Is.EqualTo(2));
             player.Key(Veldrid.Key.Escape);
-            Assert.That(Header, Is.EqualTo("RhythmTyper · P2"));
+            Assert.That(Header, Is.EqualTo(Texts.Sidebar.RulesTyping(Texts.Common.PulseLevel(2))));
         }
 
         [Test]
@@ -570,11 +570,11 @@ namespace OpenRT.Tests.Gameplay
             Set("currentScreen", ScreenState.Results);
             skins.ShowOfficialRatings.Value = true;
             mods.OfficialMode = true;
-            Assert.That(Header, Is.EqualTo("RhythmTyper · Official"));
+            Assert.That(Header, Is.EqualTo(Texts.Sidebar.RulesTyping(Texts.Common.ChartOwnRules())));
 
             mods.ToggleMod(OdOverrideMod.Id);
             mods.SetOd(9.5);
-            Assert.That(Header, Is.EqualTo("RhythmTyper · OD 9.5"));
+            Assert.That(Header, Is.EqualTo(Texts.Sidebar.RulesTyping(Texts.Common.OdValue("9.5"))));
         }
 
         // The tile of a play is headed the same when it has just ended and when it is opened again, in the words in use.

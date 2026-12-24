@@ -339,7 +339,7 @@ namespace OpenRT.Tests
             Press(Key.Enter);
 
             Assert.That(manager.OdOverride, Is.EqualTo(11.0));
-            Assert.That(screen.NumberNote, Is.EqualTo("Limited to 11.0"));
+            Assert.That(screen.NumberNote, Is.EqualTo(Texts.Common.NumberLimited("11.0")));
         }
 
         [Test]
@@ -351,7 +351,7 @@ namespace OpenRT.Tests
             Press(Key.Enter);
 
             Assert.That(manager.OdOverride, Is.EqualTo(0.0));
-            Assert.That(screen.NumberNote, Is.EqualTo("Limited to 0.0"));
+            Assert.That(screen.NumberNote, Is.EqualTo(Texts.Common.NumberLimited("0.0")));
         }
 
         [Test]
@@ -731,11 +731,11 @@ namespace OpenRT.Tests
         private static void Press(ModSelectScreen s, Key key) => Assert.That(s.HandleKey(key, ModifierKeys.None), Is.True);
 
         [Test]
-        public void TestCategoryNamesUseSentenceCase()
+        public void TestEachCategoryIsNamedByItsOwnText()
         {
-            Assert.That(ModSelectScreen.CategoryName(ModCategory.DifficultyReduction), Is.EqualTo("Difficulty reduction"));
-            Assert.That(ModSelectScreen.CategoryName(ModCategory.DifficultyIncrease), Is.EqualTo("Difficulty increase"));
-            Assert.That(ModSelectScreen.CategoryName(ModCategory.Special), Is.EqualTo("Special"));
+            Assert.That(ModSelectScreen.CategoryName(ModCategory.DifficultyReduction), Is.EqualTo(Texts.Mods.EasierGroup()));
+            Assert.That(ModSelectScreen.CategoryName(ModCategory.DifficultyIncrease), Is.EqualTo(Texts.Mods.HarderGroup()));
+            Assert.That(ModSelectScreen.CategoryName(ModCategory.Special), Is.EqualTo(Texts.Mods.OtherGroup()));
         }
 
         [Test]

@@ -777,17 +777,17 @@ namespace OpenRT.Tests
         [Test]
         public void TheCountKeepsItsLastValueUntilTheSearchHasRun()
         {
-            Assert.That(Input.CountText, Is.EqualTo("3 difficulties"));
+            Assert.That(Input.CountText, Is.EqualTo(Texts.SongSelect.LibraryCount(3)));
 
             Type("i");
-            Assert.That(Input.CountText, Is.EqualTo("3 of 3"));
+            Assert.That(Input.CountText, Is.EqualTo(Texts.SongSelect.SearchCount(3, 3)));
             Search();
-            Assert.That(Input.CountText, Is.EqualTo("1 of 3"));
+            Assert.That(Input.CountText, Is.EqualTo(Texts.SongSelect.SearchCount(1, 3)));
 
             Type("x");
-            Assert.That(Input.CountText, Is.EqualTo("1 of 3"));
+            Assert.That(Input.CountText, Is.EqualTo(Texts.SongSelect.SearchCount(1, 3)));
             Search();
-            Assert.That(Input.CountText, Is.EqualTo("0 of 3"));
+            Assert.That(Input.CountText, Is.EqualTo(Texts.SongSelect.SearchCount(0, 3)));
         }
 
         [Test]
@@ -795,13 +795,13 @@ namespace OpenRT.Tests
         {
             Type("ix");
             Search();
-            Assert.That(Input.CountText, Is.EqualTo("0 of 3"));
+            Assert.That(Input.CountText, Is.EqualTo(Texts.SongSelect.SearchCount(0, 3)));
 
             Press(Key.BackSpace);
-            Assert.That(Input.CountText, Is.EqualTo("3 difficulties"));
+            Assert.That(Input.CountText, Is.EqualTo(Texts.SongSelect.LibraryCount(3)));
             Search();
 
-            Assert.That(Input.CountText, Is.EqualTo("1 of 3"));
+            Assert.That(Input.CountText, Is.EqualTo(Texts.SongSelect.SearchCount(1, 3)));
         }
     }
 }
