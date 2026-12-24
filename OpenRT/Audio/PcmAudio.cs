@@ -15,6 +15,12 @@ namespace OpenRT.Audio
     }
 
     /// <summary>Decoding, stretching and wrapping PCM with BASS. No call here plays anything; every call is thread-safe.</summary>
+    /// <remarks>
+    /// A stream over a file in memory is opened with a pointer to the pinned bytes, never with ManagedBass's <c>byte[]</c>
+    /// overload. That overload unpins from a free callback of the stream. BASS calls such callbacks newest first, and the newest
+    /// is ManagedBass's own, which drops the only reference to the one that unpins: a garbage collection between the two
+    /// makes BASS call a collected delegate, which throws or ends the process.
+    /// </remarks>
     internal static class PcmAudio
     {
         /// <summary>The size of the header <see cref="NewWave"/> writes before the samples.</summary>
@@ -43,8 +49,10 @@ namespace OpenRT.Audio
         public static Pcm? TryDecode(byte[] file, double maxSeconds, CancellationToken cancellationToken)
         {
             if (file.Length == 0) return null;
+            // Disposed after the stream is freed, so BASS never reads unpinned bytes.
+            using var pin = new GCPin(file);
             // Decoding as float gives the same scale whatever resolution the file stores.
-            int stream = Bass.CreateStream(file, 0, file.Length, BassFlags.Decode | BassFlags.Float | BassFlags.Prescan);
+            int stream = Bass.CreateStream(pin.Pointer, 0, file.Length, BassFlags.Decode | BassFlags.Float | BassFlags.Prescan);
             if (stream == 0) return null;
 
             float[] chunk = ArrayPool<float>.Shared.Rent(ChunkSamples);
@@ -103,7 +111,8 @@ namespace OpenRT.Audio
             byte[] wave = NewWave(padded, sound.Channels, sound.Rate);
             sound.Samples.CopyTo(WaveData(wave));
 
-            int source = Bass.CreateStream(wave, 0, wave.Length, BassFlags.Decode);
+            using var pin = new GCPin(wave);
+            int source = Bass.CreateStream(pin.Pointer, 0, wave.Length, BassFlags.Decode);
             if (source == 0) return null;
             int tempo = BassFx.TempoCreate(source, BassFlags.Decode | BassFlags.FxFreeSource);
             if (tempo == 0)

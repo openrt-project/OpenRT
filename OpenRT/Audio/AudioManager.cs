@@ -96,8 +96,14 @@ namespace OpenRT.Audio
         /// <summary>Raised once when the track is disposed, so the mixer that adopted it lets go of it.</summary>
         internal event Action<AudioTrack>? Disposed;
 
-        public AudioTrack(int handle)
+        // Holds the bytes a stream over memory reads; disposed once the stream is freed.
+        private readonly IDisposable? memory;
+
+        public AudioTrack(int handle) : this(handle, null) { }
+
+        internal AudioTrack(int handle, IDisposable? memory)
         {
+            this.memory = memory;
             playbackStream = handle;
             long lengthBytes = Bass.ChannelGetLength(handle);
             // BASS answers -1 for a stream with nothing in it, which converts to an enormous length.
@@ -157,6 +163,7 @@ namespace OpenRT.Audio
             Disposed?.Invoke(this);
             if (playbackStream != 0)
                 Bass.StreamFree(playbackStream);
+            memory?.Dispose();
         }
     }
 
@@ -433,32 +440,40 @@ namespace OpenRT.Audio
             if (!IsInitialized) return null;
             UseDevice();
 
-            int stream = OpenMemoryStream(file, BassFlags.Default, out Errors error);
-            if (stream == 0)
+            AudioTrack? track = OpenMemoryTrack(file, BassFlags.Default, out Errors error);
+            if (track == null)
             {
                 Console.WriteLine($"[ERROR] ERR_AUDIO_MEMORY_TRACK_FAILED: {file.Length} bytes: {error}");
                 return null;
             }
 
-            return Adopt(new AudioTrack(stream));
+            return Adopt(track);
         }
 
         /// <summary>
-        /// The tempo stream over a file in memory that <see cref="LoadTrack(byte[])"/> plays; with <see cref="BassFlags.Decode"/>
-        /// it is read instead of played. BASS reads <paramref name="file"/> where it is, so ManagedBass keeps it pinned until
-        /// the stream is freed. Returns 0 when BASS cannot make it, with the reason in <paramref name="error"/>.
+        /// The track over a file in memory that <see cref="LoadTrack(byte[])"/> plays, without the volume sliders; with
+        /// <see cref="BassFlags.Decode"/> its tempo stream is read instead of played. BASS reads <paramref name="file"/> where
+        /// it is, so the track keeps it pinned until it is disposed. Returns null when BASS cannot make it, with the reason in
+        /// <paramref name="error"/>.
         /// </summary>
-        internal static int OpenMemoryStream(byte[] file, BassFlags flags, out Errors error)
+        internal static AudioTrack? OpenMemoryTrack(byte[] file, BassFlags flags, out Errors error)
         {
-            int source = Bass.CreateStream(file, 0, file.Length, BassFlags.Decode | BassFlags.Prescan);
+            // Not the byte[] overload of CreateStream, for the reason PcmAudio gives.
+            var pin = new GCPin(file);
+            int source = Bass.CreateStream(pin.Pointer, 0, file.Length, BassFlags.Decode | BassFlags.Prescan);
             error = Bass.LastError;
-            if (source == 0) return 0;
+            int tempo = 0;
+            if (source != 0)
+            {
+                tempo = BassFx.TempoCreate(source, flags | BassFlags.FxFreeSource);
+                error = Bass.LastError;
+                // The reason is read before this, because a call that succeeds replaces it.
+                if (tempo == 0) Bass.StreamFree(source);
+            }
 
-            int tempo = BassFx.TempoCreate(source, flags | BassFlags.FxFreeSource);
-            error = Bass.LastError;
-            // The reason is read before this, because a call that succeeds replaces it.
-            if (tempo == 0) Bass.StreamFree(source);
-            return tempo;
+            if (tempo != 0) return new AudioTrack(tempo, pin);
+            pin.Dispose();
+            return null;
         }
 
         /// <summary>
