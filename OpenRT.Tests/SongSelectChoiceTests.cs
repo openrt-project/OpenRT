@@ -789,5 +789,19 @@ namespace OpenRT.Tests
             Search();
             Assert.That(Input.CountText, Is.EqualTo("0 of 3"));
         }
+
+        [Test]
+        public void TheCountIsNotZeroWhileTheSearchForMatchesIsStillToRun()
+        {
+            Type("ix");
+            Search();
+            Assert.That(Input.CountText, Is.EqualTo("0 of 3"));
+
+            Press(Key.BackSpace);
+            Assert.That(Input.CountText, Is.EqualTo("3 difficulties"));
+            Search();
+
+            Assert.That(Input.CountText, Is.EqualTo("1 of 3"));
+        }
     }
 }

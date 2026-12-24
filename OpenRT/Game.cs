@@ -7869,6 +7869,8 @@ namespace OpenRT
         /// <summary>What song select shows this frame (draw thread; reads values the update thread replaces whole).</summary>
         private SongSelectInput SongSelectInputNow()
         {
+            // Read before the rows: a search's rows are swapped in before it counts as answered.
+            bool searchDue = searchMatches < 0;
             var items = chartList.Items;
             int selected = chartList.SelectedIndex;
             var shown = highlighted;
@@ -7908,8 +7910,9 @@ namespace OpenRT
             var hints = new List<(string, string)> { ("Enter", "Play"), ("F1", "Mods"), ("F3", "Sort"), ("F5", "Refresh"), ("Ctrl+O", "Settings") };
             if (tabSnap.VisibleTabs.Count > 1) hints.Add(("Ctrl+Tab", "Mode"));
             if (query.Length > 0) hints.Add(("Esc", "Clear search"));
-            // The matches counted are the rows listed, so the number stands until the next search has run.
-            string count = query.Length > 0 ? $"{items.Count:N0} of {difficulties:N0}" : $"{difficulties:N0} difficulties";
+            // The matches counted are the rows listed, so the number stands until the next search has run. With no rows while
+            // one is due, how many it finds is not known yet.
+            string count = query.Length > 0 && (items.Count > 0 || !searchDue) ? $"{items.Count:N0} of {difficulties:N0}" : $"{difficulties:N0} difficulties";
 
             var (scores, scoreState, scoreStatusText, p7Scores, scoreChartKey) = ResolveSongSelectScores(state, diff);
             string? listMessage = query.Length > 0
