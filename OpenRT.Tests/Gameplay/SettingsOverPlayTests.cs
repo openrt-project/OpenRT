@@ -1220,6 +1220,63 @@ namespace OpenRT.Tests.Gameplay
             renderer.End(present: false);
         }
 
+        // ---- The paused play keeps its rules ----
+
+        [TestCase(GameMode.Typing)]
+        [TestCase(GameMode.Vsrg)]
+        public void AChangeOfRulesOrPulseLevelLeavesTheTimingBarOfThePausedPlay(GameMode mode)
+        {
+            skins.PulseLevel.Value = 7;
+            Settings.ActiveRulesetId.Value = VsrgRulesetChoice.IdOfJudge(4);
+            Start(ChartOf(mode));
+            RunTo(800);
+            var bar = mode == GameMode.Vsrg ? Lanes.VsrgPlayfield.URBar : Playfield.URBar;
+            var bands = bar.GetActiveBands().ToList();
+            string? rules = bar.ActiveRuleset?.Name;
+            CtrlO();
+
+            skins.PulseLevel.Value = 12;
+            Settings.ActiveRulesetId.Value = VsrgRulesetChoice.IdOfJudge(9);
+            Tick();
+
+            Assert.That(bar.ActiveRuleset?.Name, Is.EqualTo(rules));
+            Assert.That(bar.GetActiveBands(), Is.EqualTo(bands));
+        }
+
+        [Test]
+        public void DraggingALaneSliderReadsNoRulesetFolderAndChoosingRulesStillDoes()
+        {
+            int Installed()
+            {
+                object snapshot = Field("songSelectRulesetSnapshot").GetValue(game)!;
+                object popover = snapshot.GetType().GetProperty("Popover")!.GetValue(snapshot)!;
+                return (int)popover.GetType().GetProperty("TotalInstalledCount")!.GetValue(popover)!;
+            }
+            Start(ChartOf(GameMode.Vsrg));
+            RunTo(800);
+            CtrlO();
+            sidebar.SelectSection("VSRG");
+            Draw();
+            Call("RefreshSongSelectRulesetSnapshot");
+            int before = Installed();
+            // A ruleset that appears in the folder is counted the next time the folder is read.
+            new RulesetLibrary(root).Clone(RulesetLibrary.IdVsrgContinuousJ4, "Added meanwhile");
+            double speed = Settings.ScrollSpeed.Value;
+
+            var track = RowControl("Scroll speed", "Slider");
+            float y = track.Y + track.Height / 2f;
+            Mouse(InWindow(track.X + 2f, y), true);
+            for (int step = 1; step <= 10; step++) Move(InWindow(track.X + track.Width * step / 10f, y));
+            Mouse(InWindow(track.Right, y), false);
+            Press(Key.Left);
+
+            Assert.That(Settings.ScrollSpeed.Value, Is.Not.EqualTo(speed));
+            Assert.That(Installed(), Is.EqualTo(before));
+
+            Settings.ActiveRulesetId.Value = VsrgRulesetChoice.IdOfJudge(9);
+            Assert.That(Installed(), Is.EqualTo(before + 1));
+        }
+
         // ---- A pause by the settings is a pause like any other ----
 
         private (string Replay, long Score, int MaxCombo, string Grade) PlayPausing(GameMode mode, bool bySettings)

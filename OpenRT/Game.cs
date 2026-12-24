@@ -7408,6 +7408,17 @@ namespace OpenRT
                 : shownRatings.OdOverride)
             ?? difficulty.OverallDifficulty;
 
+        // The ruleset the header's snapshot was last made for.
+        private string? shownRulesetId;
+
+        // Making the snapshot reads the Rulesets folder, and a slider of the lane settings reports a change on every step of a
+        // drag, so it is made again only when the change chose other rules.
+        private void RefreshRulesetChoice()
+        {
+            if (!string.Equals(shownRulesetId, ActiveRulesetIdFor(ActiveSettingsMode(), ActiveSettingsKeymode()), StringComparison.OrdinalIgnoreCase))
+                RefreshSongSelectRulesetSnapshot();
+        }
+
         private void RefreshSongSelectRulesetSnapshot()
         {
             if (rulesetLibrary == null)
@@ -7425,6 +7436,7 @@ namespace OpenRT
             songSelectRulesetEntries = entries;
 
             string activeId = ActiveRulesetIdFor(mode, keymode);
+            shownRulesetId = activeId;
             int activeIdx = 0;
             for (int i = 0; i < entries.Count; i++)
             {
@@ -7692,6 +7704,8 @@ namespace OpenRT
 
         private void SyncActiveUrBarRulesets()
         {
+            // A play on screen keeps the timing bar of the rules it was started with, whatever is chosen meanwhile.
+            if (currentScreen == ScreenState.Gameplay) return;
             double chartOd = highlighted?.Difficulty.OverallDifficulty ?? currentDifficulty?.OverallDifficulty ?? 8.0;
 
             if (vsrgGameMode != null)
@@ -9301,7 +9315,7 @@ namespace OpenRT
                     vsrgSettings.ActiveSkin.Value = e.NewValue.Name;
                 }
             };
-            vsrgSettings.Changed += RefreshSongSelectRulesetSnapshot;
+            vsrgSettings.Changed += RefreshRulesetChoice;
             RefreshSongSelectRulesetSnapshot();
 
             settings.Bind("skin.keySize", s.KeySize);
