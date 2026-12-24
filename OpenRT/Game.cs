@@ -7898,7 +7898,8 @@ namespace OpenRT
             var hints = new List<(string, string)> { ("Enter", "Play"), ("F1", "Mods"), ("F3", "Sort"), ("F5", "Refresh"), ("Ctrl+O", "Settings") };
             if (tabSnap.VisibleTabs.Count > 1) hints.Add(("Ctrl+Tab", "Mode"));
             if (query.Length > 0) hints.Add(("Esc", "Clear search"));
-            string count = query.Length > 0 ? $"{Math.Max(0, searchMatches):N0} of {difficulties:N0}" : $"{difficulties:N0} difficulties";
+            // The matches counted are the rows listed, so the number stands until the next search has run.
+            string count = query.Length > 0 ? $"{items.Count:N0} of {difficulties:N0}" : $"{difficulties:N0} difficulties";
 
             var (scores, scoreState, scoreStatusText, p7Scores, scoreChartKey) = ResolveSongSelectScores(state, diff);
             string? listMessage = query.Length > 0
@@ -8619,10 +8620,7 @@ namespace OpenRT
         // True while the list is a search result, whose difficulties are ordered by the shown rating within each set.
         private bool listedBySearch;
 
-        /// <summary>
-        /// Runs the current search again for new ratings. Keeps the match count, so it does not read "0 of N" while ratings
-        /// refresh the list; a search already due keeps its time.
-        /// </summary>
+        /// <summary>Runs the current search again for new ratings; a search already due keeps its time.</summary>
         private void RefreshSearch()
         {
             if (!double.IsNaN(searchDueMs)) return;

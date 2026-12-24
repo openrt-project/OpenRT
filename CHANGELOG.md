@@ -32,6 +32,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Song Select keeps your chosen song when you switch modes, clear a search with no results or refresh your songs.
 - Clicking a song no longer starts a different one, and double-clicking a song starts it.
 - Opening a play from your profile keeps your search, unless the search hides that song.
+- The song count no longer drops to 0 while you type a search.
 
 ## [0.1.0-alpha.1] - 2026-12-23
 

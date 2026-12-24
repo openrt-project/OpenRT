@@ -718,5 +718,23 @@ namespace OpenRT.Tests
 
             Assert.That((Query, Chosen, Listed.Length), Is.EqualTo(("", song, listed)));
         }
+
+        // ---------------------------------------------------------------- the count
+
+        [Test]
+        public void TheCountKeepsItsLastValueUntilTheSearchHasRun()
+        {
+            Assert.That(Input.CountText, Is.EqualTo("3 difficulties"));
+
+            Type("i");
+            Assert.That(Input.CountText, Is.EqualTo("3 of 3"));
+            Search();
+            Assert.That(Input.CountText, Is.EqualTo("1 of 3"));
+
+            Type("x");
+            Assert.That(Input.CountText, Is.EqualTo("1 of 3"));
+            Search();
+            Assert.That(Input.CountText, Is.EqualTo("0 of 3"));
+        }
     }
 }
