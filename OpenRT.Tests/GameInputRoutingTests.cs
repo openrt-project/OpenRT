@@ -3865,6 +3865,9 @@ namespace OpenRT.Tests
             // Text and song-select keys stay inside the modal manager instead of leaking into search.
             fullStack.Text('a');
             Assert.That(host.Search, Is.Empty);
+            Assert.That(manager.SearchQuery, Is.EqualTo("a"), "it is the manager's filter that takes it");
+            Assert.That(fullStack.KeyDown(new TimestampedKeyEvent(Key.Escape, true, ModifierKeys.None, 0.0)), Is.True);
+            Assert.That((manager.IsOpen, manager.SearchQuery), Is.EqualTo((true, "")));
 
             // Delete confirmation dialog closes on first Esc, leaving the manager open until the second Esc.
             Assert.That(manager.RequestDeleteSelected(), Is.True);
