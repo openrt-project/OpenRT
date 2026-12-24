@@ -2,12 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 
 namespace OpenRT.Formats
 {
     /// <summary>
-    /// Finds the files a chart names inside its song folder, ignoring case. Each folder is listed at most once, when a
-    /// name first reaches into it, so a chart with hundreds of sounds costs one listing. A name is only ever matched
+    /// Finds the files a chart names inside its song folder, ignoring case and Unicode form. Each folder is listed at most
+    /// once, when a name first reaches into it, so a chart with hundreds of sounds costs one listing. A name is only ever matched
     /// against listed entries, so a result cannot lie outside the song folder. Not thread-safe: make one per import.
     /// </summary>
     public sealed class ChartFolderIndex
@@ -34,7 +35,8 @@ namespace OpenRT.Formats
 
         /// <summary>
         /// The full path of <paramref name="relativeName"/>, or null when the name is not a safe relative path or names no
-        /// file. A file spelled exactly like the name wins over one that differs only in case.
+        /// file. A file spelled exactly like the name wins over one that differs only in case, and that over one that differs
+        /// in Unicode form.
         /// </summary>
         public string? Resolve(string? relativeName)
         {
@@ -85,8 +87,11 @@ namespace OpenRT.Formats
                 foreach (var entry in listFolder(directory))
                     (entry is DirectoryInfo ? subfolders : files).Add(entry.Name);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
+                // Half a list would give a song other charts, and so other identities.
+                files.Clear();
+                subfolders.Clear();
                 Console.WriteLine($"[WARN] ERR_IMPORT_FOLDER_UNREADABLE: {directory}: {ex.Message}");
             }
 
@@ -97,11 +102,14 @@ namespace OpenRT.Formats
 
         private sealed record Folder(EntryNames Files, EntryNames Folders);
 
-        /// <summary>Names looked up as they are written first, then without regard to case.</summary>
+        /// <summary>
+        /// Names looked up as they are written first, then without regard to case, then also without regard to Unicode form.
+        /// </summary>
         internal sealed class EntryNames
         {
             private readonly HashSet<string> exact;
             private readonly Dictionary<string, string> anyCase = new(StringComparer.OrdinalIgnoreCase);
+            private readonly Dictionary<string, string> anyForm = new(StringComparer.OrdinalIgnoreCase);
 
             public EntryNames(List<string> names)
             {
@@ -113,12 +121,32 @@ namespace OpenRT.Formats
                 Names = names;
                 exact = new HashSet<string>(names, StringComparer.Ordinal);
                 foreach (string name in names)
+                {
                     anyCase.TryAdd(name, name);
+                    anyForm.TryAdd(Composed(name), name);
+                }
             }
 
             public IReadOnlyList<string> Names { get; }
 
-            public string? Find(string name) => exact.Contains(name) ? name : anyCase.GetValueOrDefault(name);
+            public string? Find(string name) =>
+                exact.Contains(name) ? name
+                : anyCase.TryGetValue(name, out string? found) ? found
+                : anyForm.GetValueOrDefault(Composed(name));
+
+            // A Mac can store accents, kana marks and Hangul taken apart, while charts write them whole.
+            private static string Composed(string name)
+            {
+                try
+                {
+                    return name.Normalize(NormalizationForm.FormC);
+                }
+                catch (ArgumentException)
+                {
+                    // Half a surrogate pair has no composed form.
+                    return name;
+                }
+            }
         }
     }
 }
