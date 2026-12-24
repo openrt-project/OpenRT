@@ -52,6 +52,13 @@ The folder then holds:
 The two videos are made up: ten frames of 64×48, frame `n` gray of brightness `24 n + 16` on the left and red on the
 right, as H.264 in MP4 and VP9 in WebM.
 
+## Publishing
+
+On GitHub, run the workflow `FFmpeg` by hand on `main`. It builds and tests all six, then publishes the entry
+`ffmpeg-<version>` on the Releases page, with the archives, FFmpeg's source and signature, these scripts and
+`SHA256SUMS`. A published entry is never changed: the run stops at once when the entry is there already. To publish the
+same version again, raise `FFMPEG_BUILD`.
+
 ## Move to a newer version
 
 1. Download `ffmpeg-<version>.tar.xz` and `.tar.xz.asc` from <https://ffmpeg.org/releases/> into an empty folder.
