@@ -7,7 +7,7 @@ namespace OpenRT.Input
     /// <summary>
     /// The pause menu over a play. While the play is paused it takes every key, character and pointer event, so none reaches
     /// the play under it; it must be answered, so a press outside the card does nothing. Up, Down and Tab move the focus
-    /// (wrapping), Enter or Space press the focused button, Esc resumes, and Ctrl+O opens the settings over it. Auto-repeats
+    /// (wrapping), Enter or Space press the focused button, Esc resumes, and Ctrl+O opens the settings panel over it. Auto-repeats
     /// are swallowed: the Esc that opened the menu is usually still down and must not close it again.
     /// </summary>
     public sealed class PauseInputLayer : InputLayer
@@ -28,7 +28,7 @@ namespace OpenRT.Input
             if (e.Repeat) return true;
             if (InputShortcuts.IsSettingsToggle(e))
             {
-                host.OpenSettings();
+                host.OpenSettingsSidebar();
                 return true;
             }
             // The menu has no undo of its own, so the key is left for a message that offers one.

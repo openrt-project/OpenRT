@@ -918,8 +918,8 @@ namespace OpenRT.Tests
 
                 Press(Key.O, ModifierKeys.Control);
 
-                // Song select has the sidebar, which leaves its list in view; every other screen opens the full page.
-                string opened = screen == ScreenState.SongSelect ? "OpenSettingsSidebar" : "OpenSettings";
+                // Song select and a play have the sidebar, which leaves them in view; the results open the full page.
+                string opened = screen == ScreenState.Results ? "OpenSettings" : "OpenSettingsSidebar";
                 Assert.That(host.Calls, Is.EqualTo(new[] { opened }), screen.ToString());
             }
         }
@@ -1120,7 +1120,7 @@ namespace OpenRT.Tests
 
             Press(Key.O, ModifierKeys.Control);
 
-            Assert.That(host.Calls, Is.EqualTo(new[] { "OpenSettings" }));
+            Assert.That(host.Calls, Is.EqualTo(new[] { "OpenSettingsSidebar" }));
         }
 
         // ---------------------------------------------------------------- the pause menu
@@ -1205,7 +1205,7 @@ namespace OpenRT.Tests
             Press(Key.O, ModifierKeys.Control);
             Press(Key.F12);
 
-            Assert.That(host.Calls, Is.EqualTo(new[] { "OpenSettings", "Screenshot" }));
+            Assert.That(host.Calls, Is.EqualTo(new[] { "OpenSettingsSidebar", "Screenshot" }));
         }
 
         [Test]

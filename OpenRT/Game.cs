@@ -301,6 +301,10 @@ namespace OpenRT
         private readonly PauseMenu pauseMenu = new();
         // Whether the current play is paused: the clock and music stand still and the pause menu is open. Written on the update thread.
         private volatile bool paused;
+        // Whether the settings lie over a play, or are about to: from before they pause it until they are closed. Building their
+        // rows takes a while, and a frame drawn meanwhile finds the play paused and no settings open, which without this would
+        // show the pause menu. Written on the update thread, read on the draw thread.
+        private volatile bool settingsOverPlay;
         private double pausedAtWallMs;
 
         // Whether the operating system cursor should be visible, decided by the update thread (CursorRule) and applied by the
@@ -3680,6 +3684,9 @@ namespace OpenRT
                 }
             }));
 
+            // The settings over a paused play, last, so the shots above keep their names and numbers.
+            AddSettingsOverPlayShots(StillShot, ResetFocusScene);
+
             snapshotSteps.Add((null, 300, () =>
             {
                 LogSettleSummary();
@@ -4184,13 +4191,28 @@ namespace OpenRT
 
         private static bool IsSettingsFile(string path) => string.Equals(Path.GetExtension(path), ".json", StringComparison.OrdinalIgnoreCase);
 
+        // Whatever opens them, the settings never lie over a running play.
+        private void PauseForSettings()
+        {
+            if (currentScreen != ScreenState.Gameplay) return;
+            // Set first: the draw thread must not see the pause without it.
+            settingsOverPlay = true;
+            PausePlay();
+        }
+
         private void OpenSettings()
         {
+            PauseForSettings();
             // The full page replaces the sidebar, the profile page and any open ruleset overlay.
             CloseMusic();
             CloseRulesetScreens();
             CloseProfile();
-            if (settingsSidebarOpen) CloseSettingsSidebar();
+            // A number being typed in the panel is kept before the page reads the settings.
+            if (settingsSidebarOpen)
+            {
+                settingsSidebar.CommitNumberEdit();
+                settingsScreen.Resume(settingsSidebar.Place);
+            }
             songSelectScreen.ClearHover();
             // A list of the header left open under the page could not be seen, and would take the first press on the rail.
             CloseSongSelectRulesetMenu();
@@ -4199,10 +4221,13 @@ namespace OpenRT
             settingsScreen.Open();
             sidebarOpener = RailDestination.Settings;
             settingsOpen = true;
+            // Only now, so that no frame in between finds neither of the two open and draws the play without them.
+            if (settingsSidebarOpen) CloseSettingsSidebar();
         }
 
         private void OpenSettingsSidebar()
         {
+            PauseForSettings();
             CloseMusic();
             CloseRulesetScreens();
             CloseProfile();
@@ -4232,9 +4257,10 @@ namespace OpenRT
         {
             // A number field's text is not in its setting until committed; closing must not lose it.
             settingsSidebar.CommitNumberEdit();
-            // The page opens where the panel was left.
-            if (settingsSidebarOpen) settingsScreen?.Resume(settingsSidebar.Place);
+            // The page opens where the panel was left. Not while the page is open: it took the place over before it opened.
+            if (settingsSidebarOpen && !settingsOpen) settingsScreen?.Resume(settingsSidebar.Place);
             settingsSidebarOpen = false;
+            if (!settingsOpen) settingsOverPlay = false;
             dropSpaceThisTick = true;
         }
 
@@ -4256,6 +4282,7 @@ namespace OpenRT
             // The panel opens where the player last was, on the page too.
             if (settingsOpen) settingsSidebar?.Resume(settingsScreen.Place);
             settingsOpen = false;
+            if (!settingsSidebarOpen) settingsOverPlay = false;
             CloseSkinEditor();
             dropSpaceThisTick = true;
         }
@@ -6024,7 +6051,8 @@ namespace OpenRT
             SetRatingsPausedForPlay(currentScreen == ScreenState.Gameplay);
             UpdateRatings();
 
-            Vector2 viewport = new(renderer.ViewportWidth, renderer.ViewportHeight);
+            // The window's size: the draw thread switches the renderer's canvas while this runs.
+            Vector2 viewport = PlayWindow;
 
             notificationOverlay.Update(uiClock.CurrentTime, elapsedFrameTime);
             notificationOverlay.UpdateLayout(viewport, Vector2.Zero);
@@ -8482,7 +8510,9 @@ namespace OpenRT
 
             StoryboardRenderer? sbRenderer = null;
             StoryboardFrameState? sbState = null;
-            if (currentScreen == ScreenState.Gameplay && !playfield.IsClockPending && !settingsOpen && !IsRulesetOverlayOpen && !IsProfileOpen)
+            // The skin editor fills the window; the settings page and panel leave the play and its background in view.
+            bool editingSkin = settingsOpen && skinEditorOpen;
+            if (currentScreen == ScreenState.Gameplay && !playfield.IsClockPending && !editingSkin && !IsRulesetOverlayOpen && !IsProfileOpen)
             {
                 sbRenderer = Volatile.Read(ref activeStoryboard);
                 if (sbRenderer != null)
@@ -8519,7 +8549,7 @@ namespace OpenRT
                 else rulesetManager.Draw(renderer, skinGallery.Theme(), images, backdrop);
                 renderer.ResetViewport();
             }
-            else if (settingsOpen && skinGallery != null)
+            else if (settingsOpen && (currentScreen != ScreenState.Gameplay || editingSkin) && skinGallery != null)
             {
                 var images = skinGallery.Images(renderer);
                 var backdrop = songSelectScreen.ThemeChart(currentBeatmapSet, currentDifficulty, images);
@@ -8547,6 +8577,10 @@ namespace OpenRT
                 songSelectScreen.Draw(renderer, skinGallery.Theme(), skinGallery.Images(renderer), SongSelectInputNow(),
                     settingsSidebarOpen ? drawSettingsPanel ??= DrawSettingsPanel : null);
                 renderer.ResetViewport();
+            }
+            else if (currentScreen == ScreenState.Gameplay && (settingsOpen || settingsSidebarOpen) && skinGallery != null)
+            {
+                DrawSettingsOverPlay(sbRenderer, sbState);
             }
             else if (currentScreen == ScreenState.Gameplay)
             {
@@ -8605,7 +8639,7 @@ namespace OpenRT
         {
             var target = ScreenshotTarget();
             uiAudit?.BeginFrame();
-            DrawFrame(target.Framebuffer);
+            DrawCapture(target);
             uiAudit?.EndFrame(Path.GetFileNameWithoutExtension(path));
             try
             {
@@ -8638,8 +8672,8 @@ namespace OpenRT
         /// <summary>The offscreen copy of the window that captures are drawn into, made again when the window changes size (draw thread).</summary>
         private OffscreenTarget ScreenshotTarget()
         {
-            uint width = graphicsDevice.SwapchainFramebuffer.Width;
-            uint height = graphicsDevice.SwapchainFramebuffer.Height;
+            uint width = snapshotShape?.Width ?? graphicsDevice.SwapchainFramebuffer.Width;
+            uint height = snapshotShape?.Height ?? graphicsDevice.SwapchainFramebuffer.Height;
             if (screenshotTarget == null || screenshotTarget.Width != width || screenshotTarget.Height != height)
             {
                 screenshotTarget?.Dispose();
@@ -8653,7 +8687,7 @@ namespace OpenRT
         private void CaptureFramePixels()
         {
             var target = ScreenshotTarget();
-            DrawFrame(target.Framebuffer);
+            DrawCapture(target);
             try
             {
                 Volatile.Write(ref lastCapture, new CapturedFrame(target.ReadPixels(), (int)target.Width, (int)target.Height));
@@ -9013,13 +9047,16 @@ namespace OpenRT
         /// <summary>
         /// What lies over the play (draw thread, 1920x1080 canvas): the pause menu over a dimmed screen while paused, otherwise
         /// the hold meter of the key being held, with quick retry also dimming the screen in step with it. With no key held,
-        /// only the black of a retry that waits for its sounds is drawn, and no theme is looked up.
+        /// or while the settings are about to open over the play, only the black of a retry that waits for its sounds is drawn,
+        /// and no theme is looked up.
         /// </summary>
         private void DrawPlayOverlays()
         {
             DrawRetryUnderOverlays();
             if (skinGallery is not { } gallery) return;
+            // Read before the flag, which is set before the pause: a pause seen here is never seen without it.
             bool isPaused = paused;
+            if (settingsOverPlay) return;
             var held = isPaused ? null : playHolds.Strongest(HoldClockMs(NowMs()));
             if (!isPaused && held is null) return;
 
@@ -9107,6 +9144,7 @@ namespace OpenRT
         /// </summary>
         private void DrawTypingSections(StoryboardRenderer? sbRenderer = null, StoryboardFrameState? sbState = null, bool manageViewport = true)
         {
+            typingBoxes.ForgetWidth();
             var sections = playfield.Typing.Sections;
             var freeTyping = playfield.Typing.Free.State;
             if ((sections.Count == 0 && !freeTyping.IsOpen) || playfield.IsClockPending || skinGallery == null) return;
@@ -9167,7 +9205,9 @@ namespace OpenRT
             // count at the right edge.
             float scale = VeldridRenderer.Letterbox(renderer.ViewportWidth, renderer.ViewportHeight, SongSelectScreen.CanvasWidth, SongSelectScreen.CanvasHeight).Scale;
             float lift = ReadoutLift(scale);
-            float right = renderer.ViewportWidth - 12 - (settingsOpen || IsRulesetOverlayOpen ? 170f * scale : 0f);
+            // Over a play the settings page ends far left of the readout.
+            bool overPage = settingsOpen && (currentScreen != ScreenState.Gameplay || skinEditorOpen);
+            float right = renderer.ViewportWidth - 12 - (overPage || IsRulesetOverlayOpen ? 170f * scale : 0f);
             float centreY = renderer.ViewportHeight - 8 - height / 2f - lift;
             renderer.DrawCard(Quad.FromRectangle(right - width, centreY - height / 2f, width, height), new Colour4(0.04f, 0.05f, 0.09f, 0.85f), new Colour4(0.2f, 0.25f, 0.38f, 0.6f), 4f);
             var colour = skinManager.ShowThreadMetrics.Value ? skin.Colors.Accent : new Colour4(0.85f, 0.85f, 0.9f, 0.9f);

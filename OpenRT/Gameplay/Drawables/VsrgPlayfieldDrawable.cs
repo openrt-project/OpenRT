@@ -798,6 +798,24 @@ namespace OpenRT.Gameplay.Drawables
                 base.Draw(renderer);
         }
 
+        // Half the width of the judgment word and the combo, which stand in the middle of the lanes and, over one or two
+        // lanes, reach past them. Their size does not follow the lanes'.
+        private const float FeedbackHalfWidth = 100f;
+
+        // The stage is drawn this much wider than its lanes on each side.
+        private const float StageBorder = 8f;
+
+        /// <summary>How far across a viewport of this size the lanes and what stands on them reach.</summary>
+        public PlayExtent ExtentFor(int viewportWidth, int viewportHeight)
+        {
+            RefreshLayout(viewportWidth, viewportHeight);
+            var layout = Layout;
+            float middle = layout.PlayfieldX + layout.PlayfieldWidth * 0.5f;
+            var lanes = new PlayExtent(layout.PlayfieldX - StageBorder, layout.PlayfieldRight + StageBorder, middle)
+                .Including(middle - FeedbackHalfWidth, middle + FeedbackHalfWidth);
+            return URBar.Including(lanes);
+        }
+
         // The update thread and the draw thread both call this: the check and the layout it leads to are one step.
         private void RefreshLayout(int viewportWidth, int viewportHeight)
         {
@@ -874,7 +892,7 @@ namespace OpenRT.Gameplay.Drawables
             in VsrgResolvedSkinStyle style,
             bool[] pressed)
         {
-            float borderPad = 8f;
+            float borderPad = StageBorder;
             float stageX = layout.PlayfieldX - borderPad;
             float stageW = layout.PlayfieldWidth + borderPad * 2f;
             float stageH = layout.ViewportHeight;

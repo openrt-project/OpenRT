@@ -27,6 +27,12 @@ namespace OpenRT.Gameplay.Drawables
 
         public string SongTitle { get; set; } = "OpenRT";
         public string DifficultyName { get; set; } = "Normal";
+        /// <summary>
+        /// Leaves the HUD undrawn, as while the settings are open over a paused play: its corners would lie under them
+        /// (draw thread).
+        /// </summary>
+        public bool Hidden { get; set; }
+
         /// <summary>Shows the autoplay badge; set when gameplay starts from the autoplay mod.</summary>
         public bool IsAutoplay { get; set; }
         /// <summary>Replay status badge text drawn below the song header when non-empty and <see cref="IsAutoplay"/> is false.</summary>
@@ -66,7 +72,7 @@ namespace OpenRT.Gameplay.Drawables
 
         public override void Draw(VeldridRenderer renderer)
         {
-            if (!IsPresent) return;
+            if (!IsPresent || Hidden) return;
 
             var skin = colourSkin();
 

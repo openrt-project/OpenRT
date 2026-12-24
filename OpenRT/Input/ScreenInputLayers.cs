@@ -31,7 +31,7 @@ namespace OpenRT.Input
             return HandleScreenKeyDown(e);
         }
 
-        /// <summary>What the settings shortcut opens: the full settings page, unless the screen has a lighter way in.</summary>
+        /// <summary>What the settings shortcut opens: the full settings page, unless the screen keeps itself in view beside the panel.</summary>
         protected virtual void OpenSettings() => Host.OpenSettings();
 
         /// <summary>A key press other than the settings shortcut.</summary>
@@ -244,6 +244,9 @@ namespace OpenRT.Input
             : base(host, ScreenState.Gameplay)
         {
         }
+
+        /// <summary>Over a play the settings shortcut opens the panel, which leaves the playfield in view.</summary>
+        protected override void OpenSettings() => Host.OpenSettingsSidebar();
 
         /// <summary>What holding <paramref name="key"/> asks for during a play, or null for a key that plays.</summary>
         public static HoldAction? HoldActionOf(Key key) => key switch

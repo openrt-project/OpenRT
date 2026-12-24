@@ -92,8 +92,8 @@ namespace OpenRT.Input
     }
 
     /// <summary>
-    /// The settings panel, beside the menu rail and under song select's header. While open it takes the keyboard, the wheel
-    /// and the pointer over it, and the song list under it receives none; the panel decides what Esc does (revert a number
+    /// The settings panel: beside the menu rail and under song select's header, or at the window's left edge over a paused
+    /// play. While open it takes the keyboard, the wheel and the pointer over it, and the screen under it receives none; the panel decides what Esc does (revert a number
     /// field, clear the search, then leave) and Ctrl+O closes it. The rail and the header stay usable: a press on either
     /// does what it says. While a list the header opened is out, it takes the keys, and the next press, on the rail too,
     /// only closes it. A press anywhere else closes the panel and goes no further. A number field's text is kept whenever
@@ -143,6 +143,7 @@ namespace OpenRT.Input
                 CloseSidebar();
                 return true;
             }
+            if (InputShortcuts.IsEscHeldFromPlay(host, e)) return true;
             if (InputShortcuts.IsRepeatedActivation(e)) return true;
             // A list the header opened lies over the panel, so it takes the keys it uses first.
             if (host.IsSongSelectHeaderPopupOpen && (host.HandleSongSelectRulesetMenuKey(e.Key) || host.HandleSongSelectModeMenuKey(e.Key)))
@@ -317,6 +318,7 @@ namespace OpenRT.Input
                 host.CloseSettings();
                 return true;
             }
+            if (InputShortcuts.IsEscHeldFromPlay(host, e)) return true;
             if (InputShortcuts.IsRepeatedActivation(e)) return true;
             return screen.HandleKey(e.Key, e.Modifiers);
         }

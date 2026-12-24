@@ -53,15 +53,15 @@ namespace OpenRT.Input
         /// <summary>The skin editor in use now; the game may replace it, so layers read it for every event.</summary>
         SkinEditorScreen SkinEditor { get; }
 
-        /// <summary>Opens the full settings page over the current screen.</summary>
+        /// <summary>Opens the full settings page over the current screen; a running play is paused first.</summary>
         void OpenSettings();
 
         void CloseSettings();
 
-        /// <summary>Whether the settings sidebar is open over the song select.</summary>
+        /// <summary>Whether the settings sidebar is open over the song select or a paused play.</summary>
         bool SettingsSidebarOpen { get; }
 
-        /// <summary>Opens the settings sidebar over the song select.</summary>
+        /// <summary>Opens the settings sidebar over the song select or a play; a running play is paused first.</summary>
         void OpenSettingsSidebar();
 
         /// <summary>Closes the settings sidebar, keeping a number being typed in it; the sidebar keeps its section for the next time.</summary>
