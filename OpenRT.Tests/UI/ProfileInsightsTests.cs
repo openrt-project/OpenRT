@@ -373,7 +373,8 @@ namespace OpenRT.Tests
             Assert.That((month.WithoutDifficulty, month.OnlyOtherSpeeds), Is.EqualTo((2, false)));
             Assert.That(filtered.Top.Select(p => p.Id), Is.EqualTo(new long[] { 1, 2 }));
             Assert.That((filtered.WithoutDifficulty, filtered.OnlyOtherSpeeds), Is.EqualTo((1, true)));
-            Assert.That(ProfileView.LeftOut(12, otherSpeeds: true), Is.EqualTo("12 plays at other speeds have no difficulty"));
+            Assert.That((ProfileView.LeftOut(12, otherSpeeds: true), ProfileView.LeftOut(12, otherSpeeds: false)),
+                Is.EqualTo((Texts.Profile.ScatterHiddenSpeeds(12), Texts.Profile.ScatterHiddenPlays(12))));
         }
 
         [Test]

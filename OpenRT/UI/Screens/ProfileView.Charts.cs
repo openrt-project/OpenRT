@@ -19,12 +19,16 @@ namespace OpenRT.UI.Screens
         private const float ToolsTop = 88f, ToolHeight = 40f;
         private const int Ticks = 4;
 
-        public static readonly IReadOnlyList<(ProfilePeriod Period, string Label)> Periods = new[]
+        public static readonly IReadOnlyList<ProfilePeriod> Periods = new[]
         {
-            (ProfilePeriod.Month, "30 days"),
-            (ProfilePeriod.Quarter, "90 days"),
-            (ProfilePeriod.Year, "12 months"),
-            (ProfilePeriod.All, "All time")
+            ProfilePeriod.Month, ProfilePeriod.Quarter, ProfilePeriod.Year, ProfilePeriod.All
+        };
+
+        private static string PeriodLabel(ProfilePeriod period) => period switch
+        {
+            ProfilePeriod.Year => Texts.Profile.ShowPastYear(12),
+            ProfilePeriod.All => Texts.Profile.ShowFullHistory(),
+            _ => Texts.Profile.ShowPastDays((int)period)
         };
 
         private Vector2[] mainPoints = Array.Empty<Vector2>();
@@ -85,23 +89,43 @@ namespace OpenRT.UI.Screens
         private static void Gridline(UiPainter p, float left, float right, float y) =>
             p.Fill(new RectangleF(left, MathF.Round(y), right - left, 1f), UiPainter.Over(p.Skin.Colours.Text.MultiplyAlpha(0.10f), p.Skin.Colours.Surface));
 
-        private static readonly IReadOnlyList<(ProfileMeasure Measure, string Label, string Title)> Measures = new[]
+        private static readonly IReadOnlyList<ProfileMeasure> Measures = new[]
         {
-            (ProfileMeasure.Rating, "Rating", "Your rating after each day"),
-            (ProfileMeasure.Accuracy, "Accuracy", "Average accuracy, week by week"),
-            (ProfileMeasure.Timing, "Timing", "Average hit timing, week by week"),
-            (ProfileMeasure.Plays, "Plays", "Plays per week")
+            ProfileMeasure.Rating, ProfileMeasure.Accuracy, ProfileMeasure.Timing, ProfileMeasure.Plays
+        };
+
+        private static string MeasureLabel(ProfileMeasure measure) => measure switch
+        {
+            ProfileMeasure.Accuracy => Texts.Profile.ShowAccuracyGraph(),
+            ProfileMeasure.Timing => Texts.Profile.ShowTimingGraph(),
+            ProfileMeasure.Plays => Texts.Profile.ShowPlaysGraph(),
+            _ => Texts.Profile.ShowRatingGraph()
+        };
+
+        private static string MeasureTitle(ProfileMeasure measure) => measure switch
+        {
+            ProfileMeasure.Accuracy => Texts.Profile.GraphAccuracyTitle(),
+            ProfileMeasure.Timing => Texts.Profile.GraphTimingTitle(),
+            ProfileMeasure.Plays => Texts.Profile.GraphPlaysTitle(),
+            _ => Texts.Profile.GraphRatingTitle()
         };
 
         /// <summary>A value of the graph over time as words.</summary>
         public static string Words(ProfileMeasure measure, double value) => measure switch
         {
-            ProfileMeasure.Accuracy => Number(value) + "%",
-            ProfileMeasure.Timing => Math.Abs(value) < 0.05 ? "on time"
-                : Math.Abs(value).ToString("0.0", CultureInfo.InvariantCulture) + (value < 0 ? " ms early" : " ms late"),
-            ProfileMeasure.Plays => value == 1.0 ? "1 play" : $"{value:0} plays",
+            ProfileMeasure.Accuracy => Texts.Common.PercentValue(Number(value)),
+            ProfileMeasure.Timing => TimingWords(value),
+            ProfileMeasure.Plays => Texts.Profile.PlayCount((int)value),
             _ => Number(value)
         };
+
+        private static string TimingWords(double milliseconds)
+        {
+            double off = Math.Abs(milliseconds);
+            if (off < 0.05) return Texts.Profile.TimingExact();
+            string amount = off.ToString("0.0", CultureInfo.InvariantCulture);
+            return milliseconds < 0 ? Texts.Profile.TimingBefore(amount) : Texts.Profile.TimingAfter(amount);
+        }
 
         private static void DrawMeasures(UiPainter p, ProfileMeasure shown, List<ProfileHit> hits)
         {
@@ -109,7 +133,8 @@ namespace OpenRT.UI.Screens
             float right = MainPanel.Right - 22f;
             for (int i = Measures.Count - 1; i >= 0; i--)
             {
-                var (measure, label, _) = Measures[i];
+                var measure = Measures[i];
+                string label = MeasureLabel(measure);
                 float width = MathF.Ceiling(p.Measure(label, 15f, FontFace.Text, FontWeight.SemiBold) + 26f);
                 var r = new RectangleF(right - width, MainPanel.Y + 12f, width, 32f);
                 bool on = measure == shown;
@@ -129,9 +154,9 @@ namespace OpenRT.UI.Screens
             var measure = scene.Insights?.Measure ?? scene.Measure;
             p.Panel(panel);
             // A rating worked out from the filtered plays alone is not the player's rating, and is not called it.
-            GraphTitle(p, panel, measure == ProfileMeasure.Rating && scene.Filter.Narrows ? "Rating from these plays only" : Measures[(int)measure].Title);
+            GraphTitle(p, panel, measure == ProfileMeasure.Rating && scene.Filter.Narrows ? Texts.Profile.GraphFilteredRatingTitle() : MeasureTitle(measure));
             if (measure == ProfileMeasure.Timing)
-                p.Text("Milliseconds. Below the line is early, above it is late.", panel.X + 22f, panel.Y + 44f, 14f, c.Muted);
+                p.Text(Texts.Profile.GraphTimingLegend(), panel.X + 22f, panel.Y + 44f, 14f, c.Muted);
             DrawMeasures(p, scene.Measure, hits);
             mainPoints = Array.Empty<Vector2>();
 
@@ -140,8 +165,8 @@ namespace OpenRT.UI.Screens
             if (series.Count < (bars ? 1 : 2))
             {
                 GraphNote(p, panel, scene.Filter.Narrows
-                    ? "Not enough plays here to draw a line. Pick a longer time or clear a filter."
-                    : "Not enough plays here to draw a line. Pick a longer time.");
+                    ? Texts.Profile.GraphFilteredDataShort()
+                    : Texts.Profile.GraphDataShort());
                 return;
             }
 
@@ -188,7 +213,7 @@ namespace OpenRT.UI.Screens
             {
                 Gridline(p, left, right, Y(tick));
                 string text = tick.ToString("0.##", CultureInfo.InvariantCulture);
-                if (measure == ProfileMeasure.Accuracy) text += "%";
+                if (measure == ProfileMeasure.Accuracy) text = Texts.Common.PercentValue(text);
                 else if (measure == ProfileMeasure.Timing && tick > 0) text = "+" + text;
                 p.TextMiddle(text, left - 12f, Y(tick), 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
             }
@@ -212,7 +237,7 @@ namespace OpenRT.UI.Screens
                 {
                     for (float x = left; x < right; x += 10f)
                         p.Fill(new RectangleF(x, Y(0.0) - 1f, MathF.Min(6f, right - x), 2f), c.Muted);
-                    p.TextMiddle("on time", right + 10f, Y(0.0), 14f, c.Muted);
+                    p.TextMiddle(Texts.Profile.TimingExact(), right + 10f, Y(0.0), 14f, c.Muted);
                 }
                 for (int i = 1; i < points.Length; i++) p.Capsule(points[i - 1], points[i], 2.5f, line);
                 var last = points[^1];
@@ -267,7 +292,7 @@ namespace OpenRT.UI.Screens
             var c = p.Skin.Colours;
             var panel = DaysPanel;
             p.Panel(panel);
-            GraphTitle(p, panel, "Days played");
+            GraphTitle(p, panel, Texts.Profile.CalendarHeading());
             if (scene.Insights is not { } insights) return;
 
             var today = insights.Today;
@@ -280,39 +305,34 @@ namespace OpenRT.UI.Screens
                 var at = CellAt(day, today);
                 p.Fill(new RectangleF(at.X, at.Y, CellSize, CellSize), Level(p, plays), 3f);
             }
-            float title = p.Measure("Days played", 18f, FontFace.Display, FontWeight.Bold);
-            p.Text($"{played} in the last {CalendarWeeks} weeks", panel.X + 34f + title, panel.Y + 21f, 14f, c.Muted);
+            float title = p.Measure(Texts.Profile.CalendarHeading(), 18f, FontFace.Display, FontWeight.Bold);
+            p.Text(Texts.Profile.CalendarActiveDays(played, CalendarWeeks), panel.X + 34f + title, panel.Y + 21f, 14f, c.Muted);
 
-            float x = panel.Right - 22f - p.Measure("More", 14f);
-            p.Text("More", x, panel.Y + 21f, 14f, c.Muted);
+            float x = panel.Right - 22f - p.Measure(Texts.Profile.CalendarLegendHigh(), 14f);
+            p.Text(Texts.Profile.CalendarLegendHigh(), x, panel.Y + 21f, 14f, c.Muted);
             for (int level = 4; level >= 1; level--)
             {
                 x -= 17f;
                 p.Fill(new RectangleF(x, panel.Y + 23f, 12f, 12f), Level(p, level), 3f);
             }
-            p.Text("Fewer", x - 8f, panel.Y + 21f, 14f, c.Muted, FontFace.Text, FontWeight.Regular, TextAlign.Right);
+            p.Text(Texts.Profile.CalendarLegendLow(), x - 8f, panel.Y + 21f, 14f, c.Muted, FontFace.Text, FontWeight.Regular, TextAlign.Right);
 
-            foreach (var (label, row) in new[] { ("Mon", 0), ("Wed", 2), ("Fri", 4) })
+            foreach (var (label, row) in new[] { (Texts.Profile.WeekdayMonday(), 0), (Texts.Profile.WeekdayWednesday(), 2), (Texts.Profile.WeekdayFriday(), 4) })
                 p.TextMiddle(label, panel.X + 22f, GridTop + row * CellPitch + CellSize / 2f, 14f, c.Muted);
             hits.Add(new ProfileHit(ProfileHitKind.Calendar, -1,
                 new RectangleF(GridLeft, GridTop, CalendarWeeks * CellPitch, 7 * CellPitch)));
         }
 
         /// <summary>Why the dots are fewer than the plays.</summary>
-        public static string LeftOut(int plays, bool otherSpeeds) => (otherSpeeds, plays) switch
-        {
-            (true, 1) => "1 play at another speed has no difficulty",
-            (true, _) => $"{plays.ToString("N0", CultureInfo.InvariantCulture)} plays at other speeds have no difficulty",
-            (false, 1) => "1 play has no difficulty",
-            _ => $"{plays.ToString("N0", CultureInfo.InvariantCulture)} plays have no difficulty"
-        };
+        public static string LeftOut(int plays, bool otherSpeeds) =>
+            otherSpeeds ? Texts.Profile.ScatterHiddenSpeeds(plays) : Texts.Profile.ScatterHiddenPlays(plays);
 
         private void DrawDots(UiPainter p, ProfileScene scene, List<ProfileHit> hits)
         {
             var c = p.Skin.Colours;
             var panel = DotsPanel;
             p.Panel(panel);
-            GraphTitle(p, panel, "Accuracy by difficulty");
+            GraphTitle(p, panel, Texts.Profile.ScatterHeading());
             if (scene.Insights is { WithoutDifficulty: > 0 } shown)
                 p.Text(LeftOut(shown.WithoutDifficulty, shown.OnlyOtherSpeeds), panel.Right - 22f, panel.Y + 21f, 14f, c.Muted,
                     FontFace.Text, FontWeight.Regular, TextAlign.Right);
@@ -321,7 +341,7 @@ namespace OpenRT.UI.Screens
             var dots = scene.Insights?.Dots ?? Array.Empty<ProfileDot>();
             if (dots.Count == 0)
             {
-                GraphNote(p, panel, scene.Filter.Narrows ? "No plays match these filters." : "No rated charts played in this time.");
+                GraphNote(p, panel, scene.Filter.Narrows ? Texts.Profile.FilteredEmpty() : Texts.Profile.ScatterPeriodEmpty());
                 return;
             }
 
@@ -330,9 +350,9 @@ namespace OpenRT.UI.Screens
             float legendY = panel.Y + 52f, x = panel.X + 22f;
             p.Circle(x + 5f, legendY, 5f, mark);
             x += 16f;
-            x += p.TextMiddle("Counts toward your rating", x, legendY, 14f, c.Muted) + 20f;
+            x += p.TextMiddle(Texts.Profile.ScatterLegendRatingPlays(), x, legendY, 14f, c.Muted) + 20f;
             p.Ring(x + 5f, legendY, 5f, 2f, other);
-            p.TextMiddle("Other plays", x + 16f, legendY, 14f, c.Muted);
+            p.TextMiddle(Texts.Profile.ScatterLegendRemaining(), x + 16f, legendY, 14f, c.Muted);
 
             float left = panel.X + 74f, right = panel.Right - 22f, top = panel.Y + 80f, bottom = panel.Bottom - 56f;
             double easiest = double.MaxValue, hardest = double.MinValue, low = 100.0;
@@ -352,11 +372,11 @@ namespace OpenRT.UI.Screens
             {
                 if (tick > 100.0) continue;
                 Gridline(p, left, right, Y(tick));
-                p.TextMiddle(tick.ToString("0.##", CultureInfo.InvariantCulture) + "%", left - 10f, Y(tick), 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
+                p.TextMiddle(Texts.Common.PercentValue(tick.ToString("0.##", CultureInfo.InvariantCulture)), left - 10f, Y(tick), 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
             }
             foreach (double tick in across)
                 p.TextMiddle(tick.ToString("0.##", CultureInfo.InvariantCulture), X(tick), bottom + 18f, 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
-            p.TextMiddle("Chart difficulty", (left + right) / 2f, bottom + 40f, 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
+            p.TextMiddle(Texts.Profile.ScatterAxisLabel(), (left + right) / 2f, bottom + 40f, 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
 
             // The plays that count are filled and drawn last, so they lie on top; shape and colour both tell them apart.
             var points = new Vector2[dots.Count];
@@ -381,20 +401,20 @@ namespace OpenRT.UI.Screens
             {
                 var point = insights.Over[scene.MainTip];
                 Tip(p, mainPoints[scene.MainTip], Words(insights.Measure, point.Value),
-                    insights.Measure == ProfileMeasure.Rating ? FullDay(point.Day) : "Week of " + FullDay(point.Day));
+                    insights.Measure == ProfileMeasure.Rating ? FullDay(point.Day) : Texts.Profile.GraphWeekTip(FullDay(point.Day)));
             }
             if (scene.DayTip is { } day)
             {
                 insights.Days.TryGetValue(day, out int plays);
                 var cell = CellAt(day, insights.Today) + new Vector2(CellSize / 2f, CellSize / 2f);
-                Tip(p, cell, plays == 0 ? "No plays" : Words(ProfileMeasure.Plays, plays), FullDay(day));
+                Tip(p, cell, plays == 0 ? Texts.Profile.CalendarEmptyTip() : Words(ProfileMeasure.Plays, plays), FullDay(day));
             }
             if (scene.DotTip >= 0 && scene.DotTip < dotPoints.Length && scene.DotTip < insights.Dots.Count)
             {
                 var dot = insights.Dots[scene.DotTip];
                 string chart = dot.Play.Level.Length > 0 ? $"{dot.Play.Title} [{dot.Play.Level}]" : dot.Play.Title;
-                Tip(p, dotPoints[scene.DotTip], Number(dot.Accuracy) + "%",
-                    $"{p.Fit(chart, 300f, 14f)}, difficulty {dot.Difficulty.ToString("0.0", CultureInfo.InvariantCulture)}");
+                Tip(p, dotPoints[scene.DotTip], Texts.Common.PercentValue(Number(dot.Accuracy)),
+                    Texts.Profile.ScatterPointTip(p.Fit(chart, 300f, 14f), dot.Difficulty.ToString("0.0", CultureInfo.InvariantCulture)));
             }
         }
 

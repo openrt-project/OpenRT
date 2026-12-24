@@ -98,7 +98,7 @@ namespace OpenRT.UI.Screens
             var order = keymode.HasScratch ? ScratchOrder : NonScratchOrder;
             var values = new ProfileSkillsetValue[order.Length];
             for (int i = 0; i < order.Length; i++)
-                values[i] = new ProfileSkillsetValue(SkillsetRatings.DisplayName(order[i]), scaled[order[i]]);
+                values[i] = new ProfileSkillsetValue(ProfileSkillsetLabels.Normalize(order[i].ToString()), scaled[order[i]]);
             return values;
         }
     }

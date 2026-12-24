@@ -24,41 +24,58 @@ namespace OpenRT.UI.Screens
         private const float TimingRight = 1000f, RatingRight = 1082f, PlayedRight = 1208f;
         private const float WatchLeft = 1216f, ChartLeft = 1258f, ActionSize = 40f;
 
-        private static readonly (ProfileSort Sort, string Label, float Left, float Width)[] Columns =
+        private static readonly (ProfileSort Sort, float Left, float Width)[] Columns =
         {
-            (ProfileSort.Grade, "Grade", 0f, TitleLeft - 4f),
-            (ProfileSort.Title, "Song", TitleLeft, TitleWidth),
-            (ProfileSort.Difficulty, "Difficulty", DifficultyRight - 96f, 96f),
-            (ProfileSort.Speed, "Speed", SpeedRight - 80f, 80f),
-            (ProfileSort.Accuracy, "Accuracy", AccuracyRight - 96f, 96f),
-            (ProfileSort.Misses, "Misses", MissesRight - 90f, 90f),
-            (ProfileSort.Timing, "Timing", TimingRight - 96f, 96f),
-            (ProfileSort.Rating, "Rating", RatingRight - 74f, 74f),
-            (ProfileSort.Date, "Played", PlayedRight - 92f, 92f)
+            (ProfileSort.Grade, 0f, TitleLeft - 4f),
+            (ProfileSort.Title, TitleLeft, TitleWidth),
+            (ProfileSort.Difficulty, DifficultyRight - 96f, 96f),
+            (ProfileSort.Speed, SpeedRight - 80f, 80f),
+            (ProfileSort.Accuracy, AccuracyRight - 96f, 96f),
+            (ProfileSort.Misses, MissesRight - 90f, 90f),
+            (ProfileSort.Timing, TimingRight - 96f, 96f),
+            (ProfileSort.Rating, RatingRight - 74f, 74f),
+            (ProfileSort.Date, PlayedRight - 92f, 92f)
+        };
+
+        private static string ColumnLabel(ProfileSort sort) => sort switch
+        {
+            ProfileSort.Grade => Texts.Profile.GradeHeading(),
+            ProfileSort.Title => Texts.Common.SongHeading(),
+            ProfileSort.Difficulty => Texts.Common.ChartDifficulty(),
+            ProfileSort.Speed => Texts.Profile.SpeedHeading(),
+            ProfileSort.Accuracy => Texts.Common.HitAccuracy(),
+            ProfileSort.Misses => Texts.Profile.MissesHeading(),
+            ProfileSort.Timing => Texts.Profile.TimingHeading(),
+            ProfileSort.Rating => Texts.Profile.RatingHeading(),
+            _ => Texts.Profile.DateHeading()
         };
 
         private static void DrawTools(UiPainter p, ProfileScene scene, List<ProfileHit> hits)
         {
             var c = p.Skin.Colours;
             float x = BodyArea.X;
-            x = Choice(p, x, "Overview", scene.View == ProfileTab.Overview, ProfileHitKind.View, (int)ProfileTab.Overview, hits) + 8f;
-            x = Choice(p, x, "Plays", scene.View == ProfileTab.Plays, ProfileHitKind.View, (int)ProfileTab.Plays, hits) + 12f;
+            x = Choice(p, x, Texts.Profile.ShowGraphs(), scene.View == ProfileTab.Overview, ProfileHitKind.View, (int)ProfileTab.Overview, hits) + 8f;
+            x = Choice(p, x, Texts.Profile.ShowPlayTable(), scene.View == ProfileTab.Plays, ProfileHitKind.View, (int)ProfileTab.Plays, hits) + 12f;
             p.Fill(new RectangleF(x, ToolsTop + 6f, 1f, ToolHeight - 12f), c.Edge);
             x += 13f;
-            foreach (var (period, label) in Periods)
-                x = Choice(p, x, label, scene.Filter.Period == period, ProfileHitKind.Period, (int)period, hits) + 8f;
+            foreach (var period in Periods)
+                x = Choice(p, x, PeriodLabel(period), scene.Filter.Period == period, ProfileHitKind.Period, (int)period, hits) + 8f;
             x += 4f;
             p.Fill(new RectangleF(x, ToolsTop + 6f, 1f, ToolHeight - 12f), c.Edge);
             x += 13f;
 
             var filter = scene.Filter;
-            x = Choice(p, x, "Grade: " + (filter.Grade ?? "Any"), filter.Grade != null, ProfileHitKind.Grade, -1, hits) + 8f;
-            string speed = filter.RatePermille is int rate ? (rate / 1000.0).ToString("0.00", CultureInfo.InvariantCulture) + "x" : "Any";
-            x = Choice(p, x, "Speed: " + speed, filter.RatePermille != null, ProfileHitKind.Speed, -1, hits) + 8f;
-            string mods = filter.Mods == null ? "Any" : filter.Mods.Length == 0 ? "None" : p.Fit(filter.Mods, 110f, 15f, FontFace.Text, FontWeight.SemiBold);
-            x = Choice(p, x, "Mods: " + mods, filter.Mods != null, ProfileHitKind.Mods, -1, hits) + 8f;
+            x = Choice(p, x, Texts.Profile.FilterByGrade(filter.Grade is { } grade ? GradeName(grade) : Texts.Profile.FilterUnrestricted()), filter.Grade != null, ProfileHitKind.Grade, -1, hits) + 8f;
+            string speed = filter.RatePermille is int rate
+                ? Texts.Common.SpeedFactor((rate / 1000.0).ToString("0.00", CultureInfo.InvariantCulture))
+                : Texts.Profile.FilterUnrestricted();
+            x = Choice(p, x, Texts.Profile.FilterBySpeed(speed), filter.RatePermille != null, ProfileHitKind.Speed, -1, hits) + 8f;
+            string mods = filter.Mods == null ? Texts.Profile.FilterUnrestricted()
+                : filter.Mods.Length == 0 ? Texts.Profile.FilterWithoutMods()
+                : p.Fit(filter.Mods, 110f, 15f, FontFace.Text, FontWeight.SemiBold);
+            x = Choice(p, x, Texts.Profile.FilterByMods(mods), filter.Mods != null, ProfileHitKind.Mods, -1, hits) + 8f;
             if (filter.Narrows || scene.View == ProfileTab.Plays && scene.Listing.Query.Length > 0)
-                Choice(p, x, "Clear", false, ProfileHitKind.Clear, -1, hits);
+                Choice(p, x, Texts.Profile.ResetFilters(), false, ProfileHitKind.Clear, -1, hits);
         }
 
         private static void DrawList(UiPainter p, ProfileScene scene, List<ProfileHit> hits)
@@ -68,10 +85,10 @@ namespace OpenRT.UI.Screens
             var listing = scene.Listing;
 
             var search = new RectangleF(ListArea.X + 10f, PlaysPanel.Y + 16f, 620f, 42f);
-            KitControls.SearchBox(p, search, listing.Query, "Search your plays...");
+            KitControls.SearchBox(p, search, listing.Query, Texts.Profile.SearchBoxHint());
             hits.Add(new ProfileHit(ProfileHitKind.Search, -1, search));
 
-            const string only = "Best play per chart only";
+            string only = Texts.Profile.HideRepeatPlays();
             var check = new RectangleF(search.Right + 14f, search.Y, MathF.Ceiling(p.Measure(only, 15f, FontFace.Text, FontWeight.SemiBold) + 56f), 42f);
             p.Panel(check, raised: true);
             var box = new RectangleF(check.X + 14f, check.Y + 11f, 20f, 20f);
@@ -86,14 +103,15 @@ namespace OpenRT.UI.Screens
             hits.Add(new ProfileHit(ProfileHitKind.BestOnly, -1, check));
 
             var rows = scene.Insights?.Listed ?? Array.Empty<ProfilePlay>();
-            p.TextMiddle(rows.Count == 1 ? "1 play" : $"{rows.Count.ToString("N0", CultureInfo.InvariantCulture)} plays",
+            p.TextMiddle(Texts.Profile.PlayCount(rows.Count),
                 check.Right + 18f, check.Y + 21f, 15f, c.Muted);
 
             float headerTop = search.Bottom + 8f;
-            foreach (var (sort, label, left, width) in Columns)
+            foreach (var (sort, left, width) in Columns)
             {
                 var r = new RectangleF(ListArea.X + left, headerTop, width, 30f);
                 bool on = listing.Sort == sort;
+                string label = ColumnLabel(sort);
                 string text = on ? label + (listing.Ascending ? " ↑" : " ↓") : label;
                 bool fromLeft = sort is ProfileSort.Grade or ProfileSort.Title;
                 p.TextMiddle(text, fromLeft ? r.X + (sort == ProfileSort.Grade ? 6f : 0f) : r.Right, r.Y + 15f, 14f, on ? c.Text : c.Muted,
@@ -106,11 +124,11 @@ namespace OpenRT.UI.Screens
             if (rows.Count == 0)
             {
                 float cx = ListArea.X + ListArea.Width / 2f, cy = ListArea.Y + ListArea.Height / 2f;
-                p.TextMiddle("Nothing found", cx, cy - 56f, 26f, c.Text, FontFace.Display, FontWeight.Bold, TextAlign.Centre);
-                p.TextMiddle("No play matches. Try another word, a longer time or fewer filters.", cx, cy - 18f, 17f, c.Muted,
+                p.TextMiddle(Texts.Common.SearchNoResults(), cx, cy - 56f, 26f, c.Text, FontFace.Display, FontWeight.Bold, TextAlign.Centre);
+                p.TextMiddle(Texts.Profile.ListEmptyHint(), cx, cy - 18f, 17f, c.Muted,
                     FontFace.Text, FontWeight.Regular, TextAlign.Centre);
                 if (scene.Filter.Narrows || listing.Query.Length > 0)
-                    hits.Add(new ProfileHit(ProfileHitKind.Clear, -1, CentredButton(p, "Clear search and filters", cx, cy + 20f)));
+                    hits.Add(new ProfileHit(ProfileHitKind.Clear, -1, CentredButton(p, Texts.Profile.ResetSearchFilters(), cx, cy + 20f)));
                 return;
             }
 
@@ -128,15 +146,18 @@ namespace OpenRT.UI.Screens
 
         public static float MaxListScroll(int rows) => Math.Max(0f, rows * RowPitch - ListArea.Height);
 
-        private static string PlayAccuracy(ProfilePlay play) => play.Accuracy is double accuracy ? Number(accuracy) + "%" : "--";
+        private static string PlayAccuracy(ProfilePlay play) => play.Accuracy is double accuracy ? Texts.Common.PercentValue(Number(accuracy)) : "--";
 
         /// <summary>When a play was made, as the list says it.</summary>
         public static string When(ProfilePlay play, ProfileInsights insights)
         {
-            if (play.PlayedUtc == DateTime.MinValue) return "Unknown";
+            if (play.PlayedUtc == DateTime.MinValue) return Texts.Common.DateMissing();
             var day = ProfileInsights.DayOf(play.PlayedUtc, insights.Zone);
             int ago = insights.Today.DayNumber - day.DayNumber;
-            return ago <= 0 ? "Today" : ago == 1 ? "Yesterday" : ago < 14 ? $"{ago} days ago" : FullDay(day);
+            return ago <= 0 ? Texts.Profile.DateSameDay()
+                : ago == 1 ? Texts.Common.AgeOneDay()
+                : ago < 14 ? Texts.Profile.DateDaysBack(ago)
+                : FullDay(day);
         }
 
         private static void DrawListRow(UiPainter p, ProfileScene scene, ProfilePlay play, int index, RectangleF row, List<ProfileHit> hits)
@@ -169,7 +190,7 @@ namespace OpenRT.UI.Screens
                 p.TextMiddle(text, row.X + right, cy, 15f, colour, FontFace.Text, weight, TextAlign.Right, tabular: true);
 
             Value(DifficultyRight, play.Difficulty is double d ? d.ToString("0.0", CultureInfo.InvariantCulture) : "--", c.Text);
-            string rate = play.Rate.ToString("0.00", CultureInfo.InvariantCulture) + "x";
+            string rate = Texts.Common.SpeedFactor(play.Rate.ToString("0.00", CultureInfo.InvariantCulture));
             if (play.Mods.Length == 0) Value(SpeedRight, rate, c.Text);
             else
             {
@@ -177,7 +198,7 @@ namespace OpenRT.UI.Screens
                 p.TextMiddle(p.Fit(play.Mods, 110f, 14f), row.X + SpeedRight, row.Y + 39f, 14f, c.Muted, FontFace.Text, FontWeight.Regular, TextAlign.Right);
             }
             Value(AccuracyRight, PlayAccuracy(play), c.Text, FontWeight.SemiBold);
-            Value(MissesRight, play.Misses is not int misses ? "--" : misses == 0 ? "Full combo" : misses.ToString("N0", CultureInfo.InvariantCulture), c.Text);
+            Value(MissesRight, play.Misses is not int misses ? "--" : misses == 0 ? Texts.Profile.MissesNone() : misses.ToString("N0", CultureInfo.InvariantCulture), c.Text);
             Value(TimingRight, play.TimingMs is double ms ? Words(ProfileMeasure.Timing, ms) : "--", c.Text);
             Value(RatingRight, play.Rating is double rating ? Number(rating) : "--", c.Text, FontWeight.Bold);
             if (scene.Insights is { } insights)
@@ -209,7 +230,7 @@ namespace OpenRT.UI.Screens
             if (named is not { } button) return;
 
             var c = p.Skin.Colours;
-            string label = button.Kind == ProfileHitKind.RowWatch ? "Watch this play" : "Play this chart";
+            string label = button.Kind == ProfileHitKind.RowWatch ? Texts.Profile.ReplayButtonTip() : Texts.Profile.ChartButtonTip();
             float width = p.Measure(label, 14f, FontFace.Text, FontWeight.SemiBold) + 22f;
             var tip = new RectangleF(button.Rect.Right - width, button.Rect.Y - 32f, width, 28f);
             p.Shadow(tip, 8f, 8f, 0.18f, 3f);

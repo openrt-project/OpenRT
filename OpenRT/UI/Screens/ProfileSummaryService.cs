@@ -288,7 +288,7 @@ namespace OpenRT.UI.Screens
                         ? resolved.Trim()
                         : !string.IsNullOrWhiteSpace(sqlTitle)
                             ? sqlTitle.Trim()
-                            : "Untitled Chart";
+                            : "";
 
                     double safeAcc = double.IsFinite(rawAcc) ? Math.Clamp(rawAcc, 0.0, 100.0) : double.NaN;
                     double safeRate = double.IsFinite(playbackRate) && playbackRate > 0.0 ? playbackRate : 1.0;
@@ -392,7 +392,7 @@ namespace OpenRT.UI.Screens
                 {
                     Id = reader.GetInt64(0),
                     ChartHash = hash,
-                    Title = chart?.Title is { Length: > 0 } title ? title : saved.Length > 0 ? saved : "Untitled Chart",
+                    Title = chart?.Title is { Length: > 0 } title ? title : saved,
                     Level = chart?.Level ?? "",
                     Difficulty = chart?.Difficulty,
                     OtherSpeed = chart?.OtherSpeed ?? false,

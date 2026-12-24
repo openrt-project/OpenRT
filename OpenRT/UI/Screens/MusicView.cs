@@ -168,7 +168,7 @@ namespace OpenRT.UI.Screens
         };
 
         // A mode's name is chosen as it is drawn, so that nothing keeps it in the words of one language.
-        private static string ModeLabel(KeymodeKey mode) =>
+        internal static string ModeLabel(KeymodeKey mode) =>
             mode.Mode == GameMode.Typing ? Texts.Common.TypingMode()
             : mode.HasScratch ? Texts.Common.ModeKeysScratch(mode.KeyCount - mode.ScratchCount, mode.ScratchCount)
             : Texts.Common.ModeKeys(mode.KeyCount);

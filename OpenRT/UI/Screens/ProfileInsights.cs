@@ -13,7 +13,11 @@ namespace OpenRT.UI.Screens
     {
         public long Id { get; init; }
         public string ChartHash { get; init; } = "";
-        public string Title { get; init; } = "";
+        private readonly string title = "";
+
+        /// <summary>The song's name, or the words for a play that carries none, chosen as it is read.</summary>
+        public string Title { get => title.Length > 0 ? title : Texts.Profile.ChartNameless(); init => title = value; }
+
         public string Level { get; init; } = "";
 
         /// <summary>The chart's difficulty at the speed played, or null when the library does not rate it.</summary>
@@ -139,7 +143,7 @@ namespace OpenRT.UI.Screens
         public const int MaxPoints = 90;
 
         private const int DotColumns = 160, DotRows = 90;
-        private const int DeltaDays = 30;
+        internal const int DeltaDays = 30;
         private const int MaxBars = 120;
 
         public static ProfileInsights Empty { get; } = new();

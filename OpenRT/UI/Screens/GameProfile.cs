@@ -127,7 +127,7 @@ namespace OpenRT
         private void ShowPictureSettings()
         {
             OpenSettingsSidebar();
-            settingsSidebar.SetQuery("profile picture");
+            settingsSidebar.SetQuery(Texts.Profile.PictureSearchQuery());
         }
 
         private void FindChartFromProfile(KeymodeKey keymode)
@@ -155,7 +155,7 @@ namespace OpenRT
         {
             if (ChartOfHash(chartHash) is not { } chart)
             {
-                notificationOverlay.Post("Profile", "This chart is no longer in your library.", ToastType.Warning);
+                notificationOverlay.Post(Texts.Common.ProfileScreen(), Texts.Profile.ChartMissing(), ToastType.Warning);
                 return;
             }
             PlayRecord? record;
@@ -170,7 +170,7 @@ namespace OpenRT
             }
             if (record == null)
             {
-                notificationOverlay.Post("Profile", "This play can't be opened right now.", ToastType.Warning);
+                notificationOverlay.Post(Texts.Common.ProfileScreen(), Texts.Profile.PlayUnreadable(), ToastType.Warning);
                 return;
             }
             // As a click on the chart and then on its score would: the chart is selected first, so that its music is what plays
@@ -187,7 +187,7 @@ namespace OpenRT
         {
             if (ChartOfHash(chartHash) is not { } chart)
             {
-                notificationOverlay.Post("Profile", "This chart is no longer in your library.", ToastType.Warning);
+                notificationOverlay.Post(Texts.Common.ProfileScreen(), Texts.Profile.ChartMissing(), ToastType.Warning);
                 return;
             }
             CloseProfile();
