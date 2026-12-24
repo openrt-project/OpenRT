@@ -53,7 +53,7 @@ namespace OpenRT.Tests
         }
 
         // The samples of the music as the track that plays it gives them, with what the speed does to it in decoding form.
-        private static short[] Render(byte[] music, double rate, bool preservePitch)
+        internal static short[] Render(byte[] music, double rate, bool preservePitch)
         {
             int stream = AudioManager.OpenMemoryStream(music, BassFlags.Decode, out Errors error);
             Assert.That(stream, Is.Not.Zero, $"OpenMemoryStream: {error}");
@@ -75,7 +75,7 @@ namespace OpenRT.Tests
         }
 
         // The frames at which a sound starts: the first loud sample after at least 100 ms without one.
-        private static List<int> Onsets(short[] stereo)
+        internal static List<int> Onsets(short[] stereo)
         {
             var onsets = new List<int>();
             int lastLoud = int.MinValue / 2;

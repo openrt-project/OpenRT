@@ -1040,6 +1040,7 @@ namespace OpenRT
             // The music first: a fade-out that has finished disposes its track before a new selection can unpack audio.
             UpdateSongMusic(frameStampMs);
             UpdatePreview(frameStampMs);
+            UpdateChartSounds();
             UpdateMusic(frameStampMs);
             AdvanceVisualSnapshots(frameStampMs);
         }
@@ -3990,7 +3991,7 @@ namespace OpenRT
                 previewDebounce.Cancel();
                 previewWanted = null;
                 int generation = Volatile.Read(ref previewGeneration);
-                Task.Run(() => LoadPreview(generation, wanted.Set, wanted.Difficulty, keepsMusic: false));
+                Task.Run(() => LoadPreview(generation, wanted.Set, wanted.Difficulty, keepsMusic: false, keepsMix: false));
             }
             else if (resumeAt is double switchedAt && currentDifficulty == current && currentTrack != null)
             {
@@ -4770,7 +4771,7 @@ namespace OpenRT
             ReleaseTrack();
 
             LoadChartData(set, diff);
-            var track = listening || string.IsNullOrEmpty(set.AudioFilePath) ? null : audioManager.LoadTrack(set.AudioFilePath);
+            var track = OpenChartMusic(set, diff, listening, startImmediately);
             ApplyChart(set, diff, track, startImmediately, start: start);
         }
 
@@ -4829,7 +4830,7 @@ namespace OpenRT
 
             double rate = activeReplayPlayer?.PlaybackRate ?? modManager.GetPlaybackRate();
             bool preservePitch = activeReplayPlayer?.PreservesPitch ?? modManager.PreservesPitch();
-            if (!string.IsNullOrEmpty(set.AudioFilePath))
+            if (!string.IsNullOrEmpty(set.AudioFilePath) || diff.PlaysNoMusic)
             {
                 currentTrack?.SetRate(rate, preservePitch);
                 if (activeReplayPlayer == null)
@@ -4843,10 +4844,8 @@ namespace OpenRT
             Volatile.Write(ref gameplayTimeMs, double.NegativeInfinity);
             if (startImmediately)
             {
-                // Gameplay waits out the initial delay (the retry delay for a replay) with the clock below zero, as Rhythm Typer does.
-                leadIn = new LeadInClock(song, song.Seek, PlayStartDelay.LeadInMs(start, skinManager.InitialDelayMs.Value, skinManager.RetryDelayMs.Value),
-                    pauseSource: song.Pause, resumeSource: song.Resume);
-                masterClock.ChangeSource(leadIn);
+                StartLeadIn(song, start);
+                if (NoteSounds.PlaysNoteSounds(diff) && !ChartSounds.IsReady) AwaitSounds(start);
                 gameplayMarks = new GameplayMarks(
                     GameplayTimeline.SkipTarget(diff.Notes, diff.TypingSections),
                     GameplayTimeline.Breaks(diff.Notes, diff.TypingSections, rate));
@@ -4888,6 +4887,14 @@ namespace OpenRT
             }
         }
 
+        // Gameplay waits out the initial delay (the retry delay for a replay) with the clock below zero, as Rhythm Typer does.
+        private void StartLeadIn(SongClock song, PlayStart start)
+        {
+            leadIn = new LeadInClock(song, song.Seek, PlayStartDelay.LeadInMs(start, skinManager.InitialDelayMs.Value, skinManager.RetryDelayMs.Value),
+                pauseSource: song.Pause, resumeSource: song.Resume);
+            masterClock.ChangeSource(leadIn);
+        }
+
         // ---------------------------------------------------------------- song select preview
 
         /// <summary>
@@ -4901,6 +4908,7 @@ namespace OpenRT
         {
             Interlocked.Increment(ref previewGeneration);
             if (currentTrackSetKey == set.SetKey && !KeepsMusic(set)) ReleaseTrack();
+            chartSoundLoader?.Leave(diff);
             previewWanted = (set, diff);
             previewRequestedSet = set;
             previewDebounce.Changed(NowMs());
@@ -4949,8 +4957,10 @@ namespace OpenRT
                 else
                 {
                     // A load that opened no audio because the song was playing carries on with that track, even when a reload has
-                    // started since; the generation check above means nothing released it.
-                    bool keep = done.KeepsMusic && PlaysSong(done.Set);
+                    // started since; the generation check above means nothing released it. A mix of sounds only carries on for
+                    // another chart that has a mix of its own to take over, and a song file only for a chart that plays one.
+                    bool keep = done.KeepsMusic && PlaysSong(done.Set) && done.Track == null
+                        && (PlaysSoundMix ? NoteSounds.PlaysNoteSounds(done.Difficulty) : !done.Difficulty.PlaysNoMusic);
                     if (KeepListening(done.Set))
                     {
                         done.Track?.Dispose();
@@ -4961,12 +4971,17 @@ namespace OpenRT
                         if (!keep) musicPlayer.Yield();
                         ApplyChart(done.Set, done.Difficulty, keep ? currentTrack : done.Track, startImmediately: false, keepPlaying: keep);
                     }
-                    if (previewResume is { } resume && ReferenceEquals(resume.Difficulty, done.Difficulty) && currentTrack != null)
+                    if (previewResume is { } resume)
                     {
-                        currentTrack.CurrentTime = resume.PositionMs;
-                        if (resume.Paused) songMusic.Pause(currentTrack);
+                        bool resumed = ReferenceEquals(resume.Difficulty, done.Difficulty);
+                        if (resumed && currentTrack != null)
+                        {
+                            currentTrack.CurrentTime = resume.PositionMs;
+                            if (resume.Paused) songMusic.Pause(currentTrack);
+                        }
+                        // A chart made of sounds has no mix to seek yet; AttachPreviewMix takes the position up when it has.
+                        if (!resumed || !NoteSounds.PlaysNoteSounds(done.Difficulty) || musicPlayer.IsListening) previewResume = null;
                     }
-                    previewResume = null;
                     Volatile.Write(ref previewAppliedGeneration, done.Generation);
                     if (musicScreen.IsOpen)
                     {
@@ -4984,7 +4999,8 @@ namespace OpenRT
                 bool keepsMusic = KeepListening(wanted.Set) || KeepsMusic(wanted.Set);
                 // A reload that began after the selection leaves the track holding audio the load is about to unpack.
                 if (!keepsMusic && currentTrackSetKey == wanted.Set.SetKey) ReleaseTrack();
-                Task.Run(() => LoadPreview(generation, wanted.Set, wanted.Difficulty, keepsMusic));
+                bool keepsMix = keepsMusic && PlaysSoundMix;
+                Task.Run(() => LoadPreview(generation, wanted.Set, wanted.Difficulty, keepsMusic, keepsMix));
             }
         }
 
@@ -4992,7 +5008,7 @@ namespace OpenRT
         /// Reads a selection's audio and notes on a worker. Each step first checks that no newer selection arrived, so a
         /// queued load for a song the player has already passed does nothing.
         /// </summary>
-        private void LoadPreview(int generation, BeatmapSet set, BeatmapDifficulty diff, bool keepsMusic)
+        private void LoadPreview(int generation, BeatmapSet set, BeatmapDifficulty diff, bool keepsMusic, bool keepsMix)
         {
             bool Current() => generation == Volatile.Read(ref previewGeneration);
             AudioTrack? track = null;
@@ -5001,7 +5017,10 @@ namespace OpenRT
                 if (!Current()) return;
                 LoadChartData(set, diff);
                 if (!Current()) return;
-                if (!keepsMusic && !string.IsNullOrEmpty(set.AudioFilePath)) track = audioManager.LoadTrack(set.AudioFilePath);
+                // A chart that plays no music file gets none here: its mix is made with its sounds. A chart with one takes over
+                // from a mix that was to go on.
+                if (!diff.PlaysNoMusic && (!keepsMusic || keepsMix) && !string.IsNullOrEmpty(set.AudioFilePath))
+                    track = audioManager.LoadTrack(set.AudioFilePath);
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
             {
@@ -5041,7 +5060,7 @@ namespace OpenRT
             double previewMs = currentBeatmapSet?.Meta.PreviewTime.TotalMilliseconds ?? 0.0;
             songMusic.Update(track, previewMs, loop: track != null && currentScreen == ScreenState.SongSelect, (long)frameStampMs);
             hasMusicTrack = track != null;
-            musicLoading = MusicLoading();
+            musicLoading = MusicLoading() || AwaitsPreviewMix();
         }
 
         /// <summary>
@@ -5263,6 +5282,7 @@ namespace OpenRT
                     StoryboardVisualsEnabled = false,
                     PlayedAtUtc = DateTimeOffset.UtcNow
                 };
+                vsrgGameMode.NoteSoundOutput = ChartSounds;
                 vsrgGameMode.BeginSession(vsrgConfig);
                 vsrgGameMode.VsrgPlayfield.URBar.SetActiveRuleset(ResolveLiveUrBarRuleset(diff.Keymode, diff.OverallDifficulty));
                 ResetPlayEnd(vsrgGameMode.ActiveDifficulty ?? diff);
@@ -5320,6 +5340,7 @@ namespace OpenRT
             if (paused || currentScreen != ScreenState.Gameplay || leadIn == null) return;
             pausedAtWallMs = NowMs();
             leadIn.Pause();
+            chartSoundLoader?.StopAll();
             if (!IsWatchingReplay)
             {
                 double rawChartMs = masterClock.CurrentTime;
@@ -5353,7 +5374,8 @@ namespace OpenRT
             if (!paused) return;
             paused = false;
             double now = NowMs();
-            leadIn?.Resume();
+            // A play still waiting for its sounds stays held; it starts when they are there.
+            if (!awaitingSounds) leadIn?.Resume();
             if (!IsWatchingReplay)
             {
                 if (activeGameMode is VsrgGameMode vsrgMode)
@@ -5377,6 +5399,7 @@ namespace OpenRT
             paused = false;
             playHolds.Reset();
             pauseMenu.Reset();
+            EndChartSoundPlay();
         }
 
         private static long WholeMs(double milliseconds) => (long)Math.Round(milliseconds);
@@ -5820,7 +5843,8 @@ namespace OpenRT
 
                 if (game.activeGameMode is VsrgGameMode vsrg)
                 {
-                    vsrg.HandleKeyDown(e.Key, e.Repeat, rawTicks, judgedTime);
+                    // Nothing is judged while the clock waits for the chart's sounds.
+                    if (!game.awaitingSounds) vsrg.HandleKeyDown(e.Key, e.Repeat, rawTicks, judgedTime);
                     return;
                 }
 
@@ -8366,6 +8390,7 @@ namespace OpenRT
                 {
                     drawVsrg.Draw(renderer, Volatile.Read(ref gameplayTimeMs));
                     DrawGameplayMarks(skin);
+                    DrawSoundWait(skin);
                     DrawPlayOverlays();
                 }
                 else if (sbRenderer != null && sbState != null)
@@ -8763,7 +8788,8 @@ namespace OpenRT
         private bool TrySkipIntro()
         {
             var marks = gameplayMarks;
-            if (marks?.SkipTarget is not TimeSpan skipTarget || !double.IsNaN(marks.SkippedAtWallMs)) return false;
+            // Skipping would start a play whose sounds are still loading.
+            if (awaitingSounds || marks?.SkipTarget is not TimeSpan skipTarget || !double.IsNaN(marks.SkippedAtWallMs)) return false;
             double target = skipTarget.TotalMilliseconds;
             if (masterClock.CurrentTime >= target) return false;
             if (leadIn != null) leadIn.StartAt(target);
@@ -9485,6 +9511,7 @@ namespace OpenRT
             musicPlayer?.Dispose();
             songMusic.Dispose();
             currentTrack?.Dispose();
+            chartSoundLoader?.Dispose();
             audioManager?.Dispose();
             DisposeActiveStoryboard();
             renderer?.Dispose();

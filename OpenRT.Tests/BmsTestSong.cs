@@ -34,17 +34,20 @@ namespace OpenRT.Tests
             + "#00151:00000006\n#00251:00070000\n";
 
         /// <summary>Writes the song into <paramref name="songs"/> and reads it back as the library does, with its notes.</summary>
-        public static BeatmapSet Write(string songs, string name = "set")
+        /// <param name="secondChart">Adds a second difficulty of the song, with a note and a background sound at 8000 ms.</param>
+        public static BeatmapSet Write(string songs, string name = "set", bool secondChart = false)
         {
             string folder = Path.Combine(songs, name);
             Directory.CreateDirectory(folder);
-            var chart = new StringBuilder(Chart);
+            var sounds = new StringBuilder();
             for (int id = 1; id <= 8; id++)
             {
-                chart.Append($"#WAV0{id} s0{id}.wav\n");
+                sounds.Append($"#WAV0{id} s0{id}.wav\n");
                 File.WriteAllBytes(Path.Combine(folder, $"s0{id}.wav"), Wave(Click(0, SoundFrames)));
             }
-            File.WriteAllText(Path.Combine(folder, "chart.bms"), chart.ToString(), new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(folder, "chart.bms"), Chart + sounds, new UTF8Encoding(false));
+            if (secondChart)
+                File.WriteAllText(Path.Combine(folder, "second.bms"), Chart + "#00401:01\n#00412:03\n" + sounds, new UTF8Encoding(false));
             return Read(songs, name);
         }
 
