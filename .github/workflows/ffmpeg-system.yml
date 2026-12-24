@@ -1,0 +1,69 @@
+name: FFmpeg for one system
+
+# Builds the libraries of one system and runs them on it. The workflow "FFmpeg" calls it once for each system, so that a
+# system whose build fails or waits for a computer holds back the test of no other.
+on:
+  workflow_call:
+    inputs:
+      target:
+        type: string
+        required: true
+      build-on:
+        type: string
+        required: true
+      test-on:
+        type: string
+        required: true
+      test:
+        description: Whether to run the set on its own system
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# Third-party actions are pinned by 40-hex commit SHA so a moved tag cannot change what runs here.
+jobs:
+  build:
+    runs-on: ${{ inputs.build-on }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Get the assembler for Intel processors
+        if: inputs.target == 'osx-x64'
+        run: command -v nasm || brew install nasm
+      - name: Build, look at the files and, where the system allows it, run them
+        run: bash native/ffmpeg/build.sh ${{ inputs.target }} out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lib-${{ inputs.target }}
+          path: out/dist/*.tar.gz
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-${{ inputs.target }}
+          path: out/check/*.tar.gz
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+  test:
+    needs: build
+    if: inputs.test
+    runs-on: ${{ inputs.test-on }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lib-${{ inputs.target }}
+          path: lib
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: check-${{ inputs.target }}
+          path: check
+      - name: Load the libraries and decode the test videos
+        shell: bash
+        run: bash native/ffmpeg/test.sh lib/*.tar.gz check/*.tar.gz

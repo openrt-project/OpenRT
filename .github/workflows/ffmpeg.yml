@@ -1,0 +1,87 @@
+name: FFmpeg
+
+# Builds the FFmpeg libraries of native/ffmpeg for all six systems and runs each set on its own system, as soon as its own
+# build is done. A pull request that changes them does that, except that it does not run the set for Apple processors: an
+# Intel Mac builds it and looks at its files, so a pull request does not prove that those libraries load or decode. Started
+# by hand on main, the workflow runs all six and then publishes them as one permanent entry on the Releases page.
+on:
+  pull_request:
+    branches: [ main, 'release/**' ]
+    paths:
+      - 'native/ffmpeg/**'
+      - '.github/workflows/ffmpeg.yml'
+      - '.github/workflows/ffmpeg-system.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Third-party actions are pinned by 40-hex commit SHA so a moved tag cannot change what runs here.
+# The containers that compile are pinned by digest in native/ffmpeg/release.conf.
+jobs:
+  # A run by hand whose entry is published already stops here, before the six builds. A pull request passes through: a job
+  # that is skipped would skip the builds that need it.
+  free:
+    name: look for the entry
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Stop when the entry is published already
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        run: node scripts/publish-ffmpeg.mjs check
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  system:
+    name: ${{ matrix.target }}
+    needs: free
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: win-x64, build-on: ubuntu-latest, test-on: windows-latest }
+          - { target: win-arm64, build-on: ubuntu-latest, test-on: windows-11-arm }
+          - { target: linux-x64, build-on: ubuntu-latest, test-on: ubuntu-latest }
+          - { target: linux-arm64, build-on: ubuntu-24.04-arm, test-on: ubuntu-24.04-arm }
+          - { target: osx-arm64, build-on: macos-15-intel, test-on: macos-26 }
+          - { target: osx-x64, build-on: macos-15-intel, test-on: macos-15-intel }
+    uses: ./.github/workflows/ffmpeg-system.yml
+    with:
+      target: ${{ matrix.target }}
+      build-on: ${{ matrix.build-on }}
+      test-on: ${{ matrix.test-on }}
+      # Apple Macs are scarce on GitHub, so one is used only where nothing else will do: to run the arm64 set before it is
+      # published. The condition of that run is the one of the job "publish".
+      test: ${{ matrix.target != 'osx-arm64' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+
+  publish:
+    name: publish the libraries
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: system
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Two runs at once would both find no entry. The second one waits, and then finds it published.
+    concurrency:
+      group: publish-ffmpeg
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: lib-*
+          path: downloads
+          merge-multiple: true
+      - name: Add FFmpeg's source, its signature and the build scripts
+        run: |
+          bash native/ffmpeg/build.sh source downloads
+          bash native/ffmpeg/build.sh scripts downloads
+      - run: node scripts/publish-ffmpeg.mjs publish downloads
+        env:
+          GH_TOKEN: ${{ github.token }}

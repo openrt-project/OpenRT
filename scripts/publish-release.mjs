@@ -75,7 +75,8 @@ const MAX_OUTPUT = 64 * 1024 * 1024;
 const run = (tool, args, input) =>
   execFileSync(tool, args, { cwd: ROOT, encoding: "utf8", input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "inherit"], maxBuffer: MAX_OUTPUT }).trim();
 
-function connectTo(repository) {
+/** The calls on the Releases page of the repository that publishing needs. */
+export function connectTo(repository) {
   const releases = `repos/${repository}/releases`;
   const call = (method, address, body) => JSON.parse(run("gh", ["api", "--method", method, address, "--input", "-"], JSON.stringify(body)));
   return {

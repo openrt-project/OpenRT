@@ -39,6 +39,8 @@ request.
   format, ruleset, and headless UI/rendering tests).
 - `docs/` -- Testing (`docs/testing.md`), commit rules (`docs/commits.md`), and
   native format specifications (`docs/formats/`).
+- `native/` -- Builds of native libraries from their source: `ffmpeg/`, for the
+  background videos of songs (`native/ffmpeg/README.md`).
 - `scripts/` -- Zero-dependency Node 22 scripts with `node:test` suites: the
   governance checker, the default sounds, the start test and the releases.
 - `.github/` -- CI (`ci.yml`), PR governance (`pr-governance.yml`), downloads
