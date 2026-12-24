@@ -1,59 +1,72 @@
-# OpenRT -- Repository Guide for Agents
+# OpenRT: Repository Guide for Agents
 
-OpenRT is a standalone .NET 10 rhythm game built on Veldrid for graphics and
-windowing and BASS (via ManagedBass) for low-latency audio playback. It supports
-`RhythmTyper` typing gameplay and vertical-scrolling gameplay (`4K`, `7K`,
-`7K+1`, and N-key modes), defines native compact package formats (`.ortm`,
-`.ortr`, `.orts`, `.ortb`), and interoperates with external chart, skin, and
-replay formats (`REFERENCES.md`).
+OpenRT is a standalone .NET 10 keyboard rhythm game built on Veldrid (graphics and
+windowing) and BASS via ManagedBass (low-latency audio). It supports **RhythmTyper**
+(timed notes on a 41-position on-screen keyboard, with optional typing sections) and
+**Mania** (1-18 keys, e.g. `4K`, `5K+1`, `7K`, `7K+1`, `9K`, `10K+2`, `14K+2`, `18K`,
+including scratch columns and Double Play), defines native compact package formats
+(`.ortm`, `.ortr`, `.orts`, `.ortb`), and interoperates with external chart, skin, and
+replay formats ([REFERENCES.md](REFERENCES.md)).
 
-This file is the repository guide for coding agents; `CLAUDE.md` and `GEMINI.md`
-import it via `@AGENTS.md`. It holds only what an agent must not miss. The full
-rules are in [CONTRIBUTING.md](CONTRIBUTING.md), and commit messages in
-[docs/commits.md](docs/commits.md). Read both before committing or opening a pull
-request.
+`CLAUDE.md` and `GEMINI.md` import this file via `@AGENTS.md`. Read `CONTRIBUTING.md`
+and `docs/commits.md` before committing. This file holds only what agents and
+contributors must not miss; full policy and procedures live in:
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): workflow, branches, PRs, code rules, releases
+- [docs/commits.md](docs/commits.md): Conventional Commits format and local hooks
+- [docs/testing.md](docs/testing.md): unit tests, visual snapshots, and benchmarks
+- [docs/formats/README.md](docs/formats/README.md): native package specs and conversion
+- [docs/texts.md](docs/texts.md): the game's words, how to add one and how they are checked
 
 ## 1. Repository Layout
 
-- `OpenRT/` -- Main .NET 10 executable project (`OpenRT.csproj`, `Game.cs`,
-  `Program.cs`) organized by subsystem:
-  - `Audio/` and `Timing/` -- ManagedBass audio playback, silent device support,
-    and decoupled gameplay clocks.
-  - `Beatmaps/` and `Formats/` -- Chart models, external importers (Rhythm Typer
-    `.rtm`/`.rtr`/`.rts`, osu!mania `.osu`/`.osz`, StepMania/Etterna `.sm`/`.ssc`,
-    BMS/PMS), and native `.ortm`/`.ortr`/`.orts`/`.ortb` packages.
-  - `Configuration/` -- Bindable user settings, mode-scoped vertical-scrolling
-    overrides, and external song folder management.
-  - `Gameplay/` -- Typing and vertical-scrolling gameplay engines, built-in and
-    custom judging rulesets (Etterna `J4`–`J9`, osu!mania `OD 0–10`,
+- `OpenRT/`: Main .NET 10 executable (`OpenRT.csproj`, `Game.cs`, `Program.cs`):
+  - `Audio/`, `Timing/`: ManagedBass audio, silent device support, decoupled clocks.
+  - `Beatmaps/`, `Formats/`: Chart models, external song folders (`ChartLibrary.cs`),
+    external importers (Rhythm Typer `.rtm`/`.rts`, `.rtr` conversion, osu!mania
+    `.osu`/`.osz`, StepMania/Etterna `.sm`/`.ssc`, BMS/PMS), and native
+    `.ortm`/`.ortr`/`.orts`/`.ortb` packages.
+  - `Library/`: Song discovery, indexing, and external sources (`SongFiles.cs`,
+    `SongLibrary.cs`, `SongSources.cs`).
+  - `Configuration/`: Bindable settings and per-keymode Mania overrides.
+  - `Gameplay/`: RhythmTyper and Mania engines, judging rulesets (`Pulse`
+    (`PulseRules`, `P1`-`P13`, default `P7`), Etterna `J4`-`J9`, osu!mania `OD 0-10`,
     `RhythmTyper`, custom rulesets), mods, and autoplay.
   - `Graphics/`, `UI/`, `Skinning/`, `Storyboards/`, `Input/`, `Framework/`,
-    `Threading/` -- Veldrid rendering, Song Select, Ruleset Manager/Editor,
-    skins, storyboards, input handling, and UI framework.
-  - `Rating/` and `Storage/` -- Deterministic difficulty rating, SQLite local
-    library/score/rating caches, replay recording/rescoring, and avatars.
-  - `Snapshots/`, `Packaging/`, `Resources/`, `Properties/` -- Visual snapshot
-    harness, portable release packaging, shipped fonts, default UI skin, and
-    interface audit rules.
-- `OpenRT.Tests/` -- NUnit automated test suite (unit, property, storage,
-  format, ruleset, and headless UI/rendering tests).
-- `docs/` -- Testing (`docs/testing.md`), commit rules (`docs/commits.md`), and
-  native format specifications (`docs/formats/`).
-- `native/` -- Builds of native libraries from their source: `ffmpeg/`, for the
-  background videos of songs (`native/ffmpeg/README.md`).
-- `scripts/` -- Zero-dependency Node 22 scripts with `node:test` suites: the
-  governance checker, the summary of a test run, the default sounds, the start
-  test and the releases.
-- `.github/` -- The checks (`ci.yml` and `mac.yml` for the tests, with their
-  shared steps in `actions/test/`, and `rules.yml` for the repository rules, all
-  named `Checks`), downloads and releases (`downloads.yml`, `release.yml`),
-  structured issue forms (`.github/ISSUE_TEMPLATE/`), and pull request template.
-- `.husky/` -- Local `commit-msg` hook running `commitlint`.
+    `Threading/`: Veldrid rendering, screens, Ruleset Editor, skins, storyboards, input.
+  - `Texts/`, `Resources/Texts/`, `Localization/`: Every word players read, in Fluent files; no
+    screen writes its words in code.
+  - `Rating/`, `Storage/`: Deterministic difficulty rating, SQLite library/score/rating
+    caches, replay recording/rescoring, and avatars.
+  - `Snapshots/`, `Packaging/`, `Resources/`, `Properties/`: Visual snapshots, portable
+    packaging, fonts, default UI skin, and interface audit rules.
+- `OpenRT.TextGenerator/`: Source generator that writes the bodies of the text methods.
+- `OpenRT.Tests/`: NUnit suite (unit, property, storage, format, ruleset, headless UI).
+- `docs/`: Format specs (`docs/formats/`), `docs/testing.md`, `docs/texts.md`, `docs/commits.md`.
+- `native/`: Source builds of native libraries (`native/ffmpeg/` for song videos).
+- `scripts/`: Node 22 scripts (no external dependencies) and `node:test` suites
+  (governance, test summary, default sounds, startup test, releases).
+- `.github/`: `Checks` workflows (`ci.yml`, `mac.yml`, `rules.yml`, `actions/test/`),
+  FFmpeg (`ffmpeg.yml`, `ffmpeg-system.yml`), releases (`downloads.yml`, `release.yml`),
+  issue forms (`.github/ISSUE_TEMPLATE/`), and `.github/PULL_REQUEST_TEMPLATE.md`.
+- `.husky/`: Local `commit-msg` hook running `commitlint`.
 
-## 2. Checks
+## 2. Terminology Boundary (Code vs. Player Copy)
 
-Before each commit, from the repository root (`npm ci` once per clone or
-worktree):
+- New player-facing text says **Mania**, **Keymode**, **Double Play**, **RhythmTyper**
+  (the mode), **Rhythm Typer** (the other game), and **Rhythm Judge** (`R1`-`R13`,
+  default `R7`).
+- The rename is not done: code, screens, `CHANGELOG.md`, and `docs/formats/` still say
+  `Pulse` (`P1`-`P13`, default `P7`) for Rhythm Judge, `VSRG` for Mania, and, in places,
+  `Typing` for RhythmTyper. Keep **Typing Section**, **Typing Box**, and **Free Typing
+  Key** strictly for text stretches inside RhythmTyper charts and the unscored free typing
+  box, never for the mode itself. On a screen that still shows an old name, keep it until
+  the whole screen is renamed.
+- Players never see `ERR_*` codes or internal terms.
+
+## 3. Verification Commands
+
+Run `npm ci` once per clone or worktree. Before every commit, from the repository root:
 
 ```sh
 dotnet build OpenRT.slnx
@@ -62,55 +75,66 @@ npm run lint:commits -- --from origin/main --to HEAD
 npm run test:governance && npm run check:governance
 ```
 
-Before a push or a pull request, run the full gate in `CONTRIBUTING.md`
-("Checks"). A change that can alter a screen also needs visual snapshot
-comparisons, and one in scrolling, search or dense-chart drawing needs
-benchmarks (`docs/testing.md`).
+Tests that draw screens skip themselves without a Vulkan driver, and the run still
+passes. After a screen change, check the number of skipped tests, or set
+`OPENRT_TESTS_DRAW=1` to make the run fail instead.
 
-## 3. Code Rules
+Before pushing or opening a PR, run the full gate in [CONTRIBUTING.md](CONTRIBUTING.md#checks).
+Screen changes also need visual snapshot comparisons; scrolling, search, or dense chart
+drawing changes need benchmarks ([docs/testing.md](docs/testing.md)).
 
-`CONTRIBUTING.md` ("Code rules", "Privacy") has each in full.
+## 4. Code Invariants
 
-- Gameplay timing does not depend on the frame rate; replays and live rescoring
-  stay bit-exact.
-- Typing and each falling-note key count never share charts, scores, ratings or
-  settings.
-- Saved data and native packages stay readable or are migrated; a format change
-  is described under `docs/formats/`.
-- Players never see `ERR_*` codes or internal terms.
-- Windows and Linux both work.
-- Every control works by mouse and by key, and a test uses both.
-- Write as if everything were public, issues and pull requests included: never how
-  our servers and storage work inside or are protected.
-- No secrets, personal paths, real personal data, copyrighted songs, chart
-  libraries, audio assets or `.local/` baselines in the repository.
-- GitHub Actions stay pinned to commit SHAs.
+Full details in [CONTRIBUTING.md](CONTRIBUTING.md#code-rules) ("Code rules", "Privacy"):
 
-## 4. Git And Pull Requests
+- Gameplay timing is frame-rate independent; replays and live rescoring stay bit-exact.
+- RhythmTyper and each Mania Keymode (`1K`-`18K`) never share charts, scores, ratings,
+  or settings.
+- Saved data and native packages stay readable or migrate cleanly; document format
+  changes under `docs/formats/`.
+- Windows and Linux both work (macOS support is planned for the future, not currently
+  shipping); every UI control works by mouse and keyboard, with tests covering both.
+- Write code, issues, and PRs as public (no internal server/storage internals or
+  defenses). Never commit secrets, personal paths, real PII, copyrighted songs/libraries/
+  audio assets, or `.local/` baselines.
+- Pin GitHub Actions `uses:` to 40-char commit SHAs (or `./`) and container `image:` to
+  `@sha256:` digests.
 
-- Branch from `main` as `<type>/<plain-slug>`; never commit to `main`, `master`
-  or `release/X.Y`.
-- Every pull request closes an issue of its own (`Closes #N`); `Part of #N` alone
-  is refused. Bigger work waits until a maintainer agrees in the issue.
-- One commit is one change that builds and passes its tests, with code, tests and
-  docs together; never one per file. Subject `type(scope): summary`, at most 50
-  characters.
-- Stage only paths you wrote, by name. Never `git add .` or `git add -A`.
-- No AI attribution anywhere: no `Co-Authored-By`, vendor `noreply@`,
-  "Generated by" or "Generated with".
-- Fill in all of `.github/PULL_REQUEST_TEMPLATE.md`; the `Rules` check rejects a
-  blank or half-filled one.
-- Repository rules, templates and CI change in their own pull request, without
-  game code.
-- Never merge while `main` is red, except the fix (a wrong commit message on
-  `main` alone does not block). A check that passed only on a repeat is not green.
+## 5. Git, PR, and Governance Rules
 
-## 5. Versions And Changelog
+`scripts/check-repo-governance.mjs` (`Rules` job in `rules.yml`) checks branch names,
+commit subjects, attribution lines, the pull request title and text, pinned actions, and
+that `CHANGELOG.md` and `<Version>` agree; reviewers check the rest.
+Full procedure in [CONTRIBUTING.md](CONTRIBUTING.md#branches):
 
-- A change players can notice gets one plain sentence under `## [Unreleased]` in
-  `CHANGELOG.md`, and `<Version>` in `OpenRT/OpenRT.csproj` ends in `.dev`
-  (`0.1.0-alpha.1.dev` after `0.1.0-alpha.1`). Update `GameVersionTests` when
-  `<Version>` changes.
-- Otherwise leave both files alone. Releases are `-alpha.N`, `-beta.N`, `X.Y.Z`.
-- Releases, tags and urgent fixes are in `CONTRIBUTING.md`
-  ("Versions and changelog").
+- Branch from `main` as `<type>/<plain-slug>` (`feat|fix|refactor|perf|docs|test|chore|ci|spike`,
+  <= 56 chars); never commit directly to `main`, `master`, or `release/X.Y`.
+- Every PR closes its own issue (`Closes #N` or `Fixes #N` under `## Why` on a line of
+  its own; repeat the word for each issue; `Part of #N` alone is rejected except on
+  `release/X.Y`). Bigger work waits for maintainer agreement.
+- One commit = one self-contained, building, passing change (code, tests, docs together;
+  never one per file). Subject: `type(scope): summary`, lowercase, <= 50 chars, no
+  trailing period ([docs/commits.md](docs/commits.md)). The pull request title follows
+  the commit subject rule.
+- Stage only paths you wrote, by name (`git add <path> ...`); never `git add .` or `-A`.
+- No AI attribution: no `Co-Authored-By` or `Signed-off-by` naming an AI tool, vendor
+  `noreply@` address, or "Generated/Created/Authored by/with" an AI tool.
+- Fill every section of `.github/PULL_REQUEST_TEMPLATE.md` (`## What changes`, `## Why`,
+  `## How it was checked`, `## Checklist` with all 4 items `[x]`), with no HTML comments
+  or template placeholders left behind.
+- Repository rules, templates, and CI workflows change in their own PR without game code.
+- Never merge while `main` is red, except the fix (a bad commit message on `main` alone
+  does not block). A check that passed only on retry is not green.
+
+## 6. Versions and Changelog
+
+Full release and hotfix rules in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-changelog):
+
+- A player-visible change adds one plain sentence under `## [Unreleased]` in
+  `CHANGELOG.md` (using `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, or
+  `Security`; no commit SHAs or source paths) and keeps `<Version>` in
+  `OpenRT/OpenRT.csproj` ending in `.dev` (e.g. `0.1.0-alpha.1.dev` after
+  `0.1.0-alpha.1`). Update `GameVersionTests` (`OpenRT.Tests/Formats/FormatKeysTests.cs`)
+  whenever `<Version>` changes.
+- Otherwise leave both files alone. Versions are `X.Y.Z-alpha.N`, `X.Y.Z-beta.N`, or
+  `X.Y.Z`; the tag adds a `v`.
