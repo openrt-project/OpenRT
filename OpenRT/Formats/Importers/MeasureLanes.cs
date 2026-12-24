@@ -77,6 +77,16 @@ namespace OpenRT.Formats.Importers
             return lane >= 0;
         }
 
+        /// <summary>
+        /// Whether a channel holds visible notes or long note ends of either player, whether or not a layout has a lane
+        /// for it; <paramref name="longNote"/> says which of the two.
+        /// </summary>
+        public static bool IsKeyChannel(string channel, out bool longNote)
+        {
+            longNote = channel.Length == 2 && channel[0] is '5' or '6';
+            return channel.Length == 2 && channel[0] is '1' or '2' or '5' or '6' && channel[1] is >= '1' and <= '9';
+        }
+
         /// <summary>The layout of a chart with these channel lines; <paramref name="isBme"/> says it has 7 keys a side.</summary>
         public static MeasureLanes Read(IReadOnlyList<(string Channel, string Data)> lines, bool isPms, bool isBme)
         {

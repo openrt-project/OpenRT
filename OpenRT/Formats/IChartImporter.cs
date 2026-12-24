@@ -166,6 +166,10 @@ namespace OpenRT.Formats
         internal static readonly string[] AudioExtensions = { ".ogg", ".mp3", ".wav", ".flac" };
         internal static readonly string[] ImageExtensions = { ".jpg", ".jpeg", ".png", ".webp", ".bmp" };
 
+        // One chart file, packed or not, can stand for tens of millions of background sounds, all of which playback would
+        // have to hold and mix. Real charts place under a tenth of this.
+        internal const int MaxBackgroundSounds = 1_000_000;
+
         internal static string? SanitizeRelativeEntryName(string? raw)
         {
             if (string.IsNullOrWhiteSpace(raw)) return null;

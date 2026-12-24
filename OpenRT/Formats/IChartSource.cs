@@ -192,23 +192,27 @@ namespace OpenRT.Formats
             if (loadedSet == null || loadedSet.Difficulties.Count == 0)
                 return null;
 
-            BeatmapDifficulty? match = null;
-            if (!string.IsNullOrEmpty(difficulty.ChartHash))
+            int index = set.Difficulties.IndexOf(difficulty);
+            if (index < 0 && !string.IsNullOrEmpty(difficulty.EntryName))
             {
-                match = loadedSet.Difficulties.FirstOrDefault(d =>
-                    string.Equals(d.ChartHash, difficulty.ChartHash, StringComparison.Ordinal));
+                int sep = difficulty.EntryName.LastIndexOf(':');
+                if (sep >= 0 && int.TryParse(difficulty.EntryName[(sep + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out int parsed))
+                    index = parsed;
             }
-            if (match == null)
+
+            // Two files of a folder can hold the same notes, and so one identity, under different sounds and names. The
+            // folder can also have changed since it was read, so the name decides between them before the place does.
+            bool IsSame(BeatmapDifficulty? d) =>
+                d != null && string.Equals(d.ChartHash, difficulty.ChartHash, StringComparison.Ordinal);
+            bool IsNamed(BeatmapDifficulty? d) =>
+                IsSame(d) && string.Equals(d!.Name, difficulty.Name, StringComparison.Ordinal);
+
+            BeatmapDifficulty? match = index >= 0 && index < loadedSet.Difficulties.Count ? loadedSet.Difficulties[index] : null;
+            if (!string.IsNullOrEmpty(difficulty.ChartHash) && !IsNamed(match))
             {
-                int index = set.Difficulties.IndexOf(difficulty);
-                if (index < 0 && !string.IsNullOrEmpty(difficulty.EntryName))
-                {
-                    int sep = difficulty.EntryName.LastIndexOf(':');
-                    if (sep >= 0 && int.TryParse(difficulty.EntryName[(sep + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out int parsed))
-                        index = parsed;
-                }
-                if (index >= 0 && index < loadedSet.Difficulties.Count)
-                    match = loadedSet.Difficulties[index];
+                match = loadedSet.Difficulties.FirstOrDefault(IsNamed)
+                    ?? (IsSame(match) ? match : loadedSet.Difficulties.FirstOrDefault(IsSame))
+                    ?? match;
             }
 
             if (match == null)

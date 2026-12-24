@@ -13,6 +13,16 @@ namespace OpenRT.Formats.Importers
     /// Supports 5K+1 (<c>KeyCount=6, ScratchMask=1</c>), 7K+1 (<c>KeyCount=8, ScratchMask=1</c>), both of them for two
     /// players with a scratch at each edge (10K+2 and 14K+2), 9K (<c>KeyCount=9, ScratchMask=0</c>) and 18K.
     /// A chart's identity is made from that chart alone, so it is the same whichever charts share its folder.
+    ///
+    /// The format has no music file: a song is the <c>#WAV</c> sounds its objects name, so each note keeps its sound and
+    /// the background channel keeps every one with its time. The exception is a set whose every sounding chart is one
+    /// file placed at the very start under silent notes; that file is its music, and the folder's audio stands for it
+    /// when no file has its name.
+    ///
+    /// As in other BMS players, invisible notes (channels 3x and 4x) only choose what an empty press sounds like and are
+    /// never heard by themselves, so they are not read, and neither is a <c>#LNOBJ</c> marker's own sound or a mine's
+    /// value. A note left out because the layout has no lane for its channel is still part of the song, so its sound
+    /// plays in the background at its time, as those players do with a note that a long note covers.
     /// </summary>
     public sealed class MeasureChartImporter : IChartImporter
     {
@@ -28,6 +38,10 @@ namespace OpenRT.Formats.Importers
 
         // Placing a note walks the stops before it, so the two counts multiply. This many steps take a few seconds.
         private const long MaxStopSteps = 2_000_000_000;
+
+        // A note is made of two objects in lanes at most, the two ends of a long note or a note and its #LNOBJ marker, so a
+        // chart with more objects than this has more notes than a map can hold.
+        private const int MaxLaneObjects = 2 * OrtmPackage.MaxNotesPerChart;
 
         private readonly Func<string, IEnumerable<FileSystemInfo>>? listFolder;
 
@@ -170,6 +184,13 @@ namespace OpenRT.Formats.Importers
                 Audio = audioEntryName
             };
 
+            // A set has one music file for all its charts, so it is the music of a chart with sounds only when every such
+            // chart is that one song. A song whose file is not found under its name is still the one song, and takes what
+            // the folder has.
+            var sounding = playable.Where(p => p.Parsed.Sounds.Count > 0).ToList();
+            bool oneSong = sounding.Count > 0 && resolvedAudio != null
+                && sounding.All(p => p.Parsed.SongFile is { } song && (folder.ResolveAudio(song) ?? resolvedAudio) == resolvedAudio);
+
             map.TimingPoints = new List<OrtmTimingPoint>(primary.TimingPoints);
             var addedBackgrounds = new HashSet<string>(StringComparer.Ordinal);
             var earlierHashes = new List<string?>(playable.Count);
@@ -199,6 +220,13 @@ namespace OpenRT.Formats.Importers
 
                 // Set after the identity: a map holds one timing list, and a chart that differs from it keeps its own.
                 chart.Play.TimingPoints = OwnTiming(map.TimingPoints, parsed.TimingPoints);
+                // The song file is the music, so it is not a sound to play over itself.
+                if (!oneSong)
+                {
+                    chart.Sounds = parsed.Sounds;
+                    chart.BackgroundSounds = parsed.BackgroundSounds;
+                    chart.PlaysNoMusic = parsed.Sounds.Count > 0;
+                }
                 map.Charts.Add(chart);
             }
 
@@ -304,6 +332,20 @@ namespace OpenRT.Formats.Importers
             public List<OrtmTimingPoint> TimingPoints { get; set; } = new();
             public List<OrtmScrollVelocity> ScrollVelocities { get; set; } = new();
             public List<OrtmNote> Notes { get; set; } = new();
+
+            // The #WAV lines as the chart writes their ids, which in base 62 tell two cases apart.
+            public List<(string Id, string File)> SoundDefinitions { get; } = new();
+            public bool Base62 { get; set; }
+            public double? VolumeWav { get; set; }
+            public IReadOnlyList<ChartSound> Sounds { get; set; } = Array.Empty<ChartSound>();
+            public IReadOnlyList<BackgroundSound> BackgroundSounds { get; set; } = Array.Empty<BackgroundSound>();
+
+            /// <summary>The file of a chart that is one sound at the very start under silent notes, else null.</summary>
+            public string? SongFile =>
+                Sounds.Count == 1 && BackgroundSounds.Count == 1 && BackgroundSounds[0].TimeTicks == 0
+                && Notes.TrueForAll(note => note.Sound == null)
+                    ? Sounds[0].Name
+                    : null;
         }
 
         private readonly record struct RawChannelLine(int Measure, string Channel, string Data);
@@ -425,6 +467,7 @@ namespace OpenRT.Formats.Importers
             if (cmd.Length == 5 && cmd.StartsWith("WAV", StringComparison.Ordinal))
             {
                 chart.Wavs[cmd[3..]] = val;
+                chart.SoundDefinitions.Add((line.Substring(4, 2), val));
                 return;
             }
             if (cmd.Length == 5 && cmd.StartsWith("BMP", StringComparison.Ordinal))
@@ -443,6 +486,11 @@ namespace OpenRT.Formats.Importers
                 case "BANNER": chart.Banner = val; break;
                 case "BACKBMP": chart.BackBmp = val; break;
                 case "PLAYLEVEL": playLevel = val; break;
+                case "BASE": chart.Base62 = val == "62"; break;
+                case "VOLWAV":
+                    if (double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out double volume))
+                        chart.VolumeWav = volume;
+                    break;
                 case "DIFFICULTY":
                     if (int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int diff))
                         difficultyCode = diff;
@@ -492,7 +540,8 @@ namespace OpenRT.Formats.Importers
         }
 
         private readonly record struct MeasureEvent(double Beat, double Bpm, double StopUnits, bool IsBpm);
-        private readonly record struct RawLaneEvent(double Beat, int Lane, string Token);
+        // Token is the object's id in upper case; Written keeps its case, for the sounds.
+        private readonly record struct RawLaneEvent(double Beat, int Lane, string Token, string Written);
 
         private static void BuildTimelineAndNotes(
             ParsedMeasureChart chart,
@@ -508,6 +557,23 @@ namespace OpenRT.Formats.Importers
             var tapEvents = new List<RawLaneEvent>();
             var lnEvents = new List<RawLaneEvent>();
             var mineEvents = new List<RawLaneEvent>();
+            var sounds = new MeasureSounds(chart.SoundDefinitions, chart.Base62, chart.VolumeWav);
+            var background = new List<(double Beat, int Sound)>();
+            // Long note ends of channels that have no lane, with the channel in place of a lane.
+            var leftOutLong = new List<RawLaneEvent>();
+
+            void PlaceInBackground(double beat, int sound)
+            {
+                if (sound == 0) return;
+                RequireRoom(background.Count);
+                background.Add((beat, sound));
+            }
+
+            static void RequireRoom(int held)
+            {
+                if (held >= ChartImportUtilities.MaxBackgroundSounds)
+                    throw new InvalidDataException($"ERR_IMPORT_CHART_TOO_LARGE: more than {ChartImportUtilities.MaxBackgroundSounds} background sounds.");
+            }
 
             foreach (var dl in dataLines)
             {
@@ -518,7 +584,8 @@ namespace OpenRT.Formats.Importers
 
                 for (int i = 0; i < count; i++)
                 {
-                    string token = dl.Data.Substring(i * 2, 2).ToUpperInvariant();
+                    string written = dl.Data.Substring(i * 2, 2);
+                    string token = written.ToUpperInvariant();
                     if (token == "00") continue;
 
                     double beat = mStart + (mSpan * i) / count;
@@ -526,6 +593,7 @@ namespace OpenRT.Formats.Importers
                     {
                         if (chart.BgmWavIds.Count < 8)
                             chart.BgmWavIds.Add(token);
+                        PlaceInBackground(beat, sounds.Use(written));
                         continue;
                     }
                     if (dl.Channel == "03")
@@ -549,9 +617,22 @@ namespace OpenRT.Formats.Importers
 
                     if (lanes.TryMap(dl.Channel, out int lane, out int kind))
                     {
-                        if (kind == 0) tapEvents.Add(new RawLaneEvent(beat, lane, token));
-                        else if (kind == 1) lnEvents.Add(new RawLaneEvent(beat, lane, token));
-                        else if (kind == 2) mineEvents.Add(new RawLaneEvent(beat, lane, token));
+                        if (tapEvents.Count + lnEvents.Count + mineEvents.Count >= MaxLaneObjects)
+                            throw new InvalidDataException($"ERR_IMPORT_CHART_TOO_LARGE: more than {MaxLaneObjects} objects in lanes.");
+                        if (kind == 0) tapEvents.Add(new RawLaneEvent(beat, lane, token, written));
+                        else if (kind == 1) lnEvents.Add(new RawLaneEvent(beat, lane, token, written));
+                        else if (kind == 2) mineEvents.Add(new RawLaneEvent(beat, lane, token, written));
+                    }
+                    else if (MeasureLanes.IsKeyChannel(dl.Channel, out bool longNote))
+                    {
+                        if (longNote)
+                        {
+                            // Held until the ends are paired, and each may become a background sound.
+                            RequireRoom(leftOutLong.Count);
+                            leftOutLong.Add(new RawLaneEvent(beat, (dl.Channel[0] << 8) | dl.Channel[1], token, written));
+                        }
+                        else if (!lnObjIds.Contains(token))
+                            PlaceInBackground(beat, sounds.Use(written));
                     }
                 }
             }
@@ -610,7 +691,7 @@ namespace OpenRT.Formats.Importers
             for (int i = 1; i < bpmSegments.Count; i++)
                 segmentStarts[i] = segmentStarts[i - 1] + (bpmSegments[i].Beat - bpmSegments[i - 1].Beat) * (60.0 / bpmSegments[i - 1].Bpm);
 
-            long BeatToTicks(double beat)
+            double SecondsWithoutStops(double beat)
             {
                 // The last segment that starts before the beat, or the first one.
                 int segment = 0;
@@ -628,8 +709,12 @@ namespace OpenRT.Formats.Importers
                     }
                 }
 
-                double t = segmentStarts[segment];
-                t += (beat - bpmSegments[segment].Beat) * (60.0 / bpmSegments[segment].Bpm);
+                return segmentStarts[segment] + (beat - bpmSegments[segment].Beat) * (60.0 / bpmSegments[segment].Bpm);
+            }
+
+            long BeatToTicks(double beat)
+            {
+                double t = SecondsWithoutStops(beat);
                 for (int i = 0; i < stopWindows.Count; i++)
                 {
                     if (stopWindows[i].Beat < beat) t += stopWindows[i].DurationSec;
@@ -677,13 +762,20 @@ namespace OpenRT.Formats.Importers
                         var prev = laneNotes[^1];
                         if (prev.Kind == OrtmNoteKind.Tap && ticks > prev.StartTicks)
                         {
-                            laneNotes[^1] = new OrtmNote(prev.StartTicks, prev.Key, OrtmNoteKind.Hold, ticks - prev.StartTicks);
+                            laneNotes[^1] = new OrtmNote(prev.StartTicks, prev.Key, OrtmNoteKind.Hold, ticks - prev.StartTicks, Sound: prev.Sound);
                             continue;
                         }
                     }
-                    laneNotes.Add(new OrtmNote(ticks, (byte)ev.Lane, OrtmNoteKind.Tap));
+                    laneNotes.Add(new OrtmNote(ticks, (byte)ev.Lane, OrtmNoteKind.Tap, Sound: sounds.Note(sounds.Use(ev.Written))));
                 }
                 notes.AddRange(laneNotes);
+            }
+
+            // The sound of a long note's end where it is another than its start's; a release is silent otherwise.
+            int EndSound(int start, string written)
+            {
+                int end = sounds.Use(written);
+                return end == start ? 0 : end;
             }
 
             // Process #LNTYPE 1 long-note channels: pair consecutive events on each lane.
@@ -693,18 +785,39 @@ namespace OpenRT.Formats.Importers
                 for (int i = 0; i < ordered.Count; i += 2)
                 {
                     long startTicks = BeatToTicks(ordered[i].Beat);
+                    int sound = sounds.Use(ordered[i].Written);
                     if (i + 1 < ordered.Count)
                     {
                         long endTicks = BeatToTicks(ordered[i + 1].Beat);
                         long length = endTicks - startTicks;
-                        notes.Add(length > 0
-                            ? new OrtmNote(startTicks, (byte)ordered[i].Lane, OrtmNoteKind.Hold, length)
-                            : new OrtmNote(startTicks, (byte)ordered[i].Lane, OrtmNoteKind.Tap));
+                        int end = EndSound(sound, ordered[i + 1].Written);
+                        if (length > 0)
+                        {
+                            notes.Add(new OrtmNote(startTicks, (byte)ordered[i].Lane, OrtmNoteKind.Hold, length, Sound: sounds.Note(sound, end)));
+                        }
+                        else
+                        {
+                            // A tap has no release, so the end's sound plays on its own.
+                            notes.Add(new OrtmNote(startTicks, (byte)ordered[i].Lane, OrtmNoteKind.Tap, Sound: sounds.Note(sound)));
+                            PlaceInBackground(ordered[i + 1].Beat, end);
+                        }
                     }
                     else
                     {
-                        notes.Add(new OrtmNote(startTicks, (byte)ordered[i].Lane, OrtmNoteKind.Tap));
+                        notes.Add(new OrtmNote(startTicks, (byte)ordered[i].Lane, OrtmNoteKind.Tap, Sound: sounds.Note(sound)));
                     }
+                }
+            }
+
+            foreach (var group in leftOutLong.GroupBy(e => e.Lane))
+            {
+                var ordered = group.OrderBy(e => e.Beat).ToList();
+                for (int i = 0; i < ordered.Count; i += 2)
+                {
+                    int sound = sounds.Use(ordered[i].Written);
+                    PlaceInBackground(ordered[i].Beat, sound);
+                    if (i + 1 < ordered.Count)
+                        PlaceInBackground(ordered[i + 1].Beat, EndSound(sound, ordered[i + 1].Written));
                 }
             }
 
@@ -714,6 +827,34 @@ namespace OpenRT.Formats.Importers
             if (notes.Count > 1)
                 notes = notes.OrderBy(n => n.StartTicks).ThenBy(n => n.Key).ToList();
             chart.Notes = notes;
+            chart.Sounds = sounds.Used();
+            if (background.Count == 0) return;
+
+            // A note adds the stops before it one by one, which fixes the last bit of its time and so the chart's
+            // identity. Sounds have no part in that and can be tens of thousands, so they take a running total.
+            var stopTotals = new double[stopWindows.Count + 1];
+            for (int i = 0; i < stopWindows.Count; i++)
+                stopTotals[i + 1] = stopTotals[i] + stopWindows[i].DurationSec;
+
+            int StopsBefore(double beat)
+            {
+                int low = 0, high = stopWindows.Count;
+                while (low < high)
+                {
+                    int middle = low + (high - low) / 2;
+                    if (stopWindows[middle].Beat < beat) low = middle + 1;
+                    else high = middle;
+                }
+                return low;
+            }
+
+            chart.BackgroundSounds = background
+                .OrderBy(sound => sound.Beat)
+                .Select(sound => new BackgroundSound(
+                    ChartTime.FromSeconds(SecondsWithoutStops(sound.Beat) + stopTotals[StopsBefore(sound.Beat)]).Ticks,
+                    sound.Sound,
+                    sounds.Volume))
+                .ToArray();
         }
 
     }

@@ -57,16 +57,21 @@ namespace OpenRT.Formats
         /// <summary><see cref="Resolve"/>, then the same name as <c>.ogg</c>, <c>.mp3</c>, <c>.wav</c> or <c>.flac</c>.</summary>
         public string? ResolveAudio(string? relativeName)
         {
-            if (Resolve(relativeName) is { } named) return named;
-
-            string? safe = ChartImportUtilities.SanitizeRelativeEntryName(relativeName);
-            if (safe == null) return null;
-            string stem = Path.ChangeExtension(safe, null);
-            foreach (string extension in ChartImportUtilities.AudioExtensions)
+            foreach (string name in AudioNames(relativeName))
             {
-                if (Resolve(stem + extension) is { } other) return other;
+                if (Resolve(name) is { } found) return found;
             }
             return null;
+        }
+
+        /// <summary>The names to try for an audio file a chart names, the written one first; none for an unsafe name.</summary>
+        internal static IEnumerable<string> AudioNames(string? relativeName)
+        {
+            if (ChartImportUtilities.SanitizeRelativeEntryName(relativeName) is not { } safe) yield break;
+            yield return safe;
+            string stem = Path.ChangeExtension(safe, null);
+            foreach (string extension in ChartImportUtilities.AudioExtensions)
+                yield return stem + extension;
         }
 
         private Folder Open(string directory)
@@ -92,7 +97,8 @@ namespace OpenRT.Formats
 
         private sealed record Folder(EntryNames Files, EntryNames Folders);
 
-        private sealed class EntryNames
+        /// <summary>Names looked up as they are written first, then without regard to case.</summary>
+        internal sealed class EntryNames
         {
             private readonly HashSet<string> exact;
             private readonly Dictionary<string, string> anyCase = new(StringComparer.OrdinalIgnoreCase);

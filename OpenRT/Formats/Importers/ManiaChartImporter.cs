@@ -14,6 +14,9 @@ namespace OpenRT.Formats.Importers
     /// Imports mode-3 vertical-scrolling <c>.osu</c> chart files, folders of <c>.osu</c> charts, and
     /// <c>.osz</c> zip archives into OpenRT's canonical <see cref="OrtmMap"/> model and <c>.ortm</c> packages.
     /// Non-mode-3 charts are skipped cleanly.
+    ///
+    /// A chart's own sounds are the files it names: a note's in its extras, and the <c>Sample</c> lines of its events.
+    /// Sounds chosen by sample set and number, the chart's own numbered files included, are not read.
     /// </summary>
     public sealed class ManiaChartImporter : IChartImporter
     {
@@ -21,6 +24,14 @@ namespace OpenRT.Formats.Importers
         public const string ArchiveExtension = ".osz";
 
         private static readonly string[] Extensions = { ChartExtension, ArchiveExtension };
+
+        // What a chart writes as its song when it has none.
+        private const string NoAudioFilename = "virtual";
+
+        private const int FullVolume = 100;
+
+        // osu! looks a note's sample volume up this long after the note, so that a section starting on it applies.
+        private const double SampleLeniencyMs = 5.0;
 
         public string FormatId => "mania";
 
@@ -115,7 +126,7 @@ namespace OpenRT.Formats.Importers
                 foreach (var entryInfo in osuEntries)
                 {
                     string text = ReadEntryText(entryInfo.Entry, maxUnpackedBytes);
-                    var parsed = ParseOsuText(text, Path.GetFileNameWithoutExtension(entryInfo.NormalizedName), warnings);
+                    var parsed = ParseOsuText(text, Path.GetFileNameWithoutExtension(entryInfo.NormalizedName), warnings, FolderOf(entryInfo.NormalizedName));
                     if (parsed != null)
                         parsedCharts.Add(parsed);
                 }
@@ -170,7 +181,7 @@ namespace OpenRT.Formats.Importers
                 foreach (var entryInfo in osuEntries)
                 {
                     string text = ReadEntryText(entryInfo.Entry, maxUnpackedBytes);
-                    var parsed = ParseOsuText(text, Path.GetFileNameWithoutExtension(entryInfo.NormalizedName), warnings);
+                    var parsed = ParseOsuText(text, Path.GetFileNameWithoutExtension(entryInfo.NormalizedName), warnings, FolderOf(entryInfo.NormalizedName));
                     if (parsed != null)
                         parsedCharts.Add(parsed);
                 }
@@ -353,6 +364,11 @@ namespace OpenRT.Formats.Importers
             normalized = rawName;
         }
 
+        // The folder of an archive entry, with its closing slash, or empty at the top. A chart names its files from its own
+        // folder: osu! takes only the charts at the top of a song and reads their files from there, so this is that place
+        // for every chart it loads, and the right one for a song zipped together with its folder.
+        private static string FolderOf(string entryName) => entryName[..(entryName.LastIndexOf('/') + 1)];
+
         private static string ReadEntryText(ZipArchiveEntry entry, long maxBytes)
         {
             using var ms = new MemoryStream();
@@ -520,6 +536,12 @@ namespace OpenRT.Formats.Importers
                     Notes = parsed.Notes,
                     ScrollVelocities = parsed.ScrollVelocities
                 };
+                chart.Sounds = parsed.Sounds;
+                chart.BackgroundSounds = parsed.BackgroundSounds;
+                // With no song file found, any other file would be one of the chart's sounds or another chart's song. A
+                // chart without sounds that names a file still takes what is there.
+                chart.PlaysNoMusic = resolveAsset(parsed.AudioFilename) == null
+                    && (parsed.Sounds.Count > 0 || parsed.AudioFilename.Equals(NoAudioFilename, StringComparison.OrdinalIgnoreCase));
 
                 map.Charts.Add(chart);
                 perChartTimings.Add(parsed.TimingPoints);
@@ -560,9 +582,74 @@ namespace OpenRT.Formats.Importers
             public List<OrtmTimingPoint> TimingPoints { get; set; } = new();
             public List<OrtmScrollVelocity> ScrollVelocities { get; set; } = new();
             public List<OrtmNote> Notes { get; set; } = new();
+            public IReadOnlyList<ChartSound> Sounds { get; set; } = Array.Empty<ChartSound>();
+            public IReadOnlyList<BackgroundSound> BackgroundSounds { get; set; } = Array.Empty<BackgroundSound>();
         }
 
-        private static ParsedOsuChart? ParseOsuText(string content, string fallbackVersion, List<OrtmDiagnostic> warnings)
+        // The sounds of one chart, numbered as its lines name them, and the sample volume of its timing sections.
+        private sealed class ManiaSounds
+        {
+            private readonly Dictionary<string, int> numbers = new(StringComparer.Ordinal);
+            private readonly List<ChartSound> sounds = new();
+            private readonly string folder;
+            private readonly Dictionary<(int Id, float Volume), NoteSound> shared = new();
+            private (double TimeMs, int Volume)[] sections = Array.Empty<(double, int)>();
+
+            /// <param name="folder">The folder of the chart inside its archive, as <see cref="FolderOf"/> gives it.</param>
+            public ManiaSounds(string folder) => this.folder = folder;
+
+            /// <summary>The volume of a timing line that writes none.</summary>
+            public int DefaultSectionVolume { get; set; } = FullVolume;
+
+            public List<(double TimeMs, int Volume)> SectionLines { get; } = new();
+
+            public List<BackgroundSound> Background { get; } = new();
+
+            public IReadOnlyList<ChartSound> All => sounds;
+
+            public int Number(string name)
+            {
+                if (!numbers.TryGetValue(name, out int number))
+                {
+                    number = sounds.Count + 1;
+                    numbers.Add(name, number);
+                    sounds.Add(new ChartSound(number, name, folder));
+                }
+                return number;
+            }
+
+            /// <summary>Puts the sections in time order, the later line of one time last; call before asking for a volume.</summary>
+            public void SortSections() => sections = SectionLines.OrderBy(section => section.TimeMs).ToArray();
+
+            /// <summary>
+            /// The volume of the last section that has started at <paramref name="timeMs"/>, else of the first one.
+            /// </summary>
+            public int SectionVolume(double timeMs)
+            {
+                if (sections.Length == 0) return DefaultSectionVolume;
+                int low = 0, high = sections.Length;
+                while (low < high)
+                {
+                    int middle = low + (high - low) / 2;
+                    if (sections[middle].TimeMs <= timeMs) low = middle + 1;
+                    else high = middle;
+                }
+                return sections[Math.Max(0, low - 1)].Volume;
+            }
+
+            public NoteSound Note(string name, float volume)
+            {
+                int number = Number(name);
+                if (!shared.TryGetValue((number, volume), out var sound))
+                {
+                    sound = new NoteSound(number, volume);
+                    shared.Add((number, volume), sound);
+                }
+                return sound;
+            }
+        }
+
+        private static ParsedOsuChart? ParseOsuText(string content, string fallbackVersion, List<OrtmDiagnostic> warnings, string soundFolder = "")
         {
             var chart = new ParsedOsuChart { Version = string.IsNullOrWhiteSpace(fallbackVersion) ? "Normal" : fallbackVersion };
             int mode = 0;
@@ -570,6 +657,7 @@ namespace OpenRT.Formats.Importers
             bool hasCircleSize = false;
             string section = "";
             var rawHitObjects = new List<string>();
+            var sounds = new ManiaSounds(soundFolder);
 
             using var reader = new StringReader(content);
             string? line;
@@ -599,6 +687,9 @@ namespace OpenRT.Formats.Importers
                             else if (gk.Equals("Mode", StringComparison.OrdinalIgnoreCase)
                                 && int.TryParse(gv, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedMode))
                                 mode = parsedMode;
+                            else if (gk.Equals("SampleVolume", StringComparison.OrdinalIgnoreCase)
+                                && int.TryParse(gv, NumberStyles.Integer, CultureInfo.InvariantCulture, out int sampleVolume))
+                                sounds.DefaultSectionVolume = Math.Clamp(sampleVolume, 0, FullVolume);
                         }
                         break;
 
@@ -643,10 +734,12 @@ namespace OpenRT.Formats.Importers
                     case "Events":
                         if (chart.BackgroundFilename == null)
                             chart.BackgroundFilename = TryParseEventBackground(trimmed);
+                        ParseEventSample(trimmed, sounds);
                         break;
 
                     case "TimingPoints":
                         ParseTimingPointLine(trimmed, chart.TimingPoints, chart.ScrollVelocities);
+                        ParseSampleSection(trimmed, sounds);
                         break;
 
                     case "HitObjects":
@@ -669,8 +762,11 @@ namespace OpenRT.Formats.Importers
             }
             chart.KeyCount = keyCount;
 
+            sounds.SortSections();
             for (int i = 0; i < rawHitObjects.Count; i++)
-                ParseHitObjectLine(rawHitObjects[i], keyCount, chart.Notes);
+                ParseHitObjectLine(rawHitObjects[i], keyCount, chart.Notes, sounds);
+            chart.Sounds = sounds.All;
+            chart.BackgroundSounds = sounds.Background.OrderBy(sound => sound.TimeTicks).ToArray();
 
             if (chart.TimingPoints.Count == 0)
                 chart.TimingPoints.Add(new OrtmTimingPoint { TimeTicks = 0L, Bpm = 120.0 });
@@ -713,6 +809,60 @@ namespace OpenRT.Formats.Importers
             return ChartImportUtilities.SanitizeRelativeEntryName(rawName);
         }
 
+        // Sample,time,layer,"file",volume, or 5 for the word. The layer of a failed play is left out: there is no failing.
+        private static void ParseEventSample(string line, ManiaSounds sounds)
+        {
+            string[] parts = line.Split(',');
+            if (parts.Length < 4) return;
+            string type = parts[0].Trim();
+            if (type != "5" && !type.Equals("Sample", StringComparison.OrdinalIgnoreCase)) return;
+            if (!double.TryParse(parts[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double timeMs) || !double.IsFinite(timeMs))
+                return;
+            string layer = parts[2].Trim();
+            if (layer == "1" || layer.Equals("Fail", StringComparison.OrdinalIgnoreCase)) return;
+            // As osu! reads it, a doubled backslash in the path stands for one.
+            string name = parts[3].Trim().Trim('"').Replace(@"\\", @"\");
+            if (name.Length == 0) return;
+
+            double volume = FullVolume;
+            if (parts.Length > 4 && double.TryParse(parts[4].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double written)
+                && double.IsFinite(written))
+                volume = Math.Clamp(written, 0.0, FullVolume);
+            if (volume <= 0.0) return;
+
+            if (sounds.Background.Count >= ChartImportUtilities.MaxBackgroundSounds)
+                throw new InvalidDataException($"ERR_IMPORT_CHART_TOO_LARGE: more than {ChartImportUtilities.MaxBackgroundSounds} background sounds.");
+            sounds.Background.Add(new BackgroundSound(
+                ChartTime.FromMilliseconds(timeMs).Ticks, sounds.Number(name), (float)(volume / FullVolume)));
+        }
+
+        // Every timing line, red or green, sets the sample volume from its time on: its sixth value.
+        private static void ParseSampleSection(string line, ManiaSounds sounds)
+        {
+            string[] parts = line.Split(',');
+            if (parts.Length < 2) return;
+            if (!double.TryParse(parts[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double timeMs) || !double.IsFinite(timeMs))
+                return;
+            int volume = parts.Length >= 6 && int.TryParse(parts[5].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int written)
+                ? Math.Clamp(written, 0, FullVolume)
+                : sounds.DefaultSectionVolume;
+            sounds.SectionLines.Add((timeMs, volume));
+        }
+
+        // A note's extras end in volume:file; a hold's have its end time ahead of them. A volume of 0 takes the volume of
+        // the timing section at the end of the object, as osu! does.
+        private static NoteSound? ReadNoteSound(string[] extras, int volumeAt, double objectEndMs, ManiaSounds sounds)
+        {
+            if (extras.Length <= volumeAt + 1) return null;
+            string name = extras[volumeAt + 1].Trim();
+            if (name.Length == 0) return null;
+
+            int volume = int.TryParse(extras[volumeAt].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int written) && written > 0
+                ? Math.Min(written, FullVolume)
+                : sounds.SectionVolume(objectEndMs + SampleLeniencyMs);
+            return sounds.Note(name, volume / (float)FullVolume);
+        }
+
         private static void ParseTimingPointLine(string line, List<OrtmTimingPoint> timingPoints, List<OrtmScrollVelocity> scrollVelocities)
         {
             string[] parts = line.Split(',');
@@ -745,7 +895,7 @@ namespace OpenRT.Formats.Importers
             }
         }
 
-        private static void ParseHitObjectLine(string line, int keyCount, List<OrtmNote> notes)
+        private static void ParseHitObjectLine(string line, int keyCount, List<OrtmNote> notes, ManiaSounds sounds)
         {
             string[] parts = line.Split(',');
             if (parts.Length < 4) return;
@@ -759,24 +909,23 @@ namespace OpenRT.Formats.Importers
             int column = Math.Clamp((int)Math.Floor(x * keyCount / 512.0), 0, keyCount - 1);
             long startTicks = ChartTime.FromMilliseconds(timeMs).Ticks;
 
-            if ((typeFlags & 128) != 0 && parts.Length >= 6)
+            bool hold = (typeFlags & 128) != 0;
+            // Only circles and holds have their extras here; a slider's sixth value is its path.
+            string[] extras = parts.Length >= 6 && (hold || (typeFlags & 1) != 0) ? parts[5].Trim().Split(':') : Array.Empty<string>();
+
+            if (hold && extras.Length > 0
+                && double.TryParse(extras[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double endMs) && double.IsFinite(endMs))
             {
-                string extras = parts[5].Trim();
-                int colon = extras.IndexOf(':');
-                string endToken = colon >= 0 ? extras[..colon] : extras;
-                if (double.TryParse(endToken, NumberStyles.Float, CultureInfo.InvariantCulture, out double endMs) && double.IsFinite(endMs))
-                {
-                    long endTicks = ChartTime.FromMilliseconds(endMs).Ticks;
-                    long holdLength = endTicks - startTicks;
-                    if (holdLength > 0)
-                    {
-                        notes.Add(new OrtmNote(startTicks, (byte)column, OrtmNoteKind.Hold, holdLength));
-                        return;
-                    }
-                }
+                NoteSound? held = ReadNoteSound(extras, volumeAt: 4, Math.Max(timeMs, endMs), sounds);
+                long holdLength = ChartTime.FromMilliseconds(endMs).Ticks - startTicks;
+                notes.Add(holdLength > 0
+                    ? new OrtmNote(startTicks, (byte)column, OrtmNoteKind.Hold, holdLength, Sound: held)
+                    : new OrtmNote(startTicks, (byte)column, OrtmNoteKind.Tap, Sound: held));
+                return;
             }
 
-            notes.Add(new OrtmNote(startTicks, (byte)column, OrtmNoteKind.Tap));
+            NoteSound? sound = hold ? null : ReadNoteSound(extras, volumeAt: 3, timeMs, sounds);
+            notes.Add(new OrtmNote(startTicks, (byte)column, OrtmNoteKind.Tap, Sound: sound));
         }
     }
 }

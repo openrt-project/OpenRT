@@ -193,6 +193,27 @@ namespace OpenRT.Beatmaps
         [JsonProperty("typingSections")]
         public List<TypingSection> TypingSections { get; set; } = new();
 
+        /// <summary>
+        /// The single sounds the chart is made of, empty when it has none; each note names its own in
+        /// <see cref="HitNote.Sound"/>. The list is never changed in place, so copies of the chart share it.
+        /// </summary>
+        [JsonIgnore]
+        public IReadOnlyList<ChartSound> Sounds { get; set; } = Array.Empty<ChartSound>();
+
+        /// <summary>
+        /// The sounds that play by themselves, sorted by time. The list is never changed in place, so copies of the
+        /// chart share it.
+        /// </summary>
+        [JsonIgnore]
+        public IReadOnlyList<BackgroundSound> BackgroundSounds { get; set; } = Array.Empty<BackgroundSound>();
+
+        /// <summary>
+        /// The chart is made of its own sounds and has no song file of its own. The set can still name a music file, which
+        /// is then another chart's song or one of the sounds and no part of this chart.
+        /// </summary>
+        [JsonIgnore]
+        public bool PlaysNoMusic { get; set; }
+
         [JsonIgnore]
         public string? BackgroundFilePath { get; set; }
 
@@ -216,7 +237,8 @@ namespace OpenRT.Beatmaps
         public string EarlierChartHash { get; set; } = "";
 
         /// <summary>
-        /// Whether <see cref="Notes"/>, <see cref="TypingSections"/> and <see cref="TimingPoints"/> are filled.
+        /// Whether <see cref="Notes"/>, <see cref="TypingSections"/>, <see cref="Sounds"/>, <see cref="BackgroundSounds"/>,
+        /// <see cref="PlaysNoMusic"/> and <see cref="TimingPoints"/> are filled.
         /// Archive sets start as summaries and load a difficulty when it is selected
         /// (<see cref="RtmParser.LoadDifficulty"/>); the counts below are valid either way.
         /// </summary>
@@ -335,6 +357,10 @@ namespace OpenRT.Beatmaps
 
         [JsonProperty("layer")]
         public string? Layer { get; set; }
+
+        /// <summary>The chart's own sound of this note, or null when it has none.</summary>
+        [JsonIgnore]
+        public NoteSound? Sound { get; set; }
 
         /// <summary>When the note ends; a tap ends where it starts.</summary>
         public TimeSpan EffectiveEndTime => EndTime ?? (StartTime + (Duration ?? TimeSpan.Zero));

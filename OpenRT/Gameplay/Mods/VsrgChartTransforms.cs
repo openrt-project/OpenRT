@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using OpenRT.Beatmaps;
 using OpenRT.Gameplay.Scoring;
 
@@ -31,6 +32,7 @@ namespace OpenRT.Gameplay.Mods
 
     /// <summary>
     /// Pure chart-level VSRG transformations (Mirror, seeded Random, No Long Notes, No Mines) with scratch-lane isolation.
+    /// Every note keeps its sound.
     /// Never mutates the source <see cref="BeatmapDifficulty"/> or any of its notes.
     /// </summary>
     public static class VsrgChartTransforms
@@ -215,6 +217,7 @@ namespace OpenRT.Gameplay.Mods
 
             byte[] columnMap = BuildColumnMap(source.KeyCount, source.ScratchMask, options);
             var transformedNotes = new List<HitNote>(source.Notes.Count);
+            var endsWithoutRelease = new List<BackgroundSound>();
 
             for (int i = 0; i < source.Notes.Count; i++)
             {
@@ -224,6 +227,10 @@ namespace OpenRT.Gameplay.Mods
 
                 byte mappedColumn = note.Column < columnMap.Length ? columnMap[note.Column] : note.Column;
                 transformedNotes.Add(CloneNote(note, mappedColumn, options.NoLongNotes));
+
+                // A hold turned into a tap has no release left to play its end sound, which is still part of the song.
+                if (options.NoLongNotes && note.Type == NoteType.Hold && note.Sound is { EndSoundId: > 0 } sound)
+                    endsWithoutRelease.Add(new BackgroundSound(note.EffectiveEndTime.Ticks, sound.EndSoundId, sound.EndVolume));
             }
 
             var result = new BeatmapDifficulty
@@ -246,6 +253,11 @@ namespace OpenRT.Gameplay.Mods
                 TimingPoints = new List<TimingPoint>(source.TimingPoints),
                 Notes = transformedNotes,
                 TypingSections = new List<TypingSection>(source.TypingSections),
+                Sounds = source.Sounds,
+                PlaysNoMusic = source.PlaysNoMusic,
+                BackgroundSounds = endsWithoutRelease.Count == 0
+                    ? source.BackgroundSounds
+                    : source.BackgroundSounds.Concat(endsWithoutRelease).OrderBy(s => s.TimeTicks).ToList(),
                 BackgroundFilePath = source.BackgroundFilePath,
                 EntryName = source.EntryName,
                 BackgroundEntryName = source.BackgroundEntryName,
@@ -262,6 +274,9 @@ namespace OpenRT.Gameplay.Mods
         private static HitNote CloneNote(HitNote note, byte mappedColumn, bool convertHoldToTap)
         {
             bool flattenHold = convertHoldToTap && note.Type == NoteType.Hold;
+            NoteSound? sound = note.Sound;
+            if (flattenHold && sound is { EndSoundId: > 0 })
+                sound = sound.SoundId > 0 ? sound with { EndSoundId = 0, EndVolume = 0f } : null;
             return new HitNote
             {
                 Key = note.Key,
@@ -274,7 +289,8 @@ namespace OpenRT.Gameplay.Mods
                 CatchStart = !flattenHold && note.CatchStart,
                 CatchEnd = !flattenHold && note.CatchEnd,
                 Hitsound = note.Hitsound,
-                Layer = note.Layer
+                Layer = note.Layer,
+                Sound = sound
             };
         }
 
