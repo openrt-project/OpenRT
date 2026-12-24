@@ -7,6 +7,7 @@ using OpenRT.Framework.Graphics;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.Skinning;
 
 namespace OpenRT.UI.Kit
@@ -95,7 +96,7 @@ namespace OpenRT.UI.Kit
                 bool isScratch = km.RoleOf(logical) == LaneRole.Scratch;
                 float colW = isScratch ? scratchW : normalW;
                 string label = isScratch
-                    ? (scratchCount > 1 ? $"S{++scratchIdx}" : "S")
+                    ? (scratchCount > 1 ? Texts.Skins.ScratchMarkNumbered(++scratchIdx) : Texts.Skins.ScratchMark())
                     : (++normalIdx).ToString(CultureInfo.InvariantCulture);
 
                 float stagger = ((v % 3) * 0.14f) + 0.28f;
@@ -147,7 +148,7 @@ namespace OpenRT.UI.Kit
             var lanes = ComputeInteractiveLanes(vsrg, km, inner);
             DrawStageLanes(p, vsrg, lanes, selectedColumn: -1, pressedColumn: lanes.Count > 1 ? lanes[1].LogicalColumn : 0, p.Skin.Colours.Accent, showMine: true, showHold: true);
 
-            string caption = $"{km.Label} · {(vsrg.IsUpscroll ? "Upscroll" : "Downscroll")}";
+            string caption = $"{TextNames.Mode(km)} · {(vsrg.IsUpscroll ? Texts.Common.ScrollUp() : Texts.Common.ScrollDown())}";
             p.TextMiddle(caption, card.X + card.Width * 0.5f, card.Bottom - 18f, 15f, p.Skin.Colours.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
         }
 

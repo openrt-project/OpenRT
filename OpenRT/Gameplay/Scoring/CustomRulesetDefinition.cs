@@ -181,6 +181,21 @@ namespace OpenRT.Gameplay.Scoring
         public bool IsValid => Errors.Count == 0;
     }
 
+    /// <summary>Which of the game's presets a ruleset is.</summary>
+    public enum ShippedRulesetKind
+    {
+        PulseLanes,
+        PulseTyping,
+        RhythmTyper,
+        Etterna,
+        OsuMania
+    }
+
+    /// <summary>The id of a ruleset of the game and the values its name holds; the screens find its words by these.</summary>
+    /// <param name="Level">"P7" for Pulse, "J4" for Etterna and RhythmTyper, the OD such as "8.5" for osu!mania.</param>
+    /// <param name="Scale">The factor on every window of an osu!mania preset, or null when there is none.</param>
+    public sealed record ShippedRuleset(ShippedRulesetKind Kind, string Level, string? Scale = null);
+
     /// <summary>
     /// JSON-serializable, data-driven custom ruleset supporting both VSRG and Typing scoring,
     /// deterministic behavioral hashing, reactive validation, and safe tier editing mutators.
@@ -200,6 +215,8 @@ namespace OpenRT.Gameplay.Scoring
         private static readonly byte[] HashDomainTag = Encoding.UTF8.GetBytes("openrt-custom-ruleset-v1");
         private string? abbreviation;
         private IReadOnlyList<CustomRulesetLevel>? levels;
+        private string name = "";
+        private ShippedRuleset? shipped;
 
         public static readonly JsonSerializerOptions JsonOptions = new()
         {
@@ -217,7 +234,27 @@ namespace OpenRT.Gameplay.Scoring
         [JsonIgnore]
         public int? PulseLevel { get; init; }
 
-        public string Name { get; set; } = "";
+        /// <summary>
+        /// Which preset of the game this is, or null. A ruleset read from a file is none, and renaming a preset makes it none.
+        /// </summary>
+        [JsonIgnore]
+        public ShippedRuleset? Shipped
+        {
+            get => shipped;
+            init => shipped = value;
+        }
+
+        /// <summary>The stored name. A screen shows a preset of the game under words of its own.</summary>
+        public string Name
+        {
+            get => name;
+            set
+            {
+                name = value;
+                shipped = null;
+            }
+        }
+
         public string Description { get; set; } = "";
         public GameMode? TargetMode { get; set; }
         public int DecimalPlaces { get; set; } = MinDecimalPlaces;
@@ -259,6 +296,7 @@ namespace OpenRT.Gameplay.Scoring
         {
             PulseLevel = PulseLevel,
             Name = newName ?? Name,
+            Shipped = newName == null ? Shipped : null,
             Description = Description,
             TargetMode = TargetMode,
             DecimalPlaces = DecimalPlaces,
@@ -277,13 +315,15 @@ namespace OpenRT.Gameplay.Scoring
         /// Returns the normalized uppercase abbreviation when present, or a deterministic 1–4 character
         /// fallback derived from <see cref="Name"/>.
         /// </summary>
-        public string EffectiveAbbreviation()
+        public string EffectiveAbbreviation() => DerivedAbbreviation() ?? "CR";
+
+        /// <summary>
+        /// <see cref="EffectiveAbbreviation"/> without the stand-in: null when there is neither an abbreviation nor a letter or
+        /// digit in the name to make one of.
+        /// </summary>
+        public string? DerivedAbbreviation()
         {
-            if (!string.IsNullOrWhiteSpace(Abbreviation))
-            {
-                string trimmed = Abbreviation.Trim().ToUpperInvariant();
-                return trimmed.Length <= MaxAbbreviationLength ? trimmed : trimmed[..MaxAbbreviationLength];
-            }
+            if (!string.IsNullOrWhiteSpace(Abbreviation)) return AsBadge(Abbreviation);
 
             if (!string.IsNullOrWhiteSpace(Name))
             {
@@ -319,7 +359,14 @@ namespace OpenRT.Gameplay.Scoring
                 }
             }
 
-            return "CR";
+            return null;
+        }
+
+        /// <summary><paramref name="text"/> as a badge: trimmed, in capitals and no longer than a badge may be.</summary>
+        public static string AsBadge(string text)
+        {
+            string trimmed = text.Trim().ToUpperInvariant();
+            return trimmed.Length <= MaxAbbreviationLength ? trimmed : trimmed[..MaxAbbreviationLength];
         }
 
         /// <summary>Formats a compact player-facing badge string (<c>ABBR</c> or <c>ABBR · Level</c>).</summary>
@@ -387,17 +434,17 @@ namespace OpenRT.Gameplay.Scoring
             Math.Clamp(Math.Round(w.LateMs * scale, 2), 0.0, TimingWindowBounds.MaxMs));
 
         /// <summary>
-        /// Returns a cloned definition with judgement tier <paramref name="index"/> duplicated at <c>index + 1</c>,
-        /// keeping points, release windows, ghost-tap, hold, and lamp tier references aligned.
+        /// Returns a cloned definition with judgement tier <paramref name="index"/> duplicated at <c>index + 1</c> under
+        /// <paramref name="copyName"/>, keeping points, release windows, ghost-tap, hold, and lamp tier references aligned.
         /// </summary>
-        public CustomRulesetDefinition WithDuplicatedJudgement(int index)
+        public CustomRulesetDefinition WithDuplicatedJudgement(int index, string copyName)
         {
             if (Judgements is null || (uint)index >= (uint)Judgements.Count)
                 throw new ArgumentOutOfRangeException(nameof(index), index, "ERR_RULESET_TIER_INDEX_OUT_OF_RANGE: judgement index out of range.");
 
             var copy = Clone();
             var duplicated = copy.Judgements[index].Clone();
-            duplicated.Name = string.IsNullOrWhiteSpace(duplicated.Name) ? "Tier (Copy)" : $"{duplicated.Name} (Copy)";
+            duplicated.Name = copyName;
             copy.Judgements.Insert(index + 1, duplicated);
 
             if (copy.Accuracy.PointsPerJudgement is { Length: > 0 } pts && index < pts.Length)

@@ -7,6 +7,7 @@ using OpenRT.Configuration;
 using OpenRT.Gameplay;
 using OpenRT.Gameplay.Mods;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.Skinning;
 using OpenRT.Threading;
 using OpenRT.UI.Kit;
@@ -57,30 +58,42 @@ namespace OpenRT.UI.Screens
         Func<UiSkin>? AccentSkin = null,
         Func<double>? ScreenRefreshHz = null);
 
-    /// <summary>A named group of settings, one tab of the screen's rail.</summary>
-    internal sealed record SettingsSection(string Name, string Blurb, IReadOnlyList<CatalogEntry> Entries, SettingModeScope Scope = SettingModeScope.Shared)
+    /// <summary>Which section is meant, whatever words name it.</summary>
+    public enum SettingsSectionId
     {
+        MenuLook,
+        Skin,
+        LaneModes,
+        LaneKeys,
+        TypingKeyboard,
+        DuringPlay,
+        NoteColours,
+        Sound,
+        Timing,
+        Screen,
+        DifficultyNumbers,
+        BringOver,
+        CreatorTools
+    }
+
+    /// <summary>A named group of settings, one tab of the screen's rail.</summary>
+    internal sealed record SettingsSection(
+        SettingsSectionId Id, Func<string> NameText, Func<string> BlurbText, IReadOnlyList<CatalogEntry> Entries, SettingModeScope Scope = SettingModeScope.Shared)
+    {
+        public string Name => NameText();
+
+        public string Blurb => BlurbText();
+
         public IEnumerable<SettingRow> Rows => Entries.OfType<SettingRow>();
     }
 
     /// <summary>The settings screen's sections and rows, each row bound to the setting it shows.</summary>
     internal static class SettingsCatalog
     {
-        public const string ImportSectionName = "Import";
-        public const string SkinSectionName = "Skin";
-
-        public const string DropHint = "Drop the settings file exported from Rhythm Typer onto the window.";
-
-        private const string ChooseHint = "Choose a settings file exported from Rhythm Typer.";
+        public static string DropHint => Texts.Settings.OtherGameFileDrop();
 
         /// <summary>What the Pulse row says it does; the mod menu's Pulse row says the same.</summary>
-        public const string PulseDescription = "How strict hit timing is in RhythmTyper.";
-
-        private const string NeedsOfficialOn = "Needs Official star rating & pp on.";
-        private const string NeedsOfficialOff = "Needs Official star rating & pp off.";
-        private const string NeedsOdOverrideOn = "Needs OD override on.";
-
-        private static string[] Words(params string[] words) => words;
+        public static string PulseDescription => Texts.Settings.JudgingStrictnessDescription();
 
         /// <summary>
         /// The OD override's switch and value, rows of the typing mode which edit the same state as the mod menu's row. Both are
@@ -93,22 +106,23 @@ namespace OpenRT.UI.Screens
             bool Official() => env.Skins.ShowOfficialRatings.Value;
             // Read on the draw thread, where the set of active mods is not safe to read.
             bool On() => mods.OdOverrideSelected;
-            const string Description = "Judges and rates every RhythmTyper chart at this OD.";
 
-            yield return new ToggleRow("OD override", Description, On, () => mods.SetOdEnabled(!On()),
-                enabled: Official, describe: () => Official() ? Description : $"{Description} {NeedsOfficialOn}")
+            yield return new ToggleRow(Texts.Settings.ForcedDifficulty, Texts.Settings.ForcedDifficultyDescription, On, () => mods.SetOdEnabled(!On()),
+                enabled: Official,
+                describe: () => Official() ? Texts.Settings.ForcedDifficultyDescription() : Texts.Settings.ForcedDifficultyUnavailable())
             {
                 Scope = SettingModeScope.Typing,
-                Keywords = Words("od", "overall", "difficulty", "windows", "strict", "accuracy")
+                SearchWords = Texts.Settings.ForcedDifficultySearch
             };
-            const string ValueDescription = "The OD every RhythmTyper chart is judged and rated at.";
-            yield return new SliderRow("OD override value", ValueDescription,
+            yield return new SliderRow(Texts.Settings.ForcedDifficultyValue, Texts.Settings.ForcedDifficultyValueDescription,
                 new SliderPart(OdOverrideMod.Min, OdOverrideMod.Max, OdOverrideMod.Step, () => mods.OdValue, v => mods.SetOd(v), OdOverrideMod.Format, NumberEntry.Plain),
                 enabled: () => Official() && On(),
-                describe: () => !Official() ? $"{ValueDescription} {NeedsOfficialOn}" : !On() ? $"{ValueDescription} {NeedsOdOverrideOn}" : ValueDescription)
+                describe: () => !Official() ? Texts.Settings.ForcedDifficultyValueUnavailable()
+                    : !On() ? Texts.Settings.ForcedDifficultyValueSwitchFirst()
+                    : Texts.Settings.ForcedDifficultyValueDescription())
             {
                 Scope = SettingModeScope.Typing,
-                Keywords = Words("od", "overall", "difficulty", "windows", "value", "strict")
+                SearchWords = Texts.Settings.ForcedDifficultyValueSearch
             };
         }
 
@@ -120,11 +134,10 @@ namespace OpenRT.UI.Screens
         {
             if (env.AccentSkin is not { } skin) yield break;
             var accent = env.Skins.Accent;
-            const string OwnOption = "Your own";
 
             bool Own() => accent.Source.Value == AccentSource.Custom;
             string? Hint() => skin().MistakeLookalike(accent.Preferences(env.Skins.InterfaceMode.Value)) is { } judgment
-                ? $"Looks a lot like {judgment}."
+                ? Texts.Settings.HighlightLikeJudgment(judgment)
                 : null;
             List<string> Ready() => skin().AccentPresets.Keys.ToList();
 
@@ -153,38 +166,38 @@ namespace OpenRT.UI.Screens
                 }
             }
 
-            yield return new DropdownRow("Accent color", "Colors highlights in menus and in the OpenRT skins.",
-                () => Ready().Select(SettingsLabels.AccentName).Append(OwnOption).ToList(), Selected, Select,
-                fallback: () => "Skin color", note: () => Own() ? null : Hint())
+            yield return new DropdownRow(Texts.Settings.HighlightColour, Texts.Settings.HighlightColourDescription,
+                () => Ready().Select(SettingsLabels.AccentName).Append(Texts.Settings.HighlightColourOwn()).ToList(), Selected, Select,
+                fallback: Texts.Settings.HighlightColourSkin, note: () => Own() ? null : Hint())
             {
-                Keywords = Words("accent", "colour", "highlight", "purple", "theme")
+                SearchWords = Texts.Settings.HighlightColourSearch
             };
             // Listed only while it is the choice; each screen rebuilds its rows when the choice changes.
             if (!Own()) yield break;
-            yield return new ColourFieldRow("Your own color", () => accent.OwnColour, c => accent.Own.Value = HexColour.Format(c),
-                describe: () => "The color you picked for highlights.", note: Hint)
+            yield return new ColourFieldRow(Texts.Settings.OwnHighlightColour, () => accent.OwnColour, c => accent.Own.Value = HexColour.Format(c),
+                describe: Texts.Settings.OwnHighlightColourDescription, note: Hint)
             {
-                Keywords = Words("accent", "colour", "highlight", "custom", "hex")
+                SearchWords = Texts.Settings.OwnHighlightColourSearch
             };
         }
 
         private static IEnumerable<CatalogEntry> ReplayAndProfileRows(SettingsEnvironment env)
         {
             var s = env.Skins;
-            yield return new HeadingEntry("Replays");
-            yield return new TextFieldRow("Player name", "Shown on your local score cards and saved in new replays.", s.PlayerName, "Player", SkinManager.MaxPlayerNameLength)
+            yield return new HeadingEntry(Texts.Settings.GroupPlayer);
+            yield return new TextFieldRow(Texts.Settings.PlayerName, Texts.Settings.PlayerNameDescription, s.PlayerName,
+                Texts.Common.PlayerUnnamed, SkinManager.MaxPlayerNameLength)
             {
-                Keywords = Words("player", "name", "replay", "profile", "handle", "username")
+                SearchWords = Texts.Settings.PlayerNameSearch
             };
 
             if (env.AvatarFileNames is { } avatarFiles)
             {
-                const string UseInitials = "Use initials";
                 IReadOnlyList<string> AvatarOptions()
                 {
                     var files = avatarFiles();
                     var list = new string[files.Count + 1];
-                    list[0] = UseInitials;
+                    list[0] = Texts.Settings.ProfilePictureInitials();
                     for (int i = 0; i < files.Count; i++) list[i + 1] = files[i];
                     return list;
                 }
@@ -205,35 +218,33 @@ namespace OpenRT.UI.Screens
                     var files = avatarFiles();
                     if (index - 1 < files.Count) s.PlayerAvatar.Value = files[index - 1];
                 }
-                yield return new DropdownRow("Profile picture", "Choose an image from the Avatars folder, or use your initial.",
-                    AvatarOptions, SelectedAvatarIndex, SelectAvatarIndex, fallback: () => UseInitials)
+                yield return new DropdownRow(Texts.Settings.ProfilePicture, Texts.Settings.ProfilePictureDescription,
+                    AvatarOptions, SelectedAvatarIndex, SelectAvatarIndex, fallback: Texts.Settings.ProfilePictureInitials)
                 {
-                    Keywords = Words("avatar", "photo", "icon", "pfp", "initial", "portrait")
+                    SearchWords = Texts.Settings.ProfilePictureSearch
                 };
             }
 
             if (env.ImportAvatar is { } importAvatar)
             {
-                const string PickHint = "Copy a PNG, JPEG or WebP image into Avatars and select it.";
-                const string DropAvatarHint = "Put PNG, JPEG or WebP images in the Avatars folder.";
-                yield return new ActionRow("Import profile picture", PickHint, "Import image…", importAvatar,
-                    describe: () => env.CanPickFiles() ? PickHint : DropAvatarHint)
+                yield return new ActionRow(Texts.Settings.PictureFile, Texts.Settings.PictureFileDescription, Texts.Settings.ChoosePictureFile, importAvatar,
+                    describe: () => env.CanPickFiles() ? Texts.Settings.PictureFileDescription() : Texts.Settings.PictureFileDrop())
                 {
-                    Keywords = Words("avatar", "upload", "png", "jpeg", "webp", "pfp")
+                    SearchWords = Texts.Settings.PictureFileSearch
                 };
             }
 
             if (env.OpenAvatarsFolder is { } openAvatarsFolder)
             {
-                yield return new ActionRow("Avatars folder", "Open the local folder holding saved profile pictures.", "Open folder", openAvatarsFolder)
+                yield return new ActionRow(Texts.Settings.PictureFolder, Texts.Settings.PictureFolderDescription, Texts.Common.OpenFolder, openAvatarsFolder)
                 {
-                    Keywords = Words("avatar", "directory", "browse", "files", "local", "pfp")
+                    SearchWords = Texts.Settings.PictureFolderSearch
                 };
             }
 
-            yield return new ToggleRow("Standardize scores to P7", "Show P7 accuracy and grades by default.", s.StandardizeP7Scores)
+            yield return new ToggleRow(Texts.Settings.ComparisonLevelScores, Texts.Settings.ComparisonLevelScoresDescription, s.StandardizeP7Scores)
             {
-                Keywords = Words("p7", "standard", "scores", "leaderboard", "grade", "compare")
+                SearchWords = Texts.Settings.ComparisonLevelScoresSearch
             };
         }
 
@@ -250,12 +261,12 @@ namespace OpenRT.UI.Screens
             return list;
         }
 
-        private static IEnumerable<CatalogEntry> VsrgSkinRows(SettingsEnvironment env)
+        private static IEnumerable<CatalogEntry> VsrgSkinRows(SkinManager skins, SettingsEnvironment env)
         {
             if (env.Vsrg is not { } vsrg || env.VsrgSkinNames is not { } names || env.VsrgSkin is not { } current || env.SelectVsrgSkin is not { } select)
                 yield break;
 
-            yield return new DropdownRow("VSRG skin", "The skin used for VSRG lanes, notes and receptors.", names,
+            yield return new DropdownRow(Texts.Settings.LaneSkin, Texts.Settings.LaneSkinDescription, () => names().Select(name => ShippedNames.SkinName(skins, name)).ToList(),
                 () => IndexOf(names(), current()),
                 i =>
                 {
@@ -264,36 +275,34 @@ namespace OpenRT.UI.Screens
                     select(list[i]);
                     vsrg.ActiveSkin.Value = list[i];
                 },
-                current)
+                () => ShippedNames.SkinName(skins, current()))
             {
                 Scope = SettingModeScope.Vsrg,
-                Keywords = Words("vsrg", "skin", "preset", "lanes", "notes", "receptors")
+                SearchWords = Texts.Settings.LaneSkinSearch
             };
         }
 
         private static IEnumerable<CatalogEntry> RulesetRows(SettingsEnvironment env)
         {
             if (env.OpenRulesets is not { } openRulesets) yield break;
-            yield return new HeadingEntry("Rulesets");
-            yield return new ActionRow("Manage rulesets", "Choose, compare, or customize timing and accuracy rulesets.", "Rulesets…", openRulesets)
+            yield return new HeadingEntry(Texts.Settings.GroupRulesets);
+            yield return new ActionRow(Texts.Settings.ScoringRuleSets, Texts.Settings.ScoringRuleSetsDescription, Texts.Settings.OpenRulesets, openRulesets)
             {
-                Keywords = Words("rulesets", "timing", "judge", "windows", "custom", "accuracy")
+                SearchWords = Texts.Settings.ScoringRuleSetsSearch
             };
         }
 
         private static IEnumerable<CatalogEntry> ExternalFolderRows(SettingsEnvironment env)
         {
             if (env.ExternalFolders == null && env.AddExternalFolder == null) yield break;
-            yield return new HeadingEntry("Song folders");
+            yield return new HeadingEntry(Texts.Settings.GroupSongFolders);
 
             if (env.AddExternalFolder is { } addFolder)
             {
-                const string PickHint = "Mount an existing folder of charts without copying files.";
-                const string ManualHint = "No folder picker is available on this system. Add song folders in library.json.";
-                yield return new ActionRow("Add song folder", PickHint, "Add folder…", addFolder,
-                    describe: () => env.CanPickFiles() ? PickHint : ManualHint)
+                yield return new ActionRow(Texts.Settings.NewSongFolder, Texts.Settings.NewSongFolderDescription, Texts.Settings.AddSongFolder, addFolder,
+                    describe: () => env.CanPickFiles() ? Texts.Settings.NewSongFolderDescription() : Texts.Settings.NewSongFolderNoPicker())
                 {
-                    Keywords = Words("song", "folder", "mount", "external", "library", "charts")
+                    SearchWords = Texts.Settings.NewSongFolderSearch
                 };
             }
 
@@ -307,12 +316,15 @@ namespace OpenRT.UI.Screens
                 usedNames.TryGetValue(shortName, out int count);
                 count++;
                 usedNames[shortName] = count;
-                string label = count == 1 ? $"Song folder: {shortName}" : $"Song folder: {shortName} ({count})";
+                int number = count;
+                Func<string> label = number == 1
+                    ? () => Texts.Settings.SongFolder(shortName)
+                    : () => Texts.Settings.SongFolderRepeated(shortName, number);
                 string target = folder;
-                yield return new ActionRow(label, target, "Remove", () => env.RemoveExternalFolder?.Invoke(target),
+                yield return new ActionRow(label, () => target, Texts.Common.RemoveEntry, () => env.RemoveExternalFolder?.Invoke(target),
                     enabled: () => env.RemoveExternalFolder != null)
                 {
-                    Keywords = Words("song", "folder", "remove", "unmount", "external", "library")
+                    SearchWords = Texts.Settings.SongFolderSearch
                 };
             }
         }
@@ -321,7 +333,7 @@ namespace OpenRT.UI.Screens
         {
             VsrgSettings vsrg = env.Vsrg!;
             var choices = KeymodeChoices(env, selectedKeymode);
-            var choiceLabels = choices.Select(k => k.Label).ToList();
+            var choiceLabels = new TextBuilt<IReadOnlyList<string>>(() => choices.Select(TextNames.Mode).ToList());
             int selectedIndex = Math.Max(0, choices.ToList().FindIndex(k => k == selectedKeymode));
             KeymodeKey km = choices[selectedIndex];
 
@@ -330,111 +342,112 @@ namespace OpenRT.UI.Screens
 
             var entries = new CatalogEntry[]
             {
-                new HeadingEntry("Defaults", SettingModeScope.Vsrg),
-                new SliderRow("Scroll speed", "How fast notes move down the lanes.",
+                new HeadingEntry(Texts.Settings.GroupLaneDefaults, SettingModeScope.Vsrg),
+                new SliderRow(Texts.Settings.ScrollSpeed, Texts.Settings.ScrollSpeedDescription,
                     SliderPart.Of(vsrg.ScrollSpeed, SettingsLabels.PixelsPerSecond, NumberEntry.Plain, SettingsLabels.Whole))
                 {
                     Scope = SettingModeScope.Vsrg,
-                    Keywords = Words("scroll", "speed", "vsrg", "notes", "fast", "slow")
+                    SearchWords = Texts.Settings.ScrollSpeedSearch
                 },
-                new ToggleRow("Upscroll", "Notes travel upward toward receptors at the top.", vsrg.Upscroll)
+                new ToggleRow(Texts.Settings.NotesRiseUp, Texts.Settings.NotesRiseUpDescription, vsrg.Upscroll)
                 {
                     Scope = SettingModeScope.Vsrg,
-                    Keywords = Words("upscroll", "downscroll", "direction", "scroll", "flip", "vsrg")
+                    SearchWords = Texts.Settings.NotesRiseUpSearch
                 },
-                DropdownRow.ForEnum("Scratch side", "Which side of the playfield holds scratch lanes.", vsrg.ScratchSide, SettingsLabels.ScratchSide,
-                    Words("scratch", "turntable", "side", "left", "right", "vsrg"), SettingModeScope.Vsrg),
-                new SliderRow("Receptor position", "Where the hit line sits along the playfield.",
+                DropdownRow.ForEnum(Texts.Settings.ScratchSide, Texts.Settings.ScratchSideDescription, vsrg.ScratchSide, SettingsLabels.ScratchSide,
+                    Texts.Settings.ScratchSideSearch, SettingModeScope.Vsrg),
+                new SliderRow(Texts.Settings.HitLinePosition, Texts.Settings.HitLinePositionDescription,
                     SliderPart.Of(vsrg.ReceptorPosition, v => SettingsLabels.Percent(v * 100.0), NumberEntry.FractionPercent))
                 {
                     Scope = SettingModeScope.Vsrg,
-                    Keywords = Words("receptor", "hitline", "line", "position", "height", "vsrg")
+                    SearchWords = Texts.Settings.HitLinePositionSearch
                 },
-                new HeadingEntry("Per-keymode overrides", SettingModeScope.Vsrg),
-                new DropdownRow("Keymode profile", "Choose which keymode's overrides to edit.",
-                    () => choiceLabels, () => selectedIndex, i => onSelectKeymode?.Invoke(choices[i]))
+                new HeadingEntry(Texts.Settings.GroupPerKeymode, SettingModeScope.Vsrg),
+                new DropdownRow(Texts.Settings.EditedKeymode, Texts.Settings.EditedKeymodeDescription,
+                    () => choiceLabels.Value, () => selectedIndex, i => onSelectKeymode?.Invoke(choices[i]))
                 {
                     Scope = SettingModeScope.Vsrg,
-                    Keywords = Words("keymode", "profile", "4k", "7k", "override", "vsrg")
+                    SearchWords = Texts.Settings.EditedKeymodeSearch
                 },
-                new ToggleRow("Custom scroll speed", "Override the default scroll speed for this keymode.",
+                new ToggleRow(Texts.Settings.OwnScrollSpeed, Texts.Settings.OwnScrollSpeedDescription,
                     HasSpeedOverride,
                     () => vsrg.SetProfileScrollSpeed(km, HasSpeedOverride() ? null : vsrg.Resolve(km).ScrollSpeedPxPerSec))
                 {
                     Scope = SettingModeScope.Vsrg,
-                    Keywords = Words("custom", "override", "scroll", "speed", "keymode", "vsrg")
+                    SearchWords = Texts.Settings.OwnScrollSpeedSearch
                 },
-                new SliderRow("Keymode scroll speed", "Scroll speed used only for this keymode.",
+                new SliderRow(Texts.Settings.KeymodeScrollSpeed, Texts.Settings.KeymodeScrollSpeedDescription,
                     new SliderPart(VsrgSettings.MinScrollSpeedPxPerSec, VsrgSettings.MaxScrollSpeedPxPerSec, VsrgSettings.ScrollSpeedStep,
                         () => vsrg.Resolve(km).ScrollSpeedPxPerSec,
                         v => vsrg.SetProfileScrollSpeed(km, v),
                         SettingsLabels.PixelsPerSecond, NumberEntry.Plain, SettingsLabels.Whole),
                     enabled: HasSpeedOverride,
-                    describe: () => HasSpeedOverride() ? "Scroll speed used only for this keymode." : "Scroll speed used only for this keymode. Needs Custom scroll speed on.")
+                    describe: () => HasSpeedOverride() ? Texts.Settings.KeymodeScrollSpeedDescription() : Texts.Settings.KeymodeScrollSpeedUnavailable())
                 {
                     Scope = SettingModeScope.Vsrg,
-                    Keywords = Words("keymode", "scroll", "speed", "override", "profile", "vsrg")
+                    SearchWords = Texts.Settings.KeymodeScrollSpeedSearch
                 },
-                new DropdownRow("Keymode scroll direction", "Use default or override scroll direction for this keymode.",
+                new DropdownRow(Texts.Settings.KeymodeNoteDirection, Texts.Settings.KeymodeNoteDirectionDescription,
                     () => SettingsLabels.ScrollDirectionOverrideOptions,
                     () => vsrg.GetProfile(km)?.Upscroll switch { false => 1, true => 2, _ => 0 },
                     i => vsrg.SetProfileUpscroll(km, i switch { 1 => false, 2 => true, _ => null }))
                 {
                     Scope = SettingModeScope.Vsrg,
-                    Keywords = Words("keymode", "upscroll", "downscroll", "direction", "override", "vsrg")
+                    SearchWords = Texts.Settings.KeymodeNoteDirectionSearch
                 },
-                new DropdownRow("Keymode scratch side", "Use default or override scratch side for this keymode.",
+                new DropdownRow(Texts.Settings.KeymodeScratchSide, Texts.Settings.KeymodeScratchSideDescription,
                     () => SettingsLabels.ScratchSideOverrideOptions,
                     () => vsrg.GetProfile(km)?.ScratchSide switch { ScratchSide.Left => 1, ScratchSide.Right => 2, _ => 0 },
                     i => vsrg.SetProfileScratchSide(km, i switch { 1 => ScratchSide.Left, 2 => ScratchSide.Right, _ => null }))
                 {
                     Scope = SettingModeScope.Vsrg,
-                    Keywords = Words("keymode", "scratch", "side", "left", "right", "override")
+                    SearchWords = Texts.Settings.KeymodeScratchSideSearch
                 },
-                new ToggleRow("Custom receptor position", "Override the default receptor position for this keymode.",
+                new ToggleRow(Texts.Settings.OwnHitLine, Texts.Settings.OwnHitLineDescription,
                     HasReceptorOverride,
                     () => vsrg.SetProfileReceptorPosition(km, HasReceptorOverride() ? null : vsrg.Resolve(km).ReceptorPosition))
                 {
                     Scope = SettingModeScope.Vsrg,
-                    Keywords = Words("custom", "override", "receptor", "position", "keymode", "vsrg")
+                    SearchWords = Texts.Settings.OwnHitLineSearch
                 },
-                new SliderRow("Keymode receptor position", "Receptor position used only for this keymode.",
+                new SliderRow(Texts.Settings.KeymodeHitLine, Texts.Settings.KeymodeHitLineDescription,
                     new SliderPart(VsrgSettings.MinReceptorPosition, VsrgSettings.MaxReceptorPosition, VsrgSettings.ReceptorPositionStep,
                         () => vsrg.Resolve(km).ReceptorPosition,
                         v => vsrg.SetProfileReceptorPosition(km, v),
                         v => SettingsLabels.Percent(v * 100.0), NumberEntry.FractionPercent),
                     enabled: HasReceptorOverride,
-                    describe: () => HasReceptorOverride() ? "Receptor position used only for this keymode." : "Receptor position used only for this keymode. Needs Custom receptor position on.")
+                    describe: () => HasReceptorOverride() ? Texts.Settings.KeymodeHitLineDescription() : Texts.Settings.KeymodeHitLineUnavailable())
                 {
                     Scope = SettingModeScope.Vsrg,
-                    Keywords = Words("keymode", "receptor", "position", "override", "profile", "vsrg")
+                    SearchWords = Texts.Settings.KeymodeHitLineSearch
                 },
-                new ActionRow("Reset keymode overrides", "Revert this keymode's overrides back to VSRG defaults.", "Reset overrides",
+                new ActionRow(Texts.Settings.OwnKeymodeReset, Texts.Settings.OwnKeymodeResetDescription, Texts.Settings.ResetKeymodeSettings,
                     () => vsrg.ResetProfileOverrides(km), enabled: () => vsrg.HasOverrides(km))
                 {
                     Scope = SettingModeScope.Vsrg,
-                    Keywords = Words("reset", "default", "clear", "override", "keymode", "vsrg")
+                    SearchWords = Texts.Settings.OwnKeymodeResetSearch
                 }
             };
-            return new SettingsSection("VSRG", "Scroll speed, lane layout and per-keymode overrides.", entries, SettingModeScope.Vsrg);
+            return new SettingsSection(SettingsSectionId.LaneModes, Texts.Settings.SectionLaneModes, Texts.Settings.SectionLaneModesDescription,
+                entries, SettingModeScope.Vsrg);
         }
 
         private static SettingsSection BuildKeybindsSection(SettingsEnvironment env, KeymodeKey selectedKeymode, Action<KeymodeKey>? onSelectKeymode)
         {
             VsrgSettings vsrg = env.Vsrg!;
             var choices = KeymodeChoices(env, selectedKeymode);
-            var choiceLabels = choices.Select(k => k.Label).ToList();
+            var choiceLabels = new TextBuilt<IReadOnlyList<string>>(() => choices.Select(TextNames.Mode).ToList());
             int selectedIndex = Math.Max(0, choices.ToList().FindIndex(k => k == selectedKeymode));
             KeymodeKey km = choices[selectedIndex];
 
             var entries = new List<CatalogEntry>
             {
-                new HeadingEntry("Lane bindings", SettingModeScope.Vsrg),
-                new DropdownRow("Keybinds keymode", "Choose which keymode's lane keys to edit.",
-                    () => choiceLabels, () => selectedIndex, i => onSelectKeymode?.Invoke(choices[i]))
+                new HeadingEntry(Texts.Settings.GroupLaneKeys, SettingModeScope.Vsrg),
+                new DropdownRow(Texts.Settings.KeysKeymode, Texts.Settings.KeysKeymodeDescription,
+                    () => choiceLabels.Value, () => selectedIndex, i => onSelectKeymode?.Invoke(choices[i]))
                 {
                     Scope = SettingModeScope.Vsrg,
-                    Keywords = Words("keymode", "keybinds", "4k", "7k", "lanes", "vsrg")
+                    SearchWords = Texts.Settings.KeysKeymodeSearch
                 }
             };
 
@@ -451,50 +464,60 @@ namespace OpenRT.UI.Screens
                 if (isScratch)
                 {
                     scratchNumber++;
-                    string primaryLabel = scratchTotal == 1 ? "Scratch" : $"Scratch {scratchNumber}";
-                    string altLabel = scratchTotal == 1 ? "Scratch alternate" : $"Scratch {scratchNumber} alternate";
-                    entries.Add(new KeyBindingRow(primaryLabel, "Primary key for the scratch lane.",
+                    int number = scratchNumber;
+                    Func<string> primaryLabel = Texts.Settings.ScratchKey, primaryDescription = Texts.Settings.ScratchKeyDescription;
+                    Func<string> altLabel = Texts.Settings.ScratchSecondKey, altDescription = Texts.Settings.ScratchSecondKeyDescription;
+                    if (scratchTotal != 1)
+                    {
+                        primaryLabel = () => Texts.Settings.ScratchKeyNumbered(number);
+                        primaryDescription = Texts.Settings.ScratchKeyNumberedDescription;
+                        altLabel = () => Texts.Settings.ScratchSecondKeyNumbered(number);
+                        altDescription = Texts.Settings.ScratchSecondKeyNumberedDescription;
+                    }
+                    entries.Add(new KeyBindingRow(primaryLabel, primaryDescription,
                         () => vsrg.GetKeybindMap(km).GetBinding(logicalCol).PrimaryKey,
                         k => { if (k is Veldrid.Key key) vsrg.TrySetLanePrimary(km, logicalCol, key, out _); },
                         () => vsrg.GetKeybindMap(km).CreatePolicyForLane(logicalCol, isAlternate: false),
                         allowClear: false)
                     {
                         Scope = SettingModeScope.Vsrg,
-                        Keywords = Words("scratch", "keybind", "lane", "key", "turntable", "vsrg")
+                        SearchWords = Texts.Settings.ScratchKeySearch
                     });
-                    entries.Add(new KeyBindingRow(altLabel, "Optional second key for alternating scratch presses.",
+                    entries.Add(new KeyBindingRow(altLabel, altDescription,
                         () => vsrg.GetKeybindMap(km).GetBinding(logicalCol).AlternateKey,
                         k => vsrg.TrySetLaneAlternate(km, logicalCol, k, out _),
                         () => vsrg.GetKeybindMap(km).CreatePolicyForLane(logicalCol, isAlternate: true),
                         allowClear: true)
                     {
                         Scope = SettingModeScope.Vsrg,
-                        Keywords = Words("scratch", "alternate", "dual", "keybind", "secondary", "vsrg")
+                        SearchWords = Texts.Settings.ScratchSecondKeySearch
                     });
                 }
                 else
                 {
                     normalNumber++;
-                    entries.Add(new KeyBindingRow($"Lane {normalNumber}", $"Key for lane {normalNumber}.",
+                    int lane = normalNumber;
+                    entries.Add(new KeyBindingRow(() => Texts.Settings.LaneKey(lane), () => Texts.Settings.LaneKeyDescription(lane),
                         () => vsrg.GetKeybindMap(km).GetBinding(logicalCol).PrimaryKey,
                         k => { if (k is Veldrid.Key key) vsrg.TrySetLanePrimary(km, logicalCol, key, out _); },
                         () => vsrg.GetKeybindMap(km).CreatePolicyForLane(logicalCol, isAlternate: false),
                         allowClear: false)
                     {
                         Scope = SettingModeScope.Vsrg,
-                        Keywords = Words("lane", "keybind", "key", "column", "controls", "vsrg")
+                        SearchWords = Texts.Settings.LaneKeySearch
                     });
                 }
             }
 
-            entries.Add(new ActionRow("Reset keybinds", "Restore default lane keys for this keymode.", "Reset keybinds",
+            entries.Add(new ActionRow(Texts.Settings.LaneKeysReset, Texts.Settings.LaneKeysResetDescription, Texts.Settings.ResetLaneKeys,
                 () => vsrg.ResetKeybinds(km))
             {
                 Scope = SettingModeScope.Vsrg,
-                Keywords = Words("reset", "default", "keybinds", "keys", "lanes", "vsrg")
+                SearchWords = Texts.Settings.LaneKeysResetSearch
             });
 
-            return new SettingsSection("Keybinds", "Lane keys for each VSRG keymode.", entries, SettingModeScope.Vsrg);
+            return new SettingsSection(SettingsSectionId.LaneKeys, Texts.Settings.SectionLaneKeys, Texts.Settings.SectionLaneKeysDescription,
+                entries, SettingModeScope.Vsrg);
         }
 
         internal static bool MatchesMode(SettingModeScope scope, GameMode? filter) => filter switch
@@ -537,13 +560,12 @@ namespace OpenRT.UI.Screens
         {
             var s = env.Skins;
             var audio = env.Audio;
-            static CatalogEntry Heading(string text, SettingModeScope scope = SettingModeScope.Shared) => new HeadingEntry(text, scope);
+            static CatalogEntry Heading(Func<string> text, SettingModeScope scope = SettingModeScope.Shared) => new HeadingEntry(text, scope);
             static CatalogEntry Scoped(CatalogEntry entry, SettingModeScope scope)
             {
                 entry.Scope = scope;
                 return entry;
             }
-            static string[] Words(params string[] words) => words;
 
             KeymodeKey effectiveKeymode = selectedKeymode is { Mode: GameMode.Vsrg, IsValid: true } chosen
                 ? chosen
@@ -553,304 +575,331 @@ namespace OpenRT.UI.Screens
 
             var all = new List<SettingsSection>
             {
-                new SettingsSection("Appearance", "Menu look and the map background.", new CatalogEntry[]
+                new SettingsSection(SettingsSectionId.MenuLook, Texts.Settings.SectionMenuLook, Texts.Settings.SectionMenuLookDescription, new CatalogEntry[]
                 {
-                    DropdownRow.ForEnum("Menu theme", "Light or dark menus.", s.InterfaceMode, SettingsLabels.Theme, Words("dark", "light", "mode", "night")),
+                    DropdownRow.ForEnum(Texts.Settings.MenuTheme, Texts.Settings.MenuThemeDescription, s.InterfaceMode, SettingsLabels.Theme,
+                        Texts.Settings.MenuThemeSearch),
                 }.Concat(AccentRows(env)).Concat(new CatalogEntry[]
                 {
-                    new DropdownRow("UI skin", "The look of menus: panels, type and layout.", env.UiSkinNames,
+                    new DropdownRow(Texts.Settings.MenuSkin, Texts.Settings.MenuSkinDescription, env.UiSkinNames,
                         () => IndexOf(env.UiSkinNames(), env.UiSkin()), i => env.SelectUiSkin(env.UiSkinNames()[i]), env.UiSkin)
                     {
-                        Keywords = Words("interface", "theme")
+                        SearchWords = Texts.Settings.MenuSkinSearch
                     },
-                    new SliderRow("Background dim", "Darkens the map background during play.", SliderPart.Of(s.BackgroundDim, SettingsLabels.Percent, NumberEntry.Percent))
+                    new SliderRow(Texts.Settings.PlayBackgroundDarkening, Texts.Settings.PlayBackgroundDarkeningDescription,
+                        SliderPart.Of(s.BackgroundDim, SettingsLabels.Percent, NumberEntry.Percent))
                     {
-                        Keywords = Words("brightness", "darken", "bg", "wallpaper")
+                        SearchWords = Texts.Settings.PlayBackgroundDarkeningSearch
                     },
-                    new SliderRow("Song select dim", "Darkens the map background on song select.", SliderPart.Of(s.SongSelectDim, SettingsLabels.Percent, NumberEntry.Percent))
+                    new SliderRow(Texts.Settings.SelectBackgroundDarkening, Texts.Settings.SelectBackgroundDarkeningDescription,
+                        SliderPart.Of(s.SongSelectDim, SettingsLabels.Percent, NumberEntry.Percent))
                     {
-                        Keywords = Words("dim", "darken", "wallpaper", "menu", "select", "brightness")
+                        SearchWords = Texts.Settings.SelectBackgroundDarkeningSearch
                     },
-                    new ColourFieldRow("Background color", () => s.BackgroundColourValue, c => s.BackgroundColour.Value = HexColour.Format(c),
-                        describe: () => "The color behind the map background.")
+                    new ColourFieldRow(Texts.Settings.BackdropColour, () => s.BackgroundColourValue, c => s.BackgroundColour.Value = HexColour.Format(c),
+                        describe: Texts.Settings.BackdropColourDescription)
                     {
-                        Keywords = Words("colour", "black", "backdrop", "wallpaper", "solid", "fill")
+                        SearchWords = Texts.Settings.BackdropColourSearch
                     },
-                    DropdownRow.ForEnum("Menu rail", "The buttons at the left of song select.", s.MenuRail, SettingsLabels.MenuRail, Words("sidebar", "navigation", "icons", "labels", "tooltip"))
+                    DropdownRow.ForEnum(Texts.Settings.SideMenu, Texts.Settings.SideMenuDescription, s.MenuRail, SettingsLabels.MenuRail,
+                        Texts.Settings.SideMenuSearch)
                 }).ToArray()),
-                new SettingsSection(SkinSectionName, "Key shapes and the skin you play with.", new CatalogEntry[]
+                new SettingsSection(SettingsSectionId.Skin, Texts.Settings.SectionSkin, Texts.Settings.SectionSkinDescription, new CatalogEntry[]
                 {
-                    new DropdownRow("Active skin", "The skin that colors keys, notes and judgments.", () => s.AvailableSkinNames,
-                        () => s.AvailableSkinNames.IndexOf(s.CurrentSkin.Value.Name), i => s.SelectSkin(s.AvailableSkinNames[i]), () => s.CurrentSkin.Value.Name)
+                    new DropdownRow(Texts.Settings.TypingSkin, Texts.Settings.TypingSkinDescription, () => s.AvailableSkinNames.Select(name => ShippedNames.SkinName(s, name)).ToList(),
+                        () => s.AvailableSkinNames.IndexOf(s.CurrentSkin.Value.Name), i => s.SelectSkin(s.AvailableSkinNames[i]), () => ShippedNames.SkinName(s, s.CurrentSkin.Value.Name))
                     {
                         Scope = SettingModeScope.Typing,
-                        Keywords = Words("preset", "current", "switch")
+                        SearchWords = Texts.Settings.TypingSkinSearch
                     },
                     Scoped(SettingAliases.KeyShape(s), SettingModeScope.Typing),
-                }.Concat(VsrgSkinRows(env)).Concat(new CatalogEntry[]
+                }.Concat(VsrgSkinRows(s, env)).Concat(new CatalogEntry[]
                 {
-                    new ActionRow("Edit skin", "Open the skin editor for the active skin.", "Edit skin…", env.EditSkin ?? (() => { }))
+                    new ActionRow(Texts.Settings.SkinEditor, Texts.Settings.SkinEditorDescription, Texts.Settings.OpenSkinEditor, env.EditSkin ?? (() => { }))
                     {
-                        Keywords = Words("editor", "customize", "create")
+                        SearchWords = Texts.Settings.SkinEditorSearch
                     },
-                    new ActionRow("Import skin", "Add a Rhythm Typer skin from an .rts file.", "Import .rts skin…", env.ImportSkin)
+                    new ActionRow(Texts.Settings.SkinFile, Texts.Settings.SkinFileDescription, Texts.Settings.AddSkinFile, env.ImportSkin)
                     {
-                        Keywords = Words("load", "install", "open")
+                        SearchWords = Texts.Settings.SkinFileSearch
                     }
                 }).ToArray()),
-                new SettingsSection("Keyboard", "Where keys sit, their size and their opacity.", new CatalogEntry[]
+                new SettingsSection(SettingsSectionId.TypingKeyboard, Texts.Settings.SectionTypingKeyboard, Texts.Settings.SectionTypingKeyboardDescription, new CatalogEntry[]
                 {
-                    new DropdownRow("Layout", "Which character each key position needs and shows.",
+                    new DropdownRow(Texts.Settings.KeyboardLayout, Texts.Settings.KeyboardLayoutDescription,
                         () => SettingsLabels.LayoutChoices(s.CustomLayouts.Value).Select(l => l.Name).ToList(),
                         () => Math.Max(0, SettingsLabels.LayoutChoices(s.CustomLayouts.Value).ToList().FindIndex(l => l.Id == s.Layout.Value)),
                         i => s.Layout.Value = SettingsLabels.LayoutChoices(s.CustomLayouts.Value)[i].Id)
                     {
-                        Keywords = Words("qwerty", "azerty", "dvorak", "colemak", "keymap")
+                        SearchWords = Texts.Settings.KeyboardLayoutSearch
                     },
                     SettingAliases.KeySize(s),
                     SettingAliases.KeySpacing(s),
-                    new SliderRow("Row spacing", "Gap between rows.", SliderPart.Of(s.RowSpacing, v => SettingsLabels.Multiplier(v, 2), NumberEntry.Multiplier))
+                    new SliderRow(Texts.Settings.RowSpacing, Texts.Settings.RowSpacingDescription,
+                        SliderPart.Of(s.RowSpacing, v => SettingsLabels.Multiplier(v, 2), NumberEntry.Multiplier))
                     {
-                        Keywords = Words("distance", "padding", "vertical")
+                        SearchWords = Texts.Settings.RowSpacingSearch
                     },
-                    new MiniSlidersRow("Offset X / Y", "Moves the whole keyboard: left-right, then up-down.", new[]
+                    new MiniSlidersRow(Texts.Settings.KeyboardPosition, Texts.Settings.KeyboardPositionDescription, new[]
                     {
                         SliderPart.Of(s.OffsetX, SettingsLabels.Pixels, NumberEntry.Pixels),
                         SliderPart.Of(s.OffsetY, SettingsLabels.Pixels, NumberEntry.Pixels)
                     })
                     {
-                        Keywords = Words("position", "center", "horizontal", "vertical")
+                        SearchWords = Texts.Settings.KeyboardPositionSearch
                     },
-                    new SliderRow("Split", "Splits the keyboard into two halves with this gap.", SliderPart.Of(s.Split, SettingsLabels.Pixels, NumberEntry.Pixels))
+                    new SliderRow(Texts.Settings.KeyboardHalvesGap, Texts.Settings.KeyboardHalvesGapDescription,
+                        SliderPart.Of(s.Split, SettingsLabels.Pixels, NumberEntry.Pixels))
                     {
-                        Keywords = Words("separate", "divide", "apart")
+                        SearchWords = Texts.Settings.KeyboardHalvesGapSearch
                     },
                     SettingAliases.LabelSize(s),
                     SettingAliases.UnpressedKeyOpacity(s)
                 }, SettingModeScope.Typing),
-                new SettingsSection("Gameplay", "How notes approach, fade and react.", new CatalogEntry[]
+                new SettingsSection(SettingsSectionId.DuringPlay, Texts.Settings.SectionDuringPlay, Texts.Settings.SectionDuringPlayDescription, new CatalogEntry[]
                 {
-                    new ToggleRow("Instant pause", "Esc pauses as soon as it is pressed.", s.InstantPause)
+                    new ToggleRow(Texts.Settings.PauseWithoutHolding, Texts.Settings.PauseWithoutHoldingDescription, s.InstantPause)
                     {
-                        Keywords = Words("pause", "hold", "escape", "quit", "immediate", "menu")
+                        SearchWords = Texts.Settings.PauseWithoutHoldingSearch
                     },
                     // The reason for the dimming shows only while the row is dimmed.
-                    new SliderRow("Hold to pause", "How long Esc must be held.", SliderPart.Of(s.PauseHoldMs, SettingsLabels.Seconds, NumberEntry.Seconds),
+                    new SliderRow(Texts.Settings.PauseHoldTime, Texts.Settings.PauseHoldTimeDescription,
+                        SliderPart.Of(s.PauseHoldMs, SettingsLabels.Seconds, NumberEntry.Seconds),
                         () => !s.InstantPause.Value,
-                        () => s.InstantPause.Value ? "How long Esc must be held. Needs Instant pause off." : "How long Esc must be held.")
+                        () => s.InstantPause.Value ? Texts.Settings.PauseHoldTimeUnavailable() : Texts.Settings.PauseHoldTimeDescription())
                     {
-                        Keywords = Words("pause", "hold", "escape", "quit", "delay", "menu")
+                        SearchWords = Texts.Settings.PauseHoldTimeSearch
                     },
-                    new SliderRow("Hold to retry", "How long ` must be held.", SliderPart.Of(s.RetryHoldMs, SettingsLabels.Seconds, NumberEntry.Seconds))
+                    new SliderRow(Texts.Settings.RetryHoldTime, Texts.Settings.RetryHoldTimeDescription,
+                        SliderPart.Of(s.RetryHoldMs, SettingsLabels.Seconds, NumberEntry.Seconds))
                     {
-                        Keywords = Words("retry", "restart", "hold", "delay", "backtick", "tilde")
+                        SearchWords = Texts.Settings.RetryHoldTimeSearch
                     },
-                    Heading("Approach", SettingModeScope.Typing),
-                    new SliderRow("Approach time", "How long a note takes to reach its key.", SliderPart.Of(s.ApproachTimeMs, SettingsLabels.Milliseconds, NumberEntry.Milliseconds))
-                    {
-                        Scope = SettingModeScope.Typing,
-                        Keywords = Words("ar", "rate", "speed", "fast", "slow")
-                    },
-                    new ToggleRow("Reverse approach", "Play the approach indicator backwards.", s.ReverseApproachCircles)
+                    Heading(Texts.Settings.GroupIncomingNotes, SettingModeScope.Typing),
+                    new SliderRow(Texts.Settings.NoteLeadTime, Texts.Settings.NoteLeadTimeDescription,
+                        SliderPart.Of(s.ApproachTimeMs, SettingsLabels.Milliseconds, NumberEntry.Milliseconds))
                     {
                         Scope = SettingModeScope.Typing,
-                        Keywords = Words("invert", "inverse", "grow")
+                        SearchWords = Texts.Settings.NoteLeadTimeSearch
                     },
-                    new ToggleRow("Mixed approach", "Reverses hold notes only. Turns Combined approach off.", s.MixedApproach)
+                    new ToggleRow(Texts.Settings.BackwardTimingRing, Texts.Settings.BackwardTimingRingDescription, s.ReverseApproachCircles)
                     {
                         Scope = SettingModeScope.Typing,
-                        Keywords = Words("invert", "inverse")
+                        SearchWords = Texts.Settings.BackwardTimingRingSearch
                     },
-                    new ToggleRow("Combined approach", "Shows normal and reversed indicators together. Turns Mixed approach off.", s.CombinedApproach)
+                    new ToggleRow(Texts.Settings.BackwardHoldRings, Texts.Settings.BackwardHoldRingsDescription, s.MixedApproach)
                     {
                         Scope = SettingModeScope.Typing,
-                        Keywords = Words("both", "double", "dual")
+                        SearchWords = Texts.Settings.BackwardHoldRingsSearch
                     },
-                    new SliderRow("Approach start scale", "How large the indicator is when it appears.", SliderPart.Of(s.ApproachStartScale, v => SettingsLabels.Multiplier(v, 1), NumberEntry.Multiplier))
+                    new ToggleRow(Texts.Settings.BothTimingRings, Texts.Settings.BothTimingRingsDescription, s.CombinedApproach)
                     {
                         Scope = SettingModeScope.Typing,
-                        Keywords = Words("size", "circle", "ring")
+                        SearchWords = Texts.Settings.BothTimingRingsSearch
                     },
-                    DropdownRow.ForEnum("Approach easing", "The curve the indicator follows while closing in.", s.ApproachEasing, SettingsLabels.Easing, Words("ease", "animation", "linear", "bounce"), SettingModeScope.Typing),
-                    Heading("Notes", SettingModeScope.Typing),
-                    new SliderRow("Note fade in", "Time a note takes to appear.", SliderPart.Of(s.NoteFadeInMs, SettingsLabels.Milliseconds, NumberEntry.Milliseconds))
+                    new SliderRow(Texts.Settings.RingStartingSize, Texts.Settings.RingStartingSizeDescription,
+                        SliderPart.Of(s.ApproachStartScale, v => SettingsLabels.Multiplier(v, 1), NumberEntry.Multiplier))
                     {
                         Scope = SettingModeScope.Typing,
-                        Keywords = Words("fadein", "opacity", "alpha")
+                        SearchWords = Texts.Settings.RingStartingSizeSearch
                     },
-                    new SliderRow("Note fade out", "Time a note takes to disappear after a hit.", SliderPart.Of(s.NoteFadeOutMs, SettingsLabels.Milliseconds, NumberEntry.Milliseconds))
+                    DropdownRow.ForEnum(Texts.Settings.RingCurve, Texts.Settings.RingCurveDescription, s.ApproachEasing, SettingsLabels.Easing,
+                        Texts.Settings.RingCurveSearch, SettingModeScope.Typing),
+                    Heading(Texts.Settings.GroupNotes, SettingModeScope.Typing),
+                    new SliderRow(Texts.Settings.NoteAppearTime, Texts.Settings.NoteAppearTimeDescription,
+                        SliderPart.Of(s.NoteFadeInMs, SettingsLabels.Milliseconds, NumberEntry.Milliseconds))
                     {
                         Scope = SettingModeScope.Typing,
-                        Keywords = Words("fadeout", "opacity", "alpha", "vanish")
+                        SearchWords = Texts.Settings.NoteAppearTimeSearch
                     },
-                    new ToggleRow("Hidden approach", "Approach indicators fade out before reaching the key.", s.HiddenApproach)
+                    new SliderRow(Texts.Settings.NoteVanishTime, Texts.Settings.NoteVanishTimeDescription,
+                        SliderPart.Of(s.NoteFadeOutMs, SettingsLabels.Milliseconds, NumberEntry.Milliseconds))
                     {
                         Scope = SettingModeScope.Typing,
-                        Keywords = Words("hd", "invisible", "vanish")
+                        SearchWords = Texts.Settings.NoteVanishTimeSearch
                     },
-                    new SliderRow("Hidden fade point", "How close to the key the indicator starts to fade. Needs Hidden approach.",
+                    new ToggleRow(Texts.Settings.RingVanishingEarly, Texts.Settings.RingVanishingEarlyDescription, s.HiddenApproach)
+                    {
+                        Scope = SettingModeScope.Typing,
+                        SearchWords = Texts.Settings.RingVanishingEarlySearch
+                    },
+                    new SliderRow(Texts.Settings.RingVanishPoint, Texts.Settings.RingVanishPointDescription,
                         SliderPart.Of(s.HiddenFadePoint, v => SettingsLabels.Percent(v * 100.0), NumberEntry.FractionPercent), () => s.HiddenApproach.Value)
                     {
                         Scope = SettingModeScope.Typing,
-                        Keywords = Words("hd", "invisible", "distance")
+                        SearchWords = Texts.Settings.RingVanishPointSearch
                     },
-                    Heading("Feedback"),
-                    new ToggleRow("Key press animation", "Keys dip when pressed.", s.KeyPressAnimation)
+                    Heading(Texts.Settings.GroupHitResponse),
+                    new ToggleRow(Texts.Settings.KeyPressMotion, Texts.Settings.KeyPressMotionDescription, s.KeyPressAnimation)
                     {
                         Scope = SettingModeScope.Typing,
-                        Keywords = Words("bounce", "shrink", "effect")
+                        SearchWords = Texts.Settings.KeyPressMotionSearch
                     },
                     Scoped(SettingAliases.KeyPressGlow(s), SettingModeScope.Typing),
                     Scoped(SettingAliases.HitGlow(s), SettingModeScope.Typing),
                     Scoped(SettingAliases.Particles(s), SettingModeScope.Typing),
-                    DropdownRow.ForEnum("Judgment position", "Where hit judgments appear.", s.JudgmentPosition, SettingsLabels.JudgmentPosition,
-                        Words("where", "location", "place", "top", "popup")),
-                    new SliderRow("Judgment size", "How large hit judgments are.", SliderPart.Of(s.JudgmentSize, SettingsLabels.Percent, NumberEntry.Percent))
+                    DropdownRow.ForEnum(Texts.Settings.JudgmentPosition, Texts.Settings.JudgmentPositionDescription, s.JudgmentPosition,
+                        SettingsLabels.JudgmentPosition, Texts.Settings.JudgmentPositionSearch),
+                    new SliderRow(Texts.Settings.JudgmentSize, Texts.Settings.JudgmentSizeDescription,
+                        SliderPart.Of(s.JudgmentSize, SettingsLabels.Percent, NumberEntry.Percent))
                     {
-                        Keywords = Words("scale", "bigger", "smaller", "font", "text", "popup")
+                        SearchWords = Texts.Settings.JudgmentSizeSearch
                     },
-                    new MiniSlidersRow("Judgment offset X / Y", "Moves the judgment: left-right, then up-down. Needs Top of playfield.", new[]
+                    new MiniSlidersRow(Texts.Settings.JudgmentNudge, Texts.Settings.JudgmentNudgeDescription, new[]
                     {
                         SliderPart.Of(s.JudgmentOffsetX, SettingsLabels.Pixels, NumberEntry.Pixels),
                         SliderPart.Of(s.JudgmentOffsetY, SettingsLabels.Pixels, NumberEntry.Pixels)
                     }, () => s.JudgmentPosition.Value == JudgmentPosition.TopOfPlayfield)
                     {
-                        Keywords = Words("position", "move", "place", "horizontal", "vertical")
+                        SearchWords = Texts.Settings.JudgmentNudgeSearch
                     },
-                    new ToggleRow("Hide perfect judgments", "Hide the marvelous and perfect judgment text.", s.HidePerfectJudgments)
+                    new ToggleRow(Texts.Settings.BestJudgmentsOff, Texts.Settings.BestJudgmentsOffDescription, s.HidePerfectJudgments)
                     {
-                        Keywords = Words("judgement", "popup", "marvellous")
+                        SearchWords = Texts.Settings.BestJudgmentsOffSearch
                     },
-                    new ToggleRow("Show marvelous", "Show the marvelous judgment text.", s.ShowMarvelousJudgments)
+                    new ToggleRow(Texts.Settings.TopJudgmentShown, Texts.Settings.TopJudgmentShownDescription, s.ShowMarvelousJudgments)
                     {
-                        Keywords = Words("judgement", "marvellous", "popup")
+                        SearchWords = Texts.Settings.TopJudgmentShownSearch
                     },
-                    Heading("Typing", SettingModeScope.Typing),
-                    new SliderRow("Typing section fade", "How long typing sections fade in and out.",
+                    Heading(Texts.Settings.GroupTypingParts, SettingModeScope.Typing),
+                    new SliderRow(Texts.Settings.TypingFadeTime, Texts.Settings.TypingFadeTimeDescription,
                         SliderPart.Of(s.TypingFadeMs, SettingsLabels.MillisecondsOrOff, NumberEntry.Milliseconds, fieldFormat: SettingsLabels.Milliseconds))
                     {
                         Scope = SettingModeScope.Typing,
-                        Keywords = Words("typing", "text", "lyrics", "fade", "opacity")
+                        SearchWords = Texts.Settings.TypingFadeTimeSearch
                     },
-                    new ToggleRow("Caps lock indicator", "Shows when Caps Lock is on during typing sections.", s.ShowCapsLockIndicator)
+                    new ToggleRow(Texts.Settings.CapsLockWarning, Texts.Settings.CapsLockWarningDescription, s.ShowCapsLockIndicator)
                     {
                         Scope = SettingModeScope.Typing,
-                        Keywords = Words("caps", "capital", "uppercase", "typing", "warning")
+                        SearchWords = Texts.Settings.CapsLockWarningSearch
                     },
-                    new KeyBindingRow("Free typing key", "Opens an unscored text box during a play.", s.FreeTypingKey)
+                    new KeyBindingRow(Texts.Settings.FreeTypingKey, Texts.Settings.FreeTypingKeyDescription, s.FreeTypingKey)
                     {
                         Scope = SettingModeScope.Typing,
-                        Keywords = Words("typing", "text", "chat", "keybind", "hotkey", "shortcut")
+                        SearchWords = Texts.Settings.FreeTypingKeySearch
                     },
-                    Heading("Storyboards"),
-                    new ToggleRow("Storyboard visuals", "Show storyboard effects. Off hides them without changing judging.", s.StoryboardVisuals)
+                    Heading(Texts.Settings.GroupStoryboards),
+                    new ToggleRow(Texts.Settings.StoryboardEffects, Texts.Settings.StoryboardEffectsDescription, s.StoryboardVisuals)
                     {
-                        Keywords = Words("storyboard", "effects", "visuals", "sprites", "animation", "background")
+                        SearchWords = Texts.Settings.StoryboardEffectsSearch
                     }
                 }.Concat(ReplayAndProfileRows(env)).ToArray()),
-                new SettingsSection("Note coloring", "Colors that show each note's beat.", new CatalogEntry[]
+                new SettingsSection(SettingsSectionId.NoteColours, Texts.Settings.SectionNoteColours, Texts.Settings.SectionNoteColoursDescription, new CatalogEntry[]
                 {
-                    new ToggleRow("Snap coloring", "Color notes by their position in the beat.", s.SnapColoringEnabled)
+                    new ToggleRow(Texts.Settings.BeatColouring, Texts.Settings.BeatColouringDescription, s.SnapColoringEnabled)
                     {
-                        Keywords = Words("colour", "divisor", "rhythm", "tick")
+                        SearchWords = Texts.Settings.BeatColouringSearch
                     },
-                    DropdownRow.ForEnum("Snap mode", "How a note's beat is chosen: nearest, forward, or on the map's global grid.", s.SnapMode, SettingsLabels.SnapMode, Words("divisor", "colour")),
-                    new ToggleRow("Hold note snap coloring", "Color hold note rings by snap too.", s.HoldSnapColoring)
+                    DropdownRow.ForEnum(Texts.Settings.BeatRounding, Texts.Settings.BeatRoundingDescription, s.SnapMode, SettingsLabels.SnapMode,
+                        Texts.Settings.BeatRoundingSearch),
+                    new ToggleRow(Texts.Settings.HoldBeatColouring, Texts.Settings.HoldBeatColouringDescription, s.HoldSnapColoring)
                     {
-                        Keywords = Words("colour", "long", "ln")
+                        SearchWords = Texts.Settings.HoldBeatColouringSearch
                     },
-                    new SwatchRow("Snap colors", "One color for each beat division.", () => SettingsLabels.SnapSwatches(s.SnapColours.Value))
+                    new SwatchRow(Texts.Settings.BeatColourList, Texts.Settings.BeatColourListDescription, () => SettingsLabels.SnapSwatches(s.SnapColours.Value))
                     {
-                        Keywords = Words("palette", "colour", "divisor")
+                        SearchWords = Texts.Settings.BeatColourListSearch
                     },
-                    new ToggleSwatchRow("Simultaneous notes", "Give notes hit at the same time their own color.", s.SimultaneousNotes, s.SimultaneousNoteColour)
+                    new ToggleSwatchRow(Texts.Settings.TogetherNoteColour, Texts.Settings.TogetherNoteColourDescription, s.SimultaneousNotes, s.SimultaneousNoteColour)
                     {
-                        Keywords = Words("chord", "jump", "double", "colour")
+                        SearchWords = Texts.Settings.TogetherNoteColourSearch
                     },
                     SettingAliases.IgnoreHolds(s)
                 }, SettingModeScope.Typing),
-                new SettingsSection("Audio", "Volume of each sound group.", new CatalogEntry[]
+                new SettingsSection(SettingsSectionId.Sound, Texts.Settings.SectionSound, Texts.Settings.SectionSoundDescription, new CatalogEntry[]
                 {
-                    new SliderRow("Master", "Overall volume.", SliderPart.Of(audio.MasterVolume, SettingsLabels.Volume, NumberEntry.Percent))
+                    new SliderRow(Texts.Settings.OverallVolume, Texts.Settings.OverallVolumeDescription,
+                        SliderPart.Of(audio.MasterVolume, SettingsLabels.Volume, NumberEntry.Percent))
                     {
-                        Keywords = Words("sound", "mute", "loud", "quiet")
+                        SearchWords = Texts.Settings.OverallVolumeSearch
                     },
-                    new SliderRow("Music", "Volume of the map's music.", SliderPart.Of(audio.MusicVolume, SettingsLabels.Volume, NumberEntry.Percent))
+                    new SliderRow(Texts.Settings.MusicVolume, Texts.Settings.MusicVolumeDescription,
+                        SliderPart.Of(audio.MusicVolume, SettingsLabels.Volume, NumberEntry.Percent))
                     {
-                        Keywords = Words("song", "track", "bgm", "mute")
+                        SearchWords = Texts.Settings.MusicVolumeSearch
                     },
-                    new SliderRow("Hitsounds", "Volume of hit sounds.", SliderPart.Of(audio.HitsoundVolume, SettingsLabels.Volume, NumberEntry.Percent))
+                    new SliderRow(Texts.Settings.HitSoundVolume, Texts.Settings.HitSoundVolumeDescription,
+                        SliderPart.Of(audio.HitsoundVolume, SettingsLabels.Volume, NumberEntry.Percent))
                     {
-                        Keywords = Words("sfx", "effects", "clap", "mute")
+                        SearchWords = Texts.Settings.HitSoundVolumeSearch
                     },
-                    new SliderRow("Buttons", "Volume of menu clicks.", SliderPart.Of(audio.ButtonVolume, SettingsLabels.Volume, NumberEntry.Percent))
+                    new SliderRow(Texts.Settings.MenuClickVolume, Texts.Settings.MenuClickVolumeDescription,
+                        SliderPart.Of(audio.ButtonVolume, SettingsLabels.Volume, NumberEntry.Percent))
                     {
-                        Keywords = Words("ui", "interface", "sfx", "mute")
+                        SearchWords = Texts.Settings.MenuClickVolumeSearch
                     }
                 }),
-                new SettingsSection("Timing", "Offsets, delays and judging.", new CatalogEntry[]
+                new SettingsSection(SettingsSectionId.Timing, Texts.Settings.SectionTiming, Texts.Settings.SectionTimingDescription, new CatalogEntry[]
                 {
-                    new SliderRow("Audio offset", "Shifts the music against the notes.", SliderPart.Of(s.AudioOffset, SettingsLabels.Milliseconds, NumberEntry.Milliseconds))
+                    new SliderRow(Texts.Settings.MusicTimingShift, Texts.Settings.MusicTimingShiftDescription,
+                        SliderPart.Of(s.AudioOffset, SettingsLabels.Milliseconds, NumberEntry.Milliseconds))
                     {
-                        Keywords = Words("latency", "sync", "lag", "delay", "calibration")
+                        SearchWords = Texts.Settings.MusicTimingShiftSearch
                     },
-                    new SliderRow("Visual offset", "Shifts the notes against the music.", SliderPart.Of(s.VisualOffset, SettingsLabels.Milliseconds, NumberEntry.Milliseconds))
+                    new SliderRow(Texts.Settings.VisualTimingShift, Texts.Settings.VisualTimingShiftDescription,
+                        SliderPart.Of(s.VisualOffset, SettingsLabels.Milliseconds, NumberEntry.Milliseconds))
                     {
-                        Keywords = Words("latency", "sync", "lag", "display", "calibration")
+                        SearchWords = Texts.Settings.VisualTimingShiftSearch
                     },
-                    new SliderRow("Release offset", "Added to the audio offset when judging hold releases.", SliderPart.Of(s.ReleaseOffsetMs, SettingsLabels.Milliseconds, NumberEntry.Milliseconds))
+                    new SliderRow(Texts.Settings.ReleaseTimingShift, Texts.Settings.ReleaseTimingShiftDescription,
+                        SliderPart.Of(s.ReleaseOffsetMs, SettingsLabels.Milliseconds, NumberEntry.Milliseconds))
                     {
-                        Keywords = Words("hold", "ln", "late", "early")
+                        SearchWords = Texts.Settings.ReleaseTimingShiftSearch
                     },
-                    new SliderRow("Initial delay", "Wait before a map starts.", SliderPart.Of(s.InitialDelayMs, SettingsLabels.Seconds, NumberEntry.Seconds))
+                    new SliderRow(Texts.Settings.StartWaitTime, Texts.Settings.StartWaitTimeDescription,
+                        SliderPart.Of(s.InitialDelayMs, SettingsLabels.Seconds, NumberEntry.Seconds))
                     {
-                        Keywords = Words("start", "lead", "countdown", "intro")
+                        SearchWords = Texts.Settings.StartWaitTimeSearch
                     },
-                    new SliderRow("Retry delay", "Wait before a retry starts.", SliderPart.Of(s.RetryDelayMs, SettingsLabels.Seconds, NumberEntry.Seconds))
+                    new SliderRow(Texts.Settings.RetryWaitTime, Texts.Settings.RetryWaitTimeDescription,
+                        SliderPart.Of(s.RetryDelayMs, SettingsLabels.Seconds, NumberEntry.Seconds))
                     {
-                        Keywords = Words("restart", "reset", "again")
+                        SearchWords = Texts.Settings.RetryWaitTimeSearch
                     },
                     // The typing mode's level; the lane modes are judged by the ruleset chosen in song select. Official mode takes its
                     // windows from the chart, so the row stays visible but cannot change anything; the reason shows only while it is
                     // dimmed.
-                    new DropdownRow("Pulse", PulseDescription, () => SettingsLabels.PulseOptions,
+                    new DropdownRow(Texts.Settings.JudgingStrictness, Texts.Settings.JudgingStrictnessDescription, () => SettingsLabels.PulseOptions,
                         () => s.PulseLevel.Value - Gameplay.Scoring.PulseRules.MinLevel, i => s.PulseLevel.Value = Gameplay.Scoring.PulseRules.MinLevel + i,
                         enabled: () => !s.ShowOfficialRatings.Value,
-                        describe: () => s.ShowOfficialRatings.Value ? $"{PulseDescription} {NeedsOfficialOff}" : PulseDescription)
+                        describe: () => s.ShowOfficialRatings.Value
+                            ? Texts.Settings.JudgingStrictnessUnavailable()
+                            : Texts.Settings.JudgingStrictnessDescription())
                     {
                         Scope = SettingModeScope.Typing,
-                        Keywords = Words("judge", "od", "difficulty", "windows", "accuracy", "level")
+                        SearchWords = Texts.Settings.JudgingStrictnessSearch
                     }
                 }.Concat(OdOverrideRows(env)).Concat(RulesetRows(env)).ToArray()),
-                new SettingsSection("Display", "Window and frame rate.", new CatalogEntry[]
+                new SettingsSection(SettingsSectionId.Screen, Texts.Settings.SectionScreen, Texts.Settings.SectionScreenDescription, new CatalogEntry[]
                 {
-                    DropdownRow.ForEnum("Window mode", "How the game window is shown.", s.WindowMode, SettingsLabels.Window, Words("fullscreen", "windowed", "screen")),
+                    DropdownRow.ForEnum(Texts.Settings.WindowMode, Texts.Settings.WindowModeDescription, s.WindowMode, SettingsLabels.Window,
+                        Texts.Settings.WindowModeSearch),
                     FrameLimitRow(env),
-                    new ToggleRow("Show FPS", "Show the frame rate in a corner of the screen.", s.ShowFps)
+                    new ToggleRow(Texts.Settings.FrameCounter, Texts.Settings.FrameCounterDescription, s.ShowFps)
                     {
-                        Keywords = Words("framerate", "counter", "performance", "overlay")
+                        SearchWords = Texts.Settings.FrameCounterSearch
                     }
                 }),
-                new SettingsSection("Ratings", "Which ratings the game shows.", new CatalogEntry[]
+                new SettingsSection(SettingsSectionId.DifficultyNumbers, Texts.Settings.SectionDifficultyNumbers, Texts.Settings.SectionDifficultyNumbersDescription, new CatalogEntry[]
                 {
-                    new ToggleRow("Official star rating & pp", "Off: Rhythm Rating (RR) and Rhythm Score (RS).", s.ShowOfficialRatings)
+                    new ToggleRow(Texts.Settings.RhythmTyperNumbers, Texts.Settings.RhythmTyperNumbersDescription, s.ShowOfficialRatings)
                     {
-                        Keywords = Words("stars", "difficulty", "sr", "points", "ranked")
+                        SearchWords = Texts.Settings.RhythmTyperNumbersSearch
                     }
                 }),
-                new SettingsSection(ImportSectionName, "Bring settings over from Rhythm Typer.", new CatalogEntry[]
+                new SettingsSection(SettingsSectionId.BringOver, Texts.Settings.SectionBringOver, Texts.Settings.SectionBringOverDescription, new CatalogEntry[]
                 {
-                    new ActionRow("Rhythm Typer settings", ChooseHint, "Import Rhythm Typer settings…", env.ImportSettings,
-                        () => env.CanPickFiles() ? ChooseHint : DropHint)
+                    new ActionRow(Texts.Settings.OtherGameFile, Texts.Settings.OtherGameFileDescription, Texts.Settings.ChooseSettingsFile, env.ImportSettings,
+                        () => env.CanPickFiles() ? Texts.Settings.OtherGameFileDescription() : DropHint)
                     {
-                        Keywords = Words("rt", "transfer", "migrate", "copy")
+                        SearchWords = Texts.Settings.OtherGameFileSearch
                     }
                 }.Concat(ExternalFolderRows(env)).ToArray()),
-                new SettingsSection("Developer", "Tools for skin and UI work.", new CatalogEntry[]
+                new SettingsSection(SettingsSectionId.CreatorTools, Texts.Settings.SectionCreatorTools, Texts.Settings.SectionCreatorToolsDescription, new CatalogEntry[]
                 {
-                    new ToggleRow("Contrast & readability checks", "Lists low-contrast colors and text under 14 px in the skin gallery.", s.ShowDebugChecks)
+                    new ToggleRow(Texts.Settings.ContrastChecks, Texts.Settings.ContrastChecksDescription, s.ShowDebugChecks)
                     {
-                        Keywords = Words("accessibility", "wcag", "debug", "legibility")
+                        SearchWords = Texts.Settings.ContrastChecksSearch
                     }
                 })
             };
@@ -867,7 +916,7 @@ namespace OpenRT.UI.Screens
 
         /// <summary>
         /// The frame limit, whose options and description carry the numbers of the screen the window is on. They are built
-        /// again only when the screen's refresh rate or the choice changes, not in every frame.
+        /// again only when the screen's refresh rate, the choice or the words in use change, not in every frame.
         /// </summary>
         private static DropdownRow FrameLimitRow(SettingsEnvironment env)
         {
@@ -876,30 +925,33 @@ namespace OpenRT.UI.Screens
             double Refresh() => DrawPacing.RefreshOrFallback(env.ScreenRefreshHz?.Invoke() ?? 0.0);
 
             // Each cache is one reference, because the update and the draw thread both read the row.
-            Tuple<double, IReadOnlyList<string>>? options = null;
+            Tuple<double, TextSet, IReadOnlyList<string>>? options = null;
             IReadOnlyList<string> Options()
             {
                 double hz = Refresh();
+                var texts = TextStore.Current;
                 var built = options;
-                if (built == null || built.Item1 != hz)
-                    options = built = Tuple.Create(hz, SettingsLabels.EnumOptions<FrameLimit>(value => SettingsLabels.FrameLimit(value, hz)));
-                return built.Item2;
+                if (built == null || built.Item1 != hz || !ReferenceEquals(built.Item2, texts))
+                    options = built = Tuple.Create(hz, texts, SettingsLabels.EnumOptions<FrameLimit>(value => SettingsLabels.FrameLimit(value, hz)));
+                return built.Item3;
             }
 
-            Tuple<double, FrameLimit, string>? description = null;
+            Tuple<double, FrameLimit, TextSet, string>? description = null;
             string Describe()
             {
                 double hz = Refresh();
                 var chosen = limit.Value;
+                var texts = TextStore.Current;
                 var built = description;
-                if (built == null || built.Item1 != hz || built.Item2 != chosen)
-                    description = built = Tuple.Create(hz, chosen, SettingsLabels.FrameLimitDescription(chosen, hz));
-                return built.Item3;
+                if (built == null || built.Item1 != hz || built.Item2 != chosen || !ReferenceEquals(built.Item3, texts))
+                    description = built = Tuple.Create(hz, chosen, texts, SettingsLabels.FrameLimitDescription(chosen, hz));
+                return built.Item4;
             }
 
-            return new DropdownRow("Frame limit", "", Options, () => Array.IndexOf(values, limit.Value), i => limit.Value = values[i], describe: Describe)
+            // The description is always the one of the choice, which Describe gives.
+            return new DropdownRow(Texts.Settings.FrameLimit, () => "", Options, () => Array.IndexOf(values, limit.Value), i => limit.Value = values[i], describe: Describe)
             {
-                Keywords = Words("fps", "vsync", "framerate", "performance", "lag", "unlimited")
+                SearchWords = Texts.Settings.FrameLimitSearch
             };
         }
 

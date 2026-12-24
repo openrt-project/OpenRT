@@ -54,14 +54,14 @@ namespace OpenRT.Tests
         {
             Assert.That(screen.SectionNames, Is.EqualTo(new[]
             {
-                "Appearance", "Skin", "Keyboard", "Gameplay", "Note coloring", "Audio", "Timing", "Display", "Ratings", "Import", "Developer"
+                Texts.Settings.SectionMenuLook(), Texts.Settings.SectionSkin(), Texts.Settings.SectionTypingKeyboard(), Texts.Settings.SectionDuringPlay(), Texts.Settings.SectionNoteColours(), Texts.Settings.SectionSound(), Texts.Settings.SectionTiming(), Texts.Settings.SectionScreen(), Texts.Settings.SectionDifficultyNumbers(), Texts.Settings.SectionBringOver(), Texts.Settings.SectionCreatorTools()
             }));
         }
 
         [Test]
         public void LeftAndRightMoveASliderByItsStep()
         {
-            screen.SelectSection("Gameplay");
+            screen.SelectSection(Texts.Settings.SectionDuringPlay());
             Press(Key.Down, 3);
 
             Press(Key.Right);
@@ -73,7 +73,7 @@ namespace OpenRT.Tests
         [Test]
         public void AVolumeSliderMovesTheLevelByOnePercent()
         {
-            screen.SelectSection("Audio");
+            screen.SelectSection(Texts.Settings.SectionSound());
 
             Press(Key.Left);
 
@@ -83,7 +83,7 @@ namespace OpenRT.Tests
         [Test]
         public void EnterTogglesAndTheApproachStylesStayMutuallyExclusive()
         {
-            screen.SelectSection("Gameplay");
+            screen.SelectSection(Texts.Settings.SectionDuringPlay());
 
             Press(Key.Down, 4);
             Press(Key.Enter);
@@ -102,7 +102,7 @@ namespace OpenRT.Tests
         [Test]
         public void EnterOpensADropdownAndSelectsTheHighlightedOption()
         {
-            screen.SelectSection("Gameplay");
+            screen.SelectSection(Texts.Settings.SectionDuringPlay());
             Press(Key.Down, 8);
 
             Press(Key.Enter);
@@ -116,7 +116,7 @@ namespace OpenRT.Tests
         [Test]
         public void EscapeClosesAnOpenDropdownFirstThenLeavesTheScreen()
         {
-            screen.SelectSection("Gameplay");
+            screen.SelectSection(Texts.Settings.SectionDuringPlay());
             Press(Key.Down, 8);
             Press(Key.Enter);
 
@@ -131,7 +131,7 @@ namespace OpenRT.Tests
         [Test]
         public void LeftAndRightStepADropdownWithoutOpeningIt()
         {
-            screen.SelectSection("Gameplay");
+            screen.SelectSection(Texts.Settings.SectionDuringPlay());
             Press(Key.Down, 8);
 
             Press(Key.Right, 2);
@@ -169,7 +169,7 @@ namespace OpenRT.Tests
         [Test]
         public void EnterOnASearchResultGoesToItsSettingAndClearsTheSearch()
         {
-            screen.SetQuery("Note fade out");
+            screen.SetQuery(Texts.Settings.NoteVanishTime());
 
             Press(Key.Enter);
             Assert.That(screen.Query, Is.EqualTo(""));
@@ -196,7 +196,7 @@ namespace OpenRT.Tests
         [Test]
         public void ShiftMovesTheSecondOffsetSlider()
         {
-            screen.SelectSection("Keyboard");
+            screen.SelectSection(Texts.Settings.SectionTypingKeyboard());
             Press(Key.Down, 4);
 
             Press(Key.Right);
@@ -209,7 +209,7 @@ namespace OpenRT.Tests
         [Test]
         public void ControlTabMovesToTheNextSectionAndWrapsAround()
         {
-            screen.SelectSection("Developer");
+            screen.SelectSection(Texts.Settings.SectionCreatorTools());
             Press(Key.Tab, ModifierKeys.Control);
             // Back at Appearance, whose first row is the Menu theme dropdown: Right steps it to Dark.
             Press(Key.Right);
@@ -224,7 +224,7 @@ namespace OpenRT.Tests
         [Test]
         public void TheUiSkinRowReadsAndWritesTheGamesUiSkin()
         {
-            screen.SelectSection("Appearance");
+            screen.SelectSection(Texts.Settings.SectionMenuLook());
             Press(Key.Down);
 
             Press(Key.Right);
@@ -235,7 +235,7 @@ namespace OpenRT.Tests
         [Test]
         public void EnterOnTheImportButtonRunsTheSettingsImport()
         {
-            screen.SelectSection("Import");
+            screen.SelectSection(Texts.Settings.SectionBringOver());
 
             Press(Key.Enter);
 

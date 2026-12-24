@@ -279,37 +279,37 @@ namespace OpenRT.Tests
                 OpenRulesets: () => { });
 
             var screen = new SettingsScreen(env, () => { });
-            var sidebar = new SettingsSidebar(env, () => { }, (_, _, _) => { });
+            var sidebar = new SettingsSidebar(env, () => { }, (_, _) => { });
 
-            Assert.That(screen.SectionNames, Does.Contain("Keyboard"));
-            Assert.That(screen.SectionNames, Does.Not.Contain("VSRG"));
-            Assert.That(screen.SectionNames, Does.Not.Contain("Keybinds"));
+            Assert.That(screen.SectionNames, Does.Contain(Texts.Settings.SectionTypingKeyboard()));
+            Assert.That(screen.SectionNames, Does.Not.Contain(Texts.Settings.SectionLaneModes()));
+            Assert.That(screen.SectionNames, Does.Not.Contain(Texts.Settings.SectionLaneKeys()));
 
             screen.SetQuery("scroll speed");
             Assert.That(screen.OtherModeMatchCount, Is.GreaterThan(0));
-            Assert.That(screen.ResultSummary, Does.Contain("VSRG"));
+            Assert.That(screen.ResultSummary, Does.Contain(Texts.Common.LaneMode()));
 
             sidebar.SetQuery("scroll speed");
             Assert.That(sidebar.OtherModeMatchCount, Is.GreaterThan(0));
-            Assert.That(sidebar.ResultSummary, Does.Contain("VSRG"));
+            Assert.That(sidebar.ResultSummary, Does.Contain(Texts.Common.LaneMode()));
 
             activeMode = GameMode.Vsrg;
             screen.Open();
             sidebar.Open();
             Assert.That(screen.ModeFilter, Is.EqualTo(GameMode.Vsrg));
-            Assert.That(screen.SectionNames, Does.Contain("VSRG"));
-            Assert.That(screen.SectionNames, Does.Contain("Keybinds"));
-            Assert.That(screen.SectionNames, Does.Not.Contain("Keyboard"));
-            Assert.That(screen.SectionNames, Does.Not.Contain("Note coloring"));
-            Assert.That(sidebar.SectionNames, Does.Contain("VSRG"));
-            Assert.That(sidebar.SectionNames, Does.Not.Contain("Keyboard"));
+            Assert.That(screen.SectionNames, Does.Contain(Texts.Settings.SectionLaneModes()));
+            Assert.That(screen.SectionNames, Does.Contain(Texts.Settings.SectionLaneKeys()));
+            Assert.That(screen.SectionNames, Does.Not.Contain(Texts.Settings.SectionTypingKeyboard()));
+            Assert.That(screen.SectionNames, Does.Not.Contain(Texts.Settings.SectionNoteColours()));
+            Assert.That(sidebar.SectionNames, Does.Contain(Texts.Settings.SectionLaneModes()));
+            Assert.That(sidebar.SectionNames, Does.Not.Contain(Texts.Settings.SectionTypingKeyboard()));
 
             // Duplicate leaf folder names receive unique labels and wire Remove callback.
-            var importRows = screen.Settings.Where(s => s.Section == "Import").Select(s => s.Label).ToList();
-            Assert.That(importRows, Does.Contain("Add song folder"));
+            var importRows = screen.Settings.Where(s => s.Section == Texts.Settings.SectionBringOver()).Select(s => s.Label).ToList();
+            Assert.That(importRows, Does.Contain(Texts.Settings.NewSongFolder()));
             Assert.That(importRows, Does.Contain("Song folder: Songs"));
             Assert.That(importRows, Does.Contain("Song folder: Songs (2)"));
-            screen.SelectSection("Import");
+            screen.SelectSection(Texts.Settings.SectionBringOver());
             for (int i = 0; i < 10 && screen.FocusedRow != "Song folder: Songs"; i++)
                 screen.HandleKey(Key.Down, ModifierKeys.None);
             screen.HandleKey(Key.Enter, ModifierKeys.None);
@@ -329,22 +329,22 @@ namespace OpenRT.Tests
                 ActiveKeymode: () => KeymodeKey.Vsrg(8, 1UL));
 
             var screen = new SettingsScreen(env, () => { });
-            screen.SelectSection("Keybinds");
+            screen.SelectSection(Texts.Settings.SectionLaneKeys());
 
-            var labels7s = screen.Settings.Where(s => s.Section == "Keybinds").Select(s => s.Label).ToList();
-            Assert.That(labels7s, Does.Contain("Scratch"));
-            Assert.That(labels7s, Does.Contain("Scratch alternate"));
+            var labels7s = screen.Settings.Where(s => s.Section == Texts.Settings.SectionLaneKeys()).Select(s => s.Label).ToList();
+            Assert.That(labels7s, Does.Contain(Texts.Settings.ScratchKey()));
+            Assert.That(labels7s, Does.Contain(Texts.Settings.ScratchSecondKey()));
             Assert.That(labels7s, Does.Contain("Lane 1"));
             Assert.That(labels7s, Does.Contain("Lane 7"));
             Assert.That(labels7s, Does.Not.Contain("Lane 8"));
 
             // AltLeft and AltRight are refused by VsrgLaneKeyBindPolicy.
-            Assert.That(screen.BeginKeyCapture("Scratch"), Is.True);
+            Assert.That(screen.BeginKeyCapture(Texts.Settings.ScratchKey()), Is.True);
             Assert.That(screen.HandleCapturedKey(Key.AltLeft), Is.False);
             Assert.That(screen.IsCapturingKey, Is.True);
-            Assert.That(screen.KeyBindingNote("Scratch"), Is.EqualTo(VsrgLaneKeyBindPolicy.DisallowedKeyNote));
+            Assert.That(screen.KeyBindingNote(Texts.Settings.ScratchKey()), Is.EqualTo(VsrgLaneKeyBindPolicy.DisallowedKeyNote));
             Assert.That(screen.HandleCapturedKey(Key.AltRight), Is.False);
-            Assert.That(screen.KeyBindingNote("Scratch"), Is.EqualTo(VsrgLaneKeyBindPolicy.DisallowedKeyNote));
+            Assert.That(screen.KeyBindingNote(Texts.Settings.ScratchKey()), Is.EqualTo(VsrgLaneKeyBindPolicy.DisallowedKeyNote));
 
             // Primary lane cannot be cleared with Backspace.
             Assert.That(screen.HandleCapturedKey(Key.BackSpace), Is.False);
@@ -352,24 +352,24 @@ namespace OpenRT.Tests
 
             // Duplicate of another lane (S is Lane 1 in 7K+1) is refused.
             Assert.That(screen.HandleCapturedKey(Key.S), Is.False);
-            Assert.That(screen.KeyBindingNote("Scratch"), Is.EqualTo(VsrgLaneKeyBindPolicy.DuplicateLaneNote));
+            Assert.That(screen.KeyBindingNote(Texts.Settings.ScratchKey()), Is.EqualTo(VsrgLaneKeyBindPolicy.DuplicateLaneNote));
 
             // Valid unused key binds cleanly.
             Assert.That(screen.HandleCapturedKey(Key.Z), Is.True);
-            Assert.That(screen.KeyBindingText("Scratch"), Is.EqualTo("Z"));
+            Assert.That(screen.KeyBindingText(Texts.Settings.ScratchKey()), Is.EqualTo("Z"));
             Assert.That(vsrg.GetKeybindMap(KeymodeKey.Vsrg(8, 1UL)).GetBinding(0).PrimaryKey, Is.EqualTo(Key.Z));
 
             // Dual-key scratch alternate binds and clears cleanly.
-            Assert.That(screen.BeginKeyCapture("Scratch alternate"), Is.True);
+            Assert.That(screen.BeginKeyCapture(Texts.Settings.ScratchSecondKey()), Is.True);
             Assert.That(screen.HandleCapturedKey(Key.X), Is.True);
-            Assert.That(screen.KeyBindingText("Scratch alternate"), Is.EqualTo("X"));
-            Assert.That(screen.ClearKeyBinding("Scratch alternate"), Is.True);
-            Assert.That(screen.KeyBindingText("Scratch alternate"), Is.EqualTo("None"));
+            Assert.That(screen.KeyBindingText(Texts.Settings.ScratchSecondKey()), Is.EqualTo("X"));
+            Assert.That(screen.ClearKeyBinding(Texts.Settings.ScratchSecondKey()), Is.True);
+            Assert.That(screen.KeyBindingText(Texts.Settings.ScratchSecondKey()), Is.EqualTo(Texts.Settings.KeyUnbound()));
 
             // Switching keymode to 4K updates the lane rows dynamically.
             screen.SelectKeymode(KeymodeKey.Vsrg(4));
-            var labels4k = screen.Settings.Where(s => s.Section == "Keybinds").Select(s => s.Label).ToList();
-            Assert.That(labels4k, Is.EqualTo(new[] { "Keybinds keymode", "Lane 1", "Lane 2", "Lane 3", "Lane 4", "Reset keybinds" }));
+            var labels4k = screen.Settings.Where(s => s.Section == Texts.Settings.SectionLaneKeys()).Select(s => s.Label).ToList();
+            Assert.That(labels4k, Is.EqualTo(new[] { Texts.Settings.KeysKeymode(), "Lane 1", "Lane 2", "Lane 3", "Lane 4", Texts.Settings.LaneKeysReset() }));
             Assert.That(screen.KeyBindingText("Lane 1"), Is.EqualTo("D"));
         }
 

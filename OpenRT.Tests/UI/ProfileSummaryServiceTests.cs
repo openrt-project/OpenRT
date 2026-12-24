@@ -7,7 +7,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
+using OpenRT.Localization;
 using OpenRT.Storage;
+using OpenRT.Tests.Localization;
 using OpenRT.UI.Preview;
 using OpenRT.UI.Screens;
 
@@ -194,7 +196,7 @@ namespace OpenRT.Tests
             Assert.That(empty7k.TotalPlays, Is.EqualTo(0));
             Assert.That(empty7k.HasPlays, Is.False);
             Assert.That(empty7k.OverallRating, Is.Null);
-            Assert.That(empty7k.FormattedOverallRating, Is.EqualTo("Unrated"));
+            Assert.That(empty7k.FormattedOverallRating, Is.EqualTo(Texts.Common.RatingMissing()));
             Assert.That(empty7k.AverageAccuracy, Is.Null);
             Assert.That(empty7k.BestAccuracy, Is.Null);
             Assert.That(empty7k.TopPlays, Is.Empty);
@@ -215,7 +217,11 @@ namespace OpenRT.Tests
             var service = new ProfileSummaryService(playStore, clock: () => FixedNow);
             var tabs = service.GetModeTabs(installedKeymodes: new[] { sixK });
 
-            Assert.That(tabs.Select(t => t.Label), Is.EqualTo(new[] { "RhythmTyper", "4K", "5K+1", "6K", "7K", "7K+1" }));
+            Assert.That(tabs.Select(t => t.Label), Is.EqualTo(new[]
+            {
+                Texts.Common.TypingMode(), Texts.Common.ModeKeys(4), Texts.Common.ModeKeysScratch(5, 1),
+                Texts.Common.ModeKeys(6), Texts.Common.ModeKeys(7), Texts.Common.ModeKeysScratch(7, 1)
+            }));
             Assert.That(tabs.First(t => t.Keymode == fivePlusOne).PlayCount, Is.EqualTo(1));
             Assert.That(tabs.First(t => t.Keymode == sixK).PlayCount, Is.EqualTo(0));
         }
@@ -253,7 +259,7 @@ namespace OpenRT.Tests
             Assert.That((summary.TotalPlays, summary.AverageAccuracy, summary.BestAccuracy), Is.EqualTo((2L, (double?)95.0, (double?)95.0)));
             Assert.That(
                 summary.TopPlays.Select(p => (p.ChartHash, p.Grade, p.FormattedAccuracy)),
-                Is.EqualTo(new[] { ("h-judged", "A", "95.00%"), ("h-waiting", "-", "--") }));
+                Is.EqualTo(new[] { ("h-judged", "A", Texts.Common.PercentValue("95.00")), ("h-waiting", "-", "--") }));
         }
 
         // A play whose chart is missing: it has its result as played and none at P7.
@@ -291,6 +297,44 @@ namespace OpenRT.Tests
 
             Assert.That(playStore.GetTopPlaysForChart("h-one").Select(p => p.ReplayPath),
                 Is.EqualTo(new[] { "judged.ortr", "waiting.ortr" }));
+        }
+
+        [Test]
+        public async Task APlayWithoutASongNameIsNamedAsItIsRead()
+        {
+            var fourK = KeymodeKey.Vsrg(4);
+            await playStore.UpsertAsync(MakePlay("nameless.ortr", "h-nameless", fourK, "", 97.0, 15.0, null, "S"));
+            var plays = new ProfileSummaryService(playStore, clock: () => FixedNow).GetHistory(fourK);
+            Assert.That(plays.Single().Title, Is.EqualTo(Texts.Profile.ChartNameless()));
+
+            using var folder = new TextFolder();
+            folder.Write("en", "profile", "profile-chart-nameless = Nameless\n");
+            using var used = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }));
+
+            // The plays read before the words changed, searched by the words shown now.
+            var listed = ProfileInsights.Build(plays, new ProfileFilter(ProfilePeriod.All), ProfileMeasure.Rating,
+                DateOnly.FromDateTime(FixedNow.UtcDateTime), TimeZoneInfo.Utc, ProfileListing.Default with { Query = "nameless" }).Listed;
+            Assert.That(listed.Select(p => p.Title), Is.EqualTo(new[] { "Nameless" }));
+        }
+
+        [Test]
+        public async Task APlaysModsAndRulesAreNamedAsTheyAreRead()
+        {
+            var fourK = KeymodeKey.Vsrg(4);
+            await playStore.UpsertAsync(MakePlay("fast.ortr", "h-fast", fourK, "Fast", 97.0, 15.0, null, "S", mods: "double-time")
+                with { JudgeLevel = 7 });
+            var plays = new ProfileSummaryService(playStore, clock: () => FixedNow).GetHistory(fourK);
+            var play = plays.Single();
+            var chosen = new ProfileFilter(ProfilePeriod.All, Mods: play.Mods);
+            Assert.That((play.Mods.Value, play.Rules?.Value), Is.EqualTo((Texts.Mods.FasterSpeedBadge(), Texts.Common.JudgeLevel(7))));
+
+            using var folder = new TextFolder();
+            folder.Write("en", "mods", "mods-faster-speed-badge = Quick\n");
+            folder.Write("en", "common", "common-judge-level = Judge { $level }\n");
+            using var used = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }));
+
+            Assert.That((play.Mods.Value, play.Rules?.Value), Is.EqualTo(("Quick", "Judge 7")));
+            Assert.That(chosen.Matches(play), Is.True, "a filter chosen before the words changed keeps the same plays");
         }
 
         private static PlayRecord MakePlay(

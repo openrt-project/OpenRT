@@ -138,33 +138,26 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void LabelsOfRatedPendingAndUnratedRatings()
+        public void NumbersOfRatedPendingAndUnratedRatings()
         {
             var rated = ShownRating.Rated(RatingKind.Rhythm, 24.372);
-            Assert.That(rated.ChipText, Is.EqualTo("RR 24.37"));
-            Assert.That(rated.TileLabel, Is.EqualTo("Rhythm Rating"));
             Assert.That(rated.TileValue, Is.EqualTo("24.37"));
             Assert.That(rated.ShowsStar, Is.False);
 
             var stars = ShownRating.Rated(RatingKind.Official, 8.1749);
-            Assert.That(stars.ChipText, Is.EqualTo("8.17"));
-            Assert.That(stars.TileLabel, Is.EqualTo("Stars"));
             Assert.That(stars.TileValue, Is.EqualTo("8.17"));
             Assert.That(stars.ShowsStar, Is.True);
 
             var pendingRr = ShownRating.Pending(RatingKind.Rhythm);
-            Assert.That(pendingRr.ChipText, Is.EqualTo("RR …"));
             Assert.That(pendingRr.TileValue, Is.EqualTo("…"));
             var pendingStars = ShownRating.Pending(RatingKind.Official);
-            Assert.That(pendingStars.ChipText, Is.EqualTo("…"));
+            Assert.That(pendingStars.TileValue, Is.EqualTo("…"));
             Assert.That(pendingStars.ShowsStar, Is.True);
-            Assert.That(pendingStars.TileLabel, Is.EqualTo("Stars"));
 
             foreach (var kind in new[] { RatingKind.Rhythm, RatingKind.Official })
             {
                 var unrated = ShownRating.Unrated(kind);
-                Assert.That(unrated.ChipText, Is.EqualTo("Unrated"));
-                Assert.That(unrated.TileValue, Is.EqualTo("Unrated"));
+                Assert.That(unrated.TileValue, Is.Empty);
                 Assert.That(unrated.ShowsStar, Is.False);
             }
         }
@@ -174,9 +167,9 @@ namespace OpenRT.Tests
         {
             var rating = ShownRating.Rated(RatingKind.Rhythm, 7.999);
 
-            Assert.That(rating.ChipText, Is.EqualTo("RR 7.99"));
+            Assert.That(rating.TileValue, Is.EqualTo("7.99"));
             Assert.That(rating.SearchValue, Is.EqualTo(7.99));
-            Assert.That(ShownRating.Rated(RatingKind.Rhythm, 2.3).ChipText, Is.EqualTo("RR 2.30"), "2.3 is stored as 2.29999...");
+            Assert.That(ShownRating.Rated(RatingKind.Rhythm, 2.3).TileValue, Is.EqualTo("2.30"), "2.3 is stored as 2.29999...");
             Assert.That(ShownRating.Pending(RatingKind.Rhythm).SearchValue, Is.Null);
             Assert.That(ShownRating.Unrated(RatingKind.Rhythm).SearchValue, Is.Null);
             Assert.That(ShownRating.Rated(RatingKind.Rhythm, double.NaN).State, Is.EqualTo(ShownState.Unrated));

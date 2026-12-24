@@ -91,7 +91,7 @@ namespace OpenRT.UI.Screens
         private readonly SettingsEnvironment environment;
         private readonly bool hasModeFilter;
         private readonly Action close;
-        private readonly Action<string, string, bool>? openPanel;
+        private readonly Action<string, bool>? openPanel;
         private readonly object sync = new();
         private readonly TextWrapCache wrap = new();
         // Whether the page lies over song select, beside the menu rail and with the panel to go back to.
@@ -129,17 +129,17 @@ namespace OpenRT.UI.Screens
         private bool focusNearTop;
         private int scrollGeneration;
         private ImportSummaryView? import;
-        private (string Row, int Part, RectangleF Track)? dragging;
+        private (SettingRow Row, int Part, RectangleF Track)? dragging;
         private Vector2 lastPointer = new(float.NaN, float.NaN);
         private volatile DrawnFrame drawn = DrawnFrame.Empty;
 
         /// <param name="close">Called when the player leaves the screen (Close, or Esc with nothing left to close).</param>
         /// <param name="openPanel">
-        /// Called when the player goes back to the settings panel: with the name of the shown section, the search text (empty
-        /// when not searching), and whether the Space key asked. The callback closes the page. Without it the page has no
-        /// button for the panel.
+        /// Called when the player goes back to the settings panel: with the search text (empty when not searching), and whether
+        /// the Space key asked. The callback closes the page; the shown section is in <see cref="Place"/>. Without it the page
+        /// has no button for the panel.
         /// </param>
-        public SettingsScreen(SettingsEnvironment environment, Action close, Action<string, string, bool>? openPanel = null)
+        public SettingsScreen(SettingsEnvironment environment, Action close, Action<string, bool>? openPanel = null)
         {
             this.openPanel = openPanel;
             this.environment = environment;
@@ -215,8 +215,8 @@ namespace OpenRT.UI.Screens
                 WaitingRow()?.Cancel();
                 openDropdown = null;
                 modeFilter = mode;
-                string? currentName = sectionIndex >= 0 && sectionIndex < sections.Count ? sections[sectionIndex].Name : null;
-                RebuildCatalogLocked(preferSection: currentName, preferFocus: focus);
+                SettingsSectionId? shownId = sectionIndex >= 0 && sectionIndex < sections.Count ? sections[sectionIndex].Id : null;
+                RebuildCatalogLocked(preferSection: shownId, preferFocus: focus);
                 scroll = 0f;
                 scrollGeneration++;
             }
@@ -241,8 +241,8 @@ namespace OpenRT.UI.Screens
             WaitingRow()?.Cancel();
             openDropdown = null;
             modeFilter = next;
-            string? currentName = sectionIndex >= 0 && sectionIndex < sections.Count ? sections[sectionIndex].Name : null;
-            RebuildCatalogLocked(preferSection: currentName, preferFocus: focus);
+            SettingsSectionId? shownId = sectionIndex >= 0 && sectionIndex < sections.Count ? sections[sectionIndex].Id : null;
+            RebuildCatalogLocked(preferSection: shownId, preferFocus: focus);
             scroll = 0f;
             scrollGeneration++;
         }
@@ -259,8 +259,8 @@ namespace OpenRT.UI.Screens
         {
             lock (sync)
             {
-                string? currentName = sectionIndex >= 0 && sectionIndex < sections.Count ? sections[sectionIndex].Name : null;
-                RebuildCatalogLocked(preferSection: currentName, preferFocus: focus);
+                SettingsSectionId? shownId = sectionIndex >= 0 && sectionIndex < sections.Count ? sections[sectionIndex].Id : null;
+                RebuildCatalogLocked(preferSection: shownId, preferFocus: focus);
                 scrollGeneration++;
             }
         }
@@ -272,12 +272,12 @@ namespace OpenRT.UI.Screens
             WaitingRow()?.Cancel();
             openDropdown = null;
             selectedKeymode = next;
-            string? currentName = sectionIndex >= 0 && sectionIndex < sections.Count ? sections[sectionIndex].Name : null;
-            RebuildCatalogLocked(preferSection: currentName, preferFocus: focus);
+            SettingsSectionId? shownId = sectionIndex >= 0 && sectionIndex < sections.Count ? sections[sectionIndex].Id : null;
+            RebuildCatalogLocked(preferSection: shownId, preferFocus: focus);
             scrollGeneration++;
         }
 
-        private void RebuildCatalogLocked(string? preferSection = null, string? preferFocus = null)
+        private void RebuildCatalogLocked(SettingsSectionId? preferSection = null, string? preferFocus = null)
         {
             GameMode? filter = hasModeFilter ? modeFilter : null;
             sections = SettingsCatalog.Build(environment, filter, selectedKeymode, km =>
@@ -291,7 +291,7 @@ namespace OpenRT.UI.Screens
             // A focus resting on the shown section stays with it when the list of sections changes under it.
             bool followsShown = railFocus == sectionIndex;
 
-            int nextSection = preferSection != null ? sections.ToList().FindIndex(s => s.Name == preferSection) : -1;
+            int nextSection = preferSection != null ? sections.ToList().FindIndex(s => s.Id == preferSection) : -1;
             sectionIndex = nextSection >= 0 ? nextSection : Math.Clamp(sectionIndex, 0, Math.Max(0, sections.Count - 1));
             railFocus = followsShown ? sectionIndex : Math.Clamp(railFocus, 0, Math.Max(0, sections.Count - 1));
             focus = preferFocus;
@@ -584,6 +584,15 @@ namespace OpenRT.UI.Screens
             }
         }
 
+        /// <summary>Which section the rows are shown for, whatever words name it.</summary>
+        internal SettingsSectionId ShownSectionId
+        {
+            get
+            {
+                lock (sync) return sections[sectionIndex].Id;
+            }
+        }
+
         /// <summary>Forgets the pointer's position, as when another screen was over this one and the pointer moved there.</summary>
         public void ClearHover()
         {
@@ -645,8 +654,8 @@ namespace OpenRT.UI.Screens
                     if (environment.ActiveKeymode?.Invoke() is { Mode: GameMode.Vsrg, IsValid: true } active)
                         selectedKeymode = active;
                 }
-                string? currentName = sectionIndex >= 0 && sectionIndex < sections.Count ? sections[sectionIndex].Name : null;
-                RebuildCatalogLocked(preferSection: currentName, preferFocus: focus);
+                SettingsSectionId? shownId = sectionIndex >= 0 && sectionIndex < sections.Count ? sections[sectionIndex].Id : null;
+                RebuildCatalogLocked(preferSection: shownId, preferFocus: focus);
                 bool moved = searched || modeFilter != shownMode;
                 if (moved) scroll = 0f;
                 // Another key mode has another number of lane rows, which can push the chosen row out of view.
@@ -664,7 +673,7 @@ namespace OpenRT.UI.Screens
         {
             get
             {
-                lock (sync) return new SettingsPlace(sections[sectionIndex].Name, query, focus, scroll, modeFilter, selectedKeymode);
+                lock (sync) return new SettingsPlace(sections[sectionIndex].Id, query, focus, scroll, modeFilter, selectedKeymode);
             }
         }
 
@@ -676,7 +685,7 @@ namespace OpenRT.UI.Screens
                 // The rows are those of this mode and key mode; Open sees a change from them when the game plays another.
                 SetModeFilter(place.ModeFilter);
                 SelectKeymode(place.Keymode);
-                int index = sections.ToList().FindIndex(s => s.Name == place.Section);
+                int index = sections.ToList().FindIndex(s => s.Id == place.Section);
                 if (index < 0) return;
                 GoToSection(index);
                 if (place.Query.Length > 0)
@@ -696,6 +705,16 @@ namespace OpenRT.UI.Screens
             lock (sync)
             {
                 int index = sections.ToList().FindIndex(s => s.Name == name);
+                if (index >= 0) GoToSection(index);
+            }
+        }
+
+        /// <summary>Goes to <paramref name="section"/> and clears the search; a section that is not listed leaves the screen as it is.</summary>
+        internal void SelectSection(SettingsSectionId section)
+        {
+            lock (sync)
+            {
+                int index = sections.ToList().FindIndex(s => s.Id == section);
                 if (index >= 0) GoToSection(index);
             }
         }
@@ -745,7 +764,7 @@ namespace OpenRT.UI.Screens
             lock (sync)
             {
                 import = result;
-                int index = sections.ToList().FindIndex(s => s.Name == SettingsCatalog.ImportSectionName);
+                int index = sections.ToList().FindIndex(s => s.Id == SettingsSectionId.BringOver);
                 if (index >= 0) GoToSection(index);
             }
         }
@@ -1132,19 +1151,19 @@ namespace OpenRT.UI.Screens
             }
             // Outside the lock: the toast's undo may belong to the other settings surface and takes that surface's lock.
             if (undoToast) return toasts?.InvokeAction() == true;
-            if (panel is { } request) openPanel?.Invoke(request.Section, request.Query, request.BySpace);
+            if (panel is { } request) openPanel?.Invoke(request.Query, request.BySpace);
             else if (leave) close();
             return handled;
         }
 
-        /// <summary>What the panel opens on: the shown section and the search text (empty when not searching).</summary>
-        private readonly record struct PanelRequest(string Section, string Query, bool BySpace);
+        /// <summary>What the panel opens on beside <see cref="Place"/>: the search text (empty when not searching).</summary>
+        private readonly record struct PanelRequest(string Query, bool BySpace);
 
         /// <summary>The request for the panel. Ends a field being typed in, as leaving the page does.</summary>
         private PanelRequest PanelTarget(bool bySpace)
         {
             CommitNumbers();
-            return new PanelRequest(sections[sectionIndex].Name, SettingsSearch.Normalize(query), bySpace);
+            return new PanelRequest(SettingsSearch.Normalize(query), bySpace);
         }
 
         /// <summary>Enter or Space on the focused control; returns whether the screen is left (Back).</summary>
@@ -1320,7 +1339,7 @@ namespace OpenRT.UI.Screens
 
                 if (dragging is { } drag)
                 {
-                    if (FindRow(drag.Row) is { Enabled: true } row) row.SetFraction(drag.Part, FractionOf(canvasPoint.X, drag.Track));
+                    if (drag.Row is { Enabled: true } row) row.SetFraction(drag.Part, FractionOf(canvasPoint.X, drag.Track));
                     return;
                 }
                 if (listDrag.IsHeld)
@@ -1413,7 +1432,7 @@ namespace OpenRT.UI.Screens
                     }
                 }
             }
-            if (panel is { } request) openPanel?.Invoke(request.Section, request.Query, request.BySpace);
+            if (panel is { } request) openPanel?.Invoke(request.Query, request.BySpace);
             else if (leave) close();
         }
 
@@ -1442,7 +1461,7 @@ namespace OpenRT.UI.Screens
                         break;
                     case HitPart.Slider:
                         ClearNote(row.Label);
-                        dragging = (row.Label, hit.Sub, hit.Track);
+                        dragging = (row, hit.Sub, hit.Track);
                         row.SetFraction(hit.Sub, FractionOf(point.X, hit.Track));
                         break;
                     case HitPart.Field:
@@ -1540,11 +1559,28 @@ namespace OpenRT.UI.Screens
         {
             if (state.Picker is { } picker) return HintsOfColourPicker(picker);
             if (state.Numbers.IsEditing) return NumberEditing.HintsOf(state.Numbers);
-            if (state.CapturingKey) return new[] { ("Esc", "Cancel"), ("Backspace", "Clear"), ("Any key", "Bind") };
+            if (state.CapturingKey)
+            {
+                return new[] { ("Esc", Texts.Common.AbandonChange()), ("Backspace", Texts.Settings.RemoveKey()), (Texts.Settings.AnyKey(), Texts.Settings.AssignKey()) };
+            }
             if (state.OpenDropdown != null) return DropdownHints;
-            if (searching) return new[] { ("Esc", "Clear search"), ("↑↓", "Select result"), ("Enter", "Go to setting"), ("Ctrl+Tab", "Next section") };
-            if (importSection) return new[] { ("Esc", "Back"), ("Ctrl+Tab", "Next section"), ("Enter", "Choose file") };
-            return new[] { ("Esc", "Back"), ("Ctrl+Tab", "Next section"), ("↑↓", "Select setting"), ("←→", "Adjust"), ("Enter", "Open or toggle") };
+            if (searching)
+            {
+                return new[]
+                {
+                    ("Esc", Texts.Common.EraseSearch()), ("↑↓", Texts.Settings.ChooseResult()), ("Enter", Texts.Settings.OpenResult()),
+                    ("Ctrl+Tab", Texts.Common.ChangeSection())
+                };
+            }
+            if (importSection)
+            {
+                return new[] { ("Esc", Texts.Common.LeaveScreen()), ("Ctrl+Tab", Texts.Common.ChangeSection()), ("Enter", Texts.Settings.ChooseFile()) };
+            }
+            return new[]
+            {
+                ("Esc", Texts.Common.LeaveScreen()), ("Ctrl+Tab", Texts.Common.ChangeSection()), ("↑↓", Texts.Common.ChooseSetting()),
+                ("←→", Texts.Common.ChangeValue()), ("Enter", Texts.Common.OpenOrSwitch())
+            };
         }
 
         private static EntryTone ToneOf(ImportOutcome outcome) => outcome switch
@@ -1594,7 +1630,7 @@ namespace OpenRT.UI.Screens
             var shown = stateSections[safeSection];
             var matches = searching ? state.Matcher.PerSection(text) : null;
             var tabs = stateSections
-                .Select((s, i) => new SectionTab(s.Name, matches?[i].Count ?? 0, !searching && i == safeSection))
+                .Select((s, i) => new SectionTab(s.Id, s.Name, matches?[i].Count ?? 0, !searching && i == safeSection))
                 .ToList();
 
             var items = new List<Item>();
@@ -1615,7 +1651,7 @@ namespace OpenRT.UI.Screens
                     if (entry is HeadingEntry heading) Add(new Heading(heading.Text), null);
                     else if (entry is SettingRow row) Add(NumberEditing.Shown(row.ToSetting(), row, state.Numbers), row);
                 }
-                if (shown.Name == SettingsCatalog.ImportSectionName && state.Import is { } result)
+                if (shown.Id == SettingsSectionId.BringOver && state.Import is { } result)
                 {
                     Add(new StatusItem(result.Failed, result.Headline, result.Counts), null);
                     foreach (var e in result.Entries) Add(new EntryItem(e.Name, e.Outcome, ToneOf(e.Kind), e.Detail), null);
@@ -1633,15 +1669,15 @@ namespace OpenRT.UI.Screens
                     foreach (var row in matches[i])
                         Add(NumberEditing.Shown(row.ToSetting(), row, state.Numbers), row);
                 }
-                title = "Search results";
+                title = Texts.Settings.SearchResults();
                 int otherMatches = state.OtherModeMatcher?.PerSection(text).Sum(g => g.Count) ?? 0;
                 string otherModeName = SettingsLabels.ModeShortName(state.ModeFilter == GameMode.Vsrg ? GameMode.Typing : GameMode.Vsrg);
                 blurb = SettingsSearch.SummaryWithOtherMode(text, matchTotal, matchSections, otherMatches, otherModeName);
             }
 
-            bool importShown = !searching && shown.Name == SettingsCatalog.ImportSectionName;
+            bool importShown = !searching && shown.Id == SettingsSectionId.BringOver;
             var header = new SheetHeader(title, blurb, state.Query, state.BesideSongSelect && openPanel != null ? SettingsSheet.Shrink : null,
-                HintsOf(state, searching, importShown), $"{state.Total} settings",
+                HintsOf(state, searching, importShown), Texts.Settings.SettingCount(state.Total),
                 hasModeFilter ? SettingsLabels.ModeFilterLabel(state.ModeFilter) : null);
             var tabRects = new List<RectangleF>(tabs.Count);
             var rects = SettingsSheet.Draw(p, outer, tabs, header, tabRects);

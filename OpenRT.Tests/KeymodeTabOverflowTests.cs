@@ -36,7 +36,7 @@ namespace OpenRT.Tests
 
             var split = Split(modes, active: 1, available: 600f);
 
-            Assert.That(split.Shown.Select(i => modes[i].Label), Is.EqualTo(new[] { "RhythmTyper", "4K", "7K" }),
+            Assert.That(split.Shown.Select(i => modes[i].Label), Is.EqualTo(new[] { Texts.Common.TypingMode(), Texts.Common.ModeKeys(4), Texts.Common.ModeKeys(7) }),
                 "7K+1 has no songs here, so it is in the list");
             Assert.That(split.More, Has.Count.EqualTo(9));
             Assert.That(split.Shown.Concat(split.More).OrderBy(i => i), Is.EqualTo(Enumerable.Range(0, 12)));
@@ -49,7 +49,7 @@ namespace OpenRT.Tests
 
             var split = Split(modes, active: 7, available: 600f);
 
-            Assert.That(split.Shown.Select(i => modes[i].Label), Is.EqualTo(new[] { "RhythmTyper", "4K", "7K", "9K" }));
+            Assert.That(split.Shown.Select(i => modes[i].Label), Is.EqualTo(new[] { Texts.Common.TypingMode(), Texts.Common.ModeKeys(4), Texts.Common.ModeKeys(7), Texts.Common.ModeKeys(9) }));
             Assert.That(split.More, Does.Not.Contain(7));
         }
 

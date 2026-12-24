@@ -44,14 +44,15 @@ namespace OpenRT.UI.Screens
         private const float HintHeight = 26f;
         private const float HintSpacing = 28f;
 
-        private static readonly (PauseAction Action, string Label)[] Buttons =
+        // Each button and hint names its text, which is read as it is drawn.
+        private static readonly (PauseAction Action, Func<string> Label)[] Buttons =
         {
-            (PauseAction.Resume, "Resume"),
-            (PauseAction.Retry, "Retry"),
-            (PauseAction.BackToSongSelect, "Back to song select")
+            (PauseAction.Resume, Texts.Pause.ContinueSong),
+            (PauseAction.Retry, Texts.Common.PlayAgain),
+            (PauseAction.BackToSongSelect, Texts.Pause.LeaveSong)
         };
 
-        private static readonly (string Key, string Label)[] Hints = { ("Esc", "Resume"), ("Enter", "Select") };
+        private static readonly (string Key, Func<string> Label)[] Hints = { ("Esc", Texts.Pause.ContinueSong), ("Enter", Texts.Common.PickHighlighted) };
 
         private readonly object sync = new();
         private int focus;
@@ -142,13 +143,13 @@ namespace OpenRT.UI.Screens
             p.Panel(card);
 
             float y = card.Y + CardPadding;
-            p.Text("Paused", card.X + card.Width / 2f, y, 34f, c.Text, p.Skin.Type.TitleFace, FontWeight.Bold, TextAlign.Centre);
+            p.Text(Texts.Pause.HaltedHeading(), card.X + card.Width / 2f, y, 34f, c.Text, p.Skin.Type.TitleFace, FontWeight.Bold, TextAlign.Centre);
 
             var targets = new LookTargets();
             for (int i = 0; i < Buttons.Length; i++)
             {
                 var rect = ButtonRect(i);
-                p.Button(rect, Buttons[i].Label);
+                p.Button(rect, Buttons[i].Label());
                 var target = new FocusTarget(rect, p.Skin.Shape.Radius, p.PanelDepth(true));
                 targets.AddFocus(Buttons[i].Action.ToString(), target);
                 targets.AddHover(target);
@@ -165,9 +166,9 @@ namespace OpenRT.UI.Screens
 
             float hintsY = ButtonRect(Buttons.Length - 1).Bottom + HintGap + HintHeight / 2f;
             float total = -HintSpacing;
-            foreach (var (key, label) in Hints) total += p.KeyHintWidth(key, label) + HintSpacing;
+            foreach (var (key, label) in Hints) total += p.KeyHintWidth(key, label()) + HintSpacing;
             float x = card.X + (card.Width - total) / 2f;
-            foreach (var (key, label) in Hints) x += p.KeyHint(x, hintsY, key, label) + HintSpacing;
+            foreach (var (key, label) in Hints) x += p.KeyHint(x, hintsY, key, label()) + HintSpacing;
         }
     }
 }

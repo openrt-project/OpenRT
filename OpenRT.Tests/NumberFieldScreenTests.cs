@@ -69,10 +69,10 @@ namespace OpenRT.Tests
 
         private void OpenApproachTime()
         {
-            settings.SelectSection("Gameplay");
+            settings.SelectSection(Texts.Settings.SectionDuringPlay());
             // The section opens on Instant pause; Hold to pause and Hold to retry come before Approach time.
             Press(Key.Down, 3);
-            Assert.That(settings.FocusedRow, Is.EqualTo("Approach time"));
+            Assert.That(settings.FocusedRow, Is.EqualTo(Texts.Settings.NoteLeadTime()));
             Press(Key.Enter);
         }
 
@@ -91,7 +91,7 @@ namespace OpenRT.Tests
         [Test]
         public void SpaceOpensTheFieldAndItsSpaceIsNoPartOfTheText()
         {
-            settings.SelectSection("Gameplay");
+            settings.SelectSection(Texts.Settings.SectionDuringPlay());
             Press(Key.Down, 3);
 
             Press(Key.Space);
@@ -129,7 +129,7 @@ namespace OpenRT.Tests
         [Test]
         public void TextTypedOutsideAFieldStillGoesToTheSearch()
         {
-            settings.SelectSection("Gameplay");
+            settings.SelectSection(Texts.Settings.SectionDuringPlay());
 
             Type("fade");
 
@@ -218,7 +218,7 @@ namespace OpenRT.Tests
             Press(Key.Enter);
 
             Assert.That(skins.ApproachTimeMs.Value, Is.EqualTo(1300));
-            Assert.That(settings.NumberNote("Approach time"), Is.Null);
+            Assert.That(settings.NumberNote(Texts.Settings.NoteLeadTime()), Is.Null);
         }
 
         [Test]
@@ -230,7 +230,7 @@ namespace OpenRT.Tests
             Press(Key.Enter);
 
             Assert.That(skins.ApproachTimeMs.Value, Is.EqualTo(1300));
-            Assert.That(settings.NumberNote("Approach time"), Is.EqualTo("Enter a number"));
+            Assert.That(settings.NumberNote(Texts.Settings.NoteLeadTime()), Is.EqualTo("Enter a number"));
         }
 
         [Test]
@@ -240,13 +240,13 @@ namespace OpenRT.Tests
             Type("99999");
             Press(Key.Enter);
             Assert.That(skins.ApproachTimeMs.Value, Is.EqualTo(10000));
-            Assert.That(settings.NumberNote("Approach time"), Is.EqualTo("Limited to 10000 ms"));
+            Assert.That(settings.NumberNote(Texts.Settings.NoteLeadTime()), Is.EqualTo("Limited to 10000 ms"));
 
             Press(Key.Enter);
             Type("5");
             Press(Key.Enter);
             Assert.That(skins.ApproachTimeMs.Value, Is.EqualTo(200));
-            Assert.That(settings.NumberNote("Approach time"), Is.EqualTo("Limited to 200 ms"));
+            Assert.That(settings.NumberNote(Texts.Settings.NoteLeadTime()), Is.EqualTo("Limited to 200 ms"));
         }
 
         [Test]
@@ -257,11 +257,11 @@ namespace OpenRT.Tests
             Press(Key.Enter);
             Press(Key.Down);
             Press(Key.Up);
-            Assert.That(settings.NumberNote("Approach time"), Is.EqualTo("Limited to 10000 ms"));
+            Assert.That(settings.NumberNote(Texts.Settings.NoteLeadTime()), Is.EqualTo("Limited to 10000 ms"));
 
             Press(Key.Enter);
 
-            Assert.That(settings.NumberNote("Approach time"), Is.Null);
+            Assert.That(settings.NumberNote(Texts.Settings.NoteLeadTime()), Is.Null);
         }
 
         [Test]
@@ -273,14 +273,14 @@ namespace OpenRT.Tests
 
             Press(Key.Left);
 
-            Assert.That(settings.NumberNote("Approach time"), Is.Null);
+            Assert.That(settings.NumberNote(Texts.Settings.NoteLeadTime()), Is.Null);
             Assert.That(skins.ApproachTimeMs.Value, Is.EqualTo(9990));
         }
 
         [Test]
         public void ThePercentVolumeIsTypedAsThePosition()
         {
-            settings.SelectSection("Audio");
+            settings.SelectSection(Texts.Settings.SectionSound());
             Press(Key.Enter);
             Assert.That(settings.NumberDraft, Is.EqualTo("100"));
 
@@ -293,9 +293,9 @@ namespace OpenRT.Tests
         [Test]
         public void ASecondsFieldKeepsWholeMilliseconds()
         {
-            settings.SelectSection("Timing");
+            settings.SelectSection(Texts.Settings.SectionTiming());
             Press(Key.Down, 3);
-            Assert.That(settings.FocusedRow, Is.EqualTo("Initial delay"));
+            Assert.That(settings.FocusedRow, Is.EqualTo(Texts.Settings.StartWaitTime()));
             Press(Key.Enter);
             Assert.That(settings.NumberDraft, Is.EqualTo("1.5"));
 
@@ -327,7 +327,7 @@ namespace OpenRT.Tests
 
             Press(Key.Down, 2);
             Assert.That(skins.ApproachTimeMs.Value, Is.EqualTo(1290));
-            Assert.That(settings.FocusedRow, Is.EqualTo("Approach time"));
+            Assert.That(settings.FocusedRow, Is.EqualTo(Texts.Settings.NoteLeadTime()));
             Assert.That(settings.IsEditingNumber, Is.True);
         }
 
@@ -349,9 +349,9 @@ namespace OpenRT.Tests
         [Test]
         public void TabMovesBetweenTheFieldsOfARowThenOnToTheNextControl()
         {
-            settings.SelectSection("Keyboard");
+            settings.SelectSection(Texts.Settings.SectionTypingKeyboard());
             Press(Key.Down, 4);
-            Assert.That(settings.FocusedRow, Is.EqualTo("Offset X / Y"));
+            Assert.That(settings.FocusedRow, Is.EqualTo(Texts.Settings.KeyboardPosition()));
             Press(Key.Enter);
             Assert.That(settings.NumberDraft, Is.EqualTo("0"));
 
@@ -371,9 +371,9 @@ namespace OpenRT.Tests
         [Test]
         public void ShiftTabGoesBackToTheFirstFieldOfTheRow()
         {
-            settings.SelectSection("Keyboard");
+            settings.SelectSection(Texts.Settings.SectionTypingKeyboard());
             Press(Key.Down, 4);
-            Assert.That(settings.EditNumber("Offset X / Y", 1), Is.True);
+            Assert.That(settings.EditNumber(Texts.Settings.KeyboardPosition(), 1), Is.True);
             Type("9");
 
             Press(Key.Tab, ModifierKeys.Shift);
@@ -418,7 +418,7 @@ namespace OpenRT.Tests
 
             Assert.That(skins.ApproachTimeMs.Value, Is.EqualTo(2000));
             Assert.That(settings.IsEditingNumber, Is.False);
-            Assert.That(settings.ShownSection, Is.EqualTo("Note coloring"));
+            Assert.That(settings.ShownSection, Is.EqualTo(Texts.Settings.SectionNoteColours()));
         }
 
         [Test]
@@ -432,7 +432,7 @@ namespace OpenRT.Tests
             Assert.That(settings.IsEditingNumber, Is.False);
 
             settings.SetQuery("");
-            settings.SelectSection("Gameplay");
+            settings.SelectSection(Texts.Settings.SectionDuringPlay());
             Press(Key.Down, 3);
             Press(Key.Enter);
             Type("3000");
@@ -458,18 +458,18 @@ namespace OpenRT.Tests
         [Test]
         public void ADisabledRowOpensNoField()
         {
-            settings.SelectSection("Gameplay");
+            settings.SelectSection(Texts.Settings.SectionDuringPlay());
 
-            Assert.That(settings.EditNumber("Hidden fade point"), Is.False);
+            Assert.That(settings.EditNumber(Texts.Settings.RingVanishPoint()), Is.False);
             Assert.That(settings.IsEditingNumber, Is.False);
         }
 
         [Test]
         public void ARowWithoutANumberOpensNoField()
         {
-            settings.SelectSection("Gameplay");
+            settings.SelectSection(Texts.Settings.SectionDuringPlay());
 
-            Assert.That(settings.EditNumber("Reverse approach"), Is.False);
+            Assert.That(settings.EditNumber(Texts.Settings.BackwardTimingRing()), Is.False);
         }
 
         // ---------------------------------------------------------------- the skin editor
@@ -486,10 +486,10 @@ namespace OpenRT.Tests
         private void OpenBorderThickness()
         {
             Assert.That(editor.Open(), Is.True);
-            editor.SelectPage("Key settings");
+            editor.SelectPage(Texts.Skins.KeysPage());
             // Key shape, Key size, Key spacing, Key color, Key opacity, Border color, then Border thickness.
             for (int i = 0; i < 6; i++) EditorPress(Key.Down);
-            Assert.That(editor.FocusedControl, Is.EqualTo("Border thickness"));
+            Assert.That(editor.FocusedControl, Is.EqualTo(Texts.Skins.BorderThickness()));
             EditorPress(Key.Enter);
         }
 
@@ -524,7 +524,7 @@ namespace OpenRT.Tests
             EditorPress(Key.Enter);
 
             Assert.That(BorderThickness(), Is.EqualTo(10f));
-            Assert.That(editor.NumberNote("Border thickness"), Is.EqualTo("Limited to 10"));
+            Assert.That(editor.NumberNote(Texts.Skins.BorderThickness()), Is.EqualTo("Limited to 10"));
         }
 
         [Test]
@@ -551,7 +551,7 @@ namespace OpenRT.Tests
             EditorPress(Key.Up, ModifierKeys.Shift);
 
             Assert.That(BorderThickness(), Is.EqualTo(10f));
-            Assert.That(editor.FocusedControl, Is.EqualTo("Border thickness"));
+            Assert.That(editor.FocusedControl, Is.EqualTo(Texts.Skins.BorderThickness()));
             Assert.That(editor.IsEditingNumber, Is.True);
         }
 
@@ -594,13 +594,13 @@ namespace OpenRT.Tests
         public void ADisabledOpacityStillWordsItsFieldAsAPercentage()
         {
             Assert.That(editor.Open(), Is.True);
-            editor.SelectPage("Key settings");
-            Assert.That(editor.EditNumber("Pressed key opacity"), Is.True);
+            editor.SelectPage(Texts.Skins.KeysPage());
+            Assert.That(editor.EditNumber(Texts.Skins.PressedOpacity()), Is.True);
             EditorType("-5");
             EditorPress(Key.Enter);
-            Assert.That(editor.NumberNote("Pressed key opacity"), Is.EqualTo("Limited to 0%"));
+            Assert.That(editor.NumberNote(Texts.Skins.PressedOpacity()), Is.EqualTo("Limited to 0%"));
 
-            Assert.That(editor.EditNumber("Pressed key opacity"), Is.True);
+            Assert.That(editor.EditNumber(Texts.Skins.PressedOpacity()), Is.True);
 
             Assert.That(editor.NumberDraft, Is.EqualTo("0"));
         }
@@ -609,10 +609,10 @@ namespace OpenRT.Tests
         public void ARowWithoutANumberOpensNoSkinEditorField()
         {
             Assert.That(editor.Open(), Is.True);
-            editor.SelectPage("Key settings");
+            editor.SelectPage(Texts.Skins.KeysPage());
 
-            Assert.That(editor.EditNumber("Key color"), Is.False);
-            Assert.That(editor.EditNumber("Border thickness"), Is.True);
+            Assert.That(editor.EditNumber(Texts.Skins.KeyColour()), Is.False);
+            Assert.That(editor.EditNumber(Texts.Skins.BorderThickness()), Is.True);
         }
     }
 }

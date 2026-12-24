@@ -243,7 +243,7 @@ namespace OpenRT.Tests
         private SkinData OpenTypingPage()
         {
             Assert.That(editor.Open(), Is.True);
-            editor.SelectPage("Typing");
+            editor.SelectPage(Texts.Skins.TypingPage());
             return skins.CurrentSkin.Value;
         }
 
@@ -262,10 +262,11 @@ namespace OpenRT.Tests
         {
             OpenTypingPage();
 
-            Assert.That(editor.SettingsOf("Typing").Select(s => s.Label).ToList(), Is.EqualTo(new[]
+            Assert.That(editor.SettingsOf(Texts.Skins.TypingPage()).Select(s => s.Label).ToList(), Is.EqualTo(new[]
             {
-                "Typing text size", "Typing box color", "Typing border color", "Typing padding", "Typed character color", "Wrong character color",
-                "Current character color", "Untyped character color", "Current character glow", "Typing time bar color", "Typing time bar track"
+                Texts.Skins.TypingTextSize(), Texts.Skins.TypingBoxColour(), Texts.Skins.TypingBorderColour(), Texts.Skins.TypingPadding(),
+                Texts.Skins.TypedColour(), Texts.Skins.MistypedColour(), Texts.Skins.CurrentLetterColour(), Texts.Skins.PendingColour(),
+                Texts.Skins.CurrentLetterLight(), Texts.Skins.TimebarColour(), Texts.Skins.TimebarTrackColour()
             }));
         }
 
@@ -274,12 +275,12 @@ namespace OpenRT.Tests
         {
             OpenTypingPage();
 
-            foreach (var row in editor.SettingsOf("Typing"))
-                Assert.That(row.Description, Is.EqualTo("Follows the interface theme until you change it."), row.Label);
-            Assert.That(editor.SettingsOf("Typing")[0].Number!.Min, Is.EqualTo(TypingSkinKeys.MinTextSize));
-            Assert.That(editor.SettingsOf("Typing")[0].Number!.Max, Is.EqualTo(TypingSkinKeys.MaxTextSize));
-            Assert.That(editor.SettingsOf("Typing")[3].Number!.Min, Is.EqualTo(TypingSkinKeys.MinPadding));
-            Assert.That(editor.SettingsOf("Typing")[3].Number!.Max, Is.EqualTo(TypingSkinKeys.MaxPadding));
+            foreach (var row in editor.SettingsOf(Texts.Skins.TypingPage()))
+                Assert.That(row.Description, Is.EqualTo(Texts.Skins.ThemeFollowed()), row.Label);
+            Assert.That(editor.SettingsOf(Texts.Skins.TypingPage())[0].Number!.Min, Is.EqualTo(TypingSkinKeys.MinTextSize));
+            Assert.That(editor.SettingsOf(Texts.Skins.TypingPage())[0].Number!.Max, Is.EqualTo(TypingSkinKeys.MaxTextSize));
+            Assert.That(editor.SettingsOf(Texts.Skins.TypingPage())[3].Number!.Min, Is.EqualTo(TypingSkinKeys.MinPadding));
+            Assert.That(editor.SettingsOf(Texts.Skins.TypingPage())[3].Number!.Max, Is.EqualTo(TypingSkinKeys.MaxPadding));
         }
 
         [Test]
@@ -287,12 +288,12 @@ namespace OpenRT.Tests
         {
             var skin = OpenTypingPage();
 
-            Assert.That(editor.EditNumber("Typing text size"), Is.True);
+            Assert.That(editor.EditNumber(Texts.Skins.TypingTextSize()), Is.True);
             Type("72");
             Press(Key.Enter);
 
             Assert.That(skin.Colors.TypingTextSize, Is.EqualTo(72f));
-            Assert.That(editor.SettingsOf("Typing")[0].Description, Is.Empty);
+            Assert.That(editor.SettingsOf(Texts.Skins.TypingPage())[0].Description, Is.Empty);
             Assert.That(skin.Colors.TypingPadding, Is.Null, "an edit changes only its own key");
         }
 
@@ -301,7 +302,7 @@ namespace OpenRT.Tests
         {
             var skin = OpenTypingPage();
             Press(Key.Down);
-            Assert.That(editor.FocusedControl, Is.EqualTo("Typing box color"));
+            Assert.That(editor.FocusedControl, Is.EqualTo(Texts.Skins.TypingBoxColour()));
 
             Press(Key.Enter);
             Type("#123456");
@@ -318,8 +319,9 @@ namespace OpenRT.Tests
             string[] hexes = { "#010101", "#020202", "#030303", "#040404", "#050505", "#060606", "#070707", "#080808", "#090909" };
             string[] labels =
             {
-                "Typing box color", "Typing border color", "Typed character color", "Wrong character color", "Current character color",
-                "Untyped character color", "Current character glow", "Typing time bar color", "Typing time bar track"
+                Texts.Skins.TypingBoxColour(), Texts.Skins.TypingBorderColour(), Texts.Skins.TypedColour(), Texts.Skins.MistypedColour(),
+                Texts.Skins.CurrentLetterColour(), Texts.Skins.PendingColour(), Texts.Skins.CurrentLetterLight(), Texts.Skins.TimebarColour(),
+                Texts.Skins.TimebarTrackColour()
             };
 
             for (int i = 0; i < labels.Length; i++)
@@ -346,7 +348,7 @@ namespace OpenRT.Tests
         public void TheEditedKeysAreWrittenToTheSkinFileAndReadBack()
         {
             var skin = OpenTypingPage();
-            editor.EditNumber("Typing padding");
+            editor.EditNumber(Texts.Skins.TypingPadding());
             Type("40");
             Press(Key.Enter);
             editor.Flush();
@@ -480,17 +482,17 @@ namespace OpenRT.Tests
 
         // ---------------------------------------------------------------- the Caps Lock indicator
 
-        private SettingInfo CapsRow() => settings.Settings.Single(s => s.Label == "Caps lock indicator");
+        private SettingInfo CapsRow() => settings.Settings.Single(s => s.Label == Texts.Settings.CapsLockWarning());
 
         [Test]
         public void TheSettingIsOffAndSitsUnderTheTypingHeadingAfterTheFade()
         {
-            var gameplay = settings.Settings.Where(s => s.Section == "Gameplay").Select(s => s.Label).ToList();
+            var gameplay = settings.Settings.Where(s => s.Section == Texts.Settings.SectionDuringPlay()).Select(s => s.Label).ToList();
 
             Assert.That(skins.ShowCapsLockIndicator.Value, Is.False);
-            Assert.That(CapsRow().Section, Is.EqualTo("Gameplay"));
+            Assert.That(CapsRow().Section, Is.EqualTo(Texts.Settings.SectionDuringPlay()));
             Assert.That(CapsRow().Description, Is.EqualTo("Shows when Caps Lock is on during typing sections."));
-            Assert.That(gameplay.IndexOf("Caps lock indicator"), Is.EqualTo(gameplay.IndexOf("Typing section fade") + 1));
+            Assert.That(gameplay.IndexOf(Texts.Settings.CapsLockWarning()), Is.EqualTo(gameplay.IndexOf(Texts.Settings.TypingFadeTime()) + 1));
             Assert.That(CapsRow().Number, Is.Null);
         }
 
@@ -507,10 +509,10 @@ namespace OpenRT.Tests
         [Test]
         public void EnterOnTheRowTurnsTheSettingOnAndOffAgain()
         {
-            settings.SetQuery("Caps lock indicator");
+            settings.SetQuery(Texts.Settings.CapsLockWarning());
             // The first Enter takes the search result to its own row; the next ones press the row.
             settings.HandleKey(Key.Enter, ModifierKeys.None);
-            Assert.That(settings.FocusedRow, Is.EqualTo("Caps lock indicator"));
+            Assert.That(settings.FocusedRow, Is.EqualTo(Texts.Settings.CapsLockWarning()));
 
             settings.HandleKey(Key.Enter, ModifierKeys.None);
             Assert.That(skins.ShowCapsLockIndicator.Value, Is.True);

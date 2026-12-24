@@ -10,6 +10,7 @@ using OpenRT.Framework.Graphics;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.Skinning;
 using OpenRT.Storage;
 using OpenRT.UI.Kit;
@@ -72,11 +73,14 @@ namespace OpenRT.UI.Screens
         private const string FocusSave = "@save";
         private const string FocusBack = "@back";
 
-        private static readonly string[] ModeLabels = { "All modes", "VSRG", "RhythmTyper" };
-        private static readonly string[] AccuracyKindLabels = { "Weighted judgments", "Continuous curve" };
-        private static readonly string[] NotePriorityLabels = { "Earliest note (with lock)", "Nearest note" };
-        private static readonly string[] HoldKindLabels = { "Keep held", "Timed release", "Head or drop penalty" };
-        private static readonly string[] LampKindLabels = { "Max combo breaks", "Max hits at or worse than tier" };
+        private static string[] ModeLabels => new[] { Texts.Rulesets.ModeTargetAny(), Texts.Common.LaneMode(), Texts.Common.TypingMode() };
+        private static string[] AccuracyKindLabels => new[] { Texts.Rulesets.AccuracyModelPoints(), Texts.Rulesets.AccuracyModelCurve() };
+        private static string[] NotePriorityLabels => new[] { Texts.Rulesets.NotePriorityOldest(), Texts.Rulesets.NotePriorityClosest() };
+        private static string[] HoldKindLabels => new[]
+        {
+            Texts.Rulesets.HoldStyleStayDown(), Texts.Rulesets.HoldStyleGradedRelease(), Texts.Rulesets.HoldStyleStartOnly()
+        };
+        private static string[] LampKindLabels => new[] { Texts.Rulesets.AwardRuleBreaks(), Texts.Rulesets.AwardRuleTier() };
 
         private readonly RulesetEditorEnvironment env;
         private readonly Action close;
@@ -90,19 +94,25 @@ namespace OpenRT.UI.Screens
         private string originalJson = "";
         private CustomRulesetDefinition? workingDefinition;
         private RulesetValidationResult validation = new(Array.Empty<RulesetValidationError>());
-        private IReadOnlyList<string> validationMessages = Array.Empty<string>();
+        // The problems of the invalid result, in words.
+        private (RulesetValidationResult Of, TextSet Words, IReadOnlyList<string> Lines)? issues;
         private RulesetEditorSpoke spoke = RulesetEditorSpoke.Overview;
         private int selectedLevelIndex = -1;
         private int selectedTierIndex;
         private int selectedGradeIndex;
         private int selectedLampIndex;
         private List<CatalogEntry> entries = new();
+        // The words the rows were made with, and their labels then: a row that asks for its words itself already answers in
+        // newer ones.
+        private TextSet? rowsWords;
+        private List<string> rowLabels = new();
         private string? focus;
         private string? openDropdown;
         private int dropdownHighlight = -1;
         private int dropdownFirst;
         private float scroll;
-        private string? noticeText;
+        // Which notice shows, not its words, which are chosen when it is drawn.
+        private Func<string>? noticeText;
         private bool noticeIsError;
         private bool discardDialogOpen;
         private int dialogButton;
@@ -138,7 +148,7 @@ namespace OpenRT.UI.Screens
         public bool HasColourPicker { get { lock (sync) return colours.IsOpen; } }
         public bool IsEditingField { get { lock (sync) return numbers.IsActive; } }
         public string? FocusedControl { get { lock (sync) return focus; } }
-        public string? NoticeText { get { lock (sync) return noticeText; } }
+        public string? NoticeText { get { lock (sync) return noticeText?.Invoke(); } }
         public bool NoticeIsError { get { lock (sync) return noticeIsError; } }
 
         public bool IsValid { get { lock (sync) return validation.IsValid; } }
@@ -146,7 +156,7 @@ namespace OpenRT.UI.Screens
         public bool CanSave { get { lock (sync) return isOpen && workingDefinition != null && validation.IsValid; } }
 
         public RulesetValidationResult ValidationResult { get { lock (sync) return validation; } }
-        public IReadOnlyList<string> ValidationMessages { get { lock (sync) return validationMessages; } }
+        public IReadOnlyList<string> ValidationMessages { get { lock (sync) return IssuesUnlocked(); } }
 
         /// <summary>Returns a deep copy of the current working definition, or null when closed.</summary>
         public CustomRulesetDefinition? GetWorkingClone()
@@ -204,7 +214,10 @@ namespace OpenRT.UI.Screens
         /// <summary>Clones <paramref name="sourceId"/> (built-in or custom) and opens the editor on the new copy.</summary>
         public RulesetEntry? OpenCloneOf(string sourceId, string? newName = null)
         {
-            var cloned = env.Library.Clone(sourceId, newName);
+            // The library says what is wrong with a ruleset it does not have or cannot copy.
+            var source = env.Library.TryGetById(sourceId, out var entry) ? entry.Definition : null;
+            string name = !string.IsNullOrWhiteSpace(newName) ? newName : source != null ? ShippedNames.CopyNameOf(source) : sourceId;
+            var cloned = env.Library.Clone(sourceId, name, source != null ? ShippedNames.DescriptionOf(source) : null);
             return Open(cloned.Id) ? cloned : null;
         }
 
@@ -285,7 +298,7 @@ namespace OpenRT.UI.Screens
                     originalDefinition = saved.Definition.Clone();
                     originalJson = originalDefinition.ToJson();
                     workingDefinition = saved.Definition.Clone();
-                    noticeText = "Saved ruleset changes.";
+                    noticeText = Texts.Rulesets.ChangesSaved;
                     noticeIsError = false;
                     RevalidateAndRebuildUnlocked();
                 }
@@ -298,7 +311,7 @@ namespace OpenRT.UI.Screens
                 Console.WriteLine($"[WARN] ERR_RULESET_SAVE_FAILED: {id}: {ex.Message}");
                 lock (sync)
                 {
-                    noticeText = "Could not save this ruleset file.";
+                    noticeText = Texts.Rulesets.SaveFailed;
                     noticeIsError = true;
                 }
                 return false;
@@ -318,7 +331,7 @@ namespace OpenRT.UI.Screens
                 selectedLevelIndex = workingDefinition.Levels is { Count: > 0 } ? 0 : -1;
                 openDropdown = null;
                 discardDialogOpen = false;
-                noticeText = "Reverted unsaved changes.";
+                noticeText = Texts.Rulesets.ChangesReset;
                 noticeIsError = false;
                 RevalidateAndRebuildUnlocked();
             }
@@ -487,7 +500,8 @@ namespace OpenRT.UI.Screens
                 colours.Keep();
                 numbers.Commit();
                 colours.Withdraw();
-                workingDefinition = workingDefinition.WithDuplicatedJudgement(selectedTierIndex);
+                workingDefinition = workingDefinition.WithDuplicatedJudgement(selectedTierIndex,
+                    ShippedNames.CopyNameOf(workingDefinition.Judgements[selectedTierIndex]));
                 selectedTierIndex++;
                 noticeText = null;
                 RevalidateAndRebuildUnlocked();
@@ -752,7 +766,7 @@ namespace OpenRT.UI.Screens
                 numbers.Commit();
                 colours.Withdraw();
                 workingDefinition = workingDefinition.WithSortedGradesAndLamps();
-                noticeText = "Sorted grades and lamps.";
+                noticeText = Texts.Rulesets.RewardsOrdered;
                 noticeIsError = false;
                 RevalidateAndRebuildUnlocked();
             }
@@ -850,11 +864,22 @@ namespace OpenRT.UI.Screens
             if (workingDefinition == null)
             {
                 validation = new RulesetValidationResult(Array.Empty<RulesetValidationError>());
-                validationMessages = Array.Empty<string>();
                 return;
             }
             validation = workingDefinition.Validate();
-            validationMessages = validation.Errors.Select(RulesetVisualMath.FormatValidationMessage).Distinct().ToList();
+        }
+
+        // Worded when asked for, and kept only while the result and the words they were made from are the ones in use: every
+        // frame asks.
+        private IReadOnlyList<string> IssuesUnlocked()
+        {
+            if (validation.IsValid) return Array.Empty<string>();
+            var words = TextStore.Current;
+            if (issues is not { } kept || !ReferenceEquals(kept.Of, validation) || !ReferenceEquals(kept.Words, words))
+            {
+                issues = kept = (validation, words, validation.Errors.Select(RulesetVisualMath.FormatValidationMessage).Distinct().ToList());
+            }
+            return kept.Lines;
         }
 
         private void RevalidateAndRebuildUnlocked()
@@ -863,8 +888,21 @@ namespace OpenRT.UI.Screens
             RebuildRowsUnlocked();
         }
 
+        // The words in use have changed: an open field or picker keeps what it holds, and the rows are made again.
+        private void RewordRowsUnlocked()
+        {
+            colours.Keep();
+            numbers.Commit();
+            RebuildRowsUnlocked();
+        }
+
+        // A row is made with its words, which also identify it. The first rebuild after the words change moves the focus and an
+        // open list to the row at the same place. That rebuild can be the one that ends an edit, before any frame is drawn.
         private void RebuildRowsUnlocked()
         {
+            var wordsBefore = rowsWords;
+            var labelsBefore = rowLabels;
+            rowsWords = TextStore.Current;
             entries = new List<CatalogEntry>();
             if (workingDefinition == null) return;
 
@@ -893,6 +931,11 @@ namespace OpenRT.UI.Screens
                     BuildGradesAndLampsRowsUnlocked(def);
                     break;
             }
+
+            rowLabels = entries.OfType<SettingRow>().Select(r => r.Label).ToList();
+            if (ReferenceEquals(wordsBefore, rowsWords)) return;
+            focus = RewordedRows.SameRow(focus, labelsBefore, rowLabels);
+            openDropdown = RewordedRows.SameRow(openDropdown, labelsBefore, rowLabels);
         }
 
         private TextFieldRow BoundTextRow(string label, string description, string current, string placeholder, int maxLength, Action<string> apply)
@@ -904,19 +947,19 @@ namespace OpenRT.UI.Screens
 
         private void BuildOverviewRowsUnlocked(CustomRulesetDefinition def)
         {
-            entries.Add(new HeadingEntry("Details"));
-            entries.Add(BoundTextRow("Ruleset name", "Shown on the Rulesets screen and in results.", def.Name, "Enter a name…", 64, SetName));
-            entries.Add(BoundTextRow("Abbreviation", "Optional 1 to 6 character badge shown with the ruleset's name.", def.Abbreviation ?? "", def.EffectiveAbbreviation(), CustomRulesetDefinition.MaxAbbreviationLength, SetAbbreviation));
-            entries.Add(BoundTextRow("Description", "Short note describing how this ruleset scores.", def.Description, "Optional description…", 160, SetDescription));
+            entries.Add(new HeadingEntry(Texts.Rulesets.DetailsHeading()));
+            entries.Add(BoundTextRow(Texts.Rulesets.RulesetName(), Texts.Rulesets.RulesetNameDescription(), def.Name, Texts.Rulesets.RulesetNamePlaceholder(), 64, SetName));
+            entries.Add(BoundTextRow(Texts.Rulesets.ShortBadge(), Texts.Rulesets.ShortBadgeDescription(), def.Abbreviation ?? "", ShippedNames.BadgeOf(def), CustomRulesetDefinition.MaxAbbreviationLength, SetAbbreviation));
+            entries.Add(BoundTextRow(Texts.Rulesets.AboutField(), Texts.Rulesets.AboutFieldDescription(), def.Description, Texts.Rulesets.AboutFieldPlaceholder(), 160, SetDescription));
             entries.Add(new DropdownRow(
-                "Game mode",
-                "Which game mode this ruleset targets.",
+                Texts.Rulesets.ModeTarget(),
+                Texts.Rulesets.ModeTargetDescription(),
                 () => ModeLabels,
                 () => def.TargetMode switch { GameMode.Vsrg => 1, GameMode.Typing => 2, _ => 0 },
                 i => SetTargetMode(i switch { 1 => GameMode.Vsrg, 2 => GameMode.Typing, _ => null })));
             entries.Add(new SliderRow(
-                "Accuracy decimals",
-                "Number of decimal places shown for accuracy percentages.",
+                Texts.Rulesets.AccuracyDecimals(),
+                Texts.Rulesets.AccuracyDecimalsDescription(),
                 new SliderPart(
                     CustomRulesetDefinition.MinDecimalPlaces,
                     CustomRulesetDefinition.MaxDecimalPlaces,
@@ -930,18 +973,18 @@ namespace OpenRT.UI.Screens
             {
                 int li = selectedLevelIndex;
                 var lvl = lvls[li];
-                entries.Add(new HeadingEntry($"Selected strictness level ({li + 1} of {lvls.Count})"));
-                entries.Add(BoundTextRow("Level label", "Short chip label (for example L1, J6, Strict).", lvl.Label, "Level label…", CustomRulesetDefinition.MaxLevelLabelLength, v => SetLevelLabel(li, v)));
+                entries.Add(new HeadingEntry(Texts.Rulesets.LevelHeading(li + 1, lvls.Count)));
+                entries.Add(BoundTextRow(Texts.Rulesets.LevelLabel(), Texts.Rulesets.LevelLabelDescription(), lvl.Label, Texts.Rulesets.LevelLabelPlaceholder(), CustomRulesetDefinition.MaxLevelLabelLength, v => SetLevelLabel(li, v)));
                 entries.Add(new SliderRow(
-                    "Level window scale",
-                    "Scales timing and release windows for this strictness level.",
+                    Texts.Rulesets.LevelScale(),
+                    Texts.Rulesets.LevelScaleDescription(),
                     new SliderPart(
                         0.10,
                         2.00,
                         0.05,
                         () => workingDefinition?.Levels != null && li < workingDefinition.Levels.Count ? workingDefinition.Levels[li].WindowScale : 1.0,
                         v => SetLevelWindowScale(li, v),
-                        v => $"{v.ToString("0.##", CultureInfo.InvariantCulture)}x",
+                        v => Texts.Rulesets.LevelScaleValue(v.ToString("0.##", CultureInfo.InvariantCulture)),
                         NumberEntry.Multiplier)));
             }
         }
@@ -952,28 +995,28 @@ namespace OpenRT.UI.Screens
             int idx = selectedTierIndex;
             var tier = def.Judgements[idx];
 
-            entries.Add(new HeadingEntry($"Tier {idx + 1} of {def.Judgements.Count}"));
-            entries.Add(BoundTextRow("Tier name", "Label shown on judgments and results.", tier.Name, "Judgment name…", 32, v => SetTierName(idx, v)));
+            entries.Add(new HeadingEntry(Texts.Rulesets.TierHeading(idx + 1, def.Judgements.Count)));
+            entries.Add(BoundTextRow(Texts.Rulesets.TierName(), Texts.Rulesets.TierNameDescription(), tier.Name, Texts.Rulesets.TierNamePlaceholder(), 32, v => SetTierName(idx, v)));
             entries.Add(new ColourFieldRow(
-                "Tier color",
+                Texts.Rulesets.TierColour(),
                 () => RulesetVisualMath.ParseHex(def.Judgements[idx].ColorHex, Colour4.White),
                 c => SetTierColor(idx, HexColour.Format(c)),
-                describe: () => "Color used on the timing bar, results, and judgment display."));
+                describe: Texts.Rulesets.TierColourDescription));
             entries.Add(new StateToggleRow(
-                "Breaks combo",
+                Texts.Rulesets.TierComboReset(),
                 () => def.Judgements[idx].BreaksCombo,
                 v => SetTierBreaksCombo(idx, v),
-                description: "Reset combo to zero when a note lands on this tier."));
+                description: Texts.Rulesets.TierComboResetDescription()));
             entries.Add(new StateToggleRow(
-                "Has timing window",
+                Texts.Rulesets.TierWindowEnabled(),
                 () => def.Judgements[idx].TimingWindow.HasValue,
                 v => SetTierHasTimingWindow(idx, v),
-                description: "Disable for an automatic miss tier with no hit window."));
+                description: Texts.Rulesets.TierWindowEnabledDescription()));
         }
 
         private void BuildTimingWindowsRowsUnlocked(CustomRulesetDefinition def)
         {
-            entries.Add(new HeadingEntry("Early and late hit windows (ms)"));
+            entries.Add(new HeadingEntry(Texts.Rulesets.WindowsHeading()));
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < def.Judgements.Count; i++)
             {
@@ -981,8 +1024,8 @@ namespace OpenRT.UI.Screens
                 var tier = def.Judgements[i];
                 if (tier.TimingWindow is not TimingWindowBounds) continue;
 
-                string baseLabel = string.IsNullOrWhiteSpace(tier.Name) ? $"Tier {i + 1}" : tier.Name;
-                string label = seen.Add(baseLabel) ? baseLabel : $"{baseLabel} ({i + 1})";
+                string baseLabel = string.IsNullOrWhiteSpace(tier.Name) ? Texts.Rulesets.TierUnnamed(i + 1) : tier.Name;
+                string label = seen.Add(baseLabel) ? baseLabel : Texts.Rulesets.TierRepeated(baseLabel, i + 1);
 
                 var earlyPart = new SliderPart(
                     TimingWindowBounds.MinMs,
@@ -990,7 +1033,7 @@ namespace OpenRT.UI.Screens
                     1.0,
                     () => def.Judgements[tierIdx].TimingWindow?.EarlyMs ?? 0.0,
                     v => SetTapWindowEarly(tierIdx, v),
-                    v => $"{v.ToString("0.#", CultureInfo.InvariantCulture)} ms",
+                    Milliseconds,
                     NumberEntry.Milliseconds);
 
                 var latePart = new SliderPart(
@@ -999,20 +1042,20 @@ namespace OpenRT.UI.Screens
                     1.0,
                     () => def.Judgements[tierIdx].TimingWindow?.LateMs ?? 0.0,
                     v => SetTapWindowLate(tierIdx, v),
-                    v => $"+{v.ToString("0.#", CultureInfo.InvariantCulture)} ms",
+                    LateMilliseconds,
                     NumberEntry.Milliseconds,
-                    v => $"{v.ToString("0.#", CultureInfo.InvariantCulture)} ms");
+                    Milliseconds);
 
-                entries.Add(new MiniSlidersRow(label, "Left slider sets early ms; right slider sets late ms.", new[] { earlyPart, latePart }));
+                entries.Add(new MiniSlidersRow(label, Texts.Rulesets.WindowSlidersExplanation(), new[] { earlyPart, latePart }));
             }
         }
 
         private void BuildAccuracyAndMechanicsRowsUnlocked(CustomRulesetDefinition def)
         {
-            entries.Add(new HeadingEntry("Accuracy"));
+            entries.Add(new HeadingEntry(Texts.Common.HitAccuracy()));
             entries.Add(new DropdownRow(
-                "Accuracy model",
-                "Score with fixed judgment weights or a continuous timing curve.",
+                Texts.Rulesets.AccuracyModel(),
+                Texts.Rulesets.AccuracyModelDescription(),
                 () => AccuracyKindLabels,
                 () => def.Accuracy.Kind == CustomAccuracyKind.ContinuousCurve ? 1 : 0,
                 i => SetAccuracyKind(i == 1 ? CustomAccuracyKind.ContinuousCurve : CustomAccuracyKind.DiscretePoints)));
@@ -1020,8 +1063,8 @@ namespace OpenRT.UI.Screens
             if (def.Accuracy.Kind == CustomAccuracyKind.ContinuousCurve)
             {
                 entries.Add(new SliderRow(
-                    "Curve strictness",
-                    "Judge level scaling the continuous accuracy curve (J4 standard to J9 strictest).",
+                    Texts.Rulesets.CurveStrictness(),
+                    Texts.Rulesets.CurveStrictnessDescription(),
                     new SliderPart(
                         JudgeLevels.Min,
                         JudgeLevels.Max,
@@ -1038,11 +1081,11 @@ namespace OpenRT.UI.Screens
                 for (int i = 0; i < def.Judgements.Count; i++)
                 {
                     int tierIdx = i;
-                    string baseName = string.IsNullOrWhiteSpace(def.Judgements[i].Name) ? $"Tier {i + 1}" : def.Judgements[i].Name;
-                    string label = seen.Add(baseName) ? $"{baseName} weight" : $"{baseName} ({i + 1}) weight";
+                    string baseName = string.IsNullOrWhiteSpace(def.Judgements[i].Name) ? Texts.Rulesets.TierUnnamed(i + 1) : def.Judgements[i].Name;
+                    string label = Texts.Rulesets.TierWeight(seen.Add(baseName) ? baseName : Texts.Rulesets.TierRepeated(baseName, i + 1));
                     entries.Add(new SliderRow(
                         label,
-                        "Accuracy points awarded for this judgment tier.",
+                        Texts.Rulesets.TierWeightDescription(),
                         new SliderPart(
                             -500.0,
                             500.0,
@@ -1054,63 +1097,63 @@ namespace OpenRT.UI.Screens
                 }
             }
 
-            entries.Add(new HeadingEntry("Hit mechanics"));
+            entries.Add(new HeadingEntry(Texts.Rulesets.PressRulesHeading()));
             entries.Add(new DropdownRow(
-                "Note priority",
-                "Which note receives a press when two notes overlap in the same lane.",
+                Texts.Rulesets.NotePriority(),
+                Texts.Rulesets.NotePriorityDescription(),
                 () => NotePriorityLabels,
                 () => def.HitMechanics.NotePriority == CustomNotePriority.Nearest ? 1 : 0,
                 i => SetNotePriority(i == 1 ? CustomNotePriority.Nearest : CustomNotePriority.EarliestWithLock)));
 
-            var ghostOptions = new List<string>(def.Judgements.Count + 1) { "Off" };
+            var ghostOptions = new List<string>(def.Judgements.Count + 1) { Texts.Common.SwitchOff() };
             for (int i = 0; i < def.Judgements.Count; i++)
-                ghostOptions.Add(string.IsNullOrWhiteSpace(def.Judgements[i].Name) ? $"Tier {i + 1}" : def.Judgements[i].Name);
+                ghostOptions.Add(string.IsNullOrWhiteSpace(def.Judgements[i].Name) ? Texts.Rulesets.TierUnnamed(i + 1) : def.Judgements[i].Name);
 
             entries.Add(new DropdownRow(
-                "Ghost tap penalty",
-                "Optionally penalize presses when no note is inside any hit window.",
+                Texts.Rulesets.StrayPressPenalty(),
+                Texts.Rulesets.StrayPressPenaltyDescription(),
                 () => ghostOptions,
                 () => def.HitMechanics.GhostTapJudgement is int g && g >= 0 && g < def.Judgements.Count ? g + 1 : 0,
                 i => SetGhostTapJudgement(i <= 0 ? null : i - 1)));
 
-            entries.Add(new HeadingEntry("Hold notes"));
+            entries.Add(new HeadingEntry(Texts.Rulesets.HoldsLabel()));
             entries.Add(new DropdownRow(
-                "Hold style",
-                "Keep holds pressed through the tail, judge releases separately, or penalize drops.",
+                Texts.Rulesets.HoldStyle(),
+                Texts.Rulesets.HoldStyleDescription(),
                 () => HoldKindLabels,
                 () => (int)def.HoldMechanics.Kind,
                 i => SetHoldKind((CustomHoldKind)Math.Clamp(i, 0, 2))));
 
             var tierLabels = Enumerable.Range(0, def.Judgements.Count)
-                .Select(i => string.IsNullOrWhiteSpace(def.Judgements[i].Name) ? $"Tier {i + 1}" : def.Judgements[i].Name)
+                .Select(i => string.IsNullOrWhiteSpace(def.Judgements[i].Name) ? Texts.Rulesets.TierUnnamed(i + 1) : def.Judgements[i].Name)
                 .ToList();
 
             if (def.HoldMechanics.Kind != CustomHoldKind.JudgeReleasesSeparately)
             {
                 entries.Add(new SliderRow(
-                    "Release grace",
-                    "How early a hold can be released without dropping.",
+                    Texts.Rulesets.EarlyReleaseAllowance(),
+                    Texts.Rulesets.EarlyReleaseAllowanceDescription(),
                     new SliderPart(
                         0.0,
                         TimingWindowBounds.MaxMs,
                         1.0,
                         () => def.HoldMechanics.ReleaseGraceMs,
                         SetHoldReleaseGraceMs,
-                        v => $"{v.ToString("0.#", CultureInfo.InvariantCulture)} ms",
+                        Milliseconds,
                         NumberEntry.Milliseconds)));
             }
 
             if (def.HoldMechanics.Kind != CustomHoldKind.OnlyRequireHold)
             {
                 entries.Add(new DropdownRow(
-                    "Dropped hold judgment",
-                    "Judgment assigned when a hold note is dropped early.",
+                    Texts.Rulesets.EarlyReleaseJudgment(),
+                    Texts.Rulesets.EarlyReleaseJudgmentDescription(),
                     () => tierLabels,
                     () => Math.Clamp(def.HoldMechanics.DroppedJudgement, 0, Math.Max(0, tierLabels.Count - 1)),
                     SetHoldDroppedJudgement));
                 entries.Add(new DropdownRow(
-                    "Overheld judgment",
-                    "Judgment assigned when a hold note is held past the release window.",
+                    Texts.Rulesets.LateReleaseJudgment(),
+                    Texts.Rulesets.LateReleaseJudgmentDescription(),
                     () => tierLabels,
                     () => Math.Clamp(def.HoldMechanics.OverheldJudgement, 0, Math.Max(0, tierLabels.Count - 1)),
                     SetHoldOverheldJudgement));
@@ -1123,15 +1166,15 @@ namespace OpenRT.UI.Screens
                 {
                     if (relWin[i] is not TimingWindowBounds) continue;
                     int tierIdx = i;
-                    string baseName = string.IsNullOrWhiteSpace(def.Judgements[i].Name) ? $"Tier {i + 1}" : def.Judgements[i].Name;
-                    string label = seenRel.Add(baseName) ? $"{baseName} release" : $"{baseName} ({i + 1}) release";
+                    string baseName = string.IsNullOrWhiteSpace(def.Judgements[i].Name) ? Texts.Rulesets.TierUnnamed(i + 1) : def.Judgements[i].Name;
+                    string label = Texts.Rulesets.ReleaseRow(seenRel.Add(baseName) ? baseName : Texts.Rulesets.TierRepeated(baseName, i + 1));
                     var earlyPart = new SliderPart(
                         TimingWindowBounds.MinMs,
                         0.0,
                         1.0,
                         () => def.HoldMechanics.ReleaseWindows?[tierIdx]?.EarlyMs ?? 0.0,
                         v => SetReleaseWindowEarly(tierIdx, v),
-                        v => $"{v.ToString("0.#", CultureInfo.InvariantCulture)} ms",
+                        Milliseconds,
                         NumberEntry.Milliseconds);
                     var latePart = new SliderPart(
                         0.0,
@@ -1139,34 +1182,34 @@ namespace OpenRT.UI.Screens
                         1.0,
                         () => def.HoldMechanics.ReleaseWindows?[tierIdx]?.LateMs ?? 0.0,
                         v => SetReleaseWindowLate(tierIdx, v),
-                        v => $"+{v.ToString("0.#", CultureInfo.InvariantCulture)} ms",
+                        LateMilliseconds,
                         NumberEntry.Milliseconds,
-                        v => $"{v.ToString("0.#", CultureInfo.InvariantCulture)} ms");
-                    entries.Add(new MiniSlidersRow(label, "Hold tail release window (early and late ms).", new[] { earlyPart, latePart }));
+                        Milliseconds);
+                    entries.Add(new MiniSlidersRow(label, Texts.Rulesets.ReleaseSlidersExplanation(), new[] { earlyPart, latePart }));
                 }
             }
 
-            entries.Add(new HeadingEntry("Mines"));
+            entries.Add(new HeadingEntry(Texts.Rulesets.MinesLabel()));
             entries.Add(new StateToggleRow(
-                "Mines enabled",
+                Texts.Rulesets.MinesEnabled(),
                 () => def.MineMechanics.Enabled,
                 SetMinesEnabled,
-                description: "Judge mine notes when a lane is pressed inside the mine window."));
+                description: Texts.Rulesets.MinesEnabledDescription()));
             entries.Add(new SliderRow(
-                "Mine hit window",
-                "Timing range around a mine that triggers a hit.",
+                Texts.Rulesets.MineWindow(),
+                Texts.Rulesets.MineWindowDescription(),
                 new SliderPart(
                     0.0,
                     TimingWindowBounds.MaxMs,
                     1.0,
                     () => def.MineMechanics.HitWindowMs,
                     SetMineHitWindowMs,
-                    v => $"{v.ToString("0.#", CultureInfo.InvariantCulture)} ms",
+                    Milliseconds,
                     NumberEntry.Milliseconds),
                 enabled: () => def.MineMechanics.Enabled));
             entries.Add(new SliderRow(
-                "Mine penalty",
-                "Accuracy points subtracted when hitting a mine (zero or negative).",
+                Texts.Rulesets.MinePenalty(),
+                Texts.Rulesets.MinePenaltyDescription(),
                 new SliderPart(
                     -500.0,
                     0.0,
@@ -1177,11 +1220,11 @@ namespace OpenRT.UI.Screens
                     NumberEntry.Plain),
                 enabled: () => def.MineMechanics.Enabled));
             entries.Add(new StateToggleRow(
-                "Mine breaks combo",
+                Texts.Rulesets.MineComboReset(),
                 () => def.MineMechanics.BreaksCombo,
                 SetMineBreaksCombo,
                 enabled: () => def.MineMechanics.Enabled,
-                description: "Reset combo to zero when hitting a mine."));
+                description: Texts.Rulesets.MineComboResetDescription()));
         }
 
         private void BuildGradesAndLampsRowsUnlocked(CustomRulesetDefinition def)
@@ -1190,24 +1233,24 @@ namespace OpenRT.UI.Screens
             {
                 int gi = Math.Clamp(selectedGradeIndex, 0, def.Grades.Count - 1);
                 var g = def.Grades[gi];
-                entries.Add(new HeadingEntry($"Selected grade ({gi + 1} of {def.Grades.Count})"));
-                entries.Add(BoundTextRow("Grade name", "Badge text shown on results and song select.", g.Name, "Grade name…", 16, v => SetGradeName(gi, v)));
+                entries.Add(new HeadingEntry(Texts.Rulesets.GradeHeading(gi + 1, def.Grades.Count)));
+                entries.Add(BoundTextRow(Texts.Rulesets.GradeName(), Texts.Rulesets.GradeNameDescription(), g.Name, Texts.Rulesets.GradeNamePlaceholder(), 16, v => SetGradeName(gi, v)));
                 entries.Add(new SliderRow(
-                    "Minimum accuracy",
-                    "Lowest accuracy percent that earns this grade.",
+                    Texts.Rulesets.GradeMinimum(),
+                    Texts.Rulesets.GradeMinimumDescription(),
                     new SliderPart(
                         0.0,
                         100.0,
                         0.1,
                         () => def.Grades[gi].MinAccuracy,
                         v => SetGradeMinAccuracy(gi, v),
-                        v => $"{v.ToString("0.###", CultureInfo.InvariantCulture)}%",
+                        v => Texts.Common.PercentValue(v.ToString("0.###", CultureInfo.InvariantCulture)),
                         NumberEntry.Percent)));
                 entries.Add(new ColourFieldRow(
-                    "Grade color",
+                    Texts.Rulesets.GradeColour(),
                     () => RulesetVisualMath.ParseHex(def.Grades[gi].ColorHex, Colour4.White),
                     c => SetGradeColor(gi, HexColour.Format(c)),
-                    describe: () => "Badge accent color for this grade."));
+                    describe: Texts.Rulesets.GradeColourDescription));
             }
 
             if (def.Lamps.Count > 0)
@@ -1215,20 +1258,20 @@ namespace OpenRT.UI.Screens
                 int li = Math.Clamp(selectedLampIndex, 0, def.Lamps.Count - 1);
                 var l = def.Lamps[li];
                 var tierLabels = Enumerable.Range(0, def.Judgements.Count)
-                    .Select(i => string.IsNullOrWhiteSpace(def.Judgements[i].Name) ? $"Tier {i + 1}" : def.Judgements[i].Name)
+                    .Select(i => string.IsNullOrWhiteSpace(def.Judgements[i].Name) ? Texts.Rulesets.TierUnnamed(i + 1) : def.Judgements[i].Name)
                     .ToList();
 
-                entries.Add(new HeadingEntry($"Selected lamp ({li + 1} of {def.Lamps.Count})"));
-                entries.Add(BoundTextRow("Lamp name", "Clear-lamp label (for example FC, GFC, PFC).", l.Name, "Lamp name…", 16, v => SetLampName(li, v)));
+                entries.Add(new HeadingEntry(Texts.Rulesets.AwardHeading(li + 1, def.Lamps.Count)));
+                entries.Add(BoundTextRow(Texts.Rulesets.AwardName(), Texts.Rulesets.AwardNameDescription(), l.Name, Texts.Rulesets.AwardNamePlaceholder(), 16, v => SetLampName(li, v)));
                 entries.Add(new DropdownRow(
-                    "Lamp rule",
-                    "Evaluate against combo breaks or counts at/worse than a chosen judgment.",
+                    Texts.Rulesets.AwardRule(),
+                    Texts.Rulesets.AwardRuleDescription(),
                     () => LampKindLabels,
                     () => def.Lamps[li].Kind == LampRuleKind.JudgementAtMost ? 1 : 0,
                     i => SetLampKind(li, i == 1 ? LampRuleKind.JudgementAtMost : LampRuleKind.ComboBreaksAtMost)));
                 entries.Add(new SliderRow(
-                    "Maximum count",
-                    "Highest allowed combo breaks or hits at/worse than the chosen tier.",
+                    Texts.Rulesets.AwardLimit(),
+                    Texts.Rulesets.AwardLimitDescription(),
                     new SliderPart(
                         0.0,
                         100.0,
@@ -1240,19 +1283,23 @@ namespace OpenRT.UI.Screens
                 if (def.Lamps[li].Kind == LampRuleKind.JudgementAtMost)
                 {
                     entries.Add(new DropdownRow(
-                        "Target judgment",
-                        "Judgment tier checked when using a judgment-count lamp rule.",
+                        Texts.Rulesets.AwardTier(),
+                        Texts.Rulesets.AwardTierDescription(),
                         () => tierLabels,
                         () => Math.Clamp(def.Lamps[li].JudgementIndex, 0, Math.Max(0, tierLabels.Count - 1)),
                         i => SetLampJudgementIndex(li, i)));
                 }
                 entries.Add(new ColourFieldRow(
-                    "Lamp color",
+                    Texts.Rulesets.AwardColour(),
                     () => RulesetVisualMath.ParseHex(def.Lamps[li].ColorHex, Colour4.White),
                     c => SetLampColor(li, HexColour.Format(c)),
-                    describe: () => "Color used for this clear-lamp indicator."));
+                    describe: Texts.Rulesets.AwardColourDescription));
             }
         }
+
+        private static string Milliseconds(double ms) => Texts.Common.TimeMilliseconds(ms.ToString("0.#", CultureInfo.InvariantCulture));
+
+        private static string LateMilliseconds(double ms) => Texts.Rulesets.LateValue(ms.ToString("0.#", CultureInfo.InvariantCulture));
 
         // ---------------------------------------------------------------- input
 
@@ -1800,13 +1847,15 @@ namespace OpenRT.UI.Screens
         {
             lock (sync)
             {
+                if (isOpen && !ReferenceEquals(rowsWords, TextStore.Current)) RewordRowsUnlocked();
+
                 RulesetDialogView? dialogView = !discardDialogOpen
                     ? null
                     : new RulesetDialogView(
-                        "Discard unsaved changes?",
-                        new[] { "You have edits that have not been saved yet.", "Leave without saving them?" },
-                        ConfirmText: "Discard",
-                        CancelText: "Keep editing",
+                        Texts.Rulesets.ConfirmDrop(),
+                        new[] { Texts.Rulesets.ConfirmDropState(), Texts.Rulesets.ConfirmDropQuestion() },
+                        ConfirmText: Texts.Rulesets.DropChanges(),
+                        CancelText: Texts.Rulesets.ContinueEditing(),
                         Button: dialogButton,
                         DangerConfirm: true);
 
@@ -1818,7 +1867,7 @@ namespace OpenRT.UI.Screens
                     spoke,
                     IsDirtyUnlocked(),
                     workingDefinition != null && validation.IsValid,
-                    validationMessages,
+                    IssuesUnlocked(),
                     entries.ToList(),
                     selectedTierIndex,
                     selectedGradeIndex,
@@ -1827,7 +1876,7 @@ namespace OpenRT.UI.Screens
                     dropdownHighlight,
                     dropdownFirst,
                     scroll,
-                    noticeText,
+                    noticeText?.Invoke(),
                     noticeIsError,
                     dialogView,
                     focus,

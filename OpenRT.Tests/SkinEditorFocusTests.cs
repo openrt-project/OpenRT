@@ -91,13 +91,13 @@ namespace OpenRT.Tests
         {
             TabAround(3);
 
-            Assert.That(screen.ShownPage, Is.EqualTo("Key settings"));
+            Assert.That(screen.ShownPage, Is.EqualTo(Texts.Skins.KeysPage()));
         }
 
         [Test]
         public void TheKeyColoursPageHasTheScopeAndTheKeyboardAsStopsBeforeItsRows()
         {
-            screen.SelectPage("Per-key colors");
+            screen.SelectPage(Texts.Skins.KeyColoursPage());
 
             var order = TabAround(12);
 
@@ -113,12 +113,12 @@ namespace OpenRT.Tests
 
             Press(Key.Down);
             Press(Key.Down);
-            Assert.That(screen.FocusedPage, Is.EqualTo("Game elements"));
-            Assert.That(screen.ShownPage, Is.EqualTo("Key settings"));
+            Assert.That(screen.FocusedPage, Is.EqualTo(Texts.Skins.NotesEffectsPage()));
+            Assert.That(screen.ShownPage, Is.EqualTo(Texts.Skins.KeysPage()));
 
             Press(Key.Enter);
 
-            Assert.That(screen.ShownPage, Is.EqualTo("Game elements"));
+            Assert.That(screen.ShownPage, Is.EqualTo(Texts.Skins.NotesEffectsPage()));
         }
 
         [Test]
@@ -127,21 +127,21 @@ namespace OpenRT.Tests
             while (screen.FocusedControl != "@tabs") Press(Key.Tab);
 
             Press(Key.Up, 3);
-            Assert.That(screen.FocusedPage, Is.EqualTo("Key settings"));
+            Assert.That(screen.FocusedPage, Is.EqualTo(Texts.Skins.KeysPage()));
 
             Press(Key.Down, 30);
-            Assert.That(screen.FocusedPage, Is.EqualTo("Hitsounds"));
+            Assert.That(screen.FocusedPage, Is.EqualTo(Texts.Skins.HitsoundsPage()));
         }
 
         [Test]
         public void ControlTabSwitchesThePage()
         {
             Press(Key.Tab, ModifierKeys.Control);
-            Assert.That(screen.ShownPage, Is.EqualTo("Label settings"));
+            Assert.That(screen.ShownPage, Is.EqualTo(Texts.Skins.LabelsPage()));
 
             Press(Key.Tab, ModifierKeys.Control | ModifierKeys.Shift);
             Press(Key.Tab, ModifierKeys.Control | ModifierKeys.Shift);
-            Assert.That(screen.ShownPage, Is.EqualTo("Hitsounds"));
+            Assert.That(screen.ShownPage, Is.EqualTo(Texts.Skins.HitsoundsPage()));
         }
 
         [Test]

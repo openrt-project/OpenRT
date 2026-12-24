@@ -68,6 +68,13 @@ namespace OpenRT.Tests.Localization
         public void EveryEntryIsUsedByTheCode() =>
             Assert.That(Unused(Folder), Is.Empty, "No method in OpenRT/Texts has these entries. Remove them or declare the text.");
 
+        // The mark stands for a text without words: the hint looks for it, and the check for cut texts lets it pass.
+        [Test]
+        public void NoEnglishWordsHoldTheOpenMark() =>
+            Assert.That(Directory.GetFiles(Path.Combine(Folder, TextSet.English), "*.ftl")
+                .SelectMany(file => File.ReadLines(file)
+                    .Where(line => !line.StartsWith('#') && line.Contains(TextSet.OpenMark))), Is.Empty);
+
         [Test]
         public void TheValuesInTheFilesAreThoseTheCodePasses() => Assert.That(WrongValues(Folder), Is.Empty);
 

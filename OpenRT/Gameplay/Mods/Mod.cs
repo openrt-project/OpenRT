@@ -14,9 +14,14 @@ namespace OpenRT.Gameplay.Mods
     public class Mod
     {
         public string Id { get; set; } = "";
-        public string Name { get; set; } = "";
-        public string ShortName { get; set; } = "";
-        public string Description { get; set; } = "";
+        // A mod names its texts and reads them when they are asked for, so that a registered mod keeps no words of one
+        // language.
+        public Func<string> NameText { get; init; } = static () => "";
+        public Func<string> ShortNameText { get; init; } = static () => "";
+        public Func<string> DescriptionText { get; init; } = static () => "";
+        public string Name => NameText();
+        public string ShortName => ShortNameText();
+        public string Description => DescriptionText();
         public ModCategory Category { get; set; }
         public double PlaybackRate { get; set; } = 1.0;
         public bool PreservesPitch { get; set; } = true;

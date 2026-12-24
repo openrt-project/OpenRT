@@ -32,23 +32,15 @@ namespace OpenRT.Rating
     }
 
     /// <summary>
-    /// The one rating a difficulty shows at the selected speed, and the text for it: the same value feeds the list rows,
-    /// the difficulty buttons, the details, the search and the sort.
+    /// The one rating a difficulty shows at the selected speed, and its number as shown: the same value feeds the list rows,
+    /// the difficulty buttons, the details, the search and the sort. The words around the number are the screen's.
     /// </summary>
     public readonly struct ShownRating : IEquatable<ShownRating>
     {
         /// <summary>What a rating that is not worked out yet shows in place of its number.</summary>
         public const string PendingText = "…";
 
-        /// <summary>What a difficulty without a rating shows.</summary>
-        public const string UnratedText = "Unrated";
-
-        private const string RhythmPrefix = "RR ";
-
-        private static readonly string RhythmPendingChip = RhythmPrefix + PendingText;
-
-        // The texts are built once with the rating, because a list row asks for them on every frame it is drawn.
-        private readonly string? chipText;
+        // The number is written once with the rating, because a list row asks for it on every frame it is drawn.
         private readonly string? tileValue;
 
         public RatingKind Kind { get; }
@@ -57,35 +49,30 @@ namespace OpenRT.Rating
         /// <summary>The rating; 0 unless <see cref="State"/> is <see cref="ShownState.Rated"/>.</summary>
         public double Value { get; }
 
-        private ShownRating(RatingKind kind, ShownState state, double value, string? chipText, string? tileValue)
+        private ShownRating(RatingKind kind, ShownState state, double value, string tileValue)
         {
             Kind = kind;
             State = state;
             Value = value;
-            this.chipText = chipText;
             this.tileValue = tileValue;
         }
 
-        public static ShownRating Pending(RatingKind kind) =>
-            new(kind, ShownState.Pending, 0, kind == RatingKind.Rhythm ? RhythmPendingChip : PendingText, PendingText);
+        public static ShownRating Pending(RatingKind kind) => new(kind, ShownState.Pending, 0, PendingText);
 
-        public static ShownRating Unrated(RatingKind kind) => new(kind, ShownState.Unrated, 0, UnratedText, UnratedText);
+        public static ShownRating Unrated(RatingKind kind) => new(kind, ShownState.Unrated, 0, "");
 
         public static ShownRating Rated(RatingKind kind, double value) =>
-            double.IsFinite(value) ? Rated(kind, value, NumberTextOf(value), ChipTextOf(kind, NumberTextOf(value))) : Unrated(kind);
+            double.IsFinite(value) ? Rated(kind, value, NumberTextOf(value)) : Unrated(kind);
 
         /// <summary>
-        /// A rated rating with its texts already built (see <see cref="NumberTextOf"/> and <see cref="ChipTextOf"/>), for a caller
-        /// that keeps them beside the value and so builds them once.
+        /// A rated rating with its number already written (see <see cref="NumberTextOf"/>), for a caller that keeps it beside
+        /// the value and so writes it once.
         /// </summary>
-        public static ShownRating Rated(RatingKind kind, double value, string numberText, string chipText) =>
-            double.IsFinite(value) ? new(kind, ShownState.Rated, value, chipText, numberText) : Unrated(kind);
+        public static ShownRating Rated(RatingKind kind, double value, string numberText) =>
+            double.IsFinite(value) ? new(kind, ShownState.Rated, value, numberText) : Unrated(kind);
 
         /// <summary>The number of a rating as shown, with two decimals.</summary>
         public static string NumberTextOf(double value) => Hundredths(value).ToString("0.00", CultureInfo.InvariantCulture);
-
-        /// <summary>The chip text of a rated number: with the "RR " prefix for the Rhythm Rating.</summary>
-        public static string ChipTextOf(RatingKind kind, string numberText) => kind == RatingKind.Rhythm ? RhythmPrefix + numberText : numberText;
 
         /// <summary>
         /// The number as shown and as the search compares it: cut to two decimals, not rounded, so a chart never shows a
@@ -99,18 +86,10 @@ namespace OpenRT.Rating
         /// <summary>Whether a chip draws a star before its text: the official rating, while it has a value or may get one.</summary>
         public bool ShowsStar => Kind == RatingKind.Official && State != ShownState.Unrated;
 
-        /// <summary>The text of a list row's chip and a difficulty button: "RR 24.37", "8.17" (after a star), "RR …", "…" or "Unrated".</summary>
-        public string ChipText => chipText ?? RhythmPendingChip;
-
-        /// <summary>The heading of the details tile.</summary>
-        public string TileLabel => Kind switch
-        {
-            RatingKind.Rhythm => "Rhythm Rating",
-            RatingKind.Official => "Stars",
-            _ => "Difficulty"
-        };
-
-        /// <summary>The value of the details tile: the number, "…" or "Unrated".</summary>
+        /// <summary>
+        /// The number as shown, <see cref="PendingText"/> while it is pending, or empty without a rating, which a screen says in
+        /// words of its own.
+        /// </summary>
         public string TileValue => tileValue ?? PendingText;
 
         public bool Equals(ShownRating other) => Kind == other.Kind && State == other.State && Value.Equals(other.Value);
@@ -123,7 +102,7 @@ namespace OpenRT.Rating
 
         public static bool operator !=(ShownRating left, ShownRating right) => !left.Equals(right);
 
-        public override string ToString() => $"{Kind} {State} {ChipText}";
+        public override string ToString() => $"{Kind} {State} {TileValue}";
     }
 
     /// <summary>
@@ -196,7 +175,7 @@ namespace OpenRT.Rating
                 if (vsrgAt is not { RrStatus: RatingStatus.Rated, Rr: double vsrgVal } || !double.IsFinite(vsrgVal))
                     return ShownRating.Unrated(RatingKind.Vsrg);
                 vsrgAt.RrText ??= ShownRating.NumberTextOf(vsrgVal);
-                return ShownRating.Rated(RatingKind.Vsrg, vsrgVal, vsrgAt.RrText, vsrgAt.RrText);
+                return ShownRating.Rated(RatingKind.Vsrg, vsrgVal, vsrgAt.RrText);
             }
 
             var kind = Kind;
@@ -211,12 +190,11 @@ namespace OpenRT.Rating
             {
                 if (at.Sr is not double stars || !double.IsFinite(stars)) return ShownRating.Unrated(kind);
                 at.SrText ??= ShownRating.NumberTextOf(stars);
-                return ShownRating.Rated(kind, stars, at.SrText, at.SrText);
+                return ShownRating.Rated(kind, stars, at.SrText);
             }
             if (at is not { RrStatus: RatingStatus.Rated, Rr: double rr } || !double.IsFinite(rr)) return ShownRating.Unrated(kind);
             at.RrText ??= ShownRating.NumberTextOf(rr);
-            at.RrChipText ??= ShownRating.ChipTextOf(kind, at.RrText);
-            return ShownRating.Rated(kind, rr, at.RrText, at.RrChipText);
+            return ShownRating.Rated(kind, rr, at.RrText);
         }
     }
 }

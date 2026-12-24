@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using OpenRT.Beatmaps;
+using OpenRT.Localization;
 
 namespace OpenRT.UI.Screens
 {
@@ -8,7 +9,7 @@ namespace OpenRT.UI.Screens
     public readonly record struct SongSelectKeymodeTab(KeymodeKey Keymode, int ChartCount, int SongCount = 0)
     {
         /// <summary>Player-facing tab label such as <c>"RhythmTyper"</c>, <c>"4K"</c>, <c>"7K"</c>, or <c>"7K+1"</c>.</summary>
-        public string Label => SongSelectKeymodeTabs.DisplayLabel(Keymode);
+        public string Label => TextNames.Mode(Keymode);
 
         /// <summary>Whether the header keeps this tab in view when the tabs do not all fit: a core mode that has songs.</summary>
         public bool StaysInView => SongCount > 0 && SongSelectKeymodeTabs.IsCore(Keymode);
@@ -20,10 +21,8 @@ namespace OpenRT.UI.Screens
     /// </summary>
     public sealed class SongSelectKeymodeTabs
     {
-        public const string RhythmTyperLabel = "RhythmTyper";
-        public const string OpenFolderAction = "Open folder";
-        public const string AddSongFolderAction = "Add song folder";
-        public const string ManageRulesetsActionLabel = "Manage rulesets...";
+        public const string OpenFolderAction = "open-folder";
+        public const string AddSongFolderAction = "add-song-folder";
 
         /// <summary>Core mode tabs always shown in the Song Select mode switcher, even when a mode has 0 charts.</summary>
         public static IReadOnlyList<KeymodeKey> CoreKeymodes { get; } = new[]
@@ -44,10 +43,6 @@ namespace OpenRT.UI.Screens
             return false;
         }
 
-        /// <summary>Player-facing mode label: <c>"RhythmTyper"</c> for Typing, or keycount label (<c>"4K"</c>, <c>"7K+1"</c>) for VSRG.</summary>
-        public static string DisplayLabel(KeymodeKey keymode) =>
-            keymode.Mode == GameMode.Typing ? RhythmTyperLabel : keymode.Label;
-
         private sealed record SelectionBookmark(
             BeatmapDifficulty? Difficulty,
             string? ChartHash,
@@ -56,28 +51,23 @@ namespace OpenRT.UI.Screens
 
         private readonly Dictionary<KeymodeKey, SelectionBookmark> rememberedByKeymode = new();
         private SongSelectKeymodeTab[] tabs;
-        private string[] labels;
         private int activeIndex;
         private bool selectionPinned;
 
         public SongSelectKeymodeTabs()
         {
             tabs = new SongSelectKeymodeTab[CoreKeymodes.Count];
-            labels = new string[CoreKeymodes.Count];
             for (int i = 0; i < CoreKeymodes.Count; i++)
-            {
                 tabs[i] = new SongSelectKeymodeTab(CoreKeymodes[i], 0);
-                labels[i] = tabs[i].Label;
-            }
         }
 
         public IReadOnlyList<SongSelectKeymodeTab> Tabs => tabs;
 
-        /// <summary>All core and installed tab labels in display order.</summary>
-        public IReadOnlyList<string> Labels => labels;
+        /// <summary>All core and installed tab labels in display order, in the words in use; a new list each time.</summary>
+        public IReadOnlyList<string> Labels => Array.ConvertAll(tabs, static tab => tab.Label);
 
         /// <summary>Tab labels shown in the persistent header mode switcher.</summary>
-        public IReadOnlyList<string> VisibleLabels => tabs.Length > 1 ? labels : Array.Empty<string>();
+        public IReadOnlyList<string> VisibleLabels => tabs.Length > 1 ? Labels : Array.Empty<string>();
 
         public int ActiveIndex => activeIndex;
 
@@ -134,9 +124,6 @@ namespace OpenRT.UI.Screens
             KeymodeKey? previous = ActiveKeymode;
             var built = BuildTabs(library);
             tabs = built.Count == 0 ? Array.Empty<SongSelectKeymodeTab>() : (built is SongSelectKeymodeTab[] arr ? arr : CopyTabs(built));
-            labels = new string[tabs.Length];
-            for (int i = 0; i < tabs.Length; i++)
-                labels[i] = tabs[i].Label;
 
             if (tabs.Length == 0)
             {
@@ -258,17 +245,23 @@ namespace OpenRT.UI.Screens
         /// <summary>Heading shown on the mode-aware empty-library card.</summary>
         public static string EmptyLibraryHeading(KeymodeKey? activeKeymode) =>
             activeKeymode is { } km
-                ? $"No {DisplayLabel(km)} charts yet"
-                : "Your library is empty";
+                ? Texts.SongSelect.ModeEmpty(TextNames.Mode(km))
+                : Texts.SongSelect.LibraryEmpty();
 
         /// <summary>
         /// How to get charts into an empty library or mode, in one short sentence under <see cref="EmptyLibraryHeading"/>, which
         /// says what is missing.
         /// </summary>
         public static string EmptyLibraryMessage(KeymodeKey? activeKeymode) =>
-            activeKeymode is { Mode: GameMode.Vsrg }
-                ? "Drop .osz or .ortm files here, or add a song folder."
-                : "Drop .rtm or .ortm files here, or add a song folder.";
+            Texts.SongSelect.ModeEmptyHelp(activeKeymode is { Mode: GameMode.Vsrg } ? ".osz" : ".rtm");
+
+        /// <summary>The words on the button of <paramref name="action"/>; what is no action of this class shows as it is.</summary>
+        public static string EmptyActionLabel(string action) => action switch
+        {
+            OpenFolderAction => Texts.Common.OpenFolder(),
+            AddSongFolderAction => Texts.SongSelect.AddFolder(),
+            _ => action
+        };
 
         /// <summary>Primary and secondary action buttons for an empty library in <paramref name="activeKeymode"/>.</summary>
         public static IReadOnlyList<string> EmptyLibraryActions(KeymodeKey? activeKeymode) =>
@@ -280,7 +273,7 @@ namespace OpenRT.UI.Screens
         public static string? EmptyListMessage(string? searchQuery, KeymodeKey? activeKeymode)
         {
             if (!string.IsNullOrEmpty(searchQuery))
-                return "No matches. Esc clears the search.";
+                return Texts.SongSelect.SearchEmpty();
             return EmptyLibraryMessage(activeKeymode);
         }
 

@@ -7,6 +7,8 @@ using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
 using OpenRT.Gameplay.Scoring;
+using OpenRT.Localization;
+using OpenRT.Tests.Localization;
 using OpenRT.Storage;
 using OpenRT.UI.Preview;
 
@@ -77,7 +79,7 @@ namespace OpenRT.Tests
                 Assert.That(session.TryCycle(1, out var j5Preview, out var activeName), Is.True);
                 Assert.That(j5Preview, Is.Not.Null);
                 Assert.That(j5Preview!.RulesetId, Is.EqualTo(RulesetLibrary.IdVsrgContinuousJ5));
-                Assert.That(j5Preview.BannerText, Is.EqualTo($"Previewing {j5Preview.RulesetName} — reverts on exit"));
+                Assert.That(j5Preview.BannerText, Is.EqualTo(Texts.Results.TemporaryViewNotice(j5Preview.RulesetName)));
                 Assert.That(activeName, Is.EqualTo(j5Preview.RulesetName));
                 Assert.That(j5Preview.Judgements.Count, Is.EqualTo(6));
 
@@ -163,8 +165,43 @@ namespace OpenRT.Tests
                 Assert.That(session.IsAvailable, Is.True);
                 Assert.That(session.TryCycle(1, out var preview, out _), Is.True);
                 Assert.That(preview!.RulesetName, Is.EqualTo("Typing Strict J9"));
-                Assert.That(preview.BannerText, Is.EqualTo("Previewing Typing Strict J9 — reverts on exit"));
+                Assert.That(preview.BannerText, Is.EqualTo(Texts.Results.TemporaryViewNotice("Typing Strict J9")));
                 Assert.That(preview.HitErrors.Count, Is.EqualTo(2));
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+            }
+        }
+
+        [Test]
+        public void AnOpenPreviewFollowsTheWordsInUse()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "openrt-preview-words-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var rulesets = new RulesetLibrary(tempDir).ListAll()
+                    .Where(r => r.Definition.TargetMode == GameMode.Vsrg && r.Definition.PulseLevel == null).ToList();
+                var replay = MakeVsrg4KReplay();
+                var session = new ResultsLiveRescoreSession();
+                session.Configure(replay, ResultsLiveRescoreSession.BuildNoteEntries(MakeVsrg4KChart(), replay.Mods), rulesets,
+                    RulesetLibrary.IdVsrgContinuousJ4, "J4");
+                Assert.That(session.TryCycle(1, out var preview, out _), Is.True);
+                // The name of the ruleset in use, as the results screen holds it from one frame to the next.
+                var held = session.ActiveRuleset;
+                Assert.That((preview!.RulesetName, preview.Judgements[0].Name, preview.Lamp),
+                    Is.EqualTo((Texts.Rulesets.NameEtterna(Texts.Common.JudgeLevel(5)), Texts.Common.FirstTier(), Texts.Common.AwardTopThree())));
+
+                using var folder = new TextFolder();
+                folder.Write("en", "rulesets", "rulesets-name-etterna = Strictness { $level }\n");
+                folder.Write("en", "common", "common-first-tier = Spotless\ncommon-award-top-three = Clean\n");
+                using var words = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn()));
+
+                Assert.That((preview.RulesetName, preview.Judgements[0].Name, preview.Lamp),
+                    Is.EqualTo((Texts.Rulesets.NameEtterna(Texts.Common.JudgeLevel(5)), Texts.Common.FirstTier(), Texts.Common.AwardTopThree())));
+                Assert.That((preview.Judgements[0].Name, preview.Lamp), Is.EqualTo(("Spotless", "Clean")), "the new words are in use");
+                Assert.That(held!.Value, Is.EqualTo(preview.RulesetName));
             }
             finally
             {
@@ -215,7 +252,7 @@ namespace OpenRT.Tests
                 Assert.That(session.TryCycle(-1, out var shown, out _), Is.True);
                 var atP7 = P7Evaluator.Judge(replay, chart)!;
                 Assert.That(shown!.RulesetId, Is.EqualTo(pulseId));
-                Assert.That(shown.RulesetName, Does.EndWith("Pulse (P7)"));
+                Assert.That(shown.RulesetName, Does.Contain(Texts.Common.PulseLevel(7)));
                 Assert.That((shown.Score, shown.Accuracy, shown.Grade), Is.EqualTo((atP7.Score, atP7.AccuracyE5 / 100_000.0, atP7.Grade)));
                 Assert.That(shown.Judgements.Take(5).Select(j => j.Count),
                     Is.EqualTo(new[] { atP7.Marvelous, atP7.Perfect, atP7.Great, atP7.Good, atP7.Bad }));
@@ -223,7 +260,7 @@ namespace OpenRT.Tests
 
                 // From a Pulse play at P9: it is the played entry, and the judge levels are shown from it.
                 session.Configure(P7Evaluator.AsPulse(replay, 9), notes, rulesets, pulseId, "P9", chart);
-                Assert.That(session.ActiveRulesetName, Does.EndWith("Pulse (P9)"));
+                Assert.That(session.ActiveRulesetName, Does.Contain(Texts.Common.PulseLevel(9)));
                 Assert.That(session.TryCycle(1, out var other, out _), Is.True);
                 Assert.That(other!.RulesetId, Is.EqualTo(judgeId));
                 Assert.That(session.TryCycle(-1, out var back, out _), Is.True);

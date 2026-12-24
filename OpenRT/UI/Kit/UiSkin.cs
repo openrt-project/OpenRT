@@ -366,8 +366,8 @@ namespace OpenRT.UI.Kit
         }
 
         /// <summary>
-        /// "Bad" or "Miss" when the accent <paramref name="preferences"/> ask for looks like that judgment's colour in either
-        /// theme, the nearer of the two; null otherwise. Only those two can pass for a mistake, so an accent near another
+        /// The name of the judgment Bad or Miss when the accent <paramref name="preferences"/> ask for looks like its colour in
+        /// either theme, the nearer of the two; null otherwise. Only those two can pass for a mistake, so an accent near another
         /// judgment's colour is no concern.
         /// </summary>
         public string? MistakeLookalike(UiPreferences preferences)
@@ -381,7 +381,7 @@ namespace OpenRT.UI.Kit
             {
                 var shown = AccentFor(new UiPreferences { Mode = mode, Accent = preferences.Accent, Preset = preferences.Preset, Custom = preferences.Custom }, null);
                 var j = ModeJudgements(mode);
-                foreach (var (name, colour) in new[] { ("Bad", j.Bad), ("Miss", j.Miss) })
+                foreach (var (name, colour) in new[] { (Texts.Common.FifthTier(), j.Bad), (Texts.Common.SixthTier(), j.Miss) })
                 {
                     float distance = UiColourMath.PerceptualDistance(shown, colour);
                     if (distance >= nearestDistance) continue;

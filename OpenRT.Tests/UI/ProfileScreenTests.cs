@@ -10,6 +10,7 @@ using OpenRT.Beatmaps;
 using OpenRT.Configuration;
 using OpenRT.Graphics;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Preview;
 using OpenRT.UI.Screens;
@@ -75,7 +76,7 @@ namespace OpenRT.Tests
                     PlayerAction = (action, at) => Calls.Add(action == MusicPlayerAction.Seek ? $"Seek {at:0.00}" : action.ToString()),
                     OpenRail = entry => Calls.Add($"rail {MenuRail.Entries[entry].Label}"),
                     ChangePicture = () => Calls.Add("picture"),
-                    FindChart = keymode => Calls.Add($"find {SongSelectKeymodeTabs.DisplayLabel(keymode)}"),
+                    FindChart = keymode => Calls.Add($"find {TextNames.Mode(keymode)}"),
                     OpenPlay = (replay, _, watch) => Calls.Add($"{(watch ? "watch" : "open")} {replay}"),
                     PlayChart = hash => Calls.Add($"chart {hash}"),
                     Closed = () => Calls.Add("closed")
@@ -379,7 +380,7 @@ namespace OpenRT.Tests
             var texts = page.Draw();
             page.Click(ProfileHitKind.FindChart);
 
-            Assert.That(texts, Does.Contain("No plays in 7K yet"));
+            Assert.That(texts, Does.Contain(Texts.Profile.ModeEmpty(Texts.Common.ModeKeys(7))));
             Assert.That(page.Calls, Is.EqualTo(new[] { "find 7K", "find 7K" }));
         }
 
@@ -446,7 +447,9 @@ namespace OpenRT.Tests
             page.Key(Key.Right);
             texts = page.Draw();
             var first = page.Screen.Shown!.Dots[0];
-            Assert.That(texts.Any(t => t.EndsWith($"difficulty {first.Difficulty:0.0}", StringComparison.Ordinal)), Is.True);
+            string difficulty = first.Difficulty.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+            string[] around = Texts.Profile.ScatterPointTip("\n", difficulty).Split('\n');
+            Assert.That(texts.Any(t => t.StartsWith(around[0], StringComparison.Ordinal) && t.EndsWith(around[1], StringComparison.Ordinal)), Is.True);
             Assert.That(page.Screen.ActiveKeymode, Is.EqualTo(Four), "the arrows stayed with the graph");
         }
 
@@ -595,9 +598,9 @@ namespace OpenRT.Tests
             page.Click(ProfileHitKind.Sort, (int)ProfileSort.Date);
             var texts = page.Draw();
 
-            Assert.That(texts, Does.Contain("Insane · P9").And.Contain("89.42%").And.Contain("Another · P7"));
+            Assert.That(texts, Does.Contain("Insane · P9").And.Contain(Texts.Common.PercentValue("89.42")).And.Contain("Another · P7"));
             Assert.That(texts.Count(t => t == "--"), Is.GreaterThanOrEqualTo(4), "accuracy, misses, timing and rating");
-            Assert.That(texts, Does.Not.Contain("94.10%"), "the accuracy at P7 is for the graphs");
+            Assert.That(texts, Does.Not.Contain(Texts.Common.PercentValue("94.10")), "the accuracy at P7 is for the graphs");
             Assert.That(page.Screen.Shown!.Top.Select(p => p.Grade), Has.No.Member("-"));
         }
 
@@ -615,7 +618,7 @@ namespace OpenRT.Tests
             Assert.That(page.Screen.Filter.RatePermille, Is.EqualTo(1100));
             page.TabTo(ProfileFocus.Mods);
             page.Key(Key.Right);
-            Assert.That(page.Screen.Filter.Mods, Is.EqualTo(""));
+            Assert.That(page.Screen.Filter.Mods?.Value, Is.EqualTo(""));
             page.TabTo(ProfileFocus.Clear);
             page.Key(Key.Enter);
             Assert.That((page.Screen.Filter, page.Screen.Shown!.Listed.Count),
@@ -657,7 +660,7 @@ namespace OpenRT.Tests
                 page.Draw();
                 page.Click(kind);
             }
-            Assert.That((page.Screen.Filter.Grade, page.Screen.Filter.RatePermille, page.Screen.Filter.Mods),
+            Assert.That((page.Screen.Filter.Grade, page.Screen.Filter.RatePermille, page.Screen.Filter.Mods?.Value),
                 Is.EqualTo(("S", (int?)1000, "")));
             page.Draw();
             page.Click(ProfileHitKind.Clear);
@@ -667,7 +670,7 @@ namespace OpenRT.Tests
             Assert.That(page.Screen.ListScroll, Is.GreaterThan(0f));
             page.Layer.HandleWheel(20f, default);
             var texts = page.Draw();
-            Assert.That(texts, Does.Contain("Best play per chart only"));
+            Assert.That(texts, Does.Contain(Texts.Profile.HideRepeatPlays()));
             Assert.That(page.Screen.Hits.Count(h => h.Kind == ProfileHitKind.Row), Is.LessThanOrEqualTo(14), "only rows in view are drawn");
             var play = page.Screen.Shown!.Listed[2];
             page.Click(ProfileHitKind.Row, 2);
@@ -677,7 +680,7 @@ namespace OpenRT.Tests
 
             foreach (char character in "zzz") page.Layer.HandleText(character);
             var nothing = page.Draw();
-            Assert.That(nothing, Does.Contain("Nothing found"));
+            Assert.That(nothing, Does.Contain(Texts.Common.SearchNoResults()));
             var button = page.Screen.Hits.Last(h => h.Kind == ProfileHitKind.Clear).Rect;
             page.Layer.HandlePointerDown(new Vector2(button.X + button.Width / 2f, button.Y + button.Height / 2f), 0);
             Assert.That(page.Screen.Listing.Query, Is.Empty);
@@ -829,14 +832,14 @@ namespace OpenRT.Tests
             using var page = new Page();
             page.Screen.Open(Four);
             var texts = page.Draw();
-            Assert.That(texts, Does.Contain("Your rating after each day"));
-            Assert.That(texts.Any(t => t.EndsWith("plays at other speeds have no difficulty", StringComparison.Ordinal)), Is.True);
+            Assert.That(texts, Does.Contain(Texts.Profile.GraphRatingTitle()));
+            Assert.That(texts, Does.Contain(Texts.Profile.ScatterHiddenSpeeds(page.Screen.Shown!.WithoutDifficulty)));
 
             page.TabTo(ProfileFocus.Grade);
             page.Key(Key.Enter);
             texts = page.Draw();
 
-            Assert.That(texts, Does.Contain("Rating from these plays only").And.Not.Contain("Your rating after each day"));
+            Assert.That(texts, Does.Contain(Texts.Profile.GraphFilteredRatingTitle()).And.Not.Contain(Texts.Profile.GraphRatingTitle()));
             Assert.That(page.Screen.Shown!.Top.Select(p => p.Grade), Is.Not.Empty.And.All.EqualTo(page.Screen.Filter.Grade));
         }
 

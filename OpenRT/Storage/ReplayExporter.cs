@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.IO;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
@@ -260,47 +259,6 @@ namespace OpenRT.Storage
             {
                 Console.WriteLine($"[WARN] {ErrReplayExportFailed}: cleanup failed for '{path}': {ex.Message}");
             }
-        }
-    }
-
-    /// <summary>Formats UTC play timestamps as compact relative age labels for score cards and results headers.</summary>
-    public static class RelativeTime
-    {
-        private const string CompactUtcFormat = "yyyyMMdd'T'HHmmss'Z'";
-        private const DateTimeStyles UtcStyles = DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal;
-
-        /// <summary>Formats <paramref name="playedAtUtc"/> relative to <see cref="DateTimeOffset.UtcNow"/>.</summary>
-        public static string Format(string? playedAtUtc) => Format(playedAtUtc, DateTimeOffset.UtcNow);
-
-        /// <summary>
-        /// Formats an ISO-8601 UTC timestamp relative to <paramref name="nowUtc"/> (<c>just now</c>, <c>Nm ago</c>,
-        /// <c>Nh ago</c>, <c>Yesterday</c>, <c>Nd ago</c>, or <c>yyyy-MM-dd</c>), returning <c>Unknown</c> when unparseable.
-        /// </summary>
-        public static string Format(string? playedAtUtc, DateTimeOffset nowUtc)
-        {
-            if (string.IsNullOrWhiteSpace(playedAtUtc))
-                return "Unknown";
-
-            string trimmed = playedAtUtc.Trim();
-            if (!DateTimeOffset.TryParse(trimmed, CultureInfo.InvariantCulture, UtcStyles, out DateTimeOffset playedUtc)
-                && !DateTimeOffset.TryParseExact(trimmed, CompactUtcFormat, CultureInfo.InvariantCulture, UtcStyles, out playedUtc))
-            {
-                return "Unknown";
-            }
-
-            TimeSpan elapsed = nowUtc.ToUniversalTime() - playedUtc;
-            if (elapsed < TimeSpan.FromSeconds(60))
-                return "just now";
-            if (elapsed < TimeSpan.FromMinutes(60))
-                return $"{(int)elapsed.TotalMinutes}m ago";
-            if (elapsed < TimeSpan.FromHours(24))
-                return $"{(int)elapsed.TotalHours}h ago";
-            if (elapsed < TimeSpan.FromDays(2))
-                return "Yesterday";
-            if (elapsed < TimeSpan.FromDays(7))
-                return $"{(int)elapsed.TotalDays}d ago";
-
-            return playedUtc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         }
     }
 }

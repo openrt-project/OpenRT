@@ -29,10 +29,12 @@ namespace OpenRT.Gameplay.Scoring
             for (int i = PulseRules.MinLevel; i <= PulseRules.MaxLevel; i++)
                 levels.Add(new CustomRulesetLevel(PulseRules.LabelOf(i), 1.0));
 
+            string chosenLabel = PulseRules.LabelOf(chosen);
             return new CustomRulesetDefinition
             {
                 PulseLevel = chosen,
-                Name = $"{(lanes ? "Pulse" : "RhythmTyper Pulse")} ({PulseRules.LabelOf(chosen)})",
+                Name = $"{(lanes ? "Pulse" : "RhythmTyper Pulse")} ({chosenLabel})",
+                Shipped = new ShippedRuleset(lanes ? ShippedRulesetKind.PulseLanes : ShippedRulesetKind.PulseTyping, chosenLabel),
                 Abbreviation = "Pulse",
                 Description = "OpenRT's own timing levels, P1 (easiest) to P13 (strictest)",
                 TargetMode = mode,
@@ -98,6 +100,7 @@ namespace OpenRT.Gameplay.Scoring
             return new CustomRulesetDefinition
             {
                 Name = level == JudgeLevels.Standard ? "RhythmTyper" : $"RhythmTyper ({JudgeLevels.LabelOf(level)})",
+                Shipped = new ShippedRuleset(ShippedRulesetKind.RhythmTyper, JudgeLevels.LabelOf(level)),
                 Abbreviation = "RT",
                 Description = "RhythmTyper standard scoring",
                 TargetMode = GameMode.Typing,
@@ -142,6 +145,7 @@ namespace OpenRT.Gameplay.Scoring
             return new CustomRulesetDefinition
             {
                 Name = $"Etterna Judge ({JudgeLevels.LabelOf(level)})",
+                Shipped = new ShippedRuleset(ShippedRulesetKind.Etterna, JudgeLevels.LabelOf(level)),
                 Abbreviation = "ET",
                 Description = "Etterna Judge scoring (J4–J9)",
                 TargetMode = GameMode.Vsrg,
@@ -196,13 +200,12 @@ namespace OpenRT.Gameplay.Scoring
             var rel = ComputeOdWindows(od, ws, multiplier: VsrgTimedOdRuleset.ReleaseWindowMultiplier);
 
             string odText = od.ToString("0.##", CultureInfo.InvariantCulture);
-            string scaleSuffix = Math.Abs(ws - 1.0) > 1e-6
-                ? $" x{ws.ToString("0.##", CultureInfo.InvariantCulture)}"
-                : "";
+            string? scaleText = Math.Abs(ws - 1.0) > 1e-6 ? ws.ToString("0.##", CultureInfo.InvariantCulture) : null;
 
             return new CustomRulesetDefinition
             {
-                Name = $"osu!mania OD {odText}{scaleSuffix}",
+                Name = $"osu!mania OD {odText}{(scaleText == null ? "" : $" x{scaleText}")}",
+                Shipped = new ShippedRuleset(ShippedRulesetKind.OsuMania, odText, scaleText),
                 Abbreviation = "OM",
                 Description = "osu!mania OD scoring (0–10)",
                 TargetMode = GameMode.Vsrg,

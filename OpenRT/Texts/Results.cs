@@ -1,0 +1,311 @@
+namespace OpenRT
+{
+    public static partial class Texts
+    {
+        /// <summary>The results screen, comparing rules, timing details and replay files (Resources/Texts/en/results.ftl).</summary>
+        public static partial class Results
+        {
+            // ---------------------------------------------------------------- top line
+
+            /// <summary>
+            /// Where: results screen, top, under the song title
+            /// Means: which chart this was and who made the song and the chart. The last part matches common-chart-author
+            /// Room: cut off with dots when long; about 60 letters shown, one line
+            /// </summary>
+            /// <param name="difficulty">the chart's own name, such as Insane</param>
+            /// <param name="artist">the song's artist</param>
+            /// <param name="mapper">who made the chart</param>
+            public static partial string ChartCredits(string difficulty, string artist, string mapper);
+
+            /// <summary>
+            /// Where: results screen, top right, when the play ended a moment ago
+            /// Means: this play was finished moments before, less than a minute
+            /// Room: free, one line
+            /// </summary>
+            public static partial string FinishedNow();
+
+            /// <summary>
+            /// Where: results screen, top right, for an older play
+            /// Means: the play was made on the day before
+            /// Room: free, one line
+            /// </summary>
+            public static partial string FinishedDayBefore();
+
+            /// <summary>
+            /// Where: results screen, top right, for an older play
+            /// Means: when the play was made
+            /// Room: free, one line
+            /// </summary>
+            /// <param name="when">common-age-minutes, common-age-hours, common-age-days, or a date such as 2026-01-31</param>
+            public static partial string FinishedEarlier(string when);
+
+            /// <summary>
+            /// Where: results screen, top right, for an older play
+            /// Means: the date of the play is not known
+            /// Room: free, one line
+            /// </summary>
+            public static partial string FinishedUndated();
+
+            // ---------------------------------------------------------------- switching between sets of rules
+
+            /// <summary>
+            /// Where: the same switch as common-show-recorded-result
+            /// Means: shows the numbers under the rules of the play, with their short name
+            /// Room: about 20 letters, one line
+            /// </summary>
+            /// <param name="rules">such as J4, P9, OD 8</param>
+            public static partial string OwnRulesTabDetail(string rules);
+
+            /// <summary>
+            /// Where: results screen, bottom, a box between two arrows that step through sets of rules
+            /// Means: which ruleset the numbers on screen are worked out with
+            /// Room: about 44 letters with the name, cut off with dots, one line
+            /// </summary>
+            /// <param name="ruleset">a ruleset's name, such as Etterna Judge (J4) or common-show-recorded-result</param>
+            public static partial string ShownRuleset(string ruleset);
+
+            /// <summary>
+            /// Where: results screen, a coloured strip across the top
+            /// Means: the numbers shown are a temporary recalculation under another ruleset; nothing is saved, and leaving the screen brings the real result back
+            /// Room: about 150 letters, cut off with dots, one line
+            /// </summary>
+            /// <param name="ruleset">a ruleset's name</param>
+            public static partial string TemporaryViewNotice(string ruleset);
+
+            /// <summary>
+            /// Where: button at the right end of the strip results-temporary-view-notice
+            /// Means: goes back to the real result at once
+            /// Room: about 12 letters, one line
+            /// </summary>
+            public static partial string RestoreOwnRules();
+
+            // ---------------------------------------------------------------- numbers
+
+            /// <summary>
+            /// Where: results screen, left panel, small heading over the large points total beside the letter grade. May be shown in capitals
+            /// Means: the points of this play
+            /// Room: about 30 letters, one line
+            /// </summary>
+            public static partial string TotalPoints();
+
+            /// <summary>
+            /// Where: results screen, small tile, first of four
+            /// Means: the longest run of notes in a row without breaking the combo
+            /// Room: about 40 letters, one line
+            /// </summary>
+            public static partial string LongestCombo();
+
+            /// <summary>
+            /// Where: results screen, small tile, second of four, in the normal rating mode
+            /// Means: OpenRT's own rating of how good this play was, from the chart's difficulty and the accuracy
+            /// Room: about 40 letters, one line
+            /// </summary>
+            public static partial string PlayRating();
+
+            /// <summary>
+            /// Where: the same tile as results-play-rating, while the rating system of Rhythm Typer is chosen
+            /// Means: performance points by Rhythm Typer's published formula, a unit players of such games know
+            /// Room: about 40 letters, one line
+            /// </summary>
+            public static partial string RhythmTyperPoints();
+
+            /// <summary>
+            /// Where: the same tile, while results-temporary-view-notice is shown and the ruleset gives no award
+            /// Means: heading of a tile that has nothing to rate in a temporary recalculation
+            /// Room: about 40 letters, one line
+            /// </summary>
+            public static partial string TemporaryViewLabel();
+
+            /// <summary>
+            /// Where: the same tile, while results-temporary-view-notice is shown and the play earned an award
+            /// Means: heading over an award code such as common-award-unbroken, a mark for how clean the play was
+            /// Room: about 40 letters, one line
+            /// </summary>
+            public static partial string AwardLabel();
+
+            /// <summary>
+            /// Where: value of the tile headed results-temporary-view-label
+            /// Means: the recalculated play earned none of the awards
+            /// Room: about 16 letters, one line, large figures
+            /// </summary>
+            public static partial string AwardNone();
+
+            /// <summary>
+            /// Where: results screen, small tile, third of four
+            /// Means: how unevenly the presses were timed (ten times the standard deviation of the timing errors); lower is steadier
+            /// Room: about 40 letters, one line
+            /// </summary>
+            public static partial string TimingSpread();
+
+            /// <summary>
+            /// Where: results screen, small tile, fourth of four; its value is a signed number of milliseconds
+            /// Means: the centre of all timing errors; below zero means the player tends to press too soon
+            /// Room: about 40 letters, one line
+            /// </summary>
+            public static partial string AverageError();
+
+            // ---------------------------------------------------------------- timing graph
+
+            /// <summary>
+            /// Where: results screen, heading of the graph at the lower right. May be shown in capitals
+            /// Means: a chart of how many presses were how far off in time
+            /// Room: about 20 letters, one line
+            /// </summary>
+            public static partial string ErrorGraph();
+
+            /// <summary>
+            /// Where: results screen, right end of the heading line of results-error-graph
+            /// Means: says how to read the graph. Left side is presses before the note, right side after it, and the ends are this many milliseconds away. Keep the unit ms and the two arrows
+            /// Room: about 60 letters, one line
+            /// </summary>
+            /// <param name="range">milliseconds, such as 180</param>
+            public static partial string ErrorGraphAxis(string range);
+
+            /// <summary>
+            /// Where: in place of the graph
+            /// Means: the saved replay is still being read; the graph appears in a moment
+            /// Room: about 60 letters, one line
+            /// </summary>
+            public static partial string ErrorGraphPending();
+
+            /// <summary>
+            /// Where: in place of the graph
+            /// Means: the press times of this play cannot be had, because the replay is missing, damaged or cannot be judged again
+            /// Room: about 60 letters, one line
+            /// </summary>
+            public static partial string ErrorGraphMissing();
+
+            // ---------------------------------------------------------------- buttons
+
+            /// <summary>
+            /// Where: results screen, bottom left row, button
+            /// Means: shows the recorded play on screen again. Offered for saved plays
+            /// Room: about 25 letters, one line; the button grows with the text
+            /// </summary>
+            public static partial string ViewReplay();
+
+            /// <summary>
+            /// Where: results screen, bottom left row, button
+            /// Means: puts a copy of the replay file into the folder for files to share
+            /// Room: about 25 letters, one line; the button grows with the text
+            /// </summary>
+            public static partial string SaveReplay();
+
+            // ---------------------------------------------------------------- saving a copy of a replay
+
+            /// <summary>
+            /// Where: title of a notice in the corner
+            /// Means: the replay file could not be copied for sharing; the body says why
+            /// Room: about 45 letters, wraps
+            /// </summary>
+            public static partial string ReplayCopyFailed();
+
+            /// <summary>
+            /// Where: title of a notice in the corner; the body is the path of the new file
+            /// Means: the copy of the replay is now in the folder for files to share
+            /// Room: about 45 letters, wraps
+            /// </summary>
+            public static partial string ReplaySaved();
+
+            /// <summary>
+            /// Where: body of the toasts results-replay-copy-failed and results-replay-playback-failed
+            /// Means: there is no replay file to use for this play
+            /// Room: free, wraps
+            /// </summary>
+            public static partial string ReplayUnreachable();
+
+            /// <summary>
+            /// Where: body of the notices results-replay-copy-failed and results-replay-playback-failed
+            /// Means: the file was there before but is gone now
+            /// Room: free, wraps
+            /// </summary>
+            public static partial string ReplayMissing();
+
+            /// <summary>
+            /// Where: body of the notice results-replay-copy-failed
+            /// Means: writing the copy into the folder named Exports inside the game's data folder did not work. Exports is the folder's real name
+            /// Room: free, wraps
+            /// </summary>
+            public static partial string ReplayUnwritten();
+
+            // ---------------------------------------------------------------- showing a recorded play
+
+            /// <summary>
+            /// Where: title of a notice in the corner
+            /// Means: the recorded play cannot be shown; the body says why
+            /// Room: about 45 letters, wraps
+            /// </summary>
+            public static partial string ReplayPlaybackFailed();
+
+            /// <summary>
+            /// Where: body of the notice results-replay-playback-failed
+            /// Means: the game does not know which chart the replay belongs to
+            /// Room: free, wraps
+            /// </summary>
+            public static partial string ReplayNoChart();
+
+            /// <summary>
+            /// Where: body of the same notice
+            /// Means: fallback when no more exact reason is known
+            /// Room: free, wraps
+            /// </summary>
+            public static partial string ReplayLoadFailed();
+
+            /// <summary>
+            /// Where: body of the same notice
+            /// Means: the replay was made under another game's rules, which cannot be shown; OpenRT is the game's name
+            /// Room: free, wraps
+            /// </summary>
+            public static partial string ReplayRulesForeign();
+
+            /// <summary>
+            /// Where: body of the same notice
+            /// Means: values inside the file are missing or make no sense
+            /// Room: free, wraps
+            /// </summary>
+            public static partial string ReplayValuesInvalid();
+
+            /// <summary>
+            /// Where: body of the same notice
+            /// Means: the replay was recorded on another chart, or on this chart before it was changed
+            /// Room: free, wraps
+            /// </summary>
+            public static partial string ReplayChartMismatch();
+
+            /// <summary>
+            /// Where: body of the same notice
+            /// Means: the replay uses timing rules this version of the game does not have
+            /// Room: free, wraps
+            /// </summary>
+            public static partial string ReplayUnknownRules();
+
+            /// <summary>
+            /// Where: body of the same notice
+            /// Means: reading the file went wrong
+            /// Room: free, wraps
+            /// </summary>
+            public static partial string ReplayReadFailed();
+
+            /// <summary>
+            /// Where: body of the same notice
+            /// Means: the folder where the game keeps replays cannot be used
+            /// Room: free, wraps
+            /// </summary>
+            public static partial string ReplayFolderMissing();
+
+            /// <summary>
+            /// Where: body of the same notice
+            /// Means: the saved location of the replay points outside the game's data folder, so it is refused
+            /// Room: free, wraps
+            /// </summary>
+            public static partial string ReplayPathOutside();
+
+            /// <summary>
+            /// Where: body of the same notice
+            /// Means: the replay file is a link that leads outside the game's data folder, so it is refused
+            /// Room: free, wraps
+            /// </summary>
+            public static partial string ReplayLinkOutside();
+        }
+    }
+}

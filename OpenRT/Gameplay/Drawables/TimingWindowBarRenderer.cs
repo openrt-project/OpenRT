@@ -70,7 +70,7 @@ namespace OpenRT.Gameplay.Drawables
 
                 double early = Math.Clamp(w.EarlyMs, TimingWindowBounds.MinMs, 0.0);
                 double late = Math.Clamp(w.LateMs, 0.0, TimingWindowBounds.MaxMs);
-                string name = string.IsNullOrWhiteSpace(tier.Name) ? $"Tier {i + 1}" : tier.Name;
+                string name = string.IsNullOrWhiteSpace(tier.Name) ? Texts.Rulesets.TierUnnamed(i + 1) : tier.Name;
                 Colour4 color = tierColours != null
                     ? tierColours[Math.Min(i, tierColours.Count - 1)]
                     : ParseColor(tier.ColorHex, DefaultTierColor(i));

@@ -50,8 +50,8 @@ namespace OpenRT.Input
     /// </summary>
     public sealed class VsrgLaneKeyBindPolicy : IKeyBindPolicy
     {
-        public const string DisallowedKeyNote = "Key cannot be bound to a lane";
-        public const string DuplicateLaneNote = "Already bound to another lane";
+        public static string DisallowedKeyNote => Texts.Settings.LaneKeyRefused();
+        public static string DuplicateLaneNote => Texts.Settings.LaneKeyTaken();
 
         public static VsrgLaneKeyBindPolicy Default { get; } = new();
 

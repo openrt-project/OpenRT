@@ -143,7 +143,7 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(loaded.Player!.PlaybackRate, Is.EqualTo(1.5));
             Assert.That(loaded.Player.PreservesPitch, Is.False);
             Assert.That(loaded.Player.HasHiddenMod, Is.True);
-            Assert.That(loaded.Player.BadgeText, Is.EqualTo("▶ REPLAY · Sora"));
+            Assert.That(loaded.Player.BadgeText, Is.EqualTo(Texts.Play.ReplayBadgePlayer("Sora")));
 
             // Empty expectedChartHash or Origin==1 null replay ChartHash also succeeds.
             Assert.That(Game.TryLoadReplayForPlayback(root, written.RelativePath, "").Succeeded, Is.True);

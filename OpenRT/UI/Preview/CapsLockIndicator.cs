@@ -12,7 +12,7 @@ namespace OpenRT.UI.Preview
     /// </summary>
     public static class CapsLockIndicator
     {
-        public const string Text = "Caps Lock is on";
+        public static string Text => Texts.Play.CapitalsWarning();
 
         /// <summary>The gap between the pill and the top of the box.</summary>
         public const float GapToBox = 14f;

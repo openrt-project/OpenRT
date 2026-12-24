@@ -12,6 +12,7 @@ using OpenRT.Gameplay.Replay;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.Rating;
 using OpenRT.Skinning;
 using OpenRT.Timing;
@@ -237,7 +238,7 @@ namespace OpenRT.Gameplay
             playfield.JudgementOffsetMs = offsetsApply ? InputTiming.JudgementOffset(effectiveAudioOffsetMs, effectiveRate) : 0.0;
             playfield.RenderOffsetMs = offsetsApply ? InputTiming.RenderOffset(effectiveAudioOffsetMs, effectiveVisualOffsetMs, effectiveRate) : 0.0;
             playfield.ScoreHUD.IsAutoplay = isAutoplay;
-            playfield.ScoreHUD.ReplayBadgeText = activeReplayPlayer?.BadgeText;
+            playfield.ScoreHUD.ReplayBadge = activeReplayPlayer is { } replaying ? new TextBuilt<string>(() => replaying.BadgeText) : null;
             playfield.LoadDifficulty(activeDifficulty);
             playfield.AttachSession(judgeSession);
 
@@ -541,17 +542,17 @@ namespace OpenRT.Gameplay
         /// so the Results screen displays exact VSRG score, accuracy, combo, judgment counts, UR, and hit errors.
         /// </summary>
         public PlayResult BuildPlayResult(
-            string? modsLabel,
-            string playedText,
+            TextBuilt<string>? modsLabel,
+            TextBuilt<string> playedText,
             bool hasReplay,
-            string? judgeLabel,
+            TextBuilt<string>? judgeLabel,
             PlayResultP7View? alternateP7,
             bool isP7Selected,
             bool? canExport,
             bool canWatchReplay,
             string primaryActionLabel,
             string? replayPath,
-            string? playerName,
+            TextBuilt<string>? playerName,
             string? avatarPath,
             long avatarWriteTicks)
         {
@@ -563,7 +564,8 @@ namespace OpenRT.Gameplay
                 : 1.0;
             if (rate <= 0.0 || !double.IsFinite(rate)) rate = 1.0;
 
-            bool isPulse = activeRuleset?.RulesetId == OrtrReplay.RulesetPulseLanes;
+            ulong rulesetId = activeRuleset?.RulesetId ?? OrtrReplay.RulesetVsrgContinuous;
+            bool isPulse = rulesetId == OrtrReplay.RulesetPulseLanes;
             var hitErrors = new List<double>(summary.Events.Count);
             for (int i = 0; i < summary.Events.Count; i++)
             {
@@ -593,8 +595,8 @@ namespace OpenRT.Gameplay
                 summary.Good,
                 summary.Bad,
                 summary.Miss,
-                activeRuleset?.Name ?? "VSRG Continuous",
-                PlayRating.UnratedText,
+                new TextBuilt<string>(() => RatingWords.Heading(official: false)),
+                new TextBuilt<string>(() => RatingWords.Unrated()),
                 hitErrors,
                 windowBadMs,
                 windowPerfectMs,
@@ -602,7 +604,7 @@ namespace OpenRT.Gameplay
                 modsLabel,
                 playedText,
                 HasReplay: hasReplay,
-                JudgeLabel: judgeLabel,
+                JudgeLabelWords: judgeLabel,
                 GoodWindowMs: windowGoodMs,
                 AlternateP7: alternateP7,
                 IsP7Selected: isP7Selected,
@@ -612,7 +614,7 @@ namespace OpenRT.Gameplay
                 ReplayPath: replayPath,
                 StoredMeanErrorMs: summary.MeanErrorMs,
                 StoredUnstableRate: summary.UnstableRate,
-                PlayerName: playerName,
+                PlayerNameWords: playerName,
                 AvatarPath: avatarPath,
                 AvatarWriteTicks: avatarWriteTicks);
         }

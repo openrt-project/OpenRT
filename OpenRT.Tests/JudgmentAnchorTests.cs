@@ -270,8 +270,8 @@ namespace OpenRT.Tests
         public void TheRowsSitInOrderBetweenThePositionAndHidePerfect()
         {
             using var screen = new Screen();
-            screen.Settings.SelectSection("Gameplay");
-            screen.Settings.OpenDropdown("Judgment position", 0);
+            screen.Settings.SelectSection(Texts.Settings.SectionDuringPlay());
+            screen.Settings.OpenDropdown(Texts.Settings.JudgmentPosition(), 0);
             screen.Press(Key.Escape);
 
             var order = new List<string?> { screen.Settings.FocusedRow };
@@ -281,51 +281,51 @@ namespace OpenRT.Tests
                 order.Add(screen.Settings.FocusedRow);
             }
 
-            Assert.That(order, Is.EqualTo(new[] { "Judgment position", "Judgment size", "Judgment offset X / Y", "Hide perfect judgments" }));
+            Assert.That(order, Is.EqualTo(new[] { Texts.Settings.JudgmentPosition(), Texts.Settings.JudgmentSize(), Texts.Settings.JudgmentNudge(), Texts.Settings.BestJudgmentsOff() }));
         }
 
         [Test]
         public void TheOffsetRowNeedsTheTopOfThePlayfield()
         {
             using var screen = new Screen();
-            Assert.That(screen.Settings.EditNumber("Judgment offset X / Y"), Is.True);
+            Assert.That(screen.Settings.EditNumber(Texts.Settings.JudgmentNudge()), Is.True);
             screen.Press(Key.Escape);
 
             screen.Skins.JudgmentPosition.Value = JudgmentPosition.OnEachNote;
 
-            Assert.That(screen.Settings.EditNumber("Judgment offset X / Y"), Is.False, "the row is dimmed and ignores input");
-            Assert.That(screen.Settings.EditNumber("Judgment size"), Is.True, "size applies to both positions");
+            Assert.That(screen.Settings.EditNumber(Texts.Settings.JudgmentNudge()), Is.False, "the row is dimmed and ignores input");
+            Assert.That(screen.Settings.EditNumber(Texts.Settings.JudgmentSize()), Is.True, "size applies to both positions");
         }
 
         [Test]
         public void TheSizeFieldReadsAPercentageAndLimitsToItsRange()
         {
             using var screen = new Screen();
-            Assert.That(screen.Settings.EditNumber("Judgment size"), Is.True);
+            Assert.That(screen.Settings.EditNumber(Texts.Settings.JudgmentSize()), Is.True);
             Assert.That(screen.Settings.NumberDraft, Is.EqualTo("100"));
 
             screen.Type("150%");
             screen.Press(Key.Enter);
             Assert.That(screen.Skins.JudgmentSize.Value, Is.EqualTo(150f));
 
-            Assert.That(screen.Settings.EditNumber("Judgment size"), Is.True);
+            Assert.That(screen.Settings.EditNumber(Texts.Settings.JudgmentSize()), Is.True);
             screen.Type("500");
             screen.Press(Key.Enter);
             Assert.That(screen.Skins.JudgmentSize.Value, Is.EqualTo(200f));
-            Assert.That(screen.Settings.NumberNote("Judgment size"), Is.EqualTo("Limited to 200%"));
+            Assert.That(screen.Settings.NumberNote(Texts.Settings.JudgmentSize()), Is.EqualTo("Limited to 200%"));
 
-            Assert.That(screen.Settings.EditNumber("Judgment size"), Is.True);
+            Assert.That(screen.Settings.EditNumber(Texts.Settings.JudgmentSize()), Is.True);
             screen.Type("10");
             screen.Press(Key.Enter);
             Assert.That(screen.Skins.JudgmentSize.Value, Is.EqualTo(50f));
-            Assert.That(screen.Settings.NumberNote("Judgment size"), Is.EqualTo("Limited to 50%"));
+            Assert.That(screen.Settings.NumberNote(Texts.Settings.JudgmentSize()), Is.EqualTo("Limited to 50%"));
         }
 
         [Test]
         public void TheOffsetFieldsReadPixelsAndLimitToTheKeyboardOffsetRange()
         {
             using var screen = new Screen();
-            Assert.That(screen.Settings.EditNumber("Judgment offset X / Y"), Is.True);
+            Assert.That(screen.Settings.EditNumber(Texts.Settings.JudgmentNudge()), Is.True);
             screen.Type("-30");
             screen.Press(Key.Tab);
             Assert.That(screen.Skins.JudgmentOffsetX.Value, Is.EqualTo(-30f));
@@ -333,7 +333,7 @@ namespace OpenRT.Tests
             screen.Type("900");
             screen.Press(Key.Enter);
             Assert.That(screen.Skins.JudgmentOffsetY.Value, Is.EqualTo(500f));
-            Assert.That(screen.Settings.NumberNote("Judgment offset X / Y"), Is.EqualTo("Limited to 500 px"));
+            Assert.That(screen.Settings.NumberNote(Texts.Settings.JudgmentNudge()), Is.EqualTo("Limited to 500 px"));
         }
     }
 }

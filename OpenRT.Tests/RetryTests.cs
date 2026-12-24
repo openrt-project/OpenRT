@@ -115,8 +115,8 @@ namespace OpenRT.Tests
                 var toasts = new NotificationOverlay(_ => UiSkin.CreateDefault());
                 var focus = new FocusVisibility();
                 var settings = new SettingsEnvironment(Skins, audio, () => new[] { "default" }, () => "default", _ => { }, () => true, () => { }, () => { });
-                var settingsScreen = new SettingsScreen(settings, () => { }, (_, _, _) => { });
-                var sidebar = new SettingsSidebar(settings, () => { }, (_, _, _) => { });
+                var settingsScreen = new SettingsScreen(settings, () => { }, (_, _) => { });
+                var sidebar = new SettingsSidebar(settings, () => { }, (_, _) => { });
                 var modSelect = new ModSelectScreen(Mods, Skins.PulseLevel);
                 var rulesets = new RulesetLibrary(dir);
 

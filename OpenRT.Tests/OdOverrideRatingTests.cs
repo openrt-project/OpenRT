@@ -126,8 +126,8 @@ namespace OpenRT.Tests
             var judgments = new JudgmentCounts(100, 10, 5, 3, 1, 1);
             var expected = OfficialPerformance.Calculate(SteadyChart(9), 96.5, PlayRating.ToOfficial(judgments), OfficialMods.DoubleTime);
 
-            string withOverride = PlayRating.TextFor(true, chart.ParentSet!, chart, 1.5, 96.5, judgments, OfficialMods.DoubleTime, overallDifficulty: 9.0);
-            string withoutOverride = PlayRating.TextFor(true, chart.ParentSet!, chart, 1.5, 96.5, judgments, OfficialMods.DoubleTime);
+            string? withOverride = PlayRating.NumberFor(true, chart.ParentSet!, chart, 1.5, 96.5, judgments, OfficialMods.DoubleTime, overallDifficulty: 9.0);
+            string? withoutOverride = PlayRating.NumberFor(true, chart.ParentSet!, chart, 1.5, 96.5, judgments, OfficialMods.DoubleTime);
 
             Assert.That(withOverride, Is.EqualTo(Fixed(expected)));
             Assert.That(withOverride, Is.Not.EqualTo(withoutOverride));
@@ -139,8 +139,8 @@ namespace OpenRT.Tests
             var chart = SteadyChart(6);
             var judgments = new JudgmentCounts(100, 10, 5, 3, 1, 1);
 
-            Assert.That(PlayRating.TextFor(false, chart.ParentSet!, chart, 1.0, 96.5, judgments, OfficialMods.None, overallDifficulty: 11.0),
-                Is.EqualTo(PlayRating.TextFor(false, chart.ParentSet!, chart, 1.0, 96.5, judgments, OfficialMods.None)));
+            Assert.That(PlayRating.NumberFor(false, chart.ParentSet!, chart, 1.0, 96.5, judgments, OfficialMods.None, overallDifficulty: 11.0),
+                Is.EqualTo(PlayRating.NumberFor(false, chart.ParentSet!, chart, 1.0, 96.5, judgments, OfficialMods.None)));
         }
 
         // ---- the in-memory cache ----------------------------------------------------------------------------------

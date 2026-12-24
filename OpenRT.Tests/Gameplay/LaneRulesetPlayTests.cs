@@ -15,9 +15,11 @@ using OpenRT.Gameplay.Drawables;
 using OpenRT.Gameplay.Mods;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.Rating;
 using OpenRT.Skinning;
 using OpenRT.Storage;
+using OpenRT.Tests.Localization;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Preview;
 using OpenRT.UI.Screens;
@@ -211,6 +213,49 @@ namespace OpenRT.Tests.Gameplay
                 object snapshot = Field("songSelectRulesetSnapshot").GetValue(game)!;
                 return (string?)snapshot.GetType().GetProperty("ActiveLabel")!.GetValue(snapshot);
             }
+        }
+
+        // The update goes on to parts this game without a window does not have, and fails there; it looks after the header's
+        // words before them.
+        private void UpdateUpToTheWindow()
+        {
+            try
+            {
+                Call("UpdateStep", 16.0);
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException is NullReferenceException)
+            {
+            }
+        }
+
+        [Test]
+        public void TheHeadersRulesButtonTakesNewWords()
+        {
+            Hold(Chart());
+            UpdateUpToTheWindow();
+            Call("RefreshSongSelectRulesetSnapshot");
+            object Snapshot() => Field("songSelectRulesetSnapshot").GetValue(game)!;
+            string? Kept() => (string?)Snapshot().GetType().GetProperty("ActiveLabel")!.GetValue(Snapshot());
+            (string? Left, string? Right) Captions()
+            {
+                var panel = (ScoringPopoverView)Snapshot().GetType().GetProperty("Popover")!.GetValue(Snapshot())!;
+                return (panel.BarLeftCaption, panel.BarRightCaption);
+            }
+            Assert.That(Kept(), Is.Not.Null.And.Not.StartsWith("Now "));
+            Assert.That(Captions().Left, Does.Contain(Texts.Common.FirstTier()));
+
+            using var folder = new TextFolder();
+            folder.Write("en", "sidebar",
+                "sidebar-rules-osu = Now { $od }\nsidebar-rules-typing = Now { $rules }\n" +
+                "sidebar-rules-pulse = Now { $level }\nsidebar-rules-etterna = Now { $level }\n");
+            folder.Write("en", "common", "common-first-tier = Spotless\ncommon-fifth-tier = Rough\n");
+            using var used = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn()));
+            UpdateUpToTheWindow();
+
+            Assert.That(Kept(), Does.StartWith("Now "));
+            // The two ends of the timing bar in the rules panel name their judgments with the same words.
+            Assert.That(Captions().Left, Does.StartWith("Spotless ±"));
+            Assert.That(Captions().Right, Does.StartWith("Rough ±"));
         }
 
         [TestCase(4)]
@@ -514,7 +559,7 @@ namespace OpenRT.Tests.Gameplay
             player.Key(Veldrid.Key.Down);
             Assert.That(skins.PulseLevel.Value, Is.EqualTo(2));
             player.Key(Veldrid.Key.Escape);
-            Assert.That(Header, Is.EqualTo("RhythmTyper · P2"));
+            Assert.That(Header, Is.EqualTo(Texts.Sidebar.RulesTyping(Texts.Common.PulseLevel(2))));
         }
 
         [Test]
@@ -525,11 +570,22 @@ namespace OpenRT.Tests.Gameplay
             Set("currentScreen", ScreenState.Results);
             skins.ShowOfficialRatings.Value = true;
             mods.OfficialMode = true;
-            Assert.That(Header, Is.EqualTo("RhythmTyper · Official"));
+            Assert.That(Header, Is.EqualTo(Texts.Sidebar.RulesTyping(Texts.Common.ChartOwnRules())));
 
             mods.ToggleMod(OdOverrideMod.Id);
             mods.SetOd(9.5);
-            Assert.That(Header, Is.EqualTo("RhythmTyper · OD 9.5"));
+            Assert.That(Header, Is.EqualTo(Texts.Sidebar.RulesTyping(Texts.Common.OdValue("9.5"))));
+        }
+
+        // The tile of a play is headed the same when it has just ended and when it is opened again, in the words in use.
+        private static void AssertTheTileIsHeadedAsWhenReopened(PlayResult result, PlayResult reopened)
+        {
+            Assert.That((result.RatingLabel, reopened.RatingLabel), Is.EqualTo((Texts.Results.PlayRating(), Texts.Results.PlayRating())));
+
+            using var folder = new TextFolder();
+            folder.Write("en", "results", "results-play-rating = By score\n");
+            using (TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn())))
+                Assert.That((result.RatingLabel, reopened.RatingLabel), Is.EqualTo(("By score", "By score")));
         }
 
         [TestCase("builtin:vsrg-pulse-p3", "P3")]
@@ -561,14 +617,15 @@ namespace OpenRT.Tests.Gameplay
             var result = Get<PlayResult>("playResult");
             var row = plays.GetBestPlayForChart(chart.ChartHash!)!;
             var now = DateTimeOffset.UtcNow;
-            Assert.That(header, Does.EndWith($"· {label}"));
+            Assert.That(header, Does.Contain(label));
             Assert.That(result.JudgeLabel, Is.EqualTo(label));
+            AssertTheTileIsHeadedAsWhenReopened(result, Game.BuildPastPlayResult(row, preferP7: false, canExport: true, now));
             Assert.That(Game.ProjectScoreRow(row, isP7: false, now).JudgeLabel, Is.EqualTo(label));
             Assert.That(Game.BuildPastPlayResult(row, preferP7: false, canExport: true, now).JudgeLabel, Is.EqualTo(label));
 
             Call("StartReplayPlayback", result.ReplayPath);
             Assert.That(game.IsWatchingReplay, Is.True);
-            Assert.That(Get<VsrgGameMode>("vsrgGameMode").VsrgPlayfield.ScoreHUD.ReplayBadgeText, Does.EndWith($"· {label}"));
+            Assert.That(Get<VsrgGameMode>("vsrgGameMode").VsrgPlayfield.ScoreHUD.ReplayBadgeText, Does.Contain(label));
         }
 
         [TestCase(0)]
@@ -741,12 +798,12 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(mods.GetActiveMods(), Is.Empty);
             Assert.That(mods.ToggleMod(OdOverrideMod.Id), Is.False);
             Assert.That(Listed(new ModSelectScreen(mods, skins.PulseLevel)), Does.Not.Contain(OdOverrideMod.Id));
-            Assert.That((ListsSetting(GameMode.Vsrg, "OD override"), ListsSetting(GameMode.Vsrg, "OD override value")), Is.EqualTo((false, false)));
+            Assert.That((ListsSetting(GameMode.Vsrg, Texts.Settings.ForcedDifficulty()), ListsSetting(GameMode.Vsrg, Texts.Settings.ForcedDifficultyValue())), Is.EqualTo((false, false)));
 
             mods.ActiveMode = GameMode.Typing;
             mods.OfficialMode = true;
             Assert.That(mods.OdOverride, Is.EqualTo(3.5));
-            Assert.That((ListsSetting(GameMode.Typing, "OD override"), ListsSetting(GameMode.Typing, "OD override value")), Is.EqualTo((true, true)));
+            Assert.That((ListsSetting(GameMode.Typing, Texts.Settings.ForcedDifficulty()), ListsSetting(GameMode.Typing, Texts.Settings.ForcedDifficultyValue())), Is.EqualTo((true, true)));
         }
 
         // Settings > all modes and an import of the game's settings switch the typing mode's override while a lane mode is active.
@@ -809,7 +866,7 @@ namespace OpenRT.Tests.Gameplay
 
             var result = Get<PlayResult>("playResult");
             Assert.That(result.ActiveRulesetName, Is.EqualTo("osu!mania OD 7"));
-            Assert.That(result.ModsLabel, Is.EqualTo("OD 7.0"));
+            Assert.That(result.ModsLabel, Is.EqualTo(Texts.Common.OdValue("7.0")));
             HangGuard.Until(() => Get<PlayResult>("playResult").ReplayPath != null, "the replay to be saved");
         }
 
@@ -826,7 +883,7 @@ namespace OpenRT.Tests.Gameplay
             var row = Game.ProjectScoreRow(record, isP7: false, DateTimeOffset.UtcNow);
             var past = Game.BuildPastPlayResult(record, preferP7: false, canExport: true, DateTimeOffset.UtcNow);
 
-            Assert.That(row.JudgeLabel, Is.EqualTo("OD 8"));
+            Assert.That(row.JudgeLabel, Is.EqualTo(Texts.Common.OdValue("8")));
             Assert.That(past.RatingText, Is.EqualTo("12.50"));
         }
 
@@ -1013,7 +1070,7 @@ namespace OpenRT.Tests.Gameplay
             var past = Game.BuildPastPlayResult(record, preferP7: false, canExport: false, DateTimeOffset.UtcNow);
 
             Assert.That(row.JudgeLabel, Is.Null);
-            Assert.That(past.RatingLabel, Is.EqualTo(PlayRating.ScoreLabel));
+            Assert.That(past.RatingLabel, Is.EqualTo(RatingWords.Heading(official: false)));
         }
 
         [Test]
@@ -1112,6 +1169,6 @@ namespace OpenRT.Tests.Gameplay
 
         [Test]
         public void ThePulseSettingIsListedForTheTypingModeOnly() =>
-            Assert.That((ListsSetting(GameMode.Typing, "Pulse"), ListsSetting(GameMode.Vsrg, "Pulse")), Is.EqualTo((true, false)));
+            Assert.That((ListsSetting(GameMode.Typing, Texts.Settings.JudgingStrictness()), ListsSetting(GameMode.Vsrg, Texts.Settings.JudgingStrictness())), Is.EqualTo((true, false)));
     }
 }

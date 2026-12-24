@@ -102,13 +102,13 @@ namespace OpenRT.Tests
             Press(Key.Tab);
             Press(Key.Tab);
 
-            Assert.That(screen.ShownSection, Is.EqualTo("Appearance"));
+            Assert.That(screen.ShownSection, Is.EqualTo(Texts.Settings.SectionMenuLook()));
         }
 
         [Test]
         public void ArrowKeysMoveInsideTheRows()
         {
-            screen.SelectSection("Gameplay");
+            screen.SelectSection(Texts.Settings.SectionDuringPlay());
             string first = screen.FocusedRow!;
 
             Press(Key.Down, 2);
@@ -123,7 +123,7 @@ namespace OpenRT.Tests
         [Test]
         public void TheRowsKeepTheirFocusWhileAnotherControlHasIt()
         {
-            screen.SelectSection("Gameplay");
+            screen.SelectSection(Texts.Settings.SectionDuringPlay());
             Press(Key.Down, 3);
             string row = screen.FocusedRow!;
 
@@ -139,7 +139,7 @@ namespace OpenRT.Tests
         [Test]
         public void AnArrowKeyFromAnotherControlGoesBackIntoTheRows()
         {
-            screen.SelectSection("Gameplay");
+            screen.SelectSection(Texts.Settings.SectionDuringPlay());
             string first = screen.FocusedRow!;
             Press(Key.Tab);
             Assert.That(screen.FocusedControl, Is.EqualTo(SettingsFocus.Back));
@@ -153,7 +153,7 @@ namespace OpenRT.Tests
         [Test]
         public void LeftAndRightAdjustOnlyWhileTheRowsHaveTheFocus()
         {
-            screen.SelectSection("Gameplay");
+            screen.SelectSection(Texts.Settings.SectionDuringPlay());
             int before = skins.ApproachTimeMs.Value;
             Press(Key.Tab);
 
@@ -167,13 +167,13 @@ namespace OpenRT.Tests
         {
             Press(Key.Tab, ModifierKeys.Shift);
             Assert.That(screen.FocusedControl, Is.EqualTo(SettingsFocus.Sections));
-            Assert.That(screen.FocusedSection, Is.EqualTo("Appearance"));
+            Assert.That(screen.FocusedSection, Is.EqualTo(Texts.Settings.SectionMenuLook()));
 
             Press(Key.Down);
             Press(Key.Down);
 
-            Assert.That(screen.FocusedSection, Is.EqualTo("Keyboard"));
-            Assert.That(screen.ShownSection, Is.EqualTo("Appearance"));
+            Assert.That(screen.FocusedSection, Is.EqualTo(Texts.Settings.SectionTypingKeyboard()));
+            Assert.That(screen.ShownSection, Is.EqualTo(Texts.Settings.SectionMenuLook()));
         }
 
         [Test]
@@ -182,10 +182,10 @@ namespace OpenRT.Tests
             Press(Key.Tab, ModifierKeys.Shift);
 
             Press(Key.Up);
-            Assert.That(screen.FocusedSection, Is.EqualTo("Appearance"));
+            Assert.That(screen.FocusedSection, Is.EqualTo(Texts.Settings.SectionMenuLook()));
 
             Press(Key.Down, 40);
-            Assert.That(screen.FocusedSection, Is.EqualTo("Developer"));
+            Assert.That(screen.FocusedSection, Is.EqualTo(Texts.Settings.SectionCreatorTools()));
         }
 
         [TestCase(Key.Enter)]
@@ -197,7 +197,7 @@ namespace OpenRT.Tests
 
             Press(key);
 
-            Assert.That(screen.ShownSection, Is.EqualTo("Gameplay"));
+            Assert.That(screen.ShownSection, Is.EqualTo(Texts.Settings.SectionDuringPlay()));
         }
 
         [Test]
@@ -207,11 +207,11 @@ namespace OpenRT.Tests
             Assert.That(screen.FocusedControl, Is.EqualTo(SettingsFocus.Back));
 
             Press(Key.Tab, ModifierKeys.Control);
-            Assert.That(screen.ShownSection, Is.EqualTo("Skin"));
+            Assert.That(screen.ShownSection, Is.EqualTo(Texts.Settings.SectionSkin()));
 
             Press(Key.Tab, ModifierKeys.Control | ModifierKeys.Shift);
             Press(Key.Tab, ModifierKeys.Control | ModifierKeys.Shift);
-            Assert.That(screen.ShownSection, Is.EqualTo("Developer"), "the rail wraps");
+            Assert.That(screen.ShownSection, Is.EqualTo(Texts.Settings.SectionCreatorTools()), "the rail wraps");
             Assert.That(screen.FocusedControl, Is.EqualTo(SettingsFocus.Back), "the focus stays where it was");
         }
 
@@ -219,7 +219,7 @@ namespace OpenRT.Tests
         [TestCase(Key.Space)]
         public void EnterAndSpaceToggleTheFocusedRow(Key key)
         {
-            screen.SelectSection("Developer");
+            screen.SelectSection(Texts.Settings.SectionCreatorTools());
 
             Press(key);
 
@@ -229,7 +229,7 @@ namespace OpenRT.Tests
         [Test]
         public void ThePressingSpaceDoesNotTypeIntoTheSearch()
         {
-            screen.SelectSection("Developer");
+            screen.SelectSection(Texts.Settings.SectionCreatorTools());
 
             Assert.That(Press(Key.Space), Is.True);
             Type(" ");
@@ -261,7 +261,7 @@ namespace OpenRT.Tests
         [Test]
         public void SpaceWithTheSearchBoxFocusedIsTextNotAnActivation()
         {
-            screen.SelectSection("Developer");
+            screen.SelectSection(Texts.Settings.SectionCreatorTools());
             Press(Key.Tab);
             Press(Key.Tab);
             Assert.That(screen.FocusedControl, Is.EqualTo(SettingsFocus.Search));
@@ -284,7 +284,7 @@ namespace OpenRT.Tests
         [Test]
         public void SpaceSelectsTheHighlightedOptionOfAnOpenDropdownAndTypesNothing()
         {
-            screen.SelectSection("Gameplay");
+            screen.SelectSection(Texts.Settings.SectionDuringPlay());
             Press(Key.Down, 8);
             Press(Key.Enter);
             Press(Key.Down);

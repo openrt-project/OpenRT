@@ -48,7 +48,7 @@ namespace OpenRT.Tests
 
             var blankBoth = Game.ResolvePlayIdentity("", "", readOnlyStore, "missing.png");
             Assert.That((blankBoth.PlayerName, blankBoth.IsOwnPlay, blankBoth.AvatarPath, blankBoth.AvatarWriteTicks),
-                Is.EqualTo(("Player", true, (string?)null, 0L)));
+                Is.EqualTo((Texts.Common.PlayerUnnamed(), true, (string?)null, 0L)));
             Assert.That(Directory.Exists(readOnlyStore.AvatarsDirectory), Is.False, "read-only resolution never creates Avatars/");
 
             string srcPng = Path.Combine(root, "nova.png");
@@ -78,7 +78,7 @@ namespace OpenRT.Tests
         {
             var defaultRow = new ScoreRow("S", 9_000_000, 99.2, 500, "", "just now");
             Assert.That((defaultRow.PlayerName, defaultRow.IsOwnPlay, defaultRow.AvatarPath, defaultRow.AvatarWriteTicks),
-                Is.EqualTo(("Player", true, (string?)null, 0L)));
+                Is.EqualTo(("", true, (string?)null, 0L)));
 
             var personas = PreviewSamples.LocalScores.Select(s => s.PlayerName).Distinct().ToArray();
             Assert.That(personas, Is.EquivalentTo(new[] { "Nova", "Mira", "Sora" }));
@@ -150,10 +150,10 @@ namespace OpenRT.Tests
                 OpenAvatarsFolder: () => openedFolder++);
             var screen = new SettingsScreen(env, () => { });
 
-            var gameplayLabels = screen.Settings.Where(s => s.Section == "Gameplay").Select(s => s.Label).ToList();
+            var gameplayLabels = screen.Settings.Where(s => s.Section == Texts.Settings.SectionDuringPlay()).Select(s => s.Label).ToList();
             Assert.That(gameplayLabels.TakeLast(5), Is.EqualTo(new[]
             {
-                "Player name", "Profile picture", "Import profile picture", "Avatars folder", "Standardize scores to P7"
+                Texts.Settings.PlayerName(), Texts.Settings.ProfilePicture(), Texts.Settings.PictureFile(), Texts.Settings.PictureFolder(), Texts.Settings.ComparisonLevelScores()
             }));
 
             foreach (var row in screen.Settings)
@@ -164,13 +164,13 @@ namespace OpenRT.Tests
 
             void FocusGameplay(string label)
             {
-                screen.SelectSection("Gameplay");
+                screen.SelectSection(Texts.Settings.SectionDuringPlay());
                 for (int i = 0; i < 40 && screen.FocusedRow != label; i++)
                     screen.HandleKey(Key.Down, ModifierKeys.None);
                 Assert.That(screen.FocusedRow, Is.EqualTo(label));
             }
 
-            FocusGameplay("Profile picture");
+            FocusGameplay(Texts.Settings.ProfilePicture());
             screen.HandleKey(Key.Right, ModifierKeys.None);
             Assert.That(skins.PlayerAvatar.Value, Is.EqualTo("mira.png"));
             screen.HandleKey(Key.Right, ModifierKeys.None);
@@ -183,20 +183,20 @@ namespace OpenRT.Tests
             screen.HandleKey(Key.Right, ModifierKeys.None);
             Assert.That(skins.PlayerAvatar.Value, Is.EqualTo("mira.png"), "missing avatar falls back to index 0 before stepping");
 
-            FocusGameplay("Import profile picture");
-            Assert.That(screen.Settings.Single(s => s.Label == "Import profile picture").Description,
+            FocusGameplay(Texts.Settings.PictureFile());
+            Assert.That(screen.Settings.Single(s => s.Label == Texts.Settings.PictureFile()).Description,
                 Does.Contain("Copy a PNG, JPEG or WebP"));
             canPick = false;
-            Assert.That(screen.Settings.Single(s => s.Label == "Import profile picture").Description,
+            Assert.That(screen.Settings.Single(s => s.Label == Texts.Settings.PictureFile()).Description,
                 Does.Contain("Put PNG, JPEG or WebP"));
             screen.HandleKey(Key.Enter, ModifierKeys.None);
             Assert.That(imported, Is.EqualTo(1));
 
-            FocusGameplay("Avatars folder");
+            FocusGameplay(Texts.Settings.PictureFolder());
             screen.HandleKey(Key.Enter, ModifierKeys.None);
             Assert.That(openedFolder, Is.EqualTo(1));
 
-            FocusGameplay("Standardize scores to P7");
+            FocusGameplay(Texts.Settings.ComparisonLevelScores());
             Assert.That(skins.StandardizeP7Scores.Value, Is.False);
             screen.HandleKey(Key.Enter, ModifierKeys.None);
             Assert.That(skins.StandardizeP7Scores.Value, Is.True);

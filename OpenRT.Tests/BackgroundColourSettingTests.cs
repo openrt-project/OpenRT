@@ -16,7 +16,7 @@ namespace OpenRT.Tests
     [TestFixture]
     public class BackgroundColourSettingTests
     {
-        private const string RowLabel = "Background color";
+        private static string RowLabel => Texts.Settings.BackdropColour();
 
         private string dir = "";
 
@@ -123,8 +123,8 @@ namespace OpenRT.Tests
             var skins = new SkinManager(Path.Combine(dir, "Skins"));
             var page = new SettingsScreen(Environment(skins, audio), () => { });
 
-            var appearance = page.Settings.Where(s => s.Section == "Appearance").ToList();
-            int dim = appearance.FindIndex(s => s.Label == "Song select dim");
+            var appearance = page.Settings.Where(s => s.Section == Texts.Settings.SectionMenuLook()).ToList();
+            int dim = appearance.FindIndex(s => s.Label == Texts.Settings.SelectBackgroundDarkening());
             var row = appearance[dim + 1];
 
             Assert.That(row.Label, Is.EqualTo(RowLabel));
@@ -167,7 +167,7 @@ namespace OpenRT.Tests
                 left = 0;
                 var environment = Environment(skins, audio);
                 page = new SettingsScreen(environment, () => left++);
-                sidebar = new SettingsSidebar(environment, () => left++, (_, _, _) => { });
+                sidebar = new SettingsSidebar(environment, () => left++, (_, _) => { });
                 FocusTheRow();
             }
 
@@ -334,7 +334,7 @@ namespace OpenRT.Tests
 
                 Assert.That(Editing, Is.False);
                 Assert.That(skins.BackgroundColour.Value, Is.EqualTo("#102030"));
-                Assert.That(FocusedRow, Is.EqualTo("Song select dim"));
+                Assert.That(FocusedRow, Is.EqualTo(Texts.Settings.SelectBackgroundDarkening()));
             }
 
             [Test]
@@ -372,7 +372,7 @@ namespace OpenRT.Tests
 
                 Assert.That(started, Is.True);
                 Assert.That(Editing, Is.True);
-                Assert.That(OnPage ? page.EditColour("Background dim") : sidebar.EditColour("Background dim"), Is.False, "a slider row has no colour field");
+                Assert.That(OnPage ? page.EditColour(Texts.Settings.PlayBackgroundDarkening()) : sidebar.EditColour(Texts.Settings.PlayBackgroundDarkening()), Is.False, "a slider row has no colour field");
             }
         }
     }

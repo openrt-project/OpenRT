@@ -82,19 +82,19 @@ namespace OpenRT.Tests
         [Test]
         public void TheSettingsScreenShowsThemFirstInGameplayWithTheHoldsInSeconds()
         {
-            var rows = settings.Settings.Where(s => s.Section == "Gameplay").Take(3).ToList();
+            var rows = settings.Settings.Where(s => s.Section == Texts.Settings.SectionDuringPlay()).Take(3).ToList();
 
-            Assert.That(rows[0].Label, Is.EqualTo("Instant pause"));
+            Assert.That(rows[0].Label, Is.EqualTo(Texts.Settings.PauseWithoutHolding()));
             Assert.That(rows[0].Description, Is.EqualTo("Esc pauses as soon as it is pressed."));
             Assert.That(rows[0].Keywords, Is.EqualTo(new[] { "pause", "hold", "escape", "quit", "immediate", "menu" }));
             Assert.That(rows[0].Number, Is.Null);
 
-            Assert.That(rows[1].Label, Is.EqualTo("Hold to pause"));
+            Assert.That(rows[1].Label, Is.EqualTo(Texts.Settings.PauseHoldTime()));
             Assert.That(rows[1].Description, Is.EqualTo("How long Esc must be held."));
             Assert.That(rows[1].Keywords, Is.EqualTo(new[] { "pause", "hold", "escape", "quit", "delay", "menu" }));
             Assert.That(rows[1].Number, Is.EqualTo(new SettingNumber(0, 5000, 100, NumberEntry.Seconds)));
 
-            Assert.That(rows[2].Label, Is.EqualTo("Hold to retry"));
+            Assert.That(rows[2].Label, Is.EqualTo(Texts.Settings.RetryHoldTime()));
             Assert.That(rows[2].Description, Is.EqualTo("How long ` must be held."));
             Assert.That(rows[2].Keywords, Is.EqualTo(new[] { "retry", "restart", "hold", "delay", "backtick", "tilde" }));
             Assert.That(rows[2].Number, Is.EqualTo(new SettingNumber(0, 5000, 100, NumberEntry.Seconds)));
@@ -105,19 +105,19 @@ namespace OpenRT.Tests
         {
             skins.InstantPause.Value = true;
 
-            Assert.That(settings.EditNumber("Hold to pause"), Is.False, "dimmed while Instant pause is on");
-            Assert.That(settings.EditNumber("Hold to retry"), Is.True);
+            Assert.That(settings.EditNumber(Texts.Settings.PauseHoldTime()), Is.False, "dimmed while Instant pause is on");
+            Assert.That(settings.EditNumber(Texts.Settings.RetryHoldTime()), Is.True);
 
             settings.HandleKey(Key.Escape, ModifierKeys.None);
             skins.InstantPause.Value = false;
 
-            Assert.That(settings.EditNumber("Hold to pause"), Is.True);
+            Assert.That(settings.EditNumber(Texts.Settings.PauseHoldTime()), Is.True);
         }
 
         [Test]
         public void ThePauseHoldRowSaysWhyOnlyWhileItIsDimmed()
         {
-            string Describe() => settings.Settings.First(s => s.Label == "Hold to pause").Description;
+            string Describe() => settings.Settings.First(s => s.Label == Texts.Settings.PauseHoldTime()).Description;
 
             Assert.That(Describe(), Is.EqualTo("How long Esc must be held."));
 

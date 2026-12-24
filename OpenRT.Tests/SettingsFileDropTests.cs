@@ -50,7 +50,7 @@ namespace OpenRT.Tests
         private double MasterVolume => rig.Get<AudioManager>("audioManager").MasterVolume.Value;
 
         private bool Told(string description) => ((IEnumerable)ScreenRig.Peek(rig.Toasts, "activeToasts")!)
-            .Cast<NotificationToast>().Any(toast => toast.Title == "Not imported" && toast.Description == description);
+            .Cast<NotificationToast>().Any(toast => toast.Title == Texts.Import.FailureTitle() && toast.Description == description);
 
         // The editor over a copy of a built-in ruleset, with a change made by the arrow keys and not saved.
         private void EditARuleset()
@@ -126,7 +126,7 @@ namespace OpenRT.Tests
             Discard(byMouse);
 
             Assert.That((rig.Editor.IsOpen, rig.Manager.IsOpen, rig.PageOpen), Is.EqualTo((false, false, true)));
-            Assert.That(rig.Page.ShownSection, Is.EqualTo(SettingsCatalog.ImportSectionName));
+            Assert.That(rig.Page.ShownSectionId, Is.EqualTo(SettingsSectionId.BringOver));
             Assert.That(MasterVolume, Is.LessThan(100.0), "the file turns the volume down");
         }
 
@@ -160,7 +160,7 @@ namespace OpenRT.Tests
             rig.Drop(other);
 
             Assert.That((rig.Editor.IsOpen, rig.Editor.HasDialog, rig.Editor.IsDirty, rig.PageOpen), Is.EqualTo((true, false, true, false)));
-            Assert.That(Told($"notes.json: {ImportSummary.NotAnExportHeadline}"), Is.True);
+            Assert.That(Told(Texts.Import.FailureLine("notes.json", Texts.Import.SettingsFileUnrecognized())), Is.True);
         }
 
         [Test]

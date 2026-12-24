@@ -92,7 +92,7 @@ namespace OpenRT.Tests
                 ScoringPopover = baseView.ScoringPopover! with { IsOpen = false }
             };
 
-            var ratingChips = new HashSet<string>(allCharts.Select(c => c.Rating.ChipText), StringComparer.Ordinal);
+            var ratingChips = new HashSet<string>(allCharts.Select(c => PreviewScreens.RatingChip(c.Rating)), StringComparer.Ordinal);
 
             using var target = new OffscreenTarget(sharedDevice, (uint)width, (uint)height);
             using var renderer = new VeldridRenderer(sharedDevice, (uint)width, (uint)height, target.Framebuffer.OutputDescription);

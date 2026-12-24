@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.UI.Kit;
 using Veldrid;
 using static OpenRT.UI.Kit.KitControls;
@@ -32,23 +33,30 @@ namespace OpenRT.UI.Screens
     /// </summary>
     internal sealed class NumberEditing
     {
-        /// <summary>The key hints while a field is edited.</summary>
-        internal static readonly IReadOnlyList<(string Key, string Label)> Hints = new[]
+        private static readonly TextBuilt<IReadOnlyList<(string Key, string Label)>> NumberHints = new(() => new[]
         {
-            ("Enter", "Commit"), ("Esc", "Revert"), ("↑↓", "Step"), ("Shift", "Bigger step")
-        };
+            ("Enter", Texts.Common.ApplyValue()), ("Esc", Texts.Common.RestoreValue()), ("↑↓", Texts.Common.NudgeValue()),
+            ("Shift", Texts.Common.NudgeFaster())
+        });
+
+        private static readonly TextBuilt<IReadOnlyList<(string Key, string Label)>> ColourHints = new(() => new[]
+        {
+            ("Enter", Texts.Common.ApplyValue()), ("Esc", Texts.Common.RestoreValue())
+        });
+
+        private static readonly TextBuilt<IReadOnlyList<(string Key, string Label)>> LineHints = new(() => new[]
+        {
+            ("Enter", Texts.Common.SaveChanges()), ("Esc", Texts.Common.AbandonChange())
+        });
+
+        /// <summary>The key hints while a field is edited.</summary>
+        internal static IReadOnlyList<(string Key, string Label)> Hints => NumberHints.Value;
 
         /// <summary>The key hints while a colour field is edited.</summary>
-        internal static readonly IReadOnlyList<(string Key, string Label)> HexHints = new[]
-        {
-            ("Enter", "Commit"), ("Esc", "Revert")
-        };
+        internal static IReadOnlyList<(string Key, string Label)> HexHints => ColourHints.Value;
 
         /// <summary>The key hints while a single-line text field is edited.</summary>
-        internal static readonly IReadOnlyList<(string Key, string Label)> TextHints = new[]
-        {
-            ("Enter", "Save"), ("Esc", "Cancel")
-        };
+        internal static IReadOnlyList<(string Key, string Label)> TextHints => LineHints.Value;
 
         private SettingRow? row;
         private int part;
@@ -209,7 +217,7 @@ namespace OpenRT.UI.Screens
             var result = edit.Commit();
             string label = row.Label;
             EndField();
-            if (result.Note != null) SetNote(label, result.Note);
+            if (result.Remark != null) SetNote(label, result.Remark);
             Publish();
         }
 
@@ -395,9 +403,11 @@ namespace OpenRT.UI.Screens
             };
         }
 
-        private void SetNote(string label, string text)
+        private void SetNote(string label, Func<string> words)
         {
-            notes = new Dictionary<string, FieldNote>(notes) { [label] = new FieldNote(text) };
+            // The remark is read in every frame it shows, and making it formats the limit: kept until the words change.
+            var kept = new TextBuilt<string>(words);
+            notes = new Dictionary<string, FieldNote>(notes) { [label] = new FieldNote(() => kept.Value) };
         }
 
         // The colour shows as it is typed, but only once all six digits are in: the "#RGB" shorthand reads as a colour on the way
@@ -420,7 +430,7 @@ namespace OpenRT.UI.Screens
         private void Publish()
         {
             if (row == null) View = new NumberView(null, null, notes);
-            else if (text != null) View = new NumberView(row.Label, null, notes, Text: new TextFieldEditState(text.Draft, text.Selected, TextFieldEditHint));
+            else if (text != null) View = new NumberView(row.Label, null, notes, Text: new TextFieldEditState(text.Draft, text.Selected, () => TextFieldEditHint));
             else if (hex != null) View = new NumberView(row.Label, null, notes, hex.Draft);
             else if (edit != null) View = new NumberView(row.Label, new FieldEdit(part, edit.Draft, edit.Selected, edit.OutOfRange), notes);
             else View = new NumberView(null, null, notes);

@@ -321,7 +321,7 @@ namespace OpenRT.Tests
                 closed = 0;
                 var env = EnvironmentOf(skins, audio);
                 page = new SettingsScreen(env, () => closed++);
-                sidebar = new SettingsSidebar(env, () => closed++, (_, _, _) => { });
+                sidebar = new SettingsSidebar(env, () => closed++, (_, _) => { });
             }
 
             [TearDown]
@@ -390,7 +390,7 @@ namespace OpenRT.Tests
 
             private void FocusGameplayRow(string label)
             {
-                SelectSection("Gameplay");
+                SelectSection(Texts.Settings.SectionDuringPlay());
                 for (int i = 0; i < 40 && FocusedRow != label; i++) Press(Key.Down);
                 Assert.That(FocusedRow, Is.EqualTo(label));
             }
@@ -418,14 +418,14 @@ namespace OpenRT.Tests
             [Test]
             public void StoryboardVisualsAndPlayerNameAppearAtTheBottomOfGameplay()
             {
-                var gameplay = Settings.Where(s => s.Section == "Gameplay").ToList();
-                int freeTyping = gameplay.FindIndex(s => s.Label == "Free typing key");
+                var gameplay = Settings.Where(s => s.Section == Texts.Settings.SectionDuringPlay()).ToList();
+                int freeTyping = gameplay.FindIndex(s => s.Label == Texts.Settings.FreeTypingKey());
 
                 Assert.That(freeTyping, Is.GreaterThanOrEqualTo(0));
                 Assert.That(gameplay.Count, Is.EqualTo(freeTyping + 4));
                 Assert.That(gameplay[freeTyping + 1].Label, Is.EqualTo(StoryboardRow));
                 Assert.That(gameplay[freeTyping + 2].Label, Is.EqualTo(PlayerNameRow));
-                Assert.That(gameplay[freeTyping + 3].Label, Is.EqualTo("Standardize scores to P7"));
+                Assert.That(gameplay[freeTyping + 3].Label, Is.EqualTo(Texts.Settings.ComparisonLevelScores()));
                 Assert.That(gameplay[freeTyping + 1].Keywords, Does.Contain("storyboard"));
                 Assert.That(gameplay[freeTyping + 2].Keywords, Does.Contain("player").And.Contain("replay"));
             }
@@ -463,7 +463,7 @@ namespace OpenRT.Tests
             public void ClickingPlayerNameFieldOpensEditingAndClickingOutsideCommits()
             {
                 skins.PlayerName.Value = "Old Name";
-                SelectSection("Gameplay");
+                SelectSection(Texts.Settings.SectionDuringPlay());
                 SetDrawnRowHit(PlayerNameRow, "TextField", FieldRect);
 
                 Click(InsideField, downMs: 0.0);
@@ -639,7 +639,7 @@ namespace OpenRT.Tests
                 Assert.That(skins.PlayerName.Value, Is.EqualTo("Renée"));
                 Assert.That(closed, Is.Zero);
                 string activeSection = OnPage ? page.ShownSection : sidebar.OpenSection!;
-                Assert.That(activeSection, Is.EqualTo("Note coloring"));
+                Assert.That(activeSection, Is.EqualTo(Texts.Settings.SectionNoteColours()));
             }
         }
     }

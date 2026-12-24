@@ -41,18 +41,18 @@ namespace OpenRT.Tests
             var names = new[] { "default" };
             var screen = new SettingsScreen(new SettingsEnvironment(
                 skins, audio, () => names, () => "default", _ => { }, () => true, () => { }, () => { }, ScreenRefreshHz: refresh), () => { });
-            screen.SelectSection("Display");
+            screen.SelectSection(Texts.Settings.SectionScreen());
             return screen;
         }
 
-        private static SettingInfo FrameLimitRow(SettingsScreen screen) => screen.Settings.Single(s => s.Label == "Frame limit");
+        private static SettingInfo FrameLimitRow(SettingsScreen screen) => screen.Settings.Single(s => s.Label == Texts.Settings.FrameLimit());
 
         [Test]
         public void TheDisplaySectionListsItsSettings()
         {
-            var labels = Screen(refresh: null).Settings.Where(s => s.Section == "Display").Select(s => s.Label).ToArray();
+            var labels = Screen(refresh: null).Settings.Where(s => s.Section == Texts.Settings.SectionScreen()).Select(s => s.Label).ToArray();
 
-            Assert.That(labels, Is.EqualTo(new[] { "Window mode", "Frame limit", "Show FPS" }));
+            Assert.That(labels, Is.EqualTo(new[] { Texts.Settings.WindowMode(), Texts.Settings.FrameLimit(), Texts.Settings.FrameCounter() }));
         }
 
         [Test]

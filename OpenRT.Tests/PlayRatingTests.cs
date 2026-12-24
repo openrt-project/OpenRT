@@ -32,8 +32,8 @@ namespace OpenRT.Tests
         [Test]
         public void TheTileIsHeadedWithTheScoreOrThePerformancePoints()
         {
-            Assert.That(PlayRating.LabelFor(official: false), Is.EqualTo("Rhythm Score"));
-            Assert.That(PlayRating.LabelFor(official: true), Is.EqualTo("pp"));
+            Assert.That(RatingWords.Heading(official: false), Is.EqualTo(Texts.Results.PlayRating()));
+            Assert.That(RatingWords.Heading(official: true), Is.EqualTo(Texts.Results.RhythmTyperPoints()));
         }
 
         [Test]
@@ -43,7 +43,7 @@ namespace OpenRT.Tests
             var judgments = new JudgmentCounts(100, 10, 5, 3, 1, 1);
             var rr = RhythmRating.Rate(chart.ParentSet!, chart, 1.0).Rr!.Value;
 
-            string text = PlayRating.TextFor(official: false, chart.ParentSet!, chart, 1.0, 96.5, judgments, OfficialMods.None);
+            string? text = PlayRating.NumberFor(official: false, chart.ParentSet!, chart, 1.0, 96.5, judgments, OfficialMods.None);
 
             Assert.That(text, Is.EqualTo(Fixed(RhythmScore.Calculate(rr, 96.5))));
         }
@@ -54,20 +54,20 @@ namespace OpenRT.Tests
             var chart = Chart(120, 100);
             var judgments = new JudgmentCounts(100, 10, 5, 3, 1, 1);
 
-            string normal = PlayRating.TextFor(false, chart.ParentSet!, chart, 1.0, 96.5, judgments, OfficialMods.None);
-            string fast = PlayRating.TextFor(false, chart.ParentSet!, chart, 1.5, 96.5, judgments, OfficialMods.DoubleTime);
+            string? normal = PlayRating.NumberFor(false, chart.ParentSet!, chart, 1.0, 96.5, judgments, OfficialMods.None);
+            string? fast = PlayRating.NumberFor(false, chart.ParentSet!, chart, 1.5, 96.5, judgments, OfficialMods.DoubleTime);
 
             Assert.That(fast, Is.Not.EqualTo(normal));
         }
 
         [Test]
-        public void ABeyondHumanChartShowsUnratedInBothModes()
+        public void ABeyondHumanChartHasNoNumber()
         {
             var chart = Chart(400, 5);
             var judgments = new JudgmentCounts(100, 10, 5, 3, 1, 1);
             Assert.That(RhythmRating.Rate(chart.ParentSet!, chart, 1.0).Status, Is.EqualTo(RatingStatus.Unrated), "the chart is beyond human play");
 
-            Assert.That(PlayRating.TextFor(false, chart.ParentSet!, chart, 1.0, 96.5, judgments, OfficialMods.None), Is.EqualTo("Unrated"));
+            Assert.That(PlayRating.NumberFor(false, chart.ParentSet!, chart, 1.0, 96.5, judgments, OfficialMods.None), Is.Null);
         }
 
         [Test]
@@ -77,7 +77,7 @@ namespace OpenRT.Tests
             var judgments = new JudgmentCounts(100, 10, 5, 3, 1, 1);
             var expected = OfficialPerformance.Calculate(chart, 96.5, new OfficialJudgments(110, 5, 4, 1), OfficialMods.DoubleTime);
 
-            string text = PlayRating.TextFor(official: true, chart.ParentSet!, chart, 1.5, 96.5, judgments, OfficialMods.DoubleTime);
+            string? text = PlayRating.NumberFor(official: true, chart.ParentSet!, chart, 1.5, 96.5, judgments, OfficialMods.DoubleTime);
 
             Assert.That(text, Is.EqualTo(Fixed(expected)));
             Assert.That(expected, Is.GreaterThan(0.0));
@@ -88,8 +88,8 @@ namespace OpenRT.Tests
         {
             var chart = Chart(120, 100);
 
-            double clean = double.Parse(PlayRating.TextFor(true, chart.ParentSet!, chart, 1.0, 99.0, new JudgmentCounts(110, 5, 3, 1, 0, 0), OfficialMods.None), CultureInfo.InvariantCulture);
-            double sloppy = double.Parse(PlayRating.TextFor(true, chart.ParentSet!, chart, 1.0, 90.0, new JudgmentCounts(60, 20, 20, 10, 5, 5), OfficialMods.None), CultureInfo.InvariantCulture);
+            double clean = double.Parse(PlayRating.NumberFor(true, chart.ParentSet!, chart, 1.0, 99.0, new JudgmentCounts(110, 5, 3, 1, 0, 0), OfficialMods.None)!, CultureInfo.InvariantCulture);
+            double sloppy = double.Parse(PlayRating.NumberFor(true, chart.ParentSet!, chart, 1.0, 90.0, new JudgmentCounts(60, 20, 20, 10, 5, 5), OfficialMods.None)!, CultureInfo.InvariantCulture);
 
             Assert.That(sloppy, Is.LessThan(clean));
         }
@@ -103,14 +103,14 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void AnUnloadedChartShowsUnratedInsteadOfThrowing()
+        public void AnUnloadedChartHasNoNumberInsteadOfThrowing()
         {
             var chart = Chart(10, 100);
             chart.IsLoaded = false;
 
-            string text = PlayRating.TextFor(official: true, chart.ParentSet!, chart, 1.0, 96.5, new JudgmentCounts(1, 1, 1, 1, 1, 1), OfficialMods.None);
+            string? text = PlayRating.NumberFor(official: true, chart.ParentSet!, chart, 1.0, 96.5, new JudgmentCounts(1, 1, 1, 1, 1, 1), OfficialMods.None);
 
-            Assert.That(text, Is.EqualTo("Unrated"));
+            Assert.That(text, Is.Null);
         }
     }
 }

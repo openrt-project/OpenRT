@@ -8,6 +8,7 @@ using OpenRT.Gameplay.Recording;
 using OpenRT.Gameplay.Replay;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
+using OpenRT.Localization;
 using OpenRT.Timing;
 using Veldrid;
 
@@ -106,7 +107,8 @@ namespace OpenRT.Gameplay
                 activeReplayPlayer!.Reset();
                 scoreProcessor.SetReplayOverride(activeReplayPlayer.Windows, activeReplayPlayer.RatePermille, activeReplayPlayer.Replay.PulseLevel);
                 playfield.ReplayHiddenOverride = activeReplayPlayer.HasHiddenMod;
-                playfield.ScoreHUD.ReplayBadgeText = activeReplayPlayer.BadgeText;
+                var replaying = activeReplayPlayer;
+                playfield.ScoreHUD.ReplayBadge = new TextBuilt<string>(() => replaying.BadgeText);
                 playfield.PlaybackRate = activeReplayPlayer.PlaybackRate;
                 playfield.ReleaseOffsetMs = activeReplayPlayer.Replay.ReleaseOffsetMs * activeReplayPlayer.PlaybackRate;
             }

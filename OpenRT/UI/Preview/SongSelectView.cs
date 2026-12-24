@@ -6,6 +6,7 @@ using OpenRT.Beatmaps;
 using OpenRT.Configuration;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
+using OpenRT.Localization;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Screens;
 
@@ -21,10 +22,10 @@ namespace OpenRT.UI.Preview
         /// <summary>Formats the mode and rating subtitle (for example <c>"4K · 14.82 RT"</c> or <c>"7K · Unrated"</c>).</summary>
         public static string FormatSubtitle(KeymodeKey keymode, double? rating)
         {
-            string modeLabel = SongSelectKeymodeTabs.DisplayLabel(keymode);
+            string modeLabel = TextNames.Mode(keymode);
             if (rating is double r && double.IsFinite(r) && r > 0.0)
-                return $"{modeLabel} · {r.ToString("0.00", CultureInfo.InvariantCulture)} RT";
-            return $"{modeLabel} · Unrated";
+                return Texts.Sidebar.PlayerRating(modeLabel, r.ToString("0.00", CultureInfo.InvariantCulture));
+            return Texts.Sidebar.PlayerRatingMissing(modeLabel);
         }
 
         /// <summary>Builds a normalized <see cref="SongSelectUserPill"/> with safe display-name fallback.</summary>
@@ -35,7 +36,7 @@ namespace OpenRT.UI.Preview
             string? avatarPath = null,
             long avatarWriteTicks = 0)
         {
-            string name = string.IsNullOrWhiteSpace(playerName) ? "Player" : playerName.Trim();
+            string name = string.IsNullOrWhiteSpace(playerName) ? Texts.Common.PlayerUnnamed() : playerName.Trim();
             return new SongSelectUserPill(name, FormatSubtitle(keymode, rating), avatarPath, avatarWriteTicks);
         }
     }
@@ -72,7 +73,7 @@ namespace OpenRT.UI.Preview
         bool PulseUnused = false)
     {
         /// <summary>Said of a Pulse level chosen while the typing mode's official rating judges by the chart's OD.</summary>
-        public const string PulseUnusedText = "Used when Official star rating & pp is off.";
+        public static string PulseUnusedText => Texts.Common.PulseRulesUnused();
 
         public static readonly string[] EtternaLevels = { "J4", "J5", "J6", "J7", "J8", "J9" };
 
@@ -94,11 +95,11 @@ namespace OpenRT.UI.Preview
 
         /// <summary>Formats the osu!mania 300 timing-window caption (for example <c>"300 ±64.0 ms"</c>).</summary>
         public static string FormatOsuMania300Caption(double od) =>
-            $"300 ±{OsuMania300WindowMs(od).ToString("0.0", CultureInfo.InvariantCulture)} ms";
+            Texts.Sidebar.TopWindow(OsuMania300WindowMs(od).ToString("0.0", CultureInfo.InvariantCulture));
 
         /// <summary>Formats the osu!mania long-note release caption (for example <c>"LN release ±96.0 ms"</c>).</summary>
         public static string FormatOsuManiaLnReleaseCaption(double od) =>
-            $"LN release ±{OsuManiaLnReleaseWindowMs(od).ToString("0.0", CultureInfo.InvariantCulture)} ms";
+            Texts.Sidebar.HoldEndWindow(OsuManiaLnReleaseWindowMs(od).ToString("0.0", CultureInfo.InvariantCulture));
 
         /// <summary>
         /// Resolves the live <see cref="CustomRulesetDefinition"/> passed to the shared timing-window bar renderer
@@ -172,9 +173,20 @@ namespace OpenRT.UI.Preview
         Error
     }
 
+    /// <summary>The words of a saved play's row, asked for as they are read, so a row loaded once shows the words in use.</summary>
+    public interface IScoreRowWords
+    {
+        string Mods { get; }
+        string When { get; }
+        string? JudgeLabel { get; }
+        string PlayerName { get; }
+    }
+
     /// <summary>
     /// One score card row in the song select "Scores" panel. An <see cref="Accuracy"/> that is not a number is a play that
-    /// shows no result, neither accuracy nor score. A negative <see cref="MaxCombo"/> is a combo that is not shown.
+    /// shows no result, neither accuracy nor score. A negative <see cref="MaxCombo"/> is a combo that is not shown, and an
+    /// empty <see cref="PlayerName"/> shows the name of a player who set none. A row of a saved play takes its words from
+    /// <see cref="Words"/>; a sample row carries fixed ones.
     /// </summary>
     public sealed record ScoreRow(
         string Grade,
@@ -185,10 +197,25 @@ namespace OpenRT.UI.Preview
         string When,
         string? ReplayPath = null,
         string? JudgeLabel = null,
-        string PlayerName = "Player",
+        string PlayerName = "",
         bool IsOwnPlay = true,
         string? AvatarPath = null,
-        long AvatarWriteTicks = 0);
+        long AvatarWriteTicks = 0)
+    {
+        private readonly string mods = Mods, when = When, playerName = PlayerName;
+        private readonly string? judgeLabel = JudgeLabel;
+
+        /// <summary>Where the words of a saved play come from, or null for a row with fixed ones.</summary>
+        public IScoreRowWords? Words { get; init; }
+
+        public string Mods { get => Words?.Mods ?? mods; init => mods = value; }
+
+        public string When { get => Words?.When ?? when; init => when = value; }
+
+        public string? JudgeLabel { get => Words == null ? judgeLabel : Words.JudgeLabel; init => judgeLabel = value; }
+
+        public string PlayerName { get => Words?.PlayerName ?? playerName; init => playerName = value; }
+    }
 
     /// <summary>
     /// What the song select screen shows. The gallery fills it with samples; the game fills it from the library, the
@@ -207,7 +234,7 @@ namespace OpenRT.UI.Preview
     /// <param name="SortLabel">The sort mode, shown at the right of the search box ("Title").</param>
     /// <param name="Status">The loading or error strip: a title, a detail (right-aligned for loading), and progress 0..1.</param>
     /// <param name="EmptyMessage">The line under "Your library is empty".</param>
-    /// <param name="EmptyActions">Buttons under the empty-library message; the first is the primary one.</param>
+    /// <param name="EmptyActions">Buttons under the empty-library message, by action (<see cref="SongSelectKeymodeTabs.EmptyActionLabel"/> names them); the first is the primary one.</param>
     /// <param name="ListMessage">Shown in the list when it has no rows while the library is loaded (a search that matches nothing).</param>
     /// <param name="Hints">Key hints along the bottom.</param>
     /// <param name="CountText">The count at the bottom right ("3,550 difficulties").</param>
@@ -262,7 +289,7 @@ namespace OpenRT.UI.Preview
         int RailTooltip = -1);
 
     /// <summary>A clickable part of the song select screen, in canvas units.</summary>
-    /// <param name="Action">What it is: one of the constants below, or an empty-library button's label.</param>
+    /// <param name="Action">What it is: one of the constants below, or an empty-library button's action.</param>
     /// <param name="Index">The absolute row for <see cref="RowAction"/>, the score index for <see cref="ScoreAction"/>, the set position for <see cref="PillAction"/>, the tab position for <see cref="TabAction"/> and <see cref="ModeChoiceAction"/>, the entry for <see cref="RailAction"/>, or the choice index for <see cref="RulesetChoiceAction"/>; otherwise -1.</param>
     public readonly record struct SongSelectHit(string Action, int Index, RectangleF Rect)
     {

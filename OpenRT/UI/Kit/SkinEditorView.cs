@@ -4,6 +4,7 @@ using System.Linq;
 using OpenRT.Framework.Graphics;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
+using OpenRT.Localization;
 using OpenRT.Skinning;
 using static OpenRT.UI.Kit.KitControls;
 
@@ -114,41 +115,91 @@ namespace OpenRT.UI.Kit
         internal const string FocusExport = "@export";
 
         /// <summary>The message the game shows when a skin file cannot be loaded.</summary>
-        internal const string ImportFailedMessage = "Failed to load skin. Please make sure it's a valid skin file with skin.json";
+        internal static string ImportFailedMessage => Texts.Skins.LoadFailed();
 
-        internal static readonly (EditorPage Page, string Name)[] Pages =
+        /// <summary>A page of the rail; its name is chosen as it is drawn.</summary>
+        internal readonly record struct PageTab(EditorPage Page)
         {
-            (EditorPage.KeySettings, "Key settings"), (EditorPage.LabelSettings, "Label settings"), (EditorPage.GameElements, "Game elements"),
-            (EditorPage.ExtraNoteColoring, "Extra note coloring"), (EditorPage.Typing, "Typing"), (EditorPage.KeyColours, "Per-key colors"),
-            (EditorPage.Judgements, "Judgments"),
-            (EditorPage.Sounds, "Sounds"), (EditorPage.Hitsounds, "Hitsounds")
+            public string Name => Page switch
+            {
+                EditorPage.KeySettings => Texts.Skins.KeysPage(),
+                EditorPage.LabelSettings => Texts.Skins.LabelsPage(),
+                EditorPage.GameElements => Texts.Skins.NotesEffectsPage(),
+                EditorPage.ExtraNoteColoring => Texts.Skins.NoteColouringPage(),
+                EditorPage.Typing => Texts.Skins.TypingPage(),
+                EditorPage.KeyColours => Texts.Skins.KeyColoursPage(),
+                EditorPage.Judgements => Texts.Common.JudgmentsHeading(),
+                EditorPage.Sounds => Texts.Skins.SoundsPage(),
+                EditorPage.VsrgPlayfield => Texts.Skins.PlayfieldPage(),
+                EditorPage.VsrgLanes => Texts.Skins.LaneColoursPage(),
+                EditorPage.VsrgNotes => Texts.Skins.NotesPage(),
+                _ => Texts.Skins.HitsoundsPage()
+            };
+        }
+
+        internal static readonly PageTab[] Pages =
+        {
+            new(EditorPage.KeySettings), new(EditorPage.LabelSettings), new(EditorPage.GameElements),
+            new(EditorPage.ExtraNoteColoring), new(EditorPage.Typing), new(EditorPage.KeyColours),
+            new(EditorPage.Judgements), new(EditorPage.Sounds), new(EditorPage.Hitsounds)
         };
 
-        internal static readonly (EditorPage Page, string Name)[] VsrgPages =
+        internal static readonly PageTab[] VsrgPages =
         {
-            (EditorPage.VsrgPlayfield, "Playfield & scroll"),
-            (EditorPage.VsrgLanes, "Lane & scratch colors"),
-            (EditorPage.VsrgNotes, "Notes & receptors"),
-            (EditorPage.Judgements, "Judgments"),
-            (EditorPage.Sounds, "Sounds"),
-            (EditorPage.Hitsounds, "Hitsounds")
+            new(EditorPage.VsrgPlayfield), new(EditorPage.VsrgLanes), new(EditorPage.VsrgNotes),
+            new(EditorPage.Judgements), new(EditorPage.Sounds), new(EditorPage.Hitsounds)
         };
 
         internal static bool IsVsrgPage(EditorPage page) =>
             page is EditorPage.VsrgPlayfield or EditorPage.VsrgLanes or EditorPage.VsrgNotes;
 
-        internal static (EditorPage Page, string Name)[] PagesFor(bool vsrgMode) => vsrgMode ? VsrgPages : Pages;
+        internal static PageTab[] PagesFor(bool vsrgMode) => vsrgMode ? VsrgPages : Pages;
 
-        internal static readonly (string Text, bool Primary)[] Actions = { ("Import .rts", false), ("Export .rts", true) };
-        internal static readonly (string Text, bool Primary)[] VsrgActions = { ("Import skin", false), ("Export .orts", true) };
+        internal static (string Text, bool Primary)[] Actions => new[]
+        {
+            (Texts.Skins.AddTypingSkin(), false), (Texts.Skins.SaveTypingCopy(), true)
+        };
 
-        internal static readonly (string Name, KeyScope Scope)[] Scopes = { ("Key", KeyScope.Key), ("Row", KeyScope.Row), ("All", KeyScope.All) };
+        internal static (string Text, bool Primary)[] VsrgActions => new[]
+        {
+            (Texts.Skins.AddLaneSkin(), false), (Texts.Skins.SaveLaneCopy(), true)
+        };
 
-        internal const string ResetText = "Reset all to defaults";
-        internal const string RestoreText = "Restore a backup";
+        /// <summary>One of the choices of how many keys a change reaches.</summary>
+        internal readonly record struct ScopeChip(KeyScope Scope)
+        {
+            public string Name => Scope switch
+            {
+                KeyScope.Row => Texts.Skins.ReachRow(),
+                KeyScope.All => Texts.Skins.ReachEverything(),
+                _ => Texts.Skins.ReachSingle()
+            };
+        }
+
+        internal static readonly ScopeChip[] Scopes = { new(KeyScope.Key), new(KeyScope.Row), new(KeyScope.All) };
+
+        internal static string ResetText => Texts.Skins.ResetAllSettings();
+        internal static string RestoreText => Texts.Skins.ReturnToBackup();
 
         /// <summary>The message the editor shows when a backup cannot be restored.</summary>
-        internal const string RestoreFailedMessage = "Could not restore that backup";
+        internal static string RestoreFailedMessage => Texts.Skins.BackupReturnFailed();
+
+        // The hitsound table's headings and line names. The session's words are the skin file's keys and stay what they are.
+        private static string HitsoundSetName(string set) => set switch
+        {
+            "soft" => Texts.Skins.HitsoundSetSecond(),
+            "drum" => Texts.Skins.HitsoundSetThird(),
+            _ => Texts.Skins.HitsoundSetFirst()
+        };
+
+        private static string HitsoundPartName(string part) => part switch
+        {
+            "hitclap" => Texts.Skins.HitsoundClap(),
+            "hitwhistle" => Texts.Skins.HitsoundWhistle(),
+            "hitfinish" => Texts.Skins.HitsoundCrash(),
+            "sliderslide" => Texts.Skins.HitsoundLongNote(),
+            _ => Texts.Skins.HitsoundBasic()
+        };
 
         private const float LabelColumn = 190f;
         private const float CellGap = 24f;
@@ -186,10 +237,15 @@ namespace OpenRT.UI.Kit
 
             var topbar = new RectangleF(margin, margin, width - margin * 2, 48f);
             var actionRects = new List<RectangleF>();
-            var back = Topbar(p, topbar, "Skin editor", scene.SkinName, activeActions, actionRects);
+            var back = Topbar(p, topbar, Texts.Skins.EditorTitle(), scene.SkinName, activeActions, actionRects);
 
             var hintBar = new RectangleF(margin, height - margin - 30f, width - margin * 2, 30f);
-            Hints(p, hintBar, scene.Hints ?? new[] { ("Esc", "Back"), ("Ctrl+Tab", "Next section"), ("↑↓", "Select setting"), ("←→", "Adjust"), ("Enter", "Open or toggle"), ("Ctrl+Z", "Undo"), ("Ctrl+Y", "Redo") });
+            Hints(p, hintBar, scene.Hints ?? new[]
+            {
+                ("Esc", Texts.Common.LeaveScreen()), ("Ctrl+Tab", Texts.Common.ChangeSection()), ("↑↓", Texts.Common.ChooseSetting()),
+                ("←→", Texts.Common.ChangeValue()), ("Enter", Texts.Common.OpenOrSwitch()), ("Ctrl+Z", Texts.Common.TakeBackChange()),
+                ("Ctrl+Y", Texts.Skins.RepeatUndoneChange())
+            });
 
             float middleTop = topbar.Bottom + p.PanelDepth(true) + gap * 1.5f;
             float middleBottom = hintBar.Y - gap * 1.5f;
@@ -318,7 +374,7 @@ namespace OpenRT.UI.Kit
             const float key = 120f;
             float shape = session.Skin.Visual.GetShapeTypeIndex();
             float cy = card.Y + 40f;
-            var captions = new[] { "Key", "Pressed" };
+            var captions = new[] { Texts.Skins.PreviewResting(), Texts.Skins.PreviewHeld() };
             for (int i = 0; i < 2; i++)
             {
                 float cx = card.X + card.Width * (i == 0 ? 0.28f : 0.72f);
@@ -420,8 +476,8 @@ namespace OpenRT.UI.Kit
             var rects = new RectangleF[keymodes.Count];
             for (int i = keymodes.Count - 1; i >= 0; i--)
             {
-                string label = keymodes[i];
-                bool active = string.Equals(label, activeKeymode, StringComparison.OrdinalIgnoreCase);
+                string label = TextNames.Mode(VsrgSkinData.ParseKeymodeLabel(keymodes[i]));
+                bool active = string.Equals(keymodes[i], activeKeymode, StringComparison.OrdinalIgnoreCase);
                 float w = p.Measure(label, 15f, FontFace.Text, FontWeight.SemiBold) + 32f;
                 var chip = new RectangleF(right - w, y, w, 38f);
                 p.Panel(chip, raised: true, highlighted: active);
@@ -429,7 +485,7 @@ namespace OpenRT.UI.Kit
                 rects[i] = chip;
                 right -= w + 10f;
             }
-            p.TextMiddle("Layout", right - 8f, y + 19f, 15f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
+            p.TextMiddle(Texts.Skins.KeymodeChooser(), right - 8f, y + 19f, 15f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
             hits?.VsrgKeymodes.AddRange(rects);
         }
 
@@ -441,8 +497,8 @@ namespace OpenRT.UI.Kit
             var rects = new RectangleF[Scopes.Length];
             for (int i = Scopes.Length - 1; i >= 0; i--)
             {
-                var (label, chipScope) = Scopes[i];
-                bool active = chipScope == scope;
+                string label = Scopes[i].Name;
+                bool active = Scopes[i].Scope == scope;
                 float w = p.Measure(label, 15f, FontFace.Text, FontWeight.SemiBold) + 36f;
                 var chip = new RectangleF(right - w, y, w, 38f);
                 p.Panel(chip, raised: true, highlighted: active);
@@ -450,9 +506,9 @@ namespace OpenRT.UI.Kit
                 rects[i] = chip;
                 right -= w + 10f;
             }
-            float labelWidth = p.TextMiddle("Select", right - 8f, y + 19f, 15f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
+            float labelWidth = p.TextMiddle(Texts.Skins.ChangeReach(), right - 8f, y + 19f, 15f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
             float legendRight = right - 8f - labelWidth - 36f;
-            float textWidth = p.TextMiddle("Own color", legendRight, y + 19f, 15f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
+            float textWidth = p.TextMiddle(Texts.Skins.OwnColourLegend(), legendRight, y + 19f, 15f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
             p.Circle(legendRight - textWidth - 14f, y + 19f, 5f, c.Accent);
             hits?.Scopes.AddRange(rects);
         }
@@ -505,13 +561,13 @@ namespace OpenRT.UI.Kit
             var sets = SkinEditSession.HitsoundSets;
             float cellWidth = (right - x - LabelColumn - CellGap * (sets.Count - 1)) / sets.Count;
             for (int col = 0; col < sets.Count; col++)
-                p.Label(sets[col], x + LabelColumn + col * (cellWidth + CellGap), top + 4f);
+                p.Label(HitsoundSetName(sets[col]), x +LabelColumn + col * (cellWidth + CellGap), top + 4f);
 
             float y = top + 36f;
             (RectangleF Anchor, DropdownControl Options, int Index)? open = null;
             for (int part = 0; part < SkinEditSession.HitsoundParts.Count; part++)
             {
-                p.TextMiddle(SkinEditSession.HitsoundParts[part], x, y + 21f, 18f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                p.TextMiddle(HitsoundPartName(SkinEditSession.HitsoundParts[part]), x, y + 21f, 18f, c.Text, FontFace.Text, FontWeight.SemiBold);
                 for (int col = 0; col < sets.Count; col++)
                 {
                     int index = part * sets.Count + col;
@@ -545,7 +601,7 @@ namespace OpenRT.UI.Kit
         {
             var c = p.Skin.Colours;
             p.Panel(box, raised: true);
-            p.TextMiddle($"Importing {fileName}…", box.X + 36f, box.Y + 26f, 18f, c.Text, FontFace.Text, FontWeight.SemiBold);
+            p.TextMiddle(Texts.Skins.FileReading(fileName), box.X + 36f, box.Y + 26f, 18f, c.Text, FontFace.Text, FontWeight.SemiBold);
             p.Bar(new RectangleF(box.X + 36f, box.Y + 48f, box.Width - 72f, 6f), 0.6f, c.Accent);
         }
 

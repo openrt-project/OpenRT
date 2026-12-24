@@ -75,8 +75,10 @@ namespace OpenRT.Tests
         {
             var expected = new (HitResult Result, string Text, float Size)[]
             {
-                (HitResult.Marvelous, "MARVELOUS", 62f), (HitResult.Perfect, "PERFECT", 62f), (HitResult.Great, "GREAT", 58f),
-                (HitResult.Good, "GOOD", 54f), (HitResult.Bad, "BAD", 52f), (HitResult.Miss, "MISS", 50f)
+                (HitResult.Marvelous, Texts.Play.FirstTierPopup(), 62f), (HitResult.Perfect, Texts.Play.SecondTierPopup(), 62f),
+                (HitResult.Great, Texts.Play.ThirdTierPopup(), 58f),
+                (HitResult.Good, Texts.Play.FourthTierPopup(), 54f), (HitResult.Bad, Texts.Play.FifthTierPopup(), 52f),
+                (HitResult.Miss, Texts.Play.SixthTierPopup(), 50f)
             };
             foreach (var (result, text, size) in expected)
             {
@@ -360,9 +362,9 @@ namespace OpenRT.Tests
             {
                 var screen = new SettingsScreen(new SettingsEnvironment(
                     skins, audio, () => new[] { "default" }, () => "default", _ => { }, () => true, () => { }, () => { }), () => { });
-                screen.SelectSection("Gameplay");
-                screen.OpenDropdown("Judgment position", 0);
-                Assert.That(screen.FocusedRow, Is.EqualTo("Judgment position"));
+                screen.SelectSection(Texts.Settings.SectionDuringPlay());
+                screen.OpenDropdown(Texts.Settings.JudgmentPosition(), 0);
+                Assert.That(screen.FocusedRow, Is.EqualTo(Texts.Settings.JudgmentPosition()));
 
                 // Escape closes the list, Down moves to the next row, and Right steps the dropdown to its second option.
                 screen.HandleKey(Key.Escape, ModifierKeys.None);
@@ -370,7 +372,7 @@ namespace OpenRT.Tests
                 Assert.That(skins.JudgmentPosition.Value, Is.EqualTo(JudgmentPosition.OnEachNote));
 
                 screen.HandleKey(Key.Down, ModifierKeys.None);
-                Assert.That(screen.FocusedRow, Is.EqualTo("Judgment size"));
+                Assert.That(screen.FocusedRow, Is.EqualTo(Texts.Settings.JudgmentSize()));
             }
             finally
             {

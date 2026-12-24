@@ -79,7 +79,7 @@ namespace OpenRT.Tests
             int limit = c.Raw > c.Max ? c.Max : 0;
             string limitText = c.Mode == ColourPickerMode.Rgb ? $"{limit}" : c.Field == 0 ? $"{limit}°" : $"{limit}%";
             // The note NumberFieldEdit.LimitNote writes, as the existing field tests read it.
-            string note = $"Limited to {limitText}";
+            string note = Texts.Common.NumberLimited(limitText);
             var snapshot = picker.Snapshot;
             if (snapshot.Note != note) return new PropertyFailure("limit note", $"\"{snapshot.Note}\" instead of \"{note}\"");
             if (snapshot.NoteField != c.Field) return new PropertyFailure("note under another field", $"field {snapshot.NoteField}");

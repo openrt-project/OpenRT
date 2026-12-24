@@ -17,9 +17,11 @@ using OpenRT.Gameplay.Drawables;
 using OpenRT.Gameplay.Mods;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.Rating;
 using OpenRT.Skinning;
 using OpenRT.Storage;
+using OpenRT.Tests.Localization;
 using OpenRT.Timing;
 using OpenRT.UI.Preview;
 using Veldrid;
@@ -105,6 +107,16 @@ namespace OpenRT.Tests.Gameplay
                     return false;
                 }
             }, "the game to let go of its files");
+        }
+
+        // A player who set no name is called by the words in use, also in a result built before they changed.
+        private static void AssertTheUnnamedPlayerFollowsTheWords(PlayResult result)
+        {
+            Assert.That(result.PlayerName, Is.EqualTo(Texts.Common.PlayerUnnamed()));
+            using var folder = new TextFolder();
+            folder.Write("en", "common", "common-player-unnamed = Somebody\n");
+            using (TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn())))
+                Assert.That(result.PlayerName, Is.EqualTo("Somebody"));
         }
 
         private static FieldInfo Field(string name) => typeof(Game).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -409,6 +421,7 @@ namespace OpenRT.Tests.Gameplay
             string file = Finish(20_000);
             PlayResult live = Get<PlayResult>("playResult");
             List<string> judged = Judgments(mode);
+            AssertTheUnnamedPlayerFollowsTheWords(live);
 
             // Two taps and four holds, each hold twice, and in the typing mode one section. Two holds were broken, so their
             // releases are Bad at best; nothing was missed, the late last release included.
@@ -456,13 +469,13 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(row.P7Accuracy, Is.GreaterThan(live.Accuracy));
             Assert.That(live.AlternateP7!.Accuracy, Is.EqualTo(row.P7Accuracy).Within(1e-9));
             if (mode == GameMode.Typing)
-                Assert.That(live.RatingLabel, Is.EqualTo(PlayRating.LabelFor(official: false)), "a Pulse play has no official rating");
+                Assert.That(live.RatingLabel, Is.EqualTo(RatingWords.Heading(official: false)), "a Pulse play has no official rating");
 
             // Watched.
             Call("StartReplayPlayback", Get<PlayResult>("playResult").ReplayPath);
             Assert.That(game.IsWatchingReplay, Is.True);
             var hud = mode == GameMode.Vsrg ? Lanes.VsrgPlayfield.ScoreHUD : Playfield.ScoreHUD;
-            Assert.That(hud.ReplayBadgeText, Does.EndWith("· P9"));
+            Assert.That(hud.ReplayBadgeText, Does.Contain(Texts.Common.PulseLevel(9)));
             OnTestClock(rate);
             RunTo(20_000);
             Call("ShowResults");
@@ -550,7 +563,7 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(result.Accuracy, Is.EqualTo(100.0));
             // An autoplay has no rating, and both modes say so in the same word.
             HangGuard.Until(() => Get<PlayResult>("playResult").RatingText != ShownRating.PendingText, "the rating tile");
-            Assert.That(Get<PlayResult>("playResult").RatingText, Is.EqualTo(PlayRating.UnratedText));
+            Assert.That(Get<PlayResult>("playResult").RatingText, Is.EqualTo(RatingWords.Unrated()));
         }
 
         // The typing game mode, which drives a play without the host, with inputs given as raw ticks and judged times.

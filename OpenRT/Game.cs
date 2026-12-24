@@ -146,7 +146,7 @@ namespace OpenRT
             public static readonly KeymodeTabSnapshot Empty = new(Array.Empty<string>(), 0, null);
         }
         private volatile KeymodeTabSnapshot keymodeTabSnapshot = new(
-            new[] { SongSelectKeymodeTabs.RhythmTyperLabel, "4K", "7K", "7K+1" }, 0, KeymodeKey.Typing);
+            SongSelectKeymodeTabs.CoreKeymodes.Select(TextNames.Mode).ToArray(), 0, KeymodeKey.Typing);
         private sealed record SongSelectRulesetSnapshot(
             string? ActiveLabel,
             IReadOnlyList<string>? Choices,
@@ -204,7 +204,8 @@ namespace OpenRT
         /// <param name="Plan">The parsed plan, or null.</param>
         /// <param name="NotAnExport">The file is readable but is not a Rhythm Typer settings export.</param>
         /// <param name="Error">Set when the file could not be read at all.</param>
-        private sealed record SettingsFileRead(string Path, RtSettingsImportPlan? Plan, bool NotAnExport, string? Error);
+        /// <param name="Gone">The file was not there; <see cref="Error"/> then holds the log's words.</param>
+        private sealed record SettingsFileRead(string Path, RtSettingsImportPlan? Plan, bool NotAnExport, string? Error, bool Gone = false);
 
         private const long MaxSettingsFileBytes = 8L * 1024 * 1024;
 
@@ -519,15 +520,13 @@ namespace OpenRT
             catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
             {
                 Console.WriteLine($"[ERROR] ERR_DB_OPEN_FAILED: {OpenRtDatabase.PathIn(dataRoot)}: {ex.Message}");
-                tell("OpenRT cannot start",
-                    "Your saved songs and plays could not be opened. Close any other OpenRT and make sure the disk has free space, then start OpenRT again. Nothing was deleted.");
+                tell(Texts.Messages.StartFailedTitle(), Texts.Messages.DatabaseUnreadable());
                 throw;
             }
             catch (InvalidOperationException ex) when (ex.Message.StartsWith("ERR_DB_SCHEMA_VERSION_UNSUPPORTED", StringComparison.Ordinal))
             {
                 Console.WriteLine($"[ERROR] ERR_DB_OPEN_FAILED: {OpenRtDatabase.PathIn(dataRoot)}: {ex.Message}");
-                tell("OpenRT cannot start",
-                    "Your songs and plays were last used with a newer version of OpenRT. Please update the game. Nothing was deleted.");
+                tell(Texts.Messages.StartFailedTitle(), Texts.Messages.DatabaseNewer());
                 throw;
             }
         }
@@ -764,7 +763,7 @@ namespace OpenRT
                         var sidebarMode = settingsSidebar.ModeFilter;
                         OpenSettings();
                         settingsScreen.SetModeFilter(sidebarMode);
-                        settingsScreen.SelectSection(SettingsCatalog.SkinSectionName);
+                        settingsScreen.SelectSection(SettingsSectionId.Skin);
                         OpenSkinEditor();
                     }
                 },
@@ -876,7 +875,8 @@ namespace OpenRT
                     renderer.Resize(window.Width, window.Height);
                 }
 
-                notificationOverlay?.Post("Window Mode", $"Switched to {mode}");
+                notificationOverlay?.Post(Texts.Messages.WindowModeTitle(),
+                    Texts.Messages.WindowModeChanged(mode == WindowMode.Fullscreen ? "fullscreen" : "windowed"));
             }
             // The new mode may show the window on another screen or at another rate.
             screenReadTicks = 0;
@@ -1042,6 +1042,7 @@ namespace OpenRT
 
             if (Interlocked.Exchange(ref maximizedPending, 0) == 1) skinManager.WindowMode.Value = WindowMode.Fullscreen;
             TakeSavedBatches(frameStampMs);
+            RefreshHeaderWords();
             TakeLostInput(frameStampMs);
             ProcessQueuedInput(frameStampMs);
             // The moves of a colour picker drag that the window reported since the last update change their colour once.
@@ -1731,17 +1732,17 @@ namespace OpenRT
                 OpenSettings();
                 enter();
             });
-            SettingsShot("light-gameplay", ThemeMode.Light, () => settingsScreen.SelectSection("Gameplay"));
-            SettingsShot("dark-gameplay", ThemeMode.Dark, () => settingsScreen.SelectSection("Gameplay"));
+            SettingsShot("light-gameplay", ThemeMode.Light, () => settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay()));
+            SettingsShot("dark-gameplay", ThemeMode.Dark, () => settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay()));
             SettingsShot("light-dropdown", ThemeMode.Light, () =>
             {
-                settingsScreen.SelectSection("Gameplay");
-                settingsScreen.OpenDropdown("Approach easing", 4);
+                settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
+                settingsScreen.OpenDropdown(Texts.Settings.RingCurve(), 4);
             });
             SettingsShot("light-search-judgment", ThemeMode.Light, () => settingsScreen.SetQuery("judgment"));
-            SettingsShot("light-note-coloring", ThemeMode.Light, () => settingsScreen.SelectSection("Note coloring"));
-            SettingsShot("light-keyboard", ThemeMode.Light, () => settingsScreen.SelectSection("Keyboard"));
-            SettingsShot("light-audio", ThemeMode.Light, () => settingsScreen.SelectSection("Audio"));
+            SettingsShot("light-note-coloring", ThemeMode.Light, () => settingsScreen.SelectSection(Texts.Settings.SectionNoteColours()));
+            SettingsShot("light-keyboard", ThemeMode.Light, () => settingsScreen.SelectSection(Texts.Settings.SectionTypingKeyboard()));
+            SettingsShot("light-audio", ThemeMode.Light, () => settingsScreen.SelectSection(Texts.Settings.SectionSound()));
             SettingsShot("light-search-fade", ThemeMode.Light, () => settingsScreen.SetQuery("fade"));
             SettingsShot("light-search-keyword", ThemeMode.Light, () => settingsScreen.SetQuery("transparent"));
             SettingsShot("light-import-result", ThemeMode.Light, () => settingsScreen.ShowImportResult(ImportSummary.Of(RtSettingsImport.Parse(SnapshotSettingsExport).Report)));
@@ -1769,33 +1770,33 @@ namespace OpenRT
             {
                 NumberShot("focused", mode, () =>
                 {
-                    settingsScreen.SelectSection("Gameplay");
-                    settingsScreen.EditNumber("Approach time");
+                    settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
+                    settingsScreen.EditNumber(Texts.Settings.NoteLeadTime());
                 });
                 NumberShot("typing", mode, () =>
                 {
-                    settingsScreen.SelectSection("Gameplay");
-                    settingsScreen.EditNumber("Approach time");
+                    settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
+                    settingsScreen.EditNumber(Texts.Settings.NoteLeadTime());
                     TypeInto(settingsScreen, "25");
                 });
                 NumberShot("out-of-range", mode, () =>
                 {
-                    settingsScreen.SelectSection("Gameplay");
-                    settingsScreen.EditNumber("Approach time");
+                    settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
+                    settingsScreen.EditNumber(Texts.Settings.NoteLeadTime());
                     TypeInto(settingsScreen, "20000");
                 });
                 NumberShot("clamped", mode, () =>
                 {
-                    settingsScreen.SelectSection("Gameplay");
-                    settingsScreen.EditNumber("Approach time");
+                    settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
+                    settingsScreen.EditNumber(Texts.Settings.NoteLeadTime());
                     TypeInto(settingsScreen, "99999");
                     settingsScreen.HandleKey(Key.Enter, ModifierKeys.None);
                 });
             }
             NumberShot("offset-typing", ThemeMode.Light, () =>
             {
-                settingsScreen.SelectSection("Keyboard");
-                settingsScreen.EditNumber("Offset X / Y", 1);
+                settingsScreen.SelectSection(Texts.Settings.SectionTypingKeyboard());
+                settingsScreen.EditNumber(Texts.Settings.KeyboardPosition(), 1);
                 TypeInto(settingsScreen, "-12");
             });
             snapshotSteps.Add((null, 0, () =>
@@ -1833,7 +1834,7 @@ namespace OpenRT
                 {
                     if (settingsSidebar.IsEditingNumber) settingsSidebar.HandleKey(Key.Escape, ModifierKeys.None);
                     CloseSettingsSidebar();
-                    settingsSidebar.SelectSection("Appearance");
+                    settingsSidebar.SelectSection(Texts.Settings.SectionMenuLook());
                     skinManager.AudioOffset.Value = savedAudioOffset;
                     focusVisibility.NotePointerPress();
                     skinManager.InterfaceMode.Value = savedMode;
@@ -1841,13 +1842,13 @@ namespace OpenRT
                     if (galleryAccent is { } restoredAccent) gallery.Accent = restoredAccent;
                 }));
             }
-            SidebarShot("light-song-select", ThemeMode.Light, false, () => settingsSidebar.SelectSection("Appearance"));
-            SidebarShot("dark-song-select", ThemeMode.Dark, false, () => settingsSidebar.SelectSection("Appearance"));
+            SidebarShot("light-song-select", ThemeMode.Light, false, () => settingsSidebar.SelectSection(Texts.Settings.SectionMenuLook()));
+            SidebarShot("dark-song-select", ThemeMode.Dark, false, () => settingsSidebar.SelectSection(Texts.Settings.SectionMenuLook()));
             SidebarShot("light-number-field-focused", ThemeMode.Light, false, () =>
             {
-                settingsSidebar.SelectSection("Timing");
+                settingsSidebar.SelectSection(Texts.Settings.SectionTiming());
                 skinManager.AudioOffset.Value = 25;
-                settingsSidebar.EditNumber("Audio offset");
+                settingsSidebar.EditNumber(Texts.Settings.MusicTimingShift());
             });
             SidebarShot("light-search", ThemeMode.Light, true, () => settingsSidebar.SetQuery("offset"));
 
@@ -2081,31 +2082,36 @@ namespace OpenRT
                 skinEditorOpen = true;
                 enter(editor);
             });
-            foreach (string page in new[] { "Key settings", "Label settings", "Game elements", "Extra note coloring", "Per-key colors", "Judgments", "Sounds", "Hitsounds" })
+            // A picture is named by a word of its own, so its file keeps its name when the page's words change.
+            foreach (var (shot, page) in new (string Shot, Func<string> Page)[]
             {
-                string target = page;
-                EditorShot($"light-{Slug(target)}", ThemeMode.Light, editor =>
+                ("key-settings", Texts.Skins.KeysPage), ("label-settings", Texts.Skins.LabelsPage), ("game-elements", Texts.Skins.NotesEffectsPage),
+                ("extra-note-coloring", Texts.Skins.NoteColouringPage), ("per-key-colors", Texts.Skins.KeyColoursPage),
+                ("judgments", Texts.Common.JudgmentsHeading), ("sounds", Texts.Skins.SoundsPage), ("hitsounds", Texts.Skins.HitsoundsPage)
+            })
+            {
+                EditorShot($"light-{shot}", ThemeMode.Light, editor =>
                 {
-                    editor.SelectPage(target);
+                    editor.SelectPage(page());
                     editor.SelectKey("q");
                 });
             }
-            EditorShot("dark-key-settings", ThemeMode.Dark, editor => editor.SelectPage("Key settings"));
+            EditorShot("dark-key-settings", ThemeMode.Dark, editor => editor.SelectPage(Texts.Skins.KeysPage()));
             EditorShot("light-per-key-colors-key-selected", ThemeMode.Light, editor =>
             {
-                editor.SelectPage("Per-key colors");
+                editor.SelectPage(Texts.Skins.KeyColoursPage());
                 editor.SelectKey("f");
             });
             EditorShot("light-key-settings-typing", ThemeMode.Light, editor =>
             {
-                editor.SelectPage("Key settings");
+                editor.SelectPage(Texts.Skins.KeysPage());
                 editor.HandleKey(Key.Enter, ModifierKeys.None);
                 foreach (char character in "#E8C") editor.HandleText(character);
             });
             EditorShot("light-key-settings-number-focused", ThemeMode.Light, editor =>
             {
-                editor.SelectPage("Key settings");
-                editor.EditNumber("Border thickness");
+                editor.SelectPage(Texts.Skins.KeysPage());
+                editor.EditNumber(Texts.Skins.BorderThickness());
             });
             snapshotSteps.Add((null, 0, () =>
             {
@@ -2113,7 +2119,7 @@ namespace OpenRT
             }));
             EditorShot("light-judgements-number-out-of-range", ThemeMode.Light, editor =>
             {
-                editor.SelectPage("Judgments");
+                editor.SelectPage(Texts.Common.JudgmentsHeading());
                 editor.EditNumber(editor.FocusedControl!);
                 foreach (char character in "9") editor.HandleText(character);
             });
@@ -2123,17 +2129,17 @@ namespace OpenRT
             }));
             EditorShot("light-judgements-list-open", ThemeMode.Light, editor =>
             {
-                editor.SelectPage("Judgments");
+                editor.SelectPage(Texts.Common.JudgmentsHeading());
                 editor.HandleKey(Key.Enter, ModifierKeys.None);
             });
             EditorShot("light-exported", ThemeMode.Light, editor =>
             {
-                editor.SelectPage("Key settings");
+                editor.SelectPage(Texts.Skins.KeysPage());
                 editor.Export();
             });
             EditorShot("light-import-failed", ThemeMode.Light, editor =>
             {
-                editor.SelectPage("Key settings");
+                editor.SelectPage(Texts.Skins.KeysPage());
                 string notASkin = Path.Combine(editorRoot!, "not-a-skin.rts");
                 File.WriteAllText(notASkin, "this is not a skin archive");
                 editor.Import(notASkin);
@@ -2141,15 +2147,15 @@ namespace OpenRT
             // The pages that carry settings from the Settings screen are the longest ones; a remark under a row must not push the last row out.
             EditorShot("light-key-settings-aliases", ThemeMode.Light, editor =>
             {
-                editor.SelectPage("Key settings");
-                editor.EditNumber("Key size");
+                editor.SelectPage(Texts.Skins.KeysPage());
+                editor.EditNumber(Texts.Settings.KeySize());
                 editor.HandleText('9');
                 editor.HandleKey(Key.Enter, ModifierKeys.None);
             });
             EditorShot("light-game-elements-aliases", ThemeMode.Light, editor =>
             {
-                editor.SelectPage("Game elements");
-                editor.EditNumber("Key press glow");
+                editor.SelectPage(Texts.Skins.NotesEffectsPage());
+                editor.EditNumber(Texts.Settings.PressedKeyLight());
                 foreach (char character in "999") editor.HandleText(character);
                 editor.HandleKey(Key.Enter, ModifierKeys.None);
             });
@@ -2158,7 +2164,7 @@ namespace OpenRT
             {
                 skinEditorOpen = false;
                 skinEditor = gameEditor;
-                settingsScreen.SelectSection("Skin");
+                settingsScreen.SelectSection(Texts.Settings.SectionSkin());
             });
             snapshotSteps.Add((null, 0, () =>
             {
@@ -2190,12 +2196,12 @@ namespace OpenRT
                 notificationOverlay.DismissAll();
                 post();
             });
-            void LongPath() => notificationOverlay.Post("Screenshot", "/home/player/.local/share/OpenRT/Screenshots/2026/October/openrt-20261020-153012-123.png");
+            void LongPath() => notificationOverlay.Post(Texts.Messages.ScreenshotSaved(), "/home/player/.local/share/OpenRT/Screenshots/2026/October/openrt-20261020-153012-123.png");
             void Stacked()
             {
-                notificationOverlay.Post("Window Mode", "Switched to Fullscreen");
-                notificationOverlay.Post("Library refreshed", "12 sets, 48 difficulties", ToastType.Success);
-                notificationOverlay.Post("Not imported", "OpenRT imports Rhythm Typer charts (.rtm) and skins (.rts)", ToastType.Warning);
+                notificationOverlay.Post(Texts.Messages.WindowModeTitle(), Texts.Messages.WindowModeChanged("fullscreen"));
+                notificationOverlay.Post(Texts.Messages.LibraryReloadedTitle(), Texts.Messages.LibrarySize(12, 48), ToastType.Success);
+                notificationOverlay.Post(Texts.Import.FailureTitle(), "OpenRT imports Rhythm Typer charts (.rtm) and skins (.rts)", ToastType.Warning);
             }
             ToastShot("light-screenshot-long-path", ThemeMode.Light, LongPath);
             ToastShot("light-stacked", ThemeMode.Light, Stacked);
@@ -2257,18 +2263,18 @@ namespace OpenRT
             });
             SafetyShot("per-key-key-settings", editor =>
             {
-                editor.SelectPage("Key settings");
+                editor.SelectPage(Texts.Skins.KeysPage());
                 // Key color, Key opacity, Border color, Border thickness, Pressed key color, Pressed key opacity, then the Key look button.
                 for (int row = 0; row < 6; row++) editor.HandleKey(Key.Down, ModifierKeys.None);
             });
             SafetyShot("switch-confirmation", editor =>
             {
-                editor.SelectPage("Key settings");
+                editor.SelectPage(Texts.Skins.KeysPage());
                 editor.AskSwitchStyle();
             });
             SafetyShot("restore-list", editor =>
             {
-                editor.SelectPage("Key settings");
+                editor.SelectPage(Texts.Skins.KeysPage());
                 editor.ShowBackups();
             });
             snapshotSteps.Add((null, 0, () =>
@@ -2407,14 +2413,14 @@ namespace OpenRT
             FocusShot("settings-switch", () =>
             {
                 OpenSettings();
-                settingsScreen.SelectSection("Gameplay");
+                settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
                 // Down to Reverse approach, past the pause and retry rows and Approach time.
                 FocusKey(Key.Down, times: 4);
             });
             FocusShot("settings-section", () =>
             {
                 OpenSettings();
-                settingsScreen.SelectSection("Gameplay");
+                settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
                 FocusKey(Key.Tab, ModifierKeys.Shift);
                 FocusKey(Key.Up);
             });
@@ -2436,7 +2442,7 @@ namespace OpenRT
                 OpenSettings();
                 skinEditor = editor;
                 skinEditorOpen = true;
-                editor.SelectPage("Key settings");
+                editor.SelectPage(Texts.Skins.KeysPage());
                 // Reset, Restore a backup, Import, Export and Back come before the rail.
                 FocusKey(Key.Tab, times: 6);
                 FocusKey(Key.Down);
@@ -2447,7 +2453,7 @@ namespace OpenRT
                 OpenSettings();
                 skinEditor = editor;
                 skinEditorOpen = true;
-                editor.SelectPage("Judgments");
+                editor.SelectPage(Texts.Common.JudgmentsHeading());
                 // The first judgement has an image, so Tab goes from its file list to its scale field.
                 FocusKey(Key.Tab);
             });
@@ -2565,7 +2571,7 @@ namespace OpenRT
             SettingsShot("timing-judge", ThemeMode.Light, () =>
             {
                 skinManager.ShowOfficialRatings.Value = false;
-                settingsScreen.SelectSection("Timing");
+                settingsScreen.SelectSection(Texts.Settings.SectionTiming());
             });
             snapshotSteps.Add((null, 0, () =>
             {
@@ -2807,11 +2813,11 @@ namespace OpenRT
                 editorShots = null;
                 editorRoot = null;
             }));
-            EditorShot("light-typing-page", ThemeMode.Light, editor => editor.SelectPage("Typing"));
+            EditorShot("light-typing-page", ThemeMode.Light, editor => editor.SelectPage(Texts.Skins.TypingPage()));
             EditorShot("light-typing-page-edited", ThemeMode.Light, editor =>
             {
-                editor.SelectPage("Typing");
-                editor.EditNumber("Typing text size");
+                editor.SelectPage(Texts.Skins.TypingPage());
+                editor.EditNumber(Texts.Skins.TypingTextSize());
                 foreach (char character in "72") editor.HandleText(character);
                 editor.HandleKey(Key.Enter, ModifierKeys.None);
                 editor.HandleKey(Key.Down, ModifierKeys.None);
@@ -2902,7 +2908,7 @@ namespace OpenRT
             // The pause and retry rows at the top of the gameplay settings, with the keyboard focus on the first.
             SettingsShot("light-gameplay-hold-time", ThemeMode.Light, () =>
             {
-                settingsScreen.SelectSection("Gameplay");
+                settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
                 focusVisibility.NoteKey(Key.Down);
             });
             // Instant pause on: the pause hold row is dimmed, the retry hold row is not.
@@ -2910,7 +2916,7 @@ namespace OpenRT
             {
                 focusVisibility.NotePointerPress();
                 skinManager.InstantPause.Value = true;
-                settingsScreen.SelectSection("Gameplay");
+                settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
             });
             snapshotSteps.Add((null, 0, () =>
             {
@@ -2969,11 +2975,11 @@ namespace OpenRT
                 }));
             }
 
-            const string freeTypingRow = "Free typing key";
+            string freeTypingRow = Texts.Settings.FreeTypingKey();
             SettingsShot("light-free-typing-key-none", ThemeMode.Light, () =>
             {
                 skinManager.FreeTypingKey.Value = null;
-                settingsScreen.SelectSection("Gameplay");
+                settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
                 settingsScreen.BeginKeyCapture(freeTypingRow);
                 settingsScreen.CancelKeyCapture();
                 focusVisibility.NoteKey(Key.Down);
@@ -2981,7 +2987,7 @@ namespace OpenRT
             SettingsShot("light-free-typing-key-waiting", ThemeMode.Light, () =>
             {
                 skinManager.FreeTypingKey.Value = null;
-                settingsScreen.SelectSection("Gameplay");
+                settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
                 settingsScreen.BeginKeyCapture(freeTypingRow);
                 settingsScreen.HandleCapturedKey(Key.A);
                 focusVisibility.NoteKey(Key.Down);
@@ -2990,7 +2996,7 @@ namespace OpenRT
             {
                 settingsScreen.CancelKeyCapture();
                 skinManager.FreeTypingKey.Value = freeTypingShotKey;
-                settingsScreen.SelectSection("Gameplay");
+                settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
                 settingsScreen.BeginKeyCapture(freeTypingRow);
                 settingsScreen.CancelKeyCapture();
                 focusVisibility.NoteKey(Key.Down);
@@ -3005,7 +3011,7 @@ namespace OpenRT
             SidebarShot("light-free-typing-key-waiting", ThemeMode.Light, true, () =>
             {
                 skinManager.FreeTypingKey.Value = freeTypingShotKey;
-                settingsSidebar.SelectSection("Gameplay");
+                settingsSidebar.SelectSection(Texts.Settings.SectionDuringPlay());
                 settingsSidebar.BeginKeyCapture(freeTypingRow);
                 settingsSidebar.HandleCapturedKey(Key.A);
             });
@@ -3018,7 +3024,7 @@ namespace OpenRT
             // The background colour: its row on the settings page (light and dark), the two dim rows with it, and while its hex is
             // typed, its row in the sidebar, then gameplay over a chart with an image at five dim values. After the shots above, so
             // they keep their names and numbers; each group's last step puts the colour, the dim and the screens back.
-            const string BackgroundColourRow = "Background color";
+            string BackgroundColourRow = Texts.Settings.BackdropColour();
             const string ShotBackgroundColour = "#1A1A2E";
             string savedBackgroundColour = skinManager.BackgroundColour.Value;
             double savedBackgroundDim = skinManager.BackgroundDim.Value;
@@ -3037,7 +3043,7 @@ namespace OpenRT
                 SettingsShot($"{(mode == ThemeMode.Light ? "light" : "dark")}-background-colour", mode, () =>
                 {
                     skinManager.BackgroundColour.Value = ShotBackgroundColour;
-                    settingsScreen.SelectSection("Appearance");
+                    settingsScreen.SelectSection(Texts.Settings.SectionMenuLook());
                     FocusBackgroundColourRow(() => settingsScreen.FocusedRow, key => settingsScreen.HandleKey(key, ModifierKeys.None));
                 });
             }
@@ -3045,13 +3051,13 @@ namespace OpenRT
             SettingsShot("light-appearance-dims-and-colour", ThemeMode.Light, () =>
             {
                 skinManager.BackgroundColour.Value = ShotBackgroundColour;
-                settingsScreen.SelectSection("Appearance");
+                settingsScreen.SelectSection(Texts.Settings.SectionMenuLook());
                 focusVisibility.NotePointerPress();
             });
             SettingsShot("light-background-colour-typing", ThemeMode.Light, () =>
             {
                 skinManager.BackgroundColour.Value = ShotBackgroundColour;
-                settingsScreen.SelectSection("Appearance");
+                settingsScreen.SelectSection(Texts.Settings.SectionMenuLook());
                 focusVisibility.NoteKey(Key.Down);
                 settingsScreen.EditColour(BackgroundColourRow);
                 TypeInto(settingsScreen, "#2B1B3F");
@@ -3069,7 +3075,7 @@ namespace OpenRT
             SidebarShot("light-background-colour", ThemeMode.Light, true, () =>
             {
                 skinManager.BackgroundColour.Value = ShotBackgroundColour;
-                settingsSidebar.SelectSection("Appearance");
+                settingsSidebar.SelectSection(Texts.Settings.SectionMenuLook());
                 FocusBackgroundColourRow(() => settingsSidebar.FocusedRow, key => settingsSidebar.HandleKey(key, ModifierKeys.None));
             });
             snapshotSteps.Add((null, 0, RestoreBackground));
@@ -3187,12 +3193,12 @@ namespace OpenRT
             SettingsShot("timing-od-rr", ThemeMode.Light, () =>
             {
                 skinManager.ShowOfficialRatings.Value = false;
-                settingsScreen.SelectSection("Timing");
+                settingsScreen.SelectSection(Texts.Settings.SectionTiming());
             });
             SettingsShot("timing-od-official", ThemeMode.Light, () =>
             {
                 skinManager.ShowOfficialRatings.Value = true;
-                settingsScreen.SelectSection("Timing");
+                settingsScreen.SelectSection(Texts.Settings.SectionTiming());
             });
             snapshotSteps.Add((null, 0, RestoreOdOverride));
             Shot("game-mods-judge-focused", 900, () =>
@@ -3310,7 +3316,6 @@ namespace OpenRT
             // numbers. Each shot opens its picker in its own step, after a step that drew the screen: a picker is placed by the
             // control the last frame drew. Each group ends by putting the colour, the mode, the theme and the screens back.
             const string PickerColour = "#FF6A3D";
-            const string PickerEditorRow = "Typing time bar track";
             var savedPickerMode = skinManager.ColourPickerMode.Value;
             string? pickerEditorRoot = null;
             SkinEditorScreen? pickerEditor = null;
@@ -3330,7 +3335,7 @@ namespace OpenRT
             {
                 PickerScene(mode);
                 OpenSettings();
-                settingsScreen.SelectSection("Appearance");
+                settingsScreen.SelectSection(Texts.Settings.SectionMenuLook());
                 if (keyboard) FocusBackgroundColourRow(() => settingsScreen.FocusedRow, key => settingsScreen.HandleKey(key, ModifierKeys.None));
             }
             void PickerEnd()
@@ -3413,11 +3418,11 @@ namespace OpenRT
                 OpenSettings();
                 skinEditor = pickerEditor;
                 skinEditorOpen = true;
-                pickerEditor.SelectPage("Typing");
+                pickerEditor.SelectPage(Texts.Skins.TypingPage());
             }));
             StillShot("colour-picker-editor", 1200, () =>
             {
-                pickerEditor!.OpenColourPicker(PickerEditorRow);
+                pickerEditor!.OpenColourPicker(Texts.Skins.TimebarTrackColour());
                 pickerEditor.PointerMoved(HandleOf(pickerEditor.ColourPickerLook!));
             });
             snapshotSteps.Add((null, 0, () =>
@@ -3445,7 +3450,7 @@ namespace OpenRT
                 CloseSettings();
                 songSelectScreen.SetFocus(SongSelectFocus.List);
                 OpenSettingsSidebar();
-                settingsSidebar.SelectSection("Appearance");
+                settingsSidebar.SelectSection(Texts.Settings.SectionMenuLook());
             }));
             StillShot("colour-picker-sidebar", 1200, () =>
             {
@@ -3479,8 +3484,8 @@ namespace OpenRT
                 skinManager.StoryboardVisuals.Value = true;
                 skinManager.PlayerName.Value = "";
                 focusVisibility.NotePointerPress();
-                settingsScreen.SelectSection("Gameplay");
-                settingsScreen.EditText("Player name");
+                settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
+                settingsScreen.EditText(Texts.Settings.PlayerName());
                 settingsScreen.HandleKey(Key.Escape, ModifierKeys.None);
             });
             SettingsShot("light-player-name-editing", ThemeMode.Light, () =>
@@ -3488,8 +3493,8 @@ namespace OpenRT
                 skinManager.StoryboardVisuals.Value = false;
                 skinManager.PlayerName.Value = "";
                 focusVisibility.NoteKey(Key.Enter);
-                settingsScreen.SelectSection("Gameplay");
-                settingsScreen.EditText("Player name");
+                settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
+                settingsScreen.EditText(Texts.Settings.PlayerName());
                 TypeInto(settingsScreen, "Mira");
             });
             snapshotSteps.Add((null, 0, () =>
@@ -3507,8 +3512,8 @@ namespace OpenRT
             {
                 skinManager.StoryboardVisuals.Value = true;
                 skinManager.PlayerName.Value = "Mira";
-                settingsSidebar.SelectSection("Gameplay");
-                settingsSidebar.EditText("Player name");
+                settingsSidebar.SelectSection(Texts.Settings.SectionDuringPlay());
+                settingsSidebar.EditText(Texts.Settings.PlayerName());
                 settingsSidebar.HandleKey(Key.Escape, ModifierKeys.None);
             });
             snapshotSteps.Add((null, 0, () =>
@@ -3612,7 +3617,7 @@ namespace OpenRT
                 OpenSettings();
                 skinEditor = stage3VsrgEditor;
                 skinEditorOpen = true;
-                stage3VsrgEditor.SelectPage("Lane & scratch colors");
+                stage3VsrgEditor.SelectPage(Texts.Skins.LaneColoursPage());
             });
 
             void EnsureStage3RulesetScreens()
@@ -4047,8 +4052,8 @@ namespace OpenRT
             songSelectScreen.Reset();
             musicPlayer.LibraryLoaded(sets, everyFolderPresent);
             int difficulties = sets.Sum(s => s.Difficulties.Count);
-            if (firstLoad) notificationOverlay.Post("Library", $"{sets.Count} sets, {difficulties} difficulties");
-            else if (libraryRefreshRequested) notificationOverlay.Post("Library refreshed", $"{sets.Count} sets, {difficulties} difficulties", ToastType.Success);
+            if (firstLoad) notificationOverlay.Post(Texts.Messages.LibraryTitle(), Texts.Messages.LibrarySize(sets.Count, difficulties));
+            else if (libraryRefreshRequested) notificationOverlay.Post(Texts.Messages.LibraryReloadedTitle(), Texts.Messages.LibrarySize(sets.Count, difficulties), ToastType.Success);
             libraryRefreshRequested = false;
         }
 
@@ -4132,13 +4137,13 @@ namespace OpenRT
             }
 
             foreach (var problem in result.Where(r => r.Outcome is DropOutcome.Unreadable or DropOutcome.Failed).Take(3))
-                notificationOverlay.Post("Not imported", $"{Path.GetFileName(problem.Source)}: {problem.Error}", ToastType.Warning);
+                notificationOverlay.Post(Texts.Import.FailureTitle(), DropImportWords.Refusal(problem), ToastType.Warning);
             if (result.Any(r => r.Outcome == DropOutcome.Unsupported))
-                notificationOverlay.Post("Not imported", "OpenRT imports charts (.rtm, .ortm), skins (.rts, .orts), storyboards (.ortb), and rulesets (.ruleset)", ToastType.Warning);
+                notificationOverlay.Post(Texts.Import.FailureTitle(), Texts.Import.FileKindUnsupported(), ToastType.Warning);
 
-            string summary = FileDropImport.Summarize(result);
+            string summary = DropImportWords.Summary(result);
             if (result.Any(r => r.Kind != DropKind.Other && r.Destination != null))
-                notificationOverlay.Post("Import", summary, ToastType.Success);
+                notificationOverlay.Post(Texts.Import.NoticeTitle(), summary, ToastType.Success);
 
             var chart = result.FirstOrDefault(r => r.Kind == DropKind.Chart && r.Destination != null);
             if (chart == null) return;
@@ -4272,14 +4277,14 @@ namespace OpenRT
         }
 
         /// <summary>The sidebar's Open settings page button: the page opens on the section the sidebar had open, or on its search.</summary>
-        private void OpenSettingsPageFromSidebar(string? section, string query, bool bySpace)
+        private void OpenSettingsPageFromSidebar(string query, bool bySpace)
         {
             var place = settingsSidebar.Place;
             var opener = sidebarOpener;
             OpenSettings();
             sidebarOpener = opener;
             // The mode filter, the section or the search, the chosen row and the scroll position come along.
-            settingsScreen.Resume(place with { Section = section ?? place.Section, Query = query });
+            settingsScreen.Resume(place with { Query = query });
             // The space the key types next goes to the top layer, which is now the page; it must not extend the query.
             if (bySpace) settingsScreen.IgnoreNextSpace();
         }
@@ -4444,11 +4449,12 @@ namespace OpenRT
         {
             if (!FilePicker.IsAvailable)
             {
-                notificationOverlay.Post("Import", SettingsCatalog.DropHint, ToastType.Warning);
+                notificationOverlay.Post(Texts.Import.NoticeTitle(), SettingsCatalog.DropHint, ToastType.Warning);
                 return;
             }
             if (settingsPick != null || settingsRead != null) return;
-            settingsPick = Task.Run(() => FilePicker.Pick("Import Rhythm Typer settings", "Settings files", new[] { "*.json" }));
+            string title = Texts.Import.SettingsWindowTitle(), kind = Texts.Import.SettingsFileKind();
+            settingsPick = Task.Run(() => FilePicker.Pick(title, kind, new[] { "*.json" }));
         }
 
         /// <summary>The Import skin button: asks for a skin file in the system's picker, off the update thread.</summary>
@@ -4456,11 +4462,12 @@ namespace OpenRT
         {
             if (!FilePicker.IsAvailable)
             {
-                notificationOverlay.Post("Import", "Drop the skin file onto the window.", ToastType.Warning);
+                notificationOverlay.Post(Texts.Import.NoticeTitle(), Texts.Import.SkinDragInstruction(), ToastType.Warning);
                 return;
             }
             if (skinPick != null) return;
-            skinPick = Task.Run(() => FilePicker.Pick("Import skin", "Skin files", new[] { "*.rts", "*.orts", "*.zip" }));
+            string title = Texts.Import.SkinWindowTitle(), kind = Texts.Import.SkinFileKind();
+            skinPick = Task.Run(() => FilePicker.Pick(title, kind, new[] { "*.rts", "*.orts", "*.zip" }));
         }
 
         private void InvalidateAvatarProjection()
@@ -4475,11 +4482,12 @@ namespace OpenRT
             if (snapshotDirectory != null) return;
             if (!FilePicker.IsAvailable)
             {
-                notificationOverlay.Post("Profile picture", "Put PNG, JPEG or WebP images in the Avatars folder.", ToastType.Warning);
+                notificationOverlay.Post(Texts.Settings.ProfilePicture(), Texts.Settings.PictureFileDrop(), ToastType.Warning);
                 return;
             }
             if (avatarPick != null || avatarImport != null) return;
-            avatarPick = Task.Run(() => FilePicker.Pick("Choose profile picture", "Images", AvatarImagePatterns));
+            string title = Texts.Import.PictureWindowTitle(), kind = Texts.Import.PictureWindowFilter();
+            avatarPick = Task.Run(() => FilePicker.Pick(title, kind, AvatarImagePatterns));
         }
 
         private GameMode ActiveSettingsMode() =>
@@ -4497,11 +4505,12 @@ namespace OpenRT
             if (snapshotDirectory != null) return;
             if (!FilePicker.IsAvailable)
             {
-                notificationOverlay.Post("Song folders", "No folder picker is available on this system. Add song folders in library.json.", ToastType.Warning);
+                notificationOverlay.Post(Texts.Settings.GroupSongFolders(), Texts.Settings.NewSongFolderNoPicker(), ToastType.Warning);
                 return;
             }
             if (folderPick != null) return;
-            folderPick = Task.Run(() => FilePicker.PickFolder("Choose song folder"));
+            string title = Texts.Import.FolderWindowTitle();
+            folderPick = Task.Run(() => FilePicker.PickFolder(title));
         }
 
         private void RemoveExternalFolderByPath(string folderPath)
@@ -4510,7 +4519,7 @@ namespace OpenRT
             if (!ChartLibrary.RemoveExternalFolder(dataRoot, folderPath)) return;
             settingsScreen?.RefreshCatalog();
             settingsSidebar?.RefreshCatalog();
-            notificationOverlay.Post("Song folders", $"{SettingsLabels.FolderDisplayName(folderPath)} removed", ToastType.Info);
+            notificationOverlay.Post(Texts.Settings.GroupSongFolders(), Texts.Import.SongFolderRemoved(SettingsLabels.FolderDisplayName(folderPath)), ToastType.Info);
             libraryReloadDue = true;
         }
 
@@ -4524,7 +4533,7 @@ namespace OpenRT
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 Console.WriteLine($"[WARN] ERR_OPEN_FOLDER_FAILED: {avatarStore.AvatarsDirectory}: {ex.Message}");
-                notificationOverlay.Post("Avatars folder", "Could not open the Avatars folder.", ToastType.Warning);
+                notificationOverlay.Post(Texts.Settings.PictureFolder(), Texts.Settings.PictureFolderFailed(), ToastType.Warning);
             }
         }
 
@@ -4547,11 +4556,11 @@ namespace OpenRT
                 skinManager.PlayerAvatar.Value = entry.FileName;
                 // Increment explicitly so overwriting an already-selected filename refreshes its write-tick texture key.
                 InvalidateAvatarProjection();
-                notificationOverlay.Post("Profile picture", $"{entry.FileName} selected", ToastType.Success);
+                notificationOverlay.Post(Texts.Settings.ProfilePicture(), Texts.Import.PictureChosen(entry.FileName), ToastType.Success);
                 return;
             }
             Console.WriteLine($"[WARN] ERR_AVATAR_IMPORT_FAILED: {outcome.SourcePath}: {outcome.Error}");
-            notificationOverlay.Post("Not imported", $"{Path.GetFileName(outcome.SourcePath)} is not a valid PNG, JPEG or WebP image.", ToastType.Warning);
+            notificationOverlay.Post(Texts.Import.FailureTitle(), Texts.Import.PictureUnreadable(Path.GetFileName(outcome.SourcePath)), ToastType.Warning);
         }
 
         /// <summary>
@@ -4568,7 +4577,7 @@ namespace OpenRT
                 else if (picked.Result.Path is { } chosen)
                     settingsFiles.Enqueue(chosen);
                 else if (picked.Result.Failed)
-                    notificationOverlay.Post("Import", "The file picker could not be shown.", ToastType.Warning);
+                    notificationOverlay.Post(Texts.Import.NoticeTitle(), Texts.Import.FileWindowFailed(), ToastType.Warning);
             }
 
             if (skinPick is { IsCompleted: true } skinPicked)
@@ -4579,7 +4588,7 @@ namespace OpenRT
                 else if (skinPicked.Result.Path is { } skinPath)
                     ImportChosenSkin(skinPath);
                 else if (skinPicked.Result.Failed)
-                    notificationOverlay.Post("Import", "The file picker could not be shown.", ToastType.Warning);
+                    notificationOverlay.Post(Texts.Import.NoticeTitle(), Texts.Import.FileWindowFailed(), ToastType.Warning);
             }
 
             if (avatarPick is { IsCompleted: true } avatarPicked)
@@ -4590,7 +4599,7 @@ namespace OpenRT
                 else if (avatarPicked.Result.Path is { } avatarPath)
                     avatarImport = Task.Run(() => ImportChosenAvatarOffThread(avatarPath));
                 else if (avatarPicked.Result.Failed)
-                    notificationOverlay.Post("Profile picture", "The file picker could not be shown.", ToastType.Warning);
+                    notificationOverlay.Post(Texts.Settings.ProfilePicture(), Texts.Import.FileWindowFailed(), ToastType.Warning);
             }
 
             if (avatarImport is { IsCompleted: true } avatarDone)
@@ -4613,20 +4622,20 @@ namespace OpenRT
                     {
                         settingsScreen?.RefreshCatalog();
                         settingsSidebar?.RefreshCatalog();
-                        notificationOverlay.Post("Song folders", $"{SettingsLabels.FolderDisplayName(folderPath)} added", ToastType.Success);
+                        notificationOverlay.Post(Texts.Settings.GroupSongFolders(), Texts.Import.SongFolderAdded(SettingsLabels.FolderDisplayName(folderPath)), ToastType.Success);
                         libraryReloadDue = true;
                     }
                     else if (!Directory.Exists(folderPath))
                     {
-                        notificationOverlay.Post("Song folders", "That folder could not be found.", ToastType.Warning);
+                        notificationOverlay.Post(Texts.Settings.GroupSongFolders(), Texts.Import.SongFolderMissing(), ToastType.Warning);
                     }
                     else
                     {
-                        notificationOverlay.Post("Song folders", "That folder is already added.", ToastType.Info);
+                        notificationOverlay.Post(Texts.Settings.GroupSongFolders(), Texts.Import.SongFolderDuplicate(), ToastType.Info);
                     }
                 }
                 else if (folderPicked.Result.Failed)
-                    notificationOverlay.Post("Song folders", "The folder picker could not be shown.", ToastType.Warning);
+                    notificationOverlay.Post(Texts.Settings.GroupSongFolders(), Texts.Import.FolderWindowFailed(), ToastType.Warning);
             }
 
             if (editorPick is { IsCompleted: true } editorResult)
@@ -4639,7 +4648,7 @@ namespace OpenRT
                 else if (editorResult.Result.Path is { } editorPath)
                     callback?.Invoke(editorPath);
                 else if (editorResult.Result.Failed)
-                    notificationOverlay.Post("Import", "The file picker could not be shown.", ToastType.Warning);
+                    notificationOverlay.Post(Texts.Import.NoticeTitle(), Texts.Import.FileWindowFailed(), ToastType.Warning);
             }
 
             if (rulesetPick is { IsCompleted: true } rulesetResult)
@@ -4655,7 +4664,7 @@ namespace OpenRT
                     RefreshSongSelectRulesetSnapshot();
                 }
                 else if (rulesetResult.Result.Failed)
-                    notificationOverlay.Post("Import", "The file picker could not be shown.", ToastType.Warning);
+                    notificationOverlay.Post(Texts.Import.NoticeTitle(), Texts.Import.FileWindowFailed(), ToastType.Warning);
             }
 
             if (settingsRead is { IsCompleted: true } read)
@@ -4670,7 +4679,7 @@ namespace OpenRT
                 settingsFileOnHold = null;
                 // "Keep editing" leaves the editor open, and the file is then not imported.
                 if (rulesetEditor?.IsOpen != true) ApplySettingsFile(held);
-                else notificationOverlay.Post("Not imported", Path.GetFileName(held.Path), ToastType.Warning);
+                else notificationOverlay.Post(Texts.Import.FailureTitle(), Path.GetFileName(held.Path), ToastType.Warning);
             }
 
             if (settingsRead == null && settingsFileOnHold == null && settingsFiles.Count > 0)
@@ -4695,10 +4704,10 @@ namespace OpenRT
             skinEditor.ImportAround(() => (added = skinManager.TryImportSkin(path, replace: true, out imported)) ? imported : null);
             if (added)
             {
-                notificationOverlay.Post("Import", $"{Path.GetFileName(path)} added", ToastType.Success);
+                notificationOverlay.Post(Texts.Import.NoticeTitle(), Texts.Import.SkinAdded(Path.GetFileName(path)), ToastType.Success);
                 SkinImportSummary.Post(notificationOverlay, imported);
             }
-            else notificationOverlay.Post("Not imported", $"{Path.GetFileName(path)} is not a valid skin", ToastType.Warning);
+            else notificationOverlay.Post(Texts.Import.FailureTitle(), Texts.Import.SkinUnusable(Path.GetFileName(path)), ToastType.Warning);
         }
 
         /// <summary>Reads and parses a settings file without touching any setting (worker thread).</summary>
@@ -4707,7 +4716,7 @@ namespace OpenRT
             try
             {
                 var info = new FileInfo(path);
-                if (!info.Exists) return new SettingsFileRead(path, null, false, "the file does not exist");
+                if (!info.Exists) return new SettingsFileRead(path, null, false, "the file does not exist", Gone: true);
                 if (info.Length > MaxSettingsFileBytes)
                 {
                     Console.WriteLine($"[WARN] ERR_RT_IMPORT_NOT_AN_EXPORT: {path} is {info.Length:N0} bytes, too large for a settings export");
@@ -4732,7 +4741,8 @@ namespace OpenRT
             if (read.Error != null)
             {
                 Console.WriteLine($"[ERROR] ERR_RT_IMPORT_UNREADABLE: {read.Path}: {read.Error}");
-                notificationOverlay.Post("Not imported", $"{Path.GetFileName(read.Path)}: {read.Error}", ToastType.Warning);
+                notificationOverlay.Post(Texts.Import.FailureTitle(), Texts.Import.FailureLine(Path.GetFileName(read.Path),
+                    read.Gone ? Texts.Import.DroppedSettingsMissing() : read.Error), ToastType.Warning);
                 return;
             }
 
@@ -4742,7 +4752,7 @@ namespace OpenRT
                 // A file with nothing to import is no reason to ask about unsaved edits: it is named where the player is.
                 if (read.Plan == null && (rulesetEditor.IsDirty || rulesetEditor.IsEditingField))
                 {
-                    notificationOverlay.Post("Not imported", $"{Path.GetFileName(read.Path)}: {ImportSummary.NotAnExportHeadline}", ToastType.Warning);
+                    notificationOverlay.Post(Texts.Import.FailureTitle(), Texts.Import.FailureLine(Path.GetFileName(read.Path), Texts.Import.SettingsFileUnrecognized()), ToastType.Warning);
                     return;
                 }
 
@@ -4783,7 +4793,7 @@ namespace OpenRT
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
                 Console.WriteLine($"[ERROR] ERR_RT_IMPORT_APPLY_FAILED: {read.Path}: {ex.Message}");
-                notificationOverlay.Post("Not imported", $"{Path.GetFileName(read.Path)}: {ex.Message}", ToastType.Warning);
+                notificationOverlay.Post(Texts.Import.FailureTitle(), Texts.Import.FailureLine(Path.GetFileName(read.Path), ex.Message), ToastType.Warning);
             }
         }
 
@@ -5328,7 +5338,7 @@ namespace OpenRT
         {
             if (diff.IsLoaded) return false;
             LeavePlay();
-            notificationOverlay.Post("Song", "This song's file can't be read. Check that it is still there.", ToastType.Warning);
+            notificationOverlay.Post(Texts.Messages.SongNoticeTitle(), Texts.Messages.SongUnreadable(), ToastType.Warning);
             return true;
         }
 
@@ -6260,16 +6270,13 @@ namespace OpenRT
                 double? vsrgOdOverride = wasWatchingReplay
                     ? PlayEvaluator.ParseOdOverride(watchedPlayer!.Replay.Mods)
                     : playOdOverride;
-                var vsrgChips = modManager.GetActiveMods().Select(modManager.ChipOf).ToList();
                 // An OD chosen in the ruleset menu shows as a chip, as it does on the saved score.
-                if (vsrgOdOverride is double judgedOd) vsrgChips.Add(OdOverrideMod.ChipText(judgedOd));
-                string? vsrgModsLabel = wasWatchingReplay
-                    ? FormatModsSummary(PlayEvaluator.FormatMods(watchedPlayer!.Replay.Mods), vsrgJudgeLevel, vsrgOdOverride, vsrgRate, includeRateSuffix: true)
-                    : (vsrgChips.Count == 0 ? null
-                        : string.Join(" ", vsrgChips) + (Math.Abs(vsrgRate - 1.0) > 0.001 ? $" {vsrgRate.ToString("0.##", CultureInfo.InvariantCulture)}×" : ""));
-                string vsrgPlayedText = wasWatchingReplay
-                    ? FormatReplayPlayedText(watchedPlayer!.Replay.PlayedAtUnixSeconds)
-                    : (vsrgAutoplay ? "Autoplay" : "Played just now");
+                TextBuilt<string>? vsrgModsLabel = wasWatchingReplay
+                    ? ReplayModsLabel(watchedPlayer!.Replay, vsrgJudgeLevel, vsrgOdOverride, vsrgRate)
+                    : PlayedModsLabel(modManager.GetActiveMods(), modManager.OdValue, vsrgOdOverride, vsrgRate);
+                TextBuilt<string> vsrgPlayedText = wasWatchingReplay
+                    ? ReplayPlayedText(watchedPlayer!.Replay.PlayedAtUnixSeconds)
+                    : new TextBuilt<string>(vsrgAutoplay ? Texts.Common.AutomaticPlay : Texts.Results.FinishedNow);
                 var vsrgIdentity = vsrgAutoplay
                     ? default
                     : ResolvePlayIdentity(
@@ -6277,6 +6284,9 @@ namespace OpenRT
                         skinManager.PlayerName.Value,
                         avatarStore,
                         skinManager.PlayerAvatar.Value);
+                TextBuilt<string>? vsrgPlayerName = vsrgAutoplay
+                    ? null
+                    : PlayerWords(wasWatchingReplay ? watchedPlayer!.Replay.Player : skinManager.PlayerName.Value, skinManager.PlayerName.Value);
 
                 if (wasWatchingReplay)
                     ClearReplayPlayback();
@@ -6289,16 +6299,15 @@ namespace OpenRT
                     diff,
                     ResolvePlayedRulesetId(vsrgRescoreReplay, diff, vsrgJudgeLevel),
                     ResolvePlayedRulesetLabel(vsrgRescoreReplay, diff, vsrgJudgeLevel));
+                ulong vsrgPlayedRules = finishedVsrg.ActiveRuleset?.RulesetId ?? OrtrReplay.RulesetVsrgContinuous;
+                int? vsrgPlayedPulse = finishedVsrg.ActiveConfig?.PulseLevel;
+                double? vsrgPlayedOd = vsrgOdOverride == null ? finishedVsrg.ActiveConfig?.EffectiveOverallDifficulty : null;
                 playResult = finishedVsrg.BuildPlayResult(
                     vsrgModsLabel,
                     vsrgPlayedText,
                     hasReplay: wasWatchingReplay,
                     // An OD chosen in the ruleset menu is named by its chip, so it is not named twice.
-                    judgeLabel: PlayLabel.Of(
-                        finishedVsrg.ActiveRuleset?.RulesetId ?? OrtrReplay.RulesetVsrgContinuous,
-                        finishedVsrg.ActiveConfig?.PulseLevel,
-                        vsrgJudgeLevel,
-                        vsrgOdOverride == null ? finishedVsrg.ActiveConfig?.EffectiveOverallDifficulty : null),
+                    judgeLabel: TextBuilt.IfAny(() => PlayLabel.Of(vsrgPlayedRules, vsrgPlayedPulse, vsrgJudgeLevel, vsrgPlayedOd)),
                     // Filled in below, once the play has been judged at P7.
                     alternateP7: null,
                     isP7Selected: false,
@@ -6306,13 +6315,13 @@ namespace OpenRT
                     canWatchReplay: wasWatchingReplay,
                     primaryActionLabel: wasWatchingReplay ? watchedPrimaryAction : PlayResult.RetryAction,
                     replayPath: wasWatchingReplay ? watchedPath : null,
-                    playerName: vsrgAutoplay ? null : vsrgIdentity.PlayerName,
+                    playerName: vsrgPlayerName,
                     avatarPath: vsrgAutoplay ? null : vsrgIdentity.AvatarPath,
                     avatarWriteTicks: vsrgAutoplay ? 0L : vsrgIdentity.AvatarWriteTicks) with
                 {
-                    ActiveRulesetName = vsrgActiveRuleset,
+                    ActiveRulesetWords = vsrgActiveRuleset,
                     AvailableRulesetNames = vsrgAvailableRulesets,
-                    RatingText = vsrgJudged == null ? PlayRating.UnratedText : ShownRating.PendingText
+                    RatingTextWords = vsrgJudged == null ? new TextBuilt<string>(() => RatingWords.Unrated()) : ShownRating.PendingText
                 };
                 resultsChart = null;
                 resultsButtons = null;
@@ -6326,7 +6335,7 @@ namespace OpenRT
                 if (vsrgJudged != null) Task.Run(async () =>
                 {
                     P7Result? p7 = await ShowP7Async(vsrgJudging, vsrgJudged, vsrgResultGen, vsrgPreferP7).ConfigureAwait(false);
-                    string ratingText = PlayRating.UnratedText;
+                    TextBuilt<string> ratingText = new(() => RatingWords.Unrated());
                     try
                     {
                         if (p7 != null)
@@ -6336,7 +6345,10 @@ namespace OpenRT
                             {
                                 var perf = VsrgPerformanceCalculator.Calculate(breakdown, p7.AccuracyE5 / 100_000.0);
                                 if (double.IsFinite(perf.Overall) && perf.Overall > 0.0)
-                                    ratingText = $"{perf.Overall.ToString("0.00", CultureInfo.InvariantCulture)} RT";
+                                {
+                                    string rated = perf.Overall.ToString("0.00", CultureInfo.InvariantCulture);
+                                    ratingText = new(() => Texts.Common.RatingValue(rated));
+                                }
                             }
                         }
                     }
@@ -6344,7 +6356,7 @@ namespace OpenRT
                     {
                         Console.WriteLine($"[WARN] ERR_RATING_PERFORMANCE_FAILED: {diff.Name}: {ex.Message}");
                     }
-                    TryUpdatePlayResult(vsrgResultGen, cur => cur with { RatingText = ratingText });
+                    TryUpdatePlayResult(vsrgResultGen, cur => cur with { RatingTextWords = ratingText });
                 });
 
                 if (!wasWatchingReplay && vsrgReplay != null)
@@ -6391,18 +6403,17 @@ namespace OpenRT
             var mods = modManager.GetActiveMods();
             // A Pulse play has no overall difficulty, so the OD override says nothing about it.
             var chipMods = mods.Where(m => !pulsePlay || m.Id != OdOverrideMod.Id).ToList();
-            string? modsLabel = wasWatchingReplay
-                ? FormatModsSummary(PlayEvaluator.FormatMods(watchedPlayer!.Replay.Mods), judgeLevel, odOverride, rate, includeRateSuffix: true)
-                : (chipMods.Count == 0 ? null
-                    : string.Join(" ", chipMods.Select(modManager.ChipOf)) + (Math.Abs(rate - 1.0) > 0.001 ? $" {rate.ToString("0.##", CultureInfo.InvariantCulture)}×" : ""));
+            TextBuilt<string>? modsLabel = wasWatchingReplay
+                ? ReplayModsLabel(watchedPlayer!.Replay, judgeLevel, odOverride, rate)
+                : PlayedModsLabel(chipMods, modManager.OdValue, null, rate);
             var counts = new JudgmentCounts(
                 scoreProcessor.CountMarvelous, scoreProcessor.CountPerfect, scoreProcessor.CountGreat, scoreProcessor.CountGood, scoreProcessor.CountBad, scoreProcessor.CountMiss);
             var officialMods = wasWatchingReplay
                 ? OfficialModResolver.FromNames(watchedPlayer!.Replay.Mods)
                 : OfficialModResolver.FromMods(mods);
-            string playedText = wasWatchingReplay
-                ? FormatReplayPlayedText(watchedPlayer!.Replay.PlayedAtUnixSeconds)
-                : (autoplay.IsEnabled ? "Autoplay" : "Played just now");
+            TextBuilt<string> playedText = wasWatchingReplay
+                ? ReplayPlayedText(watchedPlayer!.Replay.PlayedAtUnixSeconds)
+                : new TextBuilt<string>(autoplay.IsEnabled ? Texts.Common.AutomaticPlay : Texts.Results.FinishedNow);
             var resultIdentity = isAutoplay
                 ? default
                 : ResolvePlayIdentity(
@@ -6410,6 +6421,9 @@ namespace OpenRT
                     skinManager.PlayerName.Value,
                     avatarStore,
                     skinManager.PlayerAvatar.Value);
+            TextBuilt<string>? resultPlayerName = isAutoplay
+                ? null
+                : PlayerWords(wasWatchingReplay ? watchedPlayer!.Replay.Player : skinManager.PlayerName.Value, skinManager.PlayerName.Value);
             if (wasWatchingReplay)
                 ClearReplayPlayback();
 
@@ -6427,21 +6441,21 @@ namespace OpenRT
             var result = new PlayResult(
                 grade, scoreProcessor.Score, accuracy, scoreProcessor.MaxCombo,
                 scoreProcessor.CountMarvelous, scoreProcessor.CountPerfect, scoreProcessor.CountGreat, scoreProcessor.CountGood, scoreProcessor.CountBad, scoreProcessor.CountMiss,
-                PlayRating.LabelFor(official), ShownRating.PendingText, hitErrors, windowBadMs, windowPerfectMs, windowGreatMs,
+                new TextBuilt<string>(() => RatingWords.Heading(official)), ShownRating.PendingText, hitErrors, windowBadMs, windowPerfectMs, windowGreatMs,
                 modsLabel, playedText, HasReplay: wasWatchingReplay,
                 // An OD chosen for an official play is named by its chip, so it is not named twice.
-                JudgeLabel: official && odOverride != null
+                JudgeLabelWords: official && odOverride != null
                     ? null
-                    : PlayLabel.Of(pulsePlay ? OrtrReplay.RulesetPulseTyping : OrtrReplay.RulesetOpenRt, playedPulse, judgeLevel),
+                    : TextBuilt.IfAny(() => PlayLabel.Of(pulsePlay ? OrtrReplay.RulesetPulseTyping : OrtrReplay.RulesetOpenRt, playedPulse, judgeLevel)),
                 GoodWindowMs: windowGoodMs,
                 CanExport: wasWatchingReplay ? true : null,
                 CanWatchReplay: wasWatchingReplay,
                 PrimaryActionLabel: wasWatchingReplay ? watchedPrimaryAction : PlayResult.RetryAction,
                 ReplayPath: wasWatchingReplay ? watchedPath : null,
-                PlayerName: isAutoplay ? null : resultIdentity.PlayerName,
+                PlayerNameWords: resultPlayerName,
                 AvatarPath: isAutoplay ? null : resultIdentity.AvatarPath,
                 AvatarWriteTicks: isAutoplay ? 0L : resultIdentity.AvatarWriteTicks,
-                ActiveRulesetName: typingActiveRuleset,
+                ActiveRulesetWords: typingActiveRuleset,
                 AvailableRulesetNames: typingAvailableRulesets);
             playResult = result;
             resultsChart = null;
@@ -6462,24 +6476,49 @@ namespace OpenRT
                 // there has none.
                 bool unrated = !official && p7 == null;
                 double ratingAccuracy = official ? accuracy : (p7?.AccuracyE5 ?? 0L) / 100_000.0;
-                string text = unrated
-                    ? PlayRating.UnratedText
-                    : PlayRating.TextFor(official, set, diff, rate, ratingAccuracy, counts, officialMods, odOverride);
+                string? rated = unrated
+                    ? null
+                    : PlayRating.NumberFor(official, set, diff, rate, ratingAccuracy, counts, officialMods, odOverride);
+                TextBuilt<string> text = rated ?? new TextBuilt<string>(() => RatingWords.Unrated());
                 // Guarded by resultsGeneration so concurrent replay-save updates or P7 toggles are preserved.
-                TryUpdatePlayResult(resultGen, cur => cur with { RatingText = text });
+                TryUpdatePlayResult(resultGen, cur => cur with { RatingTextWords = text });
             });
 
             if (!wasWatchingReplay && completedReplay != null)
                 EnqueueReplaySave(completedReplay, set, diff, odOverride, resultGen, judging);
         }
 
-        private static string FormatReplayPlayedText(ulong? playedAtUnixSeconds)
+        // The mods chip of a play just ended. It keeps the mods and the numbers, and asks for their marks when it is read.
+        private static TextBuilt<string>? PlayedModsLabel(IReadOnlyList<Mod> mods, double odValue, double? judgedOd, double rate) =>
+            mods.Count == 0 && judgedOd == null
+                ? null
+                : new TextBuilt<string>(() =>
+                {
+                    var chips = mods.Select(m => m.Id == OdOverrideMod.Id ? OdOverrideMod.ChipText(odValue) : m.ShortName).ToList();
+                    // An OD chosen in the ruleset menu shows as a chip, as it does on the saved score.
+                    if (judgedOd is double od) chips.Add(OdOverrideMod.ChipText(od));
+                    return string.Join(" ", chips) + (Math.Abs(rate - 1.0) > 0.001
+                        ? " " + Texts.Common.FactorTimes(rate.ToString("0.##", CultureInfo.InvariantCulture))
+                        : "");
+                });
+
+        // The mods chip of a watched replay, from the ids it was saved with.
+        private static TextBuilt<string>? ReplayModsLabel(OrtrReplay replay, int? judgeLevel, double? odOverride, double rate)
         {
-            if (playedAtUnixSeconds is not ulong unix)
-                return "Played";
-            string when = RelativeTime.Format(PlayEvaluator.FormatPlayedAtUtc(unix), DateTimeOffset.UtcNow);
-            return when == "Unknown" ? "Played" : $"Played {(when == "Yesterday" ? "yesterday" : when)}";
+            var ids = PlayEvaluator.FormatMods(replay.Mods);
+            return TextBuilt.IfAny(() => FormatModsSummary(ids, judgeLevel, odOverride, rate, includeRateSuffix: true));
         }
+
+        private static TextBuilt<string> ReplayPlayedText(ulong? playedAtUnixSeconds) => PlayedWhen(
+            playedAtUnixSeconds is ulong unix ? PlayEvaluator.FormatPlayedAtUtc(unix) : null, DateTimeOffset.UtcNow);
+
+        // The name a result shows. A player who set none is called by the words in use, so the name is asked for when read.
+        private static TextBuilt<string> PlayerWords(string? stored, string? current) =>
+            new(() => ResolvePlayIdentity(stored, current).PlayerName);
+
+        // When a saved play was made, as the results say it. The age is counted to the moment the result was opened.
+        private static TextBuilt<string> PlayedWhen(string? playedAtUtc, DateTimeOffset openedAt) =>
+            new(() => RelativeTime.PlayedSentence(playedAtUtc, openedAt));
 
         private void EnqueueReplaySave(
             OrtrReplay replay, BeatmapSet set, BeatmapDifficulty diff, double? odOverride, int resultGeneration,
@@ -6622,12 +6661,12 @@ namespace OpenRT
             }
         }
 
-        private (string? ActiveName, IReadOnlyList<string>? AvailableNames) ConfigureResultsRescore(
+        private (TextBuilt<string>? Active, IReadOnlyList<string>? AvailableNames) ConfigureResultsRescore(
             int generation,
             OrtrReplay? replay,
             BeatmapDifficulty diff,
             string? playedRulesetId,
-            string? playedLabel)
+            TextBuilt<string>? playedLabel)
         {
             if (replay == null || !diff.IsLoaded)
             {
@@ -6647,15 +6686,18 @@ namespace OpenRT
                 return (null, null);
 
             resultsRescoreSession.Configure(replay, notes, rulesets, playedRulesetId, playedLabel, diff);
-            return (resultsRescoreSession.ActiveRulesetName, resultsRescoreSession.AvailableNames);
+            return (resultsRescoreSession.ActiveRuleset, resultsRescoreSession.AvailableNames);
         }
 
         // What the results call the played rules when the list has no entry for them, as for an osu!mania play at OD 7.
-        private static string? ResolvePlayedRulesetLabel(OrtrReplay? replay, BeatmapDifficulty diff, int? judgeLevel) =>
-            replay == null ? null
-            : replay.Ruleset == OrtrReplay.RulesetVsrgTimedOd
-                ? CustomRulesetPresets.VsrgTimedOd(PlayEvaluator.ParseOdOverride(replay.Mods) ?? diff.OverallDifficulty).Name
-                : PlayLabel.Of(replay.Ruleset, replay.PulseLevel, judgeLevel);
+        private static TextBuilt<string>? ResolvePlayedRulesetLabel(OrtrReplay? replay, BeatmapDifficulty diff, int? judgeLevel)
+        {
+            if (replay == null) return null;
+            if (replay.Ruleset != OrtrReplay.RulesetVsrgTimedOd)
+                return TextBuilt.IfAny(() => PlayLabel.Of(replay.Ruleset, replay.PulseLevel, judgeLevel));
+            var preset = CustomRulesetPresets.VsrgTimedOd(PlayEvaluator.ParseOdOverride(replay.Mods) ?? diff.OverallDifficulty);
+            return new TextBuilt<string>(() => OpenRT.UI.ShippedNames.NameOf(preset));
+        }
 
         private static string? ResolvePlayedRulesetId(OrtrReplay? replay, BeatmapDifficulty diff, int? judgeLevel)
         {
@@ -6681,13 +6723,13 @@ namespace OpenRT
         {
             try
             {
-                if (!resultsRescoreSession.TryCycle(direction, out var preview, out var activeName))
+                if (!resultsRescoreSession.TryCycle(direction, out var preview, out _))
                     return false;
                 int gen = Volatile.Read(ref resultsGeneration);
                 TryUpdatePlayResult(gen, cur => cur with
                 {
                     TemporaryRescore = preview,
-                    ActiveRulesetName = activeName ?? cur.ActiveRulesetName
+                    ActiveRulesetWords = resultsRescoreSession.ActiveRuleset ?? cur.ActiveRulesetWords
                 });
                 return true;
             }
@@ -6700,25 +6742,25 @@ namespace OpenRT
 
         private void ResetResultsRuleset()
         {
-            if (!resultsRescoreSession.TryReset(out var activeName))
+            if (!resultsRescoreSession.TryReset(out _))
                 return;
             int gen = Volatile.Read(ref resultsGeneration);
             TryUpdatePlayResult(gen, cur => cur with
             {
                 TemporaryRescore = null,
-                ActiveRulesetName = activeName ?? cur.ActiveRulesetName
+                ActiveRulesetWords = resultsRescoreSession.ActiveRuleset ?? cur.ActiveRulesetWords
             });
         }
 
         private void SetResultsP7Mode(bool p7)
         {
             if (playResult?.AlternateP7 == null) return;
-            bool hadRescore = resultsRescoreSession.TryReset(out var activeName);
+            bool hadRescore = resultsRescoreSession.TryReset(out _);
             int gen = Volatile.Read(ref resultsGeneration);
             TryUpdatePlayResult(gen, cur => cur.AlternateP7 == null
                 ? cur
                 : (hadRescore
-                    ? cur with { IsP7Selected = p7, TemporaryRescore = null, ActiveRulesetName = activeName ?? cur.ActiveRulesetName }
+                    ? cur with { IsP7Selected = p7, TemporaryRescore = null, ActiveRulesetWords = resultsRescoreSession.ActiveRuleset ?? cur.ActiveRulesetWords }
                     : cur with { IsP7Selected = p7 }));
         }
 
@@ -6737,22 +6779,22 @@ namespace OpenRT
             string? replayPath = playResult?.ReplayPath;
             if (string.IsNullOrWhiteSpace(replayPath))
             {
-                notificationOverlay.Post("Export failed", "Replay file is unavailable.", ToastType.Warning);
+                notificationOverlay.Post(Texts.Results.ReplayCopyFailed(), Texts.Results.ReplayUnreachable(), ToastType.Warning);
                 return;
             }
 
             var exported = ReplayExporter.ExportOrtr(dataRoot, replayPath);
             if (exported.Succeeded && exported.ExportedPath != null)
             {
-                notificationOverlay.Post("Replay exported", $"{ReplayExporter.ExportsFolderName}/{Path.GetFileName(exported.ExportedPath)}", ToastType.Success);
+                notificationOverlay.Post(Texts.Results.ReplaySaved(), $"{ReplayExporter.ExportsFolderName}/{Path.GetFileName(exported.ExportedPath)}", ToastType.Success);
                 return;
             }
 
             if (exported.ErrorCode == ReplayExporter.ErrReplayNotFound)
                 TryUpdatePlayResult(Volatile.Read(ref resultsGeneration), cur => cur with { CanExport = false });
             notificationOverlay.Post(
-                "Export failed",
-                exported.ErrorCode == ReplayExporter.ErrReplayNotFound ? "Replay file was not found on disk." : "Could not write replay to Exports.",
+                Texts.Results.ReplayCopyFailed(),
+                exported.ErrorCode == ReplayExporter.ErrReplayNotFound ? Texts.Results.ReplayMissing() : Texts.Results.ReplayUnwritten(),
                 ToastType.Warning);
         }
 
@@ -6773,14 +6815,14 @@ namespace OpenRT
         {
             if (currentBeatmapSet is not { } set || currentDifficulty is not { } diff)
             {
-                notificationOverlay?.Post("Cannot watch replay", "No chart is selected for this replay.", ToastType.Warning);
+                notificationOverlay?.Post(Texts.Results.ReplayPlaybackFailed(), Texts.Results.ReplayNoChart(), ToastType.Warning);
                 return;
             }
 
             var loaded = TryLoadReplayForPlayback(dataRoot, replayRelativePath, diff.ChartHash, diff.EarlierChartHash);
             if (!loaded.Succeeded || loaded.Player == null || loaded.NormalizedRelativePath == null)
             {
-                notificationOverlay?.Post("Cannot watch replay", loaded.UserMessage ?? "Replay file could not be opened.", ToastType.Warning);
+                notificationOverlay?.Post(Texts.Results.ReplayPlaybackFailed(), loaded.UserMessage ?? Texts.Results.ReplayLoadFailed(), ToastType.Warning);
                 return;
             }
 
@@ -6789,17 +6831,17 @@ namespace OpenRT
         }
 
         // The badge of a watched replay, with the rules its play is judged by.
-        private static string ReplayBadge(ReplayPlayer player, BeatmapDifficulty diff)
+        private static TextBuilt<string> ReplayBadge(ReplayPlayer player, BeatmapDifficulty diff)
         {
             OrtrReplay replay = player.Replay;
             int? judge = replay.IsPulseRuleset || replay.Ruleset == OrtrReplay.RulesetVsrgTimedOd
                 ? null
                 : PlayEvaluator.RecoverJudgeLevel(replay.WindowsTicks, replay.RatePermille);
             double? chosenOd = replay.IsPulseRuleset || judge != null ? null : PlayEvaluator.ParseOdOverride(replay.Mods);
-            string? rules = chosenOd is double od
+            double chartOd = diff.OverallDifficulty;
+            return new TextBuilt<string>(() => player.BadgeWith(chosenOd is double od
                 ? PlayLabel.OfOd(od)
-                : PlayLabel.Of(replay.Ruleset, replay.PulseLevel, judge, diff.OverallDifficulty);
-            return rules == null ? player.BadgeText : $"{player.BadgeText} · {rules}";
+                : PlayLabel.Of(replay.Ruleset, replay.PulseLevel, judge, chartOd)));
         }
 
         private void BeginReplayGameplay(
@@ -6858,7 +6900,7 @@ namespace OpenRT
                     ReplayPlayer = player
                 };
                 vsrgGameMode.BeginSession(replayConfig);
-                vsrgGameMode.VsrgPlayfield.ScoreHUD.ReplayBadgeText = ReplayBadge(player, diff);
+                vsrgGameMode.VsrgPlayfield.ScoreHUD.ReplayBadge = ReplayBadge(player, diff);
                 vsrgGameMode.VsrgPlayfield.URBar.SetActiveRuleset(
                     ResolveReplayUrBarRuleset(GameMode.Vsrg, player.Ruleset, replayConfig.JudgeLevel, replayConfig.OdOverride ?? diff.OverallDifficulty));
                 ResetPlayEnd(vsrgGameMode.ActiveDifficulty ?? diff);
@@ -6875,7 +6917,7 @@ namespace OpenRT
             playfield.URBar.SetActiveRuleset(
                 ResolveReplayUrBarRuleset(GameMode.Typing, player.Ruleset, typingReplayJudge, diff.OverallDifficulty));
             playfield.ReplayHiddenOverride = player.HasHiddenMod;
-            playfield.ScoreHUD.ReplayBadgeText = ReplayBadge(player, diff);
+            playfield.ScoreHUD.ReplayBadge = ReplayBadge(player, diff);
 
             SwitchBeatmap(set, diff, startImmediately: true, start: start);
             if (LeaveUnreadable(diff)) return;
@@ -6938,7 +6980,7 @@ namespace OpenRT
                 {
                     return ReplayPlaybackLoadResult.Fail(
                         "ERR_ORTR_RULESET_UNSUPPORTED",
-                        "Only OpenRT ruleset replays can be watched.");
+                        Texts.Results.ReplayRulesForeign());
                 }
                 if ((isTypingReplay && replay.WindowsTicks is not { Length: 6 })
                     || (isVsrgReplay && (replay.KeyCount is not int kc || !FormatKeys.IsValidVsrgKeyCount(kc)))
@@ -6947,7 +6989,7 @@ namespace OpenRT
                 {
                     return ReplayPlaybackLoadResult.Fail(
                         "ERR_ORTR_FIELD_INVALID",
-                        "Replay file is damaged or invalid.");
+                        Texts.Results.ReplayValuesInvalid());
                 }
 
                 string? replayHash = replay.ChartHashHex;
@@ -6958,7 +7000,7 @@ namespace OpenRT
                 {
                     return ReplayPlaybackLoadResult.Fail(
                         "ERR_REPLAY_CHART_MISMATCH",
-                        "Replay belongs to a different chart.");
+                        Texts.Results.ReplayChartMismatch());
                 }
 
                 var player = new ReplayPlayer(replay);
@@ -6969,12 +7011,12 @@ namespace OpenRT
             catch (NotSupportedException ex)
             {
                 Console.WriteLine($"[WARN] ERR_REPLAY_PLAYBACK_UNSUPPORTED: {replayRelativePath}: {ex.Message}");
-                return ReplayPlaybackLoadResult.Fail("ERR_ORTR_RULESET_UNSUPPORTED", "This replay uses an unsupported ruleset.");
+                return ReplayPlaybackLoadResult.Fail("ERR_ORTR_RULESET_UNSUPPORTED", Texts.Results.ReplayUnknownRules());
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
             {
                 Console.WriteLine($"[WARN] ERR_REPLAY_PLAYBACK_LOAD_FAILED: {replayRelativePath}: {ex.Message}");
-                return ReplayPlaybackLoadResult.Fail("ERR_REPLAY_LOAD_FAILED", "Replay file could not be read or is damaged.");
+                return ReplayPlaybackLoadResult.Fail("ERR_REPLAY_LOAD_FAILED", Texts.Results.ReplayReadFailed());
             }
         }
 
@@ -6989,12 +7031,12 @@ namespace OpenRT
             resolvedFullPath = "";
             if (string.IsNullOrWhiteSpace(dataRoot) || dataRoot.Contains('\0'))
             {
-                failure = ReplayPlaybackLoadResult.Fail("ERR_REPLAY_PATH_INVALID", "Replay storage folder is unavailable.");
+                failure = ReplayPlaybackLoadResult.Fail("ERR_REPLAY_PATH_INVALID", Texts.Results.ReplayFolderMissing());
                 return false;
             }
             if (string.IsNullOrWhiteSpace(replayRelativePath) || replayRelativePath.Contains('\0'))
             {
-                failure = ReplayPlaybackLoadResult.Fail(ReplayExporter.ErrReplayNotFound, "Replay file is unavailable.");
+                failure = ReplayPlaybackLoadResult.Fail(ReplayExporter.ErrReplayNotFound, Texts.Results.ReplayUnreachable());
                 return false;
             }
 
@@ -7003,7 +7045,7 @@ namespace OpenRT
                 .Replace('\\', Path.DirectorySeparatorChar);
             if (Path.IsPathRooted(osInput) || Path.IsPathFullyQualified(osInput))
             {
-                failure = ReplayPlaybackLoadResult.Fail("ERR_REPLAY_PATH_ESCAPE", "Replay path must stay inside the data folder.");
+                failure = ReplayPlaybackLoadResult.Fail("ERR_REPLAY_PATH_ESCAPE", Texts.Results.ReplayPathOutside());
                 return false;
             }
 
@@ -7016,12 +7058,12 @@ namespace OpenRT
             if (!candidate.StartsWith(dataPrefix, comparison)
                 || !candidate.EndsWith(OrtrPackage.Extension, StringComparison.OrdinalIgnoreCase))
             {
-                failure = ReplayPlaybackLoadResult.Fail("ERR_REPLAY_PATH_ESCAPE", "Replay path must stay inside the data folder.");
+                failure = ReplayPlaybackLoadResult.Fail("ERR_REPLAY_PATH_ESCAPE", Texts.Results.ReplayPathOutside());
                 return false;
             }
             if (!File.Exists(candidate))
             {
-                failure = ReplayPlaybackLoadResult.Fail(ReplayExporter.ErrReplayNotFound, "Replay file was not found on disk.");
+                failure = ReplayPlaybackLoadResult.Fail(ReplayExporter.ErrReplayNotFound, Texts.Results.ReplayMissing());
                 return false;
             }
 
@@ -7033,7 +7075,7 @@ namespace OpenRT
             if (!realCandidate.StartsWith(realDataPrefix, comparison)
                 || !realCandidate.EndsWith(OrtrPackage.Extension, StringComparison.OrdinalIgnoreCase))
             {
-                failure = ReplayPlaybackLoadResult.Fail("ERR_REPLAY_PATH_ESCAPE", "Replay symlink target leaves the data folder.");
+                failure = ReplayPlaybackLoadResult.Fail("ERR_REPLAY_PATH_ESCAPE", Texts.Results.ReplayLinkOutside());
                 return false;
             }
 
@@ -7464,10 +7506,12 @@ namespace OpenRT
             bool officialTyping = isRhythmTyper && skinManager.ShowOfficialRatings.Value;
 
             string pillLabel = isTimedOd
-                ? $"osu!mania · {PlayLabel.OfOd(rules.OverallDifficulty ?? chartOd)}"
+                ? Texts.Sidebar.RulesOsu(PlayLabel.OfOd(rules.OverallDifficulty ?? chartOd))
                 : isRhythmTyper
-                    ? $"{SongSelectKeymodeTabs.RhythmTyperLabel} · {TypingRulesLabel()}"
-                    : pulse is int lanePulse ? $"Pulse · {PulseRules.LabelOf(lanePulse)}" : $"Etterna · {etternaLvl}";
+                    ? Texts.Sidebar.RulesTyping(TypingRulesLabel())
+                    : pulse is int lanePulse
+                        ? Texts.Sidebar.RulesPulse(Texts.Common.PulseLevel(lanePulse))
+                        : Texts.Sidebar.RulesEtterna(Texts.Common.JudgeLevel(JudgeLevels.Clamp(rules.JudgeLevel)));
 
             bool useChartOd = rules.OverallDifficulty == null;
             double effOd = ScoringPopoverView.EffectiveOd(useChartOd, chartOd, rules.OverallDifficulty);
@@ -7482,7 +7526,7 @@ namespace OpenRT
                 IsOpen: rulesetMenuOpen,
                 ActiveTab: ScoringPopoverView.SanitizeTab(scoringPopoverTab, isRhythmTyper),
                 IsRhythmTyperMode: isRhythmTyper,
-                ActiveModeLabel: SongSelectKeymodeTabs.DisplayLabel(keymode),
+                ActiveModeLabel: TextNames.Mode(keymode),
                 TotalInstalledCount: rulesetLibrary.ListAll().Count,
                 ActivePillLabel: pillLabel,
                 ActiveEtternaLevel: etternaLvl,
@@ -7495,9 +7539,8 @@ namespace OpenRT
                 ActivePulseLevel: pulse,
                 PulseUnused: officialTyping);
 
-            var choices = new string[entries.Count + 1];
-            for (int i = 0; i < entries.Count; i++) choices[i] = entries[i].Definition.Name;
-            choices[entries.Count] = SongSelectKeymodeTabs.ManageRulesetsActionLabel;
+            var choices = new string[entries.Count];
+            for (int i = 0; i < entries.Count; i++) choices[i] = OpenRT.UI.ShippedNames.NameOf(entries[i].Definition);
             songSelectRulesetSnapshot = new SongSelectRulesetSnapshot(
                 pillLabel,
                 choices,
@@ -7680,7 +7723,7 @@ namespace OpenRT
         private string TypingRulesLabel()
         {
             if (!skinManager.ShowOfficialRatings.Value)
-                return PulseRules.LabelOf(skinManager.PulseLevel.Value);
+                return Texts.Common.PulseLevel(skinManager.PulseLevel.Value);
             return modManager.OdOverride is double od ? PlayLabel.OfOd(od) : PlayLabel.Official;
         }
 
@@ -7739,8 +7782,8 @@ namespace OpenRT
             }
             if (first?.TimingWindow is not TimingWindowBounds fw || last?.TimingWindow is not TimingWindowBounds lw)
                 return (null, null);
-            string left = $"{first.Name} ±{Math.Abs(fw.LateMs).ToString("0.#", CultureInfo.InvariantCulture)} ms";
-            string right = $"{last.Name} ±{Math.Abs(lw.LateMs).ToString("0.#", CultureInfo.InvariantCulture)} ms";
+            string left = Texts.Sidebar.JudgementWindow(OpenRT.UI.ShippedNames.TierOf(def, first.Name), Math.Abs(fw.LateMs).ToString("0.#", CultureInfo.InvariantCulture));
+            string right = Texts.Sidebar.JudgementWindow(OpenRT.UI.ShippedNames.TierOf(def, last.Name), Math.Abs(lw.LateMs).ToString("0.#", CultureInfo.InvariantCulture));
             return (left, right);
         }
 
@@ -7773,12 +7816,6 @@ namespace OpenRT
         {
             var entries = songSelectRulesetEntries;
             CloseSongSelectRulesetMenu();
-            if (index == entries.Count)
-            {
-                if (OpenRulesetsHandler != null) OpenRulesetsHandler();
-                else OpenSettingsSidebar();
-                return;
-            }
             if (index >= 0 && index < entries.Count)
                 ApplySelectedRuleset(entries[index]);
         }
@@ -7900,7 +7937,7 @@ namespace OpenRT
                 {
                     TryUpdatePlayResult(generation, cur => cur with
                     {
-                        TimingStatusText = "Timing data unavailable",
+                        TimingStatusWords = new TextBuilt<string>(Texts.Results.ErrorGraphMissing),
                         CanExport = false,
                         CanWatchReplay = false
                     });
@@ -7916,7 +7953,7 @@ namespace OpenRT
                 {
                     TryUpdatePlayResult(generation, cur => cur with
                     {
-                        TimingStatusText = "Timing data unavailable",
+                        TimingStatusWords = new TextBuilt<string>(Texts.Results.ErrorGraphMissing),
                         CanExport = false,
                         CanWatchReplay = false
                     });
@@ -7957,8 +7994,8 @@ namespace OpenRT
                     AlternateP7 = BuildAlternateP7(eval.Record) ?? cur.AlternateP7,
                     CanExport = true,
                     CanWatchReplay = IsTypingPlayable(readResult.Replay.Ruleset, readResult.Replay.RulesVersion),
-                    TimingStatusText = eval.Rejudged ? null : "Timing data unavailable",
-                    ActiveRulesetName = hydratedActiveRuleset ?? cur.ActiveRulesetName,
+                    TimingStatusWords = eval.Rejudged ? null : new TextBuilt<string>(Texts.Results.ErrorGraphMissing),
+                    ActiveRulesetWords = hydratedActiveRuleset ?? cur.ActiveRulesetWords,
                     AvailableRulesetNames = hydratedAvailableRulesets ?? cur.AvailableRulesetNames
                 });
             }
@@ -7967,7 +8004,7 @@ namespace OpenRT
                 Console.WriteLine($"[WARN] ERR_REPLAY_TIMING_UNAVAILABLE: {record.ReplayPath}: {ex.Message}");
                 TryUpdatePlayResult(generation, cur => cur with
                 {
-                    TimingStatusText = "Timing data unavailable",
+                    TimingStatusWords = new TextBuilt<string>(Texts.Results.ErrorGraphMissing),
                     CanExport = false,
                     CanWatchReplay = false
                 });
@@ -7995,7 +8032,7 @@ namespace OpenRT
             var state = library.Count == 0 ? (loading ? LibraryState.Loading : LibraryState.Empty) : LibraryState.Loaded;
             int done = Volatile.Read(ref libraryDone), total = Volatile.Read(ref libraryTotal);
             (string, string, float)? status = state == LibraryState.Loading
-                ? ("Reading charts", total > 0 ? $"{done:N0} of {total:N0}" : "", total > 0 ? (float)done / total : 0f)
+                ? (Texts.SongSelect.LibraryLoading(), total > 0 ? Texts.SongSelect.LibraryProgress(done, total) : "", total > 0 ? (float)done / total : 0f)
                 : null;
 
             var mods = modLabels;
@@ -8015,21 +8052,27 @@ namespace OpenRT
             if (!loading && difficulties == 0)
                 state = LibraryState.Empty;
             string query = searchQuery;
-            var hints = new List<(string, string)> { ("Enter", "Play"), ("F1", "Mods"), ("F3", "Sort"), ("F5", "Refresh"), ("Ctrl+O", "Settings") };
-            if (tabSnap.VisibleTabs.Count > 1) hints.Add(("Ctrl+Tab", "Mode"));
-            if (query.Length > 0) hints.Add(("Esc", "Clear search"));
+            var hints = new List<(string, string)>
+            {
+                ("Enter", Texts.Common.PlaySong()), ("F1", Texts.Common.OpenModifiers()), ("F3", Texts.Sidebar.ChangeOrder()),
+                ("F5", Texts.Sidebar.ReloadLibrary()), ("Ctrl+O", Texts.Sidebar.OpenSettings())
+            };
+            if (tabSnap.VisibleTabs.Count > 1) hints.Add(("Ctrl+Tab", Texts.Sidebar.SwitchMode()));
+            if (query.Length > 0) hints.Add(("Esc", Texts.Common.EraseSearch()));
             // The matches counted are the rows listed, so the number stands until the next search has run. With no rows while
             // one is due, how many it finds is not known yet.
-            string count = query.Length > 0 && (items.Count > 0 || !searchDue) ? $"{items.Count:N0} of {difficulties:N0}" : $"{difficulties:N0} difficulties";
+            string count = query.Length > 0 && (items.Count > 0 || !searchDue)
+                ? Texts.SongSelect.SearchCount(items.Count, difficulties)
+                : Texts.SongSelect.LibraryCount(difficulties);
 
             var (scores, scoreState, scoreStatusText, p7Scores, scoreChartKey) = ResolveSongSelectScores(state, diff);
             string? listMessage = query.Length > 0
-                ? "No matches. Esc clears the search."
+                ? Texts.SongSelect.SearchEmpty()
                 : (items.Count == 0 && state == LibraryState.Loaded ? SongSelectKeymodeTabs.EmptyLibraryMessage(activeKm) : null);
             var userPill = CurrentUserPill(activeKm);
             return new SongSelectInput(
                 items, selected, set != null && diff != null ? (set, diff) : null, state, status, mods,
-                query, $"Search {difficulties:N0} charts, artists and mappers", searchSort.ToString(),
+                query, Texts.SongSelect.SearchBox(difficulties), SortName(searchSort),
                 SongSelectKeymodeTabs.EmptyLibraryMessage(activeKm),
                 SongSelectKeymodeTabs.EmptyLibraryActions(activeKm),
                 listMessage, hints, count, chartList.KeptView,
@@ -8042,6 +8085,18 @@ namespace OpenRT
                 ScoringPopover: rulesetSnap.Popover, EmptyHeading: SongSelectKeymodeTabs.EmptyLibraryHeading(activeKm),
                 ModeTabs: tabSnap.ModeTabs, RailStyle: skinManager.MenuRail.Value, RailActive: ActiveRailEntry());
         }
+
+        // The name of the order the list is in, as the search box shows it.
+        private static string SortName(SortMode sort) => sort switch
+        {
+            SortMode.Artist => Texts.Common.SongArtist(),
+            SortMode.Mapper => Texts.SongSelect.OrderMaker(),
+            SortMode.Bpm => Texts.SongSelect.OrderTempo(),
+            SortMode.Length => Texts.Common.SongLength(),
+            SortMode.Rating => Texts.SongSelect.OrderDifficulty(),
+            SortMode.DateAdded => Texts.SongSelect.OrderNewest(),
+            _ => Texts.Common.SongTitle()
+        };
 
         private (IReadOnlyList<ScoreRow> Scores, ScoreListState State, string? StatusText, bool IsP7, string? ChartKey) ResolveSongSelectScores(
             LibraryState state, BeatmapDifficulty? diff)
@@ -8058,8 +8113,8 @@ namespace OpenRT
             string chartHash = diff.ChartHash ?? "";
             if (string.IsNullOrEmpty(chartHash))
             {
-                // Keep ScoreStatusText null in snapshot mode so empty-DB visual snapshots render "No plays yet".
-                string? statusText = !diff.IsLoaded && ortmConversionWorker != null && snapshotDirectory == null ? "Indexing chart…" : null;
+                // Keep ScoreStatusText null in snapshot mode so empty-DB visual snapshots show the panel without plays.
+                string? statusText = !diff.IsLoaded && ortmConversionWorker != null && snapshotDirectory == null ? Texts.SongSelect.ChartPreparing() : null;
                 return (Array.Empty<ScoreRow>(), ScoreListState.Empty, statusText, p7, chartKey);
             }
 
@@ -8097,8 +8152,8 @@ namespace OpenRT
             catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or ObjectDisposedException or InvalidOperationException)
             {
                 Console.WriteLine($"[WARN] ERR_PLAY_STORE_READ_FAILED: {ex.Message}");
-                cachedSongSelectScores = new CachedChartScores(chartHash, diff.EarlierChartHash, p7, saveGen, convGen, avatarGen, repairRep, ScoreListState.Error, "Scores unavailable", Array.Empty<PlayRecord>(), Array.Empty<ScoreRow>());
-                return (Array.Empty<ScoreRow>(), ScoreListState.Error, "Scores unavailable", p7, chartKey);
+                cachedSongSelectScores = new CachedChartScores(chartHash, diff.EarlierChartHash, p7, saveGen, convGen, avatarGen, repairRep, ScoreListState.Error, null, Array.Empty<PlayRecord>(), Array.Empty<ScoreRow>());
+                return (Array.Empty<ScoreRow>(), ScoreListState.Error, null, p7, chartKey);
             }
         }
 
@@ -8135,12 +8190,12 @@ namespace OpenRT
             string clampedCurrent = SkinManager.NormalizePlayerName(fullCurrent);
             if (fullStored.Length == 0 || string.Equals(fullStored, fullCurrent, StringComparison.OrdinalIgnoreCase))
             {
-                string displayName = clampedCurrent.Length > 0 ? clampedCurrent : "Player";
+                string displayName = clampedCurrent.Length > 0 ? clampedCurrent : Texts.Common.PlayerUnnamed();
                 return new PlayIdentity(displayName, IsOwnPlay: true, activeAvatar?.FullPath, activeAvatar?.WriteTicks ?? 0L);
             }
 
             string foreignDisplay = SkinManager.NormalizePlayerName(fullStored);
-            return new PlayIdentity(foreignDisplay.Length > 0 ? foreignDisplay : "Player", IsOwnPlay: false, AvatarPath: null, AvatarWriteTicks: 0L);
+            return new PlayIdentity(foreignDisplay.Length > 0 ? foreignDisplay : Texts.Common.PlayerUnnamed(), IsOwnPlay: false, AvatarPath: null, AvatarWriteTicks: 0L);
         }
 
         /// <summary>Projects a stored <see cref="PlayRecord"/> into a Song Select <see cref="ScoreRow"/> in Played or P7 mode.</summary>
@@ -8175,13 +8230,52 @@ namespace OpenRT
         {
             ArgumentNullException.ThrowIfNull(record);
             var (grade, score, accuracy, _) = ShownResult(record, isP7);
-            string mods = FormatStoredMods(record, includeRateSuffix: false) ?? "";
             var identity = ResolvePlayIdentity(record.Player, currentPlayerName, activeAvatar);
             return new ScoreRow(
-                grade, score, accuracy, double.IsNaN(accuracy) ? -1 : ShownCombo(record), mods,
-                RelativeTime.Format(record.PlayedAtUtc, nowUtc),
-                record.ReplayPath, StoredLabel(record),
-                identity.PlayerName, identity.IsOwnPlay, identity.AvatarPath, identity.AvatarWriteTicks);
+                grade, score, accuracy, double.IsNaN(accuracy) ? -1 : ShownCombo(record), "", "", record.ReplayPath,
+                IsOwnPlay: identity.IsOwnPlay, AvatarPath: identity.AvatarPath, AvatarWriteTicks: identity.AvatarWriteTicks)
+            {
+                Words = new SavedScoreWords(record, nowUtc, currentPlayerName)
+            };
+        }
+
+        // The words of a saved play's row, made from what the play stores and kept until the words in use change, since a
+        // row is read several times in every frame (draw thread).
+        private sealed class SavedScoreWords : IScoreRowWords
+        {
+            private readonly PlayRecord record;
+            private readonly DateTimeOffset listedAtUtc;
+            private readonly string? currentPlayerName;
+            private TextSet? from;
+            private string mods = "", when = "", playerName = "";
+            private string? judgeLabel;
+
+            public SavedScoreWords(PlayRecord record, DateTimeOffset listedAtUtc, string? currentPlayerName)
+            {
+                this.record = record;
+                this.listedAtUtc = listedAtUtc;
+                this.currentPlayerName = currentPlayerName;
+            }
+
+            public string Mods => Current().mods;
+
+            public string When => Current().when;
+
+            public string? JudgeLabel => Current().judgeLabel;
+
+            public string PlayerName => Current().playerName;
+
+            private SavedScoreWords Current()
+            {
+                var words = TextStore.Current;
+                if (ReferenceEquals(words, from)) return this;
+                mods = FormatStoredMods(record, includeRateSuffix: false) ?? "";
+                when = RelativeTime.Format(record.PlayedAtUtc, listedAtUtc);
+                judgeLabel = StoredLabel(record);
+                playerName = ResolvePlayIdentity(record.Player, currentPlayerName).PlayerName;
+                from = words;
+                return this;
+            }
         }
 
         // The rules of a saved play. An OD chosen for it shows as a mod chip, so it is not named twice. Only a play judged
@@ -8247,15 +8341,15 @@ namespace OpenRT
                     }
                     chips.Add(raw.ToLowerInvariant() switch
                     {
-                        "double-time" or "dt" => "DT",
-                        "nightcore" or "nc" => "NC",
-                        "half-time" or "ht" => "HT",
-                        "daycore" or "dc" => "DC",
-                        "autoplay" or "at" => "AT",
-                        "hidden" or "hd" => "HD",
-                        "hard-rock" or "hr" => "HR",
-                        "no-fail" or "nf" => "NF",
-                        "sudden-death" or "sd" => "SD",
+                        "double-time" or "dt" => Texts.Mods.FasterSpeedBadge(),
+                        "nightcore" or "nc" => Texts.Mods.FasterHigherPitchBadge(),
+                        "half-time" or "ht" => Texts.Mods.SlowerSpeedBadge(),
+                        "daycore" or "dc" => Texts.Mods.SlowerLowerPitchBadge(),
+                        "autoplay" or "at" => Texts.Mods.AutomaticPlayBadge(),
+                        "hidden" or "hd" => Texts.Mods.FadingNotesBadge(),
+                        "hard-rock" or "hr" => Texts.Mods.StricterChartBadge(),
+                        "no-fail" or "nf" => Texts.Mods.NoGameOverBadge(),
+                        "sudden-death" or "sd" => Texts.Mods.OneErrorEndsBadge(),
                         _ => raw.ToUpperInvariant()
                     });
                 }
@@ -8266,7 +8360,7 @@ namespace OpenRT
             double rate = SanitizeRate(playbackRate);
             bool nonUnitRate = Math.Abs(rate - 1.0) > 0.001;
             if (nonUnitRate && (includeRateSuffix || chips.Count == 0))
-                chips.Add($"{rate.ToString("0.##", CultureInfo.InvariantCulture)}×");
+                chips.Add(Texts.Common.FactorTimes(rate.ToString("0.##", CultureInfo.InvariantCulture)));
             return chips.Count > 0 ? string.Join(" ", chips) : null;
         }
 
@@ -8289,9 +8383,9 @@ namespace OpenRT
             bool official = !onlyP7 && record.JudgeLevel is null && !IsLanePlay(record) && !IsPulsePlay(record);
             // A Rhythm Score counts only when it was worked out from a P7 result.
             double? ratingValue = official ? record.Pp : record.P7Grade.Length > 0 ? record.RhythmScore : null;
-            string ratingText = ratingValue is double rv && double.IsFinite(rv)
+            TextBuilt<string> ratingText = ratingValue is double rv && double.IsFinite(rv)
                 ? rv.ToString("0.00", CultureInfo.InvariantCulture)
-                : PlayRating.UnratedText;
+                : new TextBuilt<string>(() => RatingWords.Unrated());
 
             double timingRangeMs, perfectMs, greatMs, goodMs;
             if (record.JudgeLevel is int level)
@@ -8320,8 +8414,7 @@ namespace OpenRT
             }
 
             double playedAcc = SanitizeAccuracy(record.Accuracy);
-            string when = RelativeTime.Format(record.PlayedAtUtc, nowUtc);
-            string playedText = when == "Unknown" ? "Played" : $"Played {(when == "Yesterday" ? "yesterday" : when)}";
+            TextBuilt<string> playedText = PlayedWhen(record.PlayedAtUtc, nowUtc);
             string grade = string.IsNullOrEmpty(record.Grade) ? PlayResult.GradeOf(playedAcc, record.Miss) : record.Grade;
             int? marvelous = record.Ruleset == (int)OrtrReplay.RulesetOpenRt ? record.Marvelous : (record.Marvelous > 0 ? record.Marvelous : null);
             var alternateP7 = BuildAlternateP7(record);
@@ -8338,23 +8431,38 @@ namespace OpenRT
                 onlyP7 ? record.P7Good : record.Good,
                 onlyP7 ? record.P7Bad : record.Bad,
                 onlyP7 ? record.P7Miss : record.Miss,
-                PlayRating.LabelFor(official), ratingText,
+                new TextBuilt<string>(() => RatingWords.Heading(official)), ratingText,
                 Array.Empty<double>(), timingRangeMs, perfectMs, greatMs,
-                FormatStoredMods(record, includeRateSuffix: true), playedText, HasReplay: canExport,
-                JudgeLabel: StoredLabel(record),
+                TextBuilt.IfAny(() => FormatStoredMods(record, includeRateSuffix: true)), playedText, HasReplay: canExport,
+                JudgeLabelWords: TextBuilt.IfAny(() => StoredLabel(record)),
                 GoodWindowMs: goodMs,
                 AlternateP7: alternateP7,
                 IsP7Selected: preferP7 && alternateP7 != null,
                 CanExport: canExport,
                 CanWatchReplay: canExport && IsTypingPlayable((ulong)record.Ruleset, (ulong)record.RulesVersion),
                 PrimaryActionLabel: PlayResult.PlayAction,
-                TimingStatusText: canExport ? "Loading timing…" : "Timing data unavailable",
+                TimingStatusWords: new TextBuilt<string>(canExport ? Texts.Results.ErrorGraphPending : Texts.Results.ErrorGraphMissing),
                 ReplayPath: record.ReplayPath,
                 StoredMeanErrorMs: record.MeanErrorMs,
                 StoredUnstableRate: record.UnstableRate,
-                PlayerName: identity.PlayerName,
+                PlayerNameWords: PlayerWords(record.Player, currentPlayerName),
                 AvatarPath: identity.AvatarPath,
                 AvatarWriteTicks: identity.AvatarWriteTicks);
+        }
+
+        // The words in use when the header's mod labels and rules button were last looked at (update thread).
+        private TextSet? headerWords;
+
+        // The header keeps both between changes, so other words make them again.
+        private void RefreshHeaderWords()
+        {
+            var words = TextStore.Current;
+            if (ReferenceEquals(words, headerWords)) return;
+            bool changed = headerWords != null;
+            headerWords = words;
+            if (!changed) return;
+            modLabels = ModLabels();
+            RefreshSongSelectRulesetSnapshot();
         }
 
         /// <summary>
@@ -8366,7 +8474,7 @@ namespace OpenRT
             double rate = modManager.GetPlaybackRate();
             string rateText = rate.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
             return modManager.GetActiveMods()
-                .Select(m => m.Id is "double-time" or "nightcore" or "half-time" or "daycore" ? $"{m.ShortName} {rateText}×" : modManager.ChipOf(m))
+                .Select(m => m.Id is "double-time" or "nightcore" or "half-time" or "daycore" ? $"{m.ShortName} {Texts.Common.FactorTimes(rateText)}" : modManager.ChipOf(m))
                 .ToList();
         }
 
@@ -8695,7 +8803,7 @@ namespace OpenRT
                 }
                 Console.WriteLine($"[INFO] screenshot {path}");
                 // A snapshot run has nobody to read the toast, and its slide in the window would report busy and hold up the next step's settle.
-                if (snapshotDirectory == null) notificationOverlay.Post("Screenshot", Path.GetFileName(path));
+                if (snapshotDirectory == null) notificationOverlay.Post(Texts.Messages.ScreenshotSaved(), Path.GetFileName(path));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -9061,7 +9169,7 @@ namespace OpenRT
                     renderer.DrawCard(Quad.FromRectangle(r.X, r.Y, r.Width, r.Height), new Colour4(0.04f, 0.05f, 0.09f, 0.85f * a), accent.MultiplyAlpha(0.9f * a), 8f, 1.5f);
                     // Whole seconds keep the countdown to a handful of cached label textures.
                     int seconds = (int)Math.Ceiling(Math.Max(0.0, target - time) / 1000.0);
-                    var label = renderer.FontAtlas.GetOrCreateText($"Skip intro (Space)  {seconds}", 13f, true);
+                    var label = renderer.FontAtlas.GetOrCreateText(Texts.Play.JumpToNotes(seconds), 13f, true);
                     renderer.DrawTexturedQuad(label.Texture, Quad.FromRectangle(r.X + (r.Width - label.Width) / 2f, r.Y + (r.Height - label.Height) / 2f - 3f, label.Width, label.Height), Colour4.White.MultiplyAlpha(a));
                     float filled = (float)Math.Clamp(1.0 - Math.Max(0.0, progress), 0.0, 1.0);
                     renderer.DrawQuad(Quad.FromRectangle(r.X + 8f, r.Bottom - 7f, (r.Width - 16f) * filled, 3f), accent.MultiplyAlpha(a));
@@ -9077,7 +9185,7 @@ namespace OpenRT
                 float x = (renderer.ViewportWidth - width) / 2f, y = renderer.ViewportHeight * 0.3f;
                 renderer.DrawCard(Quad.FromRectangle(x, y, width, height), new Colour4(0.04f, 0.05f, 0.09f, 0.8f * a), accent.MultiplyAlpha(0.6f * a), 8f, 1.5f);
                 int seconds = (int)Math.Ceiling((breakEnd - time) / 1000.0);
-                var label = renderer.FontAtlas.GetOrCreateText($"Break  {seconds}", 16f, true);
+                var label = renderer.FontAtlas.GetOrCreateText(Texts.Play.RestCountdown(seconds), 16f, true);
                 renderer.DrawTexturedQuad(label.Texture, Quad.FromRectangle(x + (width - label.Width) / 2f, y + 12f, label.Width, label.Height), Colour4.White.MultiplyAlpha(a));
                 float left = (float)((breakEnd - time) / (breakEnd - breakStart));
                 renderer.DrawQuad(Quad.FromRectangle(x + 16f, y + height - 14f, (width - 32f) * left, 4f), accent.MultiplyAlpha(a));
@@ -9222,8 +9330,10 @@ namespace OpenRT
             if (shown ? readoutGlyph != null && metrics == readoutHasMetrics && !due : readoutGlyph == null) return;
 
             string text = !shown ? ""
-                : metrics ? $"UPD {threadRunner.UpdateThread.CurrentHz:F0} Hz ({threadRunner.UpdateThread.FrameTimeMs:F1} ms)  |  DRW {frameRate.FramesPerSecond:F0} FPS ({frameRate.FrameTimeMs:F1} ms)"
-                : $"{frameRate.FramesPerSecond:F0} FPS ({frameRate.FrameTimeMs:F1} ms)";
+                : metrics ? Texts.Common.ThreadReadout(
+                    $"{threadRunner.UpdateThread.CurrentHz:F0}", $"{threadRunner.UpdateThread.FrameTimeMs:F1}",
+                    $"{frameRate.FramesPerSecond:F0}", $"{frameRate.FrameTimeMs:F1}")
+                : Texts.Common.FrameRate($"{frameRate.FramesPerSecond:F0}", $"{frameRate.FrameTimeMs:F1}");
             readoutUpdatedTicks = now;
             readoutHasMetrics = metrics;
             if (readoutGlyph != null && text == readoutText) return;

@@ -8,6 +8,7 @@ using OpenRT.Beatmaps;
 using OpenRT.Configuration;
 using OpenRT.Gameplay;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.Skinning;
 using OpenRT.Threading;
 
@@ -27,25 +28,25 @@ namespace OpenRT.UI.Screens
         private static string Number(double value, string format) => value.ToString(format, CultureInfo.InvariantCulture);
 
         /// <summary>"1300 ms".</summary>
-        public static string Milliseconds(double milliseconds) => $"{Number(Math.Round(milliseconds), "0")} ms";
+        public static string Milliseconds(double milliseconds) => Texts.Common.TimeMilliseconds(Number(Math.Round(milliseconds), "0"));
 
         /// <summary>A time that can be switched off by setting it to zero: "Off", otherwise as <see cref="Milliseconds"/>.</summary>
-        public static string MillisecondsOrOff(double milliseconds) => milliseconds <= 0.0 ? "Off" : Milliseconds(milliseconds);
+        public static string MillisecondsOrOff(double milliseconds) => milliseconds <= 0.0 ? Texts.Common.SwitchOff() : Milliseconds(milliseconds);
 
         /// <summary>A delay in whole tenths of a second: "1.5 s".</summary>
-        public static string Seconds(double milliseconds) => $"{Number(milliseconds / 1000.0, "0.0")} s";
+        public static string Seconds(double milliseconds) => Texts.Settings.TimeSeconds(Number(milliseconds / 1000.0, "0.0"));
 
         /// <summary>A value on a 0 to 100 scale: "50%".</summary>
-        public static string Percent(double value) => $"{Number(Math.Round(value), "0")}%";
+        public static string Percent(double value) => Texts.Common.PercentValue(Number(Math.Round(value), "0"));
 
         /// <summary>A factor with <paramref name="decimals"/> decimals: "1.00×".</summary>
-        public static string Multiplier(double value, int decimals) => $"{Number(value, "F" + decimals)}×";
+        public static string Multiplier(double value, int decimals) => Texts.Common.FactorTimes(Number(value, "F" + decimals));
 
         /// <summary>"32 px".</summary>
-        public static string Pixels(double value) => $"{Number(Math.Round(value), "0")} px";
+        public static string Pixels(double value) => Texts.Common.LengthPixels(Number(Math.Round(value), "0"));
 
         /// <summary>"900 px/s".</summary>
-        public static string PixelsPerSecond(double value) => $"{Number(Math.Round(value), "0")} px/s";
+        public static string PixelsPerSecond(double value) => Texts.Settings.SpeedPixels(Number(Math.Round(value), "0"));
 
         /// <summary>A whole number without a unit: "30".</summary>
         public static string Whole(double value) => Number(Math.Round(value), "0");
@@ -56,43 +57,43 @@ namespace OpenRT.UI.Screens
         /// level shows at least "1%".
         /// </summary>
         public static string Volume(double sliderPercent) =>
-            sliderPercent <= 0.0 ? "0%" : $"{Number(Math.Max(1.0, Math.Round(sliderPercent)), "0")}%";
+            Texts.Common.PercentValue(sliderPercent <= 0.0 ? "0" : Number(Math.Max(1.0, Math.Round(sliderPercent)), "0"));
 
         /// <summary>The label of an approach easing, as Rhythm Typer names it ("Cubic in-out"; "Metronome" for the stepped curve).</summary>
         public static string Easing(ApproachEasing easing) => easing switch
         {
-            ApproachEasing.Linear => "Linear",
-            ApproachEasing.CubicIn => "Cubic in",
-            ApproachEasing.CubicOut => "Cubic out",
-            ApproachEasing.CubicInOut => "Cubic in-out",
-            ApproachEasing.ExpoIn => "Expo in",
-            ApproachEasing.ExpoOut => "Expo out",
-            ApproachEasing.ExpoInOut => "Expo in-out",
-            ApproachEasing.BounceOut => "Bounce out",
-            ApproachEasing.BackOut => "Back out",
-            ApproachEasing.Stepped => "Metronome",
+            ApproachEasing.Linear => Texts.Settings.RingCurveLinear(),
+            ApproachEasing.CubicIn => Texts.Settings.RingCurveCubicIn(),
+            ApproachEasing.CubicOut => Texts.Settings.RingCurveCubicOut(),
+            ApproachEasing.CubicInOut => Texts.Settings.RingCurveCubicInout(),
+            ApproachEasing.ExpoIn => Texts.Settings.RingCurveExpoIn(),
+            ApproachEasing.ExpoOut => Texts.Settings.RingCurveExpoOut(),
+            ApproachEasing.ExpoInOut => Texts.Settings.RingCurveExpoInout(),
+            ApproachEasing.BounceOut => Texts.Settings.RingCurveBounceOut(),
+            ApproachEasing.BackOut => Texts.Settings.RingCurveOvershoot(),
+            ApproachEasing.Stepped => Texts.Settings.RingCurveStepped(),
             _ => throw new ArgumentOutOfRangeException(nameof(easing), easing, "ERR_SETTINGS_LABEL_UNKNOWN_EASING")
         };
 
         public static string SnapMode(RelativeSnapMode mode) => mode switch
         {
-            RelativeSnapMode.Nearest => "Nearest",
-            RelativeSnapMode.Forward => "Forward",
-            RelativeSnapMode.Global => "Global",
+            RelativeSnapMode.Nearest => Texts.Common.BeatRoundingClosest(),
+            RelativeSnapMode.Forward => Texts.Common.BeatRoundingFollowing(),
+            RelativeSnapMode.Global => Texts.Common.BeatRoundingSongGrid(),
             _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "ERR_SETTINGS_LABEL_UNKNOWN_SNAP_MODE")
         };
 
         public static string JudgmentPosition(Gameplay.JudgmentPosition position) => position switch
         {
-            Gameplay.JudgmentPosition.TopOfPlayfield => "Top of playfield",
-            Gameplay.JudgmentPosition.OnEachNote => "On each note",
+            Gameplay.JudgmentPosition.TopOfPlayfield => Texts.Settings.JudgmentPositionPlayfield(),
+            Gameplay.JudgmentPosition.OnEachNote => Texts.Settings.JudgmentPositionNote(),
             _ => throw new ArgumentOutOfRangeException(nameof(position), position, "ERR_SETTINGS_LABEL_UNKNOWN_JUDGMENT_POSITION")
         };
 
         public static string Window(WindowMode mode) => mode switch
         {
-            WindowMode.Windowed => "Windowed",
-            WindowMode.Fullscreen => "Fullscreen",
+            WindowMode.Windowed => Texts.Settings.WindowModeWindowed(),
+            WindowMode.Fullscreen => Texts.Settings.WindowModeFullscreen(),
             _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "ERR_SETTINGS_LABEL_UNKNOWN_WINDOW_MODE")
         };
 
@@ -102,18 +103,18 @@ namespace OpenRT.UI.Screens
         /// </summary>
         public static string FrameLimit(FrameLimit limit, double refreshHz) => limit switch
         {
-            Configuration.FrameLimit.VSync => "VSync",
-            Configuration.FrameLimit.Refresh2x => $"2x ({FramesAt(limit, refreshHz)} FPS)",
-            Configuration.FrameLimit.Refresh4x => $"4x ({FramesAt(limit, refreshHz)} FPS)",
-            Configuration.FrameLimit.Refresh8x => $"8x ({FramesAt(limit, refreshHz)} FPS)",
-            Configuration.FrameLimit.Unlimited => "Unlimited",
+            Configuration.FrameLimit.VSync => Texts.Settings.FrameLimitScreenMatch(),
+            Configuration.FrameLimit.Refresh2x => Texts.Settings.FrameLimitMultiple(2, FramesAt(limit, refreshHz)),
+            Configuration.FrameLimit.Refresh4x => Texts.Settings.FrameLimitMultiple(4, FramesAt(limit, refreshHz)),
+            Configuration.FrameLimit.Refresh8x => Texts.Settings.FrameLimitMultiple(8, FramesAt(limit, refreshHz)),
+            Configuration.FrameLimit.Unlimited => Texts.Settings.FrameLimitUncapped(),
             _ => throw new ArgumentOutOfRangeException(nameof(limit), limit, "ERR_SETTINGS_LABEL_UNKNOWN_FRAME_LIMIT")
         };
 
         public static string MenuRail(OpenRT.Configuration.MenuRailStyle style) => style switch
         {
-            OpenRT.Configuration.MenuRailStyle.IconsAndLabels => "Icons and labels",
-            OpenRT.Configuration.MenuRailStyle.IconsOnly => "Icons only",
+            OpenRT.Configuration.MenuRailStyle.IconsAndLabels => Texts.Settings.SideMenuNamed(),
+            OpenRT.Configuration.MenuRailStyle.IconsOnly => Texts.Settings.SideMenuPictures(),
             _ => throw new ArgumentOutOfRangeException(nameof(style), style, "ERR_SETTINGS_LABEL_UNKNOWN_MENU_RAIL")
         };
 
@@ -121,9 +122,9 @@ namespace OpenRT.UI.Screens
         public static string FrameLimitDescription(FrameLimit limit, double refreshHz) => limit switch
         {
             Configuration.FrameLimit.Refresh2x or Configuration.FrameLimit.Refresh4x or Configuration.FrameLimit.Refresh8x =>
-                $"Draws up to {FramesAt(limit, refreshHz)} frames a second.",
-            Configuration.FrameLimit.Unlimited => "Draws as many frames as it can; uses more power.",
-            _ => "Draws one frame for each screen refresh."
+                Texts.Settings.FrameLimitMultipleDescription(FramesAt(limit, refreshHz)),
+            Configuration.FrameLimit.Unlimited => Texts.Settings.FrameLimitUncappedDescription(),
+            _ => Texts.Settings.FrameLimitScreenMatchDescription()
         };
 
         private static string FramesAt(FrameLimit limit, double refreshHz) =>
@@ -131,70 +132,98 @@ namespace OpenRT.UI.Screens
 
         public static string Theme(OpenRT.UI.Kit.ThemeMode mode) => mode switch
         {
-            OpenRT.UI.Kit.ThemeMode.Light => "Light",
-            OpenRT.UI.Kit.ThemeMode.Dark => "Dark",
+            OpenRT.UI.Kit.ThemeMode.Light => Texts.Settings.MenuThemeLight(),
+            OpenRT.UI.Kit.ThemeMode.Dark => Texts.Settings.MenuThemeDark(),
             _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "ERR_SETTINGS_LABEL_UNKNOWN_THEME")
         };
 
         public static string ScratchSide(ScratchSide side) => side switch
         {
-            Input.ScratchSide.Left => "Left",
-            Input.ScratchSide.Right => "Right",
+            Input.ScratchSide.Left => Texts.Settings.ScratchSideLeft(),
+            Input.ScratchSide.Right => Texts.Settings.ScratchSideRight(),
             _ => throw new ArgumentOutOfRangeException(nameof(side), side, "ERR_SETTINGS_LABEL_UNKNOWN_SCRATCH_SIDE")
         };
 
-        public static IReadOnlyList<string> ScrollDirectionOverrideOptions { get; } = new[] { "Use default", "Downscroll", "Upscroll" };
-
-        public static IReadOnlyList<string> ScratchSideOverrideOptions { get; } = new[] { "Use default", "Left", "Right" };
-
-        public static string ModeFilterLabel(GameMode? mode) => mode switch
+        private static readonly TextBuilt<IReadOnlyList<string>> ScrollDirectionChoices = new(() => new[]
         {
-            GameMode.Typing => $"Mode: {SongSelectKeymodeTabs.RhythmTyperLabel}",
-            GameMode.Vsrg => "Mode: VSRG",
-            _ => "Mode: All"
-        };
+            Texts.Settings.KeymodeNoteDirectionInherited(), Texts.Common.ScrollDown(), Texts.Common.ScrollUp()
+        });
 
-        public static string ModeShortName(GameMode mode) => mode switch
+        private static readonly TextBuilt<IReadOnlyList<string>> ScratchSideChoices = new(() => new[]
         {
-            GameMode.Typing => SongSelectKeymodeTabs.RhythmTyperLabel,
-            GameMode.Vsrg => "VSRG",
-            _ => "All"
-        };
+            Texts.Settings.KeymodeScratchSideInherited(), Texts.Settings.KeymodeScratchSideLeft(), Texts.Settings.KeymodeScratchSideRight()
+        });
+
+        public static IReadOnlyList<string> ScrollDirectionOverrideOptions => ScrollDirectionChoices.Value;
+
+        public static IReadOnlyList<string> ScratchSideOverrideOptions => ScratchSideChoices.Value;
+
+        public static string ModeFilterLabel(GameMode? mode) => Texts.Settings.SwitchListedMode(mode switch
+        {
+            GameMode.Typing => Texts.Common.TypingMode(),
+            GameMode.Vsrg => Texts.Common.LaneMode(),
+            _ => Texts.Settings.ListedModeAll()
+        });
+
+        public static string ModeShortName(GameMode mode) =>
+            mode is GameMode.Typing or GameMode.Vsrg ? TextNames.Mode(mode) : Texts.Settings.ListedModeAll();
 
         public static string FolderDisplayName(string fullPath)
         {
-            if (string.IsNullOrWhiteSpace(fullPath)) return "Folder";
+            if (string.IsNullOrWhiteSpace(fullPath)) return Texts.Settings.SongFolderUnnamed();
             string trimmed = fullPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             string name = Path.GetFileName(trimmed);
             return string.IsNullOrWhiteSpace(name) ? trimmed : name;
         }
 
-        /// <summary>The options of the Pulse dropdown, strictest last: option <c>i</c> is level <c>PulseRules.MinLevel + i</c>.</summary>
-        public static IReadOnlyList<string> PulseOptions { get; } = Enumerable.Range(Gameplay.Scoring.PulseRules.MinLevel, Gameplay.Scoring.PulseRules.MaxLevel - Gameplay.Scoring.PulseRules.MinLevel + 1)
-            .Select(level => Gameplay.Scoring.PulseRules.LabelOf(level) + level switch
+        private static readonly TextBuilt<IReadOnlyList<string>> PulseChoices = new(() => Enumerable
+            .Range(Gameplay.Scoring.PulseRules.MinLevel, Gameplay.Scoring.PulseRules.MaxLevel - Gameplay.Scoring.PulseRules.MinLevel + 1)
+            .Select(level => level switch
             {
-                Gameplay.Scoring.PulseRules.MinLevel => " (easiest)",
-                Gameplay.Scoring.PulseRules.DefaultLevel => " (standard)",
-                Gameplay.Scoring.PulseRules.MaxLevel => " (strictest)",
-                _ => ""
+                Gameplay.Scoring.PulseRules.MinLevel => Texts.Settings.JudgingStrictnessLoosest(Texts.Common.PulseLevel(level)),
+                Gameplay.Scoring.PulseRules.DefaultLevel => Texts.Settings.JudgingStrictnessDefault(Texts.Common.PulseLevel(level)),
+                Gameplay.Scoring.PulseRules.MaxLevel => Texts.Settings.JudgingStrictnessTightest(Texts.Common.PulseLevel(level)),
+                _ => Texts.Common.PulseLevel(level)
             })
-            .ToList();
+            .ToList());
+
+        /// <summary>The options of the Pulse dropdown, strictest last: option <c>i</c> is level <c>PulseRules.MinLevel + i</c>.</summary>
+        public static IReadOnlyList<string> PulseOptions => PulseChoices.Value;
 
         /// <summary>The labels of every value of an enum, in declaration order, as <paramref name="label"/> names them.</summary>
         public static IReadOnlyList<string> EnumOptions<T>(Func<T, string> label) where T : struct, Enum =>
             Enum.GetValues<T>().Select(label).ToList();
 
-        /// <summary>A ready accent colour's name in a UI skin as the dropdown shows it: "purple" reads "Purple".</summary>
-        public static string AccentName(string name) =>
-            name.Length == 0 ? name : char.ToUpperInvariant(name[0]) + name[1..];
-
-        /// <summary>A shape id as the dropdown shows it: "rounded_square" reads "Rounded square", "triangle_flipped" "Upside-down triangle".</summary>
-        public static string Shape(string id)
+        /// <summary>
+        /// A ready accent colour's name in a UI skin as the dropdown shows it: "purple" reads "Purple". A colour the game has no
+        /// word for, from another UI skin, shows its own name.
+        /// </summary>
+        public static string AccentName(string name) => name switch
         {
-            if (id == "triangle_flipped") return "Upside-down triangle";
-            string text = id.Replace('_', ' ');
-            return text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
-        }
+            "purple" => Texts.Settings.HighlightColourPurple(),
+            "blue" => Texts.Settings.HighlightColourBlue(),
+            "teal" => Texts.Settings.HighlightColourTeal(),
+            "orange" => Texts.Settings.HighlightColourOrange(),
+            "magenta" => Texts.Settings.HighlightColourMagenta(),
+            _ => Capitalized(name)
+        };
+
+        /// <summary>A shape id as the dropdown shows it: "rounded_square" reads "Rounded square". An unknown id shows itself.</summary>
+        public static string Shape(string id) => id switch
+        {
+            "circle" => Texts.Settings.KeyShapeCircle(),
+            "rounded_square" => Texts.Settings.KeyShapeRoundedSquare(),
+            "heart" => Texts.Settings.KeyShapeHeart(),
+            "star" => Texts.Settings.KeyShapeStar(),
+            "hexagon" => Texts.Settings.KeyShapeHexagon(),
+            "diamond" => Texts.Settings.KeyShapeDiamond(),
+            "triangle" => Texts.Settings.KeyShapeTriangle(),
+            "triangle_flipped" => Texts.Settings.KeyShapeFlippedTriangle(),
+            "square" => Texts.Settings.KeyShapeSquare(),
+            _ => Capitalized(id.Replace('_', ' '))
+        };
+
+        private static string Capitalized(string name) => name.Length == 0 ? name : char.ToUpperInvariant(name[0]) + name[1..];
 
         /// <summary>The player's snap colours in beat-division order, labelled as fractions ("1/4"); a key that is not a number is skipped.</summary>
         public static IReadOnlyList<(string Label, string Hex)> SnapSwatches(IReadOnlyDictionary<string, string> colours) =>

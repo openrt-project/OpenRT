@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using OpenRT.Framework.Graphics;
+using OpenRT.Localization;
 using OpenRT.Skinning;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Preview;
@@ -36,13 +37,19 @@ namespace OpenRT.UI.Screens
         private readonly Func<string?>? note;
 
         /// <param name="note">A remark shown under the row while it is not null.</param>
-        public ColourFieldRow(string label, Func<Colour4> get, Action<Colour4> set, Func<bool>? enabled = null, Func<string>? describe = null,
+        public ColourFieldRow(Func<string> label, Func<Colour4> get, Action<Colour4> set, Func<bool>? enabled = null, Func<string>? describe = null,
             Func<string?>? note = null)
-            : base(label, "", enabled, describe)
+            : base(label, () => "", enabled, describe)
         {
             this.get = get;
             this.set = set;
             this.note = note;
+        }
+
+        public ColourFieldRow(string label, Func<Colour4> get, Action<Colour4> set, Func<bool>? enabled = null, Func<string>? describe = null,
+            Func<string?>? note = null)
+            : this(() => label, get, set, enabled, describe, note)
+        {
         }
 
         /// <summary>The colour as "#RRGGBB".</summary>
@@ -149,51 +156,57 @@ namespace OpenRT.UI.Screens
         private readonly SkinEditSession session;
         private readonly Action<FileRow>? pick;
 
+        /// <param name="name">The word the skin file holds the file under.</param>
+        /// <param name="label">The words the row shows.</param>
         /// <param name="pick">Called when the player chooses a file: the caller shows the file picker and passes the result to <see cref="Receive"/>.</param>
-        public FileRow(string label, SkinEditSession session, SkinFileKind kind, Action<FileRow>? pick = null)
+        public FileRow(string name, string label, SkinEditSession session, SkinFileKind kind, Action<FileRow>? pick = null)
             : base(label, "")
         {
+            Name = name;
             this.session = session;
             Kind = kind;
             this.pick = pick;
         }
+
+        public string Name { get; }
 
         public SkinFileKind Kind { get; }
 
         public IReadOnlyList<string> Options => FileChoices;
 
         /// <summary>The file the row names now, or null for the game's default.</summary>
-        public string? File => session.FileOf(Kind, Label);
+        public string? File => session.FileOf(Kind, Name);
 
         public void Select(int index)
         {
-            if (index == 0) session.ClearFile(Kind, Label);
+            if (index == 0) session.ClearFile(Kind, Name);
             else if (index == 1) pick?.Invoke(this);
         }
 
         /// <summary>Gives the row the file the player picked; it is copied into the skin's folder.</summary>
-        public void Receive(string path) => session.ChooseFile(Kind, Label, path);
+        public void Receive(string path) => session.ChooseFile(Kind, Name, path);
 
         private bool HasScale => Kind == SkinFileKind.Judgement && File != null;
 
         public override Control Display() =>
-            new FileControl(File ?? DefaultFile, HasScale ? session.JudgementScale(Label).ToString("0.0", CultureInfo.InvariantCulture) + "×" : null);
+            new FileControl(File ?? DefaultFile,
+                HasScale ? Texts.Common.FactorTimes(session.JudgementScale(Name).ToString("0.0", CultureInfo.InvariantCulture)) : null);
 
         public override void Step(int direction, int part = 0)
         {
-            if (HasScale) session.SetJudgementScale(Label, session.JudgementScale(Label) + direction * SkinEditSession.JudgementScaleStep);
+            if (HasScale) session.SetJudgementScale(Name, session.JudgementScale(Name) + direction * SkinEditSession.JudgementScaleStep);
         }
 
         public override void SetFraction(int part, float fraction)
         {
             // Dragging snaps by the same rule as a typed scale, so a halfway drag and a halfway number land on the same step.
             var range = JudgementScaleSource.Range;
-            if (HasScale) session.SetJudgementScale(Label, (float)range.Normalize(range.Min + fraction * (range.Max - range.Min)));
+            if (HasScale) session.SetJudgementScale(Name, (float)range.Normalize(range.Min + fraction * (range.Max - range.Min)));
         }
 
         public override int NumberCount => HasScale ? 1 : 0;
 
-        public override INumberSource? NumberAt(int index) => index == 0 && HasScale ? new JudgementScaleSource(session, Label) : null;
+        public override INumberSource? NumberAt(int index) => index == 0 && HasScale ? new JudgementScaleSource(session, Name) : null;
     }
 
     /// <summary>The scale of a judgement image as a number field edits it: the editor's own range and step, shown as "1.0×".</summary>
@@ -227,28 +240,69 @@ namespace OpenRT.UI.Screens
         public void StepBy(int steps) => Set(Normalize(Value + steps * Range.Step));
     }
 
+    /// <summary>Follows a row of an editor whose rows are made again in other words.</summary>
+    internal static class RewordedRows
+    {
+        /// <summary>
+        /// The label in <paramref name="after"/> of the row labelled <paramref name="label"/> in <paramref name="before"/>,
+        /// by its place; a label of no row (a tab or a button) stays as it is.
+        /// </summary>
+        public static string? SameRow(string? label, IReadOnlyList<string> before, IReadOnlyList<string> after)
+        {
+            for (int i = 0; label != null && i < before.Count && i < after.Count; i++)
+            {
+                if (before[i] == label) return after[i];
+            }
+            return label;
+        }
+    }
+
     /// <summary>The skin editor's rows, one list per page, each row bound to the skin it edits.</summary>
     internal static class SkinEditorCatalog
     {
         /// <summary>Opacity is edited in steps of a tenth, as the game's editor does.</summary>
         private const double OpacityStep = 0.1;
 
-        private static string Percent(double fraction) => $"{Math.Round(Math.Clamp(fraction, 0.0, 1.0) * 100.0):0}%";
+        private static string Percent(double fraction) => Texts.Common.PercentValue($"{Math.Round(Math.Clamp(fraction, 0.0, 1.0) * 100.0):0}");
 
         /// <summary>Why a control of the custom colors is off while the skin colors keys one by one.</summary>
-        internal const string PerKeyOnlyReason = "This skin colors keys one by one; set them on the Per-key colors page.";
+        internal static string PerKeyOnlyReason => Texts.Skins.OwnColoursActive();
 
         /// <summary>Why a per-key control is off while the skin draws every key from one set of custom colors.</summary>
-        internal const string CustomOnlyReason = "This skin uses one set of key colors; set them on the Key settings page.";
+        internal static string CustomOnlyReason => Texts.Skins.SharedColoursActive();
 
         /// <summary>What a skin-wide color means for a skin that colors keys one by one: the keys with no color of their own take it.</summary>
-        internal const string FallbackNote = "Keys without their own color on the Per-key colors page use this.";
+        internal static string FallbackNote => Texts.Skins.ColourFallbackNote();
 
         /// <summary>What a skin row that overrides a player setting says: <paramref name="setting"/> is the setting's name in Settings.</summary>
-        private static string Replaces(string setting) => $"Replaces your {setting} setting while this skin is active.";
+        private static string Replaces(string setting) => Texts.Skins.SettingOverridden(setting);
 
         // The settings screen has no row of this name: the colour and the opacity both override the color of Simultaneous notes.
-        private const string ReplacesSimultaneousColour = "Replaces your Simultaneous notes color while this skin is active.";
+        private static string ReplacesSimultaneousColour => Texts.Skins.TogetherColourOverridden();
+
+        // The session's names are the skin file's keys; a row shows its words and keeps the key.
+        private static string PictureName(string name) => name switch
+        {
+            "perfect" => Texts.Skins.PictureBestHit(),
+            "good" => Texts.Skins.PictureMiddleHit(),
+            "ok" => Texts.Skins.PictureWeakHit(),
+            "miss" => Texts.Skins.PictureNoteMissed(),
+            "catch_miss" => Texts.Skins.PictureCatchFailed(),
+            "caught" => Texts.Skins.PictureCatchSuccess(),
+            _ => name
+        };
+
+        private static string SoundName(string name) => name switch
+        {
+            "hitsound" => Texts.Skins.SoundNoteHit(),
+            "typesound" => Texts.Skins.SoundLetterTyped(),
+            "correctsound" => Texts.Skins.SoundLetterRight(),
+            "combobreak" => Texts.Skins.SoundComboLost(),
+            "applause" => Texts.Skins.SoundSongCleared(),
+            "failsound" => Texts.Skins.SoundSongFailed(),
+            "buttonsound" => Texts.Skins.SoundMenuButton(),
+            _ => name
+        };
 
         private static bool IsCustom(SkinEditSession s) => s.Style == KeyStyle.Custom;
 
@@ -260,7 +314,7 @@ namespace OpenRT.UI.Screens
 
         private static DescribedSliderRow Opacity(string label, SkinEditSession s, SkinColourField field, bool disabledAtZero = false, Func<bool>? enabled = null, Func<string>? describe = null) =>
             new(label, new SliderPart(0, 1, OpacityStep, () => s.Colour(field).A, v => s.SetOpacity(field, (float)v),
-                v => disabledAtZero && IsCustom(s) && v <= 0 ? "Disabled" : Percent(v), NumberEntry.FractionPercent, fieldFormat: Percent), enabled, describe);
+                v => disabledAtZero && IsCustom(s) && v <= 0 ? Texts.Skins.PressedOpacityZero() : Percent(v), NumberEntry.FractionPercent, fieldFormat: Percent), enabled, describe);
 
         private static DescribedSliderRow Number(string label, double min, double max, Func<double> get, Action<double> set, Func<bool>? enabled = null) =>
             new(label, new SliderPart(min, max, 1, get, set, v => $"{v:0}", NumberEntry.Plain), enabled);
@@ -269,7 +323,7 @@ namespace OpenRT.UI.Screens
             new(label, () => s.KeyColour(map), c => s.SetKeyColour(map, c), enabled, describe);
 
         /// <summary>What a typing row says while the skin sets nothing for it.</summary>
-        internal const string FollowsThemeNote = "Follows the interface theme until you change it.";
+        internal static string FollowsThemeNote => Texts.Skins.ThemeFollowed();
 
         // The box as it draws now: the skin's keys over the theme's look. A row shows this, so an unset key shows the color the box has.
         private static TypingStyle TypingNow(SkinEditSession s, Func<UiColours> theme) => TypingStyle.Section(theme(), 0f, s.Skin.Colors);
@@ -307,154 +361,160 @@ namespace OpenRT.UI.Screens
                         SettingAliases.KeyShape(player),
                         SettingAliases.KeySize(player),
                         SettingAliases.KeySpacing(player),
-                        Colour("Key color", s, SkinColourField.Key, () => IsCustom(s), perKeyOnly),
-                        Opacity("Key opacity", s, SkinColourField.Key, enabled: () => IsCustom(s), describe: perKeyOnly),
-                        Colour("Border color", s, SkinColourField.Border, describe: fallback),
-                        Number("Border thickness", 0, 10, () => s.BorderThickness, v => s.SetBorderThickness((float)v)),
-                        Colour("Pressed key color", s, SkinColourField.Pressed, describe: fallback),
-                        Opacity("Pressed key opacity", s, SkinColourField.Pressed, disabledAtZero: true),
+                        Colour(Texts.Skins.KeyColour(), s, SkinColourField.Key, () => IsCustom(s), perKeyOnly),
+                        Opacity(Texts.Skins.KeyOpacity(), s, SkinColourField.Key, enabled: () => IsCustom(s), describe: perKeyOnly),
+                        Colour(Texts.Skins.BorderColour(), s, SkinColourField.Border, describe: fallback),
+                        Number(Texts.Skins.BorderThickness(), 0, 10, () => s.BorderThickness, v => s.SetBorderThickness((float)v)),
+                        Colour(Texts.Skins.PressedColour(), s, SkinColourField.Pressed, describe: fallback),
+                        Opacity(Texts.Skins.PressedOpacity(), s, SkinColourField.Pressed, disabledAtZero: true),
                         SettingAliases.UnpressedKeyOpacity(player),
-                        new SwitchRow("Key look",
-                            () => IsCustom(s) ? "All keys use the colors on this page." : "Each key uses its own colors from the Per-key colors page.",
-                            () => IsCustom(s) ? "Use per-key colors" : "Use custom colors",
+                        new SwitchRow(Texts.Skins.KeyLook(),
+                            () => IsCustom(s) ? Texts.Skins.KeyLookDescriptionShared() : Texts.Skins.KeyLookDescriptionOwn(),
+                            () => IsCustom(s) ? Texts.Skins.UseOwnColours() : Texts.Skins.UseSharedColours(),
                             switchStyle)
                     };
                 case EditorPage.LabelSettings:
                     return new SettingRow[]
                     {
-                        new StateToggleRow("Show labels", () => s.LabelsShown, s.SetLabelsShown),
-                        Colour("Label color", s, SkinColourField.Label, () => s.LabelsShown, fallback),
+                        new StateToggleRow(Texts.Skins.LabelsVisible(), () => s.LabelsShown, s.SetLabelsShown),
+                        Colour(Texts.Skins.LabelColour(), s, SkinColourField.Label, () => s.LabelsShown, fallback),
                         SettingAliases.LabelSize(player, () => s.LabelsShown, v => s.SetLabelSize((float)v))
                     };
                 case EditorPage.GameElements:
                     return new SettingRow[]
                     {
-                        Number("Note thickness", 1, 20, () => s.NoteThickness, v => s.SetNoteThickness((float)v)),
-                        Colour("Approach circle color", s, SkinColourField.Approach, () => !s.SnapColouring, fallback),
-                        Colour("Hold note fill", s, SkinColourField.HoldNote, describe: fallback),
-                        Colour("Hold note active", s, SkinColourField.HoldNoteActive, describe: fallback),
-                        new SliderRow("Hold fill opacity", "", new SliderPart(0, 1, OpacityStep, () => s.HoldOpacity, v => s.SetHoldOpacity((float)v), Percent, NumberEntry.FractionPercent)),
+                        Number(Texts.Skins.NoteThickness(), 1, 20, () => s.NoteThickness, v => s.SetNoteThickness((float)v)),
+                        Colour(Texts.Skins.TimingRingColour(), s, SkinColourField.Approach, () => !s.SnapColouring, fallback),
+                        Colour(Texts.Skins.HoldFill(), s, SkinColourField.HoldNote, describe: fallback),
+                        Colour(Texts.Skins.HoldActive(), s, SkinColourField.HoldNoteActive, describe: fallback),
+                        new SliderRow(Texts.Skins.HoldOpacity(), "", new SliderPart(0, 1, OpacityStep, () => s.HoldOpacity, v => s.SetHoldOpacity((float)v), Percent, NumberEntry.FractionPercent)),
                         SettingAliases.KeyPressGlow(player),
                         SettingAliases.HitGlow(player),
                         SettingAliases.Particles(player)
                     };
                 case EditorPage.ExtraNoteColoring:
                     string[] modes = { "nearest", "forward", "global" };
-                    string[] names = { "Nearest", "Forward", "Global" };
+                    string[] names = { Texts.Common.BeatRoundingClosest(), Texts.Common.BeatRoundingFollowing(), Texts.Common.BeatRoundingSongGrid() };
                     return new SettingRow[]
                     {
-                        new StateToggleRow("Show simultaneous notes", () => s.SimultaneousNotes, s.SetSimultaneousNotes, description: Replaces("Simultaneous notes")),
+                        new StateToggleRow(Texts.Skins.TogetherNotesSwitch(), () => s.SimultaneousNotes, s.SetSimultaneousNotes, description: Replaces(Texts.Settings.TogetherNoteColour())),
                         SettingAliases.IgnoreHolds(player, () => s.SimultaneousNotes),
-                        Colour("Simultaneous notes color", s, SkinColourField.Simultaneous, () => s.SimultaneousNotes, () => ReplacesSimultaneousColour),
-                        Opacity("Simultaneous note opacity", s, SkinColourField.Simultaneous, enabled: () => s.SimultaneousNotes, describe: () => ReplacesSimultaneousColour),
-                        new StateToggleRow("Enable snap coloring", () => s.SnapColouring, s.SetSnapColouring, description: Replaces("Snap coloring")),
-                        new DropdownRow("Snap mode", Replaces("Snap mode"), () => names, () => Math.Max(0, Array.IndexOf(modes, s.SnapMode)), i => s.SetSnapMode(modes[i]), null, () => s.SnapColouring),
-                        new SnapColoursRow("Snap colors", s, () => s.SnapColouring, Replaces("Snap colors")),
-                        new StateToggleRow("Enable hold note snap coloring", () => s.HoldSnapColouring, s.SetHoldSnapColouring, () => s.SnapColouring, Replaces("Hold note snap coloring"))
+                        Colour(Texts.Skins.TogetherNoteColour(), s, SkinColourField.Simultaneous, () => s.SimultaneousNotes, () => ReplacesSimultaneousColour),
+                        Opacity(Texts.Skins.TogetherNoteOpacity(), s, SkinColourField.Simultaneous, enabled: () => s.SimultaneousNotes, describe: () => ReplacesSimultaneousColour),
+                        new StateToggleRow(Texts.Skins.BeatColouringSwitch(), () => s.SnapColouring, s.SetSnapColouring, description: Replaces(Texts.Settings.BeatColouring())),
+                        new DropdownRow(Texts.Skins.BeatRounding(), Replaces(Texts.Settings.BeatRounding()), () => names, () => Math.Max(0, Array.IndexOf(modes, s.SnapMode)), i => s.SetSnapMode(modes[i]), null, () => s.SnapColouring),
+                        new SnapColoursRow(Texts.Skins.BeatColourList(), s, () => s.SnapColouring, Replaces(Texts.Settings.BeatColourList())),
+                        new StateToggleRow(Texts.Skins.HoldBeatColouring(), () => s.HoldSnapColouring, s.SetHoldSnapColouring, () => s.SnapColouring, Replaces(Texts.Settings.HoldBeatColouring()))
                     };
                 case EditorPage.Typing:
                     return new SettingRow[]
                     {
-                        TypingNumber("Typing text size", TypingSkinKeys.MinTextSize, TypingSkinKeys.MaxTextSize, () => s.TypingTextSize, () => TypingNow(s, colours).TextSize, v => s.SetTypingTextSize((float)v)),
-                        TypingColour("Typing box color", s, colours, TypingColourField.Background, t => t.Background),
-                        TypingColour("Typing border color", s, colours, TypingColourField.Border, t => t.Border),
-                        TypingNumber("Typing padding", TypingSkinKeys.MinPadding, TypingSkinKeys.MaxPadding, () => s.TypingPadding, () => TypingNow(s, colours).Padding, v => s.SetTypingPadding((float)v)),
-                        TypingColour("Typed character color", s, colours, TypingColourField.Correct, t => t.Correct),
-                        TypingColour("Wrong character color", s, colours, TypingColourField.Incorrect, t => t.Incorrect),
-                        TypingColour("Current character color", s, colours, TypingColourField.Current, t => t.Current),
-                        TypingColour("Untyped character color", s, colours, TypingColourField.Pending, t => t.Pending),
-                        TypingColour("Current character glow", s, colours, TypingColourField.Glow, t => t.Glow),
-                        TypingColour("Typing time bar color", s, colours, TypingColourField.TimeBar, t => t.TimeFill),
-                        TypingColour("Typing time bar track", s, colours, TypingColourField.TimeBarTrack, t => t.TimeTrack)
+                        TypingNumber(Texts.Skins.TypingTextSize(), TypingSkinKeys.MinTextSize, TypingSkinKeys.MaxTextSize, () => s.TypingTextSize, () => TypingNow(s, colours).TextSize, v => s.SetTypingTextSize((float)v)),
+                        TypingColour(Texts.Skins.TypingBoxColour(), s, colours, TypingColourField.Background, t => t.Background),
+                        TypingColour(Texts.Skins.TypingBorderColour(), s, colours, TypingColourField.Border, t => t.Border),
+                        TypingNumber(Texts.Skins.TypingPadding(), TypingSkinKeys.MinPadding, TypingSkinKeys.MaxPadding, () => s.TypingPadding, () => TypingNow(s, colours).Padding, v => s.SetTypingPadding((float)v)),
+                        TypingColour(Texts.Skins.TypedColour(), s, colours, TypingColourField.Correct, t => t.Correct),
+                        TypingColour(Texts.Skins.MistypedColour(), s, colours, TypingColourField.Incorrect, t => t.Incorrect),
+                        TypingColour(Texts.Skins.CurrentLetterColour(), s, colours, TypingColourField.Current, t => t.Current),
+                        TypingColour(Texts.Skins.PendingColour(), s, colours, TypingColourField.Pending, t => t.Pending),
+                        TypingColour(Texts.Skins.CurrentLetterLight(), s, colours, TypingColourField.Glow, t => t.Glow),
+                        TypingColour(Texts.Skins.TimebarColour(), s, colours, TypingColourField.TimeBar, t => t.TimeFill),
+                        TypingColour(Texts.Skins.TimebarTrackColour(), s, colours, TypingColourField.TimeBarTrack, t => t.TimeTrack)
                     };
                 case EditorPage.KeyColours:
                     return new SettingRow[]
                     {
-                        KeyColour("Key", s, KeyMap.Key, () => !IsCustom(s), customOnly),
-                        KeyColour("Pressed key", s, KeyMap.Pressed, () => !IsCustom(s), customOnly),
-                        KeyColour("Border", s, KeyMap.Border, () => !IsCustom(s), customOnly),
-                        KeyColour("Label", s, KeyMap.Label, () => !IsCustom(s), customOnly),
-                        KeyColour("Approach ring", s, KeyMap.Approach),
-                        KeyColour("Hold note", s, KeyMap.HoldNote),
-                        KeyColour("Hold note (held)", s, KeyMap.HoldNoteHeld)
+                        KeyColour(Texts.Skins.OwnKeyFill(), s, KeyMap.Key, () => !IsCustom(s), customOnly),
+                        KeyColour(Texts.Skins.OwnPressedFill(), s, KeyMap.Pressed, () => !IsCustom(s), customOnly),
+                        KeyColour(Texts.Skins.OwnOutline(), s, KeyMap.Border, () => !IsCustom(s), customOnly),
+                        KeyColour(Texts.Skins.OwnLetter(), s, KeyMap.Label, () => !IsCustom(s), customOnly),
+                        KeyColour(Texts.Skins.OwnTimingRing(), s, KeyMap.Approach),
+                        KeyColour(Texts.Skins.OwnHoldNote(), s, KeyMap.HoldNote),
+                        KeyColour(Texts.Skins.OwnHeldNote(), s, KeyMap.HoldNoteHeld)
                     };
                 case EditorPage.Judgements:
-                    return SkinEditSession.JudgementNames.Select(name => (SettingRow)new FileRow(name, s, SkinFileKind.Judgement, pick)).ToList();
+                    return SkinEditSession.JudgementNames.Select(name => (SettingRow)new FileRow(name, PictureName(name), s, SkinFileKind.Judgement, pick)).ToList();
                 case EditorPage.Sounds:
-                    return SkinEditSession.SoundNames.Select(name => (SettingRow)new FileRow(name, s, SkinFileKind.Sound, pick)).ToList();
+                    return SkinEditSession.SoundNames.Select(name => (SettingRow)new FileRow(name, SoundName(name), s, SkinFileKind.Sound, pick)).ToList();
                 case EditorPage.VsrgPlayfield:
                     string[] scrollIds = { "down", "up" };
-                    string[] scrollNames = { "Downscroll", "Upscroll" };
+                    string[] scrollNames = { Texts.Common.ScrollDown(), Texts.Common.ScrollUp() };
                     return new SettingRow[]
                     {
-                        new DropdownRow("Scroll direction", "Default direction notes travel toward the receptors.", () => scrollNames,
+                        new DropdownRow(Texts.Skins.ScrollDirection(), Texts.Skins.ScrollDirectionDescription(), () => scrollNames,
                             () => Math.Max(0, Array.IndexOf(scrollIds, s.VsrgScrollDirection)), i => s.SetVsrgScrollDirection(scrollIds[i])),
-                        new DescribedSliderRow("Receptor position", new SliderPart(VsrgSkinData.MinReceptorPosition, VsrgSkinData.MaxReceptorPosition, 0.05,
+                        new DescribedSliderRow(Texts.Skins.HitLinePosition(), new SliderPart(VsrgSkinData.MinReceptorPosition, VsrgSkinData.MaxReceptorPosition, 0.05,
                             () => s.VsrgReceptorPosition, v => s.SetVsrgReceptorPosition((float)v), Percent, NumberEntry.FractionPercent, fieldFormat: Percent)),
-                        new DescribedSliderRow("Lane width", new SliderPart(VsrgSkinData.MinColumnWidth, VsrgSkinData.MaxColumnWidth, 2,
+                        new DescribedSliderRow(Texts.Skins.LaneWidth(), new SliderPart(VsrgSkinData.MinColumnWidth, VsrgSkinData.MaxColumnWidth, 2,
                             () => s.VsrgColumnWidth, v => s.SetVsrgColumnWidth((float)v), v => $"{v:0}", NumberEntry.Plain)),
-                        new DescribedSliderRow("Lane spacing", new SliderPart(VsrgSkinData.MinColumnSpacing, VsrgSkinData.MaxColumnSpacing, 1,
+                        new DescribedSliderRow(Texts.Skins.LaneSpacing(), new SliderPart(VsrgSkinData.MinColumnSpacing, VsrgSkinData.MaxColumnSpacing, 1,
                             () => s.VsrgColumnSpacing, v => s.SetVsrgColumnSpacing((float)v), v => $"{v:0}", NumberEntry.Plain)),
-                        new DescribedSliderRow("Scratch lane width", new SliderPart(VsrgSkinData.MinScratchWidthMultiplier, VsrgSkinData.MaxScratchWidthMultiplier, 0.05,
+                        new DescribedSliderRow(Texts.Skins.ScratchWidth(), new SliderPart(VsrgSkinData.MinScratchWidthMultiplier, VsrgSkinData.MaxScratchWidthMultiplier, 0.05,
                             () => s.VsrgScratchWidthMultiplier, v => s.SetVsrgScratchWidthMultiplier((float)v),
                             v => SettingsLabels.Multiplier(v, 2), NumberEntry.Multiplier)),
-                        new ColourFieldRow("Lane background", () => s.VsrgLaneBackground, s.SetVsrgLaneBackground),
-                        new DescribedSliderRow("Lane background opacity", new SliderPart(0, 1, 0.05,
+                        new ColourFieldRow(Texts.Skins.LaneBackground(), () => s.VsrgLaneBackground, s.SetVsrgLaneBackground),
+                        new DescribedSliderRow(Texts.Skins.LaneBackgroundOpacity(), new SliderPart(0, 1, 0.05,
                             () => s.VsrgLaneBackground.A, v => s.SetVsrgLaneBackgroundOpacity((float)v), Percent, NumberEntry.FractionPercent, fieldFormat: Percent)),
-                        new ColourFieldRow("Lane divider color", () => s.VsrgLaneDividerColor, s.SetVsrgLaneDividerColor),
-                        Number("Lane divider width", VsrgSkinData.MinLaneDividerWidth, VsrgSkinData.MaxLaneDividerWidth,
+                        new ColourFieldRow(Texts.Skins.DividerColour(), () => s.VsrgLaneDividerColor, s.SetVsrgLaneDividerColor),
+                        Number(Texts.Skins.DividerWidth(), VsrgSkinData.MinLaneDividerWidth, VsrgSkinData.MaxLaneDividerWidth,
                             () => s.VsrgLaneDividerWidth, v => s.SetVsrgLaneDividerWidth((float)v))
                     };
                 case EditorPage.VsrgLanes:
                     return new SettingRow[]
                     {
-                        new ColourFieldRow("Selected lane color", () => s.VsrgSelectedColumnColor, s.SetVsrgSelectedColumnColor,
+                        new ColourFieldRow(Texts.Skins.LaneColour(), () => s.VsrgSelectedColumnColor, s.SetVsrgSelectedColumnColor,
                             describe: () =>
                             {
                                 var km = s.VsrgActiveKeymodeKey;
                                 bool isScratch = s.VsrgSelectedColumn < km.KeyCount && km.RoleOf(s.VsrgSelectedColumn) == OpenRT.Beatmaps.LaneRole.Scratch;
-                                if (isScratch) return $"Editing scratch lane in {km.Label}.";
+                                if (isScratch) return Texts.Skins.LaneColourDescriptionScratch(TextNames.Mode(km));
                                 int normalNumber = 0;
                                 for (int c = 0; c <= s.VsrgSelectedColumn && c < km.KeyCount; c++)
                                 {
                                     if (km.RoleOf(c) != OpenRT.Beatmaps.LaneRole.Scratch) normalNumber++;
                                 }
-                                return $"Editing lane {Math.Max(1, normalNumber)} in {km.Label}.";
+                                return Texts.Skins.LaneColourDescriptionLane(Math.Max(1, normalNumber), TextNames.Mode(km));
                             }),
-                        new ColourFieldRow("Scratch lane color", () => s.VsrgScratchColor, s.SetVsrgScratchColor,
-                            describe: () => "Accent color used for scratch lanes."),
-                        new SwitchRow("Lane palette",
-                            () => $"Restore the default colors for {s.VsrgKeymode}.",
-                            () => "Reset colors",
+                        new ColourFieldRow(Texts.Skins.ScratchColour(), () => s.VsrgScratchColor, s.SetVsrgScratchColor,
+                            describe: Texts.Skins.ScratchColourDescription),
+                        new SwitchRow(Texts.Skins.LaneColourSet(),
+                            () => Texts.Skins.LaneColourSetDescription(TextNames.Mode(s.VsrgActiveKeymodeKey)),
+                            Texts.Skins.ResetLaneColours,
                             s.ResetVsrgPalette)
                     };
                 case EditorPage.VsrgNotes:
                     string[] shapeIds = { "bar", "circle", "arrow", "diamond" };
-                    string[] shapeNames = { "Bar", "Circle", "Arrow", "Diamond" };
+                    string[] shapeNames =
+                    {
+                        Texts.Skins.NoteShapeBar(), Texts.Skins.NoteShapeCircle(), Texts.Skins.NoteShapeArrow(), Texts.Skins.NoteShapeDiamond()
+                    };
                     return new SettingRow[]
                     {
-                        new DropdownRow("Note shape", "Shape drawn for notes in each lane.", () => shapeNames,
+                        new DropdownRow(Texts.Skins.NoteShape(), Texts.Skins.NoteShapeDescription(), () => shapeNames,
                             () => Math.Max(0, Array.IndexOf(shapeIds, s.VsrgNoteShape)), i => s.SetVsrgNoteShape(shapeIds[i])),
-                        new DescribedSliderRow("Note height", new SliderPart(VsrgSkinData.MinNoteHeight, VsrgSkinData.MaxNoteHeight, 2,
+                        new DescribedSliderRow(Texts.Skins.NoteHeight(), new SliderPart(VsrgSkinData.MinNoteHeight, VsrgSkinData.MaxNoteHeight, 2,
                             () => s.VsrgNoteHeight, v => s.SetVsrgNoteHeight((float)v), v => $"{v:0}", NumberEntry.Plain)),
-                        new ColourFieldRow("Receptor color", () => s.VsrgReceptorColor, s.SetVsrgReceptorColor),
-                        new ColourFieldRow("Pressed receptor color", () => s.VsrgReceptorPressedColor, s.SetVsrgReceptorPressedColor),
-                        new ColourFieldRow("Hold body color", () => s.VsrgHoldBodyColor, c => s.SetVsrgHoldBodyColor(c),
-                            describe: () => s.HasCustomVsrgHoldBodyColor ? "" : "Matches each lane color until you change it."),
-                        new ColourFieldRow("Hold tail color", () => s.VsrgHoldTailColor, c => s.SetVsrgHoldTailColor(c),
-                            describe: () => s.HasCustomVsrgHoldTailColor ? "" : "Matches the hold body until you change it."),
-                        new ColourFieldRow("Mine color", () => s.VsrgMineColor, s.SetVsrgMineColor),
-                        new StateToggleRow("Hit lighting", () => s.VsrgHitLightingEnabled, s.SetVsrgHitLightingEnabled,
-                            description: "Flash the receptor when a note is hit."),
-                        new DescribedSliderRow("Hit lighting strength", new SliderPart(VsrgSkinData.MinHitLightingIntensity, VsrgSkinData.MaxHitLightingIntensity, 0.1,
+                        new ColourFieldRow(Texts.Skins.HitTargetColour(), () => s.VsrgReceptorColor, s.SetVsrgReceptorColor),
+                        new ColourFieldRow(Texts.Skins.HeldTargetColour(), () => s.VsrgReceptorPressedColor, s.SetVsrgReceptorPressedColor),
+                        new ColourFieldRow(Texts.Skins.HoldBodyColour(), () => s.VsrgHoldBodyColor, c => s.SetVsrgHoldBodyColor(c),
+                            describe: () => s.HasCustomVsrgHoldBodyColor ? "" : Texts.Skins.HoldBodyColourDescription()),
+                        new ColourFieldRow(Texts.Skins.HoldTailColour(), () => s.VsrgHoldTailColor, c => s.SetVsrgHoldTailColor(c),
+                            describe: () => s.HasCustomVsrgHoldTailColor ? "" : Texts.Skins.HoldTailColourDescription()),
+                        new ColourFieldRow(Texts.Skins.MineColour(), () => s.VsrgMineColor, s.SetVsrgMineColor),
+                        new StateToggleRow(Texts.Skins.TargetFlash(), () => s.VsrgHitLightingEnabled, s.SetVsrgHitLightingEnabled,
+                            description: Texts.Skins.TargetFlashDescription()),
+                        new DescribedSliderRow(Texts.Skins.TargetFlashStrength(), new SliderPart(VsrgSkinData.MinHitLightingIntensity, VsrgSkinData.MaxHitLightingIntensity, 0.1,
                             () => s.VsrgHitLightingIntensity, v => s.SetVsrgHitLightingIntensity((float)v),
-                            v => $"{Math.Round(v * 100.0):0}%", NumberEntry.FractionPercent, fieldFormat: v => $"{Math.Round(v * 100.0):0}%"),
+                            v => Texts.Common.PercentValue($"{Math.Round(v * 100.0):0}"), NumberEntry.FractionPercent,
+                            fieldFormat: v => Texts.Common.PercentValue($"{Math.Round(v * 100.0):0}")),
                             enabled: () => s.VsrgHitLightingEnabled)
                     };
                 default:
                     // Part by part, a row of the three sets for each: the order the table is drawn in.
                     return SkinEditSession.HitsoundParts
-                        .SelectMany(part => SkinEditSession.HitsoundSets.Select(set => (SettingRow)new FileRow(SkinEditSession.HitsoundKey(set, part), s, SkinFileKind.Hitsound, pick)))
+                        .SelectMany(part => SkinEditSession.HitsoundSets.Select(set => SkinEditSession.HitsoundKey(set, part)))
+                        // A cell of the table is not named on screen, so its key also identifies its row.
+                        .Select(key => (SettingRow)new FileRow(key, key, s, SkinFileKind.Hitsound, pick))
                         .ToList();
             }
         }

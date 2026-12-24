@@ -36,14 +36,14 @@ namespace OpenRT.Tests
             if (Directory.Exists(dir)) Directory.Delete(dir, true);
         }
 
-        private SettingInfo Row() => screen.Settings.Single(s => s.Label == "Typing section fade");
+        private SettingInfo Row() => screen.Settings.Single(s => s.Label == Texts.Settings.TypingFadeTime());
 
         [Test]
         public void TheRowIsInGameplayWithItsDescriptionRangeAndStep()
         {
             var row = Row();
 
-            Assert.That(row.Section, Is.EqualTo("Gameplay"));
+            Assert.That(row.Section, Is.EqualTo(Texts.Settings.SectionDuringPlay()));
             Assert.That(row.Description, Is.EqualTo("How long typing sections fade in and out."));
             Assert.That(row.Number!.Min, Is.EqualTo(0));
             Assert.That(row.Number.Max, Is.EqualTo(2000));
@@ -64,7 +64,7 @@ namespace OpenRT.Tests
         public void TheArrowKeysMoveTheFadeByTenMillisecondsSoAnyStoredValueCanBeReached()
         {
             skins.TypingFadeMs.Value = 330;
-            screen.SetQuery("Typing section fade");
+            screen.SetQuery(Texts.Settings.TypingFadeTime());
             screen.HandleKey(Key.Enter, ModifierKeys.None);
 
             screen.HandleKey(Key.Right, ModifierKeys.None);

@@ -79,12 +79,12 @@ namespace OpenRT.Gameplay
         /// <summary>The words an indicator or popup shows for <paramref name="result"/>; empty when there is nothing to show.</summary>
         public static string Text(HitResult result) => result switch
         {
-            HitResult.Marvelous => "MARVELOUS",
-            HitResult.Perfect => "PERFECT",
-            HitResult.Great => "GREAT",
-            HitResult.Good => "GOOD",
-            HitResult.Bad => "BAD",
-            HitResult.Miss => "MISS",
+            HitResult.Marvelous => Texts.Play.FirstTierPopup(),
+            HitResult.Perfect => Texts.Play.SecondTierPopup(),
+            HitResult.Great => Texts.Play.ThirdTierPopup(),
+            HitResult.Good => Texts.Play.FourthTierPopup(),
+            HitResult.Bad => Texts.Play.FifthTierPopup(),
+            HitResult.Miss => Texts.Play.SixthTierPopup(),
             _ => ""
         };
 

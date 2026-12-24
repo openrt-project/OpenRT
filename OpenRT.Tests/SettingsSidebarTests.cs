@@ -7,6 +7,7 @@ using OpenRT.Audio;
 using OpenRT.Beatmaps;
 using OpenRT.Skinning;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.Configuration;
 using OpenRT.UI.Screens;
 using Veldrid;
@@ -27,7 +28,7 @@ namespace OpenRT.Tests
         private SettingsSidebar sidebar = null!;
         private SettingsScreen page = null!;
         private int closed;
-        private readonly List<(string? Section, string Query)> pageRequests = new();
+        private readonly List<(SettingsSectionId Section, string Query)> pageRequests = new();
         private readonly List<bool> spaceRequests = new();
 
         [SetUp]
@@ -42,9 +43,9 @@ namespace OpenRT.Tests
             spaceRequests.Clear();
             var names = new[] { "default", "other" };
             var environment = new SettingsEnvironment(skins, audio, () => names, () => "default", _ => { }, () => true, () => { }, () => { });
-            sidebar = new SettingsSidebar(environment, () => closed++, (section, query, bySpace) =>
+            sidebar = new SettingsSidebar(environment, () => closed++, (query, bySpace) =>
             {
-                pageRequests.Add((section, query));
+                pageRequests.Add((sidebar.Place.Section, query));
                 spaceRequests.Add(bySpace);
             });
             page = new SettingsScreen(environment, () => { });
@@ -74,26 +75,26 @@ namespace OpenRT.Tests
         [Test]
         public void TheFirstSectionStartsOpen()
         {
-            Assert.That(sidebar.OpenSection, Is.EqualTo("Appearance"));
-            Assert.That(sidebar.SectionNames[0], Is.EqualTo("Appearance"));
+            Assert.That(sidebar.OpenSection, Is.EqualTo(Texts.Settings.SectionMenuLook()));
+            Assert.That(sidebar.SectionNames[0], Is.EqualTo(Texts.Settings.SectionMenuLook()));
         }
 
         [Test]
         public void OpeningASectionClosesTheOneThatWasOpen()
         {
-            sidebar.SelectSection("Timing");
+            sidebar.SelectSection(Texts.Settings.SectionTiming());
 
-            Assert.That(sidebar.OpenSection, Is.EqualTo("Timing"));
-            Assert.That(sidebar.FocusedRow, Is.EqualTo("Audio offset"));
+            Assert.That(sidebar.OpenSection, Is.EqualTo(Texts.Settings.SectionTiming()));
+            Assert.That(sidebar.FocusedRow, Is.EqualTo(Texts.Settings.MusicTimingShift()));
         }
 
         [Test]
         public void AnUnknownSectionChangesNothing()
         {
-            sidebar.SelectSection("Timing");
+            sidebar.SelectSection(Texts.Settings.SectionTiming());
             sidebar.SelectSection("No such section");
 
-            Assert.That(sidebar.OpenSection, Is.EqualTo("Timing"));
+            Assert.That(sidebar.OpenSection, Is.EqualTo(Texts.Settings.SectionTiming()));
         }
 
         [Test]
@@ -133,22 +134,22 @@ namespace OpenRT.Tests
         [Test]
         public void ANumberTypedFromTheKeyboardKeepsTheFocusOnItsRow()
         {
-            sidebar.SelectSection("Timing");
+            sidebar.SelectSection(Texts.Settings.SectionTiming());
             Press(Key.Enter);
             sidebar.HandleText('5');
             Press(Key.Enter);
 
             Assert.That(skins.AudioOffset.Value, Is.EqualTo(5));
-            Assert.That(sidebar.FocusedRow, Is.EqualTo("Audio offset"));
+            Assert.That(sidebar.FocusedRow, Is.EqualTo(Texts.Settings.MusicTimingShift()));
         }
 
         [Test]
         public void TheOpenSectionIsKeptWhenTheSidebarOpensAgain()
         {
-            sidebar.SelectSection("Audio");
+            sidebar.SelectSection(Texts.Settings.SectionSound());
             sidebar.Open();
 
-            Assert.That(sidebar.OpenSection, Is.EqualTo("Audio"));
+            Assert.That(sidebar.OpenSection, Is.EqualTo(Texts.Settings.SectionSound()));
         }
 
         [Test]
@@ -200,7 +201,7 @@ namespace OpenRT.Tests
         [Test]
         public void ArrowKeysMoveInsideTheRowsOfTheOpenSection()
         {
-            sidebar.SelectSection("Gameplay");
+            sidebar.SelectSection(Texts.Settings.SectionDuringPlay());
             string first = sidebar.FocusedRow!;
 
             Press(Key.Down, 2);
@@ -226,7 +227,7 @@ namespace OpenRT.Tests
         [Test]
         public void TheRowsKeepTheirFocusWhileAnotherControlHasIt()
         {
-            sidebar.SelectSection("Gameplay");
+            sidebar.SelectSection(Texts.Settings.SectionDuringPlay());
             Press(Key.Down, 3);
             string row = sidebar.FocusedRow!;
 
@@ -269,8 +270,8 @@ namespace OpenRT.Tests
                 .ToList();
 
             Assert.That(groups, Is.EqualTo(expected));
-            Assert.That(groups, Does.Contain(("Keyboard", 1)));
-            Assert.That(groups.First(g => g.Section == "Timing").Count, Is.GreaterThanOrEqualTo(3));
+            Assert.That(groups, Does.Contain((Texts.Settings.SectionTypingKeyboard(), 1)));
+            Assert.That(groups.First(g => g.Section == Texts.Settings.SectionTiming()).Count, Is.GreaterThanOrEqualTo(3));
             Assert.That(groups.Select(g => g.Section), Is.EqualTo(sidebar.SectionNames.Where(n => groups.Any(g => g.Section == n))));
         }
 
@@ -381,7 +382,7 @@ namespace OpenRT.Tests
         [Test]
         public void EnterOnANumberRowOpensItsFieldWithTheValueSelected()
         {
-            sidebar.SelectSection("Timing");
+            sidebar.SelectSection(Texts.Settings.SectionTiming());
 
             Press(Key.Enter);
 
@@ -392,7 +393,7 @@ namespace OpenRT.Tests
         [Test]
         public void EnterCommitsTheTypedNumber()
         {
-            sidebar.SelectSection("Timing");
+            sidebar.SelectSection(Texts.Settings.SectionTiming());
             Press(Key.Enter);
             Type("25");
 
@@ -405,7 +406,7 @@ namespace OpenRT.Tests
         [Test]
         public void ClosingKeepsTheTypedNumber()
         {
-            sidebar.SelectSection("Timing");
+            sidebar.SelectSection(Texts.Settings.SectionTiming());
             Press(Key.Enter);
             Type("25");
 
@@ -418,7 +419,7 @@ namespace OpenRT.Tests
         [Test]
         public void ControlTabKeepsTheTypedNumberBeforeItOpensTheNextSection()
         {
-            sidebar.SelectSection("Timing");
+            sidebar.SelectSection(Texts.Settings.SectionTiming());
             Press(Key.Enter);
             Type("40");
 
@@ -431,7 +432,7 @@ namespace OpenRT.Tests
         [Test]
         public void ANumberFieldTakesTheTypedCharactersNotTheSearch()
         {
-            sidebar.SelectSection("Timing");
+            sidebar.SelectSection(Texts.Settings.SectionTiming());
             Press(Key.Enter);
 
             Type("12");
@@ -443,7 +444,7 @@ namespace OpenRT.Tests
         [Test]
         public void ArrowKeysStepTheNumberWhileItsFieldIsOpen()
         {
-            sidebar.SelectSection("Timing");
+            sidebar.SelectSection(Texts.Settings.SectionTiming());
             Press(Key.Enter);
 
             Press(Key.Up);
@@ -455,25 +456,25 @@ namespace OpenRT.Tests
         [Test]
         public void ARangeLimitedCommitLeavesARemark()
         {
-            sidebar.SelectSection("Timing");
+            sidebar.SelectSection(Texts.Settings.SectionTiming());
             Press(Key.Enter);
             Type("99999");
 
             Press(Key.Enter);
 
             Assert.That(skins.AudioOffset.Value, Is.EqualTo(1000));
-            Assert.That(sidebar.NumberNote("Audio offset"), Is.Not.Null);
+            Assert.That(sidebar.NumberNote(Texts.Settings.MusicTimingShift()), Is.Not.Null);
         }
 
         [Test]
         public void ASettingReadsTheSameInTheSidebarAndOnThePage()
         {
             skins.ApproachTimeMs.Value = 900;
-            sidebar.SelectSection("Gameplay");
-            page.SelectSection("Gameplay");
+            sidebar.SelectSection(Texts.Settings.SectionDuringPlay());
+            page.SelectSection(Texts.Settings.SectionDuringPlay());
 
-            Assert.That(sidebar.EditNumber("Approach time"), Is.True);
-            Assert.That(page.EditNumber("Approach time"), Is.True);
+            Assert.That(sidebar.EditNumber(Texts.Settings.NoteLeadTime()), Is.True);
+            Assert.That(page.EditNumber(Texts.Settings.NoteLeadTime()), Is.True);
             Assert.That(sidebar.NumberDraft, Is.EqualTo("900"));
             Assert.That(page.NumberDraft, Is.EqualTo(sidebar.NumberDraft));
 
@@ -481,8 +482,8 @@ namespace OpenRT.Tests
             page.HandleKey(Key.Escape, ModifierKeys.None);
             skins.ApproachTimeMs.Value = 1250;
 
-            sidebar.EditNumber("Approach time");
-            page.EditNumber("Approach time");
+            sidebar.EditNumber(Texts.Settings.NoteLeadTime());
+            page.EditNumber(Texts.Settings.NoteLeadTime());
             Assert.That(page.NumberDraft, Is.EqualTo("1250"));
             Assert.That(sidebar.NumberDraft, Is.EqualTo("1250"));
         }
@@ -490,13 +491,13 @@ namespace OpenRT.Tests
         [Test]
         public void ANumberTypedInTheSidebarShowsOnThePage()
         {
-            sidebar.SelectSection("Gameplay");
-            sidebar.EditNumber("Approach time");
+            sidebar.SelectSection(Texts.Settings.SectionDuringPlay());
+            sidebar.EditNumber(Texts.Settings.NoteLeadTime());
             Type("770");
             Press(Key.Enter);
 
-            page.SelectSection("Gameplay");
-            page.EditNumber("Approach time");
+            page.SelectSection(Texts.Settings.SectionDuringPlay());
+            page.EditNumber(Texts.Settings.NoteLeadTime());
 
             Assert.That(page.NumberDraft, Is.EqualTo("770"));
         }
@@ -513,13 +514,13 @@ namespace OpenRT.Tests
         [Test]
         public void OpenSettingsPageHandsOverTheOpenSection()
         {
-            sidebar.SelectSection("Audio");
+            sidebar.SelectSection(Texts.Settings.SectionSound());
             Press(Key.Tab);
             Assert.That(sidebar.FocusedControl, Is.EqualTo(SidebarFocus.OpenPage));
 
             Press(Key.Enter);
 
-            Assert.That(pageRequests, Is.EqualTo(new[] { ((string?)"Audio", "") }));
+            Assert.That(pageRequests, Is.EqualTo(new[] { (SettingsSectionId.Sound, "") }));
         }
 
         [Test]
@@ -537,7 +538,7 @@ namespace OpenRT.Tests
         [Test]
         public void TabOffTheLastFieldKeepsTheTypedNumberAndMovesToTheButton()
         {
-            sidebar.SelectSection("Timing");
+            sidebar.SelectSection(Texts.Settings.SectionTiming());
             Press(Key.Enter);
             Type("25");
 
@@ -638,8 +639,8 @@ namespace OpenRT.Tests
             var mode = GameMode.Typing;
             var environment = new SettingsEnvironment(skins, audio, () => new[] { "default" }, () => "default", _ => { }, () => true, () => { }, () => { },
                 Vsrg: new VsrgSettings(), ActiveMode: () => mode, ActiveKeymode: () => mode == GameMode.Vsrg ? KeymodeKey.Vsrg(4) : KeymodeKey.Typing);
-            var panel = new SettingsSidebar(environment, () => { }, (_, _, _) => { });
-            panel.SelectSection("Audio");
+            var panel = new SettingsSidebar(environment, () => { }, (_, _) => { });
+            panel.SelectSection(Texts.Settings.SectionSound());
 
             panel.SetModeFilter(null);
             panel.FollowActiveMode();
@@ -649,8 +650,8 @@ namespace OpenRT.Tests
             panel.FollowActiveMode();
 
             Assert.That(panel.ModeFilter, Is.EqualTo(GameMode.Vsrg));
-            Assert.That(panel.SectionNames, Does.Contain("Keybinds").And.Not.Contain("Keyboard"));
-            Assert.That(panel.OpenSection, Is.EqualTo("Audio"));
+            Assert.That(panel.SectionNames, Does.Contain(Texts.Settings.SectionLaneKeys()).And.Not.Contain(Texts.Settings.SectionTypingKeyboard()));
+            Assert.That(panel.OpenSection, Is.EqualTo(Texts.Settings.SectionSound()));
         }
 
         private SettingsEnvironment TwoModes(Func<GameMode> mode) =>
@@ -661,38 +662,58 @@ namespace OpenRT.Tests
         public void ASectionFocusStaysOnTheShownSectionWhenTheHeaderChangesTheMode()
         {
             var mode = GameMode.Typing;
-            var panel = new SettingsSidebar(TwoModes(() => mode), () => { }, (_, _, _) => { });
-            panel.SelectSection("Gameplay");
-            int before = panel.SectionNames.ToList().IndexOf("Gameplay");
+            var panel = new SettingsSidebar(TwoModes(() => mode), () => { }, (_, _) => { });
+            panel.SelectSection(Texts.Settings.SectionDuringPlay());
+            int before = panel.SectionNames.ToList().IndexOf(Texts.Settings.SectionDuringPlay());
 
             mode = GameMode.Vsrg;
             panel.FollowActiveMode();
             panel.HandleKey(Key.Tab, ModifierKeys.Shift);
             panel.HandleKey(Key.Tab, ModifierKeys.Shift);
 
-            Assert.That(panel.SectionNames.ToList().IndexOf("Gameplay"), Is.Not.EqualTo(before), "the section moved in the list");
-            Assert.That((panel.FocusedControl, panel.FocusedSection), Is.EqualTo((SidebarFocus.Sections, "Gameplay")));
+            Assert.That(panel.SectionNames.ToList().IndexOf(Texts.Settings.SectionDuringPlay()), Is.Not.EqualTo(before), "the section moved in the list");
+            Assert.That((panel.FocusedControl, panel.FocusedSection), Is.EqualTo((SidebarFocus.Sections, Texts.Settings.SectionDuringPlay())));
         }
 
         [Test]
         public void ASectionFocusStaysOnTheShownSectionWhenThePagesModeButtonChangesTheMode()
         {
             var full = new SettingsScreen(TwoModes(() => GameMode.Typing), () => { });
-            full.SelectSection("Gameplay");
+            full.SelectSection(Texts.Settings.SectionDuringPlay());
             full.HandleKey(Key.Tab, ModifierKeys.Shift);
             full.HandleKey(Key.Tab, ModifierKeys.Shift);
-            Assert.That((full.FocusedControl, full.FocusedSection), Is.EqualTo((SettingsFocus.Sections, "Gameplay")));
+            Assert.That((full.FocusedControl, full.FocusedSection), Is.EqualTo((SettingsFocus.Sections, Texts.Settings.SectionDuringPlay())));
 
             full.CycleModeFilter();
 
-            Assert.That((full.FocusedSection, full.ShownSection), Is.EqualTo(("Gameplay", "Gameplay")));
+            Assert.That((full.FocusedSection, full.ShownSection), Is.EqualTo((Texts.Settings.SectionDuringPlay(), Texts.Settings.SectionDuringPlay())));
+        }
+
+        [Test]
+        public void TheShownSectionStaysWhenTheWordsAndTheModeChangeTogether()
+        {
+            var mode = GameMode.Typing;
+            var panel = new SettingsSidebar(TwoModes(() => mode), () => { }, (_, _) => { });
+            var full = new SettingsScreen(TwoModes(() => mode), () => { });
+            panel.SelectSection(Texts.Settings.SectionDuringPlay());
+            full.SelectSection(Texts.Settings.SectionDuringPlay());
+            using var folder = new OpenRT.Tests.Localization.TextFolder();
+            folder.Write("en", "settings", "settings-section-during-play = While playing\n");
+            using var words = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn()));
+
+            // The section is not at the same place in the other mode's list, so only finding it again keeps it shown.
+            mode = GameMode.Vsrg;
+            panel.FollowActiveMode();
+            full.CycleModeFilter();
+
+            Assert.That((panel.OpenSection, full.ShownSection), Is.EqualTo((Texts.Settings.SectionDuringPlay(), Texts.Settings.SectionDuringPlay())));
         }
 
         [TestCase(Key.Enter)]
         [TestCase(Key.Space)]
         public void TheKeyboardReachesTheModeButtonBetweenTheSectionsAndTheRows(Key key)
         {
-            var panel = new SettingsSidebar(TwoModes(() => GameMode.Typing), () => { }, (_, _, _) => { });
+            var panel = new SettingsSidebar(TwoModes(() => GameMode.Typing), () => { }, (_, _) => { });
             panel.SetQuery("offset");
             panel.HandleKey(Key.Tab, ModifierKeys.Shift);
             Assert.That(panel.FocusedControl, Is.EqualTo(SidebarFocus.ModeFilter));

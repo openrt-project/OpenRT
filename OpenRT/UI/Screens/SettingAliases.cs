@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using OpenRT.Localization;
 using OpenRT.Skinning;
 using OpenRT.UI.Kit;
 
@@ -13,65 +14,66 @@ namespace OpenRT.UI.Screens
     /// </summary>
     internal static class SettingAliases
     {
-        private static readonly IReadOnlyList<string> ShapeLabels = SettingsLabels.ShapeIds.Select(SettingsLabels.Shape).ToList();
+        private static readonly TextBuilt<IReadOnlyList<string>> ShapeLabels =
+            new(() => SettingsLabels.ShapeIds.Select(SettingsLabels.Shape).ToList());
 
         public static DropdownRow KeyShape(SkinManager s) =>
-            new("Key shape", "The outline of every key.", () => ShapeLabels,
+            new(Texts.Settings.KeyShape, Texts.Settings.KeyShapeDescription, () => ShapeLabels.Value,
                 () => SettingsCatalog.IndexOf(SettingsLabels.ShapeIds, s.ShapeType.Value), i => s.ShapeType.Value = SettingsLabels.ShapeIds[i],
                 () => SettingsLabels.Shape(s.ShapeType.Value))
             {
-                Keywords = new[] { "circle", "square", "hexagon", "diamond", "triangle", "round" }
+                SearchWords = Texts.Settings.KeyShapeSearch
             };
 
         public static SliderRow KeySize(SkinManager s) =>
-            new("Key size", "Size of each key.", SliderPart.Of(s.KeySize, v => SettingsLabels.Multiplier(v, 2), NumberEntry.Multiplier))
+            new(Texts.Settings.KeySize, Texts.Settings.KeySizeDescription, SliderPart.Of(s.KeySize, v => SettingsLabels.Multiplier(v, 2), NumberEntry.Multiplier))
             {
-                Keywords = new[] { "scale", "bigger", "smaller", "zoom" }
+                SearchWords = Texts.Settings.KeySizeSearch
             };
 
         public static SliderRow KeySpacing(SkinManager s) =>
-            new("Key spacing", "Gap between keys in a row.", SliderPart.Of(s.KeySpacing, v => SettingsLabels.Multiplier(v, 2), NumberEntry.Multiplier))
+            new(Texts.Settings.KeySpacing, Texts.Settings.KeySpacingDescription, SliderPart.Of(s.KeySpacing, v => SettingsLabels.Multiplier(v, 2), NumberEntry.Multiplier))
             {
-                Keywords = new[] { "distance", "padding", "horizontal" }
+                SearchWords = Texts.Settings.KeySpacingSearch
             };
 
         public static SliderRow UnpressedKeyOpacity(SkinManager s) =>
-            new("Unpressed key opacity", "Opacity of keys that are not pressed.", SliderPart.Of(s.NoteOpacity, SettingsLabels.Percent, NumberEntry.Percent))
+            new(Texts.Settings.IdleKeyOpacity, Texts.Settings.IdleKeyOpacityDescription, SliderPart.Of(s.NoteOpacity, SettingsLabels.Percent, NumberEntry.Percent))
             {
-                Keywords = new[] { "transparent", "transparency", "idle", "alpha", "appearing" }
+                SearchWords = Texts.Settings.IdleKeyOpacitySearch
             };
 
         public static SliderRow KeyPressGlow(SkinManager s) =>
-            new("Key press glow", "Glow around a pressed key.", SliderPart.Of(s.KeyPressGlowIntensity, SettingsLabels.Whole, NumberEntry.Plain))
+            new(Texts.Settings.PressedKeyLight, Texts.Settings.PressedKeyLightDescription, SliderPart.Of(s.KeyPressGlowIntensity, SettingsLabels.Whole, NumberEntry.Plain))
             {
-                Keywords = new[] { "light", "shine", "bloom", "halo" }
+                SearchWords = Texts.Settings.PressedKeyLightSearch
             };
 
         public static SliderRow HitGlow(SkinManager s) =>
-            new("Hit glow", "Glow when a note is hit.", SliderPart.Of(s.HitGlowIntensity, SettingsLabels.Whole, NumberEntry.Plain))
+            new(Texts.Settings.NoteHitLight, Texts.Settings.NoteHitLightDescription, SliderPart.Of(s.HitGlowIntensity, SettingsLabels.Whole, NumberEntry.Plain))
             {
-                Keywords = new[] { "light", "shine", "bloom", "flash" }
+                SearchWords = Texts.Settings.NoteHitLightSearch
             };
 
         public static ToggleRow Particles(SkinManager s) =>
-            new("Particles", "Particle effects when a note is hit.", s.ParticlesEnabled)
+            new(Texts.Settings.HitParticles, Texts.Settings.HitParticlesDescription, s.ParticlesEnabled)
             {
-                Keywords = new[] { "sparks", "burst", "explosion" }
+                SearchWords = Texts.Settings.HitParticlesSearch
             };
 
         /// <param name="enabled">When the row applies; null for always.</param>
         /// <param name="alsoSet">Runs with every size the row stores, after the setting holds it (the editor writes it into the skin file too).</param>
         public static SliderRow LabelSize(SkinManager s, Func<bool>? enabled = null, Action<double>? alsoSet = null) =>
-            new("Label size", "Size of the letters on keys.", SliderPart.Of(s.KeyLabelSize, SettingsLabels.Pixels, NumberEntry.Pixels, alsoSet), enabled)
+            new(Texts.Settings.KeyLetterSize, Texts.Settings.KeyLetterSizeDescription, SliderPart.Of(s.KeyLabelSize, SettingsLabels.Pixels, NumberEntry.Pixels, alsoSet), enabled)
             {
-                Keywords = new[] { "font", "text", "character" }
+                SearchWords = Texts.Settings.KeyLetterSizeSearch
             };
 
         /// <param name="enabled">When the row applies; null for always.</param>
         public static ToggleRow IgnoreHolds(SkinManager s, Func<bool>? enabled = null) =>
-            new("Ignore holds", "Holds do not count as simultaneous notes.", s.IgnoreSimultaneousHolds, enabled)
+            new(Texts.Settings.TogetherIgnoreHolds, Texts.Settings.TogetherIgnoreHoldsDescription, s.IgnoreSimultaneousHolds, enabled)
             {
-                Keywords = new[] { "chord", "long", "ln", "exclude" }
+                SearchWords = Texts.Settings.TogetherIgnoreHoldsSearch
             };
     }
 }

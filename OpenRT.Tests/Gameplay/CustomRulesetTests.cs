@@ -158,8 +158,9 @@ namespace OpenRT.Tests.Gameplay
             // Original: tiers [0:Exact, 1:Close, 2:Rough, 3:Miss]
             // GhostTap=2, Overheld=2, Dropped=3, Lamps: [FC, AllClose(idx=2), AllExact(idx=1)]
 
-            var dup = original.WithDuplicatedJudgement(1);
-            // New: [0:Exact, 1:Close, 2:Close (Copy), 3:Rough, 4:Miss]
+            var dup = original.WithDuplicatedJudgement(1, "Close again");
+            // New: [0:Exact, 1:Close, 2:Close again, 3:Rough, 4:Miss]
+            Assert.That(dup.Judgements[2].Name, Is.EqualTo("Close again"));
             Assert.That(original.Judgements.Count, Is.EqualTo(4), "Mutator must not mutate original.");
             Assert.That(dup.Judgements.Count, Is.EqualTo(5));
             Assert.That(dup.Accuracy.PointsPerJudgement.Length, Is.EqualTo(5));

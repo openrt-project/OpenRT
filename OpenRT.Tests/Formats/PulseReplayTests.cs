@@ -299,7 +299,7 @@ namespace OpenRT.Tests.Formats
             var now = DateTimeOffset.UtcNow;
             Assert.That(Game.ProjectScoreRow(record, isP7: true, now).JudgeLabel, Is.EqualTo("P1"));
             PlayResult past = Game.BuildPastPlayResult(record, preferP7: true, canExport: true, now);
-            Assert.That(past.RatingLabel, Is.EqualTo(OpenRT.Rating.PlayRating.LabelFor(false)));
+            Assert.That(past.RatingLabel, Is.EqualTo(RatingWords.Heading(false)));
             Assert.That(past.JudgeLabel, Is.EqualTo("P1"));
             // Past lane plays offer no watching under any rules.
             Assert.That(past.CanWatchReplay, Is.EqualTo(mode == GameMode.Typing));

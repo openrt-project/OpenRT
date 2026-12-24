@@ -84,7 +84,7 @@ namespace OpenRT.Tests
             Set("modManager", mods);
             Set("modSelect", new ModSelectScreen(mods, skins.PulseLevel));
             Set("songSelectScreen", new SongSelectScreen(data));
-            Set("settingsSidebar", new SettingsSidebar(environment, () => { }, (_, _, _) => { }));
+            Set("settingsSidebar", new SettingsSidebar(environment, () => { }, (_, _) => { }));
             var chartList = new ChartList();
             // As the game wires it: a selection is what loads a song.
             chartList.OnDifficultySelected += (set, difficulty) => Call("RequestPreview", set, difficulty);
@@ -225,7 +225,7 @@ namespace OpenRT.Tests
             Call("OpenPlayFromProfile", replay, Hash(chart), watch);
             Assert.That(Profile.IsOpen, Is.False);
             // The replay is read on a worker for the results, which must be over before the folder can be deleted.
-            if (!watch) WaitFor(() => Get<PlayResult?>("playResult")?.TimingStatusText != "Loading timing…", "the replay to be read");
+            if (!watch) WaitFor(() => Get<PlayResult?>("playResult")?.TimingStatusText != Texts.Results.ErrorGraphPending(), "the replay to be read");
         }
 
         [Test]

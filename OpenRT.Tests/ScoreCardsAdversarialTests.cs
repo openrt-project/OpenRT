@@ -334,9 +334,15 @@ namespace OpenRT.Tests
 
         // ================================================================== Vector 2: RelativeTime.Format
 
-        private static readonly Regex ValidRelativeTimePattern = new(
-            @"^(Unknown|just now|Yesterday|([1-9]|[1-5][0-9])m ago|([1-9]|1[0-9]|2[0-3])h ago|[2-6]d ago|\d{4}-\d{2}-\d{2})$",
-            RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        // Every line an age can be, in the words in use.
+        private static Regex ValidRelativeTimePattern()
+        {
+            var ages = new[] { Texts.Common.DateMissing(), Texts.Common.AgeSeconds(), Texts.Common.AgeOneDay() }
+                .Concat(Enumerable.Range(1, 59).Select(Texts.Common.AgeMinutes))
+                .Concat(Enumerable.Range(1, 23).Select(Texts.Common.AgeHours))
+                .Concat(Enumerable.Range(2, 5).Select(Texts.Common.AgeDays));
+            return new Regex($@"^({string.Join("|", ages.Select(Regex.Escape))}|\d{{4}}-\d{{2}}-\d{{2}})$", RegexOptions.CultureInvariant);
+        }
 
         private sealed record RelativeTimeCase(string? RawInput, DateTimeOffset NowUtc, DateTimeOffset? KnownInstantUtc)
         {
@@ -352,39 +358,40 @@ namespace OpenRT.Tests
 
             Assert.Multiple(() =>
             {
-                Assert.That(RelativeTime.Format(null, now), Is.EqualTo("Unknown"));
-                Assert.That(RelativeTime.Format("", now), Is.EqualTo("Unknown"));
-                Assert.That(RelativeTime.Format("   \t\n ", now), Is.EqualTo("Unknown"));
-                Assert.That(RelativeTime.Format("0001-01-01T00:00:00+14:00", now), Is.EqualTo("Unknown"));
-                Assert.That(RelativeTime.Format("9999-12-31T23:59:59-14:00", now), Is.EqualTo("Unknown"));
+                Assert.That(RelativeTime.Format(null, now), Is.EqualTo(Texts.Common.DateMissing()));
+                Assert.That(RelativeTime.Format("", now), Is.EqualTo(Texts.Common.DateMissing()));
+                Assert.That(RelativeTime.Format("   \t\n ", now), Is.EqualTo(Texts.Common.DateMissing()));
+                Assert.That(RelativeTime.Format("0001-01-01T00:00:00+14:00", now), Is.EqualTo(Texts.Common.DateMissing()));
+                Assert.That(RelativeTime.Format("9999-12-31T23:59:59-14:00", now), Is.EqualTo(Texts.Common.DateMissing()));
 
-                // Clock skew: future timestamps must clamp to "just now" and never show negative "-Xm ago".
-                Assert.That(RelativeTime.Format((now + tick).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo("just now"));
-                Assert.That(RelativeTime.Format(now.AddMinutes(5).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo("just now"));
-                Assert.That(RelativeTime.Format(now.AddDays(400).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo("just now"));
-                Assert.That(RelativeTime.Format(DateTimeOffset.MaxValue.ToString("O", CultureInfo.InvariantCulture), DateTimeOffset.MinValue), Is.EqualTo("just now"));
+                // Clock skew: a time ahead of the clock reads as the newest age, never as a negative one.
+                Assert.That(RelativeTime.Format((now + tick).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo(Texts.Common.AgeSeconds()));
+                Assert.That(RelativeTime.Format(now.AddMinutes(5).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo(Texts.Common.AgeSeconds()));
+                Assert.That(RelativeTime.Format(now.AddDays(400).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo(Texts.Common.AgeSeconds()));
+                Assert.That(RelativeTime.Format(DateTimeOffset.MaxValue.ToString("O", CultureInfo.InvariantCulture), DateTimeOffset.MinValue), Is.EqualTo(Texts.Common.AgeSeconds()));
                 Assert.That(RelativeTime.Format(DateTimeOffset.MinValue.ToString("O", CultureInfo.InvariantCulture), DateTimeOffset.MaxValue), Is.EqualTo("0001-01-01"));
 
                 // Exact bucket boundaries.
-                Assert.That(RelativeTime.Format((now - TimeSpan.FromSeconds(59)).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo("just now"));
-                Assert.That(RelativeTime.Format((now - TimeSpan.FromSeconds(60) + tick).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo("just now"));
-                Assert.That(RelativeTime.Format((now - TimeSpan.FromSeconds(60)).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo("1m ago"));
-                Assert.That(RelativeTime.Format((now - new TimeSpan(0, 59, 59)).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo("59m ago"));
-                Assert.That(RelativeTime.Format((now - TimeSpan.FromMinutes(60) + tick).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo("59m ago"));
-                Assert.That(RelativeTime.Format((now - TimeSpan.FromMinutes(60)).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo("1h ago"));
-                Assert.That(RelativeTime.Format((now - new TimeSpan(23, 59, 0)).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo("23h ago"));
-                Assert.That(RelativeTime.Format((now - TimeSpan.FromHours(24) + tick).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo("23h ago"));
-                Assert.That(RelativeTime.Format((now - TimeSpan.FromHours(24)).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo("Yesterday"));
-                Assert.That(RelativeTime.Format((now - TimeSpan.FromDays(2) + tick).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo("Yesterday"));
-                Assert.That(RelativeTime.Format((now - TimeSpan.FromDays(2)).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo("2d ago"));
-                Assert.That(RelativeTime.Format((now - TimeSpan.FromDays(6)).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo("6d ago"));
-                Assert.That(RelativeTime.Format((now - TimeSpan.FromDays(7) + tick).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo("6d ago"));
+                Assert.That(RelativeTime.Format((now - TimeSpan.FromSeconds(59)).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo(Texts.Common.AgeSeconds()));
+                Assert.That(RelativeTime.Format((now - TimeSpan.FromSeconds(60) + tick).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo(Texts.Common.AgeSeconds()));
+                Assert.That(RelativeTime.Format((now - TimeSpan.FromSeconds(60)).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo(Texts.Common.AgeMinutes(1)));
+                Assert.That(RelativeTime.Format((now - new TimeSpan(0, 59, 59)).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo(Texts.Common.AgeMinutes(59)));
+                Assert.That(RelativeTime.Format((now - TimeSpan.FromMinutes(60) + tick).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo(Texts.Common.AgeMinutes(59)));
+                Assert.That(RelativeTime.Format((now - TimeSpan.FromMinutes(60)).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo(Texts.Common.AgeHours(1)));
+                Assert.That(RelativeTime.Format((now - new TimeSpan(23, 59, 0)).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo(Texts.Common.AgeHours(23)));
+                Assert.That(RelativeTime.Format((now - TimeSpan.FromHours(24) + tick).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo(Texts.Common.AgeHours(23)));
+                Assert.That(RelativeTime.Format((now - TimeSpan.FromHours(24)).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo(Texts.Common.AgeOneDay()));
+                Assert.That(RelativeTime.Format((now - TimeSpan.FromDays(2) + tick).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo(Texts.Common.AgeOneDay()));
+                Assert.That(RelativeTime.Format((now - TimeSpan.FromDays(2)).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo(Texts.Common.AgeDays(2)));
+                Assert.That(RelativeTime.Format((now - TimeSpan.FromDays(6)).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo(Texts.Common.AgeDays(6)));
+                Assert.That(RelativeTime.Format((now - TimeSpan.FromDays(7) + tick).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo(Texts.Common.AgeDays(6)));
                 Assert.That(RelativeTime.Format((now - TimeSpan.FromDays(7)).ToString("O", CultureInfo.InvariantCulture), now), Is.EqualTo("2026-07-08"));
 
                 // Non-UTC offset normalization on both playedAtUtc and nowUtc.
-                Assert.That(RelativeTime.Format("2026-07-15T20:50:00+09:00", now.ToOffset(TimeSpan.FromHours(-5))), Is.EqualTo("10m ago"));
+                Assert.That(RelativeTime.Format("2026-07-15T20:50:00+09:00", now.ToOffset(TimeSpan.FromHours(-5))), Is.EqualTo(Texts.Common.AgeMinutes(10)));
             });
 
+            Regex valid = ValidRelativeTimePattern();
             ColourPickerPropertyKit.ForAll(
                 "RelativeTime.Format obeys closed output grammar, offset invariance, and non-negative clock-skew bounds",
                 89_2002,
@@ -392,7 +399,7 @@ namespace OpenRT.Tests
                 tc =>
                 {
                     string formatted = RelativeTime.Format(tc.RawInput, tc.NowUtc);
-                    if (!ValidRelativeTimePattern.IsMatch(formatted))
+                    if (!valid.IsMatch(formatted))
                         return new PropertyFailure("invalid output format", $"got '{formatted}'");
                     if (tc.KnownInstantUtc is DateTimeOffset instant)
                     {
@@ -401,7 +408,7 @@ namespace OpenRT.Tests
                             tc.NowUtc.ToUniversalTime());
                         if (formatted != canonical)
                             return new PropertyFailure("offset variance", $"got '{formatted}' vs UTC '{canonical}'");
-                        if (instant > tc.NowUtc && formatted != "just now")
+                        if (instant > tc.NowUtc && formatted != Texts.Common.AgeSeconds())
                             return new PropertyFailure("future skew not clamped", $"got '{formatted}'");
                     }
                     return null;
@@ -569,7 +576,7 @@ namespace OpenRT.Tests
                                 var playRes = new PlayResult(
                                     "S", 9_000_000, 99.1, 400, 350, 40, 8, 2, 0, 0,
                                     "Rhythm Score", "30.10", new[] { -4.0, 3.5 }, 180, 22.5, 45.0,
-                                    "DT 1.5×", "Played just now", HasReplay: drawCount > 0, JudgeLabel: "J7",
+                                    "DT 1.5×", "Played just now", HasReplay: drawCount > 0, JudgeLabelWords: "J7",
                                     GoodWindowMs: 67.5,
                                     AlternateP7: drawCount > 0 ? new PlayResultP7View("SS", 9_800_000, 100.0, 390, 10, 0, 0, 0, 0) : null,
                                     IsP7Selected: j4 && drawCount > 0,
@@ -848,7 +855,7 @@ namespace OpenRT.Tests
                         GoodWindowMs: tc.GoodWindowMs,
                         AlternateP7: tc.HasAlternateJ4 ? new PlayResultP7View("S", 8_900_000, tc.P7Accuracy, 300, 50, 10, 2, 0, 1) : null,
                         IsP7Selected: tc.IsP7Selected,
-                        TimingStatusText: tc.NullTimingStatus ? null : "Loading timing…",
+                        TimingStatusWords: tc.NullTimingStatus ? null : "Loading timing…",
                         StoredMeanErrorMs: tc.StoredMeanErrorMs,
                         StoredUnstableRate: tc.StoredUnstableRate);
                     UiPainter.Audit = recorder;
@@ -885,13 +892,13 @@ namespace OpenRT.Tests
                         "Rhythm Score", "29.40",
                         tc.HitErrors, tc.TimingRangeMs, tc.PerfectWindowMs, tc.GreatWindowMs,
                         "DT 1.5×", "Played 5m ago", HasReplay: true,
-                        JudgeLabel: tc.JudgeLevel is int jl ? JudgeLevels.LabelOf(jl) : null,
+                        JudgeLabelWords: tc.JudgeLevel is int jl ? JudgeLevels.LabelOf(jl) : null,
                         GoodWindowMs: tc.GoodWindowMs,
                         AlternateP7: altJ4,
                         IsP7Selected: tc.IsP7Selected,
                         CanExport: true,
                         PrimaryActionLabel: PlayResult.PlayAction,
-                        TimingStatusText: tc.NullTimingStatus ? null : "Loading timing…",
+                        TimingStatusWords: tc.NullTimingStatus ? null : "Loading timing…",
                         ReplayPath: "Replays/2026-07/play.ortr",
                         StoredMeanErrorMs: tc.StoredMeanErrorMs,
                         StoredUnstableRate: tc.StoredUnstableRate);

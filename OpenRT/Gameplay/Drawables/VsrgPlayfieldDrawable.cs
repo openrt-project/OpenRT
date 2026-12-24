@@ -1214,7 +1214,7 @@ namespace OpenRT.Gameplay.Drawables
                     float progress = (float)(elapsedRealMs / JudgmentDisplayLifetimeMs);
                     float opacity = Math.Clamp(1f - progress * progress, 0f, 1f) * Alpha;
                     float popScale = elapsedRealMs < 70.0 ? 1.12f - 0.12f * (float)(elapsedRealMs / 70.0) : 1f;
-                    string label = shown.IsMineHit ? "MINE" : JudgmentIndicator.Text(shown.Result);
+                    string label = shown.IsMineHit ? Texts.Play.MinePopup() : JudgmentIndicator.Text(shown.Result);
                     if (label.Length > 0 && opacity > 0.01f)
                     {
                         // The pinned lookup draws the same texture as GetOrCreateText and builds no key string per frame.

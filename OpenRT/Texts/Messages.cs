@@ -5,6 +5,92 @@ namespace OpenRT
         /// <summary>Toasts, dialogs and errors that belong to no single screen (Resources/Texts/en/messages.ftl).</summary>
         public static partial class Messages
         {
+            // ---------------------------------------------------------------- starting the game
+
+            /// <summary>
+            /// Where: title of the system's own message box, shown when the game ends during start
+            /// Means: the game is not able to run
+            /// Room: about 40 letters, one line
+            /// </summary>
+            public static partial string StartFailedTitle();
+
+            /// <summary>
+            /// Where: body of the message box under messages-start-failed-title
+            /// Means: the game's database did not open; another running copy of the game or a full disk can cause this; no data was lost
+            /// Room: free, the system wraps it
+            /// </summary>
+            public static partial string DatabaseUnreadable();
+
+            /// <summary>
+            /// Where: body of the message box under messages-start-failed-title
+            /// Means: the data was written by a later release of the game than the one starting; the player needs that release; no data was lost
+            /// Room: free, the system wraps it
+            /// </summary>
+            public static partial string DatabaseNewer();
+
+            // ---------------------------------------------------------------- window and song library
+
+            /// <summary>
+            /// Where: title of a toast after the player switched how the window is shown
+            /// Means: what the toast is about
+            /// Room: about 45 letters, one line
+            /// </summary>
+            public static partial string WindowModeTitle();
+
+            /// <summary>
+            /// Where: body under messages-window-mode-title
+            /// Means: the window now covers the whole screen, or is an ordinary window again
+            /// Room: about 45 letters a line
+            /// </summary>
+            /// <param name="mode">fullscreen or windowed</param>
+            public static partial string WindowModeChanged(string mode);
+
+            /// <summary>
+            /// Where: title of the toast shown once the songs are read after the start
+            /// Means: what the toast is about: the player's collection of songs
+            /// Room: about 45 letters, one line
+            /// </summary>
+            public static partial string LibraryTitle();
+
+            /// <summary>
+            /// Where: title of the toast after the player asked for the folders to be read again (F5 or a button)
+            /// Means: the reading is done
+            /// Room: about 45 letters, one line
+            /// </summary>
+            public static partial string LibraryReloadedTitle();
+
+            /// <summary>
+            /// Where: body under messages-library-title and messages-library-reloaded-title
+            /// Means: how many songs the collection holds (each with its difficulties) and how many charts they hold together
+            /// Room: about 45 letters a line
+            /// </summary>
+            /// <param name="sets">such as 120</param>
+            /// <param name="levels">such as 480</param>
+            public static partial string LibrarySize(int sets, int levels);
+
+            /// <summary>
+            /// Where: title of the toast after F12 saved a picture of the screen; the body is only the file name
+            /// Means: a picture of the screen was saved
+            /// Room: about 45 letters, one line
+            /// </summary>
+            public static partial string ScreenshotSaved();
+
+            // ---------------------------------------------------------------- playing a chart
+
+            /// <summary>
+            /// Where: title of a warning toast when a chart could not be started, from Song Select, the results screen or elsewhere
+            /// Means: the notice is about the song the player tried to start
+            /// Room: about 45 letters, one line
+            /// </summary>
+            public static partial string SongNoticeTitle();
+
+            /// <summary>
+            /// Where: body under messages-song-notice-title
+            /// Means: the chart's notes cannot be read, so nothing starts; the file may have been moved, damaged or deleted
+            /// Room: wraps, about 45 letters a line
+            /// </summary>
+            public static partial string SongUnreadable();
+
             // ---------------------------------------------------------------- Music screen
 
             /// <summary>
@@ -13,6 +99,25 @@ namespace OpenRT
             /// Room: wraps, about 45 letters a line
             /// </summary>
             public static partial string FavouriteUnsaved();
+
+            // ---------------------------------------------------------------- colour changes
+
+            /// <summary>
+            /// Where: title of a toast with the button common-take-back-change, after a colour was changed in settings or the skin editor
+            /// Means: a colour is now different
+            /// Room: about 30 letters, one line
+            /// </summary>
+            public static partial string ColourChanged();
+
+            /// <summary>
+            /// Where: body under messages-colour-changed; the button beside it is common-take-back-change and the key Ctrl+Z does the same
+            /// Means: which colour changed, from what to what; the key Ctrl+Z takes it back
+            /// Room: about 50 letters, one line
+            /// </summary>
+            /// <param name="setting">the name of the colour's row, sometimes followed by a note fraction</param>
+            /// <param name="old">such as #FF0000</param>
+            /// <param name="new">such as #00FF00</param>
+            public static partial string ColourChangeDetail(string setting, string old, string @new);
         }
     }
 }

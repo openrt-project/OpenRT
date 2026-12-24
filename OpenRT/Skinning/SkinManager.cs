@@ -16,6 +16,7 @@ namespace OpenRT.Skinning
     public class SkinManager
     {
         public const string DefaultVsrgSkinName = "OpenRT VSRG";
+        public const string ClassicSkinName = "Classic";
 
         public Bindable<SkinData> CurrentSkin { get; } = new(new SkinData());
         /// <summary>Alias for <see cref="CurrentSkin"/> representing the active Typing skin.</summary>
@@ -402,7 +403,7 @@ namespace OpenRT.Skinning
 
             var classicSkin = new SkinData
             {
-                Name = "Classic",
+                Name = ClassicSkinName,
                 Author = "OpenRT",
                 Colors = new SkinColors
                 {
@@ -737,6 +738,12 @@ namespace OpenRT.Skinning
                 Console.WriteLine($"[ERROR] Failed to load skin directory {directoryPath}: {ex.Message}");
             }
             return false;
+        }
+
+        /// <summary>Whether the skin loaded under <paramref name="name"/> is one the game ships.</summary>
+        public bool IsShipped(string name)
+        {
+            lock (skinSync) return loadedSkins.TryGetValue(name, out var skin) && skin.IsBuiltIn;
         }
 
         public void SelectSkin(string skinName)

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using OpenRT.Beatmaps;
+using OpenRT.Localization;
 
 namespace OpenRT.UI.Screens
 {
@@ -33,7 +34,7 @@ namespace OpenRT.UI.Screens
             double accuracyPercent);
     }
 
-    /// <summary>Canonical player-facing skillset bar labels in display order.</summary>
+    /// <summary>The names skillset bars are kept under, in display order; the page draws the words for them.</summary>
     public static class ProfileSkillsetLabels
     {
         public const string Stream = "Stream";
@@ -57,7 +58,7 @@ namespace OpenRT.UI.Screens
             Stream, Jumpstream, Handstream, Stamina, Jack, Chordjack, Technical, Scratch
         };
 
-        /// <summary>Normalizes known skillset identifiers (such as <c>JackSpeed</c>) into canonical player-facing labels.</summary>
+        /// <summary>Turns known skillset identifiers (such as <c>JackSpeed</c>) into the names the bars are kept under.</summary>
         public static string Normalize(string? raw)
         {
             if (string.IsNullOrWhiteSpace(raw)) return "";
@@ -97,28 +98,27 @@ namespace OpenRT.UI.Screens
         double PlaybackRate,
         string Mods,
         string PlayedAtUtc,
-        string PlayedAgo,
         long Score,
         int MaxCombo,
         string ReplayPath)
     {
         public string FormattedAccuracy => double.IsFinite(Accuracy)
-            ? $"{Math.Clamp(Accuracy, 0.0, 100.0).ToString("0.00", CultureInfo.InvariantCulture)}%"
+            ? Texts.Common.PercentValue(Math.Clamp(Accuracy, 0.0, 100.0).ToString("0.00", CultureInfo.InvariantCulture))
             : "--";
     }
 
     /// <summary>One mode tab shown in the profile page.</summary>
     public readonly record struct ProfileModeTab(KeymodeKey Keymode, long PlayCount)
     {
-        public string Label => SongSelectKeymodeTabs.DisplayLabel(Keymode);
+        public string Label => TextNames.Mode(Keymode);
     }
 
     /// <summary>Player identity shown in the profile page.</summary>
     public sealed record ProfilePlayerIdentity(string DisplayName, string? AvatarPath = null, long AvatarWriteTicks = 0)
     {
-        public static ProfilePlayerIdentity Default { get; } = new("Player");
+        public static ProfilePlayerIdentity Default { get; } = new("");
 
-        public string EffectiveName => string.IsNullOrWhiteSpace(DisplayName) ? "Player" : DisplayName.Trim();
+        public string EffectiveName => string.IsNullOrWhiteSpace(DisplayName) ? Texts.Common.PlayerUnnamed() : DisplayName.Trim();
     }
 
     /// <summary>Aggregated statistics, skillset bars, and distinct-chart top plays for one partitioned keymode.</summary>
@@ -134,12 +134,12 @@ namespace OpenRT.UI.Screens
         /// <summary>When the first saved play of any mode was made, or null without one.</summary>
         public DateTime? PlayingSinceUtc { get; init; }
 
-        public string ModeLabel => SongSelectKeymodeTabs.DisplayLabel(Keymode);
+        public string ModeLabel => TextNames.Mode(Keymode);
         public bool HasPlays => TotalPlays > 0;
         public bool HasOverallRating => OverallRating is double r && double.IsFinite(r) && r > 0.0;
 
         public string FormattedOverallRating => HasOverallRating
-            ? $"{OverallRating!.Value.ToString("0.00", CultureInfo.InvariantCulture)} RT"
-            : "Unrated";
+            ? Texts.Common.RatingValue(OverallRating!.Value.ToString("0.00", CultureInfo.InvariantCulture))
+            : Texts.Common.RatingMissing();
     }
 }

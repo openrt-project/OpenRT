@@ -46,7 +46,7 @@ namespace OpenRT.UI.Preview
                     var skins = new SkinManager(skinsDirectory);
                     skins.InterfaceMode.Value = mode;
                     skins.MenuRail.Value = rail;
-                    var panel = new SettingsSidebar(Environment(skins, audio, shipped, () => game), () => { }, (_, _, _) => { });
+                    var panel = new SettingsSidebar(Environment(skins, audio, shipped, () => game), () => { }, (_, _) => { });
                     arrange(panel);
                     var modes = headerList ? MenuRailScenes.TwelveModes : MenuRailScenes.FourModes;
                     var view = MenuRailScenes.Build(charts, modes, game == GameMode.Vsrg ? 1 : 0, rail) with
@@ -68,7 +68,7 @@ namespace OpenRT.UI.Preview
                 {
                     var skins = new SkinManager(skinsDirectory);
                     skins.InterfaceMode.Value = mode;
-                    var page = new SettingsScreen(Environment(skins, audio, shipped, () => GameMode.Typing), () => { }, (_, _, _) => { })
+                    var page = new SettingsScreen(Environment(skins, audio, shipped, () => GameMode.Typing), () => { }, (_, _) => { })
                     {
                         BesideSongSelect = beside
                     };
@@ -85,19 +85,25 @@ namespace OpenRT.UI.Preview
 
             var light = ThemeMode.Light;
             var dark = ThemeMode.Dark;
-            var sections = new[]
+            // Each section with the word that names its picture's file, which the words of the game do not decide.
+            (string File, Func<string> Name) appearance = ("appearance", Texts.Settings.SectionMenuLook);
+            (string File, Func<string> Name) gameplay = ("gameplay", Texts.Settings.SectionDuringPlay);
+            (string File, Func<string> Name) sound = ("audio", Texts.Settings.SectionSound);
+            var sections = new (string File, Func<string> Name)[]
             {
-                "Appearance", SettingsCatalog.SkinSectionName, "Keyboard", "Gameplay", "Note coloring", "Audio", "Timing", "Display", "Ratings",
-                SettingsCatalog.ImportSectionName, "Developer"
+                appearance, ("skin", Texts.Settings.SectionSkin), ("keyboard", Texts.Settings.SectionTypingKeyboard), gameplay,
+                ("note-coloring", Texts.Settings.SectionNoteColours), sound, ("timing", Texts.Settings.SectionTiming),
+                ("display", Texts.Settings.SectionScreen), ("ratings", Texts.Settings.SectionDifficultyNumbers),
+                ("import", Texts.Settings.SectionBringOver), ("developer", Texts.Settings.SectionCreatorTools)
             };
-            foreach (string section in sections)
-                yield return Panel($"panel-light-{section.ToLowerInvariant().Replace(' ', '-')}", light, panel => panel.SelectSection(section));
+            foreach (var (file, name) in sections)
+                yield return Panel($"panel-light-{file}", light, panel => panel.SelectSection(name()));
 
-            foreach (string section in new[] { "Appearance", "Gameplay", "Audio" })
-                yield return Panel($"panel-dark-{section.ToLowerInvariant()}", dark, panel => panel.SelectSection(section));
+            foreach (var (file, name) in new[] { appearance, gameplay, sound })
+                yield return Panel($"panel-dark-{file}", dark, panel => panel.SelectSection(name()));
 
-            foreach (string section in new[] { "VSRG", "Keybinds" })
-                yield return Panel($"panel-light-{section.ToLowerInvariant()}", light, panel => panel.SelectSection(section), game: GameMode.Vsrg);
+            foreach (var (file, name) in new (string File, Func<string> Name)[] { ("vsrg", Texts.Settings.SectionLaneModes), ("keybinds", Texts.Settings.SectionLaneKeys) })
+                yield return Panel($"panel-light-{file}", light, panel => panel.SelectSection(name()), game: GameMode.Vsrg);
 
             foreach (var mode in new[] { light, dark })
             {
@@ -105,21 +111,21 @@ namespace OpenRT.UI.Preview
                 yield return Panel($"panel-{m}-search", mode, panel => panel.SetQuery("offset"));
                 yield return Panel($"panel-{m}-dropdown", mode, panel =>
                 {
-                    panel.SelectSection("Gameplay");
-                    panel.OpenDropdown("Approach easing", 4);
+                    panel.SelectSection(Texts.Settings.SectionDuringPlay());
+                    panel.OpenDropdown(Texts.Settings.RingCurve(), 4);
                 });
                 yield return Panel($"panel-{m}-focus", mode, panel =>
                 {
-                    panel.SelectSection("Gameplay");
+                    panel.SelectSection(Texts.Settings.SectionDuringPlay());
                     // Far enough down that the list has to scroll to the focused row.
                     for (int i = 0; i < 20; i++) Keyboard(panel);
                 });
-                yield return Page($"page-{m}", mode, page => page.SelectSection("Appearance"));
+                yield return Page($"page-{m}", mode, page => page.SelectSection(Texts.Settings.SectionMenuLook()));
                 yield return Page($"page-{m}-search", mode, page => page.SetQuery("offset"));
             }
 
             yield return Page("page-light-import", light, page => page.ShowImportResult(ImportSummary.NotAnExport()));
-            yield return Page("page-light-without-rail", light, page => page.SelectSection("Gameplay"), beside: false);
+            yield return Page("page-light-without-rail", light, page => page.SelectSection(Texts.Settings.SectionDuringPlay()), beside: false);
 
             yield return Panel("panel-light-icons-tooltip", light, panel =>
             {
@@ -132,7 +138,7 @@ namespace OpenRT.UI.Preview
             yield return Panel("panel-light-header-list", light, _ => { }, headerList: true);
             yield return Panel("panel-light-window-1280x720", light, _ => { }, width: 1280, height: 720);
             yield return Panel("panel-light-window-4x3", light, _ => { }, rail: MenuRailStyle.IconsOnly, width: 1440, height: 1080);
-            yield return Panel("panel-dark-window-21x9", dark, panel => panel.SelectSection("Audio"), width: 2560, height: 1080);
+            yield return Panel("panel-dark-window-21x9", dark, panel => panel.SelectSection(Texts.Settings.SectionSound()), width: 2560, height: 1080);
         }
     }
 }

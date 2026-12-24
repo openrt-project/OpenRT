@@ -8,7 +8,11 @@ using OpenRT.Beatmaps;
 namespace OpenRT.Formats
 {
     /// <summary>A non-fatal warning or conversion failure reported while reading or converting an <c>.ortm</c> map.</summary>
-    public sealed record OrtmDiagnostic(string Code, string Message, string? ChartName = null);
+    public sealed record OrtmDiagnostic(string Code, string Message, string? ChartName = null)
+    {
+        /// <summary>Set for a failure the screen words itself; <see cref="Message"/> stays the English text of the log.</summary>
+        public ImportFault? Fault { get; init; }
+    }
 
     /// <summary>Result of reading and validating an <c>.ortm</c> package.</summary>
     public sealed record OrtmReadResult(

@@ -19,8 +19,6 @@ namespace OpenRT.Gameplay.Replay
     /// </summary>
     public sealed class ReplayPlayer
     {
-        public const string DefaultBadgeText = "▶ REPLAY";
-
         private enum ReplayStepKind : byte
         {
             Typing = 0,
@@ -45,6 +43,7 @@ namespace OpenRT.Gameplay.Replay
         private readonly CompiledStep[] steps;
         private readonly OrtrPause[] vsrgPauses;
         private readonly long pressOffsetTicks;
+        private readonly string playerName;
         private int nextStepIndex;
         private int vsrgPauseIndex;
         private bool vsrgPauseOpen;
@@ -140,8 +139,7 @@ namespace OpenRT.Gameplay.Replay
             Windows = windows;
             PreservesPitch = (OfficialModResolver.FromNames(replay.Mods) & (OfficialMods.Nightcore | OfficialMods.Daycore)) == 0;
             HasHiddenMod = ContainsHiddenMod(replay.Mods);
-            string normalizedPlayer = SkinManager.NormalizePlayerName(replay.Player);
-            BadgeText = normalizedPlayer.Length == 0 ? DefaultBadgeText : $"{DefaultBadgeText} · {normalizedPlayer}";
+            playerName = SkinManager.NormalizePlayerName(replay.Player);
 
             steps = CompileSteps(replay, isVsrg, keyCount, pressOffsetTicks, releaseOffsetTotalTicks);
             vsrgPauses = isVsrg && replay.Pauses is { Count: > 0 } p ? p.ToArray() : Array.Empty<OrtrPause>();
@@ -157,7 +155,15 @@ namespace OpenRT.Gameplay.Replay
         public bool PreservesPitch { get; }
         public bool HasHiddenMod { get; }
         public TickJudgeWindows Windows { get; }
-        public string BadgeText { get; }
+        /// <summary>The badge of the watched replay, with who made it.</summary>
+        public string BadgeText => BadgeWith(null);
+
+        /// <summary>The badge with the rules the play is judged by, or without them when <paramref name="rules"/> is null.</summary>
+        public string BadgeWith(string? rules) =>
+            playerName.Length == 0
+                ? rules == null ? Texts.Play.ReplayBadge() : Texts.Play.ReplayBadgeRules(rules)
+                : rules == null ? Texts.Play.ReplayBadgePlayer(playerName) : Texts.Play.ReplayBadgeBoth(playerName, rules);
+
         public int TotalEventCount => steps.Length;
         public int ConsumedEventCount => nextStepIndex;
         public bool IsFinished => isFlushed || nextStepIndex >= steps.Length;

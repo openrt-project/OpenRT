@@ -5,8 +5,10 @@ using System.Linq;
 using NUnit.Framework;
 using OpenRT.Configuration;
 using OpenRT.Framework.Graphics;
+using OpenRT.Localization;
 using OpenRT.Skinning;
 using OpenRT.Storage;
+using OpenRT.Tests.Localization;
 using OpenRT.UI.Kit;
 
 namespace OpenRT.Tests.Storage
@@ -202,6 +204,20 @@ namespace OpenRT.Tests.Storage
             reopened.Bind("scores.standardizeJ4", reloaded.StandardizeP7Scores);
             Assert.That(reloaded.PlayerAvatar.Value, Is.EqualTo("mira_avatar.webp"));
             Assert.That(reloaded.StandardizeP7Scores.Value, Is.True);
+        }
+
+        [Test]
+        public void AnUnnamedPlayerKeepsTheirColourInEveryWording()
+        {
+            uint colour = UiPainter.AvatarSeed(null);
+
+            using var folder = new TextFolder();
+            folder.Write("en", "common", "common-player-unnamed = Somebody\n");
+            using var used = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn()));
+
+            Assert.That(UiPainter.AvatarInitial(""), Is.EqualTo("S"), "the letter follows the word");
+            Assert.That(UiPainter.AvatarSeed(Texts.Common.PlayerUnnamed()), Is.EqualTo(colour), "the colour does not");
+            Assert.That(UiPainter.AvatarSeed("  "), Is.EqualTo(colour));
         }
 
         [Test]

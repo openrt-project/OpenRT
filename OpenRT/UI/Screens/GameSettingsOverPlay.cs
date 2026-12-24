@@ -176,7 +176,7 @@ namespace OpenRT
                     // The play stops before its first tick, so it is told the moment it stands at.
                     StandPlayAt(at);
                     snapshotShape = shape;
-                    string section = gameMode == GameMode.Vsrg ? "VSRG" : "Keyboard";
+                    var section = gameMode == GameMode.Vsrg ? SettingsSectionId.LaneModes : SettingsSectionId.TypingKeyboard;
                     if (page)
                     {
                         OpenSettings();

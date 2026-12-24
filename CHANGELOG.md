@@ -21,7 +21,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Ratings now compare every play by the same timing (P7), whatever rules it was played with, so numbers can change a little.
 - Your profile is now a full page with graphs of your rating, accuracy, timing and days played, and a list of all your plays that you can search, sort and filter.
 - A song that goes missing keeps its difficulty ratings, so they are there as soon as it comes back.
-- The Music screen writes large numbers the same on every computer, such as 1,807.
+- Large numbers look the same on every computer, such as 1,807.
+- The results of a Mania play call its rating Rhythm Score, also right after the play.
 
 ### Fixed
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using OpenRT.Localization;
 
 namespace OpenRT.UI.Screens
 {
@@ -202,16 +203,26 @@ namespace OpenRT.UI.Screens
             return which switch
             {
                 ProfileFocus.Grade => SetFilterUnlocked(filter with { Grade = Choose(shown.Grades, shown.Grades.ToList().IndexOf(filter.Grade!), direction) }),
-                ProfileFocus.Mods => SetFilterUnlocked(filter with { Mods = Choose(shown.ModSets, shown.ModSets.ToList().IndexOf(filter.Mods!), direction) }),
+                ProfileFocus.Mods => SetFilterUnlocked(filter with { Mods = Choose(shown.ModSets, IndexOfMods(shown.ModSets, filter.Mods), direction) }),
                 _ => SetFilterUnlocked(filter with { RatePermille = NextRate(shown.Rates, filter.RatePermille, direction) })
             };
         }
 
         // The value after the one at "at", where -1 and no value at all stand for any.
-        private static string? Choose(IReadOnlyList<string> values, int at, int direction)
+        private static T? Choose<T>(IReadOnlyList<T> values, int at, int direction) where T : class
         {
             int next = Step(values.Count + 1, at + 1, direction, wrap: true);
             return next == 0 ? null : values[next - 1];
+        }
+
+        // By the chips' words: plays read again are new objects, and words made at the same time compare alike.
+        private static int IndexOfMods(IReadOnlyList<TextBuilt<string>> sets, TextBuilt<string>? chosen)
+        {
+            for (int i = 0; chosen != null && i < sets.Count; i++)
+            {
+                if (sets[i].Value == chosen.Value) return i;
+            }
+            return -1;
         }
 
         private static int? NextRate(IReadOnlyList<int> rates, int? current, int direction)

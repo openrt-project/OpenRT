@@ -165,6 +165,8 @@ namespace OpenRT.Tests
             return entry!;
         }
 
+        private static ImportDetail Change(ImportNote note, string from, string to) => new(note) { From = from, To = to };
+
         private static double Db(double gain) => 20.0 * Math.Log10(gain);
 
         // ---- volumes ----------------------------------------------------------------------------------------------
@@ -210,7 +212,7 @@ namespace OpenRT.Tests
             Assert.That(plan.MusicVolume, Is.EqualTo(0.0));
             var entry = Entry(plan.Report, "audio.musicVolume");
             Assert.That(entry.Outcome, Is.EqualTo(ImportOutcome.Converted));
-            Assert.That(entry.Detail, Does.StartWith("1 -> 0% (silent"));
+            Assert.That(entry.Detail, Is.EqualTo(Change(ImportNote.VolumeSilent, "1", "0%")));
             Assert.That(Entry(plan.Report, "audio.hitsoundVolume").Outcome, Is.EqualTo(ImportOutcome.Applied), "0 stays 0");
         }
 
@@ -234,8 +236,7 @@ namespace OpenRT.Tests
             var report = Parse(("audio.masterVolume", 100)).Report;
             var entry = Entry(report, "audio.masterVolume");
             Assert.That(entry.Outcome, Is.EqualTo(ImportOutcome.Converted));
-            Assert.That(entry.Detail, Does.StartWith("100 -> 100% (capped at the top of the slider").And.Contain("6 dB quieter"));
-            Assert.That(entry.Detail, Does.Not.Contain("same loudness"));
+            Assert.That(entry.Detail, Is.EqualTo(Change(ImportNote.VolumeCapped, "100", "100%") with { Value = "6" }));
         }
 
         [Test]
@@ -245,7 +246,7 @@ namespace OpenRT.Tests
             Assert.That(shortfall, Is.GreaterThan(0.0).And.LessThan(0.05));
 
             var entry = Entry(Parse(("audio.masterVolume", 50.3)).Report, "audio.masterVolume");
-            Assert.That(entry.Detail, Does.Contain("0.1 dB quieter"));
+            Assert.That((entry.Detail.Note, entry.Detail.Value), Is.EqualTo((ImportNote.VolumeCapped, "0.1")));
         }
 
         [Test]
@@ -254,8 +255,7 @@ namespace OpenRT.Tests
             var plan = Parse();
             var entry = Entry(plan.Report, "audio.masterVolume");
             Assert.That(entry.Outcome, Is.EqualTo(ImportOutcome.Converted));
-            Assert.That(entry.Detail, Does.Not.Contain("capped"));
-            Assert.That(entry.Detail, Does.StartWith("40 -> 95% (same loudness"));
+            Assert.That(entry.Detail, Is.EqualTo(Change(ImportNote.VolumeMatched, "40", "95%")));
         }
 
         [TestCase(1.0)]
@@ -267,7 +267,8 @@ namespace OpenRT.Tests
             var plan = Parse(("audio.musicVolume", rtVolume));
             string label = OpenRT.UI.Screens.SettingsLabels.Volume(plan.MusicVolume!.Value);
 
-            Assert.That(Entry(plan.Report, "audio.musicVolume").Detail, Does.StartWith($"{rtVolume} -> {label} ("));
+            var detail = Entry(plan.Report, "audio.musicVolume").Detail;
+            Assert.That((detail.From, detail.To), Is.EqualTo(($"{rtVolume}", label)));
         }
 
         [Test]
@@ -304,8 +305,8 @@ namespace OpenRT.Tests
         {
             var report = Parse().Report;
 
-            Assert.That(Entry(report, "visual.approachRate"), Is.EqualTo(new ImportReportEntry("visual.approachRate", ImportOutcome.Converted, null, "0.42 s -> 420 ms")));
-            Assert.That(Entry(report, "game.audioOffset").Detail, Is.EqualTo("-24.5 ms -> -25 ms"));
+            Assert.That(Entry(report, "visual.approachRate"), Is.EqualTo(new ImportReportEntry("visual.approachRate", ImportOutcome.Converted, null, Change(ImportNote.SecondsChange, "0.42", "420"))));
+            Assert.That(Entry(report, "game.audioOffset").Detail, Is.EqualTo(Change(ImportNote.RoundedMilliseconds, "-24.5", "-25")));
             Assert.That(Entry(report, "game.releaseOffset").Outcome, Is.EqualTo(ImportOutcome.Applied), "a whole millisecond count needs no conversion");
         }
 
@@ -334,7 +335,7 @@ namespace OpenRT.Tests
 
             Assert.That(plan.OffsetX, Is.EqualTo(0.5 * 145.0 * 1.1).Within(1e-3));
             Assert.That(plan.OffsetY, Is.EqualTo(-1.0 * 145.0 * 1.1).Within(1e-3));
-            Assert.That(Entry(plan.Report, "keyboard.offsetX").Detail, Is.EqualTo("0.5 key widths -> 79.75 px"));
+            Assert.That(Entry(plan.Report, "keyboard.offsetX").Detail, Is.EqualTo(Change(ImportNote.OffsetConverted, "0.5", "79.75")));
         }
 
         [Test]
@@ -351,7 +352,8 @@ namespace OpenRT.Tests
 
             Assert.That(plan.OffsetX, Is.EqualTo(RtImportLimits.OffsetMax));
             Assert.That(plan.OffsetY, Is.EqualTo(RtImportLimits.OffsetMin));
-            Assert.That(Entry(plan.Report, "keyboard.offsetX").Detail, Does.Contain("kept within OpenRT's -500 to 500 px"));
+            var detail = Entry(plan.Report, "keyboard.offsetX").Detail;
+            Assert.That((detail.Note, detail.Min, detail.Max), Is.EqualTo((ImportNote.OffsetLimited, "-500", "500")));
         }
 
         [Test]
@@ -363,7 +365,7 @@ namespace OpenRT.Tests
             Assert.That(plan.RowSpacing, Is.EqualTo(RtImportLimits.KeyScaleMin));
             Assert.That(plan.KeySpacing, Is.EqualTo(1.1f));
             Assert.That(Entry(plan.Report, "keyboard.size").Outcome, Is.EqualTo(ImportOutcome.Converted));
-            Assert.That(Entry(plan.Report, "keyboard.size").Detail, Does.StartWith("0.1 -> 0.2"));
+            Assert.That(Entry(plan.Report, "keyboard.size").Detail, Is.EqualTo(Change(ImportNote.RaisedMinimum, "0.1", "0.2")));
             Assert.That(Entry(plan.Report, "keyboard.spacing").Outcome, Is.EqualTo(ImportOutcome.Applied));
         }
 
@@ -405,7 +407,7 @@ namespace OpenRT.Tests
         {
             var entry = Entry(Parse().Report, "keyboard.split");
             Assert.That(entry.Outcome, Is.EqualTo(ImportOutcome.Applied));
-            Assert.That(entry.Detail, Does.Contain("key widths"));
+            Assert.That(entry.Detail.Note, Is.EqualTo(ImportNote.KeyUnits));
         }
 
         [Test]
@@ -425,8 +427,8 @@ namespace OpenRT.Tests
 
             Assert.That(skins.CurrentSkin.Value.Name, Is.EqualTo("Classic"));
             Assert.That(skins.CurrentSkin.Value.Keyboard.RowOffsets, Is.EqualTo(new[] { 1.5f, 2.25f, 2.75f }));
-            Assert.That(Entry(plan.Report, "keyboard.rowOffsets").Detail, Does.Contain("until the game restarts"));
-            Assert.That(Entry(plan.Report, "keyboard.urBarScale").Detail, Does.Contain("until the game restarts"));
+            Assert.That(Entry(plan.Report, "keyboard.rowOffsets").Detail.Note, Is.EqualTo(ImportNote.SessionOnly));
+            Assert.That(Entry(plan.Report, "keyboard.urBarScale").Detail.Note, Is.EqualTo(ImportNote.SessionOnly));
         }
 
         // ---- layouts ----------------------------------------------------------------------------------------------
@@ -469,7 +471,7 @@ namespace OpenRT.Tests
 
             var entry = Entry(plan.Report, "layouts.customLayouts.custom_test");
             Assert.That(entry.Outcome, Is.EqualTo(ImportOutcome.Converted));
-            Assert.That(entry.Detail, Does.Contain("1 empty labels"));
+            Assert.That((entry.Detail.Note, entry.Detail.Count), Is.EqualTo((ImportNote.BlankLabels, 1)));
             Assert.That(plan.CustomLayouts, Does.ContainKey("custom_test"));
         }
 
@@ -532,7 +534,7 @@ namespace OpenRT.Tests
             Assert.That(skins.HitGlowIntensity.Value, Is.EqualTo(65f));
             Assert.That(skins.ShapeType.Value, Is.EqualTo("hexagon"));
             Assert.That(skins.NoteOpacity.Value, Is.EqualTo(75f).Within(1e-3));
-            Assert.That(Entry(plan.Report, "visual.appearingKeysOpacity").Detail, Is.EqualTo("0.75 -> 75%"));
+            Assert.That(Entry(plan.Report, "visual.appearingKeysOpacity").Detail, Is.EqualTo(Change(ImportNote.PercentChange, "0.75", "75")));
         }
 
         [TestCase("circle")]
@@ -582,7 +584,7 @@ namespace OpenRT.Tests
             Assert.That(Entry(plan.Report, "game.mixedApproach").Outcome, Is.EqualTo(ImportOutcome.Applied));
             var combined = Entry(plan.Report, "game.combinedApproach");
             Assert.That(combined.Outcome, Is.EqualTo(ImportOutcome.Converted));
-            Assert.That(combined.Detail, Does.Contain("mixed stays on"));
+            Assert.That(combined.Detail.Note, Is.EqualTo(ImportNote.StylesExclusive));
         }
 
         [Test]
@@ -605,7 +607,7 @@ namespace OpenRT.Tests
             Apply(plan);
 
             Assert.That(skins.BackgroundDim.Value, Is.EqualTo(60.0).Within(1e-9));
-            Assert.That(Entry(plan.Report, "background.backgroundImageOpacity").Detail, Is.EqualTo("40% visible -> 60% dimmed"));
+            Assert.That(Entry(plan.Report, "background.backgroundImageOpacity").Detail, Is.EqualTo(Change(ImportNote.DimChange, "40", "60")));
         }
 
         [Test]
@@ -737,7 +739,8 @@ namespace OpenRT.Tests
             Assert.That(audio.MusicVolume.Value, Is.EqualTo(100.0));
             foreach (string path in new[] { "visual.approachRate", "game.hiddenFadePoint", "audio.musicVolume", "keyboard.size" })
                 Assert.That(Entry(plan.Report, path).Outcome, Is.EqualTo(ImportOutcome.Invalid), path);
-            Assert.That(Entry(plan.Report, "visual.approachRate").Detail, Does.Contain("outside 0.2 to 10"));
+            var detail = Entry(plan.Report, "visual.approachRate").Detail;
+            Assert.That((detail.Note, detail.Min, detail.Max), Is.EqualTo((ImportNote.OutOfRange, "0.2", "10")));
         }
 
         // ---- custom overall difficulty ----------------------------------------------------------------------------
@@ -799,7 +802,8 @@ namespace OpenRT.Tests
         {
             var plan = Parse(("game.customOD", 12));
 
-            Assert.That(Entry(plan.Report, "game.customOD").Detail, Is.EqualTo("12 is outside 0 to 11 -> 11"));
+            Assert.That(Entry(plan.Report, "game.customOD").Detail,
+                Is.EqualTo(Change(ImportNote.StrictnessLimited, "12", "11") with { Min = "0", Max = "11" }));
         }
 
         [Test]
@@ -938,7 +942,7 @@ namespace OpenRT.Tests
             var entry = Entry(Parse().Report, path);
             Assert.That(entry.Outcome, Is.EqualTo(ImportOutcome.Ignored));
             Assert.That(entry.Reason, Is.EqualTo(reason));
-            Assert.That(entry.Detail, Is.Not.Empty);
+            Assert.That(entry.Detail, Is.Not.EqualTo(ImportDetail.None));
         }
 
         [Test]
@@ -1117,7 +1121,7 @@ namespace OpenRT.Tests
             Assert.That(mods.SetOd(7.0), Is.EqualTo(7.0));
             Assert.That(skins.Accent.Source.Value, Is.EqualTo(OpenRT.UI.Kit.AccentSource.Custom));
             Assert.That(skins.Accent.Own.Value, Is.EqualTo("#22AA66"));
-            Assert.That(Entry(report, "layouts.customLayouts.custom_made").Detail, Does.Contain("number row"));
+            Assert.That(Entry(report, "layouts.customLayouts.custom_made").Detail.Note, Is.EqualTo(ImportNote.NumberrowDropped));
         }
 
         [Test]
@@ -1131,7 +1135,7 @@ namespace OpenRT.Tests
             foreach (string older in new[] { "game.audioOffset", "keyboard.urBarScale", "game.hiddenFadePoint" })
             {
                 Assert.That(Entry(plan.Report, older).Outcome, Is.EqualTo(ImportOutcome.Ignored), older);
-                Assert.That(Entry(plan.Report, older).Detail, Does.Contain("newer"), older);
+                Assert.That(Entry(plan.Report, older).Detail.Note, Is.EqualTo(ImportNote.NewerUsed), older);
             }
         }
 
@@ -1181,7 +1185,7 @@ namespace OpenRT.Tests
             foreach (var entry in report.Entries)
             {
                 foreach (string technical in new[] { "ERR_", "expected", "integer", "object", "array", "string", "the game", "web app", "pitches" })
-                    Assert.That(entry.Detail, Does.Not.Contain(technical), entry.Path);
+                    Assert.That(OpenRT.UI.Screens.ImportWords.Detail(entry.Detail), Does.Not.Contain(technical), entry.Path);
             }
         }
 
@@ -1197,7 +1201,7 @@ namespace OpenRT.Tests
 
             Assert.That(plan.NewSkin!.Document["colors"]![key]!.Value<double>(), Is.EqualTo(used));
             Assert.That(entry.Outcome, Is.EqualTo(ImportOutcome.Converted));
-            Assert.That(entry.Detail, Does.Contain("OpenRT's range"));
+            Assert.That(entry.Detail.Note, Is.EqualTo(ImportNote.RangeLimited));
         }
 
         // ---- note colouring ---------------------------------------------------------------------------------------
@@ -1247,7 +1251,7 @@ namespace OpenRT.Tests
             Assert.That(plan.SnapMode, Is.EqualTo(RelativeSnapMode.Global));
             var entry = Entry(plan.Report, "skin.customColors.snapColors.relativeSnapMode");
             Assert.That(entry.Outcome, Is.EqualTo(ImportOutcome.Converted));
-            Assert.That(entry.Detail, Does.Contain("global"));
+            Assert.That((entry.Detail.Note, entry.Detail.To), Is.EqualTo((ImportNote.MethodSubstituted, "global")));
         }
 
         [Test]
@@ -1346,7 +1350,7 @@ namespace OpenRT.Tests
             Assert.That(colours.KeyLabelEnabled, Is.True);
             var entry = Entry(report, "skin.activeSkinType");
             Assert.That(entry.Outcome, Is.EqualTo(ImportOutcome.Converted));
-            Assert.That(entry.Detail, Does.Contain("default key colors"));
+            Assert.That(entry.Detail.Note, Is.EqualTo(ImportNote.DefaultSkinRebuilt));
             Assert.That(Entry(report, "skin.customColors.keyColor").Outcome, Is.EqualTo(ImportOutcome.Ignored), "a default skin does not read the custom colours");
         }
 
@@ -1371,7 +1375,8 @@ namespace OpenRT.Tests
             Assert.That(skins.CurrentSkin.Value.Name, Is.EqualTo(before));
             Assert.That(Entry(plan.Report, "skin.activeSkinName").Outcome, Is.EqualTo(ImportOutcome.Applied), "the plan alone cannot know");
             Assert.That(Entry(report, "skin.activeSkinName").Outcome, Is.EqualTo(ImportOutcome.Missing));
-            Assert.That(Entry(report, "skin.activeSkinName").Detail, Does.Contain("Some Uploaded Skin"));
+            Assert.That(Entry(report, "skin.activeSkinName").Detail,
+                Is.EqualTo(new ImportDetail(ImportNote.SkinUninstalled) { Value = "Some Uploaded Skin" }));
             Assert.That(Entry(report, "skin.activeSkinType").Outcome, Is.EqualTo(ImportOutcome.Missing));
             Assert.That(skins.SnapColoringEnabled.Value, Is.True, "the other settings still apply");
         }
@@ -1386,7 +1391,7 @@ namespace OpenRT.Tests
 
             var entry = Entry(report, "skin.activeSkinType");
             Assert.That(entry.Outcome, Is.EqualTo(ImportOutcome.Failed));
-            Assert.That(entry.Detail, Is.EqualTo("The skin could not be saved."), "the code and the system's message go to the log");
+            Assert.That(entry.Detail, Is.EqualTo(new ImportDetail(ImportNote.SkinUnsaved)), "the code and the system's message go to the log");
             Assert.That(skins.CurrentSkin.Value.Name, Is.EqualTo(before));
             Assert.That(skins.ApproachTimeMs.Value, Is.EqualTo(420), "the rest of the import still applies");
         }
@@ -1510,7 +1515,7 @@ namespace OpenRT.Tests
             Assert.That(plan.NewSkin, Is.Null);
             Assert.That(skins.CurrentSkin.Value.Name, Is.EqualTo("Classic"));
             Assert.That(skins.CurrentSkin.Value.Colors.TypingTextSize, Is.EqualTo(60f));
-            Assert.That(Entry(report, TypingPath(TypingSkinKeys.TextSize)).Detail, Does.Contain("until the game restarts"));
+            Assert.That(Entry(report, TypingPath(TypingSkinKeys.TextSize)).Detail.Note, Is.EqualTo(ImportNote.SessionOnly));
         }
 
         [Test]
@@ -1536,7 +1541,7 @@ namespace OpenRT.Tests
             Assert.That(plan.TypingLook[TypingSkinKeys.TextSize]!.Value<double>(), Is.EqualTo(kept));
             var entry = Entry(plan.Report, TypingPath(TypingSkinKeys.TextSize));
             Assert.That(entry.Outcome, Is.EqualTo(ImportOutcome.Converted));
-            Assert.That(entry.Detail, Does.Contain("px"));
+            Assert.That(entry.Detail.Note, Is.EqualTo(ImportNote.PixelsLimited));
         }
 
         [Test]
@@ -1569,7 +1574,9 @@ namespace OpenRT.Tests
 
             var entry = Entry(report, TypingPath(TypingSkinKeys.TextSize));
             Assert.That(entry.Outcome, Is.EqualTo(ImportOutcome.Converted));
-            Assert.That(entry.Detail, Does.Contain("500 px -> 120 px").And.EndWith("kept on your current skin until the game restarts"));
+            Assert.That(entry.Detail.Note, Is.EqualTo(ImportNote.SessionOnly));
+            var change = entry.Detail.Also!;
+            Assert.That((change.Note, change.From, change.To), Is.EqualTo((ImportNote.PixelsLimited, "500", "120")));
             Assert.That(skins.CurrentSkin.Value.Colors.TypingTextSize, Is.EqualTo(120f));
         }
 
@@ -1614,7 +1621,7 @@ namespace OpenRT.Tests
                 var entry = Entry(plan.Report, TypingPath(key));
                 Assert.That(entry.Outcome, Is.EqualTo(ImportOutcome.Ignored), key);
                 Assert.That(entry.Reason, Is.EqualTo(IgnoreReason.NoEffectInGame), key);
-                Assert.That(entry.Detail, Does.Contain("theme"), key);
+                Assert.That(entry.Detail.Note, Is.EqualTo(ImportNote.DefaultTypebox), key);
             }
             var colours = skins.CurrentSkin.Value.Colors;
             Assert.That(colours.TypingTextSize, Is.Null);
@@ -1684,7 +1691,7 @@ namespace OpenRT.Tests
                 Assert.That(plan.FreeTypingKey, Is.Null, used);
                 Assert.That(entry.Outcome, Is.EqualTo(ImportOutcome.Ignored), used);
                 Assert.That(entry.Reason, Is.EqualTo(IgnoreReason.NotSupportedYet), used);
-                Assert.That(entry.Detail, Is.Not.Empty, used);
+                Assert.That(entry.Detail, Is.Not.EqualTo(ImportDetail.None), used);
 
                 Apply(plan);
                 Assert.That(skins.FreeTypingKey.Value, Is.Null, used);
@@ -1697,7 +1704,7 @@ namespace OpenRT.Tests
             var plan = Parse(("keybinds.freeTyping", "Backspace"));
 
             Assert.That(plan.FreeTypingKey, Is.Null);
-            Assert.That(Entry(plan.Report, "keybinds.freeTyping").Detail, Does.Contain("erases text"));
+            Assert.That(Entry(plan.Report, "keybinds.freeTyping").Detail.Note, Is.EqualTo(ImportNote.TypingkeyErasing));
         }
 
         [TestCase("Shift")]

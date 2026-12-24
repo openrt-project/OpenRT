@@ -297,7 +297,7 @@ namespace OpenRT.Tests
             var leftLanes = VsrgSkinDiagram.ComputeInteractiveLanes(vsrg, km7p1, area, ScratchSide.Left);
             Assert.That(leftLanes, Has.Count.EqualTo(8));
             Assert.That(leftLanes[0].IsScratch, Is.True);
-            Assert.That(leftLanes[0].Label, Is.EqualTo("S"));
+            Assert.That(leftLanes[0].Label, Is.EqualTo(Texts.Skins.ScratchMark()));
             Assert.That(leftLanes[1].Label, Is.EqualTo("1"));
             Assert.That(leftLanes[7].Label, Is.EqualTo("7"));
             Assert.That(leftLanes[0].LaneRect.Width, Is.GreaterThan(leftLanes[1].LaneRect.Width));
@@ -372,7 +372,8 @@ namespace OpenRT.Tests
             Assert.That(screen.IsVsrgMode, Is.True);
             Assert.That(screen.PageNames, Is.EqualTo(new[]
             {
-                "Playfield & scroll", "Lane & scratch colors", "Notes & receptors", "Judgments", "Sounds", "Hitsounds"
+                Texts.Skins.PlayfieldPage(), Texts.Skins.LaneColoursPage(), Texts.Skins.NotesPage(), Texts.Common.JudgmentsHeading(),
+                Texts.Skins.SoundsPage(), Texts.Skins.HitsoundsPage()
             }));
 
             // Verify zero internal/error jargon in every VSRG page's labels and descriptions.
@@ -390,7 +391,7 @@ namespace OpenRT.Tests
             }
 
             // Navigate to Lane & scratch colors, switch to 7K+1, select lane 1, and edit its color via keyboard.
-            screen.SelectPage("Lane & scratch colors");
+            screen.SelectPage(Texts.Skins.LaneColoursPage());
             Assert.That(screen.FocusedControl, Is.EqualTo("@vsrg-keymode"));
             screen.HandleKey(Key.Right, ModifierKeys.None); // 5K
             screen.HandleKey(Key.Right, ModifierKeys.None); // 6K
@@ -399,8 +400,8 @@ namespace OpenRT.Tests
             screen.HandleKey(Key.Down, ModifierKeys.None);  // @vsrg-diagram
             Assert.That(screen.FocusedControl, Is.EqualTo("@vsrg-diagram"));
             screen.HandleKey(Key.Right, ModifierKeys.None); // column 1
-            screen.HandleKey(Key.Down, ModifierKeys.None);  // Selected lane color
-            Assert.That(screen.FocusedControl, Is.EqualTo("Selected lane color"));
+            screen.HandleKey(Key.Down, ModifierKeys.None);  // the lane colour row
+            Assert.That(screen.FocusedControl, Is.EqualTo(Texts.Skins.LaneColour()));
 
             foreach (char ch in "#00CC88") screen.HandleText(ch);
             screen.HandleKey(Key.Enter, ModifierKeys.None);
