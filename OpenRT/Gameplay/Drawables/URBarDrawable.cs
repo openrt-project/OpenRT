@@ -52,6 +52,16 @@ namespace OpenRT.Gameplay.Drawables
         /// <summary>The scale to draw at: <paramref name="urBarScale"/> limited to 0 to <see cref="MaxScale"/>, or 1 when it is not a number.</summary>
         public static float EffectiveScale(float urBarScale) => float.IsNaN(urBarScale) ? 1f : Math.Clamp(urBarScale, 0f, MaxScale);
 
+        /// <summary><paramref name="play"/>, grown to hold the bar where the last layout pass left it.</summary>
+        public PlayExtent Including(PlayExtent play)
+        {
+            float scale = EffectiveScale(skinManager.CurrentSkin.Value.Keyboard.UrBarScale);
+            // As in Draw, a bar that is hidden or not laid out yet shows nothing.
+            if (!IsPresent || scale <= 0f || DrawSize.X <= 8f) return play;
+            // The error ticks at either end reach a unit past the bar.
+            return play.Including(DrawPosition.X - scale, DrawPosition.X + DrawSize.X + scale);
+        }
+
         public override void UpdateLayout(Vector2 parentSize, Vector2 parentDrawPosition)
         {
             // The scale changes the size before the base layout so the bottom-centre anchor keeps the bar centred and on its baseline.

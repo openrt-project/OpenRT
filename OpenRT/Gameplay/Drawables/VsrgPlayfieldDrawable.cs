@@ -413,6 +413,8 @@ namespace OpenRT.Gameplay.Drawables
         private HashSet<int>? visualHiddenNotes;
         private volatile CenterJudgment? centerJudgment;
         private NoteColouring? noteColouring;
+        // Set when something the colouring was built from changes; the next frame builds it again.
+        private volatile bool colouringChanged;
         private double lastUpdateChartMs;
         private bool hasLastUpdateChartMs;
         // What Layout was last computed from, written under stateLock together with it.
@@ -491,6 +493,14 @@ namespace OpenRT.Gameplay.Drawables
         {
             this.skinManager = skinManager ?? throw new ArgumentNullException(nameof(skinManager));
             this.scoreProcessor = scoreProcessor ?? throw new ArgumentNullException(nameof(scoreProcessor));
+            skinManager.SnapColoringEnabled.ValueChanged += _ => colouringChanged = true;
+            skinManager.SnapMode.ValueChanged += _ => colouringChanged = true;
+            skinManager.HoldSnapColoring.ValueChanged += _ => colouringChanged = true;
+            skinManager.SnapColours.ValueChanged += _ => colouringChanged = true;
+            skinManager.SimultaneousNotes.ValueChanged += _ => colouringChanged = true;
+            skinManager.IgnoreSimultaneousHolds.ValueChanged += _ => colouringChanged = true;
+            skinManager.SimultaneousNoteColour.ValueChanged += _ => colouringChanged = true;
+            skinManager.CurrentVsrgSkin.ValueChanged += _ => colouringChanged = true;
             RelativeSizeAxes = Axes.Both;
             Size = Vector2.One;
 
@@ -528,8 +538,8 @@ namespace OpenRT.Gameplay.Drawables
                 latestSummary = null;
                 hasLastUpdateChartMs = false;
 
-                var snapPoints = NoteColouring.PointsOf(difficulty);
-                noteColouring = new NoteColouring(difficulty.Notes, snapPoints, skinManager.CurrentNoteColouringFor(skinManager.CurrentVsrgSkin.Value));
+                colouringChanged = false;
+                noteColouring = ColouringOf(difficulty);
             }
 
             if (difficulty.ParentSet != null)
@@ -545,6 +555,9 @@ namespace OpenRT.Gameplay.Drawables
             URBar.Clear();
             RecomputeLayout(Layout.ViewportWidth, Layout.ViewportHeight);
         }
+
+        private NoteColouring ColouringOf(BeatmapDifficulty difficulty) =>
+            new(difficulty.Notes, NoteColouring.PointsOf(difficulty), skinManager.CurrentNoteColouringFor(skinManager.CurrentVsrgSkin.Value));
 
         /// <summary>Attaches the live or replay <see cref="IVsrgJudgeSession"/> queried for note/hold visual states.</summary>
         public void AttachSession(IVsrgJudgeSession? session)
@@ -741,6 +754,11 @@ namespace OpenRT.Gameplay.Drawables
                 notes = preparedNotes;
                 session = judgeSession;
                 summary = latestSummary;
+                if (colouringChanged && currentDifficulty != null)
+                {
+                    colouringChanged = false;
+                    noteColouring = ColouringOf(currentDifficulty);
+                }
                 colouring = noteColouring;
                 // Not copied: the array is as long as the chart, its entries only rise and each is read atomically, and a
                 // new chart brings a new array.
@@ -796,6 +814,24 @@ namespace OpenRT.Gameplay.Drawables
 
             if (ShowHud)
                 base.Draw(renderer);
+        }
+
+        // Half the width of the judgment word and the combo, which stand in the middle of the lanes and, over one or two
+        // lanes, reach past them. Their size does not follow the lanes'.
+        private const float FeedbackHalfWidth = 100f;
+
+        // The stage is drawn this much wider than its lanes on each side.
+        private const float StageBorder = 8f;
+
+        /// <summary>How far across a viewport of this size the lanes and what stands on them reach.</summary>
+        public PlayExtent ExtentFor(int viewportWidth, int viewportHeight)
+        {
+            RefreshLayout(viewportWidth, viewportHeight);
+            var layout = Layout;
+            float middle = layout.PlayfieldX + layout.PlayfieldWidth * 0.5f;
+            var lanes = new PlayExtent(layout.PlayfieldX - StageBorder, layout.PlayfieldRight + StageBorder, middle)
+                .Including(middle - FeedbackHalfWidth, middle + FeedbackHalfWidth);
+            return URBar.Including(lanes);
         }
 
         // The update thread and the draw thread both call this: the check and the layout it leads to are one step.
@@ -874,7 +910,7 @@ namespace OpenRT.Gameplay.Drawables
             in VsrgResolvedSkinStyle style,
             bool[] pressed)
         {
-            float borderPad = 8f;
+            float borderPad = StageBorder;
             float stageX = layout.PlayfieldX - borderPad;
             float stageW = layout.PlayfieldWidth + borderPad * 2f;
             float stageH = layout.ViewportHeight;

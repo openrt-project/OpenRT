@@ -52,6 +52,8 @@ namespace OpenRT.Gameplay
 
         private bool isAutoplay;
         private bool isPaused;
+        // The audio offset the session was started with, which the visual offset is added to.
+        private int sessionAudioOffsetMs;
         private long pausedAtTicks;
         private int syncedEventCount;
         private int lastKnownCombo;
@@ -231,6 +233,7 @@ namespace OpenRT.Gameplay
             playfield.ScratchSide = config.VsrgScratchSide;
             playfield.ScrollPixelsPerSecond = config.VsrgScrollPixelsPerSecond;
             playfield.PlaybackRate = effectiveRate;
+            sessionAudioOffsetMs = effectiveAudioOffsetMs;
             playfield.JudgementOffsetMs = offsetsApply ? InputTiming.JudgementOffset(effectiveAudioOffsetMs, effectiveRate) : 0.0;
             playfield.RenderOffsetMs = offsetsApply ? InputTiming.RenderOffset(effectiveAudioOffsetMs, effectiveVisualOffsetMs, effectiveRate) : 0.0;
             playfield.ScoreHUD.IsAutoplay = isAutoplay;
@@ -288,6 +291,26 @@ namespace OpenRT.Gameplay
                 {
                     replayRecorder?.Discard();
                 }
+            }
+        }
+
+        /// <summary>
+        /// Draws the lanes as the player now wants them to look, for a paused play: how fast and which way the notes travel,
+        /// the side of the scratch lane and the visual offset. None of it is judged. The replay keeps the visual offset the
+        /// play started with, and a watched replay is drawn with its own.
+        /// </summary>
+        public void ShowWith(double scrollPixelsPerSecond, bool upscroll, ScratchSide scratchSide, int visualOffsetMs)
+        {
+            if (activeConfig == null || keybindMap == null) return;
+            playfield.ScrollPixelsPerSecond = scrollPixelsPerSecond;
+            playfield.Upscroll = upscroll;
+            // Which key plays which lane does not depend on the side; only the order the lanes are drawn in does.
+            playfield.ScratchSide = scratchSide;
+            keybindMap.ScratchSide = scratchSide;
+            if (activeReplayPlayer == null && !isAutoplay)
+            {
+                double rate = activeConfig.RatePermille / (double)InputTiming.RatePermilleScale;
+                playfield.RenderOffsetMs = InputTiming.RenderOffset(sessionAudioOffsetMs, visualOffsetMs, rate);
             }
         }
 

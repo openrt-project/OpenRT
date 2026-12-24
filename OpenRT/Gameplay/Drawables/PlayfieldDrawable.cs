@@ -9,6 +9,7 @@ using OpenRT.Framework.Graphics;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Gameplay.Typing;
 using OpenRT.Graphics;
+using OpenRT.Graphics.Fonts;
 using OpenRT.Skinning;
 using OpenRT.Storyboards;
 using OpenRT.Timing;
@@ -60,8 +61,8 @@ namespace OpenRT.Gameplay.Drawables
 
         public double CurrentTrackTime { get; set; } = 0;
 
-        // Set by Flush and cleared by the next Update, whose caller writes the new play's CurrentTrackTime just before it;
-        // Draw reads this flag before the time and shows no chart while it is set.
+        // Set by Flush and cleared by the next Update, whose caller writes the new play's CurrentTrackTime just before it, or
+        // by ShowAt; Draw reads this flag before the time and shows no chart while it is set.
         private volatile bool clockPending;
 
         /// <summary>Whether the playfield shows no chart yet because the clock still holds the previous play's time (see <see cref="Flush"/>).</summary>
@@ -861,6 +862,15 @@ namespace OpenRT.Gameplay.Drawables
             }
         }
 
+        /// <summary>
+        /// Shows the chart as it stands at <paramref name="time"/> without a tick, which would judge the notes already due.
+        /// </summary>
+        public void ShowAt(double time)
+        {
+            CurrentTrackTime = time;
+            clockPending = false;
+        }
+
         public override void Update(double currentTime, double elapsedFrameTime)
         {
             base.Update(currentTime, elapsedFrameTime);
@@ -1104,9 +1114,7 @@ namespace OpenRT.Gameplay.Drawables
             float savedOpacity = renderer.Opacity;
 
             // Stage 2: layer 0 background [camera].
-            renderer.PushTransform(camCanvas.IsIdentity ? cToW : camCanvas * cToW);
-            storyboardRenderer.DrawLayer(renderer, OrtbLayer.Background);
-            renderer.PopTransform();
+            DrawStoryboardBackdrop(renderer, storyboardRenderer, storyboardState);
 
             // Stages 3-5: keys, layer 1 field, notes/rings/particles/popups/typing [camera + playfield].
             float pfAlpha = Math.Clamp(storyboardState.Playfield.Alpha, 0f, 1f);
@@ -1170,6 +1178,22 @@ namespace OpenRT.Gameplay.Drawables
             // Stage 8: layer 3 overlay [screen].
             renderer.PushTransform(cToW);
             storyboardRenderer.DrawLayer(renderer, OrtbLayer.Overlay);
+            renderer.PopTransform();
+        }
+
+        /// <summary>
+        /// Draws the storyboard's background layer alone, which is part of the song's background (draw thread).
+        /// </summary>
+        public static void DrawStoryboardBackdrop(VeldridRenderer renderer, StoryboardRenderer storyboardRenderer, StoryboardFrameState storyboardState)
+        {
+            float vpW = renderer.ViewportWidth, vpH = renderer.ViewportHeight;
+            float canvasScale = Math.Min(vpW / StoryboardRenderer.CanvasWidth, vpH / StoryboardRenderer.CanvasHeight);
+            if (canvasScale <= 0.001f) canvasScale = 1f;
+            Matrix3x2 cToW = Matrix3x2.CreateScale(canvasScale) * Matrix3x2.CreateTranslation(
+                (vpW - StoryboardRenderer.CanvasWidth * canvasScale) * 0.5f, (vpH - StoryboardRenderer.CanvasHeight * canvasScale) * 0.5f);
+            Matrix3x2 camCanvas = StoryboardRenderer.BuildCameraMatrix(in storyboardState.Camera);
+            renderer.PushTransform(camCanvas.IsIdentity ? cToW : camCanvas * cToW);
+            storyboardRenderer.DrawLayer(renderer, OrtbLayer.Background);
             renderer.PopTransform();
         }
 
@@ -1282,16 +1306,26 @@ namespace OpenRT.Gameplay.Drawables
         /// </summary>
         private void DrawTopJudgment(VeldridRenderer renderer, double time)
         {
+            if (!TryPlaceTopJudgment(renderer, time, out var glyph, out var origin, out var size, out var colour)) return;
+            renderer.DrawTexturedQuad(glyph.Texture, Quad.FromRectangle(origin.X, origin.Y, size.X, size.Y), colour);
+        }
+
+        // Where the judgment at the top of the playfield is drawn at a moment, and in what colour; false when none shows.
+        private bool TryPlaceTopJudgment(VeldridRenderer renderer, double time, out FontGlyph glyph, out Vector2 origin, out Vector2 size, out Colour4 colour)
+        {
+            glyph = null!;
+            origin = size = default;
+            colour = default;
             var shown = topJudgment;
-            if (shown == null || !TopJudgmentShowsAt(time)) return;
+            if (shown == null || !TopJudgmentShowsAt(time)) return false;
 
             double elapsed = JudgmentIndicator.ElapsedRealMs(time, shown.SpawnTime, PlaybackRate);
 
             float opacity = JudgmentIndicator.Alpha(elapsed) * Alpha;
-            if (opacity <= 0f) return;
+            if (opacity <= 0f) return false;
 
             string text = JudgmentIndicator.Text(shown.Result);
-            if (text.Length == 0) return;
+            if (text.Length == 0) return false;
 
             var (centre, canvasScale) = TopJudgmentPlacement(renderer.ViewportWidth, renderer.ViewportHeight);
             float wantedSize = JudgmentIndicator.FontPoints(shown.Result, skinManager.JudgmentSize.Value, canvasScale);
@@ -1299,12 +1333,31 @@ namespace OpenRT.Gameplay.Drawables
             float rasterSize = Math.Max(8f, MathF.Round(wantedSize));
             float scale = JudgmentIndicator.Scale(elapsed) * wantedSize / rasterSize;
 
-            var glyph = renderer.FontAtlas.GetOrCreateText(text, rasterSize, true);
+            glyph = renderer.FontAtlas.GetOrCreateText(text, rasterSize, true);
             // Every text is capitals, so the capital span centres it vertically, as key labels do.
             Vector2 inkCentre = KeyGeometry.LabelCentreInTexture(KeyGeometry.LabelBox(text, glyph.Ink, glyph.Capital));
-            Vector2 origin = centre - inkCentre * scale;
-            var colour = JudgmentColour(skinManager.CurrentSkin.Value, shown.Result).MultiplyAlpha(opacity);
-            renderer.DrawTexturedQuad(glyph.Texture, Quad.FromRectangle(origin.X, origin.Y, glyph.Width * scale, glyph.Height * scale), colour);
+            origin = centre - inkCentre * scale;
+            size = new Vector2(glyph.Width * scale, glyph.Height * scale);
+            colour = JudgmentColour(skinManager.CurrentSkin.Value, shown.Result).MultiplyAlpha(opacity);
+            return true;
+        }
+
+        /// <summary>
+        /// How far across the window the keyboard and what stands around it reach (draw thread), with the keyboard's own
+        /// sideways offset counted from the middle. The whole window before the keyboard's first layout pass.
+        /// </summary>
+        public PlayExtent ExtentFor(VeldridRenderer renderer)
+        {
+            float width = renderer.ViewportWidth;
+            if (!Keyboard.TryGetSides(out float left, out float right))
+                return new PlayExtent(0f, width, width / 2f);
+
+            float canvasScale = Math.Min(width / 1920f, renderer.ViewportHeight / 1080f);
+            var play = URBar.Including(new PlayExtent(left, right, (left + right) / 2f - skinManager.OffsetX.Value * canvasScale));
+            // The judgment can be moved far to one side of the keyboard by its own settings.
+            return TryPlaceTopJudgment(renderer, CurrentTrackTime - RenderOffsetMs, out _, out var origin, out var size, out _)
+                ? play.Including(origin.X, origin.X + size.X)
+                : play;
         }
 
         /// <summary>

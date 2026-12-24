@@ -58,6 +58,12 @@ namespace OpenRT.UI.Preview
         private (float TextSize, float Padding, float MaxHeight)? layoutBasis;
         private readonly FreeTypingLayout freeLayout = new();
 
+        /// <summary>The widest box drawn since <see cref="ForgetWidth"/>, in canvas units; boxes are centred on the canvas. 0 for none.</summary>
+        public float WidestDrawn { get; private set; }
+
+        /// <summary>Starts counting <see cref="WidestDrawn"/> anew, for the boxes of the next frame.</summary>
+        public void ForgetWidth() => WidestDrawn = 0f;
+
         /// <summary>Releases any GPU glyph textures created for a storyboard's custom typing fonts.</summary>
         public void ReleaseStoryboardGlyphs(TextureManager? textureManager)
         {
@@ -180,6 +186,7 @@ namespace OpenRT.UI.Preview
                 var layout = LayoutOf(renderer, atlas, section, progress, style, maxHeight, sbStyle, storyboardAssets);
                 float width = renderer.ViewportWidth;
                 var box = new RectangleF((width - layout.Width) / 2f, TypingBoxLayout.BoxTop(layout.Height, bottomLimit), layout.Width, layout.Height);
+                if (alpha > 0f) WidestDrawn = Math.Max(WidestDrawn, box.Width);
                 double endedAt = progress.IsJudged ? progress.JudgedAtMs : section.DeadlineMs;
                 if (hasStoryboard && (sbStyle.HasValue || sbState.HasValue))
                 {
@@ -248,6 +255,7 @@ namespace OpenRT.UI.Preview
             float height = Math.Max(shown, 1) * lineHeight + style.Padding * 2f;
 
             var box = new RectangleF((renderer.ViewportWidth - width) / 2f, TypingBoxLayout.BoxTop(height, bottomLimit), width, height);
+            WidestDrawn = Math.Max(WidestDrawn, box.Width);
             DrawFrame(p, style, box, 1f);
 
             float caretX = box.X + style.Padding;

@@ -53,6 +53,9 @@ namespace OpenRT.UI.Screens
         /// <summary>How wide the title, search and rows are beside the section list.</summary>
         public const float ContentWidth = 900f;
 
+        /// <summary>How wide the page is, its sections and its rows, on the 1920 unit canvas.</summary>
+        public const float PageWidth = SettingsSheet.SectionListWidth + ContentWidth;
+
         private const float ShadowWidth = 26f;
         private const float ShadowOpacity = 0.20f;
 
@@ -1555,9 +1558,11 @@ namespace OpenRT.UI.Screens
         /// <summary>
         /// Draws the page on the 1920x1080 canvas over <paramref name="song"/>'s backdrop (draw thread, inside a frame); the
         /// caller returns to window units after. <paramref name="railActive"/> is the entry the menu rail highlights while the
-        /// page has the rail beside it.
+        /// page has the rail beside it. <paramref name="overPlay"/> is for a page over a paused play that is already drawn: the
+        /// page then stands at the window's left edge and leaves the rest of the window as it is.
         /// </summary>
-        public void Draw(VeldridRenderer renderer, Func<PreviewChart, UiSkin> theme, UiImageCache images, PreviewChart song, RailDestination railActive = RailDestination.Settings)
+        public void Draw(VeldridRenderer renderer, Func<PreviewChart, UiSkin> theme, UiImageCache images, PreviewChart song, RailDestination railActive = RailDestination.Settings,
+            bool overPlay = false)
         {
             AdvanceGlide();
             var state = Snapshot();
@@ -1573,10 +1578,14 @@ namespace OpenRT.UI.Screens
             renderer.SetVirtualViewport(width, height);
             images.BeginFrame();
 
-            p.FillScreen(c.Background);
-            p.Backdrop(song.BackgroundPath);
+            if (!overPlay)
+            {
+                p.FillScreen(c.Background);
+                p.Backdrop(song.BackgroundPath);
+            }
 
-            var outer = new RectangleF(state.BesideSongSelect ? MenuRail.Width : 0f, 0f, SettingsSheet.SectionListWidth + ContentWidth, height);
+            float left = overPlay ? renderer.VisibleArea.X : state.BesideSongSelect ? MenuRail.Width : 0f;
+            var outer = new RectangleF(left, 0f, PageWidth, height);
             p.HorizontalGradient(p.ToScreenEdges(new RectangleF(outer.Right, 0f, ShadowWidth, height)),
                 new Colour4(0f, 0f, 0f, ShadowOpacity), new Colour4(0f, 0f, 0f, 0f));
 

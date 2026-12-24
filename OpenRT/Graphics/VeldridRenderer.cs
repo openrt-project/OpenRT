@@ -38,6 +38,9 @@ namespace OpenRT.Graphics
         private float scissorScale = 1f;
         private float scissorOffsetX;
         private float scissorOffsetY;
+        // Where SetPlacement puts the picture: its size against the window, and how far it is moved in window units.
+        private float placementScale = 1f;
+        private Vector2 placementOffset;
 
         /// <summary>Size of the canvas being drawn on: window pixels, or a virtual canvas after <see cref="SetVirtualViewport"/>.</summary>
         public float ViewportWidth { get; private set; }
@@ -47,7 +50,14 @@ namespace OpenRT.Graphics
         /// Everything the framebuffer shows, in the units being drawn in: the canvas together with the margins that
         /// <see cref="SetVirtualViewport"/> leaves beside it where the window has another shape.
         /// </summary>
-        public RectangleF VisibleArea => new(-scissorOffsetX, -scissorOffsetY, ViewportWidth + scissorOffsetX * 2f, ViewportHeight + scissorOffsetY * 2f);
+        public RectangleF VisibleArea => IsPlaced
+            ? new(-scissorOffsetX, -scissorOffsetY, framebufferWidth / scissorScale, framebufferHeight / scissorScale)
+            : new(-scissorOffsetX, -scissorOffsetY, ViewportWidth + scissorOffsetX * 2f, ViewportHeight + scissorOffsetY * 2f);
+
+        /// <summary>The window's size in window units, whatever canvas is being drawn on.</summary>
+        public Vector2 WindowSize => new(logicalWidth, logicalHeight);
+
+        private bool IsPlaced => placementScale != 1f || placementOffset != Vector2.Zero;
 
         /// <summary>
         /// A factor from 0 to 1 on the alpha of everything drawn while it is set, for fading a whole overlay. Each shape is scaled
@@ -187,7 +197,8 @@ namespace OpenRT.Graphics
             scissorOffsetX = offsetX;
             scissorOffsetY = offsetY;
             // Recorded in the command list, so only the draws after this call use the new projection.
-            CommandList.UpdateBuffer(projBuffer, 0, Matrix4x4.CreateOrthographicOffCenter(-offsetX, width + offsetX, height + offsetY, -offsetY, -1f, 1f));
+            if (IsPlaced) ProjectPlaced();
+            else CommandList.UpdateBuffer(projBuffer, 0, Matrix4x4.CreateOrthographicOffCenter(-offsetX, width + offsetX, height + offsetY, -offsetY, -1f, 1f));
         }
 
         /// <summary>Returns the rest of this frame to window units after <see cref="SetVirtualViewport"/> (overlays drawn over a canvas screen).</summary>
@@ -199,7 +210,37 @@ namespace OpenRT.Graphics
             scissorScale = logicalWidth > 0 ? framebufferWidth / logicalWidth : 1f;
             scissorOffsetX = 0f;
             scissorOffsetY = 0f;
-            CommandList.UpdateBuffer(projBuffer, 0, Matrix4x4.CreateOrthographicOffCenter(0, logicalWidth, logicalHeight, 0, -1f, 1f));
+            if (IsPlaced) ProjectPlaced();
+            else CommandList.UpdateBuffer(projBuffer, 0, Matrix4x4.CreateOrthographicOffCenter(0, logicalWidth, logicalHeight, 0, -1f, 1f));
+        }
+
+        /// <summary>
+        /// Draws what follows, up to <see cref="ResetPlacement"/>, as a picture of the whole window made
+        /// <paramref name="scale"/> times as large and moved by <paramref name="offset"/> window units. Canvases, their
+        /// letterboxing and clipping all apply inside the picture, and <see cref="ViewportWidth"/> and
+        /// <see cref="ViewportHeight"/> stay what they were, so a screen lays itself out as it does without. Set it on the
+        /// window's own units, outside any clip.
+        /// </summary>
+        public void SetPlacement(float scale, Vector2 offset)
+        {
+            placementScale = scale;
+            placementOffset = offset;
+            ResetViewport();
+        }
+
+        /// <summary>Returns to drawing over the whole window after <see cref="SetPlacement"/>.</summary>
+        public void ResetPlacement() => SetPlacement(1f, Vector2.Zero);
+
+        // Folds the placement into the canvas's scale and margins, which the projection and the clip rectangles both use.
+        private void ProjectPlaced()
+        {
+            float pixelsPerUnit = logicalWidth > 0 ? framebufferWidth / logicalWidth : 1f;
+            scissorScale *= placementScale;
+            scissorOffsetX += placementOffset.X * pixelsPerUnit / scissorScale;
+            scissorOffsetY += placementOffset.Y * pixelsPerUnit / scissorScale;
+            CommandList.UpdateBuffer(projBuffer, 0, Matrix4x4.CreateOrthographicOffCenter(
+                -scissorOffsetX, framebufferWidth / scissorScale - scissorOffsetX,
+                framebufferHeight / scissorScale - scissorOffsetY, -scissorOffsetY, -1f, 1f));
         }
 
         /// <summary>Starts a frame drawn into <paramref name="target"/> (the window's swapchain when null).</summary>
@@ -208,6 +249,8 @@ namespace OpenRT.Graphics
             var framebuffer = target ?? GraphicsDevice.SwapchainFramebuffer;
             framebufferWidth = framebuffer.Width;
             framebufferHeight = framebuffer.Height;
+            placementScale = 1f;
+            placementOffset = Vector2.Zero;
             ViewportWidth = logicalWidth;
             ViewportHeight = logicalHeight;
             scissorScale = logicalWidth > 0 ? framebufferWidth / logicalWidth : 1f;

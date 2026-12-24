@@ -37,7 +37,7 @@ namespace OpenRT.UI.Screens
 
     /// <summary>
     /// The settings panel: it grows out of the menu rail under the song select's header and reaches the bottom of the
-    /// 1920x1080 canvas, with a list of sections, the settings of one section or of a search as flat rows, and buttons that
+    /// 1920x1080 canvas (over a paused play, where there is neither, it stands at the window's left edge from top to bottom), with a list of sections, the settings of one section or of a search as flat rows, and buttons that
     /// open the full settings page and close it. Nothing behind it is dimmed, so the song list and the header stay in view.
     /// Its rows are built from the same catalog as <see cref="SettingsScreen"/> and typed into through the same number
     /// editing, so a setting reads and changes the same in both. The game forwards input mapped to the canvas; drawing
@@ -74,7 +74,7 @@ namespace OpenRT.UI.Screens
 
         private static string SectionKey(int index) => $"@section:{index}";
 
-        /// <summary>Where the panel lies on the canvas: beside the menu rail, under the header and down to the bottom.</summary>
+        /// <summary>Where the panel lies on the canvas over song select: beside the menu rail, under the header and down to the bottom.</summary>
         public static RectangleF PanelRect =>
             new(MenuRail.Width, PreviewScreens.PersistentHeaderHeight, PanelWidth, CanvasHeight - PreviewScreens.PersistentHeaderHeight);
 
@@ -496,10 +496,15 @@ namespace OpenRT.UI.Screens
         /// Whether <paramref name="canvasPoint"/> is over the panel of the last drawn frame; nothing is before the first frame is
         /// drawn. A press outside it is the player leaving, which the input stack's light dismiss acts on.
         /// </summary>
-        public bool PanelContains(Vector2 canvasPoint) =>
-            // The panel's surface goes on to the foot of a window that is taller than the canvas.
-            drawn.Panel.Contains(canvasPoint)
-            || canvasPoint.Y >= CanvasHeight && canvasPoint.X >= drawn.Panel.X && canvasPoint.X < drawn.Panel.Right;
+        public bool PanelContains(Vector2 canvasPoint)
+        {
+            var panel = drawn.Panel;
+            // The panel's surface goes on to the foot of a window that is taller than the canvas, and to its head where the
+            // panel starts at the canvas's top.
+            return panel.Contains(canvasPoint)
+                || canvasPoint.X >= panel.X && canvasPoint.X < panel.Right
+                    && (canvasPoint.Y >= CanvasHeight || canvasPoint.Y < 0f && panel.Y <= 0f);
+        }
 
         /// <summary>Forgets the pointer's position, as when another screen was over this one and the pointer moved there.</summary>
         public void ClearHover()
@@ -1468,9 +1473,10 @@ namespace OpenRT.UI.Screens
 
         /// <summary>
         /// Draws the panel on the 1920x1080 canvas over what is already drawn (draw thread, inside a frame); the caller returns
-        /// to window units after. <paramref name="song"/> themes the colors.
+        /// to window units after. <paramref name="song"/> themes the colors. <paramref name="overPlay"/> is for the panel over
+        /// a paused play, which stands at the window's left edge.
         /// </summary>
-        public void Draw(VeldridRenderer renderer, Func<PreviewChart, UiSkin> theme, UiImageCache images, PreviewChart song)
+        public void Draw(VeldridRenderer renderer, Func<PreviewChart, UiSkin> theme, UiImageCache images, PreviewChart song, bool overPlay = false)
         {
             AdvanceGlide();
             var state = Snapshot();
@@ -1486,7 +1492,7 @@ namespace OpenRT.UI.Screens
             renderer.SetVirtualViewport(width, height);
             images.BeginFrame();
 
-            var panel = PanelRect;
+            var panel = overPlay ? new RectangleF(renderer.VisibleArea.X, 0f, PanelWidth, height) : PanelRect;
             // A soft shadow on the side that lies over song select; the rail and the header join the panel without one.
             p.HorizontalGradient(p.ToScreenEdges(new RectangleF(panel.Right, panel.Y, ShadowWidth, panel.Height)),
                 new Colour4(0f, 0f, 0f, ShadowOpacity), new Colour4(0f, 0f, 0f, 0f));
@@ -1569,7 +1575,7 @@ namespace OpenRT.UI.Screens
             // An open picker covers the rows: they get neither the ring nor the hover, and the picker draws its own ring.
             targets.Paint(p, ringKey, Visibility.Visible && state.Picker == null, pointer);
             // While a row waits for its key, a press beside the panel only stops the wait, so nothing there is named.
-            SettingsSheet.Tips(p, rects, SettingsSheet.OpenPageTip, state.CapturingKey ? null : pointer, hasRail: true, environment.Skins.MenuRail.Value, height);
+            SettingsSheet.Tips(p, rects, SettingsSheet.OpenPageTip, state.CapturingKey ? null : pointer, hasRail: !overPlay, environment.Skins.MenuRail.Value, height);
             // The picker is the last thing drawn. It opens beside its row, over the song select, and may reach the bottom edge,
             // since the panel's key hints sit inside the panel.
             if (state.Picker is { } picker) ColourPickerView.Draw(p, picker, Visibility.Visible);

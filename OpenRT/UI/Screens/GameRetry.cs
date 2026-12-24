@@ -60,6 +60,8 @@ namespace OpenRT
                 DiscardWaitingInput();
                 return;
             }
+            // A dropped settings file opens the page while the screen falls, and the new play must not run under it.
+            if (settingsOpen || settingsSidebarOpen) PauseForSettings();
             retry.Changed(RetryTransition.RiseMsFor(skinManager.RetryDelayMs.Value), waiting: awaitingSounds);
             inputFloorMs = NowMs();
             deliveringHeldInput = true;

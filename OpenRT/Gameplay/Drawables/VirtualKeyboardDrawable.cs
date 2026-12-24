@@ -82,6 +82,9 @@ namespace OpenRT.Gameplay.Drawables
         private volatile float topCentreX;
         private volatile float topCentreY;
         private volatile bool hasTopCentre;
+        // The keyboard's left and right edges, written before the same flag.
+        private volatile float leftReach;
+        private volatile float rightReach;
 
         // The top of the keyboard's drawing on the 1080p canvas, from the last layout pass; written before its flag, like the pair above.
         private volatile float canvasReachTop;
@@ -410,6 +413,8 @@ namespace OpenRT.Gameplay.Drawables
             {
                 topCentreX = (boundsLeft + boundsRight) * 0.5f;
                 topCentreY = boundsTop;
+                leftReach = boundsLeft - KeyGeometry.PressHaloPad(keySize, 1f);
+                rightReach = boundsRight + KeyGeometry.PressHaloPad(keySize, 1f);
                 hasTopCentre = true;
                 canvasReachTop = (boundsTop - KeyGeometry.PressHaloPad(keySize, 1f) - canvasY) / scale;
                 hasCanvasReachTop = true;
@@ -421,6 +426,17 @@ namespace OpenRT.Gameplay.Drawables
             }
 
             base.UpdateLayout(parentSize, parentDrawPosition);
+        }
+
+        /// <summary>
+        /// The keyboard's left and right edges as the last layout pass left them, in the pixels of the keys' positions, the
+        /// reach of a pressed key's glow included. False before the first layout pass.
+        /// </summary>
+        public bool TryGetSides(out float left, out float right)
+        {
+            left = leftReach;
+            right = rightReach;
+            return hasTopCentre;
         }
 
         /// <summary>

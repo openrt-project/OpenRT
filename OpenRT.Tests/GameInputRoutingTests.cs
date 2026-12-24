@@ -437,6 +437,30 @@ namespace OpenRT.Tests
             Assert.That(host.Calls, Is.EqualTo(new[] { "Screenshot" }));
         }
 
+        [TestCase(Key.O, ModifierKeys.Control, "OpenSettingsSidebar")]
+        [TestCase(Key.F11, ModifierKeys.None, "WindowMode")]
+        [TestCase(Key.Enter, ModifierKeys.Alt, "WindowMode")]
+        public void AHeldShortcutActsOnce(Key key, ModifierKeys modifiers, string does)
+        {
+            Press(key, modifiers);
+            Press(key, modifiers, repeat: true);
+            Press(key, modifiers, repeat: true);
+
+            Assert.That(host.Calls, Is.EqualTo(new[] { does }));
+        }
+
+        [Test]
+        public void AHeldF1LeavesTheModsOpen()
+        {
+            OpenModSelect();
+
+            Press(Key.F1, repeat: true);
+            Assert.That(modSelect.IsOpen, Is.True);
+
+            Press(Key.F1);
+            Assert.That(modSelect.IsOpen, Is.False);
+        }
+
         [Test]
         public void ControlShiftGTogglesTheGalleryOverTheSettingsAndTheModSelect()
         {
@@ -894,8 +918,8 @@ namespace OpenRT.Tests
 
                 Press(Key.O, ModifierKeys.Control);
 
-                // Song select has the sidebar, which leaves its list in view; every other screen opens the full page.
-                string opened = screen == ScreenState.SongSelect ? "OpenSettingsSidebar" : "OpenSettings";
+                // Song select and a play have the sidebar, which leaves them in view; the results open the full page.
+                string opened = screen == ScreenState.Results ? "OpenSettings" : "OpenSettingsSidebar";
                 Assert.That(host.Calls, Is.EqualTo(new[] { opened }), screen.ToString());
             }
         }
@@ -1096,7 +1120,7 @@ namespace OpenRT.Tests
 
             Press(Key.O, ModifierKeys.Control);
 
-            Assert.That(host.Calls, Is.EqualTo(new[] { "OpenSettings" }));
+            Assert.That(host.Calls, Is.EqualTo(new[] { "OpenSettingsSidebar" }));
         }
 
         // ---------------------------------------------------------------- the pause menu
@@ -1181,7 +1205,7 @@ namespace OpenRT.Tests
             Press(Key.O, ModifierKeys.Control);
             Press(Key.F12);
 
-            Assert.That(host.Calls, Is.EqualTo(new[] { "OpenSettings", "Screenshot" }));
+            Assert.That(host.Calls, Is.EqualTo(new[] { "OpenSettingsSidebar", "Screenshot" }));
         }
 
         [Test]
