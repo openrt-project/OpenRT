@@ -386,7 +386,6 @@ namespace OpenRT.Tests
             Assert.That(view.ScoringPopover!.IsOpen, Is.True);
             Assert.That(view.ScoringPopover.ActivePillLabel, Is.EqualTo(Texts.Sidebar.RulesEtterna(Texts.Common.JudgeLevel(4))));
             Assert.That(view.ScoringPopover.ActiveRulesetForBar, Is.Not.Null);
-            Assert.That(view.RulesetChoices, Does.Contain(SongSelectKeymodeTabs.ManageRulesetsActionLabel));
             Assert.That(view.EmptyMessage, Does.Not.Contain("ERR_"));
             Assert.That(Enum.GetValues<RulesetEditorSpoke>().Length, Is.EqualTo(5));
         }

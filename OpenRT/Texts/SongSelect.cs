@@ -208,6 +208,13 @@ namespace OpenRT
             /// </summary>
             public static partial string AddFolder();
 
+            /// <summary>
+            /// Where: Song Select, heading over an empty song list
+            /// Means: no song has been added yet, whatever the mode
+            /// Room: about 40 letters, one line
+            /// </summary>
+            public static partial string LibraryEmpty();
+
             // ---------------------------------------------------------------- earlier results of the chosen chart
 
             /// <summary>

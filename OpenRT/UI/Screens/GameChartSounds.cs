@@ -173,7 +173,7 @@ namespace OpenRT
             float width = 260f, height = 64f;
             float x = (renderer.ViewportWidth - width) / 2f, y = renderer.ViewportHeight * 0.3f;
             renderer.DrawCard(Quad.FromRectangle(x, y, width, height), new Colour4(0.04f, 0.05f, 0.09f, 0.85f), accent.MultiplyAlpha(0.6f), 8f, 1.5f);
-            var label = renderer.FontAtlas.GetOrCreateText("Loading sounds", 16f, true);
+            var label = renderer.FontAtlas.GetOrCreateText(Texts.Play.SoundsBusy(), 16f, true);
             renderer.DrawTexturedQuad(label.Texture, Quad.FromRectangle(x + (width - label.Width) / 2f, y + (height - label.Height) / 2f, label.Width, label.Height), Colour4.White);
         }
     }

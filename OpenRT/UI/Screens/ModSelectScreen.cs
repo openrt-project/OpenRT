@@ -84,7 +84,7 @@ namespace OpenRT.UI.Screens
         private static readonly Mod PulseMod = new()
         {
             Id = PulseId,
-            NameText = static () => "Pulse",
+            NameText = Texts.Settings.JudgingStrictness,
             ShortNameText = static () => Texts.Common.PulseLevel(PulseRules.DefaultLevel),
             DescriptionText = static () => SettingsCatalog.PulseDescription,
             Category = ModCategory.Special

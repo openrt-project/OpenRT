@@ -437,7 +437,7 @@ namespace OpenRT.UI.Preview
                 CountText: $"{modeCharts.Count} difficulties",
                 ActiveTabIndex: 1,
                 ActiveRulesetLabel: popover.ActivePillLabel,
-                RulesetChoices: new[] { "Etterna · J4", "osu!mania · OD 8.0", SongSelectKeymodeTabs.ManageRulesetsActionLabel },
+                RulesetChoices: new[] { "Etterna · J4", "osu!mania · OD 8.0" },
                 ShowPersistentHeader: true,
                 UserPill: SongSelectUserPill.Build("Player", KeymodeKey.Vsrg(4), 14.82),
                 ScoringPopover: popover,

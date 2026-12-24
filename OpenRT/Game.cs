@@ -7540,9 +7540,8 @@ namespace OpenRT
                 ActivePulseLevel: pulse,
                 PulseUnused: officialTyping);
 
-            var choices = new string[entries.Count + 1];
+            var choices = new string[entries.Count];
             for (int i = 0; i < entries.Count; i++) choices[i] = OpenRT.UI.ShippedNames.NameOf(entries[i].Definition);
-            choices[entries.Count] = SongSelectKeymodeTabs.ManageRulesetsActionLabel;
             songSelectRulesetSnapshot = new SongSelectRulesetSnapshot(
                 pillLabel,
                 choices,
@@ -7818,12 +7817,6 @@ namespace OpenRT
         {
             var entries = songSelectRulesetEntries;
             CloseSongSelectRulesetMenu();
-            if (index == entries.Count)
-            {
-                if (OpenRulesetsHandler != null) OpenRulesetsHandler();
-                else OpenSettingsSidebar();
-                return;
-            }
             if (index >= 0 && index < entries.Count)
                 ApplySelectedRuleset(entries[index]);
         }

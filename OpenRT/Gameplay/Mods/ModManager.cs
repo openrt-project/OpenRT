@@ -102,9 +102,9 @@ namespace OpenRT.Gameplay.Mods
             RegisterMod(new Mod
             {
                 Id = OdOverrideMod.Id,
-                NameText = static () => "OD override",
+                NameText = Texts.Settings.ForcedDifficulty,
                 ShortNameText = Texts.Mods.FixedDifficultyBadge,
-                DescriptionText = static () => "Judges and rates every RhythmTyper chart at this OD.",
+                DescriptionText = Texts.Settings.ForcedDifficultyDescription,
                 Category = ModCategory.Special,
                 // The lane modes take their OD from the ruleset menu alone.
                 ApplicableMode = GameMode.Typing

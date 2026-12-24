@@ -23,7 +23,6 @@ namespace OpenRT.UI.Screens
     {
         public const string OpenFolderAction = "open-folder";
         public const string AddSongFolderAction = "add-song-folder";
-        public const string ManageRulesetsActionLabel = "Manage rulesets...";
 
         /// <summary>Core mode tabs always shown in the Song Select mode switcher, even when a mode has 0 charts.</summary>
         public static IReadOnlyList<KeymodeKey> CoreKeymodes { get; } = new[]
@@ -247,7 +246,7 @@ namespace OpenRT.UI.Screens
         public static string EmptyLibraryHeading(KeymodeKey? activeKeymode) =>
             activeKeymode is { } km
                 ? Texts.SongSelect.ModeEmpty(TextNames.Mode(km))
-                : "Your library is empty";
+                : Texts.SongSelect.LibraryEmpty();
 
         /// <summary>
         /// How to get charts into an empty library or mode, in one short sentence under <see cref="EmptyLibraryHeading"/>, which

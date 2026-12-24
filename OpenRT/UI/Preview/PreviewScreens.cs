@@ -542,7 +542,7 @@ namespace OpenRT.UI.Preview
                         var icon = new RectangleF(cx - 48f, top, 96f, 96f);
                         p.Panel(icon, raised: true);
                         p.TextMiddle("+", cx, icon.Y + 46f, 52f, c.AccentOn(c.Raised, UiContrastCheck.NormalText),FontFace.Text, FontWeight.Medium, TextAlign.Centre);
-                        string emptyHeading = !string.IsNullOrWhiteSpace(view.EmptyHeading) ? view.EmptyHeading : "Your library is empty";
+                        string emptyHeading = !string.IsNullOrWhiteSpace(view.EmptyHeading) ? view.EmptyHeading : Texts.SongSelect.LibraryEmpty();
                         p.Text(emptyHeading, cx, icon.Bottom + 36f, 30f, p.OnBackdrop, skin.Type.TitleFace, FontWeight.SemiBold, TextAlign.Centre);
                         string emptyMsg = p.Fit(view.EmptyMessage, Math.Max(200f, r.Width - 48f), 17f, FontFace.Text, FontWeight.Regular);
                         p.Text(emptyMsg, cx, icon.Bottom + 84f, 17f, p.OnBackdropMuted, FontFace.Text, FontWeight.Regular, TextAlign.Centre);

@@ -163,6 +163,11 @@ song-select-mode-empty-help = Drop { $format } or .ortm files here, or add a son
 # Room: about 20 letters, one line
 song-select-add-folder = Add song folder
 
+# Where: Song Select, heading over an empty song list
+# Means: no song has been added yet, whatever the mode
+# Room: about 40 letters, one line
+song-select-library-empty = Your library is empty
+
 ## Earlier results of the chosen chart
 
 # Where: Song Select, heading of the panel at the bottom left

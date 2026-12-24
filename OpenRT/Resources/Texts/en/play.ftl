@@ -124,6 +124,11 @@ play-jump-to-notes = Skip intro (Space)  { $seconds }
 # $seconds: whole seconds, such as 8
 play-rest-countdown = Break  { $seconds }
 
+# Where: a small card in the upper part of the playfield, after a song was started and before it begins
+# Means: the sounds that the song is made of are still being read. The song starts by itself when they are ready, usually after one to five seconds
+# Room: about 24 letters, one line; the card does not grow
+play-sounds-busy = Loading sounds
+
 ## Typing sections
 
 # Where: during a typing song, a small pill above the box the player types into
