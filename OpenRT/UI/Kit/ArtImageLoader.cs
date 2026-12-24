@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using OpenRT.Graphics;
+using OpenRT.Library;
 
 namespace OpenRT.UI.Kit
 {
@@ -24,7 +25,7 @@ namespace OpenRT.UI.Kit
                 // A file that starts like no allowed image is refused from its first bytes, before the whole file is read.
                 Span<byte> start = stackalloc byte[12];
                 int read;
-                using (FileStream stream = File.OpenRead(path)) read = stream.ReadAtLeast(start, start.Length, throwOnEndOfStream: false);
+                using (FileStream stream = SongFiles.OpenShared(path)) read = stream.ReadAtLeast(start, start.Length, throwOnEndOfStream: false);
                 if (!ImageDecoding.TryDetectFormat(start[..read], out _))
                 {
                     Console.WriteLine($"[WARN] ERR_UI_IMAGE_UNREADABLE: {path}: {ImageDecoding.Identify(start[..read], out _)}");

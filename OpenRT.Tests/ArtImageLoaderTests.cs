@@ -134,6 +134,16 @@ namespace OpenRT.Tests
             Assert.That(loaded.Height, Is.EqualTo(height));
         }
 
+        // Windows refuses a reader that does not share writing while another program holds the file open to write it.
+        [Test]
+        public void APictureAnotherProgramHoldsOpenIsStillRead()
+        {
+            string path = Write("held.png", 40, 30, jpeg: false);
+            using var writer = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+
+            Assert.That(ArtImageLoader.Load(path, 10, 10), Is.Not.Null);
+        }
+
         [Test]
         public void TheDecoderKnowsBrowserFormatsOnly()
         {

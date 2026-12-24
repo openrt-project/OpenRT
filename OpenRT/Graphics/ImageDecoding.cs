@@ -5,6 +5,7 @@ using SixLabors.ImageSharp.Formats;
 using SixLabors.ImageSharp.Formats.Jpeg;
 using SixLabors.ImageSharp.PixelFormats;
 using SkiaSharp;
+using OpenRT.Library;
 
 namespace OpenRT.Graphics
 {
@@ -210,13 +211,25 @@ namespace OpenRT.Graphics
         }
 
         /// <summary>
-        /// Reads the file at <paramref name="path"/> and decodes it as <see cref="Decode"/> does. A file that cannot be read throws
-        /// what <see cref="File.ReadAllBytes"/> throws (<see cref="FileNotFoundException"/> and other <see cref="IOException"/>s,
+        /// Reads the file at <paramref name="path"/> and decodes it as <see cref="Decode"/> does, while other programs may write
+        /// or delete it. A file that cannot be read throws what <see cref="File.ReadAllBytes"/> throws
+        /// (<see cref="FileNotFoundException"/> and other <see cref="IOException"/>s,
         /// <see cref="UnauthorizedAccessException"/>): only the file's content is reported as a status.
         /// </summary>
         public static ImageReadStatus DecodeFile(
             string path, out RgbaImage? image, int coverWidth = 0, int coverHeight = 0, int maxSide = int.MaxValue)
-            => Decode(File.ReadAllBytes(path), out image, coverWidth, coverHeight, maxSide);
+            => Decode(ReadShared(path), out image, coverWidth, coverHeight, maxSide);
+
+        // File.ReadAllBytes would keep other programs from writing the file, and a picture can be another game's.
+        private static byte[] ReadShared(string path)
+        {
+            using FileStream stream = SongFiles.OpenShared(path);
+            if (stream.Length > Array.MaxLength)
+                throw new IOException($"ERR_IMAGE_FILE_TOO_LARGE: {path} holds {stream.Length} bytes.");
+            var bytes = new byte[stream.Length];
+            stream.ReadExactly(bytes);
+            return bytes;
+        }
 
         private static ReadOnlySpan<byte> PngSignature => new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
 
