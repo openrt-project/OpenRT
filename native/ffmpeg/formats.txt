@@ -1,0 +1,36 @@
+# Everything the libraries can read. build.sh enables exactly these, and the check refuses a library that has more or less.
+# A line is: kind, the name configure knows, and the name the library reports when that differs.
+# To add a format: add its demuxer, decoder and, where it has them, parser and bitstream filter here (configure
+# --list-demuxers and so on, in FFmpeg's source), raise FFMPEG_BUILD in release.conf, and add a tiny video for it to
+# videos/ and check.c.
+
+demuxer mov mov,mp4,m4a,3gp,3g2,mj2
+demuxer matroska matroska,webm
+demuxer avi
+demuxer flv
+demuxer asf
+
+decoder h264
+decoder hevc
+decoder vp8
+decoder vp9
+decoder mpeg4
+decoder msmpeg4v1
+decoder msmpeg4v2
+decoder msmpeg4v3 msmpeg4
+decoder flv
+decoder vp6
+decoder vp6f
+decoder wmv2
+# FFmpeg builds it in with flv and mpeg4, which are made from it.
+decoder h263
+
+parser h264
+parser hevc
+parser vp8
+parser vp9
+# A parser reports the codec it parses, not its own name.
+parser mpeg4video mpeg4
+
+# The vp9 decoder needs it.
+bsf vp9_superframe_split

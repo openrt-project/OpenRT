@@ -1,0 +1,85 @@
+name: FFmpeg
+
+# Builds the FFmpeg libraries of native/ffmpeg for all six systems and runs each set on its own system.
+on:
+  pull_request:
+    branches: [ main, 'release/**' ]
+    paths:
+      - 'native/ffmpeg/**'
+      - '.github/workflows/ffmpeg.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Third-party actions are pinned by 40-hex commit SHA so a moved tag cannot change what runs here.
+# The containers that compile are pinned by digest in native/ffmpeg/release.conf.
+jobs:
+  build:
+    name: build for ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: win-x64, os: ubuntu-latest }
+          - { target: win-arm64, os: ubuntu-latest }
+          - { target: linux-x64, os: ubuntu-latest }
+          - { target: linux-arm64, os: ubuntu-24.04-arm }
+          - { target: osx-arm64, os: macos-26 }
+          - { target: osx-x64, os: macos-15-intel }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Get the assembler for Intel processors
+        if: matrix.target == 'osx-x64'
+        run: command -v nasm || brew install nasm
+      - name: Build, look at the files and, where the system allows it, run them
+        run: bash native/ffmpeg/build.sh ${{ matrix.target }} out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lib-${{ matrix.target }}
+          path: out/dist/*.tar.gz
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-${{ matrix.target }}
+          path: out/check/*.tar.gz
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+  test:
+    name: test on ${{ matrix.target }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: win-x64, os: windows-latest }
+          - { target: win-arm64, os: windows-11-arm }
+          - { target: linux-x64, os: ubuntu-latest }
+          - { target: linux-arm64, os: ubuntu-24.04-arm }
+          - { target: osx-arm64, os: macos-26 }
+          - { target: osx-x64, os: macos-15-intel }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lib-${{ matrix.target }}
+          path: lib
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: check-${{ matrix.target }}
+          path: check
+      - name: Load the libraries and decode the test videos
+        shell: bash
+        run: bash native/ffmpeg/test.sh lib/*.tar.gz check/*.tar.gz

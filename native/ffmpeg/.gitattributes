@@ -1,0 +1,4 @@
+# A checkout on Windows must not rewrite the line ends of the scripts and lists.
+* text=auto eol=lf
+*.mp4 binary
+*.webm binary
