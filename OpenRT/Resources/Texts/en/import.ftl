@@ -487,23 +487,6 @@ import-result-absent = Missing
 # Room: about 12 letters, one line
 import-result-unsaved = Failed
 
-## Report list, first column: names of the settings in the file
-
-# Where: first column of the report list
-# Means: how early a note shows before it is due
-# Room: about 35 letters, one line
-import-detail-lead-setting = Approach rate
-
-# Where: first column of the report list
-# Means: how long a note takes to appear
-# Room: about 35 letters, one line
-import-detail-appearing-setting = Note fade in
-
-# Where: first column of the report list
-# Means: how long a note takes to disappear
-# Room: about 35 letters, one line
-import-detail-vanishing-setting = Note fade out
-
 ## Report list, last column: what happened and why
 
 # Where: last column of the report list, one line per setting

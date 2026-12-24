@@ -618,29 +618,6 @@ namespace OpenRT
             /// </summary>
             public static partial string ResultUnsaved();
 
-            // ---------------------------------------------------------------- report list, first column: names of the settings in the file
-
-            /// <summary>
-            /// Where: first column of the report list
-            /// Means: how early a note shows before it is due
-            /// Room: about 35 letters, one line
-            /// </summary>
-            public static partial string DetailLeadSetting();
-
-            /// <summary>
-            /// Where: first column of the report list
-            /// Means: how long a note takes to appear
-            /// Room: about 35 letters, one line
-            /// </summary>
-            public static partial string DetailAppearingSetting();
-
-            /// <summary>
-            /// Where: first column of the report list
-            /// Means: how long a note takes to disappear
-            /// Room: about 35 letters, one line
-            /// </summary>
-            public static partial string DetailVanishingSetting();
-
             // ---------------------------------------------------------------- report list, last column: what happened and why
 
             /// <summary>

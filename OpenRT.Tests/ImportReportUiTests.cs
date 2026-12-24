@@ -73,11 +73,12 @@ namespace OpenRT.Tests
 
             string before = Draw();
             Assert.That(before, Does.Contain(Texts.Import.SettingsReadFinished()).And.Contain(Texts.Import.ResultReshaped())
-                .And.Contain(Texts.Import.DetailLeadSetting()).And.Contain(Texts.Import.DetailSecondsChange("0.42", "420")));
+                .And.Contain(Texts.Settings.ImportedNoteLeadTime()).And.Contain(Texts.Import.DetailSecondsChange("0.42", "420")));
 
             using var folder = new TextFolder();
             folder.Write("en", "import", "import-settings-read-finished = All read\nimport-result-reshaped = Reworked\n"
-                + "import-detail-lead-setting = Lead time\nimport-detail-seconds-change = { $from } became { $to }\n");
+                + "import-detail-seconds-change = { $from } became { $to }\n");
+            folder.Write("en", "settings", "settings-imported-note-lead-time = Lead time\n");
             using var used = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }));
 
             // The same page, which has drawn this report before.

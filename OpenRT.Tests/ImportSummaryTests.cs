@@ -121,7 +121,7 @@ namespace OpenRT.Tests
         {
             var entries = ImportSummary.Of(RtSettingsImport.Parse(Export).Report).Entries;
 
-            Assert.That(entries.Single(e => e.Path == "visual.approachRate").Name, Is.EqualTo(Texts.Import.DetailLeadSetting()));
+            Assert.That(entries.Single(e => e.Path == "visual.approachRate").Name, Is.EqualTo(Texts.Settings.ImportedNoteLeadTime()));
             Assert.That(entries.Single(e => e.Path == "audio.onlineOffsets").Name, Is.EqualTo("Online offsets"));
             Assert.That(entries.Single(e => e.Path == "game.madeUpSetting").Name, Is.EqualTo("game.madeUpSetting"), "nothing is known about it");
         }

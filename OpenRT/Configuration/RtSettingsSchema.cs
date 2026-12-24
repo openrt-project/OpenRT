@@ -203,8 +203,7 @@ namespace OpenRT.Configuration
         /// <summary>
         /// What a player calls the setting an export keeps at <paramref name="path"/>. Most are the labels of the game's
         /// settings screen, some shortened or reworded; a setting the screen does not show has a few plain words. A setting
-        /// nothing is known about keeps its path, which is all that identifies it; so does one the report has a text of its
-        /// own for.
+        /// nothing is known about keeps its path, which is all that identifies it.
         /// </summary>
         public static string NameOf(string path)
         {
