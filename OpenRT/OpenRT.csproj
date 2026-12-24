@@ -157,7 +157,7 @@
   </Target>
 
   <ItemGroup>
-    <PackageReference Include="Jint" Version="4.18.0" />
+    <PackageReference Include="Jint" Version="4.18.2" />
     <PackageReference Include="ManagedBass.Fx" Version="4.0.2" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
