@@ -6088,9 +6088,12 @@ namespace OpenRT
 
                 if (paused)
                 {
-                    // The playfield stands still, so only its layout follows the window.
+                    // The playfield stands still, so only its layout follows the window, and its looks the settings.
                     if (activeGameMode is VsrgGameMode pausedVsrg)
+                    {
+                        ShowLaneSettings(pausedVsrg);
                         pausedVsrg.Playfield.UpdateLayout((int)viewport.X, (int)viewport.Y);
+                    }
                     else
                         playfield.UpdateLayout(viewport, Vector2.Zero);
                     return;

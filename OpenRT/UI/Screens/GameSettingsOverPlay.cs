@@ -58,6 +58,17 @@ namespace OpenRT
         }
 
         /// <summary>
+        /// Hands the paused lanes what the settings now say about their look (update thread). A play is otherwise drawn as
+        /// the lane settings stood when it started.
+        /// </summary>
+        private void ShowLaneSettings(VsrgGameMode lanes)
+        {
+            if (currentDifficulty is not { } chart) return;
+            var chosen = vsrgSettings.Resolve(chart.Keymode);
+            lanes.ShowWith(chosen.ScrollSpeedPxPerSec, chosen.Upscroll, chosen.ScratchSide, skinManager.VisualOffset.Value);
+        }
+
+        /// <summary>
         /// The paused play with the settings open over it (draw thread): the song's background, the playfield in the part the
         /// settings leave free, and the panel or the page at the window's left edge. The pause menu, the HUD in the corners
         /// and what a play lays over its middle are left out.

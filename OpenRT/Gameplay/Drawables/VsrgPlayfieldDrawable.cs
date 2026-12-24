@@ -413,6 +413,8 @@ namespace OpenRT.Gameplay.Drawables
         private HashSet<int>? visualHiddenNotes;
         private volatile CenterJudgment? centerJudgment;
         private NoteColouring? noteColouring;
+        // Set when something the colouring was built from changes; the next frame builds it again.
+        private volatile bool colouringChanged;
         private double lastUpdateChartMs;
         private bool hasLastUpdateChartMs;
         // What Layout was last computed from, written under stateLock together with it.
@@ -491,6 +493,14 @@ namespace OpenRT.Gameplay.Drawables
         {
             this.skinManager = skinManager ?? throw new ArgumentNullException(nameof(skinManager));
             this.scoreProcessor = scoreProcessor ?? throw new ArgumentNullException(nameof(scoreProcessor));
+            skinManager.SnapColoringEnabled.ValueChanged += _ => colouringChanged = true;
+            skinManager.SnapMode.ValueChanged += _ => colouringChanged = true;
+            skinManager.HoldSnapColoring.ValueChanged += _ => colouringChanged = true;
+            skinManager.SnapColours.ValueChanged += _ => colouringChanged = true;
+            skinManager.SimultaneousNotes.ValueChanged += _ => colouringChanged = true;
+            skinManager.IgnoreSimultaneousHolds.ValueChanged += _ => colouringChanged = true;
+            skinManager.SimultaneousNoteColour.ValueChanged += _ => colouringChanged = true;
+            skinManager.CurrentVsrgSkin.ValueChanged += _ => colouringChanged = true;
             RelativeSizeAxes = Axes.Both;
             Size = Vector2.One;
 
@@ -528,8 +538,8 @@ namespace OpenRT.Gameplay.Drawables
                 latestSummary = null;
                 hasLastUpdateChartMs = false;
 
-                var snapPoints = NoteColouring.PointsOf(difficulty);
-                noteColouring = new NoteColouring(difficulty.Notes, snapPoints, skinManager.CurrentNoteColouringFor(skinManager.CurrentVsrgSkin.Value));
+                colouringChanged = false;
+                noteColouring = ColouringOf(difficulty);
             }
 
             if (difficulty.ParentSet != null)
@@ -545,6 +555,9 @@ namespace OpenRT.Gameplay.Drawables
             URBar.Clear();
             RecomputeLayout(Layout.ViewportWidth, Layout.ViewportHeight);
         }
+
+        private NoteColouring ColouringOf(BeatmapDifficulty difficulty) =>
+            new(difficulty.Notes, NoteColouring.PointsOf(difficulty), skinManager.CurrentNoteColouringFor(skinManager.CurrentVsrgSkin.Value));
 
         /// <summary>Attaches the live or replay <see cref="IVsrgJudgeSession"/> queried for note/hold visual states.</summary>
         public void AttachSession(IVsrgJudgeSession? session)
@@ -741,6 +754,11 @@ namespace OpenRT.Gameplay.Drawables
                 notes = preparedNotes;
                 session = judgeSession;
                 summary = latestSummary;
+                if (colouringChanged && currentDifficulty != null)
+                {
+                    colouringChanged = false;
+                    noteColouring = ColouringOf(currentDifficulty);
+                }
                 colouring = noteColouring;
                 // Not copied: the array is as long as the chart, its entries only rise and each is read atomically, and a
                 // new chart brings a new array.

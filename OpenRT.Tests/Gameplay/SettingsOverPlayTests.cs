@@ -366,6 +366,24 @@ namespace OpenRT.Tests.Gameplay
             return (T)frame.GetType().GetProperty(name)!.GetValue(frame)!;
         }
 
+        // The control of a kind the last frame of the panel drew for a row: a slider's track, or a switch.
+        private RectangleF RowControl(string label, string kind)
+        {
+            object frame = DrawnFrame(sidebar);
+            var rows = (IList)frame.GetType().GetProperty("Rows")!.GetValue(frame)!;
+            foreach (var hit in (IEnumerable)frame.GetType().GetProperty("Hits")!.GetValue(frame)!)
+            {
+                var type = hit.GetType();
+                int index = (int)type.GetProperty("Index")!.GetValue(hit)!;
+                if (index < 0 || index >= rows.Count || rows[index] == null) continue;
+                if ((string)rows[index]!.GetType().GetProperty("Label")!.GetValue(rows[index])! != label) continue;
+                if (type.GetProperty("Part")!.GetValue(hit)!.ToString() != kind) continue;
+                return (RectangleF)type.GetProperty(kind == "Slider" ? "Track" : "Rect")!.GetValue(hit)!;
+            }
+            Assert.Fail($"the panel drew no control for {label}");
+            return default;
+        }
+
         // ---- The settings pause the play ----
 
         [TestCase(GameMode.Typing, false)]
@@ -1083,6 +1101,105 @@ namespace OpenRT.Tests.Gameplay
         }
 
         // ---- The settings show on the paused play ----
+
+        [Test]
+        public void TheLaneSettingsShowOnThePausedPlayByKeyAndByMouse()
+        {
+            Start(ChartOf(GameMode.Vsrg));
+            RunTo(800);
+            CtrlO();
+            sidebar.SelectSection("VSRG");
+            var lanes = Lanes.VsrgPlayfield;
+            Draw();
+
+            var track = RowControl("Scroll speed", "Slider");
+            Click(InWindow(track.Right - 1f, track.Y + track.Height / 2f));
+            double byMouse = lanes.ScrollPixelsPerSecond;
+            Assert.That(byMouse, Is.GreaterThan(2900.0), "by mouse");
+            // The pressed slider has the focus, so the arrow key steps it back.
+            Press(Key.Left);
+            Assert.That(lanes.ScrollPixelsPerSecond, Is.EqualTo(byMouse - VsrgSettings.ScrollSpeedStep), "by key");
+
+            Draw();
+            Click(CentreOf(RowControl("Upscroll", "Toggle")));
+            Assert.That(lanes.Upscroll, Is.True);
+            Press(Key.Space);
+            Assert.That(lanes.Upscroll, Is.False);
+
+            Settings.ScratchSide.Value = ScratchSide.Right;
+            double renderOffset = lanes.RenderOffsetMs, judgementOffset = lanes.JudgementOffsetMs;
+            skins.VisualOffset.Value += 30;
+            Tick();
+            Assert.Multiple(() =>
+            {
+                Assert.That(lanes.ScratchSide, Is.EqualTo(ScratchSide.Right));
+                Assert.That(lanes.RenderOffsetMs - renderOffset, Is.EqualTo(30.0).Within(1e-9));
+                Assert.That(lanes.JudgementOffsetMs, Is.EqualTo(judgementOffset), "judging keeps the offsets of the play's start");
+            });
+        }
+
+        [Test]
+        public void TheNoteColouringShowsOnThePausedLanes()
+        {
+            object? Colouring() => typeof(VsrgPlayfieldDrawable)
+                .GetField("noteColouring", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(Lanes.VsrgPlayfield);
+            Start(ChartOf(GameMode.Vsrg));
+            RunTo(800);
+            CtrlO();
+            Draw();
+            object? before = Colouring();
+
+            skins.SnapColoringEnabled.Value = !skins.SnapColoringEnabled.Value;
+            Draw();
+
+            var after = (NoteColouring)Colouring()!;
+            Assert.That(after, Is.Not.SameAs(before));
+            Assert.That(after.Options.Snap, Is.EqualTo(skins.CurrentNoteColouringFor(skins.CurrentVsrgSkin.Value).Snap));
+        }
+
+        [Test]
+        public void AWatchedLaneReplayKeepsItsOwnVisualOffset()
+        {
+            var chart = ChartOf(GameMode.Vsrg);
+            var keys = Settings.GetKeybindMap(chart.Keymode);
+            Key first = Enum.GetValues<Key>().First(k => keys.TryResolveColumn(k, out byte column) && column == 0);
+            Start(chart);
+            RunTo(1000);
+            Down(first);
+            RunTo(2000);
+            Up(first);
+            clock.CurrentTime = 20_000;
+            Call("ShowResults");
+            HangGuard.Until(() => Get<PlayResult>("playResult") is { ReplayPath: not null }, "the replay to be saved");
+            // The player has since moved the offset, which the replay was not played with.
+            skins.VisualOffset.Value += 30;
+            Call("StartReplayPlayback", Get<PlayResult>("playResult").ReplayPath);
+            OnTestClock();
+            RunTo(800);
+            var lanes = Lanes.VsrgPlayfield;
+            double replayed = lanes.RenderOffsetMs;
+
+            CtrlO();
+            skins.VisualOffset.Value += 30;
+            Tick();
+
+            Assert.That((State, lanes.RenderOffsetMs), Is.EqualTo(((true, true, false), replayed)));
+        }
+
+        [Test]
+        public void TheKeyboardSettingsShowOnThePausedPlay()
+        {
+            Start(ChartOf(GameMode.Typing));
+            RunTo(800);
+            CtrlO();
+            Assert.That(Playfield.Keyboard.TryGetSides(out float left, out float right), Is.True);
+
+            skins.KeySize.Value = 1.4f;
+            Tick();
+
+            Assert.That(Playfield.Keyboard.TryGetSides(out float newLeft, out float newRight), Is.True);
+            Assert.That(newRight - newLeft, Is.GreaterThan(right - left));
+        }
 
         [TestCase(1440, 1080)]
         [TestCase(2560, 1080)]
