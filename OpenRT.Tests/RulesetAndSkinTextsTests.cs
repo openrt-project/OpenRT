@@ -1,0 +1,179 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using OpenRT.Beatmaps;
+using OpenRT.Localization;
+using OpenRT.Skinning;
+using OpenRT.Storage;
+using OpenRT.Tests.Localization;
+using OpenRT.UI.Kit;
+using OpenRT.UI.Preview;
+using OpenRT.UI.Screens;
+using Veldrid;
+
+namespace OpenRT.Tests
+{
+    /// <summary>
+    /// The screens of rulesets and skins choose their words as they are drawn, those for loaded data too: the shipped names,
+    /// the rows of the editors and the channels of the colour picker.
+    /// </summary>
+    [TestFixture]
+    public class RulesetAndSkinTextsTests
+    {
+        private string root = "";
+        private RulesetLibrary library = null!;
+        private Stage3UiAuditTests.HeadlessCanvas? canvas;
+        private Func<PreviewChart, UiSkin> theme = null!;
+        private PreviewChart chart = null!;
+
+        [SetUp]
+        public void SetUp()
+        {
+            root = Path.Combine(Path.GetTempPath(), "openrt-ruleset-texts-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            library = new RulesetLibrary(Path.Combine(root, "Rulesets"));
+            UiCapture.EnsureVulkanLoader();
+            canvas = Stage3UiAuditTests.HeadlessCanvas.TryCreate();
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            theme = PreviewTheme.For(canvas!.Shipped, new UiPreferences { Mode = ThemeMode.Light });
+            chart = UiCapture.BuildVsrgSampleCharts()[0];
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            canvas?.Dispose();
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+
+        private List<string> Drawn(Action<Graphics.VeldridRenderer> draw) =>
+            canvas!.DrawAndRecord("ruleset-and-skin-words", draw).Texts.Select(t => t.Text).ToList();
+
+        private static IDisposable Words(TextFolder folder, string screen, string content)
+        {
+            folder.Write("en", screen, content);
+            return TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }));
+        }
+
+        [Test]
+        public void TheRulesetListAsksForItsWordsAsItIsDrawn()
+        {
+            var screen = new RulesetManagerScreen(
+                new RulesetManagerEnvironment(
+                    library,
+                    () => GameMode.Vsrg,
+                    _ => RulesetLibrary.IdVsrgPulse,
+                    (_, _) => { },
+                    () => false,
+                    (_, _) => { },
+                    _ => { },
+                    _ => { },
+                    (_, _) => { }),
+                () => { });
+            screen.Open();
+            Assert.That(screen.SelectById(RulesetLibrary.IdVsrgPulse), Is.True);
+            Assert.That(screen.RequestImport(), Is.False, "no file window, so the list says so");
+            List<string> Draw() => Drawn(r => screen.Draw(r, theme, canvas!.Images, chart));
+            Assert.That(Draw(), Has.Member(Texts.Rulesets.ScreenTitle()).And.Member(Texts.Rulesets.NamePulseLanes("P7")));
+
+            using var folder = new TextFolder();
+            using var used = Words(folder, "rulesets",
+                "rulesets-screen-title = Rules\nrulesets-name-pulse-lanes = Beat { $level }\nrulesets-file-window-missing = No window\n");
+
+            Assert.That(Draw(), Has.Member("Rules").And.Member("Beat P7").And.Member("No window"));
+            Assert.That(screen.NoticeText, Is.EqualTo("No window"));
+        }
+
+        [Test]
+        public void TheComparisonAsksForItsWordsAsItIsDrawn()
+        {
+            var screen = new RulesetCompareScreen(library, () => { });
+            screen.Open(RulesetLibrary.IdVsrgPulse, RulesetLibrary.IdVsrgContinuousJ4);
+            List<string> Draw() => Drawn(r => screen.Draw(r, theme, canvas!.Images, chart));
+            Assert.That(Draw(), Has.Member(Texts.Rulesets.MinesLabel()).And.Member(Texts.Rulesets.NamePulseLanes("P7")));
+
+            using var folder = new TextFolder();
+            using var used = Words(folder, "rulesets",
+                "rulesets-mines-label = Bombs\nrulesets-name-pulse-lanes = Beat { $level }\nrulesets-mines-on-summary = Live { $ms }\n");
+
+            Assert.That(Draw(), Has.Member("Bombs").And.Member("Beat P7").And.Member("Live 90"));
+        }
+
+        [Test]
+        public void TheRulesetEditorMakesItsRowsAgainInTheWordsInUse()
+        {
+            var screen = new RulesetEditorScreen(new RulesetEditorEnvironment(library), () => { });
+            Assert.That(screen.OpenCloneOf(RulesetLibrary.IdVsrgTimedOd9, "Own rules"), Is.Not.Null);
+            List<string> Draw() => Drawn(r => screen.Draw(r, theme, canvas!.Images, chart));
+            Assert.That(Draw(), Has.Member(Texts.Rulesets.RulesetName()).And.Member(Texts.Rulesets.SummarySection()));
+            screen.HandleKey(Key.Down, ModifierKeys.None);
+            Assert.That(screen.FocusedControl, Is.EqualTo(Texts.Rulesets.ShortBadge()));
+
+            using var folder = new TextFolder();
+            using var used = Words(folder, "rulesets",
+                "rulesets-ruleset-name = Title\nrulesets-summary-section = Start\nrulesets-short-badge = Tag\n");
+
+            Assert.That(Draw(), Has.Member("Title").And.Member("Start").And.Member("Tag"));
+            Assert.That(screen.FocusedControl, Is.EqualTo("Tag"), "the focus follows its row to the row's new words");
+        }
+
+        // Ending the edit makes the rows again, in the new words, whether a frame or a key ends it.
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TheRulesetEditorKeepsTheFocusOfAnOpenFieldWhenTheWordsChange(bool keyEndsTheEdit)
+        {
+            var screen = new RulesetEditorScreen(new RulesetEditorEnvironment(library), () => { });
+            Assert.That(screen.OpenCloneOf(RulesetLibrary.IdVsrgTimedOd9, "Own rules"), Is.Not.Null);
+            List<string> Draw() => Drawn(r => screen.Draw(r, theme, canvas!.Images, chart));
+            Draw();
+            screen.HandleKey(Key.Down, ModifierKeys.None);
+            screen.HandleText('x');
+            Assert.That(screen.IsEditingField, Is.True);
+
+            using var folder = new TextFolder();
+            using var used = Words(folder, "rulesets", "rulesets-short-badge = Tag\n");
+            if (keyEndsTheEdit) screen.HandleKey(Key.Enter, ModifierKeys.None);
+            else Draw();
+
+            Assert.That(screen.IsEditingField, Is.False);
+            Assert.That(screen.GetWorkingClone()!.Abbreviation, Is.EqualTo("X"));
+            Assert.That(screen.FocusedControl, Is.EqualTo("Tag"));
+        }
+
+        [Test]
+        public void TheSkinEditorMakesItsRowsAgainInTheWordsInUse()
+        {
+            var skins = new SkinManager(Path.Combine(root, "Skins"));
+            using var screen = new SkinEditorScreen(
+                new SkinEditorEnvironment(skins, Path.Combine(root, "Exports"), () => false, (_, _) => { }), () => { });
+            Assert.That(screen.Open(), Is.True);
+            List<string> Draw() => Drawn(r => screen.Draw(r, theme, canvas!.Images, chart));
+            Assert.That(Draw(), Has.Member(Texts.Skins.KeyColour()).And.Member(Texts.Skins.KeysPage()));
+            Assert.That(screen.EditNumber(Texts.Skins.BorderThickness()), Is.True);
+            screen.HandleText('7');
+
+            using var folder = new TextFolder();
+            using var used = Words(folder, "skins",
+                "skins-key-colour = Tint\nskins-keys-page = Caps\nskins-own-name-typing = Mine\nskins-border-thickness = Edge\n");
+
+            Assert.That(Draw(), Has.Member("Tint").And.Member("Caps").And.Member("Mine"));
+            Assert.That(screen.SettingsOf("Caps").Select(row => row.Label), Has.Member("Tint"));
+            Assert.That(screen.IsEditingNumber, Is.False);
+            Assert.That(skins.CurrentSkin.Value.Colors.KeyBorderThickness, Is.EqualTo(7f));
+            Assert.That(screen.FocusedControl, Is.EqualTo("Edge"), "the focus follows its row to the row's new words");
+        }
+
+        [Test]
+        public void TheColourPickerHoldsNoWords()
+        {
+            var picker = ColourPickerTestKit.Open();
+            var snapshot = picker.Snapshot;
+
+            using var folder = new TextFolder();
+            using var used = Words(folder, "common", "common-channel-red = Warm\ncommon-colour-model-rgb = Light\n");
+
+            Assert.That((snapshot.Labels[0], snapshot.ModeName), Is.EqualTo(("Warm", "Light")));
+        }
+    }
+}

@@ -7,6 +7,7 @@ using System.Numerics;
 using OpenRT.Framework.Graphics;
 using OpenRT.Graphics;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.Skinning;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Notifications;
@@ -99,6 +100,10 @@ namespace OpenRT.UI.Screens
         private SkinEditSession? session;
         private bool vsrgMode;
         private IReadOnlyDictionary<EditorPage, IReadOnlyList<SettingRow>> pages = new Dictionary<EditorPage, IReadOnlyList<SettingRow>>();
+        // The words the rows were made with, and each page's labels then: a row that asks for its words itself already answers
+        // in newer ones.
+        private TextSet? rowsWords;
+        private IReadOnlyDictionary<EditorPage, List<string>> pageLabels = new Dictionary<EditorPage, List<string>>();
         private int pageIndex;
 
         private SkinEditorView.PageTab[] ActivePages => SkinEditorView.PagesFor(vsrgMode);
@@ -256,7 +261,7 @@ namespace OpenRT.UI.Screens
                 session = next;
                 vsrgMode = next.IsVsrg;
                 next.Changed += OnChanged;
-                pages = ActivePages.ToDictionary(p => p.Page, p => SkinEditorCatalog.Rows(p.Page, next, env.Skins, RequestFile, AskSwitchStyle, () => typingTheme));
+                BuildPagesUnlocked(next);
                 pageIndex = resetPage ? 0 : Math.Clamp(pageIndex, 0, ActivePages.Length - 1);
                 ResetTransient();
                 focus = Stops().FirstOrDefault();
@@ -265,6 +270,29 @@ namespace OpenRT.UI.Screens
                 // The pointer's position from before the editor opened would wash whatever is under it until the pointer moves.
                 hover = null;
             }
+        }
+
+        private void BuildPagesUnlocked(SkinEditSession edited)
+        {
+            rowsWords = TextStore.Current;
+            pages = ActivePages.ToDictionary(p => p.Page, p => SkinEditorCatalog.Rows(p.Page, edited, env.Skins, RequestFile, AskSwitchStyle, () => typingTheme));
+            pageLabels = pages.ToDictionary(p => p.Key, p => p.Value.Select(r => r.Label).ToList());
+        }
+
+        private IReadOnlyList<string> CurrentLabels => pageLabels.TryGetValue(CurrentPage, out var labels) ? labels : Array.Empty<string>();
+
+        // A row is made with its words, which also identify it. When the words in use change, the rows are made again, and the
+        // focus and an open list move to the row at the same place.
+        private void RewordRowsUnlocked(SkinEditSession edited)
+        {
+            CommitEdits();
+            var before = CurrentLabels;
+            BuildPagesUnlocked(edited);
+            var after = CurrentLabels;
+            focus = RewordedRows.SameRow(focus, before, after);
+            fieldFocus = RewordedRows.SameRow(fieldFocus, before, after);
+            rowsMemory = RewordedRows.SameRow(rowsMemory, before, after);
+            openDropdown = RewordedRows.SameRow(openDropdown, before, after);
         }
 
         /// <summary>Writes any change still waiting to the skin's file (the editor closing).</summary>
@@ -1590,7 +1618,11 @@ namespace OpenRT.UI.Screens
 
         private State Snapshot()
         {
-            lock (sync) return new State(session, pageIndex, focus, edit, openDropdown, highlight, dropdownFirst, notice, noticeText(),CurrentRows, DialogView(), tabFocus, hover, numbers.View, OnScaleField, colours.Snapshot, vsrgMode);
+            lock (sync)
+            {
+                if (session != null && !ReferenceEquals(rowsWords, TextStore.Current)) RewordRowsUnlocked(session);
+                return new State(session, pageIndex, focus, edit, openDropdown, highlight, dropdownFirst, notice, noticeText(), CurrentRows, DialogView(), tabFocus, hover, numbers.View, OnScaleField, colours.Snapshot, vsrgMode);
+            }
         }
 
         /// <summary>

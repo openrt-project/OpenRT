@@ -239,6 +239,23 @@ namespace OpenRT.UI.Screens
         public void StepBy(int steps) => Set(Normalize(Value + steps * Range.Step));
     }
 
+    /// <summary>Follows a row of an editor whose rows are made again in other words.</summary>
+    internal static class RewordedRows
+    {
+        /// <summary>
+        /// The label in <paramref name="after"/> of the row labelled <paramref name="label"/> in <paramref name="before"/>,
+        /// by its place; a label of no row (a tab or a button) stays as it is.
+        /// </summary>
+        public static string? SameRow(string? label, IReadOnlyList<string> before, IReadOnlyList<string> after)
+        {
+            for (int i = 0; label != null && i < before.Count && i < after.Count; i++)
+            {
+                if (before[i] == label) return after[i];
+            }
+            return label;
+        }
+    }
+
     /// <summary>The skin editor's rows, one list per page, each row bound to the skin it edits.</summary>
     internal static class SkinEditorCatalog
     {

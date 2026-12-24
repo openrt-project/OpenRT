@@ -102,6 +102,10 @@ namespace OpenRT.UI.Screens
         private int selectedGradeIndex;
         private int selectedLampIndex;
         private List<CatalogEntry> entries = new();
+        // The words the rows were made with, and their labels then: a row that asks for its words itself already answers in
+        // newer ones.
+        private TextSet? rowsWords;
+        private List<string> rowLabels = new();
         private string? focus;
         private string? openDropdown;
         private int dropdownHighlight = -1;
@@ -880,8 +884,21 @@ namespace OpenRT.UI.Screens
             RebuildRowsUnlocked();
         }
 
+        // The words in use have changed: an open field or picker keeps what it holds, and the rows are made again.
+        private void RewordRowsUnlocked()
+        {
+            colours.Keep();
+            numbers.Commit();
+            RebuildRowsUnlocked();
+        }
+
+        // A row is made with its words, which also identify it. The first rebuild after the words change moves the focus and an
+        // open list to the row at the same place. That rebuild can be the one that ends an edit, before any frame is drawn.
         private void RebuildRowsUnlocked()
         {
+            var wordsBefore = rowsWords;
+            var labelsBefore = rowLabels;
+            rowsWords = TextStore.Current;
             entries = new List<CatalogEntry>();
             if (workingDefinition == null) return;
 
@@ -910,6 +927,11 @@ namespace OpenRT.UI.Screens
                     BuildGradesAndLampsRowsUnlocked(def);
                     break;
             }
+
+            rowLabels = entries.OfType<SettingRow>().Select(r => r.Label).ToList();
+            if (ReferenceEquals(wordsBefore, rowsWords)) return;
+            focus = RewordedRows.SameRow(focus, labelsBefore, rowLabels);
+            openDropdown = RewordedRows.SameRow(openDropdown, labelsBefore, rowLabels);
         }
 
         private TextFieldRow BoundTextRow(string label, string description, string current, string placeholder, int maxLength, Action<string> apply)
@@ -1821,6 +1843,8 @@ namespace OpenRT.UI.Screens
         {
             lock (sync)
             {
+                if (isOpen && !ReferenceEquals(rowsWords, TextStore.Current)) RewordRowsUnlocked();
+
                 RulesetDialogView? dialogView = !discardDialogOpen
                     ? null
                     : new RulesetDialogView(
