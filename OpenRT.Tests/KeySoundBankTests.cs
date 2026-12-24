@@ -54,6 +54,41 @@ namespace OpenRT.Tests
             Assert.That(mostInside, Is.EqualTo(1), "reads overlapped");
         }
 
+        // BASS calls the free callbacks of a stream newest first, and the newest is ManagedBass's own, which lets go of the
+        // others: a collection at that moment takes a callback BASS is about to call. So the game must give no stream one.
+        [Test, NonParallelizable] // Collects the whole process's memory in a loop.
+        public void SoundsLoadAndFreeOnManyThreadsWhileMemoryIsCollected()
+        {
+            byte[] file = Wave(Sine(440, 441));
+            var sources = Enumerable.Range(1, 400).Select(id => Source(id, file)).ToList();
+            using var done = new CancellationTokenSource();
+            var collector = new Thread(() =>
+            {
+                while (!done.IsCancellationRequested)
+                {
+                    GC.Collect();
+                    // Lets the workers run between two collections.
+                    Thread.Sleep(0);
+                }
+            });
+            collector.Start();
+            try
+            {
+                // With the pitch kept at another speed, each sound has a stream that decodes it and one that stretches it.
+                var load = KeySoundBank.LoadAsync(audio, sources, rate: 1.5, preservePitch: true, workers: 8);
+                // A chart's music is a stream over memory as well, freed while the sounds of the next chart load.
+                for (int i = 0; i < 100; i++) audio.LoadTrack(file)!.Dispose();
+
+                using var bank = load.GetAwaiter().GetResult()!;
+                Assert.That(bank.LoadedCount, Is.EqualTo(sources.Count));
+            }
+            finally
+            {
+                done.Cancel();
+                collector.Join();
+            }
+        }
+
         [Test]
         public void DecodesEightBitAndOtherSampleRates()
         {

@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using ManagedBass;
 using NUnit.Framework;
 using OpenRT.Audio;
@@ -53,25 +55,18 @@ namespace OpenRT.Tests
         }
 
         // The samples of the music as the track that plays it gives them, with what the speed does to it in decoding form.
-        internal static short[] Render(byte[] music, double rate, bool preservePitch)
+        internal static short[] Render(byte[]? music, double rate, bool preservePitch)
         {
-            int stream = AudioManager.OpenMemoryStream(music, BassFlags.Decode, out Errors error);
-            Assert.That(stream, Is.Not.Zero, $"OpenMemoryStream: {error}");
-            var track = new AudioTrack(stream);
-            try
-            {
-                track.SetRate(rate, preservePitch);
-                var samples = new List<short>();
-                var chunk = new short[8192];
-                int bytes;
-                while ((bytes = Bass.ChannelGetData(stream, chunk, chunk.Length * sizeof(short))) > 0)
-                    samples.AddRange(new ArraySegment<short>(chunk, 0, bytes / sizeof(short)));
-                return samples.ToArray();
-            }
-            finally
-            {
-                track.Dispose();
-            }
+            Assert.That(music, Is.Not.Null, "there is no music: the chart's sounds did not load, see ERR_AUDIO_KEYSOUND in the output");
+            using AudioTrack? track = AudioManager.OpenMemoryTrack(music!, BassFlags.Decode, out Errors error);
+            Assert.That(track, Is.Not.Null, $"OpenMemoryTrack: {error}");
+            track!.SetRate(rate, preservePitch);
+            var samples = new List<short>();
+            var chunk = new short[8192];
+            int bytes;
+            while ((bytes = Bass.ChannelGetData(track.ChannelHandle, chunk, chunk.Length * sizeof(short))) > 0)
+                samples.AddRange(new ArraySegment<short>(chunk, 0, bytes / sizeof(short)));
+            return samples.ToArray();
         }
 
         // The frames at which a sound starts: the first loud sample after at least 100 ms without one.
@@ -92,6 +87,33 @@ namespace OpenRT.Tests
             background.Concat(notes).OrderBy(t => t).ToList();
 
         [Test]
+        public void AFailedLoadIsReportedWithItsCauseAndWithoutThePlayersFolders()
+        {
+            BeatmapSet set = BmsTestSong.Write(root);
+            Exception failure;
+            try
+            {
+                Parallel.For(0, 1, _ => FailToRead(Path.Combine(set.FolderPath!, "kick.wav")));
+                throw new InvalidOperationException("the read did not fail");
+            }
+            catch (AggregateException ex)
+            {
+                failure = ex;
+            }
+
+            string report = ChartSoundLoader.Describe(failure, set);
+
+            Assert.That(report, Does.StartWith("IOException: cannot read '"));
+            Assert.That(report, Does.Contain("kick.wav").And.Contain($"{nameof(ChartSoundLoaderTests)}.{nameof(FailToRead)}"));
+            Assert.That(report, Does.Contain("caused by NullReferenceException: no handle"));
+            Assert.That(report, Does.Not.Contain(root).And.Not.Contain(".cs").And.Not.Contain("\n"));
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void FailToRead(string path) =>
+            throw new IOException($"cannot read '{path}'", new NullReferenceException("no handle"));
+
+        [Test]
         public void ABmsChartsSoundsAreLoadedAndItsBackgroundMixedIntoTheMusic()
         {
             BeatmapSet set = BmsTestSong.Write(root);
@@ -102,7 +124,7 @@ namespace OpenRT.Tests
 
             Assert.That(loader.Bank!.LoadedCount, Is.EqualTo(8));
             Assert.That(loader.Bank.SkippedCount, Is.Zero);
-            List<int> onsets = Onsets(Render(loader.Music!, 1.0, true));
+            List<int> onsets = Onsets(Render(loader.Music, 1.0, true));
             Assert.That(onsets.Select(f => f * 1000.0 / Rate), Is.EqualTo(BmsTestSong.BackgroundTimes).Within(0.1),
                 "the note sounds are left to the presses");
         }
@@ -120,7 +142,7 @@ namespace OpenRT.Tests
             BeatmapSet set = BmsTestSong.Write(root);
 
             Load(Request(set, rate, preservePitch, notesInMusic: true));
-            short[] rendered = Render(loader.Music!, rate, preservePitch);
+            short[] rendered = Render(loader.Music, rate, preservePitch);
 
             // Heard time: the tempo stream already gives stretched samples, a change of frequency is only read at play.
             double frameMs = 1000.0 / Rate / (preservePitch ? 1.0 : rate);
@@ -140,7 +162,7 @@ namespace OpenRT.Tests
 
             Load(Request(set, noLongNotes: true));
 
-            Assert.That(Onsets(Render(loader.Music!, 1.0, true)).Select(f => f * 1000.0 / Rate),
+            Assert.That(Onsets(Render(loader.Music, 1.0, true)).Select(f => f * 1000.0 / Rate),
                 Is.EqualTo(new[] { 2000.0, 4500, 5000, 6000 }).Within(0.1));
         }
 
@@ -154,7 +176,7 @@ namespace OpenRT.Tests
             Load(Request(set));
 
             Assert.That((loader.Bank!.LoadedCount, loader.Bank.MissingCount, loader.Bank.DamagedCount), Is.EqualTo((6, 1, 1)));
-            Assert.That(Onsets(Render(loader.Music!, 1.0, true)), Has.Count.EqualTo(2));
+            Assert.That(Onsets(Render(loader.Music, 1.0, true)), Has.Count.EqualTo(2));
         }
 
         [Test]

@@ -107,9 +107,9 @@ namespace OpenRT.Tests
             int before = Bass.HandleCount;
 
             // A 3D stream needs a mono source and a device opened for 3D, so the tempo stream cannot be made.
-            int stream = AudioManager.OpenMemoryStream(stereo, BassFlags.Bass3D, out Errors error);
+            using AudioTrack? made = AudioManager.OpenMemoryTrack(stereo, BassFlags.Bass3D, out Errors error);
 
-            Assert.That(stream, Is.Zero);
+            Assert.That(made, Is.Null);
             Assert.That(error, Is.Not.EqualTo(Errors.OK));
             Assert.That(Bass.HandleCount, Is.EqualTo(before));
         }
@@ -125,8 +125,9 @@ namespace OpenRT.Tests
 
             int note = Bass.SampleGetChannel(bank.SampleHandle(1), BassFlags.SampleChannelStream | BassFlags.Decode);
             Assert.That(note, Is.Not.Zero, $"SampleGetChannel: {Bass.LastError}");
-            int track = AudioManager.OpenMemoryStream(mix.Wave, BassFlags.Decode, out Errors error);
-            Assert.That(track, Is.Not.Zero, $"OpenMemoryStream: {error}");
+            using AudioTrack? music = AudioManager.OpenMemoryTrack(mix.Wave, BassFlags.Decode, out Errors error);
+            Assert.That(music, Is.Not.Null, $"OpenMemoryTrack: {error}");
+            int track = music!.ChannelHandle;
             // What SetRate does to the playing track; a decoding stream ignores a change of its frequency, so the other pitch
             // mode shows only in the time its samples take.
             if (preservePitch && rate != 1.0) Bass.ChannelSetAttribute(track, ChannelAttribute.Tempo, (float)((rate - 1.0) * 100.0));
@@ -141,7 +142,6 @@ namespace OpenRT.Tests
             finally
             {
                 Bass.StreamFree(note);
-                Bass.StreamFree(track);
             }
         }
 

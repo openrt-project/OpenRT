@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using OpenRT.Audio;
@@ -197,7 +199,8 @@ namespace OpenRT.Gameplay
                 else
                 {
                     failedMusic = mixed.Key;
-                    Console.WriteLine($"[WARN] ERR_AUDIO_KEYSOUND_MIX_FAILED: {mixed.Work.Exception?.GetBaseException().Message}");
+                    if (mixed.Work.Exception is { } failure)
+                        Console.WriteLine($"[WARN] ERR_AUDIO_KEYSOUND_MIX_FAILED: {Describe(failure, wanted?.Set)}");
                 }
             }
 
@@ -225,6 +228,7 @@ namespace OpenRT.Gameplay
         public void Dispose()
         {
             Task? loading = bankJob?.Work, mixing = musicJob?.Work;
+            BeatmapSet? set = wanted?.Set;
             Want(null);
             try
             {
@@ -236,7 +240,60 @@ namespace OpenRT.Gameplay
                 // A stopped load ends as cancelled. A load that failed before it was taken in ends here too, and must not
                 // keep the game from freeing the rest as it closes.
                 foreach (var inner in ex.InnerExceptions.Where(e => e is not (OperationCanceledException or ObjectDisposedException)))
-                    Console.WriteLine($"[WARN] ERR_AUDIO_KEYSOUND_LOAD_FAILED: {inner.GetType().Name}: {inner.Message}");
+                    Console.WriteLine($"[WARN] ERR_AUDIO_KEYSOUND_LOAD_FAILED: {Describe(inner, set)}");
+            }
+        }
+
+        // How many of each a report follows: enough to place a fault, and a bound on what one failure writes.
+        private const int ReportedDepth = 3;
+        private const int ReportedCalls = 8;
+
+        private static string SongName(BeatmapSet set) =>
+            Path.GetFileName(Path.TrimEndingDirectorySeparator(set.ArchivePath ?? set.FolderPath ?? ""));
+
+        /// <summary>
+        /// One line that says enough to find a fault that shows only sometimes: each exception's type, message and the methods
+        /// it came through, down through its inner exceptions. Players share their logs, so it holds no source paths, and the
+        /// folders of <paramref name="set"/> and of the player are left out of the messages.
+        /// </summary>
+        internal static string Describe(Exception failure, BeatmapSet? set)
+        {
+            var report = new StringBuilder();
+            Append(failure, 0);
+            string line = report.ToString().ReplaceLineEndings(" ");
+            if (set?.ArchivePath is { Length: > 0 } archive) line = line.Replace(archive, SongName(set));
+            if (set?.FolderPath is { Length: > 0 } folder) line = line.Replace(folder, SongName(set));
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            return home.Length > 1 ? line.Replace(home, "~") : line;
+
+            void Append(Exception current, int depth)
+            {
+                // An aggregate says nothing itself; what the workers threw does.
+                if (current is AggregateException { InnerExceptions.Count: > 0 } several)
+                {
+                    var inner = several.Flatten().InnerExceptions;
+                    for (int i = 0; i < Math.Min(inner.Count, ReportedDepth); i++)
+                    {
+                        if (i > 0) report.Append("; also ");
+                        Append(inner[i], depth);
+                    }
+                    if (inner.Count > ReportedDepth) report.Append(CultureInfo.InvariantCulture, $"; and {inner.Count - ReportedDepth} more");
+                    return;
+                }
+
+                report.Append(current.GetType().Name).Append(": ").Append(current.Message);
+                var calls = new StackTrace(current).GetFrames()
+                    .Select(DiagnosticMethodInfo.Create)
+                    .OfType<DiagnosticMethodInfo>()
+                    .Take(ReportedCalls)
+                    .Select(method => $"{method.DeclaringTypeName}.{method.Name}")
+                    .ToArray();
+                if (calls.Length > 0) report.Append(" [at ").AppendJoin(" < ", calls).Append(']');
+                if (current.InnerException is { } cause && depth + 1 < ReportedDepth)
+                {
+                    report.Append(", caused by ");
+                    Append(cause, depth + 1);
+                }
             }
         }
 
@@ -296,7 +353,7 @@ namespace OpenRT.Gameplay
                 // Whatever fails, the song is still played: without these sounds.
                 catch (Exception ex) when (!token.IsCancellationRequested)
                 {
-                    Console.WriteLine($"[WARN] ERR_AUDIO_KEYSOUND_LOAD_FAILED: {request.Set.ArchivePath ?? request.Set.FolderPath}: {ex.GetType().Name}: {ex.Message}");
+                    Console.WriteLine($"[WARN] ERR_AUDIO_KEYSOUND_LOAD_FAILED: {SongName(request.Set)}: {Describe(ex, request.Set)}");
                     return null;
                 }
             }, token);
