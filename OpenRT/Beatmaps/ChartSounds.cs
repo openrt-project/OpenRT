@@ -2,7 +2,7 @@ namespace OpenRT.Beatmaps
 {
     /// <summary>
     /// A single sound a chart is made of. <paramref name="Id"/> names it within its difficulty and is never 0;
-    /// <paramref name="Name"/> is the file as the chart writes it.
+    /// <paramref name="Name"/> is the file as the chart writes it, which <see cref="Formats.ChartSoundFiles"/> finds.
     /// <paramref name="Folder"/> is where the name starts from inside the set's archive: the folder of the chart's own
     /// file with its closing slash, and empty at the top of an archive or for a chart in a song folder.
     /// </summary>
