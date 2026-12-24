@@ -4,6 +4,7 @@ using System.Linq;
 using OpenRT.Framework.Graphics;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
+using OpenRT.Localization;
 using OpenRT.Skinning;
 using static OpenRT.UI.Kit.KitControls;
 
@@ -475,7 +476,7 @@ namespace OpenRT.UI.Kit
             var rects = new RectangleF[keymodes.Count];
             for (int i = keymodes.Count - 1; i >= 0; i--)
             {
-                string label = VsrgSkinDiagram.ModeName(VsrgSkinData.ParseKeymodeLabel(keymodes[i]));
+                string label = TextNames.Mode(VsrgSkinData.ParseKeymodeLabel(keymodes[i]));
                 bool active = string.Equals(keymodes[i], activeKeymode, StringComparison.OrdinalIgnoreCase);
                 float w = p.Measure(label, 15f, FontFace.Text, FontWeight.SemiBold) + 32f;
                 var chip = new RectangleF(right - w, y, w, 38f);

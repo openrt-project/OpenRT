@@ -20,8 +20,6 @@ namespace OpenRT.Tests.Rating
             Assert.That(sample.HasAnyPositive, Is.True);
             Assert.That(SkillsetRatings.Zero.HasAnyPositive, Is.False);
             Assert.That(SkillsetRatings.Zero.DominantSkillset, Is.EqualTo(SkillsetId.Stream));
-            Assert.That(SkillsetRatings.DisplayName(SkillsetId.JackSpeed), Is.EqualTo("Jack"));
-            Assert.That(SkillsetRatings.DisplayName(SkillsetId.Scratch), Is.EqualTo("Scratch"));
 
             // Deterministic tie-breaking chooses the lowest enum ordinal.
             var tie = new SkillsetRatings(0.0, 15.0, 15.0, 0.0, 0.0, 0.0, 0.0, 0.0);

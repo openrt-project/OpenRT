@@ -1,3 +1,6 @@
+using System;
+using System.Globalization;
+using System.Linq;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Skinning;
 
@@ -12,14 +15,16 @@ namespace OpenRT.UI
         public static string NameOf(CustomRulesetDefinition definition)
         {
             if (definition.Shipped is not { } shipped) return definition.Name;
+            // An OD is a number inside its own sentence; the other levels have a short name of their own.
+            string level = shipped.Kind == ShippedRulesetKind.OsuMania ? shipped.Level : LevelOf(definition, shipped.Level);
             return shipped.Kind switch
             {
-                ShippedRulesetKind.PulseLanes => Texts.Rulesets.NamePulseLanes(shipped.Level),
-                ShippedRulesetKind.PulseTyping => Texts.Rulesets.NamePulseTyping(shipped.Level),
+                ShippedRulesetKind.PulseLanes => Texts.Rulesets.NamePulseLanes(level),
+                ShippedRulesetKind.PulseTyping => Texts.Rulesets.NamePulseTyping(level),
                 ShippedRulesetKind.RhythmTyper => shipped.Level == JudgeLevels.LabelOf(JudgeLevels.Standard)
                     ? Texts.Rulesets.NameTypingStandard()
-                    : Texts.Rulesets.NameTypingJudged(shipped.Level),
-                ShippedRulesetKind.Etterna => Texts.Rulesets.NameEtterna(shipped.Level),
+                    : Texts.Rulesets.NameTypingJudged(level),
+                ShippedRulesetKind.Etterna => Texts.Rulesets.NameEtterna(level),
                 _ => shipped.Scale is { } scale
                     ? Texts.Rulesets.NameOsumaniaScaled(shipped.Level, scale)
                     : Texts.Rulesets.NameOsumania(shipped.Level)
@@ -77,6 +82,29 @@ namespace OpenRT.UI
             "MFC" => Texts.Common.AwardTopOnly(),
             _ => name
         };
+
+        // The numbers of the whole OD levels, so that drawing such a level cuts no new string out of its code.
+        private static readonly string[] OdNumbers = Enumerable.Range(0, 11).Select(od => od.ToString(CultureInfo.InvariantCulture)).ToArray();
+
+        /// <summary>
+        /// A level of <paramref name="definition"/> as a player reads it. The levels of a shipped ruleset are codes of the game
+        /// and come from the texts; a player's are names and stay as written.
+        /// </summary>
+        public static string LevelOf(CustomRulesetDefinition definition, string label)
+        {
+            if (definition.Shipped == null) return label;
+            if (label.StartsWith("OD ", StringComparison.Ordinal))
+            {
+                bool whole = int.TryParse(label.AsSpan(3), NumberStyles.None, CultureInfo.InvariantCulture, out int od) && od < OdNumbers.Length;
+                return Texts.Common.OdValue(whole ? OdNumbers[od] : label[3..]);
+            }
+            if (label.Length > 1 && int.TryParse(label.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out int level))
+            {
+                if (label[0] == 'P') return Texts.Common.PulseLevel(level);
+                if (label[0] == 'J') return Texts.Common.JudgeLevel(level);
+            }
+            return label;
+        }
 
         /// <summary>The name a copy of <paramref name="definition"/> is given, which is then stored as the player's own.</summary>
         public static string CopyNameOf(CustomRulesetDefinition definition) => Texts.Rulesets.CopiedName(NameOf(definition));

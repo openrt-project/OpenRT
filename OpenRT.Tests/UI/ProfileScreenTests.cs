@@ -10,6 +10,7 @@ using OpenRT.Beatmaps;
 using OpenRT.Configuration;
 using OpenRT.Graphics;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Preview;
 using OpenRT.UI.Screens;
@@ -75,7 +76,7 @@ namespace OpenRT.Tests
                     PlayerAction = (action, at) => Calls.Add(action == MusicPlayerAction.Seek ? $"Seek {at:0.00}" : action.ToString()),
                     OpenRail = entry => Calls.Add($"rail {MenuRail.Entries[entry].Label}"),
                     ChangePicture = () => Calls.Add("picture"),
-                    FindChart = keymode => Calls.Add($"find {SongSelectKeymodeTabs.DisplayLabel(keymode)}"),
+                    FindChart = keymode => Calls.Add($"find {TextNames.Mode(keymode)}"),
                     OpenPlay = (replay, _, watch) => Calls.Add($"{(watch ? "watch" : "open")} {replay}"),
                     PlayChart = hash => Calls.Add($"chart {hash}"),
                     Closed = () => Calls.Add("closed")

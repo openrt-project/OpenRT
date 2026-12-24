@@ -12,10 +12,22 @@ namespace OpenRT.Localization
     /// </summary>
     public static class TextNames
     {
-        public static string Mode(KeymodeKey mode) =>
-            mode.Mode == GameMode.Typing ? Texts.Common.TypingMode()
-            : mode.HasScratch ? Texts.Common.ModeKeysScratch(mode.KeyCount - mode.ScratchCount, mode.ScratchCount)
-            : Texts.Common.ModeKeys(mode.KeyCount);
+        /// <summary>The name of a keymode, such as 4K or 7K+1; a mode the game does not know keeps its own label.</summary>
+        public static string Mode(KeymodeKey mode) => mode.Mode switch
+        {
+            GameMode.Typing => Texts.Common.TypingMode(),
+            GameMode.Vsrg when mode.HasScratch =>
+                Texts.Common.ModeKeysScratch(mode.KeyCount - mode.ScratchCount, mode.ScratchCount),
+            GameMode.Vsrg => Texts.Common.ModeKeys(mode.KeyCount),
+            _ => mode.Label
+        };
+
+        /// <summary>The name of the typing mode, or of the falling-note modes as one group.</summary>
+        public static string Mode(GameMode mode) => mode == GameMode.Typing ? Texts.Common.TypingMode() : Texts.Common.LaneMode();
+
+        /// <summary>The mode a ruleset is for; null, and a value the game does not know, mean every mode.</summary>
+        public static string TargetMode(GameMode? mode) =>
+            mode is GameMode.Typing or GameMode.Vsrg ? Mode(mode.Value) : Texts.Rulesets.ModeTargetAny();
 
         /// <summary>A grade as saved plays carry it; a grade of a player's own ruleset is returned as it is.</summary>
         public static string Grade(string grade) => grade switch

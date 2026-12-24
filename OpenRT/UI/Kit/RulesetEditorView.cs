@@ -9,6 +9,7 @@ using OpenRT.Gameplay.Drawables;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
+using OpenRT.Localization;
 using OpenRT.Storage;
 using OpenRT.Timing;
 using static OpenRT.UI.Kit.KitControls;
@@ -266,17 +267,10 @@ namespace OpenRT.UI.Kit
             return trimmed;
         }
 
-        public static string FormatModeLabel(GameMode? mode) => mode switch
-        {
-            GameMode.Vsrg => Texts.Common.LaneMode(),
-            GameMode.Typing => Texts.Common.TypingMode(),
-            _ => Texts.Rulesets.ModeTargetAny()
-        };
-
         public static string FormatAccuracySummary(CustomRulesetDefinition def) => def.Accuracy.Kind switch
         {
-            _ when def.PulseLevel is int pulse => Texts.Rulesets.AccuracyCurveSummary(PulseRules.LabelOf(pulse)),
-            CustomAccuracyKind.ContinuousCurve => Texts.Rulesets.AccuracyCurveSummary(JudgeLevels.LabelOf(def.Accuracy.JudgeLevel)),
+            _ when def.PulseLevel is int pulse => Texts.Rulesets.AccuracyCurveSummary(Texts.Common.PulseLevel(pulse)),
+            CustomAccuracyKind.ContinuousCurve => Texts.Rulesets.AccuracyCurveSummary(Texts.Common.JudgeLevel(JudgeLevels.Clamp(def.Accuracy.JudgeLevel))),
             CustomAccuracyKind.DiscretePoints => Texts.Rulesets.AccuracyModelPoints(),
             _ => Texts.Rulesets.AccuracyUnrecognised()
         };
@@ -293,29 +287,6 @@ namespace OpenRT.UI.Kit
             def.MineMechanics.Enabled
                 ? Texts.Rulesets.MinesOnSummary($"{def.MineMechanics.HitWindowMs:0.#}")
                 : Texts.Common.SwitchOff();
-
-        // The numbers of the whole OD levels, so that drawing such a level cuts no new string out of its code.
-        private static readonly string[] OdNumbers = Enumerable.Range(0, 11).Select(od => od.ToString(CultureInfo.InvariantCulture)).ToArray();
-
-        /// <summary>
-        /// A level of <paramref name="def"/> as a player reads it. The levels of a shipped ruleset are codes of the game and
-        /// come from the texts; a player's are names and stay as written.
-        /// </summary>
-        internal static string ShownLevel(CustomRulesetDefinition def, string label)
-        {
-            if (def.Shipped == null) return label;
-            if (label.StartsWith("OD ", StringComparison.Ordinal))
-            {
-                bool whole = int.TryParse(label.AsSpan(3), NumberStyles.None, CultureInfo.InvariantCulture, out int od) && od < OdNumbers.Length;
-                return Texts.Common.OdValue(whole ? OdNumbers[od] : label[3..]);
-            }
-            if (label.Length > 1 && int.TryParse(label.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out int level))
-            {
-                if (label[0] == 'P') return Texts.Common.PulseLevel(level);
-                if (label[0] == 'J') return Texts.Common.JudgeLevel(level);
-            }
-            return label;
-        }
 
         public static string FormatWindowRange(CustomRulesetDefinition def)
         {
@@ -710,7 +681,7 @@ namespace OpenRT.UI.Kit
                     }
                     rowLevel ??= lvls[0]?.Label?.Trim();
                 }
-                string badgeText = ShippedNames.BadgeOf(entry.Definition, rowLevel == null ? null : RulesetVisualMath.ShownLevel(entry.Definition, rowLevel));
+                string badgeText = ShippedNames.BadgeOf(entry.Definition, rowLevel == null ? null : ShippedNames.LevelOf(entry.Definition, rowLevel));
                 var badgeBg = selected ? UiPainter.Over(p.PanelText(true).MultiplyAlpha(0.18f), faceFill) : c.Accent;
                 var badgeFg = UiColourMath.ContrastText(badgeBg);
                 float badgeW = p.Chip(badgeText, rowRect.X + 18f, rowRect.Y + 14f, 26f, badgeFg, badgeBg, FontWeight.SemiBold);
@@ -732,7 +703,7 @@ namespace OpenRT.UI.Kit
                 p.Chip(originLabel, badgeRight - originW, badgeY, 26f, originFg, originBg);
                 badgeRight -= originW + 8f;
 
-                string modeLabel = RulesetVisualMath.FormatModeLabel(entry.Definition.TargetMode);
+                string modeLabel = TextNames.TargetMode(entry.Definition.TargetMode);
                 float modeW = p.Measure(modeLabel, 14f, FontFace.Text, FontWeight.Medium) + 20f;
                 var modeBg = UiPainter.Over(c.Text.MultiplyAlpha(0.10f), faceFill);
                 p.Chip(modeLabel, badgeRight - modeW, badgeY, 26f, UiColourMath.ContrastText(modeBg), modeBg, FontWeight.Medium);
@@ -789,7 +760,7 @@ namespace OpenRT.UI.Kit
             float innerW = panel.Width - 64f;
 
             // Live [ABBR · Level] badge + selectable level preview chips.
-            string badge = ShippedNames.BadgeOf(def, scene.PreviewLevelLabel is { } shownLevel ? RulesetVisualMath.ShownLevel(def, shownLevel) : null);
+            string badge = ShippedNames.BadgeOf(def, scene.PreviewLevelLabel is { } shownLevel ? ShippedNames.LevelOf(def, shownLevel) : null);
             float bx = x + p.Chip(badge, x, y, 28f, UiColourMath.ContrastText(c.Accent), c.Accent, FontWeight.SemiBold) + 12f;
             if (scene.PreviewLevels.Count > 0)
             {
@@ -799,7 +770,7 @@ namespace OpenRT.UI.Kit
                 for (int i = 0; i < scene.PreviewLevels.Count; i++)
                 {
                     string lvl = scene.PreviewLevels[i];
-                    string shown = RulesetVisualMath.ShownLevel(def, lvl);
+                    string shown = ShippedNames.LevelOf(def, lvl);
                     float cw = p.Measure(shown, 14f, FontFace.Text, FontWeight.SemiBold) + 20f;
                     if (chipX + cw > x + innerW)
                     {
@@ -832,7 +803,7 @@ namespace OpenRT.UI.Kit
             var facts = new (string Label, string Value)[]
             {
                 (Texts.Rulesets.ShortBadge(), ShippedNames.BadgeOf(def)),
-                (Texts.Rulesets.ModeLabel(), RulesetVisualMath.FormatModeLabel(def.TargetMode)),
+                (Texts.Rulesets.ModeLabel(), TextNames.TargetMode(def.TargetMode)),
                 (Texts.Rulesets.SourceLabel(), entry.IsBuiltIn ? Texts.Rulesets.SourceLocked() : Texts.Rulesets.SourceOwn()),
                 (Texts.Common.HitAccuracy(), RulesetVisualMath.FormatAccuracySummary(inspected)),
                 (Texts.Rulesets.HoldsLabel(), RulesetVisualMath.FormatHoldSummary(inspected)),

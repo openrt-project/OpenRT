@@ -7,6 +7,7 @@ using OpenRT.Framework.Graphics;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.Storage;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Preview;
@@ -484,7 +485,7 @@ namespace OpenRT.UI.Screens
 
             return new (string, string, string)[]
             {
-                (Texts.Rulesets.ModeLabel(), FormatOrDash(left, d => RulesetVisualMath.FormatModeLabel(d.TargetMode)), FormatOrDash(right, d => RulesetVisualMath.FormatModeLabel(d.TargetMode))),
+                (Texts.Rulesets.ModeLabel(), FormatOrDash(left, d => TextNames.TargetMode(d.TargetMode)), FormatOrDash(right, d => TextNames.TargetMode(d.TargetMode))),
                 (Texts.Rulesets.WindowsShortLabel(), FormatOrDash(left, RulesetVisualMath.FormatWindowRange), FormatOrDash(right, RulesetVisualMath.FormatWindowRange)),
                 (Texts.Common.HitAccuracy(), FormatOrDash(left, RulesetVisualMath.FormatAccuracySummary), FormatOrDash(right, RulesetVisualMath.FormatAccuracySummary)),
                 (Texts.Rulesets.HoldsLabel(), FormatOrDash(left, RulesetVisualMath.FormatHoldSummary), FormatOrDash(right, RulesetVisualMath.FormatHoldSummary)),

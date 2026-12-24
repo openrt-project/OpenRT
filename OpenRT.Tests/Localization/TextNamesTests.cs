@@ -15,6 +15,23 @@ namespace OpenRT.Tests.Localization
                 Is.EqualTo(new[] { Texts.Common.TypingMode(), Texts.Common.ModeKeys(4), Texts.Common.ModeKeysScratch(7, 1) }));
 
         [Test]
+        public void AModeTheGameDoesNotKnowKeepsItsOwnLabel()
+        {
+            var unknown = new KeymodeKey((GameMode)9, 5);
+
+            Assert.That(TextNames.Mode(unknown), Is.EqualTo(unknown.Label));
+        }
+
+        [Test]
+        public void ARulesetsModeIsOneOfTheGroupsOrEveryMode() =>
+            Assert.That(
+                new GameMode?[] { GameMode.Typing, GameMode.Vsrg, null, (GameMode)9 }.Select(TextNames.TargetMode),
+                Is.EqualTo(new[]
+                {
+                    Texts.Common.TypingMode(), Texts.Common.LaneMode(), Texts.Rulesets.ModeTargetAny(), Texts.Rulesets.ModeTargetAny()
+                }));
+
+        [Test]
         public void AGradeOfAPlayersOwnRulesetKeepsItsName() =>
             Assert.That(new[] { "SS", "F", "AAAA", "Platinum" }.Select(TextNames.Grade), Is.EqualTo(new[]
                 { Texts.Common.GradeFirst(), Texts.Common.GradeFailed(), Texts.Common.GradeThreeAboveThird(), "Platinum" }));

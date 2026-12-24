@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using OpenRT.Beatmaps;
+using OpenRT.Localization;
 
 namespace OpenRT.UI.Screens
 {
@@ -8,7 +9,7 @@ namespace OpenRT.UI.Screens
     public readonly record struct SongSelectKeymodeTab(KeymodeKey Keymode, int ChartCount, int SongCount = 0)
     {
         /// <summary>Player-facing tab label such as <c>"RhythmTyper"</c>, <c>"4K"</c>, <c>"7K"</c>, or <c>"7K+1"</c>.</summary>
-        public string Label => SongSelectKeymodeTabs.DisplayLabel(Keymode);
+        public string Label => TextNames.Mode(Keymode);
 
         /// <summary>Whether the header keeps this tab in view when the tabs do not all fit: a core mode that has songs.</summary>
         public bool StaysInView => SongCount > 0 && SongSelectKeymodeTabs.IsCore(Keymode);
@@ -20,9 +21,6 @@ namespace OpenRT.UI.Screens
     /// </summary>
     public sealed class SongSelectKeymodeTabs
     {
-        /// <summary>The typing mode's name.</summary>
-        public static string RhythmTyperLabel => Texts.Common.TypingMode();
-
         public const string OpenFolderAction = "open-folder";
         public const string AddSongFolderAction = "add-song-folder";
         public const string ManageRulesetsActionLabel = "Manage rulesets...";
@@ -45,16 +43,6 @@ namespace OpenRT.UI.Screens
             }
             return false;
         }
-
-        /// <summary>Player-facing mode label: <c>"RhythmTyper"</c> for Typing, or keycount label (<c>"4K"</c>, <c>"7K+1"</c>) for VSRG.</summary>
-        public static string DisplayLabel(KeymodeKey keymode) => keymode.Mode switch
-        {
-            GameMode.Typing => RhythmTyperLabel,
-            GameMode.Vsrg when keymode.HasScratch =>
-                Texts.Common.ModeKeysScratch(keymode.KeyCount - keymode.ScratchCount, keymode.ScratchCount),
-            GameMode.Vsrg => Texts.Common.ModeKeys(keymode.KeyCount),
-            _ => keymode.Label
-        };
 
         private sealed record SelectionBookmark(
             BeatmapDifficulty? Difficulty,
@@ -258,7 +246,7 @@ namespace OpenRT.UI.Screens
         /// <summary>Heading shown on the mode-aware empty-library card.</summary>
         public static string EmptyLibraryHeading(KeymodeKey? activeKeymode) =>
             activeKeymode is { } km
-                ? Texts.SongSelect.ModeEmpty(DisplayLabel(km))
+                ? Texts.SongSelect.ModeEmpty(TextNames.Mode(km))
                 : "Your library is empty";
 
         /// <summary>

@@ -12,6 +12,7 @@ using OpenRT.Localization;
 using OpenRT.Skinning;
 using OpenRT.Storage;
 using OpenRT.Tests.Localization;
+using OpenRT.UI;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Screens;
 using Veldrid;
@@ -379,7 +380,7 @@ namespace OpenRT.Tests
             int length = 0;
             void Frame()
             {
-                foreach (string level in levels) length += RulesetVisualMath.ShownLevel(shipped, level).Length;
+                foreach (string level in levels) length += ShippedNames.LevelOf(shipped, level).Length;
             }
             Frame();
 

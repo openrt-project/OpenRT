@@ -165,17 +165,8 @@ namespace OpenRT.UI.Screens
             _ => Texts.Settings.ListedModeAll()
         });
 
-        public static string ModeShortName(GameMode mode) => mode switch
-        {
-            GameMode.Typing => Texts.Common.TypingMode(),
-            GameMode.Vsrg => Texts.Common.LaneMode(),
-            _ => Texts.Settings.ListedModeAll()
-        };
-
-        /// <summary>A lane keymode as the keymode dropdowns list it: "7K", or "7K+1" with a scratch lane.</summary>
-        public static string KeymodeName(KeymodeKey keymode) => keymode.HasScratch
-            ? Texts.Common.ModeKeysScratch(keymode.KeyCount - keymode.ScratchCount, keymode.ScratchCount)
-            : Texts.Common.ModeKeys(keymode.KeyCount);
+        public static string ModeShortName(GameMode mode) =>
+            mode is GameMode.Typing or GameMode.Vsrg ? TextNames.Mode(mode) : Texts.Settings.ListedModeAll();
 
         public static string FolderDisplayName(string fullPath)
         {

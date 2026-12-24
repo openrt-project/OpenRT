@@ -79,6 +79,7 @@ namespace OpenRT.Tests
             Assert.That(Draw(), Has.Member(Texts.Rulesets.ScreenTitle()).And.Member(Texts.Rulesets.NamePulseLanes("P7")));
 
             using var folder = new TextFolder();
+            folder.Write("en", "common", "common-pulse-level = P{ $level }\n");
             using var used = Words(folder, "rulesets",
                 "rulesets-screen-title = Rules\nrulesets-name-pulse-lanes = Beat { $level }\nrulesets-file-window-missing = No window\n");
 
@@ -95,6 +96,7 @@ namespace OpenRT.Tests
             Assert.That(Draw(), Has.Member(Texts.Rulesets.MinesLabel()).And.Member(Texts.Rulesets.NamePulseLanes("P7")));
 
             using var folder = new TextFolder();
+            folder.Write("en", "common", "common-pulse-level = P{ $level }\n");
             using var used = Words(folder, "rulesets",
                 "rulesets-mines-label = Bombs\nrulesets-name-pulse-lanes = Beat { $level }\nrulesets-mines-on-summary = Live { $ms }\n");
 
@@ -201,7 +203,7 @@ namespace OpenRT.Tests
             var editor = new RulesetEditorScreen(new RulesetEditorEnvironment(library), () => { });
 
             using var folder = new TextFolder();
-            folder.Write("en", "common", "common-etterna-scoring-summary = Timing by judge\n");
+            folder.Write("en", "common", "common-etterna-scoring-summary = Timing by judge\ncommon-judge-level = J{ $level }\n");
             using var used = Words(folder, "rulesets",
                 "rulesets-name-etterna = Judge { $level }\nrulesets-copied-name = Twin of { $name }\n"
                 + "rulesets-copied-unnamed-tier = Nameless twin\n");

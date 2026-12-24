@@ -94,20 +94,6 @@ namespace OpenRT.Rating
                 SanitizeNonNegative(Scratch) * f);
         }
 
-        /// <summary>Player-facing display label for <paramref name="id"/>.</summary>
-        public static string DisplayName(SkillsetId id) => id switch
-        {
-            SkillsetId.Stream => "Stream",
-            SkillsetId.Jumpstream => "Jumpstream",
-            SkillsetId.Handstream => "Handstream",
-            SkillsetId.Stamina => "Stamina",
-            SkillsetId.JackSpeed => "Jack",
-            SkillsetId.Chordjack => "Chordjack",
-            SkillsetId.Technical => "Technical",
-            SkillsetId.Scratch => "Scratch",
-            _ => throw new ArgumentOutOfRangeException(nameof(id), id, "ERR_SKILLSET_ID_INVALID: unknown skillset id.")
-        };
-
         /// <summary>Serializes all 8 skillsets to compact culture-invariant JSON using <c>G17</c> precision.</summary>
         public string SerializeCompact()
         {

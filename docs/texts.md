@@ -62,6 +62,7 @@ computer (`1,807`). Pass anything with another format, such as a rating with two
   with `KeptText`, which builds it again only when the number or the words in use change.
 - Data that outlives a frame, such as a play result, keeps a `Worded`: how to ask for a line from ids and numbers. It
   builds the words when first read, and again only when the words in use change.
+- Names of modes, grades and patterns, and dates, come from `TextNames`. Add a missing one there, not in the screen.
 - The words stay as they were: the pictures of the screen are byte for byte the same before and after.
 
 ## Names

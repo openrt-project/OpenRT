@@ -146,7 +146,7 @@ namespace OpenRT
             public static readonly KeymodeTabSnapshot Empty = new(Array.Empty<string>(), 0, null);
         }
         private volatile KeymodeTabSnapshot keymodeTabSnapshot = new(
-            SongSelectKeymodeTabs.CoreKeymodes.Select(SongSelectKeymodeTabs.DisplayLabel).ToArray(), 0, KeymodeKey.Typing);
+            SongSelectKeymodeTabs.CoreKeymodes.Select(TextNames.Mode).ToArray(), 0, KeymodeKey.Typing);
         private sealed record SongSelectRulesetSnapshot(
             string? ActiveLabel,
             IReadOnlyList<string>? Choices,
@@ -7530,7 +7530,7 @@ namespace OpenRT
                 IsOpen: rulesetMenuOpen,
                 ActiveTab: ScoringPopoverView.SanitizeTab(scoringPopoverTab, isRhythmTyper),
                 IsRhythmTyperMode: isRhythmTyper,
-                ActiveModeLabel: SongSelectKeymodeTabs.DisplayLabel(keymode),
+                ActiveModeLabel: TextNames.Mode(keymode),
                 TotalInstalledCount: rulesetLibrary.ListAll().Count,
                 ActivePillLabel: pillLabel,
                 ActiveEtternaLevel: etternaLvl,

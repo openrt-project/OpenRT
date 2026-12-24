@@ -12,6 +12,7 @@ using OpenRT.Gameplay.Scoring;
 using OpenRT.Gameplay.Typing;
 using OpenRT.Graphics;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.Rating;
 using OpenRT.Skinning;
 using OpenRT.Snapshots;
@@ -422,7 +423,7 @@ namespace OpenRT.UI.Preview
                 RowOffset: 0f,
                 SelectedRow: 0,
                 TotalRows: modeCharts.Count,
-                Tabs: new[] { SongSelectKeymodeTabs.RhythmTyperLabel, "4K", "7K", "7K+1" },
+                Tabs: new[] { TextNames.Mode(KeymodeKey.Typing), "4K", "7K", "7K+1" },
                 Mods: new[] { "Mirror" },
                 SearchText: "",
                 SearchPlaceholder: "Search 4K songs, artists…",

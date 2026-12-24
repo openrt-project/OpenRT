@@ -377,7 +377,7 @@ namespace OpenRT.Tests
             var charts = UiCapture.BuildVsrgSampleCharts();
             var view = UiCapture.BuildVsrgSongSelectView(charts);
 
-            Assert.That(view.Tabs, Is.EqualTo(new[] { SongSelectKeymodeTabs.RhythmTyperLabel, Texts.Common.ModeKeys(4), Texts.Common.ModeKeys(7), Texts.Common.ModeKeysScratch(7, 1) }));
+            Assert.That(view.Tabs, Is.EqualTo(new[] { Texts.Common.TypingMode(), Texts.Common.ModeKeys(4), Texts.Common.ModeKeys(7), Texts.Common.ModeKeysScratch(7, 1) }));
             Assert.That(view.ActiveTabIndex, Is.EqualTo(1));
             Assert.That(view.ShowPersistentHeader, Is.True);
             Assert.That(view.UserPill, Is.Not.Null);

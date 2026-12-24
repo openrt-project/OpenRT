@@ -7,6 +7,7 @@ using OpenRT.Framework.Graphics;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.Skinning;
 
 namespace OpenRT.UI.Kit
@@ -147,14 +148,9 @@ namespace OpenRT.UI.Kit
             var lanes = ComputeInteractiveLanes(vsrg, km, inner);
             DrawStageLanes(p, vsrg, lanes, selectedColumn: -1, pressedColumn: lanes.Count > 1 ? lanes[1].LogicalColumn : 0, p.Skin.Colours.Accent, showMine: true, showHold: true);
 
-            string caption = $"{ModeName(km)} · {(vsrg.IsUpscroll ? Texts.Common.ScrollUp() : Texts.Common.ScrollDown())}";
+            string caption = $"{TextNames.Mode(km)} · {(vsrg.IsUpscroll ? Texts.Common.ScrollUp() : Texts.Common.ScrollDown())}";
             p.TextMiddle(caption, card.X + card.Width * 0.5f, card.Bottom - 18f, 15f, p.Skin.Colours.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
         }
-
-        /// <summary>The name a lane layout is shown under, such as 7K+1.</summary>
-        internal static string ModeName(KeymodeKey mode) =>
-            mode.HasScratch ? Texts.Common.ModeKeysScratch(mode.KeyCount - mode.ScratchCount, mode.ScratchCount)
-            : Texts.Common.ModeKeys(mode.KeyCount);
 
         private static void DrawStageLanes(
             UiPainter p,

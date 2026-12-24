@@ -6,6 +6,7 @@ using OpenRT.Beatmaps;
 using OpenRT.Configuration;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
+using OpenRT.Localization;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Screens;
 
@@ -21,7 +22,7 @@ namespace OpenRT.UI.Preview
         /// <summary>Formats the mode and rating subtitle (for example <c>"4K · 14.82 RT"</c> or <c>"7K · Unrated"</c>).</summary>
         public static string FormatSubtitle(KeymodeKey keymode, double? rating)
         {
-            string modeLabel = SongSelectKeymodeTabs.DisplayLabel(keymode);
+            string modeLabel = TextNames.Mode(keymode);
             if (rating is double r && double.IsFinite(r) && r > 0.0)
                 return Texts.Sidebar.PlayerRating(modeLabel, r.ToString("0.00", CultureInfo.InvariantCulture));
             return Texts.Sidebar.PlayerRatingMissing(modeLabel);

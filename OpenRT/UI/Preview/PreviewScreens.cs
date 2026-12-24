@@ -11,6 +11,7 @@ using OpenRT.Gameplay.Drawables;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
+using OpenRT.Localization;
 using OpenRT.Rating;
 using OpenRT.Skinning;
 using OpenRT.UI.Kit;
@@ -95,7 +96,7 @@ namespace OpenRT.UI.Preview
             var parts = new string[take];
             for (int i = 0; i < take; i++)
             {
-                parts[i] = $"{SkillsetRatings.DisplayName(ranked[i].Id)} {ranked[i].Value.ToString("0.0", Invariant)}";
+                parts[i] = $"{TextNames.Pattern(ranked[i].Id)} {ranked[i].Value.ToString("0.0", Invariant)}";
             }
             return string.Join(" · ", parts);
         }
@@ -157,22 +158,6 @@ namespace OpenRT.UI.Preview
             RatingKind.Rhythm => Texts.SongSelect.GameRating(),
             RatingKind.Official => Texts.SongSelect.OriginalRating(),
             _ => Texts.Common.ChartDifficulty()
-        };
-
-        // A saved grade is a letter of the built-in scales, or a name from a player's own ruleset, which shows as it is.
-        private static string GradeText(string grade) => grade switch
-        {
-            "SS" => Texts.Common.GradeFirst(),
-            "S" => Texts.Common.GradeSecond(),
-            "A" => Texts.Common.GradeThird(),
-            "B" => Texts.Common.GradeFourth(),
-            "C" => Texts.Common.GradeFifth(),
-            "D" => Texts.Common.GradeSixth(),
-            "F" => Texts.Common.GradeFailed(),
-            "AA" => Texts.Common.GradeAboveThird(),
-            "AAA" => Texts.Common.GradeTwoAboveThird(),
-            "AAAA" => Texts.Common.GradeThreeAboveThird(),
-            _ => grade
         };
 
         /// <summary>Lays out the four regions of <paramref name="layout"/> on the screen and draws each section.</summary>
@@ -436,7 +421,7 @@ namespace OpenRT.UI.Preview
                     var chipBg = UiPainter.Over(c.Text.MultiplyAlpha(0.08f), skin.Shape.Style == SurfaceStyle.Hairline ? c.Background : c.Surface);
                     if (chart.Keymode.Mode == GameMode.Vsrg)
                     {
-                        if (p.TryChip(SongSelectKeymodeTabs.DisplayLabel(chart.Keymode), cx, chipY, 32f, c.OnAccent, c.Accent, FontWeight.Bold) is not { } kmWidth) return;
+                        if (p.TryChip(TextNames.Mode(chart.Keymode), cx, chipY, 32f, c.OnAccent, c.Accent, FontWeight.Bold) is not { } kmWidth) return;
                         cx += kmWidth + 10f;
                     }
                     if (p.TryChip(Texts.Common.ChartAuthor(chart.Mapper), cx, chipY, 32f, c.Text, chipBg, FontWeight.Medium) is not { } mapperWidth) return;
@@ -1171,7 +1156,7 @@ namespace OpenRT.UI.Preview
             float gradeRadius = skin.Shape.Style == SurfaceStyle.Hairline ? Math.Min(4f, cardRadius) : Math.Min(8f, cardRadius);
             bool topGrade = s.Grade is "SS" or "S";
             p.Fill(gradeRect, topGrade ? c.Accent : UiPainter.Over(c.Text.MultiplyAlpha(0.09f), c.Surface), gradeRadius);
-            p.TextMiddle(string.IsNullOrWhiteSpace(s.Grade) ? "-" : GradeText(s.Grade), gradeRect.X + gradeRect.Width / 2f, cy, 18f, topGrade ? c.OnAccent : c.Text, FontFace.Display, FontWeight.Bold, TextAlign.Centre);
+            p.TextMiddle(string.IsNullOrWhiteSpace(s.Grade) ? "-" : TextNames.Grade(s.Grade), gradeRect.X + gradeRect.Width / 2f, cy, 18f, topGrade ? c.OnAccent : c.Text, FontFace.Display, FontWeight.Bold, TextAlign.Centre);
 
             float textX = cardRect.X + 86f;
             float statsLeft = DrawScoreCardStats(p, view, s, accText, scoreText, cardRect, cy, textX, gradeRect.X - 10f);
@@ -1333,7 +1318,7 @@ namespace OpenRT.UI.Preview
             p.DrawGlyph(starsGlyph, chipRect.X + (showsStar ? 28f : 12f), cy, UiPainter.TextAnchor.CapitalsMiddle, starColour);
             float diffRight = chipRect.X - 12f;
             if (item.Keymode.Mode == GameMode.Vsrg
-                && p.GlyphOf(SongSelectKeymodeTabs.DisplayLabel(item.Keymode), 14f, skin.Type.NumberFace, FontWeight.Bold, tabular: true) is { } kmGlyph)
+                && p.GlyphOf(TextNames.Mode(item.Keymode), 14f, skin.Type.NumberFace, FontWeight.Bold, tabular: true) is { } kmGlyph)
             {
                 float kmW = kmGlyph.Width + 18f;
                 var kmRect = new RectangleF(chipRect.X - 8f - kmW, cy - 13f, kmW, 26f);
@@ -1476,7 +1461,7 @@ namespace OpenRT.UI.Preview
             var difficulty = p.FittedGlyph(item.Difficulty, 170f, 15f, FontFace.Text, FontWeight.Medium);
             var starsGlyph = p.GlyphOf(RatingChip(item.Rating), 15f, skin.Type.NumberFace, FontWeight.Bold, tabular: true);
             TextGlyph? kmGlyph = item.Keymode.Mode == GameMode.Vsrg
-                ? p.GlyphOf(SongSelectKeymodeTabs.DisplayLabel(item.Keymode), 14f, skin.Type.NumberFace, FontWeight.Bold, tabular: true)
+                ? p.GlyphOf(TextNames.Mode(item.Keymode), 14f, skin.Type.NumberFace, FontWeight.Bold, tabular: true)
                 : null;
             if (difficulty == null || starsGlyph == null || (item.Keymode.Mode == GameMode.Vsrg && kmGlyph == null)) return null;
 

@@ -8,6 +8,7 @@ using OpenRT.Framework.Graphics;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.Storage;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Preview;
@@ -362,7 +363,7 @@ namespace OpenRT.UI.Screens
                     : inspected;
                 noticeText = targetMode == GameMode.Typing && env.TypingIsOfficial?.Invoke() == true
                     ? Texts.Common.PulseRulesUnused
-                    : () => Texts.Rulesets.RulesetActivated(ShippedNames.NameOf(named), RulesetVisualMath.FormatModeLabel(targetMode));
+                    : () => Texts.Rulesets.RulesetActivated(ShippedNames.NameOf(named), TextNames.TargetMode(targetMode));
                 noticeIsError = false;
             }
             env.SelectActiveRuleset(targetMode, id);

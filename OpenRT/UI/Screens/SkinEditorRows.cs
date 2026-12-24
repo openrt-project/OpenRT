@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using OpenRT.Framework.Graphics;
+using OpenRT.Localization;
 using OpenRT.Skinning;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Preview;
@@ -466,18 +467,18 @@ namespace OpenRT.UI.Screens
                             {
                                 var km = s.VsrgActiveKeymodeKey;
                                 bool isScratch = s.VsrgSelectedColumn < km.KeyCount && km.RoleOf(s.VsrgSelectedColumn) == OpenRT.Beatmaps.LaneRole.Scratch;
-                                if (isScratch) return Texts.Skins.LaneColourDescriptionScratch(VsrgSkinDiagram.ModeName(km));
+                                if (isScratch) return Texts.Skins.LaneColourDescriptionScratch(TextNames.Mode(km));
                                 int normalNumber = 0;
                                 for (int c = 0; c <= s.VsrgSelectedColumn && c < km.KeyCount; c++)
                                 {
                                     if (km.RoleOf(c) != OpenRT.Beatmaps.LaneRole.Scratch) normalNumber++;
                                 }
-                                return Texts.Skins.LaneColourDescriptionLane(Math.Max(1, normalNumber), VsrgSkinDiagram.ModeName(km));
+                                return Texts.Skins.LaneColourDescriptionLane(Math.Max(1, normalNumber), TextNames.Mode(km));
                             }),
                         new ColourFieldRow(Texts.Skins.ScratchColour(), () => s.VsrgScratchColor, s.SetVsrgScratchColor,
                             describe: Texts.Skins.ScratchColourDescription),
                         new SwitchRow(Texts.Skins.LaneColourSet(),
-                            () => Texts.Skins.LaneColourSetDescription(VsrgSkinDiagram.ModeName(s.VsrgActiveKeymodeKey)),
+                            () => Texts.Skins.LaneColourSetDescription(TextNames.Mode(s.VsrgActiveKeymodeKey)),
                             Texts.Skins.ResetLaneColours,
                             s.ResetVsrgPalette)
                     };

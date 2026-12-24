@@ -339,7 +339,7 @@ namespace OpenRT.UI.Screens
         {
             VsrgSettings vsrg = env.Vsrg!;
             var choices = KeymodeChoices(env, selectedKeymode);
-            var choiceLabels = new TextBuilt<IReadOnlyList<string>>(() => choices.Select(SettingsLabels.KeymodeName).ToList());
+            var choiceLabels = new TextBuilt<IReadOnlyList<string>>(() => choices.Select(TextNames.Mode).ToList());
             int selectedIndex = Math.Max(0, choices.ToList().FindIndex(k => k == selectedKeymode));
             KeymodeKey km = choices[selectedIndex];
 
@@ -442,7 +442,7 @@ namespace OpenRT.UI.Screens
         {
             VsrgSettings vsrg = env.Vsrg!;
             var choices = KeymodeChoices(env, selectedKeymode);
-            var choiceLabels = new TextBuilt<IReadOnlyList<string>>(() => choices.Select(SettingsLabels.KeymodeName).ToList());
+            var choiceLabels = new TextBuilt<IReadOnlyList<string>>(() => choices.Select(TextNames.Mode).ToList());
             int selectedIndex = Math.Max(0, choices.ToList().FindIndex(k => k == selectedKeymode));
             KeymodeKey km = choices[selectedIndex];
 
