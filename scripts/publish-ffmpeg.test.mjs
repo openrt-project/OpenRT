@@ -59,6 +59,20 @@ describe("what the build and the entry agree on", () => {
     assert.ok(job(workflow, "system").includes(`test: \${{ matrix.target != 'osx-arm64' || (${onMainByHand}) }}`), "the test of osx-arm64");
   });
 
+  it("builds no Mac set while the Mac jobs are off, and stops a run that would publish", () => {
+    const system = workflowText("ffmpeg-system.yml");
+
+    assert.ok(job(system, "build").includes("\n    if: vars.MAC_RUNNERS == 'true' || !startsWith(inputs.target, 'osx-')\n"));
+    // The test follows its build: nothing in its condition runs it after a skipped one.
+    assert.doesNotMatch(job(system, "test"), /^ {4}if: .*\b(always|cancelled|failure)\(/m);
+    // The condition knows a Mac set by its name, so every row that asks for a Mac has to carry it.
+    for (const { target, buildOn, testOn } of systems()) {
+      assert.equal([buildOn, testOn].some((machine) => machine.startsWith("macos-")), target.startsWith("osx-"), target);
+    }
+    const stop = job(workflowText("ffmpeg.yml"), "free");
+    assert.match(stop, /if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main' && vars\.MAC_RUNNERS != 'true'\n\s+run: \|\n.*ERR_FFMPEG_MAC_OFF.*\n\s+exit 1\n/);
+  });
+
   it("looks for the entry before it builds anything", () => {
     const workflow = workflowText("ffmpeg.yml");
 

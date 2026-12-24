@@ -4,6 +4,8 @@ name: FFmpeg
 # build is done. A pull request that changes them does that, except that it does not run the set for Apple processors: an
 # Intel Mac builds it and looks at its files, so a pull request does not prove that those libraries load or decode. Started
 # by hand on main, the workflow runs all six and then publishes them as one permanent entry on the Releases page.
+# The two Mac sets are built only when the repository variable MAC_RUNNERS is "true". Without it, a run by hand on main stops
+# before it builds anything, because an entry holds all six.
 on:
   pull_request:
     branches: [ main, 'release/**' ]
@@ -23,13 +25,18 @@ concurrency:
 # Third-party actions are pinned by 40-hex commit SHA so a moved tag cannot change what runs here.
 # The containers that compile are pinned by digest in native/ffmpeg/release.conf.
 jobs:
-  # A run by hand whose entry is published already stops here, before the six builds. A pull request passes through: a job
-  # that is skipped would skip the builds that need it.
+  # A run by hand that could not publish, or whose entry is published already, stops here, before the builds. A pull request
+  # passes through: a job that is skipped would skip the builds that need it.
   free:
     name: look for the entry
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Stop when the Mac sets would be missing
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.MAC_RUNNERS != 'true'
+        run: |
+          echo "::error::ERR_FFMPEG_MAC_OFF: an entry holds the Mac sets too; set the repository variable MAC_RUNNERS to true"
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Stop when the entry is published already
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
