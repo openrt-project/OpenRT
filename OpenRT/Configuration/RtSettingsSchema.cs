@@ -203,18 +203,14 @@ namespace OpenRT.Configuration
         /// <summary>
         /// What a player calls the setting an export keeps at <paramref name="path"/>. Most are the labels of the game's
         /// settings screen, some shortened or reworded; a setting the screen does not show has a few plain words. A setting
-        /// nothing is known about keeps its path, which is all that identifies it.
+        /// nothing is known about keeps its path, which is all that identifies it; so does one the report has a text of its
+        /// own for.
         /// </summary>
         public static string NameOf(string path)
         {
             const string snap = "skin.customColors.snapColors.";
             const string layouts = "layouts.customLayouts.";
-            string now = Canonical(path);
-            // Settings the game's settings screen words otherwise, so that the report has texts of its own for them.
-            if (now == "visual.approachRate") return Texts.Import.DetailLeadSetting();
-            if (now == "visual.noteFadeInDuration") return Texts.Import.DetailAppearingSetting();
-            if (now == "visual.noteFadeDuration") return Texts.Import.DetailVanishingSetting();
-            if (KnownName(now) is { } name) return name;
+            if (KnownName(Canonical(path)) is { } name) return name;
             if (path.StartsWith(snap, StringComparison.Ordinal) && SnapDivisors.Contains(path[snap.Length..]))
                 return Texts.Settings.ImportedBeatColour(path[snap.Length..]);
             return path.StartsWith(layouts, StringComparison.Ordinal) ? Texts.Settings.ImportedOwnLayout() : path;

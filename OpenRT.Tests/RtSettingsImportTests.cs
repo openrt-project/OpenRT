@@ -975,7 +975,7 @@ namespace OpenRT.Tests
             Assert.That(report.Entries.Where(e => e.Outcome != ImportOutcome.Ignored).All(e => e.Reason == null), Is.True);
             Assert.That(report.Entries.Select(e => e.Path).Distinct().Count(), Is.EqualTo(report.Entries.Count), "one entry per setting");
             Assert.That(report.Count(ImportOutcome.Ignored), Is.GreaterThan(60));
-            Assert.That(report.Entries.Where(e => RtSettingsSchema.NameOf(e.Path) == e.Path).Select(e => e.Path), Is.Empty,
+            Assert.That(report.Entries.Where(e => OpenRT.UI.Screens.ImportWords.Name(e.Path) == e.Path).Select(e => e.Path), Is.Empty,
                 "every setting of an older file has a name a player reads");
         }
 
@@ -1095,7 +1095,7 @@ namespace OpenRT.Tests
                     Assert.That(RtSettingsSchema.Ignored.ContainsKey(path), Is.True, $"{path} is on neither list");
                     Assert.That(entry.Outcome, Is.EqualTo(ImportOutcome.Ignored), path);
                 }
-                Assert.That(RtSettingsSchema.NameOf(path), Is.Not.EqualTo(path), $"{path} has no name a player reads");
+                Assert.That(OpenRT.UI.Screens.ImportWords.Name(path), Is.Not.EqualTo(path), $"{path} has no name a player reads");
             }
 
             Assert.That(report.Entries.Where(e => e.Reason == IgnoreReason.Unknown), Is.Empty);

@@ -15,7 +15,7 @@ namespace OpenRT.UI.Screens
     public sealed record ImportEntryView(string Path, ImportOutcome Kind, ImportDetail Explanation)
     {
         /// <summary>The setting in a player's words; the line shows this instead of <see cref="Path"/>.</summary>
-        public string Name => RtSettingsSchema.NameOf(Path);
+        public string Name => ImportWords.Name(Path);
 
         /// <summary>The outcome in a word or two.</summary>
         public string Outcome => ImportWords.Outcome(Kind);
@@ -158,6 +158,16 @@ namespace OpenRT.UI.Screens
     /// <summary>The words of an import report.</summary>
     public static class ImportWords
     {
+        /// <summary>What a player calls the setting an export keeps at <paramref name="path"/>.</summary>
+        public static string Name(string path) => RtSettingsSchema.Canonical(path) switch
+        {
+            // The game's settings screen words these otherwise, so the report has texts of its own for them.
+            "visual.approachRate" => Texts.Import.DetailLeadSetting(),
+            "visual.noteFadeInDuration" => Texts.Import.DetailAppearingSetting(),
+            "visual.noteFadeDuration" => Texts.Import.DetailVanishingSetting(),
+            _ => RtSettingsSchema.NameOf(path)
+        };
+
         public static string Outcome(ImportOutcome outcome) => outcome switch
         {
             ImportOutcome.Applied => Texts.Import.ResultTaken(),
