@@ -35,6 +35,19 @@
     <None Update="Resources\UiSkins\default.json" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!--
+    The game's words (docs/texts.md). The files are copied beside the program, and the English ones are also built into it,
+    for a file that goes missing or breaks. The generator writes the bodies of the text methods in Texts/; where
+    RequireAllTexts is set, as for a download, it fails on an English text the files do not have.
+  -->
+  <ItemGroup>
+    <None Include="Resources\Texts\**" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Resources\Texts\en\*.ftl" LogicalName="Texts.en.%(Filename)%(Extension)" />
+    <AdditionalFiles Include="Resources\Texts\en\*.ftl" />
+    <CompilerVisibleProperty Include="RequireAllTexts" />
+    <ProjectReference Include="..\OpenRT.TextGenerator\OpenRT.TextGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- The picture the game gives its window. -->
     <None Include="Resources\Icons\hicolor\256x256\apps\openrt.png" CopyToOutputDirectory="PreserveNewest" />
@@ -158,6 +171,7 @@
 
   <ItemGroup>
     <PackageReference Include="Jint" Version="4.18.2" />
+    <PackageReference Include="Linguini.Bundle" Version="0.11.0" />
     <PackageReference Include="ManagedBass.Fx" Version="4.0.2" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />

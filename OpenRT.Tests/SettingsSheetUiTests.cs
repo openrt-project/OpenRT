@@ -11,6 +11,7 @@ using OpenRT.Beatmaps;
 using OpenRT.Configuration;
 using OpenRT.Graphics;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.Skinning;
 using OpenRT.UI.Audit;
 using OpenRT.UI.Kit;
@@ -565,6 +566,8 @@ namespace OpenRT.Tests
         private static void AssertReads(UiShotAudit audit, IReadOnlyList<UiTextRecord> texts, RectangleF sheet, string name)
         {
             AssertLegible(audit);
+            // A text without words may be cut or overlap: whether it fits is checked once it has words.
+            texts = texts.Where(t => !(t.Original ?? t.Text).Contains(TextSet.OpenMark)).ToList();
             var cut = texts.Where(t => t.Cut && sheet.Contains(Centre(t.Box))).Select(t => t.Original).ToList();
             Assert.That(cut, Is.Empty, $"{name}: cut text");
             AssertNoOverlap(texts, sheet, name);

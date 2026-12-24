@@ -289,6 +289,17 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void ACutButtonWithoutWordsIsOnlyInformationAndOneWithWordsWarns()
+        {
+            var open = Text("‹add so…", cut: true, role: UiTextRole.Button) with { Original = "‹add songs›" };
+
+            var (tally, findings) = Cut(open, Text("Import so…", cut: true, role: UiTextRole.Button));
+
+            Assert.That(findings.Select(f => f.Severity), Is.EqualTo(new[] { UiSeverity.Info, UiSeverity.Warn }));
+            Assert.That((tally.Warn, tally.Info), Is.EqualTo((1, 1)));
+        }
+
+        [Test]
         public void ASongTitleCutInAListIsOnlyInformation()
         {
             var (tally, findings) = Cut(Text("Long title", cut: true, role: UiTextRole.Text));

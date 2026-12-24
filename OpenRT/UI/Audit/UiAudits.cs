@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using OpenRT.Localization;
 using OpenRT.UI.Kit;
 
 namespace OpenRT.UI.Audit
@@ -101,7 +102,8 @@ namespace OpenRT.UI.Audit
             foreach (var text in texts)
             {
                 if (!text.Cut) continue;
-                bool warns = rule.WarnRoles.Contains(text.Role);
+                // A text without words shows its name, which may be longer than the words will be.
+                bool warns = rule.WarnRoles.Contains(text.Role) && text.Original?.Contains(TextSet.OpenMark) != true;
                 if (warns) warn++;
                 else info++;
                 findings.Add(new UiFinding(rule.Audit.Id, warns ? UiSeverity.Warn : UiSeverity.Info, text.Text, text.Box, 0, 0, string.Empty, UiAuditRules.WarnRolesRule,

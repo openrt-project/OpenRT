@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using OpenRT.Audio;
 using OpenRT.Configuration;
 using OpenRT.Formats;
+using OpenRT.Localization;
 using OpenRT.Snapshots;
 using OpenRT.UI.Preview;
 
@@ -28,6 +29,13 @@ namespace OpenRT
             if (SnapshotCommand.IsOffline(args))
             {
                 Environment.ExitCode = SnapshotCommand.RunOffline(args, AppContext.BaseDirectory, Environment.GetEnvironmentVariable, Console.WriteLine);
+                return;
+            }
+
+            // The commands for whoever writes the game's words.
+            if (TextCommand.IsCommand(args))
+            {
+                Environment.ExitCode = TextCommand.Run(args, AppContext.BaseDirectory, Console.WriteLine);
                 return;
             }
 
@@ -70,6 +78,7 @@ namespace OpenRT
             Console.WriteLine($"[INFO] Starting OpenRT {GameVersion.Current} on {RuntimeInformation.OSDescription}, {RuntimeInformation.ProcessArchitecture}");
             storageWarnings.ForEach(Console.WriteLine);
             Console.WriteLine($"[INFO] data folder: {storage.Root} ({storage.Kind.ToString().ToLowerInvariant()})");
+            TextStore.Load();
             bool crashed = false;
             try
             {

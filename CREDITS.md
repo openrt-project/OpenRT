@@ -56,6 +56,7 @@ Each component keeps its own license. The notices and full license texts are in 
 | [System.Formats.Cbor](https://github.com/dotnet/runtime) | Reading and writing deterministic CBOR data in native package formats |
 | [Microsoft.Data.Sqlite](https://github.com/dotnet/efcore) and [SQLite](https://www.sqlite.org) | Local chart, rating, and play database |
 | [Jint](https://github.com/sebastienros/jint) and [Acornima](https://github.com/adams85/acornima) | Sandboxed JavaScript execution for `.ortb` storyboards |
+| [Linguini](https://github.com/Ygg01/Linguini) | Reading the files the game's words are written in ([Project Fluent](https://projectfluent.org)) |
 | [NUnit](https://nunit.org) | Tests |
 | The osu! community | The sounds of a hit and of a finished typing section. They are part of the downloads, not of this repository |
 | [osu!resources](https://github.com/ppy/osu-resources) by ppy Pty Ltd | The sounds of typing and of a combo break, under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), also only in the downloads |
