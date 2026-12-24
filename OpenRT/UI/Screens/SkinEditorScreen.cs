@@ -101,7 +101,7 @@ namespace OpenRT.UI.Screens
         private IReadOnlyDictionary<EditorPage, IReadOnlyList<SettingRow>> pages = new Dictionary<EditorPage, IReadOnlyList<SettingRow>>();
         private int pageIndex;
 
-        private (EditorPage Page, string Name)[] ActivePages => SkinEditorView.PagesFor(vsrgMode);
+        private SkinEditorView.PageTab[] ActivePages => SkinEditorView.PagesFor(vsrgMode);
         // The colors of the theme the last frame was drawn in, which the typing rows show for a key the skin leaves unset.
         private volatile UiColours typingTheme = new();
         private string? focus;
@@ -118,7 +118,9 @@ namespace OpenRT.UI.Screens
         private int highlight = -1;
         private int dropdownFirst;
         private EditorNotice notice = EditorNotice.None;
-        private string noticeText = "";
+        // Which notice shows, not its words, which are chosen when it is drawn.
+        private Func<string> noticeText = NoNotice;
+        private static readonly Func<string> NoNotice = static () => "";
         private DialogState? dialog;
         private (string Row, RectangleF Track)? dragging;
         private Vector2 lastPointer = new(float.NaN, float.NaN);
@@ -159,9 +161,10 @@ namespace OpenRT.UI.Screens
         {
             lock (sync)
             {
-                foreach (var (page, pageName) in ActivePages)
+                foreach (var tab in ActivePages)
                 {
-                    if (pageName == name && pages.TryGetValue(page, out var rows)) return rows.Select(r => SettingInfo.Of(pageName, r)).ToList();
+                    string pageName = tab.Name;
+                    if (pageName == name && pages.TryGetValue(tab.Page, out var rows)) return rows.Select(r => SettingInfo.Of(pageName, r)).ToList();
                 }
                 return Array.Empty<SettingInfo>();
             }
@@ -319,7 +322,8 @@ namespace OpenRT.UI.Screens
                     : session.Export(env.ExportsDirectory);
                 if (result.Path == null) return;
                 notice = EditorNotice.Exported;
-                noticeText = $"Exported {Path.GetFileName(result.Path)}";
+                string file = Path.GetFileName(result.Path);
+                noticeText = () => Texts.Skins.CopySaved(file);
             }
         }
 
@@ -333,7 +337,8 @@ namespace OpenRT.UI.Screens
                 var result = session.ExportOrts(env.ExportsDirectory);
                 if (result.Path == null) return;
                 notice = EditorNotice.Exported;
-                noticeText = $"Exported {Path.GetFileName(result.Path)}";
+                string file = Path.GetFileName(result.Path);
+                noticeText = () => Texts.Skins.CopySaved(file);
             }
         }
 
@@ -372,7 +377,7 @@ namespace OpenRT.UI.Screens
                 var current = vsrgMode ? SkinEditSession.OpenVsrg(env.Skins) : SkinEditSession.Open(env.Skins);
                 if (current != null) Begin(current, resetPage: false);
                 notice = EditorNotice.ImportFailed;
-                noticeText = SkinEditorView.ImportFailedMessage;
+                noticeText = Texts.Skins.LoadFailed;
             }
         }
 
@@ -454,26 +459,27 @@ namespace OpenRT.UI.Screens
             switch (d.Action)
             {
                 case DialogAction.Reset:
-                    return new EditorDialog("Reset all to defaults?",
-                        new[] { "Key, label and note settings go back to their defaults.", "Per-key colors and files stay. Ctrl+Z undoes it." },
-                        Array.Empty<string>(), 0, "Reset", "Cancel", d.Button);
+                    return new EditorDialog(Texts.Skins.ConfirmReset(),
+                        new[] { Texts.Skins.ConfirmResetScope(), Texts.Skins.ConfirmResetKept() },
+                        Array.Empty<string>(), 0, Texts.Skins.ResetSkin(), Texts.Common.AbandonChange(), d.Button);
                 case DialogAction.SwitchStyle:
                     return session.Style == KeyStyle.PerKey
-                        ? new EditorDialog("Use custom key colors?",
-                            new[] { "Per-key key colors stop showing; they stay in the file.", "Ctrl+Z undoes the switch." },
-                            Array.Empty<string>(), 0, "Switch", "Cancel", d.Button)
-                        : new EditorDialog("Use per-key colors?",
-                            new[] { "The custom key color stops showing and is removed from the file.", "Ctrl+Z undoes the switch." },
-                            Array.Empty<string>(), 0, "Switch", "Cancel", d.Button);
+                        ? new EditorDialog(Texts.Skins.ConfirmUseSharedColours(),
+                            new[] { Texts.Skins.ConfirmSharedEffect(), Texts.Skins.ConfirmColoursUndoable() },
+                            Array.Empty<string>(), 0, Texts.Skins.ChangeKeyColouring(), Texts.Common.AbandonChange(), d.Button)
+                        : new EditorDialog(Texts.Skins.ConfirmUseOwnColours(),
+                            new[] { Texts.Skins.ConfirmOwnEffect(), Texts.Skins.ConfirmColoursUndoable() },
+                            Array.Empty<string>(), 0, Texts.Skins.ChangeKeyColouring(), Texts.Common.AbandonChange(), d.Button);
                 case DialogAction.ChooseBackup:
                     return d.Backups.Count == 0
-                        ? new EditorDialog("Restore a backup", new[] { "No backups yet." }, Array.Empty<string>(), 0, null, "Close", 0)
-                        : new EditorDialog("Restore a backup", new[] { "Choose the backup to restore." },
-                            d.Backups.Select(DateOf).ToList(), d.Selected, "Choose", "Cancel", d.Button);
+                        ? new EditorDialog(Texts.Skins.ReturnToBackup(), new[] { Texts.Skins.BackupsEmpty() }, Array.Empty<string>(), 0, null,
+                            Texts.Common.CloseView(), 0)
+                        : new EditorDialog(Texts.Skins.ReturnToBackup(), new[] { Texts.Skins.BackupPrompt() },
+                            d.Backups.Select(DateOf).ToList(), d.Selected, Texts.Skins.UseBackup(), Texts.Common.AbandonChange(), d.Button);
                 default:
-                    return new EditorDialog("Restore this backup?",
-                        new[] { $"The skin returns to how it was on {DateOf(d.Backups[d.Selected])}.", "Ctrl+Z undoes the restore." },
-                        Array.Empty<string>(), 0, "Restore", "Cancel", d.Button);
+                    return new EditorDialog(Texts.Skins.ConfirmReturn(),
+                        new[] { Texts.Skins.ConfirmReturnEffect(DateOf(d.Backups[d.Selected])), Texts.Skins.ConfirmReturnUndoable() },
+                        Array.Empty<string>(), 0, Texts.Skins.ReturnSkin(), Texts.Common.AbandonChange(), d.Button);
             }
         }
 
@@ -531,7 +537,7 @@ namespace OpenRT.UI.Screens
                     if (!session.Restore(d.Backups[d.Selected]))
                     {
                         notice = EditorNotice.RestoreFailed;
-                        noticeText = SkinEditorView.RestoreFailedMessage;
+                        noticeText = Texts.Skins.BackupReturnFailed;
                     }
                     return;
             }
@@ -598,7 +604,7 @@ namespace OpenRT.UI.Screens
             highlight = -1;
             dropdownFirst = 0;
             notice = EditorNotice.None;
-            noticeText = "";
+            noticeText = NoNotice;
         }
 
         private void GoToPage(int index)
@@ -1584,7 +1590,7 @@ namespace OpenRT.UI.Screens
 
         private State Snapshot()
         {
-            lock (sync) return new State(session, pageIndex, focus, edit, openDropdown, highlight, dropdownFirst, notice, noticeText, CurrentRows, DialogView(), tabFocus, hover, numbers.View, OnScaleField, colours.Snapshot, vsrgMode);
+            lock (sync) return new State(session, pageIndex, focus, edit, openDropdown, highlight, dropdownFirst, notice, noticeText(),CurrentRows, DialogView(), tabFocus, hover, numbers.View, OnScaleField, colours.Snapshot, vsrgMode);
         }
 
         /// <summary>
@@ -1615,7 +1621,7 @@ namespace OpenRT.UI.Screens
 
             var hits = new EditorHits();
             // The page is drawn with no focus of its own: the ring below marks it, over the finished frame.
-            var scene = new EditorScene(state.Session, page, state.Notice, state.NoticeText, state.Session.SkinName, items,
+            var scene = new EditorScene(state.Session, page, state.Notice, state.NoticeText, state.Session.ShownSkinName, items,
                 null, state.OpenDropdown, state.Highlight, state.DropdownFirst, 0f, state.Dialog,
                 state.Picker is { } look ? HintsOfColourPicker(look) : state.Numbers.IsEditing ? NumberEditing.Hints : null,
                 state.VsrgMode);

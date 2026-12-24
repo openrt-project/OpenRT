@@ -2081,31 +2081,36 @@ namespace OpenRT
                 skinEditorOpen = true;
                 enter(editor);
             });
-            foreach (string page in new[] { "Key settings", "Label settings", "Game elements", "Extra note coloring", "Per-key colors", "Judgments", "Sounds", "Hitsounds" })
+            // A picture is named by a word of its own, so its file keeps its name when the page's words change.
+            foreach (var (shot, page) in new (string Shot, Func<string> Page)[]
             {
-                string target = page;
-                EditorShot($"light-{Slug(target)}", ThemeMode.Light, editor =>
+                ("key-settings", Texts.Skins.KeysPage), ("label-settings", Texts.Skins.LabelsPage), ("game-elements", Texts.Skins.NotesEffectsPage),
+                ("extra-note-coloring", Texts.Skins.NoteColouringPage), ("per-key-colors", Texts.Skins.KeyColoursPage),
+                ("judgments", Texts.Common.JudgmentsHeading), ("sounds", Texts.Skins.SoundsPage), ("hitsounds", Texts.Skins.HitsoundsPage)
+            })
+            {
+                EditorShot($"light-{shot}", ThemeMode.Light, editor =>
                 {
-                    editor.SelectPage(target);
+                    editor.SelectPage(page());
                     editor.SelectKey("q");
                 });
             }
-            EditorShot("dark-key-settings", ThemeMode.Dark, editor => editor.SelectPage("Key settings"));
+            EditorShot("dark-key-settings", ThemeMode.Dark, editor => editor.SelectPage(Texts.Skins.KeysPage()));
             EditorShot("light-per-key-colors-key-selected", ThemeMode.Light, editor =>
             {
-                editor.SelectPage("Per-key colors");
+                editor.SelectPage(Texts.Skins.KeyColoursPage());
                 editor.SelectKey("f");
             });
             EditorShot("light-key-settings-typing", ThemeMode.Light, editor =>
             {
-                editor.SelectPage("Key settings");
+                editor.SelectPage(Texts.Skins.KeysPage());
                 editor.HandleKey(Key.Enter, ModifierKeys.None);
                 foreach (char character in "#E8C") editor.HandleText(character);
             });
             EditorShot("light-key-settings-number-focused", ThemeMode.Light, editor =>
             {
-                editor.SelectPage("Key settings");
-                editor.EditNumber("Border thickness");
+                editor.SelectPage(Texts.Skins.KeysPage());
+                editor.EditNumber(Texts.Skins.BorderThickness());
             });
             snapshotSteps.Add((null, 0, () =>
             {
@@ -2113,7 +2118,7 @@ namespace OpenRT
             }));
             EditorShot("light-judgements-number-out-of-range", ThemeMode.Light, editor =>
             {
-                editor.SelectPage("Judgments");
+                editor.SelectPage(Texts.Common.JudgmentsHeading());
                 editor.EditNumber(editor.FocusedControl!);
                 foreach (char character in "9") editor.HandleText(character);
             });
@@ -2123,17 +2128,17 @@ namespace OpenRT
             }));
             EditorShot("light-judgements-list-open", ThemeMode.Light, editor =>
             {
-                editor.SelectPage("Judgments");
+                editor.SelectPage(Texts.Common.JudgmentsHeading());
                 editor.HandleKey(Key.Enter, ModifierKeys.None);
             });
             EditorShot("light-exported", ThemeMode.Light, editor =>
             {
-                editor.SelectPage("Key settings");
+                editor.SelectPage(Texts.Skins.KeysPage());
                 editor.Export();
             });
             EditorShot("light-import-failed", ThemeMode.Light, editor =>
             {
-                editor.SelectPage("Key settings");
+                editor.SelectPage(Texts.Skins.KeysPage());
                 string notASkin = Path.Combine(editorRoot!, "not-a-skin.rts");
                 File.WriteAllText(notASkin, "this is not a skin archive");
                 editor.Import(notASkin);
@@ -2141,14 +2146,14 @@ namespace OpenRT
             // The pages that carry settings from the Settings screen are the longest ones; a remark under a row must not push the last row out.
             EditorShot("light-key-settings-aliases", ThemeMode.Light, editor =>
             {
-                editor.SelectPage("Key settings");
+                editor.SelectPage(Texts.Skins.KeysPage());
                 editor.EditNumber(Texts.Settings.KeySize());
                 editor.HandleText('9');
                 editor.HandleKey(Key.Enter, ModifierKeys.None);
             });
             EditorShot("light-game-elements-aliases", ThemeMode.Light, editor =>
             {
-                editor.SelectPage("Game elements");
+                editor.SelectPage(Texts.Skins.NotesEffectsPage());
                 editor.EditNumber(Texts.Settings.PressedKeyLight());
                 foreach (char character in "999") editor.HandleText(character);
                 editor.HandleKey(Key.Enter, ModifierKeys.None);
@@ -2257,18 +2262,18 @@ namespace OpenRT
             });
             SafetyShot("per-key-key-settings", editor =>
             {
-                editor.SelectPage("Key settings");
+                editor.SelectPage(Texts.Skins.KeysPage());
                 // Key color, Key opacity, Border color, Border thickness, Pressed key color, Pressed key opacity, then the Key look button.
                 for (int row = 0; row < 6; row++) editor.HandleKey(Key.Down, ModifierKeys.None);
             });
             SafetyShot("switch-confirmation", editor =>
             {
-                editor.SelectPage("Key settings");
+                editor.SelectPage(Texts.Skins.KeysPage());
                 editor.AskSwitchStyle();
             });
             SafetyShot("restore-list", editor =>
             {
-                editor.SelectPage("Key settings");
+                editor.SelectPage(Texts.Skins.KeysPage());
                 editor.ShowBackups();
             });
             snapshotSteps.Add((null, 0, () =>
@@ -2436,7 +2441,7 @@ namespace OpenRT
                 OpenSettings();
                 skinEditor = editor;
                 skinEditorOpen = true;
-                editor.SelectPage("Key settings");
+                editor.SelectPage(Texts.Skins.KeysPage());
                 // Reset, Restore a backup, Import, Export and Back come before the rail.
                 FocusKey(Key.Tab, times: 6);
                 FocusKey(Key.Down);
@@ -2447,7 +2452,7 @@ namespace OpenRT
                 OpenSettings();
                 skinEditor = editor;
                 skinEditorOpen = true;
-                editor.SelectPage("Judgments");
+                editor.SelectPage(Texts.Common.JudgmentsHeading());
                 // The first judgement has an image, so Tab goes from its file list to its scale field.
                 FocusKey(Key.Tab);
             });
@@ -2807,11 +2812,11 @@ namespace OpenRT
                 editorShots = null;
                 editorRoot = null;
             }));
-            EditorShot("light-typing-page", ThemeMode.Light, editor => editor.SelectPage("Typing"));
+            EditorShot("light-typing-page", ThemeMode.Light, editor => editor.SelectPage(Texts.Skins.TypingPage()));
             EditorShot("light-typing-page-edited", ThemeMode.Light, editor =>
             {
-                editor.SelectPage("Typing");
-                editor.EditNumber("Typing text size");
+                editor.SelectPage(Texts.Skins.TypingPage());
+                editor.EditNumber(Texts.Skins.TypingTextSize());
                 foreach (char character in "72") editor.HandleText(character);
                 editor.HandleKey(Key.Enter, ModifierKeys.None);
                 editor.HandleKey(Key.Down, ModifierKeys.None);
@@ -3310,7 +3315,6 @@ namespace OpenRT
             // numbers. Each shot opens its picker in its own step, after a step that drew the screen: a picker is placed by the
             // control the last frame drew. Each group ends by putting the colour, the mode, the theme and the screens back.
             const string PickerColour = "#FF6A3D";
-            const string PickerEditorRow = "Typing time bar track";
             var savedPickerMode = skinManager.ColourPickerMode.Value;
             string? pickerEditorRoot = null;
             SkinEditorScreen? pickerEditor = null;
@@ -3413,11 +3417,11 @@ namespace OpenRT
                 OpenSettings();
                 skinEditor = pickerEditor;
                 skinEditorOpen = true;
-                pickerEditor.SelectPage("Typing");
+                pickerEditor.SelectPage(Texts.Skins.TypingPage());
             }));
             StillShot("colour-picker-editor", 1200, () =>
             {
-                pickerEditor!.OpenColourPicker(PickerEditorRow);
+                pickerEditor!.OpenColourPicker(Texts.Skins.TimebarTrackColour());
                 pickerEditor.PointerMoved(HandleOf(pickerEditor.ColourPickerLook!));
             });
             snapshotSteps.Add((null, 0, () =>
@@ -3612,7 +3616,7 @@ namespace OpenRT
                 OpenSettings();
                 skinEditor = stage3VsrgEditor;
                 skinEditorOpen = true;
-                stage3VsrgEditor.SelectPage("Lane & scratch colors");
+                stage3VsrgEditor.SelectPage(Texts.Skins.LaneColoursPage());
             });
 
             void EnsureStage3RulesetScreens()

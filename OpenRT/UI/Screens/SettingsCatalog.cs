@@ -267,12 +267,12 @@ namespace OpenRT.UI.Screens
             return list;
         }
 
-        private static IEnumerable<CatalogEntry> VsrgSkinRows(SettingsEnvironment env)
+        private static IEnumerable<CatalogEntry> VsrgSkinRows(SkinManager skins, SettingsEnvironment env)
         {
             if (env.Vsrg is not { } vsrg || env.VsrgSkinNames is not { } names || env.VsrgSkin is not { } current || env.SelectVsrgSkin is not { } select)
                 yield break;
 
-            yield return new DropdownRow(Texts.Settings.LaneSkin, Texts.Settings.LaneSkinDescription, names,
+            yield return new DropdownRow(Texts.Settings.LaneSkin, Texts.Settings.LaneSkinDescription, () => names().Select(skins.ShownNameOf).ToList(),
                 () => IndexOf(names(), current()),
                 i =>
                 {
@@ -281,7 +281,7 @@ namespace OpenRT.UI.Screens
                     select(list[i]);
                     vsrg.ActiveSkin.Value = list[i];
                 },
-                current)
+                () => skins.ShownNameOf(current()))
             {
                 Scope = SettingModeScope.Vsrg,
                 SearchWords = Texts.Settings.LaneSkinSearch
@@ -612,14 +612,14 @@ namespace OpenRT.UI.Screens
                 }).ToArray()),
                 new SettingsSection(SettingsSectionId.Skin, Texts.Settings.SectionSkin, Texts.Settings.SectionSkinDescription, new CatalogEntry[]
                 {
-                    new DropdownRow(Texts.Settings.TypingSkin, Texts.Settings.TypingSkinDescription, () => s.AvailableSkinNames,
-                        () => s.AvailableSkinNames.IndexOf(s.CurrentSkin.Value.Name), i => s.SelectSkin(s.AvailableSkinNames[i]), () => s.CurrentSkin.Value.Name)
+                    new DropdownRow(Texts.Settings.TypingSkin, Texts.Settings.TypingSkinDescription, () => s.AvailableSkinNames.Select(s.ShownNameOf).ToList(),
+                        () => s.AvailableSkinNames.IndexOf(s.CurrentSkin.Value.Name), i => s.SelectSkin(s.AvailableSkinNames[i]), () => s.ShownNameOf(s.CurrentSkin.Value.Name))
                     {
                         Scope = SettingModeScope.Typing,
                         SearchWords = Texts.Settings.TypingSkinSearch
                     },
                     Scoped(SettingAliases.KeyShape(s), SettingModeScope.Typing),
-                }.Concat(VsrgSkinRows(env)).Concat(new CatalogEntry[]
+                }.Concat(VsrgSkinRows(s, env)).Concat(new CatalogEntry[]
                 {
                     new ActionRow(Texts.Settings.SkinEditor, Texts.Settings.SkinEditorDescription, Texts.Settings.OpenSkinEditor, env.EditSkin ?? (() => { }))
                     {

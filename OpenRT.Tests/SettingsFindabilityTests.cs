@@ -45,9 +45,9 @@ namespace OpenRT.Tests
             if (Directory.Exists(dir)) Directory.Delete(dir, true);
         }
 
-        private static readonly string[] AliasPages =
+        private static string[] AliasPages => new[]
         {
-            "Key settings", "Label settings", "Game elements", "Extra note coloring"
+            Texts.Skins.KeysPage(), Texts.Skins.LabelsPage(), Texts.Skins.NotesEffectsPage(), Texts.Skins.NoteColouringPage()
         };
 
         private static readonly string[] Aliases =
@@ -205,18 +205,21 @@ namespace OpenRT.Tests
         [Test]
         public void TheAliasesSitWhereTheProposalPutsThem()
         {
-            Assert.That(editor.SettingsOf("Key settings").Select(s => s.Label).ToList(), Is.EqualTo(new[]
+            Assert.That(editor.SettingsOf(Texts.Skins.KeysPage()).Select(s => s.Label).ToList(), Is.EqualTo(new[]
             {
-                Texts.Settings.KeyShape(), Texts.Settings.KeySize(), Texts.Settings.KeySpacing(), "Key color", "Key opacity", "Border color", "Border thickness",
-                "Pressed key color", "Pressed key opacity", Texts.Settings.IdleKeyOpacity(), "Key look"
+                Texts.Settings.KeyShape(), Texts.Settings.KeySize(), Texts.Settings.KeySpacing(), Texts.Skins.KeyColour(), Texts.Skins.KeyOpacity(),
+                Texts.Skins.BorderColour(), Texts.Skins.BorderThickness(), Texts.Skins.PressedColour(), Texts.Skins.PressedOpacity(),
+                Texts.Settings.IdleKeyOpacity(), Texts.Skins.KeyLook()
             }));
-            Assert.That(editor.SettingsOf("Label settings").Select(s => s.Label).ToList(), Is.EqualTo(new[] { "Show labels", "Label color", Texts.Settings.KeyLetterSize() }));
-            Assert.That(editor.SettingsOf("Game elements").Select(s => s.Label).ToList(), Is.EqualTo(new[]
+            Assert.That(editor.SettingsOf(Texts.Skins.LabelsPage()).Select(s => s.Label).ToList(),
+                Is.EqualTo(new[] { Texts.Skins.LabelsVisible(), Texts.Skins.LabelColour(), Texts.Settings.KeyLetterSize() }));
+            Assert.That(editor.SettingsOf(Texts.Skins.NotesEffectsPage()).Select(s => s.Label).ToList(), Is.EqualTo(new[]
             {
-                "Note thickness", "Approach circle color", "Hold note fill", "Hold note active", "Hold fill opacity", Texts.Settings.PressedKeyLight(), Texts.Settings.NoteHitLight(), Texts.Settings.HitParticles()
+                Texts.Skins.NoteThickness(), Texts.Skins.TimingRingColour(), Texts.Skins.HoldFill(), Texts.Skins.HoldActive(),
+                Texts.Skins.HoldOpacity(), Texts.Settings.PressedKeyLight(), Texts.Settings.NoteHitLight(), Texts.Settings.HitParticles()
             }));
-            Assert.That(editor.SettingsOf("Extra note coloring").Select(s => s.Label), Does.Contain(Texts.Settings.TogetherIgnoreHolds()));
-            Assert.That(editor.SettingsOf("Extra note coloring").Select(s => s.Label), Does.Not.Contain("Ignore simultaneous for hold notes"));
+            Assert.That(editor.SettingsOf(Texts.Skins.NoteColouringPage()).Select(s => s.Label), Does.Contain(Texts.Settings.TogetherIgnoreHolds()));
+            Assert.That(editor.SettingsOf(Texts.Skins.NoteColouringPage()).Select(s => s.Label), Does.Not.Contain("Ignore simultaneous for hold notes"));
         }
 
         [Test]
@@ -240,7 +243,7 @@ namespace OpenRT.Tests
         public void AToggleAliasInTheEditorFlipsThePlayersSetting()
         {
             bool before = skins.ParticlesEnabled.Value;
-            editor.SelectPage("Game elements");
+            editor.SelectPage(Texts.Skins.NotesEffectsPage());
 
             editor.HandleKey(Key.Down, ModifierKeys.None);
             editor.HandleKey(Key.Down, ModifierKeys.None);
@@ -269,7 +272,7 @@ namespace OpenRT.Tests
         [Test]
         public void TheEditorsLabelSizeIsTheSettingAndAlsoWritesTheSkinFile()
         {
-            editor.SelectPage("Label settings");
+            editor.SelectPage(Texts.Skins.LabelsPage());
             TypeIntoEditorNumber(Texts.Settings.KeyLetterSize(), "40");
             editor.Flush();
 
@@ -284,7 +287,7 @@ namespace OpenRT.Tests
         [Test]
         public void LabelSizeStopsAtFiftyInBothPlaces()
         {
-            editor.SelectPage("Label settings");
+            editor.SelectPage(Texts.Skins.LabelsPage());
             TypeIntoEditorNumber(Texts.Settings.KeyLetterSize(), "99");
             Assert.That(skins.KeyLabelSize.Value, Is.EqualTo(50f));
 
@@ -300,15 +303,15 @@ namespace OpenRT.Tests
         [Test]
         public void SkinRowsThatReplaceAPlayerSettingSaySo()
         {
-            var rows = editor.SettingsOf("Extra note coloring").ToDictionary(s => s.Label, s => s.Description);
+            var rows = editor.SettingsOf(Texts.Skins.NoteColouringPage()).ToDictionary(s => s.Label, s => s.Description);
 
-            Assert.That(rows["Show simultaneous notes"], Is.EqualTo("Replaces your Simultaneous notes setting while this skin is active."));
-            Assert.That(rows["Simultaneous notes color"], Is.EqualTo("Replaces your Simultaneous notes color while this skin is active."));
-            Assert.That(rows["Simultaneous note opacity"], Is.EqualTo("Replaces your Simultaneous notes color while this skin is active."));
-            Assert.That(rows["Enable snap coloring"], Is.EqualTo("Replaces your Snap coloring setting while this skin is active."));
-            Assert.That(rows["Snap mode"], Is.EqualTo("Replaces your Snap mode setting while this skin is active."));
-            Assert.That(rows["Snap colors"], Is.EqualTo("Replaces your Snap colors setting while this skin is active."));
-            Assert.That(rows["Enable hold note snap coloring"], Is.EqualTo("Replaces your Hold note snap coloring setting while this skin is active."));
+            Assert.That(rows[Texts.Skins.TogetherNotesSwitch()], Is.EqualTo(Texts.Skins.SettingOverridden("Simultaneous notes")));
+            Assert.That(rows[Texts.Skins.TogetherNoteColour()], Is.EqualTo(Texts.Skins.TogetherColourOverridden()));
+            Assert.That(rows[Texts.Skins.TogetherNoteOpacity()], Is.EqualTo(Texts.Skins.TogetherColourOverridden()));
+            Assert.That(rows[Texts.Skins.BeatColouringSwitch()], Is.EqualTo(Texts.Skins.SettingOverridden("Snap coloring")));
+            Assert.That(rows[Texts.Skins.BeatRounding()], Is.EqualTo(Texts.Skins.SettingOverridden("Snap mode")));
+            Assert.That(rows[Texts.Skins.BeatColourList()], Is.EqualTo(Texts.Skins.SettingOverridden("Snap colors")));
+            Assert.That(rows[Texts.Skins.HoldBeatColouring()], Is.EqualTo(Texts.Skins.SettingOverridden("Hold note snap coloring")));
         }
 
         // ---------------------------------------------------------------- one label size

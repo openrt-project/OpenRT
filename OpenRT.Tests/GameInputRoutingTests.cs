@@ -393,7 +393,7 @@ namespace OpenRT.Tests
         private void FocusKeyColour()
         {
             for (int i = 0; i < 3; i++) Press(Key.Down);
-            Assert.That(editor.FocusedControl, Is.EqualTo("Key color"));
+            Assert.That(editor.FocusedControl, Is.EqualTo(Texts.Skins.KeyColour()));
         }
 
         private void OpenModSelect() => modSelect.Open();
@@ -2158,10 +2158,10 @@ namespace OpenRT.Tests
         public void TheSkinEditorTakesACharacterKeyAndItsTextIntoANumberField()
         {
             OpenSkinEditor();
-            editor.SelectPage("Key settings");
+            editor.SelectPage(Texts.Skins.KeysPage());
             // Key shape, Key size, Key spacing, Key color, Key opacity, Border color, then Border thickness.
             for (int i = 0; i < 6; i++) Press(Key.Down);
-            Assert.That(editor.FocusedControl, Is.EqualTo("Border thickness"));
+            Assert.That(editor.FocusedControl, Is.EqualTo(Texts.Skins.BorderThickness()));
 
             Press(Key.Enter);
             Strike(Key.Number7, '7');
@@ -2176,7 +2176,7 @@ namespace OpenRT.Tests
         public void EscRevertsASkinEditorFieldFirstAndLeavesTheEditorOnTheSecondPress()
         {
             OpenSkinEditor();
-            Assert.That(editor.EditNumber("Key opacity"), Is.True);
+            Assert.That(editor.EditNumber(Texts.Skins.KeyOpacity()), Is.True);
             Strike(Key.Number3, '3');
 
             Press(Key.Escape);
@@ -2192,8 +2192,8 @@ namespace OpenRT.Tests
         public void ControlOCommitsASkinEditorFieldBeforeTheSettingsClose()
         {
             OpenSkinEditor();
-            editor.SelectPage("Key settings");
-            Assert.That(editor.EditNumber("Border thickness"), Is.True);
+            editor.SelectPage(Texts.Skins.KeysPage());
+            Assert.That(editor.EditNumber(Texts.Skins.BorderThickness()), Is.True);
             Type("5");
 
             Press(Key.O, ModifierKeys.Control);
@@ -2207,7 +2207,7 @@ namespace OpenRT.Tests
         public void ATypedHexColourSurvivesTheKeyPressOfEachOfItsCharacters()
         {
             OpenSkinEditor();
-            editor.SelectPage("Key settings");
+            editor.SelectPage(Texts.Skins.KeysPage());
             FocusKeyColour();
             Assert.That(KeyColourHex(), Is.Not.EqualTo("#EE88CC"));
 
@@ -2232,7 +2232,7 @@ namespace OpenRT.Tests
         private string ChooseJudgementImage()
         {
             OpenSkinEditor();
-            editor.SelectPage("Judgments");
+            editor.SelectPage(Texts.Common.JudgmentsHeading());
             string row = editor.FocusedControl!;
             string image = Path.Combine(dir, "great.png");
             File.WriteAllBytes(image, new byte[] { 7 });
@@ -2303,14 +2303,14 @@ namespace OpenRT.Tests
         public void AnArrowKeyKeepsTheTypedColourAndMovesOn()
         {
             OpenSkinEditor();
-            editor.SelectPage("Key settings");
+            editor.SelectPage(Texts.Skins.KeysPage());
             FocusKeyColour();
             Type("#E8C");
             Assert.That(editor.IsEditingHex, Is.True);
 
             Press(Key.Down);
             Assert.That(editor.IsEditingHex, Is.False);
-            Assert.That(editor.FocusedControl, Is.EqualTo("Key opacity"));
+            Assert.That(editor.FocusedControl, Is.EqualTo(Texts.Skins.KeyOpacity()));
             Assert.That(KeyColourHex(), Is.EqualTo("#EE88CC"));
         }
 
@@ -2729,7 +2729,7 @@ namespace OpenRT.Tests
         public void AHeldEnterOrSpaceDoesNotRepeatIntoTheSkinEditor()
         {
             OpenSkinEditor();
-            editor.SelectPage("Label settings");
+            editor.SelectPage(Texts.Skins.LabelsPage());
             var before = skins.CurrentSkin.Value.Colors.KeyLabelEnabled;
 
             Press(Key.Enter, repeat: true);
@@ -2796,7 +2796,7 @@ namespace OpenRT.Tests
         public void APressOutsideTheEditorsDropdownClosesTheListAndLeavesTheEditorOpen()
         {
             OpenSkinEditor();
-            editor.SelectPage("Judgments");
+            editor.SelectPage(Texts.Common.JudgmentsHeading());
             Press(Key.Enter);
             Assert.That(editor.HasOpenDropdown, Is.True);
 
@@ -2811,7 +2811,7 @@ namespace OpenRT.Tests
         public void EscClosesTheEditorsDropdownAndLeavesTheEditorOpen()
         {
             OpenSkinEditor();
-            editor.SelectPage("Judgments");
+            editor.SelectPage(Texts.Common.JudgmentsHeading());
             Press(Key.Enter);
             Assert.That(editor.HasOpenDropdown, Is.True);
 
@@ -3694,17 +3694,17 @@ namespace OpenRT.Tests
             Assert.That(ShownToast()!.Description, Is.EqualTo($"Snap colors 1/2: {chosen.ToLowerInvariant()} to #00ff00"));
         }
 
-        // The snap colours are off until the switch above the row is on: the focus goes to "Enable snap coloring", Enter turns it on, and
+        // The snap colours are off until the switch above the row is on: the focus goes to Texts.Skins.BeatColouringSwitch(), Enter turns it on, and
         // the focus goes on to the "Snap colors" row.
         private void FocusSnapColoursRow()
         {
             OpenSkinEditor();
-            editor.SelectPage("Extra note coloring");
-            for (int i = 0; i < 12 && editor.FocusedControl != "Enable snap coloring"; i++) Press(Key.Down);
-            Assert.That(editor.FocusedControl, Is.EqualTo("Enable snap coloring"));
+            editor.SelectPage(Texts.Skins.NoteColouringPage());
+            for (int i = 0; i < 12 && editor.FocusedControl != Texts.Skins.BeatColouringSwitch(); i++) Press(Key.Down);
+            Assert.That(editor.FocusedControl, Is.EqualTo(Texts.Skins.BeatColouringSwitch()));
             Press(Key.Enter);
-            for (int i = 0; i < 12 && editor.FocusedControl != "Snap colors"; i++) Press(Key.Down);
-            Assert.That(editor.FocusedControl, Is.EqualTo("Snap colors"));
+            for (int i = 0; i < 12 && editor.FocusedControl != Texts.Skins.BeatColourList(); i++) Press(Key.Down);
+            Assert.That(editor.FocusedControl, Is.EqualTo(Texts.Skins.BeatColourList()));
         }
 
         [Test]
@@ -3720,7 +3720,7 @@ namespace OpenRT.Tests
             var rows = (System.Collections.IList)hits.GetType().GetProperty("Rows")!.GetValue(hits)!;
             rows.Add(RowHit("Swatch", 0, 0, new RectangleF(100f, 100f, 60f, 100f)));
             rows.Add(RowHit("Swatch", 0, 1, new RectangleF(200f, 100f, 60f, 100f)));
-            SetDrawn(editor, hits, Typed(GameAssembly.GetType("OpenRT.UI.Screens.SettingRow", true)!, new[] { FindEditorRow("Snap colors") }),
+            SetDrawn(editor, hits, Typed(GameAssembly.GetType("OpenRT.UI.Screens.SettingRow", true)!, new[] { FindEditorRow(Texts.Skins.BeatColourList()) }),
                 Enum.Parse(GameAssembly.GetType("OpenRT.UI.Kit.EditorPage", true)!, "ExtraNoteColoring"));
 
             stack.PointerDown(new Vector2(230f, 150f), 0.0);

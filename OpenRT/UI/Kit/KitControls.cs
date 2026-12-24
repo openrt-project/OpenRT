@@ -96,10 +96,10 @@ namespace OpenRT.UI.Kit
         internal sealed record TextFieldControl(string Value, string Placeholder, TextFieldEditState? Edit = null) : Control;
 
         /// <summary>The name a file row shows while the skin sets no file, and the first choice of its list.</summary>
-        internal const string DefaultFile = "Default";
+        internal static string DefaultFile => Texts.Skins.FileBuiltIn();
 
         /// <summary>The choices of a file row's open list: the game's default, or a file picked in the system's file picker.</summary>
-        internal static readonly IReadOnlyList<string> FileChoices = new[] { DefaultFile, "Choose file…" };
+        internal static IReadOnlyList<string> FileChoices => new[] { DefaultFile, Texts.Skins.ChooseFile() };
 
         internal abstract record Item;
 
@@ -642,7 +642,7 @@ namespace OpenRT.UI.Kit
                     {
                         var scaleField = new RectangleF(anchor.X - 18f - ScaleFieldWidth, cy - NumberFieldHeight / 2f, ScaleFieldWidth, NumberFieldHeight);
                         DrawNumberField(p, scaleField, file.Scale, file.Edit);
-                        p.TextMiddle("Scale", scaleField.X - 12f, cy, 15f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
+                        p.TextMiddle(Texts.Skins.PictureSize(), scaleField.X - 12f, cy, 15f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
                         // The scale is changed by dragging across its name, as across a slider's track, or typed into its field.
                         var scaleTrack = new RectangleF(scaleField.X - ScaleDragWidth, cy - 20f, ScaleDragWidth - 6f, 40f);
                         Hit(HitPart.Slider, scaleTrack, 0, scaleTrack);

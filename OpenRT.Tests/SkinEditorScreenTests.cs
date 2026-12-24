@@ -38,7 +38,7 @@ namespace OpenRT.Tests
         private void FocusKeyColour()
         {
             Press(Key.Down, 3);
-            Assert.That(screen.FocusedControl, Is.EqualTo("Key color"));
+            Assert.That(screen.FocusedControl, Is.EqualTo(Texts.Skins.KeyColour()));
         }
 
         [TearDown]
@@ -72,7 +72,9 @@ namespace OpenRT.Tests
         {
             Assert.That(screen.PageNames, Is.EqualTo(new[]
             {
-                "Key settings", "Label settings", "Game elements", "Extra note coloring", "Typing", "Per-key colors", "Judgments", "Sounds", "Hitsounds"
+                Texts.Skins.KeysPage(), Texts.Skins.LabelsPage(), Texts.Skins.NotesEffectsPage(), Texts.Skins.NoteColouringPage(),
+                Texts.Skins.TypingPage(), Texts.Skins.KeyColoursPage(), Texts.Common.JudgmentsHeading(), Texts.Skins.SoundsPage(),
+                Texts.Skins.HitsoundsPage()
             }));
         }
 
@@ -249,7 +251,7 @@ namespace OpenRT.Tests
         public void ThePerKeyPageMovesAKeyWithTheArrowsAndEditsOnlyThatKey()
         {
             OpenPerKeySkin();
-            screen.SelectPage("Per-key colors");
+            screen.SelectPage(Texts.Skins.KeyColoursPage());
 
             // The scope chips first, then the diagram: q, right to w, down to s, down to x; one more Down leaves the diagram for the Key row.
             Press(Key.Down);
@@ -268,7 +270,7 @@ namespace OpenRT.Tests
         public void ThePerKeyScopeChipsChooseTheRowOrEveryKey()
         {
             OpenPerKeySkin();
-            screen.SelectPage("Per-key colors");
+            screen.SelectPage(Texts.Skins.KeyColoursPage());
 
             // Row scope, then down through the diagram to its last row and on to the Key row.
             Press(Key.Right);
@@ -292,7 +294,7 @@ namespace OpenRT.Tests
         [Test]
         public void TheSnapColoursRowMovesAMarkAlongTheSwatchesAndTypesHexForTheMarkedOne()
         {
-            screen.SelectPage("Extra note coloring");
+            screen.SelectPage(Texts.Skins.NoteColouringPage());
 
             // The fifth row is Enable snap coloring; Snap mode and then Snap colors follow it.
             Press(Key.Down, 4);
@@ -311,7 +313,7 @@ namespace OpenRT.Tests
         [Test]
         public void TheSnapModeListChoosesAMode()
         {
-            screen.SelectPage("Extra note coloring");
+            screen.SelectPage(Texts.Skins.NoteColouringPage());
 
             Press(Key.Down, 4);
             Press(Key.Enter);
@@ -625,7 +627,7 @@ namespace OpenRT.Tests
         [Test]
         public void ChooseFileAsksForASoundAndCopiesThePickedFileIntoTheSkin()
         {
-            screen.SelectPage("Sounds");
+            screen.SelectPage(Texts.Skins.SoundsPage());
             Press(Key.Enter);
             Press(Key.Down);
             Press(Key.Enter);
@@ -644,7 +646,7 @@ namespace OpenRT.Tests
         [Test]
         public void ChooseFileOnAJudgementAsksForAnImage()
         {
-            screen.SelectPage("Judgments");
+            screen.SelectPage(Texts.Common.JudgmentsHeading());
             Press(Key.Enter);
             Press(Key.Down);
             Press(Key.Enter);
@@ -656,7 +658,7 @@ namespace OpenRT.Tests
         [Test]
         public void ChoosingDefaultRemovesTheEntryAndLeftAndRightChangeAJudgementScale()
         {
-            screen.SelectPage("Judgments");
+            screen.SelectPage(Texts.Common.JudgmentsHeading());
             string image = Path.Combine(dir, "great.png");
             File.WriteAllBytes(image, new byte[] { 7 });
             Press(Key.Enter);
@@ -676,7 +678,7 @@ namespace OpenRT.Tests
         // Chooses an image for the first judgement row and returns the row's label.
         private string ChooseJudgementImage()
         {
-            screen.SelectPage("Judgments");
+            screen.SelectPage(Texts.Common.JudgmentsHeading());
             string row = screen.FocusedControl!;
             string image = Path.Combine(dir, "great.png");
             File.WriteAllBytes(image, new byte[] { 7 });
@@ -692,7 +694,7 @@ namespace OpenRT.Tests
         [Test]
         public void AJudgementWithNoImageHasNoScaleField()
         {
-            screen.SelectPage("Judgments");
+            screen.SelectPage(Texts.Common.JudgmentsHeading());
 
             Assert.That(screen.EditNumber(screen.FocusedControl!), Is.False);
         }
@@ -778,7 +780,7 @@ namespace OpenRT.Tests
         [Test]
         public void ARowWithNoImageHasNoScaleFieldToTabTo()
         {
-            screen.SelectPage("Judgments");
+            screen.SelectPage(Texts.Common.JudgmentsHeading());
 
             Press(Key.Tab);
 
@@ -811,8 +813,8 @@ namespace OpenRT.Tests
             Press(Key.Tab);
             Assert.That(screen.FocusOnScaleField, Is.True);
 
-            screen.SelectPage("Sounds");
-            screen.SelectPage("Judgments");
+            screen.SelectPage(Texts.Skins.SoundsPage());
+            screen.SelectPage(Texts.Common.JudgmentsHeading());
 
             Assert.That(screen.FocusOnScaleField, Is.False);
             Press(Key.Enter);
@@ -845,7 +847,7 @@ namespace OpenRT.Tests
         [Test]
         public void TheHitsoundTableMovesAlongAndDownItsCells()
         {
-            screen.SelectPage("Hitsounds");
+            screen.SelectPage(Texts.Skins.HitsoundsPage());
             string sound = Path.Combine(dir, "clap.ogg");
             File.WriteAllBytes(sound, new byte[] { 5 });
 
@@ -866,7 +868,7 @@ namespace OpenRT.Tests
         {
             using var noPicker = NewScreen(canPick: false);
             Assert.That(noPicker.Open(), Is.True);
-            noPicker.SelectPage("Sounds");
+            noPicker.SelectPage(Texts.Skins.SoundsPage());
 
             noPicker.HandleKey(Key.Enter, ModifierKeys.None);
             noPicker.HandleKey(Key.Down, ModifierKeys.None);
@@ -890,7 +892,8 @@ namespace OpenRT.Tests
             Assert.That(screen.IsVsrgMode, Is.True);
             Assert.That(screen.PageNames, Is.EqualTo(new[]
             {
-                "Playfield & scroll", "Lane & scratch colors", "Notes & receptors", "Judgments", "Sounds", "Hitsounds"
+                Texts.Skins.PlayfieldPage(), Texts.Skins.LaneColoursPage(), Texts.Skins.NotesPage(), Texts.Common.JudgmentsHeading(),
+                Texts.Skins.SoundsPage(), Texts.Skins.HitsoundsPage()
             }));
 
             // Re-opening Typing restores the exact 9 Typing pages.

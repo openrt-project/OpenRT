@@ -486,10 +486,10 @@ namespace OpenRT.Tests
         private void OpenBorderThickness()
         {
             Assert.That(editor.Open(), Is.True);
-            editor.SelectPage("Key settings");
+            editor.SelectPage(Texts.Skins.KeysPage());
             // Key shape, Key size, Key spacing, Key color, Key opacity, Border color, then Border thickness.
             for (int i = 0; i < 6; i++) EditorPress(Key.Down);
-            Assert.That(editor.FocusedControl, Is.EqualTo("Border thickness"));
+            Assert.That(editor.FocusedControl, Is.EqualTo(Texts.Skins.BorderThickness()));
             EditorPress(Key.Enter);
         }
 
@@ -524,7 +524,7 @@ namespace OpenRT.Tests
             EditorPress(Key.Enter);
 
             Assert.That(BorderThickness(), Is.EqualTo(10f));
-            Assert.That(editor.NumberNote("Border thickness"), Is.EqualTo("Limited to 10"));
+            Assert.That(editor.NumberNote(Texts.Skins.BorderThickness()), Is.EqualTo("Limited to 10"));
         }
 
         [Test]
@@ -551,7 +551,7 @@ namespace OpenRT.Tests
             EditorPress(Key.Up, ModifierKeys.Shift);
 
             Assert.That(BorderThickness(), Is.EqualTo(10f));
-            Assert.That(editor.FocusedControl, Is.EqualTo("Border thickness"));
+            Assert.That(editor.FocusedControl, Is.EqualTo(Texts.Skins.BorderThickness()));
             Assert.That(editor.IsEditingNumber, Is.True);
         }
 
@@ -594,13 +594,13 @@ namespace OpenRT.Tests
         public void ADisabledOpacityStillWordsItsFieldAsAPercentage()
         {
             Assert.That(editor.Open(), Is.True);
-            editor.SelectPage("Key settings");
-            Assert.That(editor.EditNumber("Pressed key opacity"), Is.True);
+            editor.SelectPage(Texts.Skins.KeysPage());
+            Assert.That(editor.EditNumber(Texts.Skins.PressedOpacity()), Is.True);
             EditorType("-5");
             EditorPress(Key.Enter);
-            Assert.That(editor.NumberNote("Pressed key opacity"), Is.EqualTo("Limited to 0%"));
+            Assert.That(editor.NumberNote(Texts.Skins.PressedOpacity()), Is.EqualTo("Limited to 0%"));
 
-            Assert.That(editor.EditNumber("Pressed key opacity"), Is.True);
+            Assert.That(editor.EditNumber(Texts.Skins.PressedOpacity()), Is.True);
 
             Assert.That(editor.NumberDraft, Is.EqualTo("0"));
         }
@@ -609,10 +609,10 @@ namespace OpenRT.Tests
         public void ARowWithoutANumberOpensNoSkinEditorField()
         {
             Assert.That(editor.Open(), Is.True);
-            editor.SelectPage("Key settings");
+            editor.SelectPage(Texts.Skins.KeysPage());
 
-            Assert.That(editor.EditNumber("Key color"), Is.False);
-            Assert.That(editor.EditNumber("Border thickness"), Is.True);
+            Assert.That(editor.EditNumber(Texts.Skins.KeyColour()), Is.False);
+            Assert.That(editor.EditNumber(Texts.Skins.BorderThickness()), Is.True);
         }
     }
 }

@@ -16,6 +16,7 @@ namespace OpenRT.Skinning
     public class SkinManager
     {
         public const string DefaultVsrgSkinName = "OpenRT VSRG";
+        public const string ClassicSkinName = "Classic";
 
         public Bindable<SkinData> CurrentSkin { get; } = new(new SkinData());
         /// <summary>Alias for <see cref="CurrentSkin"/> representing the active Typing skin.</summary>
@@ -402,7 +403,7 @@ namespace OpenRT.Skinning
 
             var classicSkin = new SkinData
             {
-                Name = "Classic",
+                Name = ClassicSkinName,
                 Author = "OpenRT",
                 Colors = new SkinColors
                 {
@@ -737,6 +738,23 @@ namespace OpenRT.Skinning
                 Console.WriteLine($"[ERROR] Failed to load skin directory {directoryPath}: {ex.Message}");
             }
             return false;
+        }
+
+        /// <summary>
+        /// The name a skin is listed under. The skins the game ships or makes itself have a text; a player's skin shows its
+        /// stored name, which is also what selects it.
+        /// </summary>
+        public string ShownNameOf(string name)
+        {
+            if (name == CustomSkinDefaults.SkinName) return Texts.Skins.OwnNameTyping();
+            if (name == SkinEditSession.CustomVsrgSkinName) return Texts.Skins.OwnNameLanes();
+            if (name != ClassicSkinName && name != DefaultVsrgSkinName) return name;
+            // A skin folder of the player's own may carry a shipped name; it then stands in the list in place of the shipped one.
+            lock (skinSync)
+            {
+                if (!loadedSkins.TryGetValue(name, out var skin) || !skin.IsBuiltIn) return name;
+            }
+            return name == ClassicSkinName ? Texts.Skins.ShippedNameSecond() : Texts.Skins.ShippedNameLanes();
         }
 
         public void SelectSkin(string skinName)
