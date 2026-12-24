@@ -6285,7 +6285,6 @@ namespace OpenRT
                         skinManager.PlayerName.Value,
                         avatarStore,
                         skinManager.PlayerAvatar.Value);
-                // Asked while the watched replay is still held.
                 TextBuilt<string>? vsrgPlayerName = vsrgAutoplay
                     ? null
                     : PlayerWords(wasWatchingReplay ? watchedPlayer!.Replay.Player : skinManager.PlayerName.Value, skinManager.PlayerName.Value);

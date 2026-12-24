@@ -486,7 +486,7 @@ settings-skin-editor = Edit skin
 settings-open-skin-editor = Edit skin…
 
 # Where: Settings, section settings-section-skin, one setting row
-# Means: the row for adding a skin from a file. The same words title the system window that picks the file. .search holds words that find this setting in the search box.
+# Means: the row for adding a skin from a file. .search holds words that find this setting in the search box.
 # Room: name about 38 letters, one line; description about 48 letters a line, 3 lines at most
 # .description
 # Where: Settings, under the name settings-skin-file

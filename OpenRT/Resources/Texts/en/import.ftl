@@ -878,8 +878,8 @@ import-detail-default-typebox = Rhythm Typer's standard value, so the typing box
 # Room: about 100 letters, one line
 # $from: the value in the file
 # $to: the value used here, one of the two limits
-# $min: the lowest allowed number, such as 0
-# $max: the highest allowed number, such as 11
+# $min: the lowest allowed number, such as 1
+# $max: the highest allowed number, such as 20
 import-detail-range-limited = { $from } -> { $to } (OpenRT's range is { $min } to { $max })
 
 # Where: last column of the report list

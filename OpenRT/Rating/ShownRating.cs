@@ -40,9 +40,6 @@ namespace OpenRT.Rating
         /// <summary>What a rating that is not worked out yet shows in place of its number.</summary>
         public const string PendingText = "…";
 
-        /// <summary>What a play without a rating shows, as <see cref="PlayRating.UnratedText"/>.</summary>
-        public const string UnratedText = "Unrated";
-
         // The number is written once with the rating, because a list row asks for it on every frame it is drawn.
         private readonly string? tileValue;
 

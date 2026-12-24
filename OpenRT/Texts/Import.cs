@@ -1149,8 +1149,8 @@ namespace OpenRT
             /// </summary>
             /// <param name="from">the value in the file</param>
             /// <param name="to">the value used here, one of the two limits</param>
-            /// <param name="min">the lowest allowed number, such as 0</param>
-            /// <param name="max">the highest allowed number, such as 11</param>
+            /// <param name="min">the lowest allowed number, such as 1</param>
+            /// <param name="max">the highest allowed number, such as 20</param>
             public static partial string DetailRangeLimited(string from, string to, string min, string max);
 
             /// <summary>
