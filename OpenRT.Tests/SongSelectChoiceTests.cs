@@ -1,0 +1,807 @@
+using System.Diagnostics;
+using System.Numerics;
+using System.Reflection;
+using OpenRT.Audio;
+using OpenRT.Beatmaps;
+using OpenRT.Configuration;
+using OpenRT.Gameplay.Autoplay;
+using OpenRT.Gameplay.Drawables;
+using OpenRT.Gameplay.Mods;
+using OpenRT.Gameplay.Scoring;
+using OpenRT.Graphics;
+using OpenRT.Input;
+using OpenRT.Rating;
+using OpenRT.Skinning;
+using OpenRT.Storage;
+using OpenRT.UI.Kit;
+using OpenRT.UI.Notifications;
+using OpenRT.UI.Preview;
+using OpenRT.UI.Screens;
+using Veldrid;
+
+namespace OpenRT.Tests
+{
+    /// <summary>
+    /// The chosen song of song select, in the game itself: its own list, tabs, search, library and preview code, driven by
+    /// the keys and pointer presses of the real input layers on the silent device. What the last frame drew is set by hand,
+    /// except where the list has to move, and a selection loads only when a test lets it, so nothing depends on how fast
+    /// the machine is.
+    /// </summary>
+    [TestFixture]
+    public class SongSelectChoiceTests
+    {
+        private MusicTestLibrary library = null!;
+        private List<BeatmapSet> sets = null!;
+        private Game game = null!;
+        private InputStack stack = null!;
+        private string data = "";
+        private double pointerMs;
+        // For the tests whose list has to move: null where there is no Vulkan device to draw with.
+        private static Stage3UiAuditTests.HeadlessCanvas? canvas;
+
+        [OneTimeSetUp]
+        public void OneTimeSetUp()
+        {
+            UiCapture.EnsureVulkanLoader();
+            canvas = Stage3UiAuditTests.HeadlessCanvas.TryCreate();
+        }
+
+        [OneTimeTearDown]
+        public void OneTimeTearDown()
+        {
+            canvas?.Dispose();
+            canvas = null;
+        }
+
+        [SetUp]
+        public void SetUp()
+        {
+            library = new MusicTestLibrary();
+            data = Path.Combine(library.Root, "data");
+            Directory.CreateDirectory(data);
+            sets = ReadLibrary();
+            var skins = new SkinManager(Path.Combine(data, "Skins"));
+            var mods = new ModManager();
+            var scores = new ScoreProcessor();
+            var environment = new SettingsEnvironment(skins, library.Audio, () => new[] { "default" }, () => "default", _ => { }, () => true, () => { }, () => { });
+            var database = OpenRtDatabase.Open(data);
+            var writes = new DatabaseWriteQueue(database);
+            var plays = new PlayStore(database, writes);
+            var playfield = new PlayfieldDrawable(skins, library.Audio, scores);
+            var ratings = new RatingCache(Path.Combine(data, "ratings.json"), persist: false, rater: _ => new ChartRatings
+            {
+                At = { new RateRating { Rate = 1.0, Rr = 5.0, RrStatus = RatingStatus.Rated } }
+            });
+
+            game = new Game(new StorageLocation(data, StorageKind.Temporary));
+            Set("skinManager", skins);
+            Set("audioManager", library.Audio);
+            Set("modManager", mods);
+            Set("modSelect", new ModSelectScreen(mods, skins.PulseLevel));
+            Set("songSelectScreen", new SongSelectScreen(data));
+            Set("volumeControl", new VolumeControlState(new AudioVolumeLevels(library.Audio)));
+            Set("settingsSidebar", new SettingsSidebar(environment, () => { }, (_, _, _) => { }));
+            Set("scoreProcessor", scores);
+            Set("playfield", playfield);
+            Set("autoplay", new AutoplayEngine(playfield, null!, scores) { IsEnabled = false });
+            Set("notificationOverlay", new NotificationOverlay(_ => UiSkin.CreateDefault()));
+            Set("database", database);
+            Set("dbWriteQueue", writes);
+            Set("playStore", plays);
+            Set("ratingStore", new RatingStore(database, writes));
+            Set("ratingCache", ratings);
+            Set("shownRatings", new ShownRatings(ratings));
+            Set("rulesetLibrary", new RulesetLibrary(data));
+            Set("replayRepairScanner", new ReplayRepairScanner(data, plays));
+            Set("odRatings", new OdOverrideRatings());
+            Set("ortmConversionWorker", new OrtmConversionWorker(data, new LibraryStore(database, writes), persist: false));
+            // The background work a play pauses does not exist without a window.
+            Set("ratingsPausedForPlay", true);
+            // A window the size of the canvas, so that a point of the window is the same point of the screen.
+            Set("canvasWindowSize", (Func<(int Width, int Height)>)(() => (1920, 1080)));
+            Call("CreateChartList");
+            Call("CreateMusic");
+            Call("CreateProfile");
+            Call("ApplyLibrary", sets, true);
+            WaitFor(() => Player.Library != null, "the library to be listed");
+
+            var hostType = typeof(Game).GetNestedType("InputHost", BindingFlags.NonPublic)!;
+            var host = (IGameInputHost)Activator.CreateInstance(hostType, game)!;
+            stack = new InputStack(new RootShortcutsLayer(host));
+            stack.Push(new SongSelectInputLayer(host));
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            game.Dispose();
+            try
+            {
+                library.Dispose();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Work the game began on a worker can outlast a test, and Windows deletes no open file.
+                HangGuard.Until(() => TryDelete(library.Root), "the game to let go of its files");
+            }
+        }
+
+        private static bool TryDelete(string folder)
+        {
+            try
+            {
+                if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
+        // ---------------------------------------------------------------- the library
+
+        // A second, harder chart of a four key song.
+        private static BeatmapDifficulty AddHard(BeatmapSet set)
+        {
+            var hard = SearchTestData.Diff("Hard", od: 9);
+            hard.Mode = GameMode.Vsrg;
+            hard.KeyCount = 4;
+            hard.ChartHash = "hard-" + set.SetKey;
+            hard.IsLoaded = true;
+            SearchTestData.With(set, hard);
+            return hard;
+        }
+
+        // Three songs of four keys and three of seven, read afresh: the same files and names every time, in new objects.
+        // Songs from a chart folder have no archive.
+        private List<BeatmapSet> ReadLibrary(bool folders = false, string? folderSong = null)
+        {
+            var read = new List<BeatmapSet>();
+            foreach (var (title, keys) in new[] { ("Alpha", 4), ("Bravo", 4), ("Charlie", 4), ("Delta", 7), ("Echo", 7), ("Foxtrot", 7) })
+            {
+                var set = library.Song(title);
+                if (!folders && title != folderSong) set.ArchivePath = Path.Combine(data, title + ".rtm");
+                var difficulty = set.Difficulties[0];
+                difficulty.KeyCount = keys;
+                difficulty.ParentSet = set;
+                difficulty.IsLoaded = true;
+                read.Add(set);
+            }
+            return read;
+        }
+
+        // ---------------------------------------------------------------- the game
+
+        private static FieldInfo Field(string name) => typeof(Game).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+        private void Set(string name, object value) => Field(name).SetValue(game, value);
+
+        private T Get<T>(string name) => (T)Field(name).GetValue(game)!;
+
+        private object? Call(string method, params object?[] arguments) =>
+            typeof(Game).GetMethod(method, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(game, arguments);
+
+        private MusicPlayer Player => Get<MusicPlayer>("musicPlayer");
+        private SongSelectScreen Screen => Get<SongSelectScreen>("songSelectScreen");
+        private ChartList List => Get<ChartList>("chartList");
+        private ScreenState State => Get<ScreenState>("currentScreen");
+        private string Query => Get<string>("searchQuery");
+        private string? Chosen => Get<ChartListItem?>("highlighted")?.Set.Meta.SongName;
+        private string? Loaded => ((BeatmapSet?)Field("currentBeatmapSet").GetValue(game))?.Meta.SongName;
+        private AudioTrack? Track => (AudioTrack?)Field("currentTrack").GetValue(game);
+        private int Selections => Get<int>("previewGeneration");
+        private string[] Listed => List.Items.Select(i => i.Set.Meta.SongName).ToArray();
+        private SongSelectInput Input => (SongSelectInput)Call("SongSelectInputNow")!;
+
+        private static double Now => Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency;
+
+        private void Tick()
+        {
+            double now = Now;
+            // Later than the selection's delay, so that a selection is loaded at once.
+            Call("UpdatePreview", now + 10_000);
+            Call("UpdateMusic", now);
+        }
+
+        private void WaitFor(Func<bool> condition, string what) => HangGuard.Until(() =>
+        {
+            if (condition()) return true;
+            Tick();
+            return false;
+        }, what);
+
+        // Lets the chosen song load, as when the player stays on it.
+        private void Settle() => WaitFor(() => Get<int>("previewAppliedGeneration") == Selections && Loaded == Chosen, "the selection to be applied");
+
+        // Runs the search that is due and lists what it found, without waiting out the typing pause.
+        private void Search()
+        {
+            Set("searchDueMs", 0.0);
+            Call("UpdateSearch");
+            HangGuard.Until(() => Get<Task?>("searchTask") is not { IsCompleted: false }, "the search to finish");
+            Call("UpdateSearch");
+        }
+
+        // ---------------------------------------------------------------- keys and the pointer
+
+        private void Press(Key key, ModifierKeys modifiers = ModifierKeys.None) => stack.KeyDown(new TimestampedKeyEvent(key, true, modifiers, 0));
+
+        private void Type(string text)
+        {
+            foreach (char character in text) stack.Text(character);
+        }
+
+        private static RectangleF RowRect(int row) => new(1000f, 100f + row * 100f, 800f, 90f);
+
+        private static RectangleF TabRect(int tab) => new(100f + tab * 150f, 10f, 140f, 60f);
+
+        private static RectangleF PillRect(int pill) => new(100f + pill * 150f, 900f, 140f, 60f);
+
+        // What a frame of the list as it stands would have drawn: a row per listed chart, the mode tabs and the difficulty buttons.
+        private void Draw()
+        {
+            var items = List.Items;
+            var shown = Get<ChartListItem?>("highlighted")?.Set;
+            var hits = new List<SongSelectHit> { new(SongSelectHit.ListAction, -1, new RectangleF(1000f, 100f, 800f, 700f)) };
+            for (int i = 0; i < items.Count; i++) hits.Add(new SongSelectHit(SongSelectHit.RowAction, i, RowRect(i)));
+            for (int i = 0; i < Input.Tabs!.Count; i++) hits.Add(new SongSelectHit(SongSelectHit.TabAction, i, TabRect(i)));
+            for (int i = 0; i < (shown?.Difficulties.Count ?? 0); i++) hits.Add(new SongSelectHit(SongSelectHit.PillAction, i, PillRect(i)));
+            var drawn = typeof(SongSelectScreen).GetField("drawn", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            drawn.SetValue(Screen, Activator.CreateInstance(drawn.FieldType, hits.ToArray(), items, shown));
+        }
+
+        private static Vector2 CentreOf(RectangleF rect) => new(rect.X + rect.Width / 2f, rect.Y + rect.Height / 2f);
+
+        private void PointerDown(RectangleF rect) => stack.PointerDown(CentreOf(rect), pointerMs += 20.0);
+
+        private void PointerUp(RectangleF rect) => stack.PointerUp(CentreOf(rect), pointerMs += 20.0);
+
+        private void Click(RectangleF rect)
+        {
+            PointerDown(rect);
+            PointerUp(rect);
+        }
+
+        private RectangleF Row(string title) => RowRect(Array.IndexOf(Listed, title));
+
+        private RectangleF Tab(string label) => TabRect(Input.Tabs!.ToList().IndexOf(label));
+
+        // Chooses a listed song with the arrow keys or with a click on its row.
+        private void Choose(string title, bool mouse)
+        {
+            if (mouse)
+            {
+                Draw();
+                Click(Row(title));
+            }
+            else
+            {
+                for (int i = 0; i < Listed.Length && Chosen != title; i++) Press(Key.Down);
+            }
+            Assert.That(Chosen, Is.EqualTo(title));
+        }
+
+        // Goes to the other mode's tab, by Ctrl+Tab and Ctrl+Shift+Tab or by a click on the tab.
+        private void SwitchTab(string label, int direction, bool mouse)
+        {
+            if (mouse)
+            {
+                Draw();
+                Click(Tab(label));
+            }
+            else
+            {
+                Press(Key.Tab, direction > 0 ? ModifierKeys.Control : ModifierKeys.Control | ModifierKeys.Shift);
+            }
+            Assert.That(Input.ActiveKeymode?.Label, Is.EqualTo(label));
+        }
+
+        // ---------------------------------------------------------------- mode tabs
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void EachModeTabComesBackOnTheSongItWasLeftOn(bool mouse)
+        {
+            Choose("Bravo", mouse);
+            Settle();
+
+            SwitchTab("7K", 1, mouse);
+            Assert.That(Chosen, Is.EqualTo("Delta"), "a tab not visited begins on its first song");
+            Choose("Foxtrot", mouse);
+            Settle();
+            SwitchTab("4K", -1, mouse);
+
+            Assert.That((Chosen, List.SelectedDifficulty), Is.EqualTo(("Bravo", List.Items[1].Difficulty)));
+            SwitchTab("7K", 1, mouse);
+            Assert.That(Chosen, Is.EqualTo("Foxtrot"));
+        }
+
+        [Test]
+        public void ATabSelectsOnceAndNeverPassesOverItsFirstSong()
+        {
+            Choose("Bravo", mouse: false);
+            SwitchTab("7K", 1, mouse: false);
+            var selected = new List<string>();
+            List.OnDifficultySelected += (set, _) => selected.Add(set.Meta.SongName);
+
+            SwitchTab("4K", -1, mouse: false);
+
+            Assert.That(selected, Is.EqualTo(new[] { "Bravo" }));
+        }
+
+        [Test]
+        public void TheSongPlayingGoesOnThroughATabWithoutMatches()
+        {
+            Choose("Bravo", mouse: false);
+            Settle();
+            var track = Track;
+            Type("bravo");
+            Search();
+            SwitchTab("7K", 1, mouse: false);
+            Assert.That((Listed.Length, Chosen), Is.EqualTo((0, (string?)null)));
+
+            SwitchTab("4K", -1, mouse: false);
+            Press(Key.Escape);
+            Search();
+            Tick();
+
+            Assert.That(Chosen, Is.EqualTo("Bravo"));
+            Settle();
+            Assert.That(Track, Is.SameAs(track), "the music is neither stopped nor loaded again");
+        }
+
+        // ---------------------------------------------------------------- search
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ASearchWithoutAMatchKeepsTheChosenSong(bool mouse)
+        {
+            Choose("Bravo", mouse);
+            Settle();
+            var track = Track;
+            int selections = Selections;
+
+            Type("zzz");
+            Search();
+            Assert.That(Listed, Is.Empty);
+            Press(Key.Enter);
+            Assert.That(State, Is.EqualTo(ScreenState.SongSelect), "nothing is listed to start");
+            Press(Key.Escape);
+            Search();
+
+            Assert.That((Chosen, List.SelectedDifficulty?.ParentSet?.Meta.SongName, List.SelectedIndex), Is.EqualTo(("Bravo", "Bravo", 1)));
+            Assert.That((Selections, Track), Is.EqualTo((selections, track)), "the music is neither stopped nor loaded again");
+        }
+
+        [Test]
+        public void NewRatingsKeepTheChosenSong()
+        {
+            Choose("Charlie", mouse: false);
+            Settle();
+            int selections = Selections;
+
+            Call("RefreshSearch");
+            Search();
+
+            Assert.That((Chosen, List.SelectedIndex, Selections), Is.EqualTo(("Charlie", 2, selections)));
+        }
+
+        [Test]
+        public void ADifficultyChosenBesideTheSearchStaysAndIsTheOneStarted()
+        {
+            var read = ReadLibrary();
+            var hard = AddHard(read[2]);
+            Call("ApplyLibrary", read, true);
+            Type("od>8");
+            Search();
+            Assert.That(List.SelectedDifficulty, Is.SameAs(hard), "the only match");
+            // The song's other difficulty has a button, though the search leaves it out of the list.
+            Draw();
+            Click(PillRect(0));
+
+            Call("RefreshSearch");
+            Search();
+            var starts = new List<string>();
+            List.OnStartGame += (_, difficulty) => starts.Add(difficulty.Name);
+            Press(Key.Enter);
+
+            Assert.That((State, starts.FirstOrDefault()), Is.EqualTo((ScreenState.Gameplay, "Normal")));
+        }
+
+        // ---------------------------------------------------------------- a library read again
+
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        public void AReadLibraryKeepsASongChosenAMomentBefore(bool mouse, bool folders)
+        {
+            if (folders) Call("ApplyLibrary", ReadLibrary(folders), true);
+            Settle();
+            // Chosen, and not yet loaded: the music is still Alpha's.
+            Choose("Charlie", mouse);
+
+            Call("ApplyLibrary", ReadLibrary(folders), true);
+
+            Assert.That((Chosen, List.SelectedIndex), Is.EqualTo(("Charlie", 2)));
+            Settle();
+            Assert.That(Loaded, Is.EqualTo("Charlie"));
+        }
+
+        [Test]
+        public void AReadLibraryKeepsTheChosenSongThroughASearchWithoutAMatch()
+        {
+            Choose("Bravo", mouse: false);
+            Settle();
+            Type("zzz");
+            Search();
+
+            var read = ReadLibrary();
+            Call("ApplyLibrary", read, true);
+            Settle();
+            Assert.That(List.SelectedDifficulty, Is.SameAs(read[1].Difficulties[0]), "the song is the one read now");
+            Press(Key.Escape);
+            Search();
+
+            Assert.That((Chosen, List.SelectedIndex), Is.EqualTo(("Bravo", 1)));
+        }
+
+        [Test]
+        public void AReadLibraryKeepsAFolderSongChosenWhileAnArchiveSongPlays()
+        {
+            Call("ApplyLibrary", ReadLibrary(folderSong: "Charlie"), true);
+            Settle();
+            var track = Loaded;
+            // Chosen, and not yet loaded: the music is still Alpha's.
+            Choose("Charlie", mouse: false);
+            Assert.That(track, Is.EqualTo("Alpha"));
+
+            Call("ApplyLibrary", ReadLibrary(folderSong: "Charlie"), true);
+
+            Assert.That((Chosen, List.SelectedIndex), Is.EqualTo(("Charlie", 2)));
+        }
+
+        // The typed search has not run, or has run and its result is not listed yet.
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ASearchNotAnsweredWhenTheLibraryIsReadChoosesWhatItLists(bool running)
+        {
+            Settle();
+            Type("li");
+            if (running)
+            {
+                Set("searchDueMs", 0.0);
+                Call("UpdateSearch");
+                HangGuard.Until(() => Get<Task?>("searchTask") is not { IsCompleted: false }, "the search to finish");
+            }
+
+            Call("ApplyLibrary", ReadLibrary(), true);
+            Search();
+            Assert.That((Chosen, string.Join(", ", Listed)), Is.EqualTo(("Charlie", "Charlie")));
+            var starts = new List<string>();
+            List.OnStartGame += (set, _) => starts.Add(set.Meta.SongName);
+            Press(Key.Enter);
+
+            Assert.That(starts, Is.EqualTo(new[] { "Charlie" }));
+        }
+
+        [Test]
+        public void ARowHeldWhileTheModeChangesIsNotChosenOnRelease()
+        {
+            Draw();
+            var held = Row("Bravo");
+            PointerDown(held);
+
+            SwitchTab("7K", 1, mouse: false);
+            PointerUp(held);
+
+            Assert.That(Chosen, Is.EqualTo("Delta"));
+        }
+
+        // ---------------------------------------------------------------- clicks
+
+        [Test]
+        public void AClickBackOnTheSongStillPlayingDoesNotStartTheOneLeft()
+        {
+            Settle();
+            var track = Track;
+            Draw();
+
+            Click(Row("Bravo"));
+            Click(Row("Alpha"));
+
+            Assert.That((State, Chosen), Is.EqualTo((ScreenState.SongSelect, "Alpha")));
+            Settle();
+            Assert.That(Track, Is.SameAs(track), "the music is neither stopped nor loaded again");
+        }
+
+        [Test]
+        public void ADoubleClickOnANewSongStartsIt()
+        {
+            var starts = new List<string>();
+            List.OnStartGame += (set, _) => starts.Add(set.Meta.SongName);
+            Draw();
+
+            Click(Row("Charlie"));
+            Assert.That(starts, Is.Empty, "the first click chooses");
+            Click(Row("Charlie"));
+
+            Assert.That((State, starts.Count, starts.FirstOrDefault()), Is.EqualTo((ScreenState.Gameplay, 1, "Charlie")));
+        }
+
+        [Test]
+        public void EnterStartsTheChosenSong()
+        {
+            Press(Key.Down);
+            var starts = new List<string>();
+            List.OnStartGame += (set, _) => starts.Add(set.Meta.SongName);
+
+            Press(Key.Enter);
+
+            Assert.That((State, starts.FirstOrDefault()), Is.EqualTo((ScreenState.Gameplay, "Bravo")));
+        }
+
+        [Test]
+        public void AClickActsOnTheRowPressedThoughTheListChangedUnderIt()
+        {
+            Choose("Bravo", mouse: false);
+            Draw();
+            PointerDown(Row("Alpha"));
+            // The search runs while the button is held, and another chart now lies under the pointer.
+            Type("li");
+            Search();
+            Draw();
+
+            PointerUp(RowRect(0));
+
+            Assert.That((State, Chosen), Is.EqualTo((ScreenState.SongSelect, "Alpha")));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ChoosingTheChosenDifficultyDoesNotLoadItAgain(bool mouse)
+        {
+            Choose("Bravo", mouse: false);
+            int selections = Selections;
+            Draw();
+
+            if (mouse)
+            {
+                Click(PillRect(0));
+            }
+            else
+            {
+                // As the drawn frame would count the buttons, then Enter on the focused one.
+                typeof(SongSelectScreen).GetField("pillCount", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(Screen, 1);
+                Screen.SetFocus(SongSelectFocus.Difficulties);
+                Press(Key.Enter);
+            }
+
+            Assert.That((State, Chosen, Selections), Is.EqualTo((ScreenState.SongSelect, "Bravo", selections)));
+        }
+
+        // ---------------------------------------------------------------- a double click on a list that moves
+
+        [Test]
+        public void ADoubleClickFarFromTheMiddleStartsTheClickedSongAndChoosesNoOther()
+        {
+            var spot = SpotOnALongList("Song 07");
+            var chosen = new List<string>();
+            var starts = new List<string>();
+            List.OnDifficultySelected += (set, _) => chosen.Add(set.Meta.SongName);
+            List.OnStartGame += (set, _) => starts.Add(set.Meta.SongName);
+
+            ClickAt(spot, 1000.0);
+            Frame();
+            Assert.That(Under(spot), Is.Not.Null.And.Not.EqualTo("Song 07"), "the list has moved under the pointer");
+            ClickAt(spot, 1200.0);
+
+            Assert.That((State, string.Join(", ", chosen), string.Join(", ", starts)),
+                Is.EqualTo((ScreenState.Gameplay, "Song 07", "Song 07")));
+        }
+
+        [TestCase(400.0, 0f, true)]
+        [TestCase(401.0, 0f, false)]
+        [TestCase(200.0, 8f, true)]
+        [TestCase(200.0, 9f, false)]
+        public void ASecondPressCountsForTheFirstChoiceOnlySoonAndCloseEnough(double afterMs, float apart, bool doubled)
+        {
+            var spot = SpotOnALongList("Song 07");
+            ClickAt(spot, 1000.0);
+            Frame();
+            var second = spot + new Vector2(apart, 0f);
+            string neighbour = Under(second)!;
+
+            ClickAt(second, 1000.0 + afterMs);
+
+            Assert.That((State, Chosen), Is.EqualTo(doubled ? (ScreenState.Gameplay, "Song 07") : (ScreenState.SongSelect, neighbour)));
+        }
+
+        [Test]
+        public void AWheelStepBetweenTheClicksEndsTheDoubleClick()
+        {
+            var spot = SpotOnALongList("Song 07");
+            ClickAt(spot, 1000.0);
+            Frame();
+
+            stack.Wheel(-1f, spot);
+            Frame();
+            string neighbour = Under(spot)!;
+            ClickAt(spot, 1200.0);
+
+            Assert.That((State, Chosen), Is.EqualTo((ScreenState.SongSelect, neighbour)));
+        }
+
+        [Test]
+        public void AChoiceByKeyBetweenTheClicksEndsTheDoubleClick()
+        {
+            var spot = SpotOnALongList("Song 07");
+            ClickAt(spot, 1000.0);
+            Frame();
+
+            Press(Key.Down);
+            Frame();
+            string neighbour = Under(spot)!;
+            ClickAt(spot, 1200.0);
+
+            Assert.That((State, Chosen), Is.EqualTo((ScreenState.SongSelect, neighbour)));
+        }
+
+        [Test]
+        public void ADragBetweenTheClicksEndsTheDoubleClick()
+        {
+            var spot = SpotOnALongList("Song 07");
+            ClickAt(spot, 1000.0);
+            Frame();
+
+            // Held long enough at its end that the list does not glide on.
+            var end = spot - new Vector2(0f, 60f);
+            stack.PointerDown(spot, 1050.0);
+            stack.PointerMove(end, 1060.0);
+            stack.PointerUp(end, 1220.0);
+            Frame();
+            string neighbour = Under(spot)!;
+            ClickAt(spot, 1300.0);
+
+            Assert.That((State, Chosen), Is.EqualTo((ScreenState.SongSelect, neighbour)));
+        }
+
+        [Test]
+        public void AListWithoutTheClickedSongEndsTheDoubleClick()
+        {
+            var spot = SpotOnALongList("Song 07", search: "Song");
+            ClickAt(spot, 1000.0);
+
+            // The seven key tab has nothing the search matches, so nothing there replaces the choice.
+            SwitchTab("7K", 1, mouse: false);
+            Frame();
+            ClickAt(spot, 1200.0);
+
+            Assert.That((State, Chosen, List.SelectedDifficulty), Is.EqualTo((ScreenState.SongSelect, (string?)null, (BeatmapDifficulty?)null)));
+        }
+
+        // Thirty songs of four keys and one of seven, so the list is longer than the screen and scrolls to a choice; draws it
+        // and returns the middle of the row of <paramref name="title"/>.
+        private Vector2 SpotOnALongList(string title, string search = "")
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            var read = new List<BeatmapSet>();
+            for (int i = 0; i <= 30; i++)
+            {
+                var set = library.Song(i < 30 ? $"Song {i:00}" : "Delta", seconds: 1);
+                set.ArchivePath = Path.Combine(data, set.SetKey + ".rtm");
+                set.Difficulties[0].KeyCount = i < 30 ? 4 : 7;
+                set.Difficulties[0].ParentSet = set;
+                set.Difficulties[0].IsLoaded = true;
+                read.Add(set);
+            }
+            Call("ApplyLibrary", read, true);
+            if (search.Length > 0)
+            {
+                Type(search);
+                Search();
+            }
+            // Each frame takes the list all the way to where it is heading, however long the machine needed for it.
+            Screen.SynchronousArt = true;
+            Frame();
+            return CentreOf(Screen.RectOf(SongSelectHit.RowAction, Array.IndexOf(Listed, title))!.Value);
+        }
+
+        // Draws song select as the game does, which moves the list and records what can be clicked.
+        private void Frame()
+        {
+            var theme = PreviewTheme.For(canvas!.Shipped, new UiPreferences { Mode = ThemeMode.Light });
+            canvas.DrawAndRecord("song-choice", renderer => Screen.Draw(renderer, theme, canvas.Images, Input));
+        }
+
+        private string? Under(Vector2 point) => Screen.HitAt(point)?.Item?.Set.Meta.SongName;
+
+        private void ClickAt(Vector2 point, double timeMs)
+        {
+            stack.PointerDown(point, timeMs);
+            stack.PointerUp(point, timeMs + 20.0);
+        }
+
+        // ---------------------------------------------------------------- a play opened from the profile page
+
+        // "li" is in one title; "a" is in every song's artist.
+        [TestCase("li", "hash-Charlie", "Charlie", 1)]
+        [TestCase("a", "hash-Bravo", "Bravo", 3)]
+        [TestCase("a", "hash-Echo", "Echo", 3)]
+        public void OpeningAPlayFromProfileKeepsASearchThatListsItsChart(string query, string chart, string song, int listed)
+        {
+            Type(query);
+            Search();
+            Call("OpenProfile");
+
+            Call("PlayChartFromProfile", chart);
+
+            Assert.That((Query, Chosen, Listed.Length), Is.EqualTo((query, song, listed)));
+        }
+
+        [Test]
+        public void OpeningAPlayFromProfileKeepsASearchThatListsAnotherDifficultyOfItsSong()
+        {
+            var read = ReadLibrary();
+            var first = AddHard(read[0]);
+            AddHard(read[2]);
+            Call("ApplyLibrary", read, true);
+            Type("od>8");
+            Search();
+            Assert.That(Listed, Is.EqualTo(new[] { "Alpha", "Charlie" }), "only the hard charts match");
+            Call("OpenProfile");
+
+            Call("PlayChartFromProfile", "hash-Charlie");
+
+            Assert.That((Query, Chosen, List.SelectedDifficulty?.Name), Is.EqualTo(("od>8", "Charlie", "Normal")));
+            // The arrows go on from the song's row, not from the one chosen before.
+            Press(Key.Up);
+            Assert.That(List.SelectedDifficulty, Is.SameAs(first));
+        }
+
+        [TestCase("hash-Bravo", "Bravo", 3)]
+        [TestCase("hash-Echo", "Echo", 3)]
+        public void OpeningAPlayFromProfileClearsASearchThatHidesItsChart(string chart, string song, int listed)
+        {
+            Type("li");
+            Search();
+            Call("OpenProfile");
+
+            Call("PlayChartFromProfile", chart);
+
+            Assert.That((Query, Chosen, Listed.Length), Is.EqualTo(("", song, listed)));
+        }
+
+        // ---------------------------------------------------------------- the count
+
+        [Test]
+        public void TheCountKeepsItsLastValueUntilTheSearchHasRun()
+        {
+            Assert.That(Input.CountText, Is.EqualTo("3 difficulties"));
+
+            Type("i");
+            Assert.That(Input.CountText, Is.EqualTo("3 of 3"));
+            Search();
+            Assert.That(Input.CountText, Is.EqualTo("1 of 3"));
+
+            Type("x");
+            Assert.That(Input.CountText, Is.EqualTo("1 of 3"));
+            Search();
+            Assert.That(Input.CountText, Is.EqualTo("0 of 3"));
+        }
+
+        [Test]
+        public void TheCountIsNotZeroWhileTheSearchForMatchesIsStillToRun()
+        {
+            Type("ix");
+            Search();
+            Assert.That(Input.CountText, Is.EqualTo("0 of 3"));
+
+            Press(Key.BackSpace);
+            Assert.That(Input.CountText, Is.EqualTo("3 difficulties"));
+            Search();
+
+            Assert.That(Input.CountText, Is.EqualTo("1 of 3"));
+        }
+    }
+}

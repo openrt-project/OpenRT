@@ -29,6 +29,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Starting a song whose file was deleted or unplugged now shows a message instead of closing the game.
 - Songs now find their audio, pictures and details when a file name differs only in upper and lower case.
 - Trying a map again changes the screen smoothly, through black, instead of cutting to the start.
+- Song Select keeps your chosen song when you switch modes, clear a search with no results or refresh your songs.
+- Clicking a song no longer starts a different one, and double-clicking a song starts it.
+- The song count no longer drops to 0 while you type a search.
 
 ## [0.1.0-alpha.1] - 2026-12-23
 

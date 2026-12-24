@@ -612,7 +612,7 @@ namespace OpenRT
             activeGameMode = typingGameMode;
             resultsControls.Visibility = focusVisibility;
             modSelect = new ModSelectScreen(modManager, skinManager.PulseLevel) { Visibility = focusVisibility };
-            chartList = new ChartList();
+            CreateChartList();
             songSelectScreen = new SongSelectScreen(ChartLibrary.MediaDirectory(dataRoot))
             {
                 SynchronousArt = snapshotDirectory != null,
@@ -656,22 +656,6 @@ namespace OpenRT
                 RatingDisplayChanged();
                 // The header names the OD of the typing mode's official rating.
                 RefreshSongSelectRulesetSnapshot();
-            };
-
-            chartList.OnDifficultySelected += (set, diff) =>
-            {
-                highlighted = new ChartListItem(set, diff);
-                modManager.ActiveMode = diff.Mode;
-                keymodeTabs.RememberSelection(set, diff);
-                RefreshSongSelectRulesetSnapshot();
-                // Visual snapshots switch at once so that each shot shows the state its step set up.
-                if (snapshotDirectory != null && songSelectScreen.SynchronousArt) SwitchBeatmap(set, diff, false);
-                else RequestPreview(set, diff);
-            };
-
-            chartList.OnStartGame += (set, diff) =>
-            {
-                StartGameplay(set, diff);
             };
 
             // Saved settings apply after the handlers above, so a saved window mode or frame limit takes effect.
@@ -3899,6 +3883,29 @@ namespace OpenRT
             // Audio background health
         }
 
+        private void CreateChartList()
+        {
+            // The tabs remember the chart chosen in each mode, and know it again in a library read afresh.
+            chartList = new ChartList { Remembered = rows => keymodeTabs.ResolveSelection(rows[0].Difficulty.Keymode, rows) };
+            chartList.OnDifficultySelected += (set, diff) =>
+            {
+                highlighted = new ChartListItem(set, diff);
+                // Any new choice, by key, search or tab, ends a double click begun on another.
+                songSelectScreen.ForgetDoubleClick();
+                modManager.ActiveMode = diff.Mode;
+                keymodeTabs.RememberSelection(set, diff);
+                RefreshSongSelectRulesetSnapshot();
+                // Visual snapshots switch at once so that each shot shows the state its step set up.
+                if (snapshotDirectory != null && songSelectScreen.SynchronousArt) SwitchBeatmap(set, diff, false);
+                else RequestPreview(set, diff);
+            };
+
+            chartList.OnStartGame += (set, diff) =>
+            {
+                StartGameplay(set, diff);
+            };
+        }
+
         /// <summary>
         /// Loads the chart library in the background (the first run over a large collection reads every
         /// archive once); the update thread takes the result in <see cref="ApplyLibrary"/>.
@@ -3939,6 +3946,8 @@ namespace OpenRT
             // Every set of the new library is a new object, so the songs remembered by reference are all gone.
             shuffle.Clear();
             dateAdded.Clear();
+            // A search typed and not yet answered: the rows shown until now are not what it finds.
+            bool searchUnanswered = searchMatches < 0;
             searchMatches = -1;
 
             // A chart dropped onto the window is selected, and shown even when the current search would hide it.
@@ -3948,8 +3957,10 @@ namespace OpenRT
             if (dropped != null) searchQuery = "";
 
             // Selecting a chart in the list switches to it (music, background, info); a reload keeps the current chart.
-            var current = currentBeatmapSet?.ArchivePath == null ? null
-                : sets.FirstOrDefault(s => s.ArchivePath == currentBeatmapSet.ArchivePath)?.Difficulties.FirstOrDefault(d => d.Name == currentDifficulty?.Name);
+            var playing = ReadAgain(sets, currentBeatmapSet, currentDifficulty);
+            var current = playing?.Difficulty;
+            // The chart chosen a moment ago may not have loaded yet, so it is not always the one playing.
+            var chosen = ReadAgain(sets, chartList.SelectedSet, chartList.SelectedDifficulty);
             // Selecting the playing chart again reopens its track; a refresh resumes the music where it was.
             double? resumeAt = dropped == null && current != null ? currentTrack?.CurrentTime : null;
             // Reopening the track clears the pause, so it is read first.
@@ -3971,14 +3982,15 @@ namespace OpenRT
                 chartList.PopulateFiltered(found.Select(f => (f.Set, f.Difficulties)), keepView: false);
                 searchMatches = found.Sum(f => f.Difficulties.Count);
                 listedBySearch = true;
-                var preferred = dropped?.Difficulties.FirstOrDefault(d => d.Keymode == activeKm)
-                    ?? (current != null && current.Keymode == activeKm ? current : null);
-                if (preferred != null && chartList.Items.FirstOrDefault(i => ReferenceEquals(i.Difficulty, preferred)) is { } match)
-                    chartList.Select(match.Set, match.Difficulty);
-                else if (keymodeTabs.ResolveSelection(activeKm, chartList.Items) is { } restored)
-                    chartList.Select(restored.Set, restored.Difficulty);
-                else if (highlighted != null && highlighted.Difficulty.Keymode != activeKm)
-                    highlighted = null;
+                var preferred = dropped?.Difficulties.FirstOrDefault(d => d.Keymode == activeKm) is { } added
+                    ? new ChartListItem(dropped, added)
+                    : chosen ?? playing;
+                // Selected even when the list leaves it out, so that no search loses it to a reload. A search only now
+                // answered chooses from what it lists, as it would have without the reload.
+                if (preferred != null && preferred.Difficulty.Keymode == activeKm
+                    && (!searchUnanswered || chartList.Items.Count == 0 || chartList.Items.Any(i => ReferenceEquals(i.Difficulty, preferred.Difficulty))))
+                    chartList.Select(preferred.Set, preferred.Difficulty);
+                ForgetSelectionOfAnotherMode(activeKm);
             }
             else
             {
@@ -4006,6 +4018,20 @@ namespace OpenRT
             if (firstLoad) notificationOverlay.Post("Library", $"{sets.Count} sets, {difficulties} difficulties");
             else if (libraryRefreshRequested) notificationOverlay.Post("Library refreshed", $"{sets.Count} sets, {difficulties} difficulties", ToastType.Success);
             libraryRefreshRequested = false;
+        }
+
+        /// <summary>
+        /// A chart of the library before, as <paramref name="sets"/> has it: the same archive or song folder and difficulty
+        /// name, or null.
+        /// </summary>
+        private static ChartListItem? ReadAgain(List<BeatmapSet> sets, BeatmapSet? set, BeatmapDifficulty? difficulty)
+        {
+            // A song read from a folder has no archive.
+            string? place = set == null ? null : set.ArchivePath ?? set.FolderPath;
+            if (string.IsNullOrEmpty(place)) return null;
+            var again = sets.FirstOrDefault(s => (s.ArchivePath ?? s.FolderPath) == place);
+            var match = again?.Difficulties.FirstOrDefault(d => d.Name == difficulty?.Name);
+            return match == null ? null : new ChartListItem(again!, match);
         }
 
         /// <summary>
@@ -4098,15 +4124,13 @@ namespace OpenRT
         }
 
         /// <summary>
-        /// Selects <paramref name="target"/> in song select even when the list does not show it: its keymode tab is chosen and
-        /// the search, which could hide it, is cleared.
+        /// Selects <paramref name="target"/> in song select even when the list does not show it: its keymode tab is chosen,
+        /// and the search is cleared if it hides the song.
         /// </summary>
         private void SelectInSongSelect(BeatmapSet set, BeatmapDifficulty target)
         {
             bool tabChanged = keymodeTabs.SelectKeymode(target.Keymode);
-            bool hadSearch = searchQuery.Length > 0;
-            if (hadSearch) searchQuery = "";
-            if (tabChanged || hadSearch)
+            if (tabChanged || searchQuery.Length > 0)
             {
                 CloseSongSelectRulesetMenu();
                 PublishKeymodeTabSnapshot();
@@ -4116,7 +4140,12 @@ namespace OpenRT
                 Interlocked.Increment(ref searchGeneration);
                 searchDueMs = double.NaN;
                 var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
-                var found = ChartSearch.Run("", searchSort, loadedBeatmaps, context, target.Keymode);
+                var found = ChartSearch.Run(searchQuery, searchSort, loadedBeatmaps, context, target.Keymode);
+                if (searchQuery.Length > 0 && !found.Any(f => ReferenceEquals(f.Set, set)))
+                {
+                    searchQuery = "";
+                    found = ChartSearch.Run(searchQuery, searchSort, loadedBeatmaps, context, target.Keymode);
+                }
                 chartList.PopulateFiltered(found.Select(f => (f.Set, f.Difficulties)), keepView: false);
                 searchMatches = found.Sum(f => f.Difficulties.Count);
                 listedBySearch = true;
@@ -5719,7 +5748,7 @@ namespace OpenRT
                     case SongSelectFocus.Difficulties:
                         // With no drawn button under the focus, Enter falls through to playing the selection.
                         if (game.songSelectScreen.FocusedPillItem() is not { } item) return false;
-                        game.chartList.Select(item.Set, item.Difficulty);
+                        game.ChooseDifficulty(item);
                         return true;
                     case SongSelectFocus.ScoreMode:
                         return game.songSelectScreen.ToggleScoreMode();
@@ -5750,6 +5779,10 @@ namespace OpenRT
             public void PressSongSelect(Vector2 windowPoint, double timestampMs)
             {
                 var canvas = game.ToCanvas(windowPoint, SongSelectScreen.CanvasWidth, SongSelectScreen.CanvasHeight);
+                // Asked by every press, so only the press right after a choosing one can complete a double click on it.
+                var doubleClicked = game.songSelectScreen.TakeDoubleClick(canvas, timestampMs);
+                if (doubleClicked != null && !game.chartList.Items.Any(i => ReferenceEquals(i.Difficulty, doubleClicked.Difficulty)))
+                    doubleClicked = null;
                 if (game.rulesetMenuOpen)
                 {
                     if (game.songSelectScreen.HitAt(canvas) is { } menuHit
@@ -5772,7 +5805,7 @@ namespace OpenRT
                     return;
                 }
                 if (game.songSelectScreen.PressSeek(canvas)) return;
-                if (game.songSelectScreen.PressList(canvas, timestampMs)) return;
+                if (game.songSelectScreen.PressList(canvas, timestampMs, doubleClicked)) return;
                 if (game.songSelectScreen.HitAt(canvas) is { } hit) game.ClickSongSelect(hit.Hit, hit.Item);
             }
 
@@ -7005,12 +7038,21 @@ namespace OpenRT
                 case SongSelectHit.RailAction:
                     OpenFromRail(hit.Index);
                     break;
+                // The chosen chart, not the loaded one: the music follows a choice only after a moment.
                 case SongSelectHit.RowAction when item != null:
-                    if (ReferenceEquals(item.Difficulty, currentDifficulty)) chartList.ConfirmSelection();
-                    else chartList.Select(item.Set, item.Difficulty);
+                    if (ReferenceEquals(item.Difficulty, chartList.SelectedDifficulty))
+                    {
+                        chartList.ConfirmSelection();
+                    }
+                    else
+                    {
+                        chartList.Select(item.Set, item.Difficulty);
+                        // The list scrolls to the choice, so the second press of a double click may find another row there.
+                        songSelectScreen.AwaitDoubleClick(item);
+                    }
                     break;
                 case SongSelectHit.PillAction when item != null:
-                    chartList.Select(item.Set, item.Difficulty);
+                    ChooseDifficulty(item);
                     break;
                 case SongSelectHit.SettingsAction:
                     OpenSettingsSidebar();
@@ -7199,6 +7241,12 @@ namespace OpenRT
             return double.IsFinite(value) && value > 0.0 ? value : null;
         }
 
+        // Choosing the difficulty already chosen would load its music a second time.
+        private void ChooseDifficulty(ChartListItem item)
+        {
+            if (!ReferenceEquals(item.Difficulty, chartList.SelectedDifficulty)) chartList.Select(item.Set, item.Difficulty);
+        }
+
         private bool SelectKeymodeTab(int index)
         {
             if (!keymodeTabs.SelectTab(index)) return false;
@@ -7219,7 +7267,8 @@ namespace OpenRT
             PublishKeymodeTabSnapshot();
             modManager.ActiveMode = keymodeTabs.ActiveMode;
             RefreshSongSelectRulesetSnapshot();
-            songSelectScreen.StopGlide();
+            // Stops a glide, and drops a row held over from the tab left, which would be chosen on release.
+            songSelectScreen.CancelPointer();
 
             var library = loadedBeatmaps;
             if (keymodeTabs.ActiveKeymode is not KeymodeKey activeKm) return;
@@ -7231,10 +7280,15 @@ namespace OpenRT
             chartList.PopulateFiltered(found.Select(f => (f.Set, f.Difficulties)), keepView: false);
             searchMatches = found.Sum(f => f.Difficulties.Count);
             listedBySearch = true;
-            if (keymodeTabs.ResolveSelection(activeKm, chartList.Items) is { } restored)
-                chartList.Select(restored.Set, restored.Difficulty);
-            else if (highlighted != null && highlighted.Difficulty.Keymode != activeKm)
-                highlighted = null;
+            ForgetSelectionOfAnotherMode(activeKm);
+        }
+
+        // A tab with nothing to list has nothing chosen. The tabs still hold the chart of the mode left behind.
+        private void ForgetSelectionOfAnotherMode(KeymodeKey shown)
+        {
+            if (chartList.Items.Count > 0 || highlighted == null || highlighted.Difficulty.Keymode == shown) return;
+            chartList.Deselect();
+            highlighted = null;
         }
 
         private IReadOnlyList<RulesetEntry> RulesetsForMode(GameMode mode)
@@ -7815,6 +7869,8 @@ namespace OpenRT
         /// <summary>What song select shows this frame (draw thread; reads values the update thread replaces whole).</summary>
         private SongSelectInput SongSelectInputNow()
         {
+            // Read before the rows: a search's rows are swapped in before it counts as answered.
+            bool searchDue = searchMatches < 0;
             var items = chartList.Items;
             int selected = chartList.SelectedIndex;
             var shown = highlighted;
@@ -7854,7 +7910,9 @@ namespace OpenRT
             var hints = new List<(string, string)> { ("Enter", "Play"), ("F1", "Mods"), ("F3", "Sort"), ("F5", "Refresh"), ("Ctrl+O", "Settings") };
             if (tabSnap.VisibleTabs.Count > 1) hints.Add(("Ctrl+Tab", "Mode"));
             if (query.Length > 0) hints.Add(("Esc", "Clear search"));
-            string count = query.Length > 0 ? $"{Math.Max(0, searchMatches):N0} of {difficulties:N0}" : $"{difficulties:N0} difficulties";
+            // The matches counted are the rows listed, so the number stands until the next search has run. With no rows while
+            // one is due, how many it finds is not known yet.
+            string count = query.Length > 0 && (items.Count > 0 || !searchDue) ? $"{items.Count:N0} of {difficulties:N0}" : $"{difficulties:N0} difficulties";
 
             var (scores, scoreState, scoreStatusText, p7Scores, scoreChartKey) = ResolveSongSelectScores(state, diff);
             string? listMessage = query.Length > 0
@@ -8575,10 +8633,7 @@ namespace OpenRT
         // True while the list is a search result, whose difficulties are ordered by the shown rating within each set.
         private bool listedBySearch;
 
-        /// <summary>
-        /// Runs the current search again for new ratings. Keeps the match count, so it does not read "0 of N" while ratings
-        /// refresh the list; a search already due keeps its time.
-        /// </summary>
+        /// <summary>Runs the current search again for new ratings; a search already due keeps its time.</summary>
         private void RefreshSearch()
         {
             if (!double.IsNaN(searchDueMs)) return;

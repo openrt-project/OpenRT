@@ -8,13 +8,15 @@ namespace OpenRT.Beatmaps
 
     /// <summary>
     /// Song select's list: every difficulty of the library or a search's matches, in order, with the selection. The list
-    /// is replaced whole, so another thread reading <see cref="Items"/> always sees a complete list. Selecting raises
-    /// <see cref="OnDifficultySelected"/> (the game switches the music and art); confirming raises <see cref="OnStartGame"/>.
+    /// is replaced whole, so another thread reading <see cref="Items"/> always sees a complete list. The selection is a
+    /// chart, not a row: it is held while a list does not show it. Selecting raises <see cref="OnDifficultySelected"/>
+    /// (the game switches the music and art); confirming raises <see cref="OnStartGame"/>.
     /// </summary>
     public sealed class ChartList
     {
         private List<ChartListItem> items = new();
         private volatile bool keptView;
+        private ChartListItem? selected;
 
         public IReadOnlyList<ChartListItem> Items => items;
 
@@ -25,17 +27,30 @@ namespace OpenRT.Beatmaps
         /// </summary>
         public bool KeptView => keptView;
 
+        /// <summary>
+        /// The row the arrow keys step from: the selected chart's, or for a chart selected beside the list, a row of its
+        /// song, else the row that was selected before it.
+        /// </summary>
         public int SelectedIndex { get; private set; }
 
-        public BeatmapDifficulty? SelectedDifficulty => SelectedIndex >= 0 && SelectedIndex < items.Count ? items[SelectedIndex].Difficulty : null;
+        public BeatmapDifficulty? SelectedDifficulty => selected?.Difficulty;
 
-        public BeatmapSet? SelectedSet => SelectedIndex >= 0 && SelectedIndex < items.Count ? items[SelectedIndex].Set : null;
+        public BeatmapSet? SelectedSet => selected?.Set;
+
+        /// <summary>
+        /// Asked for the chart to select when a new list leaves out the selected one (it shows another mode, the search
+        /// excludes it, or the library was read again); without an answer the first row is selected.
+        /// </summary>
+        public Func<IReadOnlyList<ChartListItem>, ChartListItem?>? Remembered { get; init; }
 
         public event Action<BeatmapSet, BeatmapDifficulty>? OnDifficultySelected;
 
         public event Action<BeatmapSet, BeatmapDifficulty>? OnStartGame;
 
-        /// <summary>Lists every difficulty of <paramref name="beatmapSets"/> and selects <paramref name="preferred"/> when listed, else the first.</summary>
+        /// <summary>
+        /// Lists every difficulty of <paramref name="beatmapSets"/>. Selects <paramref name="preferred"/> when listed, else
+        /// keeps the selection as <see cref="PopulateFiltered"/> does.
+        /// </summary>
         public void PopulateBeatmaps(IEnumerable<BeatmapSet> beatmapSets, BeatmapDifficulty? preferred = null)
         {
             var list = new List<ChartListItem>();
@@ -43,72 +58,75 @@ namespace OpenRT.Beatmaps
             {
                 foreach (var diff in set.Difficulties) list.Add(new ChartListItem(set, diff));
             }
-            keptView = false;
-            items = list;
-
-            if (items.Count > 0)
-            {
-                int index = preferred == null ? 0 : Math.Max(0, items.FindIndex(i => i.Difficulty == preferred));
-                SelectedIndex = index;
-                Select(items[index].Set, items[index].Difficulty);
-            }
+            Replace(list, preferred, keepView: false);
         }
 
         /// <summary>
         /// Lists only the given difficulties of each set, in order (search results). The selected difficulty stays
-        /// selected when it is still listed, so the music keeps playing; otherwise the first one is selected.
+        /// selected when it is listed, and through a list with nothing in it, so the music keeps playing; a list that leaves
+        /// it out selects the one <see cref="Remembered"/> names, or the first.
         /// </summary>
         /// <param name="keepView">True when the same search ran again only because ratings arrived (see <see cref="KeptView"/>).</param>
         public void PopulateFiltered(IEnumerable<(BeatmapSet Set, IReadOnlyList<BeatmapDifficulty> Difficulties)> groups, bool keepView = false)
         {
-            var keep = SelectedDifficulty;
             var list = new List<ChartListItem>();
             foreach (var (set, difficulties) in groups)
             {
                 foreach (var diff in difficulties) list.Add(new ChartListItem(set, diff));
             }
+            Replace(list, preferred: null, keepView);
+        }
 
-            int kept = keep == null ? -1 : list.FindIndex(i => i.Difficulty == keep);
-            SelectedIndex = Math.Max(0, kept);
+        private void Replace(List<ChartListItem> list, BeatmapDifficulty? preferred, bool keepView)
+        {
+            int row = RowOf(list, preferred);
+            if (row < 0) row = RowOf(list, selected?.Difficulty);
+            // A chart selected beside the list (a difficulty the search left out) stays while the row it was chosen from does.
+            bool beside = row < 0 && selected != null && SelectedIndex < items.Count && RowOf(items, selected.Difficulty) < 0;
+            if (beside) row = RowOf(list, items[SelectedIndex].Difficulty);
+            beside &= row >= 0;
+            if (row < 0 && list.Count > 0) row = Math.Max(0, RowOf(list, Remembered?.Invoke(list)?.Difficulty));
+
+            SelectedIndex = Math.Max(0, row);
             keptView = keepView;
             items = list;
-            if (list.Count > 0 && kept < 0) Select(list[0].Set, list[0].Difficulty);
+            if (row >= 0 && !beside && list[row].Difficulty != selected?.Difficulty) Select(list[row].Set, list[row].Difficulty);
         }
+
+        private static int RowOf(List<ChartListItem> list, BeatmapDifficulty? difficulty) =>
+            difficulty == null ? -1 : list.FindIndex(i => i.Difficulty == difficulty);
 
         /// <summary>Selects <paramref name="difficulty"/> (marked in the list when it is listed) and raises <see cref="OnDifficultySelected"/>.</summary>
         public void Select(BeatmapSet set, BeatmapDifficulty difficulty)
         {
-            for (int i = 0; i < items.Count; i++)
-            {
-                if (items[i].Difficulty == difficulty)
-                {
-                    SelectedIndex = i;
-                    break;
-                }
-            }
+            int row = RowOf(items, difficulty);
+            if (row < 0 && (SelectedIndex >= items.Count || items[SelectedIndex].Set != set)) row = items.FindIndex(i => i.Set == set);
+            if (row >= 0) SelectedIndex = row;
+            selected = new ChartListItem(set, difficulty);
             OnDifficultySelected?.Invoke(set, difficulty);
         }
+
+        /// <summary>Leaves nothing selected, as on a mode's tab that has nothing to list.</summary>
+        public void Deselect() => selected = null;
 
         public void SelectPrevious()
         {
             if (items.Count == 0) return;
-            SelectedIndex = (SelectedIndex - 1 + items.Count) % items.Count;
-            var item = items[SelectedIndex];
+            var item = items[(SelectedIndex - 1 + items.Count) % items.Count];
             Select(item.Set, item.Difficulty);
         }
 
         public void SelectNext()
         {
             if (items.Count == 0) return;
-            SelectedIndex = (SelectedIndex + 1) % items.Count;
-            var item = items[SelectedIndex];
+            var item = items[(SelectedIndex + 1) % items.Count];
             Select(item.Set, item.Difficulty);
         }
 
-        /// <summary>Starts the selected chart (raises <see cref="OnStartGame"/>).</summary>
+        /// <summary>Starts the selected chart (raises <see cref="OnStartGame"/>); a list with nothing in it starts nothing.</summary>
         public void ConfirmSelection()
         {
-            if (SelectedSet != null && SelectedDifficulty != null) OnStartGame?.Invoke(SelectedSet, SelectedDifficulty);
+            if (items.Count > 0 && selected != null) OnStartGame?.Invoke(selected.Set, selected.Difficulty);
         }
     }
 }
