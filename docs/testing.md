@@ -15,6 +15,8 @@ The unit tests use NUnit and run in under a minute. They open the "No sound" dev
 
 GitHub runs them on Linux, Windows and a Mac, as `Linux`, `Windows` and `Mac`. A test that fails on `Mac` is a fault to fix before the merge. A `Mac` job that GitHub never started, for want of a free Mac, says nothing about the change: start it again.
 
+Several hundred tests draw screens and need a Vulkan driver. Without one they skip themselves, and the run still passes. The `Linux` check installs a driver that draws on the processor and sets `OPENRT_TESTS_DRAW=1`, which fails the run when drawing is not possible; `Windows` and `Mac` skip these tests. On your own computer, look at the number of skipped tests after a change to a screen. On Ubuntu, the package `mesa-vulkan-drivers` brings the same driver.
+
 ## Time in the tests
 
 A test fails when the code is wrong, never because the machine is slow. The build machines that run the tests can be several times slower than a developer's, with uneven disks.
