@@ -19,15 +19,13 @@ namespace OpenRT.Tests
         [Test]
         public void AFrameOfAPlayAllocatesNothingForItsWords()
         {
-            var countdown = new KeptText(Texts.Play.JumpToNotes);
-            var speed = new KeptText(Texts.Play.TypingSpeed);
             int length = 0;
             void Frame()
             {
                 for (int i = 0; i < Results.Length; i++) length += JudgmentIndicator.Text(Results[i]).Length;
                 length += Texts.Play.MinePopup().Length + Texts.Play.AutomaticPlayBadge().Length + Texts.Play.SpaceBar().Length;
                 length += CapsLockIndicator.Text.Length;
-                length += countdown.Of(12).Length + speed.Of(84).Length;
+                length += Texts.Play.JumpToNotes(12).Length + Texts.Play.TypingSpeed(84).Length;
             }
             Frame();
 
@@ -37,29 +35,6 @@ namespace OpenRT.Tests
 
             Assert.That(allocated, Is.Zero);
             Assert.That(length, Is.Positive);
-        }
-
-        [Test]
-        public void AKeptTextIsBuiltAgainOnlyForANewNumberOrNewWords()
-        {
-            int built = 0;
-            var kept = new KeptText(seconds =>
-            {
-                built++;
-                return Texts.Play.RestCountdown(seconds);
-            });
-
-            Assert.That(kept.Of(8), Is.EqualTo(Texts.Play.RestCountdown(8)));
-            kept.Of(8);
-            Assert.That(built, Is.EqualTo(1));
-            Assert.That(kept.Of(7), Is.EqualTo(Texts.Play.RestCountdown(7)));
-            Assert.That(built, Is.EqualTo(2));
-
-            using var folder = new TextFolder();
-            folder.Write("en", "play", "play-rest-countdown = { $seconds } to go\n");
-            using (TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { })))
-                Assert.That(kept.Of(7), Is.EqualTo("7 to go"));
-            Assert.That(built, Is.EqualTo(3));
         }
 
         [Test]

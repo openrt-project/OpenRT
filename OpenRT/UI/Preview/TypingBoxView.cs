@@ -58,7 +58,6 @@ namespace OpenRT.UI.Preview
         private int glyphGeneration = -1;
         private (float TextSize, float Padding, float MaxHeight)? layoutBasis;
         private readonly FreeTypingLayout freeLayout = new();
-        private readonly KeptText speedLine = new(Texts.Play.TypingSpeed);
 
         /// <summary>The widest box drawn since <see cref="ForgetWidth"/>, in canvas units; boxes are centred on the canvas. 0 for none.</summary>
         public float WidestDrawn { get; private set; }
@@ -601,7 +600,7 @@ namespace OpenRT.UI.Preview
             if (parts.Speed && progress.Wpm is int speed)
             {
                 // The judgment's shadow and a white that holds on the dimmed backdrop in both themes.
-                string line = speedLine.Of(speed);
+                string line = Texts.Play.TypingSpeed(speed);
                 p.TextMiddle(line, x, speedY + 1f, SpeedSize, new Colour4(0f, 0f, 0f, 0.38f * alpha), FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
                 p.TextMiddle(line, x, speedY, SpeedSize, Colour4.White.MultiplyAlpha(0.92f * alpha), FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
             }

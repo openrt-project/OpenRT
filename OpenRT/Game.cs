@@ -322,9 +322,6 @@ namespace OpenRT
         private double releaseJudgementOffsetMs;
         // Skip-intro and break marks of the current play, replaced as a whole so the draw thread reads a consistent set.
         private volatile GameplayMarks? gameplayMarks;
-        // The words of the two countdowns, built once a second (draw thread).
-        private readonly KeptText skipIntroLine = new(Texts.Play.JumpToNotes);
-        private readonly KeptText breakLine = new(Texts.Play.RestCountdown);
         private sealed record GameplayMarks(TimeSpan? SkipTarget, IReadOnlyList<TimeRange> Breaks, double SkippedAtWallMs = double.NaN);
         private double gameplayTimeMs;
 
@@ -9183,7 +9180,7 @@ namespace OpenRT
                     renderer.DrawCard(Quad.FromRectangle(r.X, r.Y, r.Width, r.Height), new Colour4(0.04f, 0.05f, 0.09f, 0.85f * a), accent.MultiplyAlpha(0.9f * a), 8f, 1.5f);
                     // Whole seconds keep the countdown to a handful of cached label textures.
                     int seconds = (int)Math.Ceiling(Math.Max(0.0, target - time) / 1000.0);
-                    var label = renderer.FontAtlas.GetOrCreateText(skipIntroLine.Of(seconds), 13f, true);
+                    var label = renderer.FontAtlas.GetOrCreateText(Texts.Play.JumpToNotes(seconds), 13f, true);
                     renderer.DrawTexturedQuad(label.Texture, Quad.FromRectangle(r.X + (r.Width - label.Width) / 2f, r.Y + (r.Height - label.Height) / 2f - 3f, label.Width, label.Height), Colour4.White.MultiplyAlpha(a));
                     float filled = (float)Math.Clamp(1.0 - Math.Max(0.0, progress), 0.0, 1.0);
                     renderer.DrawQuad(Quad.FromRectangle(r.X + 8f, r.Bottom - 7f, (r.Width - 16f) * filled, 3f), accent.MultiplyAlpha(a));
@@ -9199,7 +9196,7 @@ namespace OpenRT
                 float x = (renderer.ViewportWidth - width) / 2f, y = renderer.ViewportHeight * 0.3f;
                 renderer.DrawCard(Quad.FromRectangle(x, y, width, height), new Colour4(0.04f, 0.05f, 0.09f, 0.8f * a), accent.MultiplyAlpha(0.6f * a), 8f, 1.5f);
                 int seconds = (int)Math.Ceiling((breakEnd - time) / 1000.0);
-                var label = renderer.FontAtlas.GetOrCreateText(breakLine.Of(seconds), 16f, true);
+                var label = renderer.FontAtlas.GetOrCreateText(Texts.Play.RestCountdown(seconds), 16f, true);
                 renderer.DrawTexturedQuad(label.Texture, Quad.FromRectangle(x + (width - label.Width) / 2f, y + 12f, label.Width, label.Height), Colour4.White.MultiplyAlpha(a));
                 float left = (float)((breakEnd - time) / (breakEnd - breakStart));
                 renderer.DrawQuad(Quad.FromRectangle(x + 16f, y + height - 14f, (width - 32f) * left, 4f), accent.MultiplyAlpha(a));
