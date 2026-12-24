@@ -322,6 +322,15 @@ namespace OpenRT.UI.Kit
 
         private static bool IsFinite(Vector2 point) => float.IsFinite(point.X) && float.IsFinite(point.Y);
 
+        /// <summary>Forgets what the pointer was over, as when it leaves the window; a drag goes on.</summary>
+        public void ClearHover()
+        {
+            if (!open) return;
+            squareHover = false;
+            hueHover = false;
+            Publish();
+        }
+
         /// <summary>Drops a drag and the hover, as when the window loses the pointer.</summary>
         public void CancelPointer()
         {

@@ -63,6 +63,12 @@ namespace OpenRT.UI.Screens
             lock (sync) hover = canvasPoint;
         }
 
+        /// <summary>Forgets the pointer's position, as when it has left the window.</summary>
+        public void ClearHover()
+        {
+            lock (sync) hover = null;
+        }
+
         /// <summary>Whether <paramref name="action"/> belongs to the temporary live replay rescore controls.</summary>
         public static bool IsRescoreAction(string action) =>
             action is PlayResult.RescorePreviousAction or PlayResult.RescoreNextAction or PlayResult.RescoreResetAction;

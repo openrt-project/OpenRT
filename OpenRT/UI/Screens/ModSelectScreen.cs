@@ -519,6 +519,12 @@ namespace OpenRT.UI.Screens
             if (pressed is int stop) Activate(stop);
         }
 
+        /// <summary>Forgets the pointer's position, as when it has left the window.</summary>
+        public void ClearHover()
+        {
+            lock (sync) hover = null;
+        }
+
         /// <summary>The pointer moved to <paramref name="canvasPoint"/>; the control under it gets the hover wash.</summary>
         public void PointerMoved(Vector2 canvasPoint)
         {

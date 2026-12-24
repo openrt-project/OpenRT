@@ -1449,6 +1449,26 @@ namespace OpenRT.UI.Screens
             }
         }
 
+        /// <summary>Forgets the pointer's position, as when it has left the window.</summary>
+        public void ClearHover()
+        {
+            lock (sync)
+            {
+                hover = null;
+                colours.ClearHover();
+            }
+        }
+
+        /// <summary>Drops a drag held on the editor, as when the window loses focus and the button's release will never arrive.</summary>
+        public void CancelPointer()
+        {
+            lock (sync)
+            {
+                dragging = null;
+                colours.CancelPointer();
+            }
+        }
+
         public void PointerMoved(Vector2 canvasPoint)
         {
             lock (sync)

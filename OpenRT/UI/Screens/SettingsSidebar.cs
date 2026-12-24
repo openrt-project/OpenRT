@@ -504,7 +504,11 @@ namespace OpenRT.UI.Screens
         /// <summary>Forgets the pointer's position, as when another screen was over this one and the pointer moved there.</summary>
         public void ClearHover()
         {
-            lock (sync) hover = null;
+            lock (sync)
+            {
+                hover = null;
+                colours.ClearHover();
+            }
         }
 
         /// <summary>Drops a press or a drag held on the sidebar, as when the window loses focus and the button's release will never arrive.</summary>

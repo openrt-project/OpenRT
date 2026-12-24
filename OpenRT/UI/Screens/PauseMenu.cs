@@ -97,6 +97,12 @@ namespace OpenRT.UI.Screens
             lock (sync) hover = canvasPoint;
         }
 
+        /// <summary>Forgets the pointer's position, as when it has left the window.</summary>
+        public void ClearHover()
+        {
+            lock (sync) hover = null;
+        }
+
         /// <summary>The button under <paramref name="canvasPoint"/>, or null when it is over none.</summary>
         public static PauseAction? ActionAt(Vector2 canvasPoint)
         {

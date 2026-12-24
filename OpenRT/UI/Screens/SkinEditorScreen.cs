@@ -805,6 +805,16 @@ namespace OpenRT.UI.Screens
             lock (sync) colours.ApplyPending();
         }
 
+        /// <summary>Forgets the pointer's position, as when it has left the window.</summary>
+        public void ClearHover()
+        {
+            lock (sync)
+            {
+                hover = null;
+                colours.ClearHover();
+            }
+        }
+
         /// <summary>Drops a press or a drag held on the editor, as when the window loses focus and the button's release will never arrive.</summary>
         public void CancelPointer()
         {

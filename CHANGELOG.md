@@ -33,6 +33,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The settings reopen at the same section, row and scroll position, also between panel and full page.
 - A click beside an open list above the song list now only closes it, and F1 closes the rules list.
 - A dropped settings file no longer discards unsaved ruleset edits unasked or leaves Mods stuck open.
+- Buttons no longer stay lit after the pointer leaves the window.
 
 ## [0.1.0-alpha.1] - 2026-12-23
 

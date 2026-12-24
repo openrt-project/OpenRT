@@ -181,6 +181,14 @@ namespace OpenRT.UI.Screens
             Sync();
         }
 
+        /// <summary>Puts out the handle the pointer was over, as when the pointer leaves the window; a drag goes on.</summary>
+        public void ClearHover()
+        {
+            if (picker is not { IsOpen: true } open) return;
+            open.ClearHover();
+            shown = open.Snapshot;
+        }
+
         /// <summary>Drops a drag and the hover, as when the window loses focus and the button's release never arrives.</summary>
         public void CancelPointer()
         {

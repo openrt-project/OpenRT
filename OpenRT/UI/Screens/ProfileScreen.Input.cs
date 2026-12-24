@@ -446,6 +446,12 @@ namespace OpenRT.UI.Screens
             if (seek is double fraction) environment.PlayerAction(MusicPlayerAction.Seek, fraction);
         }
 
+        /// <summary>Forgets the pointer's position, as when it has left the window.</summary>
+        public void ClearHover()
+        {
+            lock (sync) hover = null;
+        }
+
         /// <summary>Forgets a held press, as when the window loses focus.</summary>
         public void CancelPointer()
         {

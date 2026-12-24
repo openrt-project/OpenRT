@@ -789,6 +789,12 @@ namespace OpenRT.UI.Screens
             lock (sync) hover = canvasPoint;
         }
 
+        /// <summary>Forgets the pointer's position, as when it has left the window.</summary>
+        public void ClearHover()
+        {
+            lock (sync) hover = null;
+        }
+
         public void PointerUp(Vector2 canvasPoint)
         {
         }

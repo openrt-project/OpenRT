@@ -1158,6 +1158,9 @@ namespace OpenRT.UI.Screens
             CancelPointer();
         }
 
+        /// <summary>Forgets the pointer's position, as when it has left the window.</summary>
+        public void ClearHover() => hover = null;
+
         /// <summary>Forgets a held press, as when the window loses focus.</summary>
         public void CancelPointer()
         {

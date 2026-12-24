@@ -947,6 +947,48 @@ namespace OpenRT
             releaseJudgementOffsetMs = offsetsApply ? InputTiming.ReleaseJudgementOffset(audioOffsetMs, releaseOffsetMs, rate) : 0.0;
         }
 
+        // Lets go of what was held or pointed at when the window lost the focus or the pointer, whose release it never reports.
+        private void TakeLostInput(double frameStampMs)
+        {
+            bool focusLost = Interlocked.Exchange(ref focusLostPending, 0) == 1;
+            if (focusLost)
+            {
+                // A button released outside the window is never reported, so a press held on a list would wait for ever.
+                songSelectScreen.CancelPointer();
+                settingsScreen.CancelPointer();
+                settingsSidebar.CancelPointer();
+                skinEditor.CancelPointer();
+                musicScreen.CancelPointer();
+                profileScreen.CancelPointer();
+                rulesetEditor?.CancelPointer();
+                ReleaseKeysOnFocusLoss();
+                // The key-up of a held Esc or ` never arrives either, and its meter would stay full of a key no longer held.
+                playHolds.ReleaseAll(HoldClockMs(frameStampMs));
+                releaseAfterHeldInput = true;
+            }
+
+            // A pointer that leaves the window over the volume card sends no move off it, so the card would never hide.
+            if (Interlocked.Exchange(ref pointerLeftPending, 0) == 1 || focusLost)
+            {
+                volumeControl.PointerMoved(false, null, (long)frameStampMs);
+                // The same holds for the undo toast: its timer would stay held by a pointer that is gone.
+                notificationOverlay.ActionPointerMoved(false, false);
+                // Nor does a screen hear that the pointer has left, so whatever it was over would stay lit.
+                songSelectScreen.ClearHover();
+                settingsScreen.ClearHover();
+                settingsSidebar.ClearHover();
+                modSelect.ClearHover();
+                skinEditor.ClearHover();
+                musicScreen.ClearHover();
+                profileScreen.ClearHover();
+                rulesetManager?.ClearHover();
+                rulesetCompare?.ClearHover();
+                rulesetEditor?.ClearHover();
+                resultsControls.ClearHover();
+                pauseMenu.ClearHover();
+            }
+        }
+
         // A window that loses focus never reports the keys coming up, so a play lets them all go.
         private void ReleaseKeysOnFocusLoss()
         {
@@ -1005,33 +1047,7 @@ namespace OpenRT
 
             if (Interlocked.Exchange(ref maximizedPending, 0) == 1) skinManager.WindowMode.Value = WindowMode.Fullscreen;
             TakeSavedBatches(frameStampMs);
-
-            bool focusLost = Interlocked.Exchange(ref focusLostPending, 0) == 1;
-            if (focusLost)
-            {
-                // A button released outside the window is never reported, so a press held on a list would wait for ever.
-                songSelectScreen.CancelPointer();
-                settingsScreen.CancelPointer();
-                settingsSidebar.CancelPointer();
-                skinEditor.CancelPointer();
-                musicScreen.CancelPointer();
-                profileScreen.CancelPointer();
-                ReleaseKeysOnFocusLoss();
-                // The key-up of a held Esc or ` never arrives either, and its meter would stay full of a key no longer held.
-                playHolds.ReleaseAll(HoldClockMs(frameStampMs));
-                releaseAfterHeldInput = true;
-            }
-
-            // A pointer that leaves the window over the volume card sends no move off it, so the card would never hide.
-            if (Interlocked.Exchange(ref pointerLeftPending, 0) == 1 || focusLost)
-            {
-                volumeControl.PointerMoved(false, null, (long)frameStampMs);
-                // The same holds for the undo toast: its timer would stay held by a pointer that is gone.
-                notificationOverlay.ActionPointerMoved(false, false);
-                // And for song select's hover: its menu rail sits at the window's edge, the way out.
-                songSelectScreen.ClearHover();
-            }
-
+            TakeLostInput(frameStampMs);
             ProcessQueuedInput(frameStampMs);
             // The moves of a colour picker drag that the window reported since the last update change their colour once.
             settingsScreen.ApplyPendingColour();
