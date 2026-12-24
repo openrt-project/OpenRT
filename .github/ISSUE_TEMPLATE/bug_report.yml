@@ -45,11 +45,11 @@ body:
       label: Mode
       description: Which mode were you playing?
       options:
-        - Typing (RhythmTyper)
-        - 4K
-        - 7K
-        - 7K+1
-        - Another key count
+        - RhythmTyper
+        - Mania, 4K
+        - Mania, 7K
+        - Mania, 7K+1
+        - Mania, another number of keys
         - Menus, settings or something else
         - Not sure
 
