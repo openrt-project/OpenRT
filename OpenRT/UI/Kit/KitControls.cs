@@ -256,7 +256,7 @@ namespace OpenRT.UI.Kit
             for (int i = -1; i < shownActions.Count; i++)
             {
                 int action = i < 0 ? -1 : shownActions.Count - 1 - i;
-                var (text, primary) = action < 0 ? ("Back", false) : shownActions[action];
+                var (text, primary) = action < 0 ? (Texts.Common.LeaveScreen(), false) : shownActions[action];
                 float width = p.Measure(text, 16f, FontFace.Text, FontWeight.Medium) + 40f;
                 var button = new RectangleF(right - width, cy - 19f, width, 38f);
                 p.Button(button, text, primary);

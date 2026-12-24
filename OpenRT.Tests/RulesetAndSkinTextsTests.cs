@@ -82,8 +82,13 @@ namespace OpenRT.Tests
             folder.Write("en", "common", "common-pulse-level = P{ $level }\n");
             using var used = Words(folder, "rulesets",
                 "rulesets-screen-title = Rules\nrulesets-name-pulse-lanes = Beat { $level }\nrulesets-file-window-missing = No window\n");
+            folder.Write("en", "common", "common-leave-screen = Away\n");
+            using var shared = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn()));
 
-            Assert.That(Draw(), Has.Member("Rules").And.Member("Beat P7").And.Member("No window"));
+            // The button that leaves the screen is drawn by the bar at the top, which every such screen shares.
+            var shown = Draw();
+            Assert.That(shown, Has.Member("Rules").And.Member("Beat P7").And.Member("No window").And.Member("Away"));
+            Assert.That(shown, Has.None.EqualTo("Back"), "the button and the key hint both leave");
             Assert.That(screen.NoticeText, Is.EqualTo("No window"));
         }
 
