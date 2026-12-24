@@ -31,6 +31,8 @@ namespace OpenRT.Input
                 host.OpenSettings();
                 return true;
             }
+            // The menu has no undo of its own, so the key is left for a message that offers one.
+            if (e.Key == Key.Z && e.Modifiers.HasFlag(ModifierKeys.Control)) return false;
 
             var menu = host.PauseMenu;
             if (e.Key == Key.Escape)

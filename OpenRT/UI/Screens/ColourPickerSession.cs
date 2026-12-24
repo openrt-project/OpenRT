@@ -219,7 +219,13 @@ namespace OpenRT.UI.Screens
         /// <paramref name="undo"/> runs when the player presses the toast's button or Ctrl+Z.
         /// </summary>
         public void PostChange(string label, string oldHex, string newHex, Action undo) =>
-            toasts?.PostAction(ToastTitle, $"{label}: {oldHex} to {newHex}", ToastButton, ToastKeyHint, undo);
+            toasts?.PostAction(ToastTitle, $"{label}: {oldHex} to {newHex}", ToastButton, ToastKeyHint, undo, owner: this);
+
+        /// <summary>
+        /// Takes back the undo toast this session posted, for a screen that lets go of what the undo would write to. A toast of
+        /// another screen stays.
+        /// </summary>
+        public void Withdraw() => toasts?.DismissActionOf(this);
 
         /// <summary>
         /// Posts the undo toast for a change on a screen with no history: the undo puts <paramref name="oldHex"/> back, but only

@@ -54,7 +54,8 @@ namespace OpenRT.Input
 
         /// <summary>
         /// A key press. The root sees it first; then each open layer from the top: a layer that does not use Esc is closed
-        /// by it when it is closable, and that ends the key. Returns whether anything used the key.
+        /// by it when it is closable, and that ends the key. A key they all leave unused, or a modal one stops, is offered
+        /// once more through <see cref="InputLayer.HandleUnusedKeyDown"/>. Returns whether anything used the key.
         /// </summary>
         public bool KeyDown(in TimestampedKeyEvent e)
         {
@@ -71,7 +72,17 @@ namespace OpenRT.Input
                     layer.Close();
                     return true;
                 }
-                if (layer.IsModal) return false;
+                if (layer.IsModal) break;
+            }
+            return Unused(snapshot, e);
+        }
+
+        // A press no screen had a use for, offered once more to every open layer, over a modal one or under it.
+        private static bool Unused(InputLayer[] snapshot, in TimestampedKeyEvent e)
+        {
+            for (int i = snapshot.Length - 1; i >= 0; i--)
+            {
+                if (snapshot[i].IsOpen && snapshot[i].HandleUnusedKeyDown(e)) return true;
             }
             return false;
         }

@@ -243,6 +243,8 @@ namespace OpenRT.UI.Screens
                 // A picker or a colour typed in place belongs to the session being left: its history group ends there.
                 colours.Keep();
                 CommitEdit();
+                // The message of the session being left would take back nothing.
+                colours.Withdraw();
                 if (session != null && !ReferenceEquals(session, next))
                 {
                     session.Changed -= OnChanged;
@@ -548,25 +550,23 @@ namespace OpenRT.UI.Screens
             if (option >= 0 && d.Action == DialogAction.ChooseBackup && option < d.Backups.Count) dialog = d with { Selected = option };
         }
 
-        /// <summary>Takes back the last change (Ctrl+Z). An undo toast that is showing goes: the history has moved on.</summary>
+        /// <summary>Takes back the last change (Ctrl+Z). An undo toast that is showing goes once the history has moved on.</summary>
         public void Undo()
         {
             lock (sync)
             {
                 CommitEdits();
-                session?.Undo();
-                env.Toasts?.DismissAction();
+                if (session?.Undo() == true) env.Toasts?.DismissAction();
             }
         }
 
-        /// <summary>Applies the change that was taken back (Ctrl+Y or Ctrl+Shift+Z). An undo toast that is showing goes: the history has moved on.</summary>
+        /// <summary>Applies the change that was taken back (Ctrl+Y or Ctrl+Shift+Z). An undo toast that is showing goes once the history has moved on.</summary>
         public void Redo()
         {
             lock (sync)
             {
                 CommitEdits();
-                session?.Redo();
-                env.Toasts?.DismissAction();
+                if (session?.Redo() == true) env.Toasts?.DismissAction();
             }
         }
 
@@ -933,13 +933,11 @@ namespace OpenRT.UI.Screens
                         switch (key)
                         {
                             case Key.Z when control:
-                                if (shift) session.Redo();
-                                else session.Undo();
-                                env.Toasts?.DismissAction();
+                                // With no step to take, another screen's message stays.
+                                if (shift ? session.Redo() : session.Undo()) env.Toasts?.DismissAction();
                                 break;
                             case Key.Y when control:
-                                session.Redo();
-                                env.Toasts?.DismissAction();
+                                if (session.Redo()) env.Toasts?.DismissAction();
                                 break;
                             case Key.Escape:
                                 leave = true;

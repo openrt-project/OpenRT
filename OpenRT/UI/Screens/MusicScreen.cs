@@ -647,7 +647,9 @@ namespace OpenRT.UI.Screens
             }
             if (key == Veldrid.Key.Z && control)
             {
-                if (player.UndoClear()) environment.Restored();
+                // With no cleared queue to bring back, the key is left for another message's Undo.
+                if (!player.UndoClear()) return false;
+                environment.Restored();
                 return true;
             }
 

@@ -431,6 +431,8 @@ namespace OpenRT.UI.Screens
                     return true;
                 }
                 if (numbers.HandleKey(key, modifiers)) return true;
+                // The mods have no undo, so the key is left for a message that offers one.
+                if (key == Key.Z && modifiers.HasFlag(ModifierKeys.Control)) return false;
                 switch (FocusNavigator.Classify(key, modifiers))
                 {
                     case FocusCommand.NextStop:

@@ -59,6 +59,9 @@ namespace OpenRT.UI.Notifications
         public string KeyHint { get; init; } = "";
         public Action OnAction { get; init; } = static () => { };
 
+        /// <summary>What posted the toast, so that it can take its own toast back; null for one nobody takes back.</summary>
+        public object? Owner { get; init; }
+
         /// <summary>Whether the pointer is over the toast; set by the input layer and read by the update thread to hold the timer.</summary>
         public volatile bool CardHovered;
 
@@ -165,9 +168,10 @@ namespace OpenRT.UI.Notifications
         /// Shows the action toast: <paramref name="title"/> and <paramref name="description"/> on one line each, a button labeled
         /// <paramref name="buttonLabel"/> and the key hint <paramref name="keyHint"/> at the right. It replaces the action toast
         /// that is showing, whose action never runs. The toast lasts <see cref="ToastMetrics.ActionDurationMs"/>, counted only
-        /// while the pointer is not over it, and joins the stack as the newest toast. Safe to call from any thread.
+        /// while the pointer is not over it, and joins the stack as the newest toast. An <paramref name="owner"/> can withdraw it
+        /// with <see cref="DismissActionOf"/>. Safe to call from any thread.
         /// </summary>
-        public void PostAction(string title, string description, string buttonLabel, string keyHint, Action onAction)
+        public void PostAction(string title, string description, string buttonLabel, string keyHint, Action onAction, object? owner = null)
         {
             lock (toastLock)
             {
@@ -181,7 +185,8 @@ namespace OpenRT.UI.Notifications
                     DurationMs = ToastMetrics.ActionDurationMs,
                     ButtonLabel = buttonLabel,
                     KeyHint = keyHint,
-                    OnAction = onAction
+                    OnAction = onAction,
+                    Owner = owner
                 });
             }
         }
@@ -219,6 +224,18 @@ namespace OpenRT.UI.Notifications
         {
             lock (toastLock)
             {
+                return RemoveActionToast() != null;
+            }
+        }
+
+        /// <summary>
+        /// As <see cref="DismissAction"/>, but only for the toast <paramref name="owner"/> posted: another's stays.
+        /// </summary>
+        public bool DismissActionOf(object owner)
+        {
+            lock (toastLock)
+            {
+                if (FindActionToast() is not { } toast || !ReferenceEquals(toast.Owner, owner)) return false;
                 return RemoveActionToast() != null;
             }
         }
