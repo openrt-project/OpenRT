@@ -42,10 +42,11 @@ namespace OpenRT.UI.Preview
             var chart = charts[index];
             bool hasLibrary = state is LibraryState.Loaded or LibraryState.Error;
             var setCharts = charts.Where(x => x.Title == chart.Title && x.Artist == chart.Artist).ToList();
+            var say = StandInWords.Say;
             (string, string, float)? status = state switch
             {
-                LibraryState.Loading => ("Importing charts", "3 of 12", 0.25f),
-                LibraryState.Error => ("2 charts could not be read", "Copper Weather.rtm: meta.json is missing", 0f),
+                LibraryState.Loading => (say("Importing charts"), say("3 of 12"), 0.25f),
+                LibraryState.Error => (say("2 charts could not be read"), say("Copper Weather.rtm: meta.json is missing"), 0f),
                 _ => null
             };
             var scoreState = state switch
@@ -56,12 +57,15 @@ namespace OpenRT.UI.Preview
             };
             return new SongSelectView(
                 state, chart, hasLibrary ? chart : null, setCharts, charts, FirstRow: 0, RowOffset: 0f, SelectedRow: index, TotalRows: charts.Count,
-                new[] { "Play", "Browse", "Editor", "Replays" }, new[] { "AT", "DT 1.5×" },
-                SearchText: "", hasLibrary ? $"Search {charts.Count} charts, artists and mappers" : "Search", SortLabel: "Rating",
-                state == LibraryState.Empty ? Array.Empty<ScoreRow>() : LocalScores, status,
-                "Drop .rtm files into the Beatmaps folder, or find charts in Browse.", new[] { "Browse charts", "Open folder" }, ListMessage: null,
-                new[] { ("Enter", "Play"), ("F1", "Mods"), ("Ctrl+O", "Settings"), ("F2", "Browse") },
-                hasLibrary ? $"{charts.Count} difficulties" : "",
+                new[] { say("Play"), say("Browse"), say("Editor"), say("Replays") }, new[] { say("AT"), say("DT 1.5×") },
+                SearchText: "", hasLibrary ? say($"Search {charts.Count} charts, artists and mappers") : say("Search"), SortLabel: say("Rating"),
+                state == LibraryState.Empty
+                    ? Array.Empty<ScoreRow>()
+                    : LocalScores.Select(row => row with { Mods = say(row.Mods), When = say(row.When), JudgeLabel = say(row.JudgeLabel!) }).ToArray(),
+                status, say("Drop .rtm files into the Beatmaps folder, or find charts in Browse."),
+                new[] { say("Browse charts"), say("Open folder") }, ListMessage: null,
+                new[] { ("Enter", say("Play")), ("F1", say("Mods")), ("Ctrl+O", say("Settings")), ("F2", say("Browse")) },
+                hasLibrary ? say($"{charts.Count} difficulties") : "",
                 Player: hasLibrary
                     ? new NowPlaying(chart.Title, chart.Artist, chart.LengthSeconds * 1000.0 / 4.0, chart.LengthSeconds * 1000.0, MusicPlayerState.Playing, CanPrevious: true, CanNext: true)
                     : new NowPlaying("", "", 0, 0, MusicPlayerState.NothingToPlay, CanPrevious: false, CanNext: false),
@@ -69,10 +73,14 @@ namespace OpenRT.UI.Preview
         }
 
         /// <summary>An invented finished play for the results preview.</summary>
-        public static PlayResult Result() => new(
-            "S", 8_412_660, 97.84, 1187, null, 1203, 98, 21, 6, 14, "Rating", "31.42",
-            HitErrors(), TimingRangeMs: 60, PerfectWindowMs: 16, GreatWindowMs: 40, "DT 1.5×", "Played just now",
-            HasReplay: true, JudgeLabelWords: "J4", CanWatchReplay: true, PlayerNameWords: "Nova");
+        public static PlayResult Result()
+        {
+            var say = StandInWords.Say;
+            return new PlayResult(
+                "S", 8_412_660, 97.84, 1187, null, 1203, 98, 21, 6, 14, say("Rating"), "31.42",
+                HitErrors(), TimingRangeMs: 60, PerfectWindowMs: 16, GreatWindowMs: 40, say("DT 1.5×"), say("Played just now"),
+                HasReplay: true, JudgeLabelWords: say("J4"), CanWatchReplay: true, PlayerNameWords: "Nova");
+        }
 
         /// <summary>Hit errors in milliseconds (negative = early) for the results graph, deterministic.</summary>
         public static IReadOnlyList<double> HitErrors()

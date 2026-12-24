@@ -67,7 +67,7 @@ namespace OpenRT.UI.Preview
                 Find = list.Find,
                 Repeat = RepeatMode.All,
                 Volume = 0.7f,
-                UserPill = SongSelectUserPill.Build("Player", KeymodeKey.Vsrg(4), 14.82, null, 0),
+                UserPill = SongSelectUserPill.Build(StandInWords.Say("Player"), KeymodeKey.Vsrg(4), 14.82, null, 0),
                 RailStyle = style
             };
         }
@@ -82,7 +82,7 @@ namespace OpenRT.UI.Preview
         /// <summary>A library whose songs are all key-sounded.</summary>
         public static MusicViewModel NoSongsWithMusic() => NoSongs() with { SongsLeftOut = true };
 
-        public static MusicViewModel NothingFound() => Playing() with { Query = "zzz", Rows = Array.Empty<MusicSong>() };
+        public static MusicViewModel NothingFound() => Playing() with { Query = StandInWords.Say("zzz"), Rows = Array.Empty<MusicSong>() };
 
         public static MusicViewModel NothingLiked() => Playing() with { Set = MusicSet.Liked, Rows = Array.Empty<MusicSong>() };
 
