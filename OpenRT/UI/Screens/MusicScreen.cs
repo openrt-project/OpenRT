@@ -647,7 +647,9 @@ namespace OpenRT.UI.Screens
             }
             if (key == Veldrid.Key.Z && control)
             {
-                if (player.UndoClear()) environment.Restored();
+                // With no cleared queue to bring back, the key is left for another message's Undo.
+                if (!player.UndoClear()) return false;
+                environment.Restored();
                 return true;
             }
 
@@ -1157,6 +1159,9 @@ namespace OpenRT.UI.Screens
             }
             CancelPointer();
         }
+
+        /// <summary>Forgets the pointer's position, as when it has left the window.</summary>
+        public void ClearHover() => hover = null;
 
         /// <summary>Forgets a held press, as when the window loses focus.</summary>
         public void CancelPointer()

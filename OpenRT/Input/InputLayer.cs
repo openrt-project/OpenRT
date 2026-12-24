@@ -47,6 +47,12 @@ namespace OpenRT.Input
         /// <summary>A key went down (or auto-repeated).</summary>
         public virtual bool HandleKeyDown(in TimestampedKeyEvent e) => false;
 
+        /// <summary>
+        /// A press that no layer used on its way down the stack, offered to every open one: for a shortcut that works on any
+        /// screen with no use of its own for the key, a modal one included.
+        /// </summary>
+        public virtual bool HandleUnusedKeyDown(in TimestampedKeyEvent e) => false;
+
         /// <summary>A key was released.</summary>
         public virtual bool HandleKeyUp(in TimestampedKeyEvent e) => false;
 

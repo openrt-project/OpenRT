@@ -20,15 +20,17 @@ namespace OpenRT.Input
         {
             ArgumentNullException.ThrowIfNull(stack);
             ArgumentNullException.ThrowIfNull(host);
-            PushAll(stack, host.ToCanvas, manager, compare, editor);
+            PushAll(stack, host.ToCanvas, manager, compare, editor, e => host.DropTextOfKey(e));
         }
 
+        /// <param name="dropText">Keeps the character a key types out of the manager's filter when the key ran a command.</param>
         public static void PushAll(
             InputStack stack,
             Func<Vector2, float, float, Vector2> toCanvas,
             RulesetManagerScreen manager,
             RulesetCompareScreen compare,
-            RulesetEditorScreen editor)
+            RulesetEditorScreen editor,
+            Action<TimestampedKeyEvent>? dropText = null)
         {
             ArgumentNullException.ThrowIfNull(stack);
             ArgumentNullException.ThrowIfNull(toCanvas);
@@ -36,8 +38,8 @@ namespace OpenRT.Input
             ArgumentNullException.ThrowIfNull(compare);
             ArgumentNullException.ThrowIfNull(editor);
 
-            stack.Push(new RulesetManagerInputLayer(toCanvas, manager));
-            stack.Push(new RulesetManagerDialogInputLayer(toCanvas, manager));
+            stack.Push(new RulesetManagerInputLayer(toCanvas, manager, dropText));
+            stack.Push(new RulesetManagerDialogInputLayer(toCanvas, manager, dropText));
             stack.Push(new RulesetCompareInputLayer(toCanvas, compare));
             stack.Push(new RulesetCompareDropdownInputLayer(toCanvas, compare));
             stack.Push(new RulesetEditorInputLayer(toCanvas, editor));
@@ -52,16 +54,19 @@ namespace OpenRT.Input
     {
         private readonly Func<Vector2, float, float, Vector2> toCanvas;
         private readonly RulesetManagerScreen screen;
+        private readonly Action<TimestampedKeyEvent>? dropText;
 
         public RulesetManagerInputLayer(IGameInputHost host, RulesetManagerScreen screen)
-            : this(host.ToCanvas, screen)
+            : this(host.ToCanvas, screen, e => host.DropTextOfKey(e))
         {
         }
 
-        public RulesetManagerInputLayer(Func<Vector2, float, float, Vector2> toCanvas, RulesetManagerScreen screen)
+        public RulesetManagerInputLayer(Func<Vector2, float, float, Vector2> toCanvas, RulesetManagerScreen screen,
+            Action<TimestampedKeyEvent>? dropText = null)
         {
             this.toCanvas = toCanvas ?? throw new ArgumentNullException(nameof(toCanvas));
             this.screen = screen ?? throw new ArgumentNullException(nameof(screen));
+            this.dropText = dropText;
         }
 
         protected RulesetManagerScreen Screen => screen;
@@ -73,10 +78,18 @@ namespace OpenRT.Input
         public override bool HandleKeyDown(in TimestampedKeyEvent e)
         {
             if (InputShortcuts.IsRepeatedActivation(e)) return true;
-            return screen.HandleKey(e.Key, e.Modifiers);
+            bool typing = screen.IsTyping;
+            bool used = screen.HandleKey(e.Key, e.Modifiers);
+            // Outside the filter box a key that ran a command types nothing; any other character starts or extends the filter.
+            if (used && !typing) dropText?.Invoke(e);
+            return used;
         }
 
-        public override bool HandleText(char character) => true;
+        public override bool HandleText(char character)
+        {
+            screen.HandleText(character);
+            return true;
+        }
 
         public override bool HandlePointerDown(Vector2 point, double timestampMs)
         {
@@ -109,8 +122,9 @@ namespace OpenRT.Input
         {
         }
 
-        public RulesetManagerDialogInputLayer(Func<Vector2, float, float, Vector2> toCanvas, RulesetManagerScreen screen)
-            : base(toCanvas, screen)
+        public RulesetManagerDialogInputLayer(Func<Vector2, float, float, Vector2> toCanvas, RulesetManagerScreen screen,
+            Action<TimestampedKeyEvent>? dropText = null)
+            : base(toCanvas, screen, dropText)
         {
         }
 

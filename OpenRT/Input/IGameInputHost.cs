@@ -153,7 +153,10 @@ namespace OpenRT.Input
         /// </summary>
         void MovePointerBesidePanel(Vector2 windowPoint, double timestampMs) { }
 
-        /// <summary>Opens what the menu rail button at <paramref name="windowPoint"/> leads to, from over a panel; false when there is none.</summary>
+        /// <summary>
+        /// A press on the menu rail button at <paramref name="windowPoint"/>, from over a panel: it opens what the button leads
+        /// to, or only closes a list of the header that is open. False when no button is there.
+        /// </summary>
         bool PressMenuRail(Vector2 windowPoint) => false;
 
         /// <summary>Whether a list opened from song select's header (rulesets, or the modes without a tab) is up.</summary>

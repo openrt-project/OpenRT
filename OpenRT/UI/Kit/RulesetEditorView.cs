@@ -360,7 +360,8 @@ namespace OpenRT.UI.Kit
         RulesetDialogView? Dialog,
         IReadOnlyList<(string Key, string Label)>? Hints = null,
         string? ActivationId = null,
-        bool? IsSelectionActive = null);
+        bool? IsSelectionActive = null,
+        bool RevealSelection = false);
 
     internal sealed class RulesetManagerHits
     {
@@ -611,7 +612,14 @@ namespace OpenRT.UI.Kit
 
             float contentHeight = scene.Entries.Count * ManagerRowHeight + Math.Max(0, scene.Entries.Count - 1) * ManagerRowGap;
             float maxOffset = MathF.Max(0f, contentHeight - listHeight);
-            float offset = Math.Clamp(scene.Scroll, 0f, maxOffset);
+            float offset = scene.Scroll;
+            if (scene.RevealSelection && scene.SelectedIndex >= 0)
+            {
+                // Only as far as it takes to show the chosen row whole.
+                float top = scene.SelectedIndex * (ManagerRowHeight + ManagerRowGap);
+                offset = Math.Max(Math.Min(offset, top), top + ManagerRowHeight - listHeight);
+            }
+            offset = Math.Clamp(offset, 0f, maxOffset);
             float rowW = visible.Width - (contentHeight > listHeight ? 18f : 4f);
 
             p.Renderer.PushScissor(visible);

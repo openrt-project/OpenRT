@@ -172,6 +172,9 @@ namespace OpenRT.UI.Screens
             {
                 colours.Keep();
                 numbers.Commit();
+                // An offered undo writes by position into the copy being edited, so it goes whenever that copy does, or an entry is
+                // removed or moved.
+                colours.Withdraw();
                 isOpen = true;
                 editingId = entry.Id;
                 originalDefinition = entry.Definition.Clone();
@@ -218,10 +221,14 @@ namespace OpenRT.UI.Screens
                 {
                     discardDialogOpen = true;
                     dialogButton = 0;
+                    // The question can come while a list is open or a slider is held, when a settings file lands on the window.
+                    openDropdown = null;
+                    dragging = null;
                     shouldClose = false;
                 }
                 else
                 {
+                    colours.Withdraw();
                     isOpen = false;
                     shouldClose = true;
                 }
@@ -237,6 +244,7 @@ namespace OpenRT.UI.Screens
             {
                 colours.Keep();
                 numbers.Cancel();
+                colours.Withdraw();
                 wasOpen = isOpen;
                 isOpen = false;
                 discardDialogOpen = false;
@@ -305,6 +313,7 @@ namespace OpenRT.UI.Screens
                 if (!isOpen || originalDefinition == null) return;
                 colours.Keep();
                 numbers.Cancel();
+                colours.Withdraw();
                 workingDefinition = originalDefinition.Clone();
                 selectedLevelIndex = workingDefinition.Levels is { Count: > 0 } ? 0 : -1;
                 openDropdown = null;
@@ -477,6 +486,7 @@ namespace OpenRT.UI.Screens
                 if (workingDefinition == null || (uint)selectedTierIndex >= (uint)workingDefinition.Judgements.Count) return false;
                 colours.Keep();
                 numbers.Commit();
+                colours.Withdraw();
                 workingDefinition = workingDefinition.WithDuplicatedJudgement(selectedTierIndex);
                 selectedTierIndex++;
                 noticeText = null;
@@ -495,6 +505,7 @@ namespace OpenRT.UI.Screens
                 if ((uint)selectedTierIndex >= (uint)workingDefinition.Judgements.Count) return false;
                 colours.Keep();
                 numbers.Commit();
+                colours.Withdraw();
                 workingDefinition = workingDefinition.WithoutJudgement(selectedTierIndex);
                 selectedTierIndex = Math.Clamp(selectedTierIndex, 0, workingDefinition.Judgements.Count - 1);
                 noticeText = null;
@@ -646,6 +657,7 @@ namespace OpenRT.UI.Screens
         public void DeleteSelectedGrade() => Mutate(d =>
         {
             if (d.Grades.Count == 0 || (uint)selectedGradeIndex >= (uint)d.Grades.Count) return;
+            colours.Withdraw();
             d.Grades.RemoveAt(selectedGradeIndex);
             selectedGradeIndex = Math.Clamp(selectedGradeIndex, 0, Math.Max(0, d.Grades.Count - 1));
         });
@@ -695,6 +707,7 @@ namespace OpenRT.UI.Screens
         public void DeleteSelectedLamp() => Mutate(d =>
         {
             if (d.Lamps.Count == 0 || (uint)selectedLampIndex >= (uint)d.Lamps.Count) return;
+            colours.Withdraw();
             d.Lamps.RemoveAt(selectedLampIndex);
             selectedLampIndex = Math.Clamp(selectedLampIndex, 0, Math.Max(0, d.Lamps.Count - 1));
         });
@@ -737,6 +750,7 @@ namespace OpenRT.UI.Screens
                 if (workingDefinition == null) return;
                 colours.Keep();
                 numbers.Commit();
+                colours.Withdraw();
                 workingDefinition = workingDefinition.WithSortedGradesAndLamps();
                 noticeText = "Sorted grades and lamps.";
                 noticeIsError = false;
@@ -1446,6 +1460,26 @@ namespace OpenRT.UI.Screens
             }
         }
 
+        /// <summary>Forgets the pointer's position, as when it has left the window.</summary>
+        public void ClearHover()
+        {
+            lock (sync)
+            {
+                hover = null;
+                colours.ClearHover();
+            }
+        }
+
+        /// <summary>Drops a drag held on the editor, as when the window loses focus and the button's release will never arrive.</summary>
+        public void CancelPointer()
+        {
+            lock (sync)
+            {
+                dragging = null;
+                colours.CancelPointer();
+            }
+        }
+
         public void PointerMoved(Vector2 canvasPoint)
         {
             lock (sync)
@@ -1608,22 +1642,12 @@ namespace OpenRT.UI.Screens
             }
             if (hits.TierDuplicate.Width > 0f && hits.TierDuplicate.Contains(point))
             {
-                if (workingDefinition != null && (uint)selectedTierIndex < (uint)workingDefinition.Judgements.Count)
-                {
-                    workingDefinition = workingDefinition.WithDuplicatedJudgement(selectedTierIndex);
-                    selectedTierIndex++;
-                    RevalidateAndRebuildUnlocked();
-                }
+                DuplicateSelectedTier();
                 return true;
             }
             if (hits.TierDelete.Width > 0f && hits.TierDelete.Contains(point))
             {
-                if (workingDefinition != null && workingDefinition.Judgements.Count > CustomRulesetDefinition.MinJudgementTiers)
-                {
-                    workingDefinition = workingDefinition.WithoutJudgement(selectedTierIndex);
-                    selectedTierIndex = Math.Clamp(selectedTierIndex, 0, workingDefinition.Judgements.Count - 1);
-                    RevalidateAndRebuildUnlocked();
-                }
+                DeleteSelectedTier();
                 return true;
             }
 
@@ -1635,16 +1659,10 @@ namespace OpenRT.UI.Screens
                 return true;
             }
             if (hits.GradeAdd.Width > 0f && hits.GradeAdd.Contains(point)) { MutateInLock(d => { d.Grades.Add(new CustomGradeThreshold { Name = "S", MinAccuracy = 95.0, ColorHex = DefaultColours.Marvelous }); selectedGradeIndex = d.Grades.Count - 1; }); return true; }
-            if (hits.GradeDelete.Width > 0f && hits.GradeDelete.Contains(point)) { MutateInLock(d => { if (d.Grades.Count > 0) { d.Grades.RemoveAt(Math.Clamp(selectedGradeIndex, 0, d.Grades.Count - 1)); selectedGradeIndex = Math.Clamp(selectedGradeIndex, 0, Math.Max(0, d.Grades.Count - 1)); } }); return true; }
+            if (hits.GradeDelete.Width > 0f && hits.GradeDelete.Contains(point)) { DeleteSelectedGrade(); return true; }
             if (hits.SortGradesLamps.Width > 0f && hits.SortGradesLamps.Contains(point))
             {
-                if (workingDefinition != null)
-                {
-                    workingDefinition = workingDefinition.WithSortedGradesAndLamps();
-                    noticeText = "Sorted grades and lamps.";
-                    noticeIsError = false;
-                    RevalidateAndRebuildUnlocked();
-                }
+                SortGradesAndLamps();
                 return true;
             }
 
@@ -1656,7 +1674,7 @@ namespace OpenRT.UI.Screens
                 return true;
             }
             if (hits.LampAdd.Width > 0f && hits.LampAdd.Contains(point)) { MutateInLock(d => { d.Lamps.Add(new CustomLampRule { Name = "FC", ColorHex = DefaultColours.Good, Kind = LampRuleKind.ComboBreaksAtMost, Threshold = 0, JudgementIndex = 0 }); selectedLampIndex = d.Lamps.Count - 1; }); return true; }
-            if (hits.LampDelete.Width > 0f && hits.LampDelete.Contains(point)) { MutateInLock(d => { if (d.Lamps.Count > 0) { d.Lamps.RemoveAt(Math.Clamp(selectedLampIndex, 0, d.Lamps.Count - 1)); selectedLampIndex = Math.Clamp(selectedLampIndex, 0, Math.Max(0, d.Lamps.Count - 1)); } }); return true; }
+            if (hits.LampDelete.Width > 0f && hits.LampDelete.Contains(point)) { DeleteSelectedLamp(); return true; }
 
             return false;
         }

@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using OpenRT.UI.Notifications;
+using Veldrid;
 
 namespace OpenRT.Input
 {
@@ -8,7 +9,8 @@ namespace OpenRT.Input
     /// The pointer side of the action toast: open only while the toast shows and taking the pointer only over its card, so
     /// everything else reaches the layers below as if it were not there. Pointing at the card holds the toast's timer, pointing
     /// at its button lights the button, a press on the button runs the toast's action, and any other press on the card is kept
-    /// from the layer under it. It takes no keys and no focus: the key hint on the toast is routed by whoever owns the shortcut.
+    /// from the layer under it. It takes no focus. The toast's Ctrl+Z belongs first to a screen with an undo of its own; one
+    /// that has no use for it leaves it here, so the hint holds after the screen that showed the toast has closed.
     /// </summary>
     public sealed class UndoToastInputLayer : InputLayer
     {
@@ -40,6 +42,13 @@ namespace OpenRT.Input
             if (hit == ActionToastHitKind.Outside) return false;
             if (hit == ActionToastHitKind.Button) overlay.InvokeAction();
             return true;
+        }
+
+        public override bool HandleUnusedKeyDown(in TimestampedKeyEvent e)
+        {
+            if (e.Repeat || e.Key != Key.Z) return false;
+            if (!e.Modifiers.HasFlag(ModifierKeys.Control) || e.Modifiers.HasFlag(ModifierKeys.Shift)) return false;
+            return overlay.InvokeAction();
         }
 
         private ActionToastHitKind HitAt(Vector2 point)

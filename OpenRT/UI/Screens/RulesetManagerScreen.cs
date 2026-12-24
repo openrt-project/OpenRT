@@ -67,7 +67,8 @@ namespace OpenRT.UI.Screens
             bool? IsSelectionActive,
             RulesetDialogView? Dialog,
             string Focus,
-            Vector2? Hover);
+            Vector2? Hover,
+            bool RevealSelection);
 
         private const string FocusSearch = "@search";
         private const string FocusList = "@list";
@@ -99,6 +100,8 @@ namespace OpenRT.UI.Screens
         // The row the preview level was last set for.
         private string? previewRowId;
         private float scroll;
+        // A key moved the choice, and the next frame scrolls the list until the chosen row is in view.
+        private bool revealSelection;
         private bool isImporting;
         private string? noticeText;
         private bool noticeIsError;
@@ -648,12 +651,24 @@ namespace OpenRT.UI.Screens
             }
         }
 
+        /// <summary>Whether the filter box takes the keys, so that a letter is text and no shortcut.</summary>
+        public bool IsTyping
+        {
+            get
+            {
+                lock (sync) return pendingDelete == null && TypingUnlocked;
+            }
+        }
+
+        private bool TypingUnlocked => isSearching || focus == FocusSearch;
+
         public void HandleText(char character)
         {
             lock (sync)
             {
                 if (!isOpen || pendingDelete != null || char.IsControl(character)) return;
-                if (searchQuery.Length >= 64) return;
+                // A filter never starts with a space, and the space that opens the box arrives here too.
+                if (searchQuery.Length >= 64 || (character == ' ' && searchQuery.Length == 0)) return;
                 isSearching = true;
                 focus = FocusSearch;
                 searchQuery += character;
@@ -693,7 +708,7 @@ namespace OpenRT.UI.Screens
                 return true;
             }
 
-            if ((modifiers.HasFlag(ModifierKeys.Control) && key == Key.F) || (!isSearching && key == Key.Slash))
+            if ((modifiers.HasFlag(ModifierKeys.Control) && key == Key.F) || (!TypingUnlocked && key == Key.Slash))
             {
                 isSearching = true;
                 focus = FocusSearch;
@@ -736,34 +751,32 @@ namespace OpenRT.UI.Screens
             switch (key)
             {
                 case Key.Up:
-                    isSearching = false;
-                    if (focus == FocusFilter) CycleFilterUnlocked(-1);
-                    else MoveSelectionUnlocked(-1);
-                    return true;
                 case Key.Down:
                     isSearching = false;
-                    if (focus == FocusFilter) CycleFilterUnlocked(1);
-                    else MoveSelectionUnlocked(1);
+                    // From the filter box the arrows go into the list, where the letters are shortcuts again.
+                    if (focus == FocusSearch) focus = FocusList;
+                    if (focus == FocusFilter) CycleFilterUnlocked(key == Key.Down ? 1 : -1);
+                    else MoveSelectionUnlocked(key == Key.Down ? 1 : -1);
                     return true;
                 case Key.Left:
                 case Key.Right:
                     return StepPreviewLevelUnlocked(key == Key.Right ? 1 : -1);
                 case Key.Home:
-                    if (visibleEntries.Count > 0) { selectedIndex = 0; SyncPreviewLevelUnlocked(); }
+                    if (visibleEntries.Count > 0) SelectAndRevealUnlocked(0);
                     return true;
                 case Key.End:
-                    if (visibleEntries.Count > 0) { selectedIndex = visibleEntries.Count - 1; SyncPreviewLevelUnlocked(); }
+                    if (visibleEntries.Count > 0) SelectAndRevealUnlocked(visibleEntries.Count - 1);
                     return true;
-                case Key.P when !isSearching && !modifiers.HasFlag(ModifierKeys.Control):
+                case Key.P when !TypingUnlocked && !modifiers.HasFlag(ModifierKeys.Control):
                     deferred = () => TogglePinSelected();
                     return true;
-                case Key.E when !isSearching && !modifiers.HasFlag(ModifierKeys.Control):
+                case Key.E when !TypingUnlocked && !modifiers.HasFlag(ModifierKeys.Control):
                     deferred = () => EditOrCloneSelected();
                     return true;
-                case Key.C when !isSearching && !modifiers.HasFlag(ModifierKeys.Control):
+                case Key.C when !TypingUnlocked && !modifiers.HasFlag(ModifierKeys.Control):
                     deferred = () => OpenCompareSelected();
                     return true;
-                case Key.Delete when !isSearching:
+                case Key.Delete when !TypingUnlocked:
                     RequestDeleteSelected();
                     return true;
                 default:
@@ -776,6 +789,12 @@ namespace OpenRT.UI.Screens
             lock (sync) hover = canvasPoint;
         }
 
+        /// <summary>Forgets the pointer's position, as when it has left the window.</summary>
+        public void ClearHover()
+        {
+            lock (sync) hover = null;
+        }
+
         public void PointerUp(Vector2 canvasPoint)
         {
         }
@@ -785,6 +804,7 @@ namespace OpenRT.UI.Screens
             lock (sync)
             {
                 if (!isOpen || pendingDelete != null) return;
+                revealSelection = false;
                 scroll = MathF.Max(0f, scroll - notches * 72f);
             }
         }
@@ -828,6 +848,8 @@ namespace OpenRT.UI.Screens
                 return null;
             }
             isSearching = false;
+            // A press elsewhere leaves the filter box, so the letters are shortcuts again.
+            if (focus == FocusSearch) focus = FocusList;
 
             for (int i = 0; i < frame.Hits.FilterTabs.Count && i < RulesetEditorView.ModeFilters.Length; i++)
             {
@@ -908,7 +930,8 @@ namespace OpenRT.UI.Screens
                 state.NoticeIsError,
                 state.Dialog,
                 ActivationId: state.ActivationId,
-                IsSelectionActive: state.IsSelectionActive);
+                IsSelectionActive: state.IsSelectionActive,
+                RevealSelection: state.RevealSelection);
 
             float settledScroll = RulesetEditorView.DrawManager(p, scene, song.BackgroundPath, CanvasWidth, CanvasHeight, hits);
 
@@ -920,7 +943,12 @@ namespace OpenRT.UI.Screens
 
             SmallestTextSize = UiPainter.SmallestTextSize;
             drawn = new DrawnFrame(hits, state.Visible);
-            lock (sync) scroll = settledScroll;
+            lock (sync)
+            {
+                scroll = settledScroll;
+                // A choice that moved while this frame was drawn is brought into view by the next one.
+                if (state.RevealSelection && selectedIndex == state.SelectedIndex) revealSelection = false;
+            }
         }
 
         private State Snapshot()
@@ -966,7 +994,8 @@ namespace OpenRT.UI.Screens
                         : null,
                     dialogView,
                     focus,
-                    hover);
+                    hover,
+                    revealSelection);
             }
         }
 
@@ -1063,7 +1092,13 @@ namespace OpenRT.UI.Screens
         private void MoveSelectionUnlocked(int direction)
         {
             if (visibleEntries.Count == 0) return;
-            selectedIndex = Math.Clamp(selectedIndex + direction, 0, visibleEntries.Count - 1);
+            SelectAndRevealUnlocked(Math.Clamp(selectedIndex + direction, 0, visibleEntries.Count - 1));
+        }
+
+        private void SelectAndRevealUnlocked(int index)
+        {
+            selectedIndex = index;
+            revealSelection = true;
             SyncPreviewLevelUnlocked();
         }
 

@@ -41,17 +41,14 @@ namespace OpenRT
         /// <summary>The full page's button back to the panel: the panel opens on the page's section and search.</summary>
         private void OpenSettingsPanelFromPage(string section, string query, bool bySpace)
         {
-            var mode = settingsScreen.ModeFilter;
-            var keymode = settingsScreen.SelectedKeymode;
             var opener = sidebarOpener;
             settingsScreen.CommitNumberEdit();
+            var place = settingsScreen.Place;
             CloseSettings();
             OpenSettingsSidebar();
             sidebarOpener = opener;
-            settingsSidebar.SetModeFilter(mode);
-            settingsSidebar.SelectKeymode(keymode);
-            settingsSidebar.SelectSection(section);
-            if (query.Length > 0) settingsSidebar.SetQuery(query);
+            // The mode filter, the section or the search, the chosen row and the scroll position come along.
+            settingsSidebar.Resume(place with { Section = section, Query = query });
             // The space the key types next goes to the panel, which is now the top layer; it must not extend the query.
             if (bySpace) settingsSidebar.IgnoreNextSpace();
         }
@@ -135,9 +132,14 @@ namespace OpenRT
             {
                 int entry = RailEntryAt(windowPoint);
                 if (entry < 0) return false;
-                // As a press beside it does, one on the rail ends a list the header opened.
-                game.CloseSongSelectRulesetMenu();
-                game.songSelectScreen.CloseModeMenu();
+                // A press beside an open list of the header only closes it, on the rail too.
+                if (IsSongSelectHeaderPopupOpen)
+                {
+                    game.CloseSongSelectRulesetMenu();
+                    game.songSelectScreen.CloseModeMenu();
+                    return true;
+                }
+
                 game.OpenFromRail(entry);
                 return true;
             }

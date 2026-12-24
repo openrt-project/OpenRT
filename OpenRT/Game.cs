@@ -192,6 +192,8 @@ namespace OpenRT
         private Task<FilePickerResult>? editorPick;
         private Action<string>? editorPicked;
         private Task<SettingsFileRead>? settingsRead;
+        // A file read while the ruleset editor had unsaved edits, held until the editor's question is answered.
+        private SettingsFileRead? settingsFileOnHold;
         private readonly Queue<string> settingsFiles = new();
         private readonly List<string> pendingDrops = new();
 
@@ -929,6 +931,48 @@ namespace OpenRT
             releaseJudgementOffsetMs = offsetsApply ? InputTiming.ReleaseJudgementOffset(audioOffsetMs, releaseOffsetMs, rate) : 0.0;
         }
 
+        // Lets go of what was held or pointed at when the window lost the focus or the pointer, whose release it never reports.
+        private void TakeLostInput(double frameStampMs)
+        {
+            bool focusLost = Interlocked.Exchange(ref focusLostPending, 0) == 1;
+            if (focusLost)
+            {
+                // A button released outside the window is never reported, so a press held on a list would wait for ever.
+                songSelectScreen.CancelPointer();
+                settingsScreen.CancelPointer();
+                settingsSidebar.CancelPointer();
+                skinEditor.CancelPointer();
+                musicScreen.CancelPointer();
+                profileScreen.CancelPointer();
+                rulesetEditor?.CancelPointer();
+                ReleaseKeysOnFocusLoss();
+                // The key-up of a held Esc or ` never arrives either, and its meter would stay full of a key no longer held.
+                playHolds.ReleaseAll(HoldClockMs(frameStampMs));
+                releaseAfterHeldInput = true;
+            }
+
+            // A pointer that leaves the window over the volume card sends no move off it, so the card would never hide.
+            if (Interlocked.Exchange(ref pointerLeftPending, 0) == 1 || focusLost)
+            {
+                volumeControl.PointerMoved(false, null, (long)frameStampMs);
+                // The same holds for the undo toast: its timer would stay held by a pointer that is gone.
+                notificationOverlay.ActionPointerMoved(false, false);
+                // Nor does a screen hear that the pointer has left, so whatever it was over would stay lit.
+                songSelectScreen.ClearHover();
+                settingsScreen.ClearHover();
+                settingsSidebar.ClearHover();
+                modSelect.ClearHover();
+                skinEditor.ClearHover();
+                musicScreen.ClearHover();
+                profileScreen.ClearHover();
+                rulesetManager?.ClearHover();
+                rulesetCompare?.ClearHover();
+                rulesetEditor?.ClearHover();
+                resultsControls.ClearHover();
+                pauseMenu.ClearHover();
+            }
+        }
+
         // A window that loses focus never reports the keys coming up, so a play lets them all go.
         private void ReleaseKeysOnFocusLoss()
         {
@@ -987,33 +1031,7 @@ namespace OpenRT
 
             if (Interlocked.Exchange(ref maximizedPending, 0) == 1) skinManager.WindowMode.Value = WindowMode.Fullscreen;
             TakeSavedBatches(frameStampMs);
-
-            bool focusLost = Interlocked.Exchange(ref focusLostPending, 0) == 1;
-            if (focusLost)
-            {
-                // A button released outside the window is never reported, so a press held on a list would wait for ever.
-                songSelectScreen.CancelPointer();
-                settingsScreen.CancelPointer();
-                settingsSidebar.CancelPointer();
-                skinEditor.CancelPointer();
-                musicScreen.CancelPointer();
-                profileScreen.CancelPointer();
-                ReleaseKeysOnFocusLoss();
-                // The key-up of a held Esc or ` never arrives either, and its meter would stay full of a key no longer held.
-                playHolds.ReleaseAll(HoldClockMs(frameStampMs));
-                releaseAfterHeldInput = true;
-            }
-
-            // A pointer that leaves the window over the volume card sends no move off it, so the card would never hide.
-            if (Interlocked.Exchange(ref pointerLeftPending, 0) == 1 || focusLost)
-            {
-                volumeControl.PointerMoved(false, null, (long)frameStampMs);
-                // The same holds for the undo toast: its timer would stay held by a pointer that is gone.
-                notificationOverlay.ActionPointerMoved(false, false);
-                // And for song select's hover: its menu rail sits at the window's edge, the way out.
-                songSelectScreen.ClearHover();
-            }
-
+            TakeLostInput(frameStampMs);
             ProcessQueuedInput(frameStampMs);
             // The moves of a colour picker drag that the window reported since the last update change their colour once.
             settingsScreen.ApplyPendingColour();
@@ -4174,6 +4192,9 @@ namespace OpenRT
             CloseProfile();
             if (settingsSidebarOpen) CloseSettingsSidebar();
             songSelectScreen.ClearHover();
+            // A list of the header left open under the page could not be seen, and would take the first press on the rail.
+            CloseSongSelectRulesetMenu();
+            songSelectScreen.CloseModeMenu();
             settingsScreen.BesideSongSelect = currentScreen == ScreenState.SongSelect;
             settingsScreen.Open();
             sidebarOpener = RailDestination.Settings;
@@ -4199,6 +4220,9 @@ namespace OpenRT
             CloseMusic();
             CloseRulesetScreens();
             CloseProfile();
+            // No list of the header stays open under the mod select.
+            CloseSongSelectRulesetMenu();
+            songSelectScreen.CloseModeMenu();
             // The mod select lies over the panel, whose last pointer position is then out of date.
             settingsSidebar?.ClearHover();
             modSelect.Open();
@@ -4208,6 +4232,8 @@ namespace OpenRT
         {
             // A number field's text is not in its setting until committed; closing must not lose it.
             settingsSidebar.CommitNumberEdit();
+            // The page opens where the panel was left.
+            if (settingsSidebarOpen) settingsScreen?.Resume(settingsSidebar.Place);
             settingsSidebarOpen = false;
             dropSpaceThisTick = true;
         }
@@ -4215,23 +4241,20 @@ namespace OpenRT
         /// <summary>The sidebar's Open settings page button: the page opens on the section the sidebar had open, or on its search.</summary>
         private void OpenSettingsPageFromSidebar(string? section, string query, bool bySpace)
         {
-            var sidebarMode = settingsSidebar.ModeFilter;
-            var sidebarKeymode = settingsSidebar.SelectedKeymode;
+            var place = settingsSidebar.Place;
             var opener = sidebarOpener;
             OpenSettings();
             sidebarOpener = opener;
-            settingsScreen.SetModeFilter(sidebarMode);
-            settingsScreen.SelectKeymode(sidebarKeymode);
-            if (section != null) settingsScreen.SelectSection(section);
-            if (query.Length > 0) settingsScreen.SetQuery(query);
+            // The mode filter, the section or the search, the chosen row and the scroll position come along.
+            settingsScreen.Resume(place with { Section = section ?? place.Section, Query = query });
             // The space the key types next goes to the top layer, which is now the page; it must not extend the query.
             if (bySpace) settingsScreen.IgnoreNextSpace();
         }
 
         private void CloseSettings()
         {
-            // The panel opens on the section last looked at, on the page too.
-            if (settingsOpen) settingsSidebar?.SelectSection(settingsScreen.ShownSection);
+            // The panel opens where the player last was, on the page too.
+            if (settingsOpen) settingsSidebar?.Resume(settingsScreen.Place);
             settingsOpen = false;
             CloseSkinEditor();
             dropSpaceThisTick = true;
@@ -4608,7 +4631,15 @@ namespace OpenRT
                 else Console.WriteLine($"[ERROR] ERR_RT_IMPORT_FAILED: {read.Exception?.GetBaseException().Message}");
             }
 
-            if (settingsRead == null && settingsFiles.Count > 0)
+            if (settingsFileOnHold is { } held && rulesetEditor?.HasDialog != true)
+            {
+                settingsFileOnHold = null;
+                // "Keep editing" leaves the editor open, and the file is then not imported.
+                if (rulesetEditor?.IsOpen != true) ApplySettingsFile(held);
+                else notificationOverlay.Post("Not imported", Path.GetFileName(held.Path), ToastType.Warning);
+            }
+
+            if (settingsRead == null && settingsFileOnHold == null && settingsFiles.Count > 0)
             {
                 string path = settingsFiles.Dequeue();
                 settingsRead = Task.Run(() => ReadSettingsFile(path));
@@ -4671,6 +4702,26 @@ namespace OpenRT
                 return;
             }
 
+            // The page would close the ruleset editor, so unsaved edits are asked about first, as on any way out of it.
+            if (rulesetEditor?.IsOpen == true)
+            {
+                // A file with nothing to import is no reason to ask about unsaved edits: it is named where the player is.
+                if (read.Plan == null && (rulesetEditor.IsDirty || rulesetEditor.IsEditingField))
+                {
+                    notificationOverlay.Post("Not imported", $"{Path.GetFileName(read.Path)}: {ImportSummary.NotAnExportHeadline}", ToastType.Warning);
+                    return;
+                }
+
+                rulesetEditor.RequestClose();
+                if (rulesetEditor.IsOpen)
+                {
+                    settingsFileOnHold = read;
+                    return;
+                }
+            }
+
+            // The mod select would stay over the page without reacting, as the page takes the input first.
+            modSelect.Close();
             if (!settingsOpen) OpenSettings();
             if (read.Plan == null)
             {
@@ -5792,8 +5843,11 @@ namespace OpenRT
                         game.ClickSongSelect(menuHit.Hit, menuHit.Item);
                         return;
                     }
+                    // A press beside an open list only closes it, so that nothing under it acts as well.
                     game.CloseSongSelectRulesetMenu();
+                    return;
                 }
+                bool modeMenuWasOpen = game.songSelectScreen.IsModeMenuOpen;
                 if (game.songSelectScreen.PressModeMenu(canvas, out int chosenMode))
                 {
                     if (chosenMode >= 0)
@@ -5804,6 +5858,8 @@ namespace OpenRT
                     }
                     return;
                 }
+                // The press closed the More list from beside it.
+                if (modeMenuWasOpen) return;
                 if (game.songSelectScreen.PressSeek(canvas)) return;
                 if (game.songSelectScreen.PressList(canvas, timestampMs, doubleClicked)) return;
                 if (game.songSelectScreen.HitAt(canvas) is { } hit) game.ClickSongSelect(hit.Hit, hit.Item);

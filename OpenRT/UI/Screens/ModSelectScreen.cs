@@ -431,6 +431,8 @@ namespace OpenRT.UI.Screens
                     return true;
                 }
                 if (numbers.HandleKey(key, modifiers)) return true;
+                // The mods have no undo, so the key is left for a message that offers one.
+                if (key == Key.Z && modifiers.HasFlag(ModifierKeys.Control)) return false;
                 switch (FocusNavigator.Classify(key, modifiers))
                 {
                     case FocusCommand.NextStop:
@@ -517,6 +519,12 @@ namespace OpenRT.UI.Screens
                 if (pressed is int target) focus = target;
             }
             if (pressed is int stop) Activate(stop);
+        }
+
+        /// <summary>Forgets the pointer's position, as when it has left the window.</summary>
+        public void ClearHover()
+        {
+            lock (sync) hover = null;
         }
 
         /// <summary>The pointer moved to <paramref name="canvasPoint"/>; the control under it gets the hover wash.</summary>

@@ -181,6 +181,14 @@ namespace OpenRT.UI.Screens
             Sync();
         }
 
+        /// <summary>Puts out the handle the pointer was over, as when the pointer leaves the window; a drag goes on.</summary>
+        public void ClearHover()
+        {
+            if (picker is not { IsOpen: true } open) return;
+            open.ClearHover();
+            shown = open.Snapshot;
+        }
+
         /// <summary>Drops a drag and the hover, as when the window loses focus and the button's release never arrives.</summary>
         public void CancelPointer()
         {
@@ -211,7 +219,13 @@ namespace OpenRT.UI.Screens
         /// <paramref name="undo"/> runs when the player presses the toast's button or Ctrl+Z.
         /// </summary>
         public void PostChange(string label, string oldHex, string newHex, Action undo) =>
-            toasts?.PostAction(ToastTitle, $"{label}: {oldHex} to {newHex}", ToastButton, ToastKeyHint, undo);
+            toasts?.PostAction(ToastTitle, $"{label}: {oldHex} to {newHex}", ToastButton, ToastKeyHint, undo, owner: this);
+
+        /// <summary>
+        /// Takes back the undo toast this session posted, for a screen that lets go of what the undo would write to. A toast of
+        /// another screen stays.
+        /// </summary>
+        public void Withdraw() => toasts?.DismissActionOf(this);
 
         /// <summary>
         /// Posts the undo toast for a change on a screen with no history: the undo puts <paramref name="oldHex"/> back, but only

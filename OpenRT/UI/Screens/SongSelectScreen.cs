@@ -497,7 +497,7 @@ namespace OpenRT.UI.Screens
         /// <summary>
         /// The left button went down at <paramref name="canvasPoint"/>. Returns true when the press was for the More tab or
         /// its list; <paramref name="chosenTab"/> is then the tab of a mode picked from the list, or -1. A press elsewhere
-        /// closes the list and returns false, so it still acts on what it landed on.
+        /// closes the list and returns false; what else becomes of that press is the caller's choice.
         /// </summary>
         public bool PressModeMenu(Vector2 canvasPoint, out int chosenTab)
         {

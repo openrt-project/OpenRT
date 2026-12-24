@@ -803,25 +803,28 @@ namespace OpenRT.Tests
         [TestCase(RailDestination.Play)]
         [TestCase(RailDestination.Profile)]
         [TestCase(RailDestination.Rulesets)]
-        public void APressOnTheRailBesideThePanelEndsTheModeListTheHeaderOpened(RailDestination destination)
+        public void APressOnTheRailBesideThePanelOnlyEndsTheModeListTheHeaderOpened(RailDestination destination)
         {
             PanelUp();
             OpenMoreOverThePanel();
+            string section = sidebar.OpenSection!;
 
             stack.PointerDown(ButtonOf(destination));
 
-            Assert.That(songSelect.IsModeMenuOpen, Is.False);
+            Assert.That((songSelect.IsModeMenuOpen, SidebarOpen, sidebar.OpenSection, profile.IsOpen), Is.EqualTo((false, true, section, false)));
         }
 
         [Test]
-        public void ThePressThatClosesThePanelFromTheRailEndsTheRulesetListToo()
+        public void APressOnTheRailsSettingsButtonEndsTheRulesetListAndOnlyTheNextClosesThePanel()
         {
             PanelUp();
             SetField("rulesetMenuOpen", true);
 
             stack.PointerDown(ButtonOf(RailDestination.Settings));
+            Assert.That((RulesetListOpen, SidebarOpen), Is.EqualTo((false, true)));
 
-            Assert.That((RulesetListOpen, SidebarOpen), Is.EqualTo((false, false)));
+            stack.PointerDown(ButtonOf(RailDestination.Settings));
+            Assert.That(SidebarOpen, Is.False);
         }
 
         [TestCase(true)]
