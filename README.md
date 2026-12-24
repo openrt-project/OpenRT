@@ -1,68 +1,101 @@
-# OpenRT
+<p align="center">
+  <img src="OpenRT/Resources/Icons/openrt.svg" alt="OpenRT" width="96" height="96" />
+</p>
 
-OpenRT is a rhythm game for Windows and Linux. Type along to a song on the keyboard, or play falling notes with 1 to 18 keys.
+<h1 align="center">OpenRT</h1>
 
-- Plays songs from Rhythm Typer, osu!mania, StepMania, Etterna, BMS and PMS, and has formats of its own.
-- Keeps a profile, difficulty ratings and replays for each mode.
-- Lets you choose the rules you are judged by, score finished plays again with rules of your own, and make your own skins.
-- Has a Music screen that plays your songs while you do something else.
+<p align="center">
+  OpenRT is a free, open-source keyboard rhythm game for Windows and Linux. Play <strong>Mania</strong> falling notes across 1 to 18 keys, or <strong>RhythmTyper</strong> by hitting timed notes on an on-screen keyboard.
+</p>
 
-OpenRT is in its alpha: things can still change or break. It is an independent project and not affiliated with any of these games.
+<p align="center">
+  <a href="https://github.com/openrt-project/OpenRT/releases">Download</a> |
+  <a href="#adding-songs">Adding songs</a> |
+  <a href="https://discord.gg/B6KPx22cFG">Discord</a>
+</p>
 
-## Download
+> **Alpha notice:** OpenRT is in early alpha, so features and saved data can still change or break. It is an independent project and is not affiliated with Rhythm Typer, osu!, StepMania, Etterna, or any other game.
 
-Get the newest version from the [Releases page](https://github.com/openrt-project/OpenRT/releases). There is nothing to install.
+## Download and first launch
 
-| Your computer | File | Needs |
+Get the download for your computer from the [Releases page](https://github.com/openrt-project/OpenRT/releases). Unpack the download and run the game; no installer is needed.
+
+| System | Download | Requirements |
 | :--- | :--- | :--- |
-| Windows | `OpenRT-win-x64.zip` | Windows 11; Windows 10 may work |
-| Windows on ARM | `OpenRT-win-arm64.zip` | Windows 11 |
-| Linux | `OpenRT-linux-x64.tar.gz` | A system from 2022 or later, such as Ubuntu 22.04 or Debian 12 |
-| Linux on ARM | `OpenRT-linux-arm64.tar.gz` | The same, with a 64-bit processor |
+| Windows (standard PC, 64-bit) | `OpenRT-win-x64.zip` | Windows 11 (Windows 10 may work) |
+| Windows on ARM (e.g. Snapdragon) | `OpenRT-win-arm64.zip` | Windows 11 |
+| Linux (standard PC, 64-bit) | `OpenRT-linux-x64.tar.gz` | 2022 or newer Linux system (e.g. Ubuntu 22.04, Debian 12, Fedora 36) |
+| Linux on ARM (64-bit) | `OpenRT-linux-arm64.tar.gz` | 2022 or newer 64-bit Linux system |
 
-Support for Macs is planned, but not there yet.
+macOS support is planned for the future, but is not available yet.
 
-Unpack the file and open `OpenRT`. Windows warns about it the first time, because it is not signed yet; each release explains how to open it anyway.
+Alpha builds are not signed yet, so your operating system may warn you on first launch:
 
-On Windows and Linux everything you add stays in the folder of the game, so you can move it or copy it as a backup.
+- **Windows:** Unpack the entire zip and open `OpenRT.exe`. If a blue warning window appears, choose **More info**, then **Run anyway**.
+- **Linux:** Unpack the folder and open `OpenRT`.
 
-## Build from source
+## Adding songs
 
-You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). From the repository root, start the game with
+OpenRT does **not** include starter songs yet. Use your own songs (charts) from Rhythm Typer, osu!mania, StepMania, Etterna, or BMS/PMS, and add them in either of two ways:
 
-```sh
-dotnet run --project OpenRT/OpenRT.csproj
-```
+1. **Drag and drop** `.rtm`, `.ortm`, or `.osz` files onto the OpenRT window, or drop a folder that has those files directly inside it (subfolders are skipped). The game imports them into `Beatmaps/` automatically. You can also copy chart files directly into `Beatmaps/`.
+2. **Link existing song folders** without copying them: open **Settings -> Import -> Song folders** to add unpacked osu!mania, StepMania, Etterna, or BMS/PMS song folders. This works on Windows and on Linux desktops with a file picker (`zenity` or `kdialog`). osu!lazer's library cannot be linked yet.
 
-and build and test everything with
+**Where your data is stored:** Charts, skins, replays, and settings stay inside the unpacked game folder, so you can move or back up your setup by copying it.
 
-```sh
-dotnet build OpenRT.slnx
-dotnet test OpenRT.slnx --no-build
-```
+## Features
+
+- **Mania and RhythmTyper:** Play Mania (the settings still call it VSRG) falling notes across any number of keys from 1 to 18, including Double Play (10K+2 and 14K+2), or play RhythmTyper by hitting timed notes on an on-screen keyboard.
+- **Chart support:** Plays charts from Rhythm Typer (`.rtm`), osu!mania (`.osu`, `.osz`), StepMania and Etterna (`.sm`, `.ssc`), BMS/PMS (`.bms`, `.bme`, `.bml`, `.pms`), and OpenRT's own `.ortm` format. Some charts do not play correctly yet: a few StepMania and Etterna charts drift out of time or do not load, and Rhythm Typer charts play without their own hit sounds.
+- **Separate mode tracking:** Keeps separate profiles, difficulty ratings, and replays for RhythmTyper and each number of keys in Mania.
+- **Custom judging:** Choose a judging style, create your own judging rules, and score finished plays again with different rules.
+- **Custom skins:** Import Rhythm Typer skins (`.rts`) or create your own skins in the game.
+- **Music screen:** Play your song library in the background while doing something else.
+
+## Help, bugs, and community
+
+During the alpha, GitHub issues and pull requests are limited to collaborators. To report bugs, ask for help, share skins or charts, or suggest ideas, join the [OpenRT Discord](https://discord.gg/B6KPx22cFG). Report a security problem [in private](SECURITY.md) instead.
+
+---
 
 ## Linux menu entry and icon
 
-The window is named `openrt`, and a Linux desktop takes its taskbar icon from the `openrt.desktop` file. Some desktops show the game's picture without it; others show a generic one until it is installed. The Linux download holds the file and its icons in `share/`. From the folder of the game:
+The window identifies itself as `openrt`. Some Linux desktops show the game icon automatically; others need the `openrt.desktop` entry from the `share/` folder included in the Linux download. From the game folder:
 
 ```sh
 mkdir -p ~/.local/share
 cp -r share/. ~/.local/share/
 ```
 
-Then set the `Exec=` line of `~/.local/share/applications/openrt.desktop` to the full path of `OpenRT`, in double quotes if it contains spaces, unless it is on your `PATH`. A package for a Linux distribution comes from a plain `dotnet publish OpenRT/OpenRT.csproj -r linux-x64 --self-contained`; it installs `share/` under `/usr` and puts `OpenRT` on the `PATH`.
+Then set the `Exec=` line in `~/.local/share/applications/openrt.desktop` to the full path of `OpenRT` (in double quotes if it contains spaces), unless `OpenRT` is already on your `PATH`. A distribution package built with `dotnet publish OpenRT/OpenRT.csproj -r linux-x64 --self-contained` installs `share/` under `/usr` and places `OpenRT` on `PATH`.
+
+## Build from source
+
+Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), then run from the repository root:
+
+```sh
+dotnet run --project OpenRT/OpenRT.csproj
+```
+
+To build and run the test suite:
+
+```sh
+dotnet build OpenRT.slnx
+dotnet test OpenRT.slnx --no-build
+```
 
 ## Documentation
 
-- [File formats](docs/formats/README.md) -- native `.ortm`, `.ortr`, `.orts`, and `.ortb` package specifications and conversion rules
-- [Testing](docs/testing.md) -- unit tests, visual snapshot comparisons, and performance runs
-- [Contributing](CONTRIBUTING.md) -- branches, pull requests, versions, and how a release is made
-- [Commit messages](docs/commits.md) -- Conventional Commits rules and local hook setup
-- [References](REFERENCES.md) -- architectural inspiration and external format interoperability
-- [Credits](CREDITS.md) -- Rhythm Typer, third-party libraries, native binaries, and font notices
+- [File formats](docs/formats/README.md): native `.ortm`, `.ortr`, `.orts`, and `.ortb` package specifications and conversion rules
+- [Testing](docs/testing.md): unit tests, visual snapshot comparisons, and performance runs
+- [Words of the game](docs/texts.md): how texts are named, written, and checked
+- [Contributing](CONTRIBUTING.md): branches, pull requests, versions, and releases
+- [Commit messages](docs/commits.md): Conventional Commits rules and local hook setup
+- [References](REFERENCES.md): architectural inspiration and external format interoperability
+- [Credits](CREDITS.md): Rhythm Typer, third-party libraries, native binaries, and font notices
 
 ## License
 
-OpenRT is open source under the [MIT license](LICENSE): you can use, change and share it, as long as you keep the notice. The name OpenRT and its logo are not part of the license.
+OpenRT is open source under the [MIT License](LICENSE): you may use, change, and share the code as long as you keep the notice. The name OpenRT and its logo are not part of the license.
 
-Some parts have terms of their own, listed in the [credits](CREDITS.md). The audio library BASS, for example, is free only for non-commercial use. The downloads contain such parts, so they may not be sold.
+Bundled third-party components carry their own terms, listed in [CREDITS.md](CREDITS.md). The BASS audio library, for example, is free only for non-commercial use; release downloads include BASS and may not be sold.

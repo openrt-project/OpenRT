@@ -5,6 +5,11 @@ Background reading: [README.md](README.md), [docs/testing.md](docs/testing.md),
 [docs/formats/README.md](docs/formats/README.md) and
 [AGENTS.md](AGENTS.md) (repository layout).
 
+For now only collaborators can open issues and pull requests, because the groundwork
+still changes a lot. Everybody else is welcome on [Discord](https://discord.gg/B6KPx22cFG):
+report bugs and share ideas there. The rest of this page is for collaborators, and for
+everybody once this opens up.
+
 ## Your first change
 
 You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
@@ -194,8 +199,8 @@ Tests play no sound (`SilentAudioFixture`, audio device 0).
   Replay recording, playback and live rescoring stay bit-exact in every mode and
   ruleset, and rescoring never overwrites the original play.
 - **Modes stay apart.** Charts, difficulty pills, search results, scores,
-  ratings, settings and replays of `RhythmTyper` (typing) and of each
-  falling-note key count (`4K`, `7K`, `7K+1`, others) do not mix.
+  ratings, settings and replays of `RhythmTyper` and of each
+  Mania key count (`4K`, `7K`, `7K+1`, others) do not mix.
 - **Player data survives.** Databases, settings, scores, replays and `.ortm`,
   `.ortr`, `.orts`, `.ortb` packages stay readable, or are migrated. Describe any
   format change under `docs/formats/`; keep importers working (`REFERENCES.md`).
@@ -203,7 +208,8 @@ Tests play no sound (`SilentAudioFixture`, audio device 0).
   go to `Logs/openrt.log` and tests; players never see them.
 - **Words on screen.** Short, everyday rhythm-game English. Well-known names
   (`RhythmTyper`, `Etterna`, `osu!mania`) are fine where they make a mode or
-  ruleset clearer; no internal engineering terms.
+  ruleset clearer; no internal engineering terms. They stand in text files, never
+  in the code: [docs/texts.md](docs/texts.md).
 - **Every control works by mouse and by key.** A test uses both, through the real
   input path.
 - **License.** OpenRT is under the [MIT license](LICENSE). What you write for it
