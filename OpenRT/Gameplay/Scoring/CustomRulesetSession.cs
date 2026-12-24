@@ -340,19 +340,19 @@ namespace OpenRT.Gameplay.Scoring
             isPaused = false;
         }
 
-        public void Press(byte column, long chartTicks)
+        public VsrgPress Press(byte column, long chartTicks)
         {
-            if (finished) return;
+            if (finished) return VsrgPress.Other;
             if (isPaused)
             {
                 if (column < keyCount) keyDown[column] = true;
-                return;
+                return VsrgPress.Other;
             }
 
             ExpireUpTo(chartTicks, drainAll: false);
             long judgedTicks = checked(chartTicks - pressOffsetTicks);
 
-            if (column >= keyCount || keyDown[column]) return;
+            if (column >= keyCount || keyDown[column]) return VsrgPress.Other;
             keyDown[column] = true;
 
             // Resume a suspended hold before targeting a new note, mine, or ghost tap.
@@ -377,7 +377,7 @@ namespace OpenRT.Gameplay.Scoring
                     holdStates[hold.Slot] = VsrgHoldVisualState.Active;
                     activeHolds.Add(hold.Slot);
                 }
-                return;
+                return VsrgPress.Other;
             }
 
             FindTargetNote(column, judgedTicks, out int noteSlot, out long noteErr, out long noteAbsErr);
@@ -388,20 +388,21 @@ namespace OpenRT.Gameplay.Scoring
                 || noteAbsErr <= mineAbsErr))
             {
                 HitNoteSlot(noteSlot, noteErr, judgedTicks);
-                return;
+                return VsrgPress.Note(notes[noteSlot].NoteIndex);
             }
 
             if (mineSlot >= 0)
             {
                 HitMineSlot(mineSlot, mineErr, judgedTicks);
-                return;
+                return VsrgPress.Other;
             }
 
             if (TryRelightDroppedHold(column, judgedTicks))
-                return;
+                return VsrgPress.Other;
 
             if (definition.HitMechanics.GhostTapJudgement is int ghostTier)
                 RecordGhostTap(column, ghostTier, judgedTicks);
+            return VsrgPress.Nothing;
         }
 
         public void Release(byte column, long chartTicks)
