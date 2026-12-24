@@ -15,7 +15,7 @@ This page lists the rules every format shares. Each format's page describes its 
 
 - **Chart**: one difficulty of a map. It has a name and a few other details, and its **play data**: the overall difficulty, the notes, any typing sections, and (for VSRG charts in format version 2.0) the keymode, scroll velocities, optional per-chart timing points and scratch lane roles.
 - **Map**: a song with one or more charts.
-- **Keymode**: either Typing (41 positional keyboard keys) or VSRG (1 to 18 vertical lanes with an optional scratch bitmask, written such as `4K`, `7K` or `7K+1`).
+- **Keymode**: either Typing (the mode RhythmTyper, with 41 positional keyboard keys) or VSRG (the mode Mania, with 1 to 18 vertical lanes and an optional scratch bitmask, written such as `4K`, `7K` or `7K+1`).
 - **Tick**: one ten-millionth of a second (100 nanoseconds), the unit of every time in these formats.
 - **Typing section**: a stretch of a chart where the player types a text instead of hitting notes.
 - **CBOR**: a compact binary encoding of the same kinds of data as JSON (numbers, text, lists and maps), defined in [IETF RFC 8949](https://www.rfc-editor.org/rfc/rfc8949.html).

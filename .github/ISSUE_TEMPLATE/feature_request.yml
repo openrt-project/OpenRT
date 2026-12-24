@@ -25,8 +25,8 @@ body:
     attributes:
       label: Mode or area
       options:
-        - Typing (RhythmTyper)
-        - Falling notes (4K, 7K and other key counts)
+        - RhythmTyper
+        - Mania
         - Menus and screens
         - Skins
         - Charts and importing

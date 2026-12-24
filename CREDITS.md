@@ -6,7 +6,7 @@ For external projects, games, and formats referenced for design inspiration or i
 
 ## Rhythm Typer
 
-[Rhythm Typer](https://rhythmtyper.net) by Andrew Li is the free browser-based rhythm game that uses the whole keyboard. OpenRT's typing mode is modeled on it and takes from it:
+[Rhythm Typer](https://rhythmtyper.net) by Andrew Li is the free browser-based rhythm game that uses the whole keyboard. OpenRT's RhythmTyper mode is modeled on it and takes from it:
 
 - the official star rating and performance formulas, ported to C#
 - the way the rhythm of each note is found (its snaps)
