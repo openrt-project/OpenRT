@@ -18,7 +18,31 @@ namespace OpenRT.UI.Preview
         string Title, string Artist, string Mapper, string Difficulty, ShownRating Rating, double Bpm,
         int LengthSeconds, int Notes, double Od, string Language, int DifficultiesInSet,
         string? BackgroundPath, Colour4 ArtColour, Colour4 VibrantColour, bool ArtPending = false,
-        KeymodeKey Keymode = default, SkillsetRatings? Skillsets = null);
+        KeymodeKey Keymode = default, SkillsetRatings? Skillsets = null)
+    {
+        // What a chart carries for a name its file does not give.
+        private static readonly BeatmapMeta Unnamed = new();
+
+        private readonly string title = Title, artist = Artist, mapper = Mapper;
+
+        public string Title { get => TitleWords(title); init => title = value; }
+
+        public string Artist { get => ArtistWords(artist); init => artist = value; }
+
+        public string Mapper { get => MapperWords(mapper); init => mapper = value; }
+
+        /// <summary>What the stand-in picture of a song without art is made from: the stored names, whatever the words.</summary>
+        public uint ArtSeed => ArtPlaceholder.SeedOf(title, artist);
+
+        /// <summary>The words that show for a stored title, which may be the stand-in of a chart that gives none.</summary>
+        internal static string TitleWords(string stored) => stored == Unnamed.SongName ? Texts.Common.SongTitleMissing() : stored;
+
+        /// <summary><see cref="TitleWords"/> for the maker of the music.</summary>
+        internal static string ArtistWords(string stored) => stored == Unnamed.ArtistName ? Texts.Common.ArtistNameMissing() : stored;
+
+        /// <summary><see cref="TitleWords"/> for the maker of the chart.</summary>
+        internal static string MapperWords(string stored) => stored == Unnamed.Mapper ? Texts.Common.MapperNameMissing() : stored;
+    }
 
     /// <summary>
     /// The charts the previews draw: the player's own library when it has any (real titles, stars and

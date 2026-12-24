@@ -172,10 +172,20 @@ namespace OpenRT.UI.Preview
         Error
     }
 
+    /// <summary>The words of a saved play's row, asked for as they are read, so a row loaded once shows the words in use.</summary>
+    public interface IScoreRowWords
+    {
+        string Mods { get; }
+        string When { get; }
+        string? JudgeLabel { get; }
+        string PlayerName { get; }
+    }
+
     /// <summary>
     /// One score card row in the song select "Scores" panel. An <see cref="Accuracy"/> that is not a number is a play that
     /// shows no result, neither accuracy nor score. A negative <see cref="MaxCombo"/> is a combo that is not shown, and an
-    /// empty <see cref="PlayerName"/> shows the name of a player who set none.
+    /// empty <see cref="PlayerName"/> shows the name of a player who set none. A row of a saved play takes its words from
+    /// <see cref="Words"/>; a sample row carries fixed ones.
     /// </summary>
     public sealed record ScoreRow(
         string Grade,
@@ -189,7 +199,22 @@ namespace OpenRT.UI.Preview
         string PlayerName = "",
         bool IsOwnPlay = true,
         string? AvatarPath = null,
-        long AvatarWriteTicks = 0);
+        long AvatarWriteTicks = 0)
+    {
+        private readonly string mods = Mods, when = When, playerName = PlayerName;
+        private readonly string? judgeLabel = JudgeLabel;
+
+        /// <summary>Where the words of a saved play come from, or null for a row with fixed ones.</summary>
+        public IScoreRowWords? Words { get; init; }
+
+        public string Mods { get => Words?.Mods ?? mods; init => mods = value; }
+
+        public string When { get => Words?.When ?? when; init => when = value; }
+
+        public string? JudgeLabel { get => Words == null ? judgeLabel : Words.JudgeLabel; init => judgeLabel = value; }
+
+        public string PlayerName { get => Words?.PlayerName ?? playerName; init => playerName = value; }
+    }
 
     /// <summary>
     /// What the song select screen shows. The gallery fills it with samples; the game fills it from the library, the

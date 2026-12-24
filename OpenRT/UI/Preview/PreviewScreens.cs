@@ -217,7 +217,7 @@ namespace OpenRT.UI.Preview
         /// </summary>
         private static void Art(UiPainter p, RectangleF r, PreviewChart chart, float radius, float letterSize = 0f)
         {
-            var state = p.SongArt(r, chart.BackgroundPath, chart.ArtPending, ArtPlaceholder.SeedOf(chart.Title, chart.Artist), radius, tintWhenMissing: letterSize <= 0f);
+            var state = p.SongArt(r, chart.BackgroundPath, chart.ArtPending, chart.ArtSeed, radius, tintWhenMissing: letterSize <= 0f);
             if (state != ArtState.Missing || letterSize <= 0f) return;
             p.Fill(r, chart.ArtColour, radius);
             p.TextMiddle(Initial(chart.Title), r.X + r.Width / 2f, r.Y + r.Height / 2f, letterSize, new Colour4(1f, 1f, 1f, 0.92f), FontFace.Display, FontWeight.Bold, TextAlign.Centre);
@@ -735,7 +735,7 @@ namespace OpenRT.UI.Preview
             {
                 // The cover is the art of the song the details show.
                 if (model.State != MusicPlayerState.NothingToPlay && model.Cover == null && view.Selected is { } song)
-                    model = model with { Cover = new PlayerCover(song.BackgroundPath, song.ArtPending, ArtPlaceholder.SeedOf(song.Title, song.Artist)) };
+                    model = model with { Cover = new PlayerCover(song.BackgroundPath, song.ArtPending, song.ArtSeed) };
                 var area = MusicPlayerBar.PlaceIn(r, tabsRight, right + 10f);
                 foreach (var hit in playerBar.Draw(p, area, model, view.PlayerPointer))
                     hits.Add(SongSelectHit.OfPlayer(hit));
@@ -769,6 +769,10 @@ namespace OpenRT.UI.Preview
         private const float ModeMenuRowHeight = 36f;
         private const float ModeMenuPadding = 6f;
 
+        // A mode's name is read from the mode as it is drawn; the view's labels are for tabs that stand for no mode.
+        private static string TabName(SongSelectView view, int tab) =>
+            view.ModeTabs is { } modes && tab < modes.Count ? modes[tab].Label : view.Tabs[tab];
+
         /// <summary>Draws the mode tabs from <paramref name="left"/>; returns where they end, or <paramref name="left"/> without tabs.</summary>
         private static float DrawModeTabs(
             UiPainter p, SongSelectView view, float left, float cy, float room, Colour4 pillBg, List<SongSelectHit> hits)
@@ -780,7 +784,7 @@ namespace OpenRT.UI.Preview
             int activeTab = Math.Clamp(view.ActiveTabIndex, 0, tabs.Count - 1);
             var widths = new float[tabs.Count];
             for (int i = 0; i < tabs.Count; i++)
-                widths[i] = p.Measure(tabs[i], 15f, FontFace.Text, FontWeight.SemiBold) + ModeTabTextPad;
+                widths[i] = p.Measure(TabName(view, i), 15f, FontFace.Text, FontWeight.SemiBold) + ModeTabTextPad;
             string moreLabel = Texts.Sidebar.ShowOtherModes();
             float moreWidth = p.Measure(moreLabel, 15f, FontFace.Text, FontWeight.SemiBold) + ModeTabTextPad + ModeTabChevron;
             // Without the modes behind the labels there is nothing to say which tabs to keep, so all are shown.
@@ -800,7 +804,7 @@ namespace OpenRT.UI.Preview
                 bool active = i == activeTab;
                 var tabRect = new RectangleF(x, strip.Y + ModeTabPadding, widths[i], ModeTabHeight);
                 if (active) p.Fill(tabRect, c.Accent, 7f);
-                p.TextMiddle(tabs[i], tabRect.X + tabRect.Width / 2f, cy, 15f, active ? c.OnAccent : c.Muted, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+                p.TextMiddle(TabName(view, i), tabRect.X + tabRect.Width / 2f, cy, 15f, active ? c.OnAccent : c.Muted, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
                 hits.Add(new SongSelectHit(SongSelectHit.TabAction, i, tabRect));
                 x += widths[i] + ModeTabGap;
             }
@@ -849,7 +853,7 @@ namespace OpenRT.UI.Preview
                 var rect = new RectangleF(list.X + ModeMenuPadding, list.Y + ModeMenuPadding + row * rowHeight, list.Width - ModeMenuPadding * 2f, rowHeight);
                 if (row == view.ModeMenuHighlight) p.Fill(rect, UiPainter.Over(c.Text.MultiplyAlpha(0.10f), c.Surface), 8f);
                 float middle = rect.Y + rect.Height / 2f;
-                p.TextMiddle(view.Tabs[i], rect.X + 12f, middle, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                p.TextMiddle(TabName(view, i), rect.X + 12f, middle, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
                 p.TextMiddle(Texts.Common.SongCount(modes[i].SongCount), rect.Right - 12f, middle, 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
                 hits.Add(new SongSelectHit(SongSelectHit.ModeChoiceAction, i, rect));
                 row++;

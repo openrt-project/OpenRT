@@ -215,6 +215,42 @@ namespace OpenRT.Tests.Gameplay
             }
         }
 
+        // The update goes on to parts this game without a window does not have, and fails there; it looks after the header's
+        // words before them.
+        private void UpdateUpToTheWindow()
+        {
+            try
+            {
+                Call("UpdateStep", 16.0);
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException is NullReferenceException)
+            {
+            }
+        }
+
+        [Test]
+        public void TheHeadersRulesButtonTakesNewWords()
+        {
+            Hold(Chart());
+            UpdateUpToTheWindow();
+            Call("RefreshSongSelectRulesetSnapshot");
+            string? Kept()
+            {
+                object snapshot = Field("songSelectRulesetSnapshot").GetValue(game)!;
+                return (string?)snapshot.GetType().GetProperty("ActiveLabel")!.GetValue(snapshot);
+            }
+            Assert.That(Kept(), Is.Not.Null.And.Not.StartsWith("Now "));
+
+            using var folder = new TextFolder();
+            folder.Write("en", "sidebar",
+                "sidebar-rules-osu = Now { $od }\nsidebar-rules-typing = Now { $rules }\n" +
+                "sidebar-rules-pulse = Now { $level }\nsidebar-rules-etterna = Now { $level }\n");
+            using var used = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn()));
+            UpdateUpToTheWindow();
+
+            Assert.That(Kept(), Does.StartWith("Now "));
+        }
+
         [TestCase(4)]
         [TestCase(5)]
         [TestCase(6)]

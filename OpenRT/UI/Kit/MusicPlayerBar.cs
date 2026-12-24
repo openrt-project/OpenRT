@@ -5,6 +5,7 @@ using OpenRT.Audio;
 using OpenRT.Framework.Graphics;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
+using OpenRT.UI.Preview;
 
 namespace OpenRT.UI.Kit
 {
@@ -306,15 +307,16 @@ namespace OpenRT.UI.Kit
             var c = p.Skin.Colours;
             // The title and artist change with the song, not with the frame: they are cut to fit once per song and width, and
             // a song change that arrives with many other new lines may show them a frame late.
-            if (!fitted || fitWidth != width || fitTitleSource != model.Title || fitArtistSource != model.Artist)
+            string title = PreviewChart.TitleWords(model.Title), artist = PreviewChart.ArtistWords(model.Artist);
+            if (!fitted || fitWidth != width || fitTitleSource != title || fitArtistSource != artist)
             {
                 fitted = true;
-                fitArtistSource = model.Artist;
-                fitTitleSource = model.Title;
+                fitArtistSource = artist;
+                fitTitleSource = title;
                 fitWidth = width;
-                fitArtist = p.Fit(model.Artist, width * 0.38f, ArtistSize, FontFace.Text, FontWeight.Regular);
-                float artistWidth = model.Artist.Length == 0 ? 0f : p.Measure(fitArtist, ArtistSize, FontFace.Text, FontWeight.Regular);
-                fitTitle = p.Fit(model.Title, width - artistWidth - (artistWidth > 0f ? ArtistGap : 0f), TitleSize, FontFace.Text, FontWeight.Bold);
+                fitArtist = p.Fit(artist, width * 0.38f, ArtistSize, FontFace.Text, FontWeight.Regular);
+                float artistWidth = artist.Length == 0 ? 0f : p.Measure(fitArtist, ArtistSize, FontFace.Text, FontWeight.Regular);
+                fitTitle = p.Fit(title, width - artistWidth - (artistWidth > 0f ? ArtistGap : 0f), TitleSize, FontFace.Text, FontWeight.Bold);
                 float titleWidth = p.Measure(fitTitle, TitleSize, FontFace.Text, FontWeight.Bold);
                 artistOffset = titleWidth + ArtistGap;
             }

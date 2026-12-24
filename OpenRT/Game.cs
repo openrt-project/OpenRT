@@ -363,7 +363,6 @@ namespace OpenRT
             int ConversionGeneration,
             int AvatarGeneration,
             ReplayRepairReport? RepairReport,
-            TextSet Words,
             ScoreListState State,
             string? StatusText,
             IReadOnlyList<PlayRecord> Records,
@@ -1046,6 +1045,7 @@ namespace OpenRT
 
             if (Interlocked.Exchange(ref maximizedPending, 0) == 1) skinManager.WindowMode.Value = WindowMode.Fullscreen;
             TakeSavedBatches(frameStampMs);
+            RefreshHeaderWords();
             TakeLostInput(frameStampMs);
             ProcessQueuedInput(frameStampMs);
             // The moves of a colour picker drag that the window reported since the last update change their colour once.
@@ -8141,9 +8141,7 @@ namespace OpenRT
                 && cached.SaveGeneration == saveGen
                 && cached.ConversionGeneration == convGen
                 && cached.AvatarGeneration == avatarGen
-                && ReferenceEquals(cached.RepairReport, repairRep)
-                // The rows hold words, so they are projected again for other ones.
-                && ReferenceEquals(cached.Words, TextStore.Current))
+                && ReferenceEquals(cached.RepairReport, repairRep))
             {
                 return (cached.Rows, cached.State, cached.StatusText, p7, chartKey);
             }
@@ -8159,13 +8157,13 @@ namespace OpenRT
                 for (int i = 0; i < records.Count; i++)
                     rows[i] = ProjectScoreRow(records[i], p7, nowUtc, currentPlayer, activeAvatar);
                 var listState = rows.Length > 0 ? ScoreListState.Ready : ScoreListState.Empty;
-                cachedSongSelectScores = new CachedChartScores(chartHash, diff.EarlierChartHash, p7, saveGen, convGen, avatarGen, repairRep, TextStore.Current, listState, null, records, rows);
+                cachedSongSelectScores = new CachedChartScores(chartHash, diff.EarlierChartHash, p7, saveGen, convGen, avatarGen, repairRep, listState, null, records, rows);
                 return (rows, listState, null, p7, chartKey);
             }
             catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or ObjectDisposedException or InvalidOperationException)
             {
                 Console.WriteLine($"[WARN] ERR_PLAY_STORE_READ_FAILED: {ex.Message}");
-                cachedSongSelectScores = new CachedChartScores(chartHash, diff.EarlierChartHash, p7, saveGen, convGen, avatarGen, repairRep, TextStore.Current, ScoreListState.Error, null, Array.Empty<PlayRecord>(), Array.Empty<ScoreRow>());
+                cachedSongSelectScores = new CachedChartScores(chartHash, diff.EarlierChartHash, p7, saveGen, convGen, avatarGen, repairRep, ScoreListState.Error, null, Array.Empty<PlayRecord>(), Array.Empty<ScoreRow>());
                 return (Array.Empty<ScoreRow>(), ScoreListState.Error, null, p7, chartKey);
             }
         }
@@ -8243,13 +8241,52 @@ namespace OpenRT
         {
             ArgumentNullException.ThrowIfNull(record);
             var (grade, score, accuracy, _) = ShownResult(record, isP7);
-            string mods = FormatStoredMods(record, includeRateSuffix: false) ?? "";
             var identity = ResolvePlayIdentity(record.Player, currentPlayerName, activeAvatar);
             return new ScoreRow(
-                grade, score, accuracy, double.IsNaN(accuracy) ? -1 : ShownCombo(record), mods,
-                RelativeTime.Format(record.PlayedAtUtc, nowUtc),
-                record.ReplayPath, StoredLabel(record),
-                identity.PlayerName, identity.IsOwnPlay, identity.AvatarPath, identity.AvatarWriteTicks);
+                grade, score, accuracy, double.IsNaN(accuracy) ? -1 : ShownCombo(record), "", "", record.ReplayPath,
+                IsOwnPlay: identity.IsOwnPlay, AvatarPath: identity.AvatarPath, AvatarWriteTicks: identity.AvatarWriteTicks)
+            {
+                Words = new SavedScoreWords(record, nowUtc, currentPlayerName)
+            };
+        }
+
+        // The words of a saved play's row, made from what the play stores and kept until the words in use change, since a
+        // row is read several times in every frame (draw thread).
+        private sealed class SavedScoreWords : IScoreRowWords
+        {
+            private readonly PlayRecord record;
+            private readonly DateTimeOffset listedAtUtc;
+            private readonly string? currentPlayerName;
+            private TextSet? from;
+            private string mods = "", when = "", playerName = "";
+            private string? judgeLabel;
+
+            public SavedScoreWords(PlayRecord record, DateTimeOffset listedAtUtc, string? currentPlayerName)
+            {
+                this.record = record;
+                this.listedAtUtc = listedAtUtc;
+                this.currentPlayerName = currentPlayerName;
+            }
+
+            public string Mods => Current().mods;
+
+            public string When => Current().when;
+
+            public string? JudgeLabel => Current().judgeLabel;
+
+            public string PlayerName => Current().playerName;
+
+            private SavedScoreWords Current()
+            {
+                var words = TextStore.Current;
+                if (ReferenceEquals(words, from)) return this;
+                mods = FormatStoredMods(record, includeRateSuffix: false) ?? "";
+                when = RelativeTime.Format(record.PlayedAtUtc, listedAtUtc);
+                judgeLabel = StoredLabel(record);
+                playerName = ResolvePlayIdentity(record.Player, currentPlayerName).PlayerName;
+                from = words;
+                return this;
+            }
         }
 
         // The rules of a saved play. An OD chosen for it shows as a mod chip, so it is not named twice. Only a play judged
@@ -8422,6 +8459,21 @@ namespace OpenRT
                 PlayerNameWords: PlayerWords(record.Player, currentPlayerName),
                 AvatarPath: identity.AvatarPath,
                 AvatarWriteTicks: identity.AvatarWriteTicks);
+        }
+
+        // The words in use when the header's mod labels and rules button were last looked at (update thread).
+        private TextSet? headerWords;
+
+        // The header keeps both between changes, so other words make them again.
+        private void RefreshHeaderWords()
+        {
+            var words = TextStore.Current;
+            if (ReferenceEquals(words, headerWords)) return;
+            bool changed = headerWords != null;
+            headerWords = words;
+            if (!changed) return;
+            modLabels = ModLabels();
+            RefreshSongSelectRulesetSnapshot();
         }
 
         /// <summary>
