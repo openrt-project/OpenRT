@@ -49,7 +49,8 @@ namespace OpenRT.UI.Screens
         private const float NoteGap = 12f;
         private const float DescriptionGap = 16f;
 
-        private const string OdLabel = "OD override";
+        // Names the number field in its edit and remark; it is never drawn.
+        private const string OdLabel = OdOverrideMod.Id;
 
         private sealed record DrawnFrame(IReadOnlyList<RectangleF> Rows, RectangleF DeselectAll, RectangleF Close, RectangleF Panel)
         {
@@ -77,9 +78,9 @@ namespace OpenRT.UI.Screens
         private static readonly Mod PulseMod = new()
         {
             Id = PulseId,
-            Name = "Pulse",
-            ShortName = PulseRules.LabelOf(PulseRules.DefaultLevel),
-            Description = SettingsCatalog.PulseDescription,
+            NameText = static () => "Pulse",
+            ShortNameText = static () => Texts.Common.PulseLevel(PulseRules.DefaultLevel),
+            DescriptionText = static () => SettingsCatalog.PulseDescription,
             Category = ModCategory.Special
         };
 
@@ -197,9 +198,9 @@ namespace OpenRT.UI.Screens
         /// <summary>The heading shown over the mods of <paramref name="category"/>.</summary>
         public static string CategoryName(ModCategory category) => category switch
         {
-            ModCategory.DifficultyReduction => "Difficulty reduction",
-            ModCategory.DifficultyIncrease => "Difficulty increase",
-            _ => "Special"
+            ModCategory.DifficultyReduction => Texts.Mods.EasierGroup(),
+            ModCategory.DifficultyIncrease => Texts.Mods.HarderGroup(),
+            _ => Texts.Mods.OtherGroup()
         };
 
         private int PulseLevelNow => Math.Clamp(pulse?.Value ?? PulseRules.DefaultLevel, PulseRules.MinLevel, PulseRules.MaxLevel);
@@ -216,7 +217,7 @@ namespace OpenRT.UI.Screens
             bool pulseApplies = !manager.OfficialMode && manager.ActiveMode != GameMode.Vsrg;
             var shown = available.Where(m => m.Id == OdOverrideMod.Id ? manager.OfficialMode : m.Id != PulseId || pulseApplies).ToList();
             int level = PulseLevelNow;
-            var chips = shown.ToDictionary(m => m.Id, m => m.Id == PulseId ? PulseRules.LabelOf(level) : manager.ChipOf(m));
+            var chips = shown.ToDictionary(m => m.Id, m => m.Id == PulseId ? Texts.Common.PulseLevel(level) : manager.ChipOf(m));
             return new ModsView(shown, manager.GetActiveMods().Select(m => m.Id).ToHashSet(), chips, OdOverrideMod.Format(manager.OdValue),
                 SettingsLabels.PulseOptions[level - PulseRules.MinLevel]);
         }
@@ -582,7 +583,7 @@ namespace OpenRT.UI.Screens
             float panelHeight = headerHeight + listHeight + footerHeight;
             var panel = new RectangleF((width - PanelWidth) / 2f, (height - panelHeight) / 2f, PanelWidth, panelHeight);
             p.Panel(panel);
-            float listTop = PanelHeader(p, panel, "Mods", null);
+            float listTop = PanelHeader(p, panel, Texts.Common.OpenModifiers(), null);
 
             float textX = panel.X + 36f;
             float controlRight = panel.Right - 48f;
@@ -621,12 +622,12 @@ namespace OpenRT.UI.Screens
             float buttonTop = dividerY + 16f;
             float buttonCentre = buttonTop + ButtonHeight / 2f;
 
-            float close = ButtonWidth(p, "Close");
+            float close = ButtonWidth(p, Texts.Common.CloseView());
             var closeRect = new RectangleF(panel.Right - 36f - close, buttonTop, close, ButtonHeight);
-            float deselect = ButtonWidth(p, "Deselect all");
+            float deselect = ButtonWidth(p, Texts.Mods.RemoveAll());
             var deselectRect = new RectangleF(closeRect.X - 14f - deselect, buttonTop, deselect, ButtonHeight);
-            p.Button(deselectRect, "Deselect all");
-            p.Button(closeRect, "Close", primary: true);
+            p.Button(deselectRect, Texts.Mods.RemoveAll());
+            p.Button(closeRect, Texts.Common.CloseView(), primary: true);
 
             float hintX = textX;
             bool onActiveOdRow = focused < shown.Count && shown[focused].Id == OdOverrideMod.Id && on.Contains(OdOverrideMod.Id);
@@ -664,9 +665,9 @@ namespace OpenRT.UI.Screens
         {
             if (listOpen) return DropdownHints;
             if (editingNumber) return NumberEditing.Hints;
-            var hints = new List<(string, string)> { ("Esc", "Close"), ("↑↓", "Select mod"), ("Enter", "Toggle") };
-            if (onActiveOdRow) hints.Add(("→", "Edit OD"));
-            if (onPulseRow) hints.Add(("←→", "Change level"));
+            var hints = new List<(string, string)> { ("Esc", Texts.Common.CloseView()), ("↑↓", Texts.Mods.MoveBetweenRows()), ("Enter", Texts.Mods.SwitchMod()) };
+            if (onActiveOdRow) hints.Add(("→", Texts.Mods.TypeDifficultyValue()));
+            if (onPulseRow) hints.Add(("←→", Texts.Common.ChangeLevel()));
             return hints;
         }
 

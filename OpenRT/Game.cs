@@ -6275,7 +6275,7 @@ namespace OpenRT
                 string? vsrgModsLabel = wasWatchingReplay
                     ? FormatModsSummary(PlayEvaluator.FormatMods(watchedPlayer!.Replay.Mods), vsrgJudgeLevel, vsrgOdOverride, vsrgRate, includeRateSuffix: true)
                     : (vsrgChips.Count == 0 ? null
-                        : string.Join(" ", vsrgChips) + (Math.Abs(vsrgRate - 1.0) > 0.001 ? $" {vsrgRate.ToString("0.##", CultureInfo.InvariantCulture)}×" : ""));
+                        : string.Join(" ", vsrgChips) + (Math.Abs(vsrgRate - 1.0) > 0.001 ? " " + Texts.Common.FactorTimes(vsrgRate.ToString("0.##", CultureInfo.InvariantCulture)) : ""));
                 string vsrgPlayedText = wasWatchingReplay
                     ? FormatReplayPlayedText(watchedPlayer!.Replay.PlayedAtUnixSeconds)
                     : (vsrgAutoplay ? "Autoplay" : "Played just now");
@@ -6403,7 +6403,7 @@ namespace OpenRT
             string? modsLabel = wasWatchingReplay
                 ? FormatModsSummary(PlayEvaluator.FormatMods(watchedPlayer!.Replay.Mods), judgeLevel, odOverride, rate, includeRateSuffix: true)
                 : (chipMods.Count == 0 ? null
-                    : string.Join(" ", chipMods.Select(modManager.ChipOf)) + (Math.Abs(rate - 1.0) > 0.001 ? $" {rate.ToString("0.##", CultureInfo.InvariantCulture)}×" : ""));
+                    : string.Join(" ", chipMods.Select(modManager.ChipOf)) + (Math.Abs(rate - 1.0) > 0.001 ? " " + Texts.Common.FactorTimes(rate.ToString("0.##", CultureInfo.InvariantCulture)) : ""));
             var counts = new JudgmentCounts(
                 scoreProcessor.CountMarvelous, scoreProcessor.CountPerfect, scoreProcessor.CountGreat, scoreProcessor.CountGood, scoreProcessor.CountBad, scoreProcessor.CountMiss);
             var officialMods = wasWatchingReplay
@@ -8256,15 +8256,15 @@ namespace OpenRT
                     }
                     chips.Add(raw.ToLowerInvariant() switch
                     {
-                        "double-time" or "dt" => "DT",
-                        "nightcore" or "nc" => "NC",
-                        "half-time" or "ht" => "HT",
-                        "daycore" or "dc" => "DC",
-                        "autoplay" or "at" => "AT",
-                        "hidden" or "hd" => "HD",
-                        "hard-rock" or "hr" => "HR",
-                        "no-fail" or "nf" => "NF",
-                        "sudden-death" or "sd" => "SD",
+                        "double-time" or "dt" => Texts.Mods.FasterSpeedBadge(),
+                        "nightcore" or "nc" => Texts.Mods.FasterHigherPitchBadge(),
+                        "half-time" or "ht" => Texts.Mods.SlowerSpeedBadge(),
+                        "daycore" or "dc" => Texts.Mods.SlowerLowerPitchBadge(),
+                        "autoplay" or "at" => Texts.Mods.AutomaticPlayBadge(),
+                        "hidden" or "hd" => Texts.Mods.FadingNotesBadge(),
+                        "hard-rock" or "hr" => Texts.Mods.StricterChartBadge(),
+                        "no-fail" or "nf" => Texts.Mods.NoGameOverBadge(),
+                        "sudden-death" or "sd" => Texts.Mods.OneErrorEndsBadge(),
                         _ => raw.ToUpperInvariant()
                     });
                 }
@@ -8275,7 +8275,7 @@ namespace OpenRT
             double rate = SanitizeRate(playbackRate);
             bool nonUnitRate = Math.Abs(rate - 1.0) > 0.001;
             if (nonUnitRate && (includeRateSuffix || chips.Count == 0))
-                chips.Add($"{rate.ToString("0.##", CultureInfo.InvariantCulture)}×");
+                chips.Add(Texts.Common.FactorTimes(rate.ToString("0.##", CultureInfo.InvariantCulture)));
             return chips.Count > 0 ? string.Join(" ", chips) : null;
         }
 
@@ -8375,7 +8375,7 @@ namespace OpenRT
             double rate = modManager.GetPlaybackRate();
             string rateText = rate.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
             return modManager.GetActiveMods()
-                .Select(m => m.Id is "double-time" or "nightcore" or "half-time" or "daycore" ? $"{m.ShortName} {rateText}×" : modManager.ChipOf(m))
+                .Select(m => m.Id is "double-time" or "nightcore" or "half-time" or "daycore" ? $"{m.ShortName} {Texts.Common.FactorTimes(rateText)}" : modManager.ChipOf(m))
                 .ToList();
         }
 

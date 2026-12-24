@@ -30,6 +30,6 @@ namespace OpenRT.Gameplay.Mods
         public static string Format(double od) => od.ToString("0.0", CultureInfo.InvariantCulture);
 
         /// <summary>The chip of the active mod: "OD 8.5".</summary>
-        public static string ChipText(double od) => "OD " + Format(od);
+        public static string ChipText(double od) => Texts.Common.OdValue(Format(od));
     }
 }

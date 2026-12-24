@@ -809,7 +809,7 @@ namespace OpenRT.Tests.Gameplay
 
             var result = Get<PlayResult>("playResult");
             Assert.That(result.ActiveRulesetName, Is.EqualTo("osu!mania OD 7"));
-            Assert.That(result.ModsLabel, Is.EqualTo("OD 7.0"));
+            Assert.That(result.ModsLabel, Is.EqualTo(Texts.Common.OdValue("7.0")));
             HangGuard.Until(() => Get<PlayResult>("playResult").ReplayPath != null, "the replay to be saved");
         }
 

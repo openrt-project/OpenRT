@@ -30,9 +30,9 @@ namespace OpenRT.Tests
         {
             var manager = new ModManager();
 
-            Assert.That(manager.GetModsByCategory(ModCategory.DifficultyReduction).Select(m => m.ShortName), Is.EqualTo(new[] { "HT", "DC" }));
-            Assert.That(manager.GetModsByCategory(ModCategory.DifficultyIncrease).Select(m => m.ShortName), Is.EqualTo(new[] { "DT", "NC" }));
-            Assert.That(manager.GetModsByCategory(ModCategory.Special).Select(m => m.ShortName), Is.EqualTo(new[] { "AT", "OD" }));
+            Assert.That(manager.GetModsByCategory(ModCategory.DifficultyReduction).Select(m => m.ShortName), Is.EqualTo(new[] { Texts.Mods.SlowerSpeedBadge(), Texts.Mods.SlowerLowerPitchBadge() }));
+            Assert.That(manager.GetModsByCategory(ModCategory.DifficultyIncrease).Select(m => m.ShortName), Is.EqualTo(new[] { Texts.Mods.FasterSpeedBadge(), Texts.Mods.FasterHigherPitchBadge() }));
+            Assert.That(manager.GetModsByCategory(ModCategory.Special).Select(m => m.ShortName), Is.EqualTo(new[] { Texts.Mods.AutomaticPlayBadge(), Texts.Mods.FixedDifficultyBadge() }));
         }
 
         [Test]
@@ -239,15 +239,15 @@ namespace OpenRT.Tests
             var manager = new ModManager { OfficialMode = true };
             var mod = manager.GetAllMods().Single(m => m.Id == OdOverrideMod.Id);
 
-            Assert.That(manager.ChipOf(mod), Is.EqualTo("OD"));
+            Assert.That(manager.ChipOf(mod), Is.EqualTo(Texts.Mods.FixedDifficultyBadge()));
 
             manager.SetOd(8.5);
             manager.ToggleMod(OdOverrideMod.Id);
-            Assert.That(manager.ChipOf(mod), Is.EqualTo("OD 8.5"));
+            Assert.That(manager.ChipOf(mod), Is.EqualTo(Texts.Common.OdValue("8.5")));
 
             manager.SetOd(10);
-            Assert.That(manager.ChipOf(mod), Is.EqualTo("OD 10.0"));
-            Assert.That(manager.ChipOf(manager.GetAllMods().Single(m => m.Id == "double-time")), Is.EqualTo("DT"));
+            Assert.That(manager.ChipOf(mod), Is.EqualTo(Texts.Common.OdValue("10.0")));
+            Assert.That(manager.ChipOf(manager.GetAllMods().Single(m => m.Id == "double-time")), Is.EqualTo(Texts.Mods.FasterSpeedBadge()));
         }
 
         [Test]

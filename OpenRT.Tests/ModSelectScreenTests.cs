@@ -491,10 +491,10 @@ namespace OpenRT.Tests
         [Test]
         public void TestTheHintStripAddsEditOdOnlyOnTheActiveOdRow()
         {
-            var plain = new[] { ("Esc", "Close"), ("↑↓", "Select mod"), ("Enter", "Toggle") };
+            var plain = new[] { ("Esc", Texts.Common.CloseView()), ("↑↓", Texts.Mods.MoveBetweenRows()), ("Enter", Texts.Mods.SwitchMod()) };
 
             Assert.That(ModSelectScreen.HintsFor(editingNumber: false, onActiveOdRow: false), Is.EqualTo(plain));
-            Assert.That(ModSelectScreen.HintsFor(editingNumber: false, onActiveOdRow: true), Is.EqualTo(plain.Append(("→", "Edit OD"))));
+            Assert.That(ModSelectScreen.HintsFor(editingNumber: false, onActiveOdRow: true), Is.EqualTo(plain.Append(("→", Texts.Mods.TypeDifficultyValue()))));
         }
 
         [Test]
@@ -713,9 +713,9 @@ namespace OpenRT.Tests
         [Test]
         public void TestTheHintStripAddsChangeLevelOnlyOnThePulseRow()
         {
-            var plain = new[] { ("Esc", "Close"), ("↑↓", "Select mod"), ("Enter", "Toggle") };
+            var plain = new[] { ("Esc", Texts.Common.CloseView()), ("↑↓", Texts.Mods.MoveBetweenRows()), ("Enter", Texts.Mods.SwitchMod()) };
 
-            Assert.That(ModSelectScreen.HintsFor(false, false, onPulseRow: true), Is.EqualTo(plain.Append(("←→", "Change level"))));
+            Assert.That(ModSelectScreen.HintsFor(false, false, onPulseRow: true), Is.EqualTo(plain.Append(("←→", Texts.Common.ChangeLevel()))));
             Assert.That(ModSelectScreen.HintsFor(false, false, onPulseRow: false), Is.EqualTo(plain));
         }
 

@@ -45,9 +45,9 @@ namespace OpenRT.Gameplay.Mods
             RegisterMod(new Mod
             {
                 Id = "half-time",
-                Name = "Half Time",
-                ShortName = "HT",
-                Description = "0.75x speed with normal pitch",
+                NameText = Texts.Mods.SlowerSpeed,
+                ShortNameText = Texts.Mods.SlowerSpeedBadge,
+                DescriptionText = Texts.Mods.SlowerSpeedTip,
                 Category = ModCategory.DifficultyReduction,
                 PlaybackRate = 0.75,
                 PreservesPitch = true,
@@ -57,9 +57,9 @@ namespace OpenRT.Gameplay.Mods
             RegisterMod(new Mod
             {
                 Id = "daycore",
-                Name = "Daycore",
-                ShortName = "DC",
-                Description = "0.75x speed with deep pitch",
+                NameText = Texts.Mods.SlowerLowerPitch,
+                ShortNameText = Texts.Mods.SlowerLowerPitchBadge,
+                DescriptionText = Texts.Mods.SlowerLowerPitchTip,
                 Category = ModCategory.DifficultyReduction,
                 PlaybackRate = 0.75,
                 PreservesPitch = false,
@@ -69,9 +69,9 @@ namespace OpenRT.Gameplay.Mods
             RegisterMod(new Mod
             {
                 Id = "double-time",
-                Name = "Double Time",
-                ShortName = "DT",
-                Description = "1.5x speed with normal pitch",
+                NameText = Texts.Mods.FasterSpeed,
+                ShortNameText = Texts.Mods.FasterSpeedBadge,
+                DescriptionText = Texts.Mods.FasterSpeedTip,
                 Category = ModCategory.DifficultyIncrease,
                 PlaybackRate = 1.5,
                 PreservesPitch = true,
@@ -81,9 +81,9 @@ namespace OpenRT.Gameplay.Mods
             RegisterMod(new Mod
             {
                 Id = "nightcore",
-                Name = "Nightcore",
-                ShortName = "NC",
-                Description = "1.5x speed with high chipmunk pitch",
+                NameText = Texts.Mods.FasterHigherPitch,
+                ShortNameText = Texts.Mods.FasterHigherPitchBadge,
+                DescriptionText = Texts.Mods.FasterHigherPitchTip,
                 Category = ModCategory.DifficultyIncrease,
                 PlaybackRate = 1.5,
                 PreservesPitch = false,
@@ -93,18 +93,18 @@ namespace OpenRT.Gameplay.Mods
             RegisterMod(new Mod
             {
                 Id = "autoplay",
-                Name = "Autoplay",
-                ShortName = "AT",
-                Description = "Watch a bot achieve a 100% full combo",
+                NameText = Texts.Common.AutomaticPlay,
+                ShortNameText = Texts.Mods.AutomaticPlayBadge,
+                DescriptionText = Texts.Mods.AutomaticPlayTip,
                 Category = ModCategory.Special
             });
 
             RegisterMod(new Mod
             {
                 Id = OdOverrideMod.Id,
-                Name = "OD override",
-                ShortName = "OD",
-                Description = "Judges and rates every RhythmTyper chart at this OD.",
+                NameText = static () => "OD override",
+                ShortNameText = Texts.Mods.FixedDifficultyBadge,
+                DescriptionText = static () => "Judges and rates every RhythmTyper chart at this OD.",
                 Category = ModCategory.Special,
                 // The lane modes take their OD from the ruleset menu alone.
                 ApplicableMode = GameMode.Typing
@@ -113,9 +113,9 @@ namespace OpenRT.Gameplay.Mods
             RegisterMod(new Mod
             {
                 Id = VsrgModIds.Mirror,
-                Name = "Mirror",
-                ShortName = "MR",
-                Description = "Flips non-scratch lanes left to right",
+                NameText = Texts.Mods.ReversedLanes,
+                ShortNameText = Texts.Mods.ReversedLanesBadge,
+                DescriptionText = Texts.Mods.ReversedLanesTip,
                 Category = ModCategory.Special,
                 ApplicableMode = GameMode.Vsrg,
                 IncompatibleWith = new List<string> { VsrgModIds.Random }
@@ -124,9 +124,9 @@ namespace OpenRT.Gameplay.Mods
             RegisterMod(new Mod
             {
                 Id = VsrgModIds.Random,
-                Name = "Random",
-                ShortName = "RD",
-                Description = "Shuffles non-scratch lanes in a seeded order",
+                NameText = Texts.Mods.MixedLanes,
+                ShortNameText = Texts.Mods.MixedLanesBadge,
+                DescriptionText = Texts.Mods.MixedLanesTip,
                 Category = ModCategory.Special,
                 ApplicableMode = GameMode.Vsrg,
                 IncompatibleWith = new List<string> { VsrgModIds.Mirror }
@@ -135,9 +135,9 @@ namespace OpenRT.Gameplay.Mods
             RegisterMod(new Mod
             {
                 Id = VsrgModIds.NoLongNotes,
-                Name = "No Long Notes",
-                ShortName = "NL",
-                Description = "Turns hold notes into regular tap notes",
+                NameText = Texts.Mods.TapsOnly,
+                ShortNameText = Texts.Mods.TapsOnlyBadge,
+                DescriptionText = Texts.Mods.TapsOnlyTip,
                 Category = ModCategory.DifficultyReduction,
                 ApplicableMode = GameMode.Vsrg
             });
@@ -145,9 +145,9 @@ namespace OpenRT.Gameplay.Mods
             RegisterMod(new Mod
             {
                 Id = VsrgModIds.NoMines,
-                Name = "No Mines",
-                ShortName = "NM",
-                Description = "Removes all mine notes from the chart",
+                NameText = Texts.Mods.MineFree,
+                ShortNameText = Texts.Mods.MineFreeBadge,
+                DescriptionText = Texts.Mods.MineFreeTip,
                 Category = ModCategory.DifficultyReduction,
                 ApplicableMode = GameMode.Vsrg
             });
