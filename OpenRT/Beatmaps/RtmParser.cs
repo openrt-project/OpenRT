@@ -272,7 +272,7 @@ namespace OpenRT.Beatmaps
         }
 
         /// <summary>
-        /// Reads the notes, typing sections and timing points of a difficulty from its set's archive. Returns
+        /// Reads the notes, typing sections, sounds and timing points of a difficulty from its set's archive. Returns
         /// whether the difficulty is loaded (folder sets always are).
         /// </summary>
         public static bool LoadDifficulty(BeatmapDifficulty difficulty)
@@ -286,6 +286,9 @@ namespace OpenRT.Beatmaps
             difficulty.TimingPoints = full.TimingPoints;
             difficulty.ScrollVelocities = full.ScrollVelocities;
             difficulty.ChartTimingPoints = full.ChartTimingPoints;
+            difficulty.Sounds = full.Sounds;
+            difficulty.BackgroundSounds = full.BackgroundSounds;
+            difficulty.PlaysNoMusic = full.PlaysNoMusic;
             if (!string.IsNullOrEmpty(full.ChartHash))
                 difficulty.ChartHash = full.ChartHash;
             difficulty.Summarize();

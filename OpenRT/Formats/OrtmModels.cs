@@ -49,13 +49,17 @@ namespace OpenRT.Formats
         CatchEnd = 2
     }
 
-    /// <summary>One decoded note from a chart's columnar play data.</summary>
+    /// <summary>
+    /// One decoded note from a chart's columnar play data. <paramref name="Sound"/> is what an importer read for
+    /// playing; a package does not hold it.
+    /// </summary>
     public readonly record struct OrtmNote(
         long StartTicks,
         byte Key,
         OrtmNoteKind Kind = OrtmNoteKind.Tap,
         long HoldLengthTicks = 0,
-        OrtmHoldFlags HoldFlags = OrtmHoldFlags.None)
+        OrtmHoldFlags HoldFlags = OrtmHoldFlags.None,
+        NoteSound? Sound = null)
     {
         /// <summary>Tick at which the note ends; equals <see cref="StartTicks"/> for non-hold notes.</summary>
         public long EndTicks => Kind == OrtmNoteKind.Hold ? StartTicks + HoldLengthTicks : StartTicks;
@@ -442,6 +446,21 @@ namespace OpenRT.Formats
         public KeymodeKey Keymode => play.Keymode;
 
         public List<OrtmHitsoundEntry>? Hitsounds { get; set; }
+
+        /// <summary>
+        /// The single sounds an importer found in the chart, and those of them that play by themselves. They are kept
+        /// beside the play map, so they are no part of the identity, and a package does not hold them.
+        /// </summary>
+        public IReadOnlyList<ChartSound> Sounds { get; set; } = Array.Empty<ChartSound>();
+
+        /// <summary>Sorted by time.</summary>
+        public IReadOnlyList<BackgroundSound> BackgroundSounds { get; set; } = Array.Empty<BackgroundSound>();
+
+        /// <summary>
+        /// The chart is made of its own sounds and has no song file, so the set's music file, where it names one, is no
+        /// part of it. A package does not hold this.
+        /// </summary>
+        public bool PlaysNoMusic { get; set; }
 
         /// <summary>64-character lowercase SHA-256 identity derived from stored <c>map[17]</c> and <c>play</c> bytes.</summary>
         public string ChartHash { get; set; } = "";

@@ -1637,6 +1637,7 @@ namespace OpenRT.Formats
                     Column = n.Key,
                     Key = isVsrg ? "" : FormatKeys.ToRtmKey(n.Key),
                     TypeString = NoteKindToRtmType(n.Kind),
+                    Sound = n.Sound,
                     Hitsound = chart.Hitsounds != null && i < chart.Hitsounds.Count ? ToNoteHitsound(chart.Hitsounds[i]) : null
                 };
                 if (n.Kind == OrtmNoteKind.Hold)
@@ -1703,7 +1704,10 @@ namespace OpenRT.Formats
                 BackgroundEntryName = chartBg,
                 TimingPoints = effectiveTiming,
                 Notes = notes,
-                TypingSections = sections
+                TypingSections = sections,
+                Sounds = chart.Sounds,
+                BackgroundSounds = chart.BackgroundSounds,
+                PlaysNoMusic = chart.PlaysNoMusic
             };
 
             diff.Summarize();
@@ -1711,6 +1715,9 @@ namespace OpenRT.Formats
             {
                 diff.Notes.Clear();
                 diff.TypingSections.Clear();
+                diff.Sounds = Array.Empty<ChartSound>();
+                diff.BackgroundSounds = Array.Empty<BackgroundSound>();
+                diff.PlaysNoMusic = false;
                 diff.TimingPoints.Clear();
                 diff.ChartTimingPoints = null;
                 diff.ScrollVelocities.Clear();

@@ -150,6 +150,33 @@ namespace OpenRT.Tests.Formats
         }
 
         [Test]
+        public void ASummaryHoldsNoneOfWhatAChartSaysAboutItsSounds()
+        {
+            var map = new OrtmMap
+            {
+                Charts = new List<OrtmChart>
+                {
+                    new()
+                    {
+                        Mode = GameMode.Vsrg,
+                        KeyCount = 4,
+                        Sounds = new[] { new ChartSound(1, "kick.wav") },
+                        BackgroundSounds = new[] { new BackgroundSound(0, 1, 1f) },
+                        PlaysNoMusic = true
+                    }
+                }
+            };
+            var read = new OrtmReadResult(map, Array.Empty<OrtmDiagnostic>(), new Dictionary<int, byte[]>(), false);
+            string archive = Path.Combine(Path.GetTempPath(), "unread.ortm");
+
+            var summary = OrtmPackage.ToBeatmapSet(read, archive).Difficulties[0];
+            var loaded = OrtmPackage.ToBeatmapSet(read, archive, loadNotes: true).Difficulties[0];
+
+            Assert.That((summary.Sounds.Count, summary.BackgroundSounds.Count, summary.PlaysNoMusic), Is.EqualTo((0, 0, false)));
+            Assert.That((loaded.Sounds.Count, loaded.BackgroundSounds.Count, loaded.PlaysNoMusic), Is.EqualTo((1, 1, true)));
+        }
+
+        [Test]
         public void CanonicalEncodingOmitsOptionalsNormalizesNegativeZeroAndUsesShortestFloat()
         {
             const double singleOnly = 1.5000001192092896; // Exact IEEE-754 float32, not representable in float16.
