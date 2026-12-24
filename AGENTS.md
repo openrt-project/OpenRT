@@ -40,7 +40,8 @@ request.
 - `docs/` -- Testing (`docs/testing.md`), commit rules (`docs/commits.md`), and
   native format specifications (`docs/formats/`).
 - `scripts/` -- Zero-dependency Node 22 scripts with `node:test` suites: the
-  governance checker, the default sounds, the start test and the releases.
+  governance checker, the summary of a test run, the default sounds, the start
+  test and the releases.
 - `.github/` -- The checks (`ci.yml` and `mac.yml` for the tests, with their
   shared steps in `actions/test/`, and `rules.yml` for the repository rules, all
   named `Checks`), downloads and releases (`downloads.yml`, `release.yml`),
