@@ -107,6 +107,9 @@ namespace OpenRT.Tests
         {
             var opened = WindowModes.AtStartup(dir, macOs);
             var skins = new SkinManager(Path.Combine(dir, "Skins"));
+            // A new SkinManager starts with the default of the system the test runs on, and nothing is saved until a value changes.
+            skins.WindowMode.Default = WindowModes.Default(macOs);
+            skins.WindowMode.SetDefault();
             using var store = new SettingsStore(dir, _ => { });
             SettingsMigrations.Apply(store, macOs);
             store.Bind("display.windowMode", skins.WindowMode);
@@ -143,12 +146,13 @@ namespace OpenRT.Tests
             Assert.That(Run(), Is.EqualTo(WindowMode.Windowed));
         }
 
-        [Test]
-        public void ANewPlayersChosenWindowStays()
+        [TestCase(false, WindowMode.Windowed)]
+        [TestCase(true, WindowMode.Fullscreen)]
+        public void ANewPlayersFirstChoiceStays(bool macOs, WindowMode chosen)
         {
-            Run(play: skins => skins.WindowMode.Value = WindowMode.Windowed);
+            Assert.That(Run(macOs, skins => skins.WindowMode.Value = chosen), Is.Not.EqualTo(chosen));
 
-            Assert.That(Run(), Is.EqualTo(WindowMode.Windowed));
+            Assert.That(Run(macOs), Is.EqualTo(chosen));
         }
 
         [Test]
