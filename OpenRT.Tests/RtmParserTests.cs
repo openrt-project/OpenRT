@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Linq;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
+using OpenRT.Gameplay.Recording;
 
 namespace OpenRT.Tests
 {
@@ -48,6 +49,50 @@ namespace OpenRT.Tests
                 using var writer = new StreamWriter(zip.CreateEntry(name).Open());
                 writer.Write(content);
             }
+        }
+
+        [Test]
+        public void ADifficultyOfAFolderSetListedWithoutNotesIsReadFromItsFolder()
+        {
+            string dir = WriteSet("listed", "{ 'difficulties': [ { 'filename': 'a.rtm.json' }, { 'filename': 'b.rtm.json' } ] }",
+                ("a.rtm.json", Difficulty("Same", "{ 'key': 'a', 'time': 1000, 'type': 'tap' }")),
+                ("b.rtm.json", Difficulty("Same", "{ 'key': 's', 'time': 2000, 'type': 'tap' }, { 'key': 'd', 'time': 3000, 'type': 'tap' }")));
+            var set = RtmParser.LoadFromDirectory(dir)!;
+            foreach (var listed in set.Difficulties)
+            {
+                listed.Notes.Clear();
+                listed.IsLoaded = false;
+            }
+
+            var second = set.Difficulties[1];
+
+            Assert.That(RtmParser.LoadDifficulty(second), Is.True);
+            Assert.That(second.Notes.Select(n => n.Key), Is.EqualTo(new[] { "s", "d" }), "the place in the set tells twins apart");
+
+            File.Delete(Path.Combine(dir, "a.rtm.json"));
+            File.Delete(Path.Combine(dir, "b.rtm.json"));
+            Assert.That(RtmParser.LoadDifficulty(set.Difficulties[0]), Is.False);
+        }
+
+        [Test]
+        public void NotesReadFromAnEditedFolderAreNotTheListedCharts()
+        {
+            string dir = WriteSet("edited", "{ 'difficulties': [ { 'filename': 'a.rtm.json' } ] }",
+                ("a.rtm.json", Difficulty("Hard", "{ 'key': 'a', 'time': 1000, 'type': 'tap' }")));
+            var set = RtmParser.LoadFromDirectory(dir)!;
+            var listed = set.Difficulties.Single();
+            string identity = ChartHashResolver.Resolve(set, listed)!;
+            listed.Notes.Clear();
+            listed.IsLoaded = false;
+            File.WriteAllText(Path.Combine(dir, "a.rtm.json"), Difficulty("Hard", "{ 'key': 's', 'time': 2000, 'type': 'tap' }"));
+
+            var read = RtmParser.ReadDetached(listed)!;
+
+            Assert.That(read.ChartHash, Is.Not.Empty.And.Not.EqualTo(identity), "a replay of the old notes must not take these");
+            Assert.That(listed.ChartHash, Is.EqualTo(identity), "reading a copy leaves the listed chart alone");
+
+            Assert.That(RtmParser.LoadDifficulty(listed), Is.True);
+            Assert.That(listed.ChartHash, Is.EqualTo(read.ChartHash), "a loaded chart is named by the notes it holds");
         }
 
         [Test]
