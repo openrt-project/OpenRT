@@ -568,7 +568,7 @@ namespace OpenRT.Tests.Gameplay
 
             Call("StartReplayPlayback", result.ReplayPath);
             Assert.That(game.IsWatchingReplay, Is.True);
-            Assert.That(Get<VsrgGameMode>("vsrgGameMode").VsrgPlayfield.ScoreHUD.ReplayBadgeText, Does.EndWith($"· {label}"));
+            Assert.That(Get<VsrgGameMode>("vsrgGameMode").VsrgPlayfield.ScoreHUD.ReplayBadgeText, Does.Contain(label));
         }
 
         [TestCase(0)]

@@ -462,7 +462,7 @@ namespace OpenRT.Tests.Gameplay
             Call("StartReplayPlayback", Get<PlayResult>("playResult").ReplayPath);
             Assert.That(game.IsWatchingReplay, Is.True);
             var hud = mode == GameMode.Vsrg ? Lanes.VsrgPlayfield.ScoreHUD : Playfield.ScoreHUD;
-            Assert.That(hud.ReplayBadgeText, Does.EndWith("· P9"));
+            Assert.That(hud.ReplayBadgeText, Does.Contain(Texts.Common.PulseLevel(9)));
             OnTestClock(rate);
             RunTo(20_000);
             Call("ShowResults");

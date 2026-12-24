@@ -464,7 +464,7 @@ namespace OpenRT.Tests.Gameplay
                 WindowsTicks = new long[] { 100_000, 200_000, 300_000, 400_000, 500_000, 600_000 }
             };
             var anonPlayer = new ReplayPlayer(anonReplay);
-            Assert.That(anonPlayer.BadgeText, Is.EqualTo("▶ REPLAY"));
+            Assert.That(anonPlayer.BadgeText, Is.EqualTo(Texts.Play.ReplayBadge()));
             Assert.That(anonPlayer.PreservesPitch, Is.True);
             Assert.That(anonPlayer.HasHiddenMod, Is.True);
             Assert.That(anonPlayer.PlaybackRate, Is.EqualTo(1.5));
@@ -480,11 +480,11 @@ namespace OpenRT.Tests.Gameplay
                 WindowsTicks = new long[] { 100_000, 200_000, 300_000, 400_000, 500_000, 600_000 }
             };
             var namedPlayer = new ReplayPlayer(namedReplay);
-            Assert.That(namedPlayer.BadgeText, Is.EqualTo("▶ REPLAY · Mira"));
+            Assert.That(namedPlayer.BadgeText, Is.EqualTo(Texts.Play.ReplayBadgePlayer("Mira")));
             Assert.That(namedPlayer.PreservesPitch, Is.False);
             Assert.That(namedPlayer.HasHiddenMod, Is.False);
             sharedPlayfield.ScoreHUD.ReplayBadgeText = namedPlayer.BadgeText;
-            Assert.That(sharedPlayfield.ScoreHUD.ReplayBadgeText, Is.EqualTo("▶ REPLAY · Mira"));
+            Assert.That(sharedPlayfield.ScoreHUD.ReplayBadgeText, Is.EqualTo(Texts.Play.ReplayBadgePlayer("Mira")));
         }
 
         [Test]

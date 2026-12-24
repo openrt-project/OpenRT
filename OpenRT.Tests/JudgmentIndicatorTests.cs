@@ -75,8 +75,10 @@ namespace OpenRT.Tests
         {
             var expected = new (HitResult Result, string Text, float Size)[]
             {
-                (HitResult.Marvelous, "MARVELOUS", 62f), (HitResult.Perfect, "PERFECT", 62f), (HitResult.Great, "GREAT", 58f),
-                (HitResult.Good, "GOOD", 54f), (HitResult.Bad, "BAD", 52f), (HitResult.Miss, "MISS", 50f)
+                (HitResult.Marvelous, Texts.Play.FirstTierPopup(), 62f), (HitResult.Perfect, Texts.Play.SecondTierPopup(), 62f),
+                (HitResult.Great, Texts.Play.ThirdTierPopup(), 58f),
+                (HitResult.Good, Texts.Play.FourthTierPopup(), 54f), (HitResult.Bad, Texts.Play.FifthTierPopup(), 52f),
+                (HitResult.Miss, Texts.Play.SixthTierPopup(), 50f)
             };
             foreach (var (result, text, size) in expected)
             {

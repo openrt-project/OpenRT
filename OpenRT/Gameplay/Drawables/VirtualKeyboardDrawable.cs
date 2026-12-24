@@ -64,7 +64,7 @@ namespace OpenRT.Gameplay.Drawables
 
     public class VirtualKeyboardDrawable : Drawable
     {
-        private const string SpaceLabel = "[ SPACE ]";
+        private static string SpaceLabel => Texts.Play.SpaceBar();
 
         private readonly SkinManager skinManager;
         private readonly ConcurrentDictionary<string, KeycapState> keyStates = new(StringComparer.OrdinalIgnoreCase);

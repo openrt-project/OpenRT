@@ -20,6 +20,7 @@ namespace OpenRT.Gameplay.Drawables
         private readonly NumberText accuracyText = new(18f, true);
         private readonly NumberText comboText = new(38f, true);
         private readonly NumberText countsText = new(13f, false);
+        private readonly CountLine countLine = new();
         private long shownScore = -1;
         private double shownAccuracy = double.NaN;
         private int shownCombo = -1;
@@ -86,7 +87,7 @@ namespace OpenRT.Gameplay.Drawables
             renderer.DrawTexturedQuad(diffGlyph.Texture, Quad.FromRectangle(diffPos.X, diffPos.Y, diffGlyph.Width, diffGlyph.Height), skin.Colors.Accent);
 
             // Autoplay / Replay Badge
-            string? badgeText = IsAutoplay ? "★ AUTOPLAY ACTIVE"
+            string? badgeText = IsAutoplay ? Texts.Play.AutomaticPlayBadge()
                 : !string.IsNullOrWhiteSpace(ReplayBadgeText) ? ReplayBadgeText
                 : null;
             if (badgeText != null)
@@ -127,7 +128,7 @@ namespace OpenRT.Gameplay.Drawables
                 if (combo != shownCombo)
                 {
                     shownCombo = combo;
-                    comboText.Set(atlas, $"{combo}x");
+                    comboText.Set(atlas, countLine.Combo(combo));
                 }
                 comboText.Draw(renderer, 35, renderer.ViewportHeight - 110, skin.Colors.Accent);
             }
@@ -141,7 +142,7 @@ namespace OpenRT.Gameplay.Drawables
             if (counts != shownCounts)
             {
                 shownCounts = counts;
-                countsText.Set(atlas, $"Marv: {counts.Marvelous}   Perf: {counts.Perfect}   Great: {counts.Great}   Good: {counts.Good}   Bad: {counts.Bad}   Miss: {counts.Miss}");
+                countsText.Set(atlas, countLine.Of(counts.Marvelous, counts.Perfect, counts.Great, counts.Good, counts.Bad, counts.Miss));
             }
             countsText.Draw(renderer, 35, hudBottomY, new Colour4(0.75f, 0.75f, 0.85f, 0.8f));
         }

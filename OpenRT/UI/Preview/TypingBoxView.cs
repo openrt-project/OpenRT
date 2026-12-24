@@ -9,6 +9,7 @@ using OpenRT.Gameplay.Typing;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
 using OpenRT.Graphics.Textures;
+using OpenRT.Localization;
 using OpenRT.Skinning;
 using OpenRT.Storyboards;
 using OpenRT.UI.Kit;
@@ -57,6 +58,7 @@ namespace OpenRT.UI.Preview
         private int glyphGeneration = -1;
         private (float TextSize, float Padding, float MaxHeight)? layoutBasis;
         private readonly FreeTypingLayout freeLayout = new();
+        private readonly KeptText speedLine = new(Texts.Play.TypingSpeed);
 
         /// <summary>The widest box drawn since <see cref="ForgetWidth"/>, in canvas units; boxes are centred on the canvas. 0 for none.</summary>
         public float WidestDrawn { get; private set; }
@@ -566,7 +568,7 @@ namespace OpenRT.UI.Preview
         /// are the ones <paramref name="parts"/> says to draw, so a hidden word leaves the speed line alone in its place. It lasts as
         /// long as the indicator does and fades the same way.
         /// </summary>
-        private static void DrawJudgment(UiPainter p, UiSkin skin, TypingProgress progress, TypingPopupParts parts, float boxTop, float width, double timeMs, double playbackRate)
+        private void DrawJudgment(UiPainter p, UiSkin skin, TypingProgress progress, TypingPopupParts parts, float boxTop, float width, double timeMs, double playbackRate)
         {
             if (progress.Result is not { } result) return;
             double elapsed = JudgmentIndicator.ElapsedRealMs(timeMs, progress.JudgedAtMs, playbackRate);
@@ -599,7 +601,7 @@ namespace OpenRT.UI.Preview
             if (parts.Speed && progress.Wpm is int speed)
             {
                 // The judgment's shadow and a white that holds on the dimmed backdrop in both themes.
-                string line = $"{speed} WPM";
+                string line = speedLine.Of(speed);
                 p.TextMiddle(line, x, speedY + 1f, SpeedSize, new Colour4(0f, 0f, 0f, 0.38f * alpha), FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
                 p.TextMiddle(line, x, speedY, SpeedSize, Colour4.White.MultiplyAlpha(0.92f * alpha), FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
             }
