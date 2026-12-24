@@ -253,7 +253,7 @@ namespace OpenRT.Tests
 
             Assert.That(cell.Value, Is.EqualTo(1300));
             Assert.That(cell.Writes, Is.Zero);
-            Assert.That((commit.Outcome, commit.Note), Is.EqualTo((NumberOutcome.Rejected, "Enter a number")));
+            Assert.That((commit.Outcome, commit.Note), Is.EqualTo((NumberOutcome.Rejected, Texts.Common.NumberUnreadable())));
         }
 
         [Test]
@@ -271,11 +271,11 @@ namespace OpenRT.Tests
             foreach (char character in "99") editing.Type(character);
             editing.Commit();
             var remark = editing.View.Notes["Delay"];
-            Assert.That(remark.Text, Is.EqualTo("Limited to 10 ms"));
+            Assert.That(remark.Text, Is.EqualTo(Texts.Common.NumberLimited("10 ms")));
             int before = formatted;
 
             // Drawing reads the remark in every frame it shows.
-            Assert.That((remark.Text, remark.Text), Is.EqualTo(("Limited to 10 ms", "Limited to 10 ms")));
+            Assert.That((remark.Text, remark.Text), Is.EqualTo((Texts.Common.NumberLimited("10 ms"), Texts.Common.NumberLimited("10 ms"))));
             Assert.That(formatted, Is.EqualTo(before), "reading it again formats the limit no more");
         }
 
@@ -420,7 +420,7 @@ namespace OpenRT.Tests
             var commit = Type(Edit(Approach(cell)), "99999");
 
             Assert.That(cell.Value, Is.EqualTo(10000));
-            Assert.That((commit.Outcome, commit.Note), Is.EqualTo((NumberOutcome.Limited, "Limited to 10000 ms")));
+            Assert.That((commit.Outcome, commit.Note), Is.EqualTo((NumberOutcome.Limited, Texts.Common.NumberLimited("10000 ms"))));
         }
 
         [Test]
@@ -431,7 +431,7 @@ namespace OpenRT.Tests
             var commit = Type(Edit(Approach(cell)), "5");
 
             Assert.That(cell.Value, Is.EqualTo(200));
-            Assert.That((commit.Outcome, commit.Note), Is.EqualTo((NumberOutcome.Limited, "Limited to 200 ms")));
+            Assert.That((commit.Outcome, commit.Note), Is.EqualTo((NumberOutcome.Limited, Texts.Common.NumberLimited("200 ms"))));
         }
 
         [Test]
@@ -442,7 +442,7 @@ namespace OpenRT.Tests
             var commit = Type(Edit(Delay(cell)), "10s");
 
             Assert.That(cell.Value, Is.EqualTo(3000));
-            Assert.That(commit.Note, Is.EqualTo("Limited to 3.0 s"));
+            Assert.That(commit.Note, Is.EqualTo(Texts.Common.NumberLimited("3.0 s")));
         }
 
         [Test]
@@ -451,10 +451,10 @@ namespace OpenRT.Tests
             var cell = new Cell { Value = 50 };
             FakeNumber Volume() => Part(cell, 0, 100, 1, NumberEntry.Percent, SettingsLabels.Volume);
 
-            Assert.That(Type(Edit(Volume()), "150").Note, Is.EqualTo("Limited to 100%"));
+            Assert.That(Type(Edit(Volume()), "150").Note, Is.EqualTo(Texts.Common.NumberLimited("100%")));
             Assert.That(cell.Value, Is.EqualTo(100));
 
-            Assert.That(Type(Edit(Volume()), "-5").Note, Is.EqualTo("Limited to 0%"));
+            Assert.That(Type(Edit(Volume()), "-5").Note, Is.EqualTo(Texts.Common.NumberLimited("0%")));
             Assert.That(cell.Value, Is.EqualTo(0));
         }
 
