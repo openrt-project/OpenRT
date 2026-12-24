@@ -363,6 +363,7 @@ namespace OpenRT
             int ConversionGeneration,
             int AvatarGeneration,
             ReplayRepairReport? RepairReport,
+            TextSet Words,
             ScoreListState State,
             string? StatusText,
             IReadOnlyList<PlayRecord> Records,
@@ -8042,7 +8043,7 @@ namespace OpenRT
             var state = library.Count == 0 ? (loading ? LibraryState.Loading : LibraryState.Empty) : LibraryState.Loaded;
             int done = Volatile.Read(ref libraryDone), total = Volatile.Read(ref libraryTotal);
             (string, string, float)? status = state == LibraryState.Loading
-                ? ("Reading charts", total > 0 ? $"{done:N0} of {total:N0}" : "", total > 0 ? (float)done / total : 0f)
+                ? (Texts.SongSelect.LibraryLoading(), total > 0 ? Texts.SongSelect.LibraryProgress(done, total) : "", total > 0 ? (float)done / total : 0f)
                 : null;
 
             var mods = modLabels;
@@ -8071,16 +8072,18 @@ namespace OpenRT
             if (query.Length > 0) hints.Add(("Esc", Texts.Common.EraseSearch()));
             // The matches counted are the rows listed, so the number stands until the next search has run. With no rows while
             // one is due, how many it finds is not known yet.
-            string count = query.Length > 0 && (items.Count > 0 || !searchDue) ? $"{items.Count:N0} of {difficulties:N0}" : $"{difficulties:N0} difficulties";
+            string count = query.Length > 0 && (items.Count > 0 || !searchDue)
+                ? Texts.SongSelect.SearchCount(items.Count, difficulties)
+                : Texts.SongSelect.LibraryCount(difficulties);
 
             var (scores, scoreState, scoreStatusText, p7Scores, scoreChartKey) = ResolveSongSelectScores(state, diff);
             string? listMessage = query.Length > 0
-                ? "No matches. Esc clears the search."
+                ? Texts.SongSelect.SearchEmpty()
                 : (items.Count == 0 && state == LibraryState.Loaded ? SongSelectKeymodeTabs.EmptyLibraryMessage(activeKm) : null);
             var userPill = CurrentUserPill(activeKm);
             return new SongSelectInput(
                 items, selected, set != null && diff != null ? (set, diff) : null, state, status, mods,
-                query, $"Search {difficulties:N0} charts, artists and mappers", searchSort.ToString(),
+                query, Texts.SongSelect.SearchBox(difficulties), SortName(searchSort),
                 SongSelectKeymodeTabs.EmptyLibraryMessage(activeKm),
                 SongSelectKeymodeTabs.EmptyLibraryActions(activeKm),
                 listMessage, hints, count, chartList.KeptView,
@@ -8093,6 +8096,18 @@ namespace OpenRT
                 ScoringPopover: rulesetSnap.Popover, EmptyHeading: SongSelectKeymodeTabs.EmptyLibraryHeading(activeKm),
                 ModeTabs: tabSnap.ModeTabs, RailStyle: skinManager.MenuRail.Value, RailActive: ActiveRailEntry());
         }
+
+        // The name of the order the list is in, as the search box shows it.
+        private static string SortName(SortMode sort) => sort switch
+        {
+            SortMode.Artist => Texts.Common.SongArtist(),
+            SortMode.Mapper => Texts.SongSelect.OrderMaker(),
+            SortMode.Bpm => Texts.SongSelect.OrderTempo(),
+            SortMode.Length => Texts.Common.SongLength(),
+            SortMode.Rating => Texts.SongSelect.OrderDifficulty(),
+            SortMode.DateAdded => Texts.SongSelect.OrderNewest(),
+            _ => Texts.Common.SongTitle()
+        };
 
         private (IReadOnlyList<ScoreRow> Scores, ScoreListState State, string? StatusText, bool IsP7, string? ChartKey) ResolveSongSelectScores(
             LibraryState state, BeatmapDifficulty? diff)
@@ -8109,8 +8124,8 @@ namespace OpenRT
             string chartHash = diff.ChartHash ?? "";
             if (string.IsNullOrEmpty(chartHash))
             {
-                // Keep ScoreStatusText null in snapshot mode so empty-DB visual snapshots render "No plays yet".
-                string? statusText = !diff.IsLoaded && ortmConversionWorker != null && snapshotDirectory == null ? "Indexing chart…" : null;
+                // Keep ScoreStatusText null in snapshot mode so empty-DB visual snapshots show the panel without plays.
+                string? statusText = !diff.IsLoaded && ortmConversionWorker != null && snapshotDirectory == null ? Texts.SongSelect.ChartPreparing() : null;
                 return (Array.Empty<ScoreRow>(), ScoreListState.Empty, statusText, p7, chartKey);
             }
 
@@ -8126,7 +8141,9 @@ namespace OpenRT
                 && cached.SaveGeneration == saveGen
                 && cached.ConversionGeneration == convGen
                 && cached.AvatarGeneration == avatarGen
-                && ReferenceEquals(cached.RepairReport, repairRep))
+                && ReferenceEquals(cached.RepairReport, repairRep)
+                // The rows hold words, so they are projected again for other ones.
+                && ReferenceEquals(cached.Words, TextStore.Current))
             {
                 return (cached.Rows, cached.State, cached.StatusText, p7, chartKey);
             }
@@ -8142,14 +8159,14 @@ namespace OpenRT
                 for (int i = 0; i < records.Count; i++)
                     rows[i] = ProjectScoreRow(records[i], p7, nowUtc, currentPlayer, activeAvatar);
                 var listState = rows.Length > 0 ? ScoreListState.Ready : ScoreListState.Empty;
-                cachedSongSelectScores = new CachedChartScores(chartHash, diff.EarlierChartHash, p7, saveGen, convGen, avatarGen, repairRep, listState, null, records, rows);
+                cachedSongSelectScores = new CachedChartScores(chartHash, diff.EarlierChartHash, p7, saveGen, convGen, avatarGen, repairRep, TextStore.Current, listState, null, records, rows);
                 return (rows, listState, null, p7, chartKey);
             }
             catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or ObjectDisposedException or InvalidOperationException)
             {
                 Console.WriteLine($"[WARN] ERR_PLAY_STORE_READ_FAILED: {ex.Message}");
-                cachedSongSelectScores = new CachedChartScores(chartHash, diff.EarlierChartHash, p7, saveGen, convGen, avatarGen, repairRep, ScoreListState.Error, "Scores unavailable", Array.Empty<PlayRecord>(), Array.Empty<ScoreRow>());
-                return (Array.Empty<ScoreRow>(), ScoreListState.Error, "Scores unavailable", p7, chartKey);
+                cachedSongSelectScores = new CachedChartScores(chartHash, diff.EarlierChartHash, p7, saveGen, convGen, avatarGen, repairRep, TextStore.Current, ScoreListState.Error, null, Array.Empty<PlayRecord>(), Array.Empty<ScoreRow>());
+                return (Array.Empty<ScoreRow>(), ScoreListState.Error, null, p7, chartKey);
             }
         }
 

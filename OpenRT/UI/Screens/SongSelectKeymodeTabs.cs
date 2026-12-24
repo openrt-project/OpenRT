@@ -23,8 +23,8 @@ namespace OpenRT.UI.Screens
         /// <summary>The typing mode's name.</summary>
         public static string RhythmTyperLabel => Texts.Common.TypingMode();
 
-        public const string OpenFolderAction = "Open folder";
-        public const string AddSongFolderAction = "Add song folder";
+        public const string OpenFolderAction = "open-folder";
+        public const string AddSongFolderAction = "add-song-folder";
         public const string ManageRulesetsActionLabel = "Manage rulesets...";
 
         /// <summary>Core mode tabs always shown in the Song Select mode switcher, even when a mode has 0 charts.</summary>
@@ -258,7 +258,7 @@ namespace OpenRT.UI.Screens
         /// <summary>Heading shown on the mode-aware empty-library card.</summary>
         public static string EmptyLibraryHeading(KeymodeKey? activeKeymode) =>
             activeKeymode is { } km
-                ? $"No {DisplayLabel(km)} charts yet"
+                ? Texts.SongSelect.ModeEmpty(DisplayLabel(km))
                 : "Your library is empty";
 
         /// <summary>
@@ -266,9 +266,15 @@ namespace OpenRT.UI.Screens
         /// says what is missing.
         /// </summary>
         public static string EmptyLibraryMessage(KeymodeKey? activeKeymode) =>
-            activeKeymode is { Mode: GameMode.Vsrg }
-                ? "Drop .osz or .ortm files here, or add a song folder."
-                : "Drop .rtm or .ortm files here, or add a song folder.";
+            Texts.SongSelect.ModeEmptyHelp(activeKeymode is { Mode: GameMode.Vsrg } ? ".osz" : ".rtm");
+
+        /// <summary>The words on the button of <paramref name="action"/>; what is no action of this class shows as it is.</summary>
+        public static string EmptyActionLabel(string action) => action switch
+        {
+            OpenFolderAction => Texts.Common.OpenFolder(),
+            AddSongFolderAction => Texts.SongSelect.AddFolder(),
+            _ => action
+        };
 
         /// <summary>Primary and secondary action buttons for an empty library in <paramref name="activeKeymode"/>.</summary>
         public static IReadOnlyList<string> EmptyLibraryActions(KeymodeKey? activeKeymode) =>
@@ -280,7 +286,7 @@ namespace OpenRT.UI.Screens
         public static string? EmptyListMessage(string? searchQuery, KeymodeKey? activeKeymode)
         {
             if (!string.IsNullOrEmpty(searchQuery))
-                return "No matches. Esc clears the search.";
+                return Texts.SongSelect.SearchEmpty();
             return EmptyLibraryMessage(activeKeymode);
         }
 

@@ -174,7 +174,8 @@ namespace OpenRT.UI.Preview
 
     /// <summary>
     /// One score card row in the song select "Scores" panel. An <see cref="Accuracy"/> that is not a number is a play that
-    /// shows no result, neither accuracy nor score. A negative <see cref="MaxCombo"/> is a combo that is not shown.
+    /// shows no result, neither accuracy nor score. A negative <see cref="MaxCombo"/> is a combo that is not shown, and an
+    /// empty <see cref="PlayerName"/> shows the name of a player who set none.
     /// </summary>
     public sealed record ScoreRow(
         string Grade,
@@ -185,7 +186,7 @@ namespace OpenRT.UI.Preview
         string When,
         string? ReplayPath = null,
         string? JudgeLabel = null,
-        string PlayerName = "Player",
+        string PlayerName = "",
         bool IsOwnPlay = true,
         string? AvatarPath = null,
         long AvatarWriteTicks = 0);
@@ -207,7 +208,7 @@ namespace OpenRT.UI.Preview
     /// <param name="SortLabel">The sort mode, shown at the right of the search box ("Title").</param>
     /// <param name="Status">The loading or error strip: a title, a detail (right-aligned for loading), and progress 0..1.</param>
     /// <param name="EmptyMessage">The line under "Your library is empty".</param>
-    /// <param name="EmptyActions">Buttons under the empty-library message; the first is the primary one.</param>
+    /// <param name="EmptyActions">Buttons under the empty-library message, by action (<see cref="SongSelectKeymodeTabs.EmptyActionLabel"/> names them); the first is the primary one.</param>
     /// <param name="ListMessage">Shown in the list when it has no rows while the library is loaded (a search that matches nothing).</param>
     /// <param name="Hints">Key hints along the bottom.</param>
     /// <param name="CountText">The count at the bottom right ("3,550 difficulties").</param>
@@ -262,7 +263,7 @@ namespace OpenRT.UI.Preview
         int RailTooltip = -1);
 
     /// <summary>A clickable part of the song select screen, in canvas units.</summary>
-    /// <param name="Action">What it is: one of the constants below, or an empty-library button's label.</param>
+    /// <param name="Action">What it is: one of the constants below, or an empty-library button's action.</param>
     /// <param name="Index">The absolute row for <see cref="RowAction"/>, the score index for <see cref="ScoreAction"/>, the set position for <see cref="PillAction"/>, the tab position for <see cref="TabAction"/> and <see cref="ModeChoiceAction"/>, the entry for <see cref="RailAction"/>, or the choice index for <see cref="RulesetChoiceAction"/>; otherwise -1.</param>
     public readonly record struct SongSelectHit(string Action, int Index, RectangleF Rect)
     {

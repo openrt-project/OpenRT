@@ -164,11 +164,11 @@ namespace OpenRT.Tests
             string vsrg4Hint = SongSelectKeymodeTabs.EmptyLibraryMessage(KeymodeKey.Vsrg(4));
             string vsrg7p1Hint = SongSelectKeymodeTabs.EmptyLibraryMessage(KeymodeKey.Vsrg(8, 1UL));
 
-            Assert.That(rtHint, Is.EqualTo("Drop .rtm or .ortm files here, or add a song folder."));
-            Assert.That(vsrg4Hint, Is.EqualTo("Drop .osz or .ortm files here, or add a song folder."));
+            Assert.That(rtHint, Is.EqualTo(Texts.SongSelect.ModeEmptyHelp(".rtm")));
+            Assert.That(vsrg4Hint, Is.EqualTo(Texts.SongSelect.ModeEmptyHelp(".osz")));
             Assert.That(vsrg7p1Hint, Is.EqualTo(vsrg4Hint), "the heading above names the mode");
-            Assert.That(SongSelectKeymodeTabs.EmptyLibraryHeading(KeymodeKey.Typing), Is.EqualTo("No RhythmTyper charts yet"));
-            Assert.That(SongSelectKeymodeTabs.EmptyLibraryHeading(KeymodeKey.Vsrg(4)), Is.EqualTo("No 4K charts yet"));
+            Assert.That(SongSelectKeymodeTabs.EmptyLibraryHeading(KeymodeKey.Typing), Is.EqualTo(Texts.SongSelect.ModeEmpty(Texts.Common.TypingMode())));
+            Assert.That(SongSelectKeymodeTabs.EmptyLibraryHeading(KeymodeKey.Vsrg(4)), Is.EqualTo(Texts.SongSelect.ModeEmpty(Texts.Common.ModeKeys(4))));
             Assert.That(SongSelectKeymodeTabs.EmptyLibraryActions(KeymodeKey.Vsrg(4))[0], Is.EqualTo(SongSelectKeymodeTabs.AddSongFolderAction));
             Assert.That(SongSelectKeymodeTabs.EmptyLibraryActions(KeymodeKey.Typing)[0], Is.EqualTo(SongSelectKeymodeTabs.OpenFolderAction));
         }

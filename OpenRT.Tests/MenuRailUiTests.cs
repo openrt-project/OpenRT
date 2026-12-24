@@ -143,6 +143,14 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void TheButtonsOfAnEmptyLibraryCarryTheirWords()
+        {
+            var (_, texts) = Draw(MenuRailScenes.NoSong(Charts));
+
+            Assert.That(texts.Select(t => t.Text), Does.Contain(Texts.Common.OpenFolder()).And.Contain(Texts.SongSelect.AddFolder()));
+        }
+
+        [Test]
         public void WithoutAnySongTheHeaderHasNoPlayer()
         {
             var (hits, texts) = Draw(MenuRailScenes.NoSong(Charts));

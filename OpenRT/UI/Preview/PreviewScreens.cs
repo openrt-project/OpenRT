@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -113,6 +114,50 @@ namespace OpenRT.UI.Preview
                 return;
             }
         }
+
+        // The look's capitals are for the words around the name of the order, not for the name itself.
+        private static string OrderLine(UiSkin skin, string order)
+        {
+            string line = Texts.SongSelect.ListOrder(order);
+            if (!skin.Type.UppercaseLabels) return line;
+            int at = line.IndexOf(order, StringComparison.Ordinal);
+            return at < 0 ? skin.Label(line) : skin.Label(line[..at]) + order + skin.Label(line[(at + order.Length)..]);
+        }
+
+        // The figures a large row shows, written once per length and tempo; the words around them are chosen as it is drawn.
+        // The numbers are the key, not the chart: the row of a song whose art is not unpacked is a new chart on every frame.
+        private sealed record RowNumbers(string Length, string Bpm);
+
+        private const int MaxKeptRowNumbers = 256;
+
+        private static readonly ConcurrentDictionary<(int Seconds, double Bpm), RowNumbers> rowNumbers = new();
+
+        private static string RowFigures(PreviewChart chart)
+        {
+            var key = (chart.LengthSeconds, chart.Bpm);
+            if (!rowNumbers.TryGetValue(key, out var numbers))
+            {
+                if (rowNumbers.Count >= MaxKeptRowNumbers) rowNumbers.Clear();
+                numbers = rowNumbers[key] = new RowNumbers(Clock(chart.LengthSeconds), chart.Bpm.ToString("0", Invariant));
+            }
+            return Texts.SongSelect.RowFigures(numbers.Length, numbers.Bpm, chart.Notes);
+        }
+
+        // A saved grade is a letter of the built-in scales, or a name from a player's own ruleset, which shows as it is.
+        private static string GradeText(string grade) => grade switch
+        {
+            "SS" => Texts.Common.GradeFirst(),
+            "S" => Texts.Common.GradeSecond(),
+            "A" => Texts.Common.GradeThird(),
+            "B" => Texts.Common.GradeFourth(),
+            "C" => Texts.Common.GradeFifth(),
+            "D" => Texts.Common.GradeSixth(),
+            "F" => Texts.Common.GradeFailed(),
+            "AA" => Texts.Common.GradeAboveThird(),
+            "AAA" => Texts.Common.GradeTwoAboveThird(),
+            "AAAA" => Texts.Common.GradeThreeAboveThird(),
+            _ => grade
+        };
 
         /// <summary>Lays out the four regions of <paramref name="layout"/> on the screen and draws each section.</summary>
         private static void DrawRegions(UiPainter p, ScreenLayout layout, IReadOnlyDictionary<string, Section> sections, float width, float height, bool fullBleedTop = false, float inset = 0f)
@@ -350,8 +395,8 @@ namespace OpenRT.UI.Preview
                         }
                         else
                         {
-                            p.Text("Nothing selected", sx, inner.Y + 30f, 34f, c.Muted, skin.Type.TitleFace, FontWeight.SemiBold);
-                            p.Text("Add charts to start playing.", sx, inner.Y + 84f, 18f, c.Faint);
+                            p.Text(Texts.SongSelect.DetailsEmpty(), sx, inner.Y + 30f, 34f, c.Muted, skin.Type.TitleFace, FontWeight.SemiBold);
+                            p.Text(Texts.SongSelect.DetailsAdvice(), sx, inner.Y + 84f, 18f, c.Faint);
                         }
                         return;
                     }
@@ -375,12 +420,12 @@ namespace OpenRT.UI.Preview
                     var chipBg = UiPainter.Over(c.Text.MultiplyAlpha(0.08f), skin.Shape.Style == SurfaceStyle.Hairline ? c.Background : c.Surface);
                     if (chart.Keymode.Mode == GameMode.Vsrg)
                     {
-                        if (p.TryChip(chart.Keymode.Label, cx, chipY, 32f, c.OnAccent, c.Accent, FontWeight.Bold) is not { } kmWidth) return;
+                        if (p.TryChip(SongSelectKeymodeTabs.DisplayLabel(chart.Keymode), cx, chipY, 32f, c.OnAccent, c.Accent, FontWeight.Bold) is not { } kmWidth) return;
                         cx += kmWidth + 10f;
                     }
-                    if (p.TryChip($"mapped by {chart.Mapper}", cx, chipY, 32f, c.Text, chipBg, FontWeight.Medium) is not { } mapperWidth) return;
+                    if (p.TryChip(Texts.Common.ChartAuthor(chart.Mapper), cx, chipY, 32f, c.Text, chipBg, FontWeight.Medium) is not { } mapperWidth) return;
                     cx += mapperWidth + 10f;
-                    if (p.TryChip(chart.DifficultiesInSet == 1 ? "1 difficulty" : $"{chart.DifficultiesInSet} difficulties", cx, chipY, 32f, c.Muted, chipBg, FontWeight.Medium) is not { } countWidth) return;
+                    if (p.TryChip(Texts.SongSelect.DifficultyCount(chart.DifficultiesInSet), cx, chipY, 32f, c.Muted, chipBg, FontWeight.Medium) is not { } countWidth) return;
                     cx += countWidth + 10f;
                     if (!string.IsNullOrEmpty(chart.Language)) p.TryChip(chart.Language, cx, chipY, 32f, c.Muted, chipBg, FontWeight.Medium);
                 }),
@@ -416,10 +461,10 @@ namespace OpenRT.UI.Preview
                     using var scope = p.WithTextPriority(TextPriority.Budgeted, DetailsRank);
                     var tiles = new (string Label, string Value)[]
                     {
-                        ("Length", Clock(chart.LengthSeconds)),
-                        ("BPM", chart.Bpm.ToString("0", Invariant)),
-                        ("Notes", Thousands(chart.Notes)),
-                        ("OD", chart.Od.ToString("0.0", Invariant)),
+                        (Texts.Common.SongLength(), Clock(chart.LengthSeconds)),
+                        (Texts.Common.SongTempo(), chart.Bpm.ToString("0", Invariant)),
+                        (Texts.SongSelect.NoteCount(), Thousands(chart.Notes)),
+                        (Texts.SongSelect.OverallDifficulty(), chart.Od.ToString("0.0", Invariant)),
                         (chart.Rating.TileLabel, chart.Rating.TileValue)
                     };
                     float g = skin.Shape.Gap;
@@ -451,7 +496,7 @@ namespace OpenRT.UI.Preview
                     p.Panel(box, raised: true);
                     float cy = box.Y + box.Height / 2f;
                     p.SearchIcon(box.X + 26f, cy, 22f, c.Muted);
-                    float sortWidth = p.TextMiddle(skin.Label("Sort") + "  " + view.SortLabel, box.Right - 20f, cy, 15f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
+                    float sortWidth = p.TextMiddle(OrderLine(skin, view.SortLabel), box.Right - 20f, cy, 15f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
                     if (view.SearchText.Length == 0)
                     {
                         p.Fill(new RectangleF(box.X + 52f, cy - 11f, 2f, 22f), c.Accent);
@@ -482,7 +527,7 @@ namespace OpenRT.UI.Preview
                     p.Fill(new RectangleF(r.X, r.Y, 4f, r.Height), c.Danger, Math.Min(2f, skin.Shape.Radius));
                     p.Text(title, inner.X, r.Y + 15f, 17f, c.Text, FontFace.Text, FontWeight.SemiBold);
                     p.Text(detail, inner.X, r.Y + 42f, 15f, c.Muted);
-                    p.Button(new RectangleF(inner.Right - 110f, r.Y + (r.Height - 40f) / 2f, 110f, 40f), "Details");
+                    p.Button(new RectangleF(inner.Right - 110f, r.Y + (r.Height - 40f) / 2f, 110f, 40f), Texts.SongSelect.ShowLoadFault());
                 }),
 
                 ["list"] = new(_ => 400f, r =>
@@ -505,7 +550,7 @@ namespace OpenRT.UI.Preview
                         for (int a = 0; a < view.EmptyActions.Count; a++)
                         {
                             var button = new RectangleF(left + a * 216f, icon.Bottom + 140f, 196f, 48f);
-                            p.Button(button, view.EmptyActions[a], primary: a == 0);
+                            p.Button(button, SongSelectKeymodeTabs.EmptyActionLabel(view.EmptyActions[a]), primary: a == 0);
                             hits.Add(new SongSelectHit(view.EmptyActions[a], -1, button));
                         }
                         return;
@@ -978,7 +1023,7 @@ namespace OpenRT.UI.Preview
             var c = skin.Colours;
             p.Panel(r);
             var inner = UiPainter.Inset(r, pad, pad * 0.8f);
-            p.Label("Scores", inner.X, inner.Y);
+            p.Label(Texts.SongSelect.ScoreList(), inner.X, inner.Y);
 
             float viewportTop = inner.Y + 36f;
             float viewportHeight = Math.Max(0f, inner.Bottom - viewportTop);
@@ -992,13 +1037,13 @@ namespace OpenRT.UI.Preview
             bool showToggle = hasLibrary && ((effectiveState == ScoreListState.Ready && view.Scores.Count > 0) || view.IsP7Scores);
             if (showToggle)
             {
-                var (_, playedRect, p7Rect) = DrawModeToggle(p, inner.Right, inner.Y + 9f, PlayResult.PlayedModeAction, view.IsP7Scores);
+                var (_, playedRect, p7Rect) = DrawModeToggle(p, inner.Right, inner.Y + 9f, Texts.Common.ShowRecordedResult(), view.IsP7Scores);
                 hits.Add(new SongSelectHit(SongSelectHit.ScoreModePlayedAction, -1, playedRect));
                 hits.Add(new SongSelectHit(SongSelectHit.ScoreModeP7Action, -1, p7Rect));
             }
             else
             {
-                p.Text(skin.Label("Offline"), inner.Right, inner.Y, 14f, c.Faint, FontFace.Text, FontWeight.Medium, TextAlign.Right);
+                p.Text(skin.Label(Texts.SongSelect.ScoresLocal()), inner.Right, inner.Y, 14f, c.Faint, FontFace.Text, FontWeight.Medium, TextAlign.Right);
             }
 
             if (effectiveState == ScoreListState.Loading)
@@ -1015,14 +1060,14 @@ namespace OpenRT.UI.Preview
 
             if (effectiveState == ScoreListState.Error)
             {
-                string errorText = !string.IsNullOrWhiteSpace(view.ScoreStatusText) ? view.ScoreStatusText : "Scores unavailable";
+                string errorText = !string.IsNullOrWhiteSpace(view.ScoreStatusText) ? view.ScoreStatusText : Texts.SongSelect.ScoresUnreadable();
                 p.Text(errorText, inner.X + inner.Width / 2f, inner.Y + inner.Height / 2f - 12f, 17f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
                 return;
             }
 
             if (effectiveState == ScoreListState.Empty || view.Scores.Count == 0)
             {
-                string emptyText = !string.IsNullOrWhiteSpace(view.ScoreStatusText) ? view.ScoreStatusText : "No plays yet";
+                string emptyText = !string.IsNullOrWhiteSpace(view.ScoreStatusText) ? view.ScoreStatusText : Texts.SongSelect.ScoresEmpty();
                 p.Text(emptyText, inner.X + inner.Width / 2f, inner.Y + inner.Height / 2f - 12f, 17f, c.Faint, FontFace.Text, FontWeight.Regular, TextAlign.Centre);
                 return;
             }
@@ -1091,8 +1136,8 @@ namespace OpenRT.UI.Preview
             }
             p.Outline(cardRect, cardRadius, 1f, c.Edge);
 
-            string playerName = string.IsNullOrWhiteSpace(s.PlayerName) ? "Player" : s.PlayerName.Trim();
-            string whenText = string.IsNullOrWhiteSpace(s.When) ? "Unknown" : s.When;
+            string playerName = string.IsNullOrWhiteSpace(s.PlayerName) ? Texts.Common.PlayerUnnamed() : s.PlayerName.Trim();
+            string whenText = string.IsNullOrWhiteSpace(s.When) ? Texts.Common.DateMissing() : s.When;
             // Not a number is a play that shows no result, so it has no score either.
             bool noResult = double.IsNaN(s.Accuracy);
             double safeAcc = double.IsFinite(s.Accuracy) ? Math.Clamp(s.Accuracy, 0.0, 100.0) : 0.0;
@@ -1106,7 +1151,7 @@ namespace OpenRT.UI.Preview
             float gradeRadius = skin.Shape.Style == SurfaceStyle.Hairline ? Math.Min(4f, cardRadius) : Math.Min(8f, cardRadius);
             bool topGrade = s.Grade is "SS" or "S";
             p.Fill(gradeRect, topGrade ? c.Accent : UiPainter.Over(c.Text.MultiplyAlpha(0.09f), c.Surface), gradeRadius);
-            p.TextMiddle(string.IsNullOrWhiteSpace(s.Grade) ? "-" : s.Grade, gradeRect.X + gradeRect.Width / 2f, cy, 18f, topGrade ? c.OnAccent : c.Text, FontFace.Display, FontWeight.Bold, TextAlign.Centre);
+            p.TextMiddle(string.IsNullOrWhiteSpace(s.Grade) ? "-" : GradeText(s.Grade), gradeRect.X + gradeRect.Width / 2f, cy, 18f, topGrade ? c.OnAccent : c.Text, FontFace.Display, FontWeight.Bold, TextAlign.Centre);
 
             float textX = cardRect.X + 86f;
             float statsLeft = DrawScoreCardStats(p, view, s, accText, scoreText, cardRect, cy, textX, gradeRect.X - 10f);
@@ -1268,7 +1313,7 @@ namespace OpenRT.UI.Preview
             p.DrawGlyph(starsGlyph, chipRect.X + (showsStar ? 28f : 12f), cy, UiPainter.TextAnchor.CapitalsMiddle, starColour);
             float diffRight = chipRect.X - 12f;
             if (item.Keymode.Mode == GameMode.Vsrg
-                && p.GlyphOf(item.Keymode.Label, 14f, skin.Type.NumberFace, FontWeight.Bold, tabular: true) is { } kmGlyph)
+                && p.GlyphOf(SongSelectKeymodeTabs.DisplayLabel(item.Keymode), 14f, skin.Type.NumberFace, FontWeight.Bold, tabular: true) is { } kmGlyph)
             {
                 float kmW = kmGlyph.Width + 18f;
                 var kmRect = new RectangleF(chipRect.X - 8f - kmW, cy - 13f, kmW, 26f);
@@ -1355,10 +1400,10 @@ namespace OpenRT.UI.Preview
                 float x = row.X + 30f;
                 float textWidth = row.Width * 0.62f;
                 Draw(p.FittedGlyph(item.Title, textWidth, 32f, skin.Type.TitleFace, FontWeight.Bold), x, row.Y + 24f, titleColour);
-                Draw(p.FittedGlyph($"{item.Artist}  ·  mapped by {item.Mapper}", textWidth, 17f, FontFace.Text, FontWeight.Medium), x, row.Y + 68f, subColour);
+                Draw(p.FittedGlyph(Texts.SongSelect.RowMaker(item.Artist, item.Mapper), textWidth, 17f, FontFace.Text, FontWeight.Medium), x, row.Y + 68f, subColour);
                 float cy = row.Bottom - 34f;
                 if (ArtChip(p, x, cy, item, alignRight: false) is not { } chip) return;
-                Draw(p.GlyphOf($"{Clock(item.LengthSeconds)}   ·   {item.Bpm:0} BPM   ·   {Thousands(item.Notes)} notes", 15f, FontFace.Text, FontWeight.Medium), chip.Right + 16f, cy - 9f, subColour);
+                Draw(p.GlyphOf(RowFigures(item), 15f, FontFace.Text, FontWeight.Medium), chip.Right + 16f, cy - 9f, subColour);
                 return;
             }
 
@@ -1411,7 +1456,7 @@ namespace OpenRT.UI.Preview
             var difficulty = p.FittedGlyph(item.Difficulty, 170f, 15f, FontFace.Text, FontWeight.Medium);
             var starsGlyph = p.GlyphOf(item.Rating.ChipText, 15f, skin.Type.NumberFace, FontWeight.Bold, tabular: true);
             TextGlyph? kmGlyph = item.Keymode.Mode == GameMode.Vsrg
-                ? p.GlyphOf(item.Keymode.Label, 14f, skin.Type.NumberFace, FontWeight.Bold, tabular: true)
+                ? p.GlyphOf(SongSelectKeymodeTabs.DisplayLabel(item.Keymode), 14f, skin.Type.NumberFace, FontWeight.Bold, tabular: true)
                 : null;
             if (difficulty == null || starsGlyph == null || (item.Keymode.Mode == GameMode.Vsrg && kmGlyph == null)) return null;
 

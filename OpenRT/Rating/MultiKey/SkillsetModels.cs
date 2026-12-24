@@ -97,14 +97,14 @@ namespace OpenRT.Rating
         /// <summary>Player-facing display label for <paramref name="id"/>.</summary>
         public static string DisplayName(SkillsetId id) => id switch
         {
-            SkillsetId.Stream => "Stream",
-            SkillsetId.Jumpstream => "Jumpstream",
-            SkillsetId.Handstream => "Handstream",
-            SkillsetId.Stamina => "Stamina",
-            SkillsetId.JackSpeed => "Jack",
-            SkillsetId.Chordjack => "Chordjack",
-            SkillsetId.Technical => "Technical",
-            SkillsetId.Scratch => "Scratch",
+            SkillsetId.Stream => Texts.Common.PatternStream(),
+            SkillsetId.Jumpstream => Texts.Common.PatternJumpstream(),
+            SkillsetId.Handstream => Texts.Common.PatternHandstream(),
+            SkillsetId.Stamina => Texts.Common.PatternStamina(),
+            SkillsetId.JackSpeed => Texts.Common.PatternJack(),
+            SkillsetId.Chordjack => Texts.Common.PatternChordjack(),
+            SkillsetId.Technical => Texts.Common.PatternTechnical(),
+            SkillsetId.Scratch => Texts.Common.PatternScratch(),
             _ => throw new ArgumentOutOfRangeException(nameof(id), id, "ERR_SKILLSET_ID_INVALID: unknown skillset id.")
         };
 
