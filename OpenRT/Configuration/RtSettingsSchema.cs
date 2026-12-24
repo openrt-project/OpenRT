@@ -30,7 +30,7 @@ namespace OpenRT.Configuration
     /// </summary>
     public static class RtSettingsSchema
     {
-        public readonly record struct Skipped(IgnoreReason Reason, string Note);
+        public readonly record struct Skipped(IgnoreReason Reason, ImportNote Note);
 
         public static readonly string[] ShapeTypes = { "circle", "square", "rounded_square", "heart", "star", "hexagon", "diamond", "triangle" };
 
@@ -130,83 +130,74 @@ namespace OpenRT.Configuration
         /// <summary>The beat divisors the game gives a snap colour.</summary>
         public static readonly string[] SnapDivisors = { "1", "2", "3", "4", "6", "8", "12", "16" };
 
-        public const string RemovedFromGame = "Rhythm Typer no longer has this setting";
-        public const string NeverRead = "does nothing in Rhythm Typer";
-        public const string UnknownName = "Rhythm Typer has no setting of this name";
-        private const string NotInOpenRt = "OpenRT has no matching feature yet";
-        private const string OnlineService = "only matters for online play";
-        private const string WebAppOnly = "only for the Rhythm Typer website";
-        private const string EditorOnly = "only for Rhythm Typer's map editor";
-        public const string CustomSkinOnly = "only used by Rhythm Typer's custom skin, which this file does not use";
-
         /// <summary>Settings of the main groups that have no counterpart in OpenRT, by the place the game keeps them now.</summary>
         public static readonly IReadOnlyDictionary<string, Skipped> Ignored = new Dictionary<string, Skipped>
         {
-            ["audio.autoplayMusic"] = new(IgnoreReason.NotSupportedYet, NotInOpenRt),
-            ["audio.muteWhenInactive"] = new(IgnoreReason.NotSupportedYet, NotInOpenRt),
-            ["audio.hitsoundSet"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no hitsound sets yet"),
-            ["audio.metronomeEnabled"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no metronome yet"),
-            ["audio.metronomeVolume"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no metronome yet"),
-            ["audio.downbeatEnabled"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no metronome yet"),
-            ["audio.enableMapHitsounds"] = new(IgnoreReason.NotSupportedYet, NotInOpenRt),
-            ["audio.hitsoundsOnTime"] = new(IgnoreReason.NotSupportedYet, "OpenRT plays hit sounds when you press"),
-            ["timing.onlineOffsets"] = new(IgnoreReason.OnlineOnly, "shared offsets come from Rhythm Typer's servers"),
+            ["audio.autoplayMusic"] = new(IgnoreReason.NotSupportedYet, ImportNote.FeatureAbsent),
+            ["audio.muteWhenInactive"] = new(IgnoreReason.NotSupportedYet, ImportNote.FeatureAbsent),
+            ["audio.hitsoundSet"] = new(IgnoreReason.NotSupportedYet, ImportNote.SoundsetsAbsent),
+            ["audio.metronomeEnabled"] = new(IgnoreReason.NotSupportedYet, ImportNote.TickerAbsent),
+            ["audio.metronomeVolume"] = new(IgnoreReason.NotSupportedYet, ImportNote.TickerAbsent),
+            ["audio.downbeatEnabled"] = new(IgnoreReason.NotSupportedYet, ImportNote.TickerAbsent),
+            ["audio.enableMapHitsounds"] = new(IgnoreReason.NotSupportedYet, ImportNote.FeatureAbsent),
+            ["audio.hitsoundsOnTime"] = new(IgnoreReason.NotSupportedYet, ImportNote.PressSounds),
+            ["timing.onlineOffsets"] = new(IgnoreReason.OnlineOnly, ImportNote.SharedDelays),
 
-            ["keyboard.anchorExtendedLayouts"] = new(IgnoreReason.NotSupportedYet, NotInOpenRt),
+            ["keyboard.anchorExtendedLayouts"] = new(IgnoreReason.NotSupportedYet, ImportNote.FeatureAbsent),
 
-            ["visual.glowHitEffects"] = new(IgnoreReason.NoEffectInGame, NeverRead),
-            ["visual.cornerRadius"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no corner radius setting for rounded keys"),
-            ["visual.blurMapBackgrounds"] = new(IgnoreReason.NotSupportedYet, "OpenRT does not blur song select backgrounds yet"),
-            ["visual.showTimelineWaveform"] = new(IgnoreReason.NotApplicable, EditorOnly),
-            ["visual.blockBridgeThickness"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no setting for how thick linked notes are"),
-            ["visual.mineSpikeLength"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no setting for the spikes of mines"),
-            ["visual.burstFadeDuration"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no setting for how burst notes fade"),
+            ["visual.glowHitEffects"] = new(IgnoreReason.NoEffectInGame, ImportNote.SettingInert),
+            ["visual.cornerRadius"] = new(IgnoreReason.NotSupportedYet, ImportNote.CornersAbsent),
+            ["visual.blurMapBackgrounds"] = new(IgnoreReason.NotSupportedYet, ImportNote.BlurAbsent),
+            ["visual.showTimelineWaveform"] = new(IgnoreReason.NotApplicable, ImportNote.EditorOnly),
+            ["visual.blockBridgeThickness"] = new(IgnoreReason.NotSupportedYet, ImportNote.LinksAbsent),
+            ["visual.mineSpikeLength"] = new(IgnoreReason.NotSupportedYet, ImportNote.SpikesAbsent),
+            ["visual.burstFadeDuration"] = new(IgnoreReason.NotSupportedYet, ImportNote.BurstsAbsent),
 
-            ["game.approachCircleFadeIn"] = new(IgnoreReason.OlderGameVersion, RemovedFromGame),
-            ["game.snapColoring"] = new(IgnoreReason.NoEffectInGame, NeverRead),
-            ["game.extendedLimits"] = new(IgnoreReason.NotApplicable, "OpenRT always allows the wide ranges"),
-            ["game.rateChangeEnabled"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no rate change setting yet"),
-            ["game.touchscreenInput"] = new(IgnoreReason.NotSupportedYet, NotInOpenRt),
-            ["game.reverseMod"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no reverse mod yet"),
-            ["game.randomNotePlacement"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no random placement mod yet"),
-            ["game.horizontalMirror"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no mirror mod for typing yet"),
-            ["game.verticalMirror"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no mirror mod for typing yet"),
+            ["game.approachCircleFadeIn"] = new(IgnoreReason.OlderGameVersion, ImportNote.SettingRemoved),
+            ["game.snapColoring"] = new(IgnoreReason.NoEffectInGame, ImportNote.SettingInert),
+            ["game.extendedLimits"] = new(IgnoreReason.NotApplicable, ImportNote.RangesOpen),
+            ["game.rateChangeEnabled"] = new(IgnoreReason.NotSupportedYet, ImportNote.SpeedAbsent),
+            ["game.touchscreenInput"] = new(IgnoreReason.NotSupportedYet, ImportNote.FeatureAbsent),
+            ["game.reverseMod"] = new(IgnoreReason.NotSupportedYet, ImportNote.ReverseAbsent),
+            ["game.randomNotePlacement"] = new(IgnoreReason.NotSupportedYet, ImportNote.RandomAbsent),
+            ["game.horizontalMirror"] = new(IgnoreReason.NotSupportedYet, ImportNote.MirrorAbsent),
+            ["game.verticalMirror"] = new(IgnoreReason.NotSupportedYet, ImportNote.MirrorAbsent),
 
-            ["mods.customPlaybackRate"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no rate change setting yet"),
-            ["mods.preservePitch"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no rate change setting yet"),
+            ["mods.customPlaybackRate"] = new(IgnoreReason.NotSupportedYet, ImportNote.SpeedAbsent),
+            ["mods.preservePitch"] = new(IgnoreReason.NotSupportedYet, ImportNote.SpeedAbsent),
 
-            ["ui.scale"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no interface scale setting yet"),
-            ["ui.themeBackground"] = new(IgnoreReason.NotSupportedYet, "OpenRT's menus are light or dark instead of a background color"),
-            ["ui.solidScoreBarColors"] = new(IgnoreReason.NotApplicable, WebAppOnly),
-            ["ui.hideGameplayUI"] = new(IgnoreReason.NotSupportedYet, NotInOpenRt),
-            ["ui.livePP"] = new(IgnoreReason.NotSupportedYet, NotInOpenRt),
-            ["ui.scoreV2"] = new(IgnoreReason.NotSupportedYet, NotInOpenRt),
-            ["ui.inGameLeaderboard"] = new(IgnoreReason.OnlineOnly, OnlineService),
-            ["ui.showResultsScreenStats"] = new(IgnoreReason.NotSupportedYet, NotInOpenRt),
-            ["ui.showPPInTopBar"] = new(IgnoreReason.NotSupportedYet, NotInOpenRt),
-            ["ui.alertForUpdates"] = new(IgnoreReason.NotApplicable, WebAppOnly),
+            ["ui.scale"] = new(IgnoreReason.NotSupportedYet, ImportNote.ScalingAbsent),
+            ["ui.themeBackground"] = new(IgnoreReason.NotSupportedYet, ImportNote.LightDark),
+            ["ui.solidScoreBarColors"] = new(IgnoreReason.NotApplicable, ImportNote.WebsiteOnly),
+            ["ui.hideGameplayUI"] = new(IgnoreReason.NotSupportedYet, ImportNote.FeatureAbsent),
+            ["ui.livePP"] = new(IgnoreReason.NotSupportedYet, ImportNote.FeatureAbsent),
+            ["ui.scoreV2"] = new(IgnoreReason.NotSupportedYet, ImportNote.FeatureAbsent),
+            ["ui.inGameLeaderboard"] = new(IgnoreReason.OnlineOnly, ImportNote.InternetOnly),
+            ["ui.showResultsScreenStats"] = new(IgnoreReason.NotSupportedYet, ImportNote.FeatureAbsent),
+            ["ui.showPPInTopBar"] = new(IgnoreReason.NotSupportedYet, ImportNote.FeatureAbsent),
+            ["ui.alertForUpdates"] = new(IgnoreReason.NotApplicable, ImportNote.WebsiteOnly),
 
-            ["performance.frameRateCap"] = new(IgnoreReason.NotSupportedYet, "OpenRT keeps its own Frame limit"),
-            ["performance.desynchronizedCanvas"] = new(IgnoreReason.NotApplicable, WebAppOnly),
+            ["performance.frameRateCap"] = new(IgnoreReason.NotSupportedYet, ImportNote.OwnLimit),
+            ["performance.desynchronizedCanvas"] = new(IgnoreReason.NotApplicable, ImportNote.WebsiteOnly),
 
-            ["online.disablePresence"] = new(IgnoreReason.OnlineOnly, OnlineService),
+            ["online.disablePresence"] = new(IgnoreReason.OnlineOnly, ImportNote.InternetOnly),
 
-            ["keybinds.escape"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no key bindings setting yet"),
-            ["keybinds.retry"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no key bindings setting yet"),
-            ["keybinds.pause"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no key bindings setting yet"),
-            ["keybinds.fullscreen"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no key bindings setting yet"),
-            ["keybinds.select"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no key bindings setting yet"),
-            ["keybinds.randomSelection"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no key bindings setting yet"),
-            ["keybinds.leaderboard"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no key bindings setting yet"),
+            ["keybinds.escape"] = new(IgnoreReason.NotSupportedYet, ImportNote.RebindingAbsent),
+            ["keybinds.retry"] = new(IgnoreReason.NotSupportedYet, ImportNote.RebindingAbsent),
+            ["keybinds.pause"] = new(IgnoreReason.NotSupportedYet, ImportNote.RebindingAbsent),
+            ["keybinds.fullscreen"] = new(IgnoreReason.NotSupportedYet, ImportNote.RebindingAbsent),
+            ["keybinds.select"] = new(IgnoreReason.NotSupportedYet, ImportNote.RebindingAbsent),
+            ["keybinds.randomSelection"] = new(IgnoreReason.NotSupportedYet, ImportNote.RebindingAbsent),
+            ["keybinds.leaderboard"] = new(IgnoreReason.NotSupportedYet, ImportNote.RebindingAbsent),
 
-            ["background.backgroundVideoOpacity"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no background video yet"),
-            ["background.backgroundVideoEnabled"] = new(IgnoreReason.NotSupportedYet, "OpenRT has no background video yet"),
+            ["background.backgroundVideoOpacity"] = new(IgnoreReason.NotSupportedYet, ImportNote.VideoAbsent),
+            ["background.backgroundVideoEnabled"] = new(IgnoreReason.NotSupportedYet, ImportNote.VideoAbsent),
 
-            ["editor.musicVolume"] = new(IgnoreReason.NotApplicable, EditorOnly),
-            ["editor.hitsoundVolume"] = new(IgnoreReason.NotApplicable, EditorOnly),
-            ["editor.backgroundOpacity"] = new(IgnoreReason.NotApplicable, EditorOnly),
-            ["editor.classicTimeline"] = new(IgnoreReason.NotApplicable, EditorOnly),
-            ["editor.advanceOnPlace"] = new(IgnoreReason.NotApplicable, EditorOnly),
+            ["editor.musicVolume"] = new(IgnoreReason.NotApplicable, ImportNote.EditorOnly),
+            ["editor.hitsoundVolume"] = new(IgnoreReason.NotApplicable, ImportNote.EditorOnly),
+            ["editor.backgroundOpacity"] = new(IgnoreReason.NotApplicable, ImportNote.EditorOnly),
+            ["editor.classicTimeline"] = new(IgnoreReason.NotApplicable, ImportNote.EditorOnly),
+            ["editor.advanceOnPlace"] = new(IgnoreReason.NotApplicable, ImportNote.EditorOnly),
         };
 
         /// <summary>
@@ -218,7 +209,12 @@ namespace OpenRT.Configuration
         {
             const string snap = "skin.customColors.snapColors.";
             const string layouts = "layouts.customLayouts.";
-            if (KnownName(Canonical(path)) is { } name) return name;
+            string now = Canonical(path);
+            // Settings the game's settings screen words otherwise, so that the report has texts of its own for them.
+            if (now == "visual.approachRate") return Texts.Import.DetailLeadSetting();
+            if (now == "visual.noteFadeInDuration") return Texts.Import.DetailAppearingSetting();
+            if (now == "visual.noteFadeDuration") return Texts.Import.DetailVanishingSetting();
+            if (KnownName(now) is { } name) return name;
             if (path.StartsWith(snap, StringComparison.Ordinal) && SnapDivisors.Contains(path[snap.Length..]))
                 return Texts.Settings.ImportedBeatColour(path[snap.Length..]);
             return path.StartsWith(layouts, StringComparison.Ordinal) ? Texts.Settings.ImportedOwnLayout() : path;
@@ -429,7 +425,7 @@ namespace OpenRT.Configuration
             {
                 "keyPressedBorderColor", "keyHoverBorderColor", "approachCircleGlowColor", "approachCircleSelectedColor", "holdNoteThickness",
             })
-                table[key] = new Skipped(IgnoreReason.NoEffectInGame, NeverRead);
+                table[key] = new Skipped(IgnoreReason.NoEffectInGame, ImportNote.SettingInert);
 
             // The game's custom skin draws its keys and notes from the keys above only; these belong to its older per-key skins.
             foreach (string key in new[]
@@ -437,17 +433,17 @@ namespace OpenRT.Configuration
                 "border", "label", "labelSize", "background", "keyBackground", "keyActive", "keyHover", "approachCircle", "holdNote",
                 "holdNoteActive", "keyColors", "keyPressedColors", "keyBorderColors", "keyLabelColors", "keyHoverColors", "keyApproachCircles",
             })
-                table[key] = new Skipped(IgnoreReason.NoEffectInGame, "an old setting that Rhythm Typer's custom skin ignores");
+                table[key] = new Skipped(IgnoreReason.NoEffectInGame, ImportNote.OutdatedSkinValue);
 
             foreach (string key in new[] { "keyHoverColor", "keyLabelHoverColor" })
-                table[key] = new Skipped(IgnoreReason.NotSupportedYet, "OpenRT keys have no hover look");
+                table[key] = new Skipped(IgnoreReason.NotSupportedYet, ImportNote.PointerAbsent);
 
-            table["simultaneousNoteGlowColor"] = new Skipped(IgnoreReason.NotSupportedYet, "OpenRT has no separate glow for notes hit together");
-            table["keyHoldNotes"] = new Skipped(IgnoreReason.NotSupportedYet, "OpenRT does not bring over hold colors for single keys");
-            table["keyHoldNotesActive"] = new Skipped(IgnoreReason.NotSupportedYet, "OpenRT does not bring over hold colors for single keys");
+            table["simultaneousNoteGlowColor"] = new Skipped(IgnoreReason.NotSupportedYet, ImportNote.ChordglowAbsent);
+            table["keyHoldNotes"] = new Skipped(IgnoreReason.NotSupportedYet, ImportNote.PerkeyLongs);
+            table["keyHoldNotesActive"] = new Skipped(IgnoreReason.NotSupportedYet, ImportNote.PerkeyLongs);
 
             foreach (string key in new[] { "keyPressedLightColor", "holdContinuous", "holdContinuousActive", "holdContinuousOpacity" })
-                table[key] = new Skipped(IgnoreReason.OlderGameVersion, RemovedFromGame);
+                table[key] = new Skipped(IgnoreReason.OlderGameVersion, ImportNote.SettingRemoved);
 
             return table;
         }

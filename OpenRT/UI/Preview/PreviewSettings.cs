@@ -274,7 +274,7 @@ namespace OpenRT.UI.Preview
             if (scene.Import != ImportOutcome.None)
                 StatusCard(p, new RectangleF(panel.X + 36f, layout.ListTop + layout.ContentHeight + 24f, panel.Width - 72f, 72f),
                     scene.Import == ImportOutcome.Failed,
-                    scene.Import == ImportOutcome.Failed ? "This file is not a Rhythm Typer settings export" : "Import finished");
+                    scene.Import == ImportOutcome.Failed ? Texts.Import.SettingsFileUnrecognized() : Texts.Import.SettingsReadFinished());
         }
     }
 }

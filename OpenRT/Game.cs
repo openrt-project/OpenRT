@@ -4751,7 +4751,7 @@ namespace OpenRT
                 // A file with nothing to import is no reason to ask about unsaved edits: it is named where the player is.
                 if (read.Plan == null && (rulesetEditor.IsDirty || rulesetEditor.IsEditingField))
                 {
-                    notificationOverlay.Post(Texts.Import.FailureTitle(), Texts.Import.FailureLine(Path.GetFileName(read.Path), ImportSummary.NotAnExportHeadline), ToastType.Warning);
+                    notificationOverlay.Post(Texts.Import.FailureTitle(), Texts.Import.FailureLine(Path.GetFileName(read.Path), Texts.Import.SettingsFileUnrecognized()), ToastType.Warning);
                     return;
                 }
 

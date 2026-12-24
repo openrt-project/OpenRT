@@ -162,7 +162,7 @@ namespace OpenRT.Tests
             // A translation may name two sections alike; the one named first in the list is not the import's.
             folder.Write("en", "settings", "settings-section-screen = Alike\nsettings-section-bring-over = Alike\n");
             using var words = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn()));
-            var result = new ImportSummaryView(false, "Nothing was read", Array.Empty<(string, int)>(), Array.Empty<ImportEntryView>());
+            var result = ImportSummary.NotAnExport();
             List<string> Page() => DrawPage().Texts.Select(t => t.Text).ToList();
 
             page.ShowImportResult(result);

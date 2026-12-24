@@ -255,8 +255,6 @@ namespace OpenRT.Configuration
             }
         }
 
-        private const string SkinNotSaved = "The skin could not be saved.";
-
         private static ImportReport ApplyNewSkin(PlannedSkin created, SkinManager skins, string skinsDirectory, ImportReport report)
         {
             const string path = "skin.activeSkinType";
@@ -268,7 +266,7 @@ namespace OpenRT.Configuration
                 if (!skins.LoadSkinFromDirectory(folder))
                 {
                     Console.WriteLine($"[ERROR] ERR_RT_IMPORT_SKIN_UNREADABLE: the skin written to {folder} could not be loaded");
-                    return report.With(new ImportReportEntry(path, ImportOutcome.Failed, null, SkinNotSaved));
+                    return report.With(new ImportReportEntry(path, ImportOutcome.Failed, null, ImportNote.SkinUnsaved));
                 }
 
                 skins.SelectSkin(created.Name);
@@ -277,7 +275,7 @@ namespace OpenRT.Configuration
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 Console.WriteLine($"[ERROR] ERR_RT_IMPORT_SKIN_WRITE: {ex.Message}");
-                return report.With(new ImportReportEntry(path, ImportOutcome.Failed, null, SkinNotSaved));
+                return report.With(new ImportReportEntry(path, ImportOutcome.Failed, null, ImportNote.SkinUnsaved));
             }
         }
 
@@ -290,16 +288,15 @@ namespace OpenRT.Configuration
                 return report;
             }
 
-            const string note = "a settings file does not hold your skin files, so your skin stays";
             return report
-                .With(new ImportReportEntry("skin.activeSkinType", ImportOutcome.Missing, null, note))
-                .With(new ImportReportEntry("skin.activeSkinName", ImportOutcome.Missing, null, $"no installed skin is named \"{name}\"; {note}"));
+                .With(new ImportReportEntry("skin.activeSkinType", ImportOutcome.Missing, null, ImportNote.SkinfilesAbsent))
+                .With(new ImportReportEntry("skin.activeSkinName", ImportOutcome.Missing, null, new ImportDetail(ImportNote.SkinUninstalled) { Value = name }));
         }
 
         private sealed class Reader
         {
-            private const string Damaged = "this is damaged in the file, so your setting stays";
-            private const string DamagedColour = "this color is damaged in the file, so your setting stays";
+            private const ImportNote Damaged = ImportNote.ValueDamaged;
+            private const ImportNote DamagedColour = ImportNote.ColorDamaged;
 
             private static readonly Regex HexColour = new("^#?(?<hex>[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
@@ -341,13 +338,13 @@ namespace OpenRT.Configuration
                     {
                         case "version":
                         case "exportDate":
-                            Ignore(property.Name, IgnoreReason.NotApplicable, "about the file, not a setting");
+                            Ignore(property.Name, IgnoreReason.NotApplicable, ImportNote.FileInformation);
                             break;
                         case "layouts": Group(property, ReadLayouts); break;
                         case "skin": Group(property, ReadSkin); break;
                         default:
                             if (RtSettingsSchema.SettingGroups.Contains(property.Name)) Group(property, ReadGroup);
-                            else Ignore(property.Name, IgnoreReason.Unknown, RtSettingsSchema.UnknownName);
+                            else Ignore(property.Name, IgnoreReason.Unknown, ImportNote.SettingUnknown);
                             break;
                     }
                 }
@@ -372,7 +369,7 @@ namespace OpenRT.Configuration
                     string path = $"{name}.{p.Name}";
                     string now = RtSettingsSchema.Canonical(path);
                     // A file holding both places of one setting takes the newer one, as the game's import does.
-                    if (now != path && Holds(now)) Ignore(path, IgnoreReason.NoEffectInGame, "the file also has this setting in its newer place, which is used");
+                    if (now != path && Holds(now)) Ignore(path, IgnoreReason.NoEffectInGame, ImportNote.NewerUsed);
                     else ReadSetting(path, now, p.Value);
                 }
             }
@@ -425,7 +422,7 @@ namespace OpenRT.Configuration
                         if (Number(path, token, 0, 5, out double split))
                         {
                             plan.Split = (float)split;
-                            Applied(path, "measured in key widths");
+                            Applied(path, ImportNote.KeyUnits);
                         }
                         break;
                     case "keyboard.rowOffsets":
@@ -461,7 +458,7 @@ namespace OpenRT.Configuration
                         if (Number(path, token, 0, 1, out double opacity))
                         {
                             plan.NoteOpacity = (float)(opacity * 100.0);
-                            Converted(path, $"{Fmt(opacity)} -> {Fmt(opacity * 100.0)}%");
+                            Converted(path, Change(ImportNote.PercentChange, Fmt(opacity), Fmt(opacity * 100.0)));
                         }
                         break;
                     case "visual.noteFadeDuration":
@@ -537,7 +534,7 @@ namespace OpenRT.Configuration
                         {
                             double dim = (1.0 - imageOpacity) * 100.0;
                             plan.BackgroundDim = dim;
-                            Converted(path, $"{Fmt(imageOpacity * 100.0)}% visible -> {Fmt(dim)}% dimmed");
+                            Converted(path, Change(ImportNote.DimChange, Fmt(imageOpacity * 100.0), Fmt(dim)));
                         }
                         break;
                     case "background.color":
@@ -560,11 +557,11 @@ namespace OpenRT.Configuration
                 if (!Colour(path, token, out string hex)) return;
                 if (hex == RtSettingsSchema.DefaultThemeAccent)
                 {
-                    Ignore(path, IgnoreReason.NoEffectInGame, "this is the game's standard accent, so your accent color stays");
+                    Ignore(path, IgnoreReason.NoEffectInGame, ImportNote.DefaultHighlight);
                     return;
                 }
                 plan.AccentColour = hex[..7];
-                Converted(path, $"{hex[..7]} -> your accent color, for the menus and the built-in skins");
+                Converted(path, new ImportDetail(ImportNote.HighlightTaken) { Value = hex[..7] });
             }
 
             // Older files name one of the game's themes, which the game reads as that theme's background and accent.
@@ -572,7 +569,7 @@ namespace OpenRT.Configuration
             {
                 if (Holds("ui.themeAccent") || Holds("ui.themeBackground"))
                 {
-                    Ignore(path, IgnoreReason.NoEffectInGame, "the file also has the theme's colors, which are used");
+                    Ignore(path, IgnoreReason.NoEffectInGame, ImportNote.SchemeSuperseded);
                     return;
                 }
                 if (token.Type != JTokenType.String)
@@ -583,16 +580,16 @@ namespace OpenRT.Configuration
                 string theme = token.Value<string>()!;
                 if (!RtSettingsSchema.ThemeAccents.TryGetValue(theme, out string? accent))
                 {
-                    Ignore(path, IgnoreReason.Unknown, "the game has no theme of this name");
+                    Ignore(path, IgnoreReason.Unknown, ImportNote.SchemeUnknown);
                 }
                 else if (accent == RtSettingsSchema.DefaultThemeAccent)
                 {
-                    Ignore(path, IgnoreReason.NoEffectInGame, "this is the game's standard theme, so your accent color stays");
+                    Ignore(path, IgnoreReason.NoEffectInGame, ImportNote.DefaultScheme);
                 }
                 else
                 {
                     plan.AccentColour = accent;
-                    Converted(path, $"{theme} -> your accent color {accent}; OpenRT has no themed backgrounds");
+                    Converted(path, Change(ImportNote.SchemeTaken, theme, accent));
                 }
             }
 
@@ -601,7 +598,7 @@ namespace OpenRT.Configuration
                 if (!Colour(path, token, out string hex)) return;
                 // The background colour is opaque: a game colour with an opacity part keeps only its red, green and blue.
                 plan.BackgroundColour = hex[..7];
-                if (hex.Length > 7) Converted(path, $"{hex} -> {hex[..7]} (the background color cannot be see-through)");
+                if (hex.Length > 7) Converted(path, Change(ImportNote.OpaqueBackdrop, hex, hex[..7]));
                 else Applied(path);
             }
 
@@ -610,9 +607,9 @@ namespace OpenRT.Configuration
             {
                 string level = SliderLevel(slider);
                 if (slider == rt && shortfallDb == 0) Applied(path);
-                else if (slider == 0 && rt > 0) Converted(path, $"{Fmt(rt)} -> {level} (silent: too quiet for OpenRT's volume slider)");
-                else if (shortfallDb > 0) Converted(path, $"{Fmt(rt)} -> {level} (capped at the top of the slider, so OpenRT is {QuieterBy(shortfallDb)} dB quieter than Rhythm Typer)");
-                else Converted(path, $"{Fmt(rt)} -> {level} (same loudness on OpenRT's volume slider)");
+                else if (slider == 0 && rt > 0) Converted(path, Change(ImportNote.VolumeSilent, Fmt(rt), level));
+                else if (shortfallDb > 0) Converted(path, Change(ImportNote.VolumeCapped, Fmt(rt), level) with { Value = QuieterBy(shortfallDb) });
+                else Converted(path, Change(ImportNote.VolumeMatched, Fmt(rt), level));
             }
 
             // To a tenth of a decibel, and at least 0.1, so a small but real shortfall never reads "0 dB quieter".
@@ -632,7 +629,7 @@ namespace OpenRT.Configuration
                 float used = Math.Clamp(wanted, RtImportLimits.KeyScaleMin, RtImportLimits.KeyScaleMax);
                 assign(used);
                 if (used == wanted) Applied(path);
-                else Converted(path, $"{Fmt(value)} -> {Fmt(used)} (the smallest OpenRT allows)");
+                else Converted(path, Change(ImportNote.RaisedMinimum, Fmt(value), Fmt(used)));
                 return true;
             }
 
@@ -645,11 +642,11 @@ namespace OpenRT.Configuration
                 }
                 if (array.Count < 3 || array.Take(3).Any(t => t.Type is not (JTokenType.Integer or JTokenType.Float)))
                 {
-                    Invalid(path, "needs three numbers, one for each letter row");
+                    Invalid(path, ImportNote.RowsIncomplete);
                     return;
                 }
                 plan.RowOffsets = array.Take(3).Select(t => (float)t.Value<double>()).ToArray();
-                Applied(path, "saved with the skin");
+                Applied(path, ImportNote.SkinStored);
             }
 
             // The game drops a custom OD outside 0 to 11; the OD override holds the nearest limit instead, and steps by a tenth.
@@ -671,9 +668,9 @@ namespace OpenRT.Configuration
                 plan.OdOverride = value;
                 if (value == raw) Applied(path);
                 else if (raw < OdOverrideMod.Min || raw > OdOverrideMod.Max)
-                    Converted(path, $"{Fmt(raw)} is outside {Fmt(OdOverrideMod.Min)} to {Fmt(OdOverrideMod.Max)} -> {Fmt(value)}");
+                    Converted(path, Change(ImportNote.StrictnessLimited, Fmt(raw), Fmt(value)) with { Min = Fmt(OdOverrideMod.Min), Max = Fmt(OdOverrideMod.Max) });
                 else
-                    Converted(path, $"{Fmt(raw)} -> {Fmt(value)} (custom OD moves in steps of {Fmt(OdOverrideMod.Step)})");
+                    Converted(path, Change(ImportNote.StrictnessStepped, Fmt(raw), Fmt(value)) with { Value = Fmt(OdOverrideMod.Step) });
             }
 
             // The game stores the browser's KeyboardEvent.key. A key OpenRT cannot name or does not let the player bind leaves the
@@ -689,15 +686,14 @@ namespace OpenRT.Configuration
                 if (!FreeTypingKeys.TryParseGameKey(name, out var key))
                 {
                     Ignore(path, IgnoreReason.NotSupportedYet, name.Length == 0
-                        ? "the game has no free typing key set"
-                        : $"OpenRT cannot tell which key \"{name}\" is, so the free typing key stays as it is");
+                        ? ImportNote.TypingkeyUnset
+                        : new ImportDetail(ImportNote.TypingkeyUnrecognized) { Value = name });
                     return;
                 }
                 if (!FreeTypingKeys.IsBindable(key))
                 {
-                    Ignore(path, IgnoreReason.NotSupportedYet, FreeTypingKeys.IsRefused(key)
-                        ? $"{FreeTypingKeys.NameOf(key)} is a key the game uses, so the free typing key stays as it is"
-                        : $"{FreeTypingKeys.NameOf(key)} erases text in the free typing box, so the free typing key stays as it is");
+                    var note = FreeTypingKeys.IsRefused(key) ? ImportNote.TypingkeyTaken : ImportNote.TypingkeyErasing;
+                    Ignore(path, IgnoreReason.NotSupportedYet, new ImportDetail(note) { Value = FreeTypingKeys.NameOf(key) });
                     return;
                 }
                 plan.FreeTypingKey = key;
@@ -758,17 +754,17 @@ namespace OpenRT.Configuration
 
                 if (record == null || !KeyboardLayouts.TryCreate(id, record, out _))
                 {
-                    Invalid(path, "this layout cannot be used: it needs three rows of ten different letters, each with a label");
+                    Invalid(path, ImportNote.ArrangementUnusable);
                     return;
                 }
 
                 customLayouts[id] = record;
-                var changes = new List<string>();
-                if (blanks > 0) changes.Add($"{blanks} empty labels read as blank keys");
                 // OpenRT's layouts hold the letter rows only.
-                if (token is JObject written && (written.ContainsKey("numberRow") || written.ContainsKey("numberDisplayRow")))
-                    changes.Add("added without its own number row, so the number keys keep their digits");
-                if (changes.Count > 0) Converted(path, string.Join("; ", changes));
+                ImportDetail? numberRow = token is JObject written && (written.ContainsKey("numberRow") || written.ContainsKey("numberDisplayRow"))
+                    ? ImportNote.NumberrowDropped
+                    : null;
+                if (blanks > 0) Converted(path, new ImportDetail(ImportNote.BlankLabels) { Count = blanks, Also = numberRow });
+                else if (numberRow != null) Converted(path, numberRow);
                 else Applied(path);
             }
 
@@ -803,12 +799,12 @@ namespace OpenRT.Configuration
                     string path = $"{name}.activeSkinName";
                     if (skinType == "rts")
                     {
-                        if (skinName.Length > 0) { plan.InstalledSkinName = skinName; Applied(path, "selects the installed skin of this name"); }
-                        else Add(path, ImportOutcome.Missing, null, "the file names no skin");
+                        if (skinName.Length > 0) { plan.InstalledSkinName = skinName; Applied(path, ImportNote.SkinChosen); }
+                        else Add(path, ImportOutcome.Missing, null, ImportNote.SkinUnnamed);
                     }
                     else
                     {
-                        Ignore(path, IgnoreReason.NoEffectInGame, "only used with a skin file you added to Rhythm Typer");
+                        Ignore(path, IgnoreReason.NoEffectInGame, ImportNote.SkinnameIrrelevant);
                     }
                 }
 
@@ -853,7 +849,7 @@ namespace OpenRT.Configuration
                             if (RtSettingsSchema.CustomSkinColourKeys.Contains(p.Name))
                             {
                                 if (custom) ReadSkinColour(entryPath, p.Name, p.Value, skinColours);
-                                else Ignore(entryPath, IgnoreReason.NoEffectInGame, RtSettingsSchema.CustomSkinOnly);
+                                else Ignore(entryPath, IgnoreReason.NoEffectInGame, ImportNote.UnusedSkinValue);
                             }
                             else if (RtSettingsSchema.IgnoredCustomColours.TryGetValue(p.Name, out var skipped))
                             {
@@ -861,7 +857,7 @@ namespace OpenRT.Configuration
                             }
                             else
                             {
-                                Ignore(entryPath, IgnoreReason.Unknown, "Rhythm Typer has no color of this name");
+                                Ignore(entryPath, IgnoreReason.Unknown, ImportNote.ColorUnknown);
                             }
                             break;
                     }
@@ -895,7 +891,7 @@ namespace OpenRT.Configuration
                     double used = Math.Clamp(Math.Round(value, MidpointRounding.AwayFromZero), min, max);
                     typingLook[key] = used;
                     if (used == value) Applied(path);
-                    else Converted(path, $"{Fmt(value)} px -> {Fmt(used)} px (OpenRT keeps whole pixels from {Fmt(min)} to {Fmt(max)})");
+                    else Converted(path, Change(ImportNote.PixelsLimited, Fmt(value), Fmt(used)) with { Min = Fmt(min), Max = Fmt(max) });
                 }
                 else if (Colour(path, token, out string hex))
                 {
@@ -913,7 +909,7 @@ namespace OpenRT.Configuration
             // The game stores these keys with defaults it never draws, and an export carries them whether or not the player changed
             // them. Taking such a value would replace OpenRT's themed look with colors and sizes nobody chose.
             private void LeftToTheTheme(string path) =>
-                Ignore(path, IgnoreReason.NoEffectInGame, "Rhythm Typer's standard value, so the typing box keeps following OpenRT's theme");
+                Ignore(path, IgnoreReason.NoEffectInGame, ImportNote.DefaultTypebox);
 
             private void ReadSkinColour(string path, string key, JToken token, JObject into)
             {
@@ -934,7 +930,7 @@ namespace OpenRT.Configuration
                     into[key] = used;
                     if (key == "keyLabelSize") into["labelSize"] = used;
                     if (used == value) Applied(path);
-                    else Converted(path, $"{Fmt(value)} -> {Fmt(used)} (OpenRT's range is {Fmt(range.Min)} to {Fmt(range.Max)})");
+                    else Converted(path, Change(ImportNote.RangeLimited, Fmt(value), Fmt(used)) with { Min = Fmt(range.Min), Max = Fmt(range.Max) });
                 }
                 else if (Colour(path, token, out string hex))
                 {
@@ -975,7 +971,7 @@ namespace OpenRT.Configuration
                         plan.SnapMode = mode;
                         string canonical = RelativeSnapModes.Format(mode);
                         if (text == canonical) Applied(entryPath);
-                        else Converted(entryPath, $"{text} -> {canonical} (Rhythm Typer counts a mode it does not know as {canonical})");
+                        else Converted(entryPath, Change(ImportNote.MethodSubstituted, text, canonical));
                     }
                     else if (RtSettingsSchema.IgnoredCustomColours.TryGetValue(p.Name, out var skipped))
                     {
@@ -984,11 +980,11 @@ namespace OpenRT.Configuration
                     else if (p.Name == "default" || (p.Name.Length > 0 && p.Name.All(char.IsAsciiDigit)))
                     {
                         // The game's own table lists a "default" entry, but its colour lookup never reads it.
-                        Ignore(entryPath, IgnoreReason.NoEffectInGame, "Rhythm Typer only colors 1/1, 1/2, 1/3, 1/4, 1/6, 1/8, 1/12 and 1/16 notes");
+                        Ignore(entryPath, IgnoreReason.NoEffectInGame, ImportNote.FractionUnused);
                     }
                     else
                     {
-                        Ignore(entryPath, IgnoreReason.Unknown, "Rhythm Typer has no snap color of this name");
+                        Ignore(entryPath, IgnoreReason.Unknown, ImportNote.FractionUnknown);
                     }
                 }
                 plan.SnapColours = colours;
@@ -1008,7 +1004,7 @@ namespace OpenRT.Configuration
                 if (rtMixed == true && rtCombined == true)
                 {
                     plan.CombinedApproach = false;
-                    Replace(combinedPath!, ImportOutcome.Converted, "on -> off (only one of mixed and combined can be on; mixed stays on)");
+                    Replace(combinedPath!, ImportOutcome.Converted, ImportNote.StylesExclusive);
                 }
 
                 if (layoutId != null) ResolveLayout(layoutId);
@@ -1023,25 +1019,26 @@ namespace OpenRT.Configuration
                     foreach (var entry in typingLook.Properties())
                     {
                         if (!typingPaths.TryGetValue(entry.Name, out string? path) || entries.Find(e => e.Path == path) is not { } found) continue;
-                        const string held = "kept on your current skin until the game restarts";
-                        if (found.Outcome == ImportOutcome.Applied) Replace(path, ImportOutcome.Applied, held);
-                        else if (found.Outcome == ImportOutcome.Converted) Replace(path, ImportOutcome.Converted, $"{found.Detail}, {held}");
+                        if (found.Outcome == ImportOutcome.Applied) Replace(path, ImportOutcome.Applied, ImportNote.SessionOnly);
+                        else if (found.Outcome == ImportOutcome.Converted) Replace(path, ImportOutcome.Converted, new ImportDetail(ImportNote.SessionOnly) { Also = found.Detail });
                     }
                 }
 
                 // Only a skin file carries the row offsets across restarts; without a new skin they live on the skin in use.
                 if (plan.RowOffsets != null && plan.NewSkin == null)
-                    Replace("keyboard.rowOffsets", ImportOutcome.Applied, "kept on your current skin until the game restarts");
+                    Replace("keyboard.rowOffsets", ImportOutcome.Applied, ImportNote.SessionOnly);
                 if (plan.UrBarScale != null && plan.NewSkin == null)
-                    Replace(urBarPath!, ImportOutcome.Applied, "kept on your current skin until the game restarts");
+                    Replace(urBarPath!, ImportOutcome.Applied, ImportNote.SessionOnly);
             }
 
             private float Offset(string path, double pitches, double spacing)
             {
                 double pixels = pitches * KeyPitchPixels * spacing;
                 float used = Math.Clamp((float)pixels, RtImportLimits.OffsetMin, RtImportLimits.OffsetMax);
-                string clamp = used == (float)pixels ? "" : $" (kept within OpenRT's {Fmt(RtImportLimits.OffsetMin)} to {Fmt(RtImportLimits.OffsetMax)} px)";
-                Replace(path, ImportOutcome.Converted, $"{Fmt(pitches)} key widths -> {Fmt(used)} px{clamp}");
+                var shown = used == (float)pixels
+                    ? Change(ImportNote.OffsetConverted, Fmt(pitches), Fmt(used))
+                    : Change(ImportNote.OffsetLimited, Fmt(pitches), Fmt(used)) with { Min = Fmt(RtImportLimits.OffsetMin), Max = Fmt(RtImportLimits.OffsetMax) };
+                Replace(path, ImportOutcome.Converted, shown);
                 return used;
             }
 
@@ -1055,11 +1052,11 @@ namespace OpenRT.Configuration
                 else if (id.StartsWith(KeyboardLayouts.CustomIdPrefix, StringComparison.Ordinal))
                 {
                     if (customLayouts.ContainsKey(id)) plan.Layout = id;
-                    else Replace(path, ImportOutcome.Missing, "the file does not hold this layout, so your layout stays");
+                    else Replace(path, ImportOutcome.Missing, ImportNote.ArrangementAbsent);
                 }
                 else
                 {
-                    Replace(path, ImportOutcome.Ignored, "OpenRT has only the QWERTY layout and custom layouts, so the layout stays", IgnoreReason.NotSupportedYet);
+                    Replace(path, ImportOutcome.Ignored, ImportNote.ArrangementUnsupported, IgnoreReason.NotSupportedYet);
                 }
             }
 
@@ -1071,14 +1068,14 @@ namespace OpenRT.Configuration
                     if (validatedSkinColours != null) colours.Merge(validatedSkinColours, new JsonMergeSettings { MergeArrayHandling = MergeArrayHandling.Replace });
                     colours.Merge(typingLook);
                     plan.NewSkin = new PlannedSkin(CustomSkinName, CustomSkinName, Document(CustomSkinName, "Recreated from a Rhythm Typer settings export.", colours));
-                    Replace("skin.activeSkinType", ImportOutcome.Converted, $"custom -> the skin \"{CustomSkinName}\", written to the skins folder and selected");
+                    Replace("skin.activeSkinType", ImportOutcome.Converted, new ImportDetail(ImportNote.SkinRebuilt) { Value = CustomSkinName });
                 }
                 else if (skinType == "default")
                 {
                     var colours = DefaultSkinColours();
                     colours.Merge(typingLook);
                     plan.NewSkin = new PlannedSkin(DefaultSkinName, DefaultSkinName, Document(DefaultSkinName, "Rhythm Typer's default skin, recreated from its key colours.", colours));
-                    Replace("skin.activeSkinType", ImportOutcome.Converted, $"default -> the skin \"{DefaultSkinName}\", built from Rhythm Typer's default key colors because OpenRT has no copy of that skin");
+                    Replace("skin.activeSkinType", ImportOutcome.Converted, new ImportDetail(ImportNote.DefaultSkinRebuilt) { Value = DefaultSkinName });
                 }
             }
 
@@ -1153,7 +1150,7 @@ namespace OpenRT.Configuration
                 value = token.Value<double>();
                 if (double.IsNaN(value) || value < min || value > max)
                 {
-                    Invalid(path, $"{Fmt(value)} is outside {Fmt(min)} to {Fmt(max)}, so your setting stays");
+                    Invalid(path, new ImportDetail(ImportNote.OutOfRange) { Value = Fmt(value), Min = Fmt(min), Max = Fmt(max) });
                     return false;
                 }
                 return true;
@@ -1182,7 +1179,7 @@ namespace OpenRT.Configuration
                 value = token.Value<string>() ?? "";
                 if (!options.Contains(value, StringComparer.Ordinal))
                 {
-                    Invalid(path, $"Rhythm Typer has no choice called {value}, so your setting stays");
+                    Invalid(path, new ImportDetail(ImportNote.ChoiceUnknown) { Value = value });
                     return false;
                 }
                 return true;
@@ -1237,7 +1234,7 @@ namespace OpenRT.Configuration
             private int Seconds(string path, double seconds)
             {
                 int ms = SettingsMigrations.MillisecondsFromSeconds(seconds);
-                Converted(path, $"{Fmt(seconds)} s -> {ms.ToString(CultureInfo.InvariantCulture)} ms");
+                Converted(path, Change(ImportNote.SecondsChange, Fmt(seconds), ms.ToString(CultureInfo.InvariantCulture)));
                 return ms;
             }
 
@@ -1245,28 +1242,30 @@ namespace OpenRT.Configuration
             {
                 int ms = (int)Math.Round(value, MidpointRounding.AwayFromZero);
                 if (ms == value) Applied(path);
-                else Converted(path, $"{Fmt(value)} ms -> {ms.ToString(CultureInfo.InvariantCulture)} ms");
+                else Converted(path, Change(ImportNote.RoundedMilliseconds, Fmt(value), ms.ToString(CultureInfo.InvariantCulture)));
                 return ms;
             }
 
-            private void Add(string path, ImportOutcome outcome, IgnoreReason? reason, string detail) =>
+            private static ImportDetail Change(ImportNote note, string from, string to) => new(note) { From = from, To = to };
+
+            private void Add(string path, ImportOutcome outcome, IgnoreReason? reason, ImportDetail detail) =>
                 entries.Add(new ImportReportEntry(path, outcome, reason, detail));
 
-            private void Applied(string path, string detail = "") => Add(path, ImportOutcome.Applied, null, detail);
+            private void Applied(string path, ImportDetail? detail = null) => Add(path, ImportOutcome.Applied, null, detail ?? ImportDetail.None);
 
-            private void Converted(string path, string detail) => Add(path, ImportOutcome.Converted, null, detail);
+            private void Converted(string path, ImportDetail detail) => Add(path, ImportOutcome.Converted, null, detail);
 
-            private void Invalid(string path, string detail) => Add(path, ImportOutcome.Invalid, null, detail);
+            private void Invalid(string path, ImportDetail detail) => Add(path, ImportOutcome.Invalid, null, detail);
 
-            private void Ignore(string path, IgnoreReason reason, string detail) => Add(path, ImportOutcome.Ignored, reason, detail);
+            private void Ignore(string path, IgnoreReason reason, ImportDetail detail) => Add(path, ImportOutcome.Ignored, reason, detail);
 
             private void IgnoreKey(string path, string now)
             {
                 if (RtSettingsSchema.Ignored.TryGetValue(now, out var skipped)) Ignore(path, skipped.Reason, skipped.Note);
-                else Ignore(path, IgnoreReason.Unknown, RtSettingsSchema.UnknownName);
+                else Ignore(path, IgnoreReason.Unknown, ImportNote.SettingUnknown);
             }
 
-            private void Replace(string path, ImportOutcome outcome, string detail, IgnoreReason? reason = null)
+            private void Replace(string path, ImportOutcome outcome, ImportDetail detail, IgnoreReason? reason = null)
             {
                 int index = entries.FindIndex(e => e.Path == path);
                 var entry = new ImportReportEntry(path, outcome, reason, detail);

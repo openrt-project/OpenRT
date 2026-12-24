@@ -53,10 +53,10 @@ namespace OpenRT.Configuration
 
     /// <summary>
     /// One line of an import report. <see cref="Path"/> is the setting's place in the export ("game.approachRate");
-    /// <see cref="Reason"/> is set only for <see cref="ImportOutcome.Ignored"/>; <see cref="Detail"/> is a short English
-    /// explanation or a "from -> to" pair, and may be empty for a plainly applied value.
+    /// <see cref="Reason"/> is set only for <see cref="ImportOutcome.Ignored"/>; <see cref="Detail"/> says what happened or
+    /// shows the value before and after, and may be <see cref="ImportDetail.None"/> for a plainly applied value.
     /// </summary>
-    public sealed record ImportReportEntry(string Path, ImportOutcome Outcome, IgnoreReason? Reason, string Detail);
+    public sealed record ImportReportEntry(string Path, ImportOutcome Outcome, IgnoreReason? Reason, ImportDetail Detail);
 
     /// <summary>
     /// A per-setting account of an import, in the order the export lists its settings. Immutable: <c>With</c> returns a

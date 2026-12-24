@@ -160,7 +160,7 @@ namespace OpenRT.Tests
             rig.Drop(other);
 
             Assert.That((rig.Editor.IsOpen, rig.Editor.HasDialog, rig.Editor.IsDirty, rig.PageOpen), Is.EqualTo((true, false, true, false)));
-            Assert.That(Told(Texts.Import.FailureLine("notes.json", ImportSummary.NotAnExportHeadline)), Is.True);
+            Assert.That(Told(Texts.Import.FailureLine("notes.json", Texts.Import.SettingsFileUnrecognized())), Is.True);
         }
 
         [Test]

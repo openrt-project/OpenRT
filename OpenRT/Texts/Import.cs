@@ -559,6 +559,748 @@ namespace OpenRT
             /// <param name="first">the entries before the last one</param>
             /// <param name="last">the last entry</param>
             public static partial string ListLastPair(string first, string last);
+
+            // ---------------------------------------------------------------- the report on a settings file, card at the top
+
+            /// <summary>
+            /// Where: settings page, big line of the card after a Rhythm Typer file was read
+            /// Means: the file was read and handled; counts and a list follow
+            /// Room: about 60 letters, one line
+            /// </summary>
+            public static partial string SettingsReadFinished();
+
+            /// <summary>
+            /// Where: the same card, marked red, without counts or list
+            /// Means: the picked file is not the kind that Rhythm Typer saves its settings in; the player needs the right file
+            /// Room: about 60 letters, one line, cut off with an ellipsis
+            /// </summary>
+            public static partial string SettingsFileUnrecognized();
+
+            /// <summary>
+            /// Where: small count labels on the card, each followed by a number, and the tag beside each line of the list
+            /// Means: the value was taken over unchanged
+            /// Room: about 12 letters, one line
+            /// </summary>
+            public static partial string ResultTaken();
+
+            /// <summary>
+            /// Where: the places described at import-result-taken
+            /// Means: the value was taken over in another unit or form
+            /// Room: about 12 letters, one line
+            /// </summary>
+            public static partial string ResultReshaped();
+
+            /// <summary>
+            /// Where: the places described at import-result-taken
+            /// Means: the setting was left out on purpose; the line says why
+            /// Room: about 12 letters, one line
+            /// </summary>
+            public static partial string ResultSkipped();
+
+            /// <summary>
+            /// Where: the places described at import-result-taken
+            /// Means: the value in the file is out of range or broken, so the player's own stays
+            /// Room: about 12 letters, one line
+            /// </summary>
+            public static partial string ResultRejected();
+
+            /// <summary>
+            /// Where: the places described at import-result-taken
+            /// Means: the setting points to a skin or keyboard layout this computer does not have
+            /// Room: about 12 letters, one line
+            /// </summary>
+            public static partial string ResultAbsent();
+
+            /// <summary>
+            /// Where: the places described at import-result-taken
+            /// Means: the value is fine but writing it did not work
+            /// Room: about 12 letters, one line
+            /// </summary>
+            public static partial string ResultUnsaved();
+
+            // ---------------------------------------------------------------- report list, first column: names of the settings in the file
+
+            /// <summary>
+            /// Where: first column of the report list
+            /// Means: how early a note shows before it is due
+            /// Room: about 35 letters, one line
+            /// </summary>
+            public static partial string DetailLeadSetting();
+
+            /// <summary>
+            /// Where: first column of the report list
+            /// Means: how long a note takes to appear
+            /// Room: about 35 letters, one line
+            /// </summary>
+            public static partial string DetailAppearingSetting();
+
+            /// <summary>
+            /// Where: first column of the report list
+            /// Means: how long a note takes to disappear
+            /// Room: about 35 letters, one line
+            /// </summary>
+            public static partial string DetailVanishingSetting();
+
+            // ---------------------------------------------------------------- report list, last column: what happened and why
+
+            /// <summary>
+            /// Where: last column of the report list, one line per setting
+            /// Means: the web game has removed this setting since the file was saved
+            /// Room: about 100 letters, one line, cut off with an ellipsis
+            /// </summary>
+            public static partial string DetailSettingRemoved();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the setting changes nothing in the web game either
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailSettingInert();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the file holds an entry the web game does not know
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailSettingUnknown();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: this game cannot do that so far
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailFeatureAbsent();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the setting only concerns playing on the internet
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailInternetOnly();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the setting only concerns the web game's own site
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailWebsiteOnly();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the setting only concerns the web game's tool for making charts
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailEditorOnly();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the value belongs to the web game's self-made skin, which the file does not select
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailUnusedSkinValue();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: there is only one shipped collection of note sounds here so far
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailSoundsetsAbsent();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the beat ticker is not built so far
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailTickerAbsent();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: here note sounds are heard at the key press, not at the note's moment
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailPressSounds();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the shared timing corrections are fetched from the web game's own computers, which this game does not use
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailSharedDelays();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: rounded keys cannot have their corner roundness changed here so far
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailCornersAbsent();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the song list's background picture is not drawn out of focus here so far
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailBlurAbsent();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the thickness of the link between notes cannot be changed
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailLinksAbsent();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the spikes of notes to avoid cannot be changed
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailSpikesAbsent();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the fading of repeat-hit notes cannot be changed
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailBurstsAbsent();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: no switch is needed, since this game never narrows the ranges
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailRangesOpen();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: playing faster or slower cannot be set in this way so far
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailSpeedAbsent();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the turned-around modifier is not built so far
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailReverseAbsent();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the chance placement modifier is not built so far
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailRandomAbsent();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: flipping the chart is not available in the typing mode so far
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailMirrorAbsent();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: menus cannot be made bigger or smaller so far
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailScalingAbsent();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: menus here come only in a light and a dark look, not in a chosen background colour
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailLightDark();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: this game's own drawing speed setting stays as the player has it
+            /// Room: about 100 letters, one line; the capitalised words match a setting's name in settings.ftl
+            /// </summary>
+            public static partial string DetailOwnLimit();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: keys cannot be reassigned in this way so far
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailRebindingAbsent();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: moving pictures behind songs are not supported according to this line
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailVideoAbsent();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: an outdated entry that the web game's self-made skin does not read
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailOutdatedSkinValue();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: keys here do not change under the mouse pointer
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailPointerAbsent();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: notes due at the same moment cannot have a light of their own
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailChordglowAbsent();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: long-note colours per individual key are not carried over
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailPerkeyLongs();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the entry describes the file itself, such as its date
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailFileInformation();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the file stores the value twice, in an old and a new place; the new one counts
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailNewerUsed();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the unit of the value is the width of one key
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailKeyUnits();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the value before and after, without units
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="from">such as 0.5</param>
+            /// <param name="to">such as 50</param>
+            public static partial string DetailPercentChange(string from, string to);
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the value before in seconds and after in milliseconds
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="from">the value in the file, such as 0.42</param>
+            /// <param name="to">the value used here, such as 420</param>
+            public static partial string DetailSecondsChange(string from, string to);
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: a value in milliseconds was rounded
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="from">the value in the file, such as -24.5</param>
+            /// <param name="to">the value used here, such as -25</param>
+            public static partial string DetailRoundedMilliseconds(string from, string to);
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the file says how much of the background picture shows; this game says how much it is darkened
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="visible">such as 80</param>
+            /// <param name="dimmed">such as 20</param>
+            public static partial string DetailDimChange(string visible, string dimmed);
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the file holds the web game's default highlight colour, so the player's choice here is not replaced
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailDefaultHighlight();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the file's highlight colour now colours the menus and the skins that come with the game
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="color">such as #EC4899</param>
+            public static partial string DetailHighlightTaken(string color);
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the file also stores the scheme's colours themselves, which win over its name
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailSchemeSuperseded();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the file names a colour scheme that nobody knows
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailSchemeUnknown();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the file holds the default scheme, so the player's highlight colour is not replaced
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailDefaultScheme();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: a named scheme was turned into its highlight colour only; scheme backgrounds do not exist here
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="scheme">such as sakura</param>
+            /// <param name="color">such as #EC4899</param>
+            public static partial string DetailSchemeTaken(string scheme, string color);
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the transparency part of the background colour was dropped
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="from">such as #11223344</param>
+            /// <param name="to">such as #112233</param>
+            public static partial string DetailOpaqueBackdrop(string from, string to);
+
+            /// <summary>
+            /// Where: last column of the report list, for a loudness value
+            /// Means: the file's level is so low that the matching level here is silence
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="level">such as 0%</param>
+            /// <param name="from">the level in the file, such as 1</param>
+            public static partial string DetailVolumeSilent(string level, string from);
+
+            /// <summary>
+            /// Where: last column of the report list, for a loudness value
+            /// Means: the slider here ends below the file's level, so this game stays somewhat quieter, by the given number of decibels
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="level">such as 100%</param>
+            /// <param name="decibels">such as 2.5</param>
+            /// <param name="from">the level in the file, such as 100</param>
+            public static partial string DetailVolumeCapped(string level, string decibels, string from);
+
+            /// <summary>
+            /// Where: last column of the report list, for a loudness value
+            /// Means: the number differs, but it sounds as loud as before
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="level">such as 85%</param>
+            /// <param name="from">the level in the file, such as 40</param>
+            public static partial string DetailVolumeMatched(string level, string from);
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the value was below the lower limit here and was raised to it
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="from">the value in the file, such as 0.1</param>
+            /// <param name="to">the value used here, such as 0.2</param>
+            public static partial string DetailRaisedMinimum(string from, string to);
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the row shifts need one number per row of letters and the file has something else
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailRowsIncomplete();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the value is kept inside the skin
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailSkinStored();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the strictness value was outside its range and the nearest limit is used
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="from">the value in the file, such as 12</param>
+            /// <param name="min">the lowest allowed number, such as 0</param>
+            /// <param name="max">the highest allowed number, such as 11</param>
+            /// <param name="to">the value used here, such as 11</param>
+            public static partial string DetailStrictnessLimited(string from, string min, string max, string to);
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the strictness value (OD) was rounded to the nearest allowed step
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="from">the value in the file, such as 7.26</param>
+            /// <param name="to">the value used here, such as 7.3</param>
+            /// <param name="step">such as 0.1</param>
+            public static partial string DetailStrictnessStepped(string from, string to, string step);
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the file assigns no key to the box for typing anything
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailTypingkeyUnset();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the key written in the file is not recognised, so the player's key is not changed
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="key">the key as the file names it</param>
+            public static partial string DetailTypingkeyUnrecognized(string key);
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: that key already does something during play, so it cannot open the typing box
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="key">such as F11</param>
+            public static partial string DetailTypingkeyTaken(string key);
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: that key removes characters inside the box, so it cannot open the box
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="key">Backspace or Delete</param>
+            public static partial string DetailTypingkeyErasing(string key);
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: a player-made letter arrangement is incomplete or repeats letters
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailArrangementUnusable();
+
+            /// <summary>
+            /// Where: last column of the report list; may be joined to import-detail-numberrow-dropped with "; "
+            /// Means: keys without any writing were kept as blank
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="count">how many keys had no writing</param>
+            public static partial string DetailBlankLabels(int count);
+
+            /// <summary>
+            /// Where: last column of the report list; may follow import-detail-blank-labels
+            /// Means: the arrangement is taken over without its number keys, which keep showing digits
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailNumberrowDropped();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the installed skin with the same name as in the file is now chosen
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailSkinChosen();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the file should name a skin but does not
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailSkinUnnamed();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the skin name matters only when the web game used a skin file the player had brought there
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailSkinnameIrrelevant();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the colour entry is not one the web game knows
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailColorUnknown();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: a size in pixels was rounded or limited to the range allowed here
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="from">the value in the file, such as 500</param>
+            /// <param name="to">the value used here, such as 120</param>
+            /// <param name="min">the lowest allowed number, such as 12</param>
+            /// <param name="max">the highest allowed number, such as 120</param>
+            public static partial string DetailPixelsLimited(string from, string to, string min, string max);
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the file holds an untouched default, so this game's own look of the typing box is kept
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailDefaultTypebox();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: a skin value was moved inside the range allowed here
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="from">the value in the file</param>
+            /// <param name="to">the value used here, one of the two limits</param>
+            /// <param name="min">the lowest allowed number, such as 0</param>
+            /// <param name="max">the highest allowed number, such as 11</param>
+            public static partial string DetailRangeLimited(string from, string to, string min, string max);
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the file names a colouring method the web game does not know, which it treats as another one
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="from">the word found in the file</param>
+            /// <param name="to">the word used instead</param>
+            public static partial string DetailMethodSubstituted(string from, string to);
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the web game colours only the listed note fractions, so this entry has no effect
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailFractionUnused();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the beat-colour entry is not one the web game knows
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailFractionUnknown();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: two note display styles exclude each other, so one of them was switched off
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailStylesExclusive();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the value holds for this session only, because no skin file is written for it
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailSessionOnly();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the same as import-detail-session-only, after a description of how the value changed
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="change">one of the texts that show a value before and after</param>
+            public static partial string DetailSessionAfterChange(string change);
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: a placement counted in key widths was turned into pixels
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="widths">such as 0.5</param>
+            /// <param name="pixels">such as 40</param>
+            public static partial string DetailOffsetConverted(string widths, string pixels);
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: as import-detail-offset-converted, and the result was limited to the allowed range
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="widths">such as 4</param>
+            /// <param name="pixels">such as 500</param>
+            /// <param name="min">always -500</param>
+            /// <param name="max">always 500</param>
+            public static partial string DetailOffsetLimited(string widths, string pixels, string min, string max);
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the file picks a letter arrangement it does not contain
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailArrangementAbsent();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the file picks a shipped arrangement that this game does not offer
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailArrangementUnsupported();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the web game's self-made skin was rebuilt as a new skin here, which is now chosen
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="skin">the name of the new skin</param>
+            public static partial string DetailSkinRebuilt(string skin);
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the web game's default skin does not ship here, so a lookalike was made from its default colours
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="skin">the name of the new skin</param>
+            public static partial string DetailDefaultSkinRebuilt(string skin);
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the number is out of range, so the player's own value is kept
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="value">the number found in the file</param>
+            /// <param name="min">the lowest allowed number, such as 0</param>
+            /// <param name="max">the highest allowed number, such as 11</param>
+            public static partial string DetailOutOfRange(string value, string min, string max);
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the file holds a choice that does not exist
+            /// Room: about 100 letters, one line
+            /// </summary>
+            /// <param name="value">the word found in the file</param>
+            public static partial string DetailChoiceUnknown(string value);
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the value in the file is broken, so the player's own is kept
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailValueDamaged();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: a colour in the file is broken, so the player's own is kept
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailColorDamaged();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the settings file carries no skin files, so the skin in use is not changed
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailSkinfilesAbsent();
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: the skin the file names is not installed here, and the file carries no skin files
+            /// Room: about 100 letters, one line, cut off with an ellipsis
+            /// </summary>
+            /// <param name="skin">the skin's name</param>
+            public static partial string DetailSkinUninstalled(string skin);
+
+            /// <summary>
+            /// Where: last column of the report list
+            /// Means: writing the rebuilt skin did not work
+            /// Room: about 100 letters, one line
+            /// </summary>
+            public static partial string DetailSkinUnsaved();
         }
     }
 }
