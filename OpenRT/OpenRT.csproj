@@ -89,6 +89,7 @@
   <ItemGroup Condition="'$(PortableRelease)' == 'true'">
     <None Include="..\CREDITS.md" Link="CREDITS.md" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="Packaging\THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup Condition="'$(PortableRelease)' == 'true' And '$(MacApp)' == ''">
     <None Include="Packaging\portable.ini" Link="portable.ini" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />

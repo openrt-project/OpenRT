@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 
 - OpenRT is open source under the MIT license, and every download carries a copy of it.
+- Every download includes the license notices of the libraries and fonts in it.
 
 ### Changed
 
