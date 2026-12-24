@@ -398,7 +398,7 @@ namespace OpenRT.UI.Screens
                     // the active editor session open and notify the player that the package was installed.
                     var kept = vsrgMode ? SkinEditSession.OpenVsrg(env.Skins) : SkinEditSession.Open(env.Skins);
                     if (kept != null) Begin(kept, resetPage: false);
-                    env.Toasts?.Post("Import", $"{Path.GetFileName(path)} added", ToastType.Success);
+                    env.Toasts?.Post(Texts.Import.NoticeTitle(), Texts.Import.SkinAdded(Path.GetFileName(path)), ToastType.Success);
                     return;
                 }
                 Console.WriteLine($"[ERROR] ERR_SKIN_IMPORT_FAILED: {path} is not a skin file with a skin.json");
@@ -658,8 +658,8 @@ namespace OpenRT.UI.Screens
                 return;
             }
             var request = row.Kind == SkinFileKind.Judgement
-                ? new FilePickRequest($"Choose file: {row.Label}", "Image files", ImagePatterns)
-                : new FilePickRequest($"Choose file: {row.Label}", "Sound files", SoundPatterns);
+                ? new FilePickRequest(Texts.Import.ElementWindowTitle(row.Label), Texts.Import.PictureTypeFilter(), ImagePatterns)
+                : new FilePickRequest(Texts.Import.ElementWindowTitle(row.Label), Texts.Import.SoundTypeFilter(), SoundPatterns);
             env.PickFile(request, path =>
             {
                 lock (sync) row.Receive(path);
@@ -673,7 +673,7 @@ namespace OpenRT.UI.Screens
                 Console.WriteLine("[WARN] ERR_FILE_PICKER_UNAVAILABLE: no file picker on this system");
                 return;
             }
-            env.PickFile(new FilePickRequest("Import skin", "Skin files", SkinPatterns), Import);
+            env.PickFile(new FilePickRequest(Texts.Import.SkinWindowTitle(), Texts.Import.SkinFileKind(), SkinPatterns), Import);
         }
 
         private EditorPage CurrentPage => ActivePages[Math.Clamp(pageIndex, 0, ActivePages.Length - 1)].Page;

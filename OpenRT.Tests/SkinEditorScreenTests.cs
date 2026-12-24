@@ -216,7 +216,7 @@ namespace OpenRT.Tests
             Press(Key.Enter);
 
             Assert.That(picks, Has.Count.EqualTo(1));
-            Assert.That(picks[0].Request.FilterName, Is.EqualTo("Sound files"));
+            Assert.That(picks[0].Request.FilterName, Is.EqualTo(Texts.Import.SoundTypeFilter()));
         }
 
         [Test]
@@ -502,7 +502,7 @@ namespace OpenRT.Tests
             Press(Key.Enter);
 
             Assert.That(picks, Has.Count.EqualTo(1));
-            Assert.That(picks[0].Request.Title, Is.EqualTo("Import skin"));
+            Assert.That(picks[0].Request.Title, Is.EqualTo(Texts.Import.SkinWindowTitle()));
             Assert.That(picks[0].Request.Patterns, Is.EquivalentTo(new[] { "*.rts", "*.orts", "*.zip" }));
             string archive = Path.Combine(dir, "Neon Test.rts");
             using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
@@ -651,7 +651,7 @@ namespace OpenRT.Tests
             Press(Key.Down);
             Press(Key.Enter);
 
-            Assert.That(picks[0].Request.FilterName, Is.EqualTo("Image files"));
+            Assert.That(picks[0].Request.FilterName, Is.EqualTo(Texts.Import.PictureTypeFilter()));
             Assert.That(picks[0].Request.Patterns, Does.Contain("*.png"));
         }
 

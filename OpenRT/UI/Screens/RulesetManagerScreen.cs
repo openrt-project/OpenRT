@@ -531,7 +531,7 @@ namespace OpenRT.UI.Screens
 
             // PickFile does not invoke its callback when cancelled, so importing state begins only once a path is chosen.
             env.PickFile(
-                new FilePickRequest("Import ruleset", "Ruleset files", RulesetFilePatterns),
+                new FilePickRequest(Texts.Import.RulesetWindowTitle(), Texts.Import.RulesetFileKind(), RulesetFilePatterns),
                 path => ImportFromPath(path));
             return true;
         }

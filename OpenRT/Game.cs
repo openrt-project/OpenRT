@@ -2199,7 +2199,7 @@ namespace OpenRT
             {
                 notificationOverlay.Post(Texts.Messages.WindowModeTitle(), Texts.Messages.WindowModeChanged("fullscreen"));
                 notificationOverlay.Post(Texts.Messages.LibraryReloadedTitle(), Texts.Messages.LibrarySize(12, 48), ToastType.Success);
-                notificationOverlay.Post("Not imported", "OpenRT imports Rhythm Typer charts (.rtm) and skins (.rts)", ToastType.Warning);
+                notificationOverlay.Post(Texts.Import.FailureTitle(), "OpenRT imports Rhythm Typer charts (.rtm) and skins (.rts)", ToastType.Warning);
             }
             ToastShot("light-screenshot-long-path", ThemeMode.Light, LongPath);
             ToastShot("light-stacked", ThemeMode.Light, Stacked);
@@ -4447,11 +4447,12 @@ namespace OpenRT
         {
             if (!FilePicker.IsAvailable)
             {
-                notificationOverlay.Post("Import", SettingsCatalog.DropHint, ToastType.Warning);
+                notificationOverlay.Post(Texts.Import.NoticeTitle(), SettingsCatalog.DropHint, ToastType.Warning);
                 return;
             }
             if (settingsPick != null || settingsRead != null) return;
-            settingsPick = Task.Run(() => FilePicker.Pick("Import Rhythm Typer settings", "Settings files", new[] { "*.json" }));
+            string title = Texts.Import.SettingsWindowTitle(), kind = Texts.Import.SettingsFileKind();
+            settingsPick = Task.Run(() => FilePicker.Pick(title, kind, new[] { "*.json" }));
         }
 
         /// <summary>The Import skin button: asks for a skin file in the system's picker, off the update thread.</summary>
@@ -4459,11 +4460,12 @@ namespace OpenRT
         {
             if (!FilePicker.IsAvailable)
             {
-                notificationOverlay.Post("Import", "Drop the skin file onto the window.", ToastType.Warning);
+                notificationOverlay.Post(Texts.Import.NoticeTitle(), Texts.Import.SkinDragInstruction(), ToastType.Warning);
                 return;
             }
             if (skinPick != null) return;
-            skinPick = Task.Run(() => FilePicker.Pick("Import skin", "Skin files", new[] { "*.rts", "*.orts", "*.zip" }));
+            string title = Texts.Import.SkinWindowTitle(), kind = Texts.Import.SkinFileKind();
+            skinPick = Task.Run(() => FilePicker.Pick(title, kind, new[] { "*.rts", "*.orts", "*.zip" }));
         }
 
         private void InvalidateAvatarProjection()
@@ -4482,7 +4484,8 @@ namespace OpenRT
                 return;
             }
             if (avatarPick != null || avatarImport != null) return;
-            avatarPick = Task.Run(() => FilePicker.Pick("Choose profile picture", "Images", AvatarImagePatterns));
+            string title = Texts.Import.PictureWindowTitle(), kind = Texts.Import.PictureWindowFilter();
+            avatarPick = Task.Run(() => FilePicker.Pick(title, kind, AvatarImagePatterns));
         }
 
         private GameMode ActiveSettingsMode() =>
@@ -4504,7 +4507,8 @@ namespace OpenRT
                 return;
             }
             if (folderPick != null) return;
-            folderPick = Task.Run(() => FilePicker.PickFolder("Choose song folder"));
+            string title = Texts.Import.FolderWindowTitle();
+            folderPick = Task.Run(() => FilePicker.PickFolder(title));
         }
 
         private void RemoveExternalFolderByPath(string folderPath)
@@ -4513,7 +4517,7 @@ namespace OpenRT
             if (!ChartLibrary.RemoveExternalFolder(dataRoot, folderPath)) return;
             settingsScreen?.RefreshCatalog();
             settingsSidebar?.RefreshCatalog();
-            notificationOverlay.Post(Texts.Settings.GroupSongFolders(), $"{SettingsLabels.FolderDisplayName(folderPath)} removed", ToastType.Info);
+            notificationOverlay.Post(Texts.Settings.GroupSongFolders(), Texts.Import.SongFolderRemoved(SettingsLabels.FolderDisplayName(folderPath)), ToastType.Info);
             libraryReloadDue = true;
         }
 
@@ -4550,11 +4554,11 @@ namespace OpenRT
                 skinManager.PlayerAvatar.Value = entry.FileName;
                 // Increment explicitly so overwriting an already-selected filename refreshes its write-tick texture key.
                 InvalidateAvatarProjection();
-                notificationOverlay.Post(Texts.Settings.ProfilePicture(), $"{entry.FileName} selected", ToastType.Success);
+                notificationOverlay.Post(Texts.Settings.ProfilePicture(), Texts.Import.PictureChosen(entry.FileName), ToastType.Success);
                 return;
             }
             Console.WriteLine($"[WARN] ERR_AVATAR_IMPORT_FAILED: {outcome.SourcePath}: {outcome.Error}");
-            notificationOverlay.Post("Not imported", $"{Path.GetFileName(outcome.SourcePath)} is not a valid PNG, JPEG or WebP image.", ToastType.Warning);
+            notificationOverlay.Post(Texts.Import.FailureTitle(), Texts.Import.PictureUnreadable(Path.GetFileName(outcome.SourcePath)), ToastType.Warning);
         }
 
         /// <summary>
@@ -4571,7 +4575,7 @@ namespace OpenRT
                 else if (picked.Result.Path is { } chosen)
                     settingsFiles.Enqueue(chosen);
                 else if (picked.Result.Failed)
-                    notificationOverlay.Post("Import", "The file picker could not be shown.", ToastType.Warning);
+                    notificationOverlay.Post(Texts.Import.NoticeTitle(), Texts.Import.FileWindowFailed(), ToastType.Warning);
             }
 
             if (skinPick is { IsCompleted: true } skinPicked)
@@ -4582,7 +4586,7 @@ namespace OpenRT
                 else if (skinPicked.Result.Path is { } skinPath)
                     ImportChosenSkin(skinPath);
                 else if (skinPicked.Result.Failed)
-                    notificationOverlay.Post("Import", "The file picker could not be shown.", ToastType.Warning);
+                    notificationOverlay.Post(Texts.Import.NoticeTitle(), Texts.Import.FileWindowFailed(), ToastType.Warning);
             }
 
             if (avatarPick is { IsCompleted: true } avatarPicked)
@@ -4593,7 +4597,7 @@ namespace OpenRT
                 else if (avatarPicked.Result.Path is { } avatarPath)
                     avatarImport = Task.Run(() => ImportChosenAvatarOffThread(avatarPath));
                 else if (avatarPicked.Result.Failed)
-                    notificationOverlay.Post(Texts.Settings.ProfilePicture(), "The file picker could not be shown.", ToastType.Warning);
+                    notificationOverlay.Post(Texts.Settings.ProfilePicture(), Texts.Import.FileWindowFailed(), ToastType.Warning);
             }
 
             if (avatarImport is { IsCompleted: true } avatarDone)
@@ -4616,20 +4620,20 @@ namespace OpenRT
                     {
                         settingsScreen?.RefreshCatalog();
                         settingsSidebar?.RefreshCatalog();
-                        notificationOverlay.Post(Texts.Settings.GroupSongFolders(), $"{SettingsLabels.FolderDisplayName(folderPath)} added", ToastType.Success);
+                        notificationOverlay.Post(Texts.Settings.GroupSongFolders(), Texts.Import.SongFolderAdded(SettingsLabels.FolderDisplayName(folderPath)), ToastType.Success);
                         libraryReloadDue = true;
                     }
                     else if (!Directory.Exists(folderPath))
                     {
-                        notificationOverlay.Post(Texts.Settings.GroupSongFolders(), "That folder could not be found.", ToastType.Warning);
+                        notificationOverlay.Post(Texts.Settings.GroupSongFolders(), Texts.Import.SongFolderMissing(), ToastType.Warning);
                     }
                     else
                     {
-                        notificationOverlay.Post(Texts.Settings.GroupSongFolders(), "That folder is already added.", ToastType.Info);
+                        notificationOverlay.Post(Texts.Settings.GroupSongFolders(), Texts.Import.SongFolderDuplicate(), ToastType.Info);
                     }
                 }
                 else if (folderPicked.Result.Failed)
-                    notificationOverlay.Post(Texts.Settings.GroupSongFolders(), "The folder picker could not be shown.", ToastType.Warning);
+                    notificationOverlay.Post(Texts.Settings.GroupSongFolders(), Texts.Import.FolderWindowFailed(), ToastType.Warning);
             }
 
             if (editorPick is { IsCompleted: true } editorResult)
@@ -4642,7 +4646,7 @@ namespace OpenRT
                 else if (editorResult.Result.Path is { } editorPath)
                     callback?.Invoke(editorPath);
                 else if (editorResult.Result.Failed)
-                    notificationOverlay.Post("Import", "The file picker could not be shown.", ToastType.Warning);
+                    notificationOverlay.Post(Texts.Import.NoticeTitle(), Texts.Import.FileWindowFailed(), ToastType.Warning);
             }
 
             if (rulesetPick is { IsCompleted: true } rulesetResult)
@@ -4658,7 +4662,7 @@ namespace OpenRT
                     RefreshSongSelectRulesetSnapshot();
                 }
                 else if (rulesetResult.Result.Failed)
-                    notificationOverlay.Post("Import", "The file picker could not be shown.", ToastType.Warning);
+                    notificationOverlay.Post(Texts.Import.NoticeTitle(), Texts.Import.FileWindowFailed(), ToastType.Warning);
             }
 
             if (settingsRead is { IsCompleted: true } read)
@@ -4698,10 +4702,10 @@ namespace OpenRT
             skinEditor.ImportAround(() => (added = skinManager.TryImportSkin(path, replace: true, out imported)) ? imported : null);
             if (added)
             {
-                notificationOverlay.Post("Import", $"{Path.GetFileName(path)} added", ToastType.Success);
+                notificationOverlay.Post(Texts.Import.NoticeTitle(), Texts.Import.SkinAdded(Path.GetFileName(path)), ToastType.Success);
                 SkinImportSummary.Post(notificationOverlay, imported);
             }
-            else notificationOverlay.Post("Not imported", $"{Path.GetFileName(path)} is not a valid skin", ToastType.Warning);
+            else notificationOverlay.Post(Texts.Import.FailureTitle(), Texts.Import.SkinUnusable(Path.GetFileName(path)), ToastType.Warning);
         }
 
         /// <summary>Reads and parses a settings file without touching any setting (worker thread).</summary>
@@ -4735,7 +4739,7 @@ namespace OpenRT
             if (read.Error != null)
             {
                 Console.WriteLine($"[ERROR] ERR_RT_IMPORT_UNREADABLE: {read.Path}: {read.Error}");
-                notificationOverlay.Post("Not imported", $"{Path.GetFileName(read.Path)}: {read.Error}", ToastType.Warning);
+                notificationOverlay.Post(Texts.Import.FailureTitle(), $"{Path.GetFileName(read.Path)}: {read.Error}", ToastType.Warning);
                 return;
             }
 
@@ -4786,7 +4790,7 @@ namespace OpenRT
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
                 Console.WriteLine($"[ERROR] ERR_RT_IMPORT_APPLY_FAILED: {read.Path}: {ex.Message}");
-                notificationOverlay.Post("Not imported", $"{Path.GetFileName(read.Path)}: {ex.Message}", ToastType.Warning);
+                notificationOverlay.Post(Texts.Import.FailureTitle(), $"{Path.GetFileName(read.Path)}: {ex.Message}", ToastType.Warning);
             }
         }
 
