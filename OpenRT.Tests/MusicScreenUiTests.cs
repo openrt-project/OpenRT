@@ -4,6 +4,8 @@ using OpenRT.Beatmaps;
 using OpenRT.Configuration;
 using OpenRT.Framework.Graphics;
 using OpenRT.Graphics;
+using OpenRT.Localization;
+using OpenRT.Tests.Localization;
 using OpenRT.UI.Audit;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Preview;
@@ -412,32 +414,56 @@ namespace OpenRT.Tests
 
             drawn.Player.LibraryLoaded(new[] { keySounded }, everyFolderPresent: true);
 
-            Assert.That(drawn.Draw(), Has.Member("Songs with music of their own show up here."));
+            Assert.That(drawn.Draw(), Has.Member(Texts.Music.LibraryNoAudio()));
+        }
+
+        [Test]
+        public void ModeNamesAreChosenAsTheyAreDrawn()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            var model = MusicScenes.Playing();
+            var view = new MusicView();
+            var theme = PreviewTheme.For(canvas!.Shipped, new UiPreferences { Mode = ThemeMode.Light });
+            List<string> Draw() => canvas.DrawAndRecord("music-modes", r =>
+            {
+                r.SetVirtualViewport(MusicView.Width, MusicView.Height);
+                view.Draw(new UiPainter(r, theme(Chart), canvas.Images), model, MusicScenes.PositionMs, null, null);
+            }).Texts.Select(t => t.Text).ToList();
+            // A name longer than its column is counted instead of drawn, so only the names that always show are asked for here.
+            Assert.That(Draw(), Has.Member(Texts.Common.ModeKeys(4)).And.Member(Texts.Common.TypingMode()));
+
+            using var folder = new TextFolder();
+            folder.Write("en", "common",
+                "common-typing-mode = Letters\ncommon-mode-keys = { $keys } lanes\ncommon-mode-keys-scratch = { $keys } and { $scratch }\n");
+            using var used = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }));
+
+            // The same view, which has drawn these rows before.
+            Assert.That(Draw(), Has.Member("4 lanes").And.Member("7 and 1").And.Member("Letters"));
         }
 
         [Test]
         public void TheLineUnderAnEmptyUpNextSaysWhatFollows()
         {
             using var drawn = Drawing("Alpha", "Bravo");
-            const string Following = "The next song in the list plays after this one.";
-            Assert.That(drawn.Draw(), Has.None.EqualTo(Following), "nothing plays yet");
+            string following = Texts.Music.QueueEmptyListOrder();
+            Assert.That(drawn.Draw(), Has.None.EqualTo(following), "nothing plays yet");
 
             drawn.Click(MusicHitKind.Row, 0);
-            Assert.That(drawn.Draw(), Has.Member(Following));
+            Assert.That(drawn.Draw(), Has.Member(following));
 
             drawn.Player.Queue.Repeat = RepeatMode.Off;
             drawn.Player.Next();
-            Assert.That(drawn.Draw(), Has.Member("Playback stops after this song."));
+            Assert.That(drawn.Draw(), Has.Member(Texts.Music.QueueEmptyListEnds()));
 
             drawn.Player.CycleRepeat();
             drawn.Player.CycleRepeat();
-            Assert.That(drawn.Draw(), Has.Member("This song repeats."));
+            Assert.That(drawn.Draw(), Has.Member(Texts.Music.QueueEmptyRepeatOne()));
 
             drawn.Player.Queue.Shuffle = true;
             drawn.Player.CycleRepeat();
-            Assert.That(drawn.Draw(), Has.Member("Shuffle picks the next song."), "one song is left to hear");
+            Assert.That(drawn.Draw(), Has.Member(Texts.Music.QueueEmptyShuffle()), "one song is left to hear");
             drawn.Player.Next();
-            Assert.That(drawn.Draw(), Has.Member("Playback stops after this song."), "every song has been heard");
+            Assert.That(drawn.Draw(), Has.Member(Texts.Music.QueueEmptyListEnds()), "every song has been heard");
         }
 
         [Test]

@@ -47,7 +47,7 @@ namespace OpenRT
                 LoadPlays = playStore.LoadChartPlays,
                 DateAddedOf = dateAdded.Get,
                 TakingOver = MakeWayForMusicPlayer,
-                NotSaved = message => notificationOverlay.Post("Music", message, ToastType.Warning)
+                NotSaved = message => notificationOverlay.Post(Texts.Common.MusicScreen(), message, ToastType.Warning)
             });
             musicPlayer.Restore();
 
@@ -65,7 +65,8 @@ namespace OpenRT
                 OpenProfile = OpenProfile,
                 Import = () => OpenFromRail(MenuRail.IndexOf(RailDestination.Import)),
                 PlayMap = ShowInSongSelect,
-                Cleared = undo => notificationOverlay.PostAction("Up next", "The queue was cleared.", "Undo", "Ctrl+Z", undo),
+                Cleared = undo => notificationOverlay.PostAction(Texts.Music.QueueHeading(), Texts.Music.QueueEmptied(),
+                    Texts.Common.TakeBackChange(), "Ctrl+Z", undo),
                 Restored = () => notificationOverlay.DismissAction(),
                 Closed = ResumeHeldMusic
             })

@@ -3,6 +3,8 @@
 Words that players read stand in text files, not in the code. The code names a text and says what it is for; the file
 holds the words. The files use [Fluent](https://projectfluent.org/fluent/guide/), which handles plurals and word order.
 
+So far only the Music screen reads its words from them; `common.ftl` already holds words the other screens will share.
+
 | What | Where |
 | :--- | :--- |
 | The texts a screen has, with their notes | `OpenRT/Texts/<Screen>.cs` |
@@ -45,6 +47,15 @@ Look in `Texts.Common` first: a word with the same meaning on several screens is
 
 A value is an `int`, a `long` or a `string`. Whole numbers are written with thousands separators, the same on every
 computer (`1,807`). Pass anything with another format, such as a rating with two decimals, as a string.
+
+## Moving a screen
+
+- Read a text where it is drawn, or where the screen's model is built for drawing. Never keep one in a field or a table,
+  `static` or not: it would keep the old language. Keep the id or the numbers, and choose the text in a `switch`, as
+  `MusicView.SetLabel` does.
+- One sentence is one text. Never join texts or add an "s".
+- A string made only to be passed in is made every frame. Keep it, as `MusicView.SpeedNumbers` does.
+- The words stay as they were: the pictures of the screen are byte for byte the same before and after.
 
 ## Names
 
@@ -106,8 +117,8 @@ dotnet run --project OpenRT/OpenRT.csproj -- --write-text-notes    # copies the 
 
 ## What is checked
 
-- The tests fail on an entry nothing uses, on values that do not match the code, on a file with a mistake and on a note
-  that differs between code and file.
+- The tests fail on an entry without a method, on values that do not match the code, on a file with a mistake and on a
+  note that differs between code and file.
 - A value missing in a call does not compile.
 - A development build accepts open texts. A release build (the publish profiles) fails on a text without English words
   (`ORT003`).

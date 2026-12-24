@@ -833,7 +833,7 @@ namespace OpenRT.Audio
             var now = environment.UtcNow();
             var song = RefOf(key);
             if (environment.Store is { } store && !store.TrySetLiked(song, like, now))
-                environment.NotSaved?.Invoke("Your like could not be saved.");
+                environment.NotSaved?.Invoke(Texts.Messages.FavouriteUnsaved());
             songs[key] = StateOf(song) with { LikedAtUtc = like ? now : null };
             Touch(activity: true);
         }

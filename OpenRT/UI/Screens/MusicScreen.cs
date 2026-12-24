@@ -150,7 +150,8 @@ namespace OpenRT.UI.Screens
         private Shown? wanted;
         private ShownRows? shown;
         private ShownRows? arrived;
-        private string summary = "";
+        // How long the songs of the summarised library last together; the summary's words are chosen as the model is built.
+        private TimeSpan songsLength;
         private MusicSongList? summarised;
         private string[] upNext = Array.Empty<string>();
         private long[] upNextEntries = Array.Empty<long>();
@@ -272,13 +273,17 @@ namespace OpenRT.UI.Screens
             if (!ReferenceEquals(library, summarised))
             {
                 summarised = library;
-                summary = library == null ? "" : SummaryOf(library.Songs);
+                songsLength = TimeSpan.Zero;
+                if (library != null)
+                {
+                    foreach (var song in library.Songs) songsLength += song.Length;
+                }
             }
 
             var model = new MusicViewModel
             {
                 Library = state,
-                Summary = summary,
+                Summary = library == null ? "" : SummaryOf(library.Songs.Count, songsLength),
                 Set = set,
                 SortLabel = SortLabel(),
                 Query = query,
@@ -307,15 +312,9 @@ namespace OpenRT.UI.Screens
             published = new Snapshot(model, shown, upNextEntries, focus, row, column, queueRow, queueColumn, railEntry, set, hover, dragSeek);
         }
 
-        private static string SummaryOf(IReadOnlyList<MusicSong> songs)
-        {
-            var total = TimeSpan.Zero;
-            foreach (var song in songs) total += song.Length;
-            string count = songs.Count == 1 ? "1 song" : $"{songs.Count:N0} songs";
-            if (total.TotalHours >= 1.5) return $"{count}, about {Math.Round(total.TotalHours):N0} hours";
-            int minutes = Math.Max(1, (int)Math.Round(total.TotalMinutes));
-            return minutes == 1 ? $"{count}, about 1 minute" : $"{count}, about {minutes} minutes";
-        }
+        private static string SummaryOf(int songs, TimeSpan total) => total.TotalHours >= 1.5
+            ? Texts.Music.SongsTotalHours(songs, (int)Math.Round(total.TotalHours))
+            : Texts.Music.SongsTotalMinutes(songs, Math.Max(1, (int)Math.Round(total.TotalMinutes)));
 
         private void UpdateRows(MusicSongList? library)
         {
@@ -433,8 +432,8 @@ namespace OpenRT.UI.Screens
             if (player.CurrentKey is not { } key) return null;
             bool broken = player.IsListening && player.Deck == MusicDeck.Broken;
             string? warning = !broken ? null
-                : player.SkippingBroken ? "This song's music file can't be played. Skipping to the next one."
-                : "This song's music file can't be played.";
+                : player.SkippingBroken ? Texts.Music.AudioUnreadableSkipping()
+                : Texts.Music.AudioUnreadable();
             return new MusicNowView(key, player.Library?.Find(key), player.IsListening && player.IsPlaying,
                 player.IsListening && player.Deck == MusicDeck.Loading, warning, player.LengthMs, density);
         }
@@ -740,12 +739,14 @@ namespace OpenRT.UI.Screens
 
         private string SortLabel() => sort switch
         {
-            MusicSort.Artist => "Artist",
-            MusicSort.Bpm => "BPM",
-            MusicSort.Length => "Length",
-            MusicSort.DateAdded => "Newest",
-            MusicSort.Title => "Title",
-            _ => set == MusicSet.RecentlyPlayed ? "Last played" : set == MusicSet.MostPlayed ? "Play count" : "Title"
+            MusicSort.Artist => Texts.Common.SongArtist(),
+            MusicSort.Bpm => Texts.Common.SongTempo(),
+            MusicSort.Length => Texts.Common.SongLength(),
+            MusicSort.DateAdded => Texts.Music.OrderDateAdded(),
+            MusicSort.Title => Texts.Common.SongTitle(),
+            _ => set == MusicSet.RecentlyPlayed ? Texts.Music.OrderHeardRecently()
+                : set == MusicSet.MostPlayed ? Texts.Music.OrderTimesHeard()
+                : Texts.Common.SongTitle()
         };
 
         private void CycleSort()
