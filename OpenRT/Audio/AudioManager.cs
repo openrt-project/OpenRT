@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Concurrent;
 using System.IO;
+using System.Threading;
 using ManagedBass;
 using ManagedBass.Fx;
 using OpenRT.Framework.Bindables;
+using OpenRT.Library;
 
 namespace OpenRT.Audio
 {
@@ -284,7 +286,7 @@ namespace OpenRT.Audio
             UseDevice();
 
             // Decode parent stream for tempo/frequency manipulation
-            int decodeStream = Bass.CreateStream(filePath, 0, 0, BassFlags.Decode | BassFlags.Prescan);
+            int decodeStream = OpenFileStream(filePath, BassFlags.Decode | BassFlags.Prescan);
             if (decodeStream == 0)
             {
                 Console.WriteLine($"[ERROR] Failed to load stream {filePath}: {Bass.LastError}");
@@ -296,12 +298,129 @@ namespace OpenRT.Audio
             if (tempoStream == 0)
             {
                 Console.WriteLine($"[WARN] BassFx.TempoCreate failed ({Bass.LastError}). Falling back to regular playback stream.");
-                int standardStream = Bass.CreateStream(filePath, 0, 0, BassFlags.Default);
+                // The decoding stream holds the file open until it is freed.
+                Bass.StreamFree(decodeStream);
+                int standardStream = OpenFileStream(filePath, BassFlags.Default);
                 if (standardStream == 0) return null;
                 return Adopt(new AudioTrack(standardStream));
             }
 
             return Adopt(new AudioTrack(tempoStream));
+        }
+
+        // The files BASS reads and what it calls to read them, held until it has called Close: ManagedBass lets go of its own
+        // reference when it hears that a stream is freed, which can be before BASS has closed the file.
+        private static readonly ConcurrentDictionary<Stream, FileProcedures> HeldFiles = new();
+
+        /// <summary>Whether BASS still has <paramref name="file"/>, given to <see cref="OpenStream"/>, open.</summary>
+        internal static bool Holds(Stream file) => HeldFiles.ContainsKey(file);
+
+        // A stream that reads the file as it plays, through a handle that lets other programs write and delete it, which
+        // a path given to BASS does not promise: a song can be another game's. Returns 0 when there is no stream, with the
+        // reason in Bass.LastError, or logged when the file did not open.
+        private static int OpenFileStream(string path, BassFlags flags)
+        {
+            FileStream file;
+            try
+            {
+                file = SongFiles.OpenShared(path);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Console.WriteLine($"[ERROR] ERR_AUDIO_FILE_UNREADABLE: {path}: {ex.Message}");
+                return 0;
+            }
+
+            return OpenStream(file, flags);
+        }
+
+        /// <summary>
+        /// A stream that reads <paramref name="file"/>, which is disposed when the stream is freed. Returns 0, the file
+        /// disposed, when BASS makes none.
+        /// </summary>
+        internal static int OpenStream(Stream file, BassFlags flags)
+        {
+            FileProcedures procedures = ReadThrough(file);
+            HeldFiles[file] = procedures;
+            int stream = Bass.CreateStream(StreamSystem.NoBuffer, flags, procedures);
+            if (stream == 0) Close(file);
+            return stream;
+        }
+
+        private static void Close(Stream file)
+        {
+            file.Dispose();
+            HeldFiles.TryRemove(file, out _);
+        }
+
+        // BASS calls these from its own threads. An exception must not cross back into it, which would end the game, so a
+        // file that stops being readable, such as one on a drive that is unplugged, ends the song instead.
+        internal static FileProcedures ReadThrough(Stream file)
+        {
+            int failureLogged = 0;
+            return new FileProcedures
+            {
+                Close = _ => Close(file),
+                Length = _ =>
+                {
+                    try
+                    {
+                        return file.Length;
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is ObjectDisposedException)
+                    {
+                        return 0;
+                    }
+                },
+                // -1 is the end of an unbuffered stream; 0 would make BASS wait for more.
+                Read = (buffer, count, _) =>
+                {
+                    try
+                    {
+                        unsafe
+                        {
+                            return file.Read(new Span<byte>((void*)buffer, count));
+                        }
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        return -1;
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                    {
+                        // BASS may ask again after a failure.
+                        if (Interlocked.Exchange(ref failureLogged, 1) == 0) LogReadFailure(file, ex);
+                        return -1;
+                    }
+                },
+                Seek = (offset, _) =>
+                {
+                    try
+                    {
+                        if (offset < 0 || offset > file.Length) return false;
+                        file.Position = offset;
+                        return true;
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is ObjectDisposedException)
+                    {
+                        return false;
+                    }
+                }
+            };
+        }
+
+        // Players share their logs, and .NET puts a file's whole path into its messages, so only the name is written.
+        private static void LogReadFailure(Stream file, Exception failure)
+        {
+            string name = "a file in memory";
+            string message = failure.Message;
+            if (file is FileStream opened)
+            {
+                name = Path.GetFileName(opened.Name);
+                message = message.Replace(opened.Name, name);
+            }
+
+            Console.WriteLine($"[ERROR] ERR_AUDIO_READ_FAILED: {name}: {message}");
         }
 
         /// <summary>

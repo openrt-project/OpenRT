@@ -166,7 +166,8 @@ namespace OpenRT.Beatmaps
             if (kind == DropKind.Chart)
             {
                 var set = RtmParser.ReadArchive(source);
-                if (set == null || set.Difficulties.Count == 0)
+                // Reading a package for the library unpacks only what it needs, so a copy is checked as a whole first.
+                if (set == null || set.Difficulties.Count == 0 || IsDamagedPackage(source))
                     return new DroppedFile(source, kind, DropOutcome.Unreadable, Error: "not a readable chart package");
                 mapsetId = set.Meta.MapsetId;
             }
@@ -195,7 +196,7 @@ namespace OpenRT.Beatmaps
                     return new DroppedFile(source, kind, DropOutcome.AlreadyPresent, destination, mapsetId);
 
                 var existing = new FileInfo(destination);
-                if (existing.Exists && existing.LastWriteTimeUtc >= sourceInfo.LastWriteTimeUtc)
+                if (existing.Exists && existing.LastWriteTimeUtc >= sourceInfo.LastWriteTimeUtc && !IsDamagedPackage(destination))
                     return new DroppedFile(source, kind, DropOutcome.AlreadyPresent, destination, mapsetId);
 
                 Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
@@ -219,6 +220,26 @@ namespace OpenRT.Beatmaps
                 return new DroppedFile(source, kind, DropOutcome.Failed, Error: ex.Message);
             }
         }
+
+        // An installed package that is damaged is replaced by a dropped copy, however new its file is. One that is only
+        // busy or may not be read is not known to be damaged, so it is left as it is.
+        internal static bool IsDamagedPackage(string path)
+        {
+            if (!RtmParser.IsOrtmArchive(path)) return false;
+            try
+            {
+                using var package = PackageArchive.Open(path);
+                return false;
+            }
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
+            {
+                Console.WriteLine($"[WARN] ERR_DROP_IMPORT_FAILED: {path}: {ex.Message}");
+                return MeansDamage(ex);
+            }
+        }
+
+        // A file that ends too early is damaged, although .NET counts that among the errors of reading.
+        internal static bool MeansDamage(Exception ex) => ex is InvalidDataException || ex is EndOfStreamException;
 
         private static DroppedFile ImportRuleset(string source, string rulesetsDirectory)
         {
@@ -401,7 +422,7 @@ namespace OpenRT.Beatmaps
                 destination = ChartDestination(chartsDirectory, ortmFileName, mapsetId);
                 var sourceInfo = new FileInfo(source);
                 var existing = new FileInfo(destination);
-                if (existing.Exists && existing.LastWriteTimeUtc >= sourceInfo.LastWriteTimeUtc)
+                if (existing.Exists && existing.LastWriteTimeUtc >= sourceInfo.LastWriteTimeUtc && !IsDamagedPackage(destination))
                     return new DroppedFile(source, DropKind.Chart, DropOutcome.AlreadyPresent, destination, mapsetId);
 
                 Directory.CreateDirectory(Path.GetDirectoryName(destination)!);

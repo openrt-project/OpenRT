@@ -28,6 +28,23 @@ namespace OpenRT.Tests.Formats
                 Directory.Delete(root, true);
         }
 
+        // Windows refuses a reader that does not share writing while another program holds the file open to write it.
+        [Test]
+        public void APackageAnotherProgramHoldsOpenIsStillOpened()
+        {
+            string path = Path.Combine(root, "held.ortm");
+            using (var package = PackageArchive.Create())
+            {
+                package.SetEntry("map.cbor", new byte[] { 1 });
+                package.Save(path);
+            }
+            using var writer = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+
+            using var opened = PackageArchive.Open(path);
+
+            Assert.That(opened.Contains("map.cbor"), Is.True);
+        }
+
         [Test]
         public void RoundTripSupportsStoreDeflateUtf8PathsAndSetsUtf8Flags()
         {

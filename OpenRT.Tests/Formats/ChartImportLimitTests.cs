@@ -145,7 +145,7 @@ namespace OpenRT.Tests.Formats
             string path = Path.Combine(root, "huge.wav");
             using (var stream = File.Create(path))
                 stream.SetLength(ChartSoundFiles.MaxSoundFileBytes + 1);
-            var files = new ChartSoundFiles(new OpenRT.Beatmaps.BeatmapSet { FolderPath = root });
+            using var files = new ChartSoundFiles(new OpenRT.Beatmaps.BeatmapSet { FolderPath = root });
 
             var thrown = Assert.Throws<InvalidDataException>(() => ChartSoundImportTests.Read(files, "huge.wav"));
             Assert.That(thrown!.Message, Does.StartWith("ERR_CHART_SOUND_TOO_LARGE"));

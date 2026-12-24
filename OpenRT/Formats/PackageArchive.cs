@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Text;
+using OpenRT.Library;
 using OpenRT.Storage;
 
 namespace OpenRT.Formats
@@ -70,7 +71,7 @@ namespace OpenRT.Formats
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(path);
             string fullPath = Path.GetFullPath(path);
-            var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var stream = SongFiles.OpenShared(fullPath);
             try
             {
                 return OpenCore(stream, leaveOpen: false, fullPath, maxUnpackedBytes);
@@ -139,6 +140,14 @@ namespace OpenRT.Formats
                 ArrayPool<byte>.Shared.Return(buffer);
             }
         }
+
+        /// <summary>
+        /// Checks what a package's two lists of entries state, by the same rules as <see cref="Open(string, long)"/>, without
+        /// unpacking anything, and returns the number of entries. A reader that uses it checks each entry's content as it
+        /// reads it.
+        /// </summary>
+        internal static int ValidateHeaders(Stream stream, long maxUnpackedBytes) =>
+            ValidateZipHeaders(stream, maxUnpackedBytes).Count;
 
         private static PackageArchive OpenCore(Stream workingStream, bool leaveOpen, string? sourcePath, long maxUnpackedBytes)
         {

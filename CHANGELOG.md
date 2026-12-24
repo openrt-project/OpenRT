@@ -27,6 +27,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Menus reach the edges of the window at any window shape, with no black bars beside them.
 - The empty Song Select shows its sentence about adding charts in full.
 - Starting a song whose file was deleted or unplugged now shows a message instead of closing the game.
+- Songs now find their audio, pictures and details when a file name differs only in upper and lower case.
 
 ## [0.1.0-alpha.1] - 2026-12-23
 

@@ -1,12 +1,13 @@
 using System;
-using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using OpenRT.Beatmaps;
+using OpenRT.Library;
 
 namespace OpenRT.Formats.Importers
 {
@@ -37,20 +38,21 @@ namespace OpenRT.Formats.Importers
 
         public IReadOnlyCollection<string> SupportedExtensions => Extensions;
 
+        public bool Reads(string fileName) =>
+            string.Equals(Path.GetExtension(fileName), ChartExtension, StringComparison.OrdinalIgnoreCase);
+
         public bool CanImportFile(string filePath)
         {
             if (string.IsNullOrWhiteSpace(filePath)) return false;
-            string ext = Path.GetExtension(filePath);
-            return string.Equals(ext, ChartExtension, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(ext, ArchiveExtension, StringComparison.OrdinalIgnoreCase);
+            return Reads(filePath)
+                || string.Equals(Path.GetExtension(filePath), ArchiveExtension, StringComparison.OrdinalIgnoreCase);
         }
 
         public bool CanImportDirectory(string directoryPath)
         {
             if (string.IsNullOrWhiteSpace(directoryPath) || !Directory.Exists(directoryPath))
                 return false;
-            return Directory.EnumerateFiles(directoryPath)
-                .Any(f => string.Equals(Path.GetExtension(f), ChartExtension, StringComparison.OrdinalIgnoreCase));
+            return Directory.EnumerateFiles(directoryPath).Any(Reads);
         }
 
         public ChartImportResult ImportFile(string filePath)
@@ -61,10 +63,13 @@ namespace OpenRT.Formats.Importers
             string ext = Path.GetExtension(filePath);
             if (string.Equals(ext, ArchiveExtension, StringComparison.OrdinalIgnoreCase))
                 return ImportOszArchive(filePath, PackageArchive.MaxUnpackedBytes);
-            if (string.Equals(ext, ChartExtension, StringComparison.OrdinalIgnoreCase))
-                return ImportOsuFiles(new[] { Path.GetFullPath(filePath) }, Path.GetDirectoryName(Path.GetFullPath(filePath)) ?? "");
+            if (!string.Equals(ext, ChartExtension, StringComparison.OrdinalIgnoreCase))
+                return ChartImportResult.Failure("ERR_IMPORT_FORMAT_UNSUPPORTED", $"Unsupported file extension '{ext}'.", FormatId);
 
-            return ChartImportResult.Failure("ERR_IMPORT_FORMAT_UNSUPPORTED", $"Unsupported file extension '{ext}'.", FormatId);
+            string fullPath = Path.GetFullPath(filePath);
+            string baseDirectory = Path.GetDirectoryName(fullPath) ?? "";
+            using var files = SongFiles.OpenFolder(baseDirectory);
+            return ChartImportUtilities.OnDisk(Read(files, new[] { Path.GetFileName(fullPath) }, default), baseDirectory);
         }
 
         public ChartImportResult ImportDirectory(string directoryPath)
@@ -73,16 +78,22 @@ namespace OpenRT.Formats.Importers
                 return ChartImportResult.Failure("ERR_IMPORT_SOURCE_MISSING", $"Chart directory '{directoryPath}' does not exist.", FormatId);
 
             string fullDir = Path.GetFullPath(directoryPath);
-            var files = Directory.EnumerateFiles(fullDir)
-                .Where(f => string.Equals(Path.GetExtension(f), ChartExtension, StringComparison.OrdinalIgnoreCase))
-                .OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase)
-                .ThenBy(f => Path.GetFileName(f), StringComparer.Ordinal)
-                .ToList();
-
-            if (files.Count == 0)
+            using var files = SongFiles.OpenFolder(fullDir);
+            if (!files.Names.Any(Reads))
                 return ChartImportResult.Failure("ERR_IMPORT_NO_SUPPORTED_CHARTS", $"No .osu charts found in '{fullDir}'.", FormatId);
 
-            return ImportOsuFiles(files, fullDir);
+            return ChartImportUtilities.OnDisk(ReadSong(files), fullDir);
+        }
+
+        public ChartImportResult ReadSong(ISongFiles files, CancellationToken stop = default)
+        {
+            ArgumentNullException.ThrowIfNull(files);
+            var charts = files.Names
+                .Where(Reads)
+                .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(name => name, StringComparer.Ordinal)
+                .ToList();
+            return Read(files, charts, stop);
         }
 
         public ChartImportResult ConvertToOrtm(string sourcePath, string outputOrtmPath)
@@ -101,122 +112,65 @@ namespace OpenRT.Formats.Importers
         }
 
         /// <summary>
-        /// Imports a <c>.osz</c> archive while enforcing zip path-traversal, duplicate-entry, and cumulative
-        /// unpacked-size bounds (up to <see cref="PackageArchive.MaxUnpackedBytes"/>).
+        /// Imports a <c>.osz</c> archive, refusing what <see cref="SongFiles.OpenArchive"/> refuses of one. Only the charts
+        /// are unpacked.
         /// </summary>
         public ChartImportResult ImportOszArchive(string oszPath, long maxUnpackedBytes = PackageArchive.MaxUnpackedBytes)
         {
-            if (maxUnpackedBytes <= 0 || maxUnpackedBytes > PackageArchive.MaxUnpackedBytes)
-                throw new ArgumentOutOfRangeException(nameof(maxUnpackedBytes), maxUnpackedBytes, $"ERR_IMPORT_SIZE_EXCEEDED: limit must be 1 to {PackageArchive.MaxUnpackedBytes} bytes.");
-            var warnings = new List<OrtmDiagnostic>();
+            CheckLimit(maxUnpackedBytes);
             try
             {
-                using var zip = ZipFile.OpenRead(oszPath);
-                var validated = ValidateZipEntries(zip, maxUnpackedBytes);
-                var osuEntries = validated
-                    .Where(e => !e.IsDirectory && e.NormalizedName.EndsWith(ChartExtension, StringComparison.OrdinalIgnoreCase))
-                    .OrderBy(e => e.NormalizedName, StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(e => e.NormalizedName, StringComparer.Ordinal)
-                    .ToList();
-
-                if (osuEntries.Count == 0)
-                    return ChartImportResult.Failure("ERR_IMPORT_NO_SUPPORTED_CHARTS", $"Archive '{Path.GetFileName(oszPath)}' contains no .osu files.", FormatId, warnings);
-
-                var parsedCharts = new List<ParsedOsuChart>();
-                foreach (var entryInfo in osuEntries)
-                {
-                    string text = ReadEntryText(entryInfo.Entry, maxUnpackedBytes);
-                    var parsed = ParseOsuText(text, Path.GetFileNameWithoutExtension(entryInfo.NormalizedName), warnings, FolderOf(entryInfo.NormalizedName));
-                    if (parsed != null)
-                        parsedCharts.Add(parsed);
-                }
-
-                if (parsedCharts.Count == 0)
-                    return ChartImportResult.Failure("ERR_IMPORT_NO_SUPPORTED_CHARTS", $"Archive '{Path.GetFileName(oszPath)}' contains no mode-3 charts.", FormatId, warnings);
-
-                var entryLookup = BuildZipEntryLookup(validated);
-                var (map, assetMap) = BuildMapFromParsedCharts(
-                    parsedCharts,
-                    Path.GetFileNameWithoutExtension(oszPath),
-                    resolveAsset: name => ResolveZipAsset(entryLookup, name),
-                    findFallbackAudio: () => FindFirstZipAsset(validated, ChartImportUtilities.AudioExtensions),
-                    findFallbackBg: () => FindFirstZipAsset(validated, ChartImportUtilities.ImageExtensions));
-
-                return new ChartImportResult(map, assetMap, warnings, Array.Empty<OrtmDiagnostic>(), FormatId);
+                using var files = SongFiles.OpenArchive(oszPath, maxUnpackedBytes: maxUnpackedBytes);
+                return ReadSong(files);
             }
             catch (InvalidDataException ex)
             {
-                string code = ExtractErrorCode(ex.Message, "ERR_IMPORT_ARCHIVE_INVALID");
-                return ChartImportResult.Failure(code, ex.Message, FormatId, warnings);
+                return ChartImportResult.Failure(ExtractErrorCode(ex.Message, "ERR_IMPORT_ARCHIVE_INVALID"), ex.Message, FormatId);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                return ChartImportResult.Failure("ERR_IMPORT_ARCHIVE_INVALID", $"Failed to read .osz archive: {ex.Message}", FormatId, warnings);
+                return ChartImportResult.Failure("ERR_IMPORT_ARCHIVE_INVALID", $"Failed to read .osz archive: {ex.Message}", FormatId);
             }
         }
 
         /// <summary>
-        /// Converts a <c>.osz</c> archive directly to an <c>.ortm</c> package via <see cref="OrtmPackage.Write"/>
-        /// while enforcing zip path-traversal, duplicate-entry, and unpacked-size bounds.
+        /// Converts a <c>.osz</c> archive directly to an <c>.ortm</c> package via <see cref="OrtmPackage.Write"/>,
+        /// refusing what <see cref="SongFiles.OpenArchive"/> refuses of one.
         /// </summary>
         public ChartImportResult ConvertOszToOrtm(string oszPath, string outputOrtmPath, long maxUnpackedBytes = PackageArchive.MaxUnpackedBytes)
         {
-            if (maxUnpackedBytes <= 0 || maxUnpackedBytes > PackageArchive.MaxUnpackedBytes)
-                throw new ArgumentOutOfRangeException(nameof(maxUnpackedBytes), maxUnpackedBytes, $"ERR_IMPORT_SIZE_EXCEEDED: limit must be 1 to {PackageArchive.MaxUnpackedBytes} bytes.");
-            var warnings = new List<OrtmDiagnostic>();
+            CheckLimit(maxUnpackedBytes);
+            IReadOnlyList<OrtmDiagnostic> warnings = Array.Empty<OrtmDiagnostic>();
             try
             {
-                using var zip = ZipFile.OpenRead(oszPath);
-                var validated = ValidateZipEntries(zip, maxUnpackedBytes);
-                var osuEntries = validated
-                    .Where(e => !e.IsDirectory && e.NormalizedName.EndsWith(ChartExtension, StringComparison.OrdinalIgnoreCase))
-                    .OrderBy(e => e.NormalizedName, StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(e => e.NormalizedName, StringComparer.Ordinal)
-                    .ToList();
+                using var files = SongFiles.OpenArchive(oszPath, maxUnpackedBytes: maxUnpackedBytes);
+                var imported = ReadSong(files);
+                if (!imported.Succeeded || imported.Map == null)
+                    return imported;
+                var map = imported.Map;
+                var assetMap = imported.AssetPaths;
+                warnings = imported.Warnings;
 
-                if (osuEntries.Count == 0)
-                    return ChartImportResult.Failure("ERR_IMPORT_NO_SUPPORTED_CHARTS", $"Archive '{Path.GetFileName(oszPath)}' contains no .osu files.", FormatId, warnings);
-
-                var parsedCharts = new List<ParsedOsuChart>();
-                foreach (var entryInfo in osuEntries)
-                {
-                    string text = ReadEntryText(entryInfo.Entry, maxUnpackedBytes);
-                    var parsed = ParseOsuText(text, Path.GetFileNameWithoutExtension(entryInfo.NormalizedName), warnings, FolderOf(entryInfo.NormalizedName));
-                    if (parsed != null)
-                        parsedCharts.Add(parsed);
-                }
-
-                if (parsedCharts.Count == 0)
-                    return ChartImportResult.Failure("ERR_IMPORT_NO_SUPPORTED_CHARTS", $"Archive '{Path.GetFileName(oszPath)}' contains no mode-3 charts.", FormatId, warnings);
-
-                var entryLookup = BuildZipEntryLookup(validated);
-                var (map, assetMap) = BuildMapFromParsedCharts(
-                    parsedCharts,
-                    Path.GetFileNameWithoutExtension(oszPath),
-                    resolveAsset: name => ResolveZipAsset(entryLookup, name),
-                    findFallbackAudio: () => FindFirstZipAsset(validated, ChartImportUtilities.AudioExtensions),
-                    findFallbackBg: () => FindFirstZipAsset(validated, ChartImportUtilities.ImageExtensions));
-
-                if (!assetMap.TryGetValue(map.Audio, out string? audioZipName) || !entryLookup.TryGetValue(audioZipName, out var audioEntry))
+                if (!assetMap.TryGetValue(map.Audio, out string? audioName) || files.Find(audioName) is not { } audio)
                     return ChartImportResult.Failure("ERR_IMPORT_AUDIO_MISSING", $"Referenced audio entry '{map.Audio}' was not found in .osz archive.", FormatId, warnings);
 
                 using var assets = PackageArchive.Create();
-                AddZipAsset(assets, map.Audio, audioEntry.Entry, maxUnpackedBytes);
+                AddAsset(assets, map.Audio, audio, maxUnpackedBytes);
 
                 foreach (string bg in map.Backgrounds)
                 {
-                    if (assetMap.TryGetValue(bg, out string? bgZipName) && entryLookup.TryGetValue(bgZipName, out var bgEntry) && !assets.Contains(bg))
-                        AddZipAsset(assets, bg, bgEntry.Entry, maxUnpackedBytes);
+                    if (assetMap.TryGetValue(bg, out string? bgName) && files.Find(bgName) is { } bgFile && !assets.Contains(bg))
+                        AddAsset(assets, bg, bgFile, maxUnpackedBytes);
                 }
 
                 foreach (var chart in map.Charts)
                 {
                     if (!string.IsNullOrEmpty(chart.Background)
                         && !assets.Contains(chart.Background)
-                        && assetMap.TryGetValue(chart.Background, out string? chartBgZipName)
-                        && entryLookup.TryGetValue(chartBgZipName, out var chartBgEntry))
+                        && assetMap.TryGetValue(chart.Background, out string? chartBgName)
+                        && files.Find(chartBgName) is { } chartBgFile)
                     {
-                        AddZipAsset(assets, chart.Background, chartBgEntry.Entry, maxUnpackedBytes);
+                        AddAsset(assets, chart.Background, chartBgFile, maxUnpackedBytes);
                     }
                 }
 
@@ -228,140 +182,84 @@ namespace OpenRT.Formats.Importers
                 string code = ExtractErrorCode(ex.Message, "ERR_IMPORT_ARCHIVE_INVALID");
                 return ChartImportResult.Failure(code, ex.Message, FormatId, warnings);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
             {
                 return ChartImportResult.Failure("ERR_IMPORT_WRITE_FAILED", $"Failed to convert .osz archive: {ex.Message}", FormatId, warnings);
             }
         }
 
-        private ChartImportResult ImportOsuFiles(IReadOnlyList<string> osuFiles, string baseDirectory)
+        private static void CheckLimit(long maxUnpackedBytes)
         {
-            var warnings = new List<OrtmDiagnostic>();
-            var parsedCharts = new List<ParsedOsuChart>();
+            if (maxUnpackedBytes <= 0 || maxUnpackedBytes > PackageArchive.MaxUnpackedBytes)
+                throw new ArgumentOutOfRangeException(nameof(maxUnpackedBytes), maxUnpackedBytes, $"ERR_IMPORT_SIZE_EXCEEDED: limit must be 1 to {PackageArchive.MaxUnpackedBytes} bytes.");
+        }
 
-            foreach (string file in osuFiles)
+        // A chart of a song folder that cannot be read is left out. An archive is one download, so a broken chart in it
+        // refuses the whole of it.
+        private ChartImportResult Read(ISongFiles files, IReadOnlyList<string> charts, CancellationToken stop)
+        {
+            string songName = files.Name;
+            if (charts.Count == 0)
             {
-                try
-                {
-                    string text = File.ReadAllText(file, Encoding.UTF8);
-                    var parsed = ParseOsuText(text, Path.GetFileNameWithoutExtension(file), warnings);
-                    if (parsed != null)
-                        parsedCharts.Add(parsed);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or OverflowException)
-                {
-                    warnings.Add(new OrtmDiagnostic("ERR_IMPORT_FILE_UNREADABLE", $"Skipped unreadable chart '{Path.GetFileName(file)}': {ex.Message}"));
-                }
+                string nothing = files.IsPacked ? $"Archive '{songName}' contains no .osu files." : $"No .osu charts found in '{songName}'.";
+                return ChartImportResult.Failure("ERR_IMPORT_NO_SUPPORTED_CHARTS", nothing, FormatId);
             }
 
-            if (parsedCharts.Count == 0)
-                return ChartImportResult.Failure("ERR_IMPORT_NO_SUPPORTED_CHARTS", "No mode-3 charts found.", FormatId, warnings);
-
-            string fallbackTitle = Path.GetFileName(baseDirectory);
-            if (string.IsNullOrWhiteSpace(fallbackTitle))
-                fallbackTitle = Path.GetFileNameWithoutExtension(osuFiles[0]);
-
+            var warnings = new List<OrtmDiagnostic>();
+            var parsedCharts = new List<ParsedOsuChart>();
             try
             {
+                foreach (string name in charts)
+                {
+                    stop.ThrowIfCancellationRequested();
+                    try
+                    {
+                        var file = files.Find(name) ?? throw new FileNotFoundException($"'{name}' is not a file of the song.");
+                        var parsed = ParseOsuText(ChartImportUtilities.ReadChartText(file), Path.GetFileNameWithoutExtension(name), warnings, FolderOf(name));
+                        if (parsed != null)
+                            parsedCharts.Add(parsed);
+                    }
+                    catch (Exception ex) when (!files.IsPacked
+                        && (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException || ex is OverflowException))
+                    {
+                        warnings.Add(new OrtmDiagnostic("ERR_IMPORT_FILE_UNREADABLE", $"Skipped unreadable chart '{name}': {ex.Message}"));
+                    }
+                }
+
+                if (parsedCharts.Count == 0)
+                {
+                    string message = files.IsPacked ? $"Archive '{songName}' contains no mode-3 charts." : "No mode-3 charts found.";
+                    return ChartImportResult.Failure("ERR_IMPORT_NO_SUPPORTED_CHARTS", message, FormatId, warnings);
+                }
+
+                string fallbackTitle = files.IsPacked ? Path.GetFileNameWithoutExtension(files.Name) : files.Name;
+                if (string.IsNullOrWhiteSpace(fallbackTitle))
+                    fallbackTitle = Path.GetFileNameWithoutExtension(charts[0]);
+
                 var (map, assetMap) = BuildMapFromParsedCharts(
                     parsedCharts,
                     fallbackTitle,
-                    resolveAsset: name => ChartImportUtilities.ResolveSafeDiskPath(baseDirectory, name),
-                    findFallbackAudio: () => ChartImportUtilities.FindFirstFileWithExtensions(baseDirectory, ChartImportUtilities.AudioExtensions),
-                    findFallbackBg: () => ChartImportUtilities.FindFirstFileWithExtensions(baseDirectory, ChartImportUtilities.ImageExtensions));
+                    resolveAsset: name => ResolveAsset(files, name),
+                    findFallbackAudio: () => files.FirstWithExtensions(ChartImportUtilities.AudioExtensions),
+                    findFallbackBg: () => files.FirstWithExtensions(ChartImportUtilities.ImageExtensions));
 
                 return new ChartImportResult(map, assetMap, warnings, Array.Empty<OrtmDiagnostic>(), FormatId);
             }
-            catch (Exception ex) when (ex is InvalidDataException or OverflowException)
+            catch (Exception ex) when (ex is InvalidDataException || ex is OverflowException)
             {
-                string code = ExtractErrorCode(ex.Message, "ERR_IMPORT_CHART_INVALID");
+                string code = ExtractErrorCode(ex.Message, files.IsPacked ? "ERR_IMPORT_ARCHIVE_INVALID" : "ERR_IMPORT_CHART_INVALID");
                 return ChartImportResult.Failure(code, ex.Message, FormatId, warnings);
             }
-        }
-
-        private readonly record struct ValidatedZipEntry(ZipArchiveEntry Entry, string NormalizedName, bool IsDirectory);
-
-        private static List<ValidatedZipEntry> ValidateZipEntries(ZipArchive zip, long maxUnpackedBytes)
-        {
-            var result = new List<ValidatedZipEntry>(zip.Entries.Count);
-            var seenExact = new HashSet<string>(StringComparer.Ordinal);
-            var seenFolded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            long declaredTotal = 0;
-            long actualTotal = 0;
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(65536);
-
-            try
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                foreach (var entry in zip.Entries)
-                {
-                    string rawName = entry.FullName;
-                    ValidateZipEntryName(rawName, out string normalized, out bool isDirectory);
-
-                    if (!seenExact.Add(rawName) || !seenFolded.Add(normalized))
-                        throw new InvalidDataException($"ERR_IMPORT_DUPLICATE_ENTRY: duplicate archive entry '{rawName}'.");
-
-                    if (entry.IsEncrypted)
-                        throw new InvalidDataException($"ERR_IMPORT_ARCHIVE_INVALID: archive entry '{rawName}' is encrypted.");
-
-                    if (entry.Length < 0 || entry.Length > maxUnpackedBytes || declaredTotal > maxUnpackedBytes - entry.Length)
-                        throw new InvalidDataException($"ERR_IMPORT_SIZE_EXCEEDED: archive unpacks to more than {maxUnpackedBytes} bytes.");
-                    declaredTotal += entry.Length;
-
-                    using (var stream = entry.Open())
-                    {
-                        int read;
-                        long entryActual = 0;
-                        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
-                        {
-                            entryActual += read;
-                            actualTotal += read;
-                            if (actualTotal > maxUnpackedBytes)
-                                throw new InvalidDataException($"ERR_IMPORT_SIZE_EXCEEDED: archive unpacked size exceeds {maxUnpackedBytes} bytes.");
-                            if (isDirectory)
-                                throw new InvalidDataException($"ERR_IMPORT_ARCHIVE_INVALID: directory entry '{rawName}' cannot contain data.");
-                        }
-                    }
-
-                    result.Add(new ValidatedZipEntry(entry, normalized, isDirectory));
-                }
-
-                return result;
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(buffer);
+                return ChartImportResult.Failure("ERR_IMPORT_ARCHIVE_INVALID", $"Failed to read .osz archive: {ex.Message}", FormatId, warnings);
             }
         }
 
-        private static void ValidateZipEntryName(string rawName, out string normalized, out bool isDirectory)
+        private static string? ResolveAsset(ISongFiles files, string? requested)
         {
-            if (string.IsNullOrEmpty(rawName))
-                throw new InvalidDataException("ERR_IMPORT_PATH_TRAVERSAL: archive entry name cannot be empty.");
-            if (rawName.IndexOf('\0') >= 0)
-                throw new InvalidDataException($"ERR_IMPORT_PATH_TRAVERSAL: archive entry '{rawName}' contains a null byte.");
-            if (rawName[0] == '/' || rawName[0] == '\\')
-                throw new InvalidDataException($"ERR_IMPORT_PATH_TRAVERSAL: archive entry '{rawName}' uses an absolute path.");
-            if (rawName.IndexOf('\\') >= 0)
-                throw new InvalidDataException($"ERR_IMPORT_PATH_TRAVERSAL: archive entry '{rawName}' contains a backslash.");
-            if (rawName.Length >= 2 && char.IsLetter(rawName[0]) && rawName[1] == ':')
-                throw new InvalidDataException($"ERR_IMPORT_PATH_TRAVERSAL: archive entry '{rawName}' uses a drive-qualified path.");
-            if (Encoding.UTF8.GetByteCount(rawName) > PackageArchive.MaxEntryNameBytes)
-                throw new InvalidDataException($"ERR_IMPORT_ARCHIVE_INVALID: archive entry '{rawName}' exceeds {PackageArchive.MaxEntryNameBytes} UTF-8 bytes.");
-
-            isDirectory = rawName.EndsWith('/');
-            string trimmed = isDirectory ? rawName[..^1] : rawName;
-            if (trimmed.Length == 0)
-                throw new InvalidDataException("ERR_IMPORT_PATH_TRAVERSAL: archive entry cannot be root '/'.");
-
-            string[] segments = trimmed.Split('/');
-            for (int i = 0; i < segments.Length; i++)
-            {
-                string seg = segments[i];
-                if (seg.Length == 0 || seg == "." || seg == "..")
-                    throw new InvalidDataException($"ERR_IMPORT_PATH_TRAVERSAL: archive entry '{rawName}' contains an invalid path segment.");
-            }
-
-            normalized = rawName;
+            string? safe = ChartImportUtilities.SanitizeRelativeEntryName(requested);
+            return safe == null ? null : (files.Find(safe) ?? files.FindByFileName(safe))?.Name;
         }
 
         // The folder of an archive entry, with its closing slash, or empty at the top. A chart names its files from its own
@@ -369,91 +267,8 @@ namespace OpenRT.Formats.Importers
         // for every chart it loads, and the right one for a song zipped together with its folder.
         private static string FolderOf(string entryName) => entryName[..(entryName.LastIndexOf('/') + 1)];
 
-        private static string ReadEntryText(ZipArchiveEntry entry, long maxBytes)
-        {
-            using var ms = new MemoryStream();
-            using var stream = entry.Open();
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(65536);
-            try
-            {
-                long total = 0;
-                int read;
-                while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
-                {
-                    total += read;
-                    if (total > maxBytes)
-                        throw new InvalidDataException($"ERR_IMPORT_SIZE_EXCEEDED: entry '{entry.FullName}' exceeds {maxBytes} bytes.");
-                    ms.Write(buffer, 0, read);
-                }
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(buffer);
-            }
-            ms.Position = 0;
-            using var reader = new StreamReader(ms, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-            return reader.ReadToEnd();
-        }
-
-        private static void AddZipAsset(PackageArchive assets, string entryName, ZipArchiveEntry sourceEntry, long maxBytes)
-        {
-            using var ms = new MemoryStream();
-            using var stream = sourceEntry.Open();
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(65536);
-            try
-            {
-                long total = 0;
-                int read;
-                while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
-                {
-                    total += read;
-                    if (total > maxBytes)
-                        throw new InvalidDataException($"ERR_IMPORT_SIZE_EXCEEDED: entry '{sourceEntry.FullName}' exceeds {maxBytes} bytes.");
-                    ms.Write(buffer, 0, read);
-                }
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(buffer);
-            }
-            assets.SetEntry(entryName, ms.ToArray(), CompressionLevel.NoCompression);
-        }
-
-        private static Dictionary<string, ValidatedZipEntry> BuildZipEntryLookup(List<ValidatedZipEntry> entries)
-        {
-            var dict = new Dictionary<string, ValidatedZipEntry>(StringComparer.OrdinalIgnoreCase);
-            foreach (var e in entries)
-            {
-                if (!e.IsDirectory)
-                    dict[e.NormalizedName] = e;
-            }
-            return dict;
-        }
-
-        private static string? ResolveZipAsset(Dictionary<string, ValidatedZipEntry> lookup, string? requested)
-        {
-            string? safe = ChartImportUtilities.SanitizeRelativeEntryName(requested);
-            if (safe == null) return null;
-            if (lookup.TryGetValue(safe, out var exact))
-                return exact.NormalizedName;
-            string fileName = Path.GetFileName(safe);
-            foreach (var kv in lookup)
-            {
-                if (string.Equals(Path.GetFileName(kv.Key), fileName, StringComparison.OrdinalIgnoreCase))
-                    return kv.Value.NormalizedName;
-            }
-            return null;
-        }
-
-        private static string? FindFirstZipAsset(List<ValidatedZipEntry> entries, string[] extensions)
-        {
-            return entries
-                .Where(e => !e.IsDirectory && extensions.Any(ext => e.NormalizedName.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
-                .OrderBy(e => e.NormalizedName, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(e => e.NormalizedName, StringComparer.Ordinal)
-                .Select(e => e.NormalizedName)
-                .FirstOrDefault();
-        }
+        private static void AddAsset(PackageArchive assets, string entryName, SongFile source, long maxBytes) =>
+            assets.SetEntry(entryName, source.ReadAll(maxBytes), CompressionLevel.NoCompression);
 
         private static string ExtractErrorCode(string message, string fallback)
         {
