@@ -24,8 +24,8 @@ namespace OpenRT.UI.Screens
         /// </summary>
         public static string Summary(string text, int matchTotal, int matchSections) =>
             matchTotal == 0
-                ? $"No settings match \"{text}\"."
-                : $"{matchTotal} {(matchTotal == 1 ? "setting matches" : "settings match")} \"{text}\" in {matchSections} {(matchSections == 1 ? "section" : "sections")}.";
+                ? Texts.Settings.SearchEmpty(text)
+                : Texts.Settings.SearchMatches(matchTotal, text, matchSections);
 
         /// <summary>
         /// Search summary that appends a short hint when hidden cross-mode settings also match <paramref name="text"/>.
@@ -35,8 +35,8 @@ namespace OpenRT.UI.Screens
         {
             string baseSummary = Summary(text, matchTotal, matchSections);
             if (otherModeMatches <= 0) return baseSummary;
-            string noun = otherModeMatches == 1 ? "match" : "matches";
-            return $"{baseSummary} {otherModeMatches} more {noun} in {otherModeName} — switch Mode to view.";
+            // Two sentences, each a text of its own.
+            return $"{baseSummary} {Texts.Settings.SearchOtherMode(otherModeMatches, otherModeName)}";
         }
 
         /// <summary>Whether the label or the description contains the query, ignoring case.</summary>

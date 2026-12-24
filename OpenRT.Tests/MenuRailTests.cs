@@ -83,21 +83,33 @@ namespace OpenRT.Tests
 
             Assert.That(targets.Calls, Is.EqualTo(new[]
             {
-                "song select", "music", "profile", "panel Import Import", "rulesets", "panel Skins Skin", "panel Settings as left"
+                "song select", "music", "profile", $"panel Import {Texts.Settings.SectionBringOver()}", "rulesets", $"panel Skins {Texts.Settings.SectionSkin()}",
+                "panel Settings as left"
             }));
         }
 
+        // A test case can only hold a constant, so it names a section by its text and the words are asked for here.
+        internal static string? SectionName(string? text) => text switch
+        {
+            null => null,
+            nameof(Texts.Settings.SectionMenuLook) => Texts.Settings.SectionMenuLook(),
+            nameof(Texts.Settings.SectionSkin) => Texts.Settings.SectionSkin(),
+            nameof(Texts.Settings.SectionSound) => Texts.Settings.SectionSound(),
+            nameof(Texts.Settings.SectionBringOver) => Texts.Settings.SectionBringOver(),
+            _ => throw new ArgumentOutOfRangeException(nameof(text), text, "no such section")
+        };
+
         [TestCase(false, false, RailDestination.Settings, null, RailDestination.Play)]
         [TestCase(true, false, RailDestination.Settings, null, RailDestination.Profile)]
-        [TestCase(false, true, RailDestination.Settings, "Appearance", RailDestination.Settings)]
-        [TestCase(false, true, RailDestination.Settings, "Import", RailDestination.Settings)]
-        [TestCase(false, true, RailDestination.Import, "Import", RailDestination.Import)]
-        [TestCase(false, true, RailDestination.Import, "Audio", RailDestination.Settings)]
-        [TestCase(false, true, RailDestination.Skins, "Skin", RailDestination.Skins)]
+        [TestCase(false, true, RailDestination.Settings, nameof(Texts.Settings.SectionMenuLook), RailDestination.Settings)]
+        [TestCase(false, true, RailDestination.Settings, nameof(Texts.Settings.SectionBringOver), RailDestination.Settings)]
+        [TestCase(false, true, RailDestination.Import, nameof(Texts.Settings.SectionBringOver), RailDestination.Import)]
+        [TestCase(false, true, RailDestination.Import, nameof(Texts.Settings.SectionSound), RailDestination.Settings)]
+        [TestCase(false, true, RailDestination.Skins, nameof(Texts.Settings.SectionSkin), RailDestination.Skins)]
         [TestCase(false, true, RailDestination.Skins, null, RailDestination.Settings)]
         public void TheHighlightFollowsTheScreenThatIsUp(bool profile, bool panel, RailDestination opener, string? section, RailDestination expected)
         {
-            Assert.That(MenuRail.ActiveFor(profile, panel, opener, section), Is.EqualTo(expected));
+            Assert.That(MenuRail.ActiveFor(profile, panel, opener, SectionName(section)), Is.EqualTo(expected));
         }
 
         // ---------------------------------------------------------------- keyboard on song select
@@ -248,14 +260,14 @@ namespace OpenRT.Tests
 
         private bool SidebarOpen => (bool)typeof(Game).GetField("settingsSidebarOpen", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(game)!;
 
-        [TestCase(RailDestination.Import, "Import")]
-        [TestCase(RailDestination.Skins, "Skin")]
+        [TestCase(RailDestination.Import, nameof(Texts.Settings.SectionBringOver))]
+        [TestCase(RailDestination.Skins, nameof(Texts.Settings.SectionSkin))]
         public void ImportAndSkinsOpenTheSettingsPanelOnTheirSectionAndAreHighlighted(RailDestination destination, string section)
         {
             Click(destination);
 
             Assert.That(SidebarOpen, Is.True);
-            Assert.That(sidebar.OpenSection, Is.EqualTo(section));
+            Assert.That(sidebar.OpenSection, Is.EqualTo(MenuRailTests.SectionName(section)));
             Assert.That(Highlighted, Is.EqualTo(destination));
         }
 
@@ -288,12 +300,12 @@ namespace OpenRT.Tests
         public void SettingsOpensThePanelAtTheLastSection()
         {
             Click(RailDestination.Settings);
-            sidebar.SelectSection("Timing");
+            sidebar.SelectSection(Texts.Settings.SectionTiming());
             Click(RailDestination.Settings);
 
             Click(RailDestination.Settings);
 
-            Assert.That((SidebarOpen, sidebar.OpenSection), Is.EqualTo((true, "Timing")));
+            Assert.That((SidebarOpen, sidebar.OpenSection), Is.EqualTo((true, Texts.Settings.SectionTiming())));
         }
 
         [Test]
@@ -305,15 +317,15 @@ namespace OpenRT.Tests
             sidebar.HandleKey(Key.Tab, ModifierKeys.None);
             sidebar.HandleKey(Key.Enter, ModifierKeys.None);
 
-            Assert.That((SidebarOpen, PageOpen, page.ShownSection, page.Query), Is.EqualTo((false, true, "Skin", "offset")));
+            Assert.That((SidebarOpen, PageOpen, page.ShownSection, page.Query), Is.EqualTo((false, true, Texts.Settings.SectionSkin(), "offset")));
             Assert.That(page.BesideSongSelect, Is.True);
 
-            page.SelectSection("Timing");
+            page.SelectSection(Texts.Settings.SectionTiming());
             page.SetQuery("delay");
             page.HandleKey(Key.Tab, ModifierKeys.None);
             page.HandleKey(Key.Enter, ModifierKeys.None);
 
-            Assert.That((SidebarOpen, PageOpen, sidebar.OpenSection, sidebar.Query), Is.EqualTo((true, false, "Timing", "delay")));
+            Assert.That((SidebarOpen, PageOpen, sidebar.OpenSection, sidebar.Query), Is.EqualTo((true, false, Texts.Settings.SectionTiming(), "delay")));
         }
 
         [Test]
@@ -325,13 +337,13 @@ namespace OpenRT.Tests
             Assert.That(Highlighted, Is.EqualTo(RailDestination.Settings));
 
             Click(RailDestination.Skins);
-            Assert.That((PageOpen, page.ShownSection, Highlighted), Is.EqualTo((true, "Skin", RailDestination.Skins)));
+            Assert.That((PageOpen, page.ShownSection, Highlighted), Is.EqualTo((true, Texts.Settings.SectionSkin(), RailDestination.Skins)));
 
             Click(RailDestination.Skins);
             Assert.That((PageOpen, SidebarOpen), Is.EqualTo((false, false)));
 
             Click(RailDestination.Settings);
-            Assert.That(sidebar.OpenSection, Is.EqualTo("Skin"), "the panel opens at the section last looked at");
+            Assert.That(sidebar.OpenSection, Is.EqualTo(Texts.Settings.SectionSkin()), "the panel opens at the section last looked at");
         }
 
         [Test]
@@ -369,7 +381,7 @@ namespace OpenRT.Tests
                 stack.KeyDown(new TimestampedKeyEvent(key, true, ModifierKeys.None, 0));
 
             Assert.That(SidebarOpen, Is.True);
-            Assert.That(sidebar.OpenSection, Is.EqualTo("Import"));
+            Assert.That(sidebar.OpenSection, Is.EqualTo(Texts.Settings.SectionBringOver()));
         }
 
         // ---------------------------------------------------------------- the pointer, the player and the mode list
@@ -595,17 +607,17 @@ namespace OpenRT.Tests
             Click(RailDestination.Settings);
             Assert.That(RailBesidePanel, Is.True);
 
-            Assert.That(sidebar.OpenColourPicker("Background color"), Is.True);
+            Assert.That(sidebar.OpenColourPicker(Texts.Settings.BackdropColour()), Is.True);
             Assert.That(RailBesidePanel, Is.False, "colour picker");
             sidebar.CloseColourPicker();
 
-            sidebar.SelectSection("Gameplay");
-            Assert.That(sidebar.BeginKeyCapture("Free typing key"), Is.True);
+            sidebar.SelectSection(Texts.Settings.SectionDuringPlay());
+            Assert.That(sidebar.BeginKeyCapture(Texts.Settings.FreeTypingKey()), Is.True);
             Assert.That(RailBesidePanel, Is.False, "waiting for a key");
             sidebar.CancelKeyCapture();
 
-            sidebar.SelectSection("Appearance");
-            for (int i = 0; i < 20 && sidebar.FocusedRow != "Menu theme"; i++) sidebar.HandleKey(Key.Down, ModifierKeys.None);
+            sidebar.SelectSection(Texts.Settings.SectionMenuLook());
+            for (int i = 0; i < 20 && sidebar.FocusedRow != Texts.Settings.MenuTheme(); i++) sidebar.HandleKey(Key.Down, ModifierKeys.None);
             sidebar.HandleKey(Key.Enter, ModifierKeys.None);
             Assert.That(sidebar.HasOpenDropdown, Is.True);
             Assert.That(RailBesidePanel, Is.False, "open list");
@@ -741,8 +753,8 @@ namespace OpenRT.Tests
 
             Assert.That((Marked(row), Marked(difficulty), Marked(mods), Marked(profileButton)), Is.EqualTo((false, false, true, true)));
 
-            sidebar.SelectSection("Gameplay");
-            Assert.That(sidebar.BeginKeyCapture("Free typing key"), Is.True);
+            sidebar.SelectSection(Texts.Settings.SectionDuringPlay());
+            Assert.That(sidebar.BeginKeyCapture(Texts.Settings.FreeTypingKey()), Is.True);
             songSelect.RailBesidePanel = RailBesidePanel;
             Assert.That((Marked(mods), Marked(profileButton)), Is.EqualTo((false, false)), "a press now only ends the wait for a key");
 
@@ -782,7 +794,7 @@ namespace OpenRT.Tests
             OpenMoreOverThePanel();
             string section = sidebar.OpenSection!;
 
-            stack.PointerDown(onPanel ? Centre(SectionTabOnPanel("Timing")) : new Vector2(1500f, 500f));
+            stack.PointerDown(onPanel ? Centre(SectionTabOnPanel(Texts.Settings.SectionTiming())) : new Vector2(1500f, 500f));
 
             Assert.That((songSelect.IsModeMenuOpen, SidebarOpen, sidebar.OpenSection, ActiveKeys), Is.EqualTo((false, true, section, 4)));
         }
@@ -862,7 +874,7 @@ namespace OpenRT.Tests
         {
             skins.MenuRail.Value = MenuRailStyle.IconsOnly;
             PanelUp();
-            var section = SectionTabOnPanel("Timing");
+            var section = SectionTabOnPanel(Texts.Settings.SectionTiming());
             var entry = MenuRail.EntryRect(MenuRail.IndexOf(RailDestination.Import), MenuRailStyle.IconsOnly, 1080f);
             bool SectionMarked()
             {
@@ -886,12 +898,12 @@ namespace OpenRT.Tests
         {
             skins.FreeTypingKey.Value = Key.F6;
             PanelUp();
-            sidebar.SelectSection("Gameplay");
+            sidebar.SelectSection(Texts.Settings.SectionDuringPlay());
             // Starting and ending a wait for the key brings its row into view.
-            Assert.That(sidebar.BeginKeyCapture("Free typing key"), Is.True);
+            Assert.That(sidebar.BeginKeyCapture(Texts.Settings.FreeTypingKey()), Is.True);
             sidebar.CancelKeyCapture();
             DrawPanel();
-            var button = Centre(ButtonOnPanel("Free typing key"));
+            var button = Centre(ButtonOnPanel(Texts.Settings.FreeTypingKey()));
             OpenMoreOverThePanel();
 
             stack.SecondaryPointerDown(button);
@@ -907,7 +919,7 @@ namespace OpenRT.Tests
         {
             float Scrolled() => (float)typeof(SettingsSidebar).GetField("scroll", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(sidebar)!;
             PanelUp();
-            sidebar.SelectSection("Gameplay");
+            sidebar.SelectSection(Texts.Settings.SectionDuringPlay());
             DrawPanel();
             var onPanel = new Vector2(SettingsSidebar.PanelRect.X + SettingsSidebar.PanelRect.Width / 2f, SettingsSidebar.PanelRect.Y + SettingsSidebar.PanelRect.Height / 2f);
             var panel = new SettingsSidebarInputLayer(host, sidebar);
@@ -979,11 +991,11 @@ namespace OpenRT.Tests
         {
             var environment = new SettingsEnvironment(skins, audio, () => new[] { "default" }, () => "default", _ => { }, () => true, () => { }, () => { });
             var page = new SettingsScreen(environment, () => { });
-            var row = page.Settings.Single(s => s.Label == "Menu rail");
-            Assert.That(row.Section, Is.EqualTo("Appearance"));
+            var row = page.Settings.Single(s => s.Label == Texts.Settings.SideMenu());
+            Assert.That(row.Section, Is.EqualTo(Texts.Settings.SectionMenuLook()));
 
-            page.SelectSection("Appearance");
-            for (int i = 0; i < 20 && page.FocusedRow != "Menu rail"; i++) page.HandleKey(Key.Down, ModifierKeys.None);
+            page.SelectSection(Texts.Settings.SectionMenuLook());
+            for (int i = 0; i < 20 && page.FocusedRow != Texts.Settings.SideMenu(); i++) page.HandleKey(Key.Down, ModifierKeys.None);
             page.HandleKey(Key.Right, ModifierKeys.None);
 
             Assert.That(skins.MenuRail.Value, Is.EqualTo(MenuRailStyle.IconsOnly));

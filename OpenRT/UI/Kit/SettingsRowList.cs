@@ -95,10 +95,17 @@ namespace OpenRT.UI.Kit
         private const float SwatchSize = 32f;
         private const float SwatchPitch = 70f;
         private const float SwatchStripHeight = 66f;
-        private static readonly string[] AxisNames = { "X", "Y" };
 
         /// <summary>A row's place in the list and the lines its description takes there.</summary>
         private readonly record struct Placed(Item Item, float Top, float Height, IReadOnlyList<string> Lines);
+
+        // What stands before each slider of a row with several; past the two axes, its number.
+        private static string AxisName(int index) => index switch
+        {
+            0 => Texts.Settings.FirstAxisLetter(),
+            1 => Texts.Settings.SecondAxisLetter(),
+            _ => (index + 1).ToString()
+        };
 
         private static float ButtonWidth(UiPainter p, string text) => p.Measure(text, 16f, FontFace.Text, FontWeight.Medium) + 56f;
 
@@ -321,7 +328,7 @@ namespace OpenRT.UI.Kit
                             float rowCy = first + i * MiniPitch;
                             var field = new RectangleF(xr - FieldWidth, rowCy - NumberFieldHeight / 2f, FieldWidth, NumberFieldHeight);
                             var track = new RectangleF(field.X - TrackGap - TrackWidth, rowCy - 3f, TrackWidth, 6f);
-                            p.TextMiddle(i < AxisNames.Length ? AxisNames[i] : (i + 1).ToString(), track.X - AxisWidth, rowCy, 15f, c.Muted, FontFace.Text, FontWeight.SemiBold);
+                            p.TextMiddle(AxisName(i), track.X - AxisWidth, rowCy, 15f, c.Muted, FontFace.Text, FontWeight.SemiBold);
                             DrawTrack(p, track, mini.Sliders[i].Fraction, 9f);
                             DrawNumberField(p, field, mini.Sliders[i].Value, mini.Edit?.Part == i ? mini.Edit : null);
                             Hit(HitPart.Slider, new RectangleF(track.X - 8f, rowCy - 14f, track.Width + 16f, 28f), i, track);

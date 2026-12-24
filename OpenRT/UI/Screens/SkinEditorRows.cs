@@ -36,13 +36,19 @@ namespace OpenRT.UI.Screens
         private readonly Func<string?>? note;
 
         /// <param name="note">A remark shown under the row while it is not null.</param>
-        public ColourFieldRow(string label, Func<Colour4> get, Action<Colour4> set, Func<bool>? enabled = null, Func<string>? describe = null,
+        public ColourFieldRow(Func<string> label, Func<Colour4> get, Action<Colour4> set, Func<bool>? enabled = null, Func<string>? describe = null,
             Func<string?>? note = null)
-            : base(label, "", enabled, describe)
+            : base(label, () => "", enabled, describe)
         {
             this.get = get;
             this.set = set;
             this.note = note;
+        }
+
+        public ColourFieldRow(string label, Func<Colour4> get, Action<Colour4> set, Func<bool>? enabled = null, Func<string>? describe = null,
+            Func<string?>? note = null)
+            : this(() => label, get, set, enabled, describe, note)
+        {
         }
 
         /// <summary>The colour as "#RRGGBB".</summary>

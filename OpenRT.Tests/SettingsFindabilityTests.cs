@@ -52,7 +52,7 @@ namespace OpenRT.Tests
 
         private static readonly string[] Aliases =
         {
-            "Key shape", "Key size", "Key spacing", "Unpressed key opacity", "Key press glow", "Hit glow", "Particles", "Label size", "Ignore holds"
+            Texts.Settings.KeyShape(), Texts.Settings.KeySize(), Texts.Settings.KeySpacing(), Texts.Settings.IdleKeyOpacity(), Texts.Settings.PressedKeyLight(), Texts.Settings.NoteHitLight(), Texts.Settings.HitParticles(), Texts.Settings.KeyLetterSize(), Texts.Settings.TogetherIgnoreHolds()
         };
 
         private IEnumerable<SettingInfo> EditorSettings() => AliasPages.SelectMany(editor.SettingsOf);
@@ -122,7 +122,7 @@ namespace OpenRT.Tests
         {
             settings.SetQuery("transparent");
 
-            Assert.That(settings.FocusedRow, Is.EqualTo("Unpressed key opacity"));
+            Assert.That(settings.FocusedRow, Is.EqualTo(Texts.Settings.IdleKeyOpacity()));
         }
 
         [Test]
@@ -130,7 +130,7 @@ namespace OpenRT.Tests
         {
             settings.SetQuery("appearing");
 
-            Assert.That(settings.FocusedRow, Is.EqualTo("Unpressed key opacity"));
+            Assert.That(settings.FocusedRow, Is.EqualTo(Texts.Settings.IdleKeyOpacity()));
         }
 
         [Test]
@@ -138,7 +138,7 @@ namespace OpenRT.Tests
         {
             settings.SetQuery("developer");
 
-            Assert.That(settings.FocusedRow, Is.EqualTo("Contrast & readability checks"));
+            Assert.That(settings.FocusedRow, Is.EqualTo(Texts.Settings.ContrastChecks()));
         }
 
         [Test]
@@ -146,7 +146,7 @@ namespace OpenRT.Tests
         {
             settings.SetQuery("marvellous");
 
-            Assert.That(settings.FocusedRow, Is.EqualTo("Hide perfect judgments"));
+            Assert.That(settings.FocusedRow, Is.EqualTo(Texts.Settings.BestJudgmentsOff()));
         }
 
         [Test]
@@ -154,7 +154,7 @@ namespace OpenRT.Tests
         {
             settings.SetQuery("hidden fade");
 
-            Assert.That(settings.FocusedRow, Is.EqualTo("Hidden fade point"));
+            Assert.That(settings.FocusedRow, Is.EqualTo(Texts.Settings.RingVanishPoint()));
         }
 
         [Test]
@@ -162,7 +162,7 @@ namespace OpenRT.Tests
         {
             settings.SetQuery("hit windows");
 
-            Assert.That(settings.FocusedRow, Is.EqualTo("Pulse"), "\"hit\" is in its description, \"windows\" in its keywords");
+            Assert.That(settings.FocusedRow, Is.EqualTo(Texts.Settings.JudgingStrictness()), "\"hit\" is in its description, \"windows\" in its keywords");
         }
 
         // ---------------------------------------------------------------- the renamed row
@@ -170,16 +170,16 @@ namespace OpenRT.Tests
         [Test]
         public void UnpressedKeyOpacityFollowsLabelSizeInTheKeyboardSection()
         {
-            var keyboard = settings.Settings.Where(s => s.Section == "Keyboard").Select(s => s.Label).ToList();
+            var keyboard = settings.Settings.Where(s => s.Section == Texts.Settings.SectionTypingKeyboard()).Select(s => s.Label).ToList();
 
-            Assert.That(keyboard.IndexOf("Unpressed key opacity"), Is.EqualTo(keyboard.IndexOf("Label size") + 1));
+            Assert.That(keyboard.IndexOf(Texts.Settings.IdleKeyOpacity()), Is.EqualTo(keyboard.IndexOf(Texts.Settings.KeyLetterSize()) + 1));
             Assert.That(settings.Settings.Select(s => s.Label), Does.Not.Contain("Appearing keys opacity"));
         }
 
         [Test]
         public void UnpressedKeyOpacityEditsTheSettingTheGameSavesAsNoteOpacity()
         {
-            TypeIntoSettingsNumber("Unpressed key opacity", "35");
+            TypeIntoSettingsNumber(Texts.Settings.IdleKeyOpacity(), "35");
 
             Assert.That(skins.NoteOpacity.Value, Is.EqualTo(35f));
         }
@@ -207,32 +207,32 @@ namespace OpenRT.Tests
         {
             Assert.That(editor.SettingsOf("Key settings").Select(s => s.Label).ToList(), Is.EqualTo(new[]
             {
-                "Key shape", "Key size", "Key spacing", "Key color", "Key opacity", "Border color", "Border thickness",
-                "Pressed key color", "Pressed key opacity", "Unpressed key opacity", "Key look"
+                Texts.Settings.KeyShape(), Texts.Settings.KeySize(), Texts.Settings.KeySpacing(), "Key color", "Key opacity", "Border color", "Border thickness",
+                "Pressed key color", "Pressed key opacity", Texts.Settings.IdleKeyOpacity(), "Key look"
             }));
-            Assert.That(editor.SettingsOf("Label settings").Select(s => s.Label).ToList(), Is.EqualTo(new[] { "Show labels", "Label color", "Label size" }));
+            Assert.That(editor.SettingsOf("Label settings").Select(s => s.Label).ToList(), Is.EqualTo(new[] { "Show labels", "Label color", Texts.Settings.KeyLetterSize() }));
             Assert.That(editor.SettingsOf("Game elements").Select(s => s.Label).ToList(), Is.EqualTo(new[]
             {
-                "Note thickness", "Approach circle color", "Hold note fill", "Hold note active", "Hold fill opacity", "Key press glow", "Hit glow", "Particles"
+                "Note thickness", "Approach circle color", "Hold note fill", "Hold note active", "Hold fill opacity", Texts.Settings.PressedKeyLight(), Texts.Settings.NoteHitLight(), Texts.Settings.HitParticles()
             }));
-            Assert.That(editor.SettingsOf("Extra note coloring").Select(s => s.Label), Does.Contain("Ignore holds"));
+            Assert.That(editor.SettingsOf("Extra note coloring").Select(s => s.Label), Does.Contain(Texts.Settings.TogetherIgnoreHolds()));
             Assert.That(editor.SettingsOf("Extra note coloring").Select(s => s.Label), Does.Not.Contain("Ignore simultaneous for hold notes"));
         }
 
         [Test]
         public void RowSpacingIsNotOfferedInTheEditor()
         {
-            Assert.That(EditorSettings().Select(s => s.Label), Does.Not.Contain("Row spacing"));
+            Assert.That(EditorSettings().Select(s => s.Label), Does.Not.Contain(Texts.Settings.RowSpacing()));
         }
 
         [Test]
         public void ANumberTypedIntoAnEditorAliasChangesThePlayersSettingAtOnce()
         {
-            TypeIntoEditorNumber("Key size", "1.5");
+            TypeIntoEditorNumber(Texts.Settings.KeySize(), "1.5");
 
             Assert.That(skins.KeySize.Value, Is.EqualTo(1.5f), "the value play reads");
             Assert.That(skins.CurrentSkin.Value.Keyboard.Size, Is.EqualTo(1.5f), "the skin in play");
-            settings.EditNumber("Key size");
+            settings.EditNumber(Texts.Settings.KeySize());
             Assert.That(settings.NumberDraft, Is.EqualTo("1.50"), "the settings screen shows it");
         }
 
@@ -249,7 +249,7 @@ namespace OpenRT.Tests
             editor.HandleKey(Key.Down, ModifierKeys.None);
             editor.HandleKey(Key.Down, ModifierKeys.None);
             editor.HandleKey(Key.Down, ModifierKeys.None);
-            Assert.That(editor.FocusedControl, Is.EqualTo("Particles"));
+            Assert.That(editor.FocusedControl, Is.EqualTo(Texts.Settings.HitParticles()));
             editor.HandleKey(Key.Enter, ModifierKeys.None);
 
             Assert.That(skins.ParticlesEnabled.Value, Is.EqualTo(!before));
@@ -259,7 +259,7 @@ namespace OpenRT.Tests
         [Test]
         public void AChangeThroughAnEditorAliasIsNotAnUndoStep()
         {
-            TypeIntoEditorNumber("Key size", "2");
+            TypeIntoEditorNumber(Texts.Settings.KeySize(), "2");
 
             editor.HandleKey(Key.Z, ModifierKeys.Control);
 
@@ -270,14 +270,14 @@ namespace OpenRT.Tests
         public void TheEditorsLabelSizeIsTheSettingAndAlsoWritesTheSkinFile()
         {
             editor.SelectPage("Label settings");
-            TypeIntoEditorNumber("Label size", "40");
+            TypeIntoEditorNumber(Texts.Settings.KeyLetterSize(), "40");
             editor.Flush();
 
             Assert.That(skins.KeyLabelSize.Value, Is.EqualTo(40f));
             var skin = skins.CurrentSkin.Value;
             var file = JObject.Parse(File.ReadAllText(Path.Combine(skins.SkinsDirectory, skin.Name, SkinFile.FileName)));
             Assert.That(file["colors"]!["keyLabelSize"]!.Value<int>(), Is.EqualTo(40), "an exported skin carries the size");
-            settings.EditNumber("Label size");
+            settings.EditNumber(Texts.Settings.KeyLetterSize());
             Assert.That(settings.NumberDraft, Is.EqualTo("40"));
         }
 
@@ -285,13 +285,13 @@ namespace OpenRT.Tests
         public void LabelSizeStopsAtFiftyInBothPlaces()
         {
             editor.SelectPage("Label settings");
-            TypeIntoEditorNumber("Label size", "99");
+            TypeIntoEditorNumber(Texts.Settings.KeyLetterSize(), "99");
             Assert.That(skins.KeyLabelSize.Value, Is.EqualTo(50f));
 
-            TypeIntoSettingsNumber("Label size", "99");
+            TypeIntoSettingsNumber(Texts.Settings.KeyLetterSize(), "99");
             Assert.That(skins.KeyLabelSize.Value, Is.EqualTo(50f));
 
-            TypeIntoSettingsNumber("Label size", "1");
+            TypeIntoSettingsNumber(Texts.Settings.KeyLetterSize(), "1");
             Assert.That(skins.KeyLabelSize.Value, Is.EqualTo(10f));
         }
 
@@ -418,13 +418,13 @@ namespace OpenRT.Tests
             }
 
             fullScreen.SetQuery("scroll speed");
-            Assert.That(fullScreen.FocusedRow, Is.EqualTo("Scroll speed"));
+            Assert.That(fullScreen.FocusedRow, Is.EqualTo(Texts.Settings.ScrollSpeed()));
 
             fullScreen.SetQuery("song folder");
-            Assert.That(fullScreen.FocusedRow, Is.EqualTo("Add song folder"));
+            Assert.That(fullScreen.FocusedRow, Is.EqualTo(Texts.Settings.NewSongFolder()));
 
             fullScreen.SetQuery("rulesets");
-            Assert.That(fullScreen.FocusedRow, Is.EqualTo("Manage rulesets"));
+            Assert.That(fullScreen.FocusedRow, Is.EqualTo(Texts.Settings.ScoringRuleSets()));
         }
 
         [Test]

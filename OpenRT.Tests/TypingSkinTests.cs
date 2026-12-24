@@ -480,17 +480,17 @@ namespace OpenRT.Tests
 
         // ---------------------------------------------------------------- the Caps Lock indicator
 
-        private SettingInfo CapsRow() => settings.Settings.Single(s => s.Label == "Caps lock indicator");
+        private SettingInfo CapsRow() => settings.Settings.Single(s => s.Label == Texts.Settings.CapsLockWarning());
 
         [Test]
         public void TheSettingIsOffAndSitsUnderTheTypingHeadingAfterTheFade()
         {
-            var gameplay = settings.Settings.Where(s => s.Section == "Gameplay").Select(s => s.Label).ToList();
+            var gameplay = settings.Settings.Where(s => s.Section == Texts.Settings.SectionDuringPlay()).Select(s => s.Label).ToList();
 
             Assert.That(skins.ShowCapsLockIndicator.Value, Is.False);
-            Assert.That(CapsRow().Section, Is.EqualTo("Gameplay"));
+            Assert.That(CapsRow().Section, Is.EqualTo(Texts.Settings.SectionDuringPlay()));
             Assert.That(CapsRow().Description, Is.EqualTo("Shows when Caps Lock is on during typing sections."));
-            Assert.That(gameplay.IndexOf("Caps lock indicator"), Is.EqualTo(gameplay.IndexOf("Typing section fade") + 1));
+            Assert.That(gameplay.IndexOf(Texts.Settings.CapsLockWarning()), Is.EqualTo(gameplay.IndexOf(Texts.Settings.TypingFadeTime()) + 1));
             Assert.That(CapsRow().Number, Is.Null);
         }
 
@@ -507,10 +507,10 @@ namespace OpenRT.Tests
         [Test]
         public void EnterOnTheRowTurnsTheSettingOnAndOffAgain()
         {
-            settings.SetQuery("Caps lock indicator");
+            settings.SetQuery(Texts.Settings.CapsLockWarning());
             // The first Enter takes the search result to its own row; the next ones press the row.
             settings.HandleKey(Key.Enter, ModifierKeys.None);
-            Assert.That(settings.FocusedRow, Is.EqualTo("Caps lock indicator"));
+            Assert.That(settings.FocusedRow, Is.EqualTo(Texts.Settings.CapsLockWarning()));
 
             settings.HandleKey(Key.Enter, ModifierKeys.None);
             Assert.That(skins.ShowCapsLockIndicator.Value, Is.True);

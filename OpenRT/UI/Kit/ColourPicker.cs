@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
 using OpenRT.Framework.Graphics;
 using OpenRT.Graphics;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.Skinning;
 using Veldrid;
 
@@ -53,14 +55,22 @@ namespace OpenRT.UI.Kit
     public sealed class ColourPicker
     {
         /// <summary>The names of <see cref="ColourPickerMode"/> in the order of its values, as the mode dropdown lists them.</summary>
-        internal static readonly string[] ModeNames = { "RGB", "HSL", "HSB" };
+        internal static string[] ModeNames => ModeWords.Value;
 
-        private static readonly string[][] ChannelLabels =
+        private static readonly TextBuilt<string[]> ModeWords = new(() => new[]
         {
-            new[] { "R", "G", "B" },
-            new[] { "H", "S", "L" },
-            new[] { "H", "S", "B" }
-        };
+            Texts.Common.ColourModelRgb(), Texts.Common.ColourModelHsl(), Texts.Common.ColourModelHsb()
+        });
+
+        // The letters beside the three number fields of each mode, in the order of the modes.
+        internal static IReadOnlyList<string> LabelsOf(ColourPickerMode channels) => ChannelLabels.Value[(int)channels];
+
+        private static readonly TextBuilt<string[][]> ChannelLabels = new(() => new[]
+        {
+            new[] { Texts.Common.ChannelRed(), Texts.Common.ChannelGreen(), Texts.Common.ChannelBlue() },
+            new[] { Texts.Common.ChannelHue(), Texts.Common.ChannelSaturation(), Texts.Common.ChannelLightness() },
+            new[] { Texts.Common.ChannelHue(), Texts.Common.ChannelSaturation(), Texts.Common.ChannelBrightness() }
+        });
 
         private const float KeyStep = 0.01f;
         private const float BigKeyStep = 0.10f;
@@ -105,7 +115,7 @@ namespace OpenRT.UI.Kit
         private int editField;
         private bool fieldTouched;
         private int fieldShown;
-        private string? note;
+        private TextBuilt<string>? note;
         private int noteField;
 
         private int reported;
@@ -749,9 +759,9 @@ namespace OpenRT.UI.Kit
                 {
                     var result = edit.Commit();
                     ClearNote();
-                    if (result.Note != null)
+                    if (result.Remark != null)
                     {
-                        note = result.Note;
+                        note = new TextBuilt<string>(result.Remark);
                         noteField = field;
                     }
                 }
@@ -810,7 +820,7 @@ namespace OpenRT.UI.Kit
         {
             string number = value.ToString(CultureInfo.InvariantCulture);
             if (channels == ColourPickerMode.Rgb) return number;
-            return field == 0 ? number + "°" : number + "%";
+            return field == 0 ? Texts.Common.AngleDegrees(number) : Texts.Common.PercentValue(number);
         }
 
         // Sets the colour from one number field alone: only that field's model decides what changes.
@@ -900,7 +910,7 @@ namespace OpenRT.UI.Kit
         private readonly record struct ViewKey(
             float Hue, float Saturation, float Brightness, ColourPickerMode Mode, bool ListOpen, int Highlight,
             bool SquareHover, bool HueHover, ColourPickerPart Focus, string? HexDraft, bool HexSelected,
-            FieldKey Field1, FieldKey Field2, FieldKey Field3, string? Note, int NoteField);
+            FieldKey Field1, FieldKey Field2, FieldKey Field3, TextBuilt<string>? Note, int NoteField);
 
         private FieldKey KeyOfField(int field) =>
             fieldEdit != null && editField == field ? new FieldKey(fieldEdit.Draft, fieldEdit.Selected, fieldEdit.OutOfRange) : default;
@@ -921,21 +931,36 @@ namespace OpenRT.UI.Kit
 
         private ColourPickerSnapshot BuildSnapshot()
         {
-            var values = new string[3];
+            var channels = mode;
+            var numbers = new int[3];
             var edits = new KitControls.FieldEdit?[3];
             for (int i = 0; i < 3; i++)
             {
-                values[i] = FormatChannel(mode, i, ChannelValue(mode, i));
-                // The number field splits its text into number and unit while drawing; splitting it here fills the cache the draw
-                // thread reads, so a value first seen during a drag allocates on the update thread.
-                NumberEntry.Split(values[i]);
+                numbers[i] = ChannelValue(mode, i);
                 edits[i] = fieldEdit != null && editField == i
                     ? new KitControls.FieldEdit(i, fieldEdit.Draft, fieldEdit.Selected, fieldEdit.OutOfRange)
                     : null;
             }
 
+            // A snapshot is replaced when the picker's state changes, not when the words do. It keeps the numbers, and the values
+            // with their units are made from them again for other words.
+            var values = new TextBuilt<string[]>(() =>
+            {
+                var built = new string[3];
+                for (int i = 0; i < 3; i++)
+                {
+                    built[i] = FormatChannel(channels, i, numbers[i]);
+                    // The number field splits its text into number and unit while drawing; splitting it here fills the cache
+                    // that split reads.
+                    NumberEntry.Split(built[i]);
+                }
+                return built;
+            });
+            // Built now, so that a value first seen during a drag allocates on the update thread and not in drawing.
+            _ = values.Value;
+
             bool draftEmpty = hexEdit is { Draft.Length: 0 };
-            return new ColourPickerSnapshot(ChannelLabels[(int)mode], values, edits)
+            return new ColourPickerSnapshot(values, edits)
             {
                 Origin = origin,
                 Colour = colour,
@@ -949,14 +974,13 @@ namespace OpenRT.UI.Kit
                 HexSelected = hexEdit?.Selected ?? false,
                 HexDraftEmpty = draftEmpty,
                 Mode = mode,
-                ModeName = ModeNames[(int)mode],
                 ModeListOpen = listOpen,
                 ModeHighlight = highlight,
                 ModeListRect = ColourPickerLayout.ModeList(origin, limits),
                 Focus = focus,
                 SquareHandleHovered = squareHover || drag == Drag.Square,
                 HueHandleHovered = hueHover || drag == Drag.Hue,
-                Note = note,
+                Remark = note,
                 NoteField = noteField
             };
         }

@@ -1676,7 +1676,7 @@ namespace OpenRT.Tests
         public void ControlOClosesTheSettingsEvenWithADropdownOpen()
         {
             OpenSettings();
-            settings.OpenDropdown("UI skin", 0);
+            settings.OpenDropdown(Texts.Settings.MenuSkin(), 0);
 
             Press(Key.O, ModifierKeys.Control);
 
@@ -1690,7 +1690,7 @@ namespace OpenRT.Tests
             OpenSettings();
             Type("skin");
             Assert.That(settings.Query, Is.EqualTo("skin"));
-            settings.OpenDropdown("UI skin", 0);
+            settings.OpenDropdown(Texts.Settings.MenuSkin(), 0);
 
             Press(Key.Escape);
             Assert.That(settings.HasOpenDropdown, Is.False);
@@ -1710,7 +1710,7 @@ namespace OpenRT.Tests
         public void APressOutsideASettingsDropdownClosesTheListAndNothingMore()
         {
             OpenSettings();
-            settings.OpenDropdown("UI skin", 0);
+            settings.OpenDropdown(Texts.Settings.MenuSkin(), 0);
 
             Assert.That(stack.PointerDown(new Vector2(5f, 5f)), Is.True);
 
@@ -1734,12 +1734,12 @@ namespace OpenRT.Tests
         private void OpenApproachTimeField()
         {
             OpenSettings();
-            settings.SelectSection("Gameplay");
+            settings.SelectSection(Texts.Settings.SectionDuringPlay());
             // The section opens on Instant pause; Hold to pause and Hold to retry come before Approach time.
             Press(Key.Down);
             Press(Key.Down);
             Press(Key.Down);
-            Assert.That(settings.FocusedRow, Is.EqualTo("Approach time"));
+            Assert.That(settings.FocusedRow, Is.EqualTo(Texts.Settings.NoteLeadTime()));
             Press(Key.Enter);
             Assert.That(settings.IsEditingNumber, Is.True);
         }
@@ -1769,7 +1769,7 @@ namespace OpenRT.Tests
         {
             OpenSettings();
             settings.SetQuery("abc");
-            settings.BeginKeyCapture("Free typing key");
+            settings.BeginKeyCapture(Texts.Settings.FreeTypingKey());
             Strike(Key.Number5, '5');
 
             RepeatHeldKey(Key.Number5, '5', 5);
@@ -1787,7 +1787,7 @@ namespace OpenRT.Tests
         {
             OpenSidebar();
             sidebar.SetQuery("abc");
-            sidebar.BeginKeyCapture("Free typing key");
+            sidebar.BeginKeyCapture(Texts.Settings.FreeTypingKey());
             Strike(Key.Minus, '-');
 
             RepeatHeldKey(Key.Minus, '-', 5);
@@ -1808,7 +1808,7 @@ namespace OpenRT.Tests
         {
             OpenSettings();
             settings.SetQuery("abc");
-            settings.BeginKeyCapture("Free typing key");
+            settings.BeginKeyCapture(Texts.Settings.FreeTypingKey());
 
             Strike(key, character);
 
@@ -1825,7 +1825,7 @@ namespace OpenRT.Tests
         {
             OpenSidebar();
             sidebar.SetQuery("abc");
-            sidebar.BeginKeyCapture("Free typing key");
+            sidebar.BeginKeyCapture(Texts.Settings.FreeTypingKey());
 
             Strike(key, character);
 
@@ -1837,7 +1837,7 @@ namespace OpenRT.Tests
         public void ACharacterOfARefusedKeyWhileARowWaitsIsSwallowedAndNeverReachesTheSearch()
         {
             OpenSettings();
-            settings.BeginKeyCapture("Free typing key");
+            settings.BeginKeyCapture(Texts.Settings.FreeTypingKey());
 
             Strike(Key.A, 'a');
 
@@ -1849,7 +1849,7 @@ namespace OpenRT.Tests
         public void EnterOnASettingsSliderRowOpensItsField()
         {
             OpenSettings();
-            settings.SelectSection("Gameplay");
+            settings.SelectSection(Texts.Settings.SectionDuringPlay());
             Press(Key.Down);
 
             Assert.That(Press(Key.Enter), Is.True);
@@ -1862,10 +1862,10 @@ namespace OpenRT.Tests
         public void ThePauseHoldRowFollowsInstantPauseAndEditsInSeconds()
         {
             OpenSettings();
-            settings.SelectSection("Gameplay");
-            Assert.That(settings.FocusedRow, Is.EqualTo("Instant pause"));
+            settings.SelectSection(Texts.Settings.SectionDuringPlay());
+            Assert.That(settings.FocusedRow, Is.EqualTo(Texts.Settings.PauseWithoutHolding()));
             Press(Key.Down);
-            Assert.That(settings.FocusedRow, Is.EqualTo("Hold to pause"));
+            Assert.That(settings.FocusedRow, Is.EqualTo(Texts.Settings.PauseHoldTime()));
 
             Press(Key.Enter);
 
@@ -1880,9 +1880,9 @@ namespace OpenRT.Tests
         private void WaitForTheFreeTypingKeyOnThePage()
         {
             OpenSettings();
-            settings.SelectSection("Gameplay");
-            for (int i = 0; i < 40 && settings.FocusedRow != "Free typing key"; i++) Press(Key.Down);
-            Assert.That(settings.FocusedRow, Is.EqualTo("Free typing key"));
+            settings.SelectSection(Texts.Settings.SectionDuringPlay());
+            for (int i = 0; i < 40 && settings.FocusedRow != Texts.Settings.FreeTypingKey(); i++) Press(Key.Down);
+            Assert.That(settings.FocusedRow, Is.EqualTo(Texts.Settings.FreeTypingKey()));
             Press(Key.Enter);
             Assert.That(settings.IsCapturingKey, Is.True);
             host.Calls.Clear();
@@ -1911,7 +1911,7 @@ namespace OpenRT.Tests
             Press(Key.Tilde);
             Assert.That(settings.IsCapturingKey, Is.True, "refused keys leave the row waiting");
             Assert.That(host.SettingsOpen, Is.True);
-            Assert.That(settings.FocusedRow, Is.EqualTo("Free typing key"));
+            Assert.That(settings.FocusedRow, Is.EqualTo(Texts.Settings.FreeTypingKey()));
             Assert.That(host.Calls, Is.Empty);
         }
 
@@ -1929,8 +1929,8 @@ namespace OpenRT.Tests
             Press(key);
 
             Assert.That(skins.FreeTypingKey.Value, Is.EqualTo(key));
-            Assert.That(settings.FocusedRow, Is.EqualTo("Free typing key"));
-            Assert.That(settings.ShownSection, Is.EqualTo("Gameplay"));
+            Assert.That(settings.FocusedRow, Is.EqualTo(Texts.Settings.FreeTypingKey()));
+            Assert.That(settings.ShownSection, Is.EqualTo(Texts.Settings.SectionDuringPlay()));
         }
 
         [Test]
@@ -1957,7 +1957,7 @@ namespace OpenRT.Tests
             Press(Key.BackSpace);
 
             Assert.That(skins.FreeTypingKey.Value, Is.Null);
-            Assert.That(settings.KeyBindingText("Free typing key"), Is.EqualTo("None"));
+            Assert.That(settings.KeyBindingText(Texts.Settings.FreeTypingKey()), Is.EqualTo(Texts.Settings.KeyUnbound()));
         }
 
         [Test]
@@ -2018,9 +2018,9 @@ namespace OpenRT.Tests
         private void WaitForTheFreeTypingKeyInTheSidebar()
         {
             OpenSidebar();
-            sidebar.SelectSection("Gameplay");
-            for (int i = 0; i < 40 && sidebar.FocusedRow != "Free typing key"; i++) Press(Key.Down);
-            Assert.That(sidebar.FocusedRow, Is.EqualTo("Free typing key"));
+            sidebar.SelectSection(Texts.Settings.SectionDuringPlay());
+            for (int i = 0; i < 40 && sidebar.FocusedRow != Texts.Settings.FreeTypingKey(); i++) Press(Key.Down);
+            Assert.That(sidebar.FocusedRow, Is.EqualTo(Texts.Settings.FreeTypingKey()));
             Press(Key.Enter);
             Assert.That(sidebar.IsCapturingKey, Is.True);
             host.Calls.Clear();
@@ -2050,7 +2050,7 @@ namespace OpenRT.Tests
 
             Assert.That(host.SettingsSidebarOpen, Is.True);
             Assert.That(sidebar.Query, Is.Empty);
-            Assert.That(sidebar.FocusedRow, Is.EqualTo("Free typing key"));
+            Assert.That(sidebar.FocusedRow, Is.EqualTo(Texts.Settings.FreeTypingKey()));
             Assert.That(host.Calls, Is.Empty);
         }
 
@@ -2110,7 +2110,7 @@ namespace OpenRT.Tests
             Press(Key.Up, ModifierKeys.Shift);
 
             Assert.That(skins.ApproachTimeMs.Value, Is.EqualTo(1410));
-            Assert.That(settings.FocusedRow, Is.EqualTo("Approach time"));
+            Assert.That(settings.FocusedRow, Is.EqualTo(Texts.Settings.NoteLeadTime()));
         }
 
         [Test]
@@ -2462,7 +2462,7 @@ namespace OpenRT.Tests
         private void OpenSettingsDropdownWithOptionsDrawn()
         {
             OpenSettings();
-            settings.OpenDropdown("UI skin", 0);
+            settings.OpenDropdown(Texts.Settings.MenuSkin(), 0);
             DrawSettingsHits(new[]
             {
                 RowHit("DropdownList", 0, 0, new RectangleF(100f, 100f, 300f, 100f)),
@@ -2522,7 +2522,7 @@ namespace OpenRT.Tests
         public void TheWheelMovesAnOpenSettingsDropdownsHighlight()
         {
             OpenSettings();
-            settings.OpenDropdown("UI skin", 0);
+            settings.OpenDropdown(Texts.Settings.MenuSkin(), 0);
 
             Assert.That(stack.Wheel(-1f, new Vector2(10f, 10f)), Is.True);
             Press(Key.Enter);
@@ -2534,7 +2534,7 @@ namespace OpenRT.Tests
         public void ASliderDragFollowsThePointerUntilTheButtonGoesUp()
         {
             OpenSettings();
-            var row = typeof(SettingsScreen).GetMethod("FindRow", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(settings, new object[] { "Background dim" })!;
+            var row = typeof(SettingsScreen).GetMethod("FindRow", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(settings, new object[] { Texts.Settings.PlayBackgroundDarkening() })!;
             var track = new RectangleF(100f, 0f, 800f, 40f);
             DrawSettingsHits(new[] { RowHit("Slider", 0, 0, track, track) }, new[] { row });
 
@@ -2652,7 +2652,7 @@ namespace OpenRT.Tests
         {
             OpenSettings();
             ShowDeveloperSection();
-            var row = FindSettingsRow("Contrast & readability checks");
+            var row = FindSettingsRow(Texts.Settings.ContrastChecks());
             DrawSettingsHits(new[] { RowHit("Toggle", 0, 0, new RectangleF(100f, 100f, 100f, 40f)) }, new[] { row }, new RectangleF(0f, 0f, 1000f, 600f));
 
             stack.PointerDown(new Vector2(120f, 120f), 0.0);
@@ -2667,7 +2667,7 @@ namespace OpenRT.Tests
         {
             OpenSettings();
             ShowDeveloperSection();
-            var row = FindSettingsRow("Contrast & readability checks");
+            var row = FindSettingsRow(Texts.Settings.ContrastChecks());
             DrawSettingsHits(new[] { RowHit("Toggle", 0, 0, new RectangleF(100f, 100f, 100f, 40f)) }, new[] { row }, new RectangleF(0f, 0f, 1000f, 600f));
             typeof(SettingsScreen).GetField("maxScroll", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(settings, 1000f);
 
@@ -2687,7 +2687,7 @@ namespace OpenRT.Tests
         public void ASettingsSliderPressStaysASliderDragWhateverTheVerticalTravel()
         {
             OpenSettings();
-            var row = FindSettingsRow("Background dim");
+            var row = FindSettingsRow(Texts.Settings.PlayBackgroundDarkening());
             var track = new RectangleF(100f, 100f, 800f, 40f);
             DrawSettingsHits(new[] { RowHit("Slider", 0, 0, track, track) }, new[] { row }, new RectangleF(0f, 0f, 1000f, 600f));
 
@@ -2747,7 +2747,7 @@ namespace OpenRT.Tests
 
             stack.PointerDown(new Vector2(100f, 80f), 0.0);
 
-            Assert.That(settings.ShownSection, Is.EqualTo("Skin"));
+            Assert.That(settings.ShownSection, Is.EqualTo(Texts.Settings.SectionSkin()));
             Assert.That(settings.FocusedControl, Is.EqualTo(SettingsFocus.Rows));
         }
 
@@ -2775,7 +2775,7 @@ namespace OpenRT.Tests
         {
             OpenSettings();
             ShowDeveloperSection();
-            var row = FindSettingsRow("Contrast & readability checks");
+            var row = FindSettingsRow(Texts.Settings.ContrastChecks());
             DrawSettingsHits(new[] { RowHit("Toggle", 0, 0, new RectangleF(100f, 100f, 100f, 40f)) }, new[] { row }, new RectangleF(0f, 0f, 1000f, 600f));
             stack.PointerDown(new Vector2(120f, 120f), 0.0);
 
@@ -2785,7 +2785,7 @@ namespace OpenRT.Tests
             Assert.That(skins.ShowDebugChecks.Value, Is.False);
         }
 
-        private void ShowDeveloperSection() => settings.SelectSection("Developer");
+        private void ShowDeveloperSection() => settings.SelectSection(Texts.Settings.SectionCreatorTools());
 
         private object FindSettingsRow(string label) =>
             typeof(SettingsScreen).GetMethod("FindRow", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(settings, new object[] { label })!;
@@ -2911,7 +2911,7 @@ namespace OpenRT.Tests
         public void APressOnTheHeaderBesideThePanelGoesToTheHeader()
         {
             OpenSidebar();
-            sidebar.SelectSection("Timing");
+            sidebar.SelectSection(Texts.Settings.SectionTiming());
             Press(Key.Enter);
             Type("25");
 
@@ -3072,7 +3072,7 @@ namespace OpenRT.Tests
         public void ClosingWithAPressOutsideKeepsATypedNumber()
         {
             OpenSidebar();
-            sidebar.SelectSection("Timing");
+            sidebar.SelectSection(Texts.Settings.SectionTiming());
             Press(Key.Enter);
             Type("25");
 
@@ -3086,7 +3086,7 @@ namespace OpenRT.Tests
         public void ClosingWithControlOKeepsATypedNumber()
         {
             OpenSidebar();
-            sidebar.SelectSection("Timing");
+            sidebar.SelectSection(Texts.Settings.SectionTiming());
             Press(Key.Enter);
             Type("25");
 
@@ -3101,7 +3101,7 @@ namespace OpenRT.Tests
         {
             OpenSidebar();
             Type("audio offset");
-            Assert.That(sidebar.EditNumber("Audio offset"), Is.True);
+            Assert.That(sidebar.EditNumber(Texts.Settings.MusicTimingShift()), Is.True);
             Type("25");
 
             Press(Key.Escape);
@@ -3153,7 +3153,7 @@ namespace OpenRT.Tests
         public void TheOpenSettingsPageButtonClosesTheSidebarAndOpensThePageOnTheOpenSection()
         {
             OpenSidebar();
-            sidebar.SelectSection("Audio");
+            sidebar.SelectSection(Texts.Settings.SectionSound());
             Press(Key.Tab);
             Assert.That(sidebar.FocusedControl, Is.EqualTo(SidebarFocus.OpenPage));
 
@@ -3237,7 +3237,7 @@ namespace OpenRT.Tests
 
         // ---------------------------------------------------------------- the colour picker and its undo toast
 
-        private const string BackgroundRow = "Background color";
+        private static string BackgroundRow => Texts.Settings.BackdropColour();
 
         private ActionToast? ShownToast() =>
             (ActionToast?)typeof(NotificationOverlay).GetMethod("FindActionToast", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(toasts, null);
@@ -3245,7 +3245,7 @@ namespace OpenRT.Tests
         private void FocusBackgroundRow()
         {
             OpenSettings();
-            settings.SelectSection("Appearance");
+            settings.SelectSection(Texts.Settings.SectionMenuLook());
             for (int i = 0; i < 10 && settings.FocusedRow != BackgroundRow; i++) Press(Key.Down);
             Assert.That(settings.FocusedRow, Is.EqualTo(BackgroundRow));
         }
@@ -3497,7 +3497,7 @@ namespace OpenRT.Tests
         public void TheSidebarsPickerOpensToTheRightOfThePanel()
         {
             OpenSidebar();
-            sidebar.SelectSection("Appearance");
+            sidebar.SelectSection(Texts.Settings.SectionMenuLook());
             var row = typeof(SettingsSidebar).GetMethod("FindRow", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(sidebar, new object[] { BackgroundRow })!;
             var control = new RectangleF(480f, 400f, 200f, 38f);
             SetDrawn(sidebar, Typed(KitType("RowHit"), new[] { RowHit("Colour", 0, 0, control), RowHit("ColourSwatch", 0, 0, new RectangleF(480f, 400f, 32f, 38f)) }),
@@ -3514,7 +3514,7 @@ namespace OpenRT.Tests
         public void ControlZOnTheSidebarTakesBackAKeptColourWhileTheToastShows()
         {
             OpenSidebar();
-            sidebar.SelectSection("Appearance");
+            sidebar.SelectSection(Texts.Settings.SectionMenuLook());
             Assert.That(sidebar.OpenColourPicker(BackgroundRow, editHex: true), Is.True);
             Type("FF0000");
             Press(Key.Enter);
@@ -3531,7 +3531,7 @@ namespace OpenRT.Tests
         public void EscapeInTheSidebarsPickerRevertsItWithoutClosingTheSidebar()
         {
             OpenSidebar();
-            sidebar.SelectSection("Appearance");
+            sidebar.SelectSection(Texts.Settings.SectionMenuLook());
             sidebar.OpenColourPicker(BackgroundRow);
             Click(OnTheSquare(sidebar.ColourPickerLook!));
             Assert.That(skins.BackgroundColour.Value, Is.Not.EqualTo("#000000"));
@@ -3757,7 +3757,7 @@ namespace OpenRT.Tests
         public void TheToastsUndoStillRestoresTheOldColourWhenTheSidebarHasTheHexOpenInPlace()
         {
             OpenSidebar();
-            sidebar.SelectSection("Appearance");
+            sidebar.SelectSection(Texts.Settings.SectionMenuLook());
             sidebar.OpenColourPicker(BackgroundRow, editHex: true);
             Type("FF0000");
             Press(Key.Enter);

@@ -741,12 +741,12 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(mods.GetActiveMods(), Is.Empty);
             Assert.That(mods.ToggleMod(OdOverrideMod.Id), Is.False);
             Assert.That(Listed(new ModSelectScreen(mods, skins.PulseLevel)), Does.Not.Contain(OdOverrideMod.Id));
-            Assert.That((ListsSetting(GameMode.Vsrg, "OD override"), ListsSetting(GameMode.Vsrg, "OD override value")), Is.EqualTo((false, false)));
+            Assert.That((ListsSetting(GameMode.Vsrg, Texts.Settings.ForcedDifficulty()), ListsSetting(GameMode.Vsrg, Texts.Settings.ForcedDifficultyValue())), Is.EqualTo((false, false)));
 
             mods.ActiveMode = GameMode.Typing;
             mods.OfficialMode = true;
             Assert.That(mods.OdOverride, Is.EqualTo(3.5));
-            Assert.That((ListsSetting(GameMode.Typing, "OD override"), ListsSetting(GameMode.Typing, "OD override value")), Is.EqualTo((true, true)));
+            Assert.That((ListsSetting(GameMode.Typing, Texts.Settings.ForcedDifficulty()), ListsSetting(GameMode.Typing, Texts.Settings.ForcedDifficultyValue())), Is.EqualTo((true, true)));
         }
 
         // Settings > all modes and an import of the game's settings switch the typing mode's override while a lane mode is active.
@@ -1112,6 +1112,6 @@ namespace OpenRT.Tests.Gameplay
 
         [Test]
         public void ThePulseSettingIsListedForTheTypingModeOnly() =>
-            Assert.That((ListsSetting(GameMode.Typing, "Pulse"), ListsSetting(GameMode.Vsrg, "Pulse")), Is.EqualTo((true, false)));
+            Assert.That((ListsSetting(GameMode.Typing, Texts.Settings.JudgingStrictness()), ListsSetting(GameMode.Vsrg, Texts.Settings.JudgingStrictness())), Is.EqualTo((true, false)));
     }
 }

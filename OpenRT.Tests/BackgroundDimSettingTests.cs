@@ -53,7 +53,7 @@ namespace OpenRT.Tests
             skins.SongSelectDim.Value = -5;
             Assert.That(skins.SongSelectDim.Value, Is.EqualTo(0.0));
 
-            var info = page.Settings.Single(s => s.Label == "Song select dim");
+            var info = page.Settings.Single(s => s.Label == Texts.Settings.SelectBackgroundDarkening());
             Assert.That(info.Number, Is.EqualTo(new SettingNumber(0.0, 100.0, 1.0, NumberEntry.Percent)));
         }
 
@@ -78,9 +78,9 @@ namespace OpenRT.Tests
         [Test]
         public void TheRowsSitInOrderUnderMenuThemeAndUiSkinWithTheirWording()
         {
-            var appearance = page.Settings.Where(s => s.Section == "Appearance").ToList();
+            var appearance = page.Settings.Where(s => s.Section == Texts.Settings.SectionMenuLook()).ToList();
 
-            Assert.That(appearance.Select(s => s.Label), Is.EqualTo(new[] { "Menu theme", "UI skin", "Background dim", "Song select dim", "Background color", "Menu rail" }));
+            Assert.That(appearance.Select(s => s.Label), Is.EqualTo(new[] { Texts.Settings.MenuTheme(), Texts.Settings.MenuSkin(), Texts.Settings.PlayBackgroundDarkening(), Texts.Settings.SelectBackgroundDarkening(), Texts.Settings.BackdropColour(), Texts.Settings.SideMenu() }));
             Assert.That(appearance[2].Description, Is.EqualTo("Darkens the map background during play."));
             var songSelect = appearance[3];
             Assert.That(songSelect.Description, Is.EqualTo("Darkens the map background on song select."));
@@ -90,7 +90,7 @@ namespace OpenRT.Tests
         [Test]
         public void ATypedValueSetsTheSongSelectDim()
         {
-            Assert.That(page.EditNumber("Song select dim"), Is.True);
+            Assert.That(page.EditNumber(Texts.Settings.SelectBackgroundDarkening()), Is.True);
             foreach (char character in "35") page.HandleText(character);
             page.HandleKey(Key.Enter, ModifierKeys.None);
 

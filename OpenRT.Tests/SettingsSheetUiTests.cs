@@ -154,6 +154,114 @@ namespace OpenRT.Tests
             page.PointerUp(Centre(rect), 1);
         }
 
+        [Test]
+        public void TheImportResultStaysInItsSectionWhenAnotherHasTheSameName()
+        {
+            Build();
+            using var folder = new OpenRT.Tests.Localization.TextFolder();
+            // A translation may name two sections alike; the one named first in the list is not the import's.
+            folder.Write("en", "settings", "settings-section-screen = Alike\nsettings-section-bring-over = Alike\n");
+            using var words = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn()));
+            var result = new ImportSummaryView(false, "Nothing was read", Array.Empty<(string, int)>(), Array.Empty<ImportEntryView>());
+            List<string> Page() => DrawPage().Texts.Select(t => t.Text).ToList();
+
+            page.ShowImportResult(result);
+            Assert.That(Page(), Does.Contain(result.Headline).And.Contain(Texts.Settings.ChooseFile()).And.Not.Contain(Texts.Settings.WindowMode()));
+
+            page.SelectSection("Alike");
+            Assert.That(Page(), Does.Contain(Texts.Settings.WindowMode()).And.Not.Contain(result.Headline).And.Not.Contain(Texts.Settings.ChooseFile()));
+        }
+
+        [Test]
+        public void TheWordsAreChosenAsTheyAreDrawn()
+        {
+            Build();
+            skins.WindowMode.Value = WindowMode.Windowed;
+            skins.FrameLimit.Value = FrameLimit.Unlimited;
+            skins.ShowFps.Value = false;
+            skins.ColourPickerMode.Value = ColourPickerMode.Rgb;
+
+            using var folder = new OpenRT.Tests.Localization.TextFolder();
+            folder.Write("en", "common",
+                "common-switch-off = Nay\n" +
+                "common-change-section = Onward\n" +
+                "common-number-limited = Capped at { $limit }\n" +
+                "common-colour-model-rgb = Mix\n" +
+                "common-channel-red = Rd\n");
+            folder.Write("en", "settings",
+                "settings-section-screen = Glass\n" +
+                "settings-frame-counter = Counter\n" +
+                "settings-window-mode-windowed = In a window\n" +
+                "settings-frame-limit-uncapped = Boundless\n" +
+                "settings-time-seconds = { $value } sec\n" +
+                "settings-key-used-in-play = Taken by the game\n" +
+                "settings-overall-volume = Everything\n" +
+                "    .search = zyzzyva\n" +
+                "settings-setting-count = { $count } dials\n");
+            var other = TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn());
+
+            List<string> Panel() => DrawPanelAlone().Texts.Select(t => t.Text).ToList();
+            List<string> Page() => DrawPage().Texts.Select(t => t.Text).ToList();
+            // The same screen, which has drawn this state before, draws it again with other words.
+            void Chosen(Func<List<string>> draw, Func<string[]> words)
+            {
+                var before = words();
+                Assert.That(draw(), Is.SupersetOf(before));
+                using (TextStore.Use(other))
+                {
+                    var after = words();
+                    Assert.That(after, Is.Not.EqualTo(before), "the other words differ");
+                    Assert.That(draw(), Is.SupersetOf(after));
+                }
+            }
+
+            // Names, switches, key hints and the choices a dropdown builds once for the words in use.
+            string[] Screen() => new[]
+            {
+                Texts.Settings.SectionScreen(), Texts.Settings.FrameCounter(), Texts.Common.SwitchOff(), Texts.Common.ChangeSection(),
+                SettingsLabels.Window(WindowMode.Windowed), SettingsLabels.FrameLimit(FrameLimit.Unlimited, 0)
+            };
+            panel.SelectSection(Texts.Settings.SectionScreen());
+            page.SelectSection(Texts.Settings.SectionScreen());
+            Chosen(Panel, Screen);
+            Chosen(Page, Screen);
+            using (TextStore.Use(other))
+                Assert.That(Page(), Has.Member(Texts.Settings.SettingCount(page.Settings.Count)), "the count of the page");
+
+            // A remark kept under a row since a typed number was limited.
+            panel.SelectSection(Texts.Settings.SectionDuringPlay());
+            page.SelectSection(Texts.Settings.SectionDuringPlay());
+            string retry = Texts.Settings.RetryHoldTime();
+            Assert.That(panel.EditNumber(retry), Is.True);
+            foreach (char character in "999999") panel.HandleText(character);
+            panel.HandleKey(Key.Enter, ModifierKeys.None);
+            Assert.That(page.EditNumber(retry), Is.True);
+            foreach (char character in "999999") page.HandleText(character);
+            page.HandleKey(Key.Enter, ModifierKeys.None);
+            string[] Limited() => new[] { Texts.Common.NumberLimited(SettingsLabels.Seconds(skins.RetryHoldMs.MaxValue)) };
+            Chosen(Panel, Limited);
+            Chosen(Page, Limited);
+
+            // A remark kept while a row waits for another key than the refused one.
+            string free = Texts.Settings.FreeTypingKey();
+            Assert.That(page.BeginKeyCapture(free), Is.True);
+            page.HandleCapturedKey(Key.A);
+            Chosen(Page, () => new[] { Texts.Settings.KeyUsedInPlay() });
+            page.CancelKeyCapture();
+
+            // A colour picker that is already open.
+            page.SelectSection(Texts.Settings.SectionMenuLook());
+            Assert.That(page.OpenColourPicker(Texts.Settings.BackdropColour()), Is.True);
+            Chosen(Page, () => new[] { Texts.Common.ColourModelRgb(), Texts.Common.ChannelRed() });
+            page.CloseColourPicker();
+
+            // A search typed before the words changed finds what the new ones say.
+            page.SetQuery("zyzzyva");
+            Assert.That(Page(), Has.Member(Texts.Settings.SearchEmpty("zyzzyva")));
+            using (TextStore.Use(other))
+                Assert.That(Page(), Has.Member(Texts.Settings.OverallVolume()));
+        }
+
         // ---------------------------------------------------------------- where the panel lies
 
         [Test]
@@ -194,7 +302,7 @@ namespace OpenRT.Tests
         public void ThePanelListsTheSectionsAndShowsEveryRowWithItsDescription()
         {
             Build();
-            panel.SelectSection("Audio");
+            panel.SelectSection(Texts.Settings.SectionSound());
 
             var (_, texts, _) = DrawPanel();
 
@@ -202,7 +310,7 @@ namespace OpenRT.Tests
             var tabs = Part<IReadOnlyList<RectangleF>>(panel, "Tabs");
             Assert.That(tabs, Has.Count.EqualTo(panel.SectionNames.Count));
             foreach (string name in panel.SectionNames) Assert.That(shown, Does.Contain(name));
-            foreach (var setting in panel.Settings.Where(s => s.Section == "Audio"))
+            foreach (var setting in panel.Settings.Where(s => s.Section == Texts.Settings.SectionSound()))
             {
                 Assert.That(shown, Does.Contain(setting.Label));
                 Assert.That(shown, Does.Contain(setting.Description), setting.Label);
@@ -237,15 +345,15 @@ namespace OpenRT.Tests
             foreach (bool official in new[] { false, true })
             {
                 skins.ShowOfficialRatings.Value = official;
-                panel.SelectSection("Timing");
-                page.SelectSection("Timing");
+                panel.SelectSection(Texts.Settings.SectionTiming());
+                page.SelectSection(Texts.Settings.SectionTiming());
                 foreach (var (name, drawn) in new[]
                 {
                     ("panel", Drawn(r => panel.Draw(r, Theme(), canvas!.Images, Charts[0]))),
                     ("page", Drawn(r => page.Draw(r, Theme(), canvas!.Images, Charts[0])))
                 })
                 {
-                    foreach (var setting in panel.Settings.Where(s => s.Label is "Pulse" or "OD override" or "OD override value"))
+                    foreach (var setting in panel.Settings.Where(s => s.Label == Texts.Settings.JudgingStrictness() || s.Label == Texts.Settings.ForcedDifficulty() || s.Label == Texts.Settings.ForcedDifficultyValue()))
                         Assert.That(drawn, Does.Contain(setting.Description), $"{name}: {setting.Label}");
                 }
             }
@@ -274,18 +382,18 @@ namespace OpenRT.Tests
         {
             Build();
             DrawPanel();
-            int timing = panel.SectionNames.ToList().IndexOf("Timing");
+            int timing = panel.SectionNames.ToList().IndexOf(Texts.Settings.SectionTiming());
 
             ClickPanel(Part<IReadOnlyList<RectangleF>>(panel, "Tabs")[timing]);
 
-            Assert.That(panel.OpenSection, Is.EqualTo("Timing"));
+            Assert.That(panel.OpenSection, Is.EqualTo(Texts.Settings.SectionTiming()));
         }
 
         [Test]
         public void ThePanelsButtonsCloseItAndOpenTheFullPage()
         {
             Build();
-            panel.SelectSection("Audio");
+            panel.SelectSection(Texts.Settings.SectionSound());
             DrawPanel();
             var open = Part<RectangleF>(panel, "OpenPage");
             var close = Part<RectangleF>(panel, "Close");
@@ -294,7 +402,7 @@ namespace OpenRT.Tests
             ClickPanel(open);
             ClickPanel(close);
 
-            Assert.That(pageRequests, Is.EqualTo(new[] { ((string?)"Audio", "") }));
+            Assert.That(pageRequests, Is.EqualTo(new[] { ((string?)Texts.Settings.SectionSound(), "") }));
             Assert.That(closed, Is.EqualTo(1));
         }
 
@@ -302,13 +410,13 @@ namespace OpenRT.Tests
         public void ThePagesButtonGoesBackToThePanelWithItsSectionAndSearch()
         {
             Build();
-            page.SelectSection("Timing");
+            page.SelectSection(Texts.Settings.SectionTiming());
             page.SetQuery("offset");
             DrawPage();
 
             ClickPage(Part<RectangleF>(page, "PanelButton"));
 
-            Assert.That(panelRequests, Is.EqualTo(new[] { ("Timing", "offset") }));
+            Assert.That(panelRequests, Is.EqualTo(new[] { (Texts.Settings.SectionTiming(), "offset") }));
             Assert.That(closed, Is.Zero);
         }
 
@@ -317,21 +425,21 @@ namespace OpenRT.Tests
         public void TheKeyboardReachesThePagesButtonBackToThePanel(Key key)
         {
             Build();
-            page.SelectSection("Audio");
+            page.SelectSection(Texts.Settings.SectionSound());
             page.HandleKey(Key.Tab, ModifierKeys.None);
             Assert.That(page.FocusedControl, Is.EqualTo(SettingsFocus.Panel));
 
             page.HandleKey(key, ModifierKeys.None);
 
-            Assert.That(panelRequests, Is.EqualTo(new[] { ("Audio", "") }));
+            Assert.That(panelRequests, Is.EqualTo(new[] { (Texts.Settings.SectionSound(), "") }));
         }
 
         [Test]
         public void ThePageBesideSongSelectLeavesTheRailAndListsTheSameRowsAsThePanel()
         {
             Build();
-            panel.SelectSection("Audio");
-            page.SelectSection("Audio");
+            panel.SelectSection(Texts.Settings.SectionSound());
+            page.SelectSection(Texts.Settings.SectionSound());
 
             DrawPanel();
             var (texts, _) = DrawPage();
@@ -441,12 +549,12 @@ namespace OpenRT.Tests
         {
             skins.MenuRail.Value = MenuRailStyle.IconsOnly;
             Build();
-            page.SelectSection("Gameplay");
+            page.SelectSection(Texts.Settings.SectionDuringPlay());
             var entry = MenuRail.EntryRect(MenuRail.IndexOf(RailDestination.Import), MenuRailStyle.IconsOnly, 1080f);
             IReadOnlyList<UiTextRecord> texts = Array.Empty<UiTextRecord>();
             void Draw() => texts = DrawPage().Texts;
             int Names() => texts.Count(t => t.Text == "Import" && t.Box.Y >= entry.Y && t.Box.Bottom <= entry.Bottom);
-            Assert.That(page.BeginKeyCapture("Free typing key"), Is.True);
+            Assert.That(page.BeginKeyCapture(Texts.Settings.FreeTypingKey()), Is.True);
 
             Assert.That(Differ(entry, Draw, () => page.PointerMoved(Centre(entry), 0)), Is.False);
             Assert.That(Names(), Is.Zero);
@@ -478,8 +586,8 @@ namespace OpenRT.Tests
         public void TheFocusedRowScrollsIntoViewOnThePanel()
         {
             Build();
-            panel.SelectSection("Gameplay");
-            var rows = panel.Settings.Where(s => s.Section == "Gameplay").Select(s => s.Label).ToList();
+            panel.SelectSection(Texts.Settings.SectionDuringPlay());
+            var rows = panel.Settings.Where(s => s.Section == Texts.Settings.SectionDuringPlay()).Select(s => s.Label).ToList();
             DrawPanel();
             Assert.That(RowHits(panel).Select(h => h.Row), Does.Not.Contain(rows[^1]), "the section is longer than the panel");
 
@@ -497,8 +605,8 @@ namespace OpenRT.Tests
         public void AnOpenDropdownsListStaysOnThePanelUnderTheHeader()
         {
             Build();
-            panel.SelectSection("Gameplay");
-            panel.OpenDropdown("Approach easing", 4);
+            panel.SelectSection(Texts.Settings.SectionDuringPlay());
+            panel.OpenDropdown(Texts.Settings.RingCurve(), 4);
 
             DrawPanel();
 
@@ -519,16 +627,16 @@ namespace OpenRT.Tests
             var pictures = Enumerable.Range(1, 40).Select(i => $"picture-{i}.png").ToList();
             panel = new SettingsSidebar(SettingsScenes.Environment(skins, audio, canvas!.Shipped, () => GameMode.Typing) with { AvatarFileNames = () => pictures },
                 () => { }, (_, _, _) => { });
-            panel.SelectSection("Gameplay");
+            panel.SelectSection(Texts.Settings.SectionDuringPlay());
             // The arrows bring the row into view at the bottom of the list, so its list has to open upward.
-            for (int i = 0; i < 60 && panel.FocusedRow != "Profile picture"; i++) panel.HandleKey(Key.Down, ModifierKeys.None);
+            for (int i = 0; i < 60 && panel.FocusedRow != Texts.Settings.ProfilePicture(); i++) panel.HandleKey(Key.Down, ModifierKeys.None);
             DrawPanel();
 
             panel.HandleKey(Key.Enter, ModifierKeys.None);
             DrawPanel();
 
             var rect = Part<RectangleF>(panel, "Panel");
-            var row = RowHits(panel).First(h => h.Part == "Dropdown" && h.Row == "Profile picture");
+            var row = RowHits(panel).First(h => h.Part == "Dropdown" && h.Row == Texts.Settings.ProfilePicture());
             var options = RowHits(panel).Where(h => h.Part == "Option").ToList();
             Assert.That(options, Is.Not.Empty);
             Assert.That(options.Max(o => o.Rect.Bottom), Is.LessThan(row.Rect.Y), "the list opens upward");
@@ -580,7 +688,7 @@ namespace OpenRT.Tests
         public void EverySectionOfThePanelAndThePageReads(ThemeMode mode, GameMode game)
         {
             Build(mode, game: game);
-            if (game == GameMode.Vsrg) Assert.That(panel.SectionNames, Does.Contain("VSRG").And.Contain("Keybinds"));
+            if (game == GameMode.Vsrg) Assert.That(panel.SectionNames, Does.Contain(Texts.Settings.SectionLaneModes()).And.Contain(Texts.Settings.SectionLaneKeys()));
 
             foreach (string section in panel.SectionNames)
             {
@@ -604,8 +712,8 @@ namespace OpenRT.Tests
             var (texts, audit) = DrawPanelAlone();
             AssertReads(audit, texts, Part<RectangleF>(panel, "Panel"), "panel search");
 
-            panel.SelectSection("Gameplay");
-            panel.OpenDropdown("Approach easing", 4);
+            panel.SelectSection(Texts.Settings.SectionDuringPlay());
+            panel.OpenDropdown(Texts.Settings.RingCurve(), 4);
             var (_, open) = DrawPanelAlone();
             AssertLegible(open);
         }

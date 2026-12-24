@@ -1,5 +1,6 @@
 using NUnit.Framework;
 using OpenRT.Framework.Graphics;
+using OpenRT.Localization;
 using OpenRT.Skinning;
 using OpenRT.UI.Kit;
 using Veldrid;
@@ -499,6 +500,19 @@ namespace OpenRT.Tests
             Assert.That(picker.Snapshot.Hue, Is.EqualTo(120f));
             Assert.That(picker.Snapshot.Saturation, Is.EqualTo(before.Saturation));
             Assert.That(picker.Hex, Is.EqualTo(HexColour.Format(UiColourMath.FromHsv(120f, before.Saturation, before.Brightness))));
+        }
+
+        [Test]
+        public void TheChannelValuesFollowTheWordsWithoutAnyInput()
+        {
+            var picker = Open("#FF6A3D", ColourPickerMode.Hsl);
+            Assert.That(picker.Snapshot.Values, Is.EqualTo(new[] { "14°", "100%", "62%" }));
+            using var folder = new OpenRT.Tests.Localization.TextFolder();
+            folder.Write("en", "common", "common-angle-degrees = { $value } deg\ncommon-percent-value = { $value } pct\n");
+
+            using var words = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn()));
+
+            Assert.That(picker.Snapshot.Values, Is.EqualTo(new[] { "14 deg", "100 pct", "62 pct" }));
         }
 
         [Test]

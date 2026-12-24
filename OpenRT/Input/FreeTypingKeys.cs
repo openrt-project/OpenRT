@@ -12,7 +12,7 @@ namespace OpenRT.Input
     public static class FreeTypingKeys
     {
         /// <summary>The remark a waiting key-binding row shows after a refused key, until the wait ends.</summary>
-        public const string RefusedNote = "Used during play";
+        public static string RefusedNote => Texts.Settings.KeyUsedInPlay();
 
         /// <summary>
         /// Whether <paramref name="key"/> is one of the 30 keys of the playfield's three letter rows. Charts name their keys by

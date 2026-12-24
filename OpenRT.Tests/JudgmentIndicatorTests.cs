@@ -360,9 +360,9 @@ namespace OpenRT.Tests
             {
                 var screen = new SettingsScreen(new SettingsEnvironment(
                     skins, audio, () => new[] { "default" }, () => "default", _ => { }, () => true, () => { }, () => { }), () => { });
-                screen.SelectSection("Gameplay");
-                screen.OpenDropdown("Judgment position", 0);
-                Assert.That(screen.FocusedRow, Is.EqualTo("Judgment position"));
+                screen.SelectSection(Texts.Settings.SectionDuringPlay());
+                screen.OpenDropdown(Texts.Settings.JudgmentPosition(), 0);
+                Assert.That(screen.FocusedRow, Is.EqualTo(Texts.Settings.JudgmentPosition()));
 
                 // Escape closes the list, Down moves to the next row, and Right steps the dropdown to its second option.
                 screen.HandleKey(Key.Escape, ModifierKeys.None);
@@ -370,7 +370,7 @@ namespace OpenRT.Tests
                 Assert.That(skins.JudgmentPosition.Value, Is.EqualTo(JudgmentPosition.OnEachNote));
 
                 screen.HandleKey(Key.Down, ModifierKeys.None);
-                Assert.That(screen.FocusedRow, Is.EqualTo("Judgment size"));
+                Assert.That(screen.FocusedRow, Is.EqualTo(Texts.Settings.JudgmentSize()));
             }
             finally
             {

@@ -253,7 +253,30 @@ namespace OpenRT.Tests
 
             Assert.That(cell.Value, Is.EqualTo(1300));
             Assert.That(cell.Writes, Is.Zero);
-            Assert.That(commit, Is.EqualTo(new NumberCommit(NumberOutcome.Rejected, "Enter a number")));
+            Assert.That((commit.Outcome, commit.Note), Is.EqualTo((NumberOutcome.Rejected, "Enter a number")));
+        }
+
+        [Test]
+        public void TheRemarkOfALimitedValueIsMadeOnceHoweverOftenItIsRead()
+        {
+            double value = 0;
+            int formatted = 0;
+            var part = new SliderPart(0, 10, 1, () => value, v => value = v, v =>
+            {
+                formatted++;
+                return SettingsLabels.Milliseconds(v);
+            }, NumberEntry.Milliseconds);
+            var editing = new NumberEditing();
+            Assert.That(editing.Begin(new SliderRow("Delay", "", part), 0), Is.True);
+            foreach (char character in "99") editing.Type(character);
+            editing.Commit();
+            var remark = editing.View.Notes["Delay"];
+            Assert.That(remark.Text, Is.EqualTo("Limited to 10 ms"));
+            int before = formatted;
+
+            // Drawing reads the remark in every frame it shows.
+            Assert.That((remark.Text, remark.Text), Is.EqualTo(("Limited to 10 ms", "Limited to 10 ms")));
+            Assert.That(formatted, Is.EqualTo(before), "reading it again formats the limit no more");
         }
 
         [Test]
@@ -397,7 +420,7 @@ namespace OpenRT.Tests
             var commit = Type(Edit(Approach(cell)), "99999");
 
             Assert.That(cell.Value, Is.EqualTo(10000));
-            Assert.That(commit, Is.EqualTo(new NumberCommit(NumberOutcome.Limited, "Limited to 10000 ms")));
+            Assert.That((commit.Outcome, commit.Note), Is.EqualTo((NumberOutcome.Limited, "Limited to 10000 ms")));
         }
 
         [Test]
@@ -408,7 +431,7 @@ namespace OpenRT.Tests
             var commit = Type(Edit(Approach(cell)), "5");
 
             Assert.That(cell.Value, Is.EqualTo(200));
-            Assert.That(commit, Is.EqualTo(new NumberCommit(NumberOutcome.Limited, "Limited to 200 ms")));
+            Assert.That((commit.Outcome, commit.Note), Is.EqualTo((NumberOutcome.Limited, "Limited to 200 ms")));
         }
 
         [Test]

@@ -52,10 +52,13 @@ namespace OpenRT.Skinning
         private readonly string[] inputKeys;
         private readonly string[] labels;
 
-        private KeyboardLayout(string id, string name, string[] inputKeys, string[] labels)
+        // Null for the built-in layout, whose name is a text of the game.
+        private readonly string? name;
+
+        private KeyboardLayout(string id, string? name, string[] inputKeys, string[] labels)
         {
             Id = id;
-            Name = name;
+            this.name = name;
             this.inputKeys = inputKeys;
             this.labels = labels;
         }
@@ -64,7 +67,8 @@ namespace OpenRT.Skinning
         public static KeyboardLayout Qwerty { get; } = CreateQwerty();
 
         public string Id { get; }
-        public string Name { get; }
+
+        public string Name => name ?? Texts.Settings.KeyboardLayoutQwerty();
 
         /// <summary>The character a player types for the key at <paramref name="row"/> (0 to 2) and <paramref name="column"/> (0 to 9).</summary>
         public string InputKeyAt(int row, int column) => inputKeys[Index(row, column)];
@@ -149,7 +153,7 @@ namespace OpenRT.Skinning
                 input[i] = QwertyKeys[i].ToString();
                 shown[i] = char.ToUpperInvariant(QwertyKeys[i]).ToString();
             }
-            return new KeyboardLayout(KeyboardLayouts.QwertyId, "QWERTY (US)", input, shown);
+            return new KeyboardLayout(KeyboardLayouts.QwertyId, null, input, shown);
         }
     }
 

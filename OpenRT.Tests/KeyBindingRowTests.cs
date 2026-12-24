@@ -21,7 +21,7 @@ namespace OpenRT.Tests
     [TestFixture("sidebar")]
     public class KeyBindingRowTests
     {
-        private const string Row = "Free typing key";
+        private static string Row => Texts.Settings.FreeTypingKey();
 
         private readonly string kind;
         private string dir = "";
@@ -82,8 +82,8 @@ namespace OpenRT.Tests
         // The keyboard's way to the row: its section, then the arrow keys down to it.
         private void FocusTheRow()
         {
-            if (OnPage) page.SelectSection("Gameplay");
-            else sidebar.SelectSection("Gameplay");
+            if (OnPage) page.SelectSection(Texts.Settings.SectionDuringPlay());
+            else sidebar.SelectSection(Texts.Settings.SectionDuringPlay());
             for (int i = 0; i < 40 && Focused != Row; i++) Press(Key.Down);
             Assert.That(Focused, Is.EqualTo(Row));
         }
@@ -93,8 +93,8 @@ namespace OpenRT.Tests
         [Test]
         public void TheRowIsUnderTypingRightAfterTheCapsLockIndicator()
         {
-            var rows = (OnPage ? page.Settings : sidebar.Settings).Where(s => s.Section == "Gameplay").ToList();
-            int caps = rows.FindIndex(r => r.Label == "Caps lock indicator");
+            var rows = (OnPage ? page.Settings : sidebar.Settings).Where(s => s.Section == Texts.Settings.SectionDuringPlay()).ToList();
+            int caps = rows.FindIndex(r => r.Label == Texts.Settings.CapsLockWarning());
 
             Assert.That(caps, Is.GreaterThanOrEqualTo(0));
             Assert.That(rows[caps + 1].Label, Is.EqualTo(Row));
@@ -137,7 +137,7 @@ namespace OpenRT.Tests
         [Test]
         public void AnotherRowHasNoKeyBindingText()
         {
-            Assert.That(OnPage ? page.KeyBindingText("Caps lock indicator") : sidebar.KeyBindingText("Caps lock indicator"), Is.Null);
+            Assert.That(OnPage ? page.KeyBindingText(Texts.Settings.CapsLockWarning()) : sidebar.KeyBindingText(Texts.Settings.CapsLockWarning()), Is.Null);
         }
 
         // ---------------------------------------------------------------- binding
@@ -150,7 +150,7 @@ namespace OpenRT.Tests
             Press(Key.Enter);
 
             Assert.That(IsCapturing, Is.True);
-            Assert.That(Text, Is.EqualTo("Press a key…"));
+            Assert.That(Text, Is.EqualTo(Texts.Settings.KeyWaiting()));
             Assert.That(Note, Is.Null);
         }
 
@@ -188,7 +188,7 @@ namespace OpenRT.Tests
         {
             skins.FreeTypingKey.Value = Key.F2;
             BeginCapture();
-            Assert.That(Text, Is.EqualTo("Press a key…"), "the button asks for a key whatever it held");
+            Assert.That(Text, Is.EqualTo(Texts.Settings.KeyWaiting()), "the button asks for a key whatever it held");
 
             Offer(Key.F3);
 
@@ -242,7 +242,7 @@ namespace OpenRT.Tests
         [Test]
         public void ARightClickOnAnotherRowDoesNothing()
         {
-            Assert.That(OnPage ? page.ClearKeyBinding("Caps lock indicator") : sidebar.ClearKeyBinding("Caps lock indicator"), Is.False);
+            Assert.That(OnPage ? page.ClearKeyBinding(Texts.Settings.CapsLockWarning()) : sidebar.ClearKeyBinding(Texts.Settings.CapsLockWarning()), Is.False);
         }
 
         [Test]
@@ -298,7 +298,7 @@ namespace OpenRT.Tests
 
             Assert.That(IsCapturing, Is.True);
             Assert.That(Note, Is.EqualTo("Used during play"));
-            Assert.That(Text, Is.EqualTo("Press a key…"));
+            Assert.That(Text, Is.EqualTo(Texts.Settings.KeyWaiting()));
             Assert.That(skins.FreeTypingKey.Value, Is.EqualTo(Key.F2));
         }
 

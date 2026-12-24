@@ -1731,17 +1731,17 @@ namespace OpenRT
                 OpenSettings();
                 enter();
             });
-            SettingsShot("light-gameplay", ThemeMode.Light, () => settingsScreen.SelectSection("Gameplay"));
-            SettingsShot("dark-gameplay", ThemeMode.Dark, () => settingsScreen.SelectSection("Gameplay"));
+            SettingsShot("light-gameplay", ThemeMode.Light, () => settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay()));
+            SettingsShot("dark-gameplay", ThemeMode.Dark, () => settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay()));
             SettingsShot("light-dropdown", ThemeMode.Light, () =>
             {
-                settingsScreen.SelectSection("Gameplay");
-                settingsScreen.OpenDropdown("Approach easing", 4);
+                settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
+                settingsScreen.OpenDropdown(Texts.Settings.RingCurve(), 4);
             });
             SettingsShot("light-search-judgment", ThemeMode.Light, () => settingsScreen.SetQuery("judgment"));
-            SettingsShot("light-note-coloring", ThemeMode.Light, () => settingsScreen.SelectSection("Note coloring"));
-            SettingsShot("light-keyboard", ThemeMode.Light, () => settingsScreen.SelectSection("Keyboard"));
-            SettingsShot("light-audio", ThemeMode.Light, () => settingsScreen.SelectSection("Audio"));
+            SettingsShot("light-note-coloring", ThemeMode.Light, () => settingsScreen.SelectSection(Texts.Settings.SectionNoteColours()));
+            SettingsShot("light-keyboard", ThemeMode.Light, () => settingsScreen.SelectSection(Texts.Settings.SectionTypingKeyboard()));
+            SettingsShot("light-audio", ThemeMode.Light, () => settingsScreen.SelectSection(Texts.Settings.SectionSound()));
             SettingsShot("light-search-fade", ThemeMode.Light, () => settingsScreen.SetQuery("fade"));
             SettingsShot("light-search-keyword", ThemeMode.Light, () => settingsScreen.SetQuery("transparent"));
             SettingsShot("light-import-result", ThemeMode.Light, () => settingsScreen.ShowImportResult(ImportSummary.Of(RtSettingsImport.Parse(SnapshotSettingsExport).Report)));
@@ -1769,33 +1769,33 @@ namespace OpenRT
             {
                 NumberShot("focused", mode, () =>
                 {
-                    settingsScreen.SelectSection("Gameplay");
-                    settingsScreen.EditNumber("Approach time");
+                    settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
+                    settingsScreen.EditNumber(Texts.Settings.NoteLeadTime());
                 });
                 NumberShot("typing", mode, () =>
                 {
-                    settingsScreen.SelectSection("Gameplay");
-                    settingsScreen.EditNumber("Approach time");
+                    settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
+                    settingsScreen.EditNumber(Texts.Settings.NoteLeadTime());
                     TypeInto(settingsScreen, "25");
                 });
                 NumberShot("out-of-range", mode, () =>
                 {
-                    settingsScreen.SelectSection("Gameplay");
-                    settingsScreen.EditNumber("Approach time");
+                    settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
+                    settingsScreen.EditNumber(Texts.Settings.NoteLeadTime());
                     TypeInto(settingsScreen, "20000");
                 });
                 NumberShot("clamped", mode, () =>
                 {
-                    settingsScreen.SelectSection("Gameplay");
-                    settingsScreen.EditNumber("Approach time");
+                    settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
+                    settingsScreen.EditNumber(Texts.Settings.NoteLeadTime());
                     TypeInto(settingsScreen, "99999");
                     settingsScreen.HandleKey(Key.Enter, ModifierKeys.None);
                 });
             }
             NumberShot("offset-typing", ThemeMode.Light, () =>
             {
-                settingsScreen.SelectSection("Keyboard");
-                settingsScreen.EditNumber("Offset X / Y", 1);
+                settingsScreen.SelectSection(Texts.Settings.SectionTypingKeyboard());
+                settingsScreen.EditNumber(Texts.Settings.KeyboardPosition(), 1);
                 TypeInto(settingsScreen, "-12");
             });
             snapshotSteps.Add((null, 0, () =>
@@ -1833,7 +1833,7 @@ namespace OpenRT
                 {
                     if (settingsSidebar.IsEditingNumber) settingsSidebar.HandleKey(Key.Escape, ModifierKeys.None);
                     CloseSettingsSidebar();
-                    settingsSidebar.SelectSection("Appearance");
+                    settingsSidebar.SelectSection(Texts.Settings.SectionMenuLook());
                     skinManager.AudioOffset.Value = savedAudioOffset;
                     focusVisibility.NotePointerPress();
                     skinManager.InterfaceMode.Value = savedMode;
@@ -1841,13 +1841,13 @@ namespace OpenRT
                     if (galleryAccent is { } restoredAccent) gallery.Accent = restoredAccent;
                 }));
             }
-            SidebarShot("light-song-select", ThemeMode.Light, false, () => settingsSidebar.SelectSection("Appearance"));
-            SidebarShot("dark-song-select", ThemeMode.Dark, false, () => settingsSidebar.SelectSection("Appearance"));
+            SidebarShot("light-song-select", ThemeMode.Light, false, () => settingsSidebar.SelectSection(Texts.Settings.SectionMenuLook()));
+            SidebarShot("dark-song-select", ThemeMode.Dark, false, () => settingsSidebar.SelectSection(Texts.Settings.SectionMenuLook()));
             SidebarShot("light-number-field-focused", ThemeMode.Light, false, () =>
             {
-                settingsSidebar.SelectSection("Timing");
+                settingsSidebar.SelectSection(Texts.Settings.SectionTiming());
                 skinManager.AudioOffset.Value = 25;
-                settingsSidebar.EditNumber("Audio offset");
+                settingsSidebar.EditNumber(Texts.Settings.MusicTimingShift());
             });
             SidebarShot("light-search", ThemeMode.Light, true, () => settingsSidebar.SetQuery("offset"));
 
@@ -2142,14 +2142,14 @@ namespace OpenRT
             EditorShot("light-key-settings-aliases", ThemeMode.Light, editor =>
             {
                 editor.SelectPage("Key settings");
-                editor.EditNumber("Key size");
+                editor.EditNumber(Texts.Settings.KeySize());
                 editor.HandleText('9');
                 editor.HandleKey(Key.Enter, ModifierKeys.None);
             });
             EditorShot("light-game-elements-aliases", ThemeMode.Light, editor =>
             {
                 editor.SelectPage("Game elements");
-                editor.EditNumber("Key press glow");
+                editor.EditNumber(Texts.Settings.PressedKeyLight());
                 foreach (char character in "999") editor.HandleText(character);
                 editor.HandleKey(Key.Enter, ModifierKeys.None);
             });
@@ -2158,7 +2158,7 @@ namespace OpenRT
             {
                 skinEditorOpen = false;
                 skinEditor = gameEditor;
-                settingsScreen.SelectSection("Skin");
+                settingsScreen.SelectSection(Texts.Settings.SectionSkin());
             });
             snapshotSteps.Add((null, 0, () =>
             {
@@ -2407,14 +2407,14 @@ namespace OpenRT
             FocusShot("settings-switch", () =>
             {
                 OpenSettings();
-                settingsScreen.SelectSection("Gameplay");
+                settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
                 // Down to Reverse approach, past the pause and retry rows and Approach time.
                 FocusKey(Key.Down, times: 4);
             });
             FocusShot("settings-section", () =>
             {
                 OpenSettings();
-                settingsScreen.SelectSection("Gameplay");
+                settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
                 FocusKey(Key.Tab, ModifierKeys.Shift);
                 FocusKey(Key.Up);
             });
@@ -2565,7 +2565,7 @@ namespace OpenRT
             SettingsShot("timing-judge", ThemeMode.Light, () =>
             {
                 skinManager.ShowOfficialRatings.Value = false;
-                settingsScreen.SelectSection("Timing");
+                settingsScreen.SelectSection(Texts.Settings.SectionTiming());
             });
             snapshotSteps.Add((null, 0, () =>
             {
@@ -2902,7 +2902,7 @@ namespace OpenRT
             // The pause and retry rows at the top of the gameplay settings, with the keyboard focus on the first.
             SettingsShot("light-gameplay-hold-time", ThemeMode.Light, () =>
             {
-                settingsScreen.SelectSection("Gameplay");
+                settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
                 focusVisibility.NoteKey(Key.Down);
             });
             // Instant pause on: the pause hold row is dimmed, the retry hold row is not.
@@ -2910,7 +2910,7 @@ namespace OpenRT
             {
                 focusVisibility.NotePointerPress();
                 skinManager.InstantPause.Value = true;
-                settingsScreen.SelectSection("Gameplay");
+                settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
             });
             snapshotSteps.Add((null, 0, () =>
             {
@@ -2969,11 +2969,11 @@ namespace OpenRT
                 }));
             }
 
-            const string freeTypingRow = "Free typing key";
+            string freeTypingRow = Texts.Settings.FreeTypingKey();
             SettingsShot("light-free-typing-key-none", ThemeMode.Light, () =>
             {
                 skinManager.FreeTypingKey.Value = null;
-                settingsScreen.SelectSection("Gameplay");
+                settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
                 settingsScreen.BeginKeyCapture(freeTypingRow);
                 settingsScreen.CancelKeyCapture();
                 focusVisibility.NoteKey(Key.Down);
@@ -2981,7 +2981,7 @@ namespace OpenRT
             SettingsShot("light-free-typing-key-waiting", ThemeMode.Light, () =>
             {
                 skinManager.FreeTypingKey.Value = null;
-                settingsScreen.SelectSection("Gameplay");
+                settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
                 settingsScreen.BeginKeyCapture(freeTypingRow);
                 settingsScreen.HandleCapturedKey(Key.A);
                 focusVisibility.NoteKey(Key.Down);
@@ -2990,7 +2990,7 @@ namespace OpenRT
             {
                 settingsScreen.CancelKeyCapture();
                 skinManager.FreeTypingKey.Value = freeTypingShotKey;
-                settingsScreen.SelectSection("Gameplay");
+                settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
                 settingsScreen.BeginKeyCapture(freeTypingRow);
                 settingsScreen.CancelKeyCapture();
                 focusVisibility.NoteKey(Key.Down);
@@ -3005,7 +3005,7 @@ namespace OpenRT
             SidebarShot("light-free-typing-key-waiting", ThemeMode.Light, true, () =>
             {
                 skinManager.FreeTypingKey.Value = freeTypingShotKey;
-                settingsSidebar.SelectSection("Gameplay");
+                settingsSidebar.SelectSection(Texts.Settings.SectionDuringPlay());
                 settingsSidebar.BeginKeyCapture(freeTypingRow);
                 settingsSidebar.HandleCapturedKey(Key.A);
             });
@@ -3018,7 +3018,7 @@ namespace OpenRT
             // The background colour: its row on the settings page (light and dark), the two dim rows with it, and while its hex is
             // typed, its row in the sidebar, then gameplay over a chart with an image at five dim values. After the shots above, so
             // they keep their names and numbers; each group's last step puts the colour, the dim and the screens back.
-            const string BackgroundColourRow = "Background color";
+            string BackgroundColourRow = Texts.Settings.BackdropColour();
             const string ShotBackgroundColour = "#1A1A2E";
             string savedBackgroundColour = skinManager.BackgroundColour.Value;
             double savedBackgroundDim = skinManager.BackgroundDim.Value;
@@ -3037,7 +3037,7 @@ namespace OpenRT
                 SettingsShot($"{(mode == ThemeMode.Light ? "light" : "dark")}-background-colour", mode, () =>
                 {
                     skinManager.BackgroundColour.Value = ShotBackgroundColour;
-                    settingsScreen.SelectSection("Appearance");
+                    settingsScreen.SelectSection(Texts.Settings.SectionMenuLook());
                     FocusBackgroundColourRow(() => settingsScreen.FocusedRow, key => settingsScreen.HandleKey(key, ModifierKeys.None));
                 });
             }
@@ -3045,13 +3045,13 @@ namespace OpenRT
             SettingsShot("light-appearance-dims-and-colour", ThemeMode.Light, () =>
             {
                 skinManager.BackgroundColour.Value = ShotBackgroundColour;
-                settingsScreen.SelectSection("Appearance");
+                settingsScreen.SelectSection(Texts.Settings.SectionMenuLook());
                 focusVisibility.NotePointerPress();
             });
             SettingsShot("light-background-colour-typing", ThemeMode.Light, () =>
             {
                 skinManager.BackgroundColour.Value = ShotBackgroundColour;
-                settingsScreen.SelectSection("Appearance");
+                settingsScreen.SelectSection(Texts.Settings.SectionMenuLook());
                 focusVisibility.NoteKey(Key.Down);
                 settingsScreen.EditColour(BackgroundColourRow);
                 TypeInto(settingsScreen, "#2B1B3F");
@@ -3069,7 +3069,7 @@ namespace OpenRT
             SidebarShot("light-background-colour", ThemeMode.Light, true, () =>
             {
                 skinManager.BackgroundColour.Value = ShotBackgroundColour;
-                settingsSidebar.SelectSection("Appearance");
+                settingsSidebar.SelectSection(Texts.Settings.SectionMenuLook());
                 FocusBackgroundColourRow(() => settingsSidebar.FocusedRow, key => settingsSidebar.HandleKey(key, ModifierKeys.None));
             });
             snapshotSteps.Add((null, 0, RestoreBackground));
@@ -3187,12 +3187,12 @@ namespace OpenRT
             SettingsShot("timing-od-rr", ThemeMode.Light, () =>
             {
                 skinManager.ShowOfficialRatings.Value = false;
-                settingsScreen.SelectSection("Timing");
+                settingsScreen.SelectSection(Texts.Settings.SectionTiming());
             });
             SettingsShot("timing-od-official", ThemeMode.Light, () =>
             {
                 skinManager.ShowOfficialRatings.Value = true;
-                settingsScreen.SelectSection("Timing");
+                settingsScreen.SelectSection(Texts.Settings.SectionTiming());
             });
             snapshotSteps.Add((null, 0, RestoreOdOverride));
             Shot("game-mods-judge-focused", 900, () =>
@@ -3330,7 +3330,7 @@ namespace OpenRT
             {
                 PickerScene(mode);
                 OpenSettings();
-                settingsScreen.SelectSection("Appearance");
+                settingsScreen.SelectSection(Texts.Settings.SectionMenuLook());
                 if (keyboard) FocusBackgroundColourRow(() => settingsScreen.FocusedRow, key => settingsScreen.HandleKey(key, ModifierKeys.None));
             }
             void PickerEnd()
@@ -3445,7 +3445,7 @@ namespace OpenRT
                 CloseSettings();
                 songSelectScreen.SetFocus(SongSelectFocus.List);
                 OpenSettingsSidebar();
-                settingsSidebar.SelectSection("Appearance");
+                settingsSidebar.SelectSection(Texts.Settings.SectionMenuLook());
             }));
             StillShot("colour-picker-sidebar", 1200, () =>
             {
@@ -3479,8 +3479,8 @@ namespace OpenRT
                 skinManager.StoryboardVisuals.Value = true;
                 skinManager.PlayerName.Value = "";
                 focusVisibility.NotePointerPress();
-                settingsScreen.SelectSection("Gameplay");
-                settingsScreen.EditText("Player name");
+                settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
+                settingsScreen.EditText(Texts.Settings.PlayerName());
                 settingsScreen.HandleKey(Key.Escape, ModifierKeys.None);
             });
             SettingsShot("light-player-name-editing", ThemeMode.Light, () =>
@@ -3488,8 +3488,8 @@ namespace OpenRT
                 skinManager.StoryboardVisuals.Value = false;
                 skinManager.PlayerName.Value = "";
                 focusVisibility.NoteKey(Key.Enter);
-                settingsScreen.SelectSection("Gameplay");
-                settingsScreen.EditText("Player name");
+                settingsScreen.SelectSection(Texts.Settings.SectionDuringPlay());
+                settingsScreen.EditText(Texts.Settings.PlayerName());
                 TypeInto(settingsScreen, "Mira");
             });
             snapshotSteps.Add((null, 0, () =>
@@ -3507,8 +3507,8 @@ namespace OpenRT
             {
                 skinManager.StoryboardVisuals.Value = true;
                 skinManager.PlayerName.Value = "Mira";
-                settingsSidebar.SelectSection("Gameplay");
-                settingsSidebar.EditText("Player name");
+                settingsSidebar.SelectSection(Texts.Settings.SectionDuringPlay());
+                settingsSidebar.EditText(Texts.Settings.PlayerName());
                 settingsSidebar.HandleKey(Key.Escape, ModifierKeys.None);
             });
             snapshotSteps.Add((null, 0, () =>
@@ -4475,7 +4475,7 @@ namespace OpenRT
             if (snapshotDirectory != null) return;
             if (!FilePicker.IsAvailable)
             {
-                notificationOverlay.Post("Profile picture", "Put PNG, JPEG or WebP images in the Avatars folder.", ToastType.Warning);
+                notificationOverlay.Post(Texts.Settings.ProfilePicture(), Texts.Settings.PictureFileDrop(), ToastType.Warning);
                 return;
             }
             if (avatarPick != null || avatarImport != null) return;
@@ -4497,7 +4497,7 @@ namespace OpenRT
             if (snapshotDirectory != null) return;
             if (!FilePicker.IsAvailable)
             {
-                notificationOverlay.Post("Song folders", "No folder picker is available on this system. Add song folders in library.json.", ToastType.Warning);
+                notificationOverlay.Post(Texts.Settings.GroupSongFolders(), Texts.Settings.NewSongFolderNoPicker(), ToastType.Warning);
                 return;
             }
             if (folderPick != null) return;
@@ -4510,7 +4510,7 @@ namespace OpenRT
             if (!ChartLibrary.RemoveExternalFolder(dataRoot, folderPath)) return;
             settingsScreen?.RefreshCatalog();
             settingsSidebar?.RefreshCatalog();
-            notificationOverlay.Post("Song folders", $"{SettingsLabels.FolderDisplayName(folderPath)} removed", ToastType.Info);
+            notificationOverlay.Post(Texts.Settings.GroupSongFolders(), $"{SettingsLabels.FolderDisplayName(folderPath)} removed", ToastType.Info);
             libraryReloadDue = true;
         }
 
@@ -4524,7 +4524,7 @@ namespace OpenRT
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 Console.WriteLine($"[WARN] ERR_OPEN_FOLDER_FAILED: {avatarStore.AvatarsDirectory}: {ex.Message}");
-                notificationOverlay.Post("Avatars folder", "Could not open the Avatars folder.", ToastType.Warning);
+                notificationOverlay.Post(Texts.Settings.PictureFolder(), Texts.Settings.PictureFolderFailed(), ToastType.Warning);
             }
         }
 
@@ -4547,7 +4547,7 @@ namespace OpenRT
                 skinManager.PlayerAvatar.Value = entry.FileName;
                 // Increment explicitly so overwriting an already-selected filename refreshes its write-tick texture key.
                 InvalidateAvatarProjection();
-                notificationOverlay.Post("Profile picture", $"{entry.FileName} selected", ToastType.Success);
+                notificationOverlay.Post(Texts.Settings.ProfilePicture(), $"{entry.FileName} selected", ToastType.Success);
                 return;
             }
             Console.WriteLine($"[WARN] ERR_AVATAR_IMPORT_FAILED: {outcome.SourcePath}: {outcome.Error}");
@@ -4590,7 +4590,7 @@ namespace OpenRT
                 else if (avatarPicked.Result.Path is { } avatarPath)
                     avatarImport = Task.Run(() => ImportChosenAvatarOffThread(avatarPath));
                 else if (avatarPicked.Result.Failed)
-                    notificationOverlay.Post("Profile picture", "The file picker could not be shown.", ToastType.Warning);
+                    notificationOverlay.Post(Texts.Settings.ProfilePicture(), "The file picker could not be shown.", ToastType.Warning);
             }
 
             if (avatarImport is { IsCompleted: true } avatarDone)
@@ -4613,20 +4613,20 @@ namespace OpenRT
                     {
                         settingsScreen?.RefreshCatalog();
                         settingsSidebar?.RefreshCatalog();
-                        notificationOverlay.Post("Song folders", $"{SettingsLabels.FolderDisplayName(folderPath)} added", ToastType.Success);
+                        notificationOverlay.Post(Texts.Settings.GroupSongFolders(), $"{SettingsLabels.FolderDisplayName(folderPath)} added", ToastType.Success);
                         libraryReloadDue = true;
                     }
                     else if (!Directory.Exists(folderPath))
                     {
-                        notificationOverlay.Post("Song folders", "That folder could not be found.", ToastType.Warning);
+                        notificationOverlay.Post(Texts.Settings.GroupSongFolders(), "That folder could not be found.", ToastType.Warning);
                     }
                     else
                     {
-                        notificationOverlay.Post("Song folders", "That folder is already added.", ToastType.Info);
+                        notificationOverlay.Post(Texts.Settings.GroupSongFolders(), "That folder is already added.", ToastType.Info);
                     }
                 }
                 else if (folderPicked.Result.Failed)
-                    notificationOverlay.Post("Song folders", "The folder picker could not be shown.", ToastType.Warning);
+                    notificationOverlay.Post(Texts.Settings.GroupSongFolders(), "The folder picker could not be shown.", ToastType.Warning);
             }
 
             if (editorPick is { IsCompleted: true } editorResult)

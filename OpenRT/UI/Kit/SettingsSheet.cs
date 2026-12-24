@@ -13,7 +13,7 @@ namespace OpenRT.UI.Kit
     /// <summary>A section as the section list shows it.</summary>
     /// <param name="Matches">The search matches in the section, shown as a count when above zero.</param>
     /// <param name="Current">Its settings are the ones shown.</param>
-    internal readonly record struct SectionTab(string Name, int Matches, bool Current);
+    internal readonly record struct SectionTab(SettingsSectionId Id, string Name, int Matches, bool Current);
 
     /// <summary>What the settings panel and the settings page write around their rows.</summary>
     /// <param name="Note">A line under the title: the result of a search, or what a section is for; null for none.</param>
@@ -59,13 +59,12 @@ namespace OpenRT.UI.Kit
         private const float IconSize = 21f;
         private const float TooltipHeight = 28f;
         private const float TooltipPad = 11f;
-        private const string SearchPlaceholder = "Search settings";
 
         /// <summary>The words shown over the button that opens the full page from the panel.</summary>
-        internal const string OpenPageTip = "Open as a full page";
+        internal static string OpenPageTip => Texts.Settings.OpenPageTip();
 
         /// <summary>The words shown over the button that goes from the full page back to the panel.</summary>
-        internal const string OpenPanelTip = "Back to the panel";
+        internal static string OpenPanelTip => Texts.Settings.OpenPanelTip();
 
         /// <summary>The arrows out of a corner: the panel's button to the full page.</summary>
         internal static readonly MenuRailGlyph Expand = Lines(
@@ -121,21 +120,21 @@ namespace OpenRT.UI.Kit
 
         private static MenuRailGlyph Lines(params Vector2[][] lines) => new(lines, Array.Empty<MenuRailArc>(), Array.Empty<Vector2>());
 
-        private static MenuRailGlyph GlyphOf(string section) => section switch
+        private static MenuRailGlyph GlyphOf(SettingsSectionId section) => section switch
         {
-            "Appearance" => MenuRailGlyphs.Skins,
-            SettingsCatalog.SkinSectionName => Drop,
-            "VSRG" => Speed,
-            "Keybinds" => Bind,
-            "Keyboard" => Keys,
-            "Gameplay" => MenuRailGlyphs.Play,
-            "Note coloring" => Music,
-            "Audio" => Speaker,
-            "Timing" => Clock,
-            "Display" => Monitor,
-            "Ratings" => Star,
-            SettingsCatalog.ImportSectionName => MenuRailGlyphs.Import,
-            "Developer" => Wrench,
+            SettingsSectionId.MenuLook => MenuRailGlyphs.Skins,
+            SettingsSectionId.Skin => Drop,
+            SettingsSectionId.LaneModes => Speed,
+            SettingsSectionId.LaneKeys => Bind,
+            SettingsSectionId.TypingKeyboard => Keys,
+            SettingsSectionId.DuringPlay => MenuRailGlyphs.Play,
+            SettingsSectionId.NoteColours => Music,
+            SettingsSectionId.Sound => Speaker,
+            SettingsSectionId.Timing => Clock,
+            SettingsSectionId.Screen => Monitor,
+            SettingsSectionId.DifficultyNumbers => Star,
+            SettingsSectionId.BringOver => MenuRailGlyphs.Import,
+            SettingsSectionId.CreatorTools => Wrench,
             _ => MenuRailGlyphs.Settings
         };
 
@@ -166,7 +165,7 @@ namespace OpenRT.UI.Kit
                 }
                 var colour = tab.Current || tab.Matches > 0 ? c.Text : c.Muted;
                 float cy = r.Y + r.Height / 2f;
-                MenuRail.DrawGlyph(p, GlyphOf(tab.Name), r.X + 14f + IconSize / 2f, cy, colour, IconSize);
+                MenuRail.DrawGlyph(p, GlyphOf(tab.Id), r.X + 14f + IconSize / 2f, cy, colour, IconSize);
                 float textX = r.X + 14f + IconSize + 12f;
                 float room = r.Right - textX - 8f;
                 if (tab.Matches > 0)
@@ -202,7 +201,7 @@ namespace OpenRT.UI.Kit
                 edge = switchRect.X - ButtonGap;
             }
             var search = new RectangleF(edge - SearchWidth, centre - ButtonSize / 2f, SearchWidth, ButtonSize);
-            SearchBox(p, search, header.Query, SearchPlaceholder);
+            SearchBox(p, search, header.Query, Texts.Settings.SearchBox());
             string title = p.Fit(header.Title, search.X - ButtonGap - left, 26f, p.Skin.Type.TitleFace, FontWeight.Bold);
             p.TextMiddle(title, left, centre, 26f, c.Text, p.Skin.Type.TitleFace, FontWeight.Bold);
             float listTop = outer.Y + ToplineHeight;

@@ -61,7 +61,7 @@ namespace OpenRT.Tests
 
         private void Focus(string label)
         {
-            settings.SelectSection("Timing");
+            settings.SelectSection(Texts.Settings.SectionTiming());
             for (int i = 0; i < 14 && settings.FocusedRow != label; i++) Assert.That(settings.HandleKey(Key.Down, ModifierKeys.None), Is.True);
             Assert.That(settings.FocusedRow, Is.EqualTo(label));
         }
@@ -69,9 +69,9 @@ namespace OpenRT.Tests
         [Test]
         public void TheTimingSectionOffersTheTwoRowsRightAfterJudge()
         {
-            var timing = settings.Settings.Where(s => s.Section == "Timing").Select(s => s.Label).ToList();
+            var timing = settings.Settings.Where(s => s.Section == Texts.Settings.SectionTiming()).Select(s => s.Label).ToList();
 
-            Assert.That(timing.SkipWhile(l => l != "Pulse").Take(3), Is.EqualTo(new[] { "Pulse", "OD override", "OD override value" }));
+            Assert.That(timing.SkipWhile(l => l != Texts.Settings.JudgingStrictness()).Take(3), Is.EqualTo(new[] { Texts.Settings.JudgingStrictness(), Texts.Settings.ForcedDifficulty(), Texts.Settings.ForcedDifficultyValue() }));
         }
 
         [Test]
@@ -79,16 +79,16 @@ namespace OpenRT.Tests
         {
             var bare = Screen(null);
 
-            Assert.That(bare.Settings.Select(s => s.Label), Does.Not.Contain("OD override"));
-            Assert.That(bare.Settings.Select(s => s.Label), Does.Not.Contain("OD override value"));
-            Assert.That(bare.Settings.Select(s => s.Label), Does.Contain("Pulse"));
+            Assert.That(bare.Settings.Select(s => s.Label), Does.Not.Contain(Texts.Settings.ForcedDifficulty()));
+            Assert.That(bare.Settings.Select(s => s.Label), Does.Not.Contain(Texts.Settings.ForcedDifficultyValue()));
+            Assert.That(bare.Settings.Select(s => s.Label), Does.Contain(Texts.Settings.JudgingStrictness()));
         }
 
         [Test]
         public void TheRowsCarryTheirWordingRangeAndKeywords()
         {
-            var toggle = settings.Settings.Single(s => s.Label == "OD override");
-            var value = settings.Settings.Single(s => s.Label == "OD override value");
+            var toggle = settings.Settings.Single(s => s.Label == Texts.Settings.ForcedDifficulty());
+            var value = settings.Settings.Single(s => s.Label == Texts.Settings.ForcedDifficultyValue());
 
             Assert.That(toggle.Number, Is.Null);
             Assert.That(value.Number!.Min, Is.EqualTo(0));
@@ -108,13 +108,13 @@ namespace OpenRT.Tests
         {
             SetOfficial(false);
 
-            Assert.That(Describe("OD override"), Is.EqualTo($"Judges and rates every RhythmTyper chart at this OD. {NeedsOfficialOn}"));
-            Assert.That(Describe("OD override value"), Is.EqualTo($"The OD every RhythmTyper chart is judged and rated at. {NeedsOfficialOn}"));
+            Assert.That(Describe(Texts.Settings.ForcedDifficulty()), Is.EqualTo($"Judges and rates every RhythmTyper chart at this OD. {NeedsOfficialOn}"));
+            Assert.That(Describe(Texts.Settings.ForcedDifficultyValue()), Is.EqualTo($"The OD every RhythmTyper chart is judged and rated at. {NeedsOfficialOn}"));
 
-            Focus("OD override");
+            Focus(Texts.Settings.ForcedDifficulty());
             settings.HandleKey(Key.Enter, ModifierKeys.None);
             Assert.That(mods.IsModActive(OdOverrideMod.Id), Is.False, "a dimmed row changes nothing");
-            Assert.That(settings.EditNumber("OD override value"), Is.False);
+            Assert.That(settings.EditNumber(Texts.Settings.ForcedDifficultyValue()), Is.False);
         }
 
         [Test]
@@ -122,24 +122,24 @@ namespace OpenRT.Tests
         {
             SetOfficial(true);
 
-            Assert.That(Describe("OD override"), Is.EqualTo("Judges and rates every RhythmTyper chart at this OD."), "no reason while the row is usable");
-            Assert.That(Describe("OD override value"), Is.EqualTo("The OD every RhythmTyper chart is judged and rated at. Needs OD override on."));
-            Assert.That(settings.EditNumber("OD override value"), Is.False);
+            Assert.That(Describe(Texts.Settings.ForcedDifficulty()), Is.EqualTo("Judges and rates every RhythmTyper chart at this OD."), "no reason while the row is usable");
+            Assert.That(Describe(Texts.Settings.ForcedDifficultyValue()), Is.EqualTo("The OD every RhythmTyper chart is judged and rated at. Needs OD override on."));
+            Assert.That(settings.EditNumber(Texts.Settings.ForcedDifficultyValue()), Is.False);
 
             mods.ToggleMod(OdOverrideMod.Id);
 
-            Assert.That(Describe("OD override value"), Is.EqualTo("The OD every RhythmTyper chart is judged and rated at."));
-            Assert.That(settings.EditNumber("OD override value"), Is.True);
+            Assert.That(Describe(Texts.Settings.ForcedDifficultyValue()), Is.EqualTo("The OD every RhythmTyper chart is judged and rated at."));
+            Assert.That(settings.EditNumber(Texts.Settings.ForcedDifficultyValue()), Is.True);
         }
 
         [Test]
         public void TheJudgeRowSaysWhyOnlyWhileItIsDimmedInOfficialMode()
         {
             SetOfficial(false);
-            Assert.That(Describe("Pulse"), Is.EqualTo("How strict hit timing is in RhythmTyper."));
+            Assert.That(Describe(Texts.Settings.JudgingStrictness()), Is.EqualTo("How strict hit timing is in RhythmTyper."));
 
             SetOfficial(true);
-            Assert.That(Describe("Pulse"), Is.EqualTo($"How strict hit timing is in RhythmTyper. {NeedsOfficialOff}"));
+            Assert.That(Describe(Texts.Settings.JudgingStrictness()), Is.EqualTo($"How strict hit timing is in RhythmTyper. {NeedsOfficialOff}"));
         }
 
         [Test]
@@ -147,7 +147,7 @@ namespace OpenRT.Tests
         {
             SetOfficial(true);
             mods.ChartOd = () => 7.4;
-            Focus("OD override");
+            Focus(Texts.Settings.ForcedDifficulty());
 
             settings.HandleKey(Key.Enter, ModifierKeys.None);
 
@@ -171,11 +171,11 @@ namespace OpenRT.Tests
             menu.HandleKey(Key.Enter, ModifierKeys.None);
             Assert.That(mods.OdValue, Is.EqualTo(8.2));
 
-            Focus("OD override value");
+            Focus(Texts.Settings.ForcedDifficultyValue());
             settings.HandleKey(Key.Right, ModifierKeys.None);
             Assert.That(mods.OdValue, Is.EqualTo(8.3).Within(1e-9), "the settings row steps the value the menu typed");
 
-            Assert.That(settings.EditNumber("OD override value"), Is.True);
+            Assert.That(settings.EditNumber(Texts.Settings.ForcedDifficultyValue()), Is.True);
             foreach (char c in "9.5") settings.HandleText(c);
             settings.HandleKey(Key.Enter, ModifierKeys.None);
             Assert.That(mods.OdValue, Is.EqualTo(9.5));
@@ -193,7 +193,7 @@ namespace OpenRT.Tests
             menu.HandleKey(Key.Right, ModifierKeys.None);
             Assert.That(skins.PulseLevel.Value, Is.EqualTo(9));
 
-            Focus("Pulse");
+            Focus(Texts.Settings.JudgingStrictness());
             settings.HandleKey(Key.Right, ModifierKeys.None);
             Assert.That(skins.PulseLevel.Value, Is.EqualTo(10));
         }

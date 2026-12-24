@@ -5,6 +5,7 @@ using System.Numerics;
 using OpenRT.Framework.Graphics;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
+using OpenRT.Localization;
 using OpenRT.UI.Audit;
 using OpenRT.UI.Screens;
 
@@ -32,7 +33,20 @@ namespace OpenRT.UI.Kit
         internal sealed record FieldEdit(int Part, string Draft, bool Selected, bool OutOfRange = false);
 
         /// <summary>What a number field's last commit tells the player; shown under the row's field until the next edit.</summary>
-        internal sealed record FieldNote(string Text);
+        internal sealed record FieldNote
+        {
+            private readonly Func<string> words;
+
+            /// <param name="words">Gives the remark: a remark that is kept holds this, so that it follows the words in use.</param>
+            public FieldNote(Func<string> words) => this.words = words;
+
+            /// <summary>A remark made where it is drawn.</summary>
+            public FieldNote(string text) : this(() => text)
+            {
+            }
+
+            public string Text => words();
+        }
 
         /// <param name="Value">The value as text, for the number field beside the track.</param>
         /// <param name="Edit">The number field's typed text while it is edited; null when it is not.</param>
@@ -69,10 +83,13 @@ namespace OpenRT.UI.Kit
         internal sealed record FileControl(string File, string? Scale = null, FieldEdit? Edit = null, FieldNote? Note = null) : Control;
 
         /// <summary>Inline edit-mode pill text shown under an active single-line text field.</summary>
-        internal const string TextFieldEditHint = "Enter save · Esc cancel";
+        internal static string TextFieldEditHint => Texts.Common.TextFieldKeys();
 
         /// <summary>A text field being typed in: its draft text, whether all of it is selected, and an optional inline edit hint.</summary>
-        internal sealed record TextFieldEditState(string Draft, bool Selected = false, string? Hint = null);
+        internal sealed record TextFieldEditState(string Draft, bool Selected = false, Func<string>? HintWords = null)
+        {
+            public string? Hint => HintWords?.Invoke();
+        }
 
         /// <summary>A single-line text field showing <paramref name="Value"/>, or <paramref name="Placeholder"/> when blank.</summary>
         /// <param name="Edit">The typed draft while the field is being edited; null when committed.</param>
@@ -730,13 +747,24 @@ namespace OpenRT.UI.Kit
         private const float DropdownPad = 8f;
 
         /// <summary>The key hints of every screen while a dropdown's list is open.</summary>
-        internal static readonly IReadOnlyList<(string Key, string Label)> DropdownHints = new[] { ("Esc", "Close"), ("↑↓", "Choose"), ("Enter", "Select") };
+        internal static IReadOnlyList<(string Key, string Label)> DropdownHints => OpenListHints.Value;
+
+        private static readonly TextBuilt<IReadOnlyList<(string Key, string Label)>> OpenListHints = new(() => new[]
+        {
+            ("Esc", Texts.Common.CloseView()), ("↑↓", Texts.Common.MoveHighlight()), ("Enter", Texts.Common.PickHighlighted())
+        });
 
         /// <summary>
         /// The key hints of every screen while a colour picker is open. Esc gives the colour up and Enter keeps it; with the mode
         /// list open the picker's keys are the list's, and <see cref="DropdownHints"/> applies.
         /// </summary>
-        internal static readonly IReadOnlyList<(string Key, string Label)> ColourPickerHints = new[] { ("Esc", "Revert"), ("Tab", "Next part"), ("←→↑↓", "Adjust"), ("Enter", "Keep") };
+        internal static IReadOnlyList<(string Key, string Label)> ColourPickerHints => PickerHints.Value;
+
+        private static readonly TextBuilt<IReadOnlyList<(string Key, string Label)>> PickerHints = new(() => new[]
+        {
+            ("Esc", Texts.Common.RestoreValue()), ("Tab", Texts.Common.ChangePickerPart()), ("←→↑↓", Texts.Common.ChangeValue()),
+            ("Enter", Texts.Common.AcceptColour())
+        });
 
         /// <summary>The key hints for the picker drawn as <paramref name="look"/>.</summary>
         internal static IReadOnlyList<(string Key, string Label)> HintsOfColourPicker(ColourPickerSnapshot look) => look.ModeListOpen ? DropdownHints : ColourPickerHints;
@@ -1012,7 +1040,7 @@ namespace OpenRT.UI.Kit
             var c = p.Skin.Colours;
             var switchRect = new RectangleF(right - 52f, cy - 14f, 52f, 28f);
             p.Switch(switchRect, on);
-            p.TextMiddle(on ? "On" : "Off", switchRect.X - 14f, cy, 15f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
+            p.TextMiddle(on ? Texts.Common.SwitchOn() : Texts.Common.SwitchOff(), switchRect.X - 14f, cy, 15f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
             return new RectangleF(switchRect.X - 50f, switchRect.Y, switchRect.Width + 50f, switchRect.Height);
         }
 

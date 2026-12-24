@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using OpenRT.Framework.Bindables;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.UI.Kit;
 using Veldrid;
 using static OpenRT.UI.Kit.KitControls;
@@ -25,13 +26,20 @@ namespace OpenRT.UI.Screens
 
     internal sealed class HeadingEntry : CatalogEntry
     {
-        public HeadingEntry(string text, SettingModeScope scope = SettingModeScope.Shared)
+        private readonly Func<string> text;
+
+        public HeadingEntry(Func<string> text, SettingModeScope scope = SettingModeScope.Shared)
         {
-            Text = text;
+            this.text = text;
             Scope = scope;
         }
 
-        public string Text { get; }
+        public HeadingEntry(string text, SettingModeScope scope = SettingModeScope.Shared)
+            : this(() => text, scope)
+        {
+        }
+
+        public string Text => text();
     }
 
     /// <summary>
@@ -41,28 +49,53 @@ namespace OpenRT.UI.Screens
     /// </summary>
     internal abstract class SettingRow : CatalogEntry
     {
+        // One record, so that a reader never pairs the words of one language with the list split from another.
+        private sealed record Split(string Words, IReadOnlyList<string> Keywords);
+
         private readonly Func<bool>? enabled;
         private readonly Func<string>? describe;
-        private readonly string description;
+        private readonly Func<string> label;
+        private readonly Func<string> description;
+        private volatile Split? split;
 
-        protected SettingRow(string label, string description, Func<bool>? enabled = null, Func<string>? describe = null)
+        // A row holds how to read its texts, never the words, so that it follows the words in use.
+        protected SettingRow(Func<string> label, Func<string> description, Func<bool>? enabled = null, Func<string>? describe = null)
         {
-            Label = label;
+            this.label = label;
             this.description = description;
             this.enabled = enabled;
             this.describe = describe;
         }
 
-        /// <summary>The row's name; unique across the screen, so it also identifies the row.</summary>
-        public string Label { get; }
+        protected SettingRow(string label, string description, Func<bool>? enabled = null, Func<string>? describe = null)
+            : this(() => label, () => description, enabled, describe)
+        {
+        }
 
-        public string Description => describe?.Invoke() ?? description;
+        /// <summary>The row's name; unique across the screen, so it also identifies the row.</summary>
+        public string Label => label();
+
+        public string Description => describe?.Invoke() ?? description();
+
+        /// <summary>The row's search words as one text, separated by commas; null for a row without any.</summary>
+        public Func<string>? SearchWords { get; init; }
 
         /// <summary>
         /// Words a search finds the row by besides its label, description and section name: lower case, at most
         /// <see cref="SettingsSearch.MaxKeywords"/>. They belong to the row, not to its label text, so a renamed row keeps them.
         /// </summary>
-        public IReadOnlyList<string> Keywords { get; init; } = Array.Empty<string>();
+        public IReadOnlyList<string> Keywords
+        {
+            get
+            {
+                if (SearchWords is not { } read) return Array.Empty<string>();
+                string words = read();
+                var known = split;
+                if (known == null || !ReferenceEquals(known.Words, words))
+                    split = known = new Split(words, words.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+                return known.Keywords;
+            }
+        }
 
         /// <summary>False while the setting does not apply (it needs another setting on): the row is dimmed and ignores input.</summary>
         public bool Enabled => enabled?.Invoke() ?? true;
@@ -105,13 +138,13 @@ namespace OpenRT.UI.Screens
         private readonly Func<bool> get;
         private readonly Action toggle;
 
-        public ToggleRow(string label, string description, BindableBool bindable, Func<bool>? enabled = null)
+        public ToggleRow(Func<string> label, Func<string> description, BindableBool bindable, Func<bool>? enabled = null)
             : this(label, description, () => bindable.Value, bindable.Toggle, enabled)
         {
         }
 
         /// <summary>A switch over a state that is not a bindable (the OD override mod): <paramref name="get"/> reads it and <paramref name="toggle"/> flips it.</summary>
-        public ToggleRow(string label, string description, Func<bool> get, Action toggle, Func<bool>? enabled = null, Func<string>? describe = null)
+        public ToggleRow(Func<string> label, Func<string> description, Func<bool> get, Action toggle, Func<bool>? enabled = null, Func<string>? describe = null)
             : base(label, description, enabled, describe)
         {
             this.get = get;
@@ -200,10 +233,15 @@ namespace OpenRT.UI.Screens
     {
         private readonly SliderPart part;
 
-        public SliderRow(string label, string description, SliderPart part, Func<bool>? enabled = null, Func<string>? describe = null)
+        public SliderRow(Func<string> label, Func<string> description, SliderPart part, Func<bool>? enabled = null, Func<string>? describe = null)
             : base(label, description, enabled, describe)
         {
             this.part = part;
+        }
+
+        public SliderRow(string label, string description, SliderPart part, Func<bool>? enabled = null, Func<string>? describe = null)
+            : this(() => label, () => description, part, enabled, describe)
+        {
         }
 
         public override Control Display()
@@ -226,10 +264,15 @@ namespace OpenRT.UI.Screens
     {
         private readonly IReadOnlyList<SliderPart> parts;
 
-        public MiniSlidersRow(string label, string description, IReadOnlyList<SliderPart> parts, Func<bool>? enabled = null)
+        public MiniSlidersRow(Func<string> label, Func<string> description, IReadOnlyList<SliderPart> parts, Func<bool>? enabled = null)
             : base(label, description, enabled)
         {
             this.parts = parts;
+        }
+
+        public MiniSlidersRow(string label, string description, IReadOnlyList<SliderPart> parts, Func<bool>? enabled = null)
+            : this(() => label, () => description, parts, enabled)
+        {
         }
 
         public override Control Display() => new MiniSlidersControl(parts.Select(p => p.Display()).ToList());
@@ -255,8 +298,8 @@ namespace OpenRT.UI.Screens
         /// <param name="selected">The chosen option, or -1 when the setting's value is not among the options.</param>
         /// <param name="fallback">What to show when nothing is chosen.</param>
         /// <param name="note">A remark shown under the row while it is not null.</param>
-        public DropdownRow(string label, string description, Func<IReadOnlyList<string>> options, Func<int> selected, Action<int> select, Func<string>? fallback = null, Func<bool>? enabled = null,
-            Func<string>? describe = null, Func<string?>? note = null)
+        public DropdownRow(Func<string> label, Func<string> description, Func<IReadOnlyList<string>> options, Func<int> selected, Action<int> select,
+            Func<string>? fallback = null, Func<bool>? enabled = null, Func<string>? describe = null, Func<string?>? note = null)
             : base(label, description, enabled, describe)
         {
             this.options = options;
@@ -264,6 +307,12 @@ namespace OpenRT.UI.Screens
             this.select = select;
             this.fallback = fallback;
             this.note = note;
+        }
+
+        public DropdownRow(string label, string description, Func<IReadOnlyList<string>> options, Func<int> selected, Action<int> select, Func<string>? fallback = null, Func<bool>? enabled = null,
+            Func<string>? describe = null, Func<string?>? note = null)
+            : this(() => label, () => description, options, selected, select, fallback, enabled, describe, note)
+        {
         }
 
         public IReadOnlyList<string> Options => options();
@@ -288,15 +337,15 @@ namespace OpenRT.UI.Screens
         }
 
         /// <summary>A dropdown over every value of an enum bindable.</summary>
-        public static DropdownRow ForEnum<T>(string label, string description, Bindable<T> bindable, Func<T, string> name,
-            IReadOnlyList<string>? keywords = null, SettingModeScope scope = SettingModeScope.Shared) where T : struct, Enum
+        public static DropdownRow ForEnum<T>(Func<string> label, Func<string> description, Bindable<T> bindable, Func<T, string> name,
+            Func<string>? searchWords = null, SettingModeScope scope = SettingModeScope.Shared) where T : struct, Enum
         {
             var values = Enum.GetValues<T>();
-            var labels = SettingsLabels.EnumOptions(name);
-            return new DropdownRow(label, description, () => labels, () => Array.IndexOf(values, bindable.Value), i => bindable.Value = values[i])
+            var labels = new TextBuilt<IReadOnlyList<string>>(() => SettingsLabels.EnumOptions(name));
+            return new DropdownRow(label, description, () => labels.Value, () => Array.IndexOf(values, bindable.Value), i => bindable.Value = values[i])
             {
                 Scope = scope,
-                Keywords = keywords ?? Array.Empty<string>()
+                SearchWords = searchWords
             };
         }
     }
@@ -304,17 +353,17 @@ namespace OpenRT.UI.Screens
     /// <summary>A button in a row.</summary>
     internal sealed class ActionRow : SettingRow
     {
-        private readonly string text;
+        private readonly Func<string> text;
         private readonly Action run;
 
-        public ActionRow(string label, string description, string text, Action run, Func<string>? describe = null, Func<bool>? enabled = null)
+        public ActionRow(Func<string> label, Func<string> description, Func<string> text, Action run, Func<string>? describe = null, Func<bool>? enabled = null)
             : base(label, description, enabled, describe)
         {
             this.text = text;
             this.run = run;
         }
 
-        public override Control Display() => new ButtonControl(text);
+        public override Control Display() => new ButtonControl(text());
 
         public override void Activate()
         {
@@ -347,16 +396,17 @@ namespace OpenRT.UI.Screens
     internal sealed class KeyBindingRow : SettingRow
     {
         /// <summary>What the button shows while the row waits for a key.</summary>
-        public const string WaitingText = "Press a key…";
+        public static string WaitingText => Texts.Settings.KeyWaiting();
 
         /// <summary>What the button shows while no key is bound.</summary>
-        public const string NoneText = "None";
+        public static string NoneText => Texts.Settings.KeyUnbound();
 
         /// <summary>Remark shown when a player tries to clear a required primary lane key.</summary>
-        public const string PrimaryLaneRequiredNote = "Primary lane needs a key";
+        public static string PrimaryLaneRequiredNote => Texts.Settings.LaneKeyRequired();
 
-        // One immutable record, replaced whole, so the draw thread never reads a wait with another wait's remark.
-        private sealed record Capture(bool Waiting, string? Note)
+        // One immutable record, replaced whole, so the draw thread never reads a wait with another wait's remark. It holds how
+        // to read the remark, so that the remark follows the words in use.
+        private sealed record Capture(bool Waiting, Func<string>? Remark)
         {
             public static readonly Capture Idle = new(false, null);
         }
@@ -367,12 +417,12 @@ namespace OpenRT.UI.Screens
         private readonly bool allowClear;
         private volatile Capture capture = Capture.Idle;
 
-        public KeyBindingRow(string label, string description, Bindable<Key?> binding, IKeyBindPolicy? policy = null)
+        public KeyBindingRow(Func<string> label, Func<string> description, Bindable<Key?> binding, IKeyBindPolicy? policy = null)
             : this(label, description, () => binding.Value, k => binding.Value = k, () => policy ?? FreeTypingKeyBindPolicy.Instance, allowClear: true)
         {
         }
 
-        public KeyBindingRow(string label, string description, Func<Key?> get, Action<Key?> set, Func<IKeyBindPolicy> policyFactory, bool allowClear = true)
+        public KeyBindingRow(Func<string> label, Func<string> description, Func<Key?> get, Action<Key?> set, Func<IKeyBindPolicy> policyFactory, bool allowClear = true)
             : base(label, description)
         {
             this.get = get;
@@ -385,7 +435,7 @@ namespace OpenRT.UI.Screens
         public bool IsWaiting => capture.Waiting;
 
         /// <summary>The remark shown after the last refused key of this wait, or null.</summary>
-        public string? Note => capture.Note;
+        public string? Note => capture.Remark?.Invoke();
 
         /// <summary>
         /// The text of the button: <see cref="WaitingText"/>, the bound key's name, or <see cref="NoneText"/> (also for a saved key the
@@ -394,7 +444,7 @@ namespace OpenRT.UI.Screens
         public string ButtonText => capture.Waiting ? WaitingText : get() is { } key && policyFactory().IsBindable(key, out _) ? FreeTypingKeys.NameOf(key) : NoneText;
 
         public override Control Display() =>
-            new KeyBindingControl(ButtonText, capture.Waiting, capture.Note is { } note ? new FieldNote(note) : null);
+            new KeyBindingControl(ButtonText, capture.Waiting, capture.Remark is { } remark ? new FieldNote(remark) : null);
 
         /// <summary>Enter on the row or a click on its button: starts the wait, or stops it when it is already waiting.</summary>
         public override void Activate()
@@ -432,15 +482,20 @@ namespace OpenRT.UI.Screens
             {
                 if (!allowClear)
                 {
-                    capture = new Capture(true, PrimaryLaneRequiredNote);
+                    capture = new Capture(true, () => PrimaryLaneRequiredNote);
                     return KeyCaptureResult.Refused;
                 }
                 SecondaryActivate();
                 return KeyCaptureResult.Cleared;
             }
-            if (!policy.IsBindable(key, out string? refusalReason))
+            if (!policy.IsBindable(key, out _))
             {
-                capture = new Capture(true, refusalReason ?? FreeTypingKeys.RefusedNote);
+                // The policy is asked again for its reason whenever the remark is read.
+                capture = new Capture(true, () =>
+                {
+                    policy.IsBindable(key, out string? reason);
+                    return reason ?? FreeTypingKeys.RefusedNote;
+                });
                 return KeyCaptureResult.Refused;
             }
             set(key);
@@ -454,7 +509,7 @@ namespace OpenRT.UI.Screens
     {
         private readonly Func<IReadOnlyList<(string Label, string Hex)>> swatches;
 
-        public SwatchRow(string label, string description, Func<IReadOnlyList<(string Label, string Hex)>> swatches)
+        public SwatchRow(Func<string> label, Func<string> description, Func<IReadOnlyList<(string Label, string Hex)>> swatches)
             : base(label, description)
         {
             this.swatches = swatches;
@@ -469,7 +524,7 @@ namespace OpenRT.UI.Screens
         private readonly BindableBool bindable;
         private readonly Bindable<string> colour;
 
-        public ToggleSwatchRow(string label, string description, BindableBool bindable, Bindable<string> colour)
+        public ToggleSwatchRow(Func<string> label, Func<string> description, BindableBool bindable, Bindable<string> colour)
             : base(label, description)
         {
             this.bindable = bindable;
@@ -485,16 +540,22 @@ namespace OpenRT.UI.Screens
     internal sealed class TextFieldRow : SettingRow
     {
         private readonly Bindable<string> bindable;
+        private readonly Func<string> placeholder;
 
-        public TextFieldRow(string label, string description, Bindable<string> bindable, string placeholder, int maxLength, Func<bool>? enabled = null)
+        public TextFieldRow(Func<string> label, Func<string> description, Bindable<string> bindable, Func<string> placeholder, int maxLength, Func<bool>? enabled = null)
             : base(label, description, enabled)
         {
             this.bindable = bindable;
-            Placeholder = placeholder;
+            this.placeholder = placeholder;
             MaxLength = maxLength;
         }
 
-        public string Placeholder { get; }
+        public TextFieldRow(string label, string description, Bindable<string> bindable, string placeholder, int maxLength, Func<bool>? enabled = null)
+            : this(() => label, () => description, bindable, () => placeholder, maxLength, enabled)
+        {
+        }
+
+        public string Placeholder => placeholder();
 
         public int MaxLength { get; }
 

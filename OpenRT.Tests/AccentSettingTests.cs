@@ -378,10 +378,10 @@ namespace OpenRT.Tests
             var screen = new SettingsScreen(environment, () => { });
             var sidebar = new SettingsSidebar(environment, () => { }, (_, _, _) => { });
             string[] Appearance(System.Collections.Generic.IReadOnlyList<SettingInfo> settings) =>
-                settings.Where(s => s.Section == "Appearance").Select(s => s.Label).Take(3).ToArray();
+                settings.Where(s => s.Section == Texts.Settings.SectionMenuLook()).Select(s => s.Label).Take(3).ToArray();
             void Focus(string label)
             {
-                screen.SelectSection("Appearance");
+                screen.SelectSection(Texts.Settings.SectionMenuLook());
                 for (int i = 0; i < 20 && screen.FocusedRow != label; i++) screen.HandleKey(Key.Down, ModifierKeys.None);
                 Assert.That(screen.FocusedRow, Is.EqualTo(label));
             }
@@ -390,33 +390,33 @@ namespace OpenRT.Tests
                 for (int i = 0; i < times; i++) screen.HandleKey(key, ModifierKeys.None);
             }
 
-            var without = new[] { "Menu theme", "Accent color", "UI skin" };
-            var with = new[] { "Menu theme", "Accent color", "Your own color" };
+            var without = new[] { Texts.Settings.MenuTheme(), Texts.Settings.HighlightColour(), Texts.Settings.MenuSkin() };
+            var with = new[] { Texts.Settings.MenuTheme(), Texts.Settings.HighlightColour(), Texts.Settings.OwnHighlightColour() };
             Assert.That(Appearance(screen.Settings), Is.EqualTo(without), "not listed while a ready color is in use");
             Assert.That(Appearance(sidebar.Settings), Is.EqualTo(without));
 
             // Purple is the first option and the one shown before any choice, so three steps right is the fourth.
-            Focus("Accent color");
+            Focus(Texts.Settings.HighlightColour());
             Step(Key.Right, 3);
             Assert.That(skins.Accent.Preset.Value, Is.EqualTo("orange"));
-            Assert.That(screen.ChoiceNote("Accent color"), Is.EqualTo("Looks a lot like Miss."));
+            Assert.That(screen.ChoiceNote(Texts.Settings.HighlightColour()), Is.EqualTo("Looks a lot like Miss."));
             Step(Key.Left, 3);
             Assert.That(skins.Accent.Preset.Value, Is.EqualTo("purple"));
-            Assert.That(screen.ChoiceNote("Accent color"), Is.Null);
+            Assert.That(screen.ChoiceNote(Texts.Settings.HighlightColour()), Is.Null);
 
             // Past the last ready colour is the player's own.
             Step(Key.Right, ui.AccentPresets.Count);
             Assert.That(skins.Accent.Source.Value, Is.EqualTo(AccentSource.Custom));
-            Assert.That(screen.FocusedRow, Is.EqualTo("Accent color"), "the focus stays on the row that was changed");
+            Assert.That(screen.FocusedRow, Is.EqualTo(Texts.Settings.HighlightColour()), "the focus stays on the row that was changed");
             Assert.That(Appearance(screen.Settings), Is.EqualTo(with));
             Assert.That(Appearance(sidebar.Settings), Is.EqualTo(with));
-            Assert.That(screen.OpenColourPicker("Your own color"), Is.True);
+            Assert.That(screen.OpenColourPicker(Texts.Settings.OwnHighlightColour()), Is.True);
             screen.CloseColourPicker();
             skins.Accent.Own.Value = "#FF6A3D";
-            Assert.That(screen.ChoiceNote("Your own color"), Is.EqualTo("Looks a lot like Miss."));
-            Assert.That(screen.ChoiceNote("Accent color"), Is.Null, "the hint sits under the row holding the color");
+            Assert.That(screen.ChoiceNote(Texts.Settings.OwnHighlightColour()), Is.EqualTo("Looks a lot like Miss."));
+            Assert.That(screen.ChoiceNote(Texts.Settings.HighlightColour()), Is.Null, "the hint sits under the row holding the color");
 
-            Focus("Accent color");
+            Focus(Texts.Settings.HighlightColour());
             Step(Key.Left, 1);
             Assert.That(Appearance(screen.Settings), Is.EqualTo(without), "gone again with a ready color");
         }

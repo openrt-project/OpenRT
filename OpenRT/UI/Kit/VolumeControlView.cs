@@ -12,8 +12,6 @@ namespace OpenRT.UI.Kit
     /// </summary>
     public static class VolumeControlView
     {
-        private static readonly string[] Names = { "Master", "Music", "Hitsounds", "Buttons" };
-
         private const float MuteIconSize = 22f;
 
         /// <summary>
@@ -52,9 +50,18 @@ namespace OpenRT.UI.Kit
 
             if (master) DrawMuteButton(p, canvasHeight, cardLeft, control, under);
 
-            p.TextMiddle(Names[(int)meter], centre.X, plate.Bottom - VolumeControlLayout.PlateInset - VolumeControlLayout.NameSize / 2f - 1f,
+            p.TextMiddle(NameOf(meter), centre.X, plate.Bottom - VolumeControlLayout.PlateInset - VolumeControlLayout.NameSize / 2f - 1f,
                 VolumeControlLayout.NameSize, selected ? c.Text : c.Muted, FontFace.Text, selected ? FontWeight.Bold : FontWeight.Medium, TextAlign.Centre);
         }
+
+        private static string NameOf(VolumeMeter meter) => meter switch
+        {
+            VolumeMeter.Master => Texts.Settings.OverallVolume(),
+            VolumeMeter.Music => Texts.Settings.MusicVolume(),
+            VolumeMeter.Hitsounds => Texts.Settings.HitSoundVolume(),
+            VolumeMeter.Buttons => Texts.Settings.MenuClickVolume(),
+            _ => throw new ArgumentOutOfRangeException(nameof(meter), meter, "ERR_VOLUME_UNKNOWN_METER")
+        };
 
         private static void DrawMuteButton(UiPainter p, float canvasHeight, float cardLeft, VolumeControlSnapshot control, Colour4 under)
         {
@@ -63,7 +70,7 @@ namespace OpenRT.UI.Kit
             var master = VolumeControlLayout.MeterCentre(VolumeMeter.Master, canvasHeight, cardLeft);
             const float radius = VolumeControlLayout.MuteButtonRadius;
 
-            if (control.Muted) p.TextMiddle("Muted", master.X, master.Y + 22f, 15f, c.Danger, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+            if (control.Muted) p.TextMiddle(Texts.Common.SoundSilenced(), master.X, master.Y + 22f, 15f, c.Danger, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
 
             var face = control.Muted ? UiPainter.Over(c.Danger.MultiplyAlpha(0.18f), under) : UiPainter.Over(c.Text.MultiplyAlpha(0.10f), under);
             p.Circle(centre.X, centre.Y, radius, face);

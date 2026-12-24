@@ -661,7 +661,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: accuracy figures, sliders for opacity and strength, grade limits and chart axes
-            /// Means: a share of a hundred
+            /// Means: a share of a hundred, and the number comes first: a number field takes the value to edit from the start
             /// Room: about 9 characters with the number
             /// </summary>
             /// <param name="value">such as 98.12</param>
@@ -669,7 +669,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: results screen, sliders, number fields, summaries and chart axes
-            /// Means: a time in thousandths of a second
+            /// Means: a time in thousandths of a second, and the number comes first: a number field takes the value to edit from the start
             /// Room: about 9 characters with the number
             /// </summary>
             /// <param name="value">a number</param>
@@ -677,7 +677,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: size sliders of settings and the skin editor; the speed mark in a mod chip
-            /// Means: how many times the normal size or speed
+            /// Means: how many times the normal size or speed, and the number comes first: a number field takes the value to edit from the start
             /// Room: about 6 letters with the number
             /// </summary>
             /// <param name="value">a number</param>
@@ -701,7 +701,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: beside sliders and number fields of settings and the skin editor
-            /// Means: a distance in screen pixels
+            /// Means: a distance in screen pixels, and the number comes first: a number field takes the value to edit from the start
             /// Room: about 9 characters with the number
             /// </summary>
             /// <param name="value">a number</param>
@@ -709,7 +709,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: number fields of the colour picker
-            /// Means: an angle, used for the hue of a colour
+            /// Means: an angle, used for the hue of a colour, and the number comes first: a number field takes the value to edit from the start
             /// Room: about 9 characters with the number
             /// </summary>
             /// <param name="value">a number</param>

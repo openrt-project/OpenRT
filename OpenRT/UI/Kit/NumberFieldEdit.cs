@@ -41,8 +41,15 @@ namespace OpenRT.UI.Kit
         Rejected
     }
 
-    /// <param name="Note">What to tell the player under the field, or null when the commit needs no remark.</param>
-    public readonly record struct NumberCommit(NumberOutcome Outcome, string? Note);
+    /// <param name="Remark">
+    /// Gives what to tell the player under the field, or null when the commit needs no remark. A screen keeps this, not the
+    /// words, so that the remark follows the words in use.
+    /// </param>
+    public readonly record struct NumberCommit(NumberOutcome Outcome, Func<string>? Remark)
+    {
+        /// <summary>The remark in the words in use, or null.</summary>
+        public string? Note => Remark?.Invoke();
+    }
 
     /// <summary>
     /// The text of one number field while it is being typed in. The field holds a draft, which may be empty or partial and is
@@ -51,7 +58,7 @@ namespace OpenRT.UI.Kit
     /// </summary>
     public sealed class NumberFieldEdit
     {
-        internal const string EnterANumber = "Enter a number";
+        internal static string EnterANumber => Texts.Common.NumberUnreadable();
 
         // Twelve characters hold every number a setting takes with its unit typed out ("-10000.5 ms"). The draft is drawn
         // right-aligned and unclipped, so a longer one would only run further out of the field.
@@ -82,7 +89,7 @@ namespace OpenRT.UI.Kit
         public bool OutOfRange =>
             !Selected && source.Entry.TryParse(Draft.Trim(), out double raw) && (raw < source.Min || raw > source.Max);
 
-        internal static string LimitNote(string limit) => $"Limited to {limit}";
+        internal static string LimitNote(string limit) => Texts.Common.NumberLimited(limit);
 
         /// <summary>
         /// Appends <paramref name="character"/>; a selected draft is replaced by it. Control characters are ignored, and so is a
@@ -114,13 +121,15 @@ namespace OpenRT.UI.Kit
         {
             string text = Draft.Trim();
             if (text.Length == 0) return new NumberCommit(NumberOutcome.Reverted, null);
-            if (!source.Entry.TryParse(text, out double raw)) return new NumberCommit(NumberOutcome.Rejected, EnterANumber);
+            if (!source.Entry.TryParse(text, out double raw)) return new NumberCommit(NumberOutcome.Rejected, () => EnterANumber);
 
             Apply(source.Normalize(raw));
-            if (raw < source.Min) return new NumberCommit(NumberOutcome.Limited, LimitNote(source.Format(source.Min)));
-            if (raw > source.Max) return new NumberCommit(NumberOutcome.Limited, LimitNote(source.Format(source.Max)));
+            if (raw < source.Min) return Limited(source.Min);
+            if (raw > source.Max) return Limited(source.Max);
             return new NumberCommit(NumberOutcome.Applied, null);
         }
+
+        private NumberCommit Limited(double limit) => new(NumberOutcome.Limited, () => LimitNote(source.Format(limit)));
 
         /// <summary>
         /// Up or Down: keeps a draft that is a number, then moves the setting by one step (<paramref name="big"/>: ten) and shows the

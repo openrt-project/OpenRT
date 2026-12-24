@@ -47,9 +47,9 @@ namespace OpenRT.Tests
 
         private void FocusPulseRow()
         {
-            settings.SelectSection("Timing");
-            for (int i = 0; i < 12 && settings.FocusedRow != "Pulse"; i++) Assert.That(settings.HandleKey(Key.Down, ModifierKeys.None), Is.True);
-            Assert.That(settings.FocusedRow, Is.EqualTo("Pulse"));
+            settings.SelectSection(Texts.Settings.SectionTiming());
+            for (int i = 0; i < 12 && settings.FocusedRow != Texts.Settings.JudgingStrictness(); i++) Assert.That(settings.HandleKey(Key.Down, ModifierKeys.None), Is.True);
+            Assert.That(settings.FocusedRow, Is.EqualTo(Texts.Settings.JudgingStrictness()));
         }
 
         [Test]
@@ -75,9 +75,9 @@ namespace OpenRT.Tests
         [Test]
         public void TheTimingSectionOffersThePulseRowWithItsWordingAndKeywords()
         {
-            var row = settings.Settings.Single(s => s.Label == "Pulse");
+            var row = settings.Settings.Single(s => s.Label == Texts.Settings.JudgingStrictness());
 
-            Assert.That(row.Section, Is.EqualTo("Timing"));
+            Assert.That(row.Section, Is.EqualTo(Texts.Settings.SectionTiming()));
             Assert.That(row.Description, Is.EqualTo("How strict hit timing is in RhythmTyper."));
             Assert.That(row.Keywords, Does.Contain("judge").And.Contain("od").And.Contain("windows"));
             Assert.That(SettingsLabels.PulseOptions, Has.Count.EqualTo(13));

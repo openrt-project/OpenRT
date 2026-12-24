@@ -90,7 +90,7 @@ namespace OpenRT.Tests
             using var audio = new OpenRT.Audio.AudioManager();
             int edits = 0;
             var settings = new SettingsScreen(new SettingsEnvironment(skins, audio, () => new[] { "default" }, () => "default", _ => { }, () => true, () => { }, () => { }, () => edits++), () => { });
-            settings.SelectSection("Skin");
+            settings.SelectSection(Texts.Settings.SectionSkin());
 
             // Active skin, Key shape, then Edit skin.
             settings.HandleKey(Key.Down, ModifierKeys.None);

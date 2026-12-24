@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using OpenRT.Framework.Graphics;
 using OpenRT.Graphics;
+using OpenRT.Localization;
 
 namespace OpenRT.UI.Kit
 {
@@ -30,15 +31,16 @@ namespace OpenRT.UI.Kit
 
     /// <summary>
     /// What one drawn colour picker shows. The picker builds a new one on the update thread whenever something visible changed,
-    /// and the draw thread reads it without changing it: every text is built here, so drawing formats nothing and allocates
-    /// nothing.
+    /// and the draw thread reads it without changing it: its texts are built by the picker or once for the words in use, so
+    /// drawing formats nothing and allocates nothing.
     /// </summary>
     public sealed class ColourPickerSnapshot
     {
-        internal ColourPickerSnapshot(IReadOnlyList<string> labels, IReadOnlyList<string> values, IReadOnlyList<KitControls.FieldEdit?> edits)
+        private readonly TextBuilt<string[]> values;
+
+        internal ColourPickerSnapshot(TextBuilt<string[]> values, IReadOnlyList<KitControls.FieldEdit?> edits)
         {
-            Labels = labels;
-            Values = values;
+            this.values = values;
             Edits = edits;
         }
 
@@ -76,7 +78,7 @@ namespace OpenRT.UI.Kit
         public ColourPickerMode Mode { get; init; }
 
         /// <summary>The name of <see cref="Mode"/> as the closed dropdown shows it.</summary>
-        public string ModeName { get; init; } = "";
+        public string ModeName => ColourPicker.ModeNames[(int)Mode];
 
         /// <summary>The mode dropdown's list is open.</summary>
         public bool ModeListOpen { get; init; }
@@ -88,10 +90,10 @@ namespace OpenRT.UI.Kit
         public RectangleF ModeListRect { get; init; }
 
         /// <summary>The three channel names of <see cref="Mode"/>.</summary>
-        public IReadOnlyList<string> Labels { get; }
+        public IReadOnlyList<string> Labels => ColourPicker.LabelsOf(Mode);
 
         /// <summary>The three channel values as the number fields show them, with their units.</summary>
-        public IReadOnlyList<string> Values { get; }
+        public IReadOnlyList<string> Values => values.Value;
 
         /// <summary>The part the keyboard focus is on.</summary>
         public ColourPickerPart Focus { get; init; }
@@ -103,13 +105,16 @@ namespace OpenRT.UI.Kit
         public bool HueHandleHovered { get; init; }
 
         /// <summary>The remark under a number field after a limited or rejected commit, or null.</summary>
-        public string? Note { get; init; }
+        public string? Note => Remark?.Value;
+
+        /// <summary>The words of <see cref="Note"/>, asked for again when the words in use change.</summary>
+        internal TextBuilt<string>? Remark { get; init; }
 
         /// <summary>The number field (0 to 2) <see cref="Note"/> belongs to.</summary>
         public int NoteField { get; init; }
 
         /// <summary>The panel's height; it grows by a note row while <see cref="Note"/> shows.</summary>
-        public float Height => ColourPickerLayout.HeightOf(Note != null);
+        public float Height => ColourPickerLayout.HeightOf(Remark != null);
 
         /// <summary>The draft being typed into number field <paramref name="field"/> (0 to 2), or null when the field shows its value.</summary>
         public string? DraftOf(int field) => Edits[field]?.Draft;

@@ -55,6 +55,9 @@ computer (`1,807`). Pass anything with another format, such as a rating with two
   `MusicView.SetLabel` does.
 - One sentence is one text. Never join texts or add an "s".
 - A string made only to be passed in is made every frame. Keep it, as `MusicView.SpeedNumbers` does.
+- A list made from texts, such as the choices of a dropdown or a line of key hints, or a text made from a number that is
+  formatted first, is kept in a `TextBuilt<T>` (`OpenRT.Localization`): built once from the words in use, and again when
+  those change.
 - The words stay as they were: the pictures of the screen are byte for byte the same before and after.
 
 ## Names
