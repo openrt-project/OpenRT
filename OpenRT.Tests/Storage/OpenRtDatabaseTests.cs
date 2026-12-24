@@ -83,7 +83,8 @@ namespace OpenRT.Tests.Storage
                 "bpm", "offset_ticks", "preview_time_ticks", "audio_file", "video_file",
                 "video_start_ticks", "has_custom_hitsounds", "has_storyboard",
                 "audio_entry_name", "background_entry_name", "background_files_json",
-                "timing_points_json", "date_added_ticks"
+                "timing_points_json", "date_added_ticks",
+                "state", "stamp", "read_by", "audio_is_key_sound", "video_entry_name"
             }));
             Assert.That(ReadColumns(conn, "charts"), Is.EquivalentTo(new[]
             {
@@ -92,7 +93,7 @@ namespace OpenRT.Tests.Storage
                 "bg_file", "background_entry_name", "custom_keys_enabled",
                 "number_row_enabled", "spacebar_enabled", "note_count", "tap_count",
                 "hold_count", "catch_count", "mine_count", "typing_section_count", "length_ticks",
-                "mode", "key_count", "scratch_mask"
+                "mode", "key_count", "scratch_mask", "earlier_chart_hash"
             }));
             Assert.That(ReadColumns(conn, "chart_ratings"), Is.EquivalentTo(new[]
             {

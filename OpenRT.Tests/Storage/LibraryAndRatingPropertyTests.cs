@@ -401,7 +401,6 @@ namespace OpenRT.Tests.Storage
             }
             int activeMask = (1 << c.SetCount) - 1;
             var memSnapshot = new Dictionary<string, ChartRatings>(StringComparer.Ordinal);
-            var activeKeys = new HashSet<string>(StringComparer.Ordinal);
 
             try
             {
@@ -471,6 +470,13 @@ namespace OpenRT.Tests.Storage
 
                     HangGuard.Until(() => !cache.Busy, "the cache to finish rating");
 
+                    // A reload without some of the sets keeps their ratings.
+                    var rated = sets.SelectMany(s => s.Difficulties).Where(d => cache.TryGet(d, out _)).ToList();
+                    cache.Start(SelectSets(sets, activeMask & -activeMask));
+                    HangGuard.Until(() => !cache.Busy, "the reload without the other sets to finish");
+                    if (rated.FirstOrDefault(d => !cache.TryGet(d, out _)) is { } lost)
+                        return new PropertyFailure("RemovedRatingLost", $"'{RatingCache.KeyOf(lost)}' was rated and is gone after a reload without its set.");
+
                     foreach (var s in sets)
                     {
                         foreach (var d in s.Difficulties)
@@ -479,8 +485,6 @@ namespace OpenRT.Tests.Storage
                             if (cache.TryGet(d, out var r)) memSnapshot[k] = r;
                         }
                     }
-                    foreach (var s in SelectSets(sets, activeMask))
-                        foreach (var d in s.Difficulties) activeKeys.Add(RatingCache.KeyOf(d));
 
                     cache.Dispose();
                     await HangGuard.Within(queue.FlushAsync(), "the flush of the ratings").ConfigureAwait(false);
@@ -503,12 +507,6 @@ namespace OpenRT.Tests.Storage
                     string? diff = DiffChartRatings(k, mem, dbVal);
                     if (diff != null)
                         return new PropertyFailure("DbMemoryMismatch", diff);
-                }
-
-                foreach (var k in reloaded.Keys)
-                {
-                    if (!activeKeys.Contains(k))
-                        return new PropertyFailure("GhostRemovedKey", $"Removed key '{k}' survived in memory and SQLite after Start reload.");
                 }
 
                 foreach (var s in SelectSets(sets, activeMask))

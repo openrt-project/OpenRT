@@ -251,7 +251,7 @@ namespace OpenRT.Tests.Storage
 
             using (var connection = database.CreateConnection())
             {
-                Assert.That(Scalar(connection, "PRAGMA user_version;"), Is.EqualTo(5L));
+                Assert.That(Scalar(connection, "PRAGMA user_version;"), Is.EqualTo((long)OpenRtDatabase.CurrentSchemaVersion));
                 List<Dictionary<string, object>> after = Rows(connection);
                 Assert.That(after, Has.Count.EqualTo(300));
                 for (int i = 0; i < before.Count; i++)

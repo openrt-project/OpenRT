@@ -335,7 +335,7 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void AChangedArchiveIsRatedAgainAndARemovedOneLeavesTheCache()
+        public void AChangedArchiveIsRatedAgainAndARemovedOneKeepsItsRating()
         {
             string archive = Path.Combine(folder, "a.rtm");
             File.WriteAllText(archive, "one");
@@ -352,7 +352,7 @@ namespace OpenRT.Tests
             WaitUntilIdle(cache);
 
             Assert.That(calls, Is.EqualTo(3), "the archive changed");
-            Assert.That(cache.TryGet(gone.Difficulties[0], out _), Is.False, "a set that left the library no longer takes room");
+            Assert.That(cache.TryGet(gone.Difficulties[0], out _), Is.True, "a song that is away keeps its rating");
         }
 
         [Test]

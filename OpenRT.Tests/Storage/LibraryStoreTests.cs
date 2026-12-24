@@ -118,6 +118,91 @@ namespace OpenRT.Tests.Storage
             Assert.That(ScalarLong(conn, "SELECT COUNT(*) FROM charts;"), Is.EqualTo(2));
         }
 
+        private BeatmapSet SongFolder(string path)
+        {
+            var set = new BeatmapSet
+            {
+                FolderPath = path,
+                SetKey = "song",
+                SourceKind = 3,
+                AudioFilePath = Path.Combine(path, "audio.ogg"),
+                BackgroundFilePath = Path.Combine(path, "art", "bg.png"),
+                AudioIsKeySound = true,
+                Meta = new BeatmapMeta { SongName = "Song" }
+            };
+            set.Difficulties.Add(new BeatmapDifficulty
+            {
+                ParentSet = set,
+                Name = "Hard",
+                EntryName = "chart:0",
+                ChartHash = new string('a', 64),
+                EarlierChartHash = new string('b', 64),
+                BackgroundFilePath = set.BackgroundFilePath,
+                IsLoaded = false
+            });
+            return set;
+        }
+
+        [Test]
+        public void ASongFolderComesBackWithItsFilesAndAMissingSongHasNoConversion()
+        {
+            string song = Path.GetFullPath(Path.Combine(root, "external", "song"));
+            string archive = Path.GetFullPath(Path.Combine(root, "Beatmaps", "a.rtm"));
+            using var database = OpenRtDatabase.Open(root);
+            var store = new LibraryStore(database);
+            store.ApplyChanges(
+                new Dictionary<string, ChartIndexEntry>(StringComparer.Ordinal)
+                {
+                    [song] = ChartIndexEntry.FromFolder(SongFolder(song)),
+                    [archive] = new ChartIndexEntry { SetKey = "a", Length = 1, WriteTicks = 2 }
+                },
+                Array.Empty<string>());
+            store.RecordConversion(archive, Path.Combine(root, "a.ortm"), 3, 4);
+
+            var remembered = store.LoadEntries();
+            var set = remembered[song].ToSet(song);
+            var difficulty = set.Difficulties.Single();
+
+            Assert.That(remembered[song].IsFolder, Is.True);
+            Assert.That(remembered[archive].IsFolder, Is.False);
+            Assert.That(set.FolderPath, Is.EqualTo(song));
+            Assert.That(set.ArchivePath, Is.Null);
+            Assert.That(set.AudioFilePath, Is.EqualTo(Path.Combine(song, "audio.ogg")));
+            Assert.That(set.BackgroundFilePath, Is.EqualTo(Path.Combine(song, "art", "bg.png")));
+            Assert.That(difficulty.BackgroundFilePath, Is.EqualTo(set.BackgroundFilePath));
+            Assert.That(set.AudioIsKeySound, Is.True);
+            Assert.That(difficulty.EarlierChartHash, Is.EqualTo(new string('b', 64)));
+            Assert.That(store.GetConversionStates().Keys, Is.EqualTo(new[] { archive }), "a song folder has nothing to convert");
+
+            store.ApplyChanges(
+                new Dictionary<string, ChartIndexEntry>(),
+                Array.Empty<string>(),
+                new Dictionary<string, StoredSongState> { [archive] = StoredSongState.Missing });
+
+            Assert.That(store.GetConversionStates(), Is.Empty);
+            Assert.That(store.LoadEntries()[archive].State, Is.EqualTo(StoredSongState.Missing));
+        }
+
+        [Test]
+        public void AnUpgradeFromSchemaFiveKeepsEveryRowAsAnArchiveThatIsHere()
+        {
+            string archive = Path.GetFullPath(Path.Combine(root, "Beatmaps", "a.rtm"));
+            using (var database = OpenRtDatabase.Open(root))
+            {
+                new LibraryStore(database).ApplyChanges(
+                    new Dictionary<string, ChartIndexEntry>(StringComparer.Ordinal) { [archive] = BuildRichEntry() },
+                    Array.Empty<string>());
+                database.ExecuteWriteTransaction(OldSchema.BackToVersion5);
+            }
+
+            using var upgraded = OpenRtDatabase.Open(root);
+            var entry = new LibraryStore(upgraded).LoadEntries()[archive];
+
+            AssertRichEntryEqual(entry, BuildRichEntry());
+            Assert.That((entry.IsFolder, entry.State, entry.Stamp, entry.ReadBy), Is.EqualTo((false, StoredSongState.Here, "", "")));
+            Assert.That(File.Exists(OpenRtDatabase.BackupPathOf(upgraded.DatabasePath)), Is.True);
+        }
+
         [Test]
         public void LegacyV3ChartIndexJsonImportsOnceIntoWritableDatabase()
         {
@@ -219,7 +304,7 @@ namespace OpenRT.Tests.Storage
         }
 
         [Test]
-        public void LoadAllReusesUnchangedEntriesReparsesStatChangesAndPrunesDeletedArchives()
+        public void LoadAllReusesUnchangedEntriesReparsesStatChangesAndKeepsDeletedArchivesAsMissing()
         {
             string beatmapsDir = Path.Combine(root, ChartLibrary.ImportFolderName);
             string alphaArchive = WriteArchive(beatmapsDir, "alpha.rtm", "alpha", "Alpha Original", difficultyCount: 1);
@@ -257,9 +342,11 @@ namespace OpenRT.Tests.Storage
             Assert.That(updatedSets[0].Difficulties.Select(d => d.Name), Is.EqualTo(new[] { "Diff 0", "Diff 1" }));
 
             using var verifyConn = db.CreateConnection();
-            Assert.That(ScalarLong(verifyConn, "SELECT COUNT(*) FROM map_sets;"), Is.EqualTo(1));
-            Assert.That(ScalarLong(verifyConn, "SELECT COUNT(*) FROM charts;"), Is.EqualTo(2));
-            Assert.That(store.LoadEntries().Keys, Is.EqualTo(new[] { Path.GetFullPath(alphaArchive) }));
+            Assert.That(ScalarLong(verifyConn, "SELECT COUNT(*) FROM map_sets;"), Is.EqualTo(2));
+            Assert.That(ScalarLong(verifyConn, "SELECT COUNT(*) FROM charts;"), Is.EqualTo(3));
+            var remembered = store.LoadEntries();
+            Assert.That(remembered[Path.GetFullPath(alphaArchive)].State, Is.EqualTo(StoredSongState.Here));
+            Assert.That(remembered[Path.GetFullPath(betaArchive)].State, Is.EqualTo(StoredSongState.Missing));
         }
 
         [Test]

@@ -7,6 +7,7 @@ using System.IO.Compression;
 using System.Linq;
 using Newtonsoft.Json;
 using OpenRT.Formats;
+using OpenRT.Gameplay.Recording;
 using OpenRT.Library;
 
 namespace OpenRT.Beatmaps
@@ -36,6 +37,9 @@ namespace OpenRT.Beatmaps
             ArgumentNullException.ThrowIfNull(source);
             return source.ScanSets(progress);
         }
+
+        /// <summary><see cref="BeatmapSet.SourceKind"/> of a set extracted into a folder of its own.</summary>
+        private const int ExtractedFolderSourceKind = 2;
 
         // Written next to an extracted set; holds the archive's size and write time, so an archive is
         // extracted again only after it changes (zip entries keep their own timestamps on extraction).
@@ -88,7 +92,7 @@ namespace OpenRT.Beatmaps
         {
             if (!Directory.Exists(directoryPath)) return null;
 
-            var set = new BeatmapSet { FolderPath = directoryPath, SourceKind = 2 };
+            var set = new BeatmapSet { FolderPath = directoryPath, SourceKind = ExtractedFolderSourceKind };
             using var files = SongFiles.OpenFolder(directoryPath);
             string root = Path.GetFullPath(directoryPath);
             string? OnDisk(SongFile? file) => file == null ? null : Path.Combine(root, file.Name.Replace('/', Path.DirectorySeparatorChar));
@@ -163,6 +167,16 @@ namespace OpenRT.Beatmaps
         /// reads them when the difficulty is selected. Null when the archive or its metadata is unreadable.
         /// </summary>
         public static BeatmapSet? ReadArchive(string rtmFilePath)
+        {
+            // Taken before the read, so that a file replaced meanwhile is not taken for the one that was read.
+            var file = new FileInfo(rtmFilePath);
+            (long, long)? stamp = file.Exists ? (file.Length, file.LastWriteTimeUtc.Ticks) : null;
+            var set = ReadArchiveSummaries(rtmFilePath);
+            if (set != null) set.ListedFile = stamp;
+            return set;
+        }
+
+        private static BeatmapSet? ReadArchiveSummaries(string rtmFilePath)
         {
             if (IsOrtmArchive(rtmFilePath))
                 return ReadOrtmArchive(rtmFilePath);
@@ -276,8 +290,8 @@ namespace OpenRT.Beatmaps
         }
 
         /// <summary>
-        /// Reads the notes, typing sections, sounds and timing points of a difficulty from its set's archive. Returns
-        /// whether the difficulty is loaded (folder sets always are).
+        /// Reads the notes, typing sections, sounds and timing points of a difficulty from its set's archive or folder.
+        /// Returns whether the difficulty is loaded.
         /// </summary>
         public static bool LoadDifficulty(BeatmapDifficulty difficulty)
         {
@@ -312,7 +326,8 @@ namespace OpenRT.Beatmaps
             if (set == null) return null;
             if (set.SourceKind == ExternalFolderSourceKind && !string.IsNullOrEmpty(set.FolderPath))
                 return ExternalFolderChartSource.LoadDifficultyFromFolder(set, difficulty);
-            if (set.ArchivePath == null) return null;
+            if (set.ArchivePath == null)
+                return set.SourceKind == ExtractedFolderSourceKind ? ReadDetachedFolder(set, difficulty) : null;
             if (IsOrtmArchive(set.ArchivePath))
                 return ReadDetachedOrtm(set, difficulty);
             if (IsOszArchive(set.ArchivePath))
@@ -344,6 +359,27 @@ namespace OpenRT.Beatmaps
                 Console.WriteLine($"[ERROR] ERR_RTM_ARCHIVE_UNREADABLE: failed to read {difficulty.EntryName} from {set.ArchivePath}: {ex.Message}");
                 return null;
             }
+        }
+
+        // Difficulties of one folder can share a name, so the place in the set comes first.
+        private static BeatmapDifficulty? ReadDetachedFolder(BeatmapSet set, BeatmapDifficulty difficulty)
+        {
+            var read = LoadFromDirectory(set.FolderPath);
+            if (read == null) return null;
+
+            int index = set.Difficulties.IndexOf(difficulty);
+            var full = index >= 0 && index < read.Difficulties.Count && read.Difficulties[index].Name == difficulty.Name
+                ? read.Difficulties[index]
+                : read.Difficulties.FirstOrDefault(d => d.Name == difficulty.Name);
+            if (full == null)
+            {
+                Console.WriteLine($"[ERROR] ERR_RTM_DIFFICULTY_MISSING: {difficulty.Name} is no longer in {set.FolderPath}");
+                return null;
+            }
+            full.ParentSet = set;
+            // Names the notes just read, so that those of an edited folder are not taken for the listed chart's.
+            if (!string.IsNullOrEmpty(difficulty.ChartHash)) ChartHashResolver.Resolve(set, full);
+            return full;
         }
 
         private static BeatmapDifficulty? ReadDetachedOrtm(BeatmapSet set, BeatmapDifficulty difficulty)

@@ -23,6 +23,7 @@ using OpenRT.Gameplay.Typing;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Textures;
 using OpenRT.Input;
+using OpenRT.Library;
 using OpenRT.Rating;
 using OpenRT.Rating.Official;
 using OpenRT.Skinning;
@@ -69,6 +70,7 @@ namespace OpenRT
         private OpenRtDatabase database = null!;
         private DatabaseWriteQueue dbWriteQueue = null!;
         private LibraryStore libraryStore = null!;
+        private SongLibrary songLibrary = null!;
         private RatingStore ratingStore = null!;
         private PlayStore playStore = null!;
 
@@ -591,6 +593,7 @@ namespace OpenRT
             });
             dbWriteQueue = new DatabaseWriteQueue(database);
             libraryStore = new LibraryStore(database, dbWriteQueue);
+            songLibrary = new SongLibrary(dataRoot, libraryStore);
             ratingStore = new RatingStore(database, dbWriteQueue);
             playStore = new PlayStore(database, dbWriteQueue);
             ratingCache = new RatingCache(ratingStore, legacyRatingsPath: ChartLibrary.RatingsPath(dataRoot), persist: snapshotDirectory == null);
@@ -3941,7 +3944,7 @@ namespace OpenRT
                 var watch = Stopwatch.StartNew();
                 try
                 {
-                    var sets = ChartLibrary.LoadAll(dataRoot, libraryStore, progress);
+                    var sets = songLibrary.Load(progress);
                     Console.WriteLine($"[INFO] chart library: {sets.Count} sets, {sets.Sum(s => s.Difficulties.Count)} difficulties in {watch.Elapsed.TotalSeconds:F1} s");
                     Interlocked.Exchange(ref pendingLibrary, new DiscoveredLibrary(sets, SongFoldersPresent()));
                 }
@@ -8709,6 +8712,7 @@ namespace OpenRT
             ratingsPausedForPlay = playing;
             if (playing)
             {
+                songLibrary?.Pause();
                 ratingCache.Pause();
                 odRatings.Pause();
                 ortmConversionWorker.Pause();
@@ -8716,6 +8720,7 @@ namespace OpenRT
             }
             else
             {
+                songLibrary?.Resume();
                 ratingCache.Resume();
                 odRatings.Resume();
                 ortmConversionWorker.Resume();
@@ -9655,6 +9660,7 @@ namespace OpenRT
             ClearReplayPlayback();
             profileScreen?.Dispose();
             settings?.Dispose();
+            songLibrary?.Dispose();
             ratingCache?.Dispose();
             odRatings?.Dispose();
             ortmConversionWorker?.Dispose();

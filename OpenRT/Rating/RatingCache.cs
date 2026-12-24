@@ -18,8 +18,9 @@ namespace OpenRT.Rating
 {
     /// <summary>
     /// Ratings for the chart library, worked out in the background and kept in a cache file: Rhythm Rating and the
-    /// official star rating at each rate in <see cref="Rates"/> for each difficulty. A difficulty is rated again when its
-    /// archive or folder changes, and the whole file is discarded when the RR model, the official formula version or the
+    /// official star rating at each rate in <see cref="Rates"/> for each difficulty. Ratings belong to a chart's notes
+    /// (see <see cref="KeyOf"/>) and stay while its song is away; a difficulty without a chart identity is rated again when
+    /// its archive or folder changes. The whole file is discarded when the RR model, the official formula version or the
     /// rate list changes. Rating one chart takes a fraction of a second on the one <see cref="DefaultWorkers"/> thread, so a
     /// first pass over a large library can take hours; the difficulties in view jump the queue, and <see cref="Pause"/>
     /// holds it during play. Every read is one dictionary lookup and safe on any thread, so the frame threads never wait.
@@ -167,13 +168,22 @@ namespace OpenRT.Rating
             Load();
         }
 
-        /// <summary>The cache key of a difficulty: its archive (or folder) and its entry in it.</summary>
+        /// <summary>
+        /// The key of a difficulty's ratings: its chart identity, which names its notes wherever the song lies, or
+        /// <see cref="PlaceKeyOf"/> while it has none.
+        /// </summary>
         public static string KeyOf(BeatmapDifficulty difficulty) =>
+            string.IsNullOrEmpty(difficulty.ChartHash) ? PlaceKeyOf(difficulty) : difficulty.ChartHash;
+
+        /// <summary>The archive (or folder) of a difficulty and its entry in it.</summary>
+        internal static string PlaceKeyOf(BeatmapDifficulty difficulty) =>
             $"{difficulty.ParentSet?.ArchivePath ?? difficulty.ParentSet?.FolderPath}|{difficulty.EntryName ?? difficulty.Name}";
 
         /// <summary>The ratings of <paramref name="difficulty"/> when they are known (cheap: one lookup, safe on any thread).</summary>
         public bool TryGet(BeatmapDifficulty difficulty, out ChartRatings ratings) =>
-            entries.TryGetValue(KeyOf(difficulty), out ratings!);
+            entries.TryGetValue(KeyOf(difficulty), out ratings!)
+            // A chart can get its identity after it was rated, when its package is made in the background.
+            || (!string.IsNullOrEmpty(difficulty.ChartHash) && entries.TryGetValue(PlaceKeyOf(difficulty), out ratings!));
 
         /// <summary>
         /// The ratings of <paramref name="difficulty"/> at <paramref name="rate"/>; null while it is not rated, when the chart
@@ -190,9 +200,9 @@ namespace OpenRT.Rating
             RatingAt(difficulty, rate)?.Skillsets;
 
         /// <summary>
-        /// Drops ratings of archives that changed or left the library, and starts rating every difficulty of
-        /// <paramref name="sets"/> that has none, replacing what an earlier call left waiting. Call again after the library
-        /// is reloaded. An empty library changes nothing, so a failed load never empties the cache.
+        /// Starts rating every difficulty of <paramref name="sets"/> that has no ratings, replacing what an earlier call left
+        /// waiting. Ratings kept by the place of a difficulty that now has a chart identity move to it. Ratings of songs that
+        /// are not in <paramref name="sets"/> stay. Call again after the library is reloaded.
         /// </summary>
         public void Start(IEnumerable<BeatmapSet> sets)
         {
@@ -203,6 +213,8 @@ namespace OpenRT.Rating
                 var wanted = new HashSet<string>(StringComparer.Ordinal);
                 var wantedStamps = new Dictionary<string, (long Length, long Ticks, BeatmapDifficulty Difficulty)>(StringComparer.Ordinal);
                 var candidates = new List<(string Key, long Length, long Ticks, BeatmapDifficulty Difficulty)>();
+                // Copies of one chart share a key; a failed rating holds while the files of any of them are the ones it saw.
+                var stamps = new HashSet<(string Key, long Length, long Ticks)>();
                 foreach (var set in sets)
                 {
                     var (length, ticks) = Stamp(set);
@@ -210,58 +222,63 @@ namespace OpenRT.Rating
                     {
                         string key = KeyOf(difficulty);
                         wanted.Add(key);
+                        wanted.Add(PlaceKeyOf(difficulty));
                         wantedStamps[key] = (length, ticks, difficulty);
                         candidates.Add((key, length, ticks, difficulty));
+                        stamps.Add((key, length, ticks));
                     }
                 }
-                if (wanted.Count == 0) return;
+                if (candidates.Count == 0) return;
 
                 bool canSaveNow;
                 lock (gate)
                 {
                     activeWantedKeys = wanted;
                     var todo = new List<BeatmapDifficulty>();
+                    var queued = new HashSet<string>(StringComparer.Ordinal);
                     foreach (var (key, length, ticks, difficulty) in candidates)
                     {
                         var scope = ScopeOf(difficulty);
+                        string place = PlaceKeyOf(difficulty);
+                        bool identified = key != place;
                         if (entries.TryGetValue(key, out var known))
                         {
-                            bool scopeMatches = !entryScopes.TryGetValue(key, out var knownScope) || knownScope == scope;
-                            // The importer can read an unchanged file differently, so the rating must also be of the same chart.
-                            bool sameChart = string.IsNullOrEmpty(known.ChartHash) || string.IsNullOrEmpty(difficulty.ChartHash)
-                                || string.Equals(known.ChartHash, difficulty.ChartHash, StringComparison.Ordinal);
-                            if (known.Length == length && known.WriteTicks == ticks && scopeMatches && sameChart) continue;
-                            if (entries.TryRemove(KeyValuePair.Create(key, known)))
+                            bool stampHolds = !identified ? known.Length == length && known.WriteTicks == ticks
+                                : !known.Failed || stamps.Contains((key, known.Length, known.WriteTicks));
+                            if (stampHolds && Fits(key, known, scope, difficulty))
                             {
-                                entryScopes.TryRemove(key, out var removedScope);
-                                keyGenerations[key] = keyGenerations.GetValueOrDefault(key) + 1;
-                                MarkRemoved(key, knownScope.CalcId != null ? knownScope : (removedScope.CalcId != null ? removedScope : scope));
-                                Interlocked.Increment(ref sinceSave);
+                                if (identified && entries.TryGetValue(place, out var left)) Forget(place, left, scope);
+                                continue;
+                            }
+                            Forget(key, known, scope);
+                        }
+                        if (identified && entries.TryGetValue(place, out var earlier))
+                        {
+                            // The list can be older than the file; the place then holds a rating of notes the listed identity
+                            // does not name.
+                            bool holds = (difficulty.ParentSet?.ListedFile ?? (length, ticks)) == (length, ticks)
+                                && earlier.Length == length && earlier.WriteTicks == ticks && Fits(place, earlier, scope, difficulty);
+                            Forget(place, earlier, scope);
+                            if (holds)
+                            {
+                                Keep(key, earlier, scope);
+                                continue;
                             }
                         }
-                        todo.Add(difficulty);
-                    }
-                    foreach (var key in entries.Keys)
-                    {
-                        if (!wanted.Contains(key) && entries.TryRemove(key, out _))
-                        {
-                            RatingScope removedScope = entryScopes.TryRemove(key, out var existingScope) ? existingScope : RatingScope.Typing;
-                            keyGenerations[key] = keyGenerations.GetValueOrDefault(key) + 1;
-                            staleRetries.Remove(key);
-                            MarkRemoved(key, removedScope);
-                            Interlocked.Increment(ref sinceSave);
-                        }
+                        if (queued.Add(key)) todo.Add(difficulty);
                     }
 
                     foreach (var inFlightKey in inFlightKeys)
                     {
                         if (!wantedStamps.TryGetValue(inFlightKey, out var target))
                         {
+                            if (wanted.Contains(inFlightKey)) continue;
                             keyGenerations[inFlightKey] = keyGenerations.GetValueOrDefault(inFlightKey) + 1;
                             staleRetries.Remove(inFlightKey);
                             continue;
                         }
-                        if (inFlightStamps.TryGetValue(inFlightKey, out var currentStamp))
+                        // A chart identity names the notes, so only a rating kept by place can be of changed files.
+                        if (inFlightKey == PlaceKeyOf(target.Difficulty) && inFlightStamps.TryGetValue(inFlightKey, out var currentStamp))
                         {
                             if (currentStamp.Length != target.Length || currentStamp.Ticks != target.Ticks)
                                 keyGenerations[inFlightKey] = keyGenerations.GetValueOrDefault(inFlightKey) + 1;
@@ -277,7 +294,7 @@ namespace OpenRT.Rating
                     // The urgent list belongs to the view and outlives a restart: Prioritize may already have sent the new
                     // library's rows, and it sends them again only when the view changes. Only difficulties that left the
                     // library go.
-                    urgent.RemoveAll(difficulty => !wanted.Contains(KeyOf(difficulty)));
+                    urgent.RemoveAll(difficulty => !Wanted(difficulty, wanted));
                     foreach (var difficulty in todo) queue.Enqueue(difficulty);
                     pending = queue.Count;
                     EnsureWorkers();
@@ -285,6 +302,47 @@ namespace OpenRT.Rating
                 }
                 if (canSaveNow) SaveIfChanged();
             }
+        }
+
+        private static bool Wanted(BeatmapDifficulty difficulty, HashSet<string> wanted) =>
+            wanted.Contains(KeyOf(difficulty)) || wanted.Contains(PlaceKeyOf(difficulty));
+
+        // The importer can read an unchanged file differently, so the rating must also be of the same chart.
+        private bool Fits(string key, ChartRatings known, RatingScope scope, BeatmapDifficulty difficulty) =>
+            (!entryScopes.TryGetValue(key, out var knownScope) || knownScope == scope)
+            && (string.IsNullOrEmpty(known.ChartHash) || string.IsNullOrEmpty(difficulty.ChartHash)
+                || string.Equals(known.ChartHash, difficulty.ChartHash, StringComparison.Ordinal));
+
+        // Called with gate held.
+        private void Forget(string key, ChartRatings known, RatingScope scope)
+        {
+            if (!entries.TryRemove(KeyValuePair.Create(key, known))) return;
+            var kept = entryScopes.TryRemove(key, out var knownScope) ? knownScope : scope;
+            keyGenerations[key] = keyGenerations.GetValueOrDefault(key) + 1;
+            MarkRemoved(key, kept);
+            Interlocked.Increment(ref sinceSave);
+        }
+
+        // Called with gate held.
+        private void Keep(string key, ChartRatings ratings, RatingScope scope)
+        {
+            entries[key] = ratings;
+            entryScopes[key] = scope;
+            MarkUpserted(key, scope);
+            Interlocked.Increment(ref sinceSave);
+        }
+
+        // A rating of notes that may not be the listed chart's belongs to the place only, and the next Start replaces it:
+        // notes that name themselves otherwise, or an archive that is no longer the file that was listed. Call it after
+        // the read, so that a file replaced while it was read counts too. A .rtm names no notes of its own, and a hash
+        // worked out from them does not always equal the one its package gives, so the file is what gets compared.
+        private static string KeyFor(BeatmapDifficulty difficulty, string key, ChartRatings ratings)
+        {
+            bool otherNotes = !string.IsNullOrEmpty(ratings.ChartHash) && !string.IsNullOrEmpty(difficulty.ChartHash)
+                && !string.Equals(ratings.ChartHash, difficulty.ChartHash, StringComparison.Ordinal);
+            var set = difficulty.ParentSet;
+            bool otherFile = set?.ListedFile is { } listed && listed != Stamp(set);
+            return otherNotes || otherFile ? PlaceKeyOf(difficulty) : key;
         }
 
         /// <summary>
@@ -298,7 +356,7 @@ namespace OpenRT.Rating
             foreach (var difficulty in difficulties)
             {
                 if (wanted.Count >= MaxUrgent) break;
-                if (!entries.ContainsKey(KeyOf(difficulty))) wanted.Add(difficulty);
+                if (!TryGet(difficulty, out _)) wanted.Add(difficulty);
             }
             lock (gate)
             {
@@ -377,7 +435,7 @@ namespace OpenRT.Rating
             if (set == null || full == null) return new ChartRatings { Length = length, WriteTicks = ticks, Failed = true };
 
             var results = RhythmRating.RateAt(set, full, Rates);
-            var ratings = new ChartRatings { Length = length, WriteTicks = ticks };
+            var ratings = new ChartRatings { Length = length, WriteTicks = ticks, ChartHash = full.ChartHash };
             bool loggedFailure = false;
             for (int i = 0; i < Rates.Count; i++)
             {
@@ -386,7 +444,7 @@ namespace OpenRT.Rating
                 if (result.Status == RatingStatus.Failed && !loggedFailure)
                 {
                     loggedFailure = true;
-                    Console.WriteLine($"[WARN] {result.ErrorCode ?? "ERR_RATING_FAILED"}: {KeyOf(difficulty)}: {result.ErrorMessage}");
+                    Console.WriteLine($"[WARN] {result.ErrorCode ?? "ERR_RATING_FAILED"}: {PlaceKeyOf(difficulty)}: {result.ErrorMessage}");
                 }
                 ratings.At.Add(new RateRating
                 {
@@ -438,7 +496,7 @@ namespace OpenRT.Rating
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NullReferenceException or IndexOutOfRangeException or KeyNotFoundException)
             {
-                Console.WriteLine($"[WARN] ERR_RATING_OFFICIAL_FAILED: {KeyOf(difficulty)}: {ex.Message}");
+                Console.WriteLine($"[WARN] ERR_RATING_OFFICIAL_FAILED: {PlaceKeyOf(difficulty)}: {ex.Message}");
                 return null;
             }
         }
@@ -449,9 +507,9 @@ namespace OpenRT.Rating
         /// </summary>
         public ChartRatings RateNow(BeatmapDifficulty difficulty)
         {
-            string key = KeyOf(difficulty);
-            if (entries.TryGetValue(key, out var known)) return known;
+            if (TryGet(difficulty, out var known)) return known;
             var ratings = RateGuarded(difficulty);
+            string key = KeyFor(difficulty, KeyOf(difficulty), ratings);
             var stored = entries.GetOrAdd(key, ratings);
             if (ReferenceEquals(stored, ratings))
             {
@@ -474,7 +532,7 @@ namespace OpenRT.Rating
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                Console.WriteLine($"[ERROR] ERR_RATING_FAILED: {KeyOf(difficulty)}: {ex.GetType().Name}: {ex.Message}");
+                Console.WriteLine($"[ERROR] ERR_RATING_FAILED: {PlaceKeyOf(difficulty)}: {ex.GetType().Name}: {ex.Message}");
                 var (length, ticks) = difficulty.ParentSet == null ? (0L, 0L) : Stamp(difficulty.ParentSet);
                 return new ChartRatings { Length = length, WriteTicks = ticks, Failed = true };
             }
@@ -496,29 +554,30 @@ namespace OpenRT.Rating
         }
 
         // Called with gate held; null when nothing is left, in which case the calling worker has left the worker list.
-        private (BeatmapDifficulty? Difficulty, int Generation) TakeNext()
+        private (BeatmapDifficulty? Difficulty, string Key, int Generation) TakeNext()
         {
             while (urgent.Count > 0)
             {
                 var difficulty = urgent[0];
                 urgent.RemoveAt(0);
-                if (Claim(difficulty, out int generation)) return (difficulty, generation);
+                if (Claim(difficulty, out string key, out int generation)) return (difficulty, key, generation);
             }
             while (queue.Count > 0)
             {
                 var difficulty = queue.Dequeue();
-                bool claimed = Claim(difficulty, out int generation);
+                bool claimed = Claim(difficulty, out string key, out int generation);
                 Volatile.Write(ref pending, queue.Count);
-                if (claimed) return (difficulty, generation);
+                if (claimed) return (difficulty, key, generation);
             }
             workers.Remove(Thread.CurrentThread);
-            return (null, 0);
+            return (null, "", 0);
         }
 
-        private bool Claim(BeatmapDifficulty difficulty, out int generation)
+        // The key is taken once here: a chart can get its identity while it is rated.
+        private bool Claim(BeatmapDifficulty difficulty, out string key, out int generation)
         {
-            string key = KeyOf(difficulty);
-            if (entries.ContainsKey(key) || !inFlightKeys.Add(key))
+            key = KeyOf(difficulty);
+            if (TryGet(difficulty, out _) || !inFlightKeys.Add(key))
             {
                 generation = 0;
                 return false;
@@ -536,6 +595,7 @@ namespace OpenRT.Rating
                 while (!stop.IsCancellationRequested)
                 {
                     BeatmapDifficulty? difficulty;
+                    string key = "";
                     int claimedGeneration = 0;
                     bool shouldSave = false;
                     lock (gate)
@@ -550,7 +610,7 @@ namespace OpenRT.Rating
                         }
                         else
                         {
-                            (difficulty, claimedGeneration) = TakeNext();
+                            (difficulty, key, claimedGeneration) = TakeNext();
                         }
 
                         // The last thread to leave saves what is left. It counts as saving before Busy can find the queue empty.
@@ -566,7 +626,6 @@ namespace OpenRT.Rating
                         break;
                     }
 
-                    string key = KeyOf(difficulty);
                     ChartRatings? result = null;
                     try
                     {
@@ -580,7 +639,8 @@ namespace OpenRT.Rating
                             inFlightStamps.Remove(key);
                             if (result != null)
                             {
-                                bool removedWhileInFlight = activeWantedKeys != null && !activeWantedKeys.Contains(key);
+                                bool removedWhileInFlight = activeWantedKeys != null
+                                    && !activeWantedKeys.Contains(key) && !Wanted(difficulty, activeWantedKeys);
                                 bool staleGeneration = keyGenerations.GetValueOrDefault(key) != claimedGeneration;
                                 if (removedWhileInFlight)
                                 {
@@ -600,13 +660,9 @@ namespace OpenRT.Rating
                                 }
                                 else
                                 {
-                                    var scope = ScopeOf(difficulty);
-                                    entries[key] = result;
-                                    entryScopes[key] = scope;
-                                    MarkUpserted(key, scope);
+                                    Keep(KeyFor(difficulty, key, result), result, ScopeOf(difficulty));
                                     Interlocked.Increment(ref computed);
                                     Interlocked.Increment(ref progress);
-                                    Interlocked.Increment(ref sinceSave);
                                 }
                             }
 

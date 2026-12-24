@@ -45,9 +45,9 @@ namespace OpenRT.Tests.Storage
         }
 
         [Test]
-        public void SchemaVersionIsFourAndRatingCacheRatesAreUnchanged()
+        public void SchemaVersionAndRatingCacheRatesAreThoseOfThisBuild()
         {
-            Assert.That(OpenRtDatabase.CurrentSchemaVersion, Is.EqualTo(5));
+            Assert.That(OpenRtDatabase.CurrentSchemaVersion, Is.EqualTo(6));
             Assert.That(RatingCache.Rates, Is.EqualTo(new[] { 0.75, 1.0, 1.5 }));
 
             using var db = OpenRtDatabase.Open(root);
@@ -248,11 +248,13 @@ namespace OpenRT.Tests.Storage
             Assert.That(store.TryLoadSkillsetsByChartHash(diff.ChartHash, GameMode.Vsrg, 4,
                 MultiKeyRatingCalculator.DefaultCalcId, MultiKeyRatingCalculator.DefaultCalcVersion, 1.0), Is.Not.Null);
 
-            // A summary that has no identity yet says nothing against the rating it has.
+            // Without an identity the chart is rated by its place, and the rating of its notes stays for when it has one.
             diff.ChartHash = "";
             StartAndWait();
+            diff.ChartHash = new string('b', 64);
+            StartAndWait();
 
-            Assert.That(raterCalls, Is.EqualTo(1));
+            Assert.That(raterCalls, Is.EqualTo(2));
         }
 
         [TestCase(OrtrReplay.RulesetVsrgContinuous)]

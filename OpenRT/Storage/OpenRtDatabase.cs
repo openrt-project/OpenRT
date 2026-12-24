@@ -13,7 +13,11 @@ namespace OpenRT.Storage
     /// </summary>
     public sealed class OpenRtDatabase : IDisposable
     {
-        public const int CurrentSchemaVersion = 5;
+        // The step that keeps every song in the database. Its number is named once, so that it can move when another step
+        // of the database is released before it.
+        private const int SongLibrarySchemaVersion = 6;
+
+        public const int CurrentSchemaVersion = SongLibrarySchemaVersion;
         public const string DatabaseFileName = "openrt.db";
         private const int BusyTimeoutMs = 5000;
 
@@ -544,6 +548,11 @@ namespace OpenRT.Storage
                     ExecuteSql(connection, transaction, SchemaV5Sql);
                 }
 
+                if (version < SongLibrarySchemaVersion)
+                {
+                    AddSongLibraryColumns(connection, transaction);
+                }
+
                 if (version < CurrentSchemaVersion)
                 {
                     ExecuteSql(connection, transaction, $"PRAGMA user_version = {CurrentSchemaVersion};");
@@ -556,6 +565,18 @@ namespace OpenRT.Storage
                 RollbackQuietly(transaction);
                 throw;
             }
+        }
+
+        // Columns only: map_sets is never rebuilt, because foreign keys are on and dropping it would empty charts. The
+        // defaults describe the rows already there, which are all archives that were present when they were written.
+        private static void AddSongLibraryColumns(SqliteConnection connection, SqliteTransaction transaction)
+        {
+            AddColumnIfMissing(connection, transaction, "map_sets", "state", "INTEGER NOT NULL DEFAULT 0");
+            AddColumnIfMissing(connection, transaction, "map_sets", "stamp", "TEXT NOT NULL DEFAULT ''");
+            AddColumnIfMissing(connection, transaction, "map_sets", "read_by", "TEXT NOT NULL DEFAULT ''");
+            AddColumnIfMissing(connection, transaction, "map_sets", "audio_is_key_sound", "INTEGER NOT NULL DEFAULT 0");
+            AddColumnIfMissing(connection, transaction, "map_sets", "video_entry_name", "TEXT");
+            AddColumnIfMissing(connection, transaction, "charts", "earlier_chart_hash", "TEXT NOT NULL DEFAULT ''");
         }
 
         private static void MigrateToV3(SqliteConnection connection, SqliteTransaction transaction)

@@ -239,7 +239,7 @@ namespace OpenRT.Beatmaps
         /// <summary>
         /// Whether <see cref="Notes"/>, <see cref="TypingSections"/>, <see cref="Sounds"/>, <see cref="BackgroundSounds"/>,
         /// <see cref="PlaysNoMusic"/> and <see cref="TimingPoints"/> are filled.
-        /// Archive sets start as summaries and load a difficulty when it is selected
+        /// Sets listed from the database start as summaries and load a difficulty when it is selected
         /// (<see cref="RtmParser.LoadDifficulty"/>); the counts below are valid either way.
         /// </summary>
         [JsonIgnore]
@@ -483,6 +483,11 @@ namespace OpenRT.Beatmaps
         /// stay null until <see cref="RtmParser.ExtractMedia"/> unpacks them.
         /// </summary>
         public string? ArchivePath { get; set; }
+
+        /// <summary>
+        /// The size and write time the archive had when the set's summaries were read from it; null for a folder.
+        /// </summary>
+        [JsonIgnore] public (long Length, long WriteTicks)? ListedFile { get; set; }
 
         /// <summary>Origin of the set: 0 for .rtm archive, 1 for .ortm archive, 2 for extracted folder.</summary>
         public int SourceKind { get; set; }

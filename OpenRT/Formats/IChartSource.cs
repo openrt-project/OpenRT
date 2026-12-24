@@ -222,7 +222,7 @@ namespace OpenRT.Formats
             return match;
         }
 
-        private static List<string> DiscoverChartFolders(string rootPath, ChartImporterRegistry registry)
+        internal static List<string> DiscoverChartFolders(string rootPath, ChartImporterRegistry registry)
         {
             var found = new List<string>();
             var visited = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);

@@ -344,6 +344,30 @@ namespace OpenRT.Tests.Beatmaps
         }
 
         [Test]
+        public void AnArchiveThatLeavesAfterTheScanKeepsItsChartIdentity()
+        {
+            string rtmPath = Path.GetFullPath(WriteRtm(Path.Combine(ChartLibrary.ImportDirectory(root), "unplugged.rtm"), title: "Unplugged", noteTimeMs: 1000));
+            using var db = OpenRtDatabase.Open(root);
+            var store = new LibraryStore(db);
+            var sets = ChartLibrary.LoadAll(root, store);
+            using (var worker = new OrtmConversionWorker(root, store))
+            {
+                worker.Start(sets);
+                WaitUntil(() => !worker.Busy && worker.Converted == 1, "the conversion");
+            }
+            string hash = QuerySingleChartHash(db, rtmPath);
+            Assert.That(hash, Does.Match("^[0-9a-f]{64}$"));
+
+            // The drive goes while the game runs: the row still counts as here, and the worker no longer finds the file.
+            File.Move(rtmPath, rtmPath + ".away");
+            using (var worker = new OrtmConversionWorker(root, store))
+                worker.Start(sets);
+
+            Assert.That(store.GetConversionStates()[rtmPath].ConvertedOrtmPath, Is.Null, "the worker did give up the copy");
+            Assert.That(QuerySingleChartHash(db, rtmPath), Is.EqualTo(hash));
+        }
+
+        [Test]
         public void WorkerRespectsPauseAndResumeBetweenArchives()
         {
             WriteRtm(Path.Combine(ChartLibrary.ImportDirectory(root), "a-first.rtm"), title: "First", mapsetId: "ms-a");

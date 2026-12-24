@@ -35,9 +35,27 @@ namespace OpenRT.Beatmaps
         /// <summary>Written in .NET's constant time span format, which keeps every tick.</summary>
         [JsonProperty("length")] public TimeSpan Length { get; set; }
         [JsonProperty("chartHash")] public string ChartHash { get; set; } = "";
+        /// <summary>See <see cref="BeatmapDifficulty.EarlierChartHash"/>; only charts of song folders have one.</summary>
+        [JsonIgnore] public string EarlierChartHash { get; set; } = "";
     }
 
-    /// <summary>One archive in the index, valid while the file keeps its size and write time.</summary>
+    /// <summary>Whether a song the library remembers can be listed.</summary>
+    public enum StoredSongState
+    {
+        /// <summary>The song was where it is remembered when the library was last read.</summary>
+        Here = 0,
+
+        /// <summary>The song was not found. Everything remembered about it stays.</summary>
+        Missing = 1,
+
+        /// <summary>The song's files were read and hold no song.</summary>
+        Unreadable = 2
+    }
+
+    /// <summary>
+    /// One song as it is remembered. An archive stays valid while the file keeps its size and write time, a song folder
+    /// while it keeps its <see cref="Stamp"/>. For a song folder the audio, background and video names are relative to it.
+    /// </summary>
     public class ChartIndexEntry
     {
         [JsonProperty("length")] public long Length { get; set; }
@@ -50,10 +68,42 @@ namespace OpenRT.Beatmaps
         [JsonProperty("bgEntry")] public string? BackgroundEntryName { get; set; }
         [JsonProperty("difficulties")] public List<DifficultySummary> Difficulties { get; set; } = new();
 
-        public static ChartIndexEntry From(BeatmapSet set, FileInfo archive) => new()
+        // The fields below are kept by the database only; the legacy index knows archives and none of them.
+        [JsonIgnore] public bool IsFolder { get; set; }
+        [JsonIgnore] public StoredSongState State { get; set; }
+        [JsonIgnore] public string Stamp { get; set; } = "";
+        /// <summary>The build of the game that read the song.</summary>
+        [JsonIgnore] public string ReadBy { get; set; } = "";
+        [JsonIgnore] public bool AudioIsKeySound { get; set; }
+        [JsonIgnore] public string? VideoEntryName { get; set; }
+
+        public static ChartIndexEntry From(BeatmapSet set, FileInfo archive)
         {
-            Length = archive.Length,
-            WriteTicks = archive.LastWriteTimeUtc.Ticks,
+            var entry = Summarize(set);
+            entry.Length = archive.Length;
+            entry.WriteTicks = archive.LastWriteTimeUtc.Ticks;
+            return entry;
+        }
+
+        /// <summary>The entry of a song folder, whose files are named relative to it.</summary>
+        public static ChartIndexEntry FromFolder(BeatmapSet set)
+        {
+            string? InFolder(string? path) =>
+                string.IsNullOrEmpty(path) ? null : Path.GetRelativePath(set.FolderPath, path).Replace(Path.DirectorySeparatorChar, '/');
+
+            var entry = Summarize(set);
+            entry.IsFolder = true;
+            entry.AudioIsKeySound = set.AudioIsKeySound;
+            entry.AudioEntryName = InFolder(set.AudioFilePath);
+            entry.BackgroundEntryName = InFolder(set.BackgroundFilePath);
+            entry.VideoEntryName = InFolder(set.VideoFilePath);
+            for (int i = 0; i < entry.Difficulties.Count; i++)
+                entry.Difficulties[i].BackgroundEntryName = InFolder(set.Difficulties[i].BackgroundFilePath);
+            return entry;
+        }
+
+        private static ChartIndexEntry Summarize(BeatmapSet set) => new()
+        {
             SetKey = set.SetKey,
             SourceKind = set.SourceKind,
             HasStoryboard = set.HasStoryboard,
@@ -66,6 +116,7 @@ namespace OpenRT.Beatmaps
                 DiffId = d.DiffId,
                 Name = d.Name,
                 ChartHash = d.ChartHash ?? "",
+                EarlierChartHash = d.EarlierChartHash,
                 OverallDifficulty = d.OverallDifficulty,
                 StarRating = d.StarRating,
                 StarRatingNC = d.StarRatingNC,
@@ -88,19 +139,30 @@ namespace OpenRT.Beatmaps
             }).ToList()
         };
 
-        /// <summary>The set this entry describes, with summaries only (notes load on selection).</summary>
-        public BeatmapSet ToSet(string archivePath)
+        /// <summary>
+        /// The set this entry describes, with summaries only (notes load on selection), for the archive or song folder at
+        /// <paramref name="path"/>.
+        /// </summary>
+        public BeatmapSet ToSet(string path)
         {
+            string? InFolder(string? name) =>
+                IsFolder && !string.IsNullOrEmpty(name) ? Path.Combine(path, name.Replace('/', Path.DirectorySeparatorChar)) : null;
+
             var set = new BeatmapSet
             {
-                ArchivePath = archivePath,
-                FolderPath = Path.GetDirectoryName(archivePath) ?? "",
+                ArchivePath = IsFolder ? null : path,
+                ListedFile = IsFolder ? null : (Length, WriteTicks),
+                FolderPath = IsFolder ? path : Path.GetDirectoryName(path) ?? "",
                 SetKey = SetKey,
                 SourceKind = SourceKind,
                 HasStoryboard = HasStoryboard,
                 Meta = Meta,
-                AudioEntryName = AudioEntryName,
-                BackgroundEntryName = BackgroundEntryName,
+                AudioIsKeySound = AudioIsKeySound,
+                AudioFilePath = InFolder(AudioEntryName),
+                BackgroundFilePath = InFolder(BackgroundEntryName),
+                VideoFilePath = InFolder(VideoEntryName),
+                AudioEntryName = IsFolder ? null : AudioEntryName,
+                BackgroundEntryName = IsFolder ? null : BackgroundEntryName,
                 TimingPoints = RtmParser.TimingPointsFor(Meta)
             };
             foreach (var s in Difficulties)
@@ -108,16 +170,19 @@ namespace OpenRT.Beatmaps
                 set.Difficulties.Add(new BeatmapDifficulty
                 {
                     ParentSet = set,
-                    EntryName = s.EntryName,
+                    // A difficulty of an extracted folder has no entry name, and its ratings are keyed by its own name.
+                    EntryName = string.IsNullOrEmpty(s.EntryName) ? null : s.EntryName,
                     DiffId = s.DiffId,
                     Name = s.Name,
                     ChartHash = s.ChartHash ?? "",
+                    EarlierChartHash = s.EarlierChartHash,
                     OverallDifficulty = s.OverallDifficulty,
                     StarRating = s.StarRating,
                     StarRatingNC = s.StarRatingNC,
                     StarRatingHT = s.StarRatingHT,
                     BgFile = s.BgFile,
-                    BackgroundEntryName = s.BackgroundEntryName,
+                    BackgroundEntryName = IsFolder ? null : s.BackgroundEntryName,
+                    BackgroundFilePath = InFolder(s.BackgroundEntryName),
                     NumberRowEnabled = s.NumberRowEnabled,
                     SpacebarEnabled = s.SpacebarEnabled,
                     CustomKeysEnabled = s.CustomKeysEnabled,
