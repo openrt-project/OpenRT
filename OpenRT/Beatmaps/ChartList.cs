@@ -28,8 +28,8 @@ namespace OpenRT.Beatmaps
         public bool KeptView => keptView;
 
         /// <summary>
-        /// The row the arrow keys step from: the selected chart's, or for a chart selected beside the list, the row that was
-        /// selected before it.
+        /// The row the arrow keys step from: the selected chart's, or for a chart selected beside the list, a row of its
+        /// song, else the row that was selected before it.
         /// </summary>
         public int SelectedIndex { get; private set; }
 
@@ -100,6 +100,7 @@ namespace OpenRT.Beatmaps
         public void Select(BeatmapSet set, BeatmapDifficulty difficulty)
         {
             int row = RowOf(items, difficulty);
+            if (row < 0 && (SelectedIndex >= items.Count || items[SelectedIndex].Set != set)) row = items.FindIndex(i => i.Set == set);
             if (row >= 0) SelectedIndex = row;
             selected = new ChartListItem(set, difficulty);
             OnDifficultySelected?.Invoke(set, difficulty);

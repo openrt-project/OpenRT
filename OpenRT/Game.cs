@@ -4115,15 +4115,13 @@ namespace OpenRT
         }
 
         /// <summary>
-        /// Selects <paramref name="target"/> in song select even when the list does not show it: its keymode tab is chosen and
-        /// the search, which could hide it, is cleared.
+        /// Selects <paramref name="target"/> in song select even when the list does not show it: its keymode tab is chosen,
+        /// and the search is cleared if it hides the song.
         /// </summary>
         private void SelectInSongSelect(BeatmapSet set, BeatmapDifficulty target)
         {
             bool tabChanged = keymodeTabs.SelectKeymode(target.Keymode);
-            bool hadSearch = searchQuery.Length > 0;
-            if (hadSearch) searchQuery = "";
-            if (tabChanged || hadSearch)
+            if (tabChanged || searchQuery.Length > 0)
             {
                 CloseSongSelectRulesetMenu();
                 PublishKeymodeTabSnapshot();
@@ -4133,7 +4131,12 @@ namespace OpenRT
                 Interlocked.Increment(ref searchGeneration);
                 searchDueMs = double.NaN;
                 var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
-                var found = ChartSearch.Run("", searchSort, loadedBeatmaps, context, target.Keymode);
+                var found = ChartSearch.Run(searchQuery, searchSort, loadedBeatmaps, context, target.Keymode);
+                if (searchQuery.Length > 0 && !found.Any(f => ReferenceEquals(f.Set, set)))
+                {
+                    searchQuery = "";
+                    found = ChartSearch.Run(searchQuery, searchSort, loadedBeatmaps, context, target.Keymode);
+                }
                 chartList.PopulateFiltered(found.Select(f => (f.Set, f.Difficulties)), keepView: false);
                 searchMatches = found.Sum(f => f.Difficulties.Count);
                 listedBySearch = true;

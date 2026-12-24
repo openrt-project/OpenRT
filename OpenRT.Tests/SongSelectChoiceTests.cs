@@ -140,14 +140,27 @@ namespace OpenRT.Tests
 
         // ---------------------------------------------------------------- the library
 
+        // A second, harder chart of a four key song.
+        private static BeatmapDifficulty AddHard(BeatmapSet set)
+        {
+            var hard = SearchTestData.Diff("Hard", od: 9);
+            hard.Mode = GameMode.Vsrg;
+            hard.KeyCount = 4;
+            hard.ChartHash = "hard-" + set.SetKey;
+            hard.IsLoaded = true;
+            SearchTestData.With(set, hard);
+            return hard;
+        }
+
         // Three songs of four keys and three of seven, read afresh: the same files and names every time, in new objects.
-        private List<BeatmapSet> ReadLibrary()
+        // Songs from a chart folder have no archive.
+        private List<BeatmapSet> ReadLibrary(bool folders = false)
         {
             var read = new List<BeatmapSet>();
             foreach (var (title, keys) in new[] { ("Alpha", 4), ("Bravo", 4), ("Charlie", 4), ("Delta", 7), ("Echo", 7), ("Foxtrot", 7) })
             {
                 var set = library.Song(title);
-                set.ArchivePath = Path.Combine(data, title + ".rtm");
+                if (!folders) set.ArchivePath = Path.Combine(data, title + ".rtm");
                 var difficulty = set.Difficulties[0];
                 difficulty.KeyCount = keys;
                 difficulty.ParentSet = set;
@@ -377,12 +390,7 @@ namespace OpenRT.Tests
         public void ADifficultyChosenBesideTheSearchStaysAndIsTheOneStarted()
         {
             var read = ReadLibrary();
-            var hard = SearchTestData.Diff("Hard", od: 9);
-            hard.Mode = GameMode.Vsrg;
-            hard.KeyCount = 4;
-            hard.ChartHash = "hash-hard";
-            hard.IsLoaded = true;
-            SearchTestData.With(read[2], hard);
+            var hard = AddHard(read[2]);
             Call("ApplyLibrary", read, true);
             Type("od>8");
             Search();
@@ -402,15 +410,17 @@ namespace OpenRT.Tests
 
         // ---------------------------------------------------------------- a library read again
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void AReadLibraryKeepsASongChosenAMomentBefore(bool mouse)
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        public void AReadLibraryKeepsASongChosenAMomentBefore(bool mouse, bool folders)
         {
+            if (folders) Call("ApplyLibrary", ReadLibrary(folders), true);
             Settle();
             // Chosen, and not yet loaded: the music is still Alpha's.
             Choose("Charlie", mouse);
 
-            Call("ApplyLibrary", ReadLibrary(), true);
+            Call("ApplyLibrary", ReadLibrary(folders), true);
 
             Assert.That((Chosen, List.SelectedIndex), Is.EqualTo(("Charlie", 2)));
             Settle();
@@ -657,6 +667,56 @@ namespace OpenRT.Tests
         {
             stack.PointerDown(point, timeMs);
             stack.PointerUp(point, timeMs + 20.0);
+        }
+
+        // ---------------------------------------------------------------- a play opened from the profile page
+
+        // "li" is in one title; "a" is in every song's artist.
+        [TestCase("li", "hash-Charlie", "Charlie", 1)]
+        [TestCase("a", "hash-Bravo", "Bravo", 3)]
+        [TestCase("a", "hash-Echo", "Echo", 3)]
+        public void OpeningAPlayFromProfileKeepsASearchThatListsItsChart(string query, string chart, string song, int listed)
+        {
+            Type(query);
+            Search();
+            Call("OpenProfile");
+
+            Call("PlayChartFromProfile", chart);
+
+            Assert.That((Query, Chosen, Listed.Length), Is.EqualTo((query, song, listed)));
+        }
+
+        [Test]
+        public void OpeningAPlayFromProfileKeepsASearchThatListsAnotherDifficultyOfItsSong()
+        {
+            var read = ReadLibrary();
+            var first = AddHard(read[0]);
+            AddHard(read[2]);
+            Call("ApplyLibrary", read, true);
+            Type("od>8");
+            Search();
+            Assert.That(Listed, Is.EqualTo(new[] { "Alpha", "Charlie" }), "only the hard charts match");
+            Call("OpenProfile");
+
+            Call("PlayChartFromProfile", "hash-Charlie");
+
+            Assert.That((Query, Chosen, List.SelectedDifficulty?.Name), Is.EqualTo(("od>8", "Charlie", "Normal")));
+            // The arrows go on from the song's row, not from the one chosen before.
+            Press(Key.Up);
+            Assert.That(List.SelectedDifficulty, Is.SameAs(first));
+        }
+
+        [TestCase("hash-Bravo", "Bravo", 3)]
+        [TestCase("hash-Echo", "Echo", 3)]
+        public void OpeningAPlayFromProfileClearsASearchThatHidesItsChart(string chart, string song, int listed)
+        {
+            Type("li");
+            Search();
+            Call("OpenProfile");
+
+            Call("PlayChartFromProfile", chart);
+
+            Assert.That((Query, Chosen, Listed.Length), Is.EqualTo(("", song, listed)));
         }
     }
 }
