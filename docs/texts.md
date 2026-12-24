@@ -3,8 +3,6 @@
 Words that players read stand in text files, not in the code. The code names a text and says what it is for; the file
 holds the words. The files use [Fluent](https://projectfluent.org/fluent/guide/), which handles plurals and word order.
 
-So far only the Music screen reads its words from them; `common.ftl` already holds words the other screens will share.
-
 | What | Where |
 | :--- | :--- |
 | The texts a screen has, with their notes | `OpenRT/Texts/<Screen>.cs` |

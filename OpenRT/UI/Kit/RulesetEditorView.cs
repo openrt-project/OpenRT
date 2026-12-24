@@ -1463,7 +1463,7 @@ namespace OpenRT.UI.Kit
             {
                 float gy = plot.Bottom - (pct / 100f) * plot.Height;
                 p.Fill(new RectangleF(plot.X, gy, plot.Width, 1f), c.Edge);
-                p.TextMiddle($"{pct}%", plot.X - 10f, gy, 14f, c.Muted, p.Skin.Type.NumberFace, FontWeight.Medium, TextAlign.Right, tabular: true);
+                p.TextMiddle(Texts.Common.PercentValue($"{pct}"), plot.X - 10f, gy, 14f, c.Muted, p.Skin.Type.NumberFace, FontWeight.Medium, TextAlign.Right, tabular: true);
             }
 
             // Vertical ms gridlines (0, 50, 100, 150, 200 ms).

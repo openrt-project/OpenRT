@@ -949,7 +949,7 @@ namespace OpenRT.UI.Screens
         {
             entries.Add(new HeadingEntry(Texts.Rulesets.DetailsHeading()));
             entries.Add(BoundTextRow(Texts.Rulesets.RulesetName(), Texts.Rulesets.RulesetNameDescription(), def.Name, Texts.Rulesets.RulesetNamePlaceholder(), 64, SetName));
-            entries.Add(BoundTextRow(Texts.Rulesets.ShortBadge(), Texts.Rulesets.ShortBadgeDescription(), def.Abbreviation ?? "", def.EffectiveAbbreviation(), CustomRulesetDefinition.MaxAbbreviationLength, SetAbbreviation));
+            entries.Add(BoundTextRow(Texts.Rulesets.ShortBadge(), Texts.Rulesets.ShortBadgeDescription(), def.Abbreviation ?? "", ShippedNames.BadgeOf(def), CustomRulesetDefinition.MaxAbbreviationLength, SetAbbreviation));
             entries.Add(BoundTextRow(Texts.Rulesets.AboutField(), Texts.Rulesets.AboutFieldDescription(), def.Description, Texts.Rulesets.AboutFieldPlaceholder(), 160, SetDescription));
             entries.Add(new DropdownRow(
                 Texts.Rulesets.ModeTarget(),

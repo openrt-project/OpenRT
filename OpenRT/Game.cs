@@ -7783,8 +7783,8 @@ namespace OpenRT
             }
             if (first?.TimingWindow is not TimingWindowBounds fw || last?.TimingWindow is not TimingWindowBounds lw)
                 return (null, null);
-            string left = Texts.Sidebar.JudgementWindow(first.Name, Math.Abs(fw.LateMs).ToString("0.#", CultureInfo.InvariantCulture));
-            string right = Texts.Sidebar.JudgementWindow(last.Name, Math.Abs(lw.LateMs).ToString("0.#", CultureInfo.InvariantCulture));
+            string left = Texts.Sidebar.JudgementWindow(OpenRT.UI.ShippedNames.TierOf(def, first.Name), Math.Abs(fw.LateMs).ToString("0.#", CultureInfo.InvariantCulture));
+            string right = Texts.Sidebar.JudgementWindow(OpenRT.UI.ShippedNames.TierOf(def, last.Name), Math.Abs(lw.LateMs).ToString("0.#", CultureInfo.InvariantCulture));
             return (left, right);
         }
 
@@ -9331,8 +9331,10 @@ namespace OpenRT
             if (shown ? readoutGlyph != null && metrics == readoutHasMetrics && !due : readoutGlyph == null) return;
 
             string text = !shown ? ""
-                : metrics ? $"UPD {threadRunner.UpdateThread.CurrentHz:F0} Hz ({threadRunner.UpdateThread.FrameTimeMs:F1} ms)  |  DRW {frameRate.FramesPerSecond:F0} FPS ({frameRate.FrameTimeMs:F1} ms)"
-                : $"{frameRate.FramesPerSecond:F0} FPS ({frameRate.FrameTimeMs:F1} ms)";
+                : metrics ? Texts.Common.ThreadReadout(
+                    $"{threadRunner.UpdateThread.CurrentHz:F0}", $"{threadRunner.UpdateThread.FrameTimeMs:F1}",
+                    $"{frameRate.FramesPerSecond:F0}", $"{frameRate.FrameTimeMs:F1}")
+                : Texts.Common.FrameRate($"{frameRate.FramesPerSecond:F0}", $"{frameRate.FrameTimeMs:F1}");
             readoutUpdatedTicks = now;
             readoutHasMetrics = metrics;
             if (readoutGlyph != null && text == readoutText) return;

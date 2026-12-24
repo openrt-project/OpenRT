@@ -4,9 +4,9 @@ using OpenRT.Localization;
 namespace OpenRT.Gameplay.Drawables
 {
     /// <summary>
-    /// The counts of the play HUD: the line of six judgments and the combo. A count changes with a judged note, so the words
-    /// around the numbers are built once for the words in use, and a judged note builds only the string it shows. Use it from
-    /// one thread.
+    /// The numbers of the play HUD that stand among words: the line of six judgments, the combo and the accuracy. They change
+    /// with a judged note, so the words around the numbers are built once for the words in use, and a judged note builds only
+    /// the strings it shows. Use it from one thread.
     /// </summary>
     internal sealed class CountLine
     {
@@ -14,7 +14,7 @@ namespace OpenRT.Gameplay.Drawables
         private const string Mark = "\u0001";
 
         private TextSet? from;
-        private Words marvelousWords, perfectWords, greatWords, goodWords, badWords, missWords, comboWords;
+        private Words marvelousWords, perfectWords, greatWords, goodWords, badWords, missWords, comboWords, accuracyWords;
 
         public string Of(int marvelous, int perfect, int great, int good, int bad, int miss)
         {
@@ -30,6 +30,13 @@ namespace OpenRT.Gameplay.Drawables
             return $"{comboWords.Before}{combo}{comboWords.After}";
         }
 
+        /// <summary>The accuracy with two decimals, as a share of a hundred.</summary>
+        public string Accuracy(double accuracy)
+        {
+            BuildWords();
+            return $"{accuracyWords.Before}{accuracy:F2}{accuracyWords.After}";
+        }
+
         private void BuildWords()
         {
             var current = TextStore.Current;
@@ -41,10 +48,11 @@ namespace OpenRT.Gameplay.Drawables
             badWords = Words.Around(Texts.Play.FifthTierCount(Mark));
             missWords = Words.Around(Texts.Play.SixthTierCount(Mark));
             comboWords = Words.Around(Texts.Play.ComboCounter(Mark));
+            accuracyWords = Words.Around(Texts.Common.PercentValue(Mark));
             from = current;
         }
 
-        // What a count's text says before and after its number.
+        // What a text says before and after its number.
         private readonly record struct Words(string Before, string After)
         {
             public static Words Around(string text)

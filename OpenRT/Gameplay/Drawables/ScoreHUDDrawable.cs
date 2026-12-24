@@ -26,6 +26,8 @@ namespace OpenRT.Gameplay.Drawables
         private TextSet? countWords;
         // The words the combo was last built from; a combo of zero is not drawn, so it keeps its own.
         private TextSet? comboWords;
+        // The words the accuracy was last built from.
+        private TextSet? accuracyWords;
         private long shownScore = -1;
         private double shownAccuracy = double.NaN;
         private int shownCombo = -1;
@@ -53,6 +55,9 @@ namespace OpenRT.Gameplay.Drawables
 
         /// <summary>The line of judgment counts as last drawn.</summary>
         internal string CountsShown => countsText.Text;
+
+        /// <summary>The accuracy as last drawn.</summary>
+        internal string AccuracyShown => accuracyText.Text;
 
         /// <summary>The combo as last drawn.</summary>
         internal string ComboShown => comboText.Text;
@@ -132,10 +137,11 @@ namespace OpenRT.Gameplay.Drawables
             scoreText.Draw(renderer, renderer.ViewportWidth - scoreText.Width - 30, 56, Colour4.White);
 
             double accuracy = vsrg is not null ? vsrg.AccuracyPercent : scoreProcessor.Accuracy;
-            if (accuracy != shownAccuracy)
+            if (accuracy != shownAccuracy || !ReferenceEquals(accuracyWords, TextStore.Current))
             {
                 shownAccuracy = accuracy;
-                accuracyText.Set(atlas, $"{accuracy:F2}%");
+                accuracyWords = TextStore.Current;
+                accuracyText.Set(atlas, countLine.Accuracy(accuracy));
             }
             accuracyText.Draw(renderer, renderer.ViewportWidth - accuracyText.Width - 30, 90, skin.Colors.Accent);
 

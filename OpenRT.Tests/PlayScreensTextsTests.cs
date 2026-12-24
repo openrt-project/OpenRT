@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Reflection;
 using OpenRT.Configuration;
 using OpenRT.Formats;
 using OpenRT.Framework.Bindables;
@@ -10,6 +11,7 @@ using OpenRT.Localization;
 using OpenRT.Skinning;
 using OpenRT.Storage;
 using OpenRT.Tests.Localization;
+using OpenRT.Threading;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Preview;
 using OpenRT.UI.Screens;
@@ -182,12 +184,13 @@ namespace OpenRT.Tests
 
             Frame();
             Assert.That(hud.CountsShown, Does.StartWith(Texts.Play.FirstTierCount("1")));
+            Assert.That(hud.AccuracyShown, Is.EqualTo(Texts.Common.PercentValue($"{hud.DisplayedAccuracy:F2}")));
             Assert.That(hud.ComboShown, Is.EqualTo(Texts.Play.ComboCounter("1")));
             Assert.That(keyboard.Keys["SPACE"].Label, Is.EqualTo(Texts.Play.SpaceBar()));
             Assert.That(hud.ReplayBadgeText, Is.EqualTo(Texts.Play.ReplayBadgeRules(Texts.Common.JudgeLevel(7))));
 
             using var folder = new TextFolder();
-            folder.Write("en", "common", "common-judge-level = Step { $level }\n");
+            folder.Write("en", "common", "common-judge-level = Step { $level }\ncommon-percent-value = { $value } per cent\n");
             folder.Write("en", "play",
                 "play-first-tier-count = Best { $count }\nplay-space-bar = WIDE\nplay-replay-badge-rules = AGAIN { $rules }\n" +
                 "play-combo-counter = { $count } in a row\n");
@@ -197,8 +200,56 @@ namespace OpenRT.Tests
             Frame();
             Assert.That(hud.CountsShown, Does.StartWith("Best 1"));
             Assert.That(hud.ComboShown, Is.EqualTo("1 in a row"));
+            Assert.That(hud.AccuracyShown, Is.EqualTo($"{hud.DisplayedAccuracy:F2} per cent"));
             Assert.That(keyboard.Keys["SPACE"].Label, Is.EqualTo("WIDE"));
             Assert.That(hud.ReplayBadgeText, Is.EqualTo("AGAIN Step 7"));
+        }
+
+        // The readout at the bottom right, which is on unless the player turns it off and stays during a play.
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TheFrameReadoutFollowsNewWords(bool detailed)
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            string root = Path.Combine(Path.GetTempPath(), "openrt-readout-words-" + Guid.NewGuid().ToString("N"));
+            var skins = new SkinManager(Path.Combine(root, "Skins"));
+            skins.ShowThreadMetrics.Value = detailed;
+            var game = new Game(new StorageLocation(root, StorageKind.Temporary));
+            void Set(string field, object? value) =>
+                typeof(Game).GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(game, value);
+            string Shown()
+            {
+                // As long after the last change as the readout waits before it is made again.
+                Set("readoutUpdatedTicks", 0L);
+                typeof(Game).GetMethod("UpdateReadout", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(game, null);
+                return (string)typeof(Game).GetField("readoutText", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(game)!;
+            }
+            try
+            {
+                Set("skinManager", skins);
+                Set("threadRunner", new ThreadRunner(_ => { }, _ => { }, _ => { }));
+                Set("renderer", canvas!.Renderer);
+                // No frame was counted and no thread runs: 60 frames a second, and nothing for the threads.
+                string time = $"{1000.0 / 60.0:F1}", none = $"{0.0:F1}";
+                Assert.That(Shown(), Is.EqualTo(detailed
+                    ? Texts.Common.ThreadReadout("0", none, "60", time)
+                    : Texts.Common.FrameRate("60", time)));
+
+                using var folder = new TextFolder();
+                folder.Write("en", "common",
+                    "common-frame-rate = Drawn { $fps } in { $frame_time }\n" +
+                    "common-thread-readout = Heard { $update_rate } in { $update_time }, drawn { $fps } in { $frame_time }\n");
+                using var used = Words(folder);
+
+                Assert.That(Shown(), Is.EqualTo(detailed ? $"Heard 0 in {none}, drawn 60 in {time}" : $"Drawn 60 in {time}"));
+            }
+            finally
+            {
+                // The renderer belongs to the canvas, which other tests draw on.
+                Set("renderer", null);
+                game.Dispose();
+                if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            }
         }
     }
 }

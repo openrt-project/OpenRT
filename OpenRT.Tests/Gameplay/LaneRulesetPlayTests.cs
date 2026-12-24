@@ -234,21 +234,28 @@ namespace OpenRT.Tests.Gameplay
             Hold(Chart());
             UpdateUpToTheWindow();
             Call("RefreshSongSelectRulesetSnapshot");
-            string? Kept()
+            object Snapshot() => Field("songSelectRulesetSnapshot").GetValue(game)!;
+            string? Kept() => (string?)Snapshot().GetType().GetProperty("ActiveLabel")!.GetValue(Snapshot());
+            (string? Left, string? Right) Captions()
             {
-                object snapshot = Field("songSelectRulesetSnapshot").GetValue(game)!;
-                return (string?)snapshot.GetType().GetProperty("ActiveLabel")!.GetValue(snapshot);
+                var panel = (ScoringPopoverView)Snapshot().GetType().GetProperty("Popover")!.GetValue(Snapshot())!;
+                return (panel.BarLeftCaption, panel.BarRightCaption);
             }
             Assert.That(Kept(), Is.Not.Null.And.Not.StartsWith("Now "));
+            Assert.That(Captions().Left, Does.Contain(Texts.Common.FirstTier()));
 
             using var folder = new TextFolder();
             folder.Write("en", "sidebar",
                 "sidebar-rules-osu = Now { $od }\nsidebar-rules-typing = Now { $rules }\n" +
                 "sidebar-rules-pulse = Now { $level }\nsidebar-rules-etterna = Now { $level }\n");
+            folder.Write("en", "common", "common-first-tier = Spotless\ncommon-fifth-tier = Rough\n");
             using var used = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn()));
             UpdateUpToTheWindow();
 
             Assert.That(Kept(), Does.StartWith("Now "));
+            // The two ends of the timing bar in the rules panel name their judgments with the same words.
+            Assert.That(Captions().Left, Does.StartWith("Spotless ±"));
+            Assert.That(Captions().Right, Does.StartWith("Rough ±"));
         }
 
         [TestCase(4)]
