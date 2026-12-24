@@ -265,7 +265,7 @@ namespace OpenRT.Storage
                 throw new KeyNotFoundException($"ERR_RULESET_NOT_FOUND: ruleset '{sourceId}' was not found.");
 
             string resolvedName = string.IsNullOrWhiteSpace(newName)
-                ? $"{source.Definition.Name} (Copy)"
+                ? Texts.Rulesets.CopiedName(source.Definition.ShownName)
                 : newName.Trim();
 
             var cloned = source.Definition.Clone(resolvedName);

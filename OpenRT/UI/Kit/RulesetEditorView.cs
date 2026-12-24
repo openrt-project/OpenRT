@@ -102,7 +102,7 @@ namespace OpenRT.UI.Kit
                 double lateOuter = Math.Max(prevLate, Math.Clamp(w.LateMs, 0.0, TimingWindowBounds.MaxMs));
                 segments.Add(new TimingWindowSegment(
                     i,
-                    string.IsNullOrWhiteSpace(tier.Name) ? $"Tier {i + 1}" : tier.Name,
+                    string.IsNullOrWhiteSpace(tier.Name) ? Texts.Rulesets.TierUnnamed(i + 1) : tier.Name,
                     tier.ColorHex,
                     prevEarly,
                     earlyOuter,
@@ -210,89 +210,112 @@ namespace OpenRT.UI.Kit
         /// <summary>Converts a validation diagnostic into plain player-facing copy with zero internal codes.</summary>
         public static string FormatValidationMessage(RulesetValidationError error)
         {
-            if (error == null) return "Please fix the invalid ruleset setting.";
+            if (error == null) return Texts.Rulesets.SettingInvalid();
             return error.Code switch
             {
-                "ERR_RULESET_NAME_EMPTY" => "Give this ruleset a name before saving.",
-                "ERR_RULESET_DECIMAL_PLACES_RANGE" => $"Accuracy decimals must be between {CustomRulesetDefinition.MinDecimalPlaces} and {CustomRulesetDefinition.MaxDecimalPlaces}.",
-                "ERR_RULESET_TARGET_MODE_INVALID" => "Choose a valid game mode for this ruleset.",
-                "ERR_RULESET_MIN_TIERS" => $"Keep at least {CustomRulesetDefinition.MinJudgementTiers} judgment tiers.",
-                "ERR_RULESET_TIER_NULL" => "One of the judgment tiers is missing.",
-                "ERR_RULESET_TIER_NAME_EMPTY" => "Every judgment tier needs a name.",
-                "ERR_RULESET_COLOR_INVALID" => "Colors must be valid hex values like #66E6FF.",
-                "ERR_RULESET_WINDOW_BOUNDS" => "Timing windows must stay within -500 ms early to +500 ms late.",
-                "ERR_RULESET_WINDOW_NON_MONOTONIC" => "Each outer timing window must enclose the tighter tiers inside it.",
-                "ERR_RULESET_NO_HITTABLE_TIER" => "At least one judgment tier must have a hit window.",
-                "ERR_RULESET_ACCURACY_MISSING" or "ERR_RULESET_ACCURACY_KIND_INVALID" => "Choose an accuracy model.",
-                "ERR_RULESET_POINTS_LENGTH_MISMATCH" => "Judgment weights must match the number of judgment tiers.",
-                "ERR_RULESET_POINTS_NON_FINITE" => "Judgment weights must be valid numbers.",
-                "ERR_RULESET_POINTS_NO_POSITIVE" => "At least one judgment tier must have a positive accuracy weight.",
-                "ERR_RULESET_JUDGE_LEVEL_RANGE" => $"Curve strictness must be between J{JudgeLevels.Min} and J{JudgeLevels.Max}.",
-                "ERR_RULESET_HIT_MECHANICS_MISSING" or "ERR_RULESET_NOTE_PRIORITY_INVALID" => "Choose a valid note priority rule.",
-                "ERR_RULESET_GHOST_TAP_INDEX_INVALID" => "Ghost-tap judgment must point to an existing tier.",
-                "ERR_RULESET_HOLD_MECHANICS_MISSING" or "ERR_RULESET_HOLD_KIND_INVALID" => "Choose a valid hold-note rule.",
-                "ERR_RULESET_HOLD_GRACE_RANGE" => "Hold release grace must be between 0 and 500 ms.",
-                "ERR_RULESET_RELEASE_WINDOWS_LENGTH_MISMATCH" => "Hold release windows must match the number of judgment tiers.",
-                "ERR_RULESET_RELEASE_WINDOW_BOUNDS" => "Hold release windows must stay within -500 ms to +500 ms.",
-                "ERR_RULESET_RELEASE_WINDOW_NON_MONOTONIC" => "Outer hold release windows must enclose tighter release windows.",
-                "ERR_RULESET_NO_HITTABLE_RELEASE_WINDOW" => "At least one hold release window must be active.",
-                "ERR_RULESET_HOLD_DROPPED_INDEX_INVALID" => "Dropped hold penalty must point to an existing judgment tier.",
-                "ERR_RULESET_HOLD_OVERHELD_INDEX_INVALID" => "Overheld penalty must point to an existing judgment tier.",
-                "ERR_RULESET_MINE_MECHANICS_MISSING" => "Mine settings are missing.",
-                "ERR_RULESET_MINE_WINDOW_RANGE" => "Mine hit window must be between 0 and 500 ms.",
-                "ERR_RULESET_MINE_PENALTY_INVALID" => "Mine penalty points must be zero or negative.",
-                "ERR_RULESET_GRADES_MISSING" or "ERR_RULESET_GRADE_NULL" => "One of the grade rows is missing.",
-                "ERR_RULESET_GRADE_NAME_EMPTY" => "Every grade needs a name.",
-                "ERR_RULESET_GRADE_ACCURACY_RANGE" => "Grade thresholds must be between 0% and 100%.",
-                "ERR_RULESET_LAMPS_MISSING" or "ERR_RULESET_LAMP_NULL" => "One of the lamp rules is missing.",
-                "ERR_RULESET_LAMP_NAME_EMPTY" => "Every lamp needs a name.",
-                "ERR_RULESET_LAMP_KIND_INVALID" => "Choose a valid lamp rule type.",
-                "ERR_RULESET_LAMP_THRESHOLD_NEGATIVE" => "Lamp thresholds cannot be negative.",
-                "ERR_RULESET_LAMP_INDEX_INVALID" => "Lamp tier target must point to an existing judgment tier.",
-                "ERR_RULESET_ABBREVIATION_INVALID" => $"Abbreviation must be {CustomRulesetDefinition.MinAbbreviationLength} to {CustomRulesetDefinition.MaxAbbreviationLength} printable characters.",
-                "ERR_RULESET_LEVEL_LABEL_INVALID" => $"Every strictness level needs a short label (1 to {CustomRulesetDefinition.MaxLevelLabelLength} characters).",
-                "ERR_RULESET_LEVEL_SCALE_INVALID" => $"Strictness level scale must be between {CustomRulesetDefinition.MinLevelWindowScale:0.##}x and {CustomRulesetDefinition.MaxLevelWindowScale:0.##}x.",
-                "ERR_RULESET_LEVEL_DUPLICATE" => "Strictness level labels must be unique.",
+                "ERR_RULESET_NAME_EMPTY" => Texts.Rulesets.NameMissing(),
+                "ERR_RULESET_DECIMAL_PLACES_RANGE" => Texts.Rulesets.DecimalsOutOfRange(CustomRulesetDefinition.MinDecimalPlaces, CustomRulesetDefinition.MaxDecimalPlaces),
+                "ERR_RULESET_TARGET_MODE_INVALID" => Texts.Rulesets.GameModeInvalid(),
+                "ERR_RULESET_MIN_TIERS" => Texts.Rulesets.TiersTooFew(CustomRulesetDefinition.MinJudgementTiers),
+                "ERR_RULESET_TIER_NULL" => Texts.Rulesets.TierAbsent(),
+                "ERR_RULESET_TIER_NAME_EMPTY" => Texts.Rulesets.TierNameMissing(),
+                "ERR_RULESET_COLOR_INVALID" => Texts.Rulesets.ColourInvalid(),
+                "ERR_RULESET_WINDOW_BOUNDS" => Texts.Rulesets.WindowsOutOfRange(),
+                "ERR_RULESET_WINDOW_NON_MONOTONIC" => Texts.Rulesets.WindowsOutOfOrder(),
+                "ERR_RULESET_NO_HITTABLE_TIER" => Texts.Rulesets.WindowsAllMissing(),
+                "ERR_RULESET_ACCURACY_MISSING" or "ERR_RULESET_ACCURACY_KIND_INVALID" => Texts.Rulesets.AccuracyModelMissing(),
+                "ERR_RULESET_POINTS_LENGTH_MISMATCH" => Texts.Rulesets.WeightsCountWrong(),
+                "ERR_RULESET_POINTS_NON_FINITE" => Texts.Rulesets.WeightsNotNumbers(),
+                "ERR_RULESET_POINTS_NO_POSITIVE" => Texts.Rulesets.WeightsNonePositive(),
+                "ERR_RULESET_JUDGE_LEVEL_RANGE" => Texts.Rulesets.StrictnessOutOfRange(JudgeLevels.Min, JudgeLevels.Max),
+                "ERR_RULESET_HIT_MECHANICS_MISSING" or "ERR_RULESET_NOTE_PRIORITY_INVALID" => Texts.Rulesets.NotePriorityInvalid(),
+                "ERR_RULESET_GHOST_TAP_INDEX_INVALID" => Texts.Rulesets.StrayTierMissing(),
+                "ERR_RULESET_HOLD_MECHANICS_MISSING" or "ERR_RULESET_HOLD_KIND_INVALID" => Texts.Rulesets.HoldRuleInvalid(),
+                "ERR_RULESET_HOLD_GRACE_RANGE" => Texts.Rulesets.AllowanceOutOfRange(),
+                "ERR_RULESET_RELEASE_WINDOWS_LENGTH_MISMATCH" => Texts.Rulesets.ReleaseCountWrong(),
+                "ERR_RULESET_RELEASE_WINDOW_BOUNDS" => Texts.Rulesets.ReleaseOutOfRange(),
+                "ERR_RULESET_RELEASE_WINDOW_NON_MONOTONIC" => Texts.Rulesets.ReleaseOutOfOrder(),
+                "ERR_RULESET_NO_HITTABLE_RELEASE_WINDOW" => Texts.Rulesets.ReleaseAllMissing(),
+                "ERR_RULESET_HOLD_DROPPED_INDEX_INVALID" => Texts.Rulesets.EarlyReleaseTierMissing(),
+                "ERR_RULESET_HOLD_OVERHELD_INDEX_INVALID" => Texts.Rulesets.LateReleaseTierMissing(),
+                "ERR_RULESET_MINE_MECHANICS_MISSING" => Texts.Rulesets.MineSettingsMissing(),
+                "ERR_RULESET_MINE_WINDOW_RANGE" => Texts.Rulesets.MineWindowRange(),
+                "ERR_RULESET_MINE_PENALTY_INVALID" => Texts.Rulesets.MinePenaltyPositive(),
+                "ERR_RULESET_GRADES_MISSING" or "ERR_RULESET_GRADE_NULL" => Texts.Rulesets.GradeAbsent(),
+                "ERR_RULESET_GRADE_NAME_EMPTY" => Texts.Rulesets.GradeNameMissing(),
+                "ERR_RULESET_GRADE_ACCURACY_RANGE" => Texts.Rulesets.GradeLimitRange(),
+                "ERR_RULESET_LAMPS_MISSING" or "ERR_RULESET_LAMP_NULL" => Texts.Rulesets.AwardAbsent(),
+                "ERR_RULESET_LAMP_NAME_EMPTY" => Texts.Rulesets.AwardNameMissing(),
+                "ERR_RULESET_LAMP_KIND_INVALID" => Texts.Rulesets.AwardRuleInvalid(),
+                "ERR_RULESET_LAMP_THRESHOLD_NEGATIVE" => Texts.Rulesets.AwardLimitNegative(),
+                "ERR_RULESET_LAMP_INDEX_INVALID" => Texts.Rulesets.AwardTierMissing(),
+                "ERR_RULESET_ABBREVIATION_INVALID" => Texts.Rulesets.ShortBadgeInvalid(CustomRulesetDefinition.MinAbbreviationLength, CustomRulesetDefinition.MaxAbbreviationLength),
+                "ERR_RULESET_LEVEL_LABEL_INVALID" => Texts.Rulesets.LevelNameInvalid(CustomRulesetDefinition.MaxLevelLabelLength),
+                "ERR_RULESET_LEVEL_SCALE_INVALID" => Texts.Rulesets.LevelScaleRange($"{CustomRulesetDefinition.MinLevelWindowScale:0.##}", $"{CustomRulesetDefinition.MaxLevelWindowScale:0.##}"),
+                "ERR_RULESET_LEVEL_DUPLICATE" => Texts.Rulesets.LevelNameRepeated(),
                 _ => SanitizePlayerText(error.Message)
             };
         }
 
         private static string SanitizePlayerText(string? text)
         {
-            if (string.IsNullOrWhiteSpace(text)) return "Please review this ruleset setting.";
+            if (string.IsNullOrWhiteSpace(text)) return Texts.Rulesets.SettingUnclear();
             string trimmed = text.Trim();
             if (trimmed.Contains("ERR_", StringComparison.OrdinalIgnoreCase))
-                return "Please review this ruleset setting.";
+                return Texts.Rulesets.SettingUnclear();
             return trimmed;
         }
 
         public static string FormatModeLabel(GameMode? mode) => mode switch
         {
-            GameMode.Vsrg => "VSRG",
-            GameMode.Typing => "RhythmTyper",
-            _ => "All modes"
+            GameMode.Vsrg => Texts.Common.LaneMode(),
+            GameMode.Typing => Texts.Common.TypingMode(),
+            _ => Texts.Rulesets.ModeTargetAny()
         };
 
         public static string FormatAccuracySummary(CustomRulesetDefinition def) => def.Accuracy.Kind switch
         {
-            _ when def.PulseLevel is int pulse => $"Continuous curve ({PulseRules.LabelOf(pulse)})",
-            CustomAccuracyKind.ContinuousCurve => $"Continuous curve ({JudgeLevels.LabelOf(def.Accuracy.JudgeLevel)})",
-            CustomAccuracyKind.DiscretePoints => "Weighted judgments",
-            _ => "Custom accuracy"
+            _ when def.PulseLevel is int pulse => Texts.Rulesets.AccuracyCurveSummary(PulseRules.LabelOf(pulse)),
+            CustomAccuracyKind.ContinuousCurve => Texts.Rulesets.AccuracyCurveSummary(JudgeLevels.LabelOf(def.Accuracy.JudgeLevel)),
+            CustomAccuracyKind.DiscretePoints => Texts.Rulesets.AccuracyModelPoints(),
+            _ => Texts.Rulesets.AccuracyUnrecognised()
         };
 
         public static string FormatHoldSummary(CustomRulesetDefinition def) => def.HoldMechanics.Kind switch
         {
-            CustomHoldKind.OnlyRequireHold => $"Keep held ({def.HoldMechanics.ReleaseGraceMs:0.#} ms grace)",
-            CustomHoldKind.JudgeReleasesSeparately => "Timed release",
-            CustomHoldKind.HeadOrDropPenalty => $"Drop penalty ({def.HoldMechanics.ReleaseGraceMs:0.#} ms grace)",
-            _ => "Keep held"
+            CustomHoldKind.OnlyRequireHold => Texts.Rulesets.HoldsStaySummary($"{def.HoldMechanics.ReleaseGraceMs:0.#}"),
+            CustomHoldKind.JudgeReleasesSeparately => Texts.Rulesets.HoldStyleGradedRelease(),
+            CustomHoldKind.HeadOrDropPenalty => Texts.Rulesets.HoldsEarlyPenaltySummary($"{def.HoldMechanics.ReleaseGraceMs:0.#}"),
+            _ => Texts.Rulesets.HoldStyleStayDown()
         };
 
         public static string FormatMinesSummary(CustomRulesetDefinition def) =>
             def.MineMechanics.Enabled
-                ? $"On ({def.MineMechanics.HitWindowMs:0.#} ms)"
-                : "Off";
+                ? Texts.Rulesets.MinesOnSummary($"{def.MineMechanics.HitWindowMs:0.#}")
+                : Texts.Common.SwitchOff();
+
+        // The numbers of the whole OD levels, so that drawing such a level cuts no new string out of its code.
+        private static readonly string[] OdNumbers = Enumerable.Range(0, 11).Select(od => od.ToString(CultureInfo.InvariantCulture)).ToArray();
+
+        /// <summary>
+        /// A level of <paramref name="def"/> as a player reads it. The levels of a shipped ruleset are codes of the game and
+        /// come from the texts; a player's are names and stay as written.
+        /// </summary>
+        internal static string ShownLevel(CustomRulesetDefinition def, string label)
+        {
+            if (def.Shipped == null) return label;
+            if (label.StartsWith("OD ", StringComparison.Ordinal))
+            {
+                bool whole = int.TryParse(label.AsSpan(3), NumberStyles.None, CultureInfo.InvariantCulture, out int od) && od < OdNumbers.Length;
+                return Texts.Common.OdValue(whole ? OdNumbers[od] : label[3..]);
+            }
+            if (label.Length > 1 && int.TryParse(label.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out int level))
+            {
+                if (label[0] == 'P') return Texts.Common.PulseLevel(level);
+                if (label[0] == 'J') return Texts.Common.JudgeLevel(level);
+            }
+            return label;
+        }
 
         public static string FormatWindowRange(CustomRulesetDefinition def)
         {
@@ -305,18 +328,18 @@ namespace OpenRT.UI.Kit
                 last = w;
             }
             if (first is not TimingWindowBounds f || last is not TimingWindowBounds l)
-                return "No hit windows";
+                return Texts.Rulesets.WindowsMissing();
 
             static string One(TimingWindowBounds w)
             {
                 double e = Math.Abs(w.EarlyMs);
                 double lt = Math.Abs(w.LateMs);
                 return Math.Abs(e - lt) < 0.05
-                    ? $"±{lt.ToString("0.#", CultureInfo.InvariantCulture)} ms"
-                    : $"-{e.ToString("0.#", CultureInfo.InvariantCulture)}/+{lt.ToString("0.#", CultureInfo.InvariantCulture)} ms";
+                    ? Texts.Rulesets.WindowSymmetric(lt.ToString("0.#", CultureInfo.InvariantCulture))
+                    : Texts.Rulesets.WindowUneven(e.ToString("0.#", CultureInfo.InvariantCulture), lt.ToString("0.#", CultureInfo.InvariantCulture));
             }
 
-            return first == last ? One(f) : $"{One(f)} to {One(l)}";
+            return first == last ? One(f) : Texts.Rulesets.WindowSpan(One(f), One(l));
         }
 
         internal static Colour4 ParseHex(string? hex, Colour4 fallback)
@@ -455,35 +478,62 @@ namespace OpenRT.UI.Kit
     /// </summary>
     internal static class RulesetEditorView
     {
-        internal static readonly (RulesetModeFilter Filter, string Label)[] ModeFilters =
+        /// <summary>A filter tab of the list; its words are chosen as it is drawn.</summary>
+        internal readonly record struct FilterTab(RulesetModeFilter Filter)
         {
-            (RulesetModeFilter.All, "All"),
-            (RulesetModeFilter.Pinned, "Pinned"),
-            (RulesetModeFilter.BuiltIn, "Built-in"),
-            (RulesetModeFilter.Custom, "Custom"),
-            (RulesetModeFilter.Vsrg, "VSRG"),
-            (RulesetModeFilter.Typing, "RhythmTyper")
+            public string Label => Filter switch
+            {
+                RulesetModeFilter.Pinned => Texts.Rulesets.FilterStarred(),
+                RulesetModeFilter.BuiltIn => Texts.Rulesets.SourceShipped(),
+                RulesetModeFilter.Custom => Texts.Rulesets.SourceOwn(),
+                RulesetModeFilter.Vsrg => Texts.Common.LaneMode(),
+                RulesetModeFilter.Typing => Texts.Common.TypingMode(),
+                _ => Texts.Rulesets.FilterEverything()
+            };
+        }
+
+        /// <summary>A section of the editor; its words are chosen as it is drawn.</summary>
+        internal readonly record struct SpokeTab(RulesetEditorSpoke Spoke)
+        {
+            public string Label => Spoke switch
+            {
+                RulesetEditorSpoke.Judgments => Texts.Common.JudgmentsHeading(),
+                RulesetEditorSpoke.TimingWindows => Texts.Rulesets.TimingWindows(),
+                RulesetEditorSpoke.AccuracyAndMechanics => Texts.Rulesets.ScoringSection(),
+                RulesetEditorSpoke.GradesAndLamps => Texts.Rulesets.RewardsSection(),
+                _ => Texts.Rulesets.SummarySection()
+            };
+        }
+
+        internal static readonly FilterTab[] ModeFilters =
+        {
+            new(RulesetModeFilter.All),
+            new(RulesetModeFilter.Pinned),
+            new(RulesetModeFilter.BuiltIn),
+            new(RulesetModeFilter.Custom),
+            new(RulesetModeFilter.Vsrg),
+            new(RulesetModeFilter.Typing)
         };
 
-        internal static readonly (RulesetEditorSpoke Spoke, string Label)[] Spokes =
+        internal static readonly SpokeTab[] Spokes =
         {
-            (RulesetEditorSpoke.Overview, "Overview"),
-            (RulesetEditorSpoke.Judgments, "Judgments"),
-            (RulesetEditorSpoke.TimingWindows, "Timing windows"),
-            (RulesetEditorSpoke.AccuracyAndMechanics, "Accuracy & mechanics"),
-            (RulesetEditorSpoke.GradesAndLamps, "Grades & lamps")
+            new(RulesetEditorSpoke.Overview),
+            new(RulesetEditorSpoke.Judgments),
+            new(RulesetEditorSpoke.TimingWindows),
+            new(RulesetEditorSpoke.AccuracyAndMechanics),
+            new(RulesetEditorSpoke.GradesAndLamps)
         };
 
-        internal static readonly (string Text, bool Primary)[] ManagerActions =
+        internal static (string Text, bool Primary)[] ManagerActions => new[]
         {
-            ("Import .ruleset", false),
-            ("Open folder", false),
-            ("Compare", false)
+            (Texts.Rulesets.AddFile(), false),
+            (Texts.Common.OpenFolder(), false),
+            (Texts.Rulesets.CompareRulesets(), false)
         };
 
-        internal static readonly (string Text, bool Primary)[] CompareActions =
+        internal static (string Text, bool Primary)[] CompareActions => new[]
         {
-            ("Swap", false)
+            (Texts.Rulesets.ExchangeSides(), false)
         };
 
         private const float ManagerRowHeight = 84f;
@@ -504,7 +554,7 @@ namespace OpenRT.UI.Kit
 
             var topbar = new RectangleF(margin, margin, width - margin * 2f, 48f);
             var actionRects = new List<RectangleF>();
-            var back = Topbar(p, topbar, "Rulesets", $"{scene.Entries.Count} available", ManagerActions, actionRects);
+            var back = Topbar(p, topbar, Texts.Rulesets.ScreenTitle(), Texts.Rulesets.ListCount(scene.Entries.Count), ManagerActions, actionRects);
 
             var hintBar = new RectangleF(margin, height - margin - 30f, width - margin * 2f, 30f);
             var chosen = scene.SelectedIndex >= 0 && scene.SelectedIndex < scene.Entries.Count ? scene.Entries[scene.SelectedIndex] : null;
@@ -513,7 +563,9 @@ namespace OpenRT.UI.Kit
             bool hasLevels = scene.PreviewLevels.Count > 0;
             Hints(p, hintBar, scene.Hints ?? new[]
             {
-                ("Esc", "Back"), ("Ctrl+Tab", "Filter mode"), ("↑↓", "Select ruleset"), ("←→", "Change level"), ("Enter", "Set active"), ("E", "Edit or clone"), ("C", "Compare")
+                ("Esc", Texts.Common.LeaveScreen()), ("Ctrl+Tab", Texts.Rulesets.ChangeFilter()), ("↑↓", Texts.Rulesets.ChooseRuleset()),
+                ("←→", Texts.Common.ChangeLevel()), ("Enter", Texts.Rulesets.UseRuleset()), ("E", Texts.Rulesets.EditOrCopy()),
+                ("C", Texts.Rulesets.CompareRulesets())
             }.Where(hint => (canActivate || hint.Item1 != "Enter") && (canCopy || hint.Item1 != "E") && (hasLevels || hint.Item1 != "←→")).ToArray());
 
             float middleTop = topbar.Bottom + p.PanelDepth(true) + gap * 1.5f;
@@ -554,10 +606,10 @@ namespace OpenRT.UI.Kit
             p.Panel(listPanel);
             p.Panel(detailPanel);
 
-            float listTop = PanelHeader(p, listPanel, ModeFilters.First(f => f.Filter == scene.ModeFilter).Label, "Built-in presets are read-only; clone one to customize it.") + 6f;
+            float listTop = PanelHeader(p, listPanel, ModeFilters.First(f => f.Filter == scene.ModeFilter).Label, Texts.Rulesets.ListExplanation()) + 6f;
 
             var searchRect = new RectangleF(listPanel.X + 24f, listTop, listPanel.Width - 48f, 44f);
-            SearchBox(p, searchRect, scene.SearchQuery, "Filter by name or abbreviation…");
+            SearchBox(p, searchRect, scene.SearchQuery, Texts.Rulesets.SearchBoxHint());
             if (hits != null) hits.SearchBox = searchRect;
             listTop = searchRect.Bottom + p.PanelDepth(true) + 12f;
 
@@ -565,7 +617,7 @@ namespace OpenRT.UI.Kit
             {
                 var statusBox = new RectangleF(listPanel.X + 24f, listTop, listPanel.Width - 48f, 64f);
                 p.Panel(statusBox, raised: true);
-                p.TextMiddle("Importing ruleset…", statusBox.X + 24f, statusBox.Y + 24f, 17f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                p.TextMiddle(Texts.Rulesets.FileReading(), statusBox.X + 24f, statusBox.Y + 24f, 17f, c.Text, FontFace.Text, FontWeight.SemiBold);
                 p.Bar(new RectangleF(statusBox.X + 24f, statusBox.Y + 44f, statusBox.Width - 48f, 6f), 0.6f, c.Accent);
                 listTop += statusBox.Height + 12f;
             }
@@ -605,8 +657,8 @@ namespace OpenRT.UI.Kit
 
             if (scene.Entries.Count == 0)
             {
-                p.TextMiddle("No rulesets match this filter.", visible.X + visible.Width / 2f, visible.Y + 60f, 18f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
-                p.TextMiddle("Import a .ruleset file or switch to All rulesets.", visible.X + visible.Width / 2f, visible.Y + 92f, 15f, c.Faint, FontFace.Text, FontWeight.Regular, TextAlign.Centre);
+                p.TextMiddle(Texts.Rulesets.ListEmpty(), visible.X + visible.Width / 2f, visible.Y + 60f, 18f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
+                p.TextMiddle(Texts.Rulesets.ListEmptyAdvice(), visible.X + visible.Width / 2f, visible.Y + 92f, 15f, c.Faint, FontFace.Text, FontWeight.Regular, TextAlign.Centre);
                 return 0f;
             }
 
@@ -658,7 +710,7 @@ namespace OpenRT.UI.Kit
                     }
                     rowLevel ??= lvls[0]?.Label?.Trim();
                 }
-                string badgeText = entry.Definition.FormatBadge(rowLevel);
+                string badgeText = entry.Definition.FormatBadge(rowLevel == null ? null : RulesetVisualMath.ShownLevel(entry.Definition, rowLevel));
                 var badgeBg = selected ? UiPainter.Over(p.PanelText(true).MultiplyAlpha(0.18f), faceFill) : c.Accent;
                 var badgeFg = UiColourMath.ContrastText(badgeBg);
                 float badgeW = p.Chip(badgeText, rowRect.X + 18f, rowRect.Y + 14f, 26f, badgeFg, badgeBg, FontWeight.SemiBold);
@@ -671,7 +723,7 @@ namespace OpenRT.UI.Kit
 
                 float badgeRight = pinRect.X - 8f;
                 float badgeY = rowRect.Y + 14f;
-                string originLabel = entry.IsBuiltIn ? "Built-in" : "Custom";
+                string originLabel = entry.IsBuiltIn ? Texts.Rulesets.SourceShipped() : Texts.Rulesets.SourceOwn();
                 var originBg = entry.IsBuiltIn
                     ? UiPainter.Over(c.Text.MultiplyAlpha(0.12f), faceFill)
                     : UiPainter.Over(c.Accent.MultiplyAlpha(0.24f), faceFill);
@@ -688,7 +740,7 @@ namespace OpenRT.UI.Kit
 
                 float titleX = rowRect.X + 18f + badgeW + 10f;
                 float titleMaxW = MathF.Max(100f, badgeRight - titleX);
-                string name = p.Fit(entry.Definition.Name, titleMaxW, 18f, FontFace.Text, FontWeight.SemiBold);
+                string name = p.Fit(entry.Definition.ShownName, titleMaxW, 18f, FontFace.Text, FontWeight.SemiBold);
                 p.Text(name, titleX, rowRect.Y + 15f, 18f, titleColour, FontFace.Text, FontWeight.SemiBold);
 
                 string sub = $"{RulesetVisualMath.FormatAccuracySummary(entry.Definition)} · {RulesetVisualMath.FormatWindowRange(entry.Definition)}";
@@ -697,8 +749,8 @@ namespace OpenRT.UI.Kit
 
                 if (isActive)
                 {
-                    float activeW = p.Measure("Active", 14f, FontFace.Text, FontWeight.SemiBold) + 22f;
-                    p.Chip("Active", rowRect.Right - 16f - activeW, rowRect.Y + 48f, 24f, UiColourMath.ContrastText(p.Skin.Judgements.Great), p.Skin.Judgements.Great);
+                    float activeW = p.Measure(Texts.Rulesets.RulesetInUse(), 14f, FontFace.Text, FontWeight.SemiBold) + 22f;
+                    p.Chip(Texts.Rulesets.RulesetInUse(), rowRect.Right - 16f - activeW, rowRect.Y + 48f, 24f, UiColourMath.ContrastText(p.Skin.Judgements.Great), p.Skin.Judgements.Great);
                 }
             }
             p.Renderer.PopScissor();
@@ -720,7 +772,7 @@ namespace OpenRT.UI.Kit
             var c = p.Skin.Colours;
             if (scene.SelectedIndex < 0 || scene.SelectedIndex >= scene.Entries.Count)
             {
-                PanelHeader(p, panel, "Details", "Select a ruleset to inspect or customize it.");
+                PanelHeader(p, panel, Texts.Rulesets.DetailsHeading(), Texts.Rulesets.DetailsEmpty());
                 return;
             }
 
@@ -728,16 +780,16 @@ namespace OpenRT.UI.Kit
             var def = entry.Definition;
             var inspected = scene.InspectedDefinition ?? def;
             bool isPulse = def.PulseLevel != null;
-            string blurb = isPulse ? "OpenRT's own timing levels. Pulse cannot be edited or cloned." : string.IsNullOrWhiteSpace(def.Description)
-                ? (entry.IsBuiltIn ? "Built-in preset. Clone it to edit timing windows, weights, and lamps." : "Custom ruleset saved in your Rulesets folder.")
-                : def.Description;
+            string blurb = isPulse ? Texts.Rulesets.PulseExplanation() : string.IsNullOrWhiteSpace(def.Description)
+                ? (entry.IsBuiltIn ? Texts.Rulesets.ShippedExplanation() : Texts.Rulesets.OwnExplanation())
+                : def.ShownDescription;
 
-            float y = PanelHeader(p, panel, p.Fit(isPulse ? inspected.Name : def.Name, panel.Width - 72f, 30f, p.Skin.Type.TitleFace, FontWeight.Bold), p.Fit(blurb, panel.Width - 72f, 16f)) + 8f;
+            float y = PanelHeader(p, panel, p.Fit(isPulse ? inspected.ShownName : def.ShownName,panel.Width - 72f, 30f, p.Skin.Type.TitleFace, FontWeight.Bold), p.Fit(blurb, panel.Width - 72f, 16f)) + 8f;
             float x = panel.X + 32f;
             float innerW = panel.Width - 64f;
 
             // Live [ABBR · Level] badge + selectable level preview chips.
-            string badge = def.FormatBadge(scene.PreviewLevelLabel);
+            string badge = def.FormatBadge(scene.PreviewLevelLabel is { } shownLevel ? RulesetVisualMath.ShownLevel(def, shownLevel) : null);
             float bx = x + p.Chip(badge, x, y, 28f, UiColourMath.ContrastText(c.Accent), c.Accent, FontWeight.SemiBold) + 12f;
             if (scene.PreviewLevels.Count > 0)
             {
@@ -747,7 +799,8 @@ namespace OpenRT.UI.Kit
                 for (int i = 0; i < scene.PreviewLevels.Count; i++)
                 {
                     string lvl = scene.PreviewLevels[i];
-                    float cw = p.Measure(lvl, 14f, FontFace.Text, FontWeight.SemiBold) + 20f;
+                    string shown = RulesetVisualMath.ShownLevel(def, lvl);
+                    float cw = p.Measure(shown, 14f, FontFace.Text, FontWeight.SemiBold) + 20f;
                     if (chipX + cw > x + innerW)
                     {
                         chipX = x;
@@ -756,7 +809,7 @@ namespace OpenRT.UI.Kit
                     var chipRect = new RectangleF(chipX, chipY, cw, chipH);
                     bool active = string.Equals(lvl, scene.PreviewLevelLabel, StringComparison.OrdinalIgnoreCase);
                     p.Panel(chipRect, raised: true, highlighted: active);
-                    p.TextMiddle(lvl, chipRect.X + chipRect.Width * 0.5f, chipRect.Y + chipH * 0.5f, 14f, active ? p.PanelText(true) : c.Text, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+                    p.TextMiddle(shown, chipRect.X + chipRect.Width * 0.5f, chipRect.Y + chipH * 0.5f, 14f, active ? p.PanelText(true) : c.Text, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
                     hits?.LevelChips.Add((lvl, chipRect));
                     chipX += cw + 6f;
                 }
@@ -768,7 +821,7 @@ namespace OpenRT.UI.Kit
             }
 
             // Live timing window preview bar on shared axis (>= 188 ms) so level switches visibly resize bands.
-            p.Label("Timing windows", x, y);
+            p.Label(Texts.Rulesets.TimingWindows(), x, y);
             y += 22f;
             var barRect = new RectangleF(x, y, innerW, 78f);
             double axisMs = Math.Max(TimingWindowBarRenderer.DefaultSharedAxisMs, RulesetVisualMath.ComputeSharedAxisMs(def, inspected));
@@ -778,13 +831,13 @@ namespace OpenRT.UI.Kit
             // Key attributes table.
             var facts = new (string Label, string Value)[]
             {
-                ("Abbreviation", def.EffectiveAbbreviation()),
-                ("Mode", RulesetVisualMath.FormatModeLabel(def.TargetMode)),
-                ("Origin", entry.IsBuiltIn ? "Built-in (read-only)" : "Custom"),
-                ("Accuracy", RulesetVisualMath.FormatAccuracySummary(inspected)),
-                ("Hold notes", RulesetVisualMath.FormatHoldSummary(inspected)),
-                ("Mines", RulesetVisualMath.FormatMinesSummary(inspected)),
-                ("Judgments", $"{inspected.Judgements.Count} tiers · {inspected.Grades.Count} grades · {inspected.Lamps.Count} lamps")
+                (Texts.Rulesets.ShortBadge(), def.ShownBadge),
+                (Texts.Rulesets.ModeLabel(), RulesetVisualMath.FormatModeLabel(def.TargetMode)),
+                (Texts.Rulesets.SourceLabel(), entry.IsBuiltIn ? Texts.Rulesets.SourceLocked() : Texts.Rulesets.SourceOwn()),
+                (Texts.Common.HitAccuracy(), RulesetVisualMath.FormatAccuracySummary(inspected)),
+                (Texts.Rulesets.HoldsLabel(), RulesetVisualMath.FormatHoldSummary(inspected)),
+                (Texts.Rulesets.MinesLabel(), RulesetVisualMath.FormatMinesSummary(inspected)),
+                (Texts.Common.JudgmentsHeading(), Texts.Rulesets.CountsFull(inspected.Judgements.Count, inspected.Grades.Count, inspected.Lamps.Count))
             };
 
             foreach (var (label, value) in facts)
@@ -819,7 +872,7 @@ namespace OpenRT.UI.Kit
                 ?? (string.Equals(activates, scene.ActiveVsrgId, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(activates, scene.ActiveTypingId, StringComparison.OrdinalIgnoreCase));
 
-            if (selectable) p.Button(selectRect, isActive ? "Active" : "Set active", primary: !isActive);
+            if (selectable) p.Button(selectRect, isActive ? Texts.Rulesets.RulesetInUse() : Texts.Rulesets.UseRuleset(), primary: !isActive);
             if (isPulse)
             {
                 cloneRect = default;
@@ -828,18 +881,18 @@ namespace OpenRT.UI.Kit
             }
             else
             {
-                p.Button(editRect, entry.IsBuiltIn ? "Clone to edit" : "Edit ruleset", primary: !selectable || isActive);
-                p.Button(cloneRect, "Clone");
+                p.Button(editRect, entry.IsBuiltIn ? Texts.Rulesets.CopyToEdit() : Texts.Rulesets.EditRuleset(), primary: !selectable || isActive);
+                p.Button(cloneRect, Texts.Rulesets.CopyRuleset());
             }
-            p.Button(compareRect, "Compare");
+            p.Button(compareRect, Texts.Rulesets.CompareRulesets());
             if (entry.IsBuiltIn && !isPulse)
             {
                 p.Panel(deleteRect, raised: false);
-                p.TextMiddle("Delete", deleteRect.X + deleteRect.Width / 2f, deleteRect.Y + deleteRect.Height / 2f, 16f, c.Faint, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
+                p.TextMiddle(Texts.Rulesets.RemoveRuleset(), deleteRect.X + deleteRect.Width / 2f, deleteRect.Y + deleteRect.Height / 2f, 16f, c.Faint, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
             }
             else if (!entry.IsBuiltIn)
             {
-                p.Button(deleteRect, "Delete");
+                p.Button(deleteRect, Texts.Rulesets.RemoveRuleset());
             }
 
             if (hits != null)
@@ -864,12 +917,13 @@ namespace OpenRT.UI.Kit
 
             var topbar = new RectangleF(margin, margin, width - margin * 2f, 48f);
             var actionRects = new List<RectangleF>();
-            var back = Topbar(p, topbar, "Compare rulesets", null, CompareActions, actionRects);
+            var back = Topbar(p, topbar, Texts.Rulesets.CompareTitle(), null, CompareActions, actionRects);
 
             var hintBar = new RectangleF(margin, height - margin - 30f, width - margin * 2f, 30f);
             Hints(p, hintBar, scene.Hints ?? new[]
             {
-                ("Esc", "Back"), ("Tab", "Switch picker"), ("↑↓", "Choose ruleset"), ("S", "Swap")
+                ("Esc", Texts.Common.LeaveScreen()), ("Tab", Texts.Rulesets.FocusOtherSide()), ("↑↓", Texts.Rulesets.StepRuleset()),
+                ("S", Texts.Rulesets.ExchangeSides())
             });
 
             if (hits != null)
@@ -894,12 +948,12 @@ namespace OpenRT.UI.Kit
             var leftDrop = new RectangleF(leftSelPanel.X + 160f, leftSelPanel.Y + 16f, leftSelPanel.Width - 180f, 42f);
             var rightDrop = new RectangleF(rightSelPanel.X + 160f, rightSelPanel.Y + 16f, rightSelPanel.Width - 180f, 42f);
             p.Circle(leftSelPanel.X + 30f, leftSelPanel.Y + 37f, 7f, leftColour);
-            p.TextMiddle("Ruleset A", leftSelPanel.X + 48f, leftSelPanel.Y + 37f, 17f, c.Text, FontFace.Text, FontWeight.SemiBold);
-            DrawDropdown(p, leftDrop, scene.Left?.Definition.Name ?? "Select ruleset", scene.OpenDropdownSide == 0);
+            p.TextMiddle(Texts.Rulesets.SideFirst(), leftSelPanel.X + 48f, leftSelPanel.Y + 37f, 17f, c.Text, FontFace.Text, FontWeight.SemiBold);
+            DrawDropdown(p, leftDrop, scene.Left?.Definition.ShownName ?? Texts.Rulesets.ChooseRuleset(), scene.OpenDropdownSide == 0);
 
             p.Circle(rightSelPanel.X + 30f, rightSelPanel.Y + 37f, 7f, rightColour);
-            p.TextMiddle("Ruleset B", rightSelPanel.X + 48f, rightSelPanel.Y + 37f, 17f, c.Text, FontFace.Text, FontWeight.SemiBold);
-            DrawDropdown(p, rightDrop, scene.Right?.Definition.Name ?? "Select ruleset", scene.OpenDropdownSide == 1);
+            p.TextMiddle(Texts.Rulesets.SideSecond(), rightSelPanel.X + 48f, rightSelPanel.Y + 37f, 17f, c.Text, FontFace.Text, FontWeight.SemiBold);
+            DrawDropdown(p, rightDrop, scene.Right?.Definition.ShownName ?? Texts.Rulesets.ChooseRuleset(), scene.OpenDropdownSide == 1);
 
             if (hits != null)
             {
@@ -914,7 +968,7 @@ namespace OpenRT.UI.Kit
             // Left card: aligned timing window bars + differences summary.
             var windowsPanel = new RectangleF(margin, cardsTop, halfW, cardsH);
             p.Panel(windowsPanel);
-            float wy = PanelHeader(p, windowsPanel, "Timing windows", "Both rulesets share the same millisecond scale.") + 10f;
+            float wy = PanelHeader(p, windowsPanel, Texts.Rulesets.TimingWindows(), Texts.Rulesets.ScaleShared()) + 10f;
             float wx = windowsPanel.X + 28f;
             float ww = windowsPanel.Width - 56f;
             double sharedAxisMs = RulesetVisualMath.ComputeSharedAxisMs(scene.Left?.Definition, scene.Right?.Definition);
@@ -922,8 +976,8 @@ namespace OpenRT.UI.Kit
             if (scene.Left != null)
             {
                 p.Circle(wx + 6f, wy + 11f, 5.5f, leftColour);
-                float lw = p.Chip(scene.Left.Definition.EffectiveAbbreviation(), wx + 18f, wy - 2f, 24f, UiColourMath.ContrastText(leftColour), leftColour, FontWeight.SemiBold);
-                p.Text(p.Fit(scene.Left.Definition.Name, ww - 30f - lw, 16f, FontFace.Text, FontWeight.SemiBold), wx + 26f + lw, wy, 16f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                float lw = p.Chip(scene.Left.Definition.ShownBadge, wx + 18f, wy - 2f, 24f, UiColourMath.ContrastText(leftColour), leftColour, FontWeight.SemiBold);
+                p.Text(p.Fit(scene.Left.Definition.ShownName,ww - 30f - lw, 16f, FontFace.Text, FontWeight.SemiBold), wx + 26f + lw, wy, 16f, c.Text, FontFace.Text, FontWeight.SemiBold);
                 wy += 28f;
                 DrawTimingWindowBar(p, new RectangleF(wx, wy, ww, 84f), scene.Left.Definition, sharedAxisMs, showLabels: true);
                 wy += 98f;
@@ -931,8 +985,8 @@ namespace OpenRT.UI.Kit
             if (scene.Right != null)
             {
                 p.Circle(wx + 6f, wy + 11f, 5.5f, rightColour);
-                float rw = p.Chip(scene.Right.Definition.EffectiveAbbreviation(), wx + 18f, wy - 2f, 24f, UiColourMath.ContrastText(rightColour), rightColour, FontWeight.SemiBold);
-                p.Text(p.Fit(scene.Right.Definition.Name, ww - 30f - rw, 16f, FontFace.Text, FontWeight.SemiBold), wx + 26f + rw, wy, 16f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                float rw = p.Chip(scene.Right.Definition.ShownBadge, wx + 18f, wy - 2f, 24f, UiColourMath.ContrastText(rightColour), rightColour, FontWeight.SemiBold);
+                p.Text(p.Fit(scene.Right.Definition.ShownName,ww - 30f - rw, 16f, FontFace.Text, FontWeight.SemiBold), wx + 26f + rw, wy, 16f, c.Text, FontFace.Text, FontWeight.SemiBold);
                 wy += 28f;
                 DrawTimingWindowBar(p, new RectangleF(wx, wy, ww, 84f), scene.Right.Definition, sharedAxisMs, showLabels: true);
                 wy += 102f;
@@ -954,7 +1008,7 @@ namespace OpenRT.UI.Kit
             // Right card: Accuracy curve plot across 0..200 ms.
             var curvePanel = new RectangleF(margin + halfW + gap * 1.5f, cardsTop, halfW, cardsH);
             p.Panel(curvePanel);
-            float cy = PanelHeader(p, curvePanel, "Accuracy curve (0 to 200 ms)", "Single-hit accuracy percent by timing error.") + 14f;
+            float cy = PanelHeader(p, curvePanel, Texts.Rulesets.CurveHeading(), Texts.Rulesets.CurveExplanation()) + 14f;
             var plotArea = new RectangleF(curvePanel.X + 32f, cy, curvePanel.Width - 64f, MathF.Max(220f, curvePanel.Bottom - cy - 32f));
             DrawAccuracyCurvePlot(p, plotArea, scene.Left?.Definition, scene.Right?.Definition, leftColour, rightColour);
 
@@ -963,7 +1017,7 @@ namespace OpenRT.UI.Kit
             if (scene.OpenDropdownSide is 0 or 1 && scene.Entries.Count > 0)
             {
                 var anchor = scene.OpenDropdownSide == 0 ? leftDrop : rightDrop;
-                var names = scene.Entries.Select(e => e.Definition.Name).ToList();
+                var names = scene.Entries.Select(e => e.Definition.ShownName).ToList();
                 int selected = scene.OpenDropdownSide == 0
                     ? scene.Entries.ToList().FindIndex(e => e.Id == scene.Left?.Id)
                     : scene.Entries.ToList().FindIndex(e => e.Id == scene.Right?.Id);
@@ -1001,30 +1055,31 @@ namespace OpenRT.UI.Kit
                 : null;
             string badge = scene.Definition.FormatBadge(activeLevelLabel);
             string baseDetail = string.IsNullOrWhiteSpace(scene.Definition.Name)
-                ? "Untitled ruleset"
-                : scene.IsDirty ? $"{scene.Definition.Name} (unsaved)" : scene.Definition.Name;
+                ? Texts.Rulesets.RulesetUnnamed()
+                : scene.IsDirty ? Texts.Rulesets.RulesetUnsaved(scene.Definition.Name) : scene.Definition.Name;
             string detail = $"[{badge}] {baseDetail}";
 
             var topbar = new RectangleF(margin, margin, width - margin * 2f, 48f);
             var actionRects = new List<RectangleF>();
             var editorActions = new (string Text, bool Primary)[]
             {
-                ("Revert", false),
-                ("Save", scene.CanSave)
+                (Texts.Rulesets.ResetChanges(), false),
+                (Texts.Common.SaveChanges(), scene.CanSave)
             };
-            var back = Topbar(p, topbar, "Ruleset editor", detail, editorActions, actionRects);
+            var back = Topbar(p, topbar, Texts.Rulesets.EditorTitle(), detail, editorActions, actionRects);
             if (!scene.CanSave && actionRects.Count >= 2)
             {
                 // Dim the Save button while validation errors exist so the blocked state is unmistakable.
                 var saveRect = actionRects[1];
                 p.Panel(saveRect, raised: false);
-                p.TextMiddle("Save", saveRect.X + saveRect.Width / 2f, saveRect.Y + saveRect.Height / 2f, 16f, c.Faint, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
+                p.TextMiddle(Texts.Common.SaveChanges(), saveRect.X + saveRect.Width / 2f, saveRect.Y + saveRect.Height / 2f, 16f, c.Faint, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
             }
 
             var hintBar = new RectangleF(margin, height - margin - 30f, width - margin * 2f, 30f);
             Hints(p, hintBar, scene.Hints ?? new[]
             {
-                ("Esc", "Back"), ("Ctrl+Tab", "Next section"), ("↑↓", "Select row"), ("←→", "Adjust"), ("Ctrl+S", "Save")
+                ("Esc", Texts.Common.LeaveScreen()), ("Ctrl+Tab", Texts.Common.ChangeSection()), ("↑↓", Texts.Rulesets.ChooseRow()),
+                ("←→", Texts.Common.ChangeValue()), ("Ctrl+S", Texts.Common.SaveChanges())
             });
 
             float middleTop = topbar.Bottom + p.PanelDepth(true) + gap * 1.5f;
@@ -1048,11 +1103,11 @@ namespace OpenRT.UI.Kit
             string title = Spokes.First(s => s.Spoke == scene.Spoke).Label;
             string blurb = scene.Spoke switch
             {
-                RulesetEditorSpoke.Overview => "Edit core details or jump into any section below.",
-                RulesetEditorSpoke.Judgments => "Customize judgment tiers, colors, and combo breaks.",
-                RulesetEditorSpoke.TimingWindows => "Set early and late hit windows in milliseconds. Outer tiers automatically enclose tighter tiers.",
-                RulesetEditorSpoke.AccuracyAndMechanics => "Configure accuracy scoring, note priority, hold notes, and mines.",
-                RulesetEditorSpoke.GradesAndLamps => "Define accuracy grade badges and clear-lamp milestones.",
+                RulesetEditorSpoke.Overview => Texts.Rulesets.SummaryExplanation(),
+                RulesetEditorSpoke.Judgments => Texts.Rulesets.JudgmentsExplanation(),
+                RulesetEditorSpoke.TimingWindows => Texts.Rulesets.WindowsExplanation(),
+                RulesetEditorSpoke.AccuracyAndMechanics => Texts.Rulesets.ScoringExplanation(),
+                RulesetEditorSpoke.GradesAndLamps => Texts.Rulesets.RewardsExplanation(),
                 _ => ""
             };
 
@@ -1066,7 +1121,7 @@ namespace OpenRT.UI.Kit
             {
                 string headline = scene.ValidationMessages.Count == 1
                     ? scene.ValidationMessages[0]
-                    : $"Fix {scene.ValidationMessages.Count} issues before saving: {scene.ValidationMessages[0]}";
+                    : Texts.Rulesets.IssuesSummary(scene.ValidationMessages.Count, scene.ValidationMessages[0]);
                 var banner = new RectangleF(textX, y, innerW, 68f);
                 StatusCard(p, banner, failed: true, headline);
                 y += banner.Height + 12f;
@@ -1110,7 +1165,7 @@ namespace OpenRT.UI.Kit
                 float cx = x;
                 string badgeText = def.FormatBadge(activeLvl);
                 cx += p.Chip(badgeText, cx, y + 4f, 28f, UiColourMath.ContrastText(c.Accent), c.Accent, FontWeight.SemiBold) + 14f;
-                cx += p.TextMiddle("Levels", cx, y + stripH * 0.5f, 14f, c.Muted, FontFace.Text, FontWeight.SemiBold) + 10f;
+                cx += p.TextMiddle(Texts.Rulesets.LevelsLabel(), cx, y + stripH * 0.5f, 14f, c.Muted, FontFace.Text, FontWeight.SemiBold) + 10f;
 
                 float delW = 94f;
                 float addW = 122f;
@@ -1120,13 +1175,13 @@ namespace OpenRT.UI.Kit
 
                 cx = DrawLevelPreviewChips(p, def, scene.SelectedLevelIndex, cx, y, chipLimit, stripH, hits);
 
-                p.Button(addLvlRect, "+ Add level");
+                p.Button(addLvlRect, Texts.Rulesets.AddLevel());
                 bool canDeleteLevel = def.Levels is { Count: > 0 } && scene.SelectedLevelIndex >= 0 && scene.SelectedLevelIndex < def.Levels.Count;
-                if (canDeleteLevel) p.Button(delLvlRect, "Remove");
+                if (canDeleteLevel) p.Button(delLvlRect, Texts.Common.RemoveEntry());
                 else
                 {
                     p.Panel(delLvlRect, raised: false);
-                    p.TextMiddle("Remove", delLvlRect.X + delLvlRect.Width * 0.5f, delLvlRect.Y + stripH * 0.5f, 15f, c.Faint, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
+                    p.TextMiddle(Texts.Common.RemoveEntry(), delLvlRect.X + delLvlRect.Width * 0.5f, delLvlRect.Y + stripH * 0.5f, 15f, c.Faint, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
                 }
 
                 if (hits != null)
@@ -1149,10 +1204,10 @@ namespace OpenRT.UI.Kit
                 float cardW = (width - cardGap * 3f) / 4f;
                 var summaries = new (string Title, string Detail)[]
                 {
-                    ("Judgments", $"{def.Judgements.Count} tiers"),
-                    ("Timing windows", RulesetVisualMath.FormatWindowRange(scene.PreviewDefinition)),
-                    ("Accuracy & mechanics", RulesetVisualMath.FormatAccuracySummary(def)),
-                    ("Grades & lamps", $"{def.Grades.Count} grades · {def.Lamps.Count} lamps")
+                    (Texts.Common.JudgmentsHeading(), Texts.Rulesets.CountsTiers(def.Judgements.Count)),
+                    (Texts.Rulesets.TimingWindows(), RulesetVisualMath.FormatWindowRange(scene.PreviewDefinition)),
+                    (Texts.Rulesets.ScoringSection(), RulesetVisualMath.FormatAccuracySummary(def)),
+                    (Texts.Rulesets.RewardsSection(), Texts.Rulesets.CountsRewards(def.Grades.Count, def.Lamps.Count))
                 };
 
                 for (int i = 0; i < summaries.Length; i++)
@@ -1173,7 +1228,7 @@ namespace OpenRT.UI.Kit
                 for (int i = 0; i < def.Judgements.Count; i++)
                 {
                     var tier = def.Judgements[i];
-                    string label = string.IsNullOrWhiteSpace(tier.Name) ? $"Tier {i + 1}" : tier.Name;
+                    string label = string.IsNullOrWhiteSpace(tier.Name) ? Texts.Rulesets.TierUnnamed(i + 1) : tier.Name;
                     float w = MathF.Min(180f, p.Measure(label, 15f, FontFace.Text, FontWeight.SemiBold) + 46f);
                     var chip = new RectangleF(cx, y, w, chipH);
                     bool selected = i == scene.SelectedTier;
@@ -1188,13 +1243,13 @@ namespace OpenRT.UI.Kit
                 float btnW = 128f;
                 var delRect = new RectangleF(x + width - btnW, y, btnW, chipH);
                 var dupRect = new RectangleF(delRect.X - btnW - 10f, y, btnW, chipH);
-                p.Button(dupRect, "Duplicate");
+                p.Button(dupRect, Texts.Rulesets.CopyTier());
                 bool canDelete = def.Judgements.Count > CustomRulesetDefinition.MinJudgementTiers;
-                if (canDelete) p.Button(delRect, "Remove");
+                if (canDelete) p.Button(delRect, Texts.Common.RemoveEntry());
                 else
                 {
                     p.Panel(delRect, raised: false);
-                    p.TextMiddle("Remove", delRect.X + delRect.Width / 2f, delRect.Y + delRect.Height / 2f, 15f, c.Faint, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
+                    p.TextMiddle(Texts.Common.RemoveEntry(), delRect.X + delRect.Width / 2f, delRect.Y + delRect.Height / 2f, 15f, c.Faint, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
                 }
 
                 if (hits != null)
@@ -1210,7 +1265,7 @@ namespace OpenRT.UI.Kit
                 if (def.Levels is { Count: > 0 })
                 {
                     const float chipH = 34f;
-                    float cx = x + p.TextMiddle("Preview level", x, y + chipH * 0.5f, 14f, c.Muted, FontFace.Text, FontWeight.SemiBold) + 12f;
+                    float cx = x + p.TextMiddle(Texts.Rulesets.ShownLevel(), x, y + chipH * 0.5f, 14f, c.Muted, FontFace.Text, FontWeight.SemiBold) + 12f;
                     DrawLevelPreviewChips(p, def, scene.SelectedLevelIndex, cx, y, x + width, chipH, hits);
                     y += chipH + p.PanelDepth(true) + 10f;
                 }
@@ -1225,7 +1280,7 @@ namespace OpenRT.UI.Kit
             {
                 const float chipH = 36f;
                 float cx = x;
-                p.TextMiddle("Grades", cx, y + chipH / 2f, 15f, c.Muted, FontFace.Text, FontWeight.SemiBold);
+                p.TextMiddle(Texts.Rulesets.GradesLabel(), cx, y + chipH / 2f, 15f, c.Muted, FontFace.Text, FontWeight.SemiBold);
                 cx += 76f;
                 for (int i = 0; i < def.Grades.Count; i++)
                 {
@@ -1245,18 +1300,18 @@ namespace OpenRT.UI.Kit
                 var sortRect = new RectangleF(x + width - 148f, y, 148f, chipH);
                 var delGRect = new RectangleF(sortRect.X - 102f, y, 94f, chipH);
                 var addGRect = new RectangleF(delGRect.X - 102f, y, 94f, chipH);
-                p.Button(addGRect, "+ Grade");
-                if (def.Grades.Count > 0) p.Button(delGRect, "Remove");
+                p.Button(addGRect, Texts.Rulesets.AddGrade());
+                if (def.Grades.Count > 0) p.Button(delGRect, Texts.Common.RemoveEntry());
                 else
                 {
                     p.Panel(delGRect, raised: false);
-                    p.TextMiddle("Remove", delGRect.X + delGRect.Width / 2f, delGRect.Y + delGRect.Height / 2f, 15f, c.Faint, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
+                    p.TextMiddle(Texts.Common.RemoveEntry(), delGRect.X + delGRect.Width / 2f, delGRect.Y + delGRect.Height / 2f, 15f, c.Faint, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
                 }
-                p.Button(sortRect, "Sort order");
+                p.Button(sortRect, Texts.Rulesets.OrderRewards());
 
                 float row2Y = y + chipH + 12f;
                 float lx = x;
-                p.TextMiddle("Lamps", lx, row2Y + chipH / 2f, 15f, c.Muted, FontFace.Text, FontWeight.SemiBold);
+                p.TextMiddle(Texts.Rulesets.AwardsLabel(), lx, row2Y + chipH / 2f, 15f, c.Muted, FontFace.Text, FontWeight.SemiBold);
                 lx += 76f;
                 for (int i = 0; i < def.Lamps.Count; i++)
                 {
@@ -1275,12 +1330,12 @@ namespace OpenRT.UI.Kit
 
                 var delLRect = new RectangleF(x + width - 94f, row2Y, 94f, chipH);
                 var addLRect = new RectangleF(delLRect.X - 102f, row2Y, 94f, chipH);
-                p.Button(addLRect, "+ Lamp");
-                if (def.Lamps.Count > 0) p.Button(delLRect, "Remove");
+                p.Button(addLRect, Texts.Rulesets.AddAward());
+                if (def.Lamps.Count > 0) p.Button(delLRect, Texts.Common.RemoveEntry());
                 else
                 {
                     p.Panel(delLRect, raised: false);
-                    p.TextMiddle("Remove", delLRect.X + delLRect.Width / 2f, delLRect.Y + delLRect.Height / 2f, 15f, c.Faint, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
+                    p.TextMiddle(Texts.Common.RemoveEntry(), delLRect.X + delLRect.Width / 2f, delLRect.Y + delLRect.Height / 2f, 15f, c.Faint, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
                 }
 
                 if (hits != null)
@@ -1313,17 +1368,17 @@ namespace OpenRT.UI.Kit
 
             if (def.Levels is not { Count: > 0 } lvls)
             {
-                p.TextMiddle("None (single level)", cx, y + chipH * 0.5f, 14f, c.Muted, FontFace.Text, FontWeight.Regular);
+                p.TextMiddle(Texts.Rulesets.LevelsEmpty(), cx, y + chipH * 0.5f, 14f, c.Muted, FontFace.Text, FontWeight.Regular);
                 return cx;
             }
 
-            float baseW = p.Measure("Base", 14f, FontFace.Text, FontWeight.SemiBold) + 20f;
+            float baseW = p.Measure(Texts.Rulesets.LevelUnscaled(), 14f, FontFace.Text, FontWeight.SemiBold) + 20f;
             if (cx + baseW <= maxRight)
             {
                 var baseRect = new RectangleF(cx, y, baseW, chipH);
                 bool baseSelected = selectedLevelIndex < 0;
                 p.Panel(baseRect, raised: true, highlighted: baseSelected);
-                p.TextMiddle("Base", baseRect.X + baseRect.Width * 0.5f, baseRect.Y + chipH * 0.5f, 14f, baseSelected ? p.PanelText(true) : c.Text, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+                p.TextMiddle(Texts.Rulesets.LevelUnscaled(), baseRect.X + baseRect.Width * 0.5f, baseRect.Y + chipH * 0.5f, 14f, baseSelected ? p.PanelText(true) : c.Text, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
                 if (hits != null) hits.LevelBaseChip = baseRect;
                 cx += baseW + 6f;
             }
@@ -1332,7 +1387,7 @@ namespace OpenRT.UI.Kit
             {
                 var lvl = lvls[i];
                 string label = string.IsNullOrWhiteSpace(lvl?.Label) ? $"L{i + 1}" : lvl.Label.Trim();
-                string chipText = $"{label} ({lvl?.WindowScale.ToString("0.##", CultureInfo.InvariantCulture) ?? "1"}x)";
+                string chipText = Texts.Rulesets.LevelChip(label, lvl?.WindowScale.ToString("0.##", CultureInfo.InvariantCulture) ?? "1");
                 float cw = p.Measure(chipText, 14f, FontFace.Text, FontWeight.SemiBold) + 20f;
                 if (cx + cw > maxRight) break;
                 var chipRect = new RectangleF(cx, y, cw, chipH);
@@ -1381,11 +1436,11 @@ namespace OpenRT.UI.Kit
             double halfMs = Math.Round(maxMs * 0.5);
             var ticks = new (double Ms, string Text, TextAlign Align)[]
             {
-                (-maxMs, $"-{maxMs:0} ms", TextAlign.Left),
+                (-maxMs, Texts.Common.TimeMilliseconds($"-{maxMs:0}"), TextAlign.Left),
                 (-halfMs, $"-{halfMs:0}", TextAlign.Centre),
-                (0.0, "0 ms", TextAlign.Centre),
+                (0.0, Texts.Common.TimeMilliseconds("0"), TextAlign.Centre),
                 (halfMs, $"+{halfMs:0}", TextAlign.Centre),
-                (maxMs, $"+{maxMs:0} ms", TextAlign.Right)
+                (maxMs, Texts.Common.TimeMilliseconds($"+{maxMs:0}"), TextAlign.Right)
             };
 
             foreach (var (ms, label, align) in ticks)
@@ -1445,7 +1500,7 @@ namespace OpenRT.UI.Kit
             {
                 float gx = plot.X + (ms / 200f) * plot.Width;
                 p.Fill(new RectangleF(gx, plot.Y, 1f, plot.Height), c.Edge);
-                p.Text($"{ms} ms", gx, plot.Bottom + 10f, 14f, c.Muted, p.Skin.Type.NumberFace, FontWeight.Medium, TextAlign.Centre, tabular: true);
+                p.Text(Texts.Common.TimeMilliseconds($"{ms}"), gx, plot.Bottom + 10f, 14f, c.Muted, p.Skin.Type.NumberFace, FontWeight.Medium, TextAlign.Centre, tabular: true);
             }
 
             void DrawCurve(CustomRulesetDefinition? def, Colour4 colour)

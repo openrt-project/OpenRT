@@ -116,7 +116,7 @@ namespace OpenRT.Tests
             Assert.That(screen.SelectPreviewLevel("OD 6"), Is.True);
             Assert.That(screen.SelectActive(), Is.True);
             Assert.That(activeVsrgId, Is.EqualTo("builtin:vsrg-timed-od6"));
-            Assert.That(screen.NoticeText, Does.StartWith("osu!mania OD 6 is now active"));
+            Assert.That(screen.NoticeText, Is.EqualTo(Texts.Rulesets.RulesetActivated(Texts.Rulesets.NameOsumania("6"), Texts.Common.LaneMode())));
 
             // Another row shows its own OD again, so the last row's pick does not come with it.
             Assert.That(screen.SelectById(RulesetLibrary.IdVsrgTimedOd9), Is.True);
@@ -147,14 +147,14 @@ namespace OpenRT.Tests
 
             activeVsrgId = row;
             Assert.That(screen.SelectById(row), Is.True);
-            Assert.That(Button(), Is.EqualTo("Active"));
+            Assert.That(Button(), Is.EqualTo(Texts.Rulesets.RulesetInUse()));
 
             Assert.That(screen.SelectPreviewLevel(previewed), Is.True);
-            Assert.That(Button(), Is.EqualTo("Set active"));
+            Assert.That(Button(), Is.EqualTo(Texts.Rulesets.UseRuleset()));
 
             Assert.That(screen.SelectActive(), Is.True);
             Assert.That(activeVsrgId, Is.EqualTo(activated));
-            Assert.That(Button(), Is.EqualTo("Active"));
+            Assert.That(Button(), Is.EqualTo(Texts.Rulesets.RulesetInUse()));
         }
 
         [Test]
@@ -216,7 +216,7 @@ namespace OpenRT.Tests
             Assert.That(Press(Veldrid.Key.Enter), Is.True);
 
             Assert.That(activeVsrgId, Is.EqualTo("builtin:vsrg-pulse-p9"));
-            Assert.That(screen.NoticeText, Is.EqualTo("Pulse (P9) is now active for VSRG."));
+            Assert.That(screen.NoticeText, Is.EqualTo(Texts.Rulesets.RulesetActivated(Texts.Rulesets.NamePulseLanes("P9"), Texts.Common.LaneMode())));
 
             // Opened again, the screen is on the row and the level in use.
             screen.Open();
@@ -232,7 +232,7 @@ namespace OpenRT.Tests
             Press(Veldrid.Key.Enter);
 
             Assert.That((activeTypingId, typingLevel), Is.EqualTo((RulesetLibrary.IdTypingPulse, 6)));
-            Assert.That(screen.NoticeText, Is.EqualTo("RhythmTyper Pulse (P6) is now active for RhythmTyper."));
+            Assert.That(screen.NoticeText, Is.EqualTo(Texts.Rulesets.RulesetActivated(Texts.Rulesets.NamePulseTyping("P6"), Texts.Common.TypingMode())));
         }
 
         [Test]
@@ -246,7 +246,7 @@ namespace OpenRT.Tests
             Press(Veldrid.Key.Enter);
 
             Assert.That(typingLevel, Is.EqualTo(9), "the level is saved for when it is used");
-            Assert.That(screen.NoticeText, Is.EqualTo("Used when Official star rating & pp is off."));
+            Assert.That(screen.NoticeText, Is.EqualTo(Texts.Common.PulseRulesUnused()));
         }
 
         [Test]
@@ -266,7 +266,7 @@ namespace OpenRT.Tests
 
             Press(Veldrid.Key.E);
 
-            Assert.That(screen.NoticeText, Is.EqualTo("Pulse cannot be edited or cloned."));
+            Assert.That(screen.NoticeText, Is.EqualTo(Texts.Rulesets.PulseLocked()));
             Assert.That(screen.CloneSelected(), Is.Null);
             Assert.That(library.ListAll(), Has.Count.EqualTo(before));
             Assert.That(openedEditors, Is.Empty);
@@ -291,7 +291,8 @@ namespace OpenRT.Tests
             // A hit 120 ms off is still inside P7's Bad window and worth something; one past 124.5 ms is a miss.
             Assert.That(snapshot.LeftCurve.Where(p => p.Ms <= 110.0).All(p => p.AccuracyPercent > 0.0), Is.True);
             Assert.That(snapshot.LeftCurve.Where(p => p.Ms > 124.5).All(p => p.AccuracyPercent == 0.0), Is.True);
-            Assert.That(snapshot.SummaryRows.Single(r => r.Label == "Accuracy").LeftValue, Is.EqualTo("Continuous curve (P7)"));
+            Assert.That(snapshot.SummaryRows.Single(r => r.Label == Texts.Common.HitAccuracy()).LeftValue,
+                Is.EqualTo(Texts.Rulesets.AccuracyCurveSummary("P7")));
         }
 
         [Test]

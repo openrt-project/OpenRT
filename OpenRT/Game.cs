@@ -6654,7 +6654,7 @@ namespace OpenRT
         private static string? ResolvePlayedRulesetLabel(OrtrReplay? replay, BeatmapDifficulty diff, int? judgeLevel) =>
             replay == null ? null
             : replay.Ruleset == OrtrReplay.RulesetVsrgTimedOd
-                ? CustomRulesetPresets.VsrgTimedOd(PlayEvaluator.ParseOdOverride(replay.Mods) ?? diff.OverallDifficulty).Name
+                ? CustomRulesetPresets.VsrgTimedOd(PlayEvaluator.ParseOdOverride(replay.Mods) ?? diff.OverallDifficulty).ShownName
                 : PlayLabel.Of(replay.Ruleset, replay.PulseLevel, judgeLevel);
 
         private static string? ResolvePlayedRulesetId(OrtrReplay? replay, BeatmapDifficulty diff, int? judgeLevel)
@@ -7496,7 +7496,7 @@ namespace OpenRT
                 PulseUnused: officialTyping);
 
             var choices = new string[entries.Count + 1];
-            for (int i = 0; i < entries.Count; i++) choices[i] = entries[i].Definition.Name;
+            for (int i = 0; i < entries.Count; i++) choices[i] = entries[i].Definition.ShownName;
             choices[entries.Count] = SongSelectKeymodeTabs.ManageRulesetsActionLabel;
             songSelectRulesetSnapshot = new SongSelectRulesetSnapshot(
                 pillLabel,

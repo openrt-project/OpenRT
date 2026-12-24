@@ -8,8 +8,10 @@ using OpenRT.Framework.Bindables;
 using OpenRT.Gameplay.Drawables;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.Skinning;
 using OpenRT.Storage;
+using OpenRT.Tests.Localization;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Screens;
 using Veldrid;
@@ -274,7 +276,7 @@ namespace OpenRT.Tests
             editor.SelectSpoke(RulesetEditorSpoke.Judgments);
             string origColor = editor.GetWorkingClone()!.Judgements[0].ColorHex;
             stack.KeyDown(new TimestampedKeyEvent(Key.Down, down: true, ModifierKeys.None, timestampMs: 10.0));
-            Assert.That(editor.FocusedControl, Is.EqualTo("Tier color"));
+            Assert.That(editor.FocusedControl, Is.EqualTo(Texts.Rulesets.TierColour()));
             stack.KeyDown(new TimestampedKeyEvent(Key.Enter, down: true, ModifierKeys.None, timestampMs: 20.0));
             Assert.That(editor.HasColourPicker, Is.True);
 
@@ -351,6 +353,42 @@ namespace OpenRT.Tests
             // Removing a level shrinks the list cleanly.
             Assert.That(editor.RemoveSelectedLevel(), Is.True);
             Assert.That(editor.GetWorkingClone()!.Levels, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public void TheProblemsOfARulesetAreWordedOnceAndAgainInNewWords()
+        {
+            Assert.That(editor.OpenCloneOf(RulesetLibrary.IdVsrgContinuousJ4, "Wording Test"), Is.Not.Null);
+            editor.SetName("   ");
+            var worded = editor.ValidationMessages;
+            Assert.That(worded, Has.Member(Texts.Rulesets.NameMissing()));
+            Assert.That(editor.ValidationMessages, Is.SameAs(worded), "every frame asks, so nothing is worded again");
+
+            using var folder = new TextFolder();
+            folder.Write("en", "rulesets", "rulesets-name-missing = No name\n");
+            using var used = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }));
+
+            Assert.That(editor.ValidationMessages, Has.Member("No name"));
+        }
+
+        [Test]
+        public void ALevelThatWasShownOnceAllocatesNothing()
+        {
+            var shipped = CustomRulesetPresets.VsrgTimedOd(8);
+            string[] levels = { "OD 8", "OD 10", "P7", "J4" };
+            int length = 0;
+            void Frame()
+            {
+                foreach (string level in levels) length += RulesetVisualMath.ShownLevel(shipped, level).Length;
+            }
+            Frame();
+
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; i++) Frame();
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+            Assert.That(allocated, Is.Zero);
+            Assert.That(length, Is.Positive);
         }
 
         private sealed class NoOpRootLayer : InputLayer

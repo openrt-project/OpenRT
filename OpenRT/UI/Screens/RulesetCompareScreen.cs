@@ -484,12 +484,12 @@ namespace OpenRT.UI.Screens
 
             return new (string, string, string)[]
             {
-                ("Mode", FormatOrDash(left, d => RulesetVisualMath.FormatModeLabel(d.TargetMode)), FormatOrDash(right, d => RulesetVisualMath.FormatModeLabel(d.TargetMode))),
-                ("Windows", FormatOrDash(left, RulesetVisualMath.FormatWindowRange), FormatOrDash(right, RulesetVisualMath.FormatWindowRange)),
-                ("Accuracy", FormatOrDash(left, RulesetVisualMath.FormatAccuracySummary), FormatOrDash(right, RulesetVisualMath.FormatAccuracySummary)),
-                ("Hold notes", FormatOrDash(left, RulesetVisualMath.FormatHoldSummary), FormatOrDash(right, RulesetVisualMath.FormatHoldSummary)),
-                ("Mines", FormatOrDash(left, RulesetVisualMath.FormatMinesSummary), FormatOrDash(right, RulesetVisualMath.FormatMinesSummary)),
-                ("Decimals", FormatOrDash(left, d => d.DecimalPlaces.ToString(CultureInfo.InvariantCulture)), FormatOrDash(right, d => d.DecimalPlaces.ToString(CultureInfo.InvariantCulture)))
+                (Texts.Rulesets.ModeLabel(), FormatOrDash(left, d => RulesetVisualMath.FormatModeLabel(d.TargetMode)), FormatOrDash(right, d => RulesetVisualMath.FormatModeLabel(d.TargetMode))),
+                (Texts.Rulesets.WindowsShortLabel(), FormatOrDash(left, RulesetVisualMath.FormatWindowRange), FormatOrDash(right, RulesetVisualMath.FormatWindowRange)),
+                (Texts.Common.HitAccuracy(), FormatOrDash(left, RulesetVisualMath.FormatAccuracySummary), FormatOrDash(right, RulesetVisualMath.FormatAccuracySummary)),
+                (Texts.Rulesets.HoldsLabel(), FormatOrDash(left, RulesetVisualMath.FormatHoldSummary), FormatOrDash(right, RulesetVisualMath.FormatHoldSummary)),
+                (Texts.Rulesets.MinesLabel(), FormatOrDash(left, RulesetVisualMath.FormatMinesSummary), FormatOrDash(right, RulesetVisualMath.FormatMinesSummary)),
+                (Texts.Rulesets.DecimalsLabel(), FormatOrDash(left, d => d.DecimalPlaces.ToString(CultureInfo.InvariantCulture)), FormatOrDash(right, d => d.DecimalPlaces.ToString(CultureInfo.InvariantCulture)))
             };
         }
     }

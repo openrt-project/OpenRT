@@ -103,7 +103,8 @@ namespace OpenRT.UI.Screens
         // A key moved the choice, and the next frame scrolls the list until the chosen row is in view.
         private bool revealSelection;
         private bool isImporting;
-        private string? noticeText;
+        // Which notice shows, not its words, which are chosen when it is drawn.
+        private Func<string>? noticeText;
         private bool noticeIsError;
         private RulesetEntry? pendingDelete;
         private int dialogButton;
@@ -179,7 +180,7 @@ namespace OpenRT.UI.Screens
 
         public string? NoticeText
         {
-            get { lock (sync) return noticeText; }
+            get { lock (sync) return noticeText?.Invoke(); }
         }
 
         public bool NoticeIsError
@@ -356,12 +357,12 @@ namespace OpenRT.UI.Screens
                 id = ActivationIdUnlocked(selected, previewLevelLabel);
                 var inspected = BuildInspectedDefinitionUnlocked(selected, previewLevelLabel)!;
                 if (targetMode == GameMode.Typing) typingPulse = inspected.PulseLevel;
-                string name = string.Equals(id, selected.Id, StringComparison.OrdinalIgnoreCase) && selected.Definition.PulseLevel == null
-                    ? selected.Definition.Name
-                    : inspected.Name;
+                var named = string.Equals(id, selected.Id, StringComparison.OrdinalIgnoreCase) && selected.Definition.PulseLevel == null
+                    ? selected.Definition
+                    : inspected;
                 noticeText = targetMode == GameMode.Typing && env.TypingIsOfficial?.Invoke() == true
-                    ? ScoringPopoverView.PulseUnusedText
-                    : $"{name} is now active for {RulesetVisualMath.FormatModeLabel(targetMode)}.";
+                    ? Texts.Common.PulseRulesUnused
+                    : () => Texts.Rulesets.RulesetActivated(named.ShownName, RulesetVisualMath.FormatModeLabel(targetMode));
                 noticeIsError = false;
             }
             env.SelectActiveRuleset(targetMode, id);
@@ -382,7 +383,7 @@ namespace OpenRT.UI.Screens
                 lock (sync)
                 {
                     ReloadUnlocked(selectId: cloned.Id);
-                    noticeText = $"Cloned to \"{cloned.Definition.Name}\".";
+                    noticeText = () => Texts.Rulesets.RulesetCopied(cloned.Definition.ShownName);
                     noticeIsError = false;
                 }
                 return cloned;
@@ -393,7 +394,7 @@ namespace OpenRT.UI.Screens
                 Console.WriteLine($"[WARN] ERR_RULESET_CLONE_FAILED: {selected.Id}: {ex.Message}");
                 lock (sync)
                 {
-                    noticeText = "Could not clone that ruleset.";
+                    noticeText = Texts.Rulesets.CopyFailed;
                     noticeIsError = true;
                 }
                 return null;
@@ -421,7 +422,7 @@ namespace OpenRT.UI.Screens
             if (!RulesetLibrary.IsPulseId(entry.Id)) return false;
             lock (sync)
             {
-                noticeText = "Pulse cannot be edited or cloned.";
+                noticeText = Texts.Rulesets.PulseLocked;
                 noticeIsError = false;
             }
             return true;
@@ -437,7 +438,7 @@ namespace OpenRT.UI.Screens
                 {
                     if (selected?.IsBuiltIn == true)
                     {
-                        noticeText = "Built-in rulesets cannot be deleted.";
+                        noticeText = Texts.Rulesets.ShippedProtected;
                         noticeIsError = false;
                     }
                     return false;
@@ -467,7 +468,7 @@ namespace OpenRT.UI.Screens
                 {
                     lock (sync)
                     {
-                        noticeText = "That custom ruleset was already removed.";
+                        noticeText = Texts.Rulesets.RulesetAlreadyGone;
                         noticeIsError = false;
                         ReloadUnlocked(selectId: null);
                     }
@@ -479,7 +480,7 @@ namespace OpenRT.UI.Screens
                 lock (sync)
                 {
                     ReloadUnlocked(selectId: null);
-                    noticeText = $"Deleted \"{toDelete.Definition.Name}\".";
+                    noticeText = () => Texts.Rulesets.RulesetRemoved(toDelete.Definition.ShownName);
                     noticeIsError = false;
                 }
                 return true;
@@ -490,7 +491,7 @@ namespace OpenRT.UI.Screens
                 Console.WriteLine($"[WARN] ERR_RULESET_DELETE_FAILED: {toDelete.Id}: {ex.Message}");
                 lock (sync)
                 {
-                    noticeText = "Could not delete that ruleset file.";
+                    noticeText = Texts.Rulesets.RemoveFailed;
                     noticeIsError = true;
                 }
                 return false;
@@ -514,7 +515,7 @@ namespace OpenRT.UI.Screens
             {
                 lock (sync)
                 {
-                    noticeText = "File picker is unavailable here. Drop a .ruleset file onto the window or open the Rulesets folder.";
+                    noticeText = Texts.Rulesets.FileWindowMissing;
                     noticeIsError = true;
                 }
                 return false;
@@ -545,13 +546,14 @@ namespace OpenRT.UI.Screens
                     if (result.Success && result.Entry != null)
                     {
                         ReloadUnlocked(selectId: result.Entry.Id);
-                        noticeText = $"Imported \"{result.Entry.Definition.Name}\".";
+                        var added = result.Entry.Definition;
+                        noticeText = () => Texts.Rulesets.RulesetAdded(added.ShownName);
                         noticeIsError = false;
                         return true;
                     }
 
                     Console.WriteLine($"[WARN] {result.ErrorCode ?? "ERR_RULESET_IMPORT_FAILED"}: {result.ErrorMessage}");
-                    noticeText = FormatImportFailure(result.ErrorCode);
+                    noticeText = () => FormatImportFailure(result.ErrorCode);
                     noticeIsError = true;
                     return false;
                 }
@@ -571,7 +573,7 @@ namespace OpenRT.UI.Screens
                 env.OpenFolder?.Invoke(dir);
                 lock (sync)
                 {
-                    noticeText = "Opened the Rulesets folder.";
+                    noticeText = Texts.Rulesets.FolderOpened;
                     noticeIsError = false;
                 }
                 return true;
@@ -581,7 +583,7 @@ namespace OpenRT.UI.Screens
                 Console.WriteLine($"[WARN] ERR_RULESET_FOLDER_OPEN_FAILED: {ex.Message}");
                 lock (sync)
                 {
-                    noticeText = "Could not open the Rulesets folder.";
+                    noticeText = Texts.Rulesets.FolderFailed;
                     noticeIsError = true;
                 }
                 return false;
@@ -958,14 +960,14 @@ namespace OpenRT.UI.Screens
                 RulesetDialogView? dialogView = pendingDelete == null
                     ? null
                     : new RulesetDialogView(
-                        "Delete custom ruleset?",
+                        Texts.Rulesets.ConfirmRemove(),
                         new[]
                         {
-                            $"Remove \"{pendingDelete.Definition.Name}\" from your Rulesets folder?",
-                            "Existing scores remain in your history, and built-in presets are never affected."
+                            Texts.Rulesets.ConfirmRemoveDetail(pendingDelete.Definition.ShownName),
+                            Texts.Rulesets.ConfirmRemoveEffect()
                         },
-                        ConfirmText: "Delete",
-                        CancelText: "Cancel",
+                        ConfirmText: Texts.Rulesets.RemoveRuleset(),
+                        CancelText: Texts.Common.AbandonChange(),
                         Button: dialogButton,
                         DangerConfirm: true);
 
@@ -986,7 +988,7 @@ namespace OpenRT.UI.Screens
                     inspected,
                     scroll,
                     isImporting,
-                    noticeText,
+                    noticeText?.Invoke(),
                     noticeIsError,
                     selected == null ? null : ActivationIdUnlocked(selected, previewLevelLabel),
                     inspected is { PulseLevel: int level, TargetMode: GameMode.Typing }
@@ -1059,12 +1061,12 @@ namespace OpenRT.UI.Screens
                 if (!matchesTab) return false;
                 if (q.Length == 0) return true;
 
-                return e.Definition.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
-                    || e.Definition.EffectiveAbbreviation().Contains(q, StringComparison.OrdinalIgnoreCase)
+                return e.Definition.ShownName.Contains(q, StringComparison.OrdinalIgnoreCase)
+                    || e.Definition.ShownBadge.Contains(q, StringComparison.OrdinalIgnoreCase)
                     || (!string.IsNullOrWhiteSpace(e.Definition.Abbreviation)
                         && e.Definition.Abbreviation.Contains(q, StringComparison.OrdinalIgnoreCase))
                     || (!string.IsNullOrWhiteSpace(e.Definition.Description)
-                        && e.Definition.Description.Contains(q, StringComparison.OrdinalIgnoreCase));
+                        && e.Definition.ShownDescription.Contains(q, StringComparison.OrdinalIgnoreCase));
             }).ToList();
 
             if (visibleEntries.Count == 0)
@@ -1286,13 +1288,13 @@ namespace OpenRT.UI.Screens
 
         private static string FormatImportFailure(string? errorCode) => errorCode switch
         {
-            "ERR_RULESET_IMPORT_NOT_FOUND" => "That ruleset file could not be found.",
-            "ERR_RULESET_IMPORT_SIZE_INVALID" => "That ruleset file is empty or too large (max 1 MB).",
-            "ERR_RULESET_IMPORT_SYMLINK_REJECTED" => "Shortcut or link files cannot be imported as rulesets.",
-            "ERR_RULESET_IMPORT_TRAVERSAL" or "ERR_RULESET_IMPORT_PATH_INVALID" => "That file path cannot be imported.",
-            "ERR_RULESET_IMPORT_INVALID_JSON" => "Could not read that .ruleset file. Make sure it is valid JSON.",
-            "ERR_RULESET_IMPORT_VALIDATION_FAILED" => "That ruleset has invalid timing windows or settings and could not be imported.",
-            _ => "Could not import that ruleset file."
+            "ERR_RULESET_IMPORT_NOT_FOUND" => Texts.Rulesets.FileMissing(),
+            "ERR_RULESET_IMPORT_SIZE_INVALID" => Texts.Rulesets.FileSizeInvalid(),
+            "ERR_RULESET_IMPORT_SYMLINK_REJECTED" => Texts.Rulesets.FileLinkRefused(),
+            "ERR_RULESET_IMPORT_TRAVERSAL" or "ERR_RULESET_IMPORT_PATH_INVALID" => Texts.Rulesets.FilePathRefused(),
+            "ERR_RULESET_IMPORT_INVALID_JSON" => Texts.Rulesets.FileUnreadable(),
+            "ERR_RULESET_IMPORT_VALIDATION_FAILED" => Texts.Rulesets.FileValuesInvalid(),
+            _ => Texts.Rulesets.FileAddFailed()
         };
     }
 }

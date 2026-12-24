@@ -215,7 +215,7 @@ namespace OpenRT.UI.Preview
                 {
                     if (!IsAvailableLocked()) return null;
                     if (currentPreview != null) return currentPreview.RulesetName;
-                    if (playedIndex >= 0 && playedIndex < rulesets.Count) return rulesets[playedIndex].Definition.Name;
+                    if (playedIndex >= 0 && playedIndex < rulesets.Count) return rulesets[playedIndex].Definition.ShownName;
                     return string.IsNullOrWhiteSpace(playedLabel) ? "Played" : playedLabel;
                 }
             }
@@ -258,7 +258,7 @@ namespace OpenRT.UI.Preview
                 playedIndex = -1;
                 for (int i = 0; i < rulesets.Count; i++)
                 {
-                    names[i] = rulesets[i].Definition.Name;
+                    names[i] = rulesets[i].Definition.ShownName;
                     if (!string.IsNullOrWhiteSpace(playedRulesetId)
                         && string.Equals(rulesets[i].Id, playedRulesetId, StringComparison.OrdinalIgnoreCase))
                     {
@@ -369,7 +369,7 @@ namespace OpenRT.UI.Preview
         {
             if (!IsAvailableLocked()) return null;
             if (currentPreview != null) return currentPreview.RulesetName;
-            if (playedIndex >= 0 && playedIndex < rulesets.Count) return rulesets[playedIndex].Definition.Name;
+            if (playedIndex >= 0 && playedIndex < rulesets.Count) return rulesets[playedIndex].Definition.ShownName;
             return string.IsNullOrWhiteSpace(playedLabel) ? "Played" : playedLabel;
         }
 
@@ -483,7 +483,7 @@ namespace OpenRT.UI.Preview
 
             return new PlayResultRescoreView(
                 entry.Id,
-                def.Name,
+                def.ShownName,
                 grade,
                 baseSummary.Score,
                 accuracy,
@@ -544,7 +544,7 @@ namespace OpenRT.UI.Preview
 
             return new PlayResultRescoreView(
                 entry.Id,
-                def.Name,
+                def.ShownName,
                 record.Grade,
                 record.Score,
                 record.Accuracy,
