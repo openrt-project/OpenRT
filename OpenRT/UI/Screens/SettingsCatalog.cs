@@ -272,7 +272,7 @@ namespace OpenRT.UI.Screens
             if (env.Vsrg is not { } vsrg || env.VsrgSkinNames is not { } names || env.VsrgSkin is not { } current || env.SelectVsrgSkin is not { } select)
                 yield break;
 
-            yield return new DropdownRow(Texts.Settings.LaneSkin, Texts.Settings.LaneSkinDescription, () => names().Select(skins.ShownNameOf).ToList(),
+            yield return new DropdownRow(Texts.Settings.LaneSkin, Texts.Settings.LaneSkinDescription, () => names().Select(name => ShippedNames.SkinName(skins, name)).ToList(),
                 () => IndexOf(names(), current()),
                 i =>
                 {
@@ -281,7 +281,7 @@ namespace OpenRT.UI.Screens
                     select(list[i]);
                     vsrg.ActiveSkin.Value = list[i];
                 },
-                () => skins.ShownNameOf(current()))
+                () => ShippedNames.SkinName(skins, current()))
             {
                 Scope = SettingModeScope.Vsrg,
                 SearchWords = Texts.Settings.LaneSkinSearch
@@ -612,8 +612,8 @@ namespace OpenRT.UI.Screens
                 }).ToArray()),
                 new SettingsSection(SettingsSectionId.Skin, Texts.Settings.SectionSkin, Texts.Settings.SectionSkinDescription, new CatalogEntry[]
                 {
-                    new DropdownRow(Texts.Settings.TypingSkin, Texts.Settings.TypingSkinDescription, () => s.AvailableSkinNames.Select(s.ShownNameOf).ToList(),
-                        () => s.AvailableSkinNames.IndexOf(s.CurrentSkin.Value.Name), i => s.SelectSkin(s.AvailableSkinNames[i]), () => s.ShownNameOf(s.CurrentSkin.Value.Name))
+                    new DropdownRow(Texts.Settings.TypingSkin, Texts.Settings.TypingSkinDescription, () => s.AvailableSkinNames.Select(name => ShippedNames.SkinName(s, name)).ToList(),
+                        () => s.AvailableSkinNames.IndexOf(s.CurrentSkin.Value.Name), i => s.SelectSkin(s.AvailableSkinNames[i]), () => ShippedNames.SkinName(s, s.CurrentSkin.Value.Name))
                     {
                         Scope = SettingModeScope.Typing,
                         SearchWords = Texts.Settings.TypingSkinSearch

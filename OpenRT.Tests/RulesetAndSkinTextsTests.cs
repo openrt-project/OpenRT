@@ -7,6 +7,7 @@ using OpenRT.Localization;
 using OpenRT.Skinning;
 using OpenRT.Storage;
 using OpenRT.Tests.Localization;
+using OpenRT.UI;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Preview;
 using OpenRT.UI.Screens;
@@ -162,6 +163,64 @@ namespace OpenRT.Tests
             Assert.That(screen.IsEditingNumber, Is.False);
             Assert.That(skins.CurrentSkin.Value.Colors.KeyBorderThickness, Is.EqualTo(7f));
             Assert.That(screen.FocusedControl, Is.EqualTo("Edge"), "the focus follows its row to the row's new words");
+        }
+
+        // A player's own skin that carries a shipped name stands in the list in place of the shipped one, under its own name.
+        [TestCase(SkinManager.ClassicSkinName)]
+        [TestCase(SkinManager.DefaultVsrgSkinName)]
+        public void APlayersSkinKeepsAShippedName(string name)
+        {
+            string skins = Path.Combine(root, "Skins");
+            using var folder = new TextFolder();
+            using var used = Words(folder, "skins", "skins-shipped-name-second = Second\nskins-shipped-name-lanes = Lanes\n");
+            Assert.That(ShippedNames.SkinName(new SkinManager(skins), name), Is.Not.EqualTo(name));
+
+            string own = Directory.CreateDirectory(Path.Combine(skins, "own")).FullName;
+            File.WriteAllText(Path.Combine(own, "skin.json"), $"{{\"name\":\"{name}\"}}");
+
+            Assert.That(ShippedNames.SkinName(new SkinManager(skins), name), Is.EqualTo(name));
+        }
+
+        [Test]
+        public void ACopyIsStoredUnderTheWordsInUse()
+        {
+            var screen = new RulesetManagerScreen(
+                new RulesetManagerEnvironment(
+                    library,
+                    () => GameMode.Vsrg,
+                    _ => RulesetLibrary.IdVsrgPulse,
+                    (_, _) => { },
+                    () => false,
+                    (_, _) => { },
+                    _ => { },
+                    _ => { },
+                    (_, _) => { }),
+                () => { });
+            screen.Open();
+            Assert.That(screen.SelectById(RulesetLibrary.IdVsrgContinuousJ4), Is.True);
+            var editor = new RulesetEditorScreen(new RulesetEditorEnvironment(library), () => { });
+
+            using var folder = new TextFolder();
+            folder.Write("en", "common", "common-etterna-scoring-summary = Timing by judge\n");
+            using var used = Words(folder, "rulesets",
+                "rulesets-name-etterna = Judge { $level }\nrulesets-copied-name = Twin of { $name }\n"
+                + "rulesets-copied-unnamed-tier = Nameless twin\n");
+
+            var copy = screen.CloneSelected();
+            Assert.That(copy, Is.Not.Null);
+            Assert.That(copy!.Definition.Name, Is.EqualTo(Texts.Rulesets.CopiedName(Texts.Rulesets.NameEtterna("J4"))));
+            Assert.That(copy.Definition.Description, Is.EqualTo(Texts.Common.EtternaScoringSummary()), "as the name is");
+
+            var second = editor.OpenCloneOf(RulesetLibrary.IdVsrgContinuousJ4);
+            Assert.That(second!.Definition.Description, Is.EqualTo(Texts.Common.EtternaScoringSummary()));
+
+            string tier = editor.GetWorkingClone()!.Judgements[0].Name;
+            Assert.That(editor.DuplicateSelectedTier(), Is.True);
+            Assert.That(editor.GetWorkingClone()!.Judgements[1].Name, Is.EqualTo(Texts.Rulesets.CopiedName(tier)));
+
+            editor.SetTierName(1, "");
+            Assert.That(editor.DuplicateSelectedTier(), Is.True);
+            Assert.That(editor.GetWorkingClone()!.Judgements[2].Name, Is.EqualTo(Texts.Rulesets.CopiedUnnamedTier()));
         }
 
         [Test]

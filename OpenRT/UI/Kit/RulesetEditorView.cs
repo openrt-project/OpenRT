@@ -710,7 +710,7 @@ namespace OpenRT.UI.Kit
                     }
                     rowLevel ??= lvls[0]?.Label?.Trim();
                 }
-                string badgeText = entry.Definition.FormatBadge(rowLevel == null ? null : RulesetVisualMath.ShownLevel(entry.Definition, rowLevel));
+                string badgeText = ShippedNames.BadgeOf(entry.Definition, rowLevel == null ? null : RulesetVisualMath.ShownLevel(entry.Definition, rowLevel));
                 var badgeBg = selected ? UiPainter.Over(p.PanelText(true).MultiplyAlpha(0.18f), faceFill) : c.Accent;
                 var badgeFg = UiColourMath.ContrastText(badgeBg);
                 float badgeW = p.Chip(badgeText, rowRect.X + 18f, rowRect.Y + 14f, 26f, badgeFg, badgeBg, FontWeight.SemiBold);
@@ -740,7 +740,7 @@ namespace OpenRT.UI.Kit
 
                 float titleX = rowRect.X + 18f + badgeW + 10f;
                 float titleMaxW = MathF.Max(100f, badgeRight - titleX);
-                string name = p.Fit(entry.Definition.ShownName, titleMaxW, 18f, FontFace.Text, FontWeight.SemiBold);
+                string name = p.Fit(ShippedNames.NameOf(entry.Definition), titleMaxW, 18f, FontFace.Text, FontWeight.SemiBold);
                 p.Text(name, titleX, rowRect.Y + 15f, 18f, titleColour, FontFace.Text, FontWeight.SemiBold);
 
                 string sub = $"{RulesetVisualMath.FormatAccuracySummary(entry.Definition)} · {RulesetVisualMath.FormatWindowRange(entry.Definition)}";
@@ -782,14 +782,14 @@ namespace OpenRT.UI.Kit
             bool isPulse = def.PulseLevel != null;
             string blurb = isPulse ? Texts.Rulesets.PulseExplanation() : string.IsNullOrWhiteSpace(def.Description)
                 ? (entry.IsBuiltIn ? Texts.Rulesets.ShippedExplanation() : Texts.Rulesets.OwnExplanation())
-                : def.ShownDescription;
+                : ShippedNames.DescriptionOf(def);
 
-            float y = PanelHeader(p, panel, p.Fit(isPulse ? inspected.ShownName : def.ShownName,panel.Width - 72f, 30f, p.Skin.Type.TitleFace, FontWeight.Bold), p.Fit(blurb, panel.Width - 72f, 16f)) + 8f;
+            float y = PanelHeader(p, panel, p.Fit(ShippedNames.NameOf(isPulse ? inspected : def), panel.Width - 72f, 30f, p.Skin.Type.TitleFace, FontWeight.Bold), p.Fit(blurb, panel.Width - 72f, 16f)) + 8f;
             float x = panel.X + 32f;
             float innerW = panel.Width - 64f;
 
             // Live [ABBR · Level] badge + selectable level preview chips.
-            string badge = def.FormatBadge(scene.PreviewLevelLabel is { } shownLevel ? RulesetVisualMath.ShownLevel(def, shownLevel) : null);
+            string badge = ShippedNames.BadgeOf(def, scene.PreviewLevelLabel is { } shownLevel ? RulesetVisualMath.ShownLevel(def, shownLevel) : null);
             float bx = x + p.Chip(badge, x, y, 28f, UiColourMath.ContrastText(c.Accent), c.Accent, FontWeight.SemiBold) + 12f;
             if (scene.PreviewLevels.Count > 0)
             {
@@ -831,7 +831,7 @@ namespace OpenRT.UI.Kit
             // Key attributes table.
             var facts = new (string Label, string Value)[]
             {
-                (Texts.Rulesets.ShortBadge(), def.ShownBadge),
+                (Texts.Rulesets.ShortBadge(), ShippedNames.BadgeOf(def)),
                 (Texts.Rulesets.ModeLabel(), RulesetVisualMath.FormatModeLabel(def.TargetMode)),
                 (Texts.Rulesets.SourceLabel(), entry.IsBuiltIn ? Texts.Rulesets.SourceLocked() : Texts.Rulesets.SourceOwn()),
                 (Texts.Common.HitAccuracy(), RulesetVisualMath.FormatAccuracySummary(inspected)),
@@ -949,11 +949,11 @@ namespace OpenRT.UI.Kit
             var rightDrop = new RectangleF(rightSelPanel.X + 160f, rightSelPanel.Y + 16f, rightSelPanel.Width - 180f, 42f);
             p.Circle(leftSelPanel.X + 30f, leftSelPanel.Y + 37f, 7f, leftColour);
             p.TextMiddle(Texts.Rulesets.SideFirst(), leftSelPanel.X + 48f, leftSelPanel.Y + 37f, 17f, c.Text, FontFace.Text, FontWeight.SemiBold);
-            DrawDropdown(p, leftDrop, scene.Left?.Definition.ShownName ?? Texts.Rulesets.ChooseRuleset(), scene.OpenDropdownSide == 0);
+            DrawDropdown(p, leftDrop, scene.Left is { } first ? ShippedNames.NameOf(first.Definition) : Texts.Rulesets.ChooseRuleset(), scene.OpenDropdownSide == 0);
 
             p.Circle(rightSelPanel.X + 30f, rightSelPanel.Y + 37f, 7f, rightColour);
             p.TextMiddle(Texts.Rulesets.SideSecond(), rightSelPanel.X + 48f, rightSelPanel.Y + 37f, 17f, c.Text, FontFace.Text, FontWeight.SemiBold);
-            DrawDropdown(p, rightDrop, scene.Right?.Definition.ShownName ?? Texts.Rulesets.ChooseRuleset(), scene.OpenDropdownSide == 1);
+            DrawDropdown(p, rightDrop, scene.Right is { } second ? ShippedNames.NameOf(second.Definition) : Texts.Rulesets.ChooseRuleset(), scene.OpenDropdownSide == 1);
 
             if (hits != null)
             {
@@ -976,8 +976,8 @@ namespace OpenRT.UI.Kit
             if (scene.Left != null)
             {
                 p.Circle(wx + 6f, wy + 11f, 5.5f, leftColour);
-                float lw = p.Chip(scene.Left.Definition.ShownBadge, wx + 18f, wy - 2f, 24f, UiColourMath.ContrastText(leftColour), leftColour, FontWeight.SemiBold);
-                p.Text(p.Fit(scene.Left.Definition.ShownName,ww - 30f - lw, 16f, FontFace.Text, FontWeight.SemiBold), wx + 26f + lw, wy, 16f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                float lw = p.Chip(ShippedNames.BadgeOf(scene.Left.Definition), wx + 18f, wy - 2f, 24f, UiColourMath.ContrastText(leftColour), leftColour, FontWeight.SemiBold);
+                p.Text(p.Fit(ShippedNames.NameOf(scene.Left.Definition), ww - 30f - lw, 16f, FontFace.Text, FontWeight.SemiBold), wx + 26f + lw, wy, 16f, c.Text, FontFace.Text, FontWeight.SemiBold);
                 wy += 28f;
                 DrawTimingWindowBar(p, new RectangleF(wx, wy, ww, 84f), scene.Left.Definition, sharedAxisMs, showLabels: true);
                 wy += 98f;
@@ -985,8 +985,8 @@ namespace OpenRT.UI.Kit
             if (scene.Right != null)
             {
                 p.Circle(wx + 6f, wy + 11f, 5.5f, rightColour);
-                float rw = p.Chip(scene.Right.Definition.ShownBadge, wx + 18f, wy - 2f, 24f, UiColourMath.ContrastText(rightColour), rightColour, FontWeight.SemiBold);
-                p.Text(p.Fit(scene.Right.Definition.ShownName,ww - 30f - rw, 16f, FontFace.Text, FontWeight.SemiBold), wx + 26f + rw, wy, 16f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                float rw = p.Chip(ShippedNames.BadgeOf(scene.Right.Definition), wx + 18f, wy - 2f, 24f, UiColourMath.ContrastText(rightColour), rightColour, FontWeight.SemiBold);
+                p.Text(p.Fit(ShippedNames.NameOf(scene.Right.Definition), ww - 30f - rw, 16f, FontFace.Text, FontWeight.SemiBold), wx + 26f + rw, wy, 16f, c.Text, FontFace.Text, FontWeight.SemiBold);
                 wy += 28f;
                 DrawTimingWindowBar(p, new RectangleF(wx, wy, ww, 84f), scene.Right.Definition, sharedAxisMs, showLabels: true);
                 wy += 102f;
@@ -1017,7 +1017,7 @@ namespace OpenRT.UI.Kit
             if (scene.OpenDropdownSide is 0 or 1 && scene.Entries.Count > 0)
             {
                 var anchor = scene.OpenDropdownSide == 0 ? leftDrop : rightDrop;
-                var names = scene.Entries.Select(e => e.Definition.ShownName).ToList();
+                var names = scene.Entries.Select(e => ShippedNames.NameOf(e.Definition)).ToList();
                 int selected = scene.OpenDropdownSide == 0
                     ? scene.Entries.ToList().FindIndex(e => e.Id == scene.Left?.Id)
                     : scene.Entries.ToList().FindIndex(e => e.Id == scene.Right?.Id);
@@ -1053,7 +1053,7 @@ namespace OpenRT.UI.Kit
                 && scene.SelectedLevelIndex < lvls.Count
                 ? lvls[scene.SelectedLevelIndex]?.Label
                 : null;
-            string badge = scene.Definition.FormatBadge(activeLevelLabel);
+            string badge = ShippedNames.BadgeOf(scene.Definition, activeLevelLabel);
             string baseDetail = string.IsNullOrWhiteSpace(scene.Definition.Name)
                 ? Texts.Rulesets.RulesetUnnamed()
                 : scene.IsDirty ? Texts.Rulesets.RulesetUnsaved(scene.Definition.Name) : scene.Definition.Name;
@@ -1163,7 +1163,7 @@ namespace OpenRT.UI.Kit
                 // Badge preview + strictness level controls strip.
                 const float stripH = 36f;
                 float cx = x;
-                string badgeText = def.FormatBadge(activeLvl);
+                string badgeText = ShippedNames.BadgeOf(def, activeLvl);
                 cx += p.Chip(badgeText, cx, y + 4f, 28f, UiColourMath.ContrastText(c.Accent), c.Accent, FontWeight.SemiBold) + 14f;
                 cx += p.TextMiddle(Texts.Rulesets.LevelsLabel(), cx, y + stripH * 0.5f, 14f, c.Muted, FontFace.Text, FontWeight.SemiBold) + 10f;
 
@@ -1478,13 +1478,13 @@ namespace OpenRT.UI.Kit
             if (left != null)
             {
                 p.Circle(lx + 6f, ly + 8f, 6f, leftColour);
-                float w = p.Text(p.Fit(left.Name, area.Width * 0.42f, 14f, FontFace.Text, FontWeight.SemiBold), lx + 18f, ly, 14f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                float w = p.Text(p.Fit(ShippedNames.NameOf(left), area.Width * 0.42f, 14f, FontFace.Text, FontWeight.SemiBold), lx + 18f, ly, 14f, c.Text, FontFace.Text, FontWeight.SemiBold);
                 lx += w + 38f;
             }
             if (right != null)
             {
                 p.Circle(lx + 6f, ly + 8f, 6f, rightColour);
-                p.Text(p.Fit(right.Name, area.Width * 0.42f, 14f, FontFace.Text, FontWeight.SemiBold), lx + 18f, ly, 14f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                p.Text(p.Fit(ShippedNames.NameOf(right), area.Width * 0.42f, 14f, FontFace.Text, FontWeight.SemiBold), lx + 18f, ly, 14f, c.Text, FontFace.Text, FontWeight.SemiBold);
             }
 
             // Horizontal accuracy gridlines (0%, 25%, 50%, 75%, 100%).

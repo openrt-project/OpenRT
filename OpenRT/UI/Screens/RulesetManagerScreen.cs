@@ -362,7 +362,7 @@ namespace OpenRT.UI.Screens
                     : inspected;
                 noticeText = targetMode == GameMode.Typing && env.TypingIsOfficial?.Invoke() == true
                     ? Texts.Common.PulseRulesUnused
-                    : () => Texts.Rulesets.RulesetActivated(named.ShownName, RulesetVisualMath.FormatModeLabel(targetMode));
+                    : () => Texts.Rulesets.RulesetActivated(ShippedNames.NameOf(named), RulesetVisualMath.FormatModeLabel(targetMode));
                 noticeIsError = false;
             }
             env.SelectActiveRuleset(targetMode, id);
@@ -379,11 +379,13 @@ namespace OpenRT.UI.Screens
 
             try
             {
-                var cloned = env.Library.Clone(selected.Id, newName);
+                var cloned = env.Library.Clone(selected.Id,
+                    string.IsNullOrWhiteSpace(newName) ? ShippedNames.CopyNameOf(selected.Definition) : newName,
+                    ShippedNames.DescriptionOf(selected.Definition));
                 lock (sync)
                 {
                     ReloadUnlocked(selectId: cloned.Id);
-                    noticeText = () => Texts.Rulesets.RulesetCopied(cloned.Definition.ShownName);
+                    noticeText = () => Texts.Rulesets.RulesetCopied(cloned.Definition.Name);
                     noticeIsError = false;
                 }
                 return cloned;
@@ -480,7 +482,7 @@ namespace OpenRT.UI.Screens
                 lock (sync)
                 {
                     ReloadUnlocked(selectId: null);
-                    noticeText = () => Texts.Rulesets.RulesetRemoved(toDelete.Definition.ShownName);
+                    noticeText = () => Texts.Rulesets.RulesetRemoved(toDelete.Definition.Name);
                     noticeIsError = false;
                 }
                 return true;
@@ -547,7 +549,7 @@ namespace OpenRT.UI.Screens
                     {
                         ReloadUnlocked(selectId: result.Entry.Id);
                         var added = result.Entry.Definition;
-                        noticeText = () => Texts.Rulesets.RulesetAdded(added.ShownName);
+                        noticeText = () => Texts.Rulesets.RulesetAdded(added.Name);
                         noticeIsError = false;
                         return true;
                     }
@@ -963,7 +965,7 @@ namespace OpenRT.UI.Screens
                         Texts.Rulesets.ConfirmRemove(),
                         new[]
                         {
-                            Texts.Rulesets.ConfirmRemoveDetail(pendingDelete.Definition.ShownName),
+                            Texts.Rulesets.ConfirmRemoveDetail(pendingDelete.Definition.Name),
                             Texts.Rulesets.ConfirmRemoveEffect()
                         },
                         ConfirmText: Texts.Rulesets.RemoveRuleset(),
@@ -1061,12 +1063,12 @@ namespace OpenRT.UI.Screens
                 if (!matchesTab) return false;
                 if (q.Length == 0) return true;
 
-                return e.Definition.ShownName.Contains(q, StringComparison.OrdinalIgnoreCase)
-                    || e.Definition.ShownBadge.Contains(q, StringComparison.OrdinalIgnoreCase)
+                return ShippedNames.NameOf(e.Definition).Contains(q, StringComparison.OrdinalIgnoreCase)
+                    || ShippedNames.BadgeOf(e.Definition).Contains(q, StringComparison.OrdinalIgnoreCase)
                     || (!string.IsNullOrWhiteSpace(e.Definition.Abbreviation)
                         && e.Definition.Abbreviation.Contains(q, StringComparison.OrdinalIgnoreCase))
                     || (!string.IsNullOrWhiteSpace(e.Definition.Description)
-                        && e.Definition.ShownDescription.Contains(q, StringComparison.OrdinalIgnoreCase));
+                        && ShippedNames.DescriptionOf(e.Definition).Contains(q, StringComparison.OrdinalIgnoreCase));
             }).ToList();
 
             if (visibleEntries.Count == 0)

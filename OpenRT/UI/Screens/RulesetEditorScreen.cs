@@ -214,7 +214,10 @@ namespace OpenRT.UI.Screens
         /// <summary>Clones <paramref name="sourceId"/> (built-in or custom) and opens the editor on the new copy.</summary>
         public RulesetEntry? OpenCloneOf(string sourceId, string? newName = null)
         {
-            var cloned = env.Library.Clone(sourceId, newName);
+            // The library says what is wrong with a ruleset it does not have or cannot copy.
+            var source = env.Library.TryGetById(sourceId, out var entry) ? entry.Definition : null;
+            string name = !string.IsNullOrWhiteSpace(newName) ? newName : source != null ? ShippedNames.CopyNameOf(source) : sourceId;
+            var cloned = env.Library.Clone(sourceId, name, source != null ? ShippedNames.DescriptionOf(source) : null);
             return Open(cloned.Id) ? cloned : null;
         }
 
@@ -497,7 +500,8 @@ namespace OpenRT.UI.Screens
                 colours.Keep();
                 numbers.Commit();
                 colours.Withdraw();
-                workingDefinition = workingDefinition.WithDuplicatedJudgement(selectedTierIndex);
+                workingDefinition = workingDefinition.WithDuplicatedJudgement(selectedTierIndex,
+                    ShippedNames.CopyNameOf(workingDefinition.Judgements[selectedTierIndex]));
                 selectedTierIndex++;
                 noticeText = null;
                 RevalidateAndRebuildUnlocked();

@@ -1653,7 +1653,7 @@ namespace OpenRT.UI.Screens
 
             var hits = new EditorHits();
             // The page is drawn with no focus of its own: the ring below marks it, over the finished frame.
-            var scene = new EditorScene(state.Session, page, state.Notice, state.NoticeText, state.Session.ShownSkinName, items,
+            var scene = new EditorScene(state.Session, page, state.Notice, state.NoticeText, ShippedNames.SkinName(env.Skins, state.Session.SkinName), items,
                 null, state.OpenDropdown, state.Highlight, state.DropdownFirst, 0f, state.Dialog,
                 state.Picker is { } look ? HintsOfColourPicker(look) : state.Numbers.IsEditing ? NumberEditing.Hints : null,
                 state.VsrgMode);

@@ -187,9 +187,6 @@ namespace OpenRT.Skinning
 
         public string SkinName => skin.Name;
 
-        /// <summary><see cref="SkinName"/> as a player reads it.</summary>
-        public string ShownSkinName => player?.ShownNameOf(skin.Name) ?? skin.Name;
-
         public string? Folder => folder;
 
         // ---------------------------------------------------------------- opening

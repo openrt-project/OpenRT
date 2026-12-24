@@ -740,21 +740,10 @@ namespace OpenRT.Skinning
             return false;
         }
 
-        /// <summary>
-        /// The name a skin is listed under. The skins the game ships or makes itself have a text; a player's skin shows its
-        /// stored name, which is also what selects it.
-        /// </summary>
-        public string ShownNameOf(string name)
+        /// <summary>Whether the skin loaded under <paramref name="name"/> is one the game ships.</summary>
+        public bool IsShipped(string name)
         {
-            if (name == CustomSkinDefaults.SkinName) return Texts.Skins.OwnNameTyping();
-            if (name == SkinEditSession.CustomVsrgSkinName) return Texts.Skins.OwnNameLanes();
-            if (name != ClassicSkinName && name != DefaultVsrgSkinName) return name;
-            // A skin folder of the player's own may carry a shipped name; it then stands in the list in place of the shipped one.
-            lock (skinSync)
-            {
-                if (!loadedSkins.TryGetValue(name, out var skin) || !skin.IsBuiltIn) return name;
-            }
-            return name == ClassicSkinName ? Texts.Skins.ShippedNameSecond() : Texts.Skins.ShippedNameLanes();
+            lock (skinSync) return loadedSkins.TryGetValue(name, out var skin) && skin.IsBuiltIn;
         }
 
         public void SelectSkin(string skinName)

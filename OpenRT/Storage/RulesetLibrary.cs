@@ -256,19 +256,21 @@ namespace OpenRT.Storage
             return false;
         }
 
-        /// <summary>Clones an existing built-in or custom ruleset into a new editable <c>.ruleset</c> file.</summary>
-        public RulesetEntry Clone(string sourceId, string? newName = null)
+        /// <summary>
+        /// Clones an existing built-in or custom ruleset into a new editable <c>.ruleset</c> file. The copy takes
+        /// <paramref name="description"/> instead of the source's when one is given.
+        /// </summary>
+        public RulesetEntry Clone(string sourceId, string newName, string? description = null)
         {
             if (IsPulseId(sourceId))
                 throw new InvalidOperationException($"ERR_RULESET_NOT_CLONABLE: ruleset '{sourceId}' cannot be copied.");
             if (!TryGetById(sourceId, out var source))
                 throw new KeyNotFoundException($"ERR_RULESET_NOT_FOUND: ruleset '{sourceId}' was not found.");
 
-            string resolvedName = string.IsNullOrWhiteSpace(newName)
-                ? Texts.Rulesets.CopiedName(source.Definition.ShownName)
-                : newName.Trim();
+            string resolvedName = newName?.Trim() ?? "";
 
             var cloned = source.Definition.Clone(resolvedName);
+            if (description != null) cloned.Description = description;
             var validation = cloned.Validate();
             if (!validation.IsValid)
             {

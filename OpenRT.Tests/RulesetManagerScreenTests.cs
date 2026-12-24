@@ -270,7 +270,7 @@ namespace OpenRT.Tests
             Assert.That(screen.CloneSelected(), Is.Null);
             Assert.That(library.ListAll(), Has.Count.EqualTo(before));
             Assert.That(openedEditors, Is.Empty);
-            Assert.That(() => library.Clone(RulesetLibrary.IdTypingPulse), Throws.InvalidOperationException);
+            Assert.That(() => library.Clone(RulesetLibrary.IdTypingPulse, "A copy"), Throws.InvalidOperationException);
             for (int i = 0; i < 12; i++)
             {
                 Press(Veldrid.Key.Tab);

@@ -215,7 +215,7 @@ namespace OpenRT.UI.Preview
                 {
                     if (!IsAvailableLocked()) return null;
                     if (currentPreview != null) return currentPreview.RulesetName;
-                    if (playedIndex >= 0 && playedIndex < rulesets.Count) return rulesets[playedIndex].Definition.ShownName;
+                    if (playedIndex >= 0 && playedIndex < rulesets.Count) return ShippedNames.NameOf(rulesets[playedIndex].Definition);
                     return string.IsNullOrWhiteSpace(playedLabel) ? "Played" : playedLabel;
                 }
             }
@@ -258,7 +258,7 @@ namespace OpenRT.UI.Preview
                 playedIndex = -1;
                 for (int i = 0; i < rulesets.Count; i++)
                 {
-                    names[i] = rulesets[i].Definition.ShownName;
+                    names[i] = ShippedNames.NameOf(rulesets[i].Definition);
                     if (!string.IsNullOrWhiteSpace(playedRulesetId)
                         && string.Equals(rulesets[i].Id, playedRulesetId, StringComparison.OrdinalIgnoreCase))
                     {
@@ -369,7 +369,7 @@ namespace OpenRT.UI.Preview
         {
             if (!IsAvailableLocked()) return null;
             if (currentPreview != null) return currentPreview.RulesetName;
-            if (playedIndex >= 0 && playedIndex < rulesets.Count) return rulesets[playedIndex].Definition.ShownName;
+            if (playedIndex >= 0 && playedIndex < rulesets.Count) return ShippedNames.NameOf(rulesets[playedIndex].Definition);
             return string.IsNullOrWhiteSpace(playedLabel) ? "Played" : playedLabel;
         }
 
@@ -483,7 +483,7 @@ namespace OpenRT.UI.Preview
 
             return new PlayResultRescoreView(
                 entry.Id,
-                def.ShownName,
+                ShippedNames.NameOf(def),
                 grade,
                 baseSummary.Score,
                 accuracy,
@@ -544,7 +544,7 @@ namespace OpenRT.UI.Preview
 
             return new PlayResultRescoreView(
                 entry.Id,
-                def.ShownName,
+                ShippedNames.NameOf(def),
                 record.Grade,
                 record.Score,
                 record.Accuracy,

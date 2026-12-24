@@ -34,10 +34,7 @@ namespace OpenRT.Gameplay.Scoring
             {
                 PulseLevel = chosen,
                 Name = $"{(lanes ? "Pulse" : "RhythmTyper Pulse")} ({chosenLabel})",
-                Shipped = new ShippedRulesetTexts(
-                    lanes ? () => Texts.Rulesets.NamePulseLanes(chosenLabel) : () => Texts.Rulesets.NamePulseTyping(chosenLabel),
-                    Texts.Rulesets.BadgePulse,
-                    Texts.Rulesets.PulseDescription),
+                Shipped = new ShippedRuleset(lanes ? ShippedRulesetKind.PulseLanes : ShippedRulesetKind.PulseTyping, chosenLabel),
                 Abbreviation = "Pulse",
                 Description = "OpenRT's own timing levels, P1 (easiest) to P13 (strictest)",
                 TargetMode = mode,
@@ -103,12 +100,7 @@ namespace OpenRT.Gameplay.Scoring
             return new CustomRulesetDefinition
             {
                 Name = level == JudgeLevels.Standard ? "RhythmTyper" : $"RhythmTyper ({JudgeLevels.LabelOf(level)})",
-                Shipped = new ShippedRulesetTexts(
-                    level == JudgeLevels.Standard
-                        ? Texts.Rulesets.NameTypingStandard
-                        : () => Texts.Rulesets.NameTypingJudged(JudgeLevels.LabelOf(level)),
-                    Texts.Rulesets.BadgeTyping,
-                    Texts.Rulesets.TypingDescription),
+                Shipped = new ShippedRuleset(ShippedRulesetKind.RhythmTyper, JudgeLevels.LabelOf(level)),
                 Abbreviation = "RT",
                 Description = "RhythmTyper standard scoring",
                 TargetMode = GameMode.Typing,
@@ -153,10 +145,7 @@ namespace OpenRT.Gameplay.Scoring
             return new CustomRulesetDefinition
             {
                 Name = $"Etterna Judge ({JudgeLevels.LabelOf(level)})",
-                Shipped = new ShippedRulesetTexts(
-                    () => Texts.Rulesets.NameEtterna(JudgeLevels.LabelOf(level)),
-                    Texts.Rulesets.BadgeEtterna,
-                    Texts.Common.EtternaScoringSummary),
+                Shipped = new ShippedRuleset(ShippedRulesetKind.Etterna, JudgeLevels.LabelOf(level)),
                 Abbreviation = "ET",
                 Description = "Etterna Judge scoring (J4–J9)",
                 TargetMode = GameMode.Vsrg,
@@ -216,12 +205,7 @@ namespace OpenRT.Gameplay.Scoring
             return new CustomRulesetDefinition
             {
                 Name = $"osu!mania OD {odText}{(scaleText == null ? "" : $" x{scaleText}")}",
-                Shipped = new ShippedRulesetTexts(
-                    scaleText == null
-                        ? () => Texts.Rulesets.NameOsumania(odText)
-                        : () => Texts.Rulesets.NameOsumaniaScaled(odText, scaleText),
-                    Texts.Rulesets.BadgeOsumania,
-                    Texts.Rulesets.OsumaniaDescription),
+                Shipped = new ShippedRuleset(ShippedRulesetKind.OsuMania, odText, scaleText),
                 Abbreviation = "OM",
                 Description = "osu!mania OD scoring (0–10)",
                 TargetMode = GameMode.Vsrg,
