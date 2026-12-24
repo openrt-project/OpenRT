@@ -188,8 +188,10 @@ namespace OpenRT.Tests
                 session.Configure(replay, ResultsLiveRescoreSession.BuildNoteEntries(MakeVsrg4KChart(), replay.Mods), rulesets,
                     RulesetLibrary.IdVsrgContinuousJ4, "J4");
                 Assert.That(session.TryCycle(1, out var preview, out _), Is.True);
+                // The name of the ruleset in use, as the results screen holds it from one frame to the next.
+                var held = session.ActiveRuleset;
                 Assert.That((preview!.RulesetName, preview.Judgements[0].Name, preview.Lamp),
-                    Is.EqualTo((Texts.Rulesets.NameEtterna("J5"), Texts.Common.FirstTier(), Texts.Common.AwardTopThree())));
+                    Is.EqualTo((Texts.Rulesets.NameEtterna(Texts.Common.JudgeLevel(5)), Texts.Common.FirstTier(), Texts.Common.AwardTopThree())));
 
                 using var folder = new TextFolder();
                 folder.Write("en", "rulesets", "rulesets-name-etterna = Strictness { $level }\n");
@@ -197,9 +199,9 @@ namespace OpenRT.Tests
                 using var words = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn()));
 
                 Assert.That((preview.RulesetName, preview.Judgements[0].Name, preview.Lamp),
-                    Is.EqualTo((Texts.Rulesets.NameEtterna("J5"), Texts.Common.FirstTier(), Texts.Common.AwardTopThree())));
+                    Is.EqualTo((Texts.Rulesets.NameEtterna(Texts.Common.JudgeLevel(5)), Texts.Common.FirstTier(), Texts.Common.AwardTopThree())));
                 Assert.That((preview.Judgements[0].Name, preview.Lamp), Is.EqualTo(("Spotless", "Clean")), "the new words are in use");
-                Assert.That(session.ActiveRulesetName, Is.EqualTo(preview.RulesetName));
+                Assert.That(held!.Value, Is.EqualTo(preview.RulesetName));
             }
             finally
             {

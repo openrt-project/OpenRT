@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using OpenRT.Beatmaps;
+using OpenRT.Framework.Graphics;
+using OpenRT.Gameplay.Scoring;
+using OpenRT.Graphics;
 using OpenRT.Localization;
 using OpenRT.Skinning;
 using OpenRT.Storage;
@@ -76,18 +79,18 @@ namespace OpenRT.Tests
             Assert.That(screen.SelectById(RulesetLibrary.IdVsrgPulse), Is.True);
             Assert.That(screen.RequestImport(), Is.False, "no file window, so the list says so");
             List<string> Draw() => Drawn(r => screen.Draw(r, theme, canvas!.Images, chart));
-            Assert.That(Draw(), Has.Member(Texts.Rulesets.ScreenTitle()).And.Member(Texts.Rulesets.NamePulseLanes("P7")));
+            Assert.That(Draw(), Has.Member(Texts.Rulesets.ScreenTitle()).And.Member(Texts.Rulesets.NamePulseLanes(Texts.Common.PulseLevel(7))));
 
             using var folder = new TextFolder();
-            folder.Write("en", "common", "common-pulse-level = P{ $level }\n");
+            folder.Write("en", "common", "common-pulse-level = Stage { $level }\n");
             using var used = Words(folder, "rulesets",
                 "rulesets-screen-title = Rules\nrulesets-name-pulse-lanes = Beat { $level }\nrulesets-file-window-missing = No window\n");
-            folder.Write("en", "common", "common-leave-screen = Away\n");
+            folder.Write("en", "common", "common-leave-screen = Away\ncommon-pulse-level = Stage { $level }\n");
             using var shared = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn()));
 
             // The button that leaves the screen is drawn by the bar at the top, which every such screen shares.
             var shown = Draw();
-            Assert.That(shown, Has.Member("Rules").And.Member("Beat P7").And.Member("No window").And.Member("Away"));
+            Assert.That(shown, Has.Member("Rules").And.Member("Beat Stage 7").And.Member("No window").And.Member("Away"));
             Assert.That(shown, Has.None.EqualTo("Back"), "the button and the key hint both leave");
             Assert.That(screen.NoticeText, Is.EqualTo("No window"));
         }
@@ -98,14 +101,29 @@ namespace OpenRT.Tests
             var screen = new RulesetCompareScreen(library, () => { });
             screen.Open(RulesetLibrary.IdVsrgPulse, RulesetLibrary.IdVsrgContinuousJ4);
             List<string> Draw() => Drawn(r => screen.Draw(r, theme, canvas!.Images, chart));
-            Assert.That(Draw(), Has.Member(Texts.Rulesets.MinesLabel()).And.Member(Texts.Rulesets.NamePulseLanes("P7")));
+            Assert.That(Draw(), Has.Member(Texts.Rulesets.MinesLabel()).And.Member(Texts.Rulesets.NamePulseLanes(Texts.Common.PulseLevel(7))));
 
             using var folder = new TextFolder();
-            folder.Write("en", "common", "common-pulse-level = P{ $level }\n");
+            folder.Write("en", "common", "common-pulse-level = Stage { $level }\n");
             using var used = Words(folder, "rulesets",
                 "rulesets-mines-label = Bombs\nrulesets-name-pulse-lanes = Beat { $level }\nrulesets-mines-on-summary = Live { $ms }\n");
 
-            Assert.That(Draw(), Has.Member("Bombs").And.Member("Beat P7").And.Member("Live 90"));
+            Assert.That(Draw(), Has.Member("Bombs").And.Member("Beat Stage 7").And.Member("Live 90"));
+        }
+
+        // The chart of the comparison names both rulesets again, above its curves.
+        [Test]
+        public void TheCurveLegendNamesShippedRulesetsInTheWordsInUse()
+        {
+            using var folder = new TextFolder();
+            folder.Write("en", "common", "common-pulse-level = Stage { $level }\ncommon-judge-level = Step { $level }\n");
+            using var used = Words(folder, "rulesets", "rulesets-name-pulse-lanes = Beat { $level }\nrulesets-name-etterna = Judge { $level }\n");
+
+            var shown = Drawn(r => RulesetEditorView.DrawAccuracyCurvePlot(
+                new UiPainter(r, theme(chart), canvas!.Images), new RectangleF(100f, 100f, 1200f, 600f),
+                CustomRulesetPresets.Pulse(7, GameMode.Vsrg), CustomRulesetPresets.VsrgContinuous(4), Colour4.White, Colour4.White));
+
+            Assert.That(shown, Has.Member("Beat Stage 7").And.Member("Judge Step 4"));
         }
 
         [Test]
@@ -208,14 +226,14 @@ namespace OpenRT.Tests
             var editor = new RulesetEditorScreen(new RulesetEditorEnvironment(library), () => { });
 
             using var folder = new TextFolder();
-            folder.Write("en", "common", "common-etterna-scoring-summary = Timing by judge\ncommon-judge-level = J{ $level }\n");
+            folder.Write("en", "common", "common-etterna-scoring-summary = Timing by judge\ncommon-judge-level = Step { $level }\n");
             using var used = Words(folder, "rulesets",
                 "rulesets-name-etterna = Judge { $level }\nrulesets-copied-name = Twin of { $name }\n"
                 + "rulesets-copied-unnamed-tier = Nameless twin\n");
 
             var copy = screen.CloneSelected();
             Assert.That(copy, Is.Not.Null);
-            Assert.That(copy!.Definition.Name, Is.EqualTo(Texts.Rulesets.CopiedName(Texts.Rulesets.NameEtterna("J4"))));
+            Assert.That(copy!.Definition.Name, Is.EqualTo(Texts.Rulesets.CopiedName(Texts.Rulesets.NameEtterna(Texts.Common.JudgeLevel(4)))));
             Assert.That(copy.Definition.Description, Is.EqualTo(Texts.Common.EtternaScoringSummary()), "as the name is");
 
             var second = editor.OpenCloneOf(RulesetLibrary.IdVsrgContinuousJ4);
