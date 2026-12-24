@@ -123,8 +123,8 @@ dotnet run --project OpenRT/OpenRT.csproj -- --write-text-notes    # copies the 
 
 ## What is checked
 
-- The tests fail on an entry without a method, on values that do not match the code, on a file with a mistake and on a
-  note that differs between code and file.
+- The tests fail on an entry without a method, on a text that nothing in the game reads, on values that do not match
+  the code, on a file with a mistake and on a note that differs between code and file.
 - A value missing in a call does not compile.
 - A development build accepts open texts. A release build (the publish profiles) fails on a text without English words
   (`ORT003`).
@@ -132,6 +132,25 @@ dotnet run --project OpenRT/OpenRT.csproj -- --write-text-notes    # copies the 
   an English file to the words the program was built with. What none of them has shows as an open text.
 - An open text may be cut or overlap. Whether a text fits is checked once it has words, so run the tests again then.
 - Tests compare with `Texts.<Screen>.<Name>()`, not with the words, so that better wording breaks no test.
+
+## Words on screen that no file holds
+
+`WordsComeFromFilesTests` draws the screens with every English letter accented (Settings becomes Šéţţîñĝš) and fails for
+a drawn text with a plain letter in it: the code wrote it, or a record kept it from before the words changed. It names
+the scene, the text and its place. It draws, so it is skipped where no Vulkan driver is found.
+
+What is data may stay in plain letters. Declare it as narrowly as it is:
+
+- A status, hint or label that an invented screen hands in where the game would hand in words of these files passes
+  through `StandInWords.Say`.
+- The names of an invented screen's songs, people and rulesets are asked of the objects the screen draws them from
+  (`DataOf` in the test), never copied into a list.
+- Anything else that stays in every language, such as a key on its cap or a file's ending, is a line of `Everywhere` in
+  the test with what it is. A pattern that would also pass a word does not belong there.
+
+A screen or a state that no scene draws is not checked: add its scene to the captures, or to the test. Not drawn today:
+notifications, the frame readout, the typing playfield, and the words `Game` and `SongSelectScreen` hand to a screen.
+The mock-ups of the skin gallery are left out (`IsMockUp`), and a text without words yet is let pass.
 
 ## What stays in the code
 
