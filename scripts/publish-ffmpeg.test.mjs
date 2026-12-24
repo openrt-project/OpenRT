@@ -37,7 +37,7 @@ describe("what the build and the entry agree on", () => {
 
     assert.deepEqual(systems().map(({ target }) => target).sort(), [...TARGETS].sort());
     assert.match(job(system, "build"), /runs-on: \$\{\{ inputs\.build-on \}\}\n/);
-    assert.match(job(system, "test"), /\n {4}needs: build\n {4}runs-on: \$\{\{ inputs\.test-on \}\}\n/);
+    assert.match(job(system, "test"), /\n {4}needs: build\n {4}if: inputs\.test\n {4}runs-on: \$\{\{ inputs\.test-on \}\}\n/);
   });
 
   it("publishes only when every system is built and tested", () => {
@@ -46,6 +46,17 @@ describe("what the build and the entry agree on", () => {
     assert.match(job(workflow, "system"), /\n {4}uses: \.\/\.github\/workflows\/ffmpeg-system\.yml\n/);
     assert.match(job(workflow, "system"), /\n {6}fail-fast: false\n/);
     assert.match(job(workflow, "publish"), /\n {4}needs: system\n/);
+  });
+
+  it("builds both Mac sets on an Intel Mac, and needs an Apple Mac only to publish", () => {
+    const workflow = workflowText("ffmpeg.yml");
+    const onMainByHand = job(workflow, "publish").match(/\n {4}if: (.+)\n/)?.[1];
+    const rows = systems();
+
+    assert.deepEqual(rows.filter(({ target }) => target.startsWith("osx-")).map(({ buildOn }) => buildOn), ["macos-15-intel", "macos-15-intel"]);
+    assert.deepEqual(rows.filter(({ buildOn, testOn }) => [buildOn, testOn].includes("macos-26")).map(({ target }) => target), ["osx-arm64"]);
+    // The set for Apple processors is run exactly when a run may publish, so that nothing is published untested.
+    assert.ok(job(workflow, "system").includes(`test: \${{ matrix.target != 'osx-arm64' || (${onMainByHand}) }}`), "the test of osx-arm64");
   });
 
   it("looks for the entry before it builds anything", () => {

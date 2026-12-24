@@ -1,7 +1,9 @@
 name: FFmpeg
 
-# Builds the FFmpeg libraries of native/ffmpeg for all six systems and runs each set on its own system, as soon as its own build is done. A pull request that
-# changes them does that. Started by hand on main, it also publishes them as one permanent entry on the Releases page.
+# Builds the FFmpeg libraries of native/ffmpeg for all six systems and runs each set on its own system, as soon as its own
+# build is done. A pull request that changes them does that, except that it does not run the set for Apple processors: an
+# Intel Mac builds it and looks at its files, so a pull request does not prove that those libraries load or decode. Started
+# by hand on main, the workflow runs all six and then publishes them as one permanent entry on the Releases page.
 on:
   pull_request:
     branches: [ main, 'release/**' ]
@@ -46,13 +48,16 @@ jobs:
           - { target: win-arm64, build-on: ubuntu-latest, test-on: windows-11-arm }
           - { target: linux-x64, build-on: ubuntu-latest, test-on: ubuntu-latest }
           - { target: linux-arm64, build-on: ubuntu-24.04-arm, test-on: ubuntu-24.04-arm }
-          - { target: osx-arm64, build-on: macos-26, test-on: macos-26 }
+          - { target: osx-arm64, build-on: macos-15-intel, test-on: macos-26 }
           - { target: osx-x64, build-on: macos-15-intel, test-on: macos-15-intel }
     uses: ./.github/workflows/ffmpeg-system.yml
     with:
       target: ${{ matrix.target }}
       build-on: ${{ matrix.build-on }}
       test-on: ${{ matrix.test-on }}
+      # Apple Macs are scarce on GitHub, so one is used only where nothing else will do: to run the arm64 set before it is
+      # published. The condition of that run is the one of the job "publish".
+      test: ${{ matrix.target != 'osx-arm64' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
 
   publish:
     name: publish the libraries

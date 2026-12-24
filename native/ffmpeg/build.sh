@@ -3,7 +3,7 @@
 # usage: build.sh <target> <folder>   targets: linux-x64 linux-arm64 win-x64 win-arm64 osx-x64 osx-arm64
 #        build.sh source <folder>     only FFmpeg's source archive and its signature
 #        build.sh scripts <folder>    only the archive of these scripts, for the entry on the Releases page
-# Linux and Windows targets are built in a pinned container and need Docker. Mac targets are built on a Mac.
+# Linux and Windows targets are built in a pinned container and need Docker. Mac targets are built on a Mac of either kind.
 # JOBS limits the compiler processes. The script runs on the old bash of a Mac, too.
 # The names of the libraries hold no spaces, so lists of them are split on purpose.
 # shellcheck disable=SC2046
@@ -193,13 +193,23 @@ build() {
         "-I$prefix/include" "$here/check.c" "-L$prefix/lib" -lavformat -lavcodec -lswscale -lavutil
     )
     "$compiler" "${check_flags[@]}" -o "$work/check/ffmpeg-check$([ "${target%-*}" = win ] && echo .exe)"
+    # A Mac with an Apple processor runs no unsealed program, and this one may be built on an Intel Mac.
+    if [ "${target%-*}" = osx ]; then codesign --force --sign - "$work/check/ffmpeg-check"; fi
 
     pack "$out/dist/$name-$target.tar.gz" "$files" BUILD.txt COPYING.LGPLv2.1 $(libraries)
     pack "$out/check/$name-check-$target.tar.gz" "$work/check" $(ls "$work/check")
 
-    # Linux: this is the run on the oldest glibc that is promised. A Windows file cannot run where it is built.
+    # Linux: this is the run on the oldest glibc that is promised. A Windows file cannot run where it is built, and a file for
+    # Apple processors cannot run on an Intel Mac.
     case $target in
         win-*) echo "[INFO] $target: the check runs on Windows" ;;
+        osx-arm64)
+            if [ "$(uname -m)" = arm64 ]; then
+                "$here/test.sh" "$out/dist/$name-$target.tar.gz" "$out/check/$name-check-$target.tar.gz"
+            else
+                echo "[INFO] $target: the check runs on a Mac with an Apple processor"
+            fi
+            ;;
         *) "$here/test.sh" "$out/dist/$name-$target.tar.gz" "$out/check/$name-check-$target.tar.gz" ;;
     esac
     echo "[SUCCESS] $out/dist/$name-$target.tar.gz"

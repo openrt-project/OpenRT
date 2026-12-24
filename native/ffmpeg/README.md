@@ -11,7 +11,7 @@ Four shared libraries for each of six systems: `avutil`, `swscale`, `avcodec` an
 | :--- | :--- | :--- | :--- |
 | `win-x64`, `win-arm64` | `avcodec-62.dll` | Windows 11; 10 may work | [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) in an Ubuntu container |
 | `linux-x64`, `linux-arm64` | `libavcodec.so.62` | glibc 2.34 or newer | GCC in an AlmaLinux 9 container |
-| `osx-x64`, `osx-arm64` | `libavcodec.62.dylib` | macOS 12 or newer | Apple's clang on a Mac |
+| `osx-x64`, `osx-arm64` | `libavcodec.62.dylib` | macOS 12 or newer | Apple's clang, on GitHub on an Intel Mac for both |
 
 Load them in this order: `avutil`, `swscale`, `avcodec`, `avformat`. Each finds the ones it needs already loaded; the
 Linux files name no folder to search.
@@ -29,8 +29,8 @@ bash native/ffmpeg/build.sh linux-x64 /tmp/ffmpeg-out
 ```
 
 Linux and Windows targets need Docker and `curl`; a Linux target also needs a computer with the same kind of processor.
-Mac targets need a Mac with Xcode's command line tools, plus `nasm` for `osx-x64`. `JOBS=4` limits the compiler
-processes.
+Mac targets need a Mac with Xcode's command line tools, plus `nasm` for `osx-x64`. An Intel Mac builds both, but cannot
+run the `osx-arm64` set. `JOBS=4` limits the compiler processes.
 
 The folder then holds:
 
@@ -45,12 +45,19 @@ The folder then holds:
   promised (Linux and Macs) or is not stripped (Linux and Windows).
 - `check.c` runs on the target system: versions and license, the configure options, exactly the formats of
   `formats.txt`, the two videos of `videos/` frame by frame, and both cut in half. `build.sh` runs it where it can; a
-  Windows build is run with `test.sh` on Windows.
+  Windows build is run with `test.sh` on Windows, and an `osx-arm64` build from an Intel Mac with `test.sh` on a Mac
+  with an Apple processor.
 - The same input gives the same archive on the same compiler. Packages that a container or a Mac installs are not
   pinned, so a newer compiler can change the bytes.
 
 The two videos are made up: ten frames of 64×48, frame `n` gray of brightness `24 n + 16` on the left and red on the
 right, as H.264 in MP4 and VP9 in WebM.
+
+## What a pull request does not prove
+
+A pull request builds all six sets and looks at their files, but runs only five. The `osx-arm64` set is built on an
+Intel Mac, and only a run of the workflow by hand on `main` runs it, on an Apple Mac, before anything is published: those
+Macs are scarce on GitHub. So a pull request does not prove that the `osx-arm64` libraries load or decode.
 
 ## Publishing
 
@@ -79,7 +86,7 @@ same version again, raise `FFMPEG_BUILD`.
    `libavformat/version_major.h` of the source. A new major version also changes what the game's code assumes about
    these libraries, so it follows in the same pull request or before it.
 5. Build one target and read what the check says. Update `formats.txt` only for a format you mean to add or lose.
-6. Open a pull request. It builds and tests all six.
+6. Open a pull request. It builds all six and tests all but `osx-arm64`.
 
 Newer images or a newer llvm-mingw: change `LINUX_IMAGE`, `WINDOWS_IMAGE` (`docker buildx imagetools inspect <name>`
 shows the digest) or `LLVM_MINGW_VERSION` with its checksum. The Linux image must not have a newer glibc than
