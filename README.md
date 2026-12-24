@@ -60,3 +60,9 @@ Then set the `Exec=` line of `~/.local/share/applications/openrt.desktop` to the
 - [Commit messages](docs/commits.md) -- Conventional Commits rules and local hook setup
 - [References](REFERENCES.md) -- architectural inspiration and external format interoperability
 - [Credits](CREDITS.md) -- Rhythm Typer, third-party libraries, native binaries, and font notices
+
+## License
+
+OpenRT is open source under the [MIT license](LICENSE): you can use, change and share it, as long as you keep the notice. The name OpenRT and its logo are not part of the license.
+
+Some parts have terms of their own, listed in the [credits](CREDITS.md). The audio library BASS, for example, is free only for non-commercial use. The downloads contain such parts, so they may not be sold.

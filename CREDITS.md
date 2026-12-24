@@ -46,10 +46,11 @@ Each component keeps its own license; see its project page.
 | Component | Used for |
 |---|---|
 | [Veldrid](https://github.com/veldrid/veldrid) | Graphics and windowing |
-| [ManagedBass](https://github.com/ManagedBass/ManagedBass) and [BASS](https://www.un4seen.com) | Audio playback |
-| [osu!framework native libraries](https://github.com/ppy/osu-framework) | BASS and FFmpeg binaries for each platform |
+| [ManagedBass](https://github.com/ManagedBass/ManagedBass) | Calling BASS from C#, under the MIT license |
+| [BASS](https://www.un4seen.com) and its add-ons, from the [osu!framework native libraries](https://github.com/ppy/osu-framework) | Audio playback. Free only for non-commercial use; whoever earns money with it needs a license from Un4seen |
+| [FFmpeg](https://ffmpeg.org), from the same package | Comes along unused, under the LGPL 2.1 or later |
 | [SDL](https://www.libsdl.org), for Macs, Windows on ARM and the Linux downloads from [Silk.NET](https://github.com/dotnet/Silk.NET) | The window, keyboard and mouse |
-| [ImageSharp and Fonts](https://github.com/SixLabors) by Six Labors | Drawing text, and reading JPEG pictures on Windows |
+| [ImageSharp, ImageSharp.Drawing and Fonts](https://github.com/SixLabors) by Six Labors | Drawing text, and reading JPEG pictures on Windows, under the Apache License 2.0 |
 | [SkiaSharp](https://github.com/mono/SkiaSharp) and [Skia](https://skia.org) | Reading, resizing, blurring and writing pictures |
 | [Newtonsoft.Json](https://www.newtonsoft.com/json) | Reading and writing JSON files |
 | [System.Formats.Cbor](https://github.com/dotnet/runtime) | Reading and writing deterministic CBOR data in native package formats |
