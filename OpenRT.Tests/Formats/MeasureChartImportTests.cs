@@ -277,7 +277,6 @@ namespace OpenRT.Tests.Formats
             foreach (string name in new[] { "../outside.wav", "sub/../../outside.wav", "..\\outside.wav", outside, "sub/./keep.txt" })
             {
                 Assert.That(index.Resolve(name), Is.Null, name);
-                Assert.That(index.ResolveAudio(name), Is.Null, name);
             }
 
             string path = Write(folder, "chart.bms", "#TITLE Escape\n#WAV01 ../outside.wav\n#00001:01\n#00011:01\n");

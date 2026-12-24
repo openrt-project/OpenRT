@@ -4,7 +4,9 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using OpenRT.Beatmaps;
+using OpenRT.Library;
 
 namespace OpenRT.Formats.Importers
 {
@@ -23,13 +25,14 @@ namespace OpenRT.Formats.Importers
 
         public IReadOnlyCollection<string> SupportedExtensions => Extensions;
 
-        public bool CanImportFile(string filePath)
+        public bool Reads(string fileName)
         {
-            if (string.IsNullOrWhiteSpace(filePath)) return false;
-            string ext = Path.GetExtension(filePath);
+            string ext = Path.GetExtension(fileName);
             return string.Equals(ext, SmExtension, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(ext, SscExtension, StringComparison.OrdinalIgnoreCase);
         }
+
+        public bool CanImportFile(string filePath) => !string.IsNullOrWhiteSpace(filePath) && Reads(filePath);
 
         public bool CanImportDirectory(string directoryPath)
         {
@@ -47,7 +50,8 @@ namespace OpenRT.Formats.Importers
 
             string fullPath = Path.GetFullPath(filePath);
             string baseDir = Path.GetDirectoryName(fullPath) ?? "";
-            return ImportStepFiles(new[] { fullPath }, baseDir);
+            using var files = SongFiles.OpenFolder(baseDir);
+            return ChartImportUtilities.OnDisk(Read(files, new[] { Path.GetFileName(fullPath) }, default), baseDir);
         }
 
         public ChartImportResult ImportDirectory(string directoryPath)
@@ -56,13 +60,23 @@ namespace OpenRT.Formats.Importers
                 return ChartImportResult.Failure("ERR_IMPORT_SOURCE_MISSING", $"Chart directory '{directoryPath}' does not exist.", FormatId);
 
             string fullDir = Path.GetFullPath(directoryPath);
-            var sscFiles = Directory.EnumerateFiles(fullDir)
+            using var files = SongFiles.OpenFolder(fullDir);
+            if (!files.Names.Any(Reads))
+                return ChartImportResult.Failure("ERR_IMPORT_NO_SUPPORTED_CHARTS", $"No .sm or .ssc charts found in '{fullDir}'.", FormatId);
+
+            return ChartImportUtilities.OnDisk(ReadSong(files), fullDir);
+        }
+
+        public ChartImportResult ReadSong(ISongFiles files, CancellationToken stop = default)
+        {
+            ArgumentNullException.ThrowIfNull(files);
+            var sscFiles = files.Names
                 .Where(f => string.Equals(Path.GetExtension(f), SscExtension, StringComparison.OrdinalIgnoreCase))
                 .OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase)
                 .ThenBy(f => Path.GetFileName(f), StringComparer.Ordinal)
                 .ToList();
 
-            var smFiles = Directory.EnumerateFiles(fullDir)
+            var smFiles = files.Names
                 .Where(f => string.Equals(Path.GetExtension(f), SmExtension, StringComparison.OrdinalIgnoreCase))
                 .OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase)
                 .ThenBy(f => Path.GetFileName(f), StringComparer.Ordinal)
@@ -78,9 +92,9 @@ namespace OpenRT.Formats.Importers
             }
 
             if (selected.Count == 0)
-                return ChartImportResult.Failure("ERR_IMPORT_NO_SUPPORTED_CHARTS", $"No .sm or .ssc charts found in '{fullDir}'.", FormatId);
+                return ChartImportResult.Failure("ERR_IMPORT_NO_SUPPORTED_CHARTS", $"No .sm or .ssc charts found in '{files.Name}'.", FormatId);
 
-            return ImportStepFiles(selected, fullDir);
+            return Read(files, selected, stop);
         }
 
         public ChartImportResult ConvertToOrtm(string sourcePath, string outputOrtmPath)
@@ -95,23 +109,25 @@ namespace OpenRT.Formats.Importers
             return ChartImportUtilities.WriteDiskImportToOrtm(imported, outputOrtmPath, FormatId);
         }
 
-        private ChartImportResult ImportStepFiles(IReadOnlyList<string> files, string baseDirectory)
+        private ChartImportResult Read(ISongFiles files, IReadOnlyList<string> charts, CancellationToken stop)
         {
             var warnings = new List<OrtmDiagnostic>();
             ParsedStepSong? primarySong = null;
             var allCharts = new List<(OrtmChart Chart, List<OrtmTimingPoint> TimingPoints)>();
 
-            foreach (string file in files)
+            foreach (string file in charts)
             {
+                stop.ThrowIfCancellationRequested();
                 try
                 {
-                    string content = File.ReadAllText(file, Encoding.UTF8);
+                    var chartFile = files.Find(file) ?? throw new FileNotFoundException($"'{file}' is not a file of the song.");
+                    string content = ChartImportUtilities.ReadChartText(chartFile);
                     bool isSsc = string.Equals(Path.GetExtension(file), SscExtension, StringComparison.OrdinalIgnoreCase);
                     var song = ParseStepText(content, isSsc, Path.GetFileNameWithoutExtension(file), warnings);
                     primarySong ??= song;
                     allCharts.AddRange(song.Charts);
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or OverflowException)
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException || ex is OverflowException)
                 {
                     warnings.Add(new OrtmDiagnostic("ERR_IMPORT_FILE_UNREADABLE", $"Skipped unreadable chart '{Path.GetFileName(file)}': {ex.Message}"));
                 }
@@ -121,8 +137,8 @@ namespace OpenRT.Formats.Importers
                 return ChartImportResult.Failure("ERR_IMPORT_NO_SUPPORTED_CHARTS", "No supported charts found in .sm/.ssc file.", FormatId, warnings);
 
             var assetPaths = new Dictionary<string, string>(StringComparer.Ordinal);
-            string? resolvedAudio = ChartImportUtilities.ResolveSafeDiskPath(baseDirectory, primarySong.Music)
-                ?? ChartImportUtilities.FindFirstFileWithExtensions(baseDirectory, ChartImportUtilities.AudioExtensions);
+            string? resolvedAudio = files.Find(primarySong.Music)?.Name
+                ?? files.FirstWithExtensions(ChartImportUtilities.AudioExtensions);
             string audioEntryName = ChartImportUtilities.SanitizeRelativeEntryName(primarySong.Music)
                 ?? (resolvedAudio != null ? ChartImportUtilities.SanitizeRelativeEntryName(Path.GetFileName(resolvedAudio)) : null)
                 ?? "audio.ogg";
@@ -130,8 +146,8 @@ namespace OpenRT.Formats.Importers
                 assetPaths[audioEntryName] = resolvedAudio;
 
             var backgrounds = new List<string>();
-            string? resolvedBg = ChartImportUtilities.ResolveSafeDiskPath(baseDirectory, primarySong.Background)
-                ?? ChartImportUtilities.FindFirstFileWithExtensions(baseDirectory, ChartImportUtilities.ImageExtensions);
+            string? resolvedBg = files.Find(primarySong.Background)?.Name
+                ?? files.FirstWithExtensions(ChartImportUtilities.ImageExtensions);
             string? bgEntryName = ChartImportUtilities.SanitizeRelativeEntryName(primarySong.Background)
                 ?? (resolvedBg != null ? ChartImportUtilities.SanitizeRelativeEntryName(Path.GetFileName(resolvedBg)) : null);
             if (bgEntryName != null)

@@ -333,7 +333,8 @@ namespace OpenRT.Tests.Formats
             string folder = Folder("backslashes", ("sb/loop.wav", "loop bytes"));
 
             Assert.That(chart.Sounds.Select(s => s.Name), Is.EqualTo(new[] { "sb\\loop.wav" }));
-            Assert.That(Read(new ChartSoundFiles(new BeatmapSet { FolderPath = folder }), chart.Sounds[0].Name),
+            using var sounds = new ChartSoundFiles(new BeatmapSet { FolderPath = folder });
+            Assert.That(Read(sounds, chart.Sounds[0].Name),
                 Is.EqualTo(Encoding.UTF8.GetBytes("loop bytes")));
         }
 
@@ -403,7 +404,7 @@ namespace OpenRT.Tests.Formats
             Assert.That(RtmParser.LoadDifficulty(difficulty), Is.True);
 
             AssertSameSounds(difficulty, new ManiaChartImporter().ImportFile(archive).Map!.Charts[0]);
-            var files = new ChartSoundFiles(set);
+            using var files = new ChartSoundFiles(set);
             Assert.That(Read(files, "kick.wav"), Is.EqualTo(Encoding.UTF8.GetBytes("kick bytes")));
             Assert.That(Read(files, "sb\\Loop.wav"), Is.EqualTo(Encoding.UTF8.GetBytes("loop bytes")));
             Assert.That(Read(files, "gone.wav"), Is.Null);
@@ -417,7 +418,7 @@ namespace OpenRT.Tests.Formats
         private static string[][] SoundsOf(string archive)
         {
             var set = RtmParser.ReadArchive(archive)!;
-            var files = new ChartSoundFiles(set);
+            using var files = new ChartSoundFiles(set);
             return set.Difficulties.Select(difficulty =>
             {
                 Assert.That(RtmParser.LoadDifficulty(difficulty), Is.True);
@@ -458,7 +459,7 @@ namespace OpenRT.Tests.Formats
             Folder("outside", ("secret.wav", "not of this song"));
             string folder = Folder("song", ("chart.bms", Playable), ("Kick.OGG", "kick bytes"), ("Sounds/Snare.wav", "snare bytes"));
             var set = new BeatmapSet { FolderPath = folder };
-            var files = new ChartSoundFiles(set);
+            using var files = new ChartSoundFiles(set);
 
             // A file added after the reader was made is still found: nothing is listed before the first read.
             File.WriteAllText(Path.Combine(folder, "late.wav"), "late bytes");
@@ -471,7 +472,8 @@ namespace OpenRT.Tests.Formats
                 Assert.That(Read(files, "ride.wav"), Is.Null);
                 Assert.That(Read(files, "../outside/secret.wav"), Is.Null);
                 Assert.That(Read(files, ""), Is.Null);
-                Assert.That(Read(new ChartSoundFiles(new BeatmapSet { ArchivePath = Path.Combine(root, "map.ortm") }), "kick.wav"), Is.Null);
+                using var package = new ChartSoundFiles(new BeatmapSet { ArchivePath = Path.Combine(root, "map.ortm") });
+                Assert.That(Read(package, "kick.wav"), Is.Null);
             });
         }
 
@@ -499,8 +501,7 @@ namespace OpenRT.Tests.Formats
         public void ASoundOfAVanishedOrDamagedArchiveCannotBeRead()
         {
             string archive = Archive("gone.osz", ("kick.wav", "kick bytes"));
-            var files = new ChartSoundFiles(new BeatmapSet { ArchivePath = archive });
-            Assert.That(Read(files, "kick.wav"), Is.Not.Null);
+            using var files = new ChartSoundFiles(new BeatmapSet { ArchivePath = archive });
 
             File.WriteAllText(archive, "not an archive");
             Assert.Throws<InvalidDataException>(() => Read(files, "kick.wav"));
@@ -509,10 +510,23 @@ namespace OpenRT.Tests.Formats
         }
 
         [Test]
+        public void AChartsSoundsComeFromOneOpenedArchive()
+        {
+            string archive = Archive("held.osz", ("kick.wav", "kick bytes"), ("snare.wav", "snare bytes"));
+            using var files = new ChartSoundFiles(new BeatmapSet { ArchivePath = archive });
+            Assert.That(Read(files, "kick.wav"), Is.Not.Null);
+
+            // Another program may delete the song while its sounds are still being read.
+            File.Delete(archive);
+
+            Assert.That(Read(files, "snare.wav"), Is.EqualTo(Encoding.UTF8.GetBytes("snare bytes")));
+        }
+
+        [Test]
         public void ASoundFileThatVanishesAfterItWasListedCannotBeRead()
         {
             string folder = Folder("vanishes", ("kick.wav", "kick bytes"), ("snare.wav", "snare bytes"));
-            var files = new ChartSoundFiles(new BeatmapSet { FolderPath = folder });
+            using var files = new ChartSoundFiles(new BeatmapSet { FolderPath = folder });
             Assert.That(Read(files, "kick.wav"), Is.Not.Null);
 
             File.Delete(Path.Combine(folder, "snare.wav"));
@@ -534,7 +548,7 @@ namespace OpenRT.Tests.Formats
 
             for (int round = 0; round < 20; round++)
             {
-                var files = new ChartSoundFiles(set);
+                using var files = new ChartSoundFiles(set);
                 var read = new string[sounds.Length];
                 Parallel.For(0, sounds.Length, new ParallelOptions { MaxDegreeOfParallelism = 8 },
                     i => read[i] = Encoding.UTF8.GetString(Read(files, sounds[i].Name)!));

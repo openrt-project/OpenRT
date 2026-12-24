@@ -29,10 +29,6 @@ namespace OpenRT.Formats
         /// <summary>Full paths of the files directly in the song folder, ordered by name.</summary>
         public IEnumerable<string> Files() => Open(root).Files.Names.Select(name => Path.Combine(root, name));
 
-        /// <summary>The first file directly in the song folder, by name, with one of <paramref name="extensions"/>.</summary>
-        public string? FindFirstFileWithExtensions(string[] extensions) =>
-            Files().FirstOrDefault(file => extensions.Any(ext => file.EndsWith(ext, StringComparison.OrdinalIgnoreCase)));
-
         /// <summary>
         /// The full path of <paramref name="relativeName"/>, or null when the name is not a safe relative path or names no
         /// file. A file spelled exactly like the name wins over one that differs only in case, and that over one that differs
@@ -54,16 +50,6 @@ namespace OpenRT.Formats
 
             string? file = Open(directory).Files.Find(segments[^1]);
             return file == null ? null : Path.Combine(directory, file);
-        }
-
-        /// <summary><see cref="Resolve"/>, then the same name as <c>.ogg</c>, <c>.mp3</c>, <c>.wav</c> or <c>.flac</c>.</summary>
-        public string? ResolveAudio(string? relativeName)
-        {
-            foreach (string name in AudioNames(relativeName))
-            {
-                if (Resolve(name) is { } found) return found;
-            }
-            return null;
         }
 
         /// <summary>The names to try for an audio file a chart names, the written one first; none for an unsafe name.</summary>

@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using OpenRT.Beatmaps;
+using OpenRT.Library;
 
 namespace OpenRT.Formats.Importers
 {
@@ -33,9 +35,6 @@ namespace OpenRT.Formats.Importers
 
         private static readonly string[] Extensions = { BmsExtension, BmeExtension, BmlExtension, PmsExtension };
 
-        // A chart is text, read whole into memory. Real ones stay under a tenth of this.
-        private const long MaxChartFileBytes = 64 * 1024 * 1024;
-
         // Placing a note walks the stops before it, so the two counts multiply. This many steps take a few seconds.
         private const long MaxStopSteps = 2_000_000_000;
 
@@ -55,10 +54,11 @@ namespace OpenRT.Formats.Importers
 
         public IReadOnlyCollection<string> SupportedExtensions => Extensions;
 
-        public bool CanImportFile(string filePath)
+        public bool CanImportFile(string filePath) => !string.IsNullOrWhiteSpace(filePath) && Reads(filePath);
+
+        public bool Reads(string fileName)
         {
-            if (string.IsNullOrWhiteSpace(filePath)) return false;
-            string ext = Path.GetExtension(filePath);
+            string ext = Path.GetExtension(fileName);
             for (int i = 0; i < Extensions.Length; i++)
             {
                 if (string.Equals(ext, Extensions[i], StringComparison.OrdinalIgnoreCase))
@@ -83,7 +83,8 @@ namespace OpenRT.Formats.Importers
 
             string fullPath = Path.GetFullPath(filePath);
             string baseDir = Path.GetDirectoryName(fullPath) ?? "";
-            return ImportMeasureFiles(new[] { fullPath }, new ChartFolderIndex(baseDir, listFolder));
+            using var files = SongFiles.OpenFolder(baseDir, listFolder);
+            return ChartImportUtilities.OnDisk(Read(files, new[] { Path.GetFileName(fullPath) }, default), baseDir);
         }
 
         public ChartImportResult ImportDirectory(string directoryPath)
@@ -92,13 +93,25 @@ namespace OpenRT.Formats.Importers
                 return ChartImportResult.Failure("ERR_IMPORT_SOURCE_MISSING", $"Chart directory '{directoryPath}' does not exist.", FormatId);
 
             string fullDir = Path.GetFullPath(directoryPath);
-            var folder = new ChartFolderIndex(fullDir, listFolder);
-            var files = folder.Files().Where(CanImportFile).ToList();
-
-            if (files.Count == 0)
+            using var files = SongFiles.OpenFolder(fullDir, listFolder);
+            if (!files.Names.Any(Reads))
                 return ChartImportResult.Failure("ERR_IMPORT_NO_SUPPORTED_CHARTS", $"No .bms/.bme/.bml/.pms charts found in '{fullDir}'.", FormatId);
 
-            return ImportMeasureFiles(files, folder);
+            return ChartImportUtilities.OnDisk(ReadSong(files), fullDir);
+        }
+
+        public ChartImportResult ReadSong(ISongFiles files, CancellationToken stop = default)
+        {
+            ArgumentNullException.ThrowIfNull(files);
+            var charts = files.Names
+                .Where(Reads)
+                .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(name => name, StringComparer.Ordinal)
+                .ToList();
+            if (charts.Count == 0)
+                return ChartImportResult.Failure("ERR_IMPORT_NO_SUPPORTED_CHARTS", $"No .bms/.bme/.bml/.pms charts found in '{files.Name}'.", FormatId);
+
+            return Read(files, charts, stop);
         }
 
         public ChartImportResult ConvertToOrtm(string sourcePath, string outputOrtmPath)
@@ -113,7 +126,7 @@ namespace OpenRT.Formats.Importers
             return ChartImportUtilities.WriteDiskImportToOrtm(imported, outputOrtmPath, FormatId);
         }
 
-        private ChartImportResult ImportMeasureFiles(IReadOnlyList<string> files, ChartFolderIndex folder)
+        private ChartImportResult Read(ISongFiles files, IReadOnlyList<string> charts, CancellationToken stop)
         {
             var warnings = new List<OrtmDiagnostic>();
             var playable = new List<(ParsedMeasureChart Parsed, OrtmChart Chart)>();
@@ -121,13 +134,15 @@ namespace OpenRT.Formats.Importers
             // folder against it, and plays saved by them carry those hashes.
             List<OrtmTimingPoint>? firstFileTiming = null;
 
-            foreach (string file in files)
+            foreach (string file in charts)
             {
+                stop.ThrowIfCancellationRequested();
                 try
                 {
                     bool isPms = string.Equals(Path.GetExtension(file), PmsExtension, StringComparison.OrdinalIgnoreCase);
                     bool isBme = string.Equals(Path.GetExtension(file), BmeExtension, StringComparison.OrdinalIgnoreCase);
-                    string content = ChartText.Decode(ReadChartFile(file));
+                    var chartFile = files.Find(file) ?? throw new FileNotFoundException($"'{file}' is not a file of the song.");
+                    string content = ChartText.Decode(ChartImportUtilities.ReadChartBytes(chartFile));
                     var parsed = ParseMeasureText(content, Path.GetFileNameWithoutExtension(file), isPms, isBme);
                     firstFileTiming ??= parsed.TimingPoints;
 
@@ -144,13 +159,13 @@ namespace OpenRT.Formats.Importers
                     chart.ChartHash = ChartIdentity.ComputeFromModel(parsed.TimingPoints, chart.Play);
                     playable.Add((parsed, chart));
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
-                    Skip(warnings, "ERR_IMPORT_FILE_UNREADABLE", "This chart file couldn't be read.", file, ex.Message);
+                    Skip(warnings, "ERR_IMPORT_FILE_UNREADABLE", "This chart file couldn't be read.", files, file, ex.Message);
                 }
-                catch (Exception ex) when (ex is InvalidDataException or OverflowException)
+                catch (Exception ex) when (ex is InvalidDataException || ex is OverflowException)
                 {
-                    Skip(warnings, "ERR_IMPORT_CHART_INVALID", "This chart is too big or damaged to play.", file, ex.Message);
+                    Skip(warnings, "ERR_IMPORT_CHART_INVALID", "This chart is too big or damaged to play.", files, file, ex.Message);
                 }
             }
 
@@ -163,8 +178,8 @@ namespace OpenRT.Formats.Importers
 
             var primary = playable[0].Parsed;
             var assetPaths = new Dictionary<string, string>(StringComparer.Ordinal);
-            string? resolvedAudio = ResolveChartAudio(primary, folder)
-                ?? folder.FindFirstFileWithExtensions(ChartImportUtilities.AudioExtensions);
+            string? resolvedAudio = ResolveChartAudio(primary, files)
+                ?? files.FirstWithExtensions(ChartImportUtilities.AudioExtensions);
             string audioEntryName = resolvedAudio != null
                 ? ChartImportUtilities.SanitizeRelativeEntryName(Path.GetFileName(resolvedAudio)) ?? "audio.ogg"
                 : "audio.ogg";
@@ -189,7 +204,7 @@ namespace OpenRT.Formats.Importers
             // the folder has.
             var sounding = playable.Where(p => p.Parsed.Sounds.Count > 0).ToList();
             bool oneSong = sounding.Count > 0 && resolvedAudio != null
-                && sounding.All(p => p.Parsed.SongFile is { } song && (folder.ResolveAudio(song) ?? resolvedAudio) == resolvedAudio);
+                && sounding.All(p => p.Parsed.SongFile is { } song && (files.FindAudio(song)?.Name ?? resolvedAudio) == resolvedAudio);
 
             map.TimingPoints = new List<OrtmTimingPoint>(primary.TimingPoints);
             var addedBackgrounds = new HashSet<string>(StringComparer.Ordinal);
@@ -197,7 +212,7 @@ namespace OpenRT.Formats.Importers
 
             foreach (var (parsed, chart) in playable)
             {
-                string? resolvedBg = ResolveChartBackground(parsed, folder);
+                string? resolvedBg = ResolveChartBackground(parsed, files);
                 string? rawBgName = parsed.StageFile ?? parsed.Banner ?? parsed.BackBmp;
                 string? safeBg = ChartImportUtilities.SanitizeRelativeEntryName(rawBgName)
                     ?? (resolvedBg != null ? ChartImportUtilities.SanitizeRelativeEntryName(Path.GetFileName(resolvedBg)) : null);
@@ -232,7 +247,7 @@ namespace OpenRT.Formats.Importers
 
             if (map.Backgrounds.Count == 0)
             {
-                string? fallbackBg = folder.FindFirstFileWithExtensions(ChartImportUtilities.ImageExtensions);
+                string? fallbackBg = files.FirstWithExtensions(ChartImportUtilities.ImageExtensions);
                 string? safeBg = fallbackBg != null ? ChartImportUtilities.SanitizeRelativeEntryName(Path.GetFileName(fallbackBg)) : null;
                 if (fallbackBg != null && safeBg != null)
                 {
@@ -244,69 +259,58 @@ namespace OpenRT.Formats.Importers
             return new ChartImportResult(map, assetPaths, warnings, Array.Empty<OrtmDiagnostic>(), FormatId)
             {
                 EarlierChartHashes = earlierHashes,
-                AudioIsKeySound = resolvedAudio != null && !IsSongRecording(primary, folder, resolvedAudio)
+                AudioIsKeySound = resolvedAudio != null && !IsSongRecording(primary, files, resolvedAudio)
             };
         }
 
         // The format has no notion of a song file: everything heard is a sound the chart places. A recording of the whole
         // song is the one case where the background channel places a single sound, once. Several events there, or none,
         // mean the chosen file is one piece of the song (a drum hit, a phrase), whatever its name or size.
-        private static bool IsSongRecording(ParsedMeasureChart chart, ChartFolderIndex folder, string audioPath) =>
+        private static bool IsSongRecording(ParsedMeasureChart chart, ISongFiles files, string audioName) =>
             chart.BgmWavIds.Count == 1
             && chart.Wavs.TryGetValue(chart.BgmWavIds[0], out string? wavName)
-            && string.Equals(folder.ResolveAudio(wavName), audioPath, StringComparison.Ordinal);
+            && string.Equals(files.FindAudio(wavName)?.Name, audioName, StringComparison.Ordinal);
 
-        // The size is checked on the open file, which for a link is the file it points to.
-        private static byte[] ReadChartFile(string file)
+        private static void Skip(List<OrtmDiagnostic> warnings, string code, string message, ISongFiles files, string file, string detail)
         {
-            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
-            if (stream.Length > MaxChartFileBytes)
-                throw new InvalidDataException($"ERR_IMPORT_CHART_TOO_LARGE: {stream.Length} bytes exceed the limit of {MaxChartFileBytes}.");
-            var bytes = new byte[stream.Length];
-            stream.ReadExactly(bytes);
-            return bytes;
-        }
-
-        private static void Skip(List<OrtmDiagnostic> warnings, string code, string message, string file, string detail)
-        {
-            Console.WriteLine($"[WARN] {code}: {file}: {detail}");
+            Console.WriteLine($"[WARN] {code}: {files.Name}/{file}: {detail}");
             warnings.Add(new OrtmDiagnostic(code, message, Path.GetFileName(file)));
         }
 
         private static List<OrtmTimingPoint>? OwnTiming(IReadOnlyList<OrtmTimingPoint> shared, List<OrtmTimingPoint> own) =>
             ChartImportUtilities.TimingPointsEqual(shared, own) ? null : new List<OrtmTimingPoint>(own);
 
-        private static string? ResolveChartAudio(ParsedMeasureChart chart, ChartFolderIndex folder)
+        private static string? ResolveChartAudio(ParsedMeasureChart chart, ISongFiles files)
         {
             foreach (string id in chart.BgmWavIds)
             {
                 if (chart.Wavs.TryGetValue(id, out string? wavName))
                 {
-                    string? found = folder.ResolveAudio(wavName);
+                    string? found = files.FindAudio(wavName)?.Name;
                     if (found != null) return found;
                 }
             }
             foreach (var kv in chart.Wavs.OrderBy(k => k.Key, StringComparer.Ordinal))
             {
-                string? found = folder.ResolveAudio(kv.Value);
+                string? found = files.FindAudio(kv.Value)?.Name;
                 if (found != null) return found;
             }
             return null;
         }
 
-        private static string? ResolveChartBackground(ParsedMeasureChart chart, ChartFolderIndex folder)
+        private static string? ResolveChartBackground(ParsedMeasureChart chart, ISongFiles files)
         {
             foreach (string? candidate in new[] { chart.StageFile, chart.Banner, chart.BackBmp })
             {
                 if (!string.IsNullOrWhiteSpace(candidate))
                 {
-                    string? resolved = folder.Resolve(candidate);
+                    string? resolved = files.Find(candidate)?.Name;
                     if (resolved != null) return resolved;
                 }
             }
             foreach (var kv in chart.Bmps.OrderBy(k => k.Key, StringComparer.Ordinal))
             {
-                string? resolved = folder.Resolve(kv.Value);
+                string? resolved = files.Find(kv.Value)?.Name;
                 if (resolved != null) return resolved;
             }
             return null;

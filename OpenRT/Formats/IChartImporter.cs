@@ -2,7 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
+using System.Threading;
 using OpenRT.Beatmaps;
+using OpenRT.Library;
 
 namespace OpenRT.Formats
 {
@@ -49,11 +52,26 @@ namespace OpenRT.Formats
             new Dictionary<string, string>(StringComparer.Ordinal);
     }
 
+    /// <summary>Reads the charts of one format from the files of a song, wherever those files lie.</summary>
+    public interface IChartReader
+    {
+        /// <summary>Whether a file of this name is a chart of this format.</summary>
+        bool Reads(string fileName);
+
+        /// <summary>
+        /// Reads every chart of this format among <paramref name="files"/> into one <see cref="OrtmMap"/>. The values of
+        /// <see cref="ChartImportResult.AssetPaths"/> are names in <paramref name="files"/>. A file that cannot be read
+        /// is reported in the result.
+        /// </summary>
+        /// <exception cref="OperationCanceledException"><paramref name="stop"/> is cancelled.</exception>
+        ChartImportResult ReadSong(ISongFiles files, CancellationToken stop = default);
+    }
+
     /// <summary>
-    /// Contract for external rhythm-chart importers that decode third-party chart files, archives, or folders
-    /// into OpenRT's canonical <see cref="OrtmMap"/> model and optional <c>.ortm</c> packages.
+    /// Contract for external rhythm-chart importers that decode third-party chart files, archives, or folders, given by
+    /// path, into OpenRT's canonical <see cref="OrtmMap"/> model and optional <c>.ortm</c> packages.
     /// </summary>
-    public interface IChartImporter
+    public interface IChartImporter : IChartReader
     {
         /// <summary>Stable lowercase format identifier (for example <c>"mania"</c>, <c>"step"</c>, <c>"measure"</c>).</summary>
         string FormatId { get; }
@@ -170,6 +188,34 @@ namespace OpenRT.Formats
         // have to hold and mix. Real charts place under a tenth of this.
         internal const int MaxBackgroundSounds = 1_000_000;
 
+        // A chart is text, read whole into memory. Real ones stay under a tenth of this.
+        internal const long MaxChartFileBytes = 64 * 1024 * 1024;
+
+        internal static byte[] ReadChartBytes(SongFile file)
+        {
+            long length = file.Length;
+            if (length > MaxChartFileBytes)
+                throw new InvalidDataException($"ERR_IMPORT_CHART_TOO_LARGE: {length} bytes exceed the limit of {MaxChartFileBytes}.");
+            return file.ReadAll(MaxChartFileBytes);
+        }
+
+        /// <summary>The text of a chart that is UTF-8 unless a byte order mark says otherwise.</summary>
+        internal static string ReadChartText(SongFile file)
+        {
+            using var reader = new StreamReader(new MemoryStream(ReadChartBytes(file)), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            return reader.ReadToEnd();
+        }
+
+        /// <summary>Turns the asset names of a result read from a song folder into the paths of the files.</summary>
+        internal static ChartImportResult OnDisk(ChartImportResult imported, string folder) =>
+            imported with
+            {
+                AssetPaths = imported.AssetPaths.ToDictionary(
+                    asset => asset.Key,
+                    asset => Path.Combine(folder, asset.Value.Replace('/', Path.DirectorySeparatorChar)),
+                    StringComparer.Ordinal)
+            };
+
         internal static string? SanitizeRelativeEntryName(string? raw)
         {
             if (string.IsNullOrWhiteSpace(raw)) return null;
@@ -187,49 +233,9 @@ namespace OpenRT.Formats
                 if (seg.Length == 0 || seg == "." || seg == "..")
                     return null;
             }
-            if (System.Text.Encoding.UTF8.GetByteCount(cleaned) > PackageArchive.MaxEntryNameBytes)
+            if (Encoding.UTF8.GetByteCount(cleaned) > PackageArchive.MaxEntryNameBytes)
                 return null;
             return cleaned;
-        }
-
-        internal static string? ResolveSafeDiskPath(string baseDirectory, string? relativeName)
-        {
-            string? safe = SanitizeRelativeEntryName(relativeName);
-            if (safe == null) return null;
-
-            string root = Path.GetFullPath(baseDirectory);
-            string rootWithSep = root.EndsWith(Path.DirectorySeparatorChar)
-                ? root
-                : root + Path.DirectorySeparatorChar;
-            string full = Path.GetFullPath(Path.Combine(root, safe.Replace('/', Path.DirectorySeparatorChar)));
-            if (!full.StartsWith(rootWithSep, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
-                return null;
-            if (File.Exists(full))
-                return full;
-
-            // Case-insensitive fallback inside the same directory for cross-platform chart folders.
-            string? parent = Path.GetDirectoryName(full);
-            string fileName = Path.GetFileName(full);
-            if (parent != null && Directory.Exists(parent) && parent.StartsWith(root, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
-            {
-                foreach (string candidate in Directory.EnumerateFiles(parent))
-                {
-                    if (string.Equals(Path.GetFileName(candidate), fileName, StringComparison.OrdinalIgnoreCase))
-                        return Path.GetFullPath(candidate);
-                }
-            }
-            return null;
-        }
-
-        internal static string? FindFirstFileWithExtensions(string directoryPath, string[] extensions)
-        {
-            if (!Directory.Exists(directoryPath)) return null;
-            var matches = Directory.EnumerateFiles(directoryPath)
-                .Where(f => extensions.Any(ext => f.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
-                .OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase)
-                .ThenBy(f => Path.GetFileName(f), StringComparer.Ordinal)
-                .ToList();
-            return matches.Count > 0 ? Path.GetFullPath(matches[0]) : null;
         }
 
         internal static bool TimingPointsEqual(IReadOnlyList<OrtmTimingPoint> a, IReadOnlyList<OrtmTimingPoint> b)
@@ -321,7 +327,7 @@ namespace OpenRT.Formats
 
         private static void AddDiskAsset(PackageArchive assets, string entryName, string diskPath)
         {
-            using var fs = new FileStream(diskPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var fs = SongFiles.OpenShared(diskPath);
             assets.SetEntry(entryName, fs, System.IO.Compression.CompressionLevel.NoCompression);
         }
     }
