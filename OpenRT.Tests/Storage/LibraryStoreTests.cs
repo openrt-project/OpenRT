@@ -304,7 +304,7 @@ namespace OpenRT.Tests.Storage
         }
 
         [Test]
-        public void LoadAllReusesUnchangedEntriesReparsesStatChangesAndPrunesDeletedArchives()
+        public void LoadAllReusesUnchangedEntriesReparsesStatChangesAndKeepsDeletedArchivesAsMissing()
         {
             string beatmapsDir = Path.Combine(root, ChartLibrary.ImportFolderName);
             string alphaArchive = WriteArchive(beatmapsDir, "alpha.rtm", "alpha", "Alpha Original", difficultyCount: 1);
@@ -342,9 +342,11 @@ namespace OpenRT.Tests.Storage
             Assert.That(updatedSets[0].Difficulties.Select(d => d.Name), Is.EqualTo(new[] { "Diff 0", "Diff 1" }));
 
             using var verifyConn = db.CreateConnection();
-            Assert.That(ScalarLong(verifyConn, "SELECT COUNT(*) FROM map_sets;"), Is.EqualTo(1));
-            Assert.That(ScalarLong(verifyConn, "SELECT COUNT(*) FROM charts;"), Is.EqualTo(2));
-            Assert.That(store.LoadEntries().Keys, Is.EqualTo(new[] { Path.GetFullPath(alphaArchive) }));
+            Assert.That(ScalarLong(verifyConn, "SELECT COUNT(*) FROM map_sets;"), Is.EqualTo(2));
+            Assert.That(ScalarLong(verifyConn, "SELECT COUNT(*) FROM charts;"), Is.EqualTo(3));
+            var remembered = store.LoadEntries();
+            Assert.That(remembered[Path.GetFullPath(alphaArchive)].State, Is.EqualTo(StoredSongState.Here));
+            Assert.That(remembered[Path.GetFullPath(betaArchive)].State, Is.EqualTo(StoredSongState.Missing));
         }
 
         [Test]

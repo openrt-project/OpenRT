@@ -239,7 +239,7 @@ namespace OpenRT.Beatmaps
         /// <summary>
         /// Whether <see cref="Notes"/>, <see cref="TypingSections"/>, <see cref="Sounds"/>, <see cref="BackgroundSounds"/>,
         /// <see cref="PlaysNoMusic"/> and <see cref="TimingPoints"/> are filled.
-        /// Archive sets start as summaries and load a difficulty when it is selected
+        /// Sets listed from the database start as summaries and load a difficulty when it is selected
         /// (<see cref="RtmParser.LoadDifficulty"/>); the counts below are valid either way.
         /// </summary>
         [JsonIgnore]

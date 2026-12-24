@@ -6,6 +6,7 @@ using System.Text;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using OpenRT.Formats;
+using OpenRT.Library;
 using OpenRT.Storage;
 
 namespace OpenRT.Beatmaps
@@ -244,91 +245,16 @@ namespace OpenRT.Beatmaps
         }
 
         /// <summary>
-        /// Every set in the library, sorted by title, backed by <paramref name="store"/>. Unchanged archives
-        /// are stat-checked without opening them; new, changed, and removed archives are synced in one batch.
+        /// Every set in the library, sorted by title, as <see cref="SongLibrary"/> knows it from <paramref name="store"/>
+        /// and the folders.
         /// </summary>
         public static List<BeatmapSet> LoadAll(string dataRoot, LibraryStore store, IProgress<(int Done, int Total)>? progress = null)
         {
-            ArgumentNullException.ThrowIfNull(store);
-            var byKey = new Dictionary<string, (BeatmapSet Set, DateTime Written)>(StringComparer.Ordinal);
-            int duplicates = 0;
-
-            void Add(BeatmapSet set, DateTime written)
-            {
-                if (set.Difficulties.Count == 0) return;
-                if (byKey.TryGetValue(set.SetKey, out var existing))
-                {
-                    duplicates++;
-                    if (written <= existing.Written) return;
-                }
-                byKey[set.SetKey] = (set, written);
-            }
-
-            string songsDir = SongsDirectory(dataRoot);
-            if (Directory.Exists(songsDir))
-            {
-                foreach (var folder in Directory.GetDirectories(songsDir).OrderBy(p => p, StringComparer.Ordinal))
-                {
-                    var set = RtmParser.LoadFromDirectory(folder);
-                    if (set != null) Add(set, Directory.GetLastWriteTimeUtc(folder));
-                }
-            }
-
-            var archives = ChartFolders(dataRoot).SelectMany(ArchivesIn).Select(Path.GetFullPath).Distinct(StringComparer.Ordinal).ToList();
-            var cached = store.LoadEntries(IndexPath(dataRoot));
-            var upserts = new Dictionary<string, ChartIndexEntry>(StringComparer.Ordinal);
-            var removed = new List<string>();
-
-            for (int i = 0; i < archives.Count; i++)
-            {
-                string archivePath = archives[i];
-                var info = new FileInfo(archivePath);
-                if (info.Exists)
-                {
-                    DateTime written = info.LastWriteTimeUtc;
-                    if (cached.TryGetValue(archivePath, out var entry) && entry.Length == info.Length && entry.WriteTicks == written.Ticks)
-                    {
-                        Add(entry.ToSet(archivePath), written);
-                    }
-                    else
-                    {
-                        var set = RtmParser.ReadArchive(archivePath);
-                        if (set != null)
-                        {
-                            upserts[archivePath] = ChartIndexEntry.From(set, info);
-                            Add(set, written);
-                        }
-                        else if (cached.ContainsKey(archivePath))
-                        {
-                            removed.Add(archivePath);
-                        }
-                    }
-                }
-                else if (cached.ContainsKey(archivePath))
-                {
-                    removed.Add(archivePath);
-                }
-
-                if ((i + 1) % ProgressEvery == 0 || i + 1 == archives.Count) progress?.Report((i + 1, archives.Count));
-            }
-
-            var present = new HashSet<string>(archives, StringComparer.Ordinal);
-            foreach (var key in cached.Keys)
-            {
-                if (!present.Contains(key)) removed.Add(key);
-            }
-
-            if (upserts.Count > 0 || removed.Count > 0) store.ApplyChanges(upserts, removed);
-            LoadExternalFolders(dataRoot, Add);
-            if (duplicates > 0) Console.WriteLine($"[INFO] {duplicates} duplicate set(s) found in more than one place; kept the newest copy of each");
-
-            return byKey.Values.Select(v => v.Set)
-                .OrderBy(s => s.Meta.SongName, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(s => s.Meta.ArtistName, StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            using var library = new SongLibrary(dataRoot, store);
+            return library.Load(progress);
         }
 
-        private static IEnumerable<string> ArchivesIn(string directory)
+        internal static IEnumerable<string> ArchivesIn(string directory)
         {
             if (!Directory.Exists(directory)) return Enumerable.Empty<string>();
             // Filter on the exact extension: on Windows wildcard patterns also match longer extensions.

@@ -1,0 +1,158 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using OpenRT.Beatmaps;
+using OpenRT.Formats;
+
+namespace OpenRT.Library
+{
+    /// <summary>
+    /// What a listed song is like now. An archive is told apart from an earlier one by its length and write time, a song
+    /// folder by its stamp. <paramref name="Written"/> decides which of two copies of a song is shown.
+    /// </summary>
+    internal readonly record struct FoundSong(long Length, long WriteTicks, string Stamp, DateTime Written);
+
+    /// <summary>
+    /// One place songs come from. It only lists its songs and reads one of them; the library remembers them and decides
+    /// which to read.
+    /// </summary>
+    internal abstract class SongSource
+    {
+        protected SongSource(string root) => Root = root;
+
+        /// <summary>The directory the songs lie under.</summary>
+        public string Root { get; }
+
+        /// <summary>Whether a song of this source is a folder rather than an archive.</summary>
+        public abstract bool HoldsFolders { get; }
+
+        /// <summary>The full paths of the songs, in the order they enter the library; none when the directory is not there.</summary>
+        /// <exception cref="IOException">The directory cannot be listed.</exception>
+        /// <exception cref="UnauthorizedAccessException">The directory may not be listed.</exception>
+        public abstract IEnumerable<string> List();
+
+        /// <summary>The song at <paramref name="path"/> without reading it, or null when it is gone.</summary>
+        public abstract FoundSong? Look(string path);
+
+        /// <summary>The song with summaries of its charts, or null when it holds none that can be read.</summary>
+        public abstract BeatmapSet? Read(string path);
+
+        /// <summary>The files <see cref="Read"/> takes the song's charts from.</summary>
+        public abstract IEnumerable<string> ChartFiles(string path);
+
+        /// <summary>
+        /// A digest of the names, sizes and write times of everything directly in <paramref name="folder"/>, where a link
+        /// counts as what it points to, and the newest write time of the folder and its files.
+        /// </summary>
+        protected static (string Stamp, DateTime Written) Examine(string folder, string salt)
+        {
+            var directory = new DirectoryInfo(folder);
+            DateTime written = directory.LastWriteTimeUtc;
+            var described = new StringBuilder(salt).Append('\n');
+            foreach (var entry in directory.EnumerateFileSystemInfos().OrderBy(e => e.Name, StringComparer.Ordinal))
+            {
+                if (entry is FileInfo && entry.LastWriteTimeUtc > written) written = entry.LastWriteTimeUtc;
+
+                FileSystemInfo target = TargetOf(entry);
+                described.Append(entry.Name).Append('\0');
+                if (target is FileInfo file && file.Exists)
+                    described.Append(file.Length.ToString(CultureInfo.InvariantCulture)).Append('\0');
+                described.Append(target.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture)).Append('\n');
+            }
+            return (Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(described.ToString()))), written);
+        }
+
+        // A link that leads in a circle stands for itself: it must not keep the song beside it out of the library.
+        private static FileSystemInfo TargetOf(FileSystemInfo entry)
+        {
+            if ((entry.Attributes & FileAttributes.ReparsePoint) == 0) return entry;
+            try
+            {
+                return entry.ResolveLinkTarget(returnFinalTarget: true) ?? entry;
+            }
+            catch (IOException ex)
+            {
+                Console.WriteLine($"[WARN] ERR_LIBRARY_LINK_UNRESOLVED: {entry.FullName}: {ex.Message}");
+                return entry;
+            }
+        }
+    }
+
+    /// <summary>The <c>.rtm</c>, <c>.ortm</c> and <c>.osz</c> archives directly in one chart folder.</summary>
+    internal sealed class ArchiveSource : SongSource
+    {
+        public ArchiveSource(string root) : base(root) { }
+
+        public override bool HoldsFolders => false;
+
+        public override IEnumerable<string> List() => ChartLibrary.ArchivesIn(Root).Select(Path.GetFullPath);
+
+        public override FoundSong? Look(string path)
+        {
+            var info = new FileInfo(path);
+            return info.Exists
+                ? new FoundSong(info.Length, info.LastWriteTimeUtc.Ticks, "", info.LastWriteTimeUtc)
+                : null;
+        }
+
+        public override BeatmapSet? Read(string path) => RtmParser.ReadArchive(path);
+
+        public override IEnumerable<string> ChartFiles(string path) => new[] { path };
+    }
+
+    /// <summary>The Rhythm Typer sets extracted into <c>Cache/Songs/</c>, one folder each.</summary>
+    internal sealed class ExtractedSource : SongSource
+    {
+        public ExtractedSource(string root) : base(root) { }
+
+        public override bool HoldsFolders => true;
+
+        public override IEnumerable<string> List() => Directory.Exists(Root)
+            ? Directory.GetDirectories(Root).Select(Path.GetFullPath).OrderBy(p => p, StringComparer.Ordinal)
+            : Enumerable.Empty<string>();
+
+        public override FoundSong? Look(string path)
+        {
+            if (!Directory.Exists(path)) return null;
+            var (stamp, _) = Examine(path, "extracted");
+            return new FoundSong(0, 0, stamp, Directory.GetLastWriteTimeUtc(path));
+        }
+
+        public override BeatmapSet? Read(string path) => RtmParser.LoadFromDirectory(path);
+
+        public override IEnumerable<string> ChartFiles(string path) =>
+            Directory.EnumerateFiles(path).Where(file => file.EndsWith(".json", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The chart folders under one folder the player added, which stay where they are and are only read.</summary>
+    internal sealed class ExternalSource : SongSource
+    {
+        private readonly ChartImporterRegistry registry = ChartImporterRegistry.Default;
+
+        public ExternalSource(string root) : base(root) { }
+
+        public override bool HoldsFolders => true;
+
+        public override IEnumerable<string> List() => Directory.Exists(Root)
+            ? ExternalFolderChartSource.DiscoverChartFolders(Root, registry)
+            : Enumerable.Empty<string>();
+
+        public override FoundSong? Look(string path)
+        {
+            if (!Directory.Exists(path)) return null;
+            // A song without an online id is named by its place under the added folder, so another folder reads it again.
+            var (stamp, written) = Examine(path, Root);
+            return new FoundSong(0, 0, stamp, written);
+        }
+
+        public override BeatmapSet? Read(string path) =>
+            ExternalFolderChartSource.LoadFolder(path, Root, loadNotes: false, registry);
+
+        public override IEnumerable<string> ChartFiles(string path) =>
+            Directory.EnumerateFiles(path).Where(registry.IsSupportedFile);
+    }
+}
