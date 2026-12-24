@@ -155,6 +155,26 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void ADraggedSliderKeepsItsSettingWhenAnotherRowHasItsName()
+        {
+            Build();
+            using var folder = new OpenRT.Tests.Localization.TextFolder();
+            // A translation may name two settings alike; a drag stays with the row it started on.
+            folder.Write("en", "settings", "settings-overall-volume = Alike\nsettings-music-volume = Alike\n");
+            using var words = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn()));
+            page.SelectSection(Texts.Settings.SectionSound());
+            DrawPage();
+            var tracks = RowHits(page).Where(h => h.Part == "Slider" && h.Row == "Alike").Select(h => h.Rect).ToList();
+            double first = audio.MasterVolume.Value;
+
+            page.PointerDown(Centre(tracks[1]), 0);
+            page.PointerMoved(new Vector2(tracks[1].X, Centre(tracks[1]).Y), 1);
+            page.PointerUp(new Vector2(tracks[1].X, Centre(tracks[1]).Y), 2);
+
+            Assert.That((audio.MasterVolume.Value, audio.MusicVolume.Value), Is.EqualTo((first, 0.0)));
+        }
+
+        [Test]
         public void TheImportResultStaysInItsSectionWhenAnotherHasTheSameName()
         {
             Build();

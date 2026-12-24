@@ -129,7 +129,7 @@ namespace OpenRT.UI.Screens
         private bool focusNearTop;
         private int scrollGeneration;
         private ImportSummaryView? import;
-        private (string Row, int Part, RectangleF Track)? dragging;
+        private (SettingRow Row, int Part, RectangleF Track)? dragging;
         private Vector2 lastPointer = new(float.NaN, float.NaN);
         private volatile DrawnFrame drawn = DrawnFrame.Empty;
 
@@ -1320,7 +1320,7 @@ namespace OpenRT.UI.Screens
 
                 if (dragging is { } drag)
                 {
-                    if (FindRow(drag.Row) is { Enabled: true } row) row.SetFraction(drag.Part, FractionOf(canvasPoint.X, drag.Track));
+                    if (drag.Row is { Enabled: true } row) row.SetFraction(drag.Part, FractionOf(canvasPoint.X, drag.Track));
                     return;
                 }
                 if (listDrag.IsHeld)
@@ -1442,7 +1442,7 @@ namespace OpenRT.UI.Screens
                         break;
                     case HitPart.Slider:
                         ClearNote(row.Label);
-                        dragging = (row.Label, hit.Sub, hit.Track);
+                        dragging = (row, hit.Sub, hit.Track);
                         row.SetFraction(hit.Sub, FractionOf(point.X, hit.Track));
                         break;
                     case HitPart.Field:
