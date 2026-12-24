@@ -6,6 +6,26 @@ namespace OpenRT.Tests.Storage
     internal static class OldSchema
     {
         /// <summary>
+        /// Schema 5: <c>map_sets</c> and <c>charts</c> without the columns of the song library. The user version is set
+        /// to 5.
+        /// </summary>
+        public static void BackToVersion5(SqliteConnection connection, SqliteTransaction transaction)
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                ALTER TABLE map_sets DROP COLUMN state;
+                ALTER TABLE map_sets DROP COLUMN stamp;
+                ALTER TABLE map_sets DROP COLUMN read_by;
+                ALTER TABLE map_sets DROP COLUMN audio_is_key_sound;
+                ALTER TABLE map_sets DROP COLUMN video_entry_name;
+                ALTER TABLE charts DROP COLUMN earlier_chart_hash;
+                PRAGMA user_version = 5;
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        /// <summary>
         /// Schema 4: the <c>plays</c> table with its J4 columns and their indexes, and neither <c>p7_version</c> nor
         /// <c>pulse_level</c>. The user version is set to 4.
         /// </summary>
