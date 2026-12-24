@@ -164,6 +164,14 @@ namespace OpenRT.UI.Screens
         private string? scoreChartKey;
         // What a held press on the list landed on, resolved when it went down so a click is not moved by a list that eased on.
         private (SongSelectHit Hit, ChartListItem? Item)? pressed;
+        // How soon after a press on the list a second one completes a double click.
+        private const double DoubleClickMs = 400.0;
+        // How far on the canvas the second press of a double click may land from the first.
+        private const float DoubleClickReach = 8f;
+        // Where and when the last press on the list went down.
+        private (Vector2 Point, double TimeMs) lastListPress;
+        // The press that just chose a chart, until the next press or whatever else ends the double click.
+        private (Vector2 Point, double TimeMs, ChartListItem Item)? firstClick;
         // The pointer on the canvas, or null before it has moved over the screen; drawn as a hover wash.
         private Vector2? hover;
         private int listedRows;
@@ -664,6 +672,7 @@ namespace OpenRT.UI.Screens
                 drag.Cancel();
                 pressed = null;
                 seekFraction = null;
+                firstClick = null;
             }
         }
 
@@ -677,6 +686,7 @@ namespace OpenRT.UI.Screens
                 scroll.Reset();
                 drag.Cancel();
                 pressed = null;
+                firstClick = null;
                 scoreScrollOffset = 0f;
                 selectedScoreIndex = 0;
                 modeMenuOpen = false;
@@ -744,6 +754,7 @@ namespace OpenRT.UI.Screens
         {
             lock (sync)
             {
+                firstClick = null;
                 drag.StopGlide();
                 scroll.ScrollBy(rowsBy, totalRows, pitch, listHeight);
             }
@@ -848,18 +859,51 @@ namespace OpenRT.UI.Screens
 
         // ---------------------------------------------------------------- pointer
 
+        /// <summary>The press that just ended on a row chose <paramref name="item"/>; a second one may complete a double click on it.</summary>
+        public void AwaitDoubleClick(ChartListItem item)
+        {
+            lock (sync) firstClick = (lastListPress.Point, lastListPress.TimeMs, item);
+        }
+
+        /// <summary>
+        /// The chart the press before chose, when this one comes soon enough and close enough to complete a double click;
+        /// else null. Every press asks, and asking ends the wait.
+        /// </summary>
+        public ChartListItem? TakeDoubleClick(Vector2 canvasPoint, double timestampMs)
+        {
+            lock (sync)
+            {
+                var first = firstClick;
+                firstClick = null;
+                return first is { } click && timestampMs - click.TimeMs <= DoubleClickMs
+                    && Vector2.Distance(canvasPoint, click.Point) <= DoubleClickReach
+                    ? click.Item
+                    : null;
+            }
+        }
+
+        /// <summary>Ends the wait for a double click: the next press counts for what is under the pointer.</summary>
+        public void ForgetDoubleClick()
+        {
+            lock (sync) firstClick = null;
+        }
+
         /// <summary>
         /// The left button went down at <paramref name="canvasPoint"/>. A press on the list (a row or the free part of it) is
         /// held until <see cref="ReleaseList"/>, since it may turn into a drag; the call returns true for it. Any other press
         /// returns false and is the caller's to act on at once. A glide of the list stops.
         /// </summary>
-        public bool PressList(Vector2 canvasPoint, double timestampMs)
+        /// <param name="doubleClicked">The chart this press completes a double click on (see <see cref="TakeDoubleClick"/>):
+        /// a press on the list then counts for it, though the list has moved another row under the pointer.</param>
+        public bool PressList(Vector2 canvasPoint, double timestampMs, ChartListItem? doubleClicked = null)
         {
             if (HitAt(canvasPoint) is not { } found || found.Hit.Action is not (SongSelectHit.RowAction or SongSelectHit.ListAction)) return false;
+            if (doubleClicked != null) found = (found.Hit with { Action = SongSelectHit.RowAction }, doubleClicked);
             lock (sync)
             {
                 drag.Press(canvasPoint, timestampMs);
                 pressed = found;
+                lastListPress = (canvasPoint, timestampMs);
             }
             return true;
         }

@@ -3890,6 +3890,8 @@ namespace OpenRT
             chartList.OnDifficultySelected += (set, diff) =>
             {
                 highlighted = new ChartListItem(set, diff);
+                // Any new choice, by key, search or tab, ends a double click begun on another.
+                songSelectScreen.ForgetDoubleClick();
                 modManager.ActiveMode = diff.Mode;
                 keymodeTabs.RememberSelection(set, diff);
                 RefreshSongSelectRulesetSnapshot();
@@ -5734,7 +5736,7 @@ namespace OpenRT
                     case SongSelectFocus.Difficulties:
                         // With no drawn button under the focus, Enter falls through to playing the selection.
                         if (game.songSelectScreen.FocusedPillItem() is not { } item) return false;
-                        game.chartList.Select(item.Set, item.Difficulty);
+                        game.ChooseDifficulty(item);
                         return true;
                     case SongSelectFocus.ScoreMode:
                         return game.songSelectScreen.ToggleScoreMode();
@@ -5765,6 +5767,10 @@ namespace OpenRT
             public void PressSongSelect(Vector2 windowPoint, double timestampMs)
             {
                 var canvas = game.ToCanvas(windowPoint, SongSelectScreen.CanvasWidth, SongSelectScreen.CanvasHeight);
+                // Asked by every press, so only the press right after a choosing one can complete a double click on it.
+                var doubleClicked = game.songSelectScreen.TakeDoubleClick(canvas, timestampMs);
+                if (doubleClicked != null && !game.chartList.Items.Any(i => ReferenceEquals(i.Difficulty, doubleClicked.Difficulty)))
+                    doubleClicked = null;
                 if (game.rulesetMenuOpen)
                 {
                     if (game.songSelectScreen.HitAt(canvas) is { } menuHit
@@ -5787,7 +5793,7 @@ namespace OpenRT
                     return;
                 }
                 if (game.songSelectScreen.PressSeek(canvas)) return;
-                if (game.songSelectScreen.PressList(canvas, timestampMs)) return;
+                if (game.songSelectScreen.PressList(canvas, timestampMs, doubleClicked)) return;
                 if (game.songSelectScreen.HitAt(canvas) is { } hit) game.ClickSongSelect(hit.Hit, hit.Item);
             }
 
@@ -7020,12 +7026,21 @@ namespace OpenRT
                 case SongSelectHit.RailAction:
                     OpenFromRail(hit.Index);
                     break;
+                // The chosen chart, not the loaded one: the music follows a choice only after a moment.
                 case SongSelectHit.RowAction when item != null:
-                    if (ReferenceEquals(item.Difficulty, currentDifficulty)) chartList.ConfirmSelection();
-                    else chartList.Select(item.Set, item.Difficulty);
+                    if (ReferenceEquals(item.Difficulty, chartList.SelectedDifficulty))
+                    {
+                        chartList.ConfirmSelection();
+                    }
+                    else
+                    {
+                        chartList.Select(item.Set, item.Difficulty);
+                        // The list scrolls to the choice, so the second press of a double click may find another row there.
+                        songSelectScreen.AwaitDoubleClick(item);
+                    }
                     break;
                 case SongSelectHit.PillAction when item != null:
-                    chartList.Select(item.Set, item.Difficulty);
+                    ChooseDifficulty(item);
                     break;
                 case SongSelectHit.SettingsAction:
                     OpenSettingsSidebar();
@@ -7212,6 +7227,12 @@ namespace OpenRT
                 return null;
             double value = Convert.ToDouble(scalar, CultureInfo.InvariantCulture);
             return double.IsFinite(value) && value > 0.0 ? value : null;
+        }
+
+        // Choosing the difficulty already chosen would load its music a second time.
+        private void ChooseDifficulty(ChartListItem item)
+        {
+            if (!ReferenceEquals(item.Difficulty, chartList.SelectedDifficulty)) chartList.Select(item.Set, item.Difficulty);
         }
 
         private bool SelectKeymodeTab(int index)
