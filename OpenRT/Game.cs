@@ -4145,6 +4145,9 @@ namespace OpenRT
             CloseProfile();
             if (settingsSidebarOpen) CloseSettingsSidebar();
             songSelectScreen.ClearHover();
+            // A list of the header left open under the page could not be seen, and would take the first press on the rail.
+            CloseSongSelectRulesetMenu();
+            songSelectScreen.CloseModeMenu();
             settingsScreen.BesideSongSelect = currentScreen == ScreenState.SongSelect;
             settingsScreen.Open();
             sidebarOpener = RailDestination.Settings;
@@ -4170,6 +4173,9 @@ namespace OpenRT
             CloseMusic();
             CloseRulesetScreens();
             CloseProfile();
+            // No list of the header stays open under the mod select.
+            CloseSongSelectRulesetMenu();
+            songSelectScreen.CloseModeMenu();
             // The mod select lies over the panel, whose last pointer position is then out of date.
             settingsSidebar?.ClearHover();
             modSelect.Open();
@@ -5758,8 +5764,11 @@ namespace OpenRT
                         game.ClickSongSelect(menuHit.Hit, menuHit.Item);
                         return;
                     }
+                    // A press beside an open list only closes it, so that nothing under it acts as well.
                     game.CloseSongSelectRulesetMenu();
+                    return;
                 }
+                bool modeMenuWasOpen = game.songSelectScreen.IsModeMenuOpen;
                 if (game.songSelectScreen.PressModeMenu(canvas, out int chosenMode))
                 {
                     if (chosenMode >= 0)
@@ -5770,6 +5779,8 @@ namespace OpenRT
                     }
                     return;
                 }
+                // The press closed the More list from beside it.
+                if (modeMenuWasOpen) return;
                 if (game.songSelectScreen.PressSeek(canvas)) return;
                 if (game.songSelectScreen.PressList(canvas, timestampMs)) return;
                 if (game.songSelectScreen.HitAt(canvas) is { } hit) game.ClickSongSelect(hit.Hit, hit.Item);

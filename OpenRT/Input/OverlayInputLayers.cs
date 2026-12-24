@@ -95,8 +95,9 @@ namespace OpenRT.Input
     /// The settings panel, beside the menu rail and under song select's header. While open it takes the keyboard, the wheel
     /// and the pointer over it, and the song list under it receives none; the panel decides what Esc does (revert a number
     /// field, clear the search, then leave) and Ctrl+O closes it. The rail and the header stay usable: a press on either
-    /// does what it says, and a list the header opened takes the keys and the next press. A press anywhere else closes the
-    /// panel and goes no further. A number field's text is kept whenever the panel closes.
+    /// does what it says. While a list the header opened is out, it takes the keys, and the next press, on the rail too,
+    /// only closes it. A press anywhere else closes the panel and goes no further. A number field's text is kept whenever
+    /// the panel closes.
     /// </summary>
     public class SettingsSidebarInputLayer : InputLayer
     {
@@ -185,7 +186,7 @@ namespace OpenRT.Input
 
         public override bool HandlePointerMove(Vector2 point, double timestampMs)
         {
-            // While a header list is open a press on the panel only closes it, so nothing there is marked. The rail still works.
+            // While a header list is open a press on the panel only closes it, so nothing there is marked. The rail still names its buttons.
             if (host.IsSongSelectHeaderPopupOpen && !host.IsOnMenuRail(point)) screen.ClearHover();
             else screen.PointerMoved(ToCanvas(point), timestampMs);
             // The header beside the panel marks what is under the pointer, and its seek bar follows a drag.

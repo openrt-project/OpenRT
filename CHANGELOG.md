@@ -31,6 +31,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Trying a map again changes the screen smoothly, through black, instead of cutting to the start.
 - The filter box on the Rulesets screen takes typing, and the arrow keys keep the chosen ruleset in view.
 - The settings reopen at the same section, row and scroll position, also between panel and full page.
+- A click beside an open list above the song list now only closes it, and F1 closes the rules list.
 
 ## [0.1.0-alpha.1] - 2026-12-23
 
