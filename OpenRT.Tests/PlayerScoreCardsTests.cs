@@ -78,7 +78,7 @@ namespace OpenRT.Tests
         {
             var defaultRow = new ScoreRow("S", 9_000_000, 99.2, 500, "", "just now");
             Assert.That((defaultRow.PlayerName, defaultRow.IsOwnPlay, defaultRow.AvatarPath, defaultRow.AvatarWriteTicks),
-                Is.EqualTo((Texts.Common.PlayerUnnamed(), true, (string?)null, 0L)));
+                Is.EqualTo(("Player", true, (string?)null, 0L)));
 
             var personas = PreviewSamples.LocalScores.Select(s => s.PlayerName).Distinct().ToArray();
             Assert.That(personas, Is.EquivalentTo(new[] { "Nova", "Mira", "Sora" }));

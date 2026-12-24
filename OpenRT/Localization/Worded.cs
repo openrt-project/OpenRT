@@ -1,8 +1,5 @@
 using System;
-using System.Collections;
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 
 namespace OpenRT.Localization
 {
@@ -38,21 +35,5 @@ namespace OpenRT.Localization
         public static implicit operator Worded?(string? words) => words == null ? null : new Worded(() => words);
 
         private sealed record Kept(TextSet From, string Text);
-    }
-
-    /// <summary>Lines of <see cref="Worded"/> read as a list of strings, each in the words in use when it is read.</summary>
-    internal sealed class WordedList : IReadOnlyList<string>
-    {
-        private readonly IReadOnlyList<Worded> lines;
-
-        public WordedList(IReadOnlyList<Worded> lines) => this.lines = lines;
-
-        public int Count => lines.Count;
-
-        public string this[int index] => lines[index].Words;
-
-        public IEnumerator<string> GetEnumerator() => lines.Select(line => line.Words).GetEnumerator();
-
-        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 }

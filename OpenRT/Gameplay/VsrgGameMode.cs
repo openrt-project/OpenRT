@@ -564,7 +564,8 @@ namespace OpenRT.Gameplay
                 : 1.0;
             if (rate <= 0.0 || !double.IsFinite(rate)) rate = 1.0;
 
-            bool isPulse = activeRuleset?.RulesetId == OrtrReplay.RulesetPulseLanes;
+            ulong rulesetId = activeRuleset?.RulesetId ?? OrtrReplay.RulesetVsrgContinuous;
+            bool isPulse = rulesetId == OrtrReplay.RulesetPulseLanes;
             var hitErrors = new List<double>(summary.Events.Count);
             for (int i = 0; i < summary.Events.Count; i++)
             {
@@ -583,7 +584,6 @@ namespace OpenRT.Gameplay
                 ? PulseRules.GradeOf(accuracy, (long)summary.Great + summary.Good + summary.Bad + summary.Miss + summary.MineHits)
                 : PlayResult.GradeOf(accuracy, summary.Miss);
 
-            var ruleset = activeRuleset;
             return new PlayResult(
                 grade,
                 summary.Score,
@@ -595,8 +595,8 @@ namespace OpenRT.Gameplay
                 summary.Good,
                 summary.Bad,
                 summary.Miss,
-                new Worded(() => ruleset?.Name ?? "VSRG Continuous"),
-                new Worded(() => PlayRating.UnratedText),
+                new Worded(() => RatingWords.LaneHeading(rulesetId)),
+                new Worded(() => RatingWords.Unrated()),
                 hitErrors,
                 windowBadMs,
                 windowPerfectMs,

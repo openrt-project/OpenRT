@@ -469,7 +469,7 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(row.P7Accuracy, Is.GreaterThan(live.Accuracy));
             Assert.That(live.AlternateP7!.Accuracy, Is.EqualTo(row.P7Accuracy).Within(1e-9));
             if (mode == GameMode.Typing)
-                Assert.That(live.RatingLabel, Is.EqualTo(PlayRating.LabelFor(official: false)), "a Pulse play has no official rating");
+                Assert.That(live.RatingLabel, Is.EqualTo(RatingWords.Heading(official: false)), "a Pulse play has no official rating");
 
             // Watched.
             Call("StartReplayPlayback", Get<PlayResult>("playResult").ReplayPath);
@@ -563,7 +563,7 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(result.Accuracy, Is.EqualTo(100.0));
             // An autoplay has no rating, and both modes say so in the same word.
             HangGuard.Until(() => Get<PlayResult>("playResult").RatingText != ShownRating.PendingText, "the rating tile");
-            Assert.That(Get<PlayResult>("playResult").RatingText, Is.EqualTo(PlayRating.UnratedText));
+            Assert.That(Get<PlayResult>("playResult").RatingText, Is.EqualTo(RatingWords.Unrated()));
         }
 
         // The typing game mode, which drives a play without the host, with inputs given as raw ticks and judged times.

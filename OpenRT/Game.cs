@@ -6324,7 +6324,7 @@ namespace OpenRT
                 {
                     ActiveRulesetWords = vsrgActiveRuleset,
                     AvailableRulesetNames = vsrgAvailableRulesets,
-                    RatingTextWords = vsrgJudged == null ? new Worded(() => PlayRating.UnratedText) : ShownRating.PendingText
+                    RatingTextWords = vsrgJudged == null ? new Worded(() => RatingWords.Unrated()) : ShownRating.PendingText
                 };
                 resultsChart = null;
                 resultsButtons = null;
@@ -6338,7 +6338,7 @@ namespace OpenRT
                 if (vsrgJudged != null) Task.Run(async () =>
                 {
                     P7Result? p7 = await ShowP7Async(vsrgJudging, vsrgJudged, vsrgResultGen, vsrgPreferP7).ConfigureAwait(false);
-                    Worded ratingText = new(() => PlayRating.UnratedText);
+                    Worded ratingText = new(() => RatingWords.Unrated());
                     try
                     {
                         if (p7 != null)
@@ -6444,7 +6444,7 @@ namespace OpenRT
             var result = new PlayResult(
                 grade, scoreProcessor.Score, accuracy, scoreProcessor.MaxCombo,
                 scoreProcessor.CountMarvelous, scoreProcessor.CountPerfect, scoreProcessor.CountGreat, scoreProcessor.CountGood, scoreProcessor.CountBad, scoreProcessor.CountMiss,
-                new Worded(() => PlayRating.LabelFor(official)), ShownRating.PendingText, hitErrors, windowBadMs, windowPerfectMs, windowGreatMs,
+                new Worded(() => RatingWords.Heading(official)), ShownRating.PendingText, hitErrors, windowBadMs, windowPerfectMs, windowGreatMs,
                 modsLabel, playedText, HasReplay: wasWatchingReplay,
                 // An OD chosen for an official play is named by its chip, so it is not named twice.
                 JudgeLabelWords: official && odOverride != null
@@ -6482,7 +6482,7 @@ namespace OpenRT
                 string? rated = unrated
                     ? null
                     : PlayRating.NumberFor(official, set, diff, rate, ratingAccuracy, counts, officialMods, odOverride);
-                Worded text = rated ?? new Worded(() => PlayRating.UnratedText);
+                Worded text = rated ?? new Worded(() => RatingWords.Unrated());
                 // Guarded by resultsGeneration so concurrent replay-save updates or P7 toggles are preserved.
                 TryUpdatePlayResult(resultGen, cur => cur with { RatingTextWords = text });
             });
@@ -8336,7 +8336,7 @@ namespace OpenRT
             double? ratingValue = official ? record.Pp : record.P7Grade.Length > 0 ? record.RhythmScore : null;
             Worded ratingText = ratingValue is double rv && double.IsFinite(rv)
                 ? rv.ToString("0.00", CultureInfo.InvariantCulture)
-                : new Worded(() => PlayRating.UnratedText);
+                : new Worded(() => RatingWords.Unrated());
 
             double timingRangeMs, perfectMs, greatMs, goodMs;
             if (record.JudgeLevel is int level)
@@ -8382,7 +8382,7 @@ namespace OpenRT
                 onlyP7 ? record.P7Good : record.Good,
                 onlyP7 ? record.P7Bad : record.Bad,
                 onlyP7 ? record.P7Miss : record.Miss,
-                new Worded(() => PlayRating.LabelFor(official)), ratingText,
+                new Worded(() => RatingWords.Heading(official)), ratingText,
                 Array.Empty<double>(), timingRangeMs, perfectMs, greatMs,
                 Worded.IfAny(() => FormatStoredMods(record, includeRateSuffix: true)), playedText, HasReplay: canExport,
                 JudgeLabelWords: Worded.IfAny(() => StoredLabel(record)),
@@ -8403,18 +8403,15 @@ namespace OpenRT
 
         /// <summary>
         /// Labels of the active mods, the speed mods with their rate ("DT 1.5×"); built on the update thread when mods
-        /// change, because the mod set is not safe to walk from the draw thread while it changes. Each label asks for its words
-        /// when it is read.
+        /// change, because the mod set is not safe to walk from the draw thread while it changes.
         /// </summary>
         private IReadOnlyList<string> ModLabels()
         {
             double rate = modManager.GetPlaybackRate();
             string rateText = rate.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
-            double od = modManager.OdValue;
-            return new WordedList(modManager.GetActiveMods()
-                .Select(m => new Worded(() => m.Id is "double-time" or "nightcore" or "half-time" or "daycore" ? $"{m.ShortName} {Texts.Common.FactorTimes(rateText)}"
-                    : m.Id == OdOverrideMod.Id ? OdOverrideMod.ChipText(od) : m.ShortName))
-                .ToList());
+            return modManager.GetActiveMods()
+                .Select(m => m.Id is "double-time" or "nightcore" or "half-time" or "daycore" ? $"{m.ShortName} {Texts.Common.FactorTimes(rateText)}" : modManager.ChipOf(m))
+                .ToList();
         }
 
         private static int FindIndex(IReadOnlyList<ChartListItem> items, BeatmapDifficulty difficulty)

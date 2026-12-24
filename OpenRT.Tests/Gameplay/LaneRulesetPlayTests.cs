@@ -15,9 +15,11 @@ using OpenRT.Gameplay.Drawables;
 using OpenRT.Gameplay.Mods;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.Rating;
 using OpenRT.Skinning;
 using OpenRT.Storage;
+using OpenRT.Tests.Localization;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Preview;
 using OpenRT.UI.Screens;
@@ -532,6 +534,25 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(Header, Is.EqualTo("RhythmTyper · OD 9.5"));
         }
 
+        // The tile of a play just ended is headed by the rules that judged it, in the words in use.
+        private static void AssertTheTileIsHeadedByTheRules(PlayResult result, string rulesetId)
+        {
+            Func<string> heading = rulesetId switch
+            {
+                "builtin:vsrg-pulse-p3" => Texts.Results.LanePulseHeading,
+                "builtin:vsrg-timed-chart-od" => Texts.Results.LaneTimedHeading,
+                _ => Texts.Results.LaneContinuousHeading
+            };
+            Assert.That(result.RatingLabel, Is.EqualTo(heading()));
+
+            using var folder = new TextFolder();
+            folder.Write("en", "results",
+                "results-lane-pulse-heading = By beat\nresults-lane-timed-heading = By grade\n" +
+                "results-lane-continuous-heading = By slope\n");
+            using (TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn())))
+                Assert.That(result.RatingLabel, Is.EqualTo(heading()));
+        }
+
         [TestCase("builtin:vsrg-pulse-p3", "P3")]
         [TestCase("builtin:vsrg-continuous-j7", "J7")]
         [TestCase("builtin:vsrg-timed-chart-od", "OD 5.5")]
@@ -563,6 +584,7 @@ namespace OpenRT.Tests.Gameplay
             var now = DateTimeOffset.UtcNow;
             Assert.That(header, Does.EndWith($"· {label}"));
             Assert.That(result.JudgeLabel, Is.EqualTo(label));
+            AssertTheTileIsHeadedByTheRules(result, id);
             Assert.That(Game.ProjectScoreRow(row, isP7: false, now).JudgeLabel, Is.EqualTo(label));
             Assert.That(Game.BuildPastPlayResult(row, preferP7: false, canExport: true, now).JudgeLabel, Is.EqualTo(label));
 
@@ -1013,7 +1035,7 @@ namespace OpenRT.Tests.Gameplay
             var past = Game.BuildPastPlayResult(record, preferP7: false, canExport: false, DateTimeOffset.UtcNow);
 
             Assert.That(row.JudgeLabel, Is.Null);
-            Assert.That(past.RatingLabel, Is.EqualTo(PlayRating.ScoreLabel));
+            Assert.That(past.RatingLabel, Is.EqualTo(RatingWords.Heading(official: false)));
         }
 
         [Test]

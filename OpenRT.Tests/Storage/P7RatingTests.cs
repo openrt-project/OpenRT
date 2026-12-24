@@ -144,7 +144,7 @@ namespace OpenRT.Tests.Storage
                 Assert.That((past.Grade, past.Score, past.Accuracy), Is.EqualTo(shown));
                 Assert.That((past.Good, past.Miss), Is.EqualTo((record.P7Good, record.P7Miss)));
                 Assert.That((past.RatingLabel, past.RatingText), Is.EqualTo(
-                    (PlayRating.LabelFor(official: false), record.RhythmScore!.Value.ToString("0.00", CultureInfo.InvariantCulture))));
+                    (RatingWords.Heading(official: false), record.RhythmScore!.Value.ToString("0.00", CultureInfo.InvariantCulture))));
                 Assert.That(past.AlternateP7, Is.Null, "there is no other view");
                 Assert.That(new[] { PreviewScreens.ComboText(row.MaxCombo), PreviewScreens.ComboText(past.MaxCombo) },
                     Is.All.EqualTo("-"), "its longest combo is not known");

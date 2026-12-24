@@ -1,7 +1,8 @@
 using System.Globalization;
 using OpenRT.Formats;
+using OpenRT.Gameplay.Scoring;
 
-namespace OpenRT.Gameplay.Scoring
+namespace OpenRT
 {
     /// <summary>
     /// The short name of the rules a play is judged by, the same wherever the play is shown: the header, the results, the

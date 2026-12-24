@@ -15,17 +15,6 @@ namespace OpenRT.Rating
     /// </summary>
     public static class PlayRating
     {
-        /// <summary>The heading of the results tile for the Rhythm Score.</summary>
-        public static string ScoreLabel => Texts.Results.PlayRating();
-
-        /// <summary>The heading of the results tile for the official performance points.</summary>
-        public static string PerformanceLabel => Texts.Results.RhythmTyperPoints();
-
-        /// <summary>What the tile shows for a play with no rating.</summary>
-        public static string UnratedText => Texts.Common.RatingMissing();
-
-        public static string LabelFor(bool official) => official ? PerformanceLabel : ScoreLabel;
-
         /// <summary>
         /// The official formula judges a play in three hit tiers (perfect, good, ok) and misses; OpenRT has five hit tiers.
         /// They map in rank order: marvelous and perfect to perfect, great to good, good and bad to ok. The formula reads only
@@ -33,14 +22,6 @@ namespace OpenRT.Rating
         /// </summary>
         public static OfficialJudgments ToOfficial(JudgmentCounts counts) =>
             new(counts.Marvelous + counts.Perfect, counts.Great, counts.Good + counts.Bad, counts.Miss);
-
-        /// <summary>
-        /// The tile value for a play of a loaded <paramref name="difficulty"/> at playback <paramref name="rate"/>:
-        /// <see cref="NumberFor"/>, or <see cref="UnratedText"/> where that has none.
-        /// </summary>
-        public static string TextFor(bool official, BeatmapSet set, BeatmapDifficulty difficulty, double rate, double accuracy, JudgmentCounts counts, OfficialMods mods,
-            double? overallDifficulty = null) =>
-            NumberFor(official, set, difficulty, rate, accuracy, counts, mods, overallDifficulty) ?? UnratedText;
 
         /// <summary>
         /// The number of the tile for a play of a loaded <paramref name="difficulty"/> at playback <paramref name="rate"/>, with two

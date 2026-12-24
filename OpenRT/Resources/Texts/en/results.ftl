@@ -76,6 +76,21 @@ results-play-rating = Rhythm Score
 # Room: about 40 letters, one line
 results-rhythm-typer-points = pp
 
+# Where: results screen, small tile, second of four, after a falling-notes song judged by the game's own timing levels (common-pulse-level)
+# Means: heading of the play's rating; names the falling-notes mode and those rules
+# Room: about 40 letters, one line
+results-lane-pulse-heading = VSRG Pulse
+
+# Where: the same tile as results-lane-pulse-heading, after a falling-notes song judged by an overall difficulty (common-od-value)
+# Means: names the falling-notes mode and those rules, in which the overall difficulty sets the time limit of each grade
+# Room: about 40 letters, one line
+results-lane-timed-heading = VSRG Timed OD
+
+# Where: the same tile as results-lane-pulse-heading, after a falling-notes song judged by a judge level (common-judge-level)
+# Means: names the falling-notes mode and those rules, in which a hit earns less the further it lands from the exact time
+# Room: about 40 letters, one line
+results-lane-continuous-heading = VSRG Continuous
+
 # Where: the same tile, while results-temporary-view-notice is shown and the ruleset gives no award
 # Means: heading of a tile that has nothing to rate in a temporary recalculation
 # Room: about 40 letters, one line
