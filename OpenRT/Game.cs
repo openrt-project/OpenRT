@@ -1017,6 +1017,7 @@ namespace OpenRT
                 ReleaseKeysOnFocusLoss();
                 // The key-up of a held Esc or ` never arrives either, and its meter would stay full of a key no longer held.
                 playHolds.ReleaseAll(HoldClockMs(frameStampMs));
+                releaseAfterHeldInput = true;
             }
 
             // A pointer that leaves the window over the volume card sends no move off it, so the card would never hide.
@@ -3885,7 +3886,7 @@ namespace OpenRT
         /// <summary>Raw chart time of an input event, before audio or release offsets are applied.</summary>
         private double RawEventTime(double eventTimestampMs, double frameStampMs)
         {
-            return InputTiming.EventChartTime(masterClock.CurrentTime, masterClock.Rate, frameStampMs, eventTimestampMs);
+            return InputTiming.EventChartTime(masterClock.CurrentTime, masterClock.Rate, frameStampMs, Math.Max(eventTimestampMs, inputFloorMs));
         }
 
         /// <summary>Chart time of an input event, with the audio offset applied.</summary>
@@ -5219,6 +5220,7 @@ namespace OpenRT
 
         public void StartGameplay(BeatmapSet set, BeatmapDifficulty diff, PlayStart start = PlayStart.First)
         {
+            if (start == PlayStart.First) CancelRetry();
             returnToProfile = false;
             ClearReplayPlayback();
             resultsRescoreSession.Clear();
@@ -5375,7 +5377,11 @@ namespace OpenRT
             paused = false;
             double now = NowMs();
             // A play still waiting for its sounds stays held; it starts when they are there.
-            if (!awaitingSounds) leadIn?.Resume();
+            if (!awaitingSounds)
+            {
+                retry.Ready();
+                leadIn?.Resume();
+            }
             if (!IsWatchingReplay)
             {
                 if (activeGameMode is VsrgGameMode vsrgMode)
@@ -5404,7 +5410,8 @@ namespace OpenRT
 
         private static long WholeMs(double milliseconds) => (long)Math.Round(milliseconds);
 
-        // The hold meters read this clock instead of the wall clock while a visual snapshot holds it, so a shot shows an exact fill; -1 follows the wall clock.
+        // The hold meters and a retry's screen change read this clock instead of the wall clock while a visual snapshot or a test
+        // holds it, so a frame shows an exact moment; -1 follows the wall clock.
         private long frozenHoldClockMs = -1;
 
         private long HoldClockMs(double wallMs)
@@ -5415,19 +5422,23 @@ namespace OpenRT
 
         private void HoldPressed(HoldAction action, bool repeat, double timestampMs)
         {
-            if (paused) return;
+            // A second press of the retry key while the screen fell black must not start the chart a second time.
+            if (paused || (deliveringHeldInput && action == HoldAction.Retry)) return;
             if (playHolds.Press(action, repeat, HoldClockMs(timestampMs), skinManager.HoldMs(action))) PerformHold(action);
         }
 
         private void HoldReleased(HoldAction action, double timestampMs)
         {
-            if (playHolds.Release(action, HoldClockMs(timestampMs))) PerformHold(action);
+            long now = HoldClockMs(timestampMs);
+            // As on the tick: the screen starts to fall black before the full meter empties.
+            if (action == HoldAction.Retry && playHolds.Progress(action, now) >= 1f) RequestRetry(fromHold: true);
+            if (playHolds.Release(action, now)) PerformHold(action);
         }
 
         private void PerformHold(HoldAction action)
         {
             if (action == HoldAction.Pause) PausePlay();
-            else RetryPlay();
+            else RequestRetry();
         }
 
         public void ReturnToSongSelect()
@@ -5444,6 +5455,7 @@ namespace OpenRT
             // The screen changes first: a frame drawn in between would show the results screen without its numbers. The
             // pause is forgotten after it, so that frame does not show the play undimmed either.
             currentScreen = ScreenState.SongSelect;
+            CancelRetry();
             ClearPause();
             ResetPlayEnd(null);
             // Quitting mid-map leaves keys down and effects live; a track that keeps playing means no chart load follows to clear them.
@@ -5491,10 +5503,21 @@ namespace OpenRT
 
         private void ProcessQueuedInput(double frameStampMs)
         {
+            // While the screen falls black the input waits for the play that comes.
+            if (retryPending)
+            {
+                inputFrameStampMs = frameStampMs;
+                return;
+            }
+
             // The window queues a key press before the character it types, so characters are taken first: a character taken in this
             // tick always has its key press in the keys taken just after, and a key is never dispatched a tick after its character.
             inputQueue.DequeueText(typedCharacters);
             inputQueue.DequeueAll(keyEventBuffer, mouseEventBuffer, scrollEventBuffer);
+            TakeHeldBack(typedCharacters, heldBackCharacters);
+            TakeHeldBack(keyEventBuffer, heldBackKeys);
+            TakeHeldBack(mouseEventBuffer, heldBackPointer);
+            TakeHeldBack(scrollEventBuffer, heldBackScrolls);
             inputFrameStampMs = frameStampMs;
 
             // Keys first, then typed characters, then the pointer's moves and buttons in the order they happened, then the
@@ -5502,6 +5525,7 @@ namespace OpenRT
             dropSpaceThisTick = false;
             for (int i = 0; i < keyEventBuffer.Count; i++)
             {
+                if (HoldBack(keyEventBuffer, i, heldBackKeys)) break;
                 var ke = keyEventBuffer[i];
                 if (ke.Down)
                 {
@@ -5515,8 +5539,10 @@ namespace OpenRT
                 }
             }
 
-            foreach (var typed in typedCharacters)
+            for (int i = 0; i < typedCharacters.Count; i++)
             {
+                if (HoldBack(typedCharacters, i, heldBackCharacters)) break;
+                var typed = typedCharacters[i];
                 // Matched by the moment of the window pump, not by tick: a character can come a tick after its key.
                 if (keyText.TakesCharacter(typed.TimestampMs, typed.Repeat)) continue;
                 routedText = typed;
@@ -5526,6 +5552,7 @@ namespace OpenRT
 
             for (int i = 0; i < mouseEventBuffer.Count; i++)
             {
+                if (HoldBack(mouseEventBuffer, i, heldBackPointer)) break;
                 var me = mouseEventBuffer[i];
                 if (me.Kind == MouseEventKind.Move)
                 {
@@ -5544,9 +5571,11 @@ namespace OpenRT
 
             for (int i = 0; i < scrollEventBuffer.Count; i++)
             {
+                if (HoldBack(scrollEventBuffer, i, heldBackScrolls)) break;
                 var se = scrollEventBuffer[i];
                 inputStack.Wheel(se.WheelDelta, se.Position, se.Modifiers, se.TimestampMs);
             }
+            FinishInput(frameStampMs);
         }
 
         private void CycleWindowMode()
@@ -5779,7 +5808,7 @@ namespace OpenRT
 
             public void ReturnToSongSelect() => game.LeavePlay();
 
-            public void RetryPlay() => game.RetryPlay();
+            public void RetryPlay() => game.RequestRetry();
 
             public void ClickResults(Vector2 windowPoint) => game.HandleResultsClick(windowPoint);
 
@@ -5917,13 +5946,27 @@ namespace OpenRT
 
             Volatile.Write(ref desiredCursorVisible, CursorRule.IsVisible(currentScreen, paused, settingsOpen || IsRulesetOverlayOpen || IsProfileOpen, skinGallery?.IsOpen == true) ? 1 : 0);
 
+            // The play before stands still while the screen falls black.
+            if (retryPending)
+            {
+                UpdateRetry();
+                return;
+            }
+
             if (currentScreen == ScreenState.Gameplay)
             {
-                if (!paused && playHolds.Tick(HoldClockMs(inputFrameStampMs)) is { } held)
+                if (!paused)
                 {
-                    PerformHold(held);
-                    // A retry replaced the chart and the clock; the time read above belongs to the play it ended.
-                    if (held == HoldAction.Retry) return;
+                    long now = HoldClockMs(inputFrameStampMs);
+                    // The screen starts to fall black before the full meter empties, so no frame shows the play bright again.
+                    if (playHolds.Progress(HoldAction.Pause, now) < 1f && playHolds.Progress(HoldAction.Retry, now) >= 1f)
+                        RequestRetry(fromHold: true);
+                    if (playHolds.Tick(now) is { } held)
+                    {
+                        PerformHold(held);
+                        // The time read above belongs to the play a retry has just stopped.
+                        if (held == HoldAction.Retry) return;
+                    }
                 }
 
                 if (paused)
@@ -6383,7 +6426,10 @@ namespace OpenRT
             }
         }
 
-        /// <summary>Plays the same chart again (quick retry, the pause menu, the results screen), waiting the retry delay before it starts.</summary>
+        /// <summary>
+        /// Starts the same chart again at once, waiting the retry delay before it starts. A player asks for it through
+        /// <see cref="RequestRetry"/>, which lets the screen go black first.
+        /// </summary>
         private void RetryPlay()
         {
             replayRecorder.Discard();
@@ -6416,7 +6462,7 @@ namespace OpenRT
             switch (action)
             {
                 case PlayResult.RetryAction:
-                    RetryPlay();
+                    RequestRetry();
                     break;
                 case PlayResult.PlayAction:
                     if (currentBeatmapSet != null && currentDifficulty != null)
@@ -6636,6 +6682,7 @@ namespace OpenRT
             BeatmapDifficulty diff,
             PlayStart start)
         {
+            if (start == PlayStart.First) CancelRetry();
             ClearPause();
             resultsRescoreSession.Clear();
             replayRecorder.Discard();
@@ -8169,7 +8216,9 @@ namespace OpenRT
         /// <summary>The results screen and its fade (draw thread): darkening over the playfield, then lightening over the results.</summary>
         private void DrawResultsTransition(SkinData skin)
         {
-            double elapsed = NowMs() - Volatile.Read(ref resultsShownMs);
+            double shown = Volatile.Read(ref resultsShownMs), still = Volatile.Read(ref resultsStillMs);
+            // A retry stops the fade where it is; one asked for before these results does not count.
+            double elapsed = (still >= shown ? Math.Min(NowMs(), still) : NowMs()) - shown;
             if (elapsed < ResultsFadeOutMs)
             {
                 playfield.Draw(renderer);
@@ -8272,6 +8321,7 @@ namespace OpenRT
         {
             renderer.Begin(target);
             UpdateReadout();
+            BeginRetryFrame();
 
             // Text, like art, is drawn into textures in the background while playing and inside the frame for the visual
             // snapshots. Its uploads come first in the frame's shared budget: lines are small and the player reads them at once.
@@ -8411,6 +8461,8 @@ namespace OpenRT
             {
                 DrawResultsTransition(skin);
             }
+
+            DrawRetryOverAll();
 
             // 2. Performance readout (bottom right), except over the results screen's Done button
             if (currentScreen != ScreenState.Results) DrawReadout(skin);
@@ -8849,11 +8901,12 @@ namespace OpenRT
 
         /// <summary>
         /// What lies over the play (draw thread, 1920x1080 canvas): the pause menu over a dimmed screen while paused, otherwise
-        /// the hold meter of the key being held, with quick retry also dimming the screen in step with it. Nothing is drawn, and
-        /// no theme is looked up, for a play with no key held.
+        /// the hold meter of the key being held, with quick retry also dimming the screen in step with it. With no key held,
+        /// only the black of a retry that waits for its sounds is drawn, and no theme is looked up.
         /// </summary>
         private void DrawPlayOverlays()
         {
+            DrawRetryUnderOverlays();
             if (skinGallery is not { } gallery) return;
             bool isPaused = paused;
             var held = isPaused ? null : playHolds.Strongest(HoldClockMs(NowMs()));
@@ -8870,7 +8923,11 @@ namespace OpenRT
             }
             else if (held is { } meter)
             {
-                if (meter.Action == HoldAction.Retry) p.FillScreen(new Colour4(0f, 0f, 0f, HoldMeterView.RetryDimming(meter.Progress)));
+                if (meter.Action == HoldAction.Retry)
+                {
+                    heldBlack = RetryLook.Of(new RetryState(RetryPhase.Held, meter.Progress)).Black;
+                    p.FillScreen(new Colour4(0f, 0f, 0f, heldBlack));
+                }
                 HoldMeterView.Paint(p, meter.Action, meter.Progress, HoldMeterView.CentreYFor(scale, offsetY));
             }
             renderer.ResetViewport();
