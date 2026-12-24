@@ -85,6 +85,32 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void EveryKindOfRatingIsDrawnUnderItsOwnName()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            var view = LoadedView();
+            List<string> Rated(RatingKind kind, double value)
+            {
+                var chart = view.Selected! with { Rating = ShownRating.Rated(kind, value) };
+                return Draw(view with { Theme = chart, Selected = chart, SetCharts = new[] { chart }, Rows = new[] { chart } });
+            }
+
+            var rhythm = Rated(RatingKind.Rhythm, 24.37);
+            var official = Rated(RatingKind.Official, 8.17);
+            var keymode = Rated(RatingKind.Vsrg, 12.5);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(rhythm, Has.Some.EqualTo(Texts.SongSelect.GameRatingShort("24.37")));
+                Assert.That(rhythm, Has.Some.EqualTo(Texts.SongSelect.GameRating()).IgnoreCase);
+                Assert.That(official, Has.Some.EqualTo(Texts.SongSelect.OriginalRating()).IgnoreCase);
+                Assert.That(official, Has.None.EqualTo(Texts.SongSelect.GameRating()).IgnoreCase);
+                Assert.That(official, Has.None.EqualTo(Texts.SongSelect.GameRatingShort("8.17")), "only the Rhythm Rating is marked");
+                Assert.That(keymode, Has.Some.EqualTo(Texts.Common.ChartDifficulty()).IgnoreCase);
+            });
+        }
+
+        [Test]
         public void TheWordsAreChosenAsTheyAreDrawn()
         {
             if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
@@ -97,7 +123,7 @@ namespace OpenRT.Tests
                 foreach (string word in new[]
                 {
                     Texts.Common.SongTitleMissing(), Texts.Common.ArtistNameMissing(), Texts.Common.ChartAuthor(Texts.Common.MapperNameMissing()),
-                    Texts.Common.RatingMissing(), Texts.Common.PlayerUnnamed(), Texts.Common.JudgeLevel(7), Texts.Common.AgeMinutes(10),
+                    Texts.Common.RatingMissing(), Texts.Common.PlayerUnnamed(),
                     Texts.Common.TypingMode(), Texts.Sidebar.ChooseSong(), Texts.SongSelect.ScoreList(), Texts.SongSelect.NoteCount()
                 })
                 {
@@ -111,8 +137,7 @@ namespace OpenRT.Tests
             folder.Write("en", "common",
                 "common-song-title-missing = Nameless\ncommon-artist-name-missing = No one\n" +
                 "common-mapper-name-missing = Nobody\ncommon-chart-author = by { $mapper }\n" +
-                "common-rating-missing = No rank\ncommon-player-unnamed = Somebody\ncommon-judge-level = Judge { $level }\n" +
-                "common-age-minutes = { $minutes } min\ncommon-typing-mode = Letters\n");
+                "common-rating-missing = No rank\ncommon-player-unnamed = Somebody\ncommon-typing-mode = Letters\n");
             folder.Write("en", "sidebar", "sidebar-choose-song = Go\n");
             folder.Write("en", "song-select", "song-select-score-list = Records\nsong-select-note-count = Taps\n");
             using var used = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn()));
@@ -124,7 +149,7 @@ namespace OpenRT.Tests
             {
                 foreach (string word in new[]
                 {
-                    "Nameless", "No one", "by Nobody", "No rank", "Somebody", "Judge 7", "10 min", "Letters", "Go", "Records", "Taps"
+                    "Nameless", "No one", "by Nobody", "No rank", "Somebody", "Letters", "Go", "Records", "Taps"
                 })
                 {
                     Assert.That(after, Has.Some.EqualTo(word).IgnoreCase);

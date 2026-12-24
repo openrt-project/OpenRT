@@ -25,8 +25,8 @@ namespace OpenRT.Rating
         /// <summary>Optional per-skillset difficulty breakdown for VSRG calculators; null for Typing charts.</summary>
         [JsonProperty("skillsets", NullValueHandling = NullValueHandling.Ignore)] public SkillsetRatings? Skillsets { get; set; }
 
-        // The numbers a list row shows, written on first display and kept so that drawing a row allocates nothing. Two threads
-        // may write the same number, which is harmless: the strings are equal.
+        // The numbers as shown, written on first display and kept so that drawing a row does not write them again. Two
+        // threads may write the same number, which is harmless: the strings are equal.
         [JsonIgnore] internal string? RrText { get; set; }
         [JsonIgnore] internal string? SrText { get; set; }
     }

@@ -320,8 +320,8 @@ namespace OpenRT.Tests
             var played = Draw(judged);
             var unjudged = Draw(waiting);
 
-            Assert.That(played, Does.Contain("99.90%").And.Contain("987,654").And.Contain("412x"));
-            Assert.That(unjudged, Does.Not.Contain("99.90%").And.Not.Contain("0.00%").And.Not.Contain("987,654").And.Not.Contain("412x"));
+            Assert.That(played, Does.Contain(Texts.Common.PercentValue("99.90")).And.Contain("987,654").And.Contain(Texts.Common.ComboLength(412)));
+            Assert.That(unjudged, Does.Not.Contain(Texts.Common.PercentValue("99.90")).And.Not.Contain(Texts.Common.PercentValue("0.00")).And.Not.Contain("987,654").And.Not.Contain(Texts.Common.ComboLength(412)));
             Assert.That(unjudged.Count(t => t == "--") - played.Count(t => t == "--"), Is.EqualTo(2), "the accuracy and the score");
             Assert.That(unjudged.Count(t => t == "-") - played.Count(t => t == "-"), Is.EqualTo(2), "the grade and the combo");
         }

@@ -32,20 +32,19 @@ namespace OpenRT.Rating
     }
 
     /// <summary>
-    /// The one rating a difficulty shows at the selected speed, and the text for it: the same value feeds the list rows,
-    /// the difficulty buttons, the details, the search and the sort.
+    /// The one rating a difficulty shows at the selected speed, and its number as shown: the same value feeds the list rows,
+    /// the difficulty buttons, the details, the search and the sort. The words around the number are the screen's.
     /// </summary>
     public readonly struct ShownRating : IEquatable<ShownRating>
     {
         /// <summary>What a rating that is not worked out yet shows in place of its number.</summary>
         public const string PendingText = "…";
 
-        /// <summary>What a difficulty without a rating shows.</summary>
-        public static string UnratedText => Texts.Common.RatingMissing();
+        /// <summary>What a play without a rating shows, as <see cref="PlayRating.UnratedText"/>.</summary>
+        public const string UnratedText = "Unrated";
 
-        // Built once with the rating, because a list row asks for it on every frame it is drawn; null while it is pending.
-        // Words around the number are chosen as they are asked for, so that no rating keeps those of one language.
-        private readonly string? numberText;
+        // The number is written once with the rating, because a list row asks for it on every frame it is drawn.
+        private readonly string? tileValue;
 
         public RatingKind Kind { get; }
         public ShownState State { get; }
@@ -53,24 +52,24 @@ namespace OpenRT.Rating
         /// <summary>The rating; 0 unless <see cref="State"/> is <see cref="ShownState.Rated"/>.</summary>
         public double Value { get; }
 
-        private ShownRating(RatingKind kind, ShownState state, double value, string? numberText)
+        private ShownRating(RatingKind kind, ShownState state, double value, string tileValue)
         {
             Kind = kind;
             State = state;
             Value = value;
-            this.numberText = numberText;
+            this.tileValue = tileValue;
         }
 
-        public static ShownRating Pending(RatingKind kind) => new(kind, ShownState.Pending, 0, null);
+        public static ShownRating Pending(RatingKind kind) => new(kind, ShownState.Pending, 0, PendingText);
 
-        public static ShownRating Unrated(RatingKind kind) => new(kind, ShownState.Unrated, 0, null);
+        public static ShownRating Unrated(RatingKind kind) => new(kind, ShownState.Unrated, 0, "");
 
         public static ShownRating Rated(RatingKind kind, double value) =>
             double.IsFinite(value) ? Rated(kind, value, NumberTextOf(value)) : Unrated(kind);
 
         /// <summary>
-        /// A rated rating with its number already written (see <see cref="NumberTextOf"/>), for a caller that keeps it beside the
-        /// value and so writes it once.
+        /// A rated rating with its number already written (see <see cref="NumberTextOf"/>), for a caller that keeps it beside
+        /// the value and so writes it once.
         /// </summary>
         public static ShownRating Rated(RatingKind kind, double value, string numberText) =>
             double.IsFinite(value) ? new(kind, ShownState.Rated, value, numberText) : Unrated(kind);
@@ -90,21 +89,11 @@ namespace OpenRT.Rating
         /// <summary>Whether a chip draws a star before its text: the official rating, while it has a value or may get one.</summary>
         public bool ShowsStar => Kind == RatingKind.Official && State != ShownState.Unrated;
 
-        /// <summary>The text of a list row's chip and a difficulty button: "RR 24.37", "8.17" (after a star), "RR …", "…" or "Unrated".</summary>
-        public string ChipText => State != ShownState.Unrated && Kind == RatingKind.Rhythm
-            ? Texts.SongSelect.GameRatingShort(TileValue)
-            : TileValue;
-
-        /// <summary>The heading of the details tile.</summary>
-        public string TileLabel => Kind switch
-        {
-            RatingKind.Rhythm => Texts.SongSelect.GameRating(),
-            RatingKind.Official => Texts.SongSelect.OriginalRating(),
-            _ => Texts.Common.ChartDifficulty()
-        };
-
-        /// <summary>The value of the details tile: the number, "…" or "Unrated".</summary>
-        public string TileValue => State == ShownState.Unrated ? UnratedText : numberText ?? PendingText;
+        /// <summary>
+        /// The number as shown, <see cref="PendingText"/> while it is pending, or empty without a rating, which a screen says in
+        /// words of its own.
+        /// </summary>
+        public string TileValue => tileValue ?? PendingText;
 
         public bool Equals(ShownRating other) => Kind == other.Kind && State == other.State && Value.Equals(other.Value);
 
@@ -116,7 +105,7 @@ namespace OpenRT.Rating
 
         public static bool operator !=(ShownRating left, ShownRating right) => !left.Equals(right);
 
-        public override string ToString() => $"{Kind} {State} {ChipText}";
+        public override string ToString() => $"{Kind} {State} {TileValue}";
     }
 
     /// <summary>

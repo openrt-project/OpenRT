@@ -158,7 +158,7 @@ namespace OpenRT.Tests
             if (sharedCanvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
             var charts = UiCapture.BuildVsrgSampleCharts();
             var view = UiCapture.BuildVsrgSongSelectView(charts, popoverTab);
-            var ratingChips = new HashSet<string>(charts.Select(c => c.Rating.ChipText), StringComparer.Ordinal);
+            var ratingChips = new HashSet<string>(charts.Select(c => PreviewScreens.RatingChip(c.Rating)), StringComparer.Ordinal);
 
             foreach (var (accent, theme) in sharedCanvas.ThemesFor(mode))
             {
@@ -242,7 +242,7 @@ namespace OpenRT.Tests
             if (sharedCanvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
             var charts = UiCapture.BuildVsrgSampleCharts();
             var view = UiCapture.BuildVsrgSongSelectView(charts, ScoringPopoverTab.OsuMania, overrideOd: 0);
-            var ratingChips = new HashSet<string>(charts.Select(c => c.Rating.ChipText), StringComparer.Ordinal);
+            var ratingChips = new HashSet<string>(charts.Select(c => PreviewScreens.RatingChip(c.Rating)), StringComparer.Ordinal);
 
             foreach (var (accent, theme) in sharedCanvas.ThemesFor(mode))
             {

@@ -187,7 +187,7 @@ namespace OpenRT.Tests
                 ModeMenuHighlight = 0,
                 RailTooltip = style == MenuRailStyle.IconsOnly ? MenuRail.IndexOf(RailDestination.Rulesets) : -1
             };
-            var ratingChips = new HashSet<string>(Charts.Select(c => c.Rating.ChipText), StringComparer.Ordinal);
+            var ratingChips = new HashSet<string>(Charts.Select(c => PreviewScreens.RatingChip(c.Rating)), StringComparer.Ordinal);
 
             foreach (var (accent, theme) in canvas.ThemesFor(mode))
             {

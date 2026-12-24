@@ -7510,7 +7510,7 @@ namespace OpenRT
             bool officialTyping = isRhythmTyper && skinManager.ShowOfficialRatings.Value;
 
             string pillLabel = isTimedOd
-                ? Texts.Sidebar.RulesOsu(PlayLabel.OfOd(rules.OverallDifficulty ?? chartOd))
+                ? Texts.Sidebar.RulesOsu(OdWords(rules.OverallDifficulty ?? chartOd))
                 : isRhythmTyper
                     ? Texts.Sidebar.RulesTyping(TypingRulesLabel())
                     : pulse is int lanePulse
@@ -7724,12 +7724,15 @@ namespace OpenRT
                 ? VsrgRulesetChoice.Parse(ActiveRulesetIdFor(mode, keymode)).PulseLevel
                 : skinManager.ShowOfficialRatings.Value ? null : skinManager.PulseLevel.Value;
 
+        private static string OdWords(double overallDifficulty) =>
+            Texts.Common.OdValue(overallDifficulty.ToString("0.#", CultureInfo.InvariantCulture));
+
         // What the header calls the rules of the next typing play.
         private string TypingRulesLabel()
         {
             if (!skinManager.ShowOfficialRatings.Value)
                 return Texts.Common.PulseLevel(skinManager.PulseLevel.Value);
-            return modManager.OdOverride is double od ? PlayLabel.OfOd(od) : PlayLabel.Official;
+            return modManager.OdOverride is double od ? OdWords(od) : Texts.Common.ChartOwnRules();
         }
 
         // The built-in rules a lane play is judged by, for its timing bar. Null draws the windows the play is judged with,

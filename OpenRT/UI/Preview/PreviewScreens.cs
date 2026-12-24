@@ -143,6 +143,22 @@ namespace OpenRT.UI.Preview
             return Texts.SongSelect.RowFigures(numbers.Length, numbers.Bpm, chart.Notes);
         }
 
+        // A rating hands over its kind, state and number; song select chooses the words around them.
+        internal static string RatingChip(ShownRating rating) =>
+            rating.State != ShownState.Unrated && rating.Kind == RatingKind.Rhythm
+                ? Texts.SongSelect.GameRatingShort(rating.TileValue)
+                : RatingValue(rating);
+
+        private static string RatingValue(ShownRating rating) =>
+            rating.State == ShownState.Unrated ? Texts.Common.RatingMissing() : rating.TileValue;
+
+        private static string RatingLabel(ShownRating rating) => rating.Kind switch
+        {
+            RatingKind.Rhythm => Texts.SongSelect.GameRating(),
+            RatingKind.Official => Texts.SongSelect.OriginalRating(),
+            _ => Texts.Common.ChartDifficulty()
+        };
+
         // A saved grade is a letter of the built-in scales, or a name from a player's own ruleset, which shows as it is.
         private static string GradeText(string grade) => grade switch
         {
@@ -439,7 +455,7 @@ namespace OpenRT.UI.Preview
                         var diff = view.SetCharts[position];
                         bool active = diff == chart;
                         var nameGlyph = p.FittedGlyph(diff.Difficulty, 260f, 17f, FontFace.Text, FontWeight.SemiBold);
-                        var starsGlyph = p.GlyphOf(diff.Rating.ChipText, 15f, skin.Type.NumberFace, FontWeight.Medium, tabular: true);
+                        var starsGlyph = p.GlyphOf(RatingChip(diff.Rating), 15f, skin.Type.NumberFace, FontWeight.Medium, tabular: true);
                         // Each pill is placed after the one before and sized by its lines, so the pills wait for each other in order.
                         if (nameGlyph == null || starsGlyph == null) break;
                         float w = 40f + nameGlyph.Width + 12f + starsGlyph.Width + 22f;
@@ -465,7 +481,7 @@ namespace OpenRT.UI.Preview
                         (Texts.Common.SongTempo(), chart.Bpm.ToString("0", Invariant)),
                         (Texts.SongSelect.NoteCount(), Thousands(chart.Notes)),
                         (Texts.SongSelect.OverallDifficulty(), chart.Od.ToString("0.0", Invariant)),
-                        (chart.Rating.TileLabel, chart.Rating.TileValue)
+                        (RatingLabel(chart.Rating), RatingValue(chart.Rating))
                     };
                     float g = skin.Shape.Gap;
                     float w = (r.Width - g * (tiles.Length - 1)) / tiles.Length;
@@ -1145,7 +1161,7 @@ namespace OpenRT.UI.Preview
             // Not a number is a play that shows no result, so it has no score either.
             bool noResult = double.IsNaN(s.Accuracy);
             double safeAcc = double.IsFinite(s.Accuracy) ? Math.Clamp(s.Accuracy, 0.0, 100.0) : 0.0;
-            string accText = noResult ? "--" : safeAcc.ToString("0.00", Invariant) + "%";
+            string accText = noResult ? "--" : Texts.Common.PercentValue(safeAcc.ToString("0.00", Invariant));
             string scoreText = noResult ? "--" : Thousands(s.Score);
 
             p.TextMiddle($"#{rankIndex + 1}", cardRect.X + 20f, cy, 14f, s.IsOwnPlay ? c.Text : c.Muted, FontFace.Mono, FontWeight.Medium, TextAlign.Centre, tabular: true);
@@ -1298,7 +1314,7 @@ namespace OpenRT.UI.Preview
                 p.DrawGlyph(artist, textX, cy + (compact ? 1f : 3f), UiPainter.TextAnchor.Top, p.PanelMuted(active));
 
             // The chip is laid out around its star rating; until that line is ready the chip and the difficulty beside it are left out.
-            if (p.GlyphOf(item.Rating.ChipText, 15f, skin.Type.NumberFace, FontWeight.Bold, tabular: true) is not { } starsGlyph) return;
+            if (p.GlyphOf(RatingChip(item.Rating), 15f, skin.Type.NumberFace, FontWeight.Bold, tabular: true) is not { } starsGlyph) return;
 
             var dc = RatingTint(skin, item.Rating);
             bool showsStar = item.Rating.ShowsStar;
@@ -1458,7 +1474,7 @@ namespace OpenRT.UI.Preview
         {
             var skin = p.Skin;
             var difficulty = p.FittedGlyph(item.Difficulty, 170f, 15f, FontFace.Text, FontWeight.Medium);
-            var starsGlyph = p.GlyphOf(item.Rating.ChipText, 15f, skin.Type.NumberFace, FontWeight.Bold, tabular: true);
+            var starsGlyph = p.GlyphOf(RatingChip(item.Rating), 15f, skin.Type.NumberFace, FontWeight.Bold, tabular: true);
             TextGlyph? kmGlyph = item.Keymode.Mode == GameMode.Vsrg
                 ? p.GlyphOf(SongSelectKeymodeTabs.DisplayLabel(item.Keymode), 14f, skin.Type.NumberFace, FontWeight.Bold, tabular: true)
                 : null;
@@ -1841,7 +1857,7 @@ namespace OpenRT.UI.Preview
                     float x = r.X + p.Text(p.Fit(chart.Difficulty, r.Width - 80f, 16f) + "  ", r.X, r.Y + 32f, 16f, p.OnBackdropMuted);
                     var tint = RatingTint(skin, chart.Rating);
                     if (chart.Rating.ShowsStar) p.Star(x + 6f, r.Y + 42f, 6f, tint);
-                    p.Text(chart.Rating.ChipText, x + (chart.Rating.ShowsStar ? 16f : 0f), r.Y + 32f, 16f, tint, skin.Type.NumberFace, FontWeight.SemiBold, TextAlign.Left, true);
+                    p.Text(RatingChip(chart.Rating), x + (chart.Rating.ShowsStar ? 16f : 0f), r.Y + 32f, 16f, tint, skin.Type.NumberFace, FontWeight.SemiBold, TextAlign.Left, true);
                 }),
                 ["score"] = new(_ => 56f, r => p.Number("4,021,880", r.Right, r.Y, 48f, p.OnBackdrop, FontWeight.Bold, TextAlign.Right)),
                 ["accuracy"] = new(_ => 34f, r =>
