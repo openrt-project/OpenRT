@@ -612,7 +612,7 @@ namespace OpenRT
             activeGameMode = typingGameMode;
             resultsControls.Visibility = focusVisibility;
             modSelect = new ModSelectScreen(modManager, skinManager.PulseLevel) { Visibility = focusVisibility };
-            chartList = new ChartList();
+            CreateChartList();
             songSelectScreen = new SongSelectScreen(ChartLibrary.MediaDirectory(dataRoot))
             {
                 SynchronousArt = snapshotDirectory != null,
@@ -656,22 +656,6 @@ namespace OpenRT
                 RatingDisplayChanged();
                 // The header names the OD of the typing mode's official rating.
                 RefreshSongSelectRulesetSnapshot();
-            };
-
-            chartList.OnDifficultySelected += (set, diff) =>
-            {
-                highlighted = new ChartListItem(set, diff);
-                modManager.ActiveMode = diff.Mode;
-                keymodeTabs.RememberSelection(set, diff);
-                RefreshSongSelectRulesetSnapshot();
-                // Visual snapshots switch at once so that each shot shows the state its step set up.
-                if (snapshotDirectory != null && songSelectScreen.SynchronousArt) SwitchBeatmap(set, diff, false);
-                else RequestPreview(set, diff);
-            };
-
-            chartList.OnStartGame += (set, diff) =>
-            {
-                StartGameplay(set, diff);
             };
 
             // Saved settings apply after the handlers above, so a saved window mode or frame limit takes effect.
@@ -3899,6 +3883,27 @@ namespace OpenRT
             // Audio background health
         }
 
+        private void CreateChartList()
+        {
+            // The tabs remember the chart chosen in each mode, and know it again in a library read afresh.
+            chartList = new ChartList { Remembered = rows => keymodeTabs.ResolveSelection(rows[0].Difficulty.Keymode, rows) };
+            chartList.OnDifficultySelected += (set, diff) =>
+            {
+                highlighted = new ChartListItem(set, diff);
+                modManager.ActiveMode = diff.Mode;
+                keymodeTabs.RememberSelection(set, diff);
+                RefreshSongSelectRulesetSnapshot();
+                // Visual snapshots switch at once so that each shot shows the state its step set up.
+                if (snapshotDirectory != null && songSelectScreen.SynchronousArt) SwitchBeatmap(set, diff, false);
+                else RequestPreview(set, diff);
+            };
+
+            chartList.OnStartGame += (set, diff) =>
+            {
+                StartGameplay(set, diff);
+            };
+        }
+
         /// <summary>
         /// Loads the chart library in the background (the first run over a large collection reads every
         /// archive once); the update thread takes the result in <see cref="ApplyLibrary"/>.
@@ -3948,8 +3953,10 @@ namespace OpenRT
             if (dropped != null) searchQuery = "";
 
             // Selecting a chart in the list switches to it (music, background, info); a reload keeps the current chart.
-            var current = currentBeatmapSet?.ArchivePath == null ? null
-                : sets.FirstOrDefault(s => s.ArchivePath == currentBeatmapSet.ArchivePath)?.Difficulties.FirstOrDefault(d => d.Name == currentDifficulty?.Name);
+            var playing = ReadAgain(sets, currentBeatmapSet, currentDifficulty);
+            var current = playing?.Difficulty;
+            // The chart chosen a moment ago may not have loaded yet, so it is not always the one playing.
+            var chosen = ReadAgain(sets, chartList.SelectedSet, chartList.SelectedDifficulty);
             // Selecting the playing chart again reopens its track; a refresh resumes the music where it was.
             double? resumeAt = dropped == null && current != null ? currentTrack?.CurrentTime : null;
             // Reopening the track clears the pause, so it is read first.
@@ -3971,14 +3978,13 @@ namespace OpenRT
                 chartList.PopulateFiltered(found.Select(f => (f.Set, f.Difficulties)), keepView: false);
                 searchMatches = found.Sum(f => f.Difficulties.Count);
                 listedBySearch = true;
-                var preferred = dropped?.Difficulties.FirstOrDefault(d => d.Keymode == activeKm)
-                    ?? (current != null && current.Keymode == activeKm ? current : null);
-                if (preferred != null && chartList.Items.FirstOrDefault(i => ReferenceEquals(i.Difficulty, preferred)) is { } match)
-                    chartList.Select(match.Set, match.Difficulty);
-                else if (keymodeTabs.ResolveSelection(activeKm, chartList.Items) is { } restored)
-                    chartList.Select(restored.Set, restored.Difficulty);
-                else if (highlighted != null && highlighted.Difficulty.Keymode != activeKm)
-                    highlighted = null;
+                // Selected even when the list leaves it out, so that no search loses it to a reload.
+                var preferred = dropped?.Difficulties.FirstOrDefault(d => d.Keymode == activeKm) is { } added
+                    ? new ChartListItem(dropped, added)
+                    : chosen ?? playing;
+                if (preferred != null && preferred.Difficulty.Keymode == activeKm)
+                    chartList.Select(preferred.Set, preferred.Difficulty);
+                ForgetSelectionOfAnotherMode(activeKm);
             }
             else
             {
@@ -4006,6 +4012,15 @@ namespace OpenRT
             if (firstLoad) notificationOverlay.Post("Library", $"{sets.Count} sets, {difficulties} difficulties");
             else if (libraryRefreshRequested) notificationOverlay.Post("Library refreshed", $"{sets.Count} sets, {difficulties} difficulties", ToastType.Success);
             libraryRefreshRequested = false;
+        }
+
+        /// <summary>A chart of the library before, as <paramref name="sets"/> has it: the same archive and difficulty name, or null.</summary>
+        private static ChartListItem? ReadAgain(List<BeatmapSet> sets, BeatmapSet? set, BeatmapDifficulty? difficulty)
+        {
+            if (set?.ArchivePath == null) return null;
+            var again = sets.FirstOrDefault(s => s.ArchivePath == set.ArchivePath);
+            var match = again?.Difficulties.FirstOrDefault(d => d.Name == difficulty?.Name);
+            return match == null ? null : new ChartListItem(again!, match);
         }
 
         /// <summary>
@@ -7231,10 +7246,15 @@ namespace OpenRT
             chartList.PopulateFiltered(found.Select(f => (f.Set, f.Difficulties)), keepView: false);
             searchMatches = found.Sum(f => f.Difficulties.Count);
             listedBySearch = true;
-            if (keymodeTabs.ResolveSelection(activeKm, chartList.Items) is { } restored)
-                chartList.Select(restored.Set, restored.Difficulty);
-            else if (highlighted != null && highlighted.Difficulty.Keymode != activeKm)
-                highlighted = null;
+            ForgetSelectionOfAnotherMode(activeKm);
+        }
+
+        // A tab with nothing to list has nothing chosen. The tabs still hold the chart of the mode left behind.
+        private void ForgetSelectionOfAnotherMode(KeymodeKey shown)
+        {
+            if (chartList.Items.Count > 0 || highlighted == null || highlighted.Difficulty.Keymode == shown) return;
+            chartList.Deselect();
+            highlighted = null;
         }
 
         private IReadOnlyList<RulesetEntry> RulesetsForMode(GameMode mode)
