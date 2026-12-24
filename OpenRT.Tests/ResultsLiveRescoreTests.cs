@@ -77,7 +77,7 @@ namespace OpenRT.Tests
                 Assert.That(session.TryCycle(1, out var j5Preview, out var activeName), Is.True);
                 Assert.That(j5Preview, Is.Not.Null);
                 Assert.That(j5Preview!.RulesetId, Is.EqualTo(RulesetLibrary.IdVsrgContinuousJ5));
-                Assert.That(j5Preview.BannerText, Is.EqualTo($"Previewing {j5Preview.RulesetName} — reverts on exit"));
+                Assert.That(j5Preview.BannerText, Is.EqualTo(Texts.Results.TemporaryViewNotice(j5Preview.RulesetName)));
                 Assert.That(activeName, Is.EqualTo(j5Preview.RulesetName));
                 Assert.That(j5Preview.Judgements.Count, Is.EqualTo(6));
 
@@ -163,7 +163,7 @@ namespace OpenRT.Tests
                 Assert.That(session.IsAvailable, Is.True);
                 Assert.That(session.TryCycle(1, out var preview, out _), Is.True);
                 Assert.That(preview!.RulesetName, Is.EqualTo("Typing Strict J9"));
-                Assert.That(preview.BannerText, Is.EqualTo("Previewing Typing Strict J9 — reverts on exit"));
+                Assert.That(preview.BannerText, Is.EqualTo(Texts.Results.TemporaryViewNotice("Typing Strict J9")));
                 Assert.That(preview.HitErrors.Count, Is.EqualTo(2));
             }
             finally

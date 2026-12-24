@@ -1144,7 +1144,7 @@ namespace OpenRT.Tests
 
             var defaultLocal = Game.ResolvePlayIdentity(null, "   ", store, avatar.FileName);
             Assert.That((defaultLocal.PlayerName, defaultLocal.IsOwnPlay, defaultLocal.AvatarPath),
-                Is.EqualTo(("Player", true, avatar.FullPath)));
+                Is.EqualTo((Texts.Common.PlayerUnnamed(), true, avatar.FullPath)));
 
             var foreign = Game.ResolvePlayIdentity("Sora", "Lyra", store, avatar.FileName);
             Assert.That((foreign.PlayerName, foreign.IsOwnPlay, foreign.AvatarPath, foreign.AvatarWriteTicks),

@@ -48,7 +48,7 @@ namespace OpenRT.Tests
 
             var blankBoth = Game.ResolvePlayIdentity("", "", readOnlyStore, "missing.png");
             Assert.That((blankBoth.PlayerName, blankBoth.IsOwnPlay, blankBoth.AvatarPath, blankBoth.AvatarWriteTicks),
-                Is.EqualTo(("Player", true, (string?)null, 0L)));
+                Is.EqualTo((Texts.Common.PlayerUnnamed(), true, (string?)null, 0L)));
             Assert.That(Directory.Exists(readOnlyStore.AvatarsDirectory), Is.False, "read-only resolution never creates Avatars/");
 
             string srcPng = Path.Combine(root, "nova.png");
@@ -78,7 +78,7 @@ namespace OpenRT.Tests
         {
             var defaultRow = new ScoreRow("S", 9_000_000, 99.2, 500, "", "just now");
             Assert.That((defaultRow.PlayerName, defaultRow.IsOwnPlay, defaultRow.AvatarPath, defaultRow.AvatarWriteTicks),
-                Is.EqualTo(("Player", true, (string?)null, 0L)));
+                Is.EqualTo((Texts.Common.PlayerUnnamed(), true, (string?)null, 0L)));
 
             var personas = PreviewSamples.LocalScores.Select(s => s.PlayerName).Distinct().ToArray();
             Assert.That(personas, Is.EquivalentTo(new[] { "Nova", "Mira", "Sora" }));

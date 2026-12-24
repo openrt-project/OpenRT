@@ -273,34 +273,55 @@ namespace OpenRT.Storage
         public static string Format(string? playedAtUtc) => Format(playedAtUtc, DateTimeOffset.UtcNow);
 
         /// <summary>
-        /// Formats an ISO-8601 UTC timestamp relative to <paramref name="nowUtc"/> (<c>just now</c>, <c>Nm ago</c>,
-        /// <c>Nh ago</c>, <c>Yesterday</c>, <c>Nd ago</c>, or <c>yyyy-MM-dd</c>), returning <c>Unknown</c> when unparseable.
+        /// Formats an ISO-8601 UTC timestamp relative to <paramref name="nowUtc"/> in the words of the common age texts, or
+        /// as <c>yyyy-MM-dd</c> from a week on; the text for a missing date when unparseable.
         /// </summary>
         public static string Format(string? playedAtUtc, DateTimeOffset nowUtc)
         {
-            if (string.IsNullOrWhiteSpace(playedAtUtc))
-                return "Unknown";
-
-            string trimmed = playedAtUtc.Trim();
-            if (!DateTimeOffset.TryParse(trimmed, CultureInfo.InvariantCulture, UtcStyles, out DateTimeOffset playedUtc)
-                && !DateTimeOffset.TryParseExact(trimmed, CompactUtcFormat, CultureInfo.InvariantCulture, UtcStyles, out playedUtc))
-            {
-                return "Unknown";
-            }
+            if (!TryRead(playedAtUtc, out DateTimeOffset playedUtc))
+                return Texts.Common.DateMissing();
 
             TimeSpan elapsed = nowUtc.ToUniversalTime() - playedUtc;
             if (elapsed < TimeSpan.FromSeconds(60))
-                return "just now";
+                return Texts.Common.AgeSeconds();
             if (elapsed < TimeSpan.FromMinutes(60))
-                return $"{(int)elapsed.TotalMinutes}m ago";
+                return Texts.Common.AgeMinutes((int)elapsed.TotalMinutes);
             if (elapsed < TimeSpan.FromHours(24))
-                return $"{(int)elapsed.TotalHours}h ago";
+                return Texts.Common.AgeHours((int)elapsed.TotalHours);
             if (elapsed < TimeSpan.FromDays(2))
-                return "Yesterday";
+                return Texts.Common.AgeOneDay();
             if (elapsed < TimeSpan.FromDays(7))
-                return $"{(int)elapsed.TotalDays}d ago";
+                return Texts.Common.AgeDays((int)elapsed.TotalDays);
 
             return playedUtc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// The sentence of the results about when a play was made, with its age counted to <paramref name="nowUtc"/>. It is
+        /// chosen by the time since the play and not by the words of the age, which a language may give two ages alike.
+        /// </summary>
+        public static string PlayedSentence(string? playedAtUtc, DateTimeOffset nowUtc)
+        {
+            if (!TryRead(playedAtUtc, out DateTimeOffset playedUtc))
+                return Texts.Results.FinishedUndated();
+
+            TimeSpan elapsed = nowUtc.ToUniversalTime() - playedUtc;
+            if (elapsed < TimeSpan.FromSeconds(60))
+                return Texts.Results.FinishedNow();
+            if (elapsed >= TimeSpan.FromHours(24) && elapsed < TimeSpan.FromDays(2))
+                return Texts.Results.FinishedDayBefore();
+            return Texts.Results.FinishedEarlier(Format(playedAtUtc, nowUtc));
+        }
+
+        private static bool TryRead(string? playedAtUtc, out DateTimeOffset playedUtc)
+        {
+            playedUtc = default;
+            if (string.IsNullOrWhiteSpace(playedAtUtc))
+                return false;
+
+            string trimmed = playedAtUtc.Trim();
+            return DateTimeOffset.TryParse(trimmed, CultureInfo.InvariantCulture, UtcStyles, out playedUtc)
+                || DateTimeOffset.TryParseExact(trimmed, CompactUtcFormat, CultureInfo.InvariantCulture, UtcStyles, out playedUtc);
         }
     }
 }

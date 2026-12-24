@@ -46,7 +46,7 @@ namespace OpenRT.UI.Preview
         private static string Thousands(long value) => value.ToString("#,0", Invariant);
 
         /// <summary>The text of a max combo; "-" for a negative one, which stands for a play that kept none.</summary>
-        internal static string ComboText(int maxCombo) => maxCombo < 0 ? "-" : $"{Thousands(maxCombo)}x";
+        internal static string ComboText(int maxCombo) => maxCombo < 0 ? "-" : Texts.Common.ComboLength(maxCombo);
 
         private static string Clock(int seconds) => $"{seconds / 60}:{seconds % 60:00}";
 
@@ -1471,7 +1471,7 @@ namespace OpenRT.UI.Preview
                 {
                     float headerH = 56f;
                     float cy = r.Y + headerH / 2f;
-                    float x = r.X + p.KeyHint(r.X, cy, "Esc", "Back", p.OnBackdropMuted) + 40f;
+                    float x = r.X + p.KeyHint(r.X, cy, "Esc", Texts.Common.LeaveScreen(), p.OnBackdropMuted) + 40f;
                     float chipsLeft = r.Right;
                     if (result.ModsLabel != null)
                     {
@@ -1483,8 +1483,8 @@ namespace OpenRT.UI.Preview
                     {
                         if (chipsLeft < r.Right) chipsLeft -= 8f;
                         string playedLabel = !string.IsNullOrEmpty(result.JudgeLabel)
-                            ? $"{PlayResult.PlayedModeAction} ({result.JudgeLabel})"
-                            : PlayResult.PlayedModeAction;
+                            ? Texts.Results.OwnRulesTabDetail(result.JudgeLabel)
+                            : Texts.Common.ShowRecordedResult();
                         var (groupRect, playedRect, p7Rect) = DrawModeToggle(p, chipsLeft, cy, playedLabel, result.IsP7Selected);
                         chipsLeft = groupRect.X;
                         headerButtons.Add((PlayResult.PlayedModeAction, playedRect));
@@ -1500,7 +1500,7 @@ namespace OpenRT.UI.Preview
                     float playedRight = chipsLeft - (chipsLeft < r.Right ? 16f : 0f);
                     float playedWidth = p.TextMiddle(result.PlayedText, playedRight, cy, 15f, p.OnBackdropMuted, FontFace.Text, FontWeight.Regular, TextAlign.Right);
                     float metaLeft = playedRight - playedWidth;
-                    string subtitle = $"{chart.Difficulty}  ·  {chart.Artist}  ·  mapped by {chart.Mapper}";
+                    string subtitle = Texts.Results.ChartCredits(chart.Difficulty, chart.Artist, chart.Mapper);
                     if (!string.IsNullOrWhiteSpace(result.PlayerName))
                     {
                         float neededTitleWidth = Math.Min(r.Width * 0.55f, Math.Max(220f, p.Measure(chart.Title, 22f, FontFace.Text, FontWeight.SemiBold)));
@@ -1523,11 +1523,11 @@ namespace OpenRT.UI.Preview
                         p.Fill(new RectangleF(banner.X, banner.Y, 4f, banner.Height), c.Accent, Math.Min(2f, bannerRadius));
                         p.Outline(banner, bannerRadius, 1f, c.Accent.MultiplyAlpha(0.55f));
                         float bcy = banner.Y + banner.Height / 2f;
-                        float resetW = p.Measure("Reset", 14f, FontFace.Text, FontWeight.SemiBold) + 28f;
+                        float resetW = p.Measure(Texts.Results.RestoreOwnRules(), 14f, FontFace.Text, FontWeight.SemiBold) + 28f;
                         var resetRect = new RectangleF(banner.Right - resetW - 8f, banner.Y + 4f, resetW, banner.Height - 8f);
                         p.Fill(resetRect, c.Surface, Math.Max(0f, bannerRadius - 2f));
                         p.Outline(resetRect, Math.Max(0f, bannerRadius - 2f), 1f, c.Edge);
-                        p.TextMiddle("Reset", resetRect.X + resetRect.Width / 2f, bcy, 14f, c.Text, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+                        p.TextMiddle(Texts.Results.RestoreOwnRules(), resetRect.X + resetRect.Width / 2f, bcy, 14f, c.Text, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
                         headerButtons.Add((PlayResult.RescoreResetAction, resetRect));
                         float textMaxW = Math.Max(120f, resetRect.X - banner.X - 28f);
                         p.TextMiddle(p.Fit(rescore.BannerText, textMaxW, 15f, FontFace.Text, FontWeight.SemiBold), banner.X + 16f, bcy, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
@@ -1550,23 +1550,23 @@ namespace OpenRT.UI.Preview
                     p.TextMiddle(grade, inner.X + gradeWidth / 2f + 8f, cy, gradeSize, c.AccentOn(p.PanelFace().Fill, UiContrastCheck.NormalText), FontFace.Display, FontWeight.Bold, TextAlign.Centre);
                     float tx = inner.X + gradeWidth + 64f;
                     float top = cy - 120f;
-                    p.Label("Score", tx, top);
+                    p.Label(Texts.Results.TotalPoints(), tx, top);
                     p.Number(Thousands(score), tx, top + 22f, 64f, c.Text, FontWeight.Bold);
-                    p.Label("Accuracy", tx, top + 128f);
-                    p.Number(accuracy.ToString(accFmt, Invariant) + "%", tx, top + 150f, 44f, c.Text);
+                    p.Label(Texts.Common.HitAccuracy(), tx, top + 128f);
+                    p.Number(Texts.Common.PercentValue(accuracy.ToString(accFmt, Invariant)), tx, top + 150f, 44f, c.Text);
                 }),
 
                 ["score"] = new(_ => 236f, r =>
                 {
                     int maxCombo = rescore?.MaxCombo ?? result.MaxCombo;
-                    string secondLabel = rescore != null ? (rescore.Lamp != null ? "Lamp" : "Preview") : result.RatingLabel;
-                    string secondValue = rescore != null ? (rescore.Lamp ?? "Clear") : result.RatingText;
+                    string secondLabel = rescore != null ? (rescore.Lamp != null ? Texts.Results.AwardLabel() : Texts.Results.TemporaryViewLabel()) : result.RatingLabel;
+                    string secondValue = rescore != null ? (rescore.Lamp ?? Texts.Results.AwardNone()) : result.RatingText;
                     var tiles = new (string Label, string Value, Colour4 Colour)[]
                     {
-                        ("Max combo", ComboText(maxCombo), c.Text),
+                        (Texts.Results.LongestCombo(), ComboText(maxCombo), c.Text),
                         (secondLabel, secondValue, c.AccentOn(c.Surface, UiContrastCheck.NormalText)),
-                        ("Unstable rate", unstableRate.ToString("0.0", Invariant), c.Text),
-                        ("Mean", (mean < 0 ? "−" : "+") + Math.Abs(mean).ToString("0.0", Invariant) + " ms", c.Text),
+                        (Texts.Results.TimingSpread(), unstableRate.ToString("0.0", Invariant), c.Text),
+                        (Texts.Results.AverageError(), Texts.Common.TimeMilliseconds((mean < 0 ? "−" : "+") + Math.Abs(mean).ToString("0.0", Invariant)), c.Text),
                     };
                     float g = skin.Shape.Gap;
                     float w = (r.Width - g) / 2f;
@@ -1584,7 +1584,7 @@ namespace OpenRT.UI.Preview
                 {
                     p.Panel(r);
                     var inner = UiPainter.Inset(r, pad);
-                    p.Label("Judgments", inner.X, inner.Y);
+                    p.Label(Texts.Common.JudgmentsHeading(), inner.X, inner.Y);
                     var rows = new List<(string Name, int Count, Colour4 Colour)>();
                     if (rescore != null && rescore.Judgements.Count > 0)
                     {
@@ -1601,13 +1601,13 @@ namespace OpenRT.UI.Preview
                     }
                     else
                     {
-                        rows.Add(("Perfect", p7?.Perfect ?? result.Perfect, j.Perfect));
-                        rows.Add(("Great", p7?.Great ?? result.Great, j.Great));
-                        rows.Add(("Good", p7?.Good ?? result.Good, j.Good));
-                        rows.Add(("Bad", p7?.Bad ?? result.Bad, j.Bad));
-                        rows.Add(("Miss", p7?.Miss ?? result.Miss, j.Miss));
+                        rows.Add((Texts.Common.SecondTier(), p7?.Perfect ?? result.Perfect, j.Perfect));
+                        rows.Add((Texts.Common.ThirdTier(), p7?.Great ?? result.Great, j.Great));
+                        rows.Add((Texts.Common.FourthTier(), p7?.Good ?? result.Good, j.Good));
+                        rows.Add((Texts.Common.FifthTier(), p7?.Bad ?? result.Bad, j.Bad));
+                        rows.Add((Texts.Common.SixthTier(), p7?.Miss ?? result.Miss, j.Miss));
                         int? shownMarvelous = p7 != null ? p7.Marvelous : result.Marvelous;
-                        if (shownMarvelous is int marvelous) rows.Insert(0, ("Marvelous", marvelous, j.Marvelous));
+                        if (shownMarvelous is int marvelous) rows.Insert(0, (Texts.Common.FirstTier(), marvelous, j.Marvelous));
                     }
                     int total = Math.Max(1, rows.Sum(x => x.Count));
                     float y = inner.Y + 40f;
@@ -1626,13 +1626,13 @@ namespace OpenRT.UI.Preview
                 {
                     p.Panel(r);
                     var inner = UiPainter.Inset(r, pad);
-                    p.Label("Timing", inner.X, inner.Y);
+                    p.Label(Texts.Results.ErrorGraph(), inner.X, inner.Y);
                     double rawTimingRange = rescore?.TimingRangeMs ?? result.TimingRangeMs;
                     double perfectWindowMs = rescore?.PerfectWindowMs ?? result.PerfectWindowMs;
                     double greatWindowMs = rescore?.GreatWindowMs ?? result.GreatWindowMs;
                     double goodWindowMs = rescore?.GoodWindowMs ?? result.GoodWindowMs;
                     double range = double.IsFinite(rawTimingRange) && rawTimingRange >= 1.0 ? rawTimingRange : 180.0;
-                    p.Text($"early  ←  ±{range.ToString("0", Invariant)} ms  →  late", inner.Right, inner.Y, 14f, c.Faint, FontFace.Text, FontWeight.Regular, TextAlign.Right);
+                    p.Text(Texts.Results.ErrorGraphAxis(range.ToString("0", Invariant)), inner.Right, inner.Y, 14f, c.Faint, FontFace.Text, FontWeight.Regular, TextAlign.Right);
                     var graph = new RectangleF(inner.X, inner.Y + 36f, inner.Width, inner.Height - 36f);
                     if (rescore == null && result.TimingStatusText != null)
                     {
@@ -1678,9 +1678,10 @@ namespace OpenRT.UI.Preview
                     foreach (var (label, primary) in actions)
                     {
                         FontWeight weight = primary ? FontWeight.SemiBold : FontWeight.Medium;
-                        float w = Math.Max(170f, p.Measure(label, 16f, FontFace.Text, weight) + 56f);
+                        string words = PlayResult.ActionText(label);
+                        float w = Math.Max(170f, p.Measure(words, 16f, FontFace.Text, weight) + 56f);
                         var rect = new RectangleF(x, r.Y, w, h);
-                        p.Button(rect, label, primary);
+                        p.Button(rect, words, primary);
                         buttons.Add((label, rect));
                         x += w + 14f;
                     }
@@ -1691,7 +1692,7 @@ namespace OpenRT.UI.Preview
                         if (availW >= 220f)
                         {
                             string rulesetLabel = rescore?.RulesetName ?? result.ActiveRulesetName ?? result.AvailableRulesetNames![0];
-                            string text = $"Ruleset: {rulesetLabel}";
+                            string text = Texts.Results.ShownRuleset(rulesetLabel);
                             float stepW = 38f;
                             float pillW = Math.Clamp(p.Measure(text, 15f, FontFace.Text, FontWeight.SemiBold) + stepW * 2f + 40f, 220f, Math.Min(460f, availW));
                             var pill = new RectangleF(done.X - 18f - pillW, r.Y, pillW, h);
@@ -1716,7 +1717,7 @@ namespace OpenRT.UI.Preview
                             buttons.Add((PlayResult.RescoreNextAction, nextRect));
                         }
                     }
-                    p.Button(done, PlayResult.DoneAction);
+                    p.Button(done, PlayResult.ActionText(PlayResult.DoneAction));
                     buttons.Add((PlayResult.DoneAction, done));
                 }),
             };

@@ -32,8 +32,8 @@ namespace OpenRT.Tests
         [Test]
         public void TheTileIsHeadedWithTheScoreOrThePerformancePoints()
         {
-            Assert.That(PlayRating.LabelFor(official: false), Is.EqualTo("Rhythm Score"));
-            Assert.That(PlayRating.LabelFor(official: true), Is.EqualTo("pp"));
+            Assert.That(PlayRating.LabelFor(official: false), Is.EqualTo(Texts.Results.PlayRating()));
+            Assert.That(PlayRating.LabelFor(official: true), Is.EqualTo(Texts.Results.RhythmTyperPoints()));
         }
 
         [Test]
@@ -67,7 +67,7 @@ namespace OpenRT.Tests
             var judgments = new JudgmentCounts(100, 10, 5, 3, 1, 1);
             Assert.That(RhythmRating.Rate(chart.ParentSet!, chart, 1.0).Status, Is.EqualTo(RatingStatus.Unrated), "the chart is beyond human play");
 
-            Assert.That(PlayRating.TextFor(false, chart.ParentSet!, chart, 1.0, 96.5, judgments, OfficialMods.None), Is.EqualTo("Unrated"));
+            Assert.That(PlayRating.TextFor(false, chart.ParentSet!, chart, 1.0, 96.5, judgments, OfficialMods.None), Is.EqualTo(Texts.Common.RatingMissing()));
         }
 
         [Test]
@@ -110,7 +110,7 @@ namespace OpenRT.Tests
 
             string text = PlayRating.TextFor(official: true, chart.ParentSet!, chart, 1.0, 96.5, new JudgmentCounts(1, 1, 1, 1, 1, 1), OfficialMods.None);
 
-            Assert.That(text, Is.EqualTo("Unrated"));
+            Assert.That(text, Is.EqualTo(Texts.Common.RatingMissing()));
         }
     }
 }

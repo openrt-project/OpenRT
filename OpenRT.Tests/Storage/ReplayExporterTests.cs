@@ -223,17 +223,17 @@ namespace OpenRT.Tests.Storage
         {
             var now = new DateTimeOffset(2026, 7, 15, 12, 0, 0, TimeSpan.Zero);
 
-            Assert.That(RelativeTime.Format("2026-07-15T12:00:30Z", now), Is.EqualTo("just now"));
-            Assert.That(RelativeTime.Format("2026-07-15T11:59:01Z", now), Is.EqualTo("just now"));
-            Assert.That(RelativeTime.Format("2026-07-15T11:55:00Z", now), Is.EqualTo("5m ago"));
-            Assert.That(RelativeTime.Format("2026-07-15T09:00:00Z", now), Is.EqualTo("3h ago"));
-            Assert.That(RelativeTime.Format("2026-07-14T11:00:00Z", now), Is.EqualTo("Yesterday"));
-            Assert.That(RelativeTime.Format("2026-07-11T12:00:00Z", now), Is.EqualTo("4d ago"));
+            Assert.That(RelativeTime.Format("2026-07-15T12:00:30Z", now), Is.EqualTo(Texts.Common.AgeSeconds()));
+            Assert.That(RelativeTime.Format("2026-07-15T11:59:01Z", now), Is.EqualTo(Texts.Common.AgeSeconds()));
+            Assert.That(RelativeTime.Format("2026-07-15T11:55:00Z", now), Is.EqualTo(Texts.Common.AgeMinutes(5)));
+            Assert.That(RelativeTime.Format("2026-07-15T09:00:00Z", now), Is.EqualTo(Texts.Common.AgeHours(3)));
+            Assert.That(RelativeTime.Format("2026-07-14T11:00:00Z", now), Is.EqualTo(Texts.Common.AgeOneDay()));
+            Assert.That(RelativeTime.Format("2026-07-11T12:00:00Z", now), Is.EqualTo(Texts.Common.AgeDays(4)));
             Assert.That(RelativeTime.Format("2026-07-01T08:30:00Z", now), Is.EqualTo("2026-07-01"));
-            Assert.That(RelativeTime.Format("20260715T114500Z", now), Is.EqualTo("15m ago"));
-            Assert.That(RelativeTime.Format(null, now), Is.EqualTo("Unknown"));
-            Assert.That(RelativeTime.Format("", now), Is.EqualTo("Unknown"));
-            Assert.That(RelativeTime.Format("not-a-timestamp", now), Is.EqualTo("Unknown"));
+            Assert.That(RelativeTime.Format("20260715T114500Z", now), Is.EqualTo(Texts.Common.AgeMinutes(15)));
+            Assert.That(RelativeTime.Format(null, now), Is.EqualTo(Texts.Common.DateMissing()));
+            Assert.That(RelativeTime.Format("", now), Is.EqualTo(Texts.Common.DateMissing()));
+            Assert.That(RelativeTime.Format("not-a-timestamp", now), Is.EqualTo(Texts.Common.DateMissing()));
         }
     }
 }

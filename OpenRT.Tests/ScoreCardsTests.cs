@@ -10,7 +10,9 @@ using OpenRT.Formats;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.Storage;
+using OpenRT.Tests.Localization;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Preview;
 using OpenRT.UI.Screens;
@@ -256,9 +258,9 @@ namespace OpenRT.Tests
             var playedRow = Game.ProjectScoreRow(j7Record, isP7: false, now);
             var j4Row = Game.ProjectScoreRow(j7Record, isP7: true, now);
             Assert.That((playedRow.Grade, playedRow.Score, playedRow.Accuracy, playedRow.Mods, playedRow.JudgeLabel, playedRow.When),
-                Is.EqualTo(("A", 7_500_000L, 94.20, "DT", "J7", "10m ago")));
+                Is.EqualTo(("A", 7_500_000L, 94.20, Texts.Mods.FasterSpeedBadge(), Texts.Common.JudgeLevel(7), Texts.Common.AgeMinutes(10))));
             Assert.That((j4Row.Grade, j4Row.Score, j4Row.Accuracy, j4Row.JudgeLabel),
-                Is.EqualTo(("S", 8_420_000L, 98.10, "J7")));
+                Is.EqualTo(("S", 8_420_000L, 98.10, Texts.Common.JudgeLevel(7))));
 
             var pastResult = Game.BuildPastPlayResult(j7Record, preferP7: true, canExport: true, now);
             Assert.That(pastResult.PrimaryActionLabel, Is.EqualTo(PlayResult.PlayAction));
@@ -267,7 +269,17 @@ namespace OpenRT.Tests
                 Is.EqualTo(("S", 8_420_000L, 98.10)));
             Assert.That(pastResult.IsP7Selected, Is.True);
             Assert.That(pastResult.CanExportReplay, Is.True);
-            Assert.That(pastResult.TimingStatusText, Is.EqualTo("Loading timing…"));
+            Assert.That(pastResult.TimingStatusText, Is.EqualTo(Texts.Results.ErrorGraphPending()));
+            Assert.That(pastResult.PlayedText, Is.EqualTo(Texts.Results.FinishedEarlier(Texts.Common.AgeMinutes(10))));
+            (string At, string Text)[] ages =
+            {
+                ("2026-07-15T11:59:30Z", Texts.Results.FinishedNow()),
+                ("2026-07-14T11:00:00Z", Texts.Results.FinishedDayBefore()),
+                ("not-a-time", Texts.Results.FinishedUndated())
+            };
+            foreach (var (at, text) in ages)
+                Assert.That(Game.BuildPastPlayResult(j7Record with { PlayedAtUtc = at }, preferP7: true, canExport: true, now).PlayedText,
+                    Is.EqualTo(text), at);
             Assert.That(pastResult.MeanError, Is.EqualTo(-4.25).Within(1e-9), "falls back to stored SQLite MeanErrorMs before .ortr hydration");
             Assert.That(pastResult.UnstableRate, Is.EqualTo(82.6).Within(1e-9), "falls back to stored SQLite UnstableRate before .ortr hydration");
 
@@ -278,7 +290,7 @@ namespace OpenRT.Tests
             var p7Native = j7Record with { JudgeLevel = null, PulseLevel = P7Evaluator.Level };
             Assert.That(Game.BuildAlternateP7(p7Native), Is.Null, "plays made at P7 omit AlternateP7");
             Assert.That(Game.BuildPastPlayResult(p7Native, preferP7: true, canExport: false, now).IsP7Selected, Is.False);
-            Assert.That(Game.BuildPastPlayResult(p7Native, preferP7: true, canExport: false, now).TimingStatusText, Is.EqualTo("Timing data unavailable"));
+            Assert.That(Game.BuildPastPlayResult(p7Native, preferP7: true, canExport: false, now).TimingStatusText, Is.EqualTo(Texts.Results.ErrorGraphMissing()));
         }
 
         [Test]
@@ -312,6 +324,47 @@ namespace OpenRT.Tests
             Assert.That(unjudged, Does.Not.Contain("99.90%").And.Not.Contain("0.00%").And.Not.Contain("987,654").And.Not.Contain("412x"));
             Assert.That(unjudged.Count(t => t == "--") - played.Count(t => t == "--"), Is.EqualTo(2), "the accuracy and the score");
             Assert.That(unjudged.Count(t => t == "-") - played.Count(t => t == "-"), Is.EqualTo(2), "the grade and the combo");
+        }
+
+        // The words the game has, with those of the given entries in their place.
+        private static void WithWords(string screen, string entries, Action read)
+        {
+            using var folder = new TextFolder();
+            folder.Write("en", screen, entries);
+            using (TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn())))
+                read();
+        }
+
+        [Test]
+        public void TheSentenceAboutAPlayedDateDoesNotDependOnTheWordsOfItsAge()
+        {
+            var now = new DateTimeOffset(2026, 7, 15, 12, 0, 0, TimeSpan.Zero);
+            var record = new PlayRecord { ReplayPath = "Replays/2026-07/play.ortr", Grade = "A", PlaybackRate = 1.0 };
+            WithWords("common", "common-age-one-day = just now\ncommon-date-missing = just now\n", () =>
+            {
+                (string At, string Text)[] ages =
+                {
+                    ("2026-07-15T11:59:00Z", Texts.Results.FinishedEarlier(Texts.Common.AgeMinutes(1))),
+                    ("2026-07-14T12:00:00Z", Texts.Results.FinishedDayBefore()),
+                    ("2026-07-13T12:00:00Z", Texts.Results.FinishedEarlier(Texts.Common.AgeDays(2))),
+                    ("not-a-time", Texts.Results.FinishedUndated())
+                };
+                foreach (var (at, text) in ages)
+                {
+                    var past = Game.BuildPastPlayResult(record with { PlayedAtUtc = at }, preferP7: false, canExport: false, now);
+                    Assert.That(past.PlayedText, Is.EqualTo(text), at);
+                }
+            });
+        }
+
+        [Test]
+        public void TheColourOfAnUnnamedPlayerDoesNotFollowTheWords()
+        {
+            uint colour = UiPainter.AvatarSeed("Player");
+            WithWords("common", "common-player-unnamed = Spieler\n", () =>
+                Assert.That(
+                    (UiPainter.AvatarSeed(Texts.Common.PlayerUnnamed()), UiPainter.AvatarSeed(null)),
+                    Is.EqualTo((colour, colour))));
         }
 
         private sealed class ScoreRoutingHost : IGameInputHost

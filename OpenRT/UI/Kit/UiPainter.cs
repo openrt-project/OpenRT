@@ -530,10 +530,15 @@ namespace OpenRT.UI.Kit
             return view.State;
         }
 
-        /// <summary>Stable 32-bit FNV-1a seed for a player's deterministic avatar gradient.</summary>
+        /// <summary>
+        /// Stable 32-bit FNV-1a seed for a player's deterministic avatar gradient. A player who set no name has one colour,
+        /// whether the name is blank or is what the words in use call such a player.
+        /// </summary>
         public static uint AvatarSeed(string? playerName)
         {
-            string effective = string.IsNullOrWhiteSpace(playerName) ? "Player" : playerName.Trim();
+            string name = playerName?.Trim() ?? "";
+            // "Player" is the stored default name, so it seeds the colour of every unnamed player and is not a word to translate.
+            string effective = name.Length == 0 || name == Texts.Common.PlayerUnnamed() ? "Player" : name;
             return ArtPlaceholder.SeedOf(effective, "");
         }
 

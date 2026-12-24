@@ -38,7 +38,7 @@ namespace OpenRT.UI.Preview
         bool BuiltIn = false)
     {
         /// <summary>Player-facing non-destructive banner text shown while previewing this ruleset.</summary>
-        public string BannerText => $"Previewing {RulesetName} — reverts on exit";
+        public string BannerText => Texts.Results.TemporaryViewNotice(RulesetName);
     }
 
     /// <summary>A finished play judged again at Pulse P7, when it was not played at P7.</summary>
@@ -96,6 +96,7 @@ namespace OpenRT.UI.Preview
         string? ActiveRulesetName = null,
         IReadOnlyList<string>? AvailableRulesetNames = null)
     {
+        // The actions of the results screen are ids; what a button says is ActionText.
         public const string RetryAction = "Retry";
         public const string PlayAction = "Play";
         public const string WatchReplayAction = "Watch replay";
@@ -104,11 +105,22 @@ namespace OpenRT.UI.Preview
         public const string P7ModeAction = "scoreAtP7";
 
         /// <summary>What the P7 segment of the mode toggle says.</summary>
-        public const string P7ModeLabel = "P7";
+        public static string P7ModeLabel => Texts.Common.PulseLevel(P7Evaluator.Level);
         public const string RescorePreviousAction = "RescorePrevious";
         public const string RescoreNextAction = "RescoreNext";
         public const string RescoreResetAction = "Reset ruleset";
         public const string DoneAction = "Done";
+
+        /// <summary>The words on the button of <paramref name="action"/>.</summary>
+        public static string ActionText(string action) => action switch
+        {
+            RetryAction => Texts.Common.PlayAgain(),
+            PlayAction => Texts.Common.PlaySong(),
+            WatchReplayAction => Texts.Results.ViewReplay(),
+            ExportReplayAction => Texts.Results.SaveReplay(),
+            DoneAction => Texts.Common.FinishViewing(),
+            _ => action
+        };
 
         /// <summary>Whether the replay package is present on disk and can be exported.</summary>
         public bool CanExportReplay => CanExport ?? HasReplay;
@@ -216,7 +228,7 @@ namespace OpenRT.UI.Preview
                     if (!IsAvailableLocked()) return null;
                     if (currentPreview != null) return currentPreview.RulesetName;
                     if (playedIndex >= 0 && playedIndex < rulesets.Count) return ShippedNames.NameOf(rulesets[playedIndex].Definition);
-                    return string.IsNullOrWhiteSpace(playedLabel) ? "Played" : playedLabel;
+                    return string.IsNullOrWhiteSpace(playedLabel) ? Texts.Common.ShowRecordedResult() : playedLabel;
                 }
             }
         }
@@ -370,7 +382,7 @@ namespace OpenRT.UI.Preview
             if (!IsAvailableLocked()) return null;
             if (currentPreview != null) return currentPreview.RulesetName;
             if (playedIndex >= 0 && playedIndex < rulesets.Count) return ShippedNames.NameOf(rulesets[playedIndex].Definition);
-            return string.IsNullOrWhiteSpace(playedLabel) ? "Played" : playedLabel;
+            return string.IsNullOrWhiteSpace(playedLabel) ? Texts.Common.ShowRecordedResult() : playedLabel;
         }
 
         private void ClearLocked()

@@ -16,13 +16,13 @@ namespace OpenRT.Rating
     public static class PlayRating
     {
         /// <summary>The heading of the results tile for the Rhythm Score.</summary>
-        public const string ScoreLabel = "Rhythm Score";
+        public static string ScoreLabel => Texts.Results.PlayRating();
 
         /// <summary>The heading of the results tile for the official performance points.</summary>
-        public const string PerformanceLabel = "pp";
+        public static string PerformanceLabel => Texts.Results.RhythmTyperPoints();
 
         /// <summary>What the tile shows for a play with no rating.</summary>
-        public const string UnratedText = ShownRating.UnratedText;
+        public static string UnratedText => Texts.Common.RatingMissing();
 
         public static string LabelFor(bool official) => official ? PerformanceLabel : ScoreLabel;
 
@@ -36,7 +36,7 @@ namespace OpenRT.Rating
 
         /// <summary>
         /// The tile value for a play of a loaded <paramref name="difficulty"/> at playback <paramref name="rate"/>, with two
-        /// decimals; "Unrated" when the chart has no Rhythm Rating at that rate or the official calculation fails (logged).
+        /// decimals; <see cref="UnratedText"/> when the chart has no Rhythm Rating at that rate or the official calculation fails (logged).
         /// Rating takes a fraction of a second, so call it off the frame thread.
         /// </summary>
         /// <param name="accuracy">The play's accuracy in percent, 0 to 100.</param>

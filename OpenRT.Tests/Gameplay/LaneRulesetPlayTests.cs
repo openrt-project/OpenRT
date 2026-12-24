@@ -826,7 +826,7 @@ namespace OpenRT.Tests.Gameplay
             var row = Game.ProjectScoreRow(record, isP7: false, DateTimeOffset.UtcNow);
             var past = Game.BuildPastPlayResult(record, preferP7: false, canExport: true, DateTimeOffset.UtcNow);
 
-            Assert.That(row.JudgeLabel, Is.EqualTo("OD 8"));
+            Assert.That(row.JudgeLabel, Is.EqualTo(Texts.Common.OdValue("8")));
             Assert.That(past.RatingText, Is.EqualTo("12.50"));
         }
 

@@ -6281,7 +6281,7 @@ namespace OpenRT
                         : string.Join(" ", vsrgChips) + (Math.Abs(vsrgRate - 1.0) > 0.001 ? " " + Texts.Common.FactorTimes(vsrgRate.ToString("0.##", CultureInfo.InvariantCulture)) : ""));
                 string vsrgPlayedText = wasWatchingReplay
                     ? FormatReplayPlayedText(watchedPlayer!.Replay.PlayedAtUnixSeconds)
-                    : (vsrgAutoplay ? "Autoplay" : "Played just now");
+                    : (vsrgAutoplay ? Texts.Common.AutomaticPlay() : Texts.Results.FinishedNow());
                 var vsrgIdentity = vsrgAutoplay
                     ? default
                     : ResolvePlayIdentity(
@@ -6348,7 +6348,7 @@ namespace OpenRT
                             {
                                 var perf = VsrgPerformanceCalculator.Calculate(breakdown, p7.AccuracyE5 / 100_000.0);
                                 if (double.IsFinite(perf.Overall) && perf.Overall > 0.0)
-                                    ratingText = $"{perf.Overall.ToString("0.00", CultureInfo.InvariantCulture)} RT";
+                                    ratingText = Texts.Common.RatingValue(perf.Overall.ToString("0.00", CultureInfo.InvariantCulture));
                             }
                         }
                     }
@@ -6414,7 +6414,7 @@ namespace OpenRT
                 : OfficialModResolver.FromMods(mods);
             string playedText = wasWatchingReplay
                 ? FormatReplayPlayedText(watchedPlayer!.Replay.PlayedAtUnixSeconds)
-                : (autoplay.IsEnabled ? "Autoplay" : "Played just now");
+                : (autoplay.IsEnabled ? Texts.Common.AutomaticPlay() : Texts.Results.FinishedNow());
             var resultIdentity = isAutoplay
                 ? default
                 : ResolvePlayIdentity(
@@ -6488,9 +6488,8 @@ namespace OpenRT
         private static string FormatReplayPlayedText(ulong? playedAtUnixSeconds)
         {
             if (playedAtUnixSeconds is not ulong unix)
-                return "Played";
-            string when = RelativeTime.Format(PlayEvaluator.FormatPlayedAtUtc(unix), DateTimeOffset.UtcNow);
-            return when == "Unknown" ? "Played" : $"Played {(when == "Yesterday" ? "yesterday" : when)}";
+                return Texts.Results.FinishedUndated();
+            return RelativeTime.PlayedSentence(PlayEvaluator.FormatPlayedAtUtc(unix), DateTimeOffset.UtcNow);
         }
 
         private void EnqueueReplaySave(
@@ -6749,22 +6748,22 @@ namespace OpenRT
             string? replayPath = playResult?.ReplayPath;
             if (string.IsNullOrWhiteSpace(replayPath))
             {
-                notificationOverlay.Post("Export failed", "Replay file is unavailable.", ToastType.Warning);
+                notificationOverlay.Post(Texts.Results.ReplayCopyFailed(), Texts.Results.ReplayUnreachable(), ToastType.Warning);
                 return;
             }
 
             var exported = ReplayExporter.ExportOrtr(dataRoot, replayPath);
             if (exported.Succeeded && exported.ExportedPath != null)
             {
-                notificationOverlay.Post("Replay exported", $"{ReplayExporter.ExportsFolderName}/{Path.GetFileName(exported.ExportedPath)}", ToastType.Success);
+                notificationOverlay.Post(Texts.Results.ReplaySaved(), $"{ReplayExporter.ExportsFolderName}/{Path.GetFileName(exported.ExportedPath)}", ToastType.Success);
                 return;
             }
 
             if (exported.ErrorCode == ReplayExporter.ErrReplayNotFound)
                 TryUpdatePlayResult(Volatile.Read(ref resultsGeneration), cur => cur with { CanExport = false });
             notificationOverlay.Post(
-                "Export failed",
-                exported.ErrorCode == ReplayExporter.ErrReplayNotFound ? "Replay file was not found on disk." : "Could not write replay to Exports.",
+                Texts.Results.ReplayCopyFailed(),
+                exported.ErrorCode == ReplayExporter.ErrReplayNotFound ? Texts.Results.ReplayMissing() : Texts.Results.ReplayUnwritten(),
                 ToastType.Warning);
         }
 
@@ -6785,14 +6784,14 @@ namespace OpenRT
         {
             if (currentBeatmapSet is not { } set || currentDifficulty is not { } diff)
             {
-                notificationOverlay?.Post("Cannot watch replay", "No chart is selected for this replay.", ToastType.Warning);
+                notificationOverlay?.Post(Texts.Results.ReplayPlaybackFailed(), Texts.Results.ReplayNoChart(), ToastType.Warning);
                 return;
             }
 
             var loaded = TryLoadReplayForPlayback(dataRoot, replayRelativePath, diff.ChartHash, diff.EarlierChartHash);
             if (!loaded.Succeeded || loaded.Player == null || loaded.NormalizedRelativePath == null)
             {
-                notificationOverlay?.Post("Cannot watch replay", loaded.UserMessage ?? "Replay file could not be opened.", ToastType.Warning);
+                notificationOverlay?.Post(Texts.Results.ReplayPlaybackFailed(), loaded.UserMessage ?? Texts.Results.ReplayLoadFailed(), ToastType.Warning);
                 return;
             }
 
@@ -6950,7 +6949,7 @@ namespace OpenRT
                 {
                     return ReplayPlaybackLoadResult.Fail(
                         "ERR_ORTR_RULESET_UNSUPPORTED",
-                        "Only OpenRT ruleset replays can be watched.");
+                        Texts.Results.ReplayRulesForeign());
                 }
                 if ((isTypingReplay && replay.WindowsTicks is not { Length: 6 })
                     || (isVsrgReplay && (replay.KeyCount is not int kc || !FormatKeys.IsValidVsrgKeyCount(kc)))
@@ -6959,7 +6958,7 @@ namespace OpenRT
                 {
                     return ReplayPlaybackLoadResult.Fail(
                         "ERR_ORTR_FIELD_INVALID",
-                        "Replay file is damaged or invalid.");
+                        Texts.Results.ReplayValuesInvalid());
                 }
 
                 string? replayHash = replay.ChartHashHex;
@@ -6970,7 +6969,7 @@ namespace OpenRT
                 {
                     return ReplayPlaybackLoadResult.Fail(
                         "ERR_REPLAY_CHART_MISMATCH",
-                        "Replay belongs to a different chart.");
+                        Texts.Results.ReplayChartMismatch());
                 }
 
                 var player = new ReplayPlayer(replay);
@@ -6981,12 +6980,12 @@ namespace OpenRT
             catch (NotSupportedException ex)
             {
                 Console.WriteLine($"[WARN] ERR_REPLAY_PLAYBACK_UNSUPPORTED: {replayRelativePath}: {ex.Message}");
-                return ReplayPlaybackLoadResult.Fail("ERR_ORTR_RULESET_UNSUPPORTED", "This replay uses an unsupported ruleset.");
+                return ReplayPlaybackLoadResult.Fail("ERR_ORTR_RULESET_UNSUPPORTED", Texts.Results.ReplayUnknownRules());
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
             {
                 Console.WriteLine($"[WARN] ERR_REPLAY_PLAYBACK_LOAD_FAILED: {replayRelativePath}: {ex.Message}");
-                return ReplayPlaybackLoadResult.Fail("ERR_REPLAY_LOAD_FAILED", "Replay file could not be read or is damaged.");
+                return ReplayPlaybackLoadResult.Fail("ERR_REPLAY_LOAD_FAILED", Texts.Results.ReplayReadFailed());
             }
         }
 
@@ -7001,12 +7000,12 @@ namespace OpenRT
             resolvedFullPath = "";
             if (string.IsNullOrWhiteSpace(dataRoot) || dataRoot.Contains('\0'))
             {
-                failure = ReplayPlaybackLoadResult.Fail("ERR_REPLAY_PATH_INVALID", "Replay storage folder is unavailable.");
+                failure = ReplayPlaybackLoadResult.Fail("ERR_REPLAY_PATH_INVALID", Texts.Results.ReplayFolderMissing());
                 return false;
             }
             if (string.IsNullOrWhiteSpace(replayRelativePath) || replayRelativePath.Contains('\0'))
             {
-                failure = ReplayPlaybackLoadResult.Fail(ReplayExporter.ErrReplayNotFound, "Replay file is unavailable.");
+                failure = ReplayPlaybackLoadResult.Fail(ReplayExporter.ErrReplayNotFound, Texts.Results.ReplayUnreachable());
                 return false;
             }
 
@@ -7015,7 +7014,7 @@ namespace OpenRT
                 .Replace('\\', Path.DirectorySeparatorChar);
             if (Path.IsPathRooted(osInput) || Path.IsPathFullyQualified(osInput))
             {
-                failure = ReplayPlaybackLoadResult.Fail("ERR_REPLAY_PATH_ESCAPE", "Replay path must stay inside the data folder.");
+                failure = ReplayPlaybackLoadResult.Fail("ERR_REPLAY_PATH_ESCAPE", Texts.Results.ReplayPathOutside());
                 return false;
             }
 
@@ -7028,12 +7027,12 @@ namespace OpenRT
             if (!candidate.StartsWith(dataPrefix, comparison)
                 || !candidate.EndsWith(OrtrPackage.Extension, StringComparison.OrdinalIgnoreCase))
             {
-                failure = ReplayPlaybackLoadResult.Fail("ERR_REPLAY_PATH_ESCAPE", "Replay path must stay inside the data folder.");
+                failure = ReplayPlaybackLoadResult.Fail("ERR_REPLAY_PATH_ESCAPE", Texts.Results.ReplayPathOutside());
                 return false;
             }
             if (!File.Exists(candidate))
             {
-                failure = ReplayPlaybackLoadResult.Fail(ReplayExporter.ErrReplayNotFound, "Replay file was not found on disk.");
+                failure = ReplayPlaybackLoadResult.Fail(ReplayExporter.ErrReplayNotFound, Texts.Results.ReplayMissing());
                 return false;
             }
 
@@ -7045,7 +7044,7 @@ namespace OpenRT
             if (!realCandidate.StartsWith(realDataPrefix, comparison)
                 || !realCandidate.EndsWith(OrtrPackage.Extension, StringComparison.OrdinalIgnoreCase))
             {
-                failure = ReplayPlaybackLoadResult.Fail("ERR_REPLAY_PATH_ESCAPE", "Replay symlink target leaves the data folder.");
+                failure = ReplayPlaybackLoadResult.Fail("ERR_REPLAY_PATH_ESCAPE", Texts.Results.ReplayLinkOutside());
                 return false;
             }
 
@@ -7912,7 +7911,7 @@ namespace OpenRT
                 {
                     TryUpdatePlayResult(generation, cur => cur with
                     {
-                        TimingStatusText = "Timing data unavailable",
+                        TimingStatusText = Texts.Results.ErrorGraphMissing(),
                         CanExport = false,
                         CanWatchReplay = false
                     });
@@ -7928,7 +7927,7 @@ namespace OpenRT
                 {
                     TryUpdatePlayResult(generation, cur => cur with
                     {
-                        TimingStatusText = "Timing data unavailable",
+                        TimingStatusText = Texts.Results.ErrorGraphMissing(),
                         CanExport = false,
                         CanWatchReplay = false
                     });
@@ -7969,7 +7968,7 @@ namespace OpenRT
                     AlternateP7 = BuildAlternateP7(eval.Record) ?? cur.AlternateP7,
                     CanExport = true,
                     CanWatchReplay = IsTypingPlayable(readResult.Replay.Ruleset, readResult.Replay.RulesVersion),
-                    TimingStatusText = eval.Rejudged ? null : "Timing data unavailable",
+                    TimingStatusText = eval.Rejudged ? null : Texts.Results.ErrorGraphMissing(),
                     ActiveRulesetName = hydratedActiveRuleset ?? cur.ActiveRulesetName,
                     AvailableRulesetNames = hydratedAvailableRulesets ?? cur.AvailableRulesetNames
                 });
@@ -7979,7 +7978,7 @@ namespace OpenRT
                 Console.WriteLine($"[WARN] ERR_REPLAY_TIMING_UNAVAILABLE: {record.ReplayPath}: {ex.Message}");
                 TryUpdatePlayResult(generation, cur => cur with
                 {
-                    TimingStatusText = "Timing data unavailable",
+                    TimingStatusText = Texts.Results.ErrorGraphMissing(),
                     CanExport = false,
                     CanWatchReplay = false
                 });
@@ -8147,12 +8146,12 @@ namespace OpenRT
             string clampedCurrent = SkinManager.NormalizePlayerName(fullCurrent);
             if (fullStored.Length == 0 || string.Equals(fullStored, fullCurrent, StringComparison.OrdinalIgnoreCase))
             {
-                string displayName = clampedCurrent.Length > 0 ? clampedCurrent : "Player";
+                string displayName = clampedCurrent.Length > 0 ? clampedCurrent : Texts.Common.PlayerUnnamed();
                 return new PlayIdentity(displayName, IsOwnPlay: true, activeAvatar?.FullPath, activeAvatar?.WriteTicks ?? 0L);
             }
 
             string foreignDisplay = SkinManager.NormalizePlayerName(fullStored);
-            return new PlayIdentity(foreignDisplay.Length > 0 ? foreignDisplay : "Player", IsOwnPlay: false, AvatarPath: null, AvatarWriteTicks: 0L);
+            return new PlayIdentity(foreignDisplay.Length > 0 ? foreignDisplay : Texts.Common.PlayerUnnamed(), IsOwnPlay: false, AvatarPath: null, AvatarWriteTicks: 0L);
         }
 
         /// <summary>Projects a stored <see cref="PlayRecord"/> into a Song Select <see cref="ScoreRow"/> in Played or P7 mode.</summary>
@@ -8332,8 +8331,7 @@ namespace OpenRT
             }
 
             double playedAcc = SanitizeAccuracy(record.Accuracy);
-            string when = RelativeTime.Format(record.PlayedAtUtc, nowUtc);
-            string playedText = when == "Unknown" ? "Played" : $"Played {(when == "Yesterday" ? "yesterday" : when)}";
+            string playedText = RelativeTime.PlayedSentence(record.PlayedAtUtc, nowUtc);
             string grade = string.IsNullOrEmpty(record.Grade) ? PlayResult.GradeOf(playedAcc, record.Miss) : record.Grade;
             int? marvelous = record.Ruleset == (int)OrtrReplay.RulesetOpenRt ? record.Marvelous : (record.Marvelous > 0 ? record.Marvelous : null);
             var alternateP7 = BuildAlternateP7(record);
@@ -8360,7 +8358,7 @@ namespace OpenRT
                 CanExport: canExport,
                 CanWatchReplay: canExport && IsTypingPlayable((ulong)record.Ruleset, (ulong)record.RulesVersion),
                 PrimaryActionLabel: PlayResult.PlayAction,
-                TimingStatusText: canExport ? "Loading timing…" : "Timing data unavailable",
+                TimingStatusText: canExport ? Texts.Results.ErrorGraphPending() : Texts.Results.ErrorGraphMissing(),
                 ReplayPath: record.ReplayPath,
                 StoredMeanErrorMs: record.MeanErrorMs,
                 StoredUnstableRate: record.UnstableRate,

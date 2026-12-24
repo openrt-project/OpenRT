@@ -138,7 +138,7 @@ namespace OpenRT.Tests.Storage
             {
                 var row = Game.ProjectScoreRow(record, p7, DateTimeOffset.UtcNow);
                 Assert.That((row.Grade, row.Score, row.Accuracy), Is.EqualTo(shown));
-                Assert.That(row.JudgeLabel, Is.EqualTo("P7"));
+                Assert.That(row.JudgeLabel, Is.EqualTo(Texts.Common.PulseLevel(7)));
 
                 var past = Game.BuildPastPlayResult(record, p7, canExport: false, DateTimeOffset.UtcNow);
                 Assert.That((past.Grade, past.Score, past.Accuracy), Is.EqualTo(shown));
@@ -149,7 +149,7 @@ namespace OpenRT.Tests.Storage
                 Assert.That(new[] { PreviewScreens.ComboText(row.MaxCombo), PreviewScreens.ComboText(past.MaxCombo) },
                     Is.All.EqualTo("-"), "its longest combo is not known");
             }
-            Assert.That((PreviewScreens.ComboText(0), PreviewScreens.ComboText(1234)), Is.EqualTo(("0x", "1,234x")));
+            Assert.That((PreviewScreens.ComboText(0), PreviewScreens.ComboText(1234)), Is.EqualTo((Texts.Common.ComboLength(0), Texts.Common.ComboLength(1234))));
         }
 
         [Test]
