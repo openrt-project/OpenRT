@@ -147,6 +147,8 @@ namespace OpenRT.Tests
             Assert.That(leakedCodes, Is.Empty, $"{audit.Shot}: internal error code leaked in UI:\n{Format(leakedCodes)}");
         }
 
+        [TestCase(ThemeMode.Light, ScoringPopoverTab.Pulse)]
+        [TestCase(ThemeMode.Dark, ScoringPopoverTab.Pulse)]
         [TestCase(ThemeMode.Light, ScoringPopoverTab.Etterna)]
         [TestCase(ThemeMode.Dark, ScoringPopoverTab.Etterna)]
         [TestCase(ThemeMode.Light, ScoringPopoverTab.OsuMania)]
@@ -166,6 +168,70 @@ namespace OpenRT.Tests
                 // Pre-existing difficulty-band rating numbers share Typing's RatingTint palette; every persistent header control,
                 // User Pill, Scoring System popover tab/chip/row, badge, and card label must pass all contrast, size, and truncation audits cleanly.
                 AssertAuditClean(audit, ignoreContrast: f => ratingChips.Contains(f.Text));
+            }
+        }
+
+        // A row left at P7 while P9 is in use would call the wrong level active.
+        [Test]
+        public void ThePulseRowsAreDrawnAtTheLevelInUse()
+        {
+            if (sharedCanvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            string root = Path.Combine(Path.GetTempPath(), "openrt-pulse-row-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try
+            {
+                var manager = new RulesetManagerScreen(new RulesetManagerEnvironment(
+                    new OpenRT.Storage.RulesetLibrary(root),
+                    () => OpenRT.Beatmaps.GameMode.Vsrg,
+                    mode => mode == OpenRT.Beatmaps.GameMode.Vsrg ? "builtin:vsrg-pulse-p9" : "builtin:typing-pulse",
+                    (_, _) => { }, () => false, (_, _) => { },
+                    TypingPulseLevel: () => 5), () => { });
+                manager.Open(RulesetModeFilter.All);
+                var (_, theme) = sharedCanvas.ThemesFor(ThemeMode.Light).First();
+                var chart = UiCapture.BuildVsrgSampleCharts()[0];
+
+                var (_, texts) = sharedCanvas.DrawAndRecord("rulesets-pulse-row", r => manager.Draw(r, theme, sharedCanvas.Images, chart));
+                var drawn = texts.Select(t => t.Text).ToList();
+
+                // The lane row, which the screen opens on, is named in the list and above its details.
+                Assert.That(drawn.Count(t => t == "Pulse (P9)"), Is.EqualTo(2));
+                Assert.That(drawn, Does.Contain("PULSE · P9").And.Contain("Continuous curve (P9) · ±12.3 ms to ±124.5 ms"));
+                Assert.That(drawn, Does.Contain("RhythmTyper Pulse (P5)").And.Contain("PULSE · P5"));
+                Assert.That(drawn.Where(t => t.Contains("P7)", StringComparison.Ordinal) || t.Contains("· P7", StringComparison.Ordinal)), Is.Empty);
+            }
+            finally
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+
+        // The list has no wheel in the mod menu, so every level has to be on screen for the mouse to reach it.
+        [Test]
+        public void EveryLevelOfTheModMenusPulseListCanBeClicked()
+        {
+            if (sharedCanvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            var level = new OpenRT.Framework.Bindables.BindableInt(7, 1, 13, 1);
+            var menu = new ModSelectScreen(new OpenRT.Gameplay.Mods.ModManager(), level);
+            var (_, theme) = sharedCanvas.ThemesFor(ThemeMode.Light).First();
+            var chart = UiCapture.BuildVsrgSampleCharts()[0];
+            void Draw() => sharedCanvas.DrawAndRecord("mods-pulse-list", r => menu.Draw(r, theme, sharedCanvas.Images, chart));
+
+            for (int wanted = 1; wanted <= 13; wanted++)
+            {
+                menu.Open();
+                while (menu.FocusedModId != ModSelectScreen.PulseId) menu.HandleKey(Veldrid.Key.Down, Veldrid.ModifierKeys.None);
+                level.Value = 7;
+                menu.HandleKey(Veldrid.Key.Enter, Veldrid.ModifierKeys.None);
+                Draw();
+                var drawn = typeof(ModSelectScreen).GetField("drawn", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(menu)!;
+                var list = (KitControls.DropdownGeometry)drawn.GetType().GetProperty("DropdownList")!.GetValue(drawn)!;
+                Assert.That((list.First, list.Visible), Is.EqualTo((0, 13)));
+                var option = KitControls.DropdownOptionRect(list.List, wanted - 1);
+
+                menu.PointerDown(new System.Numerics.Vector2(option.X + option.Width / 2f, option.Y + option.Height / 2f));
+
+                Assert.That(level.Value, Is.EqualTo(wanted));
+                menu.Close();
             }
         }
 

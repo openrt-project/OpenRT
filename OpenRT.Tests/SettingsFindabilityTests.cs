@@ -162,7 +162,7 @@ namespace OpenRT.Tests
         {
             settings.SetQuery("hit windows");
 
-            Assert.That(settings.FocusedRow, Is.EqualTo("Judge"), "\"hit\" is in its description, \"windows\" in its keywords");
+            Assert.That(settings.FocusedRow, Is.EqualTo("Pulse"), "\"hit\" is in its description, \"windows\" in its keywords");
         }
 
         // ---------------------------------------------------------------- the renamed row

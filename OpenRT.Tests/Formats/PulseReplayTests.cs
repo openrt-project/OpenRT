@@ -297,10 +297,10 @@ namespace OpenRT.Tests.Formats
             Assert.That(record.P7Grade, Is.Empty);
 
             var now = DateTimeOffset.UtcNow;
-            Assert.That(Game.ProjectScoreRow(record, isP7: true, now).JudgeLabel, Is.Null);
+            Assert.That(Game.ProjectScoreRow(record, isP7: true, now).JudgeLabel, Is.EqualTo("P1"));
             PlayResult past = Game.BuildPastPlayResult(record, preferP7: true, canExport: true, now);
             Assert.That(past.RatingLabel, Is.EqualTo(OpenRT.Rating.PlayRating.LabelFor(false)));
-            Assert.That(past.JudgeLabel, Is.Null);
+            Assert.That(past.JudgeLabel, Is.EqualTo("P1"));
             // Past lane plays offer no watching under any rules.
             Assert.That(past.CanWatchReplay, Is.EqualTo(mode == GameMode.Typing));
             Assert.That(past.Accuracy, Is.Zero);
@@ -308,7 +308,7 @@ namespace OpenRT.Tests.Formats
 
         [TestCase(OrtrReplay.RulesetPulseTyping)]
         [TestCase(OrtrReplay.RulesetPulseLanes)]
-        public void TheResultsOfAPulsePlayOfferNoOtherRules(ulong ruleset)
+        public void TheResultsOfAPulsePlayOfferOtherRulesButNoPulseWithoutItsChart(ulong ruleset)
         {
             string root = Path.Combine(Path.GetTempPath(), "openrt-pulse-rescore-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
@@ -320,8 +320,8 @@ namespace OpenRT.Tests.Formats
 
                 session.Configure(PulseReplay(ruleset), System.Array.Empty<VsrgNoteEntry>(), rulesets);
 
-                Assert.That(session.IsAvailable, Is.False);
-                Assert.That(session.TryCycle(1, out _, out _), Is.False);
+                Assert.That(session.IsAvailable, Is.True);
+                Assert.That(session.AvailableNames, Has.None.Contains("Pulse"));
             }
             finally
             {

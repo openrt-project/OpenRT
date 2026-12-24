@@ -210,6 +210,13 @@ namespace OpenRT.Gameplay.Scoring
             Converters = { new JsonStringEnumConverter() }
         };
 
+        /// <summary>
+        /// The Pulse level a built-in Pulse preset shows, or null. A ruleset of the player's own cannot express Pulse, so
+        /// these presets are for showing and comparing: a play is judged by <see cref="PulseRules"/>.
+        /// </summary>
+        [JsonIgnore]
+        public int? PulseLevel { get; init; }
+
         public string Name { get; set; } = "";
         public string Description { get; set; } = "";
         public GameMode? TargetMode { get; set; }
@@ -250,6 +257,7 @@ namespace OpenRT.Gameplay.Scoring
         /// <summary>Returns a deep copy of this definition, optionally replacing <see cref="Name"/>.</summary>
         public CustomRulesetDefinition Clone(string? newName = null) => new()
         {
+            PulseLevel = PulseLevel,
             Name = newName ?? Name,
             Description = Description,
             TargetMode = TargetMode,
@@ -327,6 +335,15 @@ namespace OpenRT.Gameplay.Scoring
         /// </summary>
         public CustomRulesetDefinition ApplyLevel(string? levelLabel)
         {
+            // A Pulse level is a table of its own, not a scaling of another level's windows.
+            if (PulseLevel != null)
+            {
+                return TargetMode is GameMode mode
+                    && levelLabel?.Trim() is ['P' or 'p', .. var digits] && int.TryParse(digits, out int pulse)
+                    && PulseRules.IsValidLevel(pulse)
+                        ? CustomRulesetPresets.Pulse(pulse, mode)
+                        : Clone();
+            }
             var copy = Clone();
             if (string.IsNullOrWhiteSpace(levelLabel) || Levels is null || Levels.Count == 0)
                 return copy;

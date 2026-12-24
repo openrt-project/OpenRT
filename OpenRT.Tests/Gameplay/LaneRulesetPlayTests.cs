@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Numerics;
 using System.Reflection;
 using NUnit.Framework;
 using OpenRT.Audio;
@@ -12,9 +14,11 @@ using OpenRT.Gameplay.Autoplay;
 using OpenRT.Gameplay.Drawables;
 using OpenRT.Gameplay.Mods;
 using OpenRT.Gameplay.Scoring;
+using OpenRT.Input;
 using OpenRT.Rating;
 using OpenRT.Skinning;
 using OpenRT.Storage;
+using OpenRT.UI.Kit;
 using OpenRT.UI.Preview;
 using OpenRT.UI.Screens;
 
@@ -37,6 +41,22 @@ namespace OpenRT.Tests.Gameplay
         private OpenRtDatabase? database;
         private DatabaseWriteQueue? writes;
         private SettingsStore? store;
+
+        private static Stage3UiAuditTests.HeadlessCanvas? canvas;
+
+        [OneTimeSetUp]
+        public void OneTimeSetUp()
+        {
+            UiCapture.EnsureVulkanLoader();
+            canvas = Stage3UiAuditTests.HeadlessCanvas.TryCreate();
+        }
+
+        [OneTimeTearDown]
+        public void OneTimeTearDown()
+        {
+            canvas?.Dispose();
+            canvas = null;
+        }
 
         [SetUp]
         public void SetUp()
@@ -110,7 +130,9 @@ namespace OpenRT.Tests.Gameplay
 
         private T Get<T>(string name) => (T)Field(name).GetValue(game)!;
 
-        private void Call(string method, params object?[] arguments) =>
+        private void Call(string method, params object?[] arguments) => Invoke(method, arguments);
+
+        private object? Invoke(string method, params object?[] arguments) =>
             typeof(Game).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(game, arguments);
 
         private VsrgSettings Settings => Get<VsrgSettings>("vsrgSettings");
@@ -155,7 +177,7 @@ namespace OpenRT.Tests.Gameplay
             Call("SelectScoringOsuAutoOd");
         }
 
-        /// <summary>What a started play is judged by; the judge level counts for Etterna and the OD for osu!mania.</summary>
+        /// <summary>What a started play is judged by: the level for Pulse and Etterna, the OD for osu!mania.</summary>
         private (ulong Ruleset, int? Judge, double? Od) Play(BeatmapDifficulty difficulty)
         {
             game.StartGameplay(difficulty.ParentSet!, difficulty);
@@ -167,12 +189,15 @@ namespace OpenRT.Tests.Gameplay
             var mode = Get<VsrgGameMode>("vsrgGameMode");
             ulong ruleset = mode.ActiveRuleset!.RulesetId;
             var config = mode.ActiveConfig!;
+            if (ruleset == OrtrReplay.RulesetPulseLanes) return (ruleset, config.PulseLevel, null);
             return ruleset == OrtrReplay.RulesetVsrgContinuous
                 ? (ruleset, config.EffectiveJudgeLevel, null)
                 : (ruleset, null, config.EffectiveOverallDifficulty);
         }
 
         private static (ulong, int?, double?) Etterna(int judge) => (OrtrReplay.RulesetVsrgContinuous, judge, null);
+
+        private static (ulong, int?, double?) Pulse(int level) => (OrtrReplay.RulesetPulseLanes, level, null);
 
         private static (ulong, int?, double?) OsuMania(double od) => (OrtrReplay.RulesetVsrgTimedOd, null, od);
 
@@ -198,14 +223,352 @@ namespace OpenRT.Tests.Gameplay
         {
             var chart = Chart();
             Hold(chart);
-            // The Judge setting is the typing mode's, so it is set to another level here.
-            skins.JudgeLevel.Value = judge == 9 ? 4 : 9;
+            // The Pulse setting is the typing mode's, so it is set to a level of its own here.
+            skins.PulseLevel.Value = 9;
 
             ChooseEtterna(judge);
 
             Assert.That(Play(chart), Is.EqualTo(Etterna(judge)));
             Assert.That(TimingBar, Is.EqualTo($"Etterna Judge (J{judge})"));
             Assert.That(Header, Is.EqualTo($"Etterna · J{judge}"));
+        }
+
+        // ---- Pulse, chosen in the header menu ----
+
+        private void ChoosePulse(int level)
+        {
+            Set("currentScreen", ScreenState.Results);
+            Call("SelectScoringPulseLevel", level - PulseRules.MinLevel);
+        }
+
+        private TickJudgeWindows LaneWindows => (TickJudgeWindows)typeof(VsrgGameMode)
+            .GetField("activeWindows", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(Get<VsrgGameMode>("vsrgGameMode"))!;
+
+        [Test]
+        public void EveryPulseLevelJudgesTheLanePlay([Range(1, 13)] int level)
+        {
+            var chart = Chart();
+            Hold(chart);
+            // The typing mode's level is a setting of its own.
+            skins.PulseLevel.Value = level == 13 ? 1 : 13;
+
+            ChoosePulse(level);
+
+            Assert.That(Play(chart), Is.EqualTo(Pulse(level)));
+            Assert.That(LaneWindows, Is.EqualTo(PulseRules.PressWindows(level, 1000)));
+            Assert.That(Header, Is.EqualTo($"Pulse · P{level}"));
+        }
+
+        [Test]
+        public void EveryPulseLevelJudgesTheTypingPlay([Range(1, 13)] int level)
+        {
+            var chart = TypingChart();
+            Hold(chart);
+            Settings.ActiveRulesetId.Value = VsrgRulesetChoice.IdOfPulse(level == 13 ? 1 : 13);
+
+            ChoosePulse(level);
+            string? header = Header;
+            game.StartGameplay(chart.ParentSet!, chart);
+
+            var scores = Get<ScoreProcessor>("scoreProcessor");
+            Assert.That((scores.PulseLevel, scores.JudgeLevel, skins.PulseLevel.Value), Is.EqualTo(((int?)level, (int?)null, level)));
+            Assert.That(scores.TickWindows, Is.EqualTo(PulseRules.PressWindows(level, 1000)));
+            Assert.That(header, Is.EqualTo($"RhythmTyper · P{level}"));
+        }
+
+        [Test]
+        public void ALevelChosenForOneKeyCountStaysThere()
+        {
+            var four = Chart(4);
+            var seven = Chart(7);
+            Settings.SetProfileActiveRulesetId(KeymodeKey.Vsrg(7), "builtin:vsrg-pulse-p9");
+
+            Hold(four);
+            ChoosePulse(3);
+            Assert.That((Play(four), Play(seven)), Is.EqualTo((Pulse(3), Pulse(9))));
+
+            Hold(seven);
+            ChoosePulse(11);
+            Assert.That((Play(four), Play(seven)), Is.EqualTo((Pulse(3), Pulse(11))));
+
+            // Nor does the level a tab brings back.
+            Hold(four);
+            Set("currentScreen", ScreenState.Results);
+            Call("SelectScoringPopoverTab", ScoringPopoverTab.Etterna);
+            Hold(seven);
+            Call("SelectScoringPopoverTab", ScoringPopoverTab.Etterna);
+            Call("SelectScoringPopoverTab", ScoringPopoverTab.Pulse);
+            Assert.That(Play(seven), Is.EqualTo(Pulse(11)));
+            Hold(four);
+            Call("SelectScoringPopoverTab", ScoringPopoverTab.Pulse);
+            Assert.That(Play(four), Is.EqualTo(Pulse(3)));
+        }
+
+        /// <summary>
+        /// Song select as the player uses it: the game's own frame, drawn, with presses and keys going through its input
+        /// layers in window coordinates.
+        /// </summary>
+        private sealed class Player
+        {
+            private readonly LaneRulesetPlayTests test;
+            private readonly SongSelectScreen screen;
+            private readonly InputStack stack;
+            private double time;
+
+            public Player(LaneRulesetPlayTests test, BeatmapDifficulty chart)
+            {
+                this.test = test;
+                screen = new SongSelectScreen(test.root);
+                test.Set("songSelectScreen", screen);
+                test.Set("chartList", new ChartList());
+                test.Set("canvasWindowSize", (Func<(int Width, int Height)>)(() => (1920, 1080)));
+                test.Set("currentBeatmapSet", chart.ParentSet);
+                test.Hold(chart);
+                test.Set("currentScreen", ScreenState.SongSelect);
+                test.Get<SongSelectKeymodeTabs>("keymodeTabs").Rebuild(new[] { chart.ParentSet! }, chart.Keymode);
+                test.Call("PublishKeymodeTabSnapshot");
+                test.Call("RefreshSongSelectRulesetSnapshot");
+
+                var hostType = typeof(Game).GetNestedType("InputHost", BindingFlags.NonPublic)!;
+                var host = (IGameInputHost)Activator.CreateInstance(hostType, test.game)!;
+                stack = new InputStack(new RootShortcutsLayer(host));
+                stack.Push(new SongSelectInputLayer(host));
+                Draw();
+            }
+
+            public bool MenuIsOpen => test.Get<bool>("rulesetMenuOpen");
+
+            private void Draw()
+            {
+                var theme = PreviewTheme.For(canvas!.Shipped, new UiPreferences { Mode = ThemeMode.Light });
+                var input = (SongSelectInput)test.Invoke("SongSelectInputNow")!;
+                canvas.DrawAndRecord("pulse-header-menu", r => screen.Draw(r, theme, canvas.Images, input));
+            }
+
+            public void Key(Veldrid.Key key)
+            {
+                stack.KeyDown(new TimestampedKeyEvent(key, true, Veldrid.ModifierKeys.None, time += 100.0));
+                Draw();
+            }
+
+            /// <summary>Tabs the focus to the header's ruleset button.</summary>
+            public void TabToRulesetButton()
+            {
+                for (int i = 0; i < 20 && screen.FocusedStop != SongSelectFocus.Ruleset; i++) Key(Veldrid.Key.Tab);
+                Assert.That(screen.FocusedStop, Is.EqualTo(SongSelectFocus.Ruleset));
+            }
+
+            /// <summary>Presses the middle of what the last frame drew for <paramref name="action"/>.</summary>
+            public void Click(string action, int index = -1)
+            {
+                object frame = typeof(SongSelectScreen).GetField("drawn", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(screen)!;
+                var hits = (IReadOnlyList<SongSelectHit>)frame.GetType().GetProperty("Hits")!.GetValue(frame)!;
+                var rect = hits.Single(h => h.Action == action && h.Index == index).Rect;
+                stack.PointerDown(new Vector2(rect.X + rect.Width / 2f, rect.Y + rect.Height / 2f), time += 100.0);
+                Draw();
+            }
+        }
+
+        private Player SongSelect(BeatmapDifficulty chart)
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            return new Player(this, chart);
+        }
+
+        private string Chosen => Settings.ActiveRulesetId.Value;
+
+        [Test]
+        public void TheHeaderMenuChoosesLaneLevelsByMouse()
+        {
+            var player = SongSelect(Chart());
+            void Tab(ScoringPopoverTab tab) => player.Click(SongSelectHit.ScoringTabAction, (int)tab);
+
+            player.Click(SongSelectHit.RulesetAction);
+            player.Click(SongSelectHit.ScoringPulseLevelAction, 10);
+            Assert.That(Chosen, Is.EqualTo("builtin:vsrg-pulse-p11"));
+
+            Tab(ScoringPopoverTab.Etterna);
+            Assert.That(Chosen, Is.EqualTo("builtin:vsrg-continuous-j4"));
+            player.Click(SongSelectHit.ScoringEtternaLevelAction, 3);
+            Tab(ScoringPopoverTab.OsuMania);
+            Assert.That(Chosen, Is.EqualTo("builtin:vsrg-timed-chart-od"));
+            player.Click(SongSelectHit.ScoringOsuOdAction, 3);
+
+            // Each tab comes back at the level it was left at.
+            Tab(ScoringPopoverTab.Pulse);
+            Assert.That(Chosen, Is.EqualTo("builtin:vsrg-pulse-p11"));
+            Tab(ScoringPopoverTab.Etterna);
+            Assert.That(Chosen, Is.EqualTo("builtin:vsrg-continuous-j7"));
+            Tab(ScoringPopoverTab.OsuMania);
+            Assert.That(Chosen, Is.EqualTo("builtin:vsrg-timed-od3"));
+            player.Click(SongSelectHit.ScoringOsuAutoOdAction);
+            Assert.That(Chosen, Is.EqualTo("builtin:vsrg-timed-chart-od"));
+
+            player.Click(SongSelectHit.ScoringDoneAction);
+            Assert.That(player.MenuIsOpen, Is.False);
+
+            // A closed menu keeps nothing back.
+            player.Click(SongSelectHit.RulesetAction);
+            Tab(ScoringPopoverTab.Pulse);
+            Assert.That(Chosen, Is.EqualTo("builtin:vsrg-pulse-p7"));
+        }
+
+        [Test]
+        public void TheHeaderMenuChoosesLaneLevelsByKey()
+        {
+            var player = SongSelect(Chart());
+            void Press(Veldrid.Key key, string chosen)
+            {
+                player.Key(key);
+                Assert.That(Chosen, Is.EqualTo(chosen), key.ToString());
+            }
+
+            player.TabToRulesetButton();
+            player.Key(Veldrid.Key.Enter);
+            Assert.That(player.MenuIsOpen, Is.True);
+
+            for (int i = 0; i < 4; i++) player.Key(Veldrid.Key.Right);
+            Press(Veldrid.Key.Right, "builtin:vsrg-pulse-p12");
+            Press(Veldrid.Key.Right, "builtin:vsrg-pulse-p13");
+            Press(Veldrid.Key.Right, "builtin:vsrg-pulse-p13");
+            Press(Veldrid.Key.Down, "builtin:vsrg-continuous-j4");
+            Press(Veldrid.Key.Right, "builtin:vsrg-continuous-j5");
+            Press(Veldrid.Key.Down, "builtin:vsrg-timed-chart-od");
+            Press(Veldrid.Key.Right, "builtin:vsrg-timed-od0");
+            Press(Veldrid.Key.Right, "builtin:vsrg-timed-od1");
+            Press(Veldrid.Key.Left, "builtin:vsrg-timed-od0");
+            Press(Veldrid.Key.Left, "builtin:vsrg-timed-chart-od");
+            Press(Veldrid.Key.Up, "builtin:vsrg-continuous-j5");
+            Press(Veldrid.Key.Up, "builtin:vsrg-pulse-p13");
+
+            player.Key(Veldrid.Key.Escape);
+            Assert.That(player.MenuIsOpen, Is.False);
+        }
+
+        [Test]
+        public void SteppingOnTheClosedButtonBringsBackTheLevelOfATab()
+        {
+            var player = SongSelect(Chart());
+            Settings.ActiveRulesetId.Value = "builtin:vsrg-pulse-p11";
+            player.TabToRulesetButton();
+            void Press(Veldrid.Key key, string chosen)
+            {
+                player.Key(key);
+                Assert.That(Chosen, Is.EqualTo(chosen), key.ToString());
+            }
+
+            Press(Veldrid.Key.Right, "builtin:vsrg-continuous-j4");
+            Press(Veldrid.Key.Left, "builtin:vsrg-pulse-p11");
+
+            // OD 8's row stands for the chart's OD too, and Pulse's last row stands before the first.
+            Settings.ActiveRulesetId.Value = "builtin:vsrg-timed-chart-od";
+            Press(Veldrid.Key.Left, "builtin:vsrg-continuous-j9");
+            Press(Veldrid.Key.Right, "builtin:vsrg-timed-chart-od");
+            // Within a tab every row is its own choice.
+            Press(Veldrid.Key.Right, "builtin:vsrg-timed-od9");
+            Press(Veldrid.Key.Right, "builtin:vsrg-timed-od10");
+            Press(Veldrid.Key.Right, "builtin:vsrg-pulse-p11");
+            Press(Veldrid.Key.Left, "builtin:vsrg-timed-od10");
+            Assert.That(player.MenuIsOpen, Is.False);
+        }
+
+        [Test]
+        public void SteppingOnTheClosedButtonPassesEveryRowInEveryRound()
+        {
+            var player = SongSelect(Chart());
+            Settings.ActiveRulesetId.Value = "builtin:vsrg-pulse-p11";
+            player.TabToRulesetButton();
+            string[] round =
+            {
+                "builtin:vsrg-continuous-j4", "builtin:vsrg-continuous-j5", "builtin:vsrg-continuous-j6",
+                "builtin:vsrg-continuous-j7", "builtin:vsrg-continuous-j8", "builtin:vsrg-continuous-j9",
+                "builtin:vsrg-timed-od8", "builtin:vsrg-timed-od9", "builtin:vsrg-timed-od10", "builtin:vsrg-pulse-p11"
+            };
+
+            var seen = new List<string>();
+            for (int i = 0; i < 2 * round.Length; i++)
+            {
+                player.Key(Veldrid.Key.Right);
+                seen.Add(Chosen);
+            }
+
+            Assert.That(seen, Is.EqualTo(round.Concat(round)));
+        }
+
+        [Test]
+        public void TheHeaderMenuChoosesTheTypingLevelByMouseAndByKey()
+        {
+            var player = SongSelect(TypingChart());
+
+            player.Click(SongSelectHit.RulesetAction);
+            player.Click(SongSelectHit.ScoringPulseLevelAction, 0);
+            Assert.That(skins.PulseLevel.Value, Is.EqualTo(1));
+            player.Click(SongSelectHit.ScoringDoneAction);
+
+            player.TabToRulesetButton();
+            player.Key(Veldrid.Key.Enter);
+            player.Key(Veldrid.Key.Left);
+            player.Key(Veldrid.Key.Right);
+            Assert.That(skins.PulseLevel.Value, Is.EqualTo(2));
+            // The typing mode has one tab.
+            player.Key(Veldrid.Key.Down);
+            Assert.That(skins.PulseLevel.Value, Is.EqualTo(2));
+            player.Key(Veldrid.Key.Escape);
+            Assert.That(Header, Is.EqualTo("RhythmTyper · P2"));
+        }
+
+        [Test]
+        public void TheTypingHeaderNamesTheOfficialRulesWhileTheyJudge()
+        {
+            var chart = TypingChart();
+            Hold(chart);
+            Set("currentScreen", ScreenState.Results);
+            skins.ShowOfficialRatings.Value = true;
+            mods.OfficialMode = true;
+            Assert.That(Header, Is.EqualTo("RhythmTyper · Official"));
+
+            mods.ToggleMod(OdOverrideMod.Id);
+            mods.SetOd(9.5);
+            Assert.That(Header, Is.EqualTo("RhythmTyper · OD 9.5"));
+        }
+
+        [TestCase("builtin:vsrg-pulse-p3", "P3")]
+        [TestCase("builtin:vsrg-continuous-j7", "J7")]
+        [TestCase("builtin:vsrg-timed-chart-od", "OD 5.5")]
+        public void TheHeaderResultsListsAndReplayNameTheSameRules(string id, string label)
+        {
+            var chart = Chart();
+            Hold(chart);
+            database = OpenRtDatabase.Open(root);
+            writes = new DatabaseWriteQueue(database);
+            var plays = new PlayStore(database, writes);
+            Set("database", database);
+            Set("dbWriteQueue", writes);
+            Set("playStore", plays);
+            Set("currentBeatmapSet", chart.ParentSet);
+            Settings.ActiveRulesetId.Value = id;
+            Set("currentScreen", ScreenState.Results);
+            string? header = Header;
+
+            Play(chart);
+            var mode = Get<VsrgGameMode>("vsrgGameMode");
+            mode.HandleColumnPress(0, ChartTime.FromMilliseconds(510).Ticks);
+            mode.HandleColumnRelease(0, ChartTime.FromMilliseconds(550).Ticks);
+            Call("ShowResults");
+
+            HangGuard.Until(() => Get<PlayResult>("playResult").ReplayPath != null, "the replay to be saved");
+            HangGuard.Until(() => plays.GetBestPlayForChart(chart.ChartHash!) != null, "the play to be in the library");
+            var result = Get<PlayResult>("playResult");
+            var row = plays.GetBestPlayForChart(chart.ChartHash!)!;
+            var now = DateTimeOffset.UtcNow;
+            Assert.That(header, Does.EndWith($"· {label}"));
+            Assert.That(result.JudgeLabel, Is.EqualTo(label));
+            Assert.That(Game.ProjectScoreRow(row, isP7: false, now).JudgeLabel, Is.EqualTo(label));
+            Assert.That(Game.BuildPastPlayResult(row, preferP7: false, canExport: true, now).JudgeLabel, Is.EqualTo(label));
+
+            Call("StartReplayPlayback", result.ReplayPath);
+            Assert.That(game.IsWatchingReplay, Is.True);
+            Assert.That(Get<VsrgGameMode>("vsrgGameMode").VsrgPlayfield.ScoreHUD.ReplayBadgeText, Does.EndWith($"· {label}"));
         }
 
         [TestCase(0)]
@@ -281,10 +644,10 @@ namespace OpenRT.Tests.Gameplay
         [TestCase("something-else")]
         public void AnUnknownSavedChoiceIsJudgedAsTheDefault(string id)
         {
-            skins.JudgeLevel.Value = 8;
+            skins.PulseLevel.Value = 8;
             Settings.ActiveRulesetId.Value = id;
 
-            Assert.That(Play(Chart()), Is.EqualTo(Etterna(4)));
+            Assert.That(Play(Chart()), Is.EqualTo(Pulse(7)));
         }
 
         [TestCase("builtin:vsrg-continuous-j7")]
@@ -377,7 +740,7 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(mods.OdOverride, Is.Null);
             Assert.That(mods.GetActiveMods(), Is.Empty);
             Assert.That(mods.ToggleMod(OdOverrideMod.Id), Is.False);
-            Assert.That(Listed(new ModSelectScreen(mods, skins.JudgeLevel)), Does.Not.Contain(OdOverrideMod.Id));
+            Assert.That(Listed(new ModSelectScreen(mods, skins.PulseLevel)), Does.Not.Contain(OdOverrideMod.Id));
             Assert.That((ListsSetting(GameMode.Vsrg, "OD override"), ListsSetting(GameMode.Vsrg, "OD override value")), Is.EqualTo((false, false)));
 
             mods.ActiveMode = GameMode.Typing;
@@ -421,10 +784,11 @@ namespace OpenRT.Tests.Gameplay
         {
             var custom = Get<RulesetLibrary>("rulesetLibrary").Clone("builtin:vsrg-timed-od9", "Mine");
             Settings.ActiveRulesetId.Value = custom.Id;
-            skins.JudgeLevel.Value = 8;
+            skins.PulseLevel.Value = 8;
 
-            Assert.That(Play(Chart()), Is.EqualTo(Etterna(4)));
-            Assert.That(TimingBar, Is.EqualTo("Etterna Judge (J4)"));
+            Assert.That(Play(Chart()), Is.EqualTo(Pulse(7)));
+            // Under Pulse the bar draws the windows of the play itself.
+            Assert.That(TimingBar, Is.Null);
         }
 
         [Test]
@@ -462,7 +826,7 @@ namespace OpenRT.Tests.Gameplay
             var row = Game.ProjectScoreRow(record, isP7: false, DateTimeOffset.UtcNow);
             var past = Game.BuildPastPlayResult(record, preferP7: false, canExport: true, DateTimeOffset.UtcNow);
 
-            Assert.That(row.JudgeLabel, Is.EqualTo("OD 8.0"));
+            Assert.That(row.JudgeLabel, Is.EqualTo("OD 8"));
             Assert.That(past.RatingText, Is.EqualTo("12.50"));
         }
 
@@ -513,7 +877,7 @@ namespace OpenRT.Tests.Gameplay
         {
             var chart = TypingChart();
             Hold(chart);
-            skins.JudgeLevel.Value = 4;
+            skins.PulseLevel.Value = 9;
             game.StartGameplay(chart.ParentSet!, chart);
             var recorder = Get<OpenRT.Gameplay.Recording.ReplayRecorder>("replayRecorder");
             Assert.That(recorder.IsRecording, Is.True, "recorded in memory although nothing can be saved");
@@ -527,7 +891,7 @@ namespace OpenRT.Tests.Gameplay
             PlayResult result = JudgedResult();
 
             Assert.That(result.AlternateP7, Is.Not.Null);
-            Assert.That(result.AlternateP7!.Good, Is.EqualTo(1), "80 ms late is Good at P7 and Great at J4");
+            Assert.That(result.AlternateP7!.Good, Is.EqualTo(1), "80 ms late is Good at P7 and Bad at P9");
         }
 
         // A ruleset of the player's own in the mode's library.
@@ -569,7 +933,7 @@ namespace OpenRT.Tests.Gameplay
             }
 
             // Nor is there a tab after the built-in ones to choose it from.
-            Call("SelectScoringPopoverTab", (ScoringPopoverTab)2);
+            Call("SelectScoringPopoverTab", (ScoringPopoverTab)3);
             Assert.That((mode == GameMode.Vsrg ? Settings.ActiveRulesetId : Settings.TypingActiveRulesetId).Value, Does.StartWith("builtin:"));
         }
 
@@ -586,24 +950,23 @@ namespace OpenRT.Tests.Gameplay
             var chart = mode == GameMode.Vsrg ? Chart() : TypingChart();
             Hold(chart);
             Set("currentScreen", ScreenState.Results);
-            string fallback = mode == GameMode.Vsrg ? "builtin:vsrg-continuous-j4" : "builtin:typing-standard-j4";
+            string fallback = mode == GameMode.Vsrg ? "builtin:vsrg-pulse-p7" : "builtin:typing-pulse";
 
             // The header, and what the Rulesets screen is told is active.
-            Assert.That(Header, Is.EqualTo(mode == GameMode.Vsrg ? "Etterna · J4" : "RhythmTyper · J4"));
+            Assert.That(Header, Is.EqualTo(mode == GameMode.Vsrg ? "Pulse · P7" : "RhythmTyper · P7"));
             Assert.That(ActiveId(mode, chart.Keymode), Is.EqualTo(fallback));
 
             // The play and its timing bar.
             game.StartGameplay(chart.ParentSet!, chart);
             if (mode == GameMode.Vsrg)
             {
-                Assert.That(Judged(), Is.EqualTo(Etterna(4)));
-                Assert.That(TimingBar, Is.EqualTo("Etterna Judge (J4)"));
+                Assert.That(Judged(), Is.EqualTo(Pulse(7)));
+                Assert.That(TimingBar, Is.Null);
             }
             else
             {
-                Assert.That(Get<ScoreProcessor>("scoreProcessor").JudgeLevel, Is.EqualTo(4));
-                Assert.That(Get<PlayfieldDrawable>("playfield").URBar.ActiveRuleset?.Name,
-                    Is.EqualTo(CustomRulesetPresets.TypingStandard(4).Name));
+                Assert.That(Get<ScoreProcessor>("scoreProcessor").PulseLevel, Is.EqualTo(7));
+                Assert.That(Get<PlayfieldDrawable>("playfield").URBar.ActiveRuleset, Is.Null);
             }
 
             Assert.That(Get<RulesetLibrary>("rulesetLibrary").TryGetById(own.Id, out _), Is.True, "the player's file is kept");
@@ -724,14 +1087,14 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
-        public void TheModMenuListsNoJudgeForTheLaneModes()
+        public void TheModMenuListsNoPulseRowForTheLaneModes()
         {
-            var menu = new ModSelectScreen(mods, skins.JudgeLevel);
-            Assert.That(Listed(menu), Does.Contain(ModSelectScreen.JudgeId));
+            var menu = new ModSelectScreen(mods, skins.PulseLevel);
+            Assert.That(Listed(menu), Does.Contain(ModSelectScreen.PulseId));
 
             mods.ActiveMode = GameMode.Vsrg;
 
-            Assert.That(Listed(menu), Does.Contain("autoplay").And.Not.Contain(ModSelectScreen.JudgeId));
+            Assert.That(Listed(menu), Does.Contain("autoplay").And.Not.Contain(ModSelectScreen.PulseId));
         }
 
         // Every row the keys reach, walked from the top.
@@ -748,7 +1111,7 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
-        public void TheJudgeSettingIsListedForTheTypingModeOnly() =>
-            Assert.That((ListsSetting(GameMode.Typing, "Judge"), ListsSetting(GameMode.Vsrg, "Judge")), Is.EqualTo((true, false)));
+        public void ThePulseSettingIsListedForTheTypingModeOnly() =>
+            Assert.That((ListsSetting(GameMode.Typing, "Pulse"), ListsSetting(GameMode.Vsrg, "Pulse")), Is.EqualTo((true, false)));
     }
 }

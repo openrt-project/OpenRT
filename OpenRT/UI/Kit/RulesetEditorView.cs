@@ -10,6 +10,7 @@ using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
 using OpenRT.Storage;
+using OpenRT.Timing;
 using static OpenRT.UI.Kit.KitControls;
 
 namespace OpenRT.UI.Kit
@@ -154,7 +155,15 @@ namespace OpenRT.UI.Kit
 
                 double accPct;
                 double normPct;
-                if (acc.Kind == CustomAccuracyKind.DiscretePoints)
+                if (definition.PulseLevel is int pulse)
+                {
+                    bool miss = definition.Judgements[matchedTier]?.TimingWindow is null;
+                    long worth = miss
+                        ? 0L
+                        : PulseRules.PressPoints(InputTiming.MillisecondsToTicks(ms), pulse, InputTiming.RatePermilleScale);
+                    normPct = accPct = 100.0 * worth / PulseRules.FullPoints;
+                }
+                else if (acc.Kind == CustomAccuracyKind.DiscretePoints)
                 {
                     double rawPts = acc.PointsPerJudgement != null && matchedTier >= 0 && matchedTier < acc.PointsPerJudgement.Length
                         ? acc.PointsPerJudgement[matchedTier]
@@ -266,6 +275,7 @@ namespace OpenRT.UI.Kit
 
         public static string FormatAccuracySummary(CustomRulesetDefinition def) => def.Accuracy.Kind switch
         {
+            _ when def.PulseLevel is int pulse => $"Continuous curve ({PulseRules.LabelOf(pulse)})",
             CustomAccuracyKind.ContinuousCurve => $"Continuous curve ({JudgeLevels.LabelOf(def.Accuracy.JudgeLevel)})",
             CustomAccuracyKind.DiscretePoints => "Weighted judgments",
             _ => "Custom accuracy"
@@ -349,7 +359,8 @@ namespace OpenRT.UI.Kit
         bool NoticeIsError,
         RulesetDialogView? Dialog,
         IReadOnlyList<(string Key, string Label)>? Hints = null,
-        string? ActivationId = null);
+        string? ActivationId = null,
+        bool? IsSelectionActive = null);
 
     internal sealed class RulesetManagerHits
     {
@@ -495,11 +506,14 @@ namespace OpenRT.UI.Kit
             var back = Topbar(p, topbar, "Rulesets", $"{scene.Entries.Count} available", ManagerActions, actionRects);
 
             var hintBar = new RectangleF(margin, height - margin - 30f, width - margin * 2f, 30f);
-            bool canActivate = scene.SelectedIndex >= 0 && scene.SelectedIndex < scene.Entries.Count && scene.Entries[scene.SelectedIndex].IsBuiltIn;
+            var chosen = scene.SelectedIndex >= 0 && scene.SelectedIndex < scene.Entries.Count ? scene.Entries[scene.SelectedIndex] : null;
+            bool canActivate = chosen != null && RulesetLibrary.JudgesPlays(chosen.Id);
+            bool canCopy = chosen == null || !RulesetLibrary.IsPulseId(chosen.Id);
+            bool hasLevels = scene.PreviewLevels.Count > 0;
             Hints(p, hintBar, scene.Hints ?? new[]
             {
-                ("Esc", "Back"), ("Ctrl+Tab", "Filter mode"), ("↑↓", "Select ruleset"), ("Enter", "Set active"), ("E", "Edit or clone"), ("C", "Compare")
-            }.Where(hint => canActivate || hint.Item1 != "Enter").ToArray());
+                ("Esc", "Back"), ("Ctrl+Tab", "Filter mode"), ("↑↓", "Select ruleset"), ("←→", "Change level"), ("Enter", "Set active"), ("E", "Edit or clone"), ("C", "Compare")
+            }.Where(hint => (canActivate || hint.Item1 != "Enter") && (canCopy || hint.Item1 != "E") && (hasLevels || hint.Item1 != "←→")).ToArray());
 
             float middleTop = topbar.Bottom + p.PanelDepth(true) + gap * 1.5f;
             float middleBottom = hintBar.Y - gap * 1.5f;
@@ -539,7 +553,7 @@ namespace OpenRT.UI.Kit
             p.Panel(listPanel);
             p.Panel(detailPanel);
 
-            float listTop = PanelHeader(p, listPanel, ModeFilters.First(f => f.Filter == scene.ModeFilter).Label, "Built-in presets are read-only; clone any preset to customize it.") + 6f;
+            float listTop = PanelHeader(p, listPanel, ModeFilters.First(f => f.Filter == scene.ModeFilter).Label, "Built-in presets are read-only; clone one to customize it.") + 6f;
 
             var searchRect = new RectangleF(listPanel.X + 24f, listTop, listPanel.Width - 48f, 44f);
             SearchBox(p, searchRect, scene.SearchQuery, "Filter by name or abbreviation…");
@@ -616,7 +630,9 @@ namespace OpenRT.UI.Kit
 
                 bool selected = i == scene.SelectedIndex;
                 bool isPinned = scene.PinnedIds.Contains(entry.Id);
-                bool isActive = string.Equals(entry.Id, scene.ActiveVsrgId, StringComparison.OrdinalIgnoreCase)
+                // Every Pulse level stands at one row; an osu!mania OD without a row of its own marks none.
+                string activeVsrgRow = RulesetLibrary.IsPulseId(scene.ActiveVsrgId) ? VsrgRulesetChoice.RowIdOf(scene.ActiveVsrgId) : scene.ActiveVsrgId;
+                bool isActive = string.Equals(entry.Id, activeVsrgRow, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(entry.Id, scene.ActiveTypingId, StringComparison.OrdinalIgnoreCase);
 
                 var faceFill = p.PanelFace(selected, selected).Fill;
@@ -624,8 +640,8 @@ namespace OpenRT.UI.Kit
                 var titleColour = selected ? p.PanelText(true) : c.Text;
                 var mutedColour = selected ? p.PanelMuted(true) : c.Muted;
 
-                string? rowLevel = null;
-                if (entry.Definition.Levels is { Count: > 0 } lvls)
+                string? rowLevel = entry.Definition.PulseLevel is int pulse ? PulseRules.LabelOf(pulse) : null;
+                if (rowLevel == null && entry.Definition.Levels is { Count: > 0 } lvls)
                 {
                     if (entry.Definition.Accuracy.Kind == CustomAccuracyKind.ContinuousCurve)
                     {
@@ -703,11 +719,12 @@ namespace OpenRT.UI.Kit
             var entry = scene.Entries[scene.SelectedIndex];
             var def = entry.Definition;
             var inspected = scene.InspectedDefinition ?? def;
-            string blurb = string.IsNullOrWhiteSpace(def.Description)
+            bool isPulse = def.PulseLevel != null;
+            string blurb = isPulse ? "OpenRT's own timing levels. Pulse cannot be edited or cloned." : string.IsNullOrWhiteSpace(def.Description)
                 ? (entry.IsBuiltIn ? "Built-in preset. Clone it to edit timing windows, weights, and lamps." : "Custom ruleset saved in your Rulesets folder.")
                 : def.Description;
 
-            float y = PanelHeader(p, panel, p.Fit(def.Name, panel.Width - 72f, 30f, p.Skin.Type.TitleFace, FontWeight.Bold), p.Fit(blurb, panel.Width - 72f, 16f)) + 8f;
+            float y = PanelHeader(p, panel, p.Fit(isPulse ? inspected.Name : def.Name, panel.Width - 72f, 30f, p.Skin.Type.TitleFace, FontWeight.Bold), p.Fit(blurb, panel.Width - 72f, 16f)) + 8f;
             float x = panel.X + 32f;
             float innerW = panel.Width - 64f;
 
@@ -777,8 +794,12 @@ namespace OpenRT.UI.Kit
             float halfW = (innerW - btnGap) * 0.5f;
 
             // A ruleset of the player's own scores finished plays only, so it has no button to make it active.
-            var selectRect = entry.IsBuiltIn ? new RectangleF(x, row1Y, halfW, btnH) : default;
-            var editRect = entry.IsBuiltIn ? new RectangleF(x + halfW + btnGap, row1Y, halfW, btnH) : new RectangleF(x, row1Y, innerW, btnH);
+            // Pulse has no copy or edit button at all, so its one button takes the whole row.
+            bool selectable = RulesetLibrary.JudgesPlays(entry.Id);
+            var selectRect = selectable ? new RectangleF(x, row1Y, isPulse ? innerW : halfW, btnH) : default;
+            var editRect = isPulse ? default
+                : selectable ? new RectangleF(x + halfW + btnGap, row1Y, halfW, btnH)
+                : new RectangleF(x, row1Y, innerW, btnH);
             float thirdW = (innerW - btnGap * 2f) / 3f;
             var cloneRect = new RectangleF(x, row2Y, thirdW, btnH);
             var compareRect = new RectangleF(x + thirdW + btnGap, row2Y, thirdW, btnH);
@@ -786,19 +807,29 @@ namespace OpenRT.UI.Kit
 
             // The button says what pressing it does: a row can stand for another level than its own.
             string activates = scene.ActivationId ?? entry.Id;
-            bool isActive = string.Equals(activates, scene.ActiveVsrgId, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(activates, scene.ActiveTypingId, StringComparison.OrdinalIgnoreCase);
+            bool isActive = scene.IsSelectionActive
+                ?? (string.Equals(activates, scene.ActiveVsrgId, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(activates, scene.ActiveTypingId, StringComparison.OrdinalIgnoreCase));
 
-            if (entry.IsBuiltIn) p.Button(selectRect, isActive ? "Active" : "Set active", primary: !isActive);
-            p.Button(editRect, entry.IsBuiltIn ? "Clone to edit" : "Edit ruleset", primary: !entry.IsBuiltIn || isActive);
-            p.Button(cloneRect, "Clone");
+            if (selectable) p.Button(selectRect, isActive ? "Active" : "Set active", primary: !isActive);
+            if (isPulse)
+            {
+                cloneRect = default;
+                compareRect = new RectangleF(x, row2Y, innerW, btnH);
+                deleteRect = default;
+            }
+            else
+            {
+                p.Button(editRect, entry.IsBuiltIn ? "Clone to edit" : "Edit ruleset", primary: !selectable || isActive);
+                p.Button(cloneRect, "Clone");
+            }
             p.Button(compareRect, "Compare");
-            if (entry.IsBuiltIn)
+            if (entry.IsBuiltIn && !isPulse)
             {
                 p.Panel(deleteRect, raised: false);
                 p.TextMiddle("Delete", deleteRect.X + deleteRect.Width / 2f, deleteRect.Y + deleteRect.Height / 2f, 16f, c.Faint, FontFace.Text, FontWeight.Medium, TextAlign.Centre);
             }
-            else
+            else if (!entry.IsBuiltIn)
             {
                 p.Button(deleteRect, "Delete");
             }

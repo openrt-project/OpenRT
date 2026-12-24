@@ -458,7 +458,7 @@ namespace OpenRT.Tests
                 vsrg.BindTo(store);
 
                 Assert.That(vsrg.ScrollSpeed.Value, Is.EqualTo(1150.0), "existing vsrg default is preserved");
-                Assert.That(vsrg.TypingActiveRulesetId.Value, Is.EqualTo(OpenRT.Storage.RulesetLibrary.IdTypingStandardJ4));
+                Assert.That(vsrg.TypingActiveRulesetId.Value, Is.EqualTo(OpenRT.Storage.RulesetLibrary.IdTypingPulse));
                 vsrg.Upscroll.Value = true;
                 store.Flush();
             }

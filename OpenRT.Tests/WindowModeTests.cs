@@ -127,7 +127,7 @@ namespace OpenRT.Tests
 
             var file = JObject.Parse(File.ReadAllText(FilePath));
             Assert.That((string?)file["display.windowMode"], Is.EqualTo("Fullscreen"));
-            Assert.That((int?)file["settings.version"], Is.EqualTo(1));
+            Assert.That((int?)file["settings.version"], Is.EqualTo(2));
             Assert.That((int?)file["timing.audioOffset"], Is.EqualTo(-30));
             Assert.That((string?)file["future.key"], Is.EqualTo("kept"));
         }
@@ -179,7 +179,7 @@ namespace OpenRT.Tests
             Assert.That(WindowModes.AtStartup(dir, macOs: true), Is.EqualTo(WindowMode.Windowed));
         }
 
-        [TestCase("2")]
+        [TestCase("3")]
         [TestCase("\"next\"")]
         [TestCase("null")]
         public void ANewerOrUnreadableVersionIsLeftAsItIs(string version)

@@ -217,11 +217,11 @@ namespace OpenRT.Skinning
         };
 
         /// <summary>
-        /// The typing mode's setting: how strict hit timing is in Rhythm Rating mode, as a judge level (4 is the standard).
+        /// The typing mode's setting: how strict hit timing is in Rhythm Rating mode, as a Pulse level (7 is the standard).
         /// Official mode takes its windows from the chart's overall difficulty and ignores it. The lane modes are judged by the
         /// ruleset chosen in song select.
         /// </summary>
-        public BindableInt JudgeLevel { get; } = new(OpenRT.Gameplay.Scoring.JudgeLevels.Standard, OpenRT.Gameplay.Scoring.JudgeLevels.Min, OpenRT.Gameplay.Scoring.JudgeLevels.Max, 1);
+        public BindableInt PulseLevel { get; } = new(OpenRT.Gameplay.Scoring.PulseRules.DefaultLevel, OpenRT.Gameplay.Scoring.PulseRules.MinLevel, OpenRT.Gameplay.Scoring.PulseRules.MaxLevel, 1);
         public BindableBool ShowMarvelousJudgments { get; } = new(false);
         public BindableBool ShowFps { get; } = new(true);
         public BindableBool ShowThreadMetrics { get; } = new(false);

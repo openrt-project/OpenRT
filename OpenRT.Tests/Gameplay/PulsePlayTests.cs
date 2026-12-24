@@ -235,6 +235,13 @@ namespace OpenRT.Tests.Gameplay
             }
         }
 
+        // The level of both modes, chosen as the menus save it.
+        private void ChooseLevel(int level)
+        {
+            Get<SkinManager>("skinManager").PulseLevel.Value = level;
+            Get<VsrgSettings>("vsrgSettings").ActiveRulesetId.Value = VsrgRulesetChoice.IdOfPulse(level);
+        }
+
         private double RateOf(string mod) => mod == "half-time" ? 0.75 : mod == "double-time" ? 1.5 : 1.0;
 
         private void Start(BeatmapDifficulty chart, string mod)
@@ -289,14 +296,24 @@ namespace OpenRT.Tests.Gameplay
             return moves.OrderBy(m => m.At).ToList();
         }
 
-        // Recorded from the game before Pulse could be played: the replay's bytes, without when, by which build and for how
-        // long on the wall clock the play was paused.
-        [TestCase(GameMode.Typing, "", "c66befe9f1170c6de6d80625089f2ebc0780ec4b08739c57c5ca85481365caa8")]
-        [TestCase(GameMode.Typing, "double-time", "f39a15cda02f5dab884d547d03361a679764e26b2be93eca9008d3190f7b0ee3")]
+        // Recorded from the game before Pulse could be chosen: the replay's bytes, without when, by which build and for how
+        // long on the wall clock the play was paused. The rules without a Pulse level are the chart's OD in the typing mode's
+        // official ratings, and Etterna J4 in the lane modes.
+        [TestCase(GameMode.Typing, "", "f1a1560890bbe2c5d5e3def1aed407c463fadbcdc14b340870db0bf21fb69f64")]
+        [TestCase(GameMode.Typing, "double-time", "a90cacde61be72a3a9d63843394d2ab1c87b3619057d2bd08d87a9aa32fac8f1")]
         [TestCase(GameMode.Vsrg, "", "a48456e62543091d82ceb70c8cc83bc2ff6f38859391d7a9c56eb607d5a4a1c0")]
         [TestCase(GameMode.Vsrg, "double-time", "c13fbe6439eb0931a0534f2c5e4ad442b54566cee7714e654fd94b2d9644777f")]
         public void APlayWithoutALevelIsRecordedByteForByteAsBefore(GameMode mode, string mod, string expected)
         {
+            if (mode == GameMode.Typing)
+            {
+                Get<SkinManager>("skinManager").ShowOfficialRatings.Value = true;
+                mods.OfficialMode = true;
+            }
+            else
+            {
+                Get<VsrgSettings>("vsrgSettings").ActiveRulesetId.Value = VsrgRulesetChoice.IdOfJudge(4);
+            }
             string file = Play(ChartOf(mode), mod, PlainPlay(mode));
 
             OrtrReplay replay = OrtrPackage.Read(file).Replay;
@@ -373,7 +390,7 @@ namespace OpenRT.Tests.Gameplay
         public void APulsePlayIsTheSameLiveStoredEvaluatedAndWatched(GameMode mode, string mod, string expected)
         {
             double rate = RateOf(mod);
-            game.PulseLevel = 9;
+            ChooseLevel(9);
             BeatmapDifficulty chart = ChartOf(mode);
             List<Move> moves = PulsePlay(mode, rate);
 
@@ -429,6 +446,11 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(Stored(row), Is.EqualTo(Shown(live)));
             Assert.That((row.JudgeLevel, row.PulseLevel, row.P7Version), Is.EqualTo(((int?)null, (int?)9, P7Evaluator.Version)));
             Assert.That(Game.ProjectScoreRow(row, isP7: false, DateTimeOffset.UtcNow).Grade, Is.EqualTo(live.Grade));
+            // The results, the library's row and the past result of it name the same level.
+            Assert.That(
+                (live.JudgeLabel, Game.ProjectScoreRow(row, isP7: false, DateTimeOffset.UtcNow).JudgeLabel,
+                    Game.BuildPastPlayResult(row, preferP7: false, canExport: true, DateTimeOffset.UtcNow).JudgeLabel),
+                Is.EqualTo(("P9", "P9", "P9")));
             Assert.That(Game.ProjectScoreRow(row, isP7: true, DateTimeOffset.UtcNow).Grade, Is.EqualTo(row.P7Grade));
             // P9 is stricter than P7, and the results screen offers the same P7 result as the library's row.
             Assert.That(row.P7Accuracy, Is.GreaterThan(live.Accuracy));
@@ -439,11 +461,14 @@ namespace OpenRT.Tests.Gameplay
             // Watched.
             Call("StartReplayPlayback", Get<PlayResult>("playResult").ReplayPath);
             Assert.That(game.IsWatchingReplay, Is.True);
+            var hud = mode == GameMode.Vsrg ? Lanes.VsrgPlayfield.ScoreHUD : Playfield.ScoreHUD;
+            Assert.That(hud.ReplayBadgeText, Does.EndWith("· P9"));
             OnTestClock(rate);
             RunTo(20_000);
             Call("ShowResults");
             Assert.That(Judgments(mode), Is.EqualTo(judged));
             Assert.That(Shown(Get<PlayResult>("playResult")), Is.EqualTo(Shown(live)));
+            Assert.That(Get<PlayResult>("playResult").JudgeLabel, Is.EqualTo("P9"));
         }
 
         // The release of A happens 5 real ms inside its window. The frame on screen by then is 35 past the window, and the
@@ -455,7 +480,7 @@ namespace OpenRT.Tests.Gameplay
         public void AnInputHandledAfterItsFrameIsJudgedAtItsOwnTime(GameMode mode, string mod)
         {
             double rate = RateOf(mod);
-            game.PulseLevel = 7;
+            ChooseLevel(7);
             BeatmapDifficulty chart = ChartOf(mode);
             chart.Notes = new List<HitNote> { Hold("A", 0, 1000, 2000), Tap("S", 1, 8000) };
             chart.TypingSections.Clear();
@@ -492,7 +517,7 @@ namespace OpenRT.Tests.Gameplay
         [TestCase(GameMode.Vsrg)]
         public void APulsePlayOfAPastRowCanBeWatchedWhenItIsATypingPlay(GameMode mode)
         {
-            game.PulseLevel = 7;
+            ChooseLevel(7);
             BeatmapDifficulty chart = ChartOf(mode);
             Play(chart, "", PulsePlay(mode, 1.0));
             PlayStore store = Get<PlayStore>("playStore");
@@ -511,7 +536,7 @@ namespace OpenRT.Tests.Gameplay
         [TestCase(GameMode.Vsrg, "double-time")]
         public void AutoplayUnderPulseHasNoMiss(GameMode mode, string mod)
         {
-            game.PulseLevel = 13;
+            ChooseLevel(13);
             BeatmapDifficulty chart = ChartOf(mode);
             mods.ActiveMode = chart.Mode;
             mods.ToggleMod("autoplay");

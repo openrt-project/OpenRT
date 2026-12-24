@@ -54,14 +54,14 @@ namespace OpenRT.Tests
                 var vsrg = new VsrgSettings(reports.Add);
                 vsrg.BindTo(store);
 
-                Assert.That(vsrg.TypingActiveRulesetId.Value, Is.EqualTo(RulesetLibrary.IdTypingStandardJ4));
+                Assert.That(vsrg.TypingActiveRulesetId.Value, Is.EqualTo(RulesetLibrary.IdTypingPulse));
                 var initial4 = vsrg.Resolve(km4);
                 Assert.That(initial4.ScrollSpeedPxPerSec, Is.EqualTo(900.0));
                 Assert.That(initial4.Upscroll, Is.False);
                 Assert.That(initial4.ScratchSide, Is.EqualTo(ScratchSide.Left));
                 Assert.That(initial4.ReceptorPosition, Is.EqualTo(0.85));
                 Assert.That(initial4.ActiveSkin, Is.EqualTo("OpenRT VSRG"));
-                Assert.That(initial4.ActiveRulesetId, Is.EqualTo(RulesetLibrary.IdVsrgContinuousJ4));
+                Assert.That(initial4.ActiveRulesetId, Is.EqualTo(RulesetLibrary.IdVsrgPulse));
 
                 flatOffset.Value = -15;
                 vsrg.ScrollSpeed.Value = 1050.0;

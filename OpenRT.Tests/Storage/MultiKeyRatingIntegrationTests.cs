@@ -379,7 +379,7 @@ namespace OpenRT.Tests.Storage
             var env = new SettingsEnvironment(skinManager, audioManager, () => new[] { "default" }, () => "default", _ => { }, () => false, () => { }, () => { }, () => { }, modManager);
             var settings = new SettingsScreen(env, () => { });
             var sidebar = new SettingsSidebar(env, () => { }, (_, _, _) => { });
-            var mods = new ModSelectScreen(modManager, skinManager.JudgeLevel);
+            var mods = new ModSelectScreen(modManager, skinManager.PulseLevel);
             var stack = GameInputLayout.Create(host, settings, sidebar, mods, profileOverlay: profileScreen);
 
             Assert.That(profileScreen.IsOpen, Is.False);

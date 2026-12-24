@@ -157,7 +157,7 @@ namespace OpenRT.UI.Preview
                 Slider("Release offset", "Added to the audio offset when judging hold releases.", 0, 0, 100, "0 ms"),
                 Slider("Initial delay", "Wait before a map starts.", 1500, 0, 3000, "1.5 s"),
                 Slider("Retry delay", "Wait before a retry starts.", 1500, 0, 3000, "1.5 s"),
-                Dropdown("Judge", "How strict hit timing is in RhythmTyper.", 0, "Judge 4 (standard)", "Judge 5", "Judge 6", "Judge 7", "Judge 8", "Judge 9")
+                Dropdown("Pulse", "How strict hit timing is in RhythmTyper.", 6, "P1 (easiest)", "P2", "P3", "P4", "P5", "P6", "P7 (standard)", "P8", "P9", "P10", "P11", "P12", "P13 (strictest)")
             }),
             new Section("Display", "Window and frame rate.", new Item[]
             {

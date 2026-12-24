@@ -227,7 +227,7 @@ namespace OpenRT.Tests
         [Test]
         public void ScoringPopoverHelpersEnforceTabVisibilityOdReadoutAndAbbreviations()
         {
-            Assert.That(ScoringPopoverView.SanitizeTab(ScoringPopoverTab.OsuMania, isRhythmTyperMode: true), Is.EqualTo(ScoringPopoverTab.Etterna));
+            Assert.That(ScoringPopoverView.SanitizeTab(ScoringPopoverTab.OsuMania, isRhythmTyperMode: true), Is.EqualTo(ScoringPopoverTab.Pulse));
             Assert.That(ScoringPopoverView.SanitizeTab(ScoringPopoverTab.OsuMania, isRhythmTyperMode: false), Is.EqualTo(ScoringPopoverTab.OsuMania));
 
             Assert.That(ScoringPopoverView.EffectiveOd(useChartOd: true, chartOd: 8.5, overrideOd: 5), Is.EqualTo(8.5));
@@ -241,18 +241,18 @@ namespace OpenRT.Tests
             Assert.That(SongSelectHit.IsScoringPopoverAction(SongSelectHit.ScoringManageAllAction), Is.True);
             Assert.That(SongSelectHit.IsScoringPopoverAction(SongSelectHit.RowAction), Is.False);
 
-            // Live timing-window bar definition scales dynamically for osu!mania OD 0..10 and RhythmTyper J4..J9.
+            // Live timing-window bar definition scales dynamically for osu!mania OD 0..10 and Pulse P1..P13.
             var od0Bar = ScoringPopoverView.ResolveBarDefinition(
-                isRhythmTyperMode: false, isTimedOd: true, effectiveOd: 0.0, rhythmTyperJudgeLevel: 4, activeDefinition: null);
+                isRhythmTyperMode: false, isTimedOd: true, effectiveOd: 0.0, pulseLevel: null, activeDefinition: null);
             var od7Bar = ScoringPopoverView.ResolveBarDefinition(
-                isRhythmTyperMode: false, isTimedOd: true, effectiveOd: 7.0, rhythmTyperJudgeLevel: 4, activeDefinition: null);
+                isRhythmTyperMode: false, isTimedOd: true, effectiveOd: 7.0, pulseLevel: null, activeDefinition: null);
             Assert.That(od0Bar!.Judgements[1].TimingWindow!.Value.LateMs, Is.EqualTo(64.0).Within(0.05));
             Assert.That(od7Bar!.Judgements[1].TimingWindow!.Value.LateMs, Is.EqualTo(43.0).Within(0.05));
 
-            var rtJ9Bar = ScoringPopoverView.ResolveBarDefinition(
-                isRhythmTyperMode: true, isTimedOd: false, effectiveOd: 8.0, rhythmTyperJudgeLevel: 9, activeDefinition: null);
-            Assert.That(rtJ9Bar!.Judgements[0].TimingWindow!.Value.LateMs, Is.EqualTo(4.5).Within(0.05));
-            Assert.That(rtJ9Bar.Judgements[4].TimingWindow!.Value.LateMs, Is.EqualTo(180.0).Within(0.05));
+            var p13Bar = ScoringPopoverView.ResolveBarDefinition(
+                isRhythmTyperMode: true, isTimedOd: false, effectiveOd: 8.0, pulseLevel: 13, activeDefinition: null);
+            Assert.That(p13Bar!.Judgements[0].TimingWindow!.Value.LateMs, Is.EqualTo(7.75).Within(0.05));
+            Assert.That(p13Bar.Judgements[4].TimingWindow!.Value.LateMs, Is.EqualTo(124.5).Within(0.05));
         }
     }
 }

@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The Window mode setting has two choices, Windowed and Fullscreen, and F11 or Alt+Enter switches between them.
 - The game now starts in fullscreen on Windows and Linux, even if it opened in a window before; choose Windowed in Settings to get the window back.
 - On Windows and Linux, maximizing the window switches to fullscreen, and leaving fullscreen puts a normal window back on the same screen.
+- Plays are now judged by Pulse, OpenRT's own timing levels P1 to P13, with P7 as the default in place of Judge 4; Etterna J4 to J9 and osu!mania OD stay as choices in lane modes.
 - Ratings now compare every play by the same timing (P7), whatever rules it was played with, so numbers can change a little.
 
 ### Fixed

@@ -209,7 +209,7 @@ namespace OpenRT.Tests
             SetField("skinManager", skins);
             SetField("audioManager", audio);
             SetField("modManager", mods);
-            SetField("modSelect", new ModSelectScreen(mods, skins.JudgeLevel));
+            SetField("modSelect", new ModSelectScreen(mods, skins.PulseLevel));
             SetField("songSelectScreen", songSelect);
             SetField("settingsSidebar", sidebar);
             SetField("settingsScreen", page);

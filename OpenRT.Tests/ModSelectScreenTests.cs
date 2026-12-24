@@ -506,17 +506,17 @@ namespace OpenRT.Tests
             Assert.That(ModSelectScreen.HintsFor(editingNumber: true, onActiveOdRow: false), Is.EqualTo(numberHints));
         }
 
-        // ---- the Judge row ----------------------------------------------------------------------------------------
+        // ---- the Pulse row ----------------------------------------------------------------------------------------
 
-        private OpenRT.Framework.Bindables.BindableInt judge = null!;
-        private ModSelectScreen judgeScreen = null!;
+        private OpenRT.Framework.Bindables.BindableInt pulse = null!;
+        private ModSelectScreen pulseScreen = null!;
 
-        private void WithJudge()
+        private void WithPulse()
         {
-            judge = new OpenRT.Framework.Bindables.BindableInt(
-                OpenRT.Gameplay.Scoring.JudgeLevels.Standard, OpenRT.Gameplay.Scoring.JudgeLevels.Min, OpenRT.Gameplay.Scoring.JudgeLevels.Max, 1);
-            judgeScreen = new ModSelectScreen(manager, judge);
-            judgeScreen.Open();
+            pulse = new OpenRT.Framework.Bindables.BindableInt(
+                OpenRT.Gameplay.Scoring.PulseRules.DefaultLevel, OpenRT.Gameplay.Scoring.PulseRules.MinLevel, OpenRT.Gameplay.Scoring.PulseRules.MaxLevel, 1);
+            pulseScreen = new ModSelectScreen(manager, pulse);
+            pulseScreen.Open();
         }
 
         private System.Collections.Generic.List<string> Walked(ModSelectScreen s)
@@ -532,198 +532,200 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void TestTheModMenuListsExactlyOneOfTheJudgeAndTheOdOverridePerMode()
+        public void TestTheModMenuListsExactlyOneOfPulseAndTheOdOverridePerMode()
         {
-            WithJudge();
+            WithPulse();
             var common = new[] { "half-time", "daycore", "double-time", "nightcore", "autoplay" };
 
             manager.OfficialMode = false;
-            Assert.That(Walked(judgeScreen), Is.EqualTo(common.Append("judge")));
+            Assert.That(Walked(pulseScreen), Is.EqualTo(common.Append("pulse")));
 
             manager.OfficialMode = true;
-            Assert.That(Walked(judgeScreen), Is.EqualTo(common.Append("od-override")));
+            Assert.That(Walked(pulseScreen), Is.EqualTo(common.Append("od-override")));
 
             manager.OfficialMode = false;
-            Assert.That(Walked(judgeScreen), Is.EqualTo(common.Append("judge")));
+            Assert.That(Walked(pulseScreen), Is.EqualTo(common.Append("pulse")));
         }
 
         [Test]
-        public void TestWithoutAJudgeSettingThereIsNoJudgeRow()
+        public void TestWithoutAPulseSettingThereIsNoPulseRow()
         {
             manager.OfficialMode = false;
 
-            Assert.That(WalkedMods(), Does.Not.Contain("judge"));
+            Assert.That(WalkedMods(), Does.Not.Contain("pulse"));
         }
 
         [Test]
-        public void TestLeftAndRightStepTheJudgeAndStopAtTheEnds()
+        public void TestLeftAndRightStepThePulseLevelAndStopAtTheEnds()
         {
-            WithJudge();
-            while (judgeScreen.FocusedModId != ModSelectScreen.JudgeId) Press(judgeScreen, Key.Down);
+            WithPulse();
+            while (pulseScreen.FocusedModId != ModSelectScreen.PulseId) Press(pulseScreen, Key.Down);
 
-            Press(judgeScreen, Key.Left);
-            Assert.That(judge.Value, Is.EqualTo(4), "J4 is the lowest");
+            for (int i = 0; i < 8; i++) Press(pulseScreen, Key.Left);
+            Assert.That(pulse.Value, Is.EqualTo(1), "P1 is the lowest");
 
-            for (int i = 0; i < 7; i++) Press(judgeScreen, Key.Right);
-            Assert.That(judge.Value, Is.EqualTo(9), "J9 is the highest");
+            for (int i = 0; i < 15; i++) Press(pulseScreen, Key.Right);
+            Assert.That(pulse.Value, Is.EqualTo(13), "P13 is the highest");
 
-            Press(judgeScreen, Key.Left);
-            Assert.That(judge.Value, Is.EqualTo(8));
+            Press(pulseScreen, Key.Left);
+            Assert.That(pulse.Value, Is.EqualTo(12));
         }
 
-        private void FocusJudge()
+        private void FocusPulse()
         {
-            WithJudge();
-            while (judgeScreen.FocusedModId != ModSelectScreen.JudgeId) Press(judgeScreen, Key.Down);
+            WithPulse();
+            while (pulseScreen.FocusedModId != ModSelectScreen.PulseId) Press(pulseScreen, Key.Down);
         }
 
         [TestCase(Key.Enter)]
         [TestCase(Key.Space)]
-        public void TestEnterAndSpaceOnTheJudgeRowOpenItsListOnTheCurrentLevel(Key key)
+        public void TestEnterAndSpaceOnThePulseRowOpenItsListOnTheCurrentLevel(Key key)
         {
-            FocusJudge();
-            judge.Value = 6;
+            FocusPulse();
+            pulse.Value = 6;
 
-            Press(judgeScreen, key);
+            Press(pulseScreen, key);
 
-            Assert.That(judgeScreen.HasOpenDropdown, Is.True);
-            Assert.That(judgeScreen.DropdownHighlight, Is.EqualTo(2), "J6 is the third option");
-            Assert.That(judge.Value, Is.EqualTo(6), "opening changes nothing");
-            Assert.That(manager.GetActiveMods(), Is.Empty, "the Judge is a setting, not a mod");
+            Assert.That(pulseScreen.HasOpenDropdown, Is.True);
+            Assert.That(pulseScreen.DropdownHighlight, Is.EqualTo(5), "P6 is the sixth option");
+            Assert.That(pulse.Value, Is.EqualTo(6), "opening changes nothing");
+            Assert.That(manager.GetActiveMods(), Is.Empty, "the level is a setting, not a mod");
         }
 
         [Test]
         public void TestUpAndDownMoveTheHighlightAndEnterPicksIt()
         {
-            FocusJudge();
-            Press(judgeScreen, Key.Enter);
+            FocusPulse();
+            Press(pulseScreen, Key.Enter);
 
-            Press(judgeScreen, Key.Up);
-            Assert.That(judgeScreen.DropdownHighlight, Is.EqualTo(0), "no wrap above the first");
-            for (int i = 0; i < 9; i++) Press(judgeScreen, Key.Down);
-            Assert.That(judgeScreen.DropdownHighlight, Is.EqualTo(5), "no wrap below the last");
-            Press(judgeScreen, Key.Up);
-            Press(judgeScreen, Key.Up);
-            Assert.That(judge.Value, Is.EqualTo(4), "the level changes only when picked");
+            Press(pulseScreen, Key.Up);
+            Assert.That(pulseScreen.DropdownHighlight, Is.EqualTo(5), "one up from P7");
+            for (int i = 0; i < 9; i++) Press(pulseScreen, Key.Up);
+            Assert.That(pulseScreen.DropdownHighlight, Is.EqualTo(0), "no wrap above the first");
+            for (int i = 0; i < 20; i++) Press(pulseScreen, Key.Down);
+            Assert.That(pulseScreen.DropdownHighlight, Is.EqualTo(12), "no wrap below the last");
+            Press(pulseScreen, Key.Up);
+            Press(pulseScreen, Key.Up);
+            Assert.That(pulse.Value, Is.EqualTo(7), "the level changes only when picked");
 
-            Press(judgeScreen, Key.Enter);
+            Press(pulseScreen, Key.Enter);
 
-            Assert.That(judge.Value, Is.EqualTo(7));
-            Assert.That(judgeScreen.HasOpenDropdown, Is.False);
-            Assert.That(judgeScreen.IsOpen, Is.True);
+            Assert.That(pulse.Value, Is.EqualTo(11));
+            Assert.That(pulseScreen.HasOpenDropdown, Is.False);
+            Assert.That(pulseScreen.IsOpen, Is.True);
         }
 
         [Test]
         public void TestSpacePicksTheHighlightToo()
         {
-            FocusJudge();
-            Press(judgeScreen, Key.Enter);
-            Press(judgeScreen, Key.Down);
+            FocusPulse();
+            Press(pulseScreen, Key.Enter);
+            Press(pulseScreen, Key.Down);
 
-            Press(judgeScreen, Key.Space);
+            Press(pulseScreen, Key.Space);
 
-            Assert.That(judge.Value, Is.EqualTo(5));
-            Assert.That(judgeScreen.HasOpenDropdown, Is.False);
+            Assert.That(pulse.Value, Is.EqualTo(8));
+            Assert.That(pulseScreen.HasOpenDropdown, Is.False);
         }
 
         [Test]
         public void TestEscClosesTheListWithoutPickingAndTheScreenStaysOpen()
         {
-            FocusJudge();
-            Press(judgeScreen, Key.Enter);
-            Press(judgeScreen, Key.Down);
+            FocusPulse();
+            Press(pulseScreen, Key.Enter);
+            Press(pulseScreen, Key.Down);
 
-            Press(judgeScreen, Key.Escape);
+            Press(pulseScreen, Key.Escape);
 
-            Assert.That(judgeScreen.HasOpenDropdown, Is.False);
-            Assert.That(judge.Value, Is.EqualTo(4));
-            Assert.That(judgeScreen.IsOpen, Is.True);
+            Assert.That(pulseScreen.HasOpenDropdown, Is.False);
+            Assert.That(pulse.Value, Is.EqualTo(7));
+            Assert.That(pulseScreen.IsOpen, Is.True);
         }
 
         [Test]
         public void TestAnOpenListTakesEveryKeyAndLeftAndRightDoNotStepThen()
         {
-            FocusJudge();
-            Press(judgeScreen, Key.Enter);
+            FocusPulse();
+            Press(pulseScreen, Key.Enter);
 
             foreach (var key in new[] { Key.Left, Key.Right, Key.Tab, Key.F5, Key.A })
-                Press(judgeScreen, key);
+                Press(pulseScreen, key);
 
-            Assert.That(judge.Value, Is.EqualTo(4));
-            Assert.That(judgeScreen.FocusedModId, Is.EqualTo(ModSelectScreen.JudgeId), "the focus did not move");
-            Assert.That(judgeScreen.HasOpenDropdown, Is.True);
+            Assert.That(pulse.Value, Is.EqualTo(7));
+            Assert.That(pulseScreen.FocusedModId, Is.EqualTo(ModSelectScreen.PulseId), "the focus did not move");
+            Assert.That(pulseScreen.HasOpenDropdown, Is.True);
         }
 
         [Test]
         public void TestLeftAndRightStillStepWithoutOpeningTheList()
         {
-            FocusJudge();
+            FocusPulse();
 
-            Press(judgeScreen, Key.Right);
+            Press(pulseScreen, Key.Right);
 
-            Assert.That(judge.Value, Is.EqualTo(5));
-            Assert.That(judgeScreen.HasOpenDropdown, Is.False);
+            Assert.That(pulse.Value, Is.EqualTo(8));
+            Assert.That(pulseScreen.HasOpenDropdown, Is.False);
         }
 
         [Test]
         public void TestClosingTheScreenClosesTheList()
         {
-            FocusJudge();
-            Press(judgeScreen, Key.Enter);
+            FocusPulse();
+            Press(pulseScreen, Key.Enter);
 
-            judgeScreen.Close();
-            judgeScreen.Open();
+            pulseScreen.Close();
+            pulseScreen.Open();
 
-            Assert.That(judgeScreen.HasOpenDropdown, Is.False);
+            Assert.That(pulseScreen.HasOpenDropdown, Is.False);
         }
 
         [Test]
         public void TestTheListIsEmptyOfHitsBeforeAFrameIsDrawn()
         {
-            FocusJudge();
-            Press(judgeScreen, Key.Enter);
+            FocusPulse();
+            Press(pulseScreen, Key.Enter);
 
-            Assert.That(judgeScreen.DropdownContains(new System.Numerics.Vector2(10f, 10f)), Is.False);
+            Assert.That(pulseScreen.DropdownContains(new System.Numerics.Vector2(10f, 10f)), Is.False);
         }
 
         [Test]
         public void TestLeftAndRightDoNothingOnOtherRows()
         {
-            WithJudge();
+            WithPulse();
 
-            Press(judgeScreen, Key.Right);
-            Press(judgeScreen, Key.Left);
+            Press(pulseScreen, Key.Right);
+            Press(pulseScreen, Key.Left);
 
-            Assert.That(judge.Value, Is.EqualTo(4));
-            Assert.That(judgeScreen.IsEditingNumber, Is.False);
+            Assert.That(pulse.Value, Is.EqualTo(7));
+            Assert.That(pulseScreen.IsEditingNumber, Is.False);
         }
 
         [Test]
-        public void TestTheJudgeIsNeverAnActiveModOrAChip()
+        public void TestPulseIsNeverAnActiveModOrAChip()
         {
-            WithJudge();
-            judge.Value = 7;
+            WithPulse();
+            pulse.Value = 7;
 
             Assert.That(manager.GetActiveMods(), Is.Empty);
-            Assert.That(manager.GetAllMods().Select(m => m.Id), Does.Not.Contain("judge"));
+            Assert.That(manager.GetAllMods().Select(m => m.Id), Does.Not.Contain("pulse"));
         }
 
         [Test]
-        public void TestTheHintStripAddsChangeJudgeOnlyOnTheJudgeRow()
+        public void TestTheHintStripAddsChangeLevelOnlyOnThePulseRow()
         {
             var plain = new[] { ("Esc", "Close"), ("↑↓", "Select mod"), ("Enter", "Toggle") };
 
-            Assert.That(ModSelectScreen.HintsFor(false, false, onJudgeRow: true), Is.EqualTo(plain.Append(("←→", "Change judge"))));
-            Assert.That(ModSelectScreen.HintsFor(false, false, onJudgeRow: false), Is.EqualTo(plain));
+            Assert.That(ModSelectScreen.HintsFor(false, false, onPulseRow: true), Is.EqualTo(plain.Append(("←→", "Change level"))));
+            Assert.That(ModSelectScreen.HintsFor(false, false, onPulseRow: false), Is.EqualTo(plain));
         }
 
         [Test]
-        public void TestTheHintStripShowsTheDropdownHintsWhileTheJudgeListIsOpen()
+        public void TestTheHintStripShowsTheDropdownHintsWhileThePulseListIsOpen()
         {
             var dropdown = new[] { ("Esc", "Close"), ("↑↓", "Choose"), ("Enter", "Select") };
 
-            Assert.That(ModSelectScreen.HintsFor(false, false, onJudgeRow: true, listOpen: true), Is.EqualTo(dropdown));
-            Assert.That(ModSelectScreen.HintsFor(false, false, onJudgeRow: true, listOpen: false), Is.Not.EqualTo(dropdown));
+            Assert.That(ModSelectScreen.HintsFor(false, false, onPulseRow: true, listOpen: true), Is.EqualTo(dropdown));
+            Assert.That(ModSelectScreen.HintsFor(false, false, onPulseRow: true, listOpen: false), Is.Not.EqualTo(dropdown));
         }
 
         private static void Press(ModSelectScreen s, Key key) => Assert.That(s.HandleKey(key, ModifierKeys.None), Is.True);
