@@ -1,0 +1,19 @@
+name: Test
+description: Build the solution and run its tests, the same way for ci.yml and mac.yml.
+
+# The workflow checks the code out and sets up .NET itself. No third-party action belongs here: the governance check reads
+# the pins of .github/workflows only.
+runs:
+  using: composite
+  steps:
+    - name: Restore Dependencies
+      shell: bash
+      run: dotnet restore OpenRT.slnx
+
+    - name: Build Solution
+      shell: bash
+      run: dotnet build OpenRT.slnx --configuration Release --no-restore
+
+    - name: Execute Automated Test Suite
+      shell: bash
+      run: dotnet test OpenRT.slnx --configuration Release --no-build --verbosity normal --logger "trx;LogFileName=test_results.trx"

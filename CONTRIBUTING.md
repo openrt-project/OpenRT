@@ -145,9 +145,11 @@ yet, open it after that one is on `main`; otherwise its checks run without it.
 **Review.** A maintainer looks at every pull request. If you hear nothing for a
 week, ask again. If you can't finish yours, say so, and someone else can take over.
 
-**Merging.** `Rules`, `Linux` and `Windows` must pass. Merge with **Squash and
-merge**. Replace the suggested commit body with a short summary of what changed and
-why, in lines of at most 100 characters.
+**Merging.** `Rules`, `Linux` and `Windows` must pass. GitHub does not enforce `Mac`
+yet, but a test that fails there is a fault to fix before the merge. A `Mac` job that
+GitHub never started says nothing about the change: start it again. Merge with
+**Squash and merge**. Replace the suggested commit body with a short summary of what
+changed and why, in lines of at most 100 characters.
 
 **Keep `main` green.** A check that passed only on a repeat is not green: find the
 cause, or file a `[BUG]`. Look at `main` after each merge. While `main` is red,
@@ -207,10 +209,10 @@ Tests play no sound (`SilentAudioFixture`, audio device 0).
   is too; code from elsewhere keeps its own.
 - **Code from elsewhere.** Check that its license allows it, and name the source in
   the code and in `CREDITS.md`.
-- **Windows and Linux.** CI runs both. Mind Windows file sharing and path rules,
-  and machines with only software or headless Vulkan in rendering tests. Windows
-  does not delete an open file, so a test waits for the game's background work
-  before it removes its folder.
+- **Windows and Linux.** CI runs both, and a Mac. Mind Windows file sharing and
+  path rules, and machines with only software or headless Vulkan in rendering
+  tests. Windows does not delete an open file, so a test waits for the game's
+  background work before it removes its folder.
 - **Pinned tools.** Third-party GitHub Actions are pinned to a 40-character
   commit SHA, and `package-lock.json` stays committed and in step with
   `package.json`.

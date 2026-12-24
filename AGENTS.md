@@ -41,10 +41,10 @@ request.
   native format specifications (`docs/formats/`).
 - `scripts/` -- Zero-dependency Node 22 scripts with `node:test` suites: the
   governance checker, the default sounds, the start test and the releases.
-- `.github/` -- The checks (`ci.yml` for the tests, `rules.yml` for the
-  repository rules, both named `Checks`), downloads and releases
-  (`downloads.yml`, `release.yml`), structured issue forms
-  (`.github/ISSUE_TEMPLATE/`), and pull request template.
+- `.github/` -- The checks (`ci.yml` and `mac.yml` for the tests, with their
+  shared steps in `actions/test/`, and `rules.yml` for the repository rules, all
+  named `Checks`), downloads and releases (`downloads.yml`, `release.yml`),
+  structured issue forms (`.github/ISSUE_TEMPLATE/`), and pull request template.
 - `.husky/` -- Local `commit-msg` hook running `commitlint`.
 
 ## 2. Checks

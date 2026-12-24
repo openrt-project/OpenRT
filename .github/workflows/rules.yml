@@ -1,7 +1,7 @@
 name: Checks
 
-# The rules of the repository, listed as "Checks / Rules". ci.yml holds the tests under the same name, in a file of its
-# own: a change to a pull request's title or text ("edited") has to repeat the rules and not the tests.
+# The rules of the repository, listed as "Checks / Rules". ci.yml and mac.yml hold the tests under the same name, apart
+# from the rules: a change to a pull request's title or text ("edited") has to repeat the rules and not the tests.
 
 on:
   pull_request:
@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 # A newer run of a pull request stops the older one. A push gets a group of its own: every commit's result counts.
-# The group starts with a word of its own, because the workflow's name is also that of ci.yml.
+# The group starts with a word of its own, because the workflow's name is also that of ci.yml and mac.yml.
 concurrency:
   group: rules-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true

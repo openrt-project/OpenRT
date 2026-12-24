@@ -13,6 +13,8 @@ dotnet test OpenRT.slnx --no-build
 
 The unit tests use NUnit and run in under a minute. They open the "No sound" device through the `SilentAudioFixture` setup fixture, which sets `AudioManager.DefaultDevice` before any test creates an audio manager. The device keeps real-time timing, so the tests that measure playback rates and positions still measure something.
 
+GitHub runs them on Linux, Windows and a Mac, as `Linux`, `Windows` and `Mac`. A test that fails on `Mac` is a fault to fix before the merge. A `Mac` job that GitHub never started, for want of a free Mac, says nothing about the change: start it again.
+
 ## Time in the tests
 
 A test fails when the code is wrong, never because the machine is slow. The build machines that run the tests can be several times slower than a developer's, with uneven disks.

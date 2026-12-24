@@ -490,17 +490,19 @@ describe("commit message and trailers", () => {
     assert.match(step, /^\s+if: github\.event_name == 'pull_request'$/m);
   });
 
-  it("starts a release after the tests only, though the rules share their name", () => {
+  it("starts a release after ci.yml only, though other checks share its name", () => {
     const read = (file) => fs.readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8");
-    const [tests, rules, release] = ["ci.yml", "rules.yml", "release.yml"].map(read);
+    const checks = ["ci.yml", "mac.yml", "rules.yml"].map(read);
+    const release = read("release.yml");
     const nameOf = (workflow) => workflow.match(/^name: (.+)$/m)[1];
 
-    assert.equal(nameOf(rules), nameOf(tests));
-    assert.ok(release.includes(`workflows: [ "${nameOf(tests)}",`));
+    assert.deepEqual([...new Set(checks.map(nameOf))], ["Checks"]);
+    assert.match(release, /workflows: \[ "Checks",/);
     assert.match(release, /startsWith\(github\.event\.workflow_run\.path, '\.github\/workflows\/ci\.yml'\)/);
-    // One group for two workflows of one name would let a run of the rules cancel a run of the tests.
+    assert.doesNotMatch(release, /workflows\/(mac|rules)\.yml/);
+    // One group for two workflows of one name would let a run of one cancel a run of the other.
     const groupOf = (workflow) => workflow.match(/^ {2}group: (\S+?)-\$\{\{/m)[1];
-    assert.notEqual(groupOf(rules), groupOf(tests));
+    assert.equal(new Set(checks.map(groupOf)).size, checks.length);
   });
 
   it("rejects attribution trailers of AI tools", () => {

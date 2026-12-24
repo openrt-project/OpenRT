@@ -4,9 +4,9 @@ name: Release
 # yet. Merging the release pull request is therefore all it takes. A failed run publishes nothing; "Re-run failed jobs" is safe.
 on:
   workflow_run:
-    # ci.yml and rules.yml are both called "Checks", so a run of either starts this workflow; the job "plan" lets only the
-    # tests through. The second name is the one ci.yml has at the tag v0.1.0-alpha.1: a release branch for an urgent fix
-    # starts at such a tag.
+    # ci.yml, mac.yml and rules.yml are all called "Checks", so a run of any of them starts this workflow; the job "plan"
+    # lets only ci.yml through. The second name is the one ci.yml has at the tag v0.1.0-alpha.1: a release branch for an
+    # urgent fix starts at such a tag.
     workflows: [ "Checks", "OpenRT CI / Build & Automated Test Suite" ]
     types: [ completed ]
     branches: [ main, 'release/**' ]
@@ -14,7 +14,7 @@ on:
 permissions:
   contents: read
 
-# One run per commit and test or rules file at a time. A shared group would drop a waiting run, and with it a release.
+# One run per commit and file of "Checks" at a time. A shared group would drop a waiting run, and with it a release.
 concurrency:
   group: release-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.path }}
   cancel-in-progress: false
@@ -23,8 +23,9 @@ concurrency:
 jobs:
   plan:
     name: Look for a release
-    # Only after the tests, never after the rules alone. Their run fails when any system fails, so a release waits for all
-    # of them, whatever a merge asks for. startsWith, because the path of a run may carry "@<ref>".
+    # Only after ci.yml, the tests on Linux and Windows, never after the rules or the Mac tests alone. A release does not
+    # wait for mac.yml; "Downloads" still builds and opens both Mac apps before anything is published.
+    # startsWith, because the path of a run may carry "@<ref>".
     # A pull request from a fork can have a branch called main; only a push to this repository counts.
     if: >-
       startsWith(github.event.workflow_run.path, '.github/workflows/ci.yml') &&
