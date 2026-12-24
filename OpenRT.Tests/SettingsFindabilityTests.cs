@@ -451,7 +451,7 @@ namespace OpenRT.Tests
             Assert.That(fullScreen.ResultSummary, Does.Contain("RhythmTyper"));
             Assert.That(fullScreen.ResultSummary, Does.Not.Contain("Mode: Typing"));
 
-            var fullSidebar = new SettingsSidebar(fullEnv, () => { }, (_, _, _) => { });
+            var fullSidebar = new SettingsSidebar(fullEnv, () => { }, (_, _) => { });
             fullSidebar.SetModeFilter(OpenRT.Beatmaps.GameMode.Vsrg);
             fullSidebar.SetQuery("approach time");
             Assert.That(fullSidebar.OtherModeMatchCount, Is.GreaterThan(0));

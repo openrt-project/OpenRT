@@ -321,7 +321,7 @@ namespace OpenRT.Tests
                 closed = 0;
                 var env = EnvironmentOf(skins, audio);
                 page = new SettingsScreen(env, () => closed++);
-                sidebar = new SettingsSidebar(env, () => closed++, (_, _, _) => { });
+                sidebar = new SettingsSidebar(env, () => closed++, (_, _) => { });
             }
 
             [TearDown]

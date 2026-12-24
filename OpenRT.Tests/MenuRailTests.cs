@@ -212,9 +212,9 @@ namespace OpenRT.Tests
             audio = new AudioManager();
             var mods = new ModManager();
             var environment = new SettingsEnvironment(skins, audio, () => new[] { "default" }, () => "default", _ => { }, () => true, () => { }, () => { });
-            sidebar = new SettingsSidebar(environment, () => { }, (section, query, bySpace) => Invoke<object>("OpenSettingsPageFromSidebar", section, query, bySpace));
+            sidebar = new SettingsSidebar(environment, () => { }, (query, bySpace) => Invoke<object>("OpenSettingsPageFromSidebar", query, bySpace));
             page = new SettingsScreen(environment, () => Invoke<object>("CloseSettings"),
-                (section, query, bySpace) => Invoke<object>("OpenSettingsPanelFromPage", section, query, bySpace));
+                (query, bySpace) => Invoke<object>("OpenSettingsPanelFromPage", query, bySpace));
             songSelect = new SongSelectScreen(dir);
             profile = new ProfileScreen(new ProfileScreenEnvironment { LoadSummary = (_, token) => new TaskCompletionSource<ProfileModeSummary>().Task.WaitAsync(token) });
             var library = new RulesetLibrary(Path.Combine(dir, "Rulesets"));

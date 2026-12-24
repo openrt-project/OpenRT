@@ -140,12 +140,12 @@ namespace OpenRT.Tests.Gameplay
                 SelectVsrgSkin: name => skins.SelectVsrgSkin(name));
             var visibility = Get<FocusVisibility>("focusVisibility");
             page = new SettingsScreen(environment, () => Call("CloseSettings"),
-                (section, query, bySpace) => Call("OpenSettingsPanelFromPage", section, query, bySpace))
+                (query, bySpace) => Call("OpenSettingsPanelFromPage", query, bySpace))
             {
                 Visibility = visibility
             };
             sidebar = new SettingsSidebar(environment, () => Call("CloseSettingsSidebar"),
-                (section, query, bySpace) => Call("OpenSettingsPageFromSidebar", section, query, bySpace))
+                (query, bySpace) => Call("OpenSettingsPageFromSidebar", query, bySpace))
             {
                 Visibility = visibility
             };

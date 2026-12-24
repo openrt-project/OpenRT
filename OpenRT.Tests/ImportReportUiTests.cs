@@ -60,7 +60,7 @@ namespace OpenRT.Tests
         {
             if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
             var environment = SettingsScenes.Environment(skins, audio, canvas!.Shipped, () => GameMode.Typing);
-            var page = new SettingsScreen(environment, () => { }, (_, _, _) => { });
+            var page = new SettingsScreen(environment, () => { }, (_, _) => { });
             var report = new ImportReport(new[]
             {
                 new ImportReportEntry("visual.approachRate", ImportOutcome.Converted, null,

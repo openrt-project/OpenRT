@@ -66,7 +66,7 @@ namespace OpenRT.Tests
             Set("modManager", mods);
             Set("modSelect", new ModSelectScreen(mods, skins.PulseLevel));
             Set("songSelectScreen", new SongSelectScreen(dir));
-            Set("settingsSidebar", new SettingsSidebar(settings, () => { }, (_, _, _) => { }));
+            Set("settingsSidebar", new SettingsSidebar(settings, () => { }, (_, _) => { }));
             Set("chartList", new ChartList());
             Set("scoreProcessor", scores);
             Set("playfield", playfield);

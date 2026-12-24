@@ -52,7 +52,7 @@ namespace OpenRT.Tests
             Set("modManager", mods);
             Set("modSelect", new ModSelectScreen(mods, skins.PulseLevel));
             Set("songSelectScreen", new SongSelectScreen(dir));
-            Set("settingsSidebar", new SettingsSidebar(settingsEnvironment, () => { }, (_, _, _) => { }));
+            Set("settingsSidebar", new SettingsSidebar(settingsEnvironment, () => { }, (_, _) => { }));
             Set("chartList", new ChartList());
             Set("scoreProcessor", new ScoreProcessor());
             Set("notificationOverlay", new NotificationOverlay(_ => UiSkin.CreateDefault()));
@@ -457,7 +457,7 @@ namespace OpenRT.Tests
         public void MusicPressedBesideTheSettingsPageClosesThePage()
         {
             var skins = Get<SkinManager>("skinManager");
-            Set("settingsScreen", new SettingsScreen(settingsEnvironment, () => { }, (_, _, _) => { }));
+            Set("settingsScreen", new SettingsScreen(settingsEnvironment, () => { }, (_, _) => { }));
             Set("currentSkinEditor", new SkinEditorScreen(
                 new SkinEditorEnvironment(skins, Path.Combine(library.Root, "exports"), () => false, (_, _) => { }), () => { }));
             Call("OpenSettings");

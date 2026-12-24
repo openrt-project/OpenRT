@@ -84,7 +84,7 @@ namespace OpenRT.Tests
             Set("modManager", mods);
             Set("modSelect", new ModSelectScreen(mods, skins.PulseLevel));
             Set("songSelectScreen", new SongSelectScreen(data));
-            Set("settingsSidebar", new SettingsSidebar(environment, () => { }, (_, _, _) => { }));
+            Set("settingsSidebar", new SettingsSidebar(environment, () => { }, (_, _) => { }));
             var chartList = new ChartList();
             // As the game wires it: a selection is what loads a song.
             chartList.OnDifficultySelected += (set, difficulty) => Call("RequestPreview", set, difficulty);

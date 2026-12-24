@@ -323,9 +323,9 @@ namespace OpenRT.Tests
             var environment = new SettingsEnvironment(
                 skins, audio, () => new[] { "default", "other" }, () => chosenSkin, name => chosenSkin = name, () => true, () => { }, () => { }, Toasts: toasts);
             settings = new SettingsScreen(environment, () => host.CloseSettings());
-            sidebar = new SettingsSidebar(environment, () => host.CloseSettingsSidebar(), (section, query, bySpace) =>
+            sidebar = new SettingsSidebar(environment, () => host.CloseSettingsSidebar(), (query, bySpace) =>
             {
-                host.Calls.Add($"OpenPageFromSidebar:{section}:{query}");
+                host.Calls.Add($"OpenPageFromSidebar:{sidebar.Place.Section}:{query}");
                 host.CloseSettingsSidebar();
                 host.OpenSettings();
                 // As the game does: the page opens on the search, and the Space that opened it is no part of it.
@@ -3159,7 +3159,7 @@ namespace OpenRT.Tests
 
             Press(Key.Enter);
 
-            Assert.That(host.Calls, Is.EqualTo(new[] { "OpenPageFromSidebar:Audio:", "CloseSettingsSidebar", "OpenSettings" }));
+            Assert.That(host.Calls, Is.EqualTo(new[] { "OpenPageFromSidebar:Sound:", "CloseSettingsSidebar", "OpenSettings" }));
             Assert.That(host.SettingsSidebarOpen, Is.False);
             Assert.That(host.SettingsOpen, Is.True);
         }

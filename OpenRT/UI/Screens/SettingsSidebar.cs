@@ -108,7 +108,7 @@ namespace OpenRT.UI.Screens
         private readonly SettingsEnvironment environment;
         private readonly bool hasModeFilter;
         private readonly Action close;
-        private readonly Action<string?, string, bool> openPage;
+        private readonly Action<string, bool> openPage;
         private readonly object sync = new();
         private readonly NotificationOverlay? toasts;
         private readonly ColourPickerSession colours;
@@ -150,11 +150,11 @@ namespace OpenRT.UI.Screens
 
         /// <param name="close">Called when the player leaves the panel: with its Close button, or with Esc and nothing left to revert or clear.</param>
         /// <param name="openPage">
-        /// Called when the player asks for the full page: with the name of the shown section, the search text (empty when not
-        /// searching), and whether the Space key asked: the space it types next is the callback's to keep out of the page's
-        /// search. The callback closes the panel.
+        /// Called when the player asks for the full page: with the search text (empty when not searching), and whether the
+        /// Space key asked: the space it types next is the callback's to keep out of the page's search. The callback closes
+        /// the panel; the shown section is in <see cref="Place"/>.
         /// </param>
-        public SettingsSidebar(SettingsEnvironment environment, Action close, Action<string?, string, bool> openPage)
+        public SettingsSidebar(SettingsEnvironment environment, Action close, Action<string, bool> openPage)
         {
             this.environment = environment;
             hasModeFilter = environment.Vsrg != null;
@@ -1105,19 +1105,19 @@ namespace OpenRT.UI.Screens
             }
             // Outside the lock: the toast's undo may belong to the other settings surface and takes that surface's lock.
             if (undoToast) return toasts?.InvokeAction() == true;
-            if (page is { } request) openPage(request.Section, request.Query, request.BySpace);
+            if (page is { } request) openPage(request.Query, request.BySpace);
             else if (leave) close();
             return handled;
         }
 
-        /// <summary>What the full page opens on: the shown section and the search text (empty when not searching).</summary>
-        private readonly record struct PageRequest(string Section, string Query, bool BySpace);
+        /// <summary>What the full page opens on beside <see cref="Place"/>: the search text (empty when not searching).</summary>
+        private readonly record struct PageRequest(string Query, bool BySpace);
 
         /// <summary>The request for the full page. Ends a field being typed in, as leaving the panel does.</summary>
         private PageRequest PageTarget(bool bySpace)
         {
             numbers.Commit();
-            return new PageRequest(sections[sectionIndex].Name, SettingsSearch.Normalize(query), bySpace);
+            return new PageRequest(SettingsSearch.Normalize(query), bySpace);
         }
 
         /// <summary>Enter or Space on the focused control that is not a button.</summary>
@@ -1368,7 +1368,7 @@ namespace OpenRT.UI.Screens
                     PressRow(frame, canvasPoint);
                 }
             }
-            if (page is { } request) openPage(request.Section, request.Query, request.BySpace);
+            if (page is { } request) openPage(request.Query, request.BySpace);
             else if (leave) close();
         }
 

@@ -91,7 +91,7 @@ namespace OpenRT.UI.Screens
         private readonly SettingsEnvironment environment;
         private readonly bool hasModeFilter;
         private readonly Action close;
-        private readonly Action<string, string, bool>? openPanel;
+        private readonly Action<string, bool>? openPanel;
         private readonly object sync = new();
         private readonly TextWrapCache wrap = new();
         // Whether the page lies over song select, beside the menu rail and with the panel to go back to.
@@ -135,11 +135,11 @@ namespace OpenRT.UI.Screens
 
         /// <param name="close">Called when the player leaves the screen (Close, or Esc with nothing left to close).</param>
         /// <param name="openPanel">
-        /// Called when the player goes back to the settings panel: with the name of the shown section, the search text (empty
-        /// when not searching), and whether the Space key asked. The callback closes the page. Without it the page has no
-        /// button for the panel.
+        /// Called when the player goes back to the settings panel: with the search text (empty when not searching), and whether
+        /// the Space key asked. The callback closes the page; the shown section is in <see cref="Place"/>. Without it the page
+        /// has no button for the panel.
         /// </param>
-        public SettingsScreen(SettingsEnvironment environment, Action close, Action<string, string, bool>? openPanel = null)
+        public SettingsScreen(SettingsEnvironment environment, Action close, Action<string, bool>? openPanel = null)
         {
             this.openPanel = openPanel;
             this.environment = environment;
@@ -1151,19 +1151,19 @@ namespace OpenRT.UI.Screens
             }
             // Outside the lock: the toast's undo may belong to the other settings surface and takes that surface's lock.
             if (undoToast) return toasts?.InvokeAction() == true;
-            if (panel is { } request) openPanel?.Invoke(request.Section, request.Query, request.BySpace);
+            if (panel is { } request) openPanel?.Invoke(request.Query, request.BySpace);
             else if (leave) close();
             return handled;
         }
 
-        /// <summary>What the panel opens on: the shown section and the search text (empty when not searching).</summary>
-        private readonly record struct PanelRequest(string Section, string Query, bool BySpace);
+        /// <summary>What the panel opens on beside <see cref="Place"/>: the search text (empty when not searching).</summary>
+        private readonly record struct PanelRequest(string Query, bool BySpace);
 
         /// <summary>The request for the panel. Ends a field being typed in, as leaving the page does.</summary>
         private PanelRequest PanelTarget(bool bySpace)
         {
             CommitNumbers();
-            return new PanelRequest(sections[sectionIndex].Name, SettingsSearch.Normalize(query), bySpace);
+            return new PanelRequest(SettingsSearch.Normalize(query), bySpace);
         }
 
         /// <summary>Enter or Space on the focused control; returns whether the screen is left (Back).</summary>
@@ -1432,7 +1432,7 @@ namespace OpenRT.UI.Screens
                     }
                 }
             }
-            if (panel is { } request) openPanel?.Invoke(request.Section, request.Query, request.BySpace);
+            if (panel is { } request) openPanel?.Invoke(request.Query, request.BySpace);
             else if (leave) close();
         }
 

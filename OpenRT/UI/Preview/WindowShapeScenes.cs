@@ -56,13 +56,13 @@ namespace OpenRT.UI.Preview
                 ("settings-panel", r => WithImages(r, images =>
                 {
                     var skins = new SkinManager(skinsDirectory);
-                    var panel = new SettingsSidebar(SettingsScenes.Environment(skins, audio, shipped, () => GameMode.Typing), () => { }, (_, _, _) => { });
+                    var panel = new SettingsSidebar(SettingsScenes.Environment(skins, audio, shipped, () => GameMode.Typing), () => { }, (_, _) => { });
                     SongSelect(r, library with { RailActive = RailDestination.Settings }, () => panel.Draw(r, theme, images, chart));
                 })),
                 ("settings-page", r => WithImages(r, images =>
                 {
                     var skins = new SkinManager(skinsDirectory);
-                    var page = new SettingsScreen(SettingsScenes.Environment(skins, audio, shipped, () => GameMode.Typing), () => { }, (_, _, _) => { })
+                    var page = new SettingsScreen(SettingsScenes.Environment(skins, audio, shipped, () => GameMode.Typing), () => { }, (_, _) => { })
                     {
                         BesideSongSelect = true
                     };

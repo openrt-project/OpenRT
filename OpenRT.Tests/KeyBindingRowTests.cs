@@ -45,7 +45,7 @@ namespace OpenRT.Tests
             var names = new[] { "default" };
             var environment = new SettingsEnvironment(skins, audio, () => names, () => "default", _ => { }, () => true, () => { }, () => { });
             page = new SettingsScreen(environment, () => { });
-            sidebar = new SettingsSidebar(environment, () => { }, (_, _, _) => { });
+            sidebar = new SettingsSidebar(environment, () => { }, (_, _) => { });
         }
 
         [TearDown]

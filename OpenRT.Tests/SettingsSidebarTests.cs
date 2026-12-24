@@ -28,7 +28,7 @@ namespace OpenRT.Tests
         private SettingsSidebar sidebar = null!;
         private SettingsScreen page = null!;
         private int closed;
-        private readonly List<(string? Section, string Query)> pageRequests = new();
+        private readonly List<(SettingsSectionId Section, string Query)> pageRequests = new();
         private readonly List<bool> spaceRequests = new();
 
         [SetUp]
@@ -43,9 +43,9 @@ namespace OpenRT.Tests
             spaceRequests.Clear();
             var names = new[] { "default", "other" };
             var environment = new SettingsEnvironment(skins, audio, () => names, () => "default", _ => { }, () => true, () => { }, () => { });
-            sidebar = new SettingsSidebar(environment, () => closed++, (section, query, bySpace) =>
+            sidebar = new SettingsSidebar(environment, () => closed++, (query, bySpace) =>
             {
-                pageRequests.Add((section, query));
+                pageRequests.Add((sidebar.Place.Section, query));
                 spaceRequests.Add(bySpace);
             });
             page = new SettingsScreen(environment, () => { });
@@ -520,7 +520,7 @@ namespace OpenRT.Tests
 
             Press(Key.Enter);
 
-            Assert.That(pageRequests, Is.EqualTo(new[] { ((string?)Texts.Settings.SectionSound(), "") }));
+            Assert.That(pageRequests, Is.EqualTo(new[] { (SettingsSectionId.Sound, "") }));
         }
 
         [Test]
@@ -639,7 +639,7 @@ namespace OpenRT.Tests
             var mode = GameMode.Typing;
             var environment = new SettingsEnvironment(skins, audio, () => new[] { "default" }, () => "default", _ => { }, () => true, () => { }, () => { },
                 Vsrg: new VsrgSettings(), ActiveMode: () => mode, ActiveKeymode: () => mode == GameMode.Vsrg ? KeymodeKey.Vsrg(4) : KeymodeKey.Typing);
-            var panel = new SettingsSidebar(environment, () => { }, (_, _, _) => { });
+            var panel = new SettingsSidebar(environment, () => { }, (_, _) => { });
             panel.SelectSection(Texts.Settings.SectionSound());
 
             panel.SetModeFilter(null);
@@ -662,7 +662,7 @@ namespace OpenRT.Tests
         public void ASectionFocusStaysOnTheShownSectionWhenTheHeaderChangesTheMode()
         {
             var mode = GameMode.Typing;
-            var panel = new SettingsSidebar(TwoModes(() => mode), () => { }, (_, _, _) => { });
+            var panel = new SettingsSidebar(TwoModes(() => mode), () => { }, (_, _) => { });
             panel.SelectSection(Texts.Settings.SectionDuringPlay());
             int before = panel.SectionNames.ToList().IndexOf(Texts.Settings.SectionDuringPlay());
 
@@ -693,7 +693,7 @@ namespace OpenRT.Tests
         public void TheShownSectionStaysWhenTheWordsAndTheModeChangeTogether()
         {
             var mode = GameMode.Typing;
-            var panel = new SettingsSidebar(TwoModes(() => mode), () => { }, (_, _, _) => { });
+            var panel = new SettingsSidebar(TwoModes(() => mode), () => { }, (_, _) => { });
             var full = new SettingsScreen(TwoModes(() => mode), () => { });
             panel.SelectSection(Texts.Settings.SectionDuringPlay());
             full.SelectSection(Texts.Settings.SectionDuringPlay());
@@ -713,7 +713,7 @@ namespace OpenRT.Tests
         [TestCase(Key.Space)]
         public void TheKeyboardReachesTheModeButtonBetweenTheSectionsAndTheRows(Key key)
         {
-            var panel = new SettingsSidebar(TwoModes(() => GameMode.Typing), () => { }, (_, _, _) => { });
+            var panel = new SettingsSidebar(TwoModes(() => GameMode.Typing), () => { }, (_, _) => { });
             panel.SetQuery("offset");
             panel.HandleKey(Key.Tab, ModifierKeys.Shift);
             Assert.That(panel.FocusedControl, Is.EqualTo(SidebarFocus.ModeFilter));

@@ -39,7 +39,7 @@ namespace OpenRT
         }
 
         /// <summary>The full page's button back to the panel: the panel opens on the page's section and search.</summary>
-        private void OpenSettingsPanelFromPage(string section, string query, bool bySpace)
+        private void OpenSettingsPanelFromPage(string query, bool bySpace)
         {
             var opener = sidebarOpener;
             settingsScreen.CommitNumberEdit();
@@ -47,8 +47,7 @@ namespace OpenRT
             CloseSettings();
             OpenSettingsSidebar();
             sidebarOpener = opener;
-            // The mode filter, the section or the search, the chosen row and the scroll position come along. The place
-            // names the section by id, so the name the page hands over is not asked.
+            // The mode filter, the section or the search, the chosen row and the scroll position come along.
             settingsSidebar.Resume(place with { Query = query });
             // The space the key types next goes to the panel, which is now the top layer; it must not extend the query.
             if (bySpace) settingsSidebar.IgnoreNextSpace();

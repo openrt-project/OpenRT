@@ -279,7 +279,7 @@ namespace OpenRT.Tests
                 OpenRulesets: () => { });
 
             var screen = new SettingsScreen(env, () => { });
-            var sidebar = new SettingsSidebar(env, () => { }, (_, _, _) => { });
+            var sidebar = new SettingsSidebar(env, () => { }, (_, _) => { });
 
             Assert.That(screen.SectionNames, Does.Contain(Texts.Settings.SectionTypingKeyboard()));
             Assert.That(screen.SectionNames, Does.Not.Contain(Texts.Settings.SectionLaneModes()));

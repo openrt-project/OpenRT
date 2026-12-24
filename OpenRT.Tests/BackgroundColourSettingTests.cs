@@ -167,7 +167,7 @@ namespace OpenRT.Tests
                 left = 0;
                 var environment = Environment(skins, audio);
                 page = new SettingsScreen(environment, () => left++);
-                sidebar = new SettingsSidebar(environment, () => left++, (_, _, _) => { });
+                sidebar = new SettingsSidebar(environment, () => left++, (_, _) => { });
                 FocusTheRow();
             }
 

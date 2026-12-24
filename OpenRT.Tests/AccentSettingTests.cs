@@ -376,7 +376,7 @@ namespace OpenRT.Tests
             var environment = new SettingsEnvironment(skins, audio, () => new[] { "default" }, () => "default", _ => { }, () => false,
                 () => { }, () => { }, AccentSkin: () => ui);
             var screen = new SettingsScreen(environment, () => { });
-            var sidebar = new SettingsSidebar(environment, () => { }, (_, _, _) => { });
+            var sidebar = new SettingsSidebar(environment, () => { }, (_, _) => { });
             string[] Appearance(System.Collections.Generic.IReadOnlyList<SettingInfo> settings) =>
                 settings.Where(s => s.Section == Texts.Settings.SectionMenuLook()).Select(s => s.Label).Take(3).ToArray();
             void Focus(string label)

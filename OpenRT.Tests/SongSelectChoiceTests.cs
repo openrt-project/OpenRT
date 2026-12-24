@@ -80,7 +80,7 @@ namespace OpenRT.Tests
             Set("modSelect", new ModSelectScreen(mods, skins.PulseLevel));
             Set("songSelectScreen", new SongSelectScreen(data));
             Set("volumeControl", new VolumeControlState(new AudioVolumeLevels(library.Audio)));
-            Set("settingsSidebar", new SettingsSidebar(environment, () => { }, (_, _, _) => { }));
+            Set("settingsSidebar", new SettingsSidebar(environment, () => { }, (_, _) => { }));
             Set("scoreProcessor", scores);
             Set("playfield", playfield);
             Set("autoplay", new AutoplayEngine(playfield, null!, scores) { IsEnabled = false });

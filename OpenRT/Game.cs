@@ -4277,14 +4277,13 @@ namespace OpenRT
         }
 
         /// <summary>The sidebar's Open settings page button: the page opens on the section the sidebar had open, or on its search.</summary>
-        private void OpenSettingsPageFromSidebar(string? section, string query, bool bySpace)
+        private void OpenSettingsPageFromSidebar(string query, bool bySpace)
         {
             var place = settingsSidebar.Place;
             var opener = sidebarOpener;
             OpenSettings();
             sidebarOpener = opener;
-            // The mode filter, the section or the search, the chosen row and the scroll position come along. The place
-            // names the section by id, so the name the panel hands over is not asked.
+            // The mode filter, the section or the search, the chosen row and the scroll position come along.
             settingsScreen.Resume(place with { Query = query });
             // The space the key types next goes to the top layer, which is now the page; it must not extend the query.
             if (bySpace) settingsScreen.IgnoreNextSpace();

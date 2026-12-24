@@ -91,9 +91,9 @@ namespace OpenRT.Tests
             }
 
             Page = new SettingsScreen(environment, () => Call("CloseSettings"),
-                (section, query, bySpace) => Call("OpenSettingsPanelFromPage", section, query, bySpace)) { Visibility = visibility };
+                (query, bySpace) => Call("OpenSettingsPanelFromPage", query, bySpace)) { Visibility = visibility };
             Panel = new SettingsSidebar(environment, () => Call("CloseSettingsSidebar"),
-                (section, query, bySpace) => Call("OpenSettingsPageFromSidebar", section, query, bySpace)) { Visibility = visibility };
+                (query, bySpace) => Call("OpenSettingsPageFromSidebar", query, bySpace)) { Visibility = visibility };
             SkinEditor = new SkinEditorScreen(
                 new SkinEditorEnvironment(Skins, Path.Combine(Root, "Exports"), () => false, (_, _) => { }, Toasts), () => Call("CloseSkinEditor"));
             Compare = new RulesetCompareScreen(Rulesets, () => Call("CloseRulesetCompare")) { Visibility = visibility };

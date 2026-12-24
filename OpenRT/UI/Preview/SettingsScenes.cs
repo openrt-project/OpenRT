@@ -46,7 +46,7 @@ namespace OpenRT.UI.Preview
                     var skins = new SkinManager(skinsDirectory);
                     skins.InterfaceMode.Value = mode;
                     skins.MenuRail.Value = rail;
-                    var panel = new SettingsSidebar(Environment(skins, audio, shipped, () => game), () => { }, (_, _, _) => { });
+                    var panel = new SettingsSidebar(Environment(skins, audio, shipped, () => game), () => { }, (_, _) => { });
                     arrange(panel);
                     var modes = headerList ? MenuRailScenes.TwelveModes : MenuRailScenes.FourModes;
                     var view = MenuRailScenes.Build(charts, modes, game == GameMode.Vsrg ? 1 : 0, rail) with
@@ -68,7 +68,7 @@ namespace OpenRT.UI.Preview
                 {
                     var skins = new SkinManager(skinsDirectory);
                     skins.InterfaceMode.Value = mode;
-                    var page = new SettingsScreen(Environment(skins, audio, shipped, () => GameMode.Typing), () => { }, (_, _, _) => { })
+                    var page = new SettingsScreen(Environment(skins, audio, shipped, () => GameMode.Typing), () => { }, (_, _) => { })
                     {
                         BesideSongSelect = beside
                     };

@@ -36,8 +36,8 @@ namespace OpenRT.Tests
         private SettingsSidebar panel = null!;
         private SettingsScreen page = null!;
         private int closed;
-        private readonly List<(string? Section, string Query)> pageRequests = new();
-        private readonly List<(string Section, string Query)> panelRequests = new();
+        private readonly List<(SettingsSectionId Section, string Query)> pageRequests = new();
+        private readonly List<(SettingsSectionId Section, string Query)> panelRequests = new();
 
         [OneTimeSetUp]
         public void OneTimeSetUp()
@@ -80,8 +80,8 @@ namespace OpenRT.Tests
             if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
             skins.InterfaceMode.Value = mode;
             var environment = SettingsScenes.Environment(skins, audio, canvas.Shipped, () => game);
-            panel = new SettingsSidebar(environment, () => closed++, (section, query, _) => pageRequests.Add((section, query)));
-            page = new SettingsScreen(environment, () => closed++, (section, query, _) => panelRequests.Add((section, query))) { BesideSongSelect = beside };
+            panel = new SettingsSidebar(environment, () => closed++, (query, _) => pageRequests.Add((panel.Place.Section, query)));
+            page = new SettingsScreen(environment, () => closed++, (query, _) => panelRequests.Add((page.Place.Section, query))) { BesideSongSelect = beside };
         }
 
         private Func<PreviewChart, UiSkin> Theme() => PreviewTheme.For(canvas!.Shipped, new UiPreferences { Mode = skins.InterfaceMode.Value });
@@ -422,7 +422,7 @@ namespace OpenRT.Tests
             ClickPanel(open);
             ClickPanel(close);
 
-            Assert.That(pageRequests, Is.EqualTo(new[] { ((string?)Texts.Settings.SectionSound(), "") }));
+            Assert.That(pageRequests, Is.EqualTo(new[] { (SettingsSectionId.Sound, "") }));
             Assert.That(closed, Is.EqualTo(1));
         }
 
@@ -436,7 +436,7 @@ namespace OpenRT.Tests
 
             ClickPage(Part<RectangleF>(page, "PanelButton"));
 
-            Assert.That(panelRequests, Is.EqualTo(new[] { (Texts.Settings.SectionTiming(), "offset") }));
+            Assert.That(panelRequests, Is.EqualTo(new[] { (SettingsSectionId.Timing, "offset") }));
             Assert.That(closed, Is.Zero);
         }
 
@@ -451,7 +451,7 @@ namespace OpenRT.Tests
 
             page.HandleKey(key, ModifierKeys.None);
 
-            Assert.That(panelRequests, Is.EqualTo(new[] { (Texts.Settings.SectionSound(), "") }));
+            Assert.That(panelRequests, Is.EqualTo(new[] { (SettingsSectionId.Sound, "") }));
         }
 
         [Test]
@@ -646,7 +646,7 @@ namespace OpenRT.Tests
             Build();
             var pictures = Enumerable.Range(1, 40).Select(i => $"picture-{i}.png").ToList();
             panel = new SettingsSidebar(SettingsScenes.Environment(skins, audio, canvas!.Shipped, () => GameMode.Typing) with { AvatarFileNames = () => pictures },
-                () => { }, (_, _, _) => { });
+                () => { }, (_, _) => { });
             panel.SelectSection(Texts.Settings.SectionDuringPlay());
             // The arrows bring the row into view at the bottom of the list, so its list has to open upward.
             for (int i = 0; i < 60 && panel.FocusedRow != Texts.Settings.ProfilePicture(); i++) panel.HandleKey(Key.Down, ModifierKeys.None);
