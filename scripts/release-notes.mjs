@@ -16,6 +16,9 @@ export const DOWNLOADS = [
   { system: "Mac with an Intel processor", file: "OpenRT-mac-intel.zip" },
 ];
 
+const APPLE_NOT_OPENED =
+  "**Mac with an Apple processor:** this download was built automatically and has not been opened on such a Mac before the release.";
+
 const FIRST_START = `<details>
 <summary>How to open it the first time</summary>
 
@@ -46,14 +49,18 @@ function downloadTable(files, link) {
   return ["| System | Download |", "| :--- | :--- |", ...rows.map(({ system, file }) => `| ${system} | [${file}](${link(file)}) |`)].join("\n");
 }
 
-/** The page of an alpha, a beta or a full version. `repository` is the owner and name on GitHub. */
-export function releasePage({ version, changelog, repository, files = DOWNLOADS.map(({ file }) => file) }) {
+/**
+ * The page of an alpha, a beta or a full version. `repository` is the owner and name on GitHub. The page says that the Apple
+ * download was not opened unless `appleOpened` is true.
+ */
+export function releasePage({ version, changelog, repository, appleOpened = false, files = DOWNLOADS.map(({ file }) => file) }) {
   const changes = changelogSection(changelog, version);
   if (!changes) throw new Error(`ERR_RELEASE_NOTES_MISSING: CHANGELOG.md says nothing about ${version}`);
   const stage = STAGES[version.match(/-(alpha|beta)\./)?.[1]];
   return [
     stage,
     downloadTable(files, (file) => `https://github.com/${repository}/releases/download/v${version}/${file}`),
+    !appleOpened && files.includes("OpenRT-mac-apple.zip") && APPLE_NOT_OPENED,
     FIRST_START,
     changes,
   ].filter(Boolean).join("\n\n") + "\n";

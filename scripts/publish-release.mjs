@@ -1,6 +1,7 @@
 // Publishes the release that the current commit describes. The workflow "Release" runs it; it needs the GitHub command line tool.
 // usage: node scripts/publish-release.mjs plan               says whether this commit still has a release to publish
 //        node scripts/publish-release.mjs publish <folder>   publishes it with the downloads in the folder
+// To publish, APPLE_MAC_RESULT says how the job that opens the Apple download ended: "success" or "skipped".
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -28,6 +29,16 @@ export function plan({ version, commit, releases, tagCommit, written }) {
   const tag = `v${version}`;
   if (tagCommit && tagCommit !== commit) throw new Error(`ERR_RELEASE_TAG_TAKEN: the tag ${tag} belongs to the commit ${tagCommit}`);
   return { publish: true, reason: `${version} is not published yet`, version, tag };
+}
+
+/**
+ * Whether the Apple download was opened, from the result of the job that does it. Only a job that passed or one that was
+ * skipped lets a release go on; anything else, also no result at all, does not.
+ */
+export function appleWasOpened(result) {
+  if (result === "success") return true;
+  if (result === "skipped") return false;
+  throw new Error(`ERR_RELEASE_APPLE_MAC: the job that opens the Apple download has to have passed or been skipped; its result is "${result ?? ""}"`);
 }
 
 /** Refuses a folder that lacks a download or holds something else, so that nothing incomplete or unknown is published. */
@@ -107,22 +118,29 @@ function currentPlan(github, commit) {
 
 const readChangelog = () => fs.readFileSync(path.join(ROOT, "CHANGELOG.md"), "utf8");
 
-function main(what, folder, repository) {
-  const github = connectTo(repository);
-  const commit = run("git", ["rev-parse", "HEAD"]);
-  const next = currentPlan(github, commit);
+/** One run of this script. The last argument is what it asks its surroundings for, so that a test can stand in for them. */
+export function main(what, folder, repository, {
+  github = connectTo(repository),
+  head = () => run("git", ["rev-parse", "HEAD"]),
+  find = currentPlan,
+  changelog = readChangelog,
+  env = process.env,
+} = {}) {
+  const commit = head();
+  const next = find(github, commit);
   console.log(`[INFO] ${next.publish ? "publish" : "nothing to publish"}: ${next.reason}`);
   if (what === "plan") {
     if (next.forgotten) console.log(`::warning::CHANGELOG.md has ${next.forgotten}, but it is not on the Releases page. Unless its "Release" run is still going, see "Releasing" in CONTRIBUTING.md.`);
-    if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `publish=${next.publish}\nversion=${next.version ?? ""}\n`);
+    if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, `publish=${next.publish}\nversion=${next.version ?? ""}\n`);
     return;
   }
   if (!next.publish) return;
 
+  const appleOpened = appleWasOpened(env.APPLE_MAC_RESULT);
   const names = fs.readdirSync(folder).sort();
   checkFolder(names);
   const files = names.map((name) => ({ name, place: path.resolve(folder, name), size: fs.statSync(path.join(folder, name)).size }));
-  const page = releasePage({ version: next.version, changelog: readChangelog(), repository });
+  const page = releasePage({ version: next.version, changelog: changelog(), repository, appleOpened });
   console.log(`[SUCCESS] published ${next.version}: ${publish({ next, commit, page, files, github }).html_url}`);
 }
 

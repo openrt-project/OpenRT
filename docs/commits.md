@@ -68,5 +68,5 @@ commit. To check a whole branch:
 npm run lint:commits -- --from origin/main --to HEAD
 ```
 
-CI runs the same check (`.github/workflows/pr-governance.yml`), so a commit made with `--no-verify`
+CI runs the same check (`.github/workflows/rules.yml`), so a commit made with `--no-verify`
 is still caught.

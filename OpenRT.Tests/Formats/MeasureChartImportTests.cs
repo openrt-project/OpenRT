@@ -253,12 +253,11 @@ namespace OpenRT.Tests.Formats
         [Test]
         public void TheSpellingAskedForWinsOverAnotherCase()
         {
-            if (OperatingSystem.IsWindows())
-                Assert.Ignore("Windows cannot hold two names that differ only in case.");
-
             string folder = Folder("two-cases");
             Write(folder, "Kick.wav", "upper");
             Write(folder, "kick.wav", "lower");
+            if (Directory.GetFiles(folder).Length < 2)
+                Assert.Ignore("This disk cannot hold two names that differ only in case, as on Windows and most Macs.");
             var index = new ChartFolderIndex(folder);
 
             Assert.That(index.Resolve("kick.wav"), Is.EqualTo(Path.Combine(folder, "kick.wav")));

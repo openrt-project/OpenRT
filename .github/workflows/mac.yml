@@ -1,0 +1,41 @@
+name: Checks
+
+# The tests on a Mac, listed as "Checks / Mac". A file of its own, because GitHub at times has no Mac to give and then fails
+# the run without ever starting the job. As part of ci.yml, that would keep "Release" from publishing though no test failed.
+on:
+  push:
+    branches: [ main, 'release/**' ]
+  pull_request:
+    branches: [ main, 'release/**' ]
+
+permissions:
+  contents: read
+
+# A newer push to a pull request stops the older run. A push to a branch gets a group of its own: every commit's result
+# counts. The group starts with a word of its own, because the workflow's name is also that of ci.yml and rules.yml.
+concurrency:
+  group: mac-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+# Third-party actions are pinned by 40-hex commit SHA so a moved tag cannot change what runs here.
+jobs:
+  test:
+    name: Mac
+    # An Intel Mac: GitHub has too few Apple ones, and many jobs that ask for one never start. "Downloads" says how the
+    # download for Apple processors is checked.
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Setup .NET 10.0
+      uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+      with:
+        dotnet-version: '10.0.x'
+
+    - name: Build and Test
+      uses: ./.github/actions/test
+      with:
+        system: Mac

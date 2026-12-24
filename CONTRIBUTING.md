@@ -120,7 +120,7 @@ the commit on `main`. The number GitHub adds there, such as ` (#12)`, does not
 count.
 
 **Description.** Fill in
-[the template](.github/PULL_REQUEST_TEMPLATE.md). The `pr-governance` check
+[the template](.github/PULL_REQUEST_TEMPLATE.md). The `Rules` check
 asks for:
 
 - all four headings, each filled in, with no placeholder or HTML comment left
@@ -145,9 +145,11 @@ yet, open it after that one is on `main`; otherwise its checks run without it.
 **Review.** A maintainer looks at every pull request. If you hear nothing for a
 week, ask again. If you can't finish yours, say so, and someone else can take over.
 
-**Merging.** Both `OpenRT CI / Build & Automated Test Suite` and `pr-governance`
-must pass. Merge with **Squash and merge**. Replace the suggested commit body with
-a short summary of what changed and why, in lines of at most 100 characters.
+**Merging.** `Rules`, `Linux` and `Windows` must pass. GitHub does not enforce `Mac`
+yet, but a test that fails there is a fault to fix before the merge. A `Mac` job that
+GitHub never started says nothing about the change: start it again. Merge with
+**Squash and merge**. Replace the suggested commit body with a short summary of what
+changed and why, in lines of at most 100 characters.
 
 **Keep `main` green.** A check that passed only on a repeat is not green: find the
 cause, or file a `[BUG]`. Look at `main` after each merge. While `main` is red,
@@ -207,10 +209,10 @@ Tests play no sound (`SilentAudioFixture`, audio device 0).
   is too; code from elsewhere keeps its own.
 - **Code from elsewhere.** Check that its license allows it, and name the source in
   the code and in `CREDITS.md`.
-- **Windows and Linux.** CI runs both. Mind Windows file sharing and path rules,
-  and machines with only software or headless Vulkan in rendering tests. Windows
-  does not delete an open file, so a test waits for the game's background work
-  before it removes its folder.
+- **Windows and Linux.** CI runs both, and a Mac. Mind Windows file sharing and
+  path rules, and machines with only software or headless Vulkan in rendering
+  tests. Windows does not delete an open file, so a test waits for the game's
+  background work before it removes its folder.
 - **Pinned tools.** Third-party GitHub Actions are pinned to a 40-character
   commit SHA, and `package-lock.json` stays committed and in step with
   `package.json`.
@@ -271,12 +273,24 @@ in the `0.Y.Z` series and
 3. Read that section once and make its lines fit together. `node
    scripts/release-notes.mjs 0.1.0-alpha.1` shows the page players will see.
 4. Open the pull request `chore(release): 0.1.0-alpha.1`. It changes nothing
-   else. Run the full gate. GitHub then opens all six downloads, Macs included;
-   merge when all is green.
+   else. Run the full gate. GitHub then builds all six downloads and opens them,
+   the Apple one only as described below; merge when all is green.
 
-The rest happens by itself: once `main` is green, the workflow `Release` builds
-every download, opens each one on its own system, makes the tag
-`v0.1.0-alpha.1` and publishes the page.
+The rest happens by itself: once `Linux` and `Windows` have passed on `main`, the
+workflow `Release` builds every download, opens them on their own systems (the
+Apple one as described below), makes the tag `v0.1.0-alpha.1` and publishes the
+page.
+
+GitHub often has no Mac with an Apple processor to give, so that download is
+built and checked on an Intel Mac, and opened only when the repository variable
+`APPLE_MAC` holds the label of a runner to open it on, such as `macos-26`. While
+it is empty, that job is skipped and the release page says that the download was
+not opened. While it is set, a release waits for the job and is not published
+when it fails. Name only a machine that is thrown away after each job, as
+GitHub's own are. A pull request from a fork can change the workflow and run its
+own code there. If the named machine never starts, clear the variable and
+choose "Re-run all jobs" on the `Linux` and `Windows` tests of that commit. That
+starts a new `Release` run, which skips the job.
 
 If a step fails, nothing is published. When the cause is outside the
 repository, such as a lost connection, choose "Re-run failed jobs". A re-run
@@ -295,7 +309,12 @@ above the list. Close the milestone afterwards.
 An urgent fix is the next release: `alpha.2` after `alpha.1`, `0.1.1` after
 `0.1.0`. When `main` is not ready to ship:
 
-1. Create `release/X.Y` from the tag of the last release.
+1. Create `release/X.Y` from the tag of the last release. `Release` and
+   `Downloads` run as they are on `main`, but with the scripts of `release/X.Y`.
+   After `v0.1.0-alpha.1`, first bring these over from `main`, with their tests:
+   `downloads.yml`, `release.yml`, `check-apple-download.mjs`,
+   `publish-release.mjs` and `release-notes.mjs`. Without them the downloads
+   fail, or the page does not say that the Apple one was not opened.
 2. Branch `fix/<slug>`, then the release pull request's branch (such as
    `chore/release-0-1-0-alpha-2`), from `release/X.Y`, and squash-merge both into
    it. Wherever this guide says `main` for checks and pull requests, use

@@ -485,9 +485,24 @@ describe("commit message and trailers", () => {
   });
 
   it("runs commitlint on pull requests only, not on squash commits on main", () => {
-    const workflow = fs.readFileSync(new URL("../.github/workflows/pr-governance.yml", import.meta.url), "utf8");
+    const workflow = fs.readFileSync(new URL("../.github/workflows/rules.yml", import.meta.url), "utf8");
     const step = workflow.split("- name: ").find((part) => part.startsWith("lint commit messages"));
     assert.match(step, /^\s+if: github\.event_name == 'pull_request'$/m);
+  });
+
+  it("starts a release after ci.yml only, though other checks share its name", () => {
+    const read = (file) => fs.readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8");
+    const checks = ["ci.yml", "mac.yml", "rules.yml"].map(read);
+    const release = read("release.yml");
+    const nameOf = (workflow) => workflow.match(/^name: (.+)$/m)[1];
+
+    assert.deepEqual([...new Set(checks.map(nameOf))], ["Checks"]);
+    assert.match(release, /workflows: \[ "Checks",/);
+    assert.match(release, /startsWith\(github\.event\.workflow_run\.path, '\.github\/workflows\/ci\.yml'\)/);
+    assert.doesNotMatch(release, /workflows\/(mac|rules)\.yml/);
+    // One group for two workflows of one name would let a run of one cancel a run of the other.
+    const groupOf = (workflow) => workflow.match(/^ {2}group: (\S+?)-\$\{\{/m)[1];
+    assert.equal(new Set(checks.map(groupOf)).size, checks.length);
   });
 
   it("rejects attribution trailers of AI tools", () => {
@@ -586,6 +601,22 @@ jobs:
       validateWorkflowPinning(".github/workflows/ci.yml", badImage)[0].code,
       "ERR_WORKFLOW_UNPINNED_ACTION",
     );
+  });
+
+  it("reads the actions of the repository beside its workflows", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "openrt-gov-actions-"));
+    try {
+      const folder = path.join(tmpDir, ".github", "actions", "x");
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, "action.yml"), "runs:\n  using: composite\n  steps:\n    - uses: actions/checkout@v4\n");
+
+      const findings = runGovernanceChecks({ cwd: tmpDir, env: { PR_HEAD_REF: "feat/sample-change" } });
+
+      assert.deepEqual(findings.map((finding) => finding.code), ["ERR_WORKFLOW_UNPINNED_ACTION"]);
+      assert.match(findings[0].message, /^\.github\/actions\/x\/action\.yml:4 /);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });
 

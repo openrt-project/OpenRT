@@ -13,6 +13,8 @@ dotnet test OpenRT.slnx --no-build
 
 The unit tests use NUnit and run in under a minute. They open the "No sound" device through the `SilentAudioFixture` setup fixture, which sets `AudioManager.DefaultDevice` before any test creates an audio manager. The device keeps real-time timing, so the tests that measure playback rates and positions still measure something.
 
+GitHub runs them on Linux, Windows and a Mac, as `Linux`, `Windows` and `Mac`. A test that fails on `Mac` is a fault to fix before the merge. A `Mac` job that GitHub never started, for want of a free Mac, says nothing about the change: start it again.
+
 ## Time in the tests
 
 A test fails when the code is wrong, never because the machine is slow. The build machines that run the tests can be several times slower than a developer's, with uneven disks.
@@ -57,9 +59,11 @@ The translator does not run on Windows or Linux on ARM: the check is skipped the
 
 The workflow `Downloads` builds what players download, unpacks each one on its own system, opens the game, and fails when its window stays blank. Nobody has to own a Mac to find out whether the game opens there.
 
-- Every release runs it first. If one download does not open, nothing is published.
-- A pull request that changes how the game is packed runs it for Windows and Linux, and the pull request of a release for the Macs too.
-- Start it by hand under Actions, `Downloads`, `Run workflow` after a change to graphics, windows or threads. It includes the Macs then, whose minutes cost about ten times as much as those of Linux.
+The download for Macs with Apple processors is the exception, because GitHub has too few of those. A Mac with an Intel processor builds it and checks it without starting it (`scripts/check-apple-download.mjs`): it has to hold every file that the Intel download holds, every program and library in it needs code for Apple processors, and its signature has to be whole. The job that opens it runs only when the repository variable `APPLE_MAC` is set ([Releasing](../CONTRIBUTING.md#releasing)). That check cannot find a game that crashes or stays blank on such a Mac.
+
+- Every release runs it first. If one download fails to open, or the Apple one fails its check, nothing is published.
+- A pull request that changes how the game is packed runs it too, and so does the one of a release.
+- Start it by hand under Actions, `Downloads`, `Run workflow` after a change to graphics, windows or threads.
 
 A run keeps a picture of the window, what the game printed and its log for seven days. The downloads themselves are deleted when every job has passed, because they would soon fill the storage that GitHub gives us; `keep` leaves them there for a week. After a failure they stay for a day, so that "Re-run failed jobs" works; later, choose "Re-run all jobs". The computers are virtual, so a real one can still behave differently.
 

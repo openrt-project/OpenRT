@@ -46,8 +46,36 @@ describe("the page of a release", () => {
     assert.ok(!page.includes("The first one."));
   });
 
-  it("offers nothing that is not opened first", () => {
-    const workflow = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", ".github", "workflows", "downloads.yml"), "utf8");
+  it("says directly below the downloads that the Apple one was not opened", () => {
+    const note = "**Mac with an Apple processor:** this download was built automatically and has not been opened on such a Mac before the release.";
+    const page = { version: "0.1.0-alpha.2", changelog: CHANGELOG, repository: "someone/game" };
+
+    const skipped = releasePage(page);
+    assert.ok(skipped.includes(`/${DOWNLOADS.at(-1).file}) |\n\n${note}\n\n<details>`), skipped);
+    assert.equal(skipped.split(note).length, 2, "once");
+
+    const opened = releasePage({ ...page, appleOpened: true });
+    assert.ok(!opened.includes("has not been opened"));
+    assert.equal(opened, skipped.replace(`${note}\n\n`, ""));
+  });
+
+  const workflowFile = (name) =>
+    fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", ".github", "workflows", name), "utf8");
+
+  it("hands the release the result of opening the Apple download", () => {
+    const downloads = workflowFile("downloads.yml");
+    const job = downloads.match(/\n  open-mac-apple:\n([\s\S]*?)\n  [\w-]+:\n/)?.[1] ?? "";
+
+    // A fork's code must not reach the machine that the variable names.
+    const condition = "vars.APPLE_MAC != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)";
+    assert.ok(job.includes(`\n    if: ${condition}\n    runs-on: \${{ vars.APPLE_MAC }}\n`), job);
+    assert.ok(job.includes("start-test.mjs OpenRT-mac-apple.zip"));
+    assert.ok(downloads.includes("value: ${{ jobs.open-mac-apple.result }}"));
+    assert.ok(workflowFile("release.yml").includes("APPLE_MAC_RESULT: ${{ needs.downloads.outputs.apple-mac }}"));
+  });
+
+  it("offers nothing that no job opens", () => {
+    const workflow = workflowFile("downloads.yml");
     // A matrix entry, or the start test itself.
     const opened = [...workflow.matchAll(/(?:file: |start-test\.mjs (?:dist\/)?)(OpenRT-[\w.-]+)/g)].map(([, file]) => file);
 

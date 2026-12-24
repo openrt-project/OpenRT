@@ -729,14 +729,13 @@ export function runGovernanceChecks({ cwd = process.cwd(), env = process.env } =
     ...auditCommitRange(cwd, (env.BASE_SHA || "").trim(), (env.HEAD_SHA || "").trim(), { onMain }),
   );
 
-  const workflowsDir = path.join(cwd, ".github", "workflows");
-  if (fs.existsSync(workflowsDir)) {
-    const entries = fs.readdirSync(workflowsDir).sort();
-    for (const entry of entries) {
+  for (const folder of ["workflows", "actions"]) {
+    const root = path.join(cwd, ".github", folder);
+    if (!fs.existsSync(root)) continue;
+    for (const entry of fs.readdirSync(root, { recursive: true }).sort()) {
       if (!entry.endsWith(".yml") && !entry.endsWith(".yaml")) continue;
-      const relPath = path.posix.join(".github/workflows", entry);
-      const content = fs.readFileSync(path.join(workflowsDir, entry), "utf8");
-      findings.push(...validateWorkflowPinning(relPath, content));
+      const relPath = path.posix.join(".github", folder, ...entry.split(path.sep));
+      findings.push(...validateWorkflowPinning(relPath, fs.readFileSync(path.join(root, entry), "utf8")));
     }
   }
 
