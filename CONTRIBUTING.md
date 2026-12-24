@@ -276,9 +276,9 @@ in the `0.Y.Z` series and
    else. Run the full gate. GitHub then opens all six downloads, Macs included;
    merge when all is green.
 
-The rest happens by itself: once `main` is green, the workflow `Release` builds
-every download, opens each one on its own system, makes the tag
-`v0.1.0-alpha.1` and publishes the page.
+The rest happens by itself: once `Linux` and `Windows` have passed on `main`, the
+workflow `Release` builds every download, opens each one on its own system, makes
+the tag `v0.1.0-alpha.1` and publishes the page.
 
 If a step fails, nothing is published. When the cause is outside the
 repository, such as a lost connection, choose "Re-run failed jobs". A re-run
