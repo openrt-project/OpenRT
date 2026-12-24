@@ -71,6 +71,8 @@ namespace OpenRT
         private void StartAwaitedPlay()
         {
             awaitingSounds = false;
+            // The light waits for an open pause menu to close.
+            if (!paused) retry.Ready();
             if (currentBeatmapSet is not { } set) return;
             double rate = activeReplayPlayer?.PlaybackRate ?? modManager.GetPlaybackRate();
             currentTrack = OpenSoundMix();
@@ -103,7 +105,11 @@ namespace OpenRT
             if (chartSoundLoader is not { } sounds) return;
             sounds.Update();
             if (!sounds.IsReady) return;
-            if (awaitingSounds) StartAwaitedPlay();
+            // A play about to be given up for a retry is not started any more.
+            if (awaitingSounds)
+            {
+                if (!retryPending) StartAwaitedPlay();
+            }
             else if (currentScreen == ScreenState.SongSelect) AttachPreviewMix();
         }
 

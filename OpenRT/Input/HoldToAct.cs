@@ -8,7 +8,7 @@ namespace OpenRT.Input
         /// <summary>Esc: opens the pause menu.</summary>
         Pause,
 
-        /// <summary>The ` key: plays the chart again at once.</summary>
+        /// <summary>The ` key: plays the chart again, once the screen has gone black.</summary>
         Retry
     }
 
