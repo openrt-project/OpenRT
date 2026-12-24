@@ -23,8 +23,8 @@ namespace OpenRT.UI.Preview
         {
             string modeLabel = SongSelectKeymodeTabs.DisplayLabel(keymode);
             if (rating is double r && double.IsFinite(r) && r > 0.0)
-                return $"{modeLabel} · {r.ToString("0.00", CultureInfo.InvariantCulture)} RT";
-            return $"{modeLabel} · Unrated";
+                return Texts.Sidebar.PlayerRating(modeLabel, r.ToString("0.00", CultureInfo.InvariantCulture));
+            return Texts.Sidebar.PlayerRatingMissing(modeLabel);
         }
 
         /// <summary>Builds a normalized <see cref="SongSelectUserPill"/> with safe display-name fallback.</summary>
@@ -35,7 +35,7 @@ namespace OpenRT.UI.Preview
             string? avatarPath = null,
             long avatarWriteTicks = 0)
         {
-            string name = string.IsNullOrWhiteSpace(playerName) ? "Player" : playerName.Trim();
+            string name = string.IsNullOrWhiteSpace(playerName) ? Texts.Common.PlayerUnnamed() : playerName.Trim();
             return new SongSelectUserPill(name, FormatSubtitle(keymode, rating), avatarPath, avatarWriteTicks);
         }
     }
@@ -72,7 +72,7 @@ namespace OpenRT.UI.Preview
         bool PulseUnused = false)
     {
         /// <summary>Said of a Pulse level chosen while the typing mode's official rating judges by the chart's OD.</summary>
-        public const string PulseUnusedText = "Used when Official star rating & pp is off.";
+        public static string PulseUnusedText => Texts.Common.PulseRulesUnused();
 
         public static readonly string[] EtternaLevels = { "J4", "J5", "J6", "J7", "J8", "J9" };
 
@@ -94,11 +94,11 @@ namespace OpenRT.UI.Preview
 
         /// <summary>Formats the osu!mania 300 timing-window caption (for example <c>"300 ±64.0 ms"</c>).</summary>
         public static string FormatOsuMania300Caption(double od) =>
-            $"300 ±{OsuMania300WindowMs(od).ToString("0.0", CultureInfo.InvariantCulture)} ms";
+            Texts.Sidebar.TopWindow(OsuMania300WindowMs(od).ToString("0.0", CultureInfo.InvariantCulture));
 
         /// <summary>Formats the osu!mania long-note release caption (for example <c>"LN release ±96.0 ms"</c>).</summary>
         public static string FormatOsuManiaLnReleaseCaption(double od) =>
-            $"LN release ±{OsuManiaLnReleaseWindowMs(od).ToString("0.0", CultureInfo.InvariantCulture)} ms";
+            Texts.Sidebar.HoldEndWindow(OsuManiaLnReleaseWindowMs(od).ToString("0.0", CultureInfo.InvariantCulture));
 
         /// <summary>
         /// Resolves the live <see cref="CustomRulesetDefinition"/> passed to the shared timing-window bar renderer

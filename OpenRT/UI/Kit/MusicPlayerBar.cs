@@ -219,7 +219,7 @@ namespace OpenRT.UI.Kit
         private string fitTitleSource = "", fitArtistSource = "";
         private float fitWidth = -1f;
         private float artistOffset;
-        private string nothingLine = "";
+        private string nothingLine = "", nothingSource = "";
         private float nothingWidth = -1f;
         private long elapsedSecond = -1;
         private string elapsedLabel = "";
@@ -332,7 +332,7 @@ namespace OpenRT.UI.Kit
 
             if (model.State == MusicPlayerState.Loading)
             {
-                p.TextMiddle("Loading", layout.TextLeft, layout.RowY, TimeSize, c.Muted, FontFace.Text, FontWeight.Medium);
+                p.TextMiddle(Texts.Common.AudioOpening(), layout.TextLeft, layout.RowY, TimeSize, c.Muted, FontFace.Text, FontWeight.Medium);
                 if (layout.HasBar) p.Bar(layout.Bar, 0f, c.Accent, track);
                 return;
             }
@@ -373,10 +373,12 @@ namespace OpenRT.UI.Kit
 
         private string NothingLine(UiPainter p, float width)
         {
-            if (nothingWidth != width)
+            string words = Texts.Sidebar.PlayerEmpty();
+            if (nothingWidth != width || !ReferenceEquals(nothingSource, words))
             {
                 nothingWidth = width;
-                nothingLine = p.Fit("Nothing to play", width, TitleSize, FontFace.Text, FontWeight.SemiBold);
+                nothingSource = words;
+                nothingLine = p.Fit(words, width, TitleSize, FontFace.Text, FontWeight.SemiBold);
             }
             return nothingLine;
         }

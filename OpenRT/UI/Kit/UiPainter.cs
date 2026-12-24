@@ -545,7 +545,7 @@ namespace OpenRT.UI.Kit
         /// <summary>Uppercase initial glyph extracted from <paramref name="playerName"/> (defaults to <c>"P"</c> when blank).</summary>
         public static string AvatarInitial(string? playerName)
         {
-            string effective = string.IsNullOrWhiteSpace(playerName) ? "Player" : playerName.Trim();
+            string effective = string.IsNullOrWhiteSpace(playerName) ? Texts.Common.PlayerUnnamed() : playerName.Trim();
             System.Text.Rune? fallback = null;
             foreach (var rune in effective.EnumerateRunes())
             {

@@ -146,7 +146,7 @@ namespace OpenRT
             public static readonly KeymodeTabSnapshot Empty = new(Array.Empty<string>(), 0, null);
         }
         private volatile KeymodeTabSnapshot keymodeTabSnapshot = new(
-            new[] { SongSelectKeymodeTabs.RhythmTyperLabel, "4K", "7K", "7K+1" }, 0, KeymodeKey.Typing);
+            SongSelectKeymodeTabs.CoreKeymodes.Select(SongSelectKeymodeTabs.DisplayLabel).ToArray(), 0, KeymodeKey.Typing);
         private sealed record SongSelectRulesetSnapshot(
             string? ActiveLabel,
             IReadOnlyList<string>? Choices,
@@ -7509,10 +7509,12 @@ namespace OpenRT
             bool officialTyping = isRhythmTyper && skinManager.ShowOfficialRatings.Value;
 
             string pillLabel = isTimedOd
-                ? $"osu!mania · {PlayLabel.OfOd(rules.OverallDifficulty ?? chartOd)}"
+                ? Texts.Sidebar.RulesOsu(PlayLabel.OfOd(rules.OverallDifficulty ?? chartOd))
                 : isRhythmTyper
-                    ? $"{SongSelectKeymodeTabs.RhythmTyperLabel} · {TypingRulesLabel()}"
-                    : pulse is int lanePulse ? $"Pulse · {PulseRules.LabelOf(lanePulse)}" : $"Etterna · {etternaLvl}";
+                    ? Texts.Sidebar.RulesTyping(TypingRulesLabel())
+                    : pulse is int lanePulse
+                        ? Texts.Sidebar.RulesPulse(Texts.Common.PulseLevel(lanePulse))
+                        : Texts.Sidebar.RulesEtterna(Texts.Common.JudgeLevel(JudgeLevels.Clamp(rules.JudgeLevel)));
 
             bool useChartOd = rules.OverallDifficulty == null;
             double effOd = ScoringPopoverView.EffectiveOd(useChartOd, chartOd, rules.OverallDifficulty);
@@ -7725,7 +7727,7 @@ namespace OpenRT
         private string TypingRulesLabel()
         {
             if (!skinManager.ShowOfficialRatings.Value)
-                return PulseRules.LabelOf(skinManager.PulseLevel.Value);
+                return Texts.Common.PulseLevel(skinManager.PulseLevel.Value);
             return modManager.OdOverride is double od ? PlayLabel.OfOd(od) : PlayLabel.Official;
         }
 
@@ -7784,8 +7786,8 @@ namespace OpenRT
             }
             if (first?.TimingWindow is not TimingWindowBounds fw || last?.TimingWindow is not TimingWindowBounds lw)
                 return (null, null);
-            string left = $"{first.Name} ±{Math.Abs(fw.LateMs).ToString("0.#", CultureInfo.InvariantCulture)} ms";
-            string right = $"{last.Name} ±{Math.Abs(lw.LateMs).ToString("0.#", CultureInfo.InvariantCulture)} ms";
+            string left = Texts.Sidebar.JudgementWindow(first.Name, Math.Abs(fw.LateMs).ToString("0.#", CultureInfo.InvariantCulture));
+            string right = Texts.Sidebar.JudgementWindow(last.Name, Math.Abs(lw.LateMs).ToString("0.#", CultureInfo.InvariantCulture));
             return (left, right);
         }
 
@@ -8060,9 +8062,13 @@ namespace OpenRT
             if (!loading && difficulties == 0)
                 state = LibraryState.Empty;
             string query = searchQuery;
-            var hints = new List<(string, string)> { ("Enter", "Play"), ("F1", "Mods"), ("F3", "Sort"), ("F5", "Refresh"), ("Ctrl+O", "Settings") };
-            if (tabSnap.VisibleTabs.Count > 1) hints.Add(("Ctrl+Tab", "Mode"));
-            if (query.Length > 0) hints.Add(("Esc", "Clear search"));
+            var hints = new List<(string, string)>
+            {
+                ("Enter", Texts.Common.PlaySong()), ("F1", Texts.Common.OpenModifiers()), ("F3", Texts.Sidebar.ChangeOrder()),
+                ("F5", Texts.Sidebar.ReloadLibrary()), ("Ctrl+O", Texts.Sidebar.OpenSettings())
+            };
+            if (tabSnap.VisibleTabs.Count > 1) hints.Add(("Ctrl+Tab", Texts.Sidebar.SwitchMode()));
+            if (query.Length > 0) hints.Add(("Esc", Texts.Common.EraseSearch()));
             // The matches counted are the rows listed, so the number stands until the next search has run. With no rows while
             // one is due, how many it finds is not known yet.
             string count = query.Length > 0 && (items.Count > 0 || !searchDue) ? $"{items.Count:N0} of {difficulties:N0}" : $"{difficulties:N0} difficulties";

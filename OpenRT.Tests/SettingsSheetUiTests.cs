@@ -462,7 +462,7 @@ namespace OpenRT.Tests
 
             Assert.That(Part<IReadOnlyList<RectangleF>>(page, "Tabs")[0].X, Is.LessThan(MenuRail.Width));
             Assert.That(Part<RectangleF>(page, "PanelButton").Width, Is.Zero);
-            Assert.That(texts.Select(t => t.Text), Does.Not.Contain("Play"));
+            Assert.That(texts.Select(t => t.Text), Does.Not.Contain(Texts.Sidebar.ChooseSong()));
             page.HandleKey(Key.Tab, ModifierKeys.None);
             Assert.That(page.FocusedControl, Is.EqualTo(SettingsFocus.Back));
         }
@@ -478,7 +478,7 @@ namespace OpenRT.Tests
             var (_, texts, _) = DrawPanel();
 
             // The section list has an Import of its own; the rail's name is the one that starts beside the rail's button.
-            var name = texts.Where(t => t.Text == "Import" && t.Box.Y >= entry.Y && t.Box.Bottom <= entry.Bottom).ToList();
+            var name = texts.Where(t => t.Text == Texts.Sidebar.AddFiles() && t.Box.Y >= entry.Y && t.Box.Bottom <= entry.Bottom).ToList();
             Assert.That(name, Has.Count.EqualTo(1));
             Assert.That(name[0].Box.X, Is.GreaterThan(entry.Right));
         }
@@ -494,7 +494,7 @@ namespace OpenRT.Tests
             var panelRect = Part<RectangleF>(panel, "Panel");
             Assert.That(list.X, Is.LessThan(panelRect.Right), "the list opens over the panel");
             // What the panel wrote under the list is covered, and what the list wrote is in view.
-            Assert.That(texts.Select(t => t.Text), Does.Contain("1,371 songs"));
+            Assert.That(texts.Select(t => t.Text), Does.Contain(Texts.Common.SongCount(1371)));
             var sectionsUnderList = Part<IReadOnlyList<RectangleF>>(panel, "Tabs").Where(t => list.Contains(Centre(t))).ToList();
             foreach (var covered in sectionsUnderList)
                 Assert.That(texts.Where(t => panel.SectionNames.Contains(t.Text) && covered.Contains(Centre(t.Box))), Is.Empty);
@@ -522,8 +522,8 @@ namespace OpenRT.Tests
             screen.PointerMoved(Centre(MenuRail.EntryRect(MenuRail.IndexOf(RailDestination.Import), MenuRailStyle.IconsOnly, 1080f)), 0);
             var shown = Draw();
 
-            Assert.That(shown, Does.Contain("1,371 songs"));
-            Assert.That(shown, Does.Not.Contain("Import"));
+            Assert.That(shown, Does.Contain(Texts.Common.SongCount(1371)));
+            Assert.That(shown, Does.Not.Contain(Texts.Sidebar.AddFiles()));
         }
 
         private bool Differ(RectangleF rect, Action draw, Action change)
@@ -553,7 +553,7 @@ namespace OpenRT.Tests
             var entry = MenuRail.EntryRect(MenuRail.IndexOf(RailDestination.Import), MenuRailStyle.IconsOnly, 1080f);
             IReadOnlyList<UiTextRecord> texts = Array.Empty<UiTextRecord>();
             void Draw() => texts = DrawPage().Texts;
-            int Names() => texts.Count(t => t.Text == "Import" && t.Box.Y >= entry.Y && t.Box.Bottom <= entry.Bottom);
+            int Names() => texts.Count(t => t.Text == Texts.Sidebar.AddFiles() && t.Box.Y >= entry.Y && t.Box.Bottom <= entry.Bottom);
             Assert.That(page.BeginKeyCapture(Texts.Settings.FreeTypingKey()), Is.True);
 
             Assert.That(Differ(entry, Draw, () => page.PointerMoved(Centre(entry), 0)), Is.False);

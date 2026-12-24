@@ -98,9 +98,9 @@ namespace OpenRT.Tests
             Assert.That(hits.Where(h => h.Action == SongSelectHit.ModeChoiceAction).Select(h => h.Index),
                 Is.EqualTo(new[] { 2, 3, 4, 6, 7, 8, 9, 10, 11 }));
             var lines = texts.Select(t => t.Text).ToList();
-            Assert.That(lines, Does.Contain("More"));
-            Assert.That(lines, Does.Contain("1 song"));
-            Assert.That(lines, Does.Contain("1,371 songs"));
+            Assert.That(lines, Does.Contain(Texts.Sidebar.ShowOtherModes()));
+            Assert.That(lines, Does.Contain(Texts.Common.SongCount(1)));
+            Assert.That(lines, Does.Contain(Texts.Common.SongCount(1371)));
         }
 
         [Test]
@@ -148,7 +148,7 @@ namespace OpenRT.Tests
             var (hits, texts) = Draw(MenuRailScenes.NoSong(Charts));
 
             Assert.That(hits.Where(h => h.Action.StartsWith("player-", StringComparison.Ordinal)), Is.Empty);
-            Assert.That(texts.Select(t => t.Text), Does.Not.Contain("Nothing to play"));
+            Assert.That(texts.Select(t => t.Text), Does.Not.Contain(Texts.Sidebar.PlayerEmpty()));
         }
 
         [Test]
@@ -163,7 +163,7 @@ namespace OpenRT.Tests
 
             Assert.That(hits.Where(h => h.Action.StartsWith("player-", StringComparison.Ordinal)).Select(h => h.Action),
                 Is.EqualTo(new[] { SongSelectHit.PreviousSongAction, SongSelectHit.NextSongAction }));
-            Assert.That(texts.Select(t => t.Text), Does.Contain("Nothing to play"));
+            Assert.That(texts.Select(t => t.Text), Does.Contain(Texts.Sidebar.PlayerEmpty()));
         }
 
         [TestCase(ThemeMode.Light, MenuRailStyle.IconsAndLabels)]
@@ -210,19 +210,19 @@ namespace OpenRT.Tests
         {
             if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
             var screen = new SongSelectScreen(Path.GetTempPath()) { SynchronousArt = true };
-            Assert.That(DrawScreen(screen, MenuRailStyle.IconsOnly), Does.Not.Contain("Import"));
+            Assert.That(DrawScreen(screen, MenuRailStyle.IconsOnly), Does.Not.Contain(Texts.Sidebar.AddFiles()));
 
             var import = MenuRail.EntryRect(MenuRail.IndexOf(RailDestination.Import), MenuRailStyle.IconsOnly, 1080f);
             screen.PointerMoved(new Vector2(import.X + 10f, import.Y + 10f), 0);
-            Assert.That(DrawScreen(screen, MenuRailStyle.IconsOnly), Does.Contain("Import"));
+            Assert.That(DrawScreen(screen, MenuRailStyle.IconsOnly), Does.Contain(Texts.Sidebar.AddFiles()));
 
             screen.ClearHover();
             screen.SetFocus(SongSelectFocus.Rail);
             screen.Visibility.NoteKey(Key.Down);
             screen.MoveRail(1);
             var named = DrawScreen(screen, MenuRailStyle.IconsOnly);
-            Assert.That(named, Does.Contain("Music"));
-            Assert.That(named, Does.Not.Contain("Import"));
+            Assert.That(named, Does.Contain(Texts.Sidebar.OpenMusic()));
+            Assert.That(named, Does.Not.Contain(Texts.Sidebar.AddFiles()));
         }
 
         [Test]

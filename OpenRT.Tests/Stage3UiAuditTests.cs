@@ -251,8 +251,8 @@ namespace OpenRT.Tests
 
                 AssertAuditClean(audit, ignoreContrast: f => ratingChips.Contains(f.Text));
                 var rendered = texts.Select(t => t.Text).ToList();
-                Assert.That(rendered, Does.Contain("300 ±64.0 ms"));
-                Assert.That(rendered, Does.Contain("LN release ±96.0 ms"));
+                Assert.That(rendered, Does.Contain(Texts.Sidebar.TopWindow("64.0")));
+                Assert.That(rendered, Does.Contain(Texts.Sidebar.HoldEndWindow("96.0")));
                 Assert.That(rendered.Any(t => t.Contains("641", StringComparison.Ordinal) || t.Contains("961", StringComparison.Ordinal)), Is.False);
             }
         }
@@ -377,14 +377,14 @@ namespace OpenRT.Tests
             var charts = UiCapture.BuildVsrgSampleCharts();
             var view = UiCapture.BuildVsrgSongSelectView(charts);
 
-            Assert.That(view.Tabs, Is.EqualTo(new[] { SongSelectKeymodeTabs.RhythmTyperLabel, "4K", "7K", "7K+1" }));
+            Assert.That(view.Tabs, Is.EqualTo(new[] { SongSelectKeymodeTabs.RhythmTyperLabel, Texts.Common.ModeKeys(4), Texts.Common.ModeKeys(7), Texts.Common.ModeKeysScratch(7, 1) }));
             Assert.That(view.ActiveTabIndex, Is.EqualTo(1));
             Assert.That(view.ShowPersistentHeader, Is.True);
             Assert.That(view.UserPill, Is.Not.Null);
-            Assert.That(view.UserPill!.ModeAndRatingSubtitle, Is.EqualTo("4K · 14.82 RT"));
+            Assert.That(view.UserPill!.ModeAndRatingSubtitle, Is.EqualTo(Texts.Sidebar.PlayerRating(Texts.Common.ModeKeys(4), "14.82")));
             Assert.That(view.ScoringPopover, Is.Not.Null);
             Assert.That(view.ScoringPopover!.IsOpen, Is.True);
-            Assert.That(view.ScoringPopover.ActivePillLabel, Is.EqualTo("Etterna · J4"));
+            Assert.That(view.ScoringPopover.ActivePillLabel, Is.EqualTo(Texts.Sidebar.RulesEtterna(Texts.Common.JudgeLevel(4))));
             Assert.That(view.ScoringPopover.ActiveRulesetForBar, Is.Not.Null);
             Assert.That(view.RulesetChoices, Does.Contain(SongSelectKeymodeTabs.ManageRulesetsActionLabel));
             Assert.That(view.EmptyMessage, Does.Not.Contain("ERR_"));

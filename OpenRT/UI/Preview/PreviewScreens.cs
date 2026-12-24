@@ -289,17 +289,18 @@ namespace OpenRT.UI.Preview
                     }
 
                     float right = r.Right;
-                    float buttonWidth = p.Measure("Settings", 15f, FontFace.Text, FontWeight.Medium) + 36f;
+                    string settingsLabel = Texts.Sidebar.OpenSettings();
+                    float buttonWidth = p.Measure(settingsLabel, 15f, FontFace.Text, FontWeight.Medium) + 36f;
                     var settings = new RectangleF(right - buttonWidth, cy - 19f, buttonWidth, 38f);
-                    p.Button(settings, "Settings");
+                    p.Button(settings, settingsLabel);
                     hits.Add(new SongSelectHit(SongSelectHit.SettingsAction, -1, settings));
                     right -= buttonWidth + 16f;
                     float controlsLeft;
                     if (view.Mods.Count == 0)
                     {
-                        float modsWidth = p.Measure("Mods", 15f, FontFace.Text, FontWeight.Medium) + 36f;
+                        float modsWidth = p.Measure(Texts.Common.OpenModifiers(), 15f, FontFace.Text, FontWeight.Medium) + 36f;
                         var mods = new RectangleF(right - modsWidth, cy - 19f, modsWidth, 38f);
-                        p.Button(mods, "Mods");
+                        p.Button(mods, Texts.Common.OpenModifiers());
                         hits.Add(new SongSelectHit(SongSelectHit.ModsAction, -1, mods));
                         controlsLeft = mods.X;
                     }
@@ -312,7 +313,7 @@ namespace OpenRT.UI.Preview
                             p.Chip(mod, right - w, cy - 16f, 32f, c.OnAccent, c.Accent);
                             right -= w + 10f;
                         }
-                        p.TextMiddle(skin.Label("Mods"), right - 6f, cy, 14f, p.OnBackdropMuted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
+                        p.TextMiddle(skin.Label(Texts.Common.OpenModifiers()), right - 6f, cy, 14f, p.OnBackdropMuted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
                         hits.Add(new SongSelectHit(SongSelectHit.ModsAction, -1, new RectangleF(right - 60f, cy - 19f, modsRight - right + 60f, 38f)));
                         controlsLeft = right - 60f;
                     }
@@ -639,15 +640,16 @@ namespace OpenRT.UI.Preview
 
             if (view.Mods.Count == 0)
             {
-                float modsW = p.Measure("Mods", 15f, FontFace.Text, FontWeight.SemiBold) + 28f;
+                string mods = Texts.Common.OpenModifiers();
+                float modsW = p.Measure(mods, 15f, FontFace.Text, FontWeight.SemiBold) + 28f;
                 var modsRect = new RectangleF(right - modsW, cy - 19f, modsW, 38f);
-                p.Button(modsRect, "Mods");
+                p.Button(modsRect, mods);
                 hits.Add(new SongSelectHit(SongSelectHit.ModsAction, -1, modsRect));
                 right = modsRect.X - 10f;
             }
             else
             {
-                string modsText = p.Fit($"Mods · {string.Join(", ", view.Mods)}", 170f, 14f, FontFace.Text, FontWeight.SemiBold);
+                string modsText = p.Fit(Texts.Sidebar.ModsActive(string.Join(", ", view.Mods)), 170f, 14f, FontFace.Text, FontWeight.SemiBold);
                 float modsW = p.Measure(modsText, 14f, FontFace.Text, FontWeight.SemiBold) + 26f;
                 var modsRect = new RectangleF(right - modsW, cy - 19f, modsW, 38f);
                 p.Fill(modsRect, c.Accent, Math.Min(skin.Shape.Radius, 9f));
@@ -734,7 +736,8 @@ namespace OpenRT.UI.Preview
             var widths = new float[tabs.Count];
             for (int i = 0; i < tabs.Count; i++)
                 widths[i] = p.Measure(tabs[i], 15f, FontFace.Text, FontWeight.SemiBold) + ModeTabTextPad;
-            float moreWidth = p.Measure("More", 15f, FontFace.Text, FontWeight.SemiBold) + ModeTabTextPad + ModeTabChevron;
+            string moreLabel = Texts.Sidebar.ShowOtherModes();
+            float moreWidth = p.Measure(moreLabel, 15f, FontFace.Text, FontWeight.SemiBold) + ModeTabTextPad + ModeTabChevron;
             // Without the modes behind the labels there is nothing to say which tabs to keep, so all are shown.
             var split = KeymodeTabOverflow.Split(widths, view.ModeTabs ?? Array.Empty<SongSelectKeymodeTab>(), activeTab,
                 ModeTabGap, ModeTabPadding * 2f, moreWidth, view.ModeTabs == null ? float.MaxValue : room);
@@ -763,7 +766,7 @@ namespace OpenRT.UI.Preview
                 if (view.ModeMenuOpen) p.Fill(more, UiPainter.Over(c.Text.MultiplyAlpha(0.10f), pillBg), 7f);
                 // The wash of the open tab takes too much contrast from muted text.
                 var moreColour = view.ModeMenuOpen ? c.Text : c.Muted;
-                p.TextMiddle("More", more.X + ModeTabTextPad / 2f, cy, 15f, moreColour, FontFace.Text, FontWeight.SemiBold);
+                p.TextMiddle(moreLabel, more.X + ModeTabTextPad / 2f, cy, 15f, moreColour, FontFace.Text, FontWeight.SemiBold);
                 DrawSmallChevron(p, more.Right - ModeTabTextPad / 2f - 4f, cy, view.ModeMenuOpen, moreColour);
                 hits.Add(new SongSelectHit(SongSelectHit.ModeMoreAction, -1, more));
             }
@@ -802,8 +805,7 @@ namespace OpenRT.UI.Preview
                 if (row == view.ModeMenuHighlight) p.Fill(rect, UiPainter.Over(c.Text.MultiplyAlpha(0.10f), c.Surface), 8f);
                 float middle = rect.Y + rect.Height / 2f;
                 p.TextMiddle(view.Tabs[i], rect.X + 12f, middle, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
-                int songs = modes[i].SongCount;
-                p.TextMiddle(songs == 1 ? "1 song" : $"{songs.ToString("N0", Invariant)} songs", rect.Right - 12f, middle, 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
+                p.TextMiddle(Texts.Common.SongCount(modes[i].SongCount), rect.Right - 12f, middle, 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
                 hits.Add(new SongSelectHit(SongSelectHit.ModeChoiceAction, i, rect));
                 row++;
             }
@@ -840,18 +842,18 @@ namespace OpenRT.UI.Preview
             float innerW = popRect.Width - pad * 2f;
             float y = popRect.Y + pad;
 
-            p.TextMiddle("Scoring System", x, y + 11f, 15f, c.Text, FontFace.Text, FontWeight.Bold);
-            p.TextMiddle($"{pop.ActiveModeLabel} · {pop.TotalInstalledCount} installed", x + innerW, y + 11f, 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
+            p.TextMiddle(Texts.Sidebar.JudgingRules(), x, y + 11f, 15f, c.Text, FontFace.Text, FontWeight.Bold);
+            p.TextMiddle(Texts.Sidebar.JudgingRulesCount(pop.ActiveModeLabel, pop.TotalInstalledCount), x + innerW, y + 11f, 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
             y += 30f;
 
             // Segmented tab bar, one tab per family of built-in rules.
             var segTabs = pop.IsRhythmTyperMode
-                ? new[] { (ScoringPopoverTab.Pulse, "Pulse") }
+                ? new[] { (ScoringPopoverTab.Pulse, Texts.Sidebar.ShowPulseRules()) }
                 : new[]
                 {
-                    (ScoringPopoverTab.Pulse, "Pulse"),
-                    (ScoringPopoverTab.Etterna, "Etterna (J4–J9)"),
-                    (ScoringPopoverTab.OsuMania, "osu!mania (OD)")
+                    (ScoringPopoverTab.Pulse, Texts.Sidebar.ShowPulseRules()),
+                    (ScoringPopoverTab.Etterna, Texts.Sidebar.ShowEtternaRules()),
+                    (ScoringPopoverTab.OsuMania, Texts.Sidebar.ShowOsuRules())
                 };
             var segBar = new RectangleF(x, y, innerW, 34f);
             p.Fill(segBar, UiPainter.Over(c.Text.MultiplyAlpha(0.06f), c.Surface), 9f);
@@ -874,15 +876,16 @@ namespace OpenRT.UI.Preview
             else DrawScoringLevelBody(p, renderer, pop, tab == ScoringPopoverTab.Pulse, x, y, innerW, hits);
 
             p.Divider(x, footerY - 5f, innerW);
-            string manageText = $"Manage all ({pop.TotalInstalledCount})…";
+            string manageText = Texts.Sidebar.OpenAllRulesets(pop.TotalInstalledCount);
             float manageW = p.Measure(manageText, 14f, FontFace.Text, FontWeight.Medium) + 24f;
             var manageRect = new RectangleF(x, footerY, manageW, footerH);
             p.Button(manageRect, manageText);
             hits.Add(new SongSelectHit(SongSelectHit.ScoringManageAllAction, -1, manageRect));
 
-            float doneW = p.Measure("Done", 14f, FontFace.Text, FontWeight.SemiBold) + 28f;
+            string done = Texts.Common.FinishViewing();
+            float doneW = p.Measure(done, 14f, FontFace.Text, FontWeight.SemiBold) + 28f;
             var doneRect = new RectangleF(x + innerW - doneW, footerY, doneW, footerH);
-            p.Button(doneRect, "Done", primary: true);
+            p.Button(doneRect, done, primary: true);
             hits.Add(new SongSelectHit(SongSelectHit.ScoringDoneAction, -1, doneRect));
         }
 
@@ -904,9 +907,9 @@ namespace OpenRT.UI.Preview
             UiPainter p, VeldridRenderer renderer, ScoringPopoverView pop, bool pulse, float x, float y, float w, List<SongSelectHit> hits)
         {
             var c = p.Skin.Colours;
-            string desc = !pulse ? "Etterna Judge scoring (J4–J9)"
+            string desc = !pulse ? Texts.Common.EtternaScoringSummary()
                 : pop.PulseUnused ? ScoringPopoverView.PulseUnusedText
-                : "P1 is the easiest, P13 the strictest.";
+                : Texts.Sidebar.PulseLevelsRange();
             p.Text(desc, x, y, 14f, c.Muted);
             y += 22f;
 
@@ -916,10 +919,10 @@ namespace OpenRT.UI.Preview
             float chipW = (w - gap * (count - 1)) / count;
             for (int i = 0; i < count; i++)
             {
-                string label = pulse ? (PulseRules.MinLevel + i).ToString(Invariant) : ScoringPopoverView.EtternaLevels[i];
+                string label = pulse ? (PulseRules.MinLevel + i).ToString(Invariant) : Texts.Common.JudgeLevel(JudgeLevels.Min + i);
                 bool active = pulse
                     ? pop.ActivePulseLevel == PulseRules.MinLevel + i
-                    : string.Equals(pop.ActiveEtternaLevel, label, StringComparison.OrdinalIgnoreCase);
+                    : string.Equals(pop.ActiveEtternaLevel, ScoringPopoverView.EtternaLevels[i], StringComparison.OrdinalIgnoreCase);
                 var rect = new RectangleF(x + i * (chipW + gap), y, chipW, 30f);
                 p.Fill(rect, active ? c.Accent : c.Raised, 7f);
                 p.Outline(rect, 7f, 1f, active ? c.Accent : c.Edge);
@@ -943,8 +946,8 @@ namespace OpenRT.UI.Preview
             var autoRect = new RectangleF(x, y, w, 30f);
             p.Fill(autoRect, pop.UseChartOd ? UiPainter.Over(c.AccentWash(c.Surface, 0.14f, c.Text), c.Surface) : c.Raised, 8f);
             p.Outline(autoRect, 8f, 1f, pop.UseChartOd ? c.Accent : c.Edge);
-            p.TextMiddle("Use chart's OD", autoRect.X + 10f, autoRect.Y + 15f, 14f, c.Text, FontFace.Text, FontWeight.SemiBold);
-            p.TextMiddle($"OD {pop.ChartOd.ToString("0.0", Invariant)}", autoRect.Right - 10f, autoRect.Y + 15f, 14f, pop.UseChartOd ? c.Text : c.Muted, FontFace.Mono, FontWeight.Bold, TextAlign.Right);
+            p.TextMiddle(Texts.Sidebar.ChooseChartOd(), autoRect.X + 10f, autoRect.Y + 15f, 14f, c.Text, FontFace.Text, FontWeight.SemiBold);
+            p.TextMiddle(Texts.Common.OdValue(pop.ChartOd.ToString("0.0", Invariant)), autoRect.Right - 10f, autoRect.Y + 15f, 14f, pop.UseChartOd ? c.Text : c.Muted, FontFace.Mono, FontWeight.Bold, TextAlign.Right);
             hits.Add(new SongSelectHit(SongSelectHit.ScoringOsuAutoOdAction, -1, autoRect));
             y += 36f;
 

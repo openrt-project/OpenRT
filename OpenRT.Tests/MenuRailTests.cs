@@ -48,7 +48,11 @@ namespace OpenRT.Tests
         {
             var rects = Enumerable.Range(0, MenuRail.Entries.Count).Select(i => MenuRail.EntryRect(i, style, 1080f)).ToList();
 
-            Assert.That(MenuRail.Entries.Select(e => e.Label), Is.EqualTo(new[] { "Play", "Music", "Profile", "Import", "Rulesets", "Skins", "Settings" }));
+            Assert.That(MenuRail.Entries.Select(e => e.Label), Is.EqualTo(new[]
+            {
+                Texts.Sidebar.ChooseSong(), Texts.Sidebar.OpenMusic(), Texts.Sidebar.OpenProfile(), Texts.Sidebar.AddFiles(),
+                Texts.Sidebar.OpenRulesets(), Texts.Sidebar.OpenSkins(), Texts.Sidebar.OpenSettings()
+            }));
             Assert.Multiple(() =>
             {
                 foreach (var r in rects)
@@ -889,7 +893,7 @@ namespace OpenRT.Tests
 
             Assert.That(SectionMarked(), Is.False);
             stack.PointerMove(Centre(entry), 2);
-            var railName = DrawPanel().Texts.Where(t => t.Text == "Import" && t.Box.Y >= entry.Y && t.Box.Bottom <= entry.Bottom);
+            var railName = DrawPanel().Texts.Where(t => t.Text == Texts.Sidebar.AddFiles() && t.Box.Y >= entry.Y && t.Box.Bottom <= entry.Bottom);
             Assert.That(railName.Count(), Is.EqualTo(1));
         }
 

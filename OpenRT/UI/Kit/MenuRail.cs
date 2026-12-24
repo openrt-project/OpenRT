@@ -46,9 +46,22 @@ namespace OpenRT.UI.Kit
     /// <summary>A rail icon as strokes on a 24 by 24 grid: connected lines, arcs and filled dots.</summary>
     public sealed record MenuRailGlyph(Vector2[][] Lines, MenuRailArc[] Arcs, Vector2[] Dots);
 
-    /// <summary>One entry of the menu rail: its name, its icon and the screen it opens.</summary>
+    /// <summary>One entry of the menu rail: its icon and the screen it opens.</summary>
     /// <param name="AtBottom">Whether the entry sits at the foot of the rail instead of under the logo.</param>
-    public sealed record MenuRailEntry(RailDestination Destination, string Label, MenuRailGlyph Glyph, Action<IMenuRailTargets> Open, bool AtBottom = false);
+    public sealed record MenuRailEntry(RailDestination Destination, MenuRailGlyph Glyph, Action<IMenuRailTargets> Open, bool AtBottom = false)
+    {
+        /// <summary>The entry's name, in the words in use.</summary>
+        public string Label => Destination switch
+        {
+            RailDestination.Play => Texts.Sidebar.ChooseSong(),
+            RailDestination.Music => Texts.Sidebar.OpenMusic(),
+            RailDestination.Profile => Texts.Sidebar.OpenProfile(),
+            RailDestination.Import => Texts.Sidebar.AddFiles(),
+            RailDestination.Rulesets => Texts.Sidebar.OpenRulesets(),
+            RailDestination.Skins => Texts.Sidebar.OpenSkins(),
+            _ => Texts.Sidebar.OpenSettings()
+        };
+    }
 
     /// <summary>
     /// The menu rail at the left of song select: the logo and one button per screen. Its layout depends on nothing but the
@@ -73,13 +86,13 @@ namespace OpenRT.UI.Kit
         /// <summary>The entries from the top down, which is also the order the keyboard walks them in.</summary>
         public static IReadOnlyList<MenuRailEntry> Entries { get; } = new[]
         {
-            new MenuRailEntry(RailDestination.Play, "Play", MenuRailGlyphs.Play, t => t.ShowSongSelect()),
-            new MenuRailEntry(RailDestination.Music, "Music", MenuRailGlyphs.Music, t => t.ShowMusic()),
-            new MenuRailEntry(RailDestination.Profile, "Profile", MenuRailGlyphs.Profile, t => t.ShowProfile()),
-            new MenuRailEntry(RailDestination.Import, "Import", MenuRailGlyphs.Import, t => t.ShowSettingsPanel(RailDestination.Import, SettingsCatalog.ImportSectionName)),
-            new MenuRailEntry(RailDestination.Rulesets, "Rulesets", MenuRailGlyphs.Rulesets, t => t.ShowRulesets()),
-            new MenuRailEntry(RailDestination.Skins, "Skins", MenuRailGlyphs.Skins, t => t.ShowSettingsPanel(RailDestination.Skins, SettingsCatalog.SkinSectionName)),
-            new MenuRailEntry(RailDestination.Settings, "Settings", MenuRailGlyphs.Settings, t => t.ShowSettingsPanel(RailDestination.Settings, null), AtBottom: true)
+            new MenuRailEntry(RailDestination.Play, MenuRailGlyphs.Play, t => t.ShowSongSelect()),
+            new MenuRailEntry(RailDestination.Music, MenuRailGlyphs.Music, t => t.ShowMusic()),
+            new MenuRailEntry(RailDestination.Profile, MenuRailGlyphs.Profile, t => t.ShowProfile()),
+            new MenuRailEntry(RailDestination.Import, MenuRailGlyphs.Import, t => t.ShowSettingsPanel(RailDestination.Import, SettingsCatalog.ImportSectionName)),
+            new MenuRailEntry(RailDestination.Rulesets, MenuRailGlyphs.Rulesets, t => t.ShowRulesets()),
+            new MenuRailEntry(RailDestination.Skins, MenuRailGlyphs.Skins, t => t.ShowSettingsPanel(RailDestination.Skins, SettingsCatalog.SkinSectionName)),
+            new MenuRailEntry(RailDestination.Settings, MenuRailGlyphs.Settings, t => t.ShowSettingsPanel(RailDestination.Settings, null), AtBottom: true)
         };
 
         /// <summary>The position of <paramref name="destination"/> in <see cref="Entries"/>, or -1.</summary>

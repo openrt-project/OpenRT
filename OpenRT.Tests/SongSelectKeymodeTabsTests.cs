@@ -47,8 +47,8 @@ namespace OpenRT.Tests
 
             tabs.Rebuild(library);
 
-            Assert.That(tabs.VisibleLabels, Is.EqualTo(new[] { "RhythmTyper", "4K", "7K", "7K+1" }));
-            Assert.That(tabs.Tabs[0].Label, Is.EqualTo("RhythmTyper"));
+            Assert.That(tabs.VisibleLabels, Is.EqualTo(new[] { Texts.Common.TypingMode(), Texts.Common.ModeKeys(4), Texts.Common.ModeKeys(7), Texts.Common.ModeKeysScratch(7, 1) }));
+            Assert.That(tabs.Tabs[0].Label, Is.EqualTo(Texts.Common.TypingMode()));
             Assert.That(tabs.Tabs[0].ChartCount, Is.EqualTo(2));
             Assert.That(tabs.Tabs[1].ChartCount, Is.EqualTo(0));
             Assert.That(tabs.HasMultipleTabs, Is.True);
@@ -79,7 +79,11 @@ namespace OpenRT.Tests
             tabs.Rebuild(library);
 
             Assert.That(tabs.HasMultipleTabs, Is.True);
-            Assert.That(tabs.VisibleLabels, Is.EqualTo(new[] { "RhythmTyper", "4K", "7K", "7K+1", "8K" }));
+            Assert.That(tabs.VisibleLabels, Is.EqualTo(new[]
+            {
+                Texts.Common.TypingMode(), Texts.Common.ModeKeys(4), Texts.Common.ModeKeys(7), Texts.Common.ModeKeysScratch(7, 1),
+                Texts.Common.ModeKeys(8)
+            }));
             Assert.That(tabs.Tabs[1].ChartCount, Is.EqualTo(2));
             Assert.That(tabs.ActiveIndex, Is.EqualTo(0));
             Assert.That(tabs.ActiveMode, Is.EqualTo(GameMode.Typing));
@@ -212,16 +216,16 @@ namespace OpenRT.Tests
         {
             var rated4k = SongSelectUserPill.Build("  Nova  ", KeymodeKey.Vsrg(4), 14.82, "/tmp/ava.png", 12345L);
             Assert.That(rated4k.DisplayName, Is.EqualTo("Nova"));
-            Assert.That(rated4k.ModeAndRatingSubtitle, Is.EqualTo("4K · 14.82 RT"));
+            Assert.That(rated4k.ModeAndRatingSubtitle, Is.EqualTo(Texts.Sidebar.PlayerRating(Texts.Common.ModeKeys(4), "14.82")));
             Assert.That(rated4k.AvatarPath, Is.EqualTo("/tmp/ava.png"));
             Assert.That(rated4k.AvatarWriteTicks, Is.EqualTo(12345L));
 
             var ratedRt = SongSelectUserPill.Build("", KeymodeKey.Typing, 12.4);
-            Assert.That(ratedRt.DisplayName, Is.EqualTo("Player"));
-            Assert.That(ratedRt.ModeAndRatingSubtitle, Is.EqualTo("RhythmTyper · 12.40 RT"));
+            Assert.That(ratedRt.DisplayName, Is.EqualTo(Texts.Common.PlayerUnnamed()));
+            Assert.That(ratedRt.ModeAndRatingSubtitle, Is.EqualTo(Texts.Sidebar.PlayerRating(Texts.Common.TypingMode(), "12.40")));
 
             var unrated7k = SongSelectUserPill.Build("Player", KeymodeKey.Vsrg(7), null);
-            Assert.That(unrated7k.ModeAndRatingSubtitle, Is.EqualTo("7K · Unrated"));
+            Assert.That(unrated7k.ModeAndRatingSubtitle, Is.EqualTo(Texts.Sidebar.PlayerRatingMissing(Texts.Common.ModeKeys(7))));
         }
 
         [Test]

@@ -315,15 +315,15 @@ namespace OpenRT.Tests
             string od0ThreeHundred = ScoringPopoverView.FormatOsuMania300Caption(0.0);
             string od0Ln = ScoringPopoverView.FormatOsuManiaLnReleaseCaption(0.0);
 
-            Assert.That(od0ThreeHundred, Is.EqualTo("300 ±64.0 ms"));
-            Assert.That(od0Ln, Is.EqualTo("LN release ±96.0 ms"));
+            Assert.That(od0ThreeHundred, Is.EqualTo(Texts.Sidebar.TopWindow("64.0")));
+            Assert.That(od0Ln, Is.EqualTo(Texts.Sidebar.HoldEndWindow("96.0")));
             Assert.That(od0ThreeHundred, Does.Not.Contain("641"));
             Assert.That(od0Ln, Does.Not.Contain("961"));
 
-            Assert.That(ScoringPopoverView.FormatOsuMania300Caption(10.0), Is.EqualTo("300 ±34.0 ms"));
-            Assert.That(ScoringPopoverView.FormatOsuManiaLnReleaseCaption(10.0), Is.EqualTo("LN release ±51.0 ms"));
-            Assert.That(ScoringPopoverView.FormatOsuMania300Caption(8.5), Is.EqualTo("300 ±38.5 ms"));
-            Assert.That(ScoringPopoverView.FormatOsuManiaLnReleaseCaption(8.5), Is.EqualTo("LN release ±57.8 ms"));
+            Assert.That(ScoringPopoverView.FormatOsuMania300Caption(10.0), Is.EqualTo(Texts.Sidebar.TopWindow("34.0")));
+            Assert.That(ScoringPopoverView.FormatOsuManiaLnReleaseCaption(10.0), Is.EqualTo(Texts.Sidebar.HoldEndWindow("51.0")));
+            Assert.That(ScoringPopoverView.FormatOsuMania300Caption(8.5), Is.EqualTo(Texts.Sidebar.TopWindow("38.5")));
+            Assert.That(ScoringPopoverView.FormatOsuManiaLnReleaseCaption(8.5), Is.EqualTo(Texts.Sidebar.HoldEndWindow("57.8")));
         }
     }
 }

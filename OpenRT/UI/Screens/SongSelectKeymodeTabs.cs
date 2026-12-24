@@ -20,7 +20,9 @@ namespace OpenRT.UI.Screens
     /// </summary>
     public sealed class SongSelectKeymodeTabs
     {
-        public const string RhythmTyperLabel = "RhythmTyper";
+        /// <summary>The typing mode's name.</summary>
+        public static string RhythmTyperLabel => Texts.Common.TypingMode();
+
         public const string OpenFolderAction = "Open folder";
         public const string AddSongFolderAction = "Add song folder";
         public const string ManageRulesetsActionLabel = "Manage rulesets...";
@@ -45,8 +47,14 @@ namespace OpenRT.UI.Screens
         }
 
         /// <summary>Player-facing mode label: <c>"RhythmTyper"</c> for Typing, or keycount label (<c>"4K"</c>, <c>"7K+1"</c>) for VSRG.</summary>
-        public static string DisplayLabel(KeymodeKey keymode) =>
-            keymode.Mode == GameMode.Typing ? RhythmTyperLabel : keymode.Label;
+        public static string DisplayLabel(KeymodeKey keymode) => keymode.Mode switch
+        {
+            GameMode.Typing => RhythmTyperLabel,
+            GameMode.Vsrg when keymode.HasScratch =>
+                Texts.Common.ModeKeysScratch(keymode.KeyCount - keymode.ScratchCount, keymode.ScratchCount),
+            GameMode.Vsrg => Texts.Common.ModeKeys(keymode.KeyCount),
+            _ => keymode.Label
+        };
 
         private sealed record SelectionBookmark(
             BeatmapDifficulty? Difficulty,
@@ -56,28 +64,23 @@ namespace OpenRT.UI.Screens
 
         private readonly Dictionary<KeymodeKey, SelectionBookmark> rememberedByKeymode = new();
         private SongSelectKeymodeTab[] tabs;
-        private string[] labels;
         private int activeIndex;
         private bool selectionPinned;
 
         public SongSelectKeymodeTabs()
         {
             tabs = new SongSelectKeymodeTab[CoreKeymodes.Count];
-            labels = new string[CoreKeymodes.Count];
             for (int i = 0; i < CoreKeymodes.Count; i++)
-            {
                 tabs[i] = new SongSelectKeymodeTab(CoreKeymodes[i], 0);
-                labels[i] = tabs[i].Label;
-            }
         }
 
         public IReadOnlyList<SongSelectKeymodeTab> Tabs => tabs;
 
-        /// <summary>All core and installed tab labels in display order.</summary>
-        public IReadOnlyList<string> Labels => labels;
+        /// <summary>All core and installed tab labels in display order, in the words in use; a new list each time.</summary>
+        public IReadOnlyList<string> Labels => Array.ConvertAll(tabs, static tab => tab.Label);
 
         /// <summary>Tab labels shown in the persistent header mode switcher.</summary>
-        public IReadOnlyList<string> VisibleLabels => tabs.Length > 1 ? labels : Array.Empty<string>();
+        public IReadOnlyList<string> VisibleLabels => tabs.Length > 1 ? Labels : Array.Empty<string>();
 
         public int ActiveIndex => activeIndex;
 
@@ -134,9 +137,6 @@ namespace OpenRT.UI.Screens
             KeymodeKey? previous = ActiveKeymode;
             var built = BuildTabs(library);
             tabs = built.Count == 0 ? Array.Empty<SongSelectKeymodeTab>() : (built is SongSelectKeymodeTab[] arr ? arr : CopyTabs(built));
-            labels = new string[tabs.Length];
-            for (int i = 0; i < tabs.Length; i++)
-                labels[i] = tabs[i].Label;
 
             if (tabs.Length == 0)
             {
