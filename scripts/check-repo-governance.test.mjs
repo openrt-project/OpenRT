@@ -602,6 +602,22 @@ jobs:
       "ERR_WORKFLOW_UNPINNED_ACTION",
     );
   });
+
+  it("reads the actions of the repository beside its workflows", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "openrt-gov-actions-"));
+    try {
+      const folder = path.join(tmpDir, ".github", "actions", "x");
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, "action.yml"), "runs:\n  using: composite\n  steps:\n    - uses: actions/checkout@v4\n");
+
+      const findings = runGovernanceChecks({ cwd: tmpDir, env: { PR_HEAD_REF: "feat/sample-change" } });
+
+      assert.deepEqual(findings.map((finding) => finding.code), ["ERR_WORKFLOW_UNPINNED_ACTION"]);
+      assert.match(findings[0].message, /^\.github\/actions\/x\/action\.yml:4 /);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
 // Text that is no version here, whether it stands in a heading or in <Version>.

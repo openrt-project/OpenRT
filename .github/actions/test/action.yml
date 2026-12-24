@@ -1,8 +1,7 @@
 name: Test
 description: Build the solution and run its tests, the same way for ci.yml and mac.yml.
 
-# The workflow checks the code out and sets up .NET itself. No third-party action belongs here: the governance check reads
-# the pins of .github/workflows only.
+# The workflow checks the code out and sets up .NET itself.
 inputs:
   system:
     description: The name of the computer on the summary page
