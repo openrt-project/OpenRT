@@ -32,6 +32,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Ctrl+Z still works for a message's Undo after the screen that showed it is closed.
 - Undoing a color change in the ruleset editor after deleting an entry no longer closes the game or colors the wrong entry.
 - Menus reach the edges of the window at any window shape, with no black bars beside them.
+- Holding Ctrl+O, F11, Alt+Enter or F1 now acts once instead of switching back and forth.
 - The empty Song Select shows its sentence about adding charts in full.
 - Starting a song whose file was deleted or unplugged now shows a message instead of closing the game.
 - Songs now find their audio, pictures and details when a file name differs only in upper and lower case.

@@ -437,6 +437,30 @@ namespace OpenRT.Tests
             Assert.That(host.Calls, Is.EqualTo(new[] { "Screenshot" }));
         }
 
+        [TestCase(Key.O, ModifierKeys.Control, "OpenSettingsSidebar")]
+        [TestCase(Key.F11, ModifierKeys.None, "WindowMode")]
+        [TestCase(Key.Enter, ModifierKeys.Alt, "WindowMode")]
+        public void AHeldShortcutActsOnce(Key key, ModifierKeys modifiers, string does)
+        {
+            Press(key, modifiers);
+            Press(key, modifiers, repeat: true);
+            Press(key, modifiers, repeat: true);
+
+            Assert.That(host.Calls, Is.EqualTo(new[] { does }));
+        }
+
+        [Test]
+        public void AHeldF1LeavesTheModsOpen()
+        {
+            OpenModSelect();
+
+            Press(Key.F1, repeat: true);
+            Assert.That(modSelect.IsOpen, Is.True);
+
+            Press(Key.F1);
+            Assert.That(modSelect.IsOpen, Is.False);
+        }
+
         [Test]
         public void ControlShiftGTogglesTheGalleryOverTheSettingsAndTheModSelect()
         {

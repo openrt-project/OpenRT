@@ -41,6 +41,8 @@ namespace OpenRT.Input
     /// only shows the control), Alt+Left / Alt+Right choose the previous or next meter while it is shown, and the wheel over
     /// the shown card changes the meter under the pointer. Keys with Alt held that these use never reach the layers below,
     /// so a play never sees Alt+Up or Alt+Down; plain arrows and a plain wheel are not touched.
+    /// The auto-repeats of Ctrl+O, F11, Alt+Enter and F1 end here: what these keys open or switch, they would close or
+    /// switch back while the key is held.
     /// </summary>
     public sealed class RootShortcutsLayer : InputLayer
     {
@@ -59,6 +61,8 @@ namespace OpenRT.Input
                 if (!e.Repeat) host.RequestScreenshot();
                 return true;
             }
+            if (e.Repeat && (InputShortcuts.IsSettingsToggle(e) || InputShortcuts.IsWindowModeKey(e) || e.Key == Key.F1))
+                return true;
             if (InputShortcuts.IsGalleryToggle(e)) return host.ToggleGallery();
             if (InputShortcuts.IsWindowModeKey(e))
             {
