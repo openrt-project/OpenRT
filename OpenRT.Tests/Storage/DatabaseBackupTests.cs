@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using NUnit.Framework;
+using OpenRT.Localization;
 using OpenRT.Storage;
 
 namespace OpenRT.Tests.Storage
@@ -96,7 +97,8 @@ namespace OpenRT.Tests.Storage
             Assert.Throws<SqliteException>(() => Game.OpenDatabase(root, writable: true, (title, message) => told.Add((title, message))));
 
             Assert.That(told, Has.Count.EqualTo(1));
-            Assert.That(told[0].Message, Does.Contain("Nothing was deleted").And.Not.Contain("ERR_"));
+            Assert.That(told[0], Is.EqualTo((Texts.Messages.StartFailedTitle(), Texts.Messages.DatabaseUnreadable())));
+            Assert.That(told[0].Message, Does.Not.Contain("ERR_"));
             Assert.That(VersionOf(path), Is.EqualTo(4L));
 
             Sql("DROP TABLE idx_plays_chart_p7_acc;");
@@ -122,7 +124,17 @@ namespace OpenRT.Tests.Storage
             Assert.Throws<InvalidOperationException>(() => Game.OpenDatabase(root, writable: true, (_, message) => told.Add(message)));
 
             Assert.That(told, Has.Count.EqualTo(1));
-            Assert.That(told[0], Does.Contain("newer version").And.Not.Contain("ERR_"));
+            Assert.That(told[0], Is.EqualTo(Texts.Messages.DatabaseNewer()).And.Not.Contain("ERR_"));
+        }
+
+        [Test]
+        public void TheStartFailureHasItsWordsWithoutTheTextFiles()
+        {
+            using var none = TextStore.Use(TextStore.ReadGame(Path.Combine(root, "no-texts"), _ => { }));
+
+            string[] said = { Texts.Messages.StartFailedTitle(), Texts.Messages.DatabaseUnreadable(), Texts.Messages.DatabaseNewer() };
+
+            Assert.That(said, Has.All.Not.StartsWith(TextSet.OpenMark.ToString()));
         }
 
         [Test]

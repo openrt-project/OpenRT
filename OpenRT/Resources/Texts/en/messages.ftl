@@ -1,6 +1,88 @@
+## Starting the game
+
+# Where: title of the system's own message box, shown when the game ends during start
+# Means: the game is not able to run
+# Room: about 40 letters, one line
+messages-start-failed-title = OpenRT cannot start
+
+# Where: body of the message box under messages-start-failed-title
+# Means: the game's database did not open; another running copy of the game or a full disk can cause this; no data was lost
+# Room: free, the system wraps it
+messages-database-unreadable = Your saved songs and plays could not be opened. Close any other OpenRT and make sure the disk has free space, then start OpenRT again. Nothing was deleted.
+
+# Where: body of the message box under messages-start-failed-title
+# Means: the data was written by a later release of the game than the one starting; the player needs that release; no data was lost
+# Room: free, the system wraps it
+messages-database-newer = Your songs and plays were last used with a newer version of OpenRT. Please update the game. Nothing was deleted.
+
+## Window and song library
+
+# Where: title of a toast after the player switched how the window is shown
+# Means: what the toast is about
+# Room: about 45 letters, one line
+messages-window-mode-title = Window Mode
+
+# Where: body under messages-window-mode-title
+# Means: the window now covers the whole screen, or is an ordinary window again
+# Room: about 45 letters a line
+# $mode: fullscreen or windowed
+messages-window-mode-changed = { $mode ->
+    [fullscreen] Switched to Fullscreen
+   *[windowed] Switched to Windowed
+}
+
+# Where: title of the toast shown once the songs are read after the start
+# Means: what the toast is about: the player's collection of songs
+# Room: about 45 letters, one line
+messages-library-title = Library
+
+# Where: title of the toast after the player asked for the folders to be read again (F5 or a button)
+# Means: the reading is done
+# Room: about 45 letters, one line
+messages-library-reloaded-title = Library refreshed
+
+# Where: body under messages-library-title and messages-library-reloaded-title
+# Means: how many songs the collection holds (each with its difficulties) and how many charts they hold together
+# Room: about 45 letters a line
+# $sets: such as 120
+# $levels: such as 480
+messages-library-size = { $sets } sets, { $levels } difficulties
+
+# Where: title of the toast after F12 saved a picture of the screen; the body is only the file name
+# Means: a picture of the screen was saved
+# Room: about 45 letters, one line
+messages-screenshot-saved = Screenshot
+
+## Playing a chart
+
+# Where: title of a warning toast when a chart could not be started, from Song Select, the results screen or elsewhere
+# Means: the notice is about the song the player tried to start
+# Room: about 45 letters, one line
+messages-song-notice-title = Song
+
+# Where: body under messages-song-notice-title
+# Means: the chart's notes cannot be read, so nothing starts; the file may have been moved, damaged or deleted
+# Room: wraps, about 45 letters a line
+messages-song-unreadable = This song's file can't be read. Check that it is still there.
+
 ## Music screen
 
 # Where: warning toast under common-music-screen, after the heart button of the Music screen or the header player
 # Means: marking or unmarking a song with the heart was not stored
 # Room: wraps, about 45 letters a line
 messages-favourite-unsaved = Your like could not be saved.
+
+## Colour changes
+
+# Where: title of a toast with the button common-take-back-change, after a colour was changed in settings or the skin editor
+# Means: a colour is now different
+# Room: about 30 letters, one line
+messages-colour-changed = Color changed
+
+# Where: body under messages-colour-changed; the button beside it is common-take-back-change and the key Ctrl+Z does the same
+# Means: which colour changed, from what to what; the key Ctrl+Z takes it back
+# Room: about 50 letters, one line
+# $setting: the name of the colour's row, sometimes followed by a note fraction
+# $old: such as #FF0000
+# $new: such as #00FF00
+messages-colour-change-detail = { $setting }: { $old } to { $new }

@@ -519,15 +519,13 @@ namespace OpenRT
             catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
             {
                 Console.WriteLine($"[ERROR] ERR_DB_OPEN_FAILED: {OpenRtDatabase.PathIn(dataRoot)}: {ex.Message}");
-                tell("OpenRT cannot start",
-                    "Your saved songs and plays could not be opened. Close any other OpenRT and make sure the disk has free space, then start OpenRT again. Nothing was deleted.");
+                tell(Texts.Messages.StartFailedTitle(), Texts.Messages.DatabaseUnreadable());
                 throw;
             }
             catch (InvalidOperationException ex) when (ex.Message.StartsWith("ERR_DB_SCHEMA_VERSION_UNSUPPORTED", StringComparison.Ordinal))
             {
                 Console.WriteLine($"[ERROR] ERR_DB_OPEN_FAILED: {OpenRtDatabase.PathIn(dataRoot)}: {ex.Message}");
-                tell("OpenRT cannot start",
-                    "Your songs and plays were last used with a newer version of OpenRT. Please update the game. Nothing was deleted.");
+                tell(Texts.Messages.StartFailedTitle(), Texts.Messages.DatabaseNewer());
                 throw;
             }
         }
@@ -876,7 +874,8 @@ namespace OpenRT
                     renderer.Resize(window.Width, window.Height);
                 }
 
-                notificationOverlay?.Post("Window Mode", $"Switched to {mode}");
+                notificationOverlay?.Post(Texts.Messages.WindowModeTitle(),
+                    Texts.Messages.WindowModeChanged(mode == WindowMode.Fullscreen ? "fullscreen" : "windowed"));
             }
             // The new mode may show the window on another screen or at another rate.
             screenReadTicks = 0;
@@ -2195,11 +2194,11 @@ namespace OpenRT
                 notificationOverlay.DismissAll();
                 post();
             });
-            void LongPath() => notificationOverlay.Post("Screenshot", "/home/player/.local/share/OpenRT/Screenshots/2026/October/openrt-20261020-153012-123.png");
+            void LongPath() => notificationOverlay.Post(Texts.Messages.ScreenshotSaved(), "/home/player/.local/share/OpenRT/Screenshots/2026/October/openrt-20261020-153012-123.png");
             void Stacked()
             {
-                notificationOverlay.Post("Window Mode", "Switched to Fullscreen");
-                notificationOverlay.Post("Library refreshed", "12 sets, 48 difficulties", ToastType.Success);
+                notificationOverlay.Post(Texts.Messages.WindowModeTitle(), Texts.Messages.WindowModeChanged("fullscreen"));
+                notificationOverlay.Post(Texts.Messages.LibraryReloadedTitle(), Texts.Messages.LibrarySize(12, 48), ToastType.Success);
                 notificationOverlay.Post("Not imported", "OpenRT imports Rhythm Typer charts (.rtm) and skins (.rts)", ToastType.Warning);
             }
             ToastShot("light-screenshot-long-path", ThemeMode.Light, LongPath);
@@ -4051,8 +4050,8 @@ namespace OpenRT
             songSelectScreen.Reset();
             musicPlayer.LibraryLoaded(sets, everyFolderPresent);
             int difficulties = sets.Sum(s => s.Difficulties.Count);
-            if (firstLoad) notificationOverlay.Post("Library", $"{sets.Count} sets, {difficulties} difficulties");
-            else if (libraryRefreshRequested) notificationOverlay.Post("Library refreshed", $"{sets.Count} sets, {difficulties} difficulties", ToastType.Success);
+            if (firstLoad) notificationOverlay.Post(Texts.Messages.LibraryTitle(), Texts.Messages.LibrarySize(sets.Count, difficulties));
+            else if (libraryRefreshRequested) notificationOverlay.Post(Texts.Messages.LibraryReloadedTitle(), Texts.Messages.LibrarySize(sets.Count, difficulties), ToastType.Success);
             libraryRefreshRequested = false;
         }
 
@@ -5332,7 +5331,7 @@ namespace OpenRT
         {
             if (diff.IsLoaded) return false;
             LeavePlay();
-            notificationOverlay.Post("Song", "This song's file can't be read. Check that it is still there.", ToastType.Warning);
+            notificationOverlay.Post(Texts.Messages.SongNoticeTitle(), Texts.Messages.SongUnreadable(), ToastType.Warning);
             return true;
         }
 
@@ -8699,7 +8698,7 @@ namespace OpenRT
                 }
                 Console.WriteLine($"[INFO] screenshot {path}");
                 // A snapshot run has nobody to read the toast, and its slide in the window would report busy and hold up the next step's settle.
-                if (snapshotDirectory == null) notificationOverlay.Post("Screenshot", Path.GetFileName(path));
+                if (snapshotDirectory == null) notificationOverlay.Post(Texts.Messages.ScreenshotSaved(), Path.GetFileName(path));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

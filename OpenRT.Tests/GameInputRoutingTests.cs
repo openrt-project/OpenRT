@@ -3351,9 +3351,9 @@ namespace OpenRT.Tests
             ChangeBackgroundWithThePicker();
 
             var toast = ShownToast()!;
-            Assert.That(toast.Title, Is.EqualTo("Color changed"));
-            Assert.That(toast.Description, Is.EqualTo($"{BackgroundRow}: #000000 to {skins.BackgroundColour.Value}"));
-            Assert.That(toast.ButtonLabel, Is.EqualTo("Undo"));
+            Assert.That(toast.Title, Is.EqualTo(Texts.Messages.ColourChanged()));
+            Assert.That(toast.Description, Is.EqualTo(Texts.Messages.ColourChangeDetail(BackgroundRow, "#000000", skins.BackgroundColour.Value)));
+            Assert.That(toast.ButtonLabel, Is.EqualTo(Texts.Common.TakeBackChange()));
             Assert.That(toast.KeyHint, Is.EqualTo("Ctrl+Z"));
         }
 
@@ -3467,7 +3467,7 @@ namespace OpenRT.Tests
             Type("#FF0000");
             Press(Key.Enter);
 
-            Assert.That(ShownToast()!.Description, Is.EqualTo($"{BackgroundRow}: #000000 to #FF0000"));
+            Assert.That(ShownToast()!.Description, Is.EqualTo(Texts.Messages.ColourChangeDetail(BackgroundRow, "#000000", "#FF0000")));
             Assert.That(Press(Key.Z, ModifierKeys.Control), Is.True);
             Assert.That(skins.BackgroundColour.Value, Is.EqualTo("#000000"));
         }
@@ -3588,7 +3588,7 @@ namespace OpenRT.Tests
             Press(Key.Enter);
             Type("#FF0000");
             Press(Key.Enter);
-            Assert.That(ShownToast()!.Description, Is.EqualTo($"Key color: {original} to #FF0000"));
+            Assert.That(ShownToast()!.Description, Is.EqualTo(Texts.Messages.ColourChangeDetail("Key color", original, "#FF0000")));
 
             Assert.That(toasts.InvokeAction(), Is.True);
             Assert.That(KeyColourHex(), Is.EqualTo(original));
@@ -3668,7 +3668,7 @@ namespace OpenRT.Tests
             Type("1");
             Press(Key.Enter);
             Assert.That(KeyColourHex(), Is.EqualTo("#FF0001"));
-            Assert.That(ShownToast()!.Description, Is.EqualTo($"Key color: {original} to #FF0001"));
+            Assert.That(ShownToast()!.Description, Is.EqualTo(Texts.Messages.ColourChangeDetail("Key color", original, "#FF0001")));
 
             Press(Key.Z, ModifierKeys.Control);
 
@@ -3691,7 +3691,7 @@ namespace OpenRT.Tests
             Press(Key.Enter);
 
             // The toast names the chosen division as its swatch shows it, and the colours as the snap table writes them.
-            Assert.That(ShownToast()!.Description, Is.EqualTo($"Snap colors 1/2: {chosen.ToLowerInvariant()} to #00ff00"));
+            Assert.That(ShownToast()!.Description, Is.EqualTo(Texts.Messages.ColourChangeDetail("Snap colors 1/2", chosen.ToLowerInvariant(), "#00ff00")));
         }
 
         // The snap colours are off until the switch above the row is on: the focus goes to Texts.Skins.BeatColouringSwitch(), Enter turns it on, and

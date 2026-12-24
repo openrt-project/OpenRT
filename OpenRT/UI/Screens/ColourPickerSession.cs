@@ -37,8 +37,6 @@ namespace OpenRT.UI.Screens
     /// </summary>
     internal sealed class ColourPickerSession
     {
-        private const string ToastTitle = "Color changed";
-        private const string ToastButton = "Undo";
         private const string ToastKeyHint = "Ctrl+Z";
 
         private readonly object sync;
@@ -219,7 +217,8 @@ namespace OpenRT.UI.Screens
         /// <paramref name="undo"/> runs when the player presses the toast's button or Ctrl+Z.
         /// </summary>
         public void PostChange(string label, string oldHex, string newHex, Action undo) =>
-            toasts?.PostAction(ToastTitle, $"{label}: {oldHex} to {newHex}", ToastButton, ToastKeyHint, undo, owner: this);
+            toasts?.PostAction(Texts.Messages.ColourChanged(), Texts.Messages.ColourChangeDetail(label, oldHex, newHex),
+                Texts.Common.TakeBackChange(), ToastKeyHint, undo, owner: this);
 
         /// <summary>
         /// Takes back the undo toast this session posted, for a screen that lets go of what the undo would write to. A toast of
