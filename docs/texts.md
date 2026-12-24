@@ -41,7 +41,7 @@ Look in `Texts.Common` first: a word with the same meaning on several screens is
    ```
 
 2. Draw `Texts.Skins.ConfirmDelete(name)`. That is enough to build and run: until it has words, the screen shows
-   `‹confirm delete: Classic›`.
+   `‹confirm delete: Classic›`, and pointing at it shows its key and note.
 3. Give it words in `en/skins.ftl`, under the key made from the two names: `skins-confirm-delete = Delete { $skin }?`
 4. Run `OpenRT --write-text-notes` to put the note above the entry.
 

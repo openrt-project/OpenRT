@@ -24,6 +24,7 @@ using OpenRT.Graphics;
 using OpenRT.Graphics.Textures;
 using OpenRT.Input;
 using OpenRT.Library;
+using OpenRT.Localization;
 using OpenRT.Rating;
 using OpenRT.Rating.Official;
 using OpenRT.Skinning;
@@ -264,6 +265,8 @@ namespace OpenRT
         private KeyLabelSheet? labelSheet;
         // Drawn instead of every screen while the kit-shapes snapshot is taken; null otherwise.
         private KitShapesSheet? kitShapesSheet;
+        // Names the open text under the pointer; null in a build that has all its words.
+        private OpenTextHints? openTextHints;
         private AudioTrack? currentTrack;
         private string? currentTrackSetKey;
 
@@ -633,6 +636,7 @@ namespace OpenRT
             songSelectScreen.OnScoreModeChanged += p7 => isP7Scores = p7;
             songSelectScreen.OnScoreSelected += OpenSelectedScoreCard;
             notificationOverlay = new NotificationOverlay(ToastSkin);
+            if (TextStore.Current.HasOpenTexts) UiPainter.OpenTexts = openTextHints = new OpenTextHints(TextStore.Current);
 
             // Hook Window Modes to be processed safely on the main thread
             skinManager.WindowMode.ValueChanged += e =>
@@ -8650,8 +8654,23 @@ namespace OpenRT
                 notificationOverlay.Draw(renderer);
             }
             if ((target == null || captureVolume) && volumeSnapshot is { } volume) DrawVolumeControl(volume);
+            if (openTextHints != null) DrawOpenTextHint(openTextHints, target == null);
 
             renderer.End(present: target == null);
+        }
+
+        // The hint lies over everything and belongs to the window, not to screenshots.
+        private void DrawOpenTextHint(OpenTextHints hints, bool toWindow)
+        {
+            // The theme is built only when there is a hint to draw.
+            if (toWindow && skinGallery != null && hints.At(lastQueuedPointer) != null)
+            {
+                var images = skinGallery.Images(renderer);
+                var theme = skinGallery.Theme()(songSelectScreen.ThemeChart(currentBeatmapSet, currentDifficulty, images));
+                hints.Draw(new UiPainter(renderer, theme, images), lastQueuedPointer);
+            }
+            // What the next frame draws is noted anew.
+            hints.BeginFrame();
         }
 
         /// <summary>Draws the current frame into an offscreen copy of the window and saves it as a PNG (draw thread).</summary>

@@ -94,6 +94,9 @@ namespace OpenRT.UI.Kit
         /// </summary>
         public static UiTextRecorder? Audit { get; set; }
 
+        /// <summary>Where open texts are drawn, set only in a build that has any (<see cref="OpenTextHints"/>). Draw thread only.</summary>
+        public static OpenTextHints? OpenTexts { get; set; }
+
         /// <summary>
         /// How urgently the text drawn from now on needs its texture (see <see cref="TextPriority"/>); text that is not
         /// ready is not drawn in this frame, but its width is still returned, so a layout that places what follows is unchanged.
@@ -177,6 +180,7 @@ namespace OpenRT.UI.Kit
             if (size < SmallestTextSize) SmallestTextSize = size;
             var glyph = Renderer.FontAtlas.TryGetText(text, size, face, weight, tabular, TextPriority, TextRank);
             if (glyph != null && Audit is { } audit) RecordLine(audit, glyph, text, null, size, face, weight, UiTextRole.Text);
+            if (glyph != null) OpenTexts?.NoteLine(glyph, text);
             return glyph;
         }
 
@@ -209,6 +213,7 @@ namespace OpenRT.UI.Kit
             if (size < SmallestTextSize) SmallestTextSize = size;
             var glyph = Renderer.FontAtlas.TryGetFittedText(text, maxWidth, size, face, weight, keepEnd: false, TextPriority, TextRank);
             if (glyph != null && Audit is { } audit) RecordLine(audit, glyph, text, maxWidth, size, face, weight, role);
+            if (glyph != null) OpenTexts?.NoteLine(glyph, text);
             return glyph;
         }
 
@@ -230,6 +235,7 @@ namespace OpenRT.UI.Kit
             Renderer.DrawTexturedQuad(glyph.Texture, Quad.FromRectangle(MathF.Round(left - glyph.Padding), MathF.Round(top - glyph.Padding), glyph.TextureWidth, glyph.TextureHeight), colour);
             // The renderer fades everything it draws by its opacity (the volume card fades in and out), so the audit sees the faded colour.
             Audit?.NoteDraw(glyph, left, top, colour.MultiplyAlpha(Renderer.Opacity), Renderer.ActiveScissor);
+            OpenTexts?.NoteDraw(Renderer, glyph, left, top);
             return glyph.Width;
         }
 

@@ -243,6 +243,12 @@ namespace OpenRT.Graphics
                 framebufferHeight / scissorScale - scissorOffsetY, -scissorOffsetY, -1f, 1f));
         }
 
+        /// <summary>Where <paramref name="point"/> of the current viewport lies in window units.</summary>
+        public Vector2 ToWindow(Vector2 point) => framebufferWidth > 0f && framebufferHeight > 0f
+            ? new Vector2((point.X + scissorOffsetX) * scissorScale * logicalWidth / framebufferWidth,
+                (point.Y + scissorOffsetY) * scissorScale * logicalHeight / framebufferHeight)
+            : point;
+
         /// <summary>Starts a frame drawn into <paramref name="target"/> (the window's swapchain when null).</summary>
         public void Begin(Framebuffer? target = null, RgbaFloat? clearColor = null)
         {
