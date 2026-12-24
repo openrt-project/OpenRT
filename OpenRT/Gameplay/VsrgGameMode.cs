@@ -595,7 +595,7 @@ namespace OpenRT.Gameplay
                 summary.Good,
                 summary.Bad,
                 summary.Miss,
-                new TextBuilt<string>(() => RatingWords.LaneHeading(rulesetId)),
+                new TextBuilt<string>(() => RatingWords.Heading(official: false)),
                 new TextBuilt<string>(() => RatingWords.Unrated()),
                 hitErrors,
                 windowBadMs,

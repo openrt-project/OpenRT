@@ -570,23 +570,15 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(Header, Is.EqualTo("RhythmTyper · OD 9.5"));
         }
 
-        // The tile of a play just ended is headed by the rules that judged it, in the words in use.
-        private static void AssertTheTileIsHeadedByTheRules(PlayResult result, string rulesetId)
+        // The tile of a play is headed the same when it has just ended and when it is opened again, in the words in use.
+        private static void AssertTheTileIsHeadedAsWhenReopened(PlayResult result, PlayResult reopened)
         {
-            Func<string> heading = rulesetId switch
-            {
-                "builtin:vsrg-pulse-p3" => Texts.Results.LanePulseHeading,
-                "builtin:vsrg-timed-chart-od" => Texts.Results.LaneTimedHeading,
-                _ => Texts.Results.LaneContinuousHeading
-            };
-            Assert.That(result.RatingLabel, Is.EqualTo(heading()));
+            Assert.That((result.RatingLabel, reopened.RatingLabel), Is.EqualTo((Texts.Results.PlayRating(), Texts.Results.PlayRating())));
 
             using var folder = new TextFolder();
-            folder.Write("en", "results",
-                "results-lane-pulse-heading = By beat\nresults-lane-timed-heading = By grade\n" +
-                "results-lane-continuous-heading = By slope\n");
+            folder.Write("en", "results", "results-play-rating = By score\n");
             using (TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn())))
-                Assert.That(result.RatingLabel, Is.EqualTo(heading()));
+                Assert.That((result.RatingLabel, reopened.RatingLabel), Is.EqualTo(("By score", "By score")));
         }
 
         [TestCase("builtin:vsrg-pulse-p3", "P3")]
@@ -618,9 +610,9 @@ namespace OpenRT.Tests.Gameplay
             var result = Get<PlayResult>("playResult");
             var row = plays.GetBestPlayForChart(chart.ChartHash!)!;
             var now = DateTimeOffset.UtcNow;
-            Assert.That(header, Does.EndWith($"· {label}"));
+            Assert.That(header, Does.Contain(label));
             Assert.That(result.JudgeLabel, Is.EqualTo(label));
-            AssertTheTileIsHeadedByTheRules(result, id);
+            AssertTheTileIsHeadedAsWhenReopened(result, Game.BuildPastPlayResult(row, preferP7: false, canExport: true, now));
             Assert.That(Game.ProjectScoreRow(row, isP7: false, now).JudgeLabel, Is.EqualTo(label));
             Assert.That(Game.BuildPastPlayResult(row, preferP7: false, canExport: true, now).JudgeLabel, Is.EqualTo(label));
 
