@@ -6,6 +6,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using OpenRT.Beatmaps;
+using OpenRT.Library;
 using OpenRT.Storage;
 
 namespace OpenRT.Formats
@@ -81,7 +82,42 @@ namespace OpenRT.Formats
                 throw MapPackageException(ex);
             }
 
-            return ParseMapCbor(mapBytes, archive);
+            return ParseMapCbor(mapBytes, archive.Contains);
+        }
+
+        /// <summary>
+        /// Reads <c>map.cbor</c> from the files of an <c>.ortm</c> package and checks that the entries it names are there,
+        /// without unpacking them.
+        /// </summary>
+        public static OrtmReadResult Read(ISongFiles files)
+        {
+            ArgumentNullException.ThrowIfNull(files);
+            // A map names its entries exactly (docs/formats/ortm.md), so a name that differs in case is not the entry.
+            SongFile? Entry(string name) => files.Find(name) is { } file && file.Name == name ? file : null;
+
+            if (Entry(MapEntryName) is not { } mapFile)
+                throw new InvalidDataException($"ERR_ORTM_MAP_MISSING: package is missing required entry '{MapEntryName}'.");
+            if (mapFile.Length > MaxMapCborBytes)
+                throw new InvalidDataException($"ERR_ORTM_LIMIT_EXCEEDED: {MapEntryName} exceeds {MaxMapCborBytes} bytes.");
+
+            byte[] mapBytes;
+            try
+            {
+                mapBytes = mapFile.ReadAll(MaxMapCborBytes);
+            }
+            catch (InvalidDataException ex)
+            {
+                throw MapPackageException(ex);
+            }
+
+            return ParseMapCbor(mapBytes, name => Entry(name) != null);
+        }
+
+        /// <summary>The files of the <c>.ortm</c> package at <paramref name="archivePath"/>, its list of entries checked.</summary>
+        private static ISongFiles OpenFiles(string archivePath)
+        {
+            try { return SongFiles.OpenPackage(archivePath); }
+            catch (InvalidDataException ex) { throw MapPackageException(ex); }
         }
 
         private static PackageArchive OpenArchiveMapped(Func<PackageArchive> open)
@@ -98,7 +134,7 @@ namespace OpenRT.Formats
             return new InvalidDataException($"ERR_ORTM_PACKAGE_INVALID: {ex.Message}", ex);
         }
 
-        private static OrtmReadResult ParseMapCbor(byte[] mapBytes, PackageArchive archive)
+        private static OrtmReadResult ParseMapCbor(byte[] mapBytes, Func<string, bool> contains)
         {
             try
             {
@@ -181,20 +217,20 @@ namespace OpenRT.Formats
                 throw new InvalidDataException("ERR_ORTM_FIELD_INVALID: map.cbor is missing key 17 (timingPoints).");
             map.TimingPoints = ParseTimingPoints(timingPointsRaw);
 
-            if (!archive.Contains(map.Audio))
+            if (!contains(map.Audio))
                 throw new InvalidDataException($"ERR_ORTM_ENTRY_MISSING: audio entry '{map.Audio}' is missing from package.");
 
             var warnings = new List<OrtmDiagnostic>();
             var missingAssets = new HashSet<string>(StringComparer.Ordinal);
             foreach (string bg in map.Backgrounds)
             {
-                if (!archive.Contains(bg))
+                if (!contains(bg))
                 {
                     missingAssets.Add(bg);
                     warnings.Add(new OrtmDiagnostic("ERR_ORTM_ASSET_MISSING", $"Background entry '{bg}' is missing from package."));
                 }
             }
-            if (!string.IsNullOrEmpty(map.Video) && !archive.Contains(map.Video))
+            if (!string.IsNullOrEmpty(map.Video) && !contains(map.Video))
             {
                 missingAssets.Add(map.Video);
                 warnings.Add(new OrtmDiagnostic("ERR_ORTM_ASSET_MISSING", $"Video entry '{map.Video}' is missing from package."));
@@ -202,12 +238,12 @@ namespace OpenRT.Formats
 
             if (!known.TryGetValue(18, out var chartsRaw))
                 throw new InvalidDataException("ERR_ORTM_FIELD_INVALID: map.cbor is missing key 18 (charts).");
-            ParseCharts(chartsRaw, timingPointsRaw, archive, map, warnings, missingAssets);
+            ParseCharts(chartsRaw, timingPointsRaw, contains, map, warnings, missingAssets);
 
             if (map.Charts.Count == 0)
                 throw new InvalidDataException("ERR_ORTM_CHART_INVALID: map contains no valid charts.");
 
-            bool hasStoryboard = archive.Contains(StoryboardEntryName);
+            bool hasStoryboard = contains(StoryboardEntryName);
             return new OrtmReadResult(map, warnings, unknownMapKeys, hasStoryboard) { MissingAssetNames = missingAssets };
         }
 
@@ -348,7 +384,7 @@ namespace OpenRT.Formats
         private static void ParseCharts(
             ReadOnlyMemory<byte> chartsRaw,
             ReadOnlyMemory<byte> timingPointsRaw,
-            PackageArchive archive,
+            Func<string, bool> contains,
             OrtmMap map,
             List<OrtmDiagnostic> warnings,
             HashSet<string> missingAssets)
@@ -369,7 +405,7 @@ namespace OpenRT.Formats
                 try
                 {
                     var chart = ParseChart(chartRaw, timingPointsRaw, i, map.FormatMajorVersion);
-                    if (!string.IsNullOrEmpty(chart.Background) && !archive.Contains(chart.Background))
+                    if (!string.IsNullOrEmpty(chart.Background) && !contains(chart.Background))
                     {
                         missingAssets.Add(chart.Background);
                         warnings.Add(new OrtmDiagnostic("ERR_ORTM_ASSET_MISSING", $"Chart background '{chart.Background}' is missing from package.", chart.Name));
@@ -1525,14 +1561,18 @@ namespace OpenRT.Formats
             return set;
         }
 
-        /// <summary>Loads one chart from an <c>.ortm</c> package with full notes, typing sections, and timing points.</summary>
+        /// <summary>
+        /// Loads one chart from an <c>.ortm</c> package with full notes, typing sections, and timing points, unpacking only
+        /// <c>map.cbor</c>.
+        /// </summary>
         public static BeatmapDifficulty? LoadDifficulty(string archivePath, int chartIndex, BeatmapSet? parentSet = null)
         {
             if (string.IsNullOrWhiteSpace(archivePath) || chartIndex < 0)
                 return null;
             try
             {
-                var result = Read(archivePath);
+                using var files = OpenFiles(archivePath);
+                var result = Read(files);
                 if (chartIndex >= result.Map.Charts.Count)
                     return null;
 
@@ -1545,7 +1585,7 @@ namespace OpenRT.Formats
 
                 return BuildBeatmapDifficulty(result.Map.Charts[chartIndex], chartIndex, parentSet, timingPoints, fallbackBg, missing, loadNotes: true);
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
             {
                 Console.WriteLine($"[ERROR] ERR_ORTM_LOAD_DIFFICULTY_FAILED: failed to load chart {chartIndex} from {archivePath}: {ex.Message}");
                 return null;
@@ -1558,37 +1598,42 @@ namespace OpenRT.Formats
             if (string.IsNullOrWhiteSpace(archivePath) || string.IsNullOrEmpty(entryName) || string.IsNullOrWhiteSpace(destinationPath))
                 return false;
 
-            string fullDest = Path.GetFullPath(destinationPath);
-            string tempPath = fullDest + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
             try
             {
-                using var archive = PackageArchive.Open(archivePath);
-                if (!archive.Contains(entryName))
+                using var files = SongFiles.OpenPackage(archivePath);
+                return TryExtractAsset(files, entryName, destinationPath);
+            }
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
+            {
+                Console.WriteLine($"[WARN] ERR_ORTM_EXTRACT_ASSET_FAILED: failed to extract '{entryName}' from {archivePath}: {ex.Message}");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// <see cref="TryExtractAsset(string, string, string)"/> from a package that is open already, for several entries of
+        /// one package.
+        /// </summary>
+        internal static bool TryExtractAsset(ISongFiles files, string entryName, string destinationPath)
+        {
+            string fullDest = Path.GetFullPath(destinationPath);
+            try
+            {
+                if (files.Find(entryName) is not { } file || file.Name != entryName)
                     return false;
 
                 string? directory = Path.GetDirectoryName(fullDest);
                 if (!string.IsNullOrEmpty(directory))
                     Directory.CreateDirectory(directory);
 
-                using (var source = archive.OpenRead(entryName))
-                using (var dest = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
-                {
-                    source.CopyTo(dest);
-                    dest.Flush(flushToDisk: true);
-                }
-
-                FileReplacement.Move(tempPath, fullDest, overwrite: true);
+                SongFiles.Extract(file, fullDest, PackageArchive.MaxUnpackedBytes, flushToDisk: true);
                 return true;
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
             {
-                try { if (File.Exists(tempPath)) File.Delete(tempPath); }
-                catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
-                Console.WriteLine($"[WARN] ERR_ORTM_EXTRACT_ASSET_FAILED: failed to extract '{entryName}' from {archivePath}: {cleanupMessage(ex)}");
+                Console.WriteLine($"[WARN] ERR_ORTM_EXTRACT_ASSET_FAILED: failed to extract '{entryName}' from {files.Name}: {ex.Message}");
                 return false;
             }
-
-            static string cleanupMessage(Exception ex) => ex.Message;
         }
 
         internal static List<TimingPoint> BuildBeatmapTimingPoints(IReadOnlyList<OrtmTimingPoint> points)

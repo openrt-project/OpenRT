@@ -7,6 +7,7 @@ using System.IO.Compression;
 using System.Linq;
 using Newtonsoft.Json;
 using OpenRT.Formats;
+using OpenRT.Library;
 
 namespace OpenRT.Beatmaps
 {
@@ -40,8 +41,9 @@ namespace OpenRT.Beatmaps
         // extracted again only after it changes (zip entries keep their own timestamps on extraction).
         private const string ExtractionStampFile = ".openrt-extracted";
 
-        private static readonly string[] ImageExtensions = { "*.jpg", "*.png", "*.jpeg", "*.webp" };
-        private static readonly string[] AudioExtensions = { "*.mp3", "*.ogg", "*.wav" };
+        // In the order a set folder is searched for a file it names none of.
+        private static readonly string[] ImageExtensions = { ".jpg", ".png", ".jpeg", ".webp" };
+        private static readonly string[] AudioExtensions = { ".mp3", ".ogg", ".wav" };
 
         public static BeatmapSet? LoadFromArchive(string rtmFilePath, string extractionDirectory = "Cache/Songs")
         {
@@ -87,47 +89,49 @@ namespace OpenRT.Beatmaps
             if (!Directory.Exists(directoryPath)) return null;
 
             var set = new BeatmapSet { FolderPath = directoryPath, SourceKind = 2 };
+            using var files = SongFiles.OpenFolder(directoryPath);
+            string root = Path.GetFullPath(directoryPath);
+            string? OnDisk(SongFile? file) => file == null ? null : Path.Combine(root, file.Name.Replace('/', Path.DirectorySeparatorChar));
 
-            string metaPath = Path.Combine(directoryPath, "meta.json");
-            if (File.Exists(metaPath))
+            if (files.Find("meta.json") is { } metaFile)
             {
                 try
                 {
-                    set.Meta = JsonConvert.DeserializeObject<BeatmapMeta>(File.ReadAllText(metaPath)) ?? new BeatmapMeta();
+                    set.Meta = JsonConvert.DeserializeObject<BeatmapMeta>(ChartImportUtilities.ReadChartText(metaFile, ChartImportUtilities.MaxRhythmTyperFileBytes)) ?? new BeatmapMeta();
                 }
-                catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is JsonException || ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
                 {
-                    Console.WriteLine($"[ERROR] ERR_RTM_META_INVALID: failed to read {metaPath}: {ex.Message}");
+                    Console.WriteLine($"[ERROR] ERR_RTM_META_INVALID: failed to read {metaFile.Name} in {directoryPath}: {ex.Message}");
                     return null;
                 }
             }
 
-            set.AudioFilePath = FirstExistingFile(directoryPath, new[] { set.Meta.AudioFile })
-                ?? FirstFileMatching(directoryPath, AudioExtensions);
-            set.BackgroundFilePath = FirstExistingFile(directoryPath, set.Meta.BackgroundFiles)
-                ?? FirstFileMatching(directoryPath, ImageExtensions);
-            set.VideoFilePath = FirstExistingFile(directoryPath, new[] { set.Meta.VideoFile });
+            set.AudioFilePath = OnDisk(FirstExistingFile(files, new[] { set.Meta.AudioFile })
+                ?? FirstFileMatching(files, AudioExtensions));
+            set.BackgroundFilePath = OnDisk(FirstExistingFile(files, set.Meta.BackgroundFiles)
+                ?? FirstFileMatching(files, ImageExtensions));
+            set.VideoFilePath = OnDisk(FirstExistingFile(files, new[] { set.Meta.VideoFile }));
             set.SetKey = string.IsNullOrEmpty(set.Meta.MapsetId) ? Path.GetFileName(directoryPath) : set.Meta.MapsetId;
             set.TimingPoints = TimingPointsFor(set.Meta);
             var timingPoints = set.TimingPoints;
 
-            foreach (var diffFile in DifficultyFiles(directoryPath, set.Meta))
+            foreach (var diffFile in DifficultyFiles(files, set.Meta))
             {
                 BeatmapDifficulty? diff;
                 try
                 {
-                    diff = JsonConvert.DeserializeObject<BeatmapDifficulty>(File.ReadAllText(diffFile));
+                    diff = JsonConvert.DeserializeObject<BeatmapDifficulty>(ChartImportUtilities.ReadChartText(diffFile, ChartImportUtilities.MaxRhythmTyperFileBytes));
                 }
-                catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is JsonException || ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
                 {
-                    Console.WriteLine($"[ERROR] ERR_RTM_DIFFICULTY_INVALID: skipped {diffFile}: {ex.Message}");
+                    Console.WriteLine($"[ERROR] ERR_RTM_DIFFICULTY_INVALID: skipped {diffFile.Name} in {directoryPath}: {ex.Message}");
                     continue;
                 }
                 if (diff == null) continue;
 
                 diff.ParentSet = set;
                 diff.TimingPoints = new List<TimingPoint>(timingPoints);
-                diff.BackgroundFilePath = FirstExistingFile(directoryPath, new[] { diff.BgFile }) ?? set.BackgroundFilePath;
+                diff.BackgroundFilePath = OnDisk(FirstExistingFile(files, new[] { diff.BgFile })) ?? set.BackgroundFilePath;
                 // A stable sort: notes at one time keep their file order, which the rating depends on.
                 diff.Notes = diff.Notes.OrderBy(n => n.StartTime).ToList();
                 diff.Summarize();
@@ -167,8 +171,7 @@ namespace OpenRT.Beatmaps
 
             try
             {
-                using var zip = ZipFile.OpenRead(rtmFilePath);
-                var entries = ArchiveEntries(zip);
+                using var files = SongFiles.OpenArchive(rtmFilePath);
                 var set = new BeatmapSet
                 {
                     ArchivePath = Path.GetFullPath(rtmFilePath),
@@ -176,38 +179,38 @@ namespace OpenRT.Beatmaps
                     SourceKind = 0
                 };
 
-                if (FindEntry(entries, "meta.json") is { } metaEntry)
+                if (FindEntry(files, "meta.json") is { } metaEntry)
                     set.Meta = Deserialize<BeatmapMeta>(metaEntry) ?? new BeatmapMeta();
 
                 set.SetKey = string.IsNullOrEmpty(set.Meta.MapsetId) ? Path.GetFileNameWithoutExtension(rtmFilePath) : set.Meta.MapsetId;
                 set.TimingPoints = TimingPointsFor(set.Meta);
-                set.AudioEntryName = FindEntry(entries, set.Meta.AudioFile)?.FullName
-                    ?? entries.Values.FirstOrDefault(e => HasExtension(e.Name, ".mp3", ".ogg", ".wav"))?.FullName;
-                set.BackgroundEntryName = set.Meta.BackgroundFiles.Select(f => FindEntry(entries, f)).FirstOrDefault(e => e != null)?.FullName
-                    ?? entries.Values.FirstOrDefault(e => HasExtension(e.Name, ".jpg", ".png", ".jpeg", ".webp"))?.FullName;
+                set.AudioEntryName = FindEntry(files, set.Meta.AudioFile)?.Name
+                    ?? files.Names.FirstOrDefault(n => HasExtension(n, AudioExtensions));
+                set.BackgroundEntryName = set.Meta.BackgroundFiles.Select(f => FindEntry(files, f)).FirstOrDefault(e => e != null)?.Name
+                    ?? files.Names.FirstOrDefault(n => HasExtension(n, ImageExtensions));
 
-                var listed = set.Meta.Difficulties.Select(d => FindEntry(entries, d.Filename)).OfType<ZipArchiveEntry>().Distinct().ToList();
-                var difficultyEntries = listed.Count > 0
+                var listed = set.Meta.Difficulties.Select(d => FindEntry(files, d.Filename)?.Name).OfType<string>().Distinct().ToList();
+                var difficultyNames = listed.Count > 0
                     ? listed
-                    : entries.Values.Where(e => e.Name.EndsWith(".rtm.json", StringComparison.OrdinalIgnoreCase)).OrderBy(e => e.FullName, StringComparer.Ordinal).ToList();
+                    : files.Names.Where(n => n.EndsWith(".rtm.json", StringComparison.OrdinalIgnoreCase)).OrderBy(n => n, StringComparer.Ordinal).ToList();
 
-                foreach (var entry in difficultyEntries)
+                foreach (string name in difficultyNames)
                 {
                     BeatmapDifficulty? diff;
                     try
                     {
-                        diff = Deserialize<BeatmapDifficulty>(entry);
+                        diff = Deserialize<BeatmapDifficulty>(files.Find(name)!);
                     }
                     catch (JsonException ex)
                     {
-                        Console.WriteLine($"[ERROR] ERR_RTM_DIFFICULTY_INVALID: skipped {entry.FullName} in {rtmFilePath}: {ex.Message}");
+                        Console.WriteLine($"[ERROR] ERR_RTM_DIFFICULTY_INVALID: skipped {name} in {rtmFilePath}: {ex.Message}");
                         continue;
                     }
                     if (diff == null) continue;
 
                     diff.ParentSet = set;
-                    diff.EntryName = entry.FullName;
-                    diff.BackgroundEntryName = FindEntry(entries, diff.BgFile)?.FullName ?? set.BackgroundEntryName;
+                    diff.EntryName = name;
+                    diff.BackgroundEntryName = FindEntry(files, diff.BgFile)?.Name ?? set.BackgroundEntryName;
                     diff.Summarize();
                     diff.Notes.Clear();
                     diff.TypingSections.Clear();
@@ -216,7 +219,7 @@ namespace OpenRT.Beatmaps
                 }
                 return set;
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is JsonException || ex is UnauthorizedAccessException)
             {
                 Console.WriteLine($"[ERROR] ERR_RTM_ARCHIVE_UNREADABLE: failed to read {rtmFilePath}: {ex.Message}");
                 return null;
@@ -228,7 +231,8 @@ namespace OpenRT.Beatmaps
             try
             {
                 string fullPath = Path.GetFullPath(ortmFilePath);
-                var result = OrtmPackage.Read(fullPath);
+                using var files = SongFiles.OpenPackage(fullPath);
+                var result = OrtmPackage.Read(files);
                 var set = OrtmPackage.ToBeatmapSet(result, fullPath, loadNotes: false);
                 set.ArchivePath = fullPath;
                 if (string.IsNullOrEmpty(set.FolderPath))
@@ -252,7 +256,7 @@ namespace OpenRT.Beatmaps
                 }
                 return set;
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or CborContentException or FormatException)
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException || ex is CborContentException || ex is FormatException)
             {
                 Console.WriteLine($"[ERROR] ERR_ORTM_ARCHIVE_UNREADABLE: failed to read {ortmFilePath}: {ex.Message}");
                 return null;
@@ -317,8 +321,8 @@ namespace OpenRT.Beatmaps
 
             try
             {
-                using var zip = ZipFile.OpenRead(set.ArchivePath);
-                var entry = zip.GetEntry(difficulty.EntryName);
+                using var files = SongFiles.OpenArchive(set.ArchivePath);
+                var entry = files.Find(difficulty.EntryName);
                 var full = entry == null ? null : Deserialize<BeatmapDifficulty>(entry);
                 if (full == null)
                 {
@@ -335,7 +339,7 @@ namespace OpenRT.Beatmaps
                 full.IsLoaded = true;
                 return full;
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is JsonException || ex is UnauthorizedAccessException)
             {
                 Console.WriteLine($"[ERROR] ERR_RTM_ARCHIVE_UNREADABLE: failed to read {difficulty.EntryName} from {set.ArchivePath}: {ex.Message}");
                 return null;
@@ -454,18 +458,18 @@ namespace OpenRT.Beatmaps
                     if (missing.Count > 0)
                     {
                         Directory.CreateDirectory(folder);
-                        if (IsOrtmArchive(set.ArchivePath))
+                        using var files = SongFiles.OpenArchive(set.ArchivePath);
+                        foreach (var name in missing)
                         {
-                            foreach (var name in missing) OrtmPackage.TryExtractAsset(set.ArchivePath, name!, OnDisk(name)!);
-                        }
-                        else
-                        {
-                            using var zip = ZipFile.OpenRead(set.ArchivePath);
-                            foreach (var name in missing) zip.GetEntry(name!)?.ExtractToFile(OnDisk(name)!, overwrite: true);
+                            // A package's entry that cannot be read leaves the others to be unpacked.
+                            if (IsOrtmArchive(set.ArchivePath))
+                                OrtmPackage.TryExtractAsset(files, name!, OnDisk(name)!);
+                            else if (files.Find(name) is { } entry)
+                                SongFiles.Extract(entry, OnDisk(name)!, PackageArchive.MaxUnpackedBytes);
                         }
                     }
                 }
-                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
                 {
                     Console.WriteLine($"[WARN] ERR_RTM_BACKGROUND_UNREADABLE: failed to unpack the art of {set.ArchivePath}: {ex.Message}");
                     return;
@@ -503,34 +507,30 @@ namespace OpenRT.Beatmaps
                 if (!fresh)
                 {
                     Directory.CreateDirectory(folder);
+                    DeleteUnfinished(folder);
                     bool stale = File.Exists(stampPath) && File.ReadAllText(stampPath) != stamp;
-                    if (IsOrtmArchive(archivePath))
+                    using var files = SongFiles.OpenArchive(archivePath);
+                    foreach (var name in wanted)
                     {
-                        foreach (var name in wanted)
+                        string target = OnDisk(name)!;
+                        // Thumbnails may have unpacked this art without a stamp, and the draw thread may be decoding it:
+                        // rewriting an open file fails on Windows and hands a reader a truncated image elsewhere.
+                        if (IsOrtmArchive(archivePath))
                         {
-                            string target = OnDisk(name)!;
-                            // Thumbnails may have unpacked this art without a stamp, and the draw thread may be decoding it.
                             if (!stale && File.Exists(target) && new FileInfo(target).Length > 0) continue;
-                            OrtmPackage.TryExtractAsset(archivePath, name!, target);
+                            OrtmPackage.TryExtractAsset(files, name!, target);
                         }
-                    }
-                    else
-                    {
-                        using var zip = ZipFile.OpenRead(archivePath);
-                        foreach (var name in wanted)
+                        else
                         {
-                            var entry = zip.GetEntry(name!);
-                            string target = OnDisk(name)!;
-                            // Thumbnails may have unpacked this art without a stamp, and the draw thread may be decoding it:
-                            // rewriting an open file fails on Windows and hands a reader a truncated image elsewhere.
+                            var entry = files.Find(name);
                             if (entry == null || (!stale && File.Exists(target) && new FileInfo(target).Length == entry.Length)) continue;
-                            entry.ExtractToFile(target, overwrite: true);
+                            SongFiles.Extract(entry, target, PackageArchive.MaxUnpackedBytes);
                         }
                     }
                     File.WriteAllText(stampPath, stamp);
                 }
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
             {
                 Console.WriteLine($"[ERROR] ERR_RTM_MEDIA_UNREADABLE: failed to unpack media of {set.ArchivePath}: {ex.Message}");
                 return;
@@ -544,35 +544,32 @@ namespace OpenRT.Beatmaps
             }
         }
 
-        private static Dictionary<string, ZipArchiveEntry> ArchiveEntries(ZipArchive zip)
+        // A game that is killed while it unpacks leaves its half written copy behind. One that cannot be deleted, such as one
+        // another program holds, stays and keeps nothing from being unpacked.
+        private static void DeleteUnfinished(string folder)
         {
-            var entries = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
-            foreach (var entry in zip.Entries)
+            foreach (string left in Directory.GetFiles(folder, "*.tmp"))
             {
-                if (entry.Name.Length > 0) entries.TryAdd(entry.FullName, entry);
+                try
+                {
+                    File.Delete(left);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    Console.WriteLine($"[WARN] ERR_SONG_FILE_CLEANUP_FAILED: {left}: {ex.Message}");
+                }
             }
-            return entries;
         }
 
-        /// <summary>An entry named by a chart: exactly, or by file name when the chart drops a folder prefix.</summary>
-        private static ZipArchiveEntry? FindEntry(Dictionary<string, ZipArchiveEntry> entries, string? name)
-        {
-            if (string.IsNullOrEmpty(name)) return null;
-            if (entries.TryGetValue(name, out var exact)) return exact;
-            string fileName = Path.GetFileName(name);
-            foreach (var entry in entries.Values)
-            {
-                if (entry.Name == fileName) return entry;
-            }
-            return null;
-        }
+        /// <summary>An entry named by a chart: by its name, or by file name when the chart drops a folder prefix.</summary>
+        private static SongFile? FindEntry(ISongFiles files, string? name) => files.Find(name) ?? files.FindByFileName(name);
 
-        private static bool HasExtension(string name, params string[] extensions) =>
+        private static bool HasExtension(string name, string[] extensions) =>
             extensions.Any(ext => name.EndsWith(ext, StringComparison.OrdinalIgnoreCase));
 
-        private static T? Deserialize<T>(ZipArchiveEntry entry)
+        private static T? Deserialize<T>(SongFile entry)
         {
-            using var reader = new StreamReader(entry.Open());
+            using var reader = new StreamReader(entry.OpenRead(ChartImportUtilities.MaxRhythmTyperFileBytes));
             using var json = new JsonTextReader(reader);
             return JsonSerializer.CreateDefault().Deserialize<T>(json);
         }
@@ -588,52 +585,34 @@ namespace OpenRT.Beatmaps
         /// Difficulty files in the order meta.json lists them; every *.rtm.json (by name) when it lists
         /// none that exist.
         /// </summary>
-        private static IEnumerable<string> DifficultyFiles(string directoryPath, BeatmapMeta meta)
+        private static IEnumerable<SongFile> DifficultyFiles(ISongFiles files, BeatmapMeta meta)
         {
             var listed = meta.Difficulties
-                .Select(d => ResolveInside(directoryPath, d.Filename))
-                .OfType<string>()
-                .Where(File.Exists)
-                .Distinct()
+                .Select(d => files.Find(d.Filename))
+                .OfType<SongFile>()
+                .DistinctBy(file => file.Name)
                 .ToList();
 
             if (listed.Count > 0) return listed;
-            return Directory.GetFiles(directoryPath, "*.rtm.json").OrderBy(p => p, StringComparer.Ordinal);
+            return files.Names
+                .Where(name => name.EndsWith(".rtm.json", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(name => name, StringComparer.Ordinal)
+                .Select(name => files.Find(name)!);
         }
 
-        private static string? FirstExistingFile(string directoryPath, IEnumerable<string?> fileNames)
+        // The names come from a public catalogue; one that would leave the set's folder finds nothing.
+        private static SongFile? FirstExistingFile(ISongFiles files, IEnumerable<string?> fileNames) =>
+            fileNames.Select(files.Find).FirstOrDefault(file => file != null);
+
+        private static SongFile? FirstFileMatching(ISongFiles files, string[] extensions)
         {
-            foreach (var name in fileNames)
+            foreach (string extension in extensions)
             {
-                string? path = ResolveInside(directoryPath, name);
-                if (path != null && File.Exists(path)) return path;
-            }
-            return null;
-        }
-
-        /// <summary>
-        /// The full path of a file named by a chart, or null when the name is empty or points outside the
-        /// set's folder (charts come from a public catalogue, so their file names are untrusted).
-        /// </summary>
-        private static string? ResolveInside(string directoryPath, string? fileName)
-        {
-            if (string.IsNullOrEmpty(fileName) || fileName.Contains('\0')) return null;
-            string root = Path.GetFullPath(directoryPath);
-            string path = Path.GetFullPath(Path.Combine(root, fileName));
-            string rootWithSeparator = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
-            return path.StartsWith(rootWithSeparator, StringComparison.Ordinal) ? path : null;
-        }
-
-        private static string? FirstFileMatching(string directoryPath, IEnumerable<string> patterns)
-        {
-            foreach (var pattern in patterns)
-            {
-                var found = Directory.GetFiles(directoryPath, pattern);
-                if (found.Length > 0)
-                {
-                    Array.Sort(found, StringComparer.Ordinal);
-                    return found[0];
-                }
+                string? found = files.Names
+                    .Where(name => name.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(name => name, StringComparer.Ordinal)
+                    .FirstOrDefault();
+                if (found != null) return files.Find(found);
             }
             return null;
         }

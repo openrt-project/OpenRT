@@ -7,6 +7,7 @@ using System.Linq;
 using System.Numerics;
 using System.Text;
 using System.Text.Json;
+using OpenRT.Library;
 using OpenRT.Beatmaps;
 using OpenRT.Rating.Official;
 using OpenRT.Storage;
@@ -37,40 +38,21 @@ namespace OpenRT.Formats
             var warnings = new List<OrtmDiagnostic>();
             var errors = new List<OrtmDiagnostic>();
 
-            ZipArchive zip;
+            ISongFiles files;
             try
             {
-                // Share read/write/delete so concurrent external edits or deletes on Windows do not hit sharing violations.
-                var stream = new FileStream(rtmArchivePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                try
-                {
-                    zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false);
-                }
-                catch
-                {
-                    stream.Dispose();
-                    throw;
-                }
+                files = SongFiles.OpenArchive(rtmArchivePath);
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
             {
                 errors.Add(new OrtmDiagnostic("ERR_ORTM_PACKAGE_INVALID", $"Failed to open .rtm archive: {ex.Message}"));
                 return new OrtmConvertResult(null, warnings, errors);
             }
 
-            using (zip)
+            using (files)
             {
-                var entryList = new List<ZipArchiveEntry>();
-                var entryMap = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
-                foreach (var entry in zip.Entries)
-                {
-                    if (entry.Name.Length == 0) continue;
-                    entryList.Add(entry);
-                    entryMap.TryAdd(entry.FullName, entry);
-                }
-
                 JsonDocument? metaDoc = null;
-                if (FindZipEntry(entryMap, entryList, "meta.json") is { } metaEntry)
+                if (FindEntry(files, "meta.json") is { } metaEntry)
                 {
                     if (!TryParseZipJson(metaEntry, out metaDoc, out string? parseError) || metaDoc == null)
                     {
@@ -87,15 +69,14 @@ namespace OpenRT.Formats
 
                 using (metaDoc)
                 {
-                    return ConvertOpenedRtm(metaDoc?.RootElement, entryMap, entryList, outputOrtmPath, warnings, errors);
+                    return ConvertOpenedRtm(metaDoc?.RootElement, files, outputOrtmPath, warnings, errors);
                 }
             }
         }
 
         private static OrtmConvertResult ConvertOpenedRtm(
             JsonElement? metaRoot,
-            Dictionary<string, ZipArchiveEntry> entryMap,
-            List<ZipArchiveEntry> entryList,
+            ISongFiles files,
             string outputOrtmPath,
             List<OrtmDiagnostic> warnings,
             List<OrtmDiagnostic> errors)
@@ -105,19 +86,19 @@ namespace OpenRT.Formats
             string mapper = NonEmptyOrDefault(GetString(metaRoot, "mapper"), "Unknown Mapper");
 
             string requestedAudio = NonEmptyOrDefault(GetString(metaRoot, "audioFile"), "audio.mp3");
-            var audioEntry = FindZipEntry(entryMap, entryList, requestedAudio)
-                ?? entryList.FirstOrDefault(e => HasAnyExtension(e.Name, AudioExtensions));
+            var audioEntry = FindEntry(files, requestedAudio)
+                ?? FirstEntry(files, AudioExtensions);
             if (audioEntry == null)
             {
                 errors.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_AUDIO_MISSING", "No audio entry found in .rtm archive."));
                 return new OrtmConvertResult(null, warnings, errors);
             }
 
-            var assetsToCopy = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
+            var assetsToCopy = new Dictionary<string, SongFile>(StringComparer.Ordinal);
             string audioName = RegisterAsset(assetsToCopy, audioEntry);
 
-            var backgrounds = ResolveBackgrounds(metaRoot, entryMap, entryList, assetsToCopy);
-            string? videoName = ResolveVideo(metaRoot, entryMap, entryList, assetsToCopy, warnings);
+            var backgrounds = ResolveBackgrounds(metaRoot, files, assetsToCopy);
+            string? videoName = ResolveVideo(metaRoot, files, assetsToCopy, warnings);
 
             long? videoStartTicks = null;
             if (!string.IsNullOrEmpty(videoName) && TryGetProperty(metaRoot, "videoStartTime", out var videoStartEl) && videoStartEl.ValueKind != JsonValueKind.Null)
@@ -163,16 +144,16 @@ namespace OpenRT.Formats
                 TimingPoints = timingPoints
             };
 
-            var diffEntries = ResolveDifficultyEntries(metaRoot, entryMap, entryList);
+            var diffEntries = ResolveDifficultyEntries(metaRoot, files);
             var chartFailures = new List<OrtmDiagnostic>();
             foreach (var diffEntry in diffEntries)
             {
                 if (map.Charts.Count >= OrtmPackage.MaxCharts)
                 {
-                    chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_LIMIT_EXCEEDED", $"Chart limit {OrtmPackage.MaxCharts} exceeded.", diffEntry.FullName));
+                    chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_LIMIT_EXCEEDED", $"Chart limit {OrtmPackage.MaxCharts} exceeded.", diffEntry.Name));
                     break;
                 }
-                if (TryImportDifficulty(diffEntry, entryMap, entryList, assetsToCopy, warnings, chartFailures, out var chart))
+                if (TryImportDifficulty(diffEntry, files, assetsToCopy, warnings, chartFailures, out var chart))
                     map.Charts.Add(chart!);
             }
 
@@ -192,7 +173,7 @@ namespace OpenRT.Formats
         private static OrtmConvertResult WriteConvertedOrtm(
             string outputOrtmPath,
             OrtmMap map,
-            Dictionary<string, ZipArchiveEntry> assetsToCopy,
+            Dictionary<string, SongFile> assetsToCopy,
             List<OrtmDiagnostic> warnings,
             List<OrtmDiagnostic> errors)
         {
@@ -201,7 +182,7 @@ namespace OpenRT.Formats
                 using var package = PackageArchive.Create();
                 foreach (var (entryName, zipEntry) in assetsToCopy)
                 {
-                    using var stream = zipEntry.Open();
+                    using var stream = zipEntry.OpenRead(PackageArchive.MaxUnpackedBytes);
                     // Compressed audio/image formats gain little from re-deflating; keep Store for media or Optimal otherwise.
                     var level = HasAnyExtension(entryName, AudioExtensions) || HasAnyExtension(entryName, ImageExtensions)
                         ? CompressionLevel.NoCompression
@@ -220,9 +201,8 @@ namespace OpenRT.Formats
 
         private static List<string> ResolveBackgrounds(
             JsonElement? metaRoot,
-            Dictionary<string, ZipArchiveEntry> entryMap,
-            List<ZipArchiveEntry> entryList,
-            Dictionary<string, ZipArchiveEntry> assetsToCopy)
+            ISongFiles files,
+            Dictionary<string, SongFile> assetsToCopy)
         {
             var result = new List<string>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -231,7 +211,7 @@ namespace OpenRT.Formats
                 foreach (var item in bgEl.EnumerateArray())
                 {
                     if (item.ValueKind != JsonValueKind.String) continue;
-                    var entry = FindZipEntry(entryMap, entryList, item.GetString());
+                    var entry = FindEntry(files, item.GetString());
                     if (entry != null)
                     {
                         string name = RegisterAsset(assetsToCopy, entry);
@@ -241,7 +221,7 @@ namespace OpenRT.Formats
             }
             if (result.Count == 0)
             {
-                var fallback = entryList.FirstOrDefault(e => HasAnyExtension(e.Name, ImageExtensions));
+                var fallback = FirstEntry(files, ImageExtensions);
                 if (fallback != null)
                     result.Add(RegisterAsset(assetsToCopy, fallback));
             }
@@ -250,14 +230,13 @@ namespace OpenRT.Formats
 
         private static string? ResolveVideo(
             JsonElement? metaRoot,
-            Dictionary<string, ZipArchiveEntry> entryMap,
-            List<ZipArchiveEntry> entryList,
-            Dictionary<string, ZipArchiveEntry> assetsToCopy,
+            ISongFiles files,
+            Dictionary<string, SongFile> assetsToCopy,
             List<OrtmDiagnostic> warnings)
         {
             string? rawVideo = NullIfEmpty(GetString(metaRoot, "videoFile"));
             if (rawVideo == null) return null;
-            var entry = FindZipEntry(entryMap, entryList, rawVideo);
+            var entry = FindEntry(files, rawVideo);
             if (entry != null)
                 return RegisterAsset(assetsToCopy, entry);
 
@@ -266,12 +245,11 @@ namespace OpenRT.Formats
             return safe.Length > 0 ? safe : null;
         }
 
-        private static List<ZipArchiveEntry> ResolveDifficultyEntries(
+        private static List<SongFile> ResolveDifficultyEntries(
             JsonElement? metaRoot,
-            Dictionary<string, ZipArchiveEntry> entryMap,
-            List<ZipArchiveEntry> entryList)
+            ISongFiles files)
         {
-            var listed = new List<ZipArchiveEntry>();
+            var listed = new List<SongFile>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
             if (TryGetProperty(metaRoot, "difficulties", out var diffsEl) && diffsEl.ValueKind == JsonValueKind.Array)
             {
@@ -279,16 +257,17 @@ namespace OpenRT.Formats
                 {
                     if (item.ValueKind != JsonValueKind.Object) continue;
                     string? filename = GetString(item, "filename");
-                    var entry = FindZipEntry(entryMap, entryList, filename);
-                    if (entry != null && seen.Add(entry.FullName))
+                    var entry = FindEntry(files, filename);
+                    if (entry != null && seen.Add(entry.Name))
                         listed.Add(entry);
                 }
             }
             if (listed.Count > 0) return listed;
 
-            return entryList
-                .Where(e => e.Name.EndsWith(".rtm.json", StringComparison.OrdinalIgnoreCase))
-                .OrderBy(e => e.FullName, StringComparer.Ordinal)
+            return files.Names
+                .Where(n => n.EndsWith(".rtm.json", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(n => n, StringComparer.Ordinal)
+                .Select(n => files.Find(n)!)
                 .ToList();
         }
 
@@ -406,10 +385,9 @@ namespace OpenRT.Formats
         }
 
         private static bool TryImportDifficulty(
-            ZipArchiveEntry diffEntry,
-            Dictionary<string, ZipArchiveEntry> entryMap,
-            List<ZipArchiveEntry> entryList,
-            Dictionary<string, ZipArchiveEntry> assetsToCopy,
+            SongFile diffEntry,
+            ISongFiles files,
+            Dictionary<string, SongFile> assetsToCopy,
             List<OrtmDiagnostic> warnings,
             List<OrtmDiagnostic> chartFailures,
             out OrtmChart? chart)
@@ -417,7 +395,7 @@ namespace OpenRT.Formats
             chart = null;
             if (!TryParseZipJson(diffEntry, out JsonDocument? doc, out string? parseError) || doc == null)
             {
-                chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_CHART_INVALID", $"Failed to parse difficulty JSON: {parseError}", diffEntry.FullName));
+                chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_CHART_INVALID", $"Failed to parse difficulty JSON: {parseError}", diffEntry.Name));
                 return false;
             }
 
@@ -426,14 +404,14 @@ namespace OpenRT.Formats
                 var root = doc.RootElement;
                 if (root.ValueKind != JsonValueKind.Object)
                 {
-                    chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_CHART_INVALID", "Difficulty JSON root must be an object.", diffEntry.FullName));
+                    chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_CHART_INVALID", "Difficulty JSON root must be an object.", diffEntry.Name));
                     return false;
                 }
 
                 string name = NonEmptyOrDefault(GetString(root, "name"), "Normal");
                 if (Encoding.UTF8.GetByteCount(name) > OrtmPackage.MaxTextBytes)
                 {
-                    chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_LIMIT_EXCEEDED", $"Chart name exceeds {OrtmPackage.MaxTextBytes} UTF-8 bytes.", diffEntry.FullName));
+                    chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_LIMIT_EXCEEDED", $"Chart name exceeds {OrtmPackage.MaxTextBytes} UTF-8 bytes.", diffEntry.Name));
                     return false;
                 }
 
@@ -456,7 +434,7 @@ namespace OpenRT.Formats
 
                 string? chartBg = null;
                 string? rawBg = NullIfEmpty(GetString(root, "bgFile"));
-                if (rawBg != null && FindZipEntry(entryMap, entryList, rawBg) is { } bgEntry)
+                if (rawBg != null && FindEntry(files, rawBg) is { } bgEntry)
                     chartBg = RegisterAsset(assetsToCopy, bgEntry);
 
                 var chartWarnings = new List<OrtmDiagnostic>();
@@ -1197,14 +1175,14 @@ namespace OpenRT.Formats
             w.WriteRawValue(ChartTime.FormatMilliseconds(TimeSpan.FromTicks(ticks)));
         }
 
-        private static bool TryParseZipJson(ZipArchiveEntry entry, out JsonDocument? document, out string? error)
+        private static bool TryParseZipJson(SongFile entry, out JsonDocument? document, out string? error)
         {
             document = null;
             error = null;
             string text;
             try
             {
-                using var reader = new StreamReader(entry.Open(), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+                using var reader = new StreamReader(entry.OpenRead(ChartImportUtilities.MaxRhythmTyperFileBytes), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
                 text = reader.ReadToEnd();
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException)
@@ -1385,29 +1363,18 @@ namespace OpenRT.Formats
             return tags;
         }
 
-        private static ZipArchiveEntry? FindZipEntry(
-            Dictionary<string, ZipArchiveEntry> entryMap,
-            List<ZipArchiveEntry> entryList,
-            string? requestedName)
-        {
-            if (string.IsNullOrEmpty(requestedName)) return null;
-            if (entryMap.TryGetValue(requestedName, out var exact)) return exact;
-            string normalized = requestedName.Replace('\\', '/');
-            if (entryMap.TryGetValue(normalized, out var normExact)) return normExact;
-            string fileName = Path.GetFileName(normalized);
-            foreach (var entry in entryList)
-            {
-                if (string.Equals(entry.Name, fileName, StringComparison.Ordinal))
-                    return entry;
-            }
-            return null;
-        }
+        /// <summary>An entry named by a chart: by its name, or by file name when the chart drops a folder prefix.</summary>
+        private static SongFile? FindEntry(ISongFiles files, string? requestedName) =>
+            files.Find(requestedName) ?? files.FindByFileName(requestedName);
 
-        private static string RegisterAsset(Dictionary<string, ZipArchiveEntry> assetsToCopy, ZipArchiveEntry entry)
+        private static SongFile? FirstEntry(ISongFiles files, string[] extensions) =>
+            files.Find(files.Names.FirstOrDefault(name => HasAnyExtension(name, extensions)));
+
+        private static string RegisterAsset(Dictionary<string, SongFile> assetsToCopy, SongFile entry)
         {
-            string normalized = NormalizeEntryName(entry.FullName);
+            string normalized = NormalizeEntryName(entry.Name);
             if (string.IsNullOrEmpty(normalized))
-                normalized = NormalizeEntryName(entry.Name);
+                normalized = NormalizeEntryName(Path.GetFileName(entry.Name));
             assetsToCopy.TryAdd(normalized, entry);
             return normalized;
         }

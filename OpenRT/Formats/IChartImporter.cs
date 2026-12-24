@@ -191,18 +191,21 @@ namespace OpenRT.Formats
         // A chart is text, read whole into memory. Real ones stay under a tenth of this.
         internal const long MaxChartFileBytes = 64 * 1024 * 1024;
 
-        internal static byte[] ReadChartBytes(SongFile file)
+        // A Rhythm Typer chart is JSON that spells out every note, and real ones reach tens of megabytes.
+        internal const long MaxRhythmTyperFileBytes = 256 * 1024 * 1024;
+
+        internal static byte[] ReadChartBytes(SongFile file, long limit = MaxChartFileBytes)
         {
             long length = file.Length;
-            if (length > MaxChartFileBytes)
-                throw new InvalidDataException($"ERR_IMPORT_CHART_TOO_LARGE: {length} bytes exceed the limit of {MaxChartFileBytes}.");
-            return file.ReadAll(MaxChartFileBytes);
+            if (length > limit)
+                throw new InvalidDataException($"ERR_IMPORT_CHART_TOO_LARGE: {length} bytes exceed the limit of {limit}.");
+            return file.ReadAll(limit);
         }
 
         /// <summary>The text of a chart that is UTF-8 unless a byte order mark says otherwise.</summary>
-        internal static string ReadChartText(SongFile file)
+        internal static string ReadChartText(SongFile file, long limit = MaxChartFileBytes)
         {
-            using var reader = new StreamReader(new MemoryStream(ReadChartBytes(file)), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            using var reader = new StreamReader(new MemoryStream(ReadChartBytes(file, limit)), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
             return reader.ReadToEnd();
         }
 
