@@ -4179,6 +4179,8 @@ namespace OpenRT
         {
             // A number field's text is not in its setting until committed; closing must not lose it.
             settingsSidebar.CommitNumberEdit();
+            // The page opens where the panel was left.
+            if (settingsSidebarOpen) settingsScreen?.Resume(settingsSidebar.Place);
             settingsSidebarOpen = false;
             dropSpaceThisTick = true;
         }
@@ -4186,23 +4188,20 @@ namespace OpenRT
         /// <summary>The sidebar's Open settings page button: the page opens on the section the sidebar had open, or on its search.</summary>
         private void OpenSettingsPageFromSidebar(string? section, string query, bool bySpace)
         {
-            var sidebarMode = settingsSidebar.ModeFilter;
-            var sidebarKeymode = settingsSidebar.SelectedKeymode;
+            var place = settingsSidebar.Place;
             var opener = sidebarOpener;
             OpenSettings();
             sidebarOpener = opener;
-            settingsScreen.SetModeFilter(sidebarMode);
-            settingsScreen.SelectKeymode(sidebarKeymode);
-            if (section != null) settingsScreen.SelectSection(section);
-            if (query.Length > 0) settingsScreen.SetQuery(query);
+            // The mode filter, the section or the search, the chosen row and the scroll position come along.
+            settingsScreen.Resume(place with { Section = section ?? place.Section, Query = query });
             // The space the key types next goes to the top layer, which is now the page; it must not extend the query.
             if (bySpace) settingsScreen.IgnoreNextSpace();
         }
 
         private void CloseSettings()
         {
-            // The panel opens on the section last looked at, on the page too.
-            if (settingsOpen) settingsSidebar?.SelectSection(settingsScreen.ShownSection);
+            // The panel opens where the player last was, on the page too.
+            if (settingsOpen) settingsSidebar?.Resume(settingsScreen.Place);
             settingsOpen = false;
             CloseSkinEditor();
             dropSpaceThisTick = true;

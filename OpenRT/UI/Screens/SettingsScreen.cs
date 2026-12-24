@@ -293,6 +293,8 @@ namespace OpenRT.UI.Screens
             railFocus = followsShown ? sectionIndex : Math.Clamp(railFocus, 0, Math.Max(0, sections.Count - 1));
             focus = preferFocus;
             EnsureFocusIn(NavigableRows());
+            // With the chosen row gone, the scroll position that belonged to it means nothing: the list starts at its top.
+            if (preferFocus != null && focus != preferFocus) scroll = 0f;
         }
 
         private SettingsMatcher? BuildOtherModeMatcher(GameMode? activeFilter)
@@ -607,7 +609,11 @@ namespace OpenRT.UI.Screens
 
         // ---------------------------------------------------------------- state changes
 
-        /// <summary>Shows the screen fresh: the search, any open dropdown and the last import result are cleared; the section stays and the focus returns to the rows.</summary>
+        /// <summary>
+        /// Shows the screen fresh: the search, any open dropdown and the last import result are cleared and the focus returns to
+        /// the rows. The section, the chosen row and the scroll position stay as they were left, unless they belonged to search
+        /// results or to another mode's rows.
+        /// </summary>
         public void Open()
         {
             lock (sync)
@@ -616,6 +622,9 @@ namespace OpenRT.UI.Screens
                 numbers.ClearNotes();
                 colours.Keep();
                 WaitingRow()?.Cancel();
+                bool searched = query.Length > 0;
+                var shownMode = modeFilter;
+                var shownKeymode = selectedKeymode;
                 query = "";
                 openDropdown = null;
                 dragging = null;
@@ -630,13 +639,47 @@ namespace OpenRT.UI.Screens
                         selectedKeymode = active;
                 }
                 string? currentName = sectionIndex >= 0 && sectionIndex < sections.Count ? sections[sectionIndex].Name : null;
-                RebuildCatalogLocked(preferSection: currentName);
-                ensureFocusVisible = true;
+                RebuildCatalogLocked(preferSection: currentName, preferFocus: focus);
+                bool moved = searched || modeFilter != shownMode;
+                if (moved) scroll = 0f;
+                // Another key mode has another number of lane rows, which can push the chosen row out of view.
+                ensureFocusVisible = moved || selectedKeymode != shownKeymode;
                 focusNearTop = false;
                 scrollGeneration++;
                 zone = SettingsFocus.Rows;
                 railFocus = sectionIndex;
                 EnsureFocusIn(NavigableRows());
+            }
+        }
+
+        /// <summary>Where the player is in the settings, for the panel to take over.</summary>
+        public SettingsPlace Place
+        {
+            get
+            {
+                lock (sync) return new SettingsPlace(sections[sectionIndex].Name, query, focus, scroll, modeFilter, selectedKeymode);
+            }
+        }
+
+        /// <summary>Goes to a place the panel was left at; a section this list does not have changes nothing.</summary>
+        public void Resume(SettingsPlace place)
+        {
+            lock (sync)
+            {
+                // The rows are those of this mode and key mode; Open sees a change from them when the game plays another.
+                SetModeFilter(place.ModeFilter);
+                SelectKeymode(place.Keymode);
+                int index = sections.ToList().FindIndex(s => s.Name == place.Section);
+                if (index < 0) return;
+                GoToSection(index);
+                if (place.Query.Length > 0)
+                {
+                    query = place.Query;
+                    QueryChanged();
+                }
+                if (NavigableRows().Any(r => r.Label == place.Row)) focus = place.Row;
+                scroll = place.Scroll;
+                scrollGeneration++;
             }
         }
 

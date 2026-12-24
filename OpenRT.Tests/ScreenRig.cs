@@ -56,7 +56,10 @@ namespace OpenRT.Tests
         public readonly RulesetCompareScreen Compare;
         public readonly RulesetEditorScreen Editor;
 
-        public ScreenRig()
+        /// <param name="laneModes">
+        /// Gives the settings the rows of the lane modes, so that they follow the mode tab of song select as in the game.
+        /// </param>
+        public ScreenRig(bool laneModes = false)
         {
             Sets = library.Songs("Alpha", "Bravo");
             Root = Path.Combine(library.Root, "data");
@@ -77,6 +80,16 @@ namespace OpenRT.Tests
             SongSelect = new SongSelectScreen(Root) { Visibility = visibility };
             var environment = new SettingsEnvironment(Skins, library.Audio, () => new[] { "default" }, () => "default", _ => { }, () => false,
                 () => { }, () => { }, () => Call("OpenSkinEditor"), mods, Toasts, OpenRulesets: () => Call("OpenRulesetManager"));
+            if (laneModes)
+            {
+                environment = environment with
+                {
+                    Vsrg = Get<VsrgSettings>("vsrgSettings"),
+                    ActiveMode = () => (GameMode)Call("ActiveSettingsMode")!,
+                    ActiveKeymode = () => (KeymodeKey)Call("ActiveSettingsKeymode")!
+                };
+            }
+
             Page = new SettingsScreen(environment, () => Call("CloseSettings"),
                 (section, query, bySpace) => Call("OpenSettingsPanelFromPage", section, query, bySpace)) { Visibility = visibility };
             Panel = new SettingsSidebar(environment, () => Call("CloseSettingsSidebar"),
