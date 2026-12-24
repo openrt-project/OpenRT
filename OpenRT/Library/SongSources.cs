@@ -55,6 +55,8 @@ namespace OpenRT.Library
             var described = new StringBuilder(salt).Append('\n');
             foreach (var entry in directory.EnumerateFileSystemInfos().OrderBy(e => e.Name, StringComparer.Ordinal))
             {
+                // Windows lists a folder with the time its parent last noted, which lags behind a file added inside it.
+                if (entry is DirectoryInfo) entry.Refresh();
                 if (entry is FileInfo && entry.LastWriteTimeUtc > written) written = entry.LastWriteTimeUtc;
 
                 FileSystemInfo target = TargetOf(entry);
