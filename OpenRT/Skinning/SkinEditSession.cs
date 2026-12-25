@@ -1060,7 +1060,8 @@ namespace OpenRT.Skinning
 
         /// <summary>
         /// Sets the skin's own coloring, or with null takes the skin's choice and its colors away, so that the player's
-        /// setting applies.
+        /// setting applies. They are the skin's one snap override, so in a skin used by both modes this also clears
+        /// RhythmTyper's snap choice and colors.
         /// </summary>
         public void SetManiaNoteColouring(ManiaNoteColouring? choice) => Edit(() =>
         {
