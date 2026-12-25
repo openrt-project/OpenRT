@@ -262,6 +262,15 @@ For a hit `d` ticks early or late, without sign:
 
 The windows decide the judgment and this curve the worth, each on its own: a Bad hit at a strict level can be worth `0`.
 
+### Taking up a dropped hold
+
+A hold that was let go early, or whose press missed, waits to be pressed until its release is judged. A press judged at `s` can take it up when
+
+- `s < note.end`, or
+- `3 × s <= 3 × note.end + 2 × Bad`, where `Bad` is the Bad value of `releaseWindows`, and `s < next.start`.
+
+`next` is the note after the hold on the same column or key, in order of start and then chart order, mines left out. A hold with no such note has no `next.start` limit. The second line reaches two thirds of the Bad release window past the end of the hold.
+
 ### A release after a break
 
 A hold that was let go and pressed again, or whose press missed, can still have its release judged. Such a release is judged Bad at best, and is worth at most `1404900` at level 1 and `591958` at every other level: a press at the edge of the level's Good window at normal speed.
@@ -290,7 +299,7 @@ On equal ticks the order is the order of this list. Among notes it is the earlie
 1. Unless free typing is open: the first hold set aside by a pause, in the order they were set aside, that is on this key and has `s <= q + W.Miss` is held again.
 2. When free typing is open or a typing section is active at `s`, the press does nothing.
 3. The note on this key, not yet judged, with the earliest start among those within `W.Miss` of `s` (chart order on a tie) is judged by that distance and `W`. A hold is now held. `Miss` equals `Bad`, so a press never takes a note as a miss.
-4. A hold on this key that waits to be pressed and ends after `s` is held again: the earliest start, then chart order.
+4. A hold on this key that waits to be pressed and [can be taken up](#taking-up-a-dropped-hold) at `s` is held again: the earliest start, then chart order.
 
 **Release.** It is ignored when the key is up. Otherwise the key is up, and every hold held on it stops being held, in chart order. In a pause's slice, each is set aside with `q = times[p] - pressOffset` and judges nothing yet. Outside one, each is released at the tick `t = T - releaseOffsetTotal`:
 
@@ -332,7 +341,7 @@ On equal deadlines the order is: the note not yet pressed, the holds, the holds 
 
 1. A hold of this column set aside by a pause at `q` is held again when the press is judged no later than `q + W.Miss`. The press does nothing else.
 2. The press takes the earliest note of the column that is not yet judged and within `W.Miss` of it. The earliest mine not yet hit of the column within 90 ms (scaled by the speed) is taken instead when there is no such note, or when the mine starts before the note and is nearer to the press.
-3. Otherwise, a hold of the column that was let go early or missed, whose release is not yet judged and whose end is after the press, is held again (the earliest start, then the one let go or missed first).
+3. Otherwise, a hold of the column that was let go early or missed, whose release is not yet judged and that [can be taken up](#taking-up-a-dropped-hold) at the press, is held again (the earliest start, then the one let go or missed first).
 
 **Release.** It is ignored when the key is up. Every held hold of the column, judged at tick `s`: with `s < note.end - R.Miss` the hold is let go early, which judges nothing; otherwise its release is judged at `s`. The first time a hold is let go early, the combo is `0`; a later time leaves the combo as it is. A missed press is not a time the hold was let go early.
 

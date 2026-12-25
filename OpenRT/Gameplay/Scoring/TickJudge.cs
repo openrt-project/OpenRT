@@ -220,9 +220,9 @@ namespace OpenRT.Gameplay.Scoring
     /// With <see cref="Pulse"/> set it judges by Pulse instead (ruleset 4, rules version 1):
     /// <list type="bullet">
     /// <item>A hold is two results, one at its press and one at its release.</item>
-    /// <item>A release before the release window breaks the hold, and a press of the key before the hold's end takes it up
-    /// again. So does a press of a hold whose own press was missed. A press takes, in this order: a hold let go during a
-    /// pause, a typing section, a note, a broken hold.</item>
+    /// <item>A release before the release window breaks the hold, and a press of the key takes it up again until shortly
+    /// after the hold's end (<see cref="PulseRules.TakesUpHold"/>). So does a press of a hold whose own press was missed.
+    /// A press takes, in this order: a hold let go during a pause, a typing section, a note, a broken hold.</item>
     /// <item>Only the first break of a hold ends the combo. A missed press is no break.</item>
     /// <item>A release inside the window is judged; after a break or a missed press it is Bad at best.</item>
     /// <item>A hold still held, or still broken, when the release window has passed on the release clock is a miss.</item>
@@ -256,6 +256,8 @@ namespace OpenRT.Gameplay.Scoring
         private readonly bool[] noteHolding;
         private readonly int[] noteOrderByStart;
         private readonly int[][] notesByKey;
+        // By note, the start of the note that follows on the same key, or long.MaxValue for the last.
+        private readonly long[] nextStartByNote;
         private readonly int[] firstPendingByKey;
         private readonly List<int> activeHeldNotes = new();
         private readonly bool[] keyDown = new bool[256];
@@ -327,6 +329,7 @@ namespace OpenRT.Gameplay.Scoring
 
             noteOrderByStart = BuildNoteOrderByStart(this.notes);
             notesByKey = BuildNotesByKey(this.notes, noteOrderByStart);
+            nextStartByNote = BuildNextStarts(this.notes, notesByKey);
             firstPendingByKey = new int[256];
             ReplaceTypingSections(typingSections);
         }
@@ -695,13 +698,15 @@ namespace OpenRT.Gameplay.Scoring
             return new TickJudgeReleaseOutcome(noteIndex, Suspended: false, result == HitResult.Miss, releaseTicks);
         }
 
-        // Takes up the earliest broken hold on the key that has not reached its end.
-        private int ResumeBrokenHold(long judgedTicks, byte key)
+        // Takes up the earliest broken hold on the key that can still be taken up.
+        private int ResumeBrokenHold(TickJudgePulse rules, long judgedTicks, byte key)
         {
             int chosen = -1;
             foreach (int index in CollectionsMarshal.AsSpan(brokenHolds))
             {
-                if (notes[index].Key != key || judgedTicks >= notes[index].EndTicks) continue;
+                if (notes[index].Key != key
+                    || !PulseRules.TakesUpHold(judgedTicks, notes[index].EndTicks, nextStartByNote[index], rules.ReleaseWindows.Bad))
+                    continue;
                 if (chosen < 0 || notes[index].StartTicks < notes[chosen].StartTicks
                     || (notes[index].StartTicks == notes[chosen].StartTicks && index < chosen))
                     chosen = index;
@@ -772,7 +777,7 @@ namespace OpenRT.Gameplay.Scoring
 
             if (targetIndex < 0)
             {
-                int resumed = Pulse != null ? ResumeBrokenHold(judgedTicks, key) : -1;
+                int resumed = pulse is { } rules ? ResumeBrokenHold(rules, judgedTicks, key) : -1;
                 return resumed >= 0
                     ? new TickJudgePressOutcome(TickJudgePressStatus.ResumedHold, resumed, HitResult.None, 0L)
                     : new TickJudgePressOutcome(TickJudgePressStatus.NoTarget, -1, HitResult.None, 0L);
@@ -1213,6 +1218,17 @@ namespace OpenRT.Gameplay.Scoring
                 result[key][writePos[key]++] = idx;
             }
             return result;
+        }
+
+        private static long[] BuildNextStarts(TickJudgeNote[] notes, int[][] notesByKey)
+        {
+            var next = new long[notes.Length];
+            foreach (int[] keyNotes in notesByKey)
+            {
+                for (int i = 0; i < keyNotes.Length; i++)
+                    next[keyNotes[i]] = i + 1 < keyNotes.Length ? notes[keyNotes[i + 1]].StartTicks : long.MaxValue;
+            }
+            return next;
         }
 
         private static bool IsControlCodepoint(int codepoint) =>

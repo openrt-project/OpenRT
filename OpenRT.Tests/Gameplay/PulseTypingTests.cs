@@ -166,16 +166,6 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
-        public void ABrokenHoldCannotBeTakenUpFromItsEndOn()
-        {
-            var judge = new Judge(7, Hold(1000, 3000));
-            judge.Press(1000);
-            judge.Release(1500);
-
-            Assert.That(judge.Press(3000).Status, Is.EqualTo(TickJudgePressStatus.NoTarget));
-        }
-
-        [Test]
         public void AHoldNeverPressedAgainIsAMissWhenTheReleaseWindowHasPassed()
         {
             var judge = new Judge(7, Hold(1000, 3000));

@@ -21,6 +21,13 @@ namespace OpenRT.Gameplay.Scoring
         /// <summary>Whether a hold let go early ends the combo every time, or only the first time.</summary>
         public virtual bool EveryDropEndsCombo => true;
 
+        /// <summary>
+        /// Whether a press judged at <paramref name="pressTicks"/> takes up a dropped hold that ends at
+        /// <paramref name="endTicks"/>. The next note of its column starts at <paramref name="nextStartTicks"/>.
+        /// </summary>
+        public virtual bool TakesUp(long pressTicks, long endTicks, long nextStartTicks, long releaseBadTicks) =>
+            pressTicks < endTicks;
+
         /// <summary>The judgment of a release after a break or a missed press, from the one its timing gives.</summary>
         public abstract HitResult CapRescue(HitResult release);
 
@@ -219,6 +226,8 @@ namespace OpenRT.Gameplay.Scoring
             private readonly VsrgHoldVisualState[] holdStates;
             private readonly int[] noteOrderByStart;
             private readonly int[][] notesByColumn;
+            // By slot, the start of the note that follows in the same column, or long.MaxValue for the last.
+            private readonly long[] nextNoteStarts;
             private readonly int[][] minesByColumn;
             private readonly int[] firstPendingByColumn;
             private readonly int[] firstMineByColumn;
@@ -350,6 +359,13 @@ namespace OpenRT.Gameplay.Scoring
                     perColMines[c].Sort(byStart);
                     notesByColumn[c] = perColNotes[c].ToArray();
                     minesByColumn[c] = perColMines[c].ToArray();
+                }
+
+                nextNoteStarts = new long[notes.Length];
+                foreach (int[] column in notesByColumn)
+                {
+                    for (int i = 0; i < column.Length; i++)
+                        nextNoteStarts[column[i]] = i + 1 < column.Length ? notes[column[i + 1]].StartTicks : long.MaxValue;
                 }
             }
 
@@ -816,7 +832,7 @@ namespace OpenRT.Gameplay.Scoring
                 {
                     int slot = droppedHolds[i];
                     if (notes[slot].Column != column || holdTailJudged[slot]) continue;
-                    if (judgedTicks >= notes[slot].EndTicks) continue;
+                    if (!scoring.TakesUp(judgedTicks, notes[slot].EndTicks, nextNoteStarts[slot], releaseWindows.Bad)) continue;
                     if (notes[slot].StartTicks < bestStart)
                     {
                         bestStart = notes[slot].StartTicks;
