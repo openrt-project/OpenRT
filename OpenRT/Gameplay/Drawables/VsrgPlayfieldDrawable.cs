@@ -830,7 +830,10 @@ namespace OpenRT.Gameplay.Drawables
             DrawCenterFeedback(renderer, layout, skin, summary, renderTimeMs, rate);
 
             if (ShowHud)
+            {
+                ScoreHUD.SideRoom = layout.PlayfieldX - StageBorder;
                 base.Draw(renderer);
+            }
         }
 
         // Half the width of the judgment word and the combo, which stand in the middle of the lanes and, over one or two

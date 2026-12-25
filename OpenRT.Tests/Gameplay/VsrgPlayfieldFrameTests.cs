@@ -200,6 +200,40 @@ namespace OpenRT.Tests.Gameplay
             }
         }
 
+        [Test]
+        public void TheHudStaysBesideTheLanes()
+        {
+            // What a 4K playfield leaves free on each side of a 1280x720 window with 14K+2.
+            const float side = 180f;
+            var scores = new ScoreProcessor();
+            scores.ApplyJudgment(HitResult.Marvelous, 0.0, 0.0, "");
+            var hud = new ScoreHUDDrawable(scores, skins)
+            {
+                SongTitle = "A long artist name - A song title that is longer still",
+                DifficultyName = "7K+1 Another",
+                IsAutoplay = true,
+                SideRoom = side
+            };
+
+            renderer!.Begin(target!.Framebuffer);
+            renderer.End(present: false);
+            device!.WaitForIdle();
+            var empty = target.ReadPixels();
+            renderer.Begin(target.Framebuffer);
+            hud.Draw(renderer);
+            renderer.End(present: false);
+            device.WaitForIdle();
+            var drawn = target.ReadPixels();
+
+            Assert.That(drawn, Is.Not.EqualTo(empty), "the corners are drawn");
+            for (int i = 0; i < drawn.Length; i++)
+            {
+                int x = i % (int)Width;
+                if (x >= side && x < Width - side)
+                    Assert.That(drawn[i], Is.EqualTo(empty[i]), $"pixel {x}, {i / (int)Width}");
+            }
+        }
+
         [TestCase(double.NegativeInfinity)]
         [TestCase(double.PositiveInfinity)]
         [TestCase(double.NaN)]

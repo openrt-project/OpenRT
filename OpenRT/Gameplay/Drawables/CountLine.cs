@@ -24,6 +24,18 @@ namespace OpenRT.Gameplay.Drawables
                 $"{badWords.Before}{bad}{badWords.After}   {missWords.Before}{miss}{missWords.After}";
         }
 
+        /// <summary>The six judgments of <see cref="Of"/>, each as a text of its own.</summary>
+        public void Each(string[] into, int marvelous, int perfect, int great, int good, int bad, int miss)
+        {
+            BuildWords();
+            into[0] = $"{marvelousWords.Before}{marvelous}{marvelousWords.After}";
+            into[1] = $"{perfectWords.Before}{perfect}{perfectWords.After}";
+            into[2] = $"{greatWords.Before}{great}{greatWords.After}";
+            into[3] = $"{goodWords.Before}{good}{goodWords.After}";
+            into[4] = $"{badWords.Before}{bad}{badWords.After}";
+            into[5] = $"{missWords.Before}{miss}{missWords.After}";
+        }
+
         public string Combo(int combo)
         {
             BuildWords();
