@@ -143,7 +143,7 @@ namespace OpenRT.Tests.Gameplay
             };
             var evalOpenRt = PlayEvaluator.Evaluate(openRtStored, "Replays/2026-08/a.ortr", new string('a', 64), 128, 100L);
             Assert.That(evalOpenRt.Accuracy, Is.EqualTo(98.76543).Within(1e-12));
-            Assert.That((evalOpenRt.P7Version, evalOpenRt.P7Grade), Is.EqualTo((0, "")), "no chart, so no P7 result yet");
+            Assert.That((evalOpenRt.P7Version, evalOpenRt.P7Grade), Is.EqualTo((0, "")), "no chart, so no R7 result yet");
 
             var rtFallback = new OrtrReplay
             {

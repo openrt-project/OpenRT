@@ -300,7 +300,7 @@ namespace OpenRT.UI.Screens
             else Close();
         }
 
-        // Left and Right step the level without opening the list, and stop at P1 and P13.
+        // Left and Right step the level without opening the list, and stop at R1 and R13.
         private void StepPulse(int direction)
         {
             if (pulse == null) return;
@@ -316,7 +316,7 @@ namespace OpenRT.UI.Screens
             }
         }
 
-        /// <summary>The option the open list's highlight is on, as an index into the levels from P1 (Enter picks it); 0 while it is closed.</summary>
+        /// <summary>The option the open list's highlight is on, as an index into the levels from R1 (Enter picks it); 0 while it is closed.</summary>
         public int DropdownHighlight
         {
             get

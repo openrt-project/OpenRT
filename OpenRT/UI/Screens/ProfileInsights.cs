@@ -27,30 +27,30 @@ namespace OpenRT.UI.Screens
         /// <summary>Whether the play has no difficulty because of the speed it was played at.</summary>
         public bool OtherSpeed { get; init; }
 
-        /// <summary>The grade as played, or "-" while the play has no result at P7.</summary>
+        /// <summary>The grade as played, or "-" while the play has no result at R7.</summary>
         public string Grade { get; init; } = "";
-        /// <summary>The accuracy as played, or null while the play has no result at P7.</summary>
+        /// <summary>The accuracy as played, or null while the play has no result at R7.</summary>
         public double? Accuracy { get; init; }
 
-        /// <summary>The accuracy at P7, which averages, bests, graphs and ranking use; null while the play has none.</summary>
+        /// <summary>The accuracy at R7, which averages, bests, graphs and ranking use; null while the play has none.</summary>
         public double? P7Accuracy { get; init; }
 
         public long P7AccuracyE5 { get; init; }
 
-        /// <summary>The misses at P7, which full combos are counted by.</summary>
+        /// <summary>The misses at R7, which full combos are counted by.</summary>
         public int? P7Misses { get; init; }
 
-        /// <summary>Whether the play has been judged at P7.</summary>
+        /// <summary>Whether the play has been judged at R7.</summary>
         public bool Judged => P7Accuracy != null;
 
-        /// <summary>The rules it was played with, as song select names them ("P9", "J4", "OD 8"), or null.</summary>
+        /// <summary>The rules it was played with, as song select names them ("R9", "J4", "OD 8"), or null.</summary>
         public TextBuilt<string>? Rules { get; init; }
         public long Score { get; init; }
 
         /// <summary>The play's stored rating, or null when it has none.</summary>
         public double? Rating { get; init; }
 
-        /// <summary>The misses as played, or null while the play has no result at P7.</summary>
+        /// <summary>The misses as played, or null while the play has no result at R7.</summary>
         public int? Misses { get; init; }
 
         /// <summary>The average timing error in milliseconds, negative when early, or null when the play has none saved.</summary>

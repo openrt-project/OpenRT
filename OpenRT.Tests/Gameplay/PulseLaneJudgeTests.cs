@@ -20,7 +20,7 @@ namespace OpenRT.Tests.Gameplay
 {
     /// <summary>
     /// Pulse in lane modes: what a play earns, that the play, its replay and the library agree to the tick, and that a
-    /// stricter level of P7 to P13 judges the same inputs the same notes, never better.
+    /// stricter level of R7 to R13 judges the same inputs the same notes, never better.
     /// </summary>
     [TestFixture]
     public class PulseLaneJudgeTests
@@ -28,7 +28,7 @@ namespace OpenRT.Tests.Gameplay
         private const long Ms = 10_000;
         private const long Full = PulseRules.FullPoints;
 
-        // What a press at the edge of P7's Good window is worth, the most a release after a break earns there.
+        // What a press at the edge of R7's Good window is worth, the most a release after a break earns there.
         private const long AfterBreakCap = 591_958;
 
         private string root = "";
@@ -351,7 +351,7 @@ namespace OpenRT.Tests.Gameplay
         [Test]
         public void AtAnotherSpeedAndLevelResultsCountInRealTime()
         {
-            // P13 at 1.5 times speed: a press is Marvelous up to 11.625 chart ms, a release Great up to 92.8125. The release
+            // R13 at 1.5 times speed: a press is Marvelous up to 11.625 chart ms, a release Great up to 92.8125. The release
             // offset leaves a release at 1990 judged 70 ms early.
             IVsrgJudgeSession session = Pulse().CreateSession(
                 new[] { Hold(0, 1000, 2000) },
@@ -362,8 +362,8 @@ namespace OpenRT.Tests.Gameplay
 
             Assert.That(Results(summary), Is.EqualTo(new[] { (0, HitResult.Perfect, false), (0, HitResult.Great, true) }));
 
-            // 10 real ms on P13's curve are 20 on P7's: 9,806,098. The release is 46.67 real ms off, 56.75 on the press
-            // curve of P7: 6,581,112.
+            // 10 real ms on R13's curve are 20 on R7's: 9,806,098. The release is 46.67 real ms off, 56.75 on the press
+            // curve of R7: 6,581,112.
             Assert.That(summary.AccuracyE5, Is.EqualTo((9_806_098 + 6_581_112) / 2));
             Assert.That(summary.Score, Is.EqualTo(809_680));
         }
@@ -543,7 +543,7 @@ namespace OpenRT.Tests.Gameplay
                 for (int level = 8; level <= PulseRules.MaxLevel; level++)
                 {
                     VsrgJudgeSummary stricter = OrtrPackage.RejudgeVsrg(AtLevel(play.Replay, level), play.Chart).Summary;
-                    string context = $"seed {seed}, P{level}";
+                    string context = $"seed {seed}, R{level}";
 
                     Assert.That(stricter.Events.Select(Where), Is.EqualTo(easier.Events.Select(Where)), context);
                     for (int i = 0; i < easier.Events.Count; i++)
@@ -558,7 +558,7 @@ namespace OpenRT.Tests.Gameplay
                     Assert.That(stricter.MaxCombo, Is.EqualTo(easier.MaxCombo), context);
                     easier = stricter;
                 }
-                Assert.That(easier.AccuracyE5, Is.LessThan(play.Summary.AccuracyE5), $"seed {seed}: P13 earns less than P7");
+                Assert.That(easier.AccuracyE5, Is.LessThan(play.Summary.AccuracyE5), $"seed {seed}: R13 earns less than R7");
             }
         }
 

@@ -16,7 +16,7 @@ namespace OpenRT.Gameplay.Scoring
         public const double DefaultMineHitWindowMs = 90.0;
 
         /// <summary>
-        /// Pulse at <paramref name="level"/> (P1 to P13) for <paramref name="mode"/>, to show and to compare: its windows at
+        /// Pulse at <paramref name="level"/> (R1 to R13) for <paramref name="mode"/>, to show and to compare: its windows at
         /// normal speed and its grades. It cannot be judged with, see <see cref="CustomRulesetDefinition.PulseLevel"/>.
         /// </summary>
         public static CustomRulesetDefinition Pulse(int level = PulseRules.DefaultLevel, GameMode mode = GameMode.Vsrg)
@@ -33,10 +33,10 @@ namespace OpenRT.Gameplay.Scoring
             return new CustomRulesetDefinition
             {
                 PulseLevel = chosen,
-                Name = $"{(lanes ? "Pulse" : "RhythmTyper Pulse")} ({chosenLabel})",
+                Name = lanes ? $"Rhythm Judge ({chosenLabel})" : $"Rhythm Judge ({chosenLabel}, RhythmTyper)",
                 Shipped = new ShippedRuleset(lanes ? ShippedRulesetKind.PulseLanes : ShippedRulesetKind.PulseTyping, chosenLabel),
-                Abbreviation = "Pulse",
-                Description = "OpenRT's own timing levels, P1 (easiest) to P13 (strictest)",
+                Abbreviation = "OpenRT",
+                Description = "OpenRT's own timing levels, R1 (easiest) to R13 (strictest)",
                 TargetMode = mode,
                 DecimalPlaces = 2,
                 Levels = levels,

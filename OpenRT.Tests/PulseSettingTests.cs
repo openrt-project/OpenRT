@@ -82,7 +82,7 @@ namespace OpenRT.Tests
             Assert.That(row.Keywords, Does.Contain("judge").And.Contain("od").And.Contain("windows"));
             Assert.That(SettingsLabels.PulseOptions, Has.Count.EqualTo(13));
             Assert.That((SettingsLabels.PulseOptions[0], SettingsLabels.PulseOptions[6], SettingsLabels.PulseOptions[12]),
-                Is.EqualTo(("P1 (easiest)", "P7 (standard)", "P13 (strictest)")));
+                Is.EqualTo(("R1 (easiest)", "R7 (standard)", "R13 (strictest)")));
         }
 
         [Test]

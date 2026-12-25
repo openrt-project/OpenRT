@@ -16,7 +16,7 @@ using OpenRT.UI.Preview;
 namespace OpenRT.Tests.Storage
 {
     /// <summary>
-    /// Every play is judged again at P7 for ratings: the same inputs give the same result under any rules, a database of
+    /// Every play is judged again at R7 for ratings: the same inputs give the same result under any rules, a database of
     /// schema 4 keeps every row, and the scanner judges the plays that wait without losing what it cannot judge.
     /// </summary>
     [TestFixture]
@@ -57,7 +57,7 @@ namespace OpenRT.Tests.Storage
             return play;
         }
 
-        // The same play under every kind of rules of its mode, the last two being Pulse at P1 and P7.
+        // The same play under every kind of rules of its mode, the last two being Pulse at R1 and R7.
         private static IEnumerable<(string Rules, OrtrReplay Replay)> UnderEveryRules(BeatmapDifficulty chart, int seed, int rate)
         {
             bool lanes = chart.Mode == GameMode.Vsrg;
@@ -72,7 +72,7 @@ namespace OpenRT.Tests.Storage
                 var od = new ScoreProcessor { OverallDifficulty = 0, SpeedMultiplier = rate / 1000.0 };
                 yield return ("OD 0", Under(Play(), OrtrReplay.RulesetOpenRt, od.TickWindows));
                 foreach (int level in new[] { 13, 1, 7 })
-                    yield return ($"P{level}", Under(Play(), OrtrReplay.RulesetPulseTyping, PulseRules.PressWindows(level, rate), level));
+                    yield return ($"R{level}", Under(Play(), OrtrReplay.RulesetPulseTyping, PulseRules.PressWindows(level, rate), level));
                 yield break;
             }
 
@@ -89,7 +89,7 @@ namespace OpenRT.Tests.Storage
                 yield return ($"OD {od}", replay);
             }
             foreach (int level in new[] { 13, 1, 7 })
-                yield return ($"P{level}", Under(Play(), OrtrReplay.RulesetPulseLanes, PulseRules.PressWindows(level, rate), level));
+                yield return ($"R{level}", Under(Play(), OrtrReplay.RulesetPulseLanes, PulseRules.PressWindows(level, rate), level));
         }
 
         [TestCase(GameMode.Typing, 1000)]
@@ -114,7 +114,7 @@ namespace OpenRT.Tests.Storage
                 Assert.That(first.RhythmScore, Is.GreaterThan(0.0), $"seed {seed}: the chart is ratable");
                 Assert.That(records.Select(r => r.Record.AccuracyE5).Distinct().Count(), Is.GreaterThan(2), "as played they differ");
 
-                // A play made at P7 is judged the same way both times.
+                // A play made at R7 is judged the same way both times.
                 PlayRecord atP7 = records[^1].Record;
                 Assert.That((atP7.Score, atP7.AccuracyE5, atP7.Grade, atP7.PulseLevel),
                     Is.EqualTo((atP7.P7Score, atP7.P7AccuracyE5, atP7.P7Grade, (int?)7)));
@@ -131,7 +131,7 @@ namespace OpenRT.Tests.Storage
             replay.Ruleset = OrtrReplay.RulesetRhythmTyper;
             replay.WindowsTicks = null;
             PlayRecord record = Evaluate(replay, set, chart);
-            Assert.That((record.Grade, record.HasOnlyP7), Is.EqualTo(("", true)), "nothing as played, a result at P7");
+            Assert.That((record.Grade, record.HasOnlyP7), Is.EqualTo(("", true)), "nothing as played, a result at R7");
 
             var shown = (record.P7Grade, record.P7Score, record.P7Accuracy);
             foreach (bool p7 in new[] { false, true })
@@ -335,7 +335,7 @@ namespace OpenRT.Tests.Storage
             return scanner.ScanOnce(token);
         }
 
-        // Rows as the upgrade leaves them: indexed, with the rating of the old kind and no P7 result.
+        // Rows as the upgrade leaves them: indexed, with the rating of the old kind and no R7 result.
         private PlayStore Upgraded(params Saved[] plays)
         {
             database = OpenRtDatabase.Open(root);

@@ -192,7 +192,7 @@ namespace OpenRT.Gameplay.Scoring
     }
 
     /// <summary>The id of a ruleset of the game and the values its name holds; the screens find its words by these.</summary>
-    /// <param name="Level">"P7" for Pulse, "J4" for Etterna and RhythmTyper, the OD such as "8.5" for osu!mania.</param>
+    /// <param name="Level">"R7" for Pulse, "J4" for Etterna and RhythmTyper, the OD such as "8.5" for osu!mania.</param>
     /// <param name="Scale">The factor on every window of an osu!mania preset, or null when there is none.</param>
     public sealed record ShippedRuleset(ShippedRulesetKind Kind, string Level, string? Scale = null);
 
@@ -386,7 +386,7 @@ namespace OpenRT.Gameplay.Scoring
             if (PulseLevel != null)
             {
                 return TargetMode is GameMode mode
-                    && levelLabel?.Trim() is ['P' or 'p', .. var digits] && int.TryParse(digits, out int pulse)
+                    && levelLabel?.Trim() is ['R' or 'r', .. var digits] && int.TryParse(digits, out int pulse)
                     && PulseRules.IsValidLevel(pulse)
                         ? CustomRulesetPresets.Pulse(pulse, mode)
                         : Clone();

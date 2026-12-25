@@ -17,7 +17,7 @@ namespace OpenRT.Storage
 
         private static readonly Dictionary<string, VsrgRulesetChoice> ById = BuildById();
 
-        /// <summary>Pulse P7.</summary>
+        /// <summary>Pulse R7.</summary>
         public static VsrgRulesetChoice Default { get; } =
             new(OrtrReplay.RulesetPulseLanes, JudgeLevels.Standard, null, PulseRules.DefaultLevel);
 
@@ -35,7 +35,7 @@ namespace OpenRT.Storage
             id != null && ById.TryGetValue(id.Trim(), out var choice) ? choice : Default;
 
         /// <summary>
-        /// The id of the ruleset list's row that stands for <paramref name="id"/>: every Pulse level stands at P7's, an
+        /// The id of the ruleset list's row that stands for <paramref name="id"/>: every Pulse level stands at R7's, an
         /// osu!mania choice without a row of its own (the chart's OD, or OD 0 to 7) at OD 8's, and every other id at its own.
         /// </summary>
         public static string RowIdOf(string id)

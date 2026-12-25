@@ -271,7 +271,7 @@ namespace OpenRT.Tests.Gameplay
             Call("ShowResults");
             HangGuard.Until(
                 () => Get<PlayResult>("playResult") is { ReplayPath: not null } result && result.RatingText != ShownRating.PendingText,
-                "the replay to be saved and the play to be judged at P7");
+                "the replay to be saved and the play to be judged at R7");
             return Path.Combine(root, Get<PlayResult>("playResult").ReplayPath!);
         }
 
@@ -391,7 +391,7 @@ namespace OpenRT.Tests.Gameplay
         private static string Stored(PlayRecord r) => FormattableString.Invariant(
             $"{r.Grade} {r.Score} {r.AccuracyE5 / 100_000.0:F5} {r.MaxCombo}: {r.Marvelous} {r.Perfect} {r.Great} {r.Good} {r.Bad} {r.Miss}");
 
-        // The expected results are worked out from docs/formats/ortr.md. They are those of P9, which is not the default level,
+        // The expected results are worked out from docs/formats/ortr.md. They are those of R9, which is not the default level,
         // and of this test's offsets: a level or an offset lost on every way alike would still change them.
         [TestCase(GameMode.Typing, "half-time", "B 3419 82.20292 8: 8 1 0 0 2 0")]
         [TestCase(GameMode.Typing, "", "B 3444 82.33437 8: 9 0 0 0 2 0")]
@@ -463,9 +463,9 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(
                 (live.JudgeLabel, Game.ProjectScoreRow(row, isP7: false, DateTimeOffset.UtcNow).JudgeLabel,
                     Game.BuildPastPlayResult(row, preferP7: false, canExport: true, DateTimeOffset.UtcNow).JudgeLabel),
-                Is.EqualTo(("P9", "P9", "P9")));
+                Is.EqualTo(("R9", "R9", "R9")));
             Assert.That(Game.ProjectScoreRow(row, isP7: true, DateTimeOffset.UtcNow).Grade, Is.EqualTo(row.P7Grade));
-            // P9 is stricter than P7, and the results screen offers the same P7 result as the library's row.
+            // R9 is stricter than R7, and the results screen offers the same R7 result as the library's row.
             Assert.That(row.P7Accuracy, Is.GreaterThan(live.Accuracy));
             Assert.That(live.AlternateP7!.Accuracy, Is.EqualTo(row.P7Accuracy).Within(1e-9));
             if (mode == GameMode.Typing)
@@ -481,7 +481,7 @@ namespace OpenRT.Tests.Gameplay
             Call("ShowResults");
             Assert.That(Judgments(mode), Is.EqualTo(judged));
             Assert.That(Shown(Get<PlayResult>("playResult")), Is.EqualTo(Shown(live)));
-            Assert.That(Get<PlayResult>("playResult").JudgeLabel, Is.EqualTo("P9"));
+            Assert.That(Get<PlayResult>("playResult").JudgeLabel, Is.EqualTo("R9"));
         }
 
         // The release of A happens 5 real ms inside its window. The frame on screen by then is 35 past the window, and the
@@ -508,7 +508,7 @@ namespace OpenRT.Tests.Gameplay
             var down = new Move(1000 + AudioMs * rate, Do.Down, "A");
             RunTo(down.At);
             Apply(down, chart);
-            // Where the release window of P7 closes on the clock.
+            // Where the release window of R7 closes on the clock.
             double closes = 2000 + (204.75 + AudioMs + ReleaseMs) * rate;
             RunTo(closes + 35 * rate);
             Apply(new Move(clock.CurrentTime, Do.Up, "A", Early: 40), chart);
@@ -540,7 +540,7 @@ namespace OpenRT.Tests.Gameplay
 
             // Past lane plays offer no watching under any rules.
             Assert.That(past.CanWatchReplay, Is.EqualTo(mode == GameMode.Typing));
-            Assert.That(past.AlternateP7, Is.Null, "a play at P7 has no other view");
+            Assert.That(past.AlternateP7, Is.Null, "a play at R7 has no other view");
         }
 
         [TestCase(GameMode.Typing, "half-time")]

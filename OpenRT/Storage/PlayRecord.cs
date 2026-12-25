@@ -4,7 +4,7 @@ using OpenRT.Formats;
 
 namespace OpenRT.Storage
 {
-    /// <summary>An indexed play that has not been judged at P7 yet.</summary>
+    /// <summary>An indexed play that has not been judged at R7 yet.</summary>
     public readonly record struct PlayWithoutP7(string ReplayPath, string ChartHash);
 
     /// <summary>Cached file size and UTC write timestamp for an indexed <c>.ortr</c> replay.</summary>
@@ -66,7 +66,7 @@ namespace OpenRT.Storage
         public int? PulseLevel { get; init; }
 
         /// <summary>
-        /// The <see cref="P7Evaluator.Version"/> that judged the play at P7, or 0 while it has not been: its chart is
+        /// The <see cref="P7Evaluator.Version"/> that judged the play at R7, or 0 while it has not been: its chart is
         /// missing or the judging failed. The database holds the version negated once that version's judging of an old play
         /// has failed, so that it is not tried again. A play counts for ratings only with a <see cref="P7Grade"/>.
         /// </summary>
@@ -76,7 +76,7 @@ namespace OpenRT.Storage
         public double P7Accuracy { get; init; }
         public long P7AccuracyE5 { get; init; }
 
-        /// <summary>The grade at P7; empty when the play has no P7 result.</summary>
+        /// <summary>The grade at R7; empty when the play has no R7 result.</summary>
         public string P7Grade { get; init; } = "";
 
         public int P7Marvelous { get; init; }
@@ -87,8 +87,8 @@ namespace OpenRT.Storage
         public int P7Miss { get; init; }
 
         /// <summary>
-        /// Whether the play has a result at P7 and none as it was played, as a converted replay of another game does. Such a
-        /// play shows its P7 result wherever a played one would stand.
+        /// Whether the play has a result at R7 and none as it was played, as a converted replay of another game does. Such a
+        /// play shows its R7 result wherever a played one would stand.
         /// </summary>
         public bool HasOnlyP7 => Grade.Length == 0 && P7Grade.Length > 0;
     }

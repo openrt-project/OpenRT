@@ -248,7 +248,7 @@ namespace OpenRT.Tests
         {
             var fourK = KeymodeKey.Vsrg(4);
             await playStore.UpsertAsync(MakePlay("judged.ortr", "h-judged", fourK, "Judged", 95.0, 14.0, null, "A"));
-            // A play whose chart is missing: it has its values as played and none at P7.
+            // A play whose chart is missing: it has its values as played and none at R7.
             await playStore.UpsertAsync(MakePlay("waiting.ortr", "h-waiting", fourK, "Waiting", 99.0, null, null, "SS") with
             {
                 P7Version = 0, P7Grade = "", P7Accuracy = 99.9, P7AccuracyE5 = 9_990_000, Accuracy = 99.8, Grade = "SS"
@@ -262,7 +262,7 @@ namespace OpenRT.Tests
                 Is.EqualTo(new[] { ("h-judged", "A", Texts.Common.PercentValue("95.00")), ("h-waiting", "-", "--") }));
         }
 
-        // A play whose chart is missing: it has its result as played and none at P7.
+        // A play whose chart is missing: it has its result as played and none at R7.
         private static PlayRecord Unjudged(string replayPath, string chartHash) =>
             MakePlay(replayPath, chartHash, KeymodeKey.Vsrg(4), "Waiting", 99.0, null, null, "SS") with
             {
@@ -283,7 +283,7 @@ namespace OpenRT.Tests
             {
                 var row = Game.ProjectScoreRow(record, p7, FixedNow);
                 Assert.That((row.Grade, row.Score, double.IsNaN(row.Accuracy)), Is.EqualTo((page.Grade, 0L, page.Accuracy == null)),
-                    $"song select, with its P7 switch {(p7 ? "on" : "off")}");
+                    $"song select, with its R7 switch {(p7 ? "on" : "off")}");
                 Assert.That(PreviewScreens.ComboText(row.MaxCombo), Is.EqualTo("-"), "the combo is part of the result");
             }
         }
@@ -358,7 +358,7 @@ namespace OpenRT.Tests
                 KeyCount = keymode.KeyCount,
                 ScratchMask = keymode.ScratchMask,
                 Score = 950_000,
-                // As played, three points and the grade apart from the P7 values the profile shows.
+                // As played, three points and the grade apart from the R7 values the profile shows.
                 Accuracy = accuracy - 3.0,
                 AccuracyE5 = (long)Math.Round((accuracy - 3.0) * 100_000.0),
                 MaxCombo = 512,

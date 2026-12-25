@@ -406,7 +406,7 @@ namespace OpenRT.UI.Preview
                 IsRhythmTyperMode: false,
                 ActiveModeLabel: say("4K"),
                 TotalInstalledCount: 13,
-                ActivePillLabel: say(isOsuTab ? osuPillLabel : pulse != null ? "Pulse · P7" : "Etterna · J4"),
+                ActivePillLabel: say(isOsuTab ? osuPillLabel : pulse != null ? "Rhythm Judge · R7" : "Etterna · J4"),
                 ActiveEtternaLevel: "J4",
                 UseChartOd: useChartOd,
                 ChartOd: selected.Od,

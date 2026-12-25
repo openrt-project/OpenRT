@@ -17,7 +17,7 @@ namespace OpenRT
         public static string OfOd(double overallDifficulty) => Texts.Common.OdValue(overallDifficulty.ToString("0.#", CultureInfo.InvariantCulture));
 
         /// <summary>
-        /// "P7" for a Pulse play, "J4" for a judge level, "OD 8" for osu!mania rules, and <see cref="Official"/> for a typing
+        /// "R7" for a Pulse play, "J4" for a judge level, "OD 8" for osu!mania rules, and <see cref="Official"/> for a typing
         /// play judged by its chart's OD. Null when the values that name the rules are missing.
         /// </summary>
         /// <param name="rulesetId">The <c>.ortr</c> ruleset number of the play.</param>

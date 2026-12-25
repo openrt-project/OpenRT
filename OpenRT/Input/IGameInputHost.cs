@@ -123,7 +123,7 @@ namespace OpenRT.Input
         /// <summary>Scrolls the local scores panel when <paramref name="windowPoint"/> lies over it; false when outside.</summary>
         bool TryScrollSongSelectScores(float notches, Vector2 windowPoint) => false;
 
-        /// <summary>Switches Played | P7 on song select when the score mode toggle has focus; false otherwise.</summary>
+        /// <summary>Switches Played | R7 on song select when the score mode toggle has focus; false otherwise.</summary>
         bool MoveSongSelectScoreMode(int direction) => false;
 
         /// <summary>Moves up (-1) or down (1) within the focused control, the menu rail or the local score rows; false otherwise.</summary>
@@ -193,7 +193,7 @@ namespace OpenRT.Input
         /// <summary>Presses the focused button or mode segment of the results screen.</summary>
         void ActivateResultsFocus();
 
-        /// <summary>Switches Played | P7 on the results screen when a P7 result is available; false otherwise.</summary>
+        /// <summary>Switches Played | R7 on the results screen when an R7 result is available; false otherwise.</summary>
         bool MoveResultsScoreMode(int direction) => false;
 
         /// <summary>Cycles the temporary live replay rescore ruleset forward (1) or backward (-1) on the results screen; false when unavailable.</summary>

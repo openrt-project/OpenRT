@@ -34,7 +34,7 @@ results-finished-undated = Played
 # Where: the same switch as common-show-recorded-result
 # Means: shows the numbers under the rules of the play, with their short name
 # Room: about 20 letters, one line
-# $rules: such as J4, P9, OD 8
+# $rules: such as J4, R9, OD 8
 results-own-rules-tab-detail = Played ({ $rules })
 
 # Where: results screen, bottom, a box between two arrows that step through sets of rules

@@ -280,7 +280,7 @@ namespace OpenRT.Tests.Formats
         [TestCase(OrtrReplay.RulesetPulseLanes, GameMode.Vsrg)]
         public void TheLibraryShowsTheStoredResultsAndNamesNoOtherRules(ulong ruleset, GameMode mode)
         {
-            // P1 has a 180 ms Bad window like the J levels, and the OD mod means nothing to Pulse.
+            // R1 has a 180 ms Bad window like the J levels, and the OD mod means nothing to Pulse.
             OrtrReplay replay = PulseReplay(ruleset, level: 1);
             replay.Mods.Add("od-override=8");
 
@@ -297,10 +297,10 @@ namespace OpenRT.Tests.Formats
             Assert.That(record.P7Grade, Is.Empty);
 
             var now = DateTimeOffset.UtcNow;
-            Assert.That(Game.ProjectScoreRow(record, isP7: true, now).JudgeLabel, Is.EqualTo("P1"));
+            Assert.That(Game.ProjectScoreRow(record, isP7: true, now).JudgeLabel, Is.EqualTo("R1"));
             PlayResult past = Game.BuildPastPlayResult(record, preferP7: true, canExport: true, now);
             Assert.That(past.RatingLabel, Is.EqualTo(RatingWords.Heading(false)));
-            Assert.That(past.JudgeLabel, Is.EqualTo("P1"));
+            Assert.That(past.JudgeLabel, Is.EqualTo("R1"));
             // Past lane plays offer no watching under any rules.
             Assert.That(past.CanWatchReplay, Is.EqualTo(mode == GameMode.Typing));
             Assert.That(past.Accuracy, Is.Zero);
@@ -321,7 +321,7 @@ namespace OpenRT.Tests.Formats
                 session.Configure(PulseReplay(ruleset), System.Array.Empty<VsrgNoteEntry>(), rulesets);
 
                 Assert.That(session.IsAvailable, Is.True);
-                Assert.That(session.AvailableNames, Has.None.Contains("Pulse"));
+                Assert.That(session.AvailableNames, Has.None.Contains("Rhythm Judge"));
             }
             finally
             {

@@ -38,7 +38,7 @@ namespace OpenRT.UI.Screens
         /// <summary>The difficulty buttons under the song's details; Left and Right move over them and Enter or Space chooses one.</summary>
         Difficulties,
 
-        /// <summary>The Played | P7 segmented toggle in the "Your best" panel; Left and Right switch modes.</summary>
+        /// <summary>The Played | R7 segmented toggle in the "Your best" panel; Left and Right switch modes.</summary>
         ScoreMode,
 
         /// <summary>The local score cards in the "Your best" panel; Up and Down move over them and Enter or Space opens Results.</summary>
@@ -325,7 +325,7 @@ namespace OpenRT.UI.Screens
             set => railBesidePanel = value;
         }
 
-        /// <summary>Raised when the "Your best" mode toggle switches between Played (<c>false</c>) and P7 (<c>true</c>).</summary>
+        /// <summary>Raised when the "Your best" mode toggle switches between Played (<c>false</c>) and R7 (<c>true</c>).</summary>
         public event Action<bool>? OnScoreModeChanged;
 
         /// <summary>Raised when a score row in "Your best" is clicked or activated with Enter/Space.</summary>
@@ -337,7 +337,7 @@ namespace OpenRT.UI.Screens
         /// <summary>Zero-based index of the keyboard-selected score row in "Your best".</summary>
         public int SelectedScoreIndex { get { lock (sync) return selectedScoreIndex; } }
 
-        /// <summary>Whether the "Your best" panel is currently showing P7 rankings.</summary>
+        /// <summary>Whether the "Your best" panel is currently showing R7 rankings.</summary>
         public bool IsP7Scores { get { lock (sync) return isP7Scores; } }
 
         /// <summary>The control the keyboard focus is on.</summary>
@@ -693,7 +693,7 @@ namespace OpenRT.UI.Screens
             }
         }
 
-        /// <summary>Sets the score mode to Played (<c>false</c>) or P7 (<c>true</c>), raising <see cref="OnScoreModeChanged"/> on change.</summary>
+        /// <summary>Sets the score mode to Played (<c>false</c>) or R7 (<c>true</c>), raising <see cref="OnScoreModeChanged"/> on change.</summary>
         public void SelectScoreMode(bool p7)
         {
             bool changed;
@@ -711,7 +711,7 @@ namespace OpenRT.UI.Screens
             if (changed) OnScoreModeChanged?.Invoke(p7);
         }
 
-        /// <summary>Toggles Played | P7 while <see cref="SongSelectFocus.ScoreMode"/> has focus; returns false otherwise.</summary>
+        /// <summary>Toggles Played | R7 while <see cref="SongSelectFocus.ScoreMode"/> has focus; returns false otherwise.</summary>
         public bool ToggleScoreMode()
         {
             bool next;
@@ -728,7 +728,7 @@ namespace OpenRT.UI.Screens
             return true;
         }
 
-        /// <summary>Left (-1) chooses Played and Right (1) chooses P7 while <see cref="SongSelectFocus.ScoreMode"/> has focus.</summary>
+        /// <summary>Left (-1) chooses Played and Right (1) chooses R7 while <see cref="SongSelectFocus.ScoreMode"/> has focus.</summary>
         public bool MoveScoreMode(int direction)
         {
             bool next = direction > 0;

@@ -67,7 +67,7 @@ namespace OpenRT.Storage
         // The version negated: this version has tried the play, and another one tries it again.
         private const string MarkP7FailedSql = "UPDATE plays SET p7_version = -$version WHERE replay_path = $replay_path;";
 
-        // A record without a P7 result (its chart is missing) leaves the P7 columns and the rating of the same replay as
+        // A record without an R7 result (its chart is missing) leaves the R7 columns and the rating of the same replay as
         // they are, so that reading a library without the chart loses nothing.
         private const string UpsertPlaySql = """
             INSERT INTO plays (
@@ -247,7 +247,7 @@ namespace OpenRT.Storage
 
         /// <summary>
         /// Returns up to <paramref name="limit"/> top plays for <paramref name="chartHash"/> ordered by standardized
-        /// P7 accuracy, P7 misses, P7 score, played score, and play timestamp. Plays without a result at P7
+        /// R7 accuracy, R7 misses, R7 score, played score, and play timestamp. Plays without a result at R7
         /// (<c>p7_grade</c> empty) follow all that have one. Plays saved under <paramref name="earlierChartHash"/>, an
         /// identity an earlier build gave the same chart, are ranked with them. The <paramref name="orderByP7"/> parameter
         /// is retained for caller compatibility.
@@ -288,7 +288,7 @@ namespace OpenRT.Storage
         /// <summary>
         /// Returns up to <paramref name="limit"/> top plays for <paramref name="chartHash"/> partitioned by
         /// <paramref name="ruleset"/> and <paramref name="keyCount"/> (plus optional <paramref name="mode"/> and
-        /// <paramref name="scratchMask"/>). Typing rulesets rank by P7 accuracy; VSRG rulesets rank by
+        /// <paramref name="scratchMask"/>). Typing rulesets rank by R7 accuracy; VSRG rulesets rank by
         /// score descending (using <c>idx_plays_chart_ruleset_keys_score</c>), then accuracy and timestamp.
         /// </summary>
         public List<PlayRecord> GetTopPlaysForChart(
@@ -389,7 +389,7 @@ namespace OpenRT.Storage
         }
 
         /// <summary>
-        /// Every play still to be judged at P7, the plays of one chart together. A play that this
+        /// Every play still to be judged at R7, the plays of one chart together. A play that this
         /// <see cref="P7Evaluator.Version"/> has failed to judge is not one of them.
         /// </summary>
         public List<PlayWithoutP7> LoadPlaysWithoutP7()
@@ -406,7 +406,7 @@ namespace OpenRT.Storage
         }
 
         /// <summary>
-        /// Records that judging these plays at P7 failed, leaving everything else of their rows as it is. No-op when
+        /// Records that judging these plays at R7 failed, leaving everything else of their rows as it is. No-op when
         /// read-only.
         /// </summary>
         public Task MarkP7FailedAsync(IReadOnlyList<string> replayPaths, CancellationToken cancellationToken = default)

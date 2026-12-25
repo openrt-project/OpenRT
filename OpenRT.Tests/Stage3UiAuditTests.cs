@@ -171,7 +171,7 @@ namespace OpenRT.Tests
             }
         }
 
-        // A row left at P7 while P9 is in use would call the wrong level active.
+        // A row left at R7 while R9 is in use would call the wrong level active.
         [Test]
         public void ThePulseRowsAreDrawnAtTheLevelInUse()
         {
@@ -194,10 +194,10 @@ namespace OpenRT.Tests
                 var drawn = texts.Select(t => t.Text).ToList();
 
                 // The lane row, which the screen opens on, is named in the list and above its details.
-                Assert.That(drawn.Count(t => t == "Pulse (P9)"), Is.EqualTo(2));
-                Assert.That(drawn, Does.Contain("PULSE · P9").And.Contain("Continuous curve (P9) · ±12.3 ms to ±124.5 ms"));
-                Assert.That(drawn, Does.Contain("RhythmTyper Pulse (P5)").And.Contain("PULSE · P5"));
-                Assert.That(drawn.Where(t => t.Contains("P7)", StringComparison.Ordinal) || t.Contains("· P7", StringComparison.Ordinal)), Is.Empty);
+                Assert.That(drawn.Count(t => t == "Rhythm Judge (R9)"), Is.EqualTo(2));
+                Assert.That(drawn, Does.Contain("OPENRT · R9").And.Contain("Continuous curve (R9) · ±12.3 ms to ±124.5 ms"));
+                Assert.That(drawn, Does.Contain("Rhythm Judge (R5, RhythmTyper)").And.Contain("OPENRT · R5"));
+                Assert.That(drawn.Where(t => t.Contains("(R7", StringComparison.Ordinal) || t.Contains("· R7", StringComparison.Ordinal)), Is.Empty);
             }
             finally
             {

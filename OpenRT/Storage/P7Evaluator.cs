@@ -6,7 +6,7 @@ using OpenRT.Timing;
 
 namespace OpenRT.Storage
 {
-    /// <summary>What a play earns when its inputs are judged by Pulse P7.</summary>
+    /// <summary>What a play earns when its inputs are judged by Pulse R7.</summary>
     public sealed record P7Result(
         long Score,
         long AccuracyE5,
@@ -19,21 +19,21 @@ namespace OpenRT.Storage
         int Miss);
 
     /// <summary>
-    /// A judging at P7 that has been done. <paramref name="Failed"/> says that the replay or the chart could not be judged
+    /// A judging at R7 that has been done. <paramref name="Failed"/> says that the replay or the chart could not be judged
     /// for what it holds; <paramref name="Result"/> is null then, and for a play that <see cref="P7Evaluator.CanJudge"/>
     /// rules out.
     /// </summary>
     public sealed record P7Judgement(P7Result? Result, bool Failed);
 
     /// <summary>
-    /// Judges any play again at Pulse P7, the level ratings and standardized scores use, whatever rules it was made with.
+    /// Judges any play again at Pulse R7, the level ratings and standardized scores use, whatever rules it was made with.
     /// The result follows from the chart, the presses and releases, the typing inputs, the pauses, the chart mods, the
     /// speed and the offsets alone.
     /// </summary>
     public static class P7Evaluator
     {
         /// <summary>
-        /// Stored beside a P7 score. A change that could alter a P7 score raises it, and every play below it is judged
+        /// Stored beside an R7 score. A change that could alter an R7 score raises it, and every play below it is judged
         /// again.
         /// </summary>
         public const int Version = 1;
@@ -158,7 +158,7 @@ namespace OpenRT.Storage
         }
 
         // The lane judge already re-judges a Pulse lane replay, chart mods and pauses included, so the play is handed to it
-        // as one of level P7.
+        // as one of level R7.
         private static P7Result JudgeLanes(OrtrReplay replay, BeatmapDifficulty difficulty)
         {
             var (summary, _) = OrtrPackage.RejudgeVsrg(AsPulse(replay, Level), difficulty);

@@ -55,7 +55,7 @@ namespace OpenRT.Configuration
             return borderless ? new JValue(nameof(WindowMode.Fullscreen)) : null;
         }
 
-        /// <summary>The Pulse level for judge level <paramref name="judge"/> of the typing mode: J4 P7, J5 P9, J6 P11, J7 and up P13.</summary>
+        /// <summary>The Pulse level for judge level <paramref name="judge"/> of the typing mode: J4 R7, J5 R9, J6 R11, J7 and up R13.</summary>
         public static int PulseFromJudge(int judge) => judge switch
         {
             <= 4 => 7,

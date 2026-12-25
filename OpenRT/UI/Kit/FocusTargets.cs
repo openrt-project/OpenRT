@@ -37,7 +37,7 @@ namespace OpenRT.UI.Kit
         /// <summary>The ring key of the "Your best" Played mode segment.</summary>
         internal const string ScoreModePlayed = "score-mode:played";
 
-        /// <summary>The ring key of the "Your best" P7 mode segment.</summary>
+        /// <summary>The ring key of the "Your best" R7 mode segment.</summary>
         internal const string ScoreModeP7 = "score-mode:p7";
 
         /// <summary>The ring key of the "Your best" selected score row when tracked as a single stop.</summary>

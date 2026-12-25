@@ -27,7 +27,7 @@ A reader ignores other entries, and a program that re-saves a replay keeps them.
 
 ## `replay.cbor`
 
-The file holds one CBOR map. The encoding rules of the [overview](README.md#data-is-cbor) apply: deterministic encoding, integer keys, and no floating-point numbers outside `import.metadata`. Key `0` is the version: `[1, 0]` for Typing replays (`ruleset` `0` or `1`, byte-identical to v1.0) and `[2, 0]` for VSRG replays (`ruleset` `2` or `3`). [Pulse](#pulse) replays are `[1, 1]` for Typing (`ruleset` `4`) and `[2, 1]` for VSRG (`ruleset` `5`). Readers accept major versions `1` and `2` and refuse any major version above `2`.
+The file holds one CBOR map. The encoding rules of the [overview](README.md#data-is-cbor) apply: deterministic encoding, integer keys, and no floating-point numbers outside `import.metadata`. Key `0` is the version: `[1, 0]` for Typing replays (`ruleset` `0` or `1`, byte-identical to v1.0) and `[2, 0]` for VSRG replays (`ruleset` `2` or `3`). [Rhythm Judge](#rhythm-judge) replays are `[1, 1]` for Typing (`ruleset` `4`) and `[2, 1]` for VSRG (`ruleset` `5`). Readers accept major versions `1` and `2` and refuse any major version above `2`.
 
 ### Top-level keys
 
@@ -42,7 +42,7 @@ The file holds one CBOR map. The encoding rules of the [overview](README.md#data
 | 6 | `player` | text | No | The player's name. |
 | 7 | `playedAt` | CBOR tag 1 (epoch date/time) holding an unsigned integer | No | When the play started: whole seconds since 1970-01-01T00:00:00 UTC. Floating-point values are not allowed. |
 | 8 | `gameVersion` | text | Yes | The version of OpenRT that recorded the replay (or, for `origin` `1`, that converted it). |
-| 9 | `ruleset` | unsigned integer | Yes | The set of judging rules. `0`: OpenRT Typing rules. `1`: Rhythm Typer rules. `2`: VSRG continuous rules (v2.0+). `3`: VSRG timed-OD rules (v2.0+). `4`: Pulse, Typing (v1.1+). `5`: Pulse, VSRG (v2.1+). Other values are reserved. |
+| 9 | `ruleset` | unsigned integer | Yes | The set of judging rules. `0`: OpenRT Typing rules. `1`: Rhythm Typer rules. `2`: VSRG continuous rules (v2.0+). `3`: VSRG timed-OD rules (v2.0+). `4`: Rhythm Judge, Typing (v1.1+). `5`: Rhythm Judge, VSRG (v2.1+). Other values are reserved. |
 | 10 | `rulesVersion` | unsigned integer | Yes | The revision of the rules inside the ruleset, starting at `1`. It changes whenever a change to the rules could change a judgment, a score or an accuracy. |
 | 11 | `mods` | array of text | Yes | The ids of the mods that were on, such as `"double-time"`. Empty when none were. For display only, except the [chart mods](#re-judging-a-vsrg-replay) of a VSRG replay, which change its notes: the effect of every other mod on judging is carried by keys 12 to 16. |
 | 12 | `ratePermille` | unsigned integer | Yes | Playback rate in thousandths: `1000` is normal speed, `1500` is 1.5 times, `750` is 0.75 times. Greater than 0. |
@@ -59,13 +59,13 @@ The file holds one CBOR map. The encoding rules of the [overview](README.md#data
 | 23 | `keyCount` | unsigned integer | When `ruleset` is `2`, `3` or `5` (v2.0+) | Number of VSRG vertical lanes (`1` to `18`). Omitted for Typing rulesets (`0`, `1` or `4`). |
 | 24 | `scratchMask` | unsigned integer | No (v2.0+) | Bitmask of scratch lanes (bit `i` marks lane `i` as a scratch lane; bits outside `0..keyCount-1` are forbidden). Omitted when `0` or for Typing rulesets. |
 | 25 | `releaseWindows` | array of 6 unsigned integers | When `ruleset` is `4` or `5` (v1.1+) | The windows the release of a hold was judged with, laid out like `windows`. Not written for other rulesets. |
-| 26 | `level` | unsigned integer | When `ruleset` is `4` or `5` (v1.1+) | The [Pulse](#pulse) level, `1` to `13`. Not written for other rulesets. |
+| 26 | `level` | unsigned integer | When `ruleset` is `4` or `5` (v1.1+) | The [Rhythm Judge](#rhythm-judge) level, `1` to `13`. Not written for other rulesets. |
 
 Notes on the header:
 
 - **Offsets are the offsets that were applied.** While the autoplay mod is on, no offsets apply, so an autoplay replay stores `0` for keys 13, 14 and 15.
 - **Offsets and rate are stored as integers.** Offsets are whole milliseconds, and the rate is a whole number of thousandths, so judging needs no floating-point arithmetic.
-- **The windows are stored, not recomputed.** A recorder derives them from a judge level (for ruleset `0` a judge level J4 to J9, which only older builds record, for ruleset `2` the level chosen in the ruleset menu), from an overall difficulty (for ruleset `0` the official windows' OD, for ruleset `3` the OD chosen in the ruleset menu, else the chart's) or from a [Pulse](#pulse) level (rulesets `4` and `5`), and from the playback rate, and writes the result in ticks, rounded down to a whole tick. Errors are whole ticks, so rounding down judges every press as the exact window does. A reader that re-judges uses the stored values and needs no judge table or difficulty formula. A reader that can derive the windows itself may check them against the stored values; a difference means the replay was made with other rules.
+- **The windows are stored, not recomputed.** A recorder derives them from a judge level (for ruleset `0` a judge level J4 to J9, which only older builds record, for ruleset `2` the level chosen in the ruleset menu), from an overall difficulty (for ruleset `0` the official windows' OD, for ruleset `3` the OD chosen in the ruleset menu, else the chart's) or from a [Rhythm Judge](#rhythm-judge) level (rulesets `4` and `5`), and from the playback rate, and writes the result in ticks, rounded down to a whole tick. Errors are whole ticks, so rounding down judges every press as the exact window does. A reader that re-judges uses the stored values and needs no judge table or difficulty formula. A reader that can derive the windows itself may check them against the stored values; a difference means the replay was made with other rules.
 - **The scoring version is `ruleset` plus `rulesVersion`.** A reader that does not know a ruleset, or a rules version it cannot reproduce, shows the stored results but does not re-judge.
 - **Mods reach judging only through keys 12 to 16,** except the chart mods of a VSRG replay, which change its notes. A mod that would change judging in some other way gets a new rules version.
 - **Storyboard visuals.** A storyboard can hide or move notes. Key 22 tells anyone who watches or ranks the replay whether the player saw the storyboard or the plain look. It is recorded as a fact and has no effect on re-judging.
@@ -87,7 +87,7 @@ Rules for events:
 - **Times are raw chart-clock times.** The chart's clock starts at the start of the song's audio, so a time can be negative during the lead-in. Offsets are not subtracted; they are in the header, and a reader applies them when judging. For a replay played at another speed, the chart clock still counts chart time, not real time.
 - **One rounding, at recording.** A recorder works out an event's time in milliseconds as a fraction, and converts it to ticks once, to the nearest tick with halves away from zero. Nothing after that rounds.
 - **Order.** Events are stored in non-decreasing time. Events at the same tick keep the order in which the recorder processed them, and a reader applies them in the stored order. There is no other tie rule, such as a key-number order.
-- **Stored times never go back.** An input that reaches the recorder stamped earlier than the one stored before it is stored at that one's time. A typing input that is not later than the last key event is stored one tick after it, because on equal ticks typing is judged first. OpenRT judges a Pulse play at the stored times, so the file judges as the play did.
+- **Stored times never go back.** An input that reaches the recorder stamped earlier than the one stored before it is stored at that one's time. A typing input that is not later than the last key event is stored one tick after it, because on equal ticks typing is judged first. OpenRT judges a Rhythm Judge play at the stored times, so the file judges as the play did.
 - **Only real changes are recorded.** A writer stores a press only when the key goes down and a release only when it comes up. Key repeat from the operating system is not stored. A reader ignores a press of a key that is already down and a release of a key that is already up.
 - **At the start** every key counts as up.
 - **At the end** the last event ends the play. A key still down after the last event stays down; no release is added. Every note still waiting after the last event is judged as a miss (see [Re-judging](#re-judging)).
@@ -192,25 +192,25 @@ This section is the whole procedure. OpenRT's live gameplay and replay re-judgin
 
 A hold gets one judgment, at its press, plus a Miss if it is released early. Holding a key past the end of a hold judges nothing.
 
-## Pulse
+## Rhythm Judge
 
-Pulse (rulesets `4` and `5`, rules version 1) is OpenRT's set of timing levels, `P1` (easiest) to `P13` (strictest), with `P7` the default. This section defines its levels, its windows, what one hit is worth, and how a [Typing replay](#re-judging-a-typing-replay) (ruleset `4`) and a [VSRG replay](#re-judging-a-vsrg-replay) (ruleset `5`) are re-judged.
+Rhythm Judge (rulesets `4` and `5`, rules version 1) is OpenRT's set of timing levels, `R1` (easiest) to `R13` (strictest), with `R7` the default. This section defines its levels, its windows, what one hit is worth, and how a [Typing replay](#re-judging-a-typing-replay) (ruleset `4`) and a [VSRG replay](#re-judging-a-vsrg-replay) (ruleset `5`) are re-judged.
 
 Everything in this section is whole-number arithmetic, so it gives the same result on every system. The game holds the tables in [`PulseRules.cs`](../../OpenRT/Gameplay/Scoring/PulseRules.cs).
 
 ### Windows
 
-The press and release windows of `P7` at normal speed are these, in milliseconds:
+The press and release windows of `R7` at normal speed are these, in milliseconds:
 
 | | Marvelous | Perfect | Great | Good | Bad |
 |---|---|---|---|---|---|
 | Press | 15.5 | 37.5 | 70.5 | 100.5 | 124.5 |
 | Release | 29.25 | 74.25 | 123.75 | 168.75 | 204.75 |
 
-Level `P` multiplies each by `2^(-(P-7)/6)`, so that six levels double or halve a window. Two rules come on top:
+Each level multiplies them by `2^(-(level - 7) / 6)`, so that six levels double or halve a window. Two rules come on top:
 
-- From `P7` to `P13`, Bad stays at its `P7` value: a stricter level turns no hit into a miss.
-- Below `P7`, no press window is wider than 180 ms and no release window wider than 270 ms.
+- From `R7` to `R13`, Bad stays at its `R7` value: a stricter level turns no hit into a miss.
+- Below `R7`, no press window is wider than 180 ms and no release window wider than 270 ms.
 
 Miss is the same as Bad: anything outside Bad misses. In ticks at normal speed, rounded down, this gives:
 
@@ -236,7 +236,7 @@ At a playback speed of `ratePermille`, each value is `value × ratePermille / 10
 
 A hit is worth between `0` and `10000000` hundred-thousandths of a percent, and only a hit with no error at all is worth `10000000`. A miss is worth `0`.
 
-The measure is one curve, written for a press at `P7`, with the distance `x` from the note in milliseconds:
+The measure is one curve, written for a press at `R7`, with the distance `x` from the note in milliseconds:
 
 ```text
 v(x) = (erf((66 - x) / 32) - erf((66 - 124.5) / 32)) / (erf(66 / 32) - erf((66 - 124.5) / 32))
@@ -256,7 +256,7 @@ Each level has a factor `F = 2^((level - 7) / 6)` in billionths, rounded to the 
 
 For a hit `d` ticks early or late, without sign:
 
-1. Work out the distance on the `P7` press curve, in real ticks, **rounded up**: `u = ceil(d × F × 1000 × n / (ratePermille × 1000000000 × m))`. For a press, `n / m` is `1 / 1`. For a release, it is `166 / 273`, which is `124.5 / 204.75`, so that the curve of a release ends at its own window. The products can pass 64 bits.
+1. Work out the distance on the `R7` press curve, in real ticks, **rounded up**: `u = ceil(d × F × 1000 × n / (ratePermille × 1000000000 × m))`. For a press, `n / m` is `1 / 1`. For a release, it is `166 / 273`, which is `124.5 / 204.75`, so that the curve of a release ends at its own window. The products can pass 64 bits.
 2. If `u` is `1245000` (124.5 ms) or more, the hit is worth `0`.
 3. Otherwise let `i = floor(u / 5000)` and `p = u - 5000 × i`. The hit is worth `C[i] - ceil((C[i] - C[i + 1]) × p / 5000)`.
 
@@ -351,7 +351,7 @@ On equal deadlines the order is: the note not yet pressed, the holds, the holds 
 
 ### Older readers
 
-A reader made before Pulse opens a Pulse replay, shows its stored results and does not re-judge it. It keeps keys `25` and `26` as unknown keys. It does not know that ruleset `5` counts lanes, so it can list such a replay as a Typing play. When it saves such a replay again, it leaves out the number of lanes (key `23`), and a reader that knows Pulse then refuses the file.
+A reader made before Rhythm Judge opens a Rhythm Judge replay, shows its stored results and does not re-judge it. It keeps keys `25` and `26` as unknown keys. It does not know that ruleset `5` counts lanes, so it can list such a replay as a Typing play. When it saves such a replay again, it leaves out the number of lanes (key `23`), and a reader that knows Rhythm Judge then refuses the file.
 
 ## Converting to and from Rhythm Typer
 
@@ -486,7 +486,7 @@ A reader checks a file in this order and stops at the first failure, saying whic
    - `origin` is `0` or `1`. `ratePermille` is greater than 0.
    - `chartHash` is 32 bytes.
    - `windows` and `releaseWindows` have 6 entries that never decrease.
-   - For ruleset `4` or `5` with rules version 1: `level` is `1` to `13`, `ratePermille` is at most `2147483647`, and `windows` and `releaseWindows` are exactly those of [Pulse](#pulse) at that level and speed.
+   - For ruleset `4` or `5` with rules version 1: `level` is `1` to `13`, `ratePermille` is at most `2147483647`, and `windows` and `releaseWindows` are exactly those of [Rhythm Judge](#rhythm-judge) at that level and speed.
    - Each offset multiplied by `ratePermille × 10`, and `500 × ratePermille × 10`, fits in a signed 64-bit integer, and so does every decoded event time, typing time and pause time.
    - Event times, typing times and pause times lie within plus or minus `(2^61 − 1)` ticks, as the [overview](README.md#time) states.
 7. **Events.**

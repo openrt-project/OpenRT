@@ -41,7 +41,7 @@ namespace OpenRT.Input
     /// <summary>
     /// Song select: Up and Down move over the focused menu rail or score rows, or else the chart selection (Down on the focused
     /// mode tabs opens the list of the modes without a tab), Left and Right move focused difficulty
-    /// buttons or the Played | P7 score toggle, Enter plays the selection (or activates the focused control), F1 opens the
+    /// buttons or the Played | R7 score toggle, Enter plays the selection (or activates the focused control), F1 opens the
     /// mods, F3 changes the sort, F5 reloads the library, typing and Backspace edit the search, and Esc only clears the
     /// search. Tab and Shift+Tab move the focus across visible controls; Enter or Space activates a focused control, and
     /// Space is search text once the search holds any. Every point of the window reaches this layer: the wheel scrolls the
@@ -174,7 +174,7 @@ namespace OpenRT.Input
 
     /// <summary>
     /// The results screen: Enter or Space activates the focused button or mode segment (Done, the one to begin with, returns to
-    /// song select), Tab and Shift+Tab move the focus across controls, Left and Right switch Played | P7 when available, R or
+    /// song select), Tab and Shift+Tab move the focus across controls, Left and Right switch Played | R7 when available, R or
     /// Tilde (the usual quick-retry key) plays the chart again, and Esc returns. A repeat of a key held from gameplay is not a
     /// fresh press, so none acts on repeats, Esc included.
     /// </summary>

@@ -178,11 +178,11 @@ namespace OpenRT.Tests
                 };
                 await store.UpsertBatchAsync(new[]
                 {
-                    // Played at P9: three misses there, none at P7.
+                    // Played at R9: three misses there, none at R7.
                     Record("strict", 1) with { PulseLevel = 9, Grade = "A", Accuracy = 92.0, AccuracyE5 = 9_200_000, Miss = 3 },
                     // Not judged yet, or its chart is missing: what an earlier build worked out does not show.
                     Record("waiting", 2) with { PulseLevel = 7, Grade = "SS", Accuracy = 99.9, AccuracyE5 = 9_990_000, P7Version = 0, P7Grade = "", RhythmScore = 30.0 },
-                    // Another game's play has only its result at P7.
+                    // Another game's play has only its result at R7.
                     Record("converted", 3) with { Grade = "", Accuracy = 0.0, P7Miss = 2 }
                 });
                 var service = new ProfileSummaryService(store);
@@ -192,9 +192,9 @@ namespace OpenRT.Tests
 
                 Assert.That(history.Select(p => (p.Title, p.Grade, p.Accuracy, p.Misses, p.Rules?.Value, p.Rating, p.TimingMs)), Is.EqualTo(new[]
                 {
-                    ("strict", "A", (double?)92.0, (int?)3, (string?)"P9", (double?)9.0, (double?)-2.0),
-                    ("waiting", "-", null, null, "P7", null, null),
-                    ("converted", "S", 97.0, 2, "P7", 9.0, -2.0)
+                    ("strict", "A", (double?)92.0, (int?)3, (string?)"R9", (double?)9.0, (double?)-2.0),
+                    ("waiting", "-", null, null, "R7", null, null),
+                    ("converted", "S", 97.0, 2, "R7", 9.0, -2.0)
                 }));
                 var built = ProfileInsights.Build(history, new ProfileFilter(ProfilePeriod.All), ProfileMeasure.Accuracy,
                     new DateOnly(2026, 12, 2), TimeZoneInfo.Utc);
@@ -202,7 +202,7 @@ namespace OpenRT.Tests
                 Assert.That(built.Over.Select(p => p.Value), Is.EqualTo(new[] { 97.0 }));
                 Assert.That(built.Top.Select(p => p.Title), Is.EquivalentTo(new[] { "strict", "converted" }));
                 Assert.That(built.Listed.Select(p => p.Title), Has.Member("waiting"));
-                Assert.That(built.FullCombos, Is.EqualTo(1), "the strict play had no miss at P7; the converted one had two");
+                Assert.That(built.FullCombos, Is.EqualTo(1), "the strict play had no miss at R7; the converted one had two");
                 Assert.That(built.Grades, Is.EqualTo(new[] { "S", "A" }));
             }
             finally
@@ -396,7 +396,7 @@ namespace OpenRT.Tests
                     PlayedAtUtc = i == 5 ? "not a date" : Utc(10, 1).AddHours(i * 7).ToString("O"),
                     Accuracy = 90.0 + i % 10,
                     AccuracyE5 = 9_000_000 + i % 10 * 100_000,
-                    // Some plays are not judged at P7, though an earlier build rated them.
+                    // Some plays are not judged at R7, though an earlier build rated them.
                     P7Version = i % 7 == 3 ? 0 : P7Evaluator.Version,
                     P7Grade = i % 7 == 3 ? "" : "A",
                     P7Accuracy = 89.0 + i % 10,

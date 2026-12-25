@@ -301,7 +301,7 @@ namespace OpenRT.Tests.Gameplay
 
             Assert.That(Play(chart), Is.EqualTo(Pulse(level)));
             Assert.That(LaneWindows, Is.EqualTo(PulseRules.PressWindows(level, 1000)));
-            Assert.That(Header, Is.EqualTo($"Pulse · P{level}"));
+            Assert.That(Header, Is.EqualTo($"Rhythm Judge · R{level}"));
         }
 
         [Test]
@@ -318,7 +318,7 @@ namespace OpenRT.Tests.Gameplay
             var scores = Get<ScoreProcessor>("scoreProcessor");
             Assert.That((scores.PulseLevel, scores.JudgeLevel, skins.PulseLevel.Value), Is.EqualTo(((int?)level, (int?)null, level)));
             Assert.That(scores.TickWindows, Is.EqualTo(PulseRules.PressWindows(level, 1000)));
-            Assert.That(header, Is.EqualTo($"RhythmTyper · P{level}"));
+            Assert.That(header, Is.EqualTo($"RhythmTyper · R{level}"));
         }
 
         [Test]
@@ -588,7 +588,7 @@ namespace OpenRT.Tests.Gameplay
                 Assert.That((result.RatingLabel, reopened.RatingLabel), Is.EqualTo(("By score", "By score")));
         }
 
-        [TestCase("builtin:vsrg-pulse-p3", "P3")]
+        [TestCase("builtin:vsrg-pulse-p3", "R3")]
         [TestCase("builtin:vsrg-continuous-j7", "J7")]
         [TestCase("builtin:vsrg-timed-chart-od", "OD 5.5")]
         public void TheHeaderResultsListsAndReplayNameTheSameRules(string id, string label)
@@ -900,14 +900,14 @@ namespace OpenRT.Tests.Gameplay
             return difficulty;
         }
 
-        // The results, once the judging at P7 and the rating it gives have filled them in.
+        // The results, once the judging at R7 and the rating it gives have filled them in.
         private PlayResult JudgedResult()
         {
-            HangGuard.Until(() => Get<PlayResult>("playResult").RatingText != ShownRating.PendingText, "the play to be judged at P7");
+            HangGuard.Until(() => Get<PlayResult>("playResult").RatingText != ShownRating.PendingText, "the play to be judged at R7");
             return Get<PlayResult>("playResult");
         }
 
-        // No database here, so no play can be saved; the results still judge it at P7 from its inputs.
+        // No database here, so no play can be saved; the results still judge it at R7 from its inputs.
         [Test]
         public void ALanePlayThatCannotBeSavedStillShowsItsP7Result()
         {
@@ -924,7 +924,7 @@ namespace OpenRT.Tests.Gameplay
             PlayResult result = JudgedResult();
 
             Assert.That(result.AlternateP7, Is.Not.Null);
-            Assert.That((result.AlternateP7!.Good, result.AlternateP7.Miss), Is.EqualTo((1, 1)), "100 ms late is Good at P7");
+            Assert.That((result.AlternateP7!.Good, result.AlternateP7.Miss), Is.EqualTo((1, 1)), "100 ms late is Good at R7");
             Assert.That(result.IsP7Selected, Is.True);
             Assert.That(result.CanExportReplay, Is.False);
         }
@@ -948,7 +948,7 @@ namespace OpenRT.Tests.Gameplay
             PlayResult result = JudgedResult();
 
             Assert.That(result.AlternateP7, Is.Not.Null);
-            Assert.That(result.AlternateP7!.Good, Is.EqualTo(1), "80 ms late is Good at P7 and Bad at P9");
+            Assert.That(result.AlternateP7!.Good, Is.EqualTo(1), "80 ms late is Good at R7 and Bad at R9");
         }
 
         // A ruleset of the player's own in the mode's library.
@@ -1010,7 +1010,7 @@ namespace OpenRT.Tests.Gameplay
             string fallback = mode == GameMode.Vsrg ? "builtin:vsrg-pulse-p7" : "builtin:typing-pulse";
 
             // The header, and what the Rulesets screen is told is active.
-            Assert.That(Header, Is.EqualTo(mode == GameMode.Vsrg ? "Pulse · P7" : "RhythmTyper · P7"));
+            Assert.That(Header, Is.EqualTo(mode == GameMode.Vsrg ? "Rhythm Judge · R7" : "RhythmTyper · R7"));
             Assert.That(ActiveId(mode, chart.Keymode), Is.EqualTo(fallback));
 
             // The play and its timing bar.

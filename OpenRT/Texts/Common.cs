@@ -403,7 +403,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: tags of saved plays, the replay badge, the mod menu, the header button and panel of the judging rules, the right half of the switch on the results panels
-            /// Means: short name of a level of Pulse, the game's own timing levels; level 7 is the one plays are compared at
+            /// Means: short name of a level of Rhythm Judge, the game's own timing levels; level 7 is the one plays are compared at
             /// Room: about 3 characters
             /// </summary>
             /// <param name="level">a number from 1 to 13</param>
@@ -427,7 +427,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: panel of judging rules under the header button and on Song Select, in the typing mode; card above the list of the rulesets screen
-            /// Means: the chosen Pulse level has no effect while a certain setting is on; the sentence names that setting, so the name must match settings-rhythm-typer-numbers
+            /// Means: the chosen Rhythm Judge level has no effect while a certain setting is on; the sentence names that setting, so the name must match settings-rhythm-typer-numbers
             /// Room: about 58 letters, one line
             /// </summary>
             public static partial string PulseRulesUnused();

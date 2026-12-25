@@ -225,10 +225,10 @@ namespace OpenRT.UI.Preview
         }
 
         /// <summary>
-        /// Draws a compact two-option segmented control (<paramref name="playedLabel"/> | <c>P7</c>) right-aligned at
+        /// Draws a compact two-option segmented control (<paramref name="playedLabel"/> | <c>R7</c>) right-aligned at
         /// <paramref name="rightEdge"/> on opaque fills so both labels maintain WCAG AA contrast even over a backdrop.
         /// </summary>
-        private static (RectangleF Group, RectangleF Played, RectangleF P7) DrawModeToggle(
+        private static (RectangleF Group, RectangleF Played, RectangleF R7) DrawModeToggle(
             UiPainter p, float rightEdge, float centreY, string playedLabel, bool p7Selected)
         {
             var skin = p.Skin;
@@ -1493,7 +1493,7 @@ namespace OpenRT.UI.Preview
         /// <summary>
         /// The results screen of <paramref name="result"/> played on <paramref name="chart"/>; returns its interactive controls
         /// in Tab order (canvas units): primary action (<see cref="PlayResult.RetryAction"/> or <see cref="PlayResult.PlayAction"/>),
-        /// replay actions, optional Played | P7 mode segments, and <see cref="PlayResult.DoneAction"/>.
+        /// replay actions, optional Played | R7 mode segments, and <see cref="PlayResult.DoneAction"/>.
         /// </summary>
         public static IReadOnlyList<(string Action, RectangleF Rect)> Results(VeldridRenderer renderer, Func<PreviewChart, UiSkin> skinFor, PreviewChart chart, PlayResult result, UiImageCache? images, float width, float height)
         {

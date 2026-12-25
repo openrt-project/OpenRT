@@ -146,8 +146,8 @@ namespace OpenRT.Storage
 
         /// <summary>
         /// Evaluates <paramref name="replay"/> and returns the record, hit errors, and stored-result diff. The record also
-        /// holds the play's result at P7 (<see cref="P7Evaluator"/>) and the rating that result gives.
-        /// <paramref name="judged"/> is a judging of this replay at P7 the caller has already done; without it the play is
+        /// holds the play's result at R7 (<see cref="P7Evaluator"/>) and the rating that result gives.
+        /// <paramref name="judged"/> is a judging of this replay at R7 the caller has already done; without it the play is
         /// judged here.
         /// </summary>
         public static PlayEvaluation EvaluateDetailed(
@@ -174,7 +174,7 @@ namespace OpenRT.Storage
             };
         }
 
-        // The play under its own rules. The rating is left to the P7 result.
+        // The play under its own rules. The rating is left to the R7 result.
         private static PlayEvaluation EvaluateAsPlayed(
             OrtrReplay replay,
             string replayRelativePath,
@@ -753,7 +753,7 @@ namespace OpenRT.Storage
                 PulseLevel = replay.IsPulseRuleset ? replay.PulseLevel : null
             };
 
-        // Adds the P7 result and the rating it gives. A record stays at P7Version 0 when its chart is missing or the judging
+        // Adds the R7 result and the rating it gives. A record stays at P7Version 0 when its chart is missing or the judging
         // failed.
         private static PlayRecord WithP7(
             PlayRecord record,

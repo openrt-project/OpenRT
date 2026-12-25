@@ -120,15 +120,15 @@ namespace OpenRT
             /// Means: which rules judge a play in the typing mode
             /// Room: about 25 letters, one line
             /// </summary>
-            /// <param name="rules">common-pulse-level (such as P7), common-od-value, or common-chart-own-rules</param>
+            /// <param name="rules">common-pulse-level (such as R7), common-od-value, or common-chart-own-rules</param>
             public static partial string RulesTyping(string rules);
 
             /// <summary>
-            /// Where: header, the same button in a key mode while Pulse rules are in use
-            /// Means: plays are judged by Pulse, the game's own timing levels
+            /// Where: header, the same button in a key mode while Rhythm Judge rules are in use
+            /// Means: plays are judged by Rhythm Judge, the game's own timing levels
             /// Room: about 25 letters, one line
             /// </summary>
-            /// <param name="level">common-pulse-level, such as P7</param>
+            /// <param name="level">common-pulse-level, such as R7</param>
             public static partial string RulesPulse(string level);
 
             /// <summary>
@@ -159,7 +159,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: first of the tabs in the panel
-            /// Means: shows the choices of Pulse, the game's own timing levels
+            /// Means: shows the choices of Rhythm Judge, the game's own timing levels
             /// Room: about 16 letters; cut with an ellipsis when longer
             /// </summary>
             public static partial string ShowPulseRules();
@@ -179,7 +179,7 @@ namespace OpenRT
             public static partial string ShowOsuRules();
 
             /// <summary>
-            /// Where: line under the tabs, on the Pulse tab, above the level buttons numbered 1 to 13
+            /// Where: line under the tabs, on the Rhythm Judge tab, above the level buttons numbered 1 to 13
             /// Means: which end of the thirteen levels is lenient and which is tight
             /// Room: about 55 letters, one line
             /// </summary>
@@ -209,7 +209,7 @@ namespace OpenRT
             public static partial string HoldEndWindow(string ms);
 
             /// <summary>
-            /// Where: Pulse and Etterna tabs, left and right under the coloured bar of hit time ranges
+            /// Where: Rhythm Judge and Etterna tabs, left and right under the coloured bar of hit time ranges
             /// Means: how far off a hit may be for one judgement; shown for the tightest and the widest one
             /// Room: about 24 characters, equal-width letters
             /// </summary>

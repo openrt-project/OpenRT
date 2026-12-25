@@ -1185,7 +1185,7 @@ settings-picture-folder = Avatars folder
     .search = avatar, directory, browse, files, local, pfp
 
 # Where: Settings, section settings-section-during-play, one setting row
-# Means: scores are shown as judged at the usual level of judging, whatever level they were played at. P7 is the name of that level. .search holds words that find this setting in the search box.
+# Means: scores are shown as judged at the usual level of judging, whatever level they were played at. R7 is the name of that level. .search holds words that find this setting in the search box.
 # Room: name about 55 letters, one line; description about 65 letters a line, 3 lines at most
 # .description
 # Where: Settings, under the name settings-comparison-level-scores
@@ -1195,9 +1195,9 @@ settings-picture-folder = Avatars folder
 # Where: not shown; typed into the search box of Settings
 # Means: words that find settings-comparison-level-scores, single words separated by commas
 # Room: 6 words at most
-settings-comparison-level-scores = Standardize scores to P7
-    .description = Show P7 accuracy and grades by default.
-    .search = p7, standard, scores, leaderboard, grade, compare
+settings-comparison-level-scores = Standardize scores to R7
+    .description = Show R7 accuracy and grades by default.
+    .search = r7, standard, scores, leaderboard, grade, compare
 
 ## Note colours by beat
 
@@ -1431,7 +1431,7 @@ settings-retry-wait-time = Retry delay
     .search = restart, reset, again
 
 # Where: Settings, section settings-section-timing, one setting row; the mod menu has a row with the same name and description
-# Means: the game's own name for its scale of timing strictness, levels P1 to P13. RhythmTyper is the typing mode. The mod menu has a row with the same name and description. .description-unavailable shows while greyed out and names the setting settings-rhythm-typer-numbers. .search holds words that find this setting in the search box.
+# Means: the game's own name for its scale of timing strictness, levels R1 to R13. RhythmTyper is the typing mode. The mod menu has a row with the same name and description. .description-unavailable shows while greyed out and names the setting settings-rhythm-typer-numbers. .search holds words that find this setting in the search box.
 # Room: name about 40 letters, one line; description about 50 letters a line, 3 lines at most
 # .description
 # Where: Settings and mod menu, under the name settings-judging-strictness
@@ -1445,7 +1445,7 @@ settings-retry-wait-time = Retry delay
 # Where: not shown; typed into the search box of Settings
 # Means: words that find settings-judging-strictness, single words separated by commas
 # Room: 6 words at most
-settings-judging-strictness = Pulse
+settings-judging-strictness = Rhythm Judge
     .description = How strict hit timing is in RhythmTyper.
     .description-unavailable = How strict hit timing is in RhythmTyper. Needs Official star rating & pp off.
     .search = judge, od, difficulty, windows, accuracy, level
@@ -1453,19 +1453,19 @@ settings-judging-strictness = Pulse
 # Where: Settings, section settings-section-timing, a choice in the list of settings-judging-strictness; the mod menu lists the same
 # Means: the most forgiving level. Levels without a remark show only their number
 # Room: about 20 letters, one line (dropdown list and closed box)
-# $level: the level number with its letter, such as P1, P7 or P13
+# $level: the level number with its letter, such as R1, R7 or R13
 settings-judging-strictness-loosest = { $level } (easiest)
 
 # Where: Settings, section settings-section-timing, a choice in the list of settings-judging-strictness; the mod menu lists the same
 # Means: the level used when the game is new and for comparing plays. Levels without a remark show only their number
 # Room: about 20 letters, one line (dropdown list and closed box)
-# $level: the level number with its letter, such as P1, P7 or P13
+# $level: the level number with its letter, such as R1, R7 or R13
 settings-judging-strictness-default = { $level } (standard)
 
 # Where: Settings, section settings-section-timing, a choice in the list of settings-judging-strictness; the mod menu lists the same
 # Means: the least forgiving level. Levels without a remark show only their number
 # Room: about 20 letters, one line (dropdown list and closed box)
-# $level: the level number with its letter, such as P1, P7 or P13
+# $level: the level number with its letter, such as R1, R7 or R13
 settings-judging-strictness-tightest = { $level } (strictest)
 
 # Where: Settings, section settings-section-timing, one setting row; the mod menu shows the same name and description on its row for this switch
