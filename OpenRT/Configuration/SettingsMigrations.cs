@@ -1,7 +1,5 @@
 using System;
-using System.Globalization;
 using Newtonsoft.Json.Linq;
-using OpenRT.Gameplay.Scoring;
 using OpenRT.Storage;
 
 namespace OpenRT.Configuration
@@ -37,23 +35,6 @@ namespace OpenRT.Configuration
             store.UpgradeTo(2, () => store.MigrateObject(VsrgSettings.ModesKey, ReplaceFormerDefaults));
         }
 
-        /// <summary>
-        /// The id a built-in ruleset has for the saved <paramref name="id"/>: an id of Rhythm Judge under its former name,
-        /// Pulse, becomes today's, and every other id is returned as it is.
-        /// </summary>
-        public static string CurrentRulesetId(string id)
-        {
-            string saved = id.Trim();
-            if (saved.Equals("builtin:typing-pulse", StringComparison.OrdinalIgnoreCase)) return RulesetLibrary.IdTypingRhythmJudge;
-
-            const string formerLanePrefix = "builtin:vsrg-pulse-p";
-            return saved.StartsWith(formerLanePrefix, StringComparison.OrdinalIgnoreCase)
-                && int.TryParse(saved.AsSpan(formerLanePrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int level)
-                && RhythmJudgeRules.IsValidLevel(level)
-                    ? VsrgRulesetChoice.IdOfRhythmJudge(level)
-                    : id;
-        }
-
         private static void RenameRulesetIds(JObject modes)
         {
             Rename(modes["typing"]);
@@ -66,7 +47,7 @@ namespace OpenRT.Configuration
         {
             if (section is JObject chosen && chosen["activeRulesetId"] is JValue { Value: string id })
             {
-                string current = CurrentRulesetId(id);
+                string current = RulesetLibrary.CurrentRulesetId(id);
                 if (current != id) chosen["activeRulesetId"] = current;
             }
         }

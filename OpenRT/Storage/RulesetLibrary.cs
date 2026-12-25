@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
 using OpenRT.Beatmaps;
-using OpenRT.Configuration;
 using OpenRT.Gameplay.Scoring;
 
 namespace OpenRT.Storage
@@ -80,6 +80,23 @@ namespace OpenRT.Storage
             ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
             DataRoot = Path.GetFullPath(dataRoot);
             RulesetsDirectory = Path.Combine(DataRoot, RulesetsFolderName);
+        }
+
+        /// <summary>
+        /// The id a built-in ruleset has for the saved <paramref name="id"/>: an id of Rhythm Judge under its former name,
+        /// Pulse, becomes today's, and every other id is returned as it is.
+        /// </summary>
+        public static string CurrentRulesetId(string id)
+        {
+            string saved = id.Trim();
+            if (saved.Equals("builtin:typing-pulse", StringComparison.OrdinalIgnoreCase)) return RulesetLibrary.IdTypingRhythmJudge;
+
+            const string formerLanePrefix = "builtin:vsrg-pulse-p";
+            return saved.StartsWith(formerLanePrefix, StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(saved.AsSpan(formerLanePrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int level)
+                && RhythmJudgeRules.IsValidLevel(level)
+                    ? VsrgRulesetChoice.IdOfRhythmJudge(level)
+                    : id;
         }
 
         /// <summary>Whether <paramref name="id"/> names rules this build has, listed or saved only.</summary>
@@ -475,7 +492,7 @@ namespace OpenRT.Storage
                         {
                             string? raw = ids[i];
                             if (!string.IsNullOrWhiteSpace(raw))
-                                loaded.Add(SettingsMigrations.CurrentRulesetId(raw.Trim()));
+                                loaded.Add(CurrentRulesetId(raw.Trim()));
                         }
                     }
                 }

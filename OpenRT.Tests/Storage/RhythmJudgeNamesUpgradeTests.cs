@@ -214,6 +214,39 @@ namespace OpenRT.Tests.Storage
             Assert.That(Directory.GetFiles(root, "*.partial*"), Is.Empty);
         }
 
+        // A game that was killed leaves its last plays in the write-ahead log, not yet in openrt.db.
+        [Test]
+        public void ACopyHoldsThePlaysThatWereOnlyInTheWriteAheadLog()
+        {
+            WriteDatabase(Development);
+            string source = OpenRtDatabase.PathIn(root);
+            string second = Path.Combine(root, "killed");
+            Directory.CreateDirectory(second);
+            using (var writer = OpenFile(source))
+            {
+                Execute(writer, "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;");
+                Execute(writer, "CREATE TEMP TABLE third AS SELECT * FROM plays WHERE id = 1;" +
+                    "UPDATE third SET id = 3, replay_path = 'Replays/2026-12/third.ortr';" +
+                    "INSERT INTO plays SELECT * FROM third;");
+
+                string bare = Path.Combine(root, "bare.db");
+                File.Copy(source, bare);
+                using (var alone = OpenFile(bare))
+                    Assert.That(Query(alone, "SELECT id FROM plays;"), Has.Count.EqualTo(2), "the third play is in the log alone");
+
+                // Taken while the writer is open, since closing it would move the log into the database.
+                File.Copy(source, OpenRtDatabase.PathIn(second));
+                File.Copy(source + "-wal", OpenRtDatabase.PathIn(second) + "-wal");
+            }
+
+            using (var database = OpenRtDatabase.Open(second))
+                Assert.That(new PlayStore(database).CountPlays(), Is.EqualTo(3));
+
+            using var copy = OpenFile(Path.Combine(second, CopyName));
+            Assert.That(VersionOf(copy), Is.EqualTo(6));
+            Assert.That(Query(copy, "SELECT id FROM plays;"), Has.Count.EqualTo(3));
+        }
+
         private sealed record Choices(int Level, string Typing, string Lanes, string FourKeys, string SevenKeys, bool StandardScores);
 
         // One run of the game: what it starts with, then whether the player changes a setting before leaving.
@@ -261,6 +294,19 @@ namespace OpenRT.Tests.Storage
         }
 
         [Test]
+        public void ALevelSavedUnderTodaysNameGoesBeforeBothOlderOnes()
+        {
+            CopySettings(Development);
+            JObject file = SettingsFile();
+            file["timing.rhythmJudge"] = 3;
+            file["timing.judge"] = 6;
+            File.WriteAllText(Path.Combine(root, SettingsStore.FileName), file.ToString());
+            Assert.That((int?)file["timing.pulse"], Is.EqualTo(9), "the file holds all three");
+
+            Assert.That(Run().Level, Is.EqualTo(3));
+        }
+
+        [Test]
         public void ReleaseSettingsBecomeRhythmJudgeAboutAsStrict()
         {
             CopySettings(Release);
@@ -303,15 +349,15 @@ namespace OpenRT.Tests.Storage
         [Test]
         public void EveryIdOfTheFormerNameNamesTheSameRulesToday()
         {
-            Assert.That(SettingsMigrations.CurrentRulesetId("builtin:typing-pulse"), Is.EqualTo(RulesetLibrary.IdTypingRhythmJudge));
+            Assert.That(RulesetLibrary.CurrentRulesetId("builtin:typing-pulse"), Is.EqualTo(RulesetLibrary.IdTypingRhythmJudge));
             for (int level = 1; level <= 13; level++)
             {
-                string today = SettingsMigrations.CurrentRulesetId($"Builtin:VSRG-pulse-p{level}");
+                string today = RulesetLibrary.CurrentRulesetId($"Builtin:VSRG-pulse-p{level}");
                 Assert.That(today, Is.EqualTo($"builtin:vsrg-rhythm-judge-r{level}"));
                 Assert.That(VsrgRulesetChoice.Parse(today).RhythmJudgeLevel, Is.EqualTo(level));
             }
             foreach (string kept in new[] { "builtin:vsrg-continuous-j4", "builtin:vsrg-rhythm-judge-r3", "my-pulse-rules" })
-                Assert.That(SettingsMigrations.CurrentRulesetId(kept), Is.EqualTo(kept));
+                Assert.That(RulesetLibrary.CurrentRulesetId(kept), Is.EqualTo(kept));
         }
 
         [TestCase(Development, new[] { "builtin:typing-rhythm-judge", "builtin:vsrg-rhythm-judge-r7" })]
