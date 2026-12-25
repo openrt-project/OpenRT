@@ -42,11 +42,12 @@ What the game keeps in this folder
   Only Cache/ is safe to delete. Everything else above holds your plays, setup or charts.
 
 Updating
-  Close the game first. Unpack the new version into a separate folder, then copy the files inside
-  it over this folder (merge folders and replace files); everything listed above stays. Or keep
-  the new folder and, before starting it, copy everything listed above except Cache/ into it. An
-  older version may no longer open the folder after an update. If you deleted portable.ini before,
-  delete it again before starting the game, because each download brings it back.
+  Close the game first. Unpack the new version somewhere else and open the folder that holds its
+  README.txt. Copy everything in there over this folder (merge folders and replace files);
+  everything listed above stays. Or keep that new folder and, before starting the game in it, copy
+  everything listed above except Cache/ into it. An older version may no longer open the folder
+  after an update. If you deleted portable.ini before, delete it again before starting the game,
+  because each download brings it back.
 
 Moving or backing up
   Close the game first, then copy the whole folder. Everything the game needs travels with it.
