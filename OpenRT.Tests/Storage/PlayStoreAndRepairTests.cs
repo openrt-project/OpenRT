@@ -373,7 +373,7 @@ namespace OpenRT.Tests.Storage
             Assert.That(report.ScannedFiles, Is.EqualTo(scenarios.Length));
             Assert.That(report.SkippedUnchanged, Is.EqualTo(0));
             Assert.That(report.IndexedPlays, Is.EqualTo(scenarios.Length));
-            Assert.That(report.PrunedRows, Is.EqualTo(0));
+            Assert.That(report.MissingReplays, Is.EqualTo(0));
             Assert.That(report.CorruptFiles, Is.EqualTo(0));
 
             var rebuiltRows = rebuiltStore.GetTopPlaysForChart(chartHash, limit: 50, orderByP7: false);
@@ -386,7 +386,7 @@ namespace OpenRT.Tests.Storage
         }
 
         [Test]
-        public async Task RepairScannerSkipsUnchangedPrunesDeletedHandlesCorruptAndIndexesMissingChartCleanly()
+        public async Task RepairScannerSkipsUnchangedKeepsLostAndCorruptAndIndexesMissingChartCleanly()
         {
             var (set, diff) = CreateRatableChart();
             string chartHash = ChartHashResolver.Resolve(set, diff)!;
@@ -417,20 +417,20 @@ namespace OpenRT.Tests.Storage
             var pass2 = scanner.ScanOnce();
             Assert.That(pass2, Is.EqualTo(new ReplayRepairReport(2, 2, 0, 0, 0)));
 
-            // Deleting a replay file prunes its DB row on next scan.
+            // A play whose replay file is deleted keeps its row.
             File.Delete(written1.FullPath);
             var pass3 = scanner.ScanOnce();
             Assert.That(pass3, Is.EqualTo(new ReplayRepairReport(1, 1, 0, 1, 0)));
-            Assert.That(store.GetByReplayPath(written1.RelativePath), Is.Null);
-            Assert.That(store.CountPlays(), Is.EqualTo(1));
+            Assert.That(store.GetByReplayPath(written1.RelativePath), Is.Not.Null);
+            Assert.That(store.CountPlays(), Is.EqualTo(2));
 
-            // Overwriting an existing replay with corrupt bytes logs ERR_REPLAY_REPAIR_CORRUPT and prunes its stale row.
+            // Overwriting an existing replay with corrupt bytes logs ERR_REPLAY_REPAIR_CORRUPT and keeps its row.
             File.WriteAllBytes(written2.FullPath, Encoding.ASCII.GetBytes("CORRUPT_ORTR_BYTES"));
             File.SetLastWriteTimeUtc(written2.FullPath, DateTime.UtcNow.AddMinutes(5));
             var pass4 = scanner.ScanOnce();
             Assert.That(pass4.CorruptFiles, Is.EqualTo(1));
-            Assert.That(pass4.PrunedRows, Is.EqualTo(1));
-            Assert.That(store.CountPlays(), Is.EqualTo(0));
+            Assert.That(pass4.MissingReplays, Is.EqualTo(1));
+            Assert.That(store.CountPlays(), Is.EqualTo(2));
             Assert.That(logs.Any(m => m.Contains("ERR_REPLAY_REPAIR_CORRUPT", StringComparison.Ordinal)), Is.True);
 
             // Tampered replay.cbor (valid zip, mismatched replay.sha256) also logs ERR_REPLAY_REPAIR_CORRUPT without crashing.
@@ -451,17 +451,18 @@ namespace OpenRT.Tests.Storage
             File.Delete(tamperedPath);
 
             // Missing chart still indexes replay cleanly from replay.Results without throwing.
-            var writtenMissing = ReplayPath.WriteAtomic(root, replay1, set.Meta.SongName);
+            var replay3 = SimulateHumanPlay(set, diff, judgeLevel: 4, null, 1.0, 0, 0, 0, ts.AddMinutes(2), "Mira");
+            var writtenMissing = ReplayPath.WriteAtomic(root, replay3, set.Meta.SongName);
             using var missingChartScanner = new ReplayRepairScanner(root, store, chartResolver: _ => default, persist: true, report: logs.Add);
             var pass6 = missingChartScanner.ScanOnce();
             await queue.FlushAsync();
 
-            Assert.That(pass6, Is.EqualTo(new ReplayRepairReport(1, 0, 1, 0, 0, 0, 1)));
+            Assert.That(pass6, Is.EqualTo(new ReplayRepairReport(1, 0, 1, 2, 0, 0, 1)));
             var indexed = store.GetByReplayPath(writtenMissing.RelativePath);
             Assert.That(indexed, Is.Not.Null);
-            Assert.That(indexed!.Score, Is.EqualTo((long)replay1.Results!.Score));
-            Assert.That(indexed.AccuracyE5, Is.EqualTo((long)replay1.Results.Accuracy));
-            Assert.That(indexed.MaxCombo, Is.EqualTo((int)replay1.Results.MaxCombo));
+            Assert.That(indexed!.Score, Is.EqualTo((long)replay3.Results!.Score));
+            Assert.That(indexed.AccuracyE5, Is.EqualTo((long)replay3.Results.Accuracy));
+            Assert.That(indexed.MaxCombo, Is.EqualTo((int)replay3.Results.MaxCombo));
             Assert.That((indexed.P7Version, indexed.P7Score, indexed.P7Grade), Is.EqualTo((0, 0L, "")), "no chart, so no R7 result yet");
             Assert.That(indexed.RhythmScore, Is.Null);
             Assert.That(indexed.Pp, Is.Null);
@@ -491,7 +492,7 @@ namespace OpenRT.Tests.Storage
 
                 Assert.That(roStore.TryEnqueueUpsert(sample), Is.False);
                 await roStore.UpsertAsync(sample);
-                await roStore.DeleteByReplayPathsAsync(new[] { sample.ReplayPath });
+                await roStore.UpdateFilesAsync(new[] { new PlayFileChange(sample.ReplayPath, sample.ReplayPath, 1, 1) });
                 Assert.That(roStore.CountPlays(), Is.EqualTo(0));
 
                 using var roScanner = new ReplayRepairScanner(roRoot, roStore, persist: true);

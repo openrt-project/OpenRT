@@ -372,7 +372,7 @@ namespace OpenRT.Tests.Storage
             chart3.Notes[0].Key = "no such key";
             ReplayRepairReport report = Scan(store, Charts(fine, failing));
 
-            Assert.That((report.ScoredAtP7, report.WaitingForP7, report.PrunedRows), Is.EqualTo((1, 2, 0)));
+            Assert.That((report.ScoredAtP7, report.WaitingForP7, report.MissingReplays), Is.EqualTo((1, 2, 0)));
             PlayRecord judged = store.GetByReplayPath(fine.Path)!;
             Assert.That(judged.P7Grade, Is.Not.Empty);
             Assert.That(Rating(store), Is.EqualTo(judged.RhythmScore));

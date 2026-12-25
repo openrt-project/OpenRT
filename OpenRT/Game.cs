@@ -7280,7 +7280,7 @@ namespace OpenRT
         // A pass can bring plays and ratings that are not on screen yet, such as the first R7 results of old plays.
         private void ShowScannedPlays(ReplayRepairReport pass)
         {
-            if (pass.IndexedPlays == 0 && pass.PrunedRows == 0 && pass.ScoredAtP7 == 0) return;
+            if (pass.IndexedPlays == 0 && pass.ScoredAtP7 == 0) return;
             PlaysChanged();
         }
 

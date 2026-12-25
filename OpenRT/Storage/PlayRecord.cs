@@ -5,10 +5,15 @@ using OpenRT.Formats;
 namespace OpenRT.Storage
 {
     /// <summary>An indexed play that has not been judged at R7 yet.</summary>
-    public readonly record struct PlayWithoutP7(string ReplayPath, string ChartHash);
+    public readonly record struct PlayWithoutP7(string ReplayPath, string ChartHash, string ReplaySha256);
 
-    /// <summary>Cached file size and UTC write timestamp for an indexed <c>.ortr</c> replay.</summary>
-    public readonly record struct PlayFileStamp(long FileLength, long WriteTicks);
+    /// <summary>
+    /// Cached file size and UTC write timestamp for an indexed <c>.ortr</c> replay, and the hash of the replay itself.
+    /// </summary>
+    public readonly record struct PlayFileStamp(long FileLength, long WriteTicks, string ReplaySha256);
+
+    /// <summary>The file of an indexed play as it is now, for the row that was saved under <paramref name="FromPath"/>.</summary>
+    public readonly record struct PlayFileChange(string FromPath, string ReplayPath, long FileLength, long WriteTicks);
 
     /// <summary>How often one chart was played and when last (UTC); the time is null when no stored one can be read.</summary>
     public readonly record struct ChartPlays(int Count, DateTime? LastPlayedUtc);

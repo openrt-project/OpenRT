@@ -51,17 +51,34 @@ namespace OpenRT.Storage
             " FROM plays WHERE replay_path = $replay_path LIMIT 1;";
 
         private const string SelectFileStampsSql =
-            "SELECT replay_path, file_length, write_ticks FROM plays;";
+            "SELECT replay_path, file_length, write_ticks, replay_sha256 FROM plays;";
 
         private const string SelectChartPlaysSql =
             "SELECT chart_hash, COUNT(*), MAX(played_at_utc) FROM plays WHERE chart_hash != '' GROUP BY chart_hash;";
 
         private const string CountAllSql = "SELECT COUNT(*) FROM plays;";
         private const string CountByChartSql = "SELECT COUNT(*) FROM plays WHERE chart_hash = $chart_hash;";
-        private const string DeleteByReplayPathSql = "DELETE FROM plays WHERE replay_path = $replay_path;";
+
+        // Of the rows that hold one replay, the one that says most about the play stays.
+        private const string DeleteRepeatedRowsSql = """
+            DELETE FROM plays WHERE id IN (
+                SELECT id FROM (
+                    SELECT id, ROW_NUMBER() OVER (
+                        PARTITION BY lower(replay_sha256)
+                        ORDER BY (p7_grade != '') DESC, (rhythm_score IS NOT NULL) DESC,
+                            (mean_error_ms IS NOT NULL) DESC, (pp IS NOT NULL) DESC, p7_version DESC, id
+                    ) AS place
+                    FROM plays WHERE replay_sha256 != '')
+                WHERE place > 1);
+            """;
+
+        // A row never takes the path of another one.
+        private const string UpdateFileSql =
+            "UPDATE OR IGNORE plays SET replay_path = $replay_path, file_length = $file_length, write_ticks = $write_ticks" +
+            " WHERE replay_path = $from_path;";
 
         private const string SelectPlaysWithoutP7Sql =
-            "SELECT replay_path, chart_hash, rate_permille FROM plays WHERE p7_version < $version AND p7_version != -$version" +
+            "SELECT replay_path, chart_hash, rate_permille, replay_sha256 FROM plays WHERE p7_version < $version AND p7_version != -$version" +
             " ORDER BY chart_hash, rate_permille, replay_path;";
 
         // The version negated: this version has tried the play, and another one tries it again.
@@ -106,7 +123,7 @@ namespace OpenRT.Storage
                 online_chart_id = excluded.online_chart_id,
                 chart_name = excluded.chart_name,
                 player = excluded.player,
-                played_at_utc = excluded.played_at_utc,
+                played_at_utc = CASE WHEN excluded.replay_sha256 = plays.replay_sha256 THEN plays.played_at_utc ELSE excluded.played_at_utc END,
                 game_version = excluded.game_version,
                 origin = excluded.origin,
                 ruleset = excluded.ruleset,
@@ -214,32 +231,54 @@ namespace OpenRT.Storage
             }, cancellationToken);
         }
 
-        /// <summary>Deletes rows matching <paramref name="replayPaths"/> in one transaction. No-op when read-only or empty.</summary>
-        public Task DeleteByReplayPathsAsync(IReadOnlyCollection<string> replayPaths, CancellationToken cancellationToken = default)
+        /// <summary>
+        /// Removes rows that repeat a play: of the rows that hold one replay, told by its hash, the one that says most about
+        /// it stays. A row without a hash is left alone. Returns how many went. No-op when read-only.
+        /// </summary>
+        public async Task<int> RemoveRepeatedRowsAsync(CancellationToken cancellationToken = default)
         {
-            ArgumentNullException.ThrowIfNull(replayPaths);
             cancellationToken.ThrowIfCancellationRequested();
-            if (!Database.IsWritable || replayPaths.Count == 0)
-                return Task.CompletedTask;
+            if (!Database.IsWritable)
+                return 0;
 
-            var snapshot = new List<string>(replayPaths.Count);
-            foreach (var path in replayPaths)
+            int removed = 0;
+            await ExecuteWriteAsync((conn, tx) =>
             {
-                if (!string.IsNullOrEmpty(path))
-                    snapshot.Add(path);
-            }
-            if (snapshot.Count == 0)
+                using var cmd = conn.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = DeleteRepeatedRowsSql;
+                removed = cmd.ExecuteNonQuery();
+            }, cancellationToken).ConfigureAwait(false);
+            return removed;
+        }
+
+        /// <summary>
+        /// Records where the files of indexed plays are now and how they are stamped, in one write transaction. Nothing else
+        /// of a row changes. No-op when read-only or empty.
+        /// </summary>
+        public Task UpdateFilesAsync(IReadOnlyList<PlayFileChange> changes, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(changes);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!Database.IsWritable || changes.Count == 0)
                 return Task.CompletedTask;
 
+            var snapshot = new List<PlayFileChange>(changes);
             return ExecuteWriteAsync((conn, tx) =>
             {
                 using var cmd = conn.CreateCommand();
                 cmd.Transaction = tx;
-                cmd.CommandText = DeleteByReplayPathSql;
-                var pathParam = cmd.Parameters.Add("$replay_path", SqliteType.Text);
-                for (int i = 0; i < snapshot.Count; i++)
+                cmd.CommandText = UpdateFileSql;
+                var from = cmd.Parameters.Add("$from_path", SqliteType.Text);
+                var path = cmd.Parameters.Add("$replay_path", SqliteType.Text);
+                var length = cmd.Parameters.Add("$file_length", SqliteType.Integer);
+                var ticks = cmd.Parameters.Add("$write_ticks", SqliteType.Integer);
+                foreach (PlayFileChange change in snapshot)
                 {
-                    pathParam.Value = snapshot[i];
+                    from.Value = change.FromPath;
+                    path.Value = change.ReplayPath;
+                    length.Value = change.FileLength;
+                    ticks.Value = change.WriteTicks;
                     cmd.ExecuteNonQuery();
                 }
             }, cancellationToken);
@@ -372,7 +411,7 @@ namespace OpenRT.Storage
             return reader.Read() ? ReadPlay(reader) : null;
         }
 
-        /// <summary>Loads <c>(file_length, write_ticks)</c> stamps for every indexed play, keyed by <c>replay_path</c>.</summary>
+        /// <summary>Loads the file stamp of every indexed play, keyed by <c>replay_path</c>.</summary>
         public Dictionary<string, PlayFileStamp> LoadFileStamps()
         {
             var stamps = new Dictionary<string, PlayFileStamp>(StringComparer.Ordinal);
@@ -383,7 +422,7 @@ namespace OpenRT.Storage
             while (reader.Read())
             {
                 string path = reader.GetString(0);
-                stamps[path] = new PlayFileStamp(reader.GetInt64(1), reader.GetInt64(2));
+                stamps[path] = new PlayFileStamp(reader.GetInt64(1), reader.GetInt64(2), reader.GetString(3));
             }
             return stamps;
         }
@@ -401,7 +440,7 @@ namespace OpenRT.Storage
             cmd.Parameters.AddWithValue("$version", P7Evaluator.Version);
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
-                plays.Add(new PlayWithoutP7(reader.GetString(0), reader.GetString(1)));
+                plays.Add(new PlayWithoutP7(reader.GetString(0), reader.GetString(1), reader.GetString(3)));
             return plays;
         }
 
