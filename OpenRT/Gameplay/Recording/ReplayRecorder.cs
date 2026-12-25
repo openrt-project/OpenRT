@@ -54,6 +54,9 @@ namespace OpenRT.Gameplay.Recording
         private long lastEventTicks;
         private bool hasLastTypingTicks;
         private long lastTypingTicks;
+        // The earliest tick a stored free typing toggle takes: the quiet time after the last section typed in full, counted
+        // from its stored end, which can lie later than the end the play judged.
+        private long freeTypingFromTicks = long.MinValue;
         private bool hasLastPauseTicks;
         private long lastPauseTicks;
 
@@ -391,14 +394,17 @@ namespace OpenRT.Gameplay.Recording
         /// <summary>
         /// Records a typed Unicode character in raw chart-clock ticks; lone UTF-16 surrogates are ignored. What is typed in the
         /// free typing box is recorded too, on purpose: a replay shows the box to whoever watches.
+        /// <paramref name="completesSection"/> says that the character typed the last letter of a typing section.
         /// </summary>
-        public void RecordTypingChar(long rawChartTicks, char ch)
+        public void RecordTypingChar(long rawChartTicks, char ch, bool completesSection = false)
         {
             if (!isRecording || char.IsSurrogate(ch) || typing.Count >= OrtrPackage.MaxTypingInputs)
                 return;
 
             long ticks = ClampMonotonicTypingTicks(rawChartTicks);
             typing.Add(new OrtrTypingInput(ticks, OrtrTypingKind.Char, ch));
+            if (completesSection)
+                freeTypingFromTicks = ticks + InputTiming.FreeTypingQuietTicks(checked((int)ratePermille));
         }
 
         /// <summary>Records a typing Backspace/Delete input in raw chart-clock ticks.</summary>
@@ -417,7 +423,9 @@ namespace OpenRT.Gameplay.Recording
             if (!isRecording || typing.Count >= OrtrPackage.MaxTypingInputs)
                 return;
 
-            long ticks = ClampMonotonicTypingTicks(rawChartTicks);
+            // The play let the box open at its own time. A reader counts the quiet time from the stored end of the section, so a
+            // toggle stored before that time would open nothing when watched or judged again.
+            long ticks = ClampMonotonicTypingTicks(Math.Max(rawChartTicks, freeTypingFromTicks));
             typing.Add(new OrtrTypingInput(ticks, OrtrTypingKind.FreeToggle, 0));
         }
 
@@ -495,6 +503,7 @@ namespace OpenRT.Gameplay.Recording
             lastEventTicks = 0;
             hasLastTypingTicks = false;
             lastTypingTicks = 0;
+            freeTypingFromTicks = long.MinValue;
             hasLastPauseTicks = false;
             lastPauseTicks = 0;
 

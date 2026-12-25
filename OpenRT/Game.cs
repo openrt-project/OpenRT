@@ -6008,9 +6008,9 @@ namespace OpenRT
                 double rawMs = game.RawEventTime(game.routedText.TimestampMs, game.inputFrameStampMs);
                 double time = game.TypingInputTimes(rawMs, typed: true).JudgedMs;
                 bool typingActive = game.playfield.Typing.Free.IsOpen || game.playfield.Typing.IsActive(time);
-                game.playfield.HandleText(character, time);
+                bool completesSection = game.playfield.HandleText(character, time);
                 if (typingActive)
-                    game.replayRecorder.RecordTypingChar(InputTiming.MillisecondsToTicks(rawMs), character);
+                    game.replayRecorder.RecordTypingChar(InputTiming.MillisecondsToTicks(rawMs), character, completesSection);
             }
 
             public void PlayfieldKeyDown(in TimestampedKeyEvent e)

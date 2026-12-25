@@ -107,6 +107,8 @@ Key `20` is omitted when no typing inputs were recorded. When present, it is a m
 
 Writers record only successful `freeToggle` inputs (when opening or closing the free-typing box succeeded) and `char` / `backspace` inputs that arrived while a typing section was active or the free-typing box was open. Key `20` is omitted when empty.
 
+The character that completes a typing section can be stored later than the play judged it (see [Events](#events)), and a reader counts the quiet time after the section from the stored time. A writer therefore stores a `freeToggle` that follows no earlier than that quiet time (`freeTypingQuietTicks`, step 1 of [Re-judging](#re-judging)) after the stored time of that character.
+
 A replay shows the free typing box on purpose: what a player types there is a message to whoever watches, as in Rhythm Typer, so these inputs are part of the replay and of every copy of it.
 
 ### Pauses

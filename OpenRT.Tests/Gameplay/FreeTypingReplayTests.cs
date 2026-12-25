@@ -353,6 +353,41 @@ namespace OpenRT.Tests.Gameplay
             Assert.That((again.Summary.Score, again.Summary.MaxCombo), Is.EqualTo((typed.Score, typed.MaxCombo)));
         }
 
+        // The last letter of a section is typed in one frame with a key that goes down after it, so the letter is stored behind
+        // that key and, read from the replay, the section ends a moment later than the play judged it. The box is opened as soon
+        // as the play allows. The quiet time after a section is 500 real ms, so it is longer in chart time at a higher speed.
+        // Rhythm Judge judges a live play at the stored times, so there the typing key still comes inside the quiet time.
+        [TestCase(false, "", 500)]
+        [TestCase(false, "double-time", 750)]
+        [TestCase(false, "half-time", 375)]
+        [TestCase(true, "", 500)]
+        public void ABoxOpenedAsSoonAsASectionAllowsIsWatchedAsItWasSeen(bool rhythmJudge, string mod, int quietMs)
+        {
+            ChooseRules(rhythmJudge);
+            BeatmapDifficulty chart = Chart(("S", 5510), ("A", 12_000));
+            AddSection(chart, "ok", 4000, 6000);
+            int opens = 4200 + quietMs + 1;
+            string? Shown(string text) => rhythmJudge ? null : text;
+            var frames = new List<Frame>
+            {
+                new(4100, null, Tap(Key.O, 'o')),
+                new(4210, null, Tap(Key.K, 'k', early: 10), Tap(Key.D, early: 7)),
+                new(opens + 9, Shown(""), Tap(Key.Tab, early: 9)),
+                new(5000, Shown("z"), Tap(Key.Z, 'z')),
+                new(5520, Shown("z"), Tap(Key.S))
+            };
+
+            Played played = Play(chart, mod, frames);
+            Assert.That(played.Boxes, Is.EqualTo(frames.Select(frame => frame.Box)), "live");
+            OrtrReplay replay = OrtrPackage.Read(played.File).Replay;
+
+            var watched = Watch(mod, frames);
+            Assert.That(watched.Boxes, Is.EqualTo(played.Boxes), "watched");
+            Assert.That(watched.Judged, Is.EqualTo(played.Judged), "watched");
+            OrtrRejudgeResult again = OrtrPackage.Rejudge(replay, chart);
+            Assert.That(again.MatchesStoredResults, Is.True, again.MismatchDetail);
+        }
+
         // ---- Random plays through the typing game mode. ----
 
         private enum Act { Press, Release, Type, Backspace, Toggle, Pause, Resume }
@@ -566,6 +601,36 @@ namespace OpenRT.Tests.Gameplay
             return steps;
         }
 
+        private const long LateSectionMs = 100_000;
+
+        // A section typed in full while two more keys go down in the same frame, and the box opened right after the quiet time.
+        // Keys are taken before characters within a frame, so the section's end is stored later than it was judged. The play
+        // ends with the box open. Returns the step that types into the box.
+        private static int AddBoxRightAfterASection(Random random, BeatmapDifficulty chart, List<Step> steps, Rules rules)
+        {
+            long typed = LateSectionMs + 200;
+            long opened = typed + (long)(InputTiming.FreeTypingQuietMs * rules.Rate);
+            int apart = random.Next(2, 30);
+            AddSection(chart, "ok", (int)LateSectionMs, (int)LateSectionMs + 2000);
+            chart.Notes.Add(new HitNote { Key = "S", StartTime = ChartTime.FromMilliseconds(opened + 200), TypeString = "tap" });
+            chart.Summarize();
+
+            steps.Add(new Step(LateSectionMs - 100, Act.Resume));
+            foreach (Key key in PlayKeys) steps.Add(new Step(LateSectionMs - 50, Act.Release, key));
+            steps.Add(new Step(typed - 100, Act.Type, Character: 'o'));
+            steps.Add(new Step(typed, Act.Press, Key.A));
+            steps.Add(new Step(typed + apart, Act.Press, Key.D));
+            steps.Add(new Step(typed, Act.Type, Character: 'k'));
+            steps.Add(new Step(typed + apart + 1, Act.Release, Key.A));
+            steps.Add(new Step(typed + apart + 2, Act.Release, Key.D));
+            steps.Add(new Step(opened + random.Next(apart), Act.Toggle));
+            int boxText = steps.Count;
+            steps.Add(new Step(opened + 100, Act.Type, Character: BoxCharacter(random)));
+            steps.Add(new Step(opened + 200, Act.Press, Key.S));
+            steps.Add(new Step(opened + 250, Act.Release, Key.S));
+            return boxText;
+        }
+
         [Test]
         public void RandomPlaysShowTheSameBoxWatchedAndAreJudgedTheSameWithOrWithoutItsText()
         {
@@ -576,10 +641,13 @@ namespace OpenRT.Tests.Gameplay
                 BeatmapDifficulty chart = RandomChart(random);
                 List<Step> steps = RandomSteps(random);
                 var rules = new Rules(c % 2 == 0, c % 3 == 0 ? 1.5 : 1.0, c % 5 == 0 ? 17 : 0, c % 7 == 0 ? -9 : 0);
+                int lateBoxText = AddBoxRightAfterASection(random, chart, steps, rules);
                 string context = $"case {c}";
 
                 RandomPlay typed = PlayThrough(chart, steps, rules);
                 RandomPlay silent = PlayThrough(chart, steps, rules, skipped: typed.Text);
+                // A Rhythm Judge play judges the section at the stored time, so there the key comes inside the quiet time and opens nothing.
+                Assert.That(typed.Text.Contains(lateBoxText), Is.EqualTo(!rules.RhythmJudge), context + ": the box right after a section");
                 textSteps += typed.Text.Count;
                 if (typed.Text.Any(i => steps[i].Act == Act.Type)) casesWithBoxText++;
 

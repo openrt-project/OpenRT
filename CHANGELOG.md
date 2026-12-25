@@ -63,6 +63,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Clicking a song no longer starts a different one, and double-clicking a song starts it.
 - The song count no longer drops to 0 while you type a search.
 - "Add song folder" now opens the folder window on Windows instead of freezing the game.
+- Replays of new plays now show the free typing box when you opened it right after a typing section.
 
 ## [0.1.0-alpha.1] - 2026-12-23
 
