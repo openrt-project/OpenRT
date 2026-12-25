@@ -36,8 +36,9 @@ namespace OpenRT.Gameplay
     /// </summary>
     public sealed class BeatGrid
     {
-        // A chart file may hold times in whole milliseconds, so a note meant for a timing point can lie just before it.
-        private const long TimingPointLead = TimeSpan.TicksPerMillisecond;
+        // A chart file may hold times in whole milliseconds, so a note meant for a timing point can lie just before it,
+        // by less than one of them: a point a whole millisecond later is another moment's.
+        private const long TimingPointLead = TimeSpan.TicksPerMillisecond - 1;
 
         // The anchors and notes of a counted chart come out of one calculation and differ by rounding at most.
         private const long CountedLead = 10;

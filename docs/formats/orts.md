@@ -293,6 +293,14 @@ The place in the beat is rounded to the nearest 48th of a beat, and the note tak
 
 A color named in `noteColoring.snap.colors` replaces the default of its division; a division without one keeps the default in this table, not the snap color of the table under [Note coloring overrides](#note-coloring-overrides).
 
+##### Where a beat starts
+
+`.sm`, `.ssc` and BMS charts read from their own files count beats on through stops and tempo changes, and a BMS chart starts its beats anew at each measure line. Every other chart starts a beat at each timing point. An `.ortm` package does not store that count, so a package converted from such a file can show other colors after a stop, or after a tempo change inside a beat. Where the tempo is 0, a note keeps its lane's color.
+
+##### Readers from before these rules
+
+A reader from before these rules draws a 9K skin without an entry in `vsrg.columnColors` in white, cyan and yellow. It colors VSRG notes by beat only while the player's own snap coloring is on and the skin does not set `enabled` to `false`, choosing the division by `mode` and following `holdRings`.
+
 #### Sizes by keymode
 
 The built-in look names neither a lane width nor a note height: both go by the keymode, counted in lanes that are not scratch lanes.

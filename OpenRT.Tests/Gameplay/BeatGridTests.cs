@@ -112,6 +112,14 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
+        public void ANoteOnATimingPointStaysWithItBesideOneAMillisecondLater()
+        {
+            var grid = BeatGrid.Of(Chart((1000.0, 120.0), (1001.0, 100_000.0)));
+
+            Assert.That(grid.DivisionAt(Ms(1000.0)), Is.EqualTo(1));
+        }
+
+        [Test]
         public void ANoteBeforeTheFirstTimingPointIsMeasuredBackFromIt()
         {
             var grid = BeatGrid.Of(Chart((1000.0, 120.0)));
