@@ -197,7 +197,7 @@ namespace OpenRT.Tests
                 Assert.That(drawn.Count(t => t == "Rhythm Judge (R9)"), Is.EqualTo(2));
                 Assert.That(drawn, Does.Contain("OPENRT · R9").And.Contain("Continuous curve (R9) · ±12.3 ms to ±124.5 ms"));
                 Assert.That(drawn, Does.Contain("Rhythm Judge (R5, RhythmTyper)").And.Contain("OPENRT · R5"));
-                Assert.That(drawn.Where(t => t.Contains("R7)", StringComparison.Ordinal) || t.Contains("· R7", StringComparison.Ordinal)), Is.Empty);
+                Assert.That(drawn.Where(t => t.Contains("(R7", StringComparison.Ordinal) || t.Contains("· R7", StringComparison.Ordinal)), Is.Empty);
             }
             finally
             {
