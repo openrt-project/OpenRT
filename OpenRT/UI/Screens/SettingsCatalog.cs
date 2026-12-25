@@ -4,6 +4,7 @@ using System.Linq;
 using OpenRT.Audio;
 using OpenRT.Beatmaps;
 using OpenRT.Configuration;
+using OpenRT.Formats;
 using OpenRT.Gameplay;
 using OpenRT.Gameplay.Mods;
 using OpenRT.Input;
@@ -12,6 +13,7 @@ using OpenRT.Skinning;
 using OpenRT.Threading;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Notifications;
+using OpenRT.Updates;
 
 namespace OpenRT.UI.Screens
 {
@@ -178,6 +180,18 @@ namespace OpenRT.UI.Screens
                 describe: Texts.Settings.OwnHighlightColourDescription, note: Hint)
             {
                 SearchWords = Texts.Settings.OwnHighlightColourSearch
+            };
+        }
+
+        // The switch shows what this build does, and a press is the player's own choice from then on.
+        private static ToggleRow NewVersionRow(SkinManager skins)
+        {
+            var choice = skins.Updates.Check;
+            bool Asks() => UpdateRules.Asks(choice.Value, GameVersion.Current);
+            return new ToggleRow(Texts.Settings.NewVersionNotice, Texts.Settings.NewVersionNoticeDescription, Asks,
+                () => choice.Value = Asks() ? UpdateCheckChoice.Off : UpdateCheckChoice.On)
+            {
+                SearchWords = Texts.Settings.NewVersionNoticeSearch
             };
         }
 
@@ -602,7 +616,8 @@ namespace OpenRT.UI.Screens
                         SearchWords = Texts.Settings.BackdropColourSearch
                     },
                     DropdownRow.ForEnum(Texts.Settings.SideMenu, Texts.Settings.SideMenuDescription, s.MenuRail, SettingsLabels.MenuRail,
-                        Texts.Settings.SideMenuSearch)
+                        Texts.Settings.SideMenuSearch),
+                    NewVersionRow(s)
                 }).ToArray()),
                 new SettingsSection(SettingsSectionId.Skin, Texts.Settings.SectionSkin, Texts.Settings.SectionSkinDescription, new CatalogEntry[]
                 {

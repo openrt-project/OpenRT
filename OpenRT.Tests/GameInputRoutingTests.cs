@@ -3554,6 +3554,58 @@ namespace OpenRT.Tests
             Assert.That(IndexOf<SkinEditorColourPickerInputLayer>(), Is.GreaterThan(IndexOf<SkinEditorDialogInputLayer>()));
             Assert.That(layers[^1], Is.TypeOf<UndoToastInputLayer>());
             Assert.That(IndexOf<UndoToastInputLayer>(), Is.GreaterThan(IndexOf<VolumeControlInputLayer>()));
+            Assert.That(IndexOf<NoticeToastInputLayer>(), Is.GreaterThan(IndexOf<VolumeControlInputLayer>()));
+        }
+
+        // ---------------------------------------------------------------- the notice toast
+
+        private void PostNotice(Action open, Action dismiss) => toasts.PostNotice(new NoticeToast
+        {
+            ButtonLabel = "Open",
+            KeyHint = "Ctrl+U",
+            OnAction = open,
+            DismissLabel = "Dismiss",
+            DismissKeyHint = "Ctrl+D",
+            OnDismiss = dismiss
+        });
+
+        [Test]
+        public void OverSongSelectTheNoticeTakesItsKeysAndLeavesEverythingElse()
+        {
+            int opened = 0, dismissed = 0;
+            PostNotice(() => opened++, () => dismissed++);
+
+            Press(Key.Down);
+            stack.Text('a');
+            Assert.That(host.Calls, Has.Some.StartsWith("MoveSelection"));
+            Assert.That(host.Search, Is.EqualTo("a"));
+
+            Press(Key.U, ModifierKeys.Control);
+            Assert.That((opened, dismissed), Is.EqualTo((1, 0)));
+            PostNotice(() => opened++, () => dismissed++);
+            Press(Key.D, ModifierKeys.Control);
+            Assert.That((opened, dismissed, toasts.HasNotice), Is.EqualTo((1, 1, false)));
+        }
+
+        [Test]
+        public void TheNoticesButtonsTakeTheMouseAndTheSongListTheRest()
+        {
+            int opened = 0, dismissed = 0;
+            var rects = new NoticeToastRects(new RectangleF(1100f, 900f, 800f, 100f),
+                new RectangleF(1450f, 920f, 120f, 38f), new RectangleF(1700f, 920f, 120f, 38f));
+            PostNotice(() => opened++, () => dismissed++);
+            toasts.NoticeRects = rects;
+
+            stack.PointerDown(new Vector2(500f, 500f), 1.0);
+            Assert.That(host.Calls, Is.EqualTo(new[] { "PressSongSelect:1" }));
+
+            Click(new Vector2(1500f, 930f));
+            PostNotice(() => opened++, () => dismissed++);
+            toasts.NoticeRects = rects;
+            Click(new Vector2(1750f, 930f));
+
+            Assert.That((opened, dismissed), Is.EqualTo((1, 1)));
+            Assert.That(host.Calls.Where(c => c.StartsWith("PressSongSelect")), Has.Exactly(1).Items);
         }
 
         // ---------------------------------------------------------------- the colour picker in the skin editor

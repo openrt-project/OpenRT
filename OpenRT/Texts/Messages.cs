@@ -75,6 +75,37 @@ namespace OpenRT
             /// </summary>
             public static partial string ScreenshotSaved();
 
+            // ---------------------------------------------------------------- new version
+
+            /// <summary>
+            /// Where: title of the notice in the bottom right corner of the menus when a newer version of the game is out
+            /// Means: what the notice is about
+            /// Room: about 45 letters, one line
+            /// </summary>
+            public static partial string NewVersionTitle();
+
+            /// <summary>
+            /// Where: body under messages-new-version-title
+            /// Means: a version newer than the running one can be downloaded; nothing has been downloaded or changed
+            /// Room: about 45 letters, one line
+            /// </summary>
+            /// <param name="version">such as 0.1.0-alpha.2</param>
+            public static partial string NewVersionAvailable(string version);
+
+            /// <summary>
+            /// Where: the first button of the notice under messages-new-version-title, with the key Ctrl+U beside it
+            /// Means: opens the page of that release, with its downloads, in the web browser
+            /// Room: about 14 letters, one line
+            /// </summary>
+            public static partial string NewVersionOpenPage();
+
+            /// <summary>
+            /// Where: the second button of the notice under messages-new-version-title, with the key Ctrl+D beside it
+            /// Means: puts the notice away for this version; a later version shows one again
+            /// Room: about 12 letters, one line
+            /// </summary>
+            public static partial string NewVersionDismiss();
+
             // ---------------------------------------------------------------- playing a chart
 
             /// <summary>

@@ -554,6 +554,29 @@ namespace OpenRT
             /// </summary>
             public static partial string SideMenuPictures();
 
+            /// <summary>
+            /// Where: Settings, section settings-section-menu-look, one setting row, a switch
+            /// Means: whether the game asks on the internet for a newer version and says when one is out .search holds words that find this setting in the search box.
+            /// Room: name about 34 letters, one line; description about 42 letters a line, 3 lines at most
+            /// </summary>
+            public static partial string NewVersionNotice();
+
+            /// <summary>
+            /// Where: Settings, under the name settings-new-version-notice
+            /// Means: says what the setting does: once a day the game asks GitHub, where its releases are
+            /// Room: about 42 letters a line, 3 lines at most
+            /// </summary>
+            [TextPart(nameof(NewVersionNotice), "description")]
+            public static partial string NewVersionNoticeDescription();
+
+            /// <summary>
+            /// Where: not shown; typed into the search box of Settings
+            /// Means: words that find settings-new-version-notice, single words separated by commas
+            /// Room: 6 words at most
+            /// </summary>
+            [TextPart(nameof(NewVersionNotice), "search")]
+            public static partial string NewVersionNoticeSearch();
+
             // ---------------------------------------------------------------- skin
 
             /// <summary>

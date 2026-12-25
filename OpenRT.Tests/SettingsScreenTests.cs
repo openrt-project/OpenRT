@@ -233,6 +233,26 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void TheNewVersionRowSwitchesTheCheckOnAndOff()
+        {
+            screen.SelectSection(Texts.Settings.SectionMenuLook());
+            for (int i = 0; i < 20 && screen.FocusedRow != Texts.Settings.NewVersionNotice(); i++) Press(Key.Down);
+            Assert.That(screen.FocusedRow, Is.EqualTo(Texts.Settings.NewVersionNotice()));
+            // What the switch shows before the player has chosen depends on the build: off between releases, on in one.
+            Assert.That(skins.Updates.Check.Value, Is.EqualTo(OpenRT.Configuration.UpdateCheckChoice.Default));
+            bool onByDefault = !OpenRT.Formats.GameVersion.Current.EndsWith(".dev", StringComparison.Ordinal);
+            var (first, second) = onByDefault
+                ? (OpenRT.Configuration.UpdateCheckChoice.Off, OpenRT.Configuration.UpdateCheckChoice.On)
+                : (OpenRT.Configuration.UpdateCheckChoice.On, OpenRT.Configuration.UpdateCheckChoice.Off);
+
+            Press(Key.Enter);
+            Assert.That(skins.Updates.Check.Value, Is.EqualTo(first));
+
+            Press(Key.Enter);
+            Assert.That(skins.Updates.Check.Value, Is.EqualTo(second));
+        }
+
+        [Test]
         public void EnterOnTheImportButtonRunsTheSettingsImport()
         {
             screen.SelectSection(Texts.Settings.SectionBringOver());

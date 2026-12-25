@@ -248,6 +248,9 @@ namespace OpenRT.Skinning
         /// <summary>The accent colour of the menus and the built-in OpenRT skins.</summary>
         public OpenRT.Configuration.AccentSettings Accent { get; } = new();
 
+        /// <summary>The check for newer versions: the player's choice and what the last check found.</summary>
+        public OpenRT.Configuration.UpdateSettings Updates { get; } = new();
+
         /// <summary>The channel set (RGB, HSL or HSB) the colour picker's number fields show when it opens: the last one the player chose.</summary>
         public Bindable<OpenRT.UI.Kit.ColourPickerMode> ColourPickerMode { get; } = new(OpenRT.UI.Kit.ColourPickerMode.Rgb);
         /// <summary>Whether storyboard visuals draw during play; turning it off leaves judging unchanged.</summary>

@@ -14,12 +14,12 @@ namespace OpenRT.Input
         /// <summary>
         /// Builds the stack. From the bottom: the three screens (one is current), the pause menu over a play, the music screen, the profile page, the settings
         /// panel with its dropdown and key capture, the mod select (which the header can open while the panel is up), the settings with its dropdown and key capture, the skin editor with its colour typing, dropdown and
-        /// dialog, the ruleset manager/comparator/editor overlays when provided, the skin gallery, the volume control's card and, above it, the undo toast's card. The settings, the panel, the
+        /// dialog, the ruleset manager/comparator/editor overlays when provided, the skin gallery, the volume control's card and, above it, the cards of the notice toast and the undo toast. The settings, the panel, the
         /// skin editor and the ruleset editor each have a colour picker layer above their other layers. The root holds the shortcuts that work whatever is
         /// open. The skin editor is the host's current one.
         /// <paramref name="focusVisibility"/>, when given, follows the keys and presses the stack routes.
-        /// <paramref name="toasts"/> and <paramref name="windowSize"/> (in window units) add the undo toast's layer; without both the
-        /// stack has none.
+        /// <paramref name="toasts"/> and <paramref name="windowSize"/> (in window units) add the layers of the two toasts with buttons;
+        /// without both the stack has none.
         /// </summary>
         public static InputStack Create(IGameInputHost host, SettingsScreen settings, SettingsSidebar sidebar, ModSelectScreen modSelect, FocusVisibility? focusVisibility = null,
             NotificationOverlay? toasts = null, Func<Vector2>? windowSize = null,
@@ -55,7 +55,11 @@ namespace OpenRT.Input
                 RulesetInputLayers.PushAll(stack, host, rulesetManager, rulesetCompare, rulesetEditor);
             stack.Push(new SkinGalleryInputLayer(host));
             stack.Push(new VolumeControlInputLayer(host));
-            if (toasts != null && windowSize != null) stack.Push(new UndoToastInputLayer(toasts, windowSize));
+            if (toasts != null && windowSize != null)
+            {
+                stack.Push(new NoticeToastInputLayer(toasts, windowSize));
+                stack.Push(new UndoToastInputLayer(toasts, windowSize));
+            }
             return stack;
         }
     }
