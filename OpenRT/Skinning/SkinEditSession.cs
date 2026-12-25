@@ -1028,14 +1028,14 @@ namespace OpenRT.Skinning
 
         public string VsrgScrollDirection => ReadVsrg().SafeScrollDirection;
         public float VsrgReceptorPosition => ReadVsrg().SafeReceptorPosition;
-        public float VsrgColumnWidth => ReadVsrg().SafeColumnWidth;
+        public float VsrgColumnWidth => ReadVsrg().ColumnWidthFor(VsrgActiveKeymodeKey);
         public float VsrgColumnSpacing => ReadVsrg().SafeColumnSpacing;
         public float VsrgScratchWidthMultiplier => ReadVsrg().SafeScratchWidthMultiplier;
         public Colour4 VsrgLaneBackground => ReadVsrg().ResolveLaneBackground();
         public Colour4 VsrgLaneDividerColor => ReadVsrg().ResolveLaneDividerColor();
         public float VsrgLaneDividerWidth => ReadVsrg().SafeLaneDividerWidth;
         public string VsrgNoteShape => ReadVsrg().SafeNoteShape;
-        public float VsrgNoteHeight => ReadVsrg().SafeNoteHeight;
+        public float VsrgNoteHeight => ReadVsrg().NoteHeightFor(VsrgActiveKeymodeKey);
         public Colour4 VsrgReceptorColor => ReadVsrg().ResolveReceptorColor();
         public Colour4 VsrgReceptorPressedColor => ReadVsrg().ResolveReceptorPressedColor();
         public Colour4 VsrgMineColor => ReadVsrg().ResolveMineColor();
@@ -1246,7 +1246,8 @@ namespace OpenRT.Skinning
 
         /// <summary>
         /// Writes the skin as an <c>.orts</c> package in <paramref name="exportsDirectory"/>: version <c>[1, 0]</c> with
-        /// no <c>vsrg</c> block for pure Typing skins, or <c>[1, 1]</c> with the <c>vsrg</c> block when VSRG styling is present.
+        /// no <c>vsrg</c> block for pure Typing skins, or <c>[1, 1]</c> with the <c>vsrg</c> block when VSRG styling is present
+        /// (<c>[1, 3]</c> when a size goes by the keymode).
         /// Bundles referenced files from the skin's folder when available.
         /// </summary>
         public SkinExportResult ExportOrts(string exportsDirectory)

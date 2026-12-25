@@ -16,9 +16,9 @@ namespace OpenRT.Gameplay.Drawables
         private readonly record struct Inputs(
             KeymodeKey Keymode,
             string? NoteShape,
-            float ColumnWidth,
+            float? ColumnWidth,
             float ColumnSpacing,
-            float NoteHeight,
+            float? NoteHeight,
             float ReceptorPosition,
             float LaneDividerWidth,
             float ScratchWidthMultiplier,

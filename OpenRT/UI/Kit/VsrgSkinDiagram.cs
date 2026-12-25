@@ -68,7 +68,7 @@ namespace OpenRT.UI.Kit
             float availLaneW = MathF.Max(40f, innerW - gap * Math.Max(0, km.KeyCount - 1));
             bool shaped = VsrgNoteShapes.IsShape(data.SafeNoteShape);
             float maxNormalW = MathF.Min(shaped ? WidestShapedLane : 96f, availLaneW / MathF.Max(1f, totalUnits));
-            float normalW = MathF.Max(22f, MathF.Min(data.SafeColumnWidth, maxNormalW));
+            float normalW = MathF.Max(22f, MathF.Min(data.ColumnWidthFor(km), maxNormalW));
             float scratchW = MathF.Round(normalW * scratchMul);
             normalW = MathF.Round(normalW);
 
@@ -85,12 +85,13 @@ namespace OpenRT.UI.Kit
             float laneTop = stageArea.Y + padY;
             float laneH = innerH;
             bool upscroll = data.IsUpscroll;
-            float recH = Math.Clamp(data.SafeNoteHeight * 0.72f, 14f, 24f);
-            float noteH = Math.Clamp(data.SafeNoteHeight * 0.72f, 12f, 24f);
+            float barHeight = data.NoteHeightFor(km);
+            float recH = Math.Clamp(barHeight * 0.72f, 14f, 24f);
+            float noteH = Math.Clamp(barHeight * 0.72f, 12f, 24f);
             float recY = upscroll ? laneTop + 34f : laneTop + laneH - 34f - recH;
             // Shapes share one line of receptors, placed for the largest of them.
             float tallest = shaped
-                ? VsrgNoteShapes.Diameter(data.SafeNoteShape, scratchCount > 0 ? MathF.Max(normalW, scratchW) : normalW, normalW, data.SafeNoteHeight)
+                ? VsrgNoteShapes.Diameter(data.SafeNoteShape, scratchCount > 0 ? MathF.Max(normalW, scratchW) : normalW, normalW, data.ShapeNoteHeight)
                 : 0f;
             float shapeLine = upscroll ? laneTop + LabelSpace + tallest * 0.5f : laneTop + laneH - LabelSpace - tallest * 0.5f;
 
@@ -119,7 +120,7 @@ namespace OpenRT.UI.Kit
                 var receptorRect = new RectangleF(cursorX + 3f, recY, MathF.Max(8f, colW - 6f), recH);
                 if (shaped)
                 {
-                    float size = VsrgNoteShapes.Diameter(data.SafeNoteShape, colW, normalW, data.SafeNoteHeight);
+                    float size = VsrgNoteShapes.Diameter(data.SafeNoteShape, colW, normalW, data.ShapeNoteHeight);
                     float centreX = cursorX + colW * 0.5f;
                     // Notes stand between the lane's far end and the receptor, at three heights; the sample long note's
                     // head stands next to the receptor, which leaves its body the lane above.

@@ -42,7 +42,7 @@ Rules for the files in the package:
 `skin.json` is a JSON object ([RFC 8259](https://www.rfc-editor.org/rfc/rfc8259)) written as UTF-8 without a byte order mark. A reader also accepts a byte order mark.
 
 - Field names are case-sensitive and written in camelCase.
-- **Version.** The `version` field holds the format version as `[major, minor]`, as in [Versions](README.md#versions). Pure Typing skins write `[1, 0]` and omit the `vsrg` group (byte-identical to v1.0). Skins that include the optional `vsrg` group write `[1, 1]`. Skins that use `keys.image`, `keys.pressedImage` or `keys.pressedImages` write `[1, 2]`, with or without `vsrg`. A reader accepts `[1, 0]`, `[1, 1]` and `[1, 2]` (as well as newer `[1, minor]` versions), and refuses a skin whose `version` is missing, is not a list of two whole numbers, or has a major version other than `1`, saying which version it found.
+- **Version.** The `version` field holds the format version as `[major, minor]`, as in [Versions](README.md#versions). Pure Typing skins write `[1, 0]` and omit the `vsrg` group (byte-identical to v1.0). Skins that include the optional `vsrg` group write `[1, 1]`. Skins that use `keys.image`, `keys.pressedImage` or `keys.pressedImages` write `[1, 2]`, with or without `vsrg`. Skins that use `vsrg.columnWidthByKeymode` or `vsrg.noteHeightByKeymode` write `[1, 3]`. A reader accepts `[1, 0]` to `[1, 3]` (as well as newer `[1, minor]` versions), and refuses a skin whose `version` is missing, is not a list of two whole numbers, or has a major version other than `1`, saying which version it found.
 - **Unknown fields.** A reader skips fields it does not know. A program that re-saves a skin keeps them.
 - Groups of fields are JSON objects, such as `keys` and `labels`. The tables below write a field inside a group as `group.field`.
 
@@ -104,7 +104,7 @@ Defaults are the values of OpenRT's built-in default skin (see [Defaults and fal
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `version` | list of 2 whole numbers | required | The format version: `[1, 0]` for pure Typing skins, `[1, 1]` when `vsrg` is present, `[1, 2]` when a field added in 1.2 is present |
+| `version` | list of 2 whole numbers | required | The format version: `[1, 0]` for pure Typing skins, `[1, 1]` when `vsrg` is present, `[1, 2]` or `[1, 3]` when a field added in that version is present |
 | `name` | string | the package's file name without `.orts` | The name shown in OpenRT |
 | `author` | string | `""` | Who made the skin |
 | `skinVersion` | string | `""` | The author's own release label, such as `"1.2"`. It is not the format version. |
@@ -239,15 +239,17 @@ A skin can set where the keyboard sits and how it behaves. These values are Open
 
 ### VSRG playfield (`[1, 1]`)
 
-The optional `vsrg` object configures the vertical-scrolling lane playfield. Omitting `vsrg` keeps the skin at version `[1, 0]`. When `vsrg` is present, writers emit version `[1, 1]`.
+The optional `vsrg` object configures the vertical-scrolling lane playfield. Omitting `vsrg` keeps the skin at version `[1, 0]`. When `vsrg` is present, writers emit version `[1, 1]`, or `[1, 3]` when a size goes by the keymode (see [Sizes by keymode](#sizes-by-keymode)).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `vsrg.scrollDirection` | `"down"` or `"up"` | `"down"` | Direction notes travel toward the receptors |
 | `vsrg.receptorPosition` | number, 0 to 1 | 0.85 | Vertical position of the receptor line as a fraction of the 1080p canvas height |
 | `vsrg.columnWidth` | number, 20 to 300 | 96 | Width of each lane in pixels on the 1080p canvas |
+| `vsrg.columnWidthByKeymode` | boolean | `false` | Since 1.3. When `true` and `columnWidth` is absent, the lane width goes by the keymode |
 | `vsrg.columnSpacing` | number, 0 to 64 | 4 | Horizontal gap between adjacent lanes in pixels |
-| `vsrg.noteHeight` | number, 8 to 120 | 28 | Height of a bar note head in pixels; sizes the other shapes in proportion (see below) |
+| `vsrg.noteHeight` | number, 8 to 120 | 28 | Height of a bar note head in pixels; sizes the other shapes in proportion (see [Note shapes](#note-shapes)) |
+| `vsrg.noteHeightByKeymode` | boolean | `false` | Since 1.3. When `true` and `noteHeight` is absent, the height of bars goes by the keymode |
 | `vsrg.noteShape` | `"bar"`, `"circle"`, `"arrow"` or `"diamond"` | `"bar"` | Shape used to draw VSRG notes when no `noteImage` is set |
 | `vsrg.receptorColor` | color | `#FFFFFF66` | Idle color of receptors |
 | `vsrg.receptorPressedColor` | color | `#FF6A3D` | Pressed color of receptors |
@@ -258,7 +260,7 @@ The optional `vsrg` object configures the vertical-scrolling lane playfield. Omi
 | `vsrg.scratchColor` | color | `#FF6A3D` | Accent color for scratch lanes |
 | `vsrg.holdBodyColor` | color | - | Override fill color for hold bodies; falls back to the lane's note color when omitted |
 | `vsrg.holdTailColor` | color | - | Override color for hold tails; falls back to the hold body color when omitted |
-| `vsrg.columnColors` | map of keymode label to array of colors | `{}` | Per-keymode column palettes keyed by label (such as `"4K"`, `"7K"`, `"7K+1"`) |
+| `vsrg.columnColors` | map of keymode label to array of colors | `{}` | Per-keymode column palettes keyed by label (such as `"4K"`, `"7K"`, `"7K+1"`). `#FF6A3D` in the entry of a scratch lane stands for `vsrg.scratchColor`. |
 | `vsrg.noteImage` | image object or `null` | - | Image override for tap notes |
 | `vsrg.holdBodyImage` | image object or `null` | - | Image override for hold bodies |
 | `vsrg.holdTailImage` | image object or `null` | - | Image override for hold tails |
@@ -266,11 +268,24 @@ The optional `vsrg` object configures the vertical-scrolling lane playfield. Omi
 | `vsrg.receptorImage` | image object or `null` | - | Image override for idle receptors |
 | `vsrg.receptorPressedImage` | image object or `null` | - | Image override for pressed receptors |
 
+#### Sizes by keymode
+
+The built-in look names neither a lane width nor a note height: both go by the keymode, counted in lanes that are not scratch lanes.
+
+| Lanes | 1 to 4 | 5 | 6 | 7 | 8 | 9 and more |
+|---|---|---|---|---|---|---|
+| Lane width on the 1080p canvas | 144 | 132 | 122 | 112 | 106 | 102 |
+| Bar height | 42 | 38.5 | 35.6 | 32.7 | 30.9 | 29.8 |
+
+A skin file says so with `columnWidthByKeymode` and `noteHeightByKeymode` and names no `columnWidth` or `noteHeight`. A number the file names wins, the default values 96 and 28 included, and a file with neither has the default. A reader that does not know the two words therefore draws such a skin with 96 and 28.
+
+However wide the lanes are, the playfield takes at most 72% of the window's width.
+
 #### Note shapes
 
 `bar` notes are as wide as their lane, less a small margin, and `noteHeight` tall. `circle`, `diamond` and `arrow` notes take their size from the lane instead:
 
-- At the default `noteHeight` of 28, a circle spans 0.93 of its lane's width, and a diamond (tip to tip) and an arrow 0.95. Other values multiply that by `noteHeight / 28`, up to the whole width of the lane, so from about 30 a shape is as wide as its lane.
+- At a `noteHeight` of 28, or by keymode, a circle spans 0.93 of its lane's width, and a diamond (tip to tip) and an arrow 0.95. Other values multiply that by `noteHeight / 28`, up to the whole width of the lane, so from about 30 a shape is as wide as its lane.
 - A wider lane, such as a scratch lane, counts as at most 1.15 times a normal lane.
 - A shape is at least 8 pixels wide on screen, or as wide as its lane where that is narrower.
 - Receptors are outlines of the note's shape and size.

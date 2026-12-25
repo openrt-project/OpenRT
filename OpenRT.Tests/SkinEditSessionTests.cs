@@ -761,7 +761,7 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void ExportOrtsEmitsV10ForTypingSkinsAndV11ForVsrgSkins()
+        public void ExportOrtsEmitsV10ForTypingSkinsAndALaterVersionForVsrgSkins()
         {
             var typingSession = OpenFolderSkin("Typing Orts Test");
             string exports = Path.Combine(dir, "Exports");
@@ -782,7 +782,8 @@ namespace OpenRT.Tests
             var vsrgExport = vsrgSession.ExportOrts(exports);
             Assert.That(vsrgExport.Error, Is.Null);
             var vsrgRead = OpenRT.Formats.OrtsPackage.Read(vsrgExport.Path!);
-            Assert.That((vsrgRead.Skin.FormatMajorVersion, vsrgRead.Skin.FormatMinorVersion), Is.EqualTo((1, 1)));
+            // The built-in look's copy leaves its lane width to the keymode, which 1.3 says.
+            Assert.That((vsrgRead.Skin.FormatMajorVersion, vsrgRead.Skin.FormatMinorVersion), Is.EqualTo((1, 3)));
             Assert.That(vsrgRead.Skin.Vsrg, Is.Not.Null);
             Assert.That(vsrgRead.Skin.Vsrg!.ScrollDirection, Is.EqualTo("up"));
             Assert.That(vsrgRead.Skin.Vsrg.NoteHeight, Is.EqualTo(34.0));

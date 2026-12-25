@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.Serialization;
 using Newtonsoft.Json;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
@@ -30,7 +31,7 @@ namespace OpenRT.Skinning
     }
 
     /// <summary>
-    /// Runtime VSRG playfield skin model matching the <c>vsrg</c> group of <c>.orts</c> <c>[1, 1]</c> packages:
+    /// Runtime VSRG playfield skin model matching the <c>vsrg</c> group of <c>.orts</c> <c>[1, 1]</c> and later packages:
     /// scroll defaults, lane geometry, scratch styling, note/receptor/hold/mine colors, hit lighting, and
     /// per-keymode column palettes.
     /// </summary>
@@ -63,14 +64,68 @@ namespace OpenRT.Skinning
         [JsonProperty("receptorPosition")]
         public float ReceptorPosition { get; set; } = (float)OrtsDefaults.VsrgReceptorPosition;
 
-        [JsonProperty("columnWidth")]
-        public float ColumnWidth { get; set; } = (float)OrtsDefaults.VsrgColumnWidth;
+        /// <summary>
+        /// A lane's width on the 1080p canvas. Null is the built-in look's width, which goes by the keymode
+        /// (<see cref="BuiltInColumnWidth"/>); a skin file says so with <c>columnWidthByKeymode</c> and names no
+        /// <c>columnWidth</c>.
+        /// </summary>
+        [JsonIgnore]
+        public float? ColumnWidth { get; set; } = (float)OrtsDefaults.VsrgColumnWidth;
 
         [JsonProperty("columnSpacing")]
         public float ColumnSpacing { get; set; } = (float)OrtsDefaults.VsrgColumnSpacing;
 
-        [JsonProperty("noteHeight")]
-        public float NoteHeight { get; set; } = (float)OrtsDefaults.VsrgNoteHeight;
+        /// <summary>
+        /// A bar's height on the 1080p canvas, which also sizes the other shapes. Null is the built-in look's height,
+        /// whose bars go by the keymode as its lanes do; a skin file says so with <c>noteHeightByKeymode</c> and names no
+        /// <c>noteHeight</c>.
+        /// </summary>
+        [JsonIgnore]
+        public float? NoteHeight { get; set; } = (float)OrtsDefaults.VsrgNoteHeight;
+
+        // What a skin file says about the two sizes a skin may leave to the keymode. A number it names wins over the
+        // word that the keymode decides, and a file with neither means the format's default.
+        private float? columnWidthInFile;
+        private bool columnWidthByKeymodeInFile;
+        private float? noteHeightInFile;
+        private bool noteHeightByKeymodeInFile;
+
+        [JsonProperty("columnWidth", NullValueHandling = NullValueHandling.Ignore)]
+        private float? ColumnWidthInFile
+        {
+            get => ColumnWidth;
+            set => columnWidthInFile = value;
+        }
+
+        [JsonProperty("columnWidthByKeymode", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        private bool ColumnWidthByKeymodeInFile
+        {
+            get => ColumnWidth is null;
+            set => columnWidthByKeymodeInFile = value;
+        }
+
+        [JsonProperty("noteHeight", NullValueHandling = NullValueHandling.Ignore)]
+        private float? NoteHeightInFile
+        {
+            get => NoteHeight;
+            set => noteHeightInFile = value;
+        }
+
+        [JsonProperty("noteHeightByKeymode", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        private bool NoteHeightByKeymodeInFile
+        {
+            get => NoteHeight is null;
+            set => noteHeightByKeymodeInFile = value;
+        }
+
+        [OnDeserialized]
+        private void ReadSizes(StreamingContext context)
+        {
+            if (columnWidthInFile is float width) ColumnWidth = width;
+            else if (columnWidthByKeymodeInFile) ColumnWidth = null;
+            if (noteHeightInFile is float height) NoteHeight = height;
+            else if (noteHeightByKeymodeInFile) NoteHeight = null;
+        }
 
         [JsonProperty("noteShape")]
         public string NoteShape { get; set; } = OrtsDefaults.VsrgNoteShape;
@@ -145,9 +200,55 @@ namespace OpenRT.Skinning
             : (float)OrtsDefaults.VsrgReceptorPosition;
 
         [JsonIgnore]
-        public float SafeColumnWidth => float.IsFinite(ColumnWidth)
-            ? Math.Clamp(ColumnWidth, MinColumnWidth, MaxColumnWidth)
+        public float? SafeColumnWidth => ColumnWidth is not float width ? null
+            : float.IsFinite(width) ? Math.Clamp(width, MinColumnWidth, MaxColumnWidth)
             : (float)OrtsDefaults.VsrgColumnWidth;
+
+        /// <summary>
+        /// The built-in look's lane width on the 1080p canvas for a keymode with this many lanes beside its scratch
+        /// lanes. With many lanes the playfield's share of the window narrows them further.
+        /// </summary>
+        public static float BuiltInColumnWidth(int lanes) => lanes switch
+        {
+            <= 4 => 144f,
+            5 => 132f,
+            6 => 122f,
+            7 => 112f,
+            8 => 106f,
+            _ => 102f
+        };
+
+        // The lane width the default note height was drawn for.
+        private const float BarHeightLaneWidth = 96f;
+
+        /// <summary>How much taller than the default note height the built-in look draws its bars.</summary>
+        public static float BuiltInBarGrowth(int lanes) => BuiltInColumnWidth(lanes) / BarHeightLaneWidth;
+
+        /// <summary>The width of a lane that is not a scratch lane in <paramref name="keymode"/>, on the 1080p canvas.</summary>
+        public float ColumnWidthFor(KeymodeKey keymode) => SafeColumnWidth ?? BuiltInColumnWidth(NormalLanes(keymode));
+
+        /// <summary>
+        /// The note height of this skin in <paramref name="keymode"/>: what it names, or for the built-in look the default,
+        /// with bars taller as their lanes are wider.
+        /// </summary>
+        public float NoteHeightFor(KeymodeKey keymode) => SafeNoteHeight
+            ?? (SafeNoteShape == OrtsDefaults.VsrgNoteShape
+                ? (float)OrtsDefaults.VsrgNoteHeight * BuiltInBarGrowth(NormalLanes(keymode))
+                : ShapeNoteHeight);
+
+        /// <summary>The note height that sizes circle, diamond and arrow notes.</summary>
+        [JsonIgnore]
+        public float ShapeNoteHeight => SafeNoteHeight ?? (float)OrtsDefaults.VsrgNoteHeight;
+
+        private static int NormalLanes(KeymodeKey keymode)
+        {
+            int lanes = 0;
+            for (int c = 0; c < keymode.KeyCount; c++)
+            {
+                if (keymode.RoleOf(c) != LaneRole.Scratch) lanes++;
+            }
+            return lanes;
+        }
 
         [JsonIgnore]
         public float SafeColumnSpacing => float.IsFinite(ColumnSpacing)
@@ -155,8 +256,8 @@ namespace OpenRT.Skinning
             : (float)OrtsDefaults.VsrgColumnSpacing;
 
         [JsonIgnore]
-        public float SafeNoteHeight => float.IsFinite(NoteHeight)
-            ? Math.Clamp(NoteHeight, MinNoteHeight, MaxNoteHeight)
+        public float? SafeNoteHeight => NoteHeight is not float height ? null
+            : float.IsFinite(height) ? Math.Clamp(height, MinNoteHeight, MaxNoteHeight)
             : (float)OrtsDefaults.VsrgNoteHeight;
 
         [JsonIgnore]
@@ -222,7 +323,7 @@ namespace OpenRT.Skinning
         /// <summary>Builds the built-in default VSRG skin data with clean 4K..10K and 7K+1 palettes.</summary>
         public static VsrgSkinData CreateDefault()
         {
-            var data = new VsrgSkinData { ScratchColor = DefaultColours.ScratchLane };
+            var data = new VsrgSkinData { ScratchColor = DefaultColours.ScratchLane, ColumnWidth = null, NoteHeight = null };
             foreach (string label in new[] { "4K", "5K", "6K", "7K", "7K+1", "8K", "9K", "10K" })
                 data.ColumnColors[label] = DefaultPalette(label);
             return data;

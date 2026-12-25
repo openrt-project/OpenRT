@@ -152,7 +152,7 @@ namespace OpenRT.Gameplay.Drawables
             ScratchSide scratchSide = ScratchSide.Left,
             bool upscroll = false,
             double scrollPixelsPerSecond = DefaultScrollPixelsPerSecond,
-            float baseNoteHeight = 24f,
+            float? baseNoteHeight = 24f,
             float baseLaneGap = 2f,
             float? baseColumnWidth = null,
             float? receptorPosition = null,
@@ -185,26 +185,9 @@ namespace OpenRT.Gameplay.Drawables
             float scale = Math.Clamp(safeH / 1080f, 0.4f, 2.5f);
             float safeBaseGap = float.IsFinite(baseLaneGap) ? Math.Clamp(baseLaneGap, 0f, VsrgSkinData.MaxColumnSpacing) : 2f;
             float laneGap = safeBaseGap <= 0f ? 0f : MathF.Max(1f, MathF.Round(safeBaseGap * scale));
-            float safeBaseNoteH = float.IsFinite(baseNoteHeight) ? Math.Clamp(baseNoteHeight, VsrgSkinData.MinNoteHeight, VsrgSkinData.MaxNoteHeight) : 24f;
-            float noteHeight = MathF.Max(8f, MathF.Round(safeBaseNoteH * scale));
-            float receptorHeight = MathF.Max(12f, MathF.Round((safeBaseNoteH + 4f) * scale));
             float safeScratchMul = float.IsFinite(scratchWidthMultiplier)
                 ? Math.Clamp(scratchWidthMultiplier, VsrgSkinData.MinScratchWidthMultiplier, VsrgSkinData.MaxScratchWidthMultiplier)
                 : ScratchWidthMultiplier;
-
-            float baseNormalWidth = baseColumnWidth is float cw && float.IsFinite(cw)
-                ? Math.Clamp(cw, VsrgSkinData.MinColumnWidth, VsrgSkinData.MaxColumnWidth)
-                : keyCount switch
-                {
-                    <= 4 => 86f,
-                    5 => 78f,
-                    6 => 72f,
-                    <= 8 => 66f,
-                    <= 10 => 58f,
-                    _ => 50f
-                };
-            float normalWidth = MathF.Round(baseNormalWidth * scale);
-            float scratchWidth = MathF.Round(normalWidth * safeScratchMul);
 
             int[] visualOrder = VsrgKeybindMap.GetVisualColumnOrder(keyCount, scratchMask, scratchSide);
             int scratchCount = 0;
@@ -214,6 +197,20 @@ namespace OpenRT.Gameplay.Drawables
                     scratchCount++;
             }
             int normalCount = keyCount - scratchCount;
+
+            float baseNormalWidth = baseColumnWidth is float cw && float.IsFinite(cw)
+                ? Math.Clamp(cw, VsrgSkinData.MinColumnWidth, VsrgSkinData.MaxColumnWidth)
+                : VsrgSkinData.BuiltInColumnWidth(normalCount);
+            float normalWidth = MathF.Round(baseNormalWidth * scale);
+            float scratchWidth = MathF.Round(normalWidth * safeScratchMul);
+
+            // With no note height named, bars grow with the built-in lane widths and shapes take the default.
+            float growth = baseNoteHeight is null ? VsrgSkinData.BuiltInBarGrowth(normalCount) : 1f;
+            float shapeNoteHeight = baseNoteHeight is not float named ? (float)OrtsDefaults.VsrgNoteHeight
+                : float.IsFinite(named) ? Math.Clamp(named, VsrgSkinData.MinNoteHeight, VsrgSkinData.MaxNoteHeight)
+                : 24f;
+            float noteHeight = MathF.Max(8f, MathF.Round(shapeNoteHeight * growth * scale));
+            float receptorHeight = MathF.Max(12f, MathF.Round((shapeNoteHeight + 4f) * growth * scale));
 
             float totalGaps = Math.Max(0, keyCount - 1) * laneGap;
             float rawWidth = normalCount * normalWidth + scratchCount * scratchWidth + totalGaps;
@@ -230,7 +227,7 @@ namespace OpenRT.Gameplay.Drawables
             if (VsrgNoteShapes.IsShape(noteShape))
             {
                 float widest = scratchCount > 0 ? MathF.Max(normalWidth, scratchWidth) : normalWidth;
-                noteExtent = MathF.Max(noteHeight, VsrgNoteShapes.Diameter(noteShape, widest, normalWidth, safeBaseNoteH));
+                noteExtent = MathF.Max(noteHeight, VsrgNoteShapes.Diameter(noteShape, widest, normalWidth, shapeNoteHeight));
             }
 
             float playfieldX = MathF.Round((safeW - rawWidth) * 0.5f);
@@ -452,9 +449,9 @@ namespace OpenRT.Gameplay.Drawables
         private bool lastUpscroll;
         private ScratchSide lastScratchSide;
         private double lastScrollPixelsPerSecond;
-        private float lastSkinColumnWidth;
+        private float? lastSkinColumnWidth;
         private float lastSkinColumnSpacing;
-        private float lastSkinNoteHeight;
+        private float? lastSkinNoteHeight;
         private float lastSkinReceptorPos;
         private float lastSkinScratchMul;
         private string lastSkinNoteShape = "";
@@ -484,9 +481,9 @@ namespace OpenRT.Gameplay.Drawables
 
             return new VsrgResolvedSkinStyle(
                 vsrg.SafeNoteShape,
-                vsrg.SafeColumnWidth,
+                vsrg.ColumnWidthFor(safeKeymode),
                 vsrg.SafeColumnSpacing,
-                vsrg.SafeNoteHeight,
+                vsrg.ShapeNoteHeight,
                 vsrg.SafeReceptorPosition,
                 vsrg.SafeLaneDividerWidth,
                 vsrg.SafeScratchWidthMultiplier,
@@ -891,9 +888,9 @@ namespace OpenRT.Gameplay.Drawables
             || Upscroll != lastUpscroll
             || ScratchSide != lastScratchSide
             || !ScrollPixelsPerSecond.Equals(lastScrollPixelsPerSecond)
-            || !vsrg.SafeColumnWidth.Equals(lastSkinColumnWidth)
+            || !Nullable.Equals(vsrg.SafeColumnWidth, lastSkinColumnWidth)
             || !vsrg.SafeColumnSpacing.Equals(lastSkinColumnSpacing)
-            || !vsrg.SafeNoteHeight.Equals(lastSkinNoteHeight)
+            || !Nullable.Equals(vsrg.SafeNoteHeight, lastSkinNoteHeight)
             || !ReceptorPositionFor(vsrg).Equals(lastSkinReceptorPos)
             || !vsrg.SafeScratchWidthMultiplier.Equals(lastSkinScratchMul)
             || vsrg.SafeNoteShape != lastSkinNoteShape;
