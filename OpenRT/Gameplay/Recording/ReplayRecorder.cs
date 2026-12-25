@@ -7,7 +7,6 @@ using OpenRT.Formats;
 using OpenRT.Gameplay.Mods;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Skinning;
-using OpenRT.Storage;
 using OpenRT.Timing;
 
 namespace OpenRT.Gameplay.Recording
@@ -27,7 +26,6 @@ namespace OpenRT.Gameplay.Recording
         private readonly List<OrtrEvent> events = new();
         private readonly List<OrtrTypingInput> typing = new();
         private readonly List<OrtrPause> pauses = new();
-        private TickJudgeTypingSection[] typingSections = Array.Empty<TickJudgeTypingSection>();
 
         private bool isRecording;
         private ulong activeRuleset = OrtrReplay.RulesetOpenRt;
@@ -213,7 +211,6 @@ namespace OpenRT.Gameplay.Recording
             }
             activeKeyCount = null;
             activeScratchMask = null;
-            typingSections = PlayEvaluator.ConvertTypingSections(diff);
             isRecording = true;
             return true;
         }
@@ -391,7 +388,10 @@ namespace OpenRT.Gameplay.Recording
             }
         }
 
-        /// <summary>Records a typed Unicode character in raw chart-clock ticks; lone UTF-16 surrogates are ignored.</summary>
+        /// <summary>
+        /// Records a typed Unicode character in raw chart-clock ticks; lone UTF-16 surrogates are ignored. What is typed in the
+        /// free typing box is recorded too, on purpose: a replay shows the box to whoever watches.
+        /// </summary>
         public void RecordTypingChar(long rawChartTicks, char ch)
         {
             if (!isRecording || char.IsSurrogate(ch) || typing.Count >= OrtrPackage.MaxTypingInputs)
@@ -490,7 +490,6 @@ namespace OpenRT.Gameplay.Recording
             releaseWindowsTicks = null;
             activeRhythmJudgeLevel = null;
             storyboardVisuals = null;
-            typingSections = Array.Empty<TickJudgeTypingSection>();
 
             hasLastEventTicks = false;
             lastEventTicks = 0;
@@ -606,7 +605,6 @@ namespace OpenRT.Gameplay.Recording
                 ScratchMask = isVsrg ? activeScratchMask : null
             };
 
-            FreeTypingRedaction.Remove(replay, typingSections);
             Discard();
             return replay;
         }
