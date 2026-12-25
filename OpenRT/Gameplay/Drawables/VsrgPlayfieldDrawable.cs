@@ -72,6 +72,8 @@ namespace OpenRT.Gameplay.Drawables
             float noteHeight,
             float receptorHeight,
             float columnGap,
+            float normalColumnWidth,
+            float noteExtent,
             VsrgColumnRect[] visualColumns,
             VsrgColumnRect[] logicalColumns)
         {
@@ -88,6 +90,8 @@ namespace OpenRT.Gameplay.Drawables
             NoteHeight = noteHeight;
             ReceptorHeight = receptorHeight;
             ColumnGap = columnGap;
+            NormalColumnWidth = normalColumnWidth;
+            NoteExtent = noteExtent;
             this.visualColumns = visualColumns;
             this.logicalColumns = logicalColumns;
             visualColumnsView = Array.AsReadOnly(visualColumns);
@@ -107,6 +111,12 @@ namespace OpenRT.Gameplay.Drawables
         public float NoteHeight { get; }
         public float ReceptorHeight { get; }
         public float ColumnGap { get; }
+
+        /// <summary>The width of a lane that is not a scratch lane.</summary>
+        public float NormalColumnWidth { get; }
+
+        /// <summary>The height of the tallest note head: <see cref="NoteHeight"/> for bars, more for the other shapes.</summary>
+        public float NoteExtent { get; }
 
         /// <summary>Columns in left-to-right visual rendering order.</summary>
         public IReadOnlyList<VsrgColumnRect> VisualColumns => visualColumnsView;
@@ -137,7 +147,8 @@ namespace OpenRT.Gameplay.Drawables
             float baseLaneGap = 2f,
             float? baseColumnWidth = null,
             float? receptorPosition = null,
-            float scratchWidthMultiplier = ScratchWidthMultiplier)
+            float scratchWidthMultiplier = ScratchWidthMultiplier,
+            string noteShape = OrtsDefaults.VsrgNoteShape)
         {
             if (!FormatKeys.IsValidVsrgKeyCount(keyCount))
             {
@@ -206,6 +217,13 @@ namespace OpenRT.Gameplay.Drawables
                 rawWidth = normalCount * normalWidth + scratchCount * scratchWidth + totalGaps;
             }
 
+            float noteExtent = noteHeight;
+            if (VsrgNoteShapes.IsShape(noteShape))
+            {
+                float widest = scratchCount > 0 ? MathF.Max(normalWidth, scratchWidth) : normalWidth;
+                noteExtent = MathF.Max(noteHeight, VsrgNoteShapes.Diameter(noteShape, widest, normalWidth, safeBaseNoteH));
+            }
+
             float playfieldX = MathF.Round((safeW - rawWidth) * 0.5f);
             var visual = new VsrgColumnRect[keyCount];
             var logical = new VsrgColumnRect[keyCount];
@@ -241,6 +259,8 @@ namespace OpenRT.Gameplay.Drawables
                 noteHeight,
                 receptorHeight,
                 laneGap,
+                normalWidth,
+                noteExtent,
                 visual,
                 logical);
         }
@@ -386,10 +406,6 @@ namespace OpenRT.Gameplay.Drawables
     /// </summary>
     public sealed class VsrgPlayfieldDrawable : CompositeDrawable, IPlayfield
     {
-        private const float CircleShape = 1f;
-        private const float DiamondShape = 6f;
-        private const float TriangleUpShape = 7f;
-        private const float TriangleDownShape = 10f;
         private const double ReceptorFlashLifetimeMs = 180.0;
         private const double JudgmentDisplayLifetimeMs = 650.0;
 
@@ -428,6 +444,7 @@ namespace OpenRT.Gameplay.Drawables
         private float lastSkinNoteHeight;
         private float lastSkinReceptorPos;
         private float lastSkinScratchMul;
+        private string lastSkinNoteShape = "";
 
         // Draw thread only: copies of the state the other threads write, refilled each frame, and what a frame would
         // otherwise build again from unchanged values.
@@ -857,7 +874,8 @@ namespace OpenRT.Gameplay.Drawables
             || !vsrg.SafeColumnSpacing.Equals(lastSkinColumnSpacing)
             || !vsrg.SafeNoteHeight.Equals(lastSkinNoteHeight)
             || !ReceptorPositionFor(vsrg).Equals(lastSkinReceptorPos)
-            || !vsrg.SafeScratchWidthMultiplier.Equals(lastSkinScratchMul);
+            || !vsrg.SafeScratchWidthMultiplier.Equals(lastSkinScratchMul)
+            || vsrg.SafeNoteShape != lastSkinNoteShape;
 
         private float ReceptorPositionFor(VsrgSkinData vsrg) =>
             Upscroll != vsrg.IsUpscroll ? 1f - vsrg.SafeReceptorPosition : vsrg.SafeReceptorPosition;
@@ -886,6 +904,7 @@ namespace OpenRT.Gameplay.Drawables
                 lastSkinNoteHeight = vsrg.SafeNoteHeight;
                 lastSkinReceptorPos = ReceptorPositionFor(vsrg);
                 lastSkinScratchMul = vsrg.SafeScratchWidthMultiplier;
+                lastSkinNoteShape = vsrg.SafeNoteShape;
 
                 Layout = VsrgPlayfieldLayout.Compute(
                     viewportWidth,
@@ -899,7 +918,8 @@ namespace OpenRT.Gameplay.Drawables
                     lastSkinColumnSpacing,
                     lastSkinColumnWidth,
                     lastSkinReceptorPos,
-                    lastSkinScratchMul);
+                    lastSkinScratchMul,
+                    lastSkinNoteShape);
             }
         }
 
@@ -976,6 +996,12 @@ namespace OpenRT.Gameplay.Drawables
             double renderTimeMs,
             double rate)
         {
+            if (VsrgNoteShapes.IsShape(style.NoteShape))
+            {
+                DrawShapedReceptors(renderer, layout, style, pressed, flashes, renderTimeMs, rate);
+                return;
+            }
+
             renderer.DrawQuad(
                 Quad.FromRectangle(layout.PlayfieldX, layout.ReceptorY - 1.5f, layout.PlayfieldWidth, 3f),
                 style.ReceptorColor.MultiplyAlpha(0.65f * Alpha));
@@ -1007,26 +1033,102 @@ namespace OpenRT.Gameplay.Drawables
 
                 renderer.DrawCard(recQuad, fill, border, cornerRadius: 5f, borderThickness: isPressed ? 2.5f : 1.8f);
 
-                if (style.HitLightingEnabled && style.HitLightingIntensity > 0.001f
-                    && col.LogicalColumn < flashes.Length && flashes[col.LogicalColumn] is { } flash)
+                if (TryGetFlash(style, col, flashes, renderTimeMs, rate, out ReceptorFlash flash, out float t))
                 {
-                    double elapsedRealMs = (renderTimeMs - flash.SpawnTimeMs) / rate;
-                    if (elapsedRealMs >= 0.0 && elapsedRealMs < ReceptorFlashLifetimeMs)
-                    {
-                        float t = 1f - (float)(elapsedRealMs / ReceptorFlashLifetimeMs);
-                        float glowExpand = 6f + (1f - t) * 8f * style.HitLightingIntensity;
-                        float glowAlpha = Math.Clamp(0.55f * style.HitLightingIntensity, 0f, 1f) * t * Alpha;
-                        Quad flashQuad = Quad.FromRectangle(
-                            col.X - glowExpand * 0.35f,
-                            recY - glowExpand * 0.5f,
-                            col.Width + glowExpand * 0.7f,
-                            recH + glowExpand);
-                        renderer.DrawRoundedRectangle(flashQuad, flash.Colour.MultiplyAlpha(glowAlpha), cornerRadius: 8f);
-                        renderer.DrawRoundedBorder(recQuad, Colour4.White.MultiplyAlpha(0.85f * t * Alpha), cornerRadius: 5f, thickness: 2.5f);
-                    }
+                    float glowExpand = 6f + (1f - t) * 8f * style.HitLightingIntensity;
+                    float glowAlpha = Math.Clamp(0.55f * style.HitLightingIntensity, 0f, 1f) * t * Alpha;
+                    Quad flashQuad = Quad.FromRectangle(
+                        col.X - glowExpand * 0.35f,
+                        recY - glowExpand * 0.5f,
+                        col.Width + glowExpand * 0.7f,
+                        recH + glowExpand);
+                    renderer.DrawRoundedRectangle(flashQuad, flash.Colour.MultiplyAlpha(glowAlpha), cornerRadius: 8f);
+                    renderer.DrawRoundedBorder(recQuad, Colour4.White.MultiplyAlpha(0.85f * t * Alpha), cornerRadius: 5f, thickness: 2.5f);
                 }
             }
         }
+
+        // The hit lighting of a lane while it lasts; strength runs from 1 at the hit to 0.
+        private static bool TryGetFlash(
+            in VsrgResolvedSkinStyle style,
+            VsrgColumnRect col,
+            ReceptorFlash?[] flashes,
+            double renderTimeMs,
+            double rate,
+            out ReceptorFlash flash,
+            out float strength)
+        {
+            flash = null!;
+            strength = 0f;
+            if (!style.HitLightingEnabled || style.HitLightingIntensity <= 0.001f
+                || col.LogicalColumn >= flashes.Length || flashes[col.LogicalColumn] is not { } shown)
+                return false;
+
+            double elapsedRealMs = (renderTimeMs - shown.SpawnTimeMs) / rate;
+            if (!(elapsedRealMs >= 0.0 && elapsedRealMs < ReceptorFlashLifetimeMs))
+                return false;
+
+            flash = shown;
+            strength = 1f - (float)(elapsedRealMs / ReceptorFlashLifetimeMs);
+            return true;
+        }
+
+        // A ring of the note's shape and size in each lane. The line runs between the rings, not through them.
+        private void DrawShapedReceptors(
+            VeldridRenderer renderer,
+            VsrgPlayfieldLayout layout,
+            in VsrgResolvedSkinStyle style,
+            bool[] pressed,
+            ReceptorFlash?[] flashes,
+            double renderTimeMs,
+            double rate)
+        {
+            var cols = layout.VisualColumns;
+            string shape = style.NoteShape;
+            Colour4 line = style.ReceptorColor.MultiplyAlpha(0.45f * Alpha);
+            float lineStart = layout.PlayfieldX;
+            for (int v = 0; v <= cols.Count; v++)
+            {
+                float lineEnd = layout.PlayfieldRight;
+                float nextStart = lineEnd;
+                if (v < cols.Count)
+                {
+                    float size = ShapeSize(shape, cols[v], layout, style);
+                    // Ends inside the ring, so that no gap shows between them.
+                    float half = MathF.Max(0f, VsrgNoteShapes.WidthAtCentre(shape, size) * 0.5f - 1f);
+                    lineEnd = cols[v].CenterX - half;
+                    nextStart = cols[v].CenterX + half;
+                }
+                if (lineEnd > lineStart)
+                    renderer.DrawQuad(Quad.FromRectangle(lineStart, layout.ReceptorY - 1f, lineEnd - lineStart, 2f), line);
+                lineStart = nextStart;
+            }
+
+            for (int v = 0; v < cols.Count; v++)
+            {
+                VsrgColumnRect col = cols[v];
+                bool isPressed = col.LogicalColumn < pressed.Length && pressed[col.LogicalColumn];
+                Colour4 accent = ColumnAccentColor(col, style);
+                float size = ShapeSize(shape, col, layout, style);
+                var centre = new Vector2(col.CenterX, layout.ReceptorY);
+
+                VsrgNoteShapes.Receptor(
+                    renderer, shape, layout.Upscroll, centre, size, isPressed, col.IsScratch, accent,
+                    style.ReceptorColor, style.ReceptorPressedColor, style.ScratchColor, Alpha);
+
+                if (TryGetFlash(style, col, flashes, renderTimeMs, rate, out ReceptorFlash flash, out float t))
+                {
+                    float glowExpand = 6f + (1f - t) * 8f * style.HitLightingIntensity;
+                    float glowAlpha = Math.Clamp(0.55f * style.HitLightingIntensity, 0f, 1f) * t * Alpha;
+                    VsrgNoteShapes.Fill(renderer, shape, layout.Upscroll, centre, size + glowExpand, flash.Colour.MultiplyAlpha(glowAlpha));
+                    float ring = VsrgNoteShapes.RingWidth(size) * 1.3f;
+                    VsrgNoteShapes.Outline(renderer, shape, layout.Upscroll, centre, size, ring, Colour4.White.MultiplyAlpha(0.85f * t * Alpha));
+                }
+            }
+        }
+
+        private static float ShapeSize(string shape, VsrgColumnRect col, VsrgPlayfieldLayout layout, in VsrgResolvedSkinStyle style) =>
+            VsrgNoteShapes.Diameter(shape, col.Width, layout.NormalColumnWidth, style.NoteHeight);
 
         private void DrawNotes(
             VeldridRenderer renderer,
@@ -1042,11 +1144,15 @@ namespace OpenRT.Gameplay.Drawables
             in VsrgResolvedSkinStyle style)
         {
             float noteH = layout.NoteHeight;
+            bool shaped = VsrgNoteShapes.IsShape(style.NoteShape);
             bool snapEnabled = skinManager.SnapColoringEnabled.Value;
             double currentVisualSeconds = notes.VisualSecondsAt(renderTicks);
 
-            foreach (ref readonly VsrgPreparedNote note in notes.Notes)
+            // Shapes overlap in a fast lane, so the note that arrives first is drawn last, on top. Bars keep chart order.
+            ReadOnlySpan<VsrgPreparedNote> all = notes.Notes;
+            for (int i = 0; i < all.Length; i++)
             {
+                ref readonly VsrgPreparedNote note = ref all[shaped ? all.Length - 1 - i : i];
                 if (!notes.TryPlace(
                         in note, layout, currentVisualSeconds, renderTicks, rate, session, consumedTicks,
                         holdOverrides, hiddenNotes, out VsrgNotePlacement placement))
@@ -1055,30 +1161,23 @@ namespace OpenRT.Gameplay.Drawables
                 VsrgColumnRect col = layout.GetColumnByLogicalIndex(note.Column);
                 Colour4 baseColor = ResolveNoteColor(col, style, note.Index, colouring, snapEnabled);
 
+                float shapeSize = shaped ? ShapeSize(style.NoteShape, col, layout, style) : 0f;
+
                 if (note.Type == NoteType.Hold)
-                    DrawLongNote(renderer, col, placement.Hold, baseColor, noteH, layout.Upscroll, style);
+                    DrawLongNote(renderer, col, placement.Hold, baseColor, noteH, shapeSize, layout.Upscroll, style);
                 else if (note.Type == NoteType.Mine)
-                    DrawMine(renderer, col, placement.NoteY, noteH, style.MineColor);
+                    DrawMine(renderer, col, placement.NoteY, noteH, shapeSize, style.MineColor);
                 else
-                    DrawTapNote(renderer, col, placement.NoteY, noteH, baseColor, style.NoteShape, layout.Upscroll);
+                    DrawTapNote(renderer, col, placement.NoteY, noteH, shapeSize, baseColor, style.NoteShape, layout.Upscroll);
             }
         }
 
-        private void DrawTapNote(VeldridRenderer renderer, VsrgColumnRect col, float centerY, float noteHeight, Colour4 color, string noteShape, bool upscroll)
+        // A shape size of 0 draws a bar.
+        private void DrawTapNote(VeldridRenderer renderer, VsrgColumnRect col, float centerY, float noteHeight, float shapeSize, Colour4 color, string noteShape, bool upscroll)
         {
-            if (noteShape is "circle" or "diamond" or "arrow")
+            if (shapeSize > 0f)
             {
-                float size = MathF.Max(10f, MathF.Min(col.Width - 6f, noteHeight * 1.45f));
-                float quadSize = size / 0.92f;
-                Quad shapeQuad = Quad.FromRectangle(col.CenterX - quadSize * 0.5f, centerY - quadSize * 0.5f, quadSize, quadSize);
-                float sdfShape = noteShape switch
-                {
-                    "circle" => CircleShape,
-                    "diamond" => DiamondShape,
-                    _ => upscroll ? TriangleUpShape : TriangleDownShape
-                };
-                renderer.DrawShape(shapeQuad, color.MultiplyAlpha(Alpha), sdfShape);
-                renderer.DrawShape(shapeQuad, Colour4.White.MultiplyAlpha(0.36f * Alpha), sdfShape, -0.04f);
+                VsrgNoteShapes.Note(renderer, noteShape, upscroll, new Vector2(col.CenterX, centerY), shapeSize, color, Alpha);
                 return;
             }
 
@@ -1101,12 +1200,14 @@ namespace OpenRT.Gameplay.Drawables
             in VsrgHoldBodyGeometry geom,
             Colour4 baseColor,
             float noteHeight,
+            float shapeSize,
             bool upscroll,
             in VsrgResolvedSkinStyle style)
         {
+            bool shaped = shapeSize > 0f;
             float bodyInset = col.Width * 0.14f;
-            float bodyX = col.X + bodyInset;
-            float bodyW = MathF.Max(6f, col.Width - bodyInset * 2f);
+            float bodyW = shaped ? VsrgNoteShapes.BodyWidth(style.NoteShape, shapeSize) : MathF.Max(6f, col.Width - bodyInset * 2f);
+            float bodyX = shaped ? col.CenterX - bodyW * 0.5f : col.X + bodyInset;
             Colour4 bodySource = style.HoldBodyColor ?? baseColor;
             Colour4 tailSource = style.HoldTailColor ?? bodySource;
 
@@ -1148,19 +1249,37 @@ namespace OpenRT.Gameplay.Drawables
 
             if (geom.DrawTail)
             {
-                float capH = MathF.Max(8f, noteHeight * 0.48f);
-                Quad tailQuad = Quad.FromRectangle(bodyX - 1f, geom.TailY - capH * 0.5f, bodyW + 2f, capH);
                 Colour4 tailColor = geom.IsDimmed
                     ? new Colour4(0.32f, 0.34f, 0.40f, 0.55f * Alpha)
                     : (geom.IsRelit ? BlendTowardWhite(tailSource, 0.45f).MultiplyAlpha(0.95f * Alpha) : tailSource.MultiplyAlpha(0.92f * Alpha));
-                renderer.DrawRoundedRectangle(tailQuad, tailColor, cornerRadius: 4f);
-                renderer.DrawRoundedBorder(tailQuad, bodyEdge, cornerRadius: 4f, thickness: 1.4f);
+                if (shaped)
+                {
+                    // The cap is the note's shape at the body's width. It lies half over the body, so it keeps its
+                    // colour's own opacity: a cap more see-through than that would show two tones.
+                    var tail = new Vector2(col.CenterX, geom.TailY);
+                    Colour4 cap = geom.IsDimmed
+                        ? new Colour4(0.20f, 0.21f, 0.26f, Alpha)
+                        : new Colour4(tailColor.R, tailColor.G, tailColor.B, tailSource.A * Alpha);
+                    VsrgNoteShapes.Fill(renderer, style.NoteShape, upscroll, tail, bodyW, cap);
+                }
+                else
+                {
+                    float capH = MathF.Max(8f, noteHeight * 0.48f);
+                    Quad tailQuad = Quad.FromRectangle(bodyX - 1f, geom.TailY - capH * 0.5f, bodyW + 2f, capH);
+                    renderer.DrawRoundedRectangle(tailQuad, tailColor, cornerRadius: 4f);
+                    renderer.DrawRoundedBorder(tailQuad, bodyEdge, cornerRadius: 4f, thickness: 1.4f);
+                }
             }
 
             if (geom.DrawHead)
             {
                 Colour4 headColor = geom.IsClampedToReceptor ? BlendTowardWhite(baseColor, 0.25f) : baseColor;
-                DrawTapNote(renderer, col, geom.HeadY, noteHeight, headColor, style.NoteShape, upscroll);
+                DrawTapNote(renderer, col, geom.HeadY, noteHeight, shapeSize, headColor, style.NoteShape, upscroll);
+            }
+            else if (geom.IsRelit && geom.IsClampedToReceptor && shaped)
+            {
+                var spark = new Vector2(col.CenterX, geom.HeadY);
+                VsrgNoteShapes.Fill(renderer, style.NoteShape, upscroll, spark, bodyW, new Colour4(0.75f, 0.98f, 1.0f, 0.92f * Alpha));
             }
             else if (geom.IsRelit && geom.IsClampedToReceptor)
             {
@@ -1170,29 +1289,12 @@ namespace OpenRT.Gameplay.Drawables
             }
         }
 
-        private void DrawMine(VeldridRenderer renderer, VsrgColumnRect col, float centerY, float noteHeight, Colour4 mineColor)
+        private void DrawMine(VeldridRenderer renderer, VsrgColumnRect col, float centerY, float noteHeight, float shapeSize, Colour4 mineColor)
         {
-            float size = MathF.Min(col.Width * 0.68f, noteHeight * 1.45f);
-            float half = size * 0.5f;
-            Quad diamondQuad = Quad.FromRectangle(col.CenterX - half, centerY - half, size, size);
-
-            Colour4 darkFill = new Colour4(mineColor.R * 0.24f, mineColor.G * 0.20f, mineColor.B * 0.22f, 0.96f * Alpha);
-            renderer.DrawShape(diamondQuad, darkFill, DiamondShape);
-            renderer.DrawShape(diamondQuad, mineColor.MultiplyAlpha(0.98f * Alpha), DiamondShape, -0.09f);
-
-            float crossR = half * 0.42f;
-            float stroke = MathF.Max(2.2f, size * 0.095f);
-            Colour4 crossCol = BlendTowardWhite(mineColor, 0.28f).MultiplyAlpha(0.98f * Alpha);
-            renderer.DrawCapsule(
-                new Vector2(col.CenterX - crossR, centerY - crossR),
-                new Vector2(col.CenterX + crossR, centerY + crossR),
-                stroke,
-                crossCol);
-            renderer.DrawCapsule(
-                new Vector2(col.CenterX + crossR, centerY - crossR),
-                new Vector2(col.CenterX - crossR, centerY + crossR),
-                stroke,
-                crossCol);
+            float size = shapeSize > 0f
+                ? VsrgNoteShapes.MineSize(shapeSize)
+                : MathF.Min(col.Width * 0.68f, noteHeight * 1.45f);
+            VsrgNoteShapes.Mine(renderer, new Vector2(col.CenterX, centerY), size, mineColor, Alpha);
         }
 
         private void DrawCenterFeedback(

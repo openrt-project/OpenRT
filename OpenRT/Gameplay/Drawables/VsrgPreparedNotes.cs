@@ -137,9 +137,8 @@ namespace OpenRT.Gameplay.Drawables
             if (note.Column >= layout.KeyCount)
                 return false;
 
-            float noteH = layout.NoteHeight;
-            float halfNoteH = noteH * 0.5f;
-            float cullMargin = noteH * 3f;
+            float halfNoteH = layout.NoteExtent * 0.5f;
+            float cullMargin = MathF.Max(layout.NoteHeight * 3f, layout.NoteExtent);
             float vpH = layout.ViewportHeight;
             float headY = layout.ProjectNoteY(note.StartVisualSeconds, currentVisualSeconds, rate);
 

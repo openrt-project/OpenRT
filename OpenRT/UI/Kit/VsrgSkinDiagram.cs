@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Numerics;
 using OpenRT.Beatmaps;
 using OpenRT.Framework.Graphics;
+using OpenRT.Gameplay.Drawables;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
 using OpenRT.Input;
@@ -29,10 +30,11 @@ namespace OpenRT.UI.Kit
     /// </summary>
     public static class VsrgSkinDiagram
     {
-        private const float CircleShape = 1f;
-        private const float DiamondShape = 6f;
-        private const float TriangleUpShape = 7f;
-        private const float TriangleDownShape = 10f;
+        // Lanes of round, diamond and arrow notes stay this narrow, so that the shapes leave room for one another.
+        private const float WidestShapedLane = 68f;
+
+        // What a lane keeps free for its number, at the receptors' end.
+        private const float LabelSpace = 30f;
 
         /// <summary>Computes centered lane, note, and receptor rectangles inside <paramref name="stageArea"/>.</summary>
         public static IReadOnlyList<VsrgDiagramLane> ComputeInteractiveLanes(
@@ -63,7 +65,8 @@ namespace OpenRT.UI.Kit
             float totalUnits = normalCount + scratchCount * scratchMul;
             float gap = km.KeyCount > 1 ? MathF.Min(baseGap, innerW * 0.08f / (km.KeyCount - 1)) : 0f;
             float availLaneW = MathF.Max(40f, innerW - gap * Math.Max(0, km.KeyCount - 1));
-            float maxNormalW = MathF.Min(96f, availLaneW / MathF.Max(1f, totalUnits));
+            bool shaped = VsrgNoteShapes.IsShape(data.SafeNoteShape);
+            float maxNormalW = MathF.Min(shaped ? WidestShapedLane : 96f, availLaneW / MathF.Max(1f, totalUnits));
             float normalW = MathF.Max(22f, MathF.Min(data.SafeColumnWidth, maxNormalW));
             float scratchW = MathF.Round(normalW * scratchMul);
             normalW = MathF.Round(normalW);
@@ -84,6 +87,11 @@ namespace OpenRT.UI.Kit
             float recH = Math.Clamp(data.SafeNoteHeight * 0.72f, 14f, 24f);
             float noteH = Math.Clamp(data.SafeNoteHeight * 0.72f, 12f, 24f);
             float recY = upscroll ? laneTop + 34f : laneTop + laneH - 34f - recH;
+            // Shapes share one line of receptors, placed for the largest of them.
+            float tallest = shaped
+                ? VsrgNoteShapes.Diameter(data.SafeNoteShape, scratchCount > 0 ? MathF.Max(normalW, scratchW) : normalW, normalW, data.SafeNoteHeight)
+                : 0f;
+            float shapeLine = upscroll ? laneTop + LabelSpace + tallest * 0.5f : laneTop + laneH - LabelSpace - tallest * 0.5f;
 
             var lanes = new List<VsrgDiagramLane>(km.KeyCount);
             float cursorX = startX;
@@ -107,6 +115,20 @@ namespace OpenRT.UI.Kit
                 var laneRect = new RectangleF(cursorX, laneTop, colW, laneH);
                 var noteRect = new RectangleF(cursorX + 4f, noteY, MathF.Max(8f, colW - 8f), noteH);
                 var receptorRect = new RectangleF(cursorX + 3f, recY, MathF.Max(8f, colW - 6f), recH);
+                if (shaped)
+                {
+                    float size = VsrgNoteShapes.Diameter(data.SafeNoteShape, colW, normalW, data.SafeNoteHeight);
+                    float centreX = cursorX + colW * 0.5f;
+                    // Notes stand between the lane's far end and the receptor, at three heights; the sample long note's
+                    // head stands next to the receptor, which leaves its body the lane above.
+                    float far = upscroll ? laneTop + laneH - size * 0.5f - 6f : laneTop + size * 0.5f + 6f;
+                    float near = shapeLine + (upscroll ? 1f : -1f) * (size + 6f);
+                    if (upscroll ? near > far : near < far) near = far;
+                    float along = v == Math.Max(0, km.KeyCount - 2) ? 1f : (v % 3) * 0.5f;
+                    float centreY = far + (near - far) * along;
+                    noteRect = new RectangleF(centreX - size * 0.5f, centreY - size * 0.5f, size, size);
+                    receptorRect = new RectangleF(centreX - size * 0.5f, shapeLine - size * 0.5f, size, size);
+                }
                 Colour4 color = data.ResolveColumnColor(km, logical);
 
                 lanes.Add(new VsrgDiagramLane(logical, v, isScratch, label, laneRect, noteRect, receptorRect, color));
@@ -200,52 +222,65 @@ namespace OpenRT.UI.Kit
                     p.Fill(new RectangleF(divX, lane.LaneRect.Y, MathF.Max(1f, dividerW), lane.LaneRect.Height), dividerCol);
                 }
 
+                bool shaped = VsrgNoteShapes.IsShape(noteShape);
+                if (shaped)
+                    DrawShapedReceptor(p, vsrg, lane, noteShape, isPressed);
+
                 // Sample hold note in the penultimate lane so hold body/tail colors preview clearly.
                 if (showHold && i == Math.Max(0, lanes.Count - 2))
                 {
                     Colour4 bodyCol = (holdBodyOverride ?? lane.NoteColor).MultiplyAlpha(0.72f);
                     Colour4 tailCol = holdTailOverride ?? holdBodyOverride ?? lane.NoteColor;
-                    float bodyInset = lane.LaneRect.Width * 0.18f;
-                    float bodyW = MathF.Max(6f, lane.LaneRect.Width - bodyInset * 2f);
-                    float bodyTop = MathF.Min(lane.NoteRect.Y, lane.ReceptorRect.Y) + 10f;
-                    float bodyBottom = MathF.Max(lane.NoteRect.Bottom, lane.ReceptorRect.Y) - 10f;
-                    if (bodyBottom > bodyTop + 12f)
+                    if (shaped)
                     {
-                        float tailY = upscroll ? bodyBottom - 6f : bodyTop;
-                        p.Fill(new RectangleF(lane.LaneRect.X + bodyInset, bodyTop, bodyW, bodyBottom - bodyTop), bodyCol);
-                        p.Fill(new RectangleF(lane.LaneRect.X + bodyInset - 1f, tailY, bodyW + 2f, 8f), tailCol, 3f);
+                        DrawShapedHold(p, lane, noteShape, upscroll, bodyCol, tailCol);
+                    }
+                    else
+                    {
+                        float bodyInset = lane.LaneRect.Width * 0.18f;
+                        float bodyW = MathF.Max(6f, lane.LaneRect.Width - bodyInset * 2f);
+                        float bodyTop = MathF.Min(lane.NoteRect.Y, lane.ReceptorRect.Y) + 10f;
+                        float bodyBottom = MathF.Max(lane.NoteRect.Bottom, lane.ReceptorRect.Y) - 10f;
+                        if (bodyBottom > bodyTop + 12f)
+                        {
+                            float tailY = upscroll ? bodyBottom - 6f : bodyTop;
+                            p.Fill(new RectangleF(lane.LaneRect.X + bodyInset, bodyTop, bodyW, bodyBottom - bodyTop), bodyCol);
+                            p.Fill(new RectangleF(lane.LaneRect.X + bodyInset - 1f, tailY, bodyW + 2f, 8f), tailCol, 3f);
+                        }
                     }
                 }
 
                 // Sample mine on the last lane of the preview card.
                 if (showMine && i == lanes.Count - 1 && lanes.Count >= 3)
                 {
-                    float cx = lane.NoteRect.X + lane.NoteRect.Width * 0.5f;
-                    float cy = lane.NoteRect.Y + lane.NoteRect.Height * 0.5f;
-                    float size = MathF.Min(lane.NoteRect.Width * 0.72f, 24f);
-                    var mineQuad = Quad.FromRectangle(cx - size * 0.5f, cy - size * 0.5f, size, size);
-                    p.Renderer.DrawShape(mineQuad, new Colour4(mineCol.R * 0.24f, mineCol.G * 0.20f, mineCol.B * 0.22f, 0.95f), DiamondShape);
-                    p.Renderer.DrawShape(mineQuad, mineCol, DiamondShape, -0.09f);
+                    var centre = new Vector2(lane.NoteRect.X + lane.NoteRect.Width * 0.5f, lane.NoteRect.Y + lane.NoteRect.Height * 0.5f);
+                    float size = shaped
+                        ? VsrgNoteShapes.MineSize(lane.NoteRect.Width)
+                        : MathF.Min(lane.NoteRect.Width * 0.72f, 24f);
+                    VsrgNoteShapes.Mine(p.Renderer, centre, size, mineCol, 1f);
                 }
                 else
                 {
                     DrawPreviewNote(p, lane.NoteRect, lane.NoteColor, noteShape, upscroll);
                 }
 
-                // Receptor bar + optional hit lighting glow on pressed lane.
-                Colour4 recFill = isPressed ? recPressed : recIdle;
-                p.Renderer.DrawCard(
-                    Quad.FromRectangle(lane.ReceptorRect.X, lane.ReceptorRect.Y, lane.ReceptorRect.Width, lane.ReceptorRect.Height),
-                    recFill,
-                    isPressed ? Colour4.White : lane.NoteColor.MultiplyAlpha(0.75f),
-                    cornerRadius: 4f,
-                    borderThickness: isPressed ? 2f : 1.5f);
-
-                if (isPressed && vsrg.HitLightingEnabled && vsrg.SafeHitLightingIntensity > 0.01f)
+                if (!shaped)
                 {
-                    float glowAlpha = Math.Clamp(0.45f * vsrg.SafeHitLightingIntensity, 0f, 0.9f);
-                    var glowRect = UiPainter.Inset(lane.ReceptorRect, -5f);
-                    p.Renderer.DrawRoundedRectangle(Quad.FromRectangle(glowRect.X, glowRect.Y, glowRect.Width, glowRect.Height), lane.NoteColor.MultiplyAlpha(glowAlpha), 6f);
+                    // Receptor bar + optional hit lighting glow on pressed lane.
+                    Colour4 recFill = isPressed ? recPressed : recIdle;
+                    p.Renderer.DrawCard(
+                        Quad.FromRectangle(lane.ReceptorRect.X, lane.ReceptorRect.Y, lane.ReceptorRect.Width, lane.ReceptorRect.Height),
+                        recFill,
+                        isPressed ? Colour4.White : lane.NoteColor.MultiplyAlpha(0.75f),
+                        cornerRadius: 4f,
+                        borderThickness: isPressed ? 2f : 1.5f);
+
+                    if (isPressed && vsrg.HitLightingEnabled && vsrg.SafeHitLightingIntensity > 0.01f)
+                    {
+                        float glowAlpha = Math.Clamp(0.45f * vsrg.SafeHitLightingIntensity, 0f, 0.9f);
+                        var glowRect = UiPainter.Inset(lane.ReceptorRect, -5f);
+                        p.Renderer.DrawRoundedRectangle(Quad.FromRectangle(glowRect.X, glowRect.Y, glowRect.Width, glowRect.Height), lane.NoteColor.MultiplyAlpha(glowAlpha), 6f);
+                    }
                 }
 
                 float labelY = upscroll ? lane.LaneRect.Y + 16f : lane.LaneRect.Bottom - 16f;
@@ -263,23 +298,43 @@ namespace OpenRT.UI.Kit
             }
         }
 
+        private static void DrawShapedReceptor(UiPainter p, VsrgSkinData vsrg, in VsrgDiagramLane lane, string shape, bool isPressed)
+        {
+            bool upscroll = vsrg.IsUpscroll;
+            float size = lane.ReceptorRect.Width;
+            var centre = new Vector2(lane.ReceptorRect.X + size * 0.5f, lane.ReceptorRect.Y + size * 0.5f);
+
+            VsrgNoteShapes.Receptor(
+                p.Renderer, shape, upscroll, centre, size, isPressed, lane.IsScratch, lane.NoteColor,
+                vsrg.ResolveReceptorColor(), vsrg.ResolveReceptorPressedColor(), vsrg.ResolveScratchColor(), 1f);
+
+            if (isPressed && vsrg.HitLightingEnabled && vsrg.SafeHitLightingIntensity > 0.01f)
+            {
+                float glowAlpha = Math.Clamp(0.45f * vsrg.SafeHitLightingIntensity, 0f, 0.9f);
+                VsrgNoteShapes.Fill(p.Renderer, shape, upscroll, centre, size + 10f, lane.NoteColor.MultiplyAlpha(glowAlpha));
+            }
+        }
+
+        // A long note on its way: the head in the lane's note place, the end cap at the lane's far end.
+        private static void DrawShapedHold(UiPainter p, in VsrgDiagramLane lane, string shape, bool upscroll, Colour4 body, Colour4 tail)
+        {
+            float width = VsrgNoteShapes.BodyWidth(shape, lane.NoteRect.Width);
+            float centreX = lane.NoteRect.X + lane.NoteRect.Width * 0.5f;
+            float headY = lane.NoteRect.Y + lane.NoteRect.Height * 0.5f;
+            float tailY = upscroll ? lane.LaneRect.Bottom - width * 0.5f - 8f : lane.LaneRect.Y + width * 0.5f + 8f;
+            if (MathF.Abs(headY - tailY) < 8f)
+                return;
+
+            p.Fill(new RectangleF(centreX - width * 0.5f, MathF.Min(headY, tailY), width, MathF.Abs(headY - tailY)), body);
+            VsrgNoteShapes.Fill(p.Renderer, shape, upscroll, new Vector2(centreX, tailY), width, tail);
+        }
+
         private static void DrawPreviewNote(UiPainter p, RectangleF rect, Colour4 color, string shape, bool upscroll)
         {
-            if (shape is "circle" or "diamond" or "arrow")
+            if (VsrgNoteShapes.IsShape(shape))
             {
-                float size = MathF.Max(10f, MathF.Min(rect.Width, rect.Height * 1.45f));
-                float qSize = size / 0.92f;
-                float cx = rect.X + rect.Width * 0.5f;
-                float cy = rect.Y + rect.Height * 0.5f;
-                float sdf = shape switch
-                {
-                    "circle" => CircleShape,
-                    "diamond" => DiamondShape,
-                    _ => upscroll ? TriangleUpShape : TriangleDownShape
-                };
-                var quad = Quad.FromRectangle(cx - qSize * 0.5f, cy - qSize * 0.5f, qSize, qSize);
-                p.Renderer.DrawShape(quad, color, sdf);
-                p.Renderer.DrawShape(quad, Colour4.White.MultiplyAlpha(0.35f), sdf, -0.04f);
+                var centre = new Vector2(rect.X + rect.Width * 0.5f, rect.Y + rect.Height * 0.5f);
+                VsrgNoteShapes.Note(p.Renderer, shape, upscroll, centre, rect.Width, color, 1f);
                 return;
             }
 

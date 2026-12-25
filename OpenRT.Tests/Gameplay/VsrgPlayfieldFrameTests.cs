@@ -133,6 +133,73 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(Picture(playfield), Is.EqualTo(expected));
         }
 
+        private VsrgPlayfieldDrawable ShapedPlayfield(string shape, bool upscroll, params double[] tapTimesMs)
+        {
+            var skin = skins.CurrentVsrgSkin.Value.Vsrg!;
+            skin.NoteShape = shape;
+            var chart = new BeatmapDifficulty { Name = "Shape", KeyCount = 4 };
+            foreach (double time in tapTimesMs)
+                chart.Notes.Add(new HitNote { Column = 1, TypeString = "tap", StartTime = TimeSpan.FromMilliseconds(time) });
+            var playfield = new VsrgPlayfieldDrawable(skins, new ScoreProcessor()) { ShowHud = false, Upscroll = upscroll };
+            playfield.LoadDifficulty(chart);
+            return playfield;
+        }
+
+        // The box of the pixels in which two pictures differ.
+        private static (int Left, int Top, int Right, int Bottom) Difference(RgbaPixel[] first, RgbaPixel[] second)
+        {
+            int left = int.MaxValue, top = int.MaxValue, right = -1, bottom = -1;
+            for (int i = 0; i < first.Length; i++)
+            {
+                if (first[i].Equals(second[i])) continue;
+                int x = i % (int)Width, y = i / (int)Width;
+                left = Math.Min(left, x);
+                top = Math.Min(top, y);
+                right = Math.Max(right, x + 1);
+                bottom = Math.Max(bottom, y + 1);
+            }
+            Assert.That(right, Is.GreaterThan(left), "the pictures differ");
+            return (left, top, right, bottom);
+        }
+
+        [Test]
+        public void ANoteOnTimeCoversItsReceptorCentredOnTheLine(
+            [Values("circle", "diamond", "arrow")] string shape,
+            [Values] bool upscroll)
+        {
+            var empty = Picture(ShapedPlayfield(shape, upscroll));
+            var playfield = ShapedPlayfield(shape, upscroll, ChartTimeMs);
+            var box = Difference(empty, Picture(playfield));
+
+            var layout = playfield.Layout;
+            var column = layout.GetColumnByLogicalIndex(1);
+            float size = VsrgNoteShapes.Diameter(shape, column.Width, layout.NormalColumnWidth, 28f);
+            Assert.That((box.Left + box.Right) * 0.5f, Is.EqualTo(column.CenterX).Within(1.5f));
+            Assert.That((box.Top + box.Bottom) * 0.5f, Is.EqualTo(layout.ReceptorY).Within(1.5f));
+            Assert.That(box.Right - box.Left, Is.EqualTo(size).Within(2.5f));
+        }
+
+        [Test]
+        public void OfTwoShapesThatOverlapTheOneDueFirstIsOnTop([Values("circle", "diamond", "arrow")] string shape)
+        {
+            const double first = 120.0, second = 150.0;
+            var empty = Picture(ShapedPlayfield(shape, upscroll: false));
+            var alone = Picture(ShapedPlayfield(shape, upscroll: false, first));
+            var box = Difference(empty, alone);
+            var both = Picture(ShapedPlayfield(shape, upscroll: false, first, second));
+            Assert.That(both, Is.Not.EqualTo(alone), "the second note is on screen");
+
+            // Well inside the first note, where all three shapes are solid and the second note's rim would cross it.
+            int quarter = (box.Right - box.Left) / 4;
+            int centreX = (box.Left + box.Right) / 2;
+            int centreY = (box.Top + box.Bottom) / 2;
+            for (int y = centreY - quarter / 2; y <= centreY + quarter / 2; y++)
+            {
+                for (int x = centreX - quarter / 2; x <= centreX + quarter / 2; x++)
+                    Assert.That(both[y * (int)Width + x], Is.EqualTo(alone[y * (int)Width + x]), $"pixel {x}, {y}");
+            }
+        }
+
         [TestCase(double.NegativeInfinity)]
         [TestCase(double.PositiveInfinity)]
         [TestCase(double.NaN)]

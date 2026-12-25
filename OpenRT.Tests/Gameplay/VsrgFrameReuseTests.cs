@@ -62,6 +62,7 @@ namespace OpenRT.Tests.Gameplay
             yield return Change("column spacing", (_, skin) => skin.ColumnSpacing += 4f);
             yield return Change("receptor position", (_, skin) => skin.ReceptorPosition -= 0.1f);
             yield return Change("scratch width", (_, skin) => skin.ScratchWidthMultiplier += 0.2f);
+            yield return Change("note shape", (_, skin) => skin.NoteShape = "circle");
             yield return Change("skin scroll direction", (_, skin) => skin.ScrollDirection = skin.IsUpscroll ? "down" : "up");
             yield return Change("player scroll direction", (playfield, _) => playfield.Upscroll = true);
             yield return Change("scratch side", (playfield, _) => playfield.ScratchSide = ScratchSide.Right);

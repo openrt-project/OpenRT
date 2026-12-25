@@ -247,7 +247,7 @@ The optional `vsrg` object configures the vertical-scrolling lane playfield. Omi
 | `vsrg.receptorPosition` | number, 0 to 1 | 0.85 | Vertical position of the receptor line as a fraction of the 1080p canvas height |
 | `vsrg.columnWidth` | number, 20 to 300 | 96 | Width of each lane in pixels on the 1080p canvas |
 | `vsrg.columnSpacing` | number, 0 to 64 | 4 | Horizontal gap between adjacent lanes in pixels |
-| `vsrg.noteHeight` | number, 8 to 120 | 28 | Height of a tap note head in pixels |
+| `vsrg.noteHeight` | number, 8 to 120 | 28 | Height of a bar note head in pixels; sizes the other shapes in proportion (see below) |
 | `vsrg.noteShape` | `"bar"`, `"circle"`, `"arrow"` or `"diamond"` | `"bar"` | Shape used to draw VSRG notes when no `noteImage` is set |
 | `vsrg.receptorColor` | color | `#FFFFFF66` | Idle color of receptors |
 | `vsrg.receptorPressedColor` | color | `#FF6A3D` | Pressed color of receptors |
@@ -265,6 +265,17 @@ The optional `vsrg` object configures the vertical-scrolling lane playfield. Omi
 | `vsrg.mineImage` | image object or `null` | - | Image override for mine notes |
 | `vsrg.receptorImage` | image object or `null` | - | Image override for idle receptors |
 | `vsrg.receptorPressedImage` | image object or `null` | - | Image override for pressed receptors |
+
+#### Note shapes
+
+`bar` notes are as wide as their lane, less a small margin, and `noteHeight` tall. `circle`, `diamond` and `arrow` notes take their size from the lane instead:
+
+- At the default `noteHeight` of 28, a circle spans 0.88 of its lane's width, a diamond 0.92 (tip to tip) and an arrow 0.90. Other values multiply that by `noteHeight / 28`, up to the whole width of the lane, so from about 32 a shape is as wide as its lane.
+- A wider lane, such as a scratch lane, counts as at most 1.15 times a normal lane.
+- A shape is at least 8 pixels wide on screen, or as wide as its lane where that is narrower.
+- Receptors have the note's shape and size. A long note's body and end cap are narrower than its head (0.66 of a circle, 0.62 of a diamond, 0.46 of an arrow), and a mine is 0.68 of a note.
+
+A note of every shape is on time when its center is on the receptor line.
 
 ### Values kept for Rhythm Typer
 
