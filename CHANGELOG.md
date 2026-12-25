@@ -48,7 +48,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Song Select keeps your chosen song when you switch modes, clear a search with no results or refresh your songs.
 - Clicking a song no longer starts a different one, and double-clicking a song starts it.
 - The song count no longer drops to 0 while you type a search.
-- Saved replays no longer hold what you type in the free typing box, or the keys you press while it is open.
+- New replays no longer store what you type in the free typing box or the keys pressed while it is open. Replays saved in earlier versions still contain that text; do not share those files directly if you used the box, and use "Export replay" to make a clean copy instead.
 
 ## [0.1.0-alpha.1] - 2026-12-23
 
