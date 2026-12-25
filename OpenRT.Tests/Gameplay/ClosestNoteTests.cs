@@ -140,7 +140,8 @@ namespace OpenRT.Tests.Gameplay
         }
 
         // Random lanes of notes 10 to 150 ms apart, some stacked and some held, pressed up to 130 ms off and now and then
-        // not at all. Judged as they happen and judged again, they give what the rule gives.
+        // not at all, and let go at once. Judged as they happen and judged again, the presses give what the rule gives; no
+        // dropped hold outlives a hit after its end; and both modes make the same results in the same order.
         [TestCase(7, 10)]
         [TestCase(1, 2)]
         [TestCase(1, 1)]
@@ -150,6 +151,7 @@ namespace OpenRT.Tests.Gameplay
             TickJudgeWindows windows = PulseRules.PressWindows(7, 1000);
             var pulse = new TickJudgePulse(7, PulseRules.ReleaseWindows(7, 1000), switchPoint);
             int keptByTheOlder = 0;
+            int passedHolds = 0;
 
             for (int seed = 0; seed < 300; seed++)
             {
@@ -186,6 +188,7 @@ namespace OpenRT.Tests.Gameplay
                     lanes.Release(0, press + 1);
                     events.Add(new TickJudgeKeyEvent(press, KeyA, IsRelease: false));
                     events.Add(new TickJudgeKeyEvent(press + 1, KeyA, IsRelease: true));
+                    AssertNoDroppedHoldBehindAHit(lane, lanes.GetCurrentSummary(), context);
                 }
                 keyboard.DrainRemaining();
                 VsrgJudgeSummary summary = lanes.Finish();
@@ -201,12 +204,34 @@ namespace OpenRT.Tests.Gameplay
                     TickJudge.Rejudge(keyNotes, Array.Empty<TickJudgeTypingSection>(), windows, 1000, 0, 0, events, pulse: pulse),
                     Is.EqualTo(keyboard.GetSummary()), "judged again, " + context);
 
+                Assert.That(
+                    judgments.Where(x => x.Result != HitResult.None).Select(x => (x.TargetIndex, x.Result, x.IsRelease)),
+                    Is.EqualTo(summary.Events.Select(x => (x.NoteIndex, x.Judgement, x.IsRelease))), "the two modes, " + context);
+                passedHolds += summary.Events.Count(x => x.IsRelease && x.Judgement == HitResult.Miss
+                    && x.ChartTicks < lane.Ends[x.NoteIndex] + pulse.ReleaseWindows.Miss);
                 keptByTheOlder += ClosestNoteRule.Judge(lane.Starts, lane.Presses, windows, new NoteSwitchPoint(0, 1))
                     .Count(x => !expected[x.Key].Equals(x.Value));
             }
 
             // The plays are worth something only if the switch point decides many presses.
             Assert.That(keptByTheOlder, Is.GreaterThan(100));
+            Assert.That(passedHolds, Is.GreaterThan(20));
+        }
+
+        // A hold whose release is not judged, though its press is and a note after its end has been hit, is one a later
+        // hit should have ended. Every key is up when this is asked.
+        private static void AssertNoDroppedHoldBehindAHit(FastLane lane, VsrgJudgeSummary summary, string context)
+        {
+            long hit = summary.Events
+                .Where(x => x.Judgement != HitResult.Miss)
+                .Select(x => x.IsRelease ? lane.Ends[x.NoteIndex] : lane.Starts[x.NoteIndex])
+                .DefaultIfEmpty(long.MinValue)
+                .Max();
+            IEnumerable<int> open = summary.Events.Where(x => !x.IsRelease).Select(x => x.NoteIndex)
+                .Except(summary.Events.Where(x => x.IsRelease).Select(x => x.NoteIndex))
+                .Where(i => lane.Ends[i] > lane.Starts[i]);
+
+            Assert.That(open.Where(i => lane.Ends[i] < hit), Is.Empty, context);
         }
 
         private sealed record FastLane(long[] Starts, long[] Ends, long[] Presses)

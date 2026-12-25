@@ -272,6 +272,10 @@ A hold that was let go early, or whose press missed, waits to be pressed until i
 
 `next` is the note after the hold on the same column or key, in order of start and then chart order, mines left out. It may start inside the hold. A hold with no such note has no `next.start` limit. The first condition reaches two thirds of the Bad release window past the end of the hold.
 
+### A dropped hold that a later note passes
+
+A hold that waits to be pressed misses its release at once when a note of its column or key that lies after the hold's end is hit: by the press of a note that starts after that end, or by the release of a hold that ends after it, in both cases judged other than a miss. The hit is counted first and the hold's miss right after it, so the miss ends the combo the hit has just added to. A hold that comes to wait after such a hit, as one whose own press expires, misses its release at that moment. Of several such holds the earlier start goes first, then chart order. A missed note ends no hold: the hold then misses its release when its window ends. The result is the same miss either way, only earlier.
+
 ### A release after a break
 
 A hold that was let go and pressed again, or whose press missed, can still have its release judged. Such a release is judged Bad at best, and is worth at most `1404900` at level 1 and `591958` at every other level: a press at the edge of the level's Good window at normal speed.
@@ -291,7 +295,7 @@ A replay of ruleset `4`, rules version 1, is re-judged from its header, events, 
 - A typing section with `deadline <= s`, at `deadline`: judged as in step 4.1.
 - A note not yet pressed, at `note.start + W.Miss < s`: a miss. A hold missed this way is marked and waits to be pressed.
 - A hold set aside by a pause at `q`, at `q + W.Miss < s`: released, as below, at the tick `q - shift`.
-- A hold that is held or waits to be pressed, at `note.end + R.Miss + shift < s`: its release is a miss, and the hold is over.
+- A hold that is held or waits to be pressed, at `note.end + R.Miss + shift < s`: its release is a miss, and the hold is over. A hold that waits can miss [sooner](#a-dropped-hold-that-a-later-note-passes).
 
 On equal ticks the order is the order of this list. Among notes it is the earlier start, then chart order; among holds set aside, the earlier `q`, then the one set aside first; among releases, chart order.
 
@@ -333,7 +337,7 @@ Last, the notes of lane `c[i]` move to lane `to[i]`. `next()` is SplitMix64, mod
 **Expiry.** Before an event is processed, everything overdue at the event's raw tick `T` is settled, earliest deadline first:
 
 - A note not yet pressed is a miss when `note.start + W.Miss + pressOffset < T`. A hold missed this way is waiting to be pressed.
-- A hold that is held, let go early or waiting to be pressed misses its release when `note.end + R.Miss + releaseOffsetTotal < T`.
+- A hold that is held, let go early or waiting to be pressed misses its release when `note.end + R.Miss + releaseOffsetTotal < T`. One let go early or waiting can miss [sooner](#a-dropped-hold-that-a-later-note-passes).
 - A hold set aside by a pause at judged tick `q` is settled when `q + W.Miss + pressOffset < T`, as a release at judged tick `q - releaseOffset` (`releaseOffset` in ticks at the replay's speed). Before `note.end - R.Miss` it is let go early instead, with the effect on the combo given under **Release**; after `note.end + R.Miss` its release is a miss.
 
 On equal deadlines the order is: the note not yet pressed, the holds, the holds set aside by a pause; among holds, the earlier note of the chart.

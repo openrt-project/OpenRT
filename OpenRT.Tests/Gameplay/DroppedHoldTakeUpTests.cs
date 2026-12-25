@@ -57,16 +57,14 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(oneLater.Status, Is.EqualTo(TickJudgePressStatus.NoTarget));
         }
 
-        // The tap at 2100 is hit early, so that only the hold is left for the presses that follow it.
-        [TestCase(2099.9999, TickJudgePressStatus.ResumedHold)]
-        [TestCase(2100, TickJudgePressStatus.NoTarget)]
-        public void OnTheKeyboardAHoldIsNotTakenUpFromTheNextNoteOfItsKeyOn(double ms, TickJudgePressStatus expected)
+        // The press at 2130 is past the window of a tap at 2005, which is missed, and inside the hold's take-up limit.
+        [TestCase(2005, TickJudgePressStatus.NoTarget)]
+        [TestCase(2300, TickJudgePressStatus.ResumedHold)]
+        public void OnTheKeyboardAHoldIsNotTakenUpFromTheNextNoteOfItsKeyOn(double next, TickJudgePressStatus expected)
         {
-            TickJudge judge = KeyboardDropped(7, 1000, Tapped(2100), Tapped(2050, KeyS));
-            Assert.That(judge.ProcessPress(Ticks(2000), KeyA).NoteIndex, Is.EqualTo(1));
-            judge.ProcessRelease(Ticks(2010), KeyA);
+            TickJudge judge = KeyboardDropped(7, 1000, Tapped(next), Tapped(2050, KeyS));
 
-            Assert.That(judge.ProcessPress(Ticks(ms), KeyA).Status, Is.EqualTo(expected));
+            Assert.That(judge.ProcessPress(Ticks(2130), KeyA).Status, Is.EqualTo(expected));
         }
 
         // The tap at 1500 lies inside the hold and is hit early, so that only the hold is left for the press after it.
@@ -136,15 +134,12 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(oneLater.GetHoldState(0), Is.EqualTo(VsrgHoldVisualState.Dropped));
         }
 
-        [TestCase(2099.9999, VsrgHoldVisualState.DroppedRelit)]
-        [TestCase(2100, VsrgHoldVisualState.Dropped)]
-        public void InTheLanesAHoldIsNotTakenUpFromTheNextNoteOfItsColumnOn(double ms, VsrgHoldVisualState expected)
+        [TestCase(2005, VsrgHoldVisualState.Dropped)]
+        [TestCase(2300, VsrgHoldVisualState.DroppedRelit)]
+        public void InTheLanesAHoldIsNotTakenUpFromTheNextNoteOfItsColumnOn(double next, VsrgHoldVisualState expected)
         {
-            IVsrgJudgeSession session = LanesDropped(7, 1000, Note(1, 2100), Note(2, 2050, column: 1));
-            session.Press(0, Ticks(2000));
-            Assert.That(session.IsNoteJudged(1), Is.True);
-            session.Release(0, Ticks(2010));
-            session.Press(0, Ticks(ms));
+            IVsrgJudgeSession session = LanesDropped(7, 1000, Note(1, next), Note(2, 2050, column: 1));
+            session.Press(0, Ticks(2130));
 
             Assert.That(session.GetHoldState(0), Is.EqualTo(expected));
         }

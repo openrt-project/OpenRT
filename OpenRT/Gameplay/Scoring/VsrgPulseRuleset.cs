@@ -9,8 +9,8 @@ namespace OpenRT.Gameplay.Scoring
     /// two, its press and its release, each judged by the windows of <see cref="PulseRules"/> and worth what its distance
     /// gives. Presses, holds and pauses are handled as under <see cref="VsrgTimedOdRuleset"/>, except that a press counts
     /// for the older of the notes around it for seven tenths of the gap between them (<see cref="PulseRules.NoteSwitch"/>),
-    /// that only the first time a hold is let go early ends the combo, and that a dropped hold can be taken up until
-    /// shortly after its end,
+    /// that only the first time a hold is let go early ends the combo, that hitting a note after a dropped hold's end
+    /// misses its release, and that a dropped hold can be taken up until shortly after its end,
     /// and only before the next note of its column (<see cref="PulseRules.TakesUpHold"/>); mines follow
     /// <see cref="VsrgContinuousRuleset"/>.
     /// <c>docs/formats/ortr.md</c> gives the full procedure.
@@ -84,6 +84,8 @@ namespace OpenRT.Gameplay.Scoring
             public override bool TimesReleases => false;
 
             public override bool EveryDropEndsCombo => false;
+
+            public override bool HitsPassDroppedHolds => true;
 
             public override bool TakesUp(long pressTicks, long endTicks, long nextStartTicks, long releaseBadTicks) =>
                 PulseRules.TakesUpHold(pressTicks, endTicks, nextStartTicks, releaseBadTicks);

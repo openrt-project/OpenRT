@@ -228,6 +228,7 @@ namespace OpenRT.Gameplay.Scoring
     /// press of a hold whose own press was missed. A press takes, in this order: a hold let go during a pause, a typing
     /// section, a note, a broken hold.</item>
     /// <item>Only the first break of a hold ends the combo. A missed press is no break.</item>
+    /// <item>A broken hold misses its release as soon as a note of its key that lies after its end is hit.</item>
     /// <item>A release inside the window is judged; after a break or a missed press it is Bad at best.</item>
     /// <item>A hold still held, or still broken, when the release window has passed on the release clock is a miss.</item>
     /// <item>A hold let go during a pause and not pressed again in time is released at the pause.</item>
@@ -271,8 +272,11 @@ namespace OpenRT.Gameplay.Scoring
         private readonly bool[] holdBroken;
         // Rhythm Judge only: holds let go early at least once, which a missed press alone does not make them.
         private readonly bool[] holdLetGo;
-        // Marked holds that are up now: they wait to be pressed again, or for their release window to pass.
+        // Marked holds that are up now: they wait to be pressed again, for a later note to be hit, or for their release
+        // window to pass.
         private readonly List<int> brokenHolds = new();
+        // Rhythm Judge only. By key, the latest time of a note that was hit: its start for a press, its end for a release.
+        private readonly long[] latestHit = new long[256];
         private TickJudgePulse? pulse;
         private long pulsePoints;
 
@@ -335,6 +339,7 @@ namespace OpenRT.Gameplay.Scoring
             notesByKey = BuildNotesByKey(this.notes, noteOrderByStart);
             nextStartByNote = BuildNextStarts(this.notes, notesByKey);
             firstPendingByKey = new int[256];
+            Array.Fill(latestHit, long.MinValue);
             ReplaceTypingSections(typingSections);
         }
 
@@ -427,6 +432,7 @@ namespace OpenRT.Gameplay.Scoring
             Array.Clear(holdBroken);
             Array.Clear(holdLetGo);
             brokenHolds.Clear();
+            Array.Fill(latestHit, long.MinValue);
             pulsePoints = 0L;
             nextExpiringNotePos = 0;
             ResetTypingState();
@@ -625,6 +631,8 @@ namespace OpenRT.Gameplay.Scoring
                         brokenHolds.Add(candidateNoteIndex);
                     }
                     RecordJudgment(TickJudgeJudgmentKind.NoteMiss, HitResult.Miss, windows.Miss, ClampInt128ToLong(bestExpiry), candidateNoteIndex);
+                    // A later note may have been hit while this one was still open.
+                    MissPassedHolds(notes[candidateNoteIndex].Key, ClampInt128ToLong(bestExpiry));
                 }
                 else if (bestKind == 3)
                 {
@@ -693,13 +701,46 @@ namespace OpenRT.Gameplay.Scoring
                 if (endsCombo) combo = 0;
                 onJudgment?.Invoke(new TickJudgeJudgment(
                     TickJudgeJudgmentKind.HoldBreak, HitResult.None, ClampInt128ToLong(error), releaseTicks, noteIndex, EndsCombo: endsCombo));
+                MissPassedHolds(notes[noteIndex].Key, releaseTicks);
                 return new TickJudgeReleaseOutcome(noteIndex, Suspended: false, ReleasedWithMiss: false, releaseTicks, Broken: true);
             }
 
             var result = rules.ReleaseWindows.JudgeAbsoluteError(ClampInt128ToLong(Int128.Abs(error)));
             if (holdBroken[noteIndex]) result = PulseRules.JudgmentAfterBreak(result);
             RecordJudgment(TickJudgeJudgmentKind.HoldRelease, result, ClampInt128ToLong(error), releaseTicks, noteIndex);
+            if (result != HitResult.Miss) RememberHit(noteIndex, notes[noteIndex].EndTicks, releaseTicks);
             return new TickJudgeReleaseOutcome(noteIndex, Suspended: false, result == HitResult.Miss, releaseTicks);
+        }
+
+        // Called after a hit is counted, so that the hit's miss of an earlier hold comes after it, as in osu!lazer.
+        private void RememberHit(int noteIndex, long objectTicks, long judgedTicks)
+        {
+            byte key = notes[noteIndex].Key;
+            if (objectTicks > latestHit[key]) latestHit[key] = objectTicks;
+            MissPassedHolds(key, judgedTicks);
+        }
+
+        // Misses the release of every broken hold of the key that ended before a note that was hit, earliest start first
+        // and then in chart order.
+        private void MissPassedHolds(byte key, long judgedTicks)
+        {
+            if (pulse is not { } rules) return;
+
+            while (true)
+            {
+                int passed = -1;
+                foreach (int index in CollectionsMarshal.AsSpan(brokenHolds))
+                {
+                    if (notes[index].Key != key || notes[index].EndTicks >= latestHit[key]) continue;
+                    if (passed < 0 || notes[index].StartTicks < notes[passed].StartTicks
+                        || (notes[index].StartTicks == notes[passed].StartTicks && index < passed))
+                        passed = index;
+                }
+
+                if (passed < 0) return;
+                brokenHolds.Remove(passed);
+                RecordJudgment(TickJudgeJudgmentKind.HoldRelease, HitResult.Miss, rules.ReleaseWindows.Miss, judgedTicks, passed);
+            }
         }
 
         // Takes up the earliest broken hold on the key that can still be taken up.
@@ -790,6 +831,7 @@ namespace OpenRT.Gameplay.Scoring
                 InsertActiveHoldSorted(targetIndex);
             }
             RecordJudgment(TickJudgeJudgmentKind.NoteHit, result, targetError, judgedTicks, targetIndex);
+            if (result != HitResult.Miss) RememberHit(targetIndex, notes[targetIndex].StartTicks, judgedTicks);
             return new TickJudgePressOutcome(TickJudgePressStatus.Hit, targetIndex, result, targetError);
         }
 
