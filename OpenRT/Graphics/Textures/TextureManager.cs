@@ -113,6 +113,8 @@ namespace OpenRT.Graphics.Textures
                 }
                 catch
                 {
+                    // Its upload may still be queued.
+                    graphicsDevice.WaitForIdle();
                     texture.Dispose();
                     throw;
                 }

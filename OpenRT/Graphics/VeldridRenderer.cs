@@ -33,6 +33,7 @@ namespace OpenRT.Graphics
         private readonly OutputDescription outputDescription;
         private float logicalWidth;
         private float logicalHeight;
+        private bool disposed;
         private float framebufferWidth;
         private float framebufferHeight;
         private float scissorScale = 1f;
@@ -492,8 +493,15 @@ namespace OpenRT.Graphics
             }
         }
 
+        /// <summary>
+        /// Waits until the device is idle, then releases what the renderer made. A second call does nothing.
+        /// </summary>
         public void Dispose()
         {
+            if (disposed) return;
+            disposed = true;
+
+            // First, because it waits for the device, and nothing below may go while a frame still uses it.
             quadBatch.Dispose();
             pipeline.Dispose();
             projBuffer.Dispose();
@@ -504,7 +512,6 @@ namespace OpenRT.Graphics
             FontAtlas.Dispose();
             TextureManager.Dispose();
             CommandList.Dispose();
-            projBuffer.Dispose();
         }
     }
 }
