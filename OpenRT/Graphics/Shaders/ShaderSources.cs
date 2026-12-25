@@ -1,11 +1,37 @@
+using System;
+
 namespace OpenRT.Graphics.Shaders
 {
     /// <summary>
-    /// The one shader pair, in Vulkan GLSL. The game loads translations of it (<see cref="TranslatedShaders"/>), which are
-    /// renewed after every change here; docs/testing.md says how.
+    /// The fragment shaders. Each has a pipeline of its own, and every quad is drawn with one of them. Where the processor
+    /// draws the picture, a pixel pays for the size of the shader that draws it, not only for the branch it takes, so shapes
+    /// that need much code of their own get a shader of their own (docs/testing.md, "Translated shaders", says how to add
+    /// one). A graphics chip hardly shows that cost.
+    /// </summary>
+    public enum FragmentShaderKind
+    {
+        /// <summary>Textures and the single shapes, types 0 to 14.</summary>
+        Single,
+
+        /// <summary>The shapes of several layers (<see cref="OpenRT.Graphics.LayeredShapes"/>).</summary>
+        Layered
+    }
+
+    /// <summary>
+    /// The shaders in Vulkan GLSL: one vertex shader and the fragment shaders of <see cref="FragmentShaderKind"/>. The game
+    /// loads translations of them (<see cref="TranslatedShaders"/>), which are renewed after every change here;
+    /// docs/testing.md says how.
     /// </summary>
     public static class ShaderSources
     {
+        /// <summary>The whole source of one fragment shader.</summary>
+        public static string Fragment(FragmentShaderKind kind) => kind switch
+        {
+            FragmentShaderKind.Single => FragmentStart + SharedFunctions + SingleShapes,
+            FragmentShaderKind.Layered => FragmentStart + SharedFunctions + LayeredShapeFunctions,
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "There is no such fragment shader.")
+        };
+
         public const string VertexShader = @"
 #version 450
 
@@ -38,7 +64,10 @@ void main()
 }
 ";
 
-        public const string FragmentShader = @"
+        // What every fragment shader starts with. The inputs are the vertex shader's outputs. Direct3D matches the two stages
+        // by their places in this list, and the translation drops the inputs a shader does not read, so what a fragment
+        // shader reads has to be the first of them.
+        private const string FragmentStart = @"
 #version 450
 
 layout(location = 0) in vec2 fsin_TexCoords;
@@ -48,7 +77,30 @@ layout(location = 3) in float fsin_ExtraParam;
 layout(location = 4) in float fsin_Stroke;
 
 layout(location = 0) out vec4 fsout_Color;
+";
 
+        // What more than one fragment shader calls. A function that only one of them calls stands in that shader's text.
+        private const string SharedFunctions = @"
+float sdDiamond(vec2 p, float r)
+{
+    return (abs(p.x) + abs(p.y)) - r;
+}
+
+float sdCapsuleLocal(vec2 p, float halfLength, float radius)
+{
+    return length(vec2(p.x - clamp(p.x, -halfLength, halfLength), p.y)) - radius;
+}
+
+// How much of the pixel lies inside a distance function's edge.
+float coverage(float dist)
+{
+    float delta = max(length(vec2(dFdx(dist), dFdy(dist))), 0.001);
+    return clamp(0.5 - dist / delta, 0.0, 1.0);
+}
+";
+
+        // FragmentShaderKind.Single.
+        private const string SingleShapes = @"
 layout(set = 1, binding = 0) uniform texture2D MainTexture;
 layout(set = 1, binding = 1) uniform sampler MainSampler;
 
@@ -85,11 +137,6 @@ float sdHexagon(vec2 p, float r)
     return length(p) * sign(p.y);
 }
 
-float sdDiamond(vec2 p, float r)
-{
-    return (abs(p.x) + abs(p.y)) - r;
-}
-
 float sdTriangleIsosceles(vec2 p, vec2 q)
 {
     p.x = abs(p.x);
@@ -114,11 +161,6 @@ float sdArcRound(vec2 p, float halfSweep, float halfThickness)
     float d = (sc.y * q.x > sc.x * q.y) ? cap : ring;
     // A halfSweep above 3.5 (above pi; SdfShapes.FullRingHalfSweep is 4) is a full ring with no ends.
     return (halfSweep > 3.5 ? ring : d) - halfThickness;
-}
-
-float sdCapsuleLocal(vec2 p, float halfLength, float radius)
-{
-    return length(vec2(p.x - clamp(p.x, -halfLength, halfLength), p.y)) - radius;
 }
 
 // The vector from the corner where the lines of two edges meet to the fragment, given the unit normals of the lines and the
@@ -158,33 +200,6 @@ float sdTriangleEdges(vec3 e, float r)
 
     bool insidePulledIn = min(f.x, min(f.y, f.z)) >= 0.0;
     return insidePulledIn ? -min(e.x, min(e.y, e.z)) : sqrt(d2) - r;
-}
-
-float sdSegment(vec2 p, vec2 a, vec2 b)
-{
-    vec2 pa = p - a;
-    vec2 ba = b - a;
-    float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
-    return length(pa - ba * h);
-}
-
-// A broad arrow that points up the screen and fills a square of half side r: two legs at 45 degrees from the tip and a
-// stem, all of one width with round ends.
-float sdArrow(vec2 p, float r)
-{
-    float c = r * 0.34;
-    vec2 tip = vec2(0.0, c - r);
-    p.x = abs(p.x);
-    return min(sdSegment(p, tip, vec2(r - c, 0.0)), sdSegment(p, tip, vec2(0.0, r - c))) - c;
-}
-
-// A square standing on a corner, with round corners, whose corners reach r from the centre.
-float sdRoundDiamond(vec2 p, float r)
-{
-    float corner = r * 0.24;
-    float halfSide = (r + corner * 0.41421356) * 0.70710678;
-    vec2 q = vec2(abs(p.x + p.y), abs(p.y - p.x)) * 0.70710678 - vec2(halfSide - corner);
-    return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - corner;
 }
 
 float evalShapeSDF(vec2 p, int shapeType, float r)
@@ -250,141 +265,7 @@ float evalShapeSDF(vec2 p, int shapeType, float r)
     return 0.0;
 }
 
-// Shapes from 15 up are several layers on each other, drawn from one quad and blended here (see LayeredShapes.cs). Each
-// layer has its own distance and edge, so it looks as it does drawn on its own.
-
-// Lays a colour over the layers so far, which are premultiplied.
-vec4 over(vec4 under, vec3 colour, float alpha)
-{
-    return vec4(colour * alpha, alpha) + under * (1.0 - alpha);
-}
-
-// How much of the pixel lies inside a distance function's edge.
-float coverage(float dist)
-{
-    float delta = max(length(vec2(dFdx(dist), dFdy(dist))), 0.001);
-    return clamp(0.5 - dist / delta, 0.0, 1.0);
-}
-
-// The coverage of an outline twice the thickness wide inside the edge. An arrow or a rounded diamond is not the same
-// form when made smaller, so an outline is measured inside the full-size edge.
-float outlineCoverage(float dist, float thickness)
-{
-    return coverage(abs(dist + thickness) - thickness);
-}
-
-// The forms of LayeredForm: circle, diamond, arrow, disc with a hole, rounded diamond with a hole.
-// One way out, here and in layeredShape: the Direct3D translation turns an early return into a loop, and its compiler
-// can refuse screen derivatives there.
-float formDistance(vec2 p, int form, float r)
-{
-    float dist;
-    if (form == 1) dist = sdDiamond(p, r);
-    else if (form == 2) dist = sdArrow(p, r);
-    else if (form == 4) dist = sdRoundDiamond(p, r);
-    else dist = length(p) - r;
-    return dist;
-}
-
-// Eight bits a channel: red and green in one number, blue and alpha in the other.
-vec4 unpackColour(float redGreen, float blueAlpha)
-{
-    float a = floor(redGreen + 0.5);
-    float b = floor(blueAlpha + 0.5);
-    return vec4(floor(a / 256.0), mod(a, 256.0), floor(b / 256.0), mod(b, 256.0)) / 255.0;
-}
-
-// A note: the fill, a white rim and a black edge. A hole is 0.3 of the note; under it a dark tint of the fill, 0.34 of
-// the note, keeps what lies under a note, such as a long note's body, from filling half of it.
-vec4 noteLayers(vec2 p, int form, vec4 fill, float rim, float edge, float opacity)
-{
-    bool holed = form >= 3;
-    float dist = formDistance(p, form, 0.46);
-    float body = dist;
-    vec4 layers = vec4(0.0);
-    if (holed)
-    {
-        layers = over(layers, fill.rgb * 0.14, fill.a * coverage(formDistance(p, form, 0.46 * 0.34)));
-        body = max(dist, -formDistance(p, form, 0.46 * 0.3));
-    }
-    layers = over(layers, fill.rgb, fill.a * coverage(body));
-    layers = over(layers, vec3(1.0), 0.55 * opacity * outlineCoverage(dist, rim));
-    // The hole's rim runs along a form of 0.3 of the note and twice the rim's width: a radius of 0.138 + 2 rim.
-    if (holed)
-        layers = over(layers, vec3(1.0), 0.55 * opacity * outlineCoverage(formDistance(p, form, 0.46 * 0.3 + 2.0 * rim), rim));
-    return over(layers, vec3(0.0), 0.45 * opacity * outlineCoverage(dist, edge));
-}
-
-// A filled form with an outline, around its hole too.
-vec4 ringedLayers(vec2 p, int form, vec4 fill, vec4 outline, float thickness)
-{
-    bool holed = form >= 3;
-    float dist = formDistance(p, form, 0.46);
-    float body = dist;
-    if (holed)
-        body = max(dist, -formDistance(p, form, 0.46 * 0.3));
-    vec4 layers = over(vec4(0.0), fill.rgb, fill.a * coverage(body));
-    layers = over(layers, outline.rgb, outline.a * outlineCoverage(dist, thickness));
-    if (holed)
-        layers = over(layers, outline.rgb, outline.a * outlineCoverage(formDistance(p, form, 0.46 * 0.3 + 2.0 * thickness), thickness));
-    return layers;
-}
-
-// Whether a pixel lies between the two hard edges of a quad along one axis, decided as the rasterizer decides for a quad
-// of its own: it rounds corners to 1/256 of a pixel, so a centre within half of that past the low edge is inside, and
-// one within half of that before the high edge is outside.
-float between(float at, float low, float high)
-{
-    float rounding = length(vec2(dFdx(at), dFdy(at))) / 512.0;
-    return step(low - rounding, at) * (1.0 - step(high - rounding, at));
-}
-
-// An eight-pointed star of a square and a diamond, a dark middle and a white cross. Lengths are shares of the mine's
-// width, which is 0.92 of the texture square: the square is 0.73, the middle 0.62, each arm of the cross 0.14.
-vec4 mineLayers(vec2 p, vec4 colour, float halfStroke, float opacity)
-{
-    float side = 0.73 * 0.46;
-    vec2 q = abs(p) - vec2(side);
-    float square = coverage(length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0))
-        * between(p.x, -side, side) * between(p.y, -side, side);
-    vec4 layers = over(vec4(0.0), colour.rgb, colour.a * square);
-    layers = over(layers, colour.rgb, colour.a * coverage(sdDiamond(p, 0.46)));
-    layers = over(layers, colour.rgb * vec3(0.20, 0.16, 0.18), opacity * coverage(length(p) - 0.62 * 0.46));
-    // Along the two diagonals, x along one stroke and y along the other.
-    vec2 turned = vec2(p.x + p.y, p.y - p.x) * 0.70710678;
-    float halfArm = 0.14 * 0.92 * 1.41421356;
-    layers = over(layers, vec3(1.0), 0.98 * opacity * coverage(sdCapsuleLocal(turned, halfArm, halfStroke)));
-    return over(layers, vec3(1.0), 0.98 * opacity * coverage(sdCapsuleLocal(turned.yx, halfArm, halfStroke)));
-}
-
-// An upright rectangle with a border on its left and right, without antialiasing, as a plain quad has none.
-vec4 borderedLayers(float across, vec4 fill, vec4 edge, float border)
-{
-    vec4 layers = over(vec4(0.0), edge.rgb, edge.a);
-    return over(layers, fill.rgb, fill.a * between(across, border, 1.0 - border));
-}
-
-// Kinds 0 to 4 are a note of that form, 5 to 9 a filled and outlined one, 10 a mine, 11 a bordered rectangle.
-vec4 layeredShape()
-{
-    int code = fsin_ShapeType - 15;
-    int kind = code % 16;
-    float measure = float(code / 16);
-    vec2 p = fsin_TexCoords - vec2(0.5);
-
-    vec4 layers;
-    if (kind < 5)
-        layers = noteLayers(p, kind, fsin_Color, fsin_ExtraParam, measure / 262144.0, fsin_Stroke);
-    else if (kind < 10)
-        layers = ringedLayers(p, kind - 5, fsin_Color, unpackColour(fsin_ExtraParam, fsin_Stroke), measure / 262144.0);
-    else if (kind == 10)
-        layers = mineLayers(p, fsin_Color, fsin_ExtraParam, fsin_Stroke);
-    else
-        layers = borderedLayers(fsin_TexCoords.x, fsin_Color, unpackColour(fsin_ExtraParam, fsin_Stroke), measure / 65536.0);
-    return layers;
-}
-
-void singleShape()
+void main()
 {
     vec4 texColor = texture(sampler2D(MainTexture, MainSampler), fsin_TexCoords);
     // Shapes 12 to 14 use the texture coordinates as shape data, so their sample is replaced by white.
@@ -498,32 +379,176 @@ void singleShape()
     }
 
     if (isShape)
-    {
-        float delta = length(vec2(dFdx(dist), dFdy(dist)));
-        delta = max(delta, 0.001);
-        alpha = clamp(0.5 - dist / delta, 0.0, 1.0);
-    }
+        alpha = coverage(dist);
 
     if (alpha <= 0.001)
         discard;
 
     fsout_Color = vec4(baseColor.rgb, baseColor.a * alpha);
 }
+";
+
+        // FragmentShaderKind.Layered: several layers on each other, drawn from one quad and blended here (see
+        // LayeredShapes.cs). Each layer has its own distance and edge, so it looks as it does drawn on its own.
+        private const string LayeredShapeFunctions = @"
+float sdSegment(vec2 p, vec2 a, vec2 b)
+{
+    vec2 pa = p - a;
+    vec2 ba = b - a;
+    float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+    return length(pa - ba * h);
+}
+
+// A broad arrow that points up the screen and fills a square of half side r: two legs at 45 degrees from the tip and a
+// stem, all of one width with round ends.
+float sdArrow(vec2 p, float r)
+{
+    float c = r * 0.34;
+    vec2 tip = vec2(0.0, c - r);
+    p.x = abs(p.x);
+    return min(sdSegment(p, tip, vec2(r - c, 0.0)), sdSegment(p, tip, vec2(0.0, r - c))) - c;
+}
+
+// A square standing on a corner, with round corners, whose corners reach r from the centre.
+float sdRoundDiamond(vec2 p, float r)
+{
+    float corner = r * 0.24;
+    float halfSide = (r + corner * 0.41421356) * 0.70710678;
+    vec2 q = vec2(abs(p.x + p.y), abs(p.y - p.x)) * 0.70710678 - vec2(halfSide - corner);
+    return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - corner;
+}
+
+// Lays a colour over the layers so far, which are premultiplied.
+vec4 over(vec4 under, vec3 colour, float alpha)
+{
+    return vec4(colour * alpha, alpha) + under * (1.0 - alpha);
+}
+
+// The coverage of an outline twice the thickness wide inside the edge. An arrow or a rounded diamond is not the same
+// form when made smaller, so an outline is measured inside the full-size edge.
+float outlineCoverage(float dist, float thickness)
+{
+    return coverage(abs(dist + thickness) - thickness);
+}
+
+// The forms of LayeredForm: circle, diamond, arrow, disc with a hole, rounded diamond with a hole.
+// One way out, here and in layeredShape: the Direct3D translation turns an early return into a loop, and its compiler
+// can refuse screen derivatives there.
+float formDistance(vec2 p, int form, float r)
+{
+    float dist;
+    if (form == 1) dist = sdDiamond(p, r);
+    else if (form == 2) dist = sdArrow(p, r);
+    else if (form == 4) dist = sdRoundDiamond(p, r);
+    else dist = length(p) - r;
+    return dist;
+}
+
+// Eight bits a channel: red and green in one number, blue and alpha in the other.
+vec4 unpackColour(float redGreen, float blueAlpha)
+{
+    float a = floor(redGreen + 0.5);
+    float b = floor(blueAlpha + 0.5);
+    return vec4(floor(a / 256.0), mod(a, 256.0), floor(b / 256.0), mod(b, 256.0)) / 255.0;
+}
+
+// A note: the fill, a white rim and a black edge. A hole is 0.3 of the note; under it a dark tint of the fill, 0.34 of
+// the note, keeps what lies under a note, such as a long note's body, from filling half of it.
+vec4 noteLayers(vec2 p, int form, vec4 fill, float rim, float edge, float opacity)
+{
+    bool holed = form >= 3;
+    float dist = formDistance(p, form, 0.46);
+    float body = dist;
+    vec4 layers = vec4(0.0);
+    if (holed)
+    {
+        layers = over(layers, fill.rgb * 0.14, fill.a * coverage(formDistance(p, form, 0.46 * 0.34)));
+        body = max(dist, -formDistance(p, form, 0.46 * 0.3));
+    }
+    layers = over(layers, fill.rgb, fill.a * coverage(body));
+    layers = over(layers, vec3(1.0), 0.55 * opacity * outlineCoverage(dist, rim));
+    // The hole's rim runs along a form of 0.3 of the note and twice the rim's width: a radius of 0.138 + 2 rim.
+    if (holed)
+        layers = over(layers, vec3(1.0), 0.55 * opacity * outlineCoverage(formDistance(p, form, 0.46 * 0.3 + 2.0 * rim), rim));
+    return over(layers, vec3(0.0), 0.45 * opacity * outlineCoverage(dist, edge));
+}
+
+// A filled form with an outline, around its hole too.
+vec4 ringedLayers(vec2 p, int form, vec4 fill, vec4 outline, float thickness)
+{
+    bool holed = form >= 3;
+    float dist = formDistance(p, form, 0.46);
+    float body = dist;
+    if (holed)
+        body = max(dist, -formDistance(p, form, 0.46 * 0.3));
+    vec4 layers = over(vec4(0.0), fill.rgb, fill.a * coverage(body));
+    layers = over(layers, outline.rgb, outline.a * outlineCoverage(dist, thickness));
+    if (holed)
+        layers = over(layers, outline.rgb, outline.a * outlineCoverage(formDistance(p, form, 0.46 * 0.3 + 2.0 * thickness), thickness));
+    return layers;
+}
+
+// Whether a pixel lies between the two hard edges of a quad along one axis, decided as the rasterizer decides for a quad
+// of its own: it rounds corners to 1/256 of a pixel, so a centre within half of that past the low edge is inside, and
+// one within half of that before the high edge is outside.
+float between(float at, float low, float high)
+{
+    float rounding = length(vec2(dFdx(at), dFdy(at))) / 512.0;
+    return step(low - rounding, at) * (1.0 - step(high - rounding, at));
+}
+
+// An eight-pointed star of a square and a diamond, a dark middle and a white cross. Lengths are shares of the mine's
+// width, which is 0.92 of the texture square: the square is 0.73, the middle 0.62, each arm of the cross 0.14.
+vec4 mineLayers(vec2 p, vec4 colour, float halfStroke, float opacity)
+{
+    float side = 0.73 * 0.46;
+    vec2 q = abs(p) - vec2(side);
+    float square = coverage(length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0))
+        * between(p.x, -side, side) * between(p.y, -side, side);
+    vec4 layers = over(vec4(0.0), colour.rgb, colour.a * square);
+    layers = over(layers, colour.rgb, colour.a * coverage(sdDiamond(p, 0.46)));
+    layers = over(layers, colour.rgb * vec3(0.20, 0.16, 0.18), opacity * coverage(length(p) - 0.62 * 0.46));
+    // Along the two diagonals, x along one stroke and y along the other.
+    vec2 turned = vec2(p.x + p.y, p.y - p.x) * 0.70710678;
+    float halfArm = 0.14 * 0.92 * 1.41421356;
+    layers = over(layers, vec3(1.0), 0.98 * opacity * coverage(sdCapsuleLocal(turned, halfArm, halfStroke)));
+    return over(layers, vec3(1.0), 0.98 * opacity * coverage(sdCapsuleLocal(turned.yx, halfArm, halfStroke)));
+}
+
+// An upright rectangle with a border on its left and right, without antialiasing, as a plain quad has none.
+vec4 borderedLayers(float across, vec4 fill, vec4 edge, float border)
+{
+    vec4 layers = over(vec4(0.0), edge.rgb, edge.a);
+    return over(layers, fill.rgb, fill.a * between(across, border, 1.0 - border));
+}
+
+// The shape type is the kind plus 16 times one measure in whole steps. Kinds 0 to 4 are a note of that form, 5 to 9 a
+// filled and outlined one, 10 a mine, 11 a bordered rectangle.
+vec4 layeredShape()
+{
+    int kind = fsin_ShapeType % 16;
+    float measure = float(fsin_ShapeType / 16);
+    vec2 p = fsin_TexCoords - vec2(0.5);
+
+    vec4 layers;
+    if (kind < 5)
+        layers = noteLayers(p, kind, fsin_Color, fsin_ExtraParam, measure / 262144.0, fsin_Stroke);
+    else if (kind < 10)
+        layers = ringedLayers(p, kind - 5, fsin_Color, unpackColour(fsin_ExtraParam, fsin_Stroke), measure / 262144.0);
+    else if (kind == 10)
+        layers = mineLayers(p, fsin_Color, fsin_ExtraParam, fsin_Stroke);
+    else
+        layers = borderedLayers(fsin_TexCoords.x, fsin_Color, unpackColour(fsin_ExtraParam, fsin_Stroke), measure / 65536.0);
+    return layers;
+}
 
 void main()
 {
-    if (fsin_ShapeType >= 15)
-    {
-        vec4 layers = layeredShape();
-        if (layers.a <= 0.001)
-            discard;
+    vec4 layers = layeredShape();
+    if (layers.a <= 0.001)
+        discard;
 
-        fsout_Color = vec4(layers.rgb / layers.a, layers.a);
-    }
-    else
-    {
-        singleShape();
-    }
+    fsout_Color = vec4(layers.rgb / layers.a, layers.a);
 }
 ";
     }

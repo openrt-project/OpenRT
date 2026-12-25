@@ -20,7 +20,10 @@ namespace OpenRT.Graphics
         // The fragment shader's shape type for a rounded rectangle crossed by a sweeping band (see ShaderSources).
         private const float SweepBandShape = 11f;
 
-        private Pipeline pipeline = null!;
+        // One for each fragment shader, at the place of its number.
+        private readonly Pipeline[] pipelines = new Pipeline[Enum.GetValues<FragmentShaderKind>().Length];
+        // A bit for each fragment shader that has drawn a run since Begin.
+        private int shadersDrawn;
         private DeviceBuffer projBuffer = null!;
         private ResourceSet projResourceSet = null!;
         private ResourceLayout projLayout = null!;
@@ -113,12 +116,16 @@ namespace OpenRT.Graphics
             // Eagerly bind ResourceSet for default 1x1 WhitePixel texture
             TextureManager.WhitePixel.ResourceSet = factory.CreateResourceSet(new ResourceSetDescription(textureLayout, TextureManager.WhitePixel.TextureView, linearSampler));
 
-            Shader[] shaders = TranslatedShaders.Create(factory);
+            // The pipelines differ in their fragment shader only. All have the same layouts, so a run binds its texture the
+            // same way whether its shader samples it or not.
+            var layouts = new[] { projLayout, textureLayout };
+            foreach (var kind in Enum.GetValues<FragmentShaderKind>())
+            {
+                pipelines[(int)kind] = factory.CreateGraphicsPipeline(
+                    DescribePipeline(layouts, TranslatedShaders.Create(factory, kind), outputDescription));
+            }
 
-            // Pipeline Creation
-            pipeline = factory.CreateGraphicsPipeline(DescribePipeline(new[] { projLayout, textureLayout }, shaders, outputDescription));
-
-            quadBatch = new QuadBatch(GraphicsDevice, (tex, indexCount, indexOffset) =>
+            quadBatch = new QuadBatch(GraphicsDevice, (shader, tex, indexCount, indexOffset) =>
             {
                 if (tex.IsDisposed || tex.DeviceTexture == null || tex.TextureView == null || tex.TextureView.IsDisposed)
                 {
@@ -130,7 +137,8 @@ namespace OpenRT.Graphics
                     tex.ResourceSet = factory.CreateResourceSet(new ResourceSetDescription(textureLayout, tex.TextureView, linearSampler));
                 }
 
-                CommandList.SetPipeline(pipeline);
+                shadersDrawn |= 1 << (int)shader;
+                CommandList.SetPipeline(pipelines[(int)shader]);
                 CommandList.SetGraphicsResourceSet(0, projResourceSet);
                 CommandList.SetGraphicsResourceSet(1, tex.ResourceSet);
                 CommandList.DrawIndexed(indexCount, 1, indexOffset, 0, 0);
@@ -273,13 +281,17 @@ namespace OpenRT.Graphics
             CommandList.SetFullViewports();
             CommandList.SetFullScissorRects();
 
-            CommandList.SetPipeline(pipeline);
+            CommandList.SetPipeline(pipelines[(int)FragmentShaderKind.Single]);
             CommandList.SetGraphicsResourceSet(0, projResourceSet);
             quadBatch.ResetFrame();
             quadBatch.BindBuffers(CommandList);
+            shadersDrawn = 0;
             scissorStack.Clear();
             transformStack.Clear();
         }
+
+        /// <summary>Whether a run of the frame begun last has been drawn with <paramref name="shader"/>.</summary>
+        internal bool DrewWith(FragmentShaderKind shader) => (shadersDrawn & (1 << (int)shader)) != 0;
 
         private void ApplyScissor(RectangleF effective)
         {
@@ -459,37 +471,33 @@ namespace OpenRT.Graphics
             LayeredForm form, int quarterTurns, Vector2 centre, float size, Colour4 fill, float rimWidth, float edgeWidth,
             float opacity)
         {
-            Span<Vertex2D> vertices = stackalloc Vertex2D[4];
-            if (LayeredShapes.TryNote(centre, size, form, quarterTurns, fill.ToVector4(), rimWidth, edgeWidth, opacity * Opacity, vertices))
-                quadBatch.AddVertices(TextureManager.WhitePixel, vertices);
+            if (LayeredShapes.TryNote(centre, size, form, quarterTurns, fill.ToVector4(), rimWidth, edgeWidth, opacity * Opacity, out var quad))
+                quadBatch.AddLayered(TextureManager.WhitePixel, quad);
         }
 
         /// <summary>A form filled and outlined, in one quad (see <see cref="LayeredShapes.TryRinged"/>).</summary>
         public void DrawRingedShape(
             LayeredForm form, int quarterTurns, Vector2 centre, float size, Colour4 fill, Colour4 outline, float outlineWidth)
         {
-            Span<Vertex2D> vertices = stackalloc Vertex2D[4];
             // The batch fades the vertex colour itself; a colour packed beside it is faded here.
             var faded = outline.MultiplyAlpha(Opacity).ToVector4();
-            if (LayeredShapes.TryRinged(centre, size, form, quarterTurns, fill.ToVector4(), faded, outlineWidth, vertices))
-                quadBatch.AddVertices(TextureManager.WhitePixel, vertices);
+            if (LayeredShapes.TryRinged(centre, size, form, quarterTurns, fill.ToVector4(), faded, outlineWidth, out var quad))
+                quadBatch.AddLayered(TextureManager.WhitePixel, quad);
         }
 
         /// <summary>A mine in one quad (see <see cref="LayeredShapes.TryMine"/>).</summary>
         public void DrawMineShape(Vector2 centre, float size, Colour4 colour, float strokeWidth, float opacity)
         {
-            Span<Vertex2D> vertices = stackalloc Vertex2D[4];
-            if (LayeredShapes.TryMine(centre, size, colour.ToVector4(), strokeWidth, opacity * Opacity, vertices))
-                quadBatch.AddVertices(TextureManager.WhitePixel, vertices);
+            if (LayeredShapes.TryMine(centre, size, colour.ToVector4(), strokeWidth, opacity * Opacity, out var quad))
+                quadBatch.AddLayered(TextureManager.WhitePixel, quad);
         }
 
         /// <summary>A rectangle with a border on its left and right, in one quad (see <see cref="LayeredShapes.TryBordered"/>).</summary>
         public void DrawBorderedRectangle(RectangleF area, Colour4 fill, Colour4 borderColour, float border)
         {
-            Span<Vertex2D> vertices = stackalloc Vertex2D[4];
             var faded = borderColour.MultiplyAlpha(Opacity).ToVector4();
-            if (LayeredShapes.TryBordered(area, fill.ToVector4(), faded, border, vertices))
-                quadBatch.AddVertices(TextureManager.WhitePixel, vertices);
+            if (LayeredShapes.TryBordered(area, fill.ToVector4(), faded, border, out var quad))
+                quadBatch.AddLayered(TextureManager.WhitePixel, quad);
         }
 
         /// <summary>
@@ -541,7 +549,7 @@ namespace OpenRT.Graphics
 
             // First, because it waits for the device, and nothing below may go while a frame still uses it.
             quadBatch.Dispose();
-            pipeline.Dispose();
+            foreach (var pipeline in pipelines) pipeline.Dispose();
             projBuffer.Dispose();
             projResourceSet.Dispose();
             projLayout.Dispose();

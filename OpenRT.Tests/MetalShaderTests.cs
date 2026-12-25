@@ -16,7 +16,7 @@ namespace OpenRT.Tests
         [Test]
         public void TheProjectionIsTheFirstBufferAndTheVerticesComeAfterIt()
         {
-            string vertexShader = Encoding.UTF8.GetString(TranslatedShaders.Describe(GraphicsBackend.Metal)[0].ShaderBytes);
+            string vertexShader = Encoding.UTF8.GetString(TranslatedShaders.Describe(GraphicsBackend.Metal, FragmentShaderKind.Single)[0].ShaderBytes);
 
             // The translator drops the names, so the projection is known by being the only buffer.
             Assert.That(Regex.Matches(vertexShader, @"\[\[buffer\((\d+)\)\]\]").Select(m => m.Groups[1].Value), Is.EqualTo(new[] { "0" }), vertexShader);

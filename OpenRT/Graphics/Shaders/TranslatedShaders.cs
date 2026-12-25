@@ -7,21 +7,23 @@ namespace OpenRT.Graphics.Shaders
 {
     /// <summary>
     /// The shaders of <see cref="ShaderSources"/> as each graphics backend takes them, translated ahead of time and built into
-    /// the game from the folder Translated. The translator, Veldrid.SPIRV, has no library for Windows or Linux on ARM, so only
-    /// the tests use it: they hold these files to what it makes of the sources, and renew them.
+    /// the game from the folder Translated: the vertex shader, and one fragment shader for each
+    /// <see cref="FragmentShaderKind"/> in the file <see cref="FragmentFile"/> names. The translator, Veldrid.SPIRV, has no
+    /// library for Windows or Linux on ARM, so only the tests use it: they hold these files to what it makes of the sources,
+    /// and renew them.
     /// </summary>
     public static class TranslatedShaders
     {
         /// <summary>Creates the vertex shader (element 0) and the fragment shader (element 1) for the factory's backend.</summary>
         /// <exception cref="NotSupportedException">The backend has no translation (ERR_GRAPHICS_BACKEND_UNSUPPORTED).</exception>
-        public static Shader[] Create(ResourceFactory factory)
+        public static Shader[] Create(ResourceFactory factory, FragmentShaderKind kind)
         {
-            ShaderDescription[] pair = Describe(factory.BackendType);
+            ShaderDescription[] pair = Describe(factory.BackendType, kind);
             return new[] { factory.CreateShader(ref pair[0]), factory.CreateShader(ref pair[1]) };
         }
 
         /// <summary>What <see cref="Create"/> hands to the factory: the vertex shader, then the fragment shader.</summary>
-        internal static ShaderDescription[] Describe(GraphicsBackend backend)
+        internal static ShaderDescription[] Describe(GraphicsBackend backend, FragmentShaderKind kind)
         {
             // Direct3D, OpenGL and Metal take source text, Vulkan takes SPIR-V. Metal reserves the name main, so the translator
             // renames the entry point for it.
@@ -38,9 +40,12 @@ namespace OpenRT.Graphics.Shaders
             return new[]
             {
                 new ShaderDescription(ShaderStages.Vertex, Read($"Vertex.{extension}", text), entryPoint),
-                new ShaderDescription(ShaderStages.Fragment, Read($"Fragment.{extension}", text), entryPoint)
+                new ShaderDescription(ShaderStages.Fragment, Read($"{FragmentFile(kind)}.{extension}", text), entryPoint)
             };
         }
+
+        /// <summary>The name, without its extension, of the translated files of a fragment shader.</summary>
+        internal static string FragmentFile(FragmentShaderKind kind) => $"{kind}Fragment";
 
         private static byte[] Read(string file, bool text)
         {

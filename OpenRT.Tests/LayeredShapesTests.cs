@@ -17,9 +17,11 @@ namespace OpenRT.Tests
 
         private static (int Kind, int Measure) Read(float shapeType)
         {
-            int code = (int)shapeType - (int)LayeredShapes.FirstShape;
+            int code = (int)shapeType;
             return (code % 16, code / 16);
         }
+
+        private static Vertex2D[] Corners(in LayeredQuad quad) => new[] { quad[0], quad[1], quad[2], quad[3] };
 
         private static Vector4 Unpack(float redGreen, float blueAlpha)
         {
@@ -47,10 +49,8 @@ namespace OpenRT.Tests
         [TestCase(LayeredForm.HoledDiamond)]
         public void TheShapeTypeHoldsTheKindAndOneThickness(LayeredForm form)
         {
-            var note = new Vertex2D[4];
-            var ringed = new Vertex2D[4];
-            Assert.That(LayeredShapes.TryNote(Centre, 100f, form, 0, Fill, 4f, 2.2f, 0.5f, note));
-            Assert.That(LayeredShapes.TryRinged(Centre, 100f, form, 0, Fill, Fill, 6f, ringed));
+            Assert.That(LayeredShapes.TryNote(Centre, 100f, form, 0, Fill, 4f, 2.2f, 0.5f, out var note));
+            Assert.That(LayeredShapes.TryRinged(Centre, 100f, form, 0, Fill, Fill, 6f, out var ringed));
 
             var (noteKind, edge) = Read(note[0].ShapeType);
             var (ringedKind, outline) = Read(ringed[0].ShapeType);
@@ -100,10 +100,9 @@ namespace OpenRT.Tests
         [TestCase(5, 1f, 0f)]
         public void TheFormTurnsClockwiseByQuarters(int quarterTurns, float x, float y)
         {
-            var vertices = new Vertex2D[4];
-            Assert.That(LayeredShapes.TryNote(Centre, 92f, LayeredForm.Arrow, quarterTurns, Fill, 4f, 2f, 1f, vertices));
+            Assert.That(LayeredShapes.TryNote(Centre, 92f, LayeredForm.Arrow, quarterTurns, Fill, 4f, 2f, 1f, out var quad));
 
-            Vector2 tip = OnScreen(vertices, new Vector2(0.5f, 0.1f)) - Centre;
+            Vector2 tip = OnScreen(Corners(quad), new Vector2(0.5f, 0.1f)) - Centre;
 
             Assert.That(tip.X, Is.EqualTo(x * 40f).Within(1e-3f));
             Assert.That(tip.Y, Is.EqualTo(y * 40f).Within(1e-3f));
@@ -155,8 +154,8 @@ namespace OpenRT.Tests
         public void TheQuadHoldsTheShapeAndItsSoftEdge(
             [Values] LayeredForm form, [Values(0, 1, 2, 3)] int quarterTurns, [Values(20f, 47.5f, 141.6f)] float size)
         {
-            var vertices = new Vertex2D[4];
-            Assert.That(LayeredShapes.TryNote(Centre, size, form, quarterTurns, Fill, 1f, 1f, 1f, vertices));
+            Assert.That(LayeredShapes.TryNote(Centre, size, form, quarterTurns, Fill, 1f, 1f, 1f, out var quad));
+            Vertex2D[] vertices = Corners(quad);
             float perUnit = LayeredShapes.DiameterShare / size;
             int inside = 0;
 
@@ -190,8 +189,8 @@ namespace OpenRT.Tests
         [TestCase(LayeredForm.HoledDisc, 1.1f)]
         public void AQuadIsNotMuchLargerThanItsShape(LayeredForm form, float share)
         {
-            var vertices = new Vertex2D[4];
-            Assert.That(LayeredShapes.TryNote(Centre, 140f, form, 0, Fill, 1f, 1f, 1f, vertices));
+            Assert.That(LayeredShapes.TryNote(Centre, 140f, form, 0, Fill, 1f, 1f, 1f, out var quad));
+            Vertex2D[] vertices = Corners(quad);
 
             var first = vertices[2].Position - vertices[0].Position;
             var second = vertices[3].Position - vertices[1].Position;
@@ -207,29 +206,26 @@ namespace OpenRT.Tests
         [TestCase(-4f)]
         public void NothingIsDrawnWithoutASize(float size)
         {
-            var vertices = new Vertex2D[4];
-
-            Assert.That(LayeredShapes.TryNote(Centre, size, LayeredForm.Circle, 0, Fill, 1f, 1f, 1f, vertices), Is.False);
-            Assert.That(LayeredShapes.TryRinged(Centre, size, LayeredForm.Circle, 0, Fill, Fill, 1f, vertices), Is.False);
-            Assert.That(LayeredShapes.TryMine(Centre, size, Fill, 2f, 1f, vertices), Is.False);
-            Assert.That(LayeredShapes.TryBordered(new RectangleF(0f, 0f, size, 10f), Fill, Fill, 1f, vertices), Is.False);
-            Assert.That(vertices, Is.All.EqualTo(default(Vertex2D)));
+            Assert.That(LayeredShapes.TryNote(Centre, size, LayeredForm.Circle, 0, Fill, 1f, 1f, 1f, out var note), Is.False);
+            Assert.That(LayeredShapes.TryRinged(Centre, size, LayeredForm.Circle, 0, Fill, Fill, 1f, out var ringed), Is.False);
+            Assert.That(LayeredShapes.TryMine(Centre, size, Fill, 2f, 1f, out var mine), Is.False);
+            Assert.That(LayeredShapes.TryBordered(new RectangleF(0f, 0f, size, 10f), Fill, Fill, 1f, out var bordered), Is.False);
+            foreach (var quad in new[] { note, ringed, mine, bordered })
+                Assert.That(Corners(quad), Is.All.EqualTo(default(Vertex2D)));
         }
 
         [Test]
         public void ABorderIsAShareOfTheWidthAndNeverMoreThanHalf()
         {
-            var vertices = new Vertex2D[4];
-
-            Assert.That(LayeredShapes.TryBordered(new RectangleF(10f, 20f, 80f, 40f), Fill, Fill, 2f, vertices));
-            var (kind, border) = Read(vertices[0].ShapeType);
+            Assert.That(LayeredShapes.TryBordered(new RectangleF(10f, 20f, 80f, 40f), Fill, Fill, 2f, out var wide));
+            var (kind, border) = Read(wide[0].ShapeType);
             Assert.That(kind, Is.EqualTo(LayeredShapes.BorderedKind));
             Assert.That(border / LayeredShapes.BorderSteps, Is.EqualTo(2f / 80f).Within(1e-4f));
-            Assert.That(vertices[2].Position, Is.EqualTo(new Vector2(90f, 60f)));
-            Assert.That(vertices[2].TexCoords, Is.EqualTo(Vector2.One));
+            Assert.That(wide[2].Position, Is.EqualTo(new Vector2(90f, 60f)));
+            Assert.That(wide[2].TexCoords, Is.EqualTo(Vector2.One));
 
-            Assert.That(LayeredShapes.TryBordered(new RectangleF(10f, 20f, 3f, 40f), Fill, Fill, 2f, vertices));
-            Assert.That(Read(vertices[0].ShapeType).Measure / LayeredShapes.BorderSteps, Is.EqualTo(0.5f));
+            Assert.That(LayeredShapes.TryBordered(new RectangleF(10f, 20f, 3f, 40f), Fill, Fill, 2f, out var narrow));
+            Assert.That(Read(narrow[0].ShapeType).Measure / LayeredShapes.BorderSteps, Is.EqualTo(0.5f));
         }
     }
 }
