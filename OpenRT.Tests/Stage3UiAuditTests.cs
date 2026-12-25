@@ -190,7 +190,7 @@ namespace OpenRT.Tests
                 var (_, theme) = sharedCanvas.ThemesFor(ThemeMode.Light).First();
                 var chart = UiCapture.BuildVsrgSampleCharts()[0];
 
-                var (_, texts) = sharedCanvas.DrawAndRecord("rulesets-pulse-row", r => manager.Draw(r, theme, sharedCanvas.Images, chart));
+                var (_, texts) = sharedCanvas.DrawAndRecord("rulesets-rhythm-judge-row", r => manager.Draw(r, theme, sharedCanvas.Images, chart));
                 var drawn = texts.Select(t => t.Text).ToList();
 
                 // The lane row, which the screen opens on, is named in the list and above its details.

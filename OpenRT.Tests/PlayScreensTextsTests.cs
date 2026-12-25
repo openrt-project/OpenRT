@@ -122,11 +122,11 @@ namespace OpenRT.Tests
                 Drawn("play-mods-words", r => screen.Draw(r, Theme, canvas!.Images, Chart));
 
             Assert.That(Draw(official), Has.Member(Texts.Common.OdValue("5.0")).And.Member(Texts.Mods.FasterSpeed()));
-            Assert.That(Draw(rhythm), Has.Member(Texts.Common.PulseLevel(7)));
+            Assert.That(Draw(rhythm), Has.Member(Texts.Common.RhythmJudgeLevel(7)));
 
             using var folder = new TextFolder();
             folder.Write("en", "common",
-                "common-od-value = Force { $od }\ncommon-pulse-level = Beat { $level }\ncommon-open-modifiers = Switches\n" +
+                "common-od-value = Force { $od }\ncommon-rhythm-judge-level = Beat { $level }\ncommon-open-modifiers = Switches\n" +
                 "common-close-view = Away\n");
             folder.Write("en", "mods",
                 "mods-faster-speed = Quicker\nmods-faster-speed-badge = Qk\nmods-faster-speed-tip = All of it faster\n" +

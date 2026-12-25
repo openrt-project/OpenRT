@@ -73,7 +73,7 @@ namespace OpenRT.UI.Preview
         bool PulseUnused = false)
     {
         /// <summary>Said of a Pulse level chosen while the typing mode's official rating judges by the chart's OD.</summary>
-        public static string PulseUnusedText => Texts.Common.PulseRulesUnused();
+        public static string PulseUnusedText => Texts.Common.RhythmJudgeRulesUnused();
 
         public static readonly string[] EtternaLevels = { "J4", "J5", "J6", "J7", "J8", "J9" };
 

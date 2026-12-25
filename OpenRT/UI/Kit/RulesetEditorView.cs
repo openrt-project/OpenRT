@@ -269,7 +269,7 @@ namespace OpenRT.UI.Kit
 
         public static string FormatAccuracySummary(CustomRulesetDefinition def) => def.Accuracy.Kind switch
         {
-            _ when def.PulseLevel is int pulse => Texts.Rulesets.AccuracyCurveSummary(Texts.Common.PulseLevel(pulse)),
+            _ when def.PulseLevel is int pulse => Texts.Rulesets.AccuracyCurveSummary(Texts.Common.RhythmJudgeLevel(pulse)),
             CustomAccuracyKind.ContinuousCurve => Texts.Rulesets.AccuracyCurveSummary(Texts.Common.JudgeLevel(JudgeLevels.Clamp(def.Accuracy.JudgeLevel))),
             CustomAccuracyKind.DiscretePoints => Texts.Rulesets.AccuracyModelPoints(),
             _ => Texts.Rulesets.AccuracyUnrecognised()
@@ -751,7 +751,7 @@ namespace OpenRT.UI.Kit
             var def = entry.Definition;
             var inspected = scene.InspectedDefinition ?? def;
             bool isPulse = def.PulseLevel != null;
-            string blurb = isPulse ? Texts.Rulesets.PulseExplanation() : string.IsNullOrWhiteSpace(def.Description)
+            string blurb = isPulse ? Texts.Rulesets.RhythmJudgeExplanation() : string.IsNullOrWhiteSpace(def.Description)
                 ? (entry.IsBuiltIn ? Texts.Rulesets.ShippedExplanation() : Texts.Rulesets.OwnExplanation())
                 : ShippedNames.DescriptionOf(def);
 

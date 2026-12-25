@@ -138,7 +138,7 @@ namespace OpenRT.Tests.Storage
             {
                 var row = Game.ProjectScoreRow(record, p7, DateTimeOffset.UtcNow);
                 Assert.That((row.Grade, row.Score, row.Accuracy), Is.EqualTo(shown));
-                Assert.That(row.JudgeLabel, Is.EqualTo(Texts.Common.PulseLevel(7)));
+                Assert.That(row.JudgeLabel, Is.EqualTo(Texts.Common.RhythmJudgeLevel(7)));
 
                 var past = Game.BuildPastPlayResult(record, p7, canExport: false, DateTimeOffset.UtcNow);
                 Assert.That((past.Grade, past.Score, past.Accuracy), Is.EqualTo(shown));

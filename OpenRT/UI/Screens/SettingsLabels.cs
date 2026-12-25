@@ -180,10 +180,10 @@ namespace OpenRT.UI.Screens
             .Range(Gameplay.Scoring.PulseRules.MinLevel, Gameplay.Scoring.PulseRules.MaxLevel - Gameplay.Scoring.PulseRules.MinLevel + 1)
             .Select(level => level switch
             {
-                Gameplay.Scoring.PulseRules.MinLevel => Texts.Settings.JudgingStrictnessLoosest(Texts.Common.PulseLevel(level)),
-                Gameplay.Scoring.PulseRules.DefaultLevel => Texts.Settings.JudgingStrictnessDefault(Texts.Common.PulseLevel(level)),
-                Gameplay.Scoring.PulseRules.MaxLevel => Texts.Settings.JudgingStrictnessTightest(Texts.Common.PulseLevel(level)),
-                _ => Texts.Common.PulseLevel(level)
+                Gameplay.Scoring.PulseRules.MinLevel => Texts.Settings.JudgingStrictnessLoosest(Texts.Common.RhythmJudgeLevel(level)),
+                Gameplay.Scoring.PulseRules.DefaultLevel => Texts.Settings.JudgingStrictnessDefault(Texts.Common.RhythmJudgeLevel(level)),
+                Gameplay.Scoring.PulseRules.MaxLevel => Texts.Settings.JudgingStrictnessTightest(Texts.Common.RhythmJudgeLevel(level)),
+                _ => Texts.Common.RhythmJudgeLevel(level)
             })
             .ToList());
 

@@ -247,7 +247,7 @@ namespace OpenRT.Tests.Gameplay
             using var folder = new TextFolder();
             folder.Write("en", "sidebar",
                 "sidebar-rules-osu = Now { $od }\nsidebar-rules-typing = Now { $rules }\n" +
-                "sidebar-rules-pulse = Now { $level }\nsidebar-rules-etterna = Now { $level }\n");
+                "sidebar-rules-rhythm-judge = Now { $level }\nsidebar-rules-etterna = Now { $level }\n");
             folder.Write("en", "common", "common-first-tier = Spotless\ncommon-fifth-tier = Rough\n");
             using var used = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn()));
             UpdateUpToTheWindow();
@@ -559,7 +559,7 @@ namespace OpenRT.Tests.Gameplay
             player.Key(Veldrid.Key.Down);
             Assert.That(skins.PulseLevel.Value, Is.EqualTo(2));
             player.Key(Veldrid.Key.Escape);
-            Assert.That(Header, Is.EqualTo(Texts.Sidebar.RulesTyping(Texts.Common.PulseLevel(2))));
+            Assert.That(Header, Is.EqualTo(Texts.Sidebar.RulesTyping(Texts.Common.RhythmJudgeLevel(2))));
         }
 
         [Test]

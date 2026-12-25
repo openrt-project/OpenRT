@@ -7528,7 +7528,7 @@ namespace OpenRT
                 : isRhythmTyper
                     ? Texts.Sidebar.RulesTyping(TypingRulesLabel())
                     : pulse is int lanePulse
-                        ? Texts.Sidebar.RulesPulse(Texts.Common.PulseLevel(lanePulse))
+                        ? Texts.Sidebar.RulesRhythmJudge(Texts.Common.RhythmJudgeLevel(lanePulse))
                         : Texts.Sidebar.RulesEtterna(Texts.Common.JudgeLevel(JudgeLevels.Clamp(rules.JudgeLevel)));
 
             bool useChartOd = rules.OverallDifficulty == null;
@@ -7741,7 +7741,7 @@ namespace OpenRT
         private string TypingRulesLabel()
         {
             if (!skinManager.ShowOfficialRatings.Value)
-                return Texts.Common.PulseLevel(skinManager.PulseLevel.Value);
+                return Texts.Common.RhythmJudgeLevel(skinManager.PulseLevel.Value);
             return modManager.OdOverride is double od ? PlayLabel.OfOd(od) : PlayLabel.Official;
         }
 

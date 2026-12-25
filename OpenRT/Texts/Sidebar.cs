@@ -120,7 +120,7 @@ namespace OpenRT
             /// Means: which rules judge a play in the typing mode
             /// Room: about 25 letters, one line
             /// </summary>
-            /// <param name="rules">common-pulse-level (such as R7), common-od-value, or common-chart-own-rules</param>
+            /// <param name="rules">common-rhythm-judge-level (such as R7), common-od-value, or common-chart-own-rules</param>
             public static partial string RulesTyping(string rules);
 
             /// <summary>
@@ -128,8 +128,8 @@ namespace OpenRT
             /// Means: plays are judged by Rhythm Judge, the game's own timing levels
             /// Room: about 25 letters, one line
             /// </summary>
-            /// <param name="level">common-pulse-level, such as R7</param>
-            public static partial string RulesPulse(string level);
+            /// <param name="level">common-rhythm-judge-level, such as R7</param>
+            public static partial string RulesRhythmJudge(string level);
 
             /// <summary>
             /// Where: header, the same button in a key mode while Etterna rules are in use
@@ -162,7 +162,7 @@ namespace OpenRT
             /// Means: shows the choices of Rhythm Judge, the game's own timing levels
             /// Room: about 16 letters; cut with an ellipsis when longer
             /// </summary>
-            public static partial string ShowPulseRules();
+            public static partial string ShowRhythmJudgeRules();
 
             /// <summary>
             /// Where: second of the tabs in the panel, key modes only
@@ -183,7 +183,7 @@ namespace OpenRT
             /// Means: which end of the thirteen levels is lenient and which is tight
             /// Room: about 55 letters, one line
             /// </summary>
-            public static partial string PulseLevelsRange();
+            public static partial string RhythmJudgeLevelsRange();
 
             /// <summary>
             /// Where: wide button at the top of the osu!mania tab, with common-od-value of the chart at its right

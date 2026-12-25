@@ -123,7 +123,7 @@ namespace OpenRT.UI.Preview
         public const string P7ModeAction = "scoreAtP7";
 
         /// <summary>What the R7 segment of the mode toggle says.</summary>
-        public static string P7ModeLabel => Texts.Common.PulseLevel(P7Evaluator.Level);
+        public static string P7ModeLabel => Texts.Common.RhythmJudgeLevel(P7Evaluator.Level);
         public const string RescorePreviousAction = "RescorePrevious";
         public const string RescoreNextAction = "RescoreNext";
         public const string RescoreResetAction = "Reset ruleset";

@@ -27,7 +27,7 @@ namespace OpenRT
         public static string? Of(ulong rulesetId, int? pulseLevel = null, int? judgeLevel = null, double? overallDifficulty = null)
         {
             if (rulesetId is OrtrReplay.RulesetPulseTyping or OrtrReplay.RulesetPulseLanes)
-                return pulseLevel is int pulse && PulseRules.IsValidLevel(pulse) ? Texts.Common.PulseLevel(pulse) : null;
+                return pulseLevel is int pulse && PulseRules.IsValidLevel(pulse) ? Texts.Common.RhythmJudgeLevel(pulse) : null;
             if (judgeLevel is int judge) return Texts.Common.JudgeLevel(JudgeLevels.Clamp(judge));
             if (rulesetId == OrtrReplay.RulesetVsrgTimedOd)
                 return overallDifficulty is double od && double.IsFinite(od) ? OfOd(od) : null;

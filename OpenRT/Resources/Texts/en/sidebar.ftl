@@ -83,14 +83,14 @@ sidebar-rules-osu = osu!mania · { $od }
 # Where: header, the same button in the typing mode
 # Means: which rules judge a play in the typing mode
 # Room: about 25 letters, one line
-# $rules: common-pulse-level (such as R7), common-od-value, or common-chart-own-rules
+# $rules: common-rhythm-judge-level (such as R7), common-od-value, or common-chart-own-rules
 sidebar-rules-typing = RhythmTyper · { $rules }
 
 # Where: header, the same button in a key mode while Rhythm Judge rules are in use
 # Means: plays are judged by Rhythm Judge, the game's own timing levels
 # Room: about 25 letters, one line
-# $level: common-pulse-level, such as R7
-sidebar-rules-pulse = Rhythm Judge · { $level }
+# $level: common-rhythm-judge-level, such as R7
+sidebar-rules-rhythm-judge = Rhythm Judge · { $level }
 
 # Where: header, the same button in a key mode while Etterna rules are in use
 # Means: plays are judged as in Etterna at this judge level
@@ -118,7 +118,7 @@ sidebar-judging-rules-count = { $mode } · { $count ->
 # Where: first of the tabs in the panel
 # Means: shows the choices of Rhythm Judge, the game's own timing levels
 # Room: about 16 letters; cut with an ellipsis when longer
-sidebar-show-pulse-rules = Rhythm Judge
+sidebar-show-rhythm-judge-rules = Rhythm Judge
 
 # Where: second of the tabs in the panel, key modes only
 # Means: shows the choices that judge as Etterna does, with its judge levels
@@ -133,7 +133,7 @@ sidebar-show-osu-rules = osu!mania (OD)
 # Where: line under the tabs, on the Rhythm Judge tab, above the level buttons numbered 1 to 13
 # Means: which end of the thirteen levels is lenient and which is tight
 # Room: about 55 letters, one line
-sidebar-pulse-levels-range = R1 is the easiest, R13 the strictest.
+sidebar-rhythm-judge-levels-range = R1 is the easiest, R13 the strictest.
 
 # Where: wide button at the top of the osu!mania tab, with common-od-value of the chart at its right
 # Means: judges each chart at its own overall difficulty instead of one chosen number

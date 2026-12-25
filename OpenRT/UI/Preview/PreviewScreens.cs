@@ -898,10 +898,10 @@ namespace OpenRT.UI.Preview
 
             // Segmented tab bar, one tab per family of built-in rules.
             var segTabs = pop.IsRhythmTyperMode
-                ? new[] { (ScoringPopoverTab.Pulse, Texts.Sidebar.ShowPulseRules()) }
+                ? new[] { (ScoringPopoverTab.Pulse, Texts.Sidebar.ShowRhythmJudgeRules()) }
                 : new[]
                 {
-                    (ScoringPopoverTab.Pulse, Texts.Sidebar.ShowPulseRules()),
+                    (ScoringPopoverTab.Pulse, Texts.Sidebar.ShowRhythmJudgeRules()),
                     (ScoringPopoverTab.Etterna, Texts.Sidebar.ShowEtternaRules()),
                     (ScoringPopoverTab.OsuMania, Texts.Sidebar.ShowOsuRules())
                 };
@@ -959,7 +959,7 @@ namespace OpenRT.UI.Preview
             var c = p.Skin.Colours;
             string desc = !pulse ? Texts.Common.EtternaScoringSummary()
                 : pop.PulseUnused ? ScoringPopoverView.PulseUnusedText
-                : Texts.Sidebar.PulseLevelsRange();
+                : Texts.Sidebar.RhythmJudgeLevelsRange();
             p.Text(desc, x, y, 14f, c.Muted);
             y += 22f;
 

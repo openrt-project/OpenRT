@@ -187,7 +187,7 @@ namespace OpenRT.Tests
             using var folder = new TextFolder();
             using var used = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }));
 
-            string open = Texts.Common.PulseLevel(7);
+            string open = Texts.Common.RhythmJudgeLevel(7);
 
             Assert.That(open.Any(char.IsAsciiLetter), Is.True, "it names itself in plain letters");
             Assert.That(HasStrayLetters(open, Array.Empty<string>()), Is.False);

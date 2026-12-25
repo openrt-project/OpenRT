@@ -70,7 +70,7 @@ namespace OpenRT.UI.Screens
 
             /// <summary>The text of the chip of <paramref name="mod"/>'s row.</summary>
             public string ChipOf(Mod mod) =>
-                mod.Id == PulseId ? Texts.Common.PulseLevel(Level)
+                mod.Id == PulseId ? Texts.Common.RhythmJudgeLevel(Level)
                 : mod.Id == OdOverrideMod.Id && Active.Contains(mod.Id) ? Texts.Common.OdValue(OdText)
                 : mod.ShortName;
         }
@@ -85,7 +85,7 @@ namespace OpenRT.UI.Screens
         {
             Id = PulseId,
             NameText = Texts.Settings.JudgingStrictness,
-            ShortNameText = static () => Texts.Common.PulseLevel(PulseRules.DefaultLevel),
+            ShortNameText = static () => Texts.Common.RhythmJudgeLevel(PulseRules.DefaultLevel),
             DescriptionText = static () => SettingsCatalog.PulseDescription,
             Category = ModCategory.Special
         };

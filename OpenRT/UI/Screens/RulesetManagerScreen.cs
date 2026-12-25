@@ -362,7 +362,7 @@ namespace OpenRT.UI.Screens
                     ? selected.Definition
                     : inspected;
                 noticeText = targetMode == GameMode.Typing && env.TypingIsOfficial?.Invoke() == true
-                    ? Texts.Common.PulseRulesUnused
+                    ? Texts.Common.RhythmJudgeRulesUnused
                     : () => Texts.Rulesets.RulesetActivated(ShippedNames.NameOf(named), TextNames.TargetMode(targetMode));
                 noticeIsError = false;
             }
@@ -425,7 +425,7 @@ namespace OpenRT.UI.Screens
             if (!RulesetLibrary.IsPulseId(entry.Id)) return false;
             lock (sync)
             {
-                noticeText = Texts.Rulesets.PulseLocked;
+                noticeText = Texts.Rulesets.RhythmJudgeLocked;
                 noticeIsError = false;
             }
             return true;

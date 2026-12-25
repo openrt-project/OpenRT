@@ -216,7 +216,7 @@ namespace OpenRT.Tests
             Assert.That(Press(Veldrid.Key.Enter), Is.True);
 
             Assert.That(activeVsrgId, Is.EqualTo("builtin:vsrg-pulse-p9"));
-            Assert.That(screen.NoticeText, Is.EqualTo(Texts.Rulesets.RulesetActivated(Texts.Rulesets.NamePulseLanes("R9"), Texts.Common.LaneMode())));
+            Assert.That(screen.NoticeText, Is.EqualTo(Texts.Rulesets.RulesetActivated(Texts.Rulesets.NameRhythmJudgeLanes("R9"), Texts.Common.LaneMode())));
 
             // Opened again, the screen is on the row and the level in use.
             screen.Open();
@@ -232,7 +232,7 @@ namespace OpenRT.Tests
             Press(Veldrid.Key.Enter);
 
             Assert.That((activeTypingId, typingLevel), Is.EqualTo((RulesetLibrary.IdTypingPulse, 6)));
-            Assert.That(screen.NoticeText, Is.EqualTo(Texts.Rulesets.RulesetActivated(Texts.Rulesets.NamePulseTyping("R6"), Texts.Common.TypingMode())));
+            Assert.That(screen.NoticeText, Is.EqualTo(Texts.Rulesets.RulesetActivated(Texts.Rulesets.NameRhythmJudgeTyping("R6"), Texts.Common.TypingMode())));
         }
 
         [Test]
@@ -246,7 +246,7 @@ namespace OpenRT.Tests
             Press(Veldrid.Key.Enter);
 
             Assert.That(typingLevel, Is.EqualTo(9), "the level is saved for when it is used");
-            Assert.That(screen.NoticeText, Is.EqualTo(Texts.Common.PulseRulesUnused()));
+            Assert.That(screen.NoticeText, Is.EqualTo(Texts.Common.RhythmJudgeRulesUnused()));
         }
 
         [Test]
@@ -266,7 +266,7 @@ namespace OpenRT.Tests
 
             Press(Veldrid.Key.E);
 
-            Assert.That(screen.NoticeText, Is.EqualTo(Texts.Rulesets.PulseLocked()));
+            Assert.That(screen.NoticeText, Is.EqualTo(Texts.Rulesets.RhythmJudgeLocked()));
             Assert.That(screen.CloneSelected(), Is.Null);
             Assert.That(library.ListAll(), Has.Count.EqualTo(before));
             Assert.That(openedEditors, Is.Empty);
