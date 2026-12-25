@@ -326,12 +326,23 @@ vec4 ringedLayers(vec2 p, int form, vec4 fill, vec4 outline, float thickness)
     return layers;
 }
 
+// Whether a pixel lies between the two hard edges of a quad along one axis, decided as the rasterizer decides for a quad
+// of its own: it rounds corners to 1/256 of a pixel, so a centre within half of that past the low edge is inside, and
+// one within half of that before the high edge is outside.
+float between(float at, float low, float high)
+{
+    float rounding = length(vec2(dFdx(at), dFdy(at))) / 512.0;
+    return step(low - rounding, at) * (1.0 - step(high - rounding, at));
+}
+
 // An eight-pointed star of a square and a diamond, a dark middle and a white cross. Lengths are shares of the mine's
 // width, which is 0.92 of the texture square: the square is 0.73, the middle 0.62, each arm of the cross 0.14.
 vec4 mineLayers(vec2 p, vec4 colour, float halfStroke, float opacity)
 {
-    vec2 q = abs(p) - vec2(0.73 * 0.46);
-    float square = coverage(length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0)) * step(max(q.x, q.y), 0.0);
+    float side = 0.73 * 0.46;
+    vec2 q = abs(p) - vec2(side);
+    float square = coverage(length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0))
+        * between(p.x, -side, side) * between(p.y, -side, side);
     vec4 layers = over(vec4(0.0), colour.rgb, colour.a * square);
     layers = over(layers, colour.rgb, colour.a * coverage(sdDiamond(p, 0.46)));
     layers = over(layers, colour.rgb * vec3(0.20, 0.16, 0.18), opacity * coverage(length(p) - 0.62 * 0.46));
@@ -346,7 +357,7 @@ vec4 mineLayers(vec2 p, vec4 colour, float halfStroke, float opacity)
 vec4 borderedLayers(float across, vec4 fill, vec4 edge, float border)
 {
     vec4 layers = over(vec4(0.0), edge.rgb, edge.a);
-    return over(layers, fill.rgb, fill.a * step(border, across) * step(border, 1.0 - across));
+    return over(layers, fill.rgb, fill.a * between(across, border, 1.0 - border));
 }
 
 // Kinds 0 to 4 are a note of that form, 5 to 9 a filled and outlined one, 10 a mine, 11 a bordered rectangle.

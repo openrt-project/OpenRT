@@ -408,6 +408,25 @@ namespace OpenRT.Tests.Gameplay
             AssertPixel(picture, 200, 100, under, "past the rectangle");
         }
 
+        // The rasterizer is the judge: the same two rectangles drawn as quads of their own, with edges on and beside the
+        // middle of a pixel, which it rounds to 1/256 of a pixel.
+        [Test]
+        public void ABordersHardEdgeFallsOnTheSamePixelsAsAQuads([Values(0f, 0.25f, 0.499f, 0.5f, 0.501f, 0.75f)] float past)
+        {
+            var fill = new Colour4(0.8f, 0.2f, 0.4f);
+            var edge = new Colour4(0.2f, 0.4f, 0.8f);
+            float left = 100f + past, top = 50f + past;
+            var quads = Drawn(1f, r =>
+            {
+                r.DrawQuad(Quad.FromRectangle(left, top, 100f, 80f), edge);
+                r.DrawQuad(Quad.FromRectangle(left + 10f, top, 80f, 80f), fill);
+            });
+
+            var one = Drawn(1f, r => r.DrawBorderedRectangle(new RectangleF(left, top, 100f, 80f), fill, edge, 10f));
+
+            Assert.That(one, Is.EqualTo(quads));
+        }
+
         [Test]
         public void ATitleIsSplitAtItsDashOnlyWhereBothHalvesFit()
         {
