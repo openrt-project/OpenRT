@@ -295,7 +295,7 @@ A color named in `noteColoring.snap.colors` replaces the default of its division
 
 ##### Where a beat starts
 
-`.sm`, `.ssc` and BMS charts read from their own files count beats on through stops and tempo changes, and a BMS chart starts its beats anew at each measure line. Every other chart starts a beat at each timing point. An `.ortm` package does not store that count, so a package converted from such a file can show other colors after a stop, or after a tempo change inside a beat. Where the tempo is 0, a note keeps its lane's color.
+`.sm`, `.ssc` and BMS charts read from their own files count beats on through stops and tempo changes, and a BMS chart starts its beats anew at each measure line. Every other chart starts a beat at each timing point. An `.ortm` package does not store that count, so a package converted from such a file can show other colors after a stop, after a tempo change inside a beat, or after a BMS measure that does not hold a whole number of beats. Where the tempo is 0, a note keeps its lane's color.
 
 ##### Readers from before these rules
 
