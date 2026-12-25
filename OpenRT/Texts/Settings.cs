@@ -1773,7 +1773,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: Settings, section settings-section-during-play, one setting row
-            /// Means: scores are shown as judged at the usual level of judging, whatever level they were played at. P7 is the name of that level. .search holds words that find this setting in the search box.
+            /// Means: scores are shown as judged at the usual level of judging, whatever level they were played at. R7 is the name of that level. .search holds words that find this setting in the search box.
             /// Room: name about 55 letters, one line; description about 65 letters a line, 3 lines at most
             /// </summary>
             public static partial string ComparisonLevelScores();
@@ -2147,7 +2147,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: Settings, section settings-section-timing, one setting row; the mod menu has a row with the same name and description
-            /// Means: the game's own name for its scale of timing strictness, levels P1 to P13. RhythmTyper is the typing mode. The mod menu has a row with the same name and description. .description-unavailable shows while greyed out and names the setting settings-rhythm-typer-numbers. .search holds words that find this setting in the search box.
+            /// Means: the game's own name for its scale of timing strictness, levels R1 to R13. RhythmTyper is the typing mode. The mod menu has a row with the same name and description. .description-unavailable shows while greyed out and names the setting settings-rhythm-typer-numbers. .search holds words that find this setting in the search box.
             /// Room: name about 40 letters, one line; description about 50 letters a line, 3 lines at most
             /// </summary>
             public static partial string JudgingStrictness();
@@ -2181,7 +2181,7 @@ namespace OpenRT
             /// Means: the most forgiving level. Levels without a remark show only their number
             /// Room: about 20 letters, one line (dropdown list and closed box)
             /// </summary>
-            /// <param name="level">the level number with its letter, such as P1, P7 or P13</param>
+            /// <param name="level">the level number with its letter, such as R1, R7 or R13</param>
             public static partial string JudgingStrictnessLoosest(string level);
 
             /// <summary>
@@ -2189,7 +2189,7 @@ namespace OpenRT
             /// Means: the level used when the game is new and for comparing plays. Levels without a remark show only their number
             /// Room: about 20 letters, one line (dropdown list and closed box)
             /// </summary>
-            /// <param name="level">the level number with its letter, such as P1, P7 or P13</param>
+            /// <param name="level">the level number with its letter, such as R1, R7 or R13</param>
             public static partial string JudgingStrictnessDefault(string level);
 
             /// <summary>
@@ -2197,7 +2197,7 @@ namespace OpenRT
             /// Means: the least forgiving level. Levels without a remark show only their number
             /// Room: about 20 letters, one line (dropdown list and closed box)
             /// </summary>
-            /// <param name="level">the level number with its letter, such as P1, P7 or P13</param>
+            /// <param name="level">the level number with its letter, such as R1, R7 or R13</param>
             public static partial string JudgingStrictnessTightest(string level);
 
             /// <summary>

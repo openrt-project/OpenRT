@@ -94,7 +94,7 @@ namespace OpenRT.Tests.Gameplay
 
         private static (HitResult, long) Missed => (HitResult.Miss, 0L);
 
-        // A release right on the end of a hold that was broken or missed: Bad, worth a press at the Good edge of P7.
+        // A release right on the end of a hold that was broken or missed: Bad, worth a press at the Good edge of R7.
         private static (HitResult, long) Rescued => (HitResult.Bad, 591_958L);
 
         [Test]
@@ -590,7 +590,7 @@ namespace OpenRT.Tests.Gameplay
                 pauses += play.Inputs.Count(i => i.Paused);
                 focusLosses += play.Inputs.Count(i => i.FocusLoss);
                 Outcome evaluated = Evaluated(play);
-                string which = $"seed {seed}: P{play.Level}, speed {play.Rate}, audio {play.AudioMs}, release {play.ReleaseMs}";
+                string which = $"seed {seed}: R{play.Level}, speed {play.Rate}, audio {play.AudioMs}, release {play.ReleaseMs}";
 
                 Assert.That(Live(play, seed), Is.EqualTo(evaluated), "live, " + which);
                 Assert.That(Replayed(play, seed + 1), Is.EqualTo(evaluated), "replay, " + which);
@@ -647,13 +647,13 @@ namespace OpenRT.Tests.Gameplay
                 for (int level = 8; level <= 13; level++)
                 {
                     var stricter = ResultsAt(play, level);
-                    Assert.That(stricter.Keys, Is.EquivalentTo(looser.Keys), $"seed {seed}, P{level}");
+                    Assert.That(stricter.Keys, Is.EquivalentTo(looser.Keys), $"seed {seed}, R{level}");
                     foreach (var (which, (result, points)) in stricter)
                     {
                         var before = looser[which];
-                        Assert.That(result == HitResult.Miss, Is.EqualTo(before.Result == HitResult.Miss), $"seed {seed}, P{level}, {which}");
-                        Assert.That(result, Is.LessThanOrEqualTo(before.Result), $"seed {seed}, P{level}, {which}");
-                        Assert.That(points, Is.LessThanOrEqualTo(before.Points), $"seed {seed}, P{level}, {which}");
+                        Assert.That(result == HitResult.Miss, Is.EqualTo(before.Result == HitResult.Miss), $"seed {seed}, R{level}, {which}");
+                        Assert.That(result, Is.LessThanOrEqualTo(before.Result), $"seed {seed}, R{level}, {which}");
+                        Assert.That(points, Is.LessThanOrEqualTo(before.Points), $"seed {seed}, R{level}, {which}");
                     }
                     looser = stricter;
                 }
@@ -761,7 +761,7 @@ namespace OpenRT.Tests.Gameplay
                 foreach (int rate in new[] { 500, 750, 1000, 1337, 1500, 2000 })
                 {
                     var scores = new ScoreProcessor { PulseLevel = level, SpeedMultiplier = rate / 1000.0 };
-                    Assert.That(scores.TickWindows, Is.EqualTo(PulseRules.PressWindows(level, rate)), $"P{level}, {rate}");
+                    Assert.That(scores.TickWindows, Is.EqualTo(PulseRules.PressWindows(level, rate)), $"R{level}, {rate}");
                     Assert.That(scores.TickPulse, Is.EqualTo(new TickJudgePulse(level, PulseRules.ReleaseWindows(level, rate))));
                     Assert.That(scores.WindowMiss, Is.EqualTo(scores.WindowBad));
                 }

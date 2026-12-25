@@ -247,7 +247,7 @@ namespace OpenRT.Tests
                 var notes = ResultsLiveRescoreSession.BuildNoteEntries(chart);
                 var session = new ResultsLiveRescoreSession();
 
-                // From judge levels to Pulse: the entry stands at P7 and judges as the P7 score does.
+                // From judge levels to Pulse: the entry stands at R7 and judges as the R7 score does.
                 session.Configure(replay, notes, rulesets, judgeId, "J4", chart);
                 Assert.That(session.TryCycle(-1, out var shown, out _), Is.True);
                 var atP7 = P7Evaluator.Judge(replay, chart)!;
@@ -258,8 +258,8 @@ namespace OpenRT.Tests
                     Is.EqualTo(new[] { atP7.Marvelous, atP7.Perfect, atP7.Great, atP7.Good, atP7.Bad }));
                 Assert.That(shown.HitErrors, Is.Not.Empty);
 
-                // From a Pulse play at P9: it is the played entry, and the judge levels are shown from it.
-                session.Configure(P7Evaluator.AsPulse(replay, 9), notes, rulesets, pulseId, "P9", chart);
+                // From a Pulse play at R9: it is the played entry, and the judge levels are shown from it.
+                session.Configure(P7Evaluator.AsPulse(replay, 9), notes, rulesets, pulseId, "R9", chart);
                 Assert.That(session.ActiveRulesetName, Does.Contain(Texts.Common.PulseLevel(9)));
                 Assert.That(session.TryCycle(1, out var other, out _), Is.True);
                 Assert.That(other!.RulesetId, Is.EqualTo(judgeId));

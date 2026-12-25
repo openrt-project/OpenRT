@@ -100,7 +100,7 @@ namespace OpenRT.UI
             }
             if (label.Length > 1 && int.TryParse(label.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out int level))
             {
-                if (label[0] == 'P') return Texts.Common.PulseLevel(level);
+                if (label[0] == 'R') return Texts.Common.PulseLevel(level);
                 if (label[0] == 'J') return Texts.Common.JudgeLevel(level);
             }
             return label;

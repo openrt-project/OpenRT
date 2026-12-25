@@ -550,7 +550,7 @@ namespace OpenRT.Tests
             if (BitConverter.DoubleToInt64Bits(eval.Record.Accuracy) != BitConverter.DoubleToInt64Bits(liveSummary.AccuracyE5 / 100_000.0))
                 return new PropertyFailure("PlayEvaluator Accuracy ULP drift", $"eval={D(eval.Record.Accuracy)} vs expected={D(liveSummary.AccuracyE5 / 100_000.0)}");
             if (eval.Record.P7Score != expectedP7.Score || eval.Record.P7AccuracyE5 != expectedP7.AccuracyE5 || eval.Record.P7Miss != expectedP7.Miss)
-                return new PropertyFailure("PlayEvaluator P7 parity mismatch", $"eval=(Score:{eval.Record.P7Score}, E5:{eval.Record.P7AccuracyE5}, Miss:{eval.Record.P7Miss}) vs expectedP7={expectedP7}");
+                return new PropertyFailure("PlayEvaluator R7 parity mismatch", $"eval=(Score:{eval.Record.P7Score}, E5:{eval.Record.P7AccuracyE5}, Miss:{eval.Record.P7Miss}) vs expectedP7={expectedP7}");
             return null;
         }
 
@@ -756,7 +756,7 @@ namespace OpenRT.Tests
             store.UpsertBatchAsync(new[] { terriblePlay, legacyRec }).GetAwaiter().GetResult();
             var ranked = store.GetTopPlaysForChart(chartHash, 10, orderByP7: false);
             Assert.That(ranked.Select(r => r.ReplayPath), Is.EqualTo(new[] { terriblePlay.ReplayPath, legacyRec.ReplayPath }),
-                "a play not judged at P7 follows every judged one");
+                "a play not judged at R7 follows every judged one");
         }
 
         // ================================================================== Vector 2: AvatarStore Security & Concurrency

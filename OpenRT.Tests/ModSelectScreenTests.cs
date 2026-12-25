@@ -562,10 +562,10 @@ namespace OpenRT.Tests
             while (pulseScreen.FocusedModId != ModSelectScreen.PulseId) Press(pulseScreen, Key.Down);
 
             for (int i = 0; i < 8; i++) Press(pulseScreen, Key.Left);
-            Assert.That(pulse.Value, Is.EqualTo(1), "P1 is the lowest");
+            Assert.That(pulse.Value, Is.EqualTo(1), "R1 is the lowest");
 
             for (int i = 0; i < 15; i++) Press(pulseScreen, Key.Right);
-            Assert.That(pulse.Value, Is.EqualTo(13), "P13 is the highest");
+            Assert.That(pulse.Value, Is.EqualTo(13), "R13 is the highest");
 
             Press(pulseScreen, Key.Left);
             Assert.That(pulse.Value, Is.EqualTo(12));
@@ -587,7 +587,7 @@ namespace OpenRT.Tests
             Press(pulseScreen, key);
 
             Assert.That(pulseScreen.HasOpenDropdown, Is.True);
-            Assert.That(pulseScreen.DropdownHighlight, Is.EqualTo(5), "P6 is the sixth option");
+            Assert.That(pulseScreen.DropdownHighlight, Is.EqualTo(5), "R6 is the sixth option");
             Assert.That(pulse.Value, Is.EqualTo(6), "opening changes nothing");
             Assert.That(manager.GetActiveMods(), Is.Empty, "the level is a setting, not a mod");
         }
@@ -599,7 +599,7 @@ namespace OpenRT.Tests
             Press(pulseScreen, Key.Enter);
 
             Press(pulseScreen, Key.Up);
-            Assert.That(pulseScreen.DropdownHighlight, Is.EqualTo(5), "one up from P7");
+            Assert.That(pulseScreen.DropdownHighlight, Is.EqualTo(5), "one up from R7");
             for (int i = 0; i < 9; i++) Press(pulseScreen, Key.Up);
             Assert.That(pulseScreen.DropdownHighlight, Is.EqualTo(0), "no wrap above the first");
             for (int i = 0; i < 20; i++) Press(pulseScreen, Key.Down);

@@ -67,7 +67,7 @@ namespace OpenRT.UI.Preview
                         P7Accuracy = accuracy,
                         P7AccuracyE5 = (long)(accuracy * 100_000),
                         P7Misses = accuracy >= 95 ? 0 : (int)(95 - accuracy) + 1,
-                        Rules = StandInWords.Say("P7"),
+                        Rules = StandInWords.Say("R7"),
                         Rating = difficulty * Math.Max(0.4, 1.0 - (98.5 - accuracy) * 0.035),
                         Rate = i % 5 == 4 ? 1.1 : 1.0,
                         Misses = accuracy >= 95 ? 0 : (int)(95 - accuracy) + 1,
@@ -79,7 +79,7 @@ namespace OpenRT.UI.Preview
                     });
                 }
             }
-            // The newest two plays: one made at a stricter level, shown as it was played and rated at P7, and one that has
+            // The newest two plays: one made at a stricter level, shown as it was played and rated at R7, and one that has
             // not been judged yet.
             var last = start.AddDays(days);
             plays.Add(new ProfilePlay
@@ -95,7 +95,7 @@ namespace OpenRT.UI.Preview
                 P7Accuracy = 94.10,
                 P7AccuracyE5 = 9_410_000,
                 P7Misses = 3,
-                Rules = StandInWords.Say("P9"),
+                Rules = StandInWords.Say("R9"),
                 Rating = 13.62,
                 TimingMs = -0.6,
                 Seconds = 134,
@@ -111,7 +111,7 @@ namespace OpenRT.UI.Preview
                 Level = "Another",
                 Difficulty = 15.4,
                 Grade = "-",
-                Rules = StandInWords.Say("P7"),
+                Rules = StandInWords.Say("R7"),
                 Seconds = 121,
                 PlayedUtc = last.AddHours(2),
                 ReplayPath = "Replays/sample-waiting.ortr",

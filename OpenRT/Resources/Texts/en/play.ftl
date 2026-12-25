@@ -100,14 +100,14 @@ play-replay-badge-player = ▶ REPLAY · { $player }
 # Where: the same badge as play-replay-badge
 # Means: a recorded play is being shown, with the timing rules it was judged by
 # Room: about 40 letters with the rules, one line
-# $rules: a short rules name, such as common-pulse-level (P7), common-judge-level (J4), common-od-value (OD 8) or common-chart-own-rules
+# $rules: a short rules name, such as common-pulse-level (R7), common-judge-level (J4), common-od-value (OD 8) or common-chart-own-rules
 play-replay-badge-rules = ▶ REPLAY · { $rules }
 
 # Where: the same badge as play-replay-badge
 # Means: a recorded play is being shown, with who made it and the timing rules
 # Room: about 50 letters in all, one line
 # $player: a player's name, such as Mira
-# $rules: a short rules name, such as P7 or J4
+# $rules: a short rules name, such as R7 or J4
 play-replay-badge-both = ▶ REPLAY · { $player } · { $rules }
 
 ## Intro and breaks

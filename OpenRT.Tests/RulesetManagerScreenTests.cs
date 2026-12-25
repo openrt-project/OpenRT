@@ -189,8 +189,8 @@ namespace OpenRT.Tests
 
         private bool Press(Veldrid.Key key) => screen.HandleKey(key, ModifierKeys.None);
 
-        [TestCase(RulesetModeFilter.Vsrg, RulesetLibrary.IdVsrgPulse, "Pulse (P7)")]
-        [TestCase(RulesetModeFilter.Typing, RulesetLibrary.IdTypingPulse, "RhythmTyper Pulse (P7)")]
+        [TestCase(RulesetModeFilter.Vsrg, RulesetLibrary.IdVsrgPulse, "Rhythm Judge (R7)")]
+        [TestCase(RulesetModeFilter.Typing, RulesetLibrary.IdTypingPulse, "RhythmTyper Rhythm Judge (R7)")]
         public void PulseIsListedForBothModesWithTheWindowsOfEveryLevel(RulesetModeFilter filter, string id, string name)
         {
             screen.SetModeFilter(filter);
@@ -198,7 +198,7 @@ namespace OpenRT.Tests
 
             Assert.That(screen.SelectedEntry!.Definition.Name, Is.EqualTo(name));
             Assert.That(screen.AvailablePreviewLevels, Has.Count.EqualTo(13));
-            Assert.That(screen.SelectPreviewLevel("P13"), Is.True);
+            Assert.That(screen.SelectPreviewLevel("R13"), Is.True);
             var inspected = screen.GetInspectedDefinition()!;
             Assert.That(inspected.PulseLevel, Is.EqualTo(13));
             Assert.That(inspected.Judgements[0].TimingWindow!.Value.LateMs, Is.EqualTo(7.75).Within(1e-9));
@@ -209,18 +209,18 @@ namespace OpenRT.Tests
         public void LeftAndRightChooseAPulseLevelAndEnterMakesItActive()
         {
             Assert.That(screen.SelectById(RulesetLibrary.IdVsrgPulse), Is.True);
-            Assert.That(screen.SelectedPreviewLevel, Is.EqualTo("P7"));
+            Assert.That(screen.SelectedPreviewLevel, Is.EqualTo("R7"));
 
             Assert.That(Press(Veldrid.Key.Right), Is.True);
             Press(Veldrid.Key.Right);
             Assert.That(Press(Veldrid.Key.Enter), Is.True);
 
             Assert.That(activeVsrgId, Is.EqualTo("builtin:vsrg-pulse-p9"));
-            Assert.That(screen.NoticeText, Is.EqualTo(Texts.Rulesets.RulesetActivated(Texts.Rulesets.NamePulseLanes("P9"), Texts.Common.LaneMode())));
+            Assert.That(screen.NoticeText, Is.EqualTo(Texts.Rulesets.RulesetActivated(Texts.Rulesets.NamePulseLanes("R9"), Texts.Common.LaneMode())));
 
             // Opened again, the screen is on the row and the level in use.
             screen.Open();
-            Assert.That((screen.SelectedEntry!.Id, screen.SelectedPreviewLevel), Is.EqualTo((RulesetLibrary.IdVsrgPulse, "P9")));
+            Assert.That((screen.SelectedEntry!.Id, screen.SelectedPreviewLevel), Is.EqualTo((RulesetLibrary.IdVsrgPulse, "R9")));
         }
 
         [Test]
@@ -232,7 +232,7 @@ namespace OpenRT.Tests
             Press(Veldrid.Key.Enter);
 
             Assert.That((activeTypingId, typingLevel), Is.EqualTo((RulesetLibrary.IdTypingPulse, 6)));
-            Assert.That(screen.NoticeText, Is.EqualTo(Texts.Rulesets.RulesetActivated(Texts.Rulesets.NamePulseTyping("P6"), Texts.Common.TypingMode())));
+            Assert.That(screen.NoticeText, Is.EqualTo(Texts.Rulesets.RulesetActivated(Texts.Rulesets.NamePulseTyping("R6"), Texts.Common.TypingMode())));
         }
 
         [Test]
@@ -288,11 +288,11 @@ namespace OpenRT.Tests
 
             Assert.That(snapshot.LeftSegments, Has.Count.EqualTo(5));
             Assert.That(snapshot.LeftCurve[0].AccuracyPercent, Is.EqualTo(100.0));
-            // A hit 120 ms off is still inside P7's Bad window and worth something; one past 124.5 ms is a miss.
+            // A hit 120 ms off is still inside R7's Bad window and worth something; one past 124.5 ms is a miss.
             Assert.That(snapshot.LeftCurve.Where(p => p.Ms <= 110.0).All(p => p.AccuracyPercent > 0.0), Is.True);
             Assert.That(snapshot.LeftCurve.Where(p => p.Ms > 124.5).All(p => p.AccuracyPercent == 0.0), Is.True);
             Assert.That(snapshot.SummaryRows.Single(r => r.Label == Texts.Common.HitAccuracy()).LeftValue,
-                Is.EqualTo(Texts.Rulesets.AccuracyCurveSummary("P7")));
+                Is.EqualTo(Texts.Rulesets.AccuracyCurveSummary("R7")));
         }
 
         [Test]

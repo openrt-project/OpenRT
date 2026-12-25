@@ -598,9 +598,9 @@ namespace OpenRT.Tests
             page.Click(ProfileHitKind.Sort, (int)ProfileSort.Date);
             var texts = page.Draw();
 
-            Assert.That(texts, Does.Contain("Insane · P9").And.Contain(Texts.Common.PercentValue("89.42")).And.Contain("Another · P7"));
+            Assert.That(texts, Does.Contain("Insane · R9").And.Contain(Texts.Common.PercentValue("89.42")).And.Contain("Another · R7"));
             Assert.That(texts.Count(t => t == "--"), Is.GreaterThanOrEqualTo(4), "accuracy, misses, timing and rating");
-            Assert.That(texts, Does.Not.Contain(Texts.Common.PercentValue("94.10")), "the accuracy at P7 is for the graphs");
+            Assert.That(texts, Does.Not.Contain(Texts.Common.PercentValue("94.10")), "the accuracy at R7 is for the graphs");
             Assert.That(page.Screen.Shown!.Top.Select(p => p.Grade), Has.No.Member("-"));
         }
 

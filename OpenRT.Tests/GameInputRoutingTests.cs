@@ -1524,7 +1524,7 @@ namespace OpenRT.Tests
             Press(Key.Down);
             Press(Key.F5);
             Type("abc");
-            Assert.That(modSelect.DropdownHighlight, Is.EqualTo(8), "two down from P7");
+            Assert.That(modSelect.DropdownHighlight, Is.EqualTo(8), "two down from R7");
             Assert.That(modSelect.FocusedModId, Is.EqualTo(ModSelectScreen.PulseId), "the screen under the list did not move");
             Assert.That(host.Calls, Is.Empty);
 

@@ -376,7 +376,7 @@ namespace OpenRT.Tests
         public void ALevelThatWasShownOnceAllocatesNothing()
         {
             var shipped = CustomRulesetPresets.VsrgTimedOd(8);
-            string[] levels = { "OD 8", "OD 10", "P7", "J4" };
+            string[] levels = { "OD 8", "OD 10", "R7", "J4" };
             int length = 0;
             void Frame()
             {

@@ -83,14 +83,14 @@ sidebar-rules-osu = osu!mania · { $od }
 # Where: header, the same button in the typing mode
 # Means: which rules judge a play in the typing mode
 # Room: about 25 letters, one line
-# $rules: common-pulse-level (such as P7), common-od-value, or common-chart-own-rules
+# $rules: common-pulse-level (such as R7), common-od-value, or common-chart-own-rules
 sidebar-rules-typing = RhythmTyper · { $rules }
 
-# Where: header, the same button in a key mode while Pulse rules are in use
-# Means: plays are judged by Pulse, the game's own timing levels
+# Where: header, the same button in a key mode while Rhythm Judge rules are in use
+# Means: plays are judged by Rhythm Judge, the game's own timing levels
 # Room: about 25 letters, one line
-# $level: common-pulse-level, such as P7
-sidebar-rules-pulse = Pulse · { $level }
+# $level: common-pulse-level, such as R7
+sidebar-rules-pulse = Rhythm Judge · { $level }
 
 # Where: header, the same button in a key mode while Etterna rules are in use
 # Means: plays are judged as in Etterna at this judge level
@@ -116,9 +116,9 @@ sidebar-judging-rules-count = { $mode } · { $count ->
 }
 
 # Where: first of the tabs in the panel
-# Means: shows the choices of Pulse, the game's own timing levels
+# Means: shows the choices of Rhythm Judge, the game's own timing levels
 # Room: about 16 letters; cut with an ellipsis when longer
-sidebar-show-pulse-rules = Pulse
+sidebar-show-pulse-rules = Rhythm Judge
 
 # Where: second of the tabs in the panel, key modes only
 # Means: shows the choices that judge as Etterna does, with its judge levels
@@ -130,10 +130,10 @@ sidebar-show-etterna-rules = Etterna (J4–J9)
 # Room: about 16 letters; cut with an ellipsis when longer
 sidebar-show-osu-rules = osu!mania (OD)
 
-# Where: line under the tabs, on the Pulse tab, above the level buttons numbered 1 to 13
+# Where: line under the tabs, on the Rhythm Judge tab, above the level buttons numbered 1 to 13
 # Means: which end of the thirteen levels is lenient and which is tight
 # Room: about 55 letters, one line
-sidebar-pulse-levels-range = P1 is the easiest, P13 the strictest.
+sidebar-pulse-levels-range = R1 is the easiest, R13 the strictest.
 
 # Where: wide button at the top of the osu!mania tab, with common-od-value of the chart at its right
 # Means: judges each chart at its own overall difficulty instead of one chosen number
@@ -152,7 +152,7 @@ sidebar-top-window = 300 ±{ $ms } ms
 # $ms: milliseconds with one decimal, such as 60.0
 sidebar-hold-end-window = LN release ±{ $ms } ms
 
-# Where: Pulse and Etterna tabs, left and right under the coloured bar of hit time ranges
+# Where: Rhythm Judge and Etterna tabs, left and right under the coloured bar of hit time ranges
 # Means: how far off a hit may be for one judgement; shown for the tightest and the widest one
 # Room: about 24 characters, equal-width letters
 # $judgement: name of a judgement, such as common-first-tier, or a name from a player's own ruleset

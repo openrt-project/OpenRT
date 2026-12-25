@@ -53,7 +53,7 @@ namespace OpenRT
             /// Means: shows the numbers under the rules of the play, with their short name
             /// Room: about 20 letters, one line
             /// </summary>
-            /// <param name="rules">such as J4, P9, OD 8</param>
+            /// <param name="rules">such as J4, R9, OD 8</param>
             public static partial string OwnRulesTabDetail(string rules);
 
             /// <summary>

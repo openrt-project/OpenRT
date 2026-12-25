@@ -12,7 +12,7 @@ namespace OpenRT.Tests.Gameplay
     [TestFixture]
     public class PulseRulesTests
     {
-        // P7 at normal speed, in ticks: Marvelous, Perfect, Great, Good, Bad.
+        // R7 at normal speed, in ticks: Marvelous, Perfect, Great, Good, Bad.
         private static readonly long[] PressP7 = { 155_000, 375_000, 705_000, 1_005_000, 1_245_000 };
         private static readonly long[] ReleaseP7 = { 292_500, 742_500, 1_237_500, 1_687_500, 2_047_500 };
 
@@ -67,7 +67,7 @@ namespace OpenRT.Tests.Gameplay
         [Test]
         public void TheCurveTableIsTheFormulaEveryHalfMillisecond()
         {
-            // At P7 and normal speed a press reads the curve at its own distance.
+            // At R7 and normal speed a press reads the curve at its own distance.
             for (int i = 0; i < 250; i++)
                 Assert.That(PulseRules.PressPoints(i * 5000L, 7, 1000), Is.EqualTo(CurveEntry(i)), $"entry {i}");
         }
@@ -102,9 +102,9 @@ namespace OpenRT.Tests.Gameplay
                     {
                         long error = random.NextInt64(-6_000_000, 6_000_000);
                         Assert.That(PulseRules.PressPoints(error, level, rate), Is.EqualTo(PointsByThePage(error, level, rate, false)),
-                            $"press {error} at P{level}, speed {rate}");
+                            $"press {error} at R{level}, speed {rate}");
                         Assert.That(PulseRules.ReleasePoints(error, level, rate), Is.EqualTo(PointsByThePage(error, level, rate, true)),
-                            $"release {error} at P{level}, speed {rate}");
+                            $"release {error} at R{level}, speed {rate}");
                     }
                 }
             }
@@ -121,8 +121,8 @@ namespace OpenRT.Tests.Gameplay
                 {
                     TickJudgeWindows pressed = PulseRules.PressWindows(level, rate);
                     TickJudgeWindows released = PulseRules.ReleaseWindows(level, rate);
-                    Assert.That(Tiers(pressed), Is.EqualTo(press.Select(t => t * rate / 1000)), $"press P{level}, speed {rate}");
-                    Assert.That(Tiers(released), Is.EqualTo(release.Select(t => t * rate / 1000)), $"release P{level}, speed {rate}");
+                    Assert.That(Tiers(pressed), Is.EqualTo(press.Select(t => t * rate / 1000)), $"press R{level}, speed {rate}");
+                    Assert.That(Tiers(released), Is.EqualTo(release.Select(t => t * rate / 1000)), $"release R{level}, speed {rate}");
                     Assert.That(pressed.Miss, Is.EqualTo(pressed.Bad));
                     Assert.That(released.Miss, Is.EqualTo(released.Bad));
                     pressed.Validate();
@@ -149,8 +149,8 @@ namespace OpenRT.Tests.Gameplay
                 {
                     Assert.That(PulseRules.PressPoints(0, level, rate), Is.EqualTo(PulseRules.FullPoints));
                     Assert.That(PulseRules.ReleasePoints(0, level, rate), Is.EqualTo(PulseRules.FullPoints));
-                    Assert.That(PulseRules.PressPoints(1, level, rate), Is.LessThan(PulseRules.FullPoints), $"P{level}, speed {rate}");
-                    Assert.That(PulseRules.ReleasePoints(-1, level, rate), Is.LessThan(PulseRules.FullPoints), $"P{level}, speed {rate}");
+                    Assert.That(PulseRules.PressPoints(1, level, rate), Is.LessThan(PulseRules.FullPoints), $"R{level}, speed {rate}");
+                    Assert.That(PulseRules.ReleasePoints(-1, level, rate), Is.LessThan(PulseRules.FullPoints), $"R{level}, speed {rate}");
                 }
             }
         }
@@ -162,14 +162,14 @@ namespace OpenRT.Tests.Gameplay
             foreach (int level in Levels)
             {
                 long at40Ms = PulseRules.PressPoints(400_000, level, 1000);
-                Assert.That(at40Ms, Is.LessThanOrEqualTo(previousLevel), $"P{level}");
+                Assert.That(at40Ms, Is.LessThanOrEqualTo(previousLevel), $"R{level}");
                 previousLevel = at40Ms;
 
                 long previous = PulseRules.FullPoints;
                 for (long error = 0; error <= 3_000_000; error += 311)
                 {
                     long points = PulseRules.PressPoints(error, level, 1000);
-                    Assert.That(points, Is.InRange(0L, previous), $"P{level} at {error} ticks");
+                    Assert.That(points, Is.InRange(0L, previous), $"R{level} at {error} ticks");
                     previous = points;
                 }
             }
@@ -190,18 +190,18 @@ namespace OpenRT.Tests.Gameplay
             foreach (int level in Levels)
             {
                 long edge = PulseRules.PressPoints(PulseRules.PressWindows(level, 1000).Good, level, 1000);
-                Assert.That(edge, Is.LessThanOrEqualTo(before), $"P{level} is worth more after a break than P{level - 1}");
+                Assert.That(edge, Is.LessThanOrEqualTo(before), $"R{level} is worth more after a break than R{level - 1}");
                 before = edge;
                 foreach (int rate in Rates)
                 {
-                    Assert.That(PulseRules.ReleasePointsAfterBreak(0, level, rate), Is.EqualTo(edge), $"P{level}, speed {rate}");
+                    Assert.That(PulseRules.ReleasePointsAfterBreak(0, level, rate), Is.EqualTo(edge), $"R{level}, speed {rate}");
                     long far = PulseRules.ReleaseWindows(level, rate).Bad - 1;
                     Assert.That(PulseRules.ReleasePointsAfterBreak(far, level, rate),
                         Is.EqualTo(Math.Min(edge, PulseRules.ReleasePoints(far, level, rate))));
                 }
             }
 
-            // 100.5 ms at P7.
+            // 100.5 ms at R7.
             Assert.That(PulseRules.ReleasePointsAfterBreak(0, 7, 1000), Is.EqualTo(591_958L));
         }
 
@@ -216,9 +216,9 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(PulseRules.JudgmentAfterBreak(release), Is.EqualTo(expected));
 
         [Test]
-        public void LevelsAreNamedP1ToP13AndNothingElseIsALevel()
+        public void LevelsAreNamedR1ToR13AndNothingElseIsALevel()
         {
-            Assert.That(Levels.Select(PulseRules.LabelOf), Is.EqualTo(Levels.Select(l => "P" + l)));
+            Assert.That(Levels.Select(PulseRules.LabelOf), Is.EqualTo(Levels.Select(l => "R" + l)));
             foreach (int level in new[] { int.MinValue, 0, 14, int.MaxValue })
             {
                 Assert.That(PulseRules.IsValidLevel(level), Is.False);

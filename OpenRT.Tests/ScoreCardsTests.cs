@@ -288,7 +288,7 @@ namespace OpenRT.Tests
             Assert.That(hydrated.UnstableRate, Is.EqualTo(100.0).Within(1e-9));
 
             var p7Native = j7Record with { JudgeLevel = null, PulseLevel = P7Evaluator.Level };
-            Assert.That(Game.BuildAlternateP7(p7Native), Is.Null, "plays made at P7 omit AlternateP7");
+            Assert.That(Game.BuildAlternateP7(p7Native), Is.Null, "plays made at R7 omit AlternateP7");
             Assert.That(Game.BuildPastPlayResult(p7Native, preferP7: true, canExport: false, now).IsP7Selected, Is.False);
             Assert.That(Game.BuildPastPlayResult(p7Native, preferP7: true, canExport: false, now).TimingStatusText, Is.EqualTo(Texts.Results.ErrorGraphMissing()));
         }

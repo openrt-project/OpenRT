@@ -3,7 +3,7 @@ using System;
 namespace OpenRT.Gameplay.Scoring
 {
     /// <summary>
-    /// The numbers of Pulse, OpenRT's own timing levels: P1 (easiest) to P13 (strictest), P7 the default. Holds the hit
+    /// The numbers of Pulse, OpenRT's own timing levels: R1 (easiest) to R13 (strictest), R7 the default. Holds the hit
     /// windows for presses and releases, what one hit is worth, and the limit on a release after a break.
     /// </summary>
     /// <remarks>
@@ -26,7 +26,7 @@ namespace OpenRT.Gameplay.Scoring
         /// </summary>
         public const double LateInputMs = 50.0;
 
-        // The curve is written for P7, one value every half millisecond from 0 to the edge of its Bad window.
+        // The curve is written for R7, one value every half millisecond from 0 to the edge of its Bad window.
         private const long CurveStepTicks = 5_000;
 
         // A release is measured on the press curve shrunk by 124.5 / 204.75, so that it ends at its own window.
@@ -35,7 +35,7 @@ namespace OpenRT.Gameplay.Scoring
 
         private const long FactorUnit = 1_000_000_000;
 
-        // 2^((level - 7) / 6) in billionths, P1 first: how much a level stretches the distance from the note.
+        // 2^((level - 7) / 6) in billionths, R1 first: how much a level stretches the distance from the note.
         private static readonly long[] CurveFactors =
         {
             500_000_000, 561_231_024, 629_960_525, 707_106_781, 793_700_526, 890_898_718,
@@ -43,7 +43,7 @@ namespace OpenRT.Gameplay.Scoring
             1_122_462_048, 1_259_921_050, 1_414_213_562, 1_587_401_052, 1_781_797_436, 2_000_000_000
         };
 
-        // Half-widths at normal speed in ticks, P1 first: Marvelous, Perfect, Great, Good, Bad. A miss starts past Bad.
+        // Half-widths at normal speed in ticks, R1 first: Marvelous, Perfect, Great, Good, Bad. A miss starts past Bad.
         private static readonly long[][] PressWindowTable =
         {
             new long[] { 310_000, 750_000, 1_410_000, 1_800_000, 1_800_000 },
@@ -110,12 +110,12 @@ namespace OpenRT.Gameplay.Scoring
 
         public static bool IsValidLevel(int level) => level is >= MinLevel and <= MaxLevel;
 
-        /// <summary>The short name of <paramref name="level"/>: "P1" to "P13".</summary>
+        /// <summary>The short name of <paramref name="level"/>: "R1" to "R13".</summary>
         /// <exception cref="ArgumentOutOfRangeException">The level is not one of the thirteen.</exception>
         public static string LabelOf(int level)
         {
             RequireLevel(level);
-            return "P" + level;
+            return "R" + level;
         }
 
         /// <summary>
@@ -190,7 +190,7 @@ namespace OpenRT.Gameplay.Scoring
             RequireLevel(level);
             RequireRate(ratePermille);
 
-            // The distance on P7's curve, in real ticks. Rounded up, so that only no error at all is worth everything.
+            // The distance on R7's curve, in real ticks. Rounded up, so that only no error at all is worth everything.
             Int128 top = Int128.Abs(errorTicks) * CurveFactors[level - MinLevel] * 1000 * numerator;
             Int128 bottom = (Int128)ratePermille * FactorUnit * denominator;
             Int128 distance = (top + bottom - 1) / bottom;

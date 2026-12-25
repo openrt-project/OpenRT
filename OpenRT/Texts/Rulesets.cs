@@ -152,7 +152,7 @@ namespace OpenRT
             /// Means: accuracy follows a smooth curve over the timing error, at the named strictness
             /// Room: about 40 letters
             /// </summary>
-            /// <param name="level">a level code such as J4 or P7</param>
+            /// <param name="level">a level code such as J4 or R7</param>
             public static partial string AccuracyCurveSummary(string level);
 
             /// <summary>
@@ -203,7 +203,7 @@ namespace OpenRT
             public static partial string DetailsEmpty();
 
             /// <summary>
-            /// Where: rulesets screen, details card, line under the name of a Pulse ruleset
+            /// Where: rulesets screen, details card, line under the name of a Rhythm Judge ruleset
             /// Means: this timing system was made for the game; its rules are fixed and no copy of it can be made
             /// Room: about 65 letters, one line, longer text is cut
             /// </summary>
@@ -379,8 +379,8 @@ namespace OpenRT
             public static partial string CopyFailed();
 
             /// <summary>
-            /// Where: rulesets screen, card above the list, when the copy or edit key is pressed on a Pulse ruleset
-            /// Means: Pulse can be neither changed nor copied
+            /// Where: rulesets screen, card above the list, when the copy or edit key is pressed on a Rhythm Judge ruleset
+            /// Means: Rhythm Judge can be neither changed nor copied
             /// Room: about 58 letters, one line
             /// </summary>
             public static partial string PulseLocked();
@@ -520,10 +520,10 @@ namespace OpenRT
 
             /// <summary>
             /// Where: name of the shipped ruleset for the falling notes mode; rows, details, comparison and elsewhere
-            /// Means: the game's own timing system at one level; Pulse is its name
+            /// Means: the game's own timing system at one level; Rhythm Judge is its name
             /// Room: about 35 letters
             /// </summary>
-            /// <param name="level">a level code from P1 to P13</param>
+            /// <param name="level">a level code from R1 to R13</param>
             public static partial string NamePulseLanes(string level);
 
             /// <summary>
@@ -531,7 +531,7 @@ namespace OpenRT
             /// Means: the same system as rulesets-name-pulse-lanes, for typing
             /// Room: about 35 letters
             /// </summary>
-            /// <param name="level">a level code from P1 to P13</param>
+            /// <param name="level">a level code from R1 to R13</param>
             public static partial string NamePulseTyping(string level);
 
             /// <summary>
@@ -575,8 +575,8 @@ namespace OpenRT
             public static partial string NameOsumaniaScaled(string od, string scale);
 
             /// <summary>
-            /// Where: small badge for the Pulse rulesets, on rows and with plays
-            /// Means: the short form of the Pulse name; at most 6 characters
+            /// Where: small badge for the Rhythm Judge rulesets, on rows and with plays
+            /// Means: the short form of the Rhythm Judge name; at most 6 characters
             /// Room: 6 letters
             /// </summary>
             public static partial string BadgePulse();
@@ -610,7 +610,7 @@ namespace OpenRT
             public static partial string BadgeFallback();
 
             /// <summary>
-            /// Where: description of the Pulse rulesets; the list search reads it
+            /// Where: description of the Rhythm Judge rulesets; the list search reads it
             /// Means: the game's own timing system with thirteen levels, the first the most forgiving
             /// Room: about 65 letters
             /// </summary>
