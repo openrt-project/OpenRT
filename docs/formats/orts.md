@@ -98,7 +98,7 @@ A number is a finite JSON number. Each field's range is in its table.
 
 ## Fields
 
-Defaults are the values of OpenRT's built-in default skin (see [Defaults and fallback](#defaults-and-fallback)). A dash means the field has no default value; the Meaning column says what happens without it. Two fields differ from the built-in skin: a skin without `vsrg.columnWidth` or `vsrg.noteHeight` has 96 and 28, while the built-in skin names neither (see [Sizes by keymode](#sizes-by-keymode)).
+Defaults are the values of OpenRT's built-in default skin (see [Defaults and fallback](#defaults-and-fallback)). A dash means the field has no default value; the Meaning column says what happens without it. Four `vsrg` fields differ from the built-in skin. Without them a skin has the values in the table, while the built-in skin leaves `columnWidth` and `noteHeight` to the keymode (see [Sizes by keymode](#sizes-by-keymode)), has a red `scratchColor`, and takes `receptorPressedColor` from the player's accent.
 
 ### About the skin
 
@@ -342,7 +342,7 @@ These rules say which field a color comes from. They apply to every skin, whethe
 
 ## Defaults and fallback
 
-A field that is missing, or that a reader ignores because its value is invalid, means the value of OpenRT's default skin. The Default column of each table gives it. The exceptions are `vsrg.columnWidth` and `vsrg.noteHeight`, which are 96 and 28 (see [Sizes by keymode](#sizes-by-keymode)).
+A field that is missing, or that a reader ignores because its value is invalid, means the value of OpenRT's default skin. The Default column of each table gives it. For the four `vsrg` fields named under [Fields](#fields), the table applies, not the built-in skin.
 
 - A skin never inherits from another skin. A field is either in the skin or it takes the default. This version has no way to name a parent skin.
 - Groups can be left out whole. A missing group is the same as a group with no fields.
