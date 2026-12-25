@@ -385,7 +385,7 @@ settings-side-menu-pictures = Icons only
 # Means: words that find settings-new-version-notice, single words separated by commas
 # Room: 6 words at most
 settings-new-version-notice = Check for updates
-    .description = Checks GitHub once a day for new versions. Nothing about you is sent; off stops all checks.
+    .description = Checks GitHub once a day for new releases. Sends only the app version; off disables checks.
     .search = update, updates, upgrade, release, version, github
 
 ## Skin
