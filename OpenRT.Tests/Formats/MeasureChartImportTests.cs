@@ -429,7 +429,7 @@ namespace OpenRT.Tests.Formats
             Score = score,
             Accuracy = 95.0,
             AccuracyE5 = 9_500_000,
-            // Only a play judged at P7 counts for a rating.
+            // Only a play judged at R7 counts for a rating.
             P7Grade = "S",
             P7Score = score,
             P7Accuracy = 95.0,

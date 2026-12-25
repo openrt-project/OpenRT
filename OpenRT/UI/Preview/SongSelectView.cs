@@ -103,7 +103,7 @@ namespace OpenRT.UI.Preview
 
         /// <summary>
         /// Resolves the live <see cref="CustomRulesetDefinition"/> passed to the shared timing-window bar renderer
-        /// so <c>osu!mania</c> OD <c>0–10</c> / chart OD and Pulse <c>P1–P13</c> dynamically scale their windows.
+        /// so <c>osu!mania</c> OD <c>0–10</c> / chart OD and Pulse <c>R1–R13</c> dynamically scale their windows.
         /// </summary>
         public static CustomRulesetDefinition? ResolveBarDefinition(
             bool isRhythmTyperMode,

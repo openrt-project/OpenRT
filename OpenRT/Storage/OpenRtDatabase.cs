@@ -213,7 +213,7 @@ namespace OpenRT.Storage
             );
             """;
 
-        // The J4 columns become the P7 ones. Their numbers stay until each play is judged at P7; an empty p7_grade says
+        // The J4 columns become the R7 ones. Their numbers stay until each play is judged at R7; an empty p7_grade says
         // that they are not one, and p7_version 0 puts the play in line.
         private const string SchemaV5Sql = """
             DROP INDEX IF EXISTS idx_plays_chart_j4;

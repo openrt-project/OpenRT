@@ -18,7 +18,7 @@ namespace OpenRT.UI.Screens
     public sealed class ProfileSummaryService
     {
         public const int TopPlayLimit = 20;
-        // Ratings are the ones at P7, which only a play judged there has; its own result is read beside them, to be
+        // Ratings are the ones at R7, which only a play judged there has; its own result is read beside them, to be
         // shown as it was played.
         private const string HistorySql = """
             SELECT
@@ -265,7 +265,7 @@ namespace OpenRT.UI.Screens
                     string sqlTitle = reader.GetString(1);
                     string replayPath = reader.GetString(2);
                     string rawGrade = reader.GetString(3);
-                    // Grade and accuracy are those at P7; a play without a result there has neither.
+                    // Grade and accuracy are those at R7; a play without a result there has neither.
                     double rawAcc = reader.IsDBNull(4) ? double.NaN : reader.GetDouble(4);
                     long score = reader.GetInt64(5);
                     int maxCombo = reader.GetInt32(6);
@@ -384,7 +384,7 @@ namespace OpenRT.UI.Screens
                     OdOverride = reader.IsDBNull(21) ? null : reader.GetDouble(21),
                     OverallDifficulty = reader.GetDouble(22)
                 };
-                // A play without a result at P7 is listed, and none of its results is shown or counted.
+                // A play without a result at R7 is listed, and none of its results is shown or counted.
                 bool judged = record.P7Grade.Length > 0;
                 var shown = Game.ShownResult(record, atP7: false);
 
@@ -441,7 +441,7 @@ namespace OpenRT.UI.Screens
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var play = topPlays[i];
-                // A play without a P7 result does not count.
+                // A play without a R7 result does not count.
                 if (!double.IsFinite(play.Accuracy)) continue;
                 var entries = skillsetProvider.GetSkillsets(play.ChartHash, keymode, play.PlaybackRate, play.Accuracy);
                 if (entries == null || entries.Count == 0) continue;

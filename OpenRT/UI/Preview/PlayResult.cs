@@ -49,7 +49,7 @@ namespace OpenRT.UI.Preview
         public string BannerText => Texts.Results.TemporaryViewNotice(RulesetName);
     }
 
-    /// <summary>A finished play judged again at Pulse P7, when it was not played at P7.</summary>
+    /// <summary>A finished play judged again at Pulse R7, when it was not played at R7.</summary>
     public sealed record PlayResultP7View(
         string Grade,
         long Score,
@@ -122,7 +122,7 @@ namespace OpenRT.UI.Preview
         public const string PlayedModeAction = "Played";
         public const string P7ModeAction = "scoreAtP7";
 
-        /// <summary>What the P7 segment of the mode toggle says.</summary>
+        /// <summary>What the R7 segment of the mode toggle says.</summary>
         public static string P7ModeLabel => Texts.Common.PulseLevel(P7Evaluator.Level);
         public const string RescorePreviousAction = "RescorePrevious";
         public const string RescoreNextAction = "RescoreNext";
@@ -253,7 +253,7 @@ namespace OpenRT.UI.Preview
         /// <summary>
         /// Configures the session for a finished or hydrated replay. Resets any active preview. Pulse is offered when
         /// <paramref name="sourceDifficulty"/> is given and the replay holds the inputs its judge needs: at the level of a
-        /// Pulse play, and at P7 for any other.
+        /// Pulse play, and at R7 for any other.
         /// </summary>
         public void Configure(
             OrtrReplay? sourceReplay,
@@ -449,7 +449,7 @@ namespace OpenRT.UI.Preview
         }
 
         // The entries this replay can be shown under. A Pulse entry stands at the level of a Pulse play, so that the play
-        // itself is found in the list, and at P7 for any other.
+        // itself is found in the list, and at R7 for any other.
         private static IReadOnlyList<RulesetEntry>? OfferedFor(
             OrtrReplay source, BeatmapDifficulty? chart, IReadOnlyList<RulesetEntry>? candidates)
         {
@@ -560,7 +560,7 @@ namespace OpenRT.UI.Preview
                 throw new InvalidDataException("ERR_RESULTS_RESCORE_UNAVAILABLE: the play cannot be judged by Pulse.");
 
             // The copy is never written, so it needs no file hash of its own.
-            // Nor is it rated: a P7 judging with no result keeps the evaluator from judging the play twice and rating the chart.
+            // Nor is it rated: a R7 judging with no result keeps the evaluator from judging the play twice and rating the chart.
             var evaluation = PlayEvaluator.EvaluateDetailed(
                 P7Evaluator.AsPulse(replay, level), "rescore", new string('0', 64), 0, 0, difficulty.ParentSet, difficulty,
                 judged: new P7Judgement(null, Failed: false));

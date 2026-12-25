@@ -2566,7 +2566,7 @@ namespace OpenRT
                 skinManager.InterfaceMode.Value = savedMode;
             }));
 
-            // The Pulse level: its row in Settings > Timing, and its chip on the results screen of a play at P9. Last, so the
+            // The Pulse level: its row in Settings > Timing, and its chip on the results screen of a play at R9. Last, so the
             // shots above keep their names and numbers.
             SettingsShot("timing-judge", ThemeMode.Light, () =>
             {
@@ -6206,14 +6206,14 @@ namespace OpenRT
             }
         }
 
-        // Judging a dense chart at P7 takes several frames, so it runs beside the results screen. The replay save asks the same
+        // Judging a dense chart at R7 takes several frames, so it runs beside the results screen. The replay save asks the same
         // task, so that a play is judged once. Null without a replay.
         private static Task<P7Judgement?> JudgeAtP7InBackground(OrtrReplay? replay, BeatmapDifficulty diff) =>
             replay == null
                 ? Task.FromResult<P7Judgement?>(null)
                 : Task.Run<P7Judgement?>(() => P7Evaluator.TryJudge(replay, diff, diff.Name));
 
-        // Adds the P7 view to the results once it is known, and hands the P7 result on.
+        // Adds the R7 view to the results once it is known, and hands the R7 result on.
         private async Task<P7Result?> ShowP7Async(Task<P7Judgement?> judging, OrtrReplay? replay, int resultGeneration, bool preferP7)
         {
             P7Result? p7 = (await judging.ConfigureAwait(false))?.Result;
@@ -6229,7 +6229,7 @@ namespace OpenRT
             return p7;
         }
 
-        // A play made at P7 has no other view to switch to.
+        // A play made at R7 has no other view to switch to.
         private static PlayResultP7View? AlternateP7Of(OrtrReplay? replay, P7Result? p7) =>
             p7 == null || (replay is { IsPulseRuleset: true } && replay.PulseLevel == P7Evaluator.Level)
                 ? null
@@ -6308,7 +6308,7 @@ namespace OpenRT
                     hasReplay: wasWatchingReplay,
                     // An OD chosen in the ruleset menu is named by its chip, so it is not named twice.
                     judgeLabel: TextBuilt.IfAny(() => PlayLabel.Of(vsrgPlayedRules, vsrgPlayedPulse, vsrgJudgeLevel, vsrgPlayedOd)),
-                    // Filled in below, once the play has been judged at P7.
+                    // Filled in below, once the play has been judged at R7.
                     alternateP7: null,
                     isP7Selected: false,
                     canExport: wasWatchingReplay ? true : null,
@@ -6330,7 +6330,7 @@ namespace OpenRT
                 DisposeActiveStoryboard();
                 currentScreen = ScreenState.Results;
 
-                // The Rhythm Score compares plays across rules, so it reads the accuracy at P7.
+                // The Rhythm Score compares plays across rules, so it reads the accuracy at R7.
                 bool vsrgPreferP7 = skinManager.StandardizeP7Scores.Value;
                 if (vsrgJudged != null) Task.Run(async () =>
                 {
@@ -6472,7 +6472,7 @@ namespace OpenRT
             Task.Run(async () =>
             {
                 P7Result? p7 = await ShowP7Async(judging, judgedReplay, resultGen, preferP7).ConfigureAwait(false);
-                // The Rhythm Score compares plays across rules, so it reads the accuracy at P7; a play that cannot be judged
+                // The Rhythm Score compares plays across rules, so it reads the accuracy at R7; a play that cannot be judged
                 // there has none.
                 bool unrated = !official && p7 == null;
                 double ratingAccuracy = official ? accuracy : (p7?.AccuracyE5 ?? 0L) / 100_000.0;
@@ -6480,7 +6480,7 @@ namespace OpenRT
                     ? null
                     : PlayRating.NumberFor(official, set, diff, rate, ratingAccuracy, counts, officialMods, odOverride);
                 TextBuilt<string> text = rated ?? new TextBuilt<string>(() => RatingWords.Unrated());
-                // Guarded by resultsGeneration so concurrent replay-save updates or P7 toggles are preserved.
+                // Guarded by resultsGeneration so concurrent replay-save updates or R7 toggles are preserved.
                 TryUpdatePlayResult(resultGen, cur => cur with { RatingTextWords = text });
             });
 
@@ -7277,7 +7277,7 @@ namespace OpenRT
             PlaysChanged();
         }
 
-        // A pass can bring plays and ratings that are not on screen yet, such as the first P7 results of old plays.
+        // A pass can bring plays and ratings that are not on screen yet, such as the first R7 results of old plays.
         private void ShowScannedPlays(ReplayRepairReport pass)
         {
             if (pass.IndexedPlays == 0 && pass.PrunedRows == 0 && pass.ScoredAtP7 == 0) return;
@@ -7344,7 +7344,7 @@ namespace OpenRT
         }
 
         /// <summary>
-        /// The player's rating in <paramref name="keymode"/>: the average of the best performance at P7 on each of the 20
+        /// The player's rating in <paramref name="keymode"/>: the average of the best performance at R7 on each of the 20
         /// best charts, or null without a rated play. <paramref name="earlierChartHashes"/> maps identities an earlier build
         /// gave charts to their current ones, so that old and new plays of a chart count as one chart.
         /// </summary>
@@ -7793,7 +7793,7 @@ namespace OpenRT
                 return CycleKeymodeTab(direction);
             if (songSelectScreen.FocusedStop == SongSelectFocus.Ruleset && songSelectRulesetEntries.Count > 1)
             {
-                // Steps on from the row that stands for the choice: P7's for every Pulse level, and OD 8's for some osu!mania
+                // Steps on from the row that stands for the choice: R7's for every Pulse level, and OD 8's for some osu!mania
                 // choices.
                 string activeId = VsrgRulesetChoice.RowIdOf(ActiveRulesetIdFor(ActiveSettingsMode(), ActiveSettingsKeymode()));
                 int idx = 0;
@@ -7823,7 +7823,7 @@ namespace OpenRT
         private void ApplySelectedRuleset(RulesetEntry entry) => ApplySelectedRulesetId(ActiveSettingsMode(), entry.Id);
 
         // A step into another tab brings back the level left there when it stands at this row, as every Pulse level does at
-        // P7's. Every other row is taken as it is, so that a round passes all of them.
+        // R7's. Every other row is taken as it is, so that a round passes all of them.
         private void StepToRuleset(RulesetEntry entry)
         {
             GameMode mode = ActiveSettingsMode();
@@ -8198,7 +8198,7 @@ namespace OpenRT
             return new PlayIdentity(foreignDisplay.Length > 0 ? foreignDisplay : Texts.Common.PlayerUnnamed(), IsOwnPlay: false, AvatarPath: null, AvatarWriteTicks: 0L);
         }
 
-        /// <summary>Projects a stored <see cref="PlayRecord"/> into a Song Select <see cref="ScoreRow"/> in Played or P7 mode.</summary>
+        /// <summary>Projects a stored <see cref="PlayRecord"/> into a Song Select <see cref="ScoreRow"/> in Played or R7 mode.</summary>
         public static ScoreRow ProjectScoreRow(
             PlayRecord record,
             bool isP7,
@@ -8213,11 +8213,11 @@ namespace OpenRT
             return ProjectScoreRow(record, isP7, nowUtc, currentPlayerName, active);
         }
 
-        // The result a saved play shows in a list: as it was played, or at P7 when that is asked for or is the only one it
+        // The result a saved play shows in a list: as it was played, or at R7 when that is asked for or is the only one it
         // has. The accuracy is not a number for a play that shows none.
         internal static (string Grade, long Score, double Accuracy, int Misses) ShownResult(PlayRecord record, bool atP7)
         {
-            // A play without a result at P7 shows none, in any list.
+            // A play without a result at R7 shows none, in any list.
             if (string.IsNullOrEmpty(record.P7Grade)) return ("-", 0, double.NaN, 0);
             if (atP7 || record.HasOnlyP7)
                 return (record.P7Grade, record.P7Score, SanitizeAccuracy(record.P7Accuracy), record.P7Miss);
@@ -8299,7 +8299,7 @@ namespace OpenRT
         private static bool IsPulsePlay(PlayRecord record) =>
             record.Ruleset is (int)OrtrReplay.RulesetPulseTyping or (int)OrtrReplay.RulesetPulseLanes;
 
-        /// <summary>Returns the P7 view of <paramref name="record"/>, or null when it has no P7 result or was played at P7.</summary>
+        /// <summary>Returns the R7 view of <paramref name="record"/>, or null when it has no R7 result or was played at R7.</summary>
         public static PlayResultP7View? BuildAlternateP7(PlayRecord record)
         {
             ArgumentNullException.ThrowIfNull(record);
@@ -8376,12 +8376,12 @@ namespace OpenRT
         {
             ArgumentNullException.ThrowIfNull(record);
             double rate = SanitizeRate(record.PlaybackRate);
-            // A converted replay of another game holds no result of its own: its P7 one is shown, and rated, as every list
+            // A converted replay of another game holds no result of its own: its R7 one is shown, and rated, as every list
             // and the header's rating do.
             bool onlyP7 = record.HasOnlyP7;
             // Lane plays have no pp, under either rules, and neither has a Pulse play.
             bool official = !onlyP7 && record.JudgeLevel is null && !IsLanePlay(record) && !IsPulsePlay(record);
-            // A Rhythm Score counts only when it was worked out from a P7 result.
+            // A Rhythm Score counts only when it was worked out from a R7 result.
             double? ratingValue = official ? record.Pp : record.P7Grade.Length > 0 ? record.RhythmScore : null;
             TextBuilt<string> ratingText = ratingValue is double rv && double.IsFinite(rv)
                 ? rv.ToString("0.00", CultureInfo.InvariantCulture)

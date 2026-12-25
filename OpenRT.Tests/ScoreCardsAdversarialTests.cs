@@ -939,7 +939,7 @@ namespace OpenRT.Tests
 
                     if (ContainsNonFiniteToken(scoreRow.Mods) || ContainsNonFiniteToken(scoreRow.Grade) || ContainsNonFiniteToken(scoreRow.When))
                         return new PropertyFailure("non-finite ScoreRow text", $"row={scoreRow}");
-                    // A play without a result at P7 shows no accuracy, which is not a number; every other shows a finite one.
+                    // A play without a result at R7 shows no accuracy, which is not a number; every other shows a finite one.
                     if (tc.HasAlternateJ4 ? !double.IsFinite(scoreRow.Accuracy) : !double.IsNaN(scoreRow.Accuracy))
                         return new PropertyFailure("wrong ScoreRow.Accuracy", $"Accuracy={D(scoreRow.Accuracy)}");
                     if (ContainsNonFiniteToken(pastPlay.ModsLabel) || ContainsNonFiniteToken(pastPlay.RatingText) || ContainsNonFiniteToken(pastPlay.PlayedText))

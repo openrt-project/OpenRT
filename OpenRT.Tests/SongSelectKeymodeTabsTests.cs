@@ -245,7 +245,7 @@ namespace OpenRT.Tests
             Assert.That(SongSelectHit.IsScoringPopoverAction(SongSelectHit.ScoringManageAllAction), Is.True);
             Assert.That(SongSelectHit.IsScoringPopoverAction(SongSelectHit.RowAction), Is.False);
 
-            // Live timing-window bar definition scales dynamically for osu!mania OD 0..10 and Pulse P1..P13.
+            // Live timing-window bar definition scales dynamically for osu!mania OD 0..10 and Pulse R1..R13.
             var od0Bar = ScoringPopoverView.ResolveBarDefinition(
                 isRhythmTyperMode: false, isTimedOd: true, effectiveOd: 0.0, pulseLevel: null, activeDefinition: null);
             var od7Bar = ScoringPopoverView.ResolveBarDefinition(

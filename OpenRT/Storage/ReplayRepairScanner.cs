@@ -15,7 +15,7 @@ namespace OpenRT.Storage
 
     /// <summary>
     /// Summary counts produced by one pass of <see cref="ReplayRepairScanner"/>. <paramref name="ScoredAtP7"/> counts the
-    /// plays that waited for a P7 result and got one, <paramref name="WaitingForP7"/> those that still wait.
+    /// plays that waited for a R7 result and got one, <paramref name="WaitingForP7"/> those that still wait.
     /// </summary>
     public sealed record ReplayRepairReport(
         int ScannedFiles,
@@ -29,7 +29,7 @@ namespace OpenRT.Storage
     /// <summary>
     /// Scans <c>Replays/**/*.ortr</c> on a background thread (or synchronously via <see cref="ScanOnce"/>) to
     /// index new or changed replay files, prune rows whose files were removed or became corrupt, and rebuild the
-    /// SQLite <c>plays</c> table from disk. It then judges at P7 every indexed play that has not been. A play whose chart
+    /// SQLite <c>plays</c> table from disk. It then judges at R7 every indexed play that has not been. A play whose chart
     /// is missing keeps its row as it is and is tried again on a later pass. One whose judging fails keeps its row too, and
     /// is tried again once the evaluator's version or its replay file changes; its chart is named by its content, so it
     /// cannot change. Completely disabled when <c>!persist || !database.IsWritable</c>.
@@ -393,7 +393,7 @@ namespace OpenRT.Storage
             return new ReplayRepairReport(scannedFiles, skippedUnchanged, indexedPlays, prunedRows, corruptFiles, scored, waiting);
         }
 
-        // Judges every indexed play that has no P7 result, the plays of one chart together so that it is read once. A stop
+        // Judges every indexed play that has no R7 result, the plays of one chart together so that it is read once. A stop
         // loses at most the unsaved batch: the next pass starts with whatever is still without a result.
         private (int Scored, int Waiting) ScoreAtP7(PassCache charts, bool respectPause, CancellationToken cancellationToken)
         {

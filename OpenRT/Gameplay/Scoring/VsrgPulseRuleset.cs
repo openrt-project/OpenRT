@@ -5,7 +5,7 @@ using OpenRT.Formats;
 namespace OpenRT.Gameplay.Scoring
 {
     /// <summary>
-    /// Pulse in lane modes (ruleset 5, version 1): OpenRT's own timing levels, P1 to P13. A tap is one result and a hold
+    /// Pulse in lane modes (ruleset 5, version 1): OpenRT's own timing levels, R1 to R13. A tap is one result and a hold
     /// two, its press and its release, each judged by the windows of <see cref="PulseRules"/> and worth what its distance
     /// gives. Presses, holds and pauses are handled as under <see cref="VsrgTimedOdRuleset"/>; mines follow
     /// <see cref="VsrgContinuousRuleset"/>. <c>docs/formats/ortr.md</c> gives the full procedure.

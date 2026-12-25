@@ -11,7 +11,7 @@ using OpenRT.Storage;
 namespace OpenRT.Tests.Storage
 {
     /// <summary>
-    /// The work the upgrade to P7 ratings leaves: 3,000 saved plays, half RhythmTyper and half 4K, over 200 charts.
+    /// The work the upgrade to R7 ratings leaves: 3,000 saved plays, half RhythmTyper and half 4K, over 200 charts.
     /// </summary>
     [TestFixture, Explicit("A measurement"), Category("Performance")]
     public class P7BacklogPerformanceTests
