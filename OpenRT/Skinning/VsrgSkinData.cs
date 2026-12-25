@@ -222,7 +222,7 @@ namespace OpenRT.Skinning
         /// <summary>Builds the built-in default VSRG skin data with clean 4K..10K and 7K+1 palettes.</summary>
         public static VsrgSkinData CreateDefault()
         {
-            var data = new VsrgSkinData();
+            var data = new VsrgSkinData { ScratchColor = DefaultColours.ScratchLane };
             foreach (string label in new[] { "4K", "5K", "6K", "7K", "7K+1", "8K", "9K", "10K" })
                 data.ColumnColors[label] = DefaultPalette(label);
             return data;
@@ -241,6 +241,7 @@ namespace OpenRT.Skinning
             var palette = new List<string>(keymode.KeyCount);
             for (int c = 0; c < keymode.KeyCount; c++)
             {
+                // The format's default in a scratch entry stands for the skin's ScratchColor (see ResolveColumnHex).
                 palette.Add(keymode.RoleOf(c) == LaneRole.Scratch
                     ? OrtsDefaults.VsrgScratchColor
                     : DefaultNormalLaneHex(keymode.KeyCount, keymode.ScratchMask, c));

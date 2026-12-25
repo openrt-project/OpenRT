@@ -494,7 +494,7 @@ namespace OpenRT.Skinning
 
         /// <summary>
         /// Gives the built-in OpenRT skins for typing and lanes <paramref name="accent"/> on their accent, pressed keys and
-        /// receptors, approach indicator and scratch lane. Every other skin keeps its own colours.
+        /// receptors and approach indicator. Every other skin keeps its own colours.
         /// </summary>
         public void ApplyAccent(Colour4 accent)
         {
@@ -510,11 +510,7 @@ namespace OpenRT.Skinning
                 skin.Colors.NoteDefaultHex = tint;
                 skin.Colors.ApproachCircle = tint;
                 skin.Colors.KeyLabelPressedColor = onAccent;
-                if (skin.Vsrg is { } lanes)
-                {
-                    lanes.ReceptorPressedColor = hex;
-                    lanes.ScratchColor = hex;
-                }
+                if (skin.Vsrg is { } lanes) lanes.ReceptorPressedColor = hex;
             }
         }
 

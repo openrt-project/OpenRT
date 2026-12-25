@@ -367,7 +367,6 @@ namespace OpenRT.Skinning
                     UseAccentForPressedKey(created.Colors, skins.BuiltInAccent);
                     created.Colors.LabelSize = CustomSkinDefaults.LabelSize;
                     created.Vsrg.ReceptorPressedColor = HexColour.Format(skins.BuiltInAccent);
-                    created.Vsrg.ScratchColor = HexColour.Format(skins.BuiltInAccent);
                     var doc = new JObject
                     {
                         ["name"] = created.Name,
@@ -1187,7 +1186,7 @@ namespace OpenRT.Skinning
             };
             v.ColumnColors = copyMap;
             if (km.HasScratch)
-                v.ScratchColor = HexColour.Format(player?.BuiltInAccent ?? Colour4.FromHex(DefaultColours.AccentDark));
+                v.ScratchColor = DefaultColours.ScratchLane;
         });
 
         // ---------------------------------------------------------------- reset, export

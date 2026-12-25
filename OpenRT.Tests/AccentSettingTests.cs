@@ -442,7 +442,7 @@ namespace OpenRT.Tests
                 Assert.That(typing.Colors.KeyPressedHex, Is.EqualTo("#1F9E8E"));
                 Assert.That(lanes.Colors.AccentHex, Is.EqualTo("#1F9E8E"));
                 Assert.That(lanes.Vsrg!.ResolveReceptorPressedColor(), Is.EqualTo(Colour4.FromHex("#1F9E8E")));
-                Assert.That(lanes.Vsrg.ResolveColumnColor(KeymodeKey.Vsrg(8, 1UL), 0), Is.EqualTo(Colour4.FromHex("#1F9E8E")), "the scratch lane");
+                Assert.That(lanes.Vsrg.ResolveColumnColor(KeymodeKey.Vsrg(8, 1UL), 0), Is.EqualTo(Colour4.FromHex("#FF4040")), "the scratch lane");
 
                 skins.SelectSkin("Mine");
                 Assert.That(skins.CurrentSkin.Value.Colors.AccentHex, Is.EqualTo("#112233"));
@@ -541,7 +541,7 @@ namespace OpenRT.Tests
                 Assert.That(lanes.Colors.AccentHex, Is.EqualTo("#1F9E8E"));
                 Assert.That(lanes.Colors.Judgment300Hex, Is.EqualTo("#FFCB3D"));
                 Assert.That(lanes.Vsrg!.ReceptorPressedColor, Is.EqualTo("#1F9E8E"));
-                Assert.That(lanes.Vsrg.ResolveColumnColor(KeymodeKey.Vsrg(8, 1UL), 0), Is.EqualTo(Colour4.FromHex("#1F9E8E")));
+                Assert.That(lanes.Vsrg.ResolveColumnColor(KeymodeKey.Vsrg(8, 1UL), 0), Is.EqualTo(Colour4.FromHex("#FF4040")));
             });
         }
 

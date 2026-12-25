@@ -14,6 +14,12 @@ namespace OpenRT.Skinning
         /// <summary>The accent on dark surfaces, which includes gameplay.</summary>
         public const string AccentDark = "#C084FC";
 
+        /// <summary>
+        /// The scratch lane of the built-in look and of new lane skins, whatever the accent. A skin file that leaves its
+        /// scratch color out means <c>OrtsDefaults.VsrgScratchColor</c>, another color, so that existing files look the same.
+        /// </summary>
+        public const string ScratchLane = "#FF4040";
+
         // The judgment colours on dark backgrounds.
         public const string Marvelous = "#2EF0F5";
         public const string Perfect = "#FFCB3D";
