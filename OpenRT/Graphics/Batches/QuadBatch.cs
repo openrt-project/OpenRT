@@ -65,7 +65,6 @@ namespace OpenRT.Graphics.Batches
         public const uint MaxVertices = MaxQuads * 4;
         public const uint MaxIndices = MaxQuads * 6;
 
-        private static readonly TimeSpan DisposeTimeout = TimeSpan.FromSeconds(1);
         private static readonly uint VertexSize = (uint)Marshal.SizeOf<Vertex2D>();
 
         private readonly GraphicsDevice graphicsDevice;
@@ -251,12 +250,13 @@ namespace OpenRT.Graphics.Batches
         }
 
         /// <summary>
-        /// Waits for the frames in flight, then releases the buffers they read. The wait is bounded, because a fence whose
-        /// submission failed is never signalled.
+        /// Waits until the device is idle, then releases the buffers and fences. The frames' own fences are not enough: until a frame
+        /// has been drawn, none of them covers the upload of the indices, which may still be queued. On Direct3D 11 and OpenGL
+        /// this does not wait for the graphics card; there the driver keeps what it still uses.
         /// </summary>
         public void Dispose()
         {
-            foreach (var fence in frameFences) graphicsDevice.WaitForFence(fence, DisposeTimeout);
+            graphicsDevice.WaitForIdle();
             foreach (var buffer in vertexBuffers) buffer.Dispose();
             foreach (var fence in frameFences) fence.Dispose();
             indexBuffer.Dispose();
