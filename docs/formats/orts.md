@@ -98,7 +98,7 @@ A number is a finite JSON number. Each field's range is in its table.
 
 ## Fields
 
-Defaults are the values of OpenRT's built-in default skin (see [Defaults and fallback](#defaults-and-fallback)). A dash means the field has no default value; the Meaning column says what happens without it.
+Defaults are the values of OpenRT's built-in default skin (see [Defaults and fallback](#defaults-and-fallback)). A dash means the field has no default value; the Meaning column says what happens without it. Two fields differ from the built-in skin: a skin without `vsrg.columnWidth` or `vsrg.noteHeight` has 96 and 28, while the built-in skin names neither (see [Sizes by keymode](#sizes-by-keymode)).
 
 ### About the skin
 
@@ -289,7 +289,7 @@ However wide the lanes are, the playfield takes at most 72% of the window's widt
 - A wider lane, such as a scratch lane, counts as at most 1.15 times a normal lane.
 - A shape is at least 8 pixels wide on screen, or as wide as its lane where that is narrower.
 - Receptors are outlines of the note's shape and size.
-- A long note's body is 0.84 of its note wide and drawn quieter than the head. Its far end is round for circles and pointed, away from the head, for diamonds and arrows.
+- A long note's body is 0.84 of its note wide and drawn quieter than the head. Its far end is round for circles and for the disc of a scratch lane, and pointed, away from the head, for diamonds and the other arrow notes.
 - A mine is an eight-pointed star with a white cross, 0.68 of a note.
 
 The direction of an arrow belongs to the lane's place on screen among the lanes that are not scratch lanes. It does not change with the scroll direction. In the table, the middle lane (&#9670;) is a rounded diamond with a hole.
@@ -342,7 +342,7 @@ These rules say which field a color comes from. They apply to every skin, whethe
 
 ## Defaults and fallback
 
-A field that is missing, or that a reader ignores because its value is invalid, means the value of OpenRT's default skin. The Default column of each table gives it.
+A field that is missing, or that a reader ignores because its value is invalid, means the value of OpenRT's default skin. The Default column of each table gives it. The exceptions are `vsrg.columnWidth` and `vsrg.noteHeight`, which are 96 and 28 (see [Sizes by keymode](#sizes-by-keymode)).
 
 - A skin never inherits from another skin. A field is either in the skin or it takes the default. This version has no way to name a parent skin.
 - Groups can be left out whole. A missing group is the same as a group with no fields.
