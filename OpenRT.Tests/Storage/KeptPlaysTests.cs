@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
+using OpenRT.Formats;
 using OpenRT.Storage;
 
 namespace OpenRT.Tests.Storage
@@ -260,7 +262,7 @@ namespace OpenRT.Tests.Storage
             }
         }
 
-        // The second case puts the folder inside the one a new play has made, so every file has another path.
+        // Nested puts the folder inside the one a new play has made, so every file has another path.
         [TestCase(false, true)]
         [TestCase(false, false)]
         [TestCase(true, true)]
@@ -288,6 +290,209 @@ namespace OpenRT.Tests.Storage
                 Rows().Select(r => r.ReplayPath),
                 Is.EquivalentTo(written.Select(w => prefix + w.RelativePath["Replays/".Length..])));
             Assert.That(log, Has.None.Contains(MissingLine));
+        }
+
+        // A further file holding the replay of a saved play, as a backup or a sync tool's conflict copy.
+        private string CopyOf(ReplayWriteResult replay, string folder)
+        {
+            string copy = Path.Combine(Replays, folder, Path.GetFileName(replay.FullPath));
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            File.Copy(replay.FullPath, copy);
+            return copy;
+        }
+
+        private string Relative(string file) => ReplayPath.NormalizeRelativePath(root, file);
+
+        private IEnumerable<string> Paths() => Rows().Select(r => r.ReplayPath);
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ACopyOfAReplayIsNoSecondPlay(bool chartThere)
+        {
+            var written = Saved(3);
+            var before = Results();
+            string copy = CopyOf(written[0], "backup");
+            Func<string, ResolvedReplayChart> charts = chartThere ? WithChart : WithoutChart;
+
+            Scan(charts);
+            Assert.That(Rows(), Has.Count.EqualTo(3), "the copy is there");
+            Scan(charts);
+            Assert.That(Rows(), Has.Count.EqualTo(3), "on a second pass");
+
+            File.Delete(copy);
+            Scan(charts);
+            Assert.That(Results(), Is.EquivalentTo(before));
+            Assert.That(Paths(), Is.EquivalentTo(written.Select(w => w.RelativePath)));
+        }
+
+        [Test]
+        public void TheCopyTakesOverWhenTheOriginalGoes()
+        {
+            var written = Saved(3);
+            var before = Results();
+            string copy = CopyOf(written[0], "backup");
+            Scan();
+
+            File.Delete(written[0].FullPath);
+            Scan();
+
+            Assert.That(Results(), Is.EquivalentTo(before));
+            Assert.That(Paths(), Is.EquivalentTo(new[] { Relative(copy), written[1].RelativePath, written[2].RelativePath }));
+        }
+
+        [Test]
+        public void TwoCopiesComingBackForOneLostPlayAreOnePlay()
+        {
+            var written = Saved(2);
+            var before = Results();
+            byte[] replay = File.ReadAllBytes(written[0].FullPath);
+            File.Delete(written[0].FullPath);
+            Scan();
+
+            foreach (string folder in new[] { "first", "second" })
+            {
+                Directory.CreateDirectory(Path.Combine(Replays, folder));
+                File.WriteAllBytes(Path.Combine(Replays, folder, "play.ortr"), replay);
+            }
+            Scan();
+            Scan();
+
+            Assert.That(Results(), Is.EquivalentTo(before));
+            Assert.That(Paths(), Is.EquivalentTo(new[] { "Replays/first/play.ortr", written[1].RelativePath }));
+        }
+
+        [Test]
+        public void AStartBetweenCopyingAFolderAndDeletingItAddsNoPlay()
+        {
+            var written = Saved(3);
+            var before = Results();
+            var copies = written.Select(w => CopyOf(w, "moved")).ToList();
+
+            Scan();
+            Assert.That(Rows(), Has.Count.EqualTo(3), "both folders are there");
+            foreach (ReplayWriteResult original in written) File.Delete(original.FullPath);
+            Scan();
+
+            Assert.That(Results(), Is.EquivalentTo(before));
+            Assert.That(Paths(), Is.EquivalentTo(copies.Select(Relative)));
+        }
+
+        [TestCase("itself")]
+        [TestCase("copies")]
+        public void ALinkedFolderInsideTheReplaysAddsNoPlay(string linkedTo)
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                Assert.Ignore("Making a link needs a right that not every Windows account has.");
+                return;
+            }
+
+            var written = Saved(3);
+            var before = Results();
+            string target = Replays;
+            if (linkedTo == "copies")
+            {
+                Directory.CreateDirectory(Elsewhere);
+                foreach (ReplayWriteResult w in written) File.Copy(w.FullPath, Path.Combine(Elsewhere, Path.GetFileName(w.FullPath)));
+                target = Elsewhere;
+            }
+            string link = Path.Combine(Replays, "linked");
+            Directory.CreateSymbolicLink(link, target);
+            try
+            {
+                Scan();
+                Scan();
+            }
+            finally
+            {
+                File.Delete(link);
+            }
+
+            Assert.That(Results(), Is.EquivalentTo(before));
+            Assert.That(Rows(), Has.Count.EqualTo(3));
+        }
+
+        // An earlier version listed a copy as a play of its own. The row of one of the two says less about the play.
+        [TestCase(true, true)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(false, false)]
+        public async Task TwoRowsOfOneReplayBecomeOne(bool laterSaysLess, bool copyStillThere)
+        {
+            var written = Saved(3);
+            var before = Results();
+            PlayRecord row = store.GetByReplayPath(written[0].RelativePath)!;
+            string copy = Path.Combine(Replays, "backup", "play.ortr");
+            await store.UpsertAsync(row with { ReplayPath = Relative(copy) });
+            if (copyStillThere)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                File.Copy(written[0].FullPath, copy);
+            }
+            string poorer = laterSaysLess ? Relative(copy) : written[0].RelativePath;
+            database.ExecuteWriteTransaction((connection, transaction) =>
+            {
+                using var command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText =
+                    "UPDATE plays SET p7_version = 0, p7_grade = '', rhythm_score = NULL, mean_error_ms = NULL WHERE replay_path = $path;";
+                command.Parameters.AddWithValue("$path", poorer);
+                command.ExecuteNonQuery();
+            });
+            Assert.That(Rows(), Has.Count.EqualTo(4));
+
+            Scan(WithoutChart);
+            Scan(WithoutChart);
+
+            Assert.That(Rows(), Has.Count.EqualTo(3));
+            Assert.That(Results(), Is.EquivalentTo(before));
+            string kept = store.GetTopPlaysForChart(chart.ChartHash!, limit: 10).Single(r => r.ReplaySha256 == row.ReplaySha256).ReplayPath;
+            Assert.That(File.Exists(ReplayPath.ResolveFullPath(root, kept)), Is.True, "the row names a file that is there");
+        }
+
+        // A converted replay says nothing of when it was played, so the time its file was written stands in.
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ReadingAReplayAgainKeepsTheDateOfItsPlay(bool moved)
+        {
+            OrtrReplay replay = P7RatingFixtures.Play(chart, 7);
+            replay.PlayedAtUnixSeconds = null;
+            ReplayWriteResult written = ReplayPath.WriteAtomic(root, replay, set.Meta.SongName, new DateTimeOffset(2026, 3, 4, 5, 6, 7, TimeSpan.Zero));
+            File.SetLastWriteTimeUtc(written.FullPath, new DateTime(2026, 3, 4, 5, 6, 7, DateTimeKind.Utc));
+            Scan();
+            string playedAt = Rows().Single().PlayedAtUtc;
+            Assert.That(playedAt, Is.EqualTo("2026-03-04T05:06:07Z"));
+
+            if (moved) File.Move(written.FullPath, Path.Combine(Replays, "moved.ortr"));
+            Touch(Replays);
+            Scan();
+
+            Assert.That(Rows().Single().PlayedAtUtc, Is.EqualTo(playedAt));
+        }
+
+        [Test]
+        public void AFileExchangedForAnotherReplayLosesNoPlay()
+        {
+            var written = Saved(2);
+            var before = Results();
+            byte[] first = File.ReadAllBytes(written[0].FullPath);
+            ReplayWriteResult other = Write(3);
+            File.Move(other.FullPath, written[0].FullPath, overwrite: true);
+            Touch(Replays);
+
+            Scan();
+            Scan();
+
+            Assert.That(Rows(), Has.Count.EqualTo(3));
+            Assert.That(Results().Where(r => r.Key != other.ReplaySha256), Is.EquivalentTo(before));
+            Assert.That(store.GetByReplayPath(written[0].RelativePath)!.ReplaySha256, Is.EqualTo(other.ReplaySha256));
+
+            // The replay that was there comes back under another name and belongs to its play again.
+            File.WriteAllBytes(Path.Combine(Replays, "first.ortr"), first);
+            Scan();
+
+            Assert.That(Rows(), Has.Count.EqualTo(3));
+            Assert.That(store.GetByReplayPath("Replays/first.ortr")!.ReplaySha256, Is.EqualTo(written[0].ReplaySha256));
         }
 
         // Schema 4 is that of a released version, which saved no result at R7.

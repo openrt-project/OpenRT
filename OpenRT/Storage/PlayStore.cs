@@ -59,6 +59,19 @@ namespace OpenRT.Storage
         private const string CountAllSql = "SELECT COUNT(*) FROM plays;";
         private const string CountByChartSql = "SELECT COUNT(*) FROM plays WHERE chart_hash = $chart_hash;";
 
+        // Of the rows that hold one replay, the one that says most about the play stays.
+        private const string DeleteRepeatedRowsSql = """
+            DELETE FROM plays WHERE id IN (
+                SELECT id FROM (
+                    SELECT id, ROW_NUMBER() OVER (
+                        PARTITION BY lower(replay_sha256)
+                        ORDER BY (p7_grade != '') DESC, (rhythm_score IS NOT NULL) DESC,
+                            (mean_error_ms IS NOT NULL) DESC, (pp IS NOT NULL) DESC, p7_version DESC, id
+                    ) AS place
+                    FROM plays WHERE replay_sha256 != '')
+                WHERE place > 1);
+            """;
+
         // A row never takes the path of another one.
         private const string UpdateFileSql =
             "UPDATE OR IGNORE plays SET replay_path = $replay_path, file_length = $file_length, write_ticks = $write_ticks" +
@@ -110,7 +123,7 @@ namespace OpenRT.Storage
                 online_chart_id = excluded.online_chart_id,
                 chart_name = excluded.chart_name,
                 player = excluded.player,
-                played_at_utc = excluded.played_at_utc,
+                played_at_utc = CASE WHEN excluded.replay_sha256 = plays.replay_sha256 THEN plays.played_at_utc ELSE excluded.played_at_utc END,
                 game_version = excluded.game_version,
                 origin = excluded.origin,
                 ruleset = excluded.ruleset,
@@ -216,6 +229,27 @@ namespace OpenRT.Storage
                     cmd.ExecuteNonQuery();
                 }
             }, cancellationToken);
+        }
+
+        /// <summary>
+        /// Removes rows that repeat a play: of the rows that hold one replay, told by its hash, the one that says most about
+        /// it stays. A row without a hash is left alone. Returns how many went. No-op when read-only.
+        /// </summary>
+        public async Task<int> RemoveRepeatedRowsAsync(CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!Database.IsWritable)
+                return 0;
+
+            int removed = 0;
+            await ExecuteWriteAsync((conn, tx) =>
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = DeleteRepeatedRowsSql;
+                removed = cmd.ExecuteNonQuery();
+            }, cancellationToken).ConfigureAwait(false);
+            return removed;
         }
 
         /// <summary>

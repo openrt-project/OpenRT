@@ -462,9 +462,12 @@ namespace OpenRT.Tests.Storage
             await queue.FlushAsync();
 
             Assert.That(report.ScannedFiles, Is.EqualTo(expectedTotal));
-            Assert.That(report.IndexedPlays, Is.EqualTo(expectedTotal));
+            // Files that hold one and the same replay are one play.
+            int plays = results.Select(r => r.ReplaySha256).Distinct().Count();
+            Assert.That(plays, Is.LessThan(expectedTotal));
+            Assert.That(report.IndexedPlays, Is.EqualTo(plays));
             Assert.That(report.CorruptFiles, Is.EqualTo(0));
-            Assert.That(store.CountPlays(), Is.EqualTo(expectedTotal));
+            Assert.That(store.CountPlays(), Is.EqualTo(plays));
         }
 
         [Test]
