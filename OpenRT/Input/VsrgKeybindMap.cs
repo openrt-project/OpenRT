@@ -28,6 +28,8 @@ namespace OpenRT.Input
             Key.Q, Key.W, Key.E, Key.R, Key.U, Key.I, Key.O, Key.P
         };
 
+        // Scratch lanes take these in lane order; the first two may get the key beside the home row instead
+        // (see DefaultScratchBinding).
         private static readonly VsrgLaneBinding[] ScratchPool =
         {
             new(Key.ShiftLeft, Key.ControlLeft),
@@ -82,7 +84,10 @@ namespace OpenRT.Input
             }
         }
 
-        /// <summary>Creates a conflict-free default binding map for <paramref name="keymode"/>.</summary>
+        /// <summary>
+        /// Creates a conflict-free default binding map for <paramref name="keymode"/>. A lone scratch lane is played with A
+        /// or ; by <paramref name="scratchSide"/>, and two with one of them each, where the normal lanes leave the key free.
+        /// </summary>
         public static VsrgKeybindMap CreateDefault(KeymodeKey keymode, ScratchSide scratchSide = ScratchSide.Left)
         {
             ValidateKeymode(keymode);
@@ -101,7 +106,7 @@ namespace OpenRT.Input
             {
                 bool isScratch = ((scratchMask >> col) & 1UL) != 0UL;
                 if (isScratch)
-                    defaults[col] = ScratchPool[scratchIdx++];
+                    defaults[col] = DefaultScratchBinding(scratchIdx++, scratchCount, scratchSide, normalKeys);
                 else
                     defaults[col] = new VsrgLaneBinding(normalKeys[normalIdx++]);
             }
@@ -245,6 +250,18 @@ namespace OpenRT.Input
                 foreach (int c in scratchCols) order[idx++] = c;
             }
             return order;
+        }
+
+        // Shift is hard to reach from the home row, so it is the second key where A or ; is free for the first.
+        private static VsrgLaneBinding DefaultScratchBinding(int index, int scratchCount, ScratchSide side, Key[] normalKeys)
+        {
+            VsrgLaneBinding pooled = ScratchPool[index];
+            if (index > 1) return pooled;
+
+            bool right = scratchCount == 1 ? side == ScratchSide.Right : index == 1;
+            Key beside = right ? Key.Semicolon : Key.A;
+            if (Array.IndexOf(normalKeys, beside) >= 0) return pooled;
+            return new VsrgLaneBinding(beside, right ? Key.ShiftRight : Key.ShiftLeft);
         }
 
         private static Key[] GetDefaultNormalKeys(int count) => count switch

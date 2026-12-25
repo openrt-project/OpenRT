@@ -65,7 +65,8 @@ namespace OpenRT
         {
             if (currentDifficulty is not { } chart) return;
             var chosen = vsrgSettings.Resolve(chart.Keymode);
-            lanes.ShowWith(chosen.ScrollSpeedPxPerSec, chosen.Upscroll, chosen.ScratchSide, skinManager.VisualOffset.Value);
+            lanes.ShowWith(chosen.ScrollSpeedPxPerSec, chosen.Upscroll, chosen.ScratchSide, skinManager.VisualOffset.Value,
+                () => vsrgSettings.GetKeybindMap(chart.Keymode));
         }
 
         /// <summary>
