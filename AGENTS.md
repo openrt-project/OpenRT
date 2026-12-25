@@ -29,9 +29,9 @@ contributors must not miss; full policy and procedures live in:
   - `Library/`: Song discovery, indexing, and external sources (`SongFiles.cs`,
     `SongLibrary.cs`, `SongSources.cs`).
   - `Configuration/`: Bindable settings and per-keymode Mania overrides.
-  - `Gameplay/`: RhythmTyper and Mania engines, judging rulesets (`Pulse`
-    (`PulseRules`, `P1`-`P13`, default `P7`), Etterna `J4`-`J9`, osu!mania `OD 0-10`,
-    `RhythmTyper`, custom rulesets), mods, and autoplay.
+  - `Gameplay/`: RhythmTyper and Mania engines, judging rulesets (Rhythm
+    Judge (`RhythmJudgeRules`, `R1`-`R13`, default `R7`), Etterna `J4`-`J9`, osu!mania
+    `OD 0-10`, `RhythmTyper`, custom rulesets), mods, and autoplay.
   - `Graphics/`, `UI/`, `Skinning/`, `Storyboards/`, `Input/`, `Framework/`,
     `Threading/`: Veldrid rendering, screens, Ruleset Editor, skins, storyboards, input.
   - `Texts/`, `Resources/Texts/`, `Localization/`: Every word players read, in Fluent files; no
@@ -56,12 +56,11 @@ contributors must not miss; full policy and procedures live in:
 - New player-facing text says **Mania**, **Keymode**, **Double Play**, **RhythmTyper**
   (the mode), **Rhythm Typer** (the other game), and **Rhythm Judge** (`R1`-`R13`,
   default `R7`).
-- The rename is not done: code, screens, `CHANGELOG.md`, and `docs/formats/` still say
-  `Pulse` (`P1`-`P13`, default `P7`) for Rhythm Judge, `VSRG` for Mania, and, in places,
-  `Typing` for RhythmTyper. Keep **Typing Section**, **Typing Box**, and **Free Typing
-  Key** strictly for text stretches inside RhythmTyper charts and the unscored free typing
-  box, never for the mode itself. On a screen that still shows an old name, keep it until
-  the whole screen is renamed.
+- The rename is not done: code, screens, and `docs/formats/` still say `VSRG` for Mania
+  and, in places, `Typing` for RhythmTyper. Keep **Typing Section**, **Typing Box**, and
+  **Free Typing Key** strictly for text stretches inside RhythmTyper charts and the
+  unscored free typing box, never for the mode itself. On a screen that still shows an
+  old name, keep it until the whole screen is renamed.
 - Players never see `ERR_*` codes or internal terms.
 
 ## 3. Verification Commands
