@@ -27,6 +27,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A song that goes missing keeps its difficulty ratings, so they are there as soon as it comes back.
 - Large numbers look the same on every computer, such as 1,807.
 - The results of a Mania play call its rating Rhythm Score, also right after the play.
+- Mania lanes and bar notes are larger in the default skin, especially in lower keymodes like 4K and 7K; custom and imported skins keep their own sizes.
+- Circle, diamond, and arrow notes in Mania now fill their lanes with matching receptors and long notes, arrows point in each lane's direction (with a center diamond in 7K), and mines use a spiked wheel with a white cross.
 - The Linux menu entry now names both modes, Mania and RhythmTyper.
 - The scratch lane is now red by default in every keymode that has one; existing player skins keep their own colors.
 - In scratch keymodes with up to 7 normal keys (such as 5K+1 and 7K+1), the scratch lane now defaults to A or Left Shift on the left, and ; or Right Shift on the right; keys you have set yourself stay unchanged.
@@ -46,6 +48,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Ctrl+Z still works for a message's Undo after the screen that showed it is closed.
 - Undoing a color change in the ruleset editor after deleting an entry no longer closes the game or colors the wrong entry.
 - Menus reach the edges of the window at any window shape, with no black bars beside them.
+- In Mania, the song title and judgment counts no longer overlap the playfield lanes in higher keymodes or small windows.
 - Holding Ctrl+O, F11, Alt+Enter or F1 now acts once instead of switching back and forth.
 - Opening the settings during a song now pauses it and keeps the playfield in view beside them, showing your changes to its look at once.
 - The empty Song Select shows its sentence about adding charts in full.
