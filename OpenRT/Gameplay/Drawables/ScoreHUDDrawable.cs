@@ -6,6 +6,7 @@ using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
 using OpenRT.Localization;
 using OpenRT.Skinning;
+using OpenRT.UI.Kit;
 
 namespace OpenRT.Gameplay.Drawables
 {
@@ -33,6 +34,50 @@ namespace OpenRT.Gameplay.Drawables
         private int shownCombo = -1;
         private JudgmentCounts shownCounts = new(-1, -1, -1, -1, -1, -1);
 
+        // Where the lanes leave too little room beside them, the header goes on two lines, the numbers are smaller and the
+        // judgment counts take several lines.
+        // Below this width beside the lanes, the corner texts move closer to the window's edges.
+        private const float TightSides = 220f;
+        private const float TightEdge = 14f;
+        private const float ClearOfLanes = 8f;
+        private const float NarrowestRoom = 60f;
+        private const float CountLineHeight = 18f;
+        private const float CountGap = 12f;
+
+        private readonly NumberText smallScoreText = new(20f, true);
+        private readonly NumberText smallComboText = new(28f, true);
+        private readonly NumberText[] countItems =
+        {
+            new(13f, false), new(13f, false), new(13f, false), new(13f, false), new(13f, false), new(13f, false)
+        };
+        private readonly string[] countParts = new string[6];
+        // What the six parts were last built from.
+        private (JudgmentCounts Counts, TextSet? Words) partsFrom;
+        // What the header was last fitted from, and what came of it.
+        private (string Title, string Difficulty, string? Badge, float Room) headerFrom;
+        private Header header;
+
+        private readonly record struct Header(
+            bool Stacked,
+            string Title,
+            string? TitleRest,
+            float TitleSize,
+            string Difficulty,
+            float DifficultySize,
+            string? Badge,
+            float BadgeSize);
+
+        /// <summary>
+        /// How many pixels of the window are free on each side of the playfield, or null where the corners are free.
+        /// The title, the badge and the counts are fitted to it; the score and the combo have one smaller size.
+        /// </summary>
+        public float? SideRoom { get; set; }
+
+        private bool Tight => SideRoom < TightSides;
+        private float LeftEdge => Tight ? TightEdge : 30f;
+        private float BottomLeftEdge => Tight ? TightEdge : 35f;
+        private float RightEdge => Tight ? TightEdge : 30f;
+
         public string SongTitle { get; set; } = "OpenRT";
         public string DifficultyName { get; set; } = "Normal";
         /// <summary>
@@ -52,6 +97,9 @@ namespace OpenRT.Gameplay.Drawables
             get => ReplayBadge?.Value;
             set => ReplayBadge = value;
         }
+
+        /// <summary>The first line of the song title as last drawn.</summary>
+        internal string TitleShown => header.Title;
 
         /// <summary>The line of judgment counts as last drawn.</summary>
         internal string CountsShown => countsText.Text;
@@ -101,22 +149,40 @@ namespace OpenRT.Gameplay.Drawables
             var skin = colourSkin();
 
             // 1. Top Header: Song Title & Difficulty
-            var titleGlyph = renderer.FontAtlas.GetOrCreateText(SongTitle, 20f, true);
-            var titlePos = new Vector2(30, 56);
-            renderer.DrawTexturedQuad(titleGlyph.Texture, Quad.FromRectangle(titlePos.X, titlePos.Y, titleGlyph.Width, titleGlyph.Height), Colour4.White);
-
-            var diffGlyph = renderer.FontAtlas.GetOrCreateText($"[{DifficultyName}]", 15f, false);
-            var diffPos = new Vector2(30 + titleGlyph.Width + 10, 59);
-            renderer.DrawTexturedQuad(diffGlyph.Texture, Quad.FromRectangle(diffPos.X, diffPos.Y, diffGlyph.Width, diffGlyph.Height), skin.Colors.Accent);
-
             // Autoplay / Replay Badge
             string? badgeText = IsAutoplay ? Texts.Play.AutomaticPlayBadge()
                 : !string.IsNullOrWhiteSpace(ReplayBadgeText) ? ReplayBadgeText
                 : null;
-            if (badgeText != null)
+            float room = Room(LeftEdge);
+            var from = (SongTitle, DifficultyName, badgeText, room);
+            if (from != headerFrom)
             {
-                var badgeGlyph = renderer.FontAtlas.GetOrCreateText(badgeText, 13f, true);
-                var badgePos = new Vector2(30, 88);
+                header = Fit(renderer.FontAtlas, badgeText, room);
+                headerFrom = from;
+            }
+
+            var titleGlyph = renderer.FontAtlas.GetOrCreateText(header.Title, header.TitleSize, true);
+            var titlePos = new Vector2(LeftEdge, 56);
+            renderer.DrawTexturedQuad(titleGlyph.Texture, Quad.FromRectangle(titlePos.X, titlePos.Y, titleGlyph.Width, titleGlyph.Height), Colour4.White);
+
+            float titleBottom = titlePos.Y + titleGlyph.Height;
+            if (header.TitleRest != null)
+            {
+                var restGlyph = renderer.FontAtlas.GetOrCreateText(header.TitleRest, header.TitleSize, true);
+                renderer.DrawTexturedQuad(restGlyph.Texture, Quad.FromRectangle(LeftEdge, titleBottom, restGlyph.Width, restGlyph.Height), Colour4.White);
+                titleBottom += restGlyph.Height;
+            }
+
+            var diffGlyph = renderer.FontAtlas.GetOrCreateText(header.Difficulty, header.DifficultySize, false);
+            var diffPos = header.Stacked
+                ? new Vector2(LeftEdge, titleBottom + 2f)
+                : new Vector2(LeftEdge + titleGlyph.Width + 10, 59);
+            renderer.DrawTexturedQuad(diffGlyph.Texture, Quad.FromRectangle(diffPos.X, diffPos.Y, diffGlyph.Width, diffGlyph.Height), skin.Colors.Accent);
+
+            if (header.Badge != null)
+            {
+                var badgeGlyph = renderer.FontAtlas.GetOrCreateText(header.Badge, header.BadgeSize, true);
+                var badgePos = new Vector2(LeftEdge, header.Stacked ? diffPos.Y + diffGlyph.Height + 6f : 88f);
                 Quad bgBadge = Quad.FromRectangle(badgePos.X - 4, badgePos.Y - 2, badgeGlyph.Width + 8, badgeGlyph.Height + 4);
                 renderer.DrawShape(bgBadge, skin.Colors.Accent.MultiplyAlpha(0.35f), 2f);
                 renderer.DrawTexturedQuad(badgeGlyph.Texture, Quad.FromRectangle(badgePos.X, badgePos.Y, badgeGlyph.Width, badgeGlyph.Height), Colour4.White);
@@ -134,7 +200,13 @@ namespace OpenRT.Gameplay.Drawables
                 shownScore = score;
                 scoreText.Set(atlas, score.ToString("D8"));
             }
-            scoreText.Draw(renderer, renderer.ViewportWidth - scoreText.Width - 30, 56, Colour4.White);
+            NumberText shownScoreText = scoreText;
+            if (scoreText.Width > room)
+            {
+                smallScoreText.Set(atlas, scoreText.Text);
+                shownScoreText = smallScoreText;
+            }
+            shownScoreText.Draw(renderer, renderer.ViewportWidth - shownScoreText.Width - RightEdge, 56, Colour4.White);
 
             double accuracy = vsrg is not null ? vsrg.AccuracyPercent : scoreProcessor.Accuracy;
             if (accuracy != shownAccuracy || !ReferenceEquals(accuracyWords, TextStore.Current))
@@ -143,22 +215,9 @@ namespace OpenRT.Gameplay.Drawables
                 accuracyWords = TextStore.Current;
                 accuracyText.Set(atlas, countLine.Accuracy(accuracy));
             }
-            accuracyText.Draw(renderer, renderer.ViewportWidth - accuracyText.Width - 30, 90, skin.Colors.Accent);
+            accuracyText.Draw(renderer, renderer.ViewportWidth - accuracyText.Width - RightEdge, 90, skin.Colors.Accent);
 
-            // 3. Bottom Left: Combo Display
-            int combo = vsrg is not null ? vsrg.Combo : scoreProcessor.Combo;
-            if (combo > 0)
-            {
-                if (combo != shownCombo || !ReferenceEquals(comboWords, TextStore.Current))
-                {
-                    shownCombo = combo;
-                    comboWords = TextStore.Current;
-                    comboText.Set(atlas, countLine.Combo(combo));
-                }
-                comboText.Draw(renderer, 35, renderer.ViewportHeight - 110, skin.Colors.Accent);
-            }
-
-            // 4. Judgment Counters (Marv, Perf, Great, Good, Bad, Miss)
+            // 3. Judgment Counters (Marv, Perf, Great, Good, Bad, Miss), at the bottom left
             float hudBottomY = renderer.ViewportHeight - 45;
             var counts = vsrg is not null
                 ? new JudgmentCounts(vsrg.Marvelous, vsrg.Perfect, vsrg.Great, vsrg.Good, vsrg.Bad, vsrg.Miss)
@@ -170,7 +229,143 @@ namespace OpenRT.Gameplay.Drawables
                 countWords = TextStore.Current;
                 countsText.Set(atlas, countLine.Of(counts.Marvelous, counts.Perfect, counts.Great, counts.Good, counts.Bad, counts.Miss));
             }
-            countsText.Draw(renderer, 35, hudBottomY, new Colour4(0.75f, 0.75f, 0.85f, 0.8f));
+
+            var countColour = new Colour4(0.75f, 0.75f, 0.85f, 0.8f);
+            float countRoom = Room(BottomLeftEdge);
+            int countLines = 1;
+            if (countsText.Width <= countRoom)
+            {
+                countsText.Draw(renderer, BottomLeftEdge, hudBottomY, countColour);
+            }
+            else
+            {
+                if (partsFrom != (counts, countWords))
+                {
+                    partsFrom = (counts, countWords);
+                    countLine.Each(countParts, counts.Marvelous, counts.Perfect, counts.Great, counts.Good, counts.Bad, counts.Miss);
+                }
+                countLines = DrawCountsOverLines(renderer, atlas, hudBottomY, countRoom, countColour);
+            }
+
+            // 4. Combo, above the counts
+            int combo = vsrg is not null ? vsrg.Combo : scoreProcessor.Combo;
+            if (combo > 0)
+            {
+                if (combo != shownCombo || !ReferenceEquals(comboWords, TextStore.Current))
+                {
+                    shownCombo = combo;
+                    comboWords = TextStore.Current;
+                    comboText.Set(atlas, countLine.Combo(combo));
+                }
+                NumberText shownComboText = comboText;
+                if (comboText.Width > countRoom)
+                {
+                    smallComboText.Set(atlas, comboText.Text);
+                    shownComboText = smallComboText;
+                }
+                float comboY = renderer.ViewportHeight - 110 - (countLines - 1) * CountLineHeight;
+                shownComboText.Draw(renderer, BottomLeftEdge, comboY, skin.Colors.Accent);
+            }
+        }
+
+        // The width a corner text may have when it starts this far from the window's edge.
+        private float Room(float edge) =>
+            SideRoom is float side ? MathF.Max(NarrowestRoom, side - edge - ClearOfLanes) : float.PositiveInfinity;
+
+        // The six counts in lines of as many as all fit, the last line where the single line would be. Returns the lines.
+        private int DrawCountsOverLines(VeldridRenderer renderer, IGlyphSource atlas, float bottom, float room, Colour4 colour)
+        {
+            for (int i = 0; i < countItems.Length; i++)
+                countItems[i].Set(atlas, countParts[i]);
+
+            int perLine = 3;
+            while (perLine > 1 && !LinesFit(perLine, room))
+                perLine--;
+
+            int lines = (countItems.Length + perLine - 1) / perLine;
+            float y = bottom - (lines - 1) * CountLineHeight;
+            float x = BottomLeftEdge;
+            for (int i = 0; i < countItems.Length; i++)
+            {
+                if (i > 0 && i % perLine == 0)
+                {
+                    x = BottomLeftEdge;
+                    y += CountLineHeight;
+                }
+                countItems[i].Draw(renderer, x, y, colour);
+                x += countItems[i].Width + CountGap;
+            }
+            return lines;
+        }
+
+        private bool LinesFit(int perLine, float room)
+        {
+            float used = 0f;
+            for (int i = 0; i < countItems.Length; i++)
+            {
+                used = i % perLine == 0 ? countItems[i].Width : used + CountGap + countItems[i].Width;
+                if (used > room) return false;
+            }
+            return true;
+        }
+
+        // Where the title and the difficulty fit side by side they stay so. Otherwise the difficulty goes below, and what
+        // is still too wide is set smaller, the title over two lines, and cut only then.
+        private Header Fit(FontAtlas atlas, string? badge, float room)
+        {
+            float Width(string text, float size, bool bold)
+            {
+                float sum = 4f;
+                foreach (float advance in atlas.CharacterAdvances(text, size, bold)) sum += advance;
+                return sum;
+            }
+
+            string difficulty = $"[{DifficultyName}]";
+            if (Width(SongTitle, 20f, true) + 10f + Width(difficulty, 15f, false) <= room)
+                return new Header(false, SongTitle, null, 20f, difficulty, 15f, badge, 13f);
+
+            string title = SongTitle;
+            string? rest = null;
+            float titleSize = 20f;
+            if (Width(title, titleSize, true) > room)
+            {
+                titleSize = 16f;
+                if (Width(title, titleSize, true) > room)
+                {
+                    titleSize = 14f;
+                    // Between the artist and the song where both halves fit, otherwise after the last word that fits.
+                    int at = title.IndexOf(" - ", StringComparison.Ordinal);
+                    if (at < 0 || Width(title[..at], titleSize, true) > room || Width(title[(at + 3)..], titleSize, true) > room)
+                    {
+                        at = title.LastIndexOf(' ');
+                        while (at > 0 && Width(title[..at], titleSize, true) > room)
+                            at = title.LastIndexOf(' ', at - 1);
+                        // A line does not end in the dash between artist and song.
+                        if (at > 1 && title[at - 1] == '-' && title[at - 2] == ' ')
+                            at -= 2;
+                    }
+                    if (at > 0)
+                    {
+                        rest = title[(at + (string.CompareOrdinal(title, at, " - ", 0, 3) == 0 ? 3 : 1))..];
+                        title = title[..at];
+                    }
+                    title = TextFit.End(title, room, text => Width(text, titleSize, true));
+                    if (rest != null)
+                        rest = TextFit.End(rest, room, text => Width(text, titleSize, true));
+                }
+            }
+
+            float difficultySize = Width(difficulty, 15f, false) <= room ? 15f : 12f;
+            float badgeSize = badge == null || Width(badge, 13f, true) <= room ? 13f : Width(badge, 11f, true) <= room ? 11f : 10f;
+            return new Header(
+                true,
+                title,
+                rest,
+                titleSize,
+                TextFit.End(difficulty, room, text => Width(text, difficultySize, false)),
+                difficultySize,
+                badge == null ? null : TextFit.End(badge, room, text => Width(text, badgeSize, true)),
+                badgeSize);
         }
 
         private readonly record struct JudgmentCounts(int Marvelous, int Perfect, int Great, int Good, int Bad, int Miss);

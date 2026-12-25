@@ -78,6 +78,9 @@ namespace OpenRT.Gameplay.Drawables
             return new VsrgPreparedNotes(curve, lane.ToArray(), holds.ToArray());
         }
 
+        /// <summary>The long notes among <see cref="Notes"/>, in the order they start.</summary>
+        public ReadOnlySpan<VsrgPreparedNote> HoldsByStart => holdsByStart;
+
         /// <summary>The curve's visual time at <paramref name="chartTicks"/>, which a frame reads once for all its notes.</summary>
         public double VisualSecondsAt(long chartTicks) => curve.GetVisualTimeSeconds(chartTicks);
 
@@ -137,9 +140,8 @@ namespace OpenRT.Gameplay.Drawables
             if (note.Column >= layout.KeyCount)
                 return false;
 
-            float noteH = layout.NoteHeight;
-            float halfNoteH = noteH * 0.5f;
-            float cullMargin = noteH * 3f;
+            float halfNoteH = layout.NoteExtent * 0.5f;
+            float cullMargin = MathF.Max(layout.NoteHeight * 3f, layout.NoteExtent);
             float vpH = layout.ViewportHeight;
             float headY = layout.ProjectNoteY(note.StartVisualSeconds, currentVisualSeconds, rate);
 

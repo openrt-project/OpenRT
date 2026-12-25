@@ -450,14 +450,17 @@ namespace OpenRT.Formats
         public Dictionary<string, JsonElement> UnknownFields { get; set; } = new(StringComparer.Ordinal);
     }
 
-    /// <summary>VSRG playfield styling and per-keymode column palettes (<c>vsrg</c> group, <c>.orts</c> <c>[1, 1]</c>).</summary>
+    /// <summary>VSRG playfield styling and per-keymode column palettes (<c>vsrg</c> group, <c>.orts</c> <c>[1, 1]</c> and later).</summary>
     public sealed class OrtsVsrgSkin
     {
         public string ScrollDirection { get; set; } = OrtsDefaults.VsrgScrollDirection;
         public double ReceptorPosition { get; set; } = OrtsDefaults.VsrgReceptorPosition;
-        public double ColumnWidth { get; set; } = OrtsDefaults.VsrgColumnWidth;
+        /// <summary>A lane's width, or null where it goes by the keymode (<c>columnWidthByKeymode</c>).</summary>
+        public double? ColumnWidth { get; set; } = OrtsDefaults.VsrgColumnWidth;
         public double ColumnSpacing { get; set; } = OrtsDefaults.VsrgColumnSpacing;
-        public double NoteHeight { get; set; } = OrtsDefaults.VsrgNoteHeight;
+
+        /// <summary>A bar's height, or null where it goes by the keymode (<c>noteHeightByKeymode</c>).</summary>
+        public double? NoteHeight { get; set; } = OrtsDefaults.VsrgNoteHeight;
         public string NoteShape { get; set; } = OrtsDefaults.VsrgNoteShape;
         public string ReceptorColor { get; set; } = OrtsDefaults.VsrgReceptorColor;
         public string ReceptorPressedColor { get; set; } = OrtsDefaults.VsrgReceptorPressedColor;

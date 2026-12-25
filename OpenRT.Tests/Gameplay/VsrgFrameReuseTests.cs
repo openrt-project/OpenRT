@@ -58,10 +58,11 @@ namespace OpenRT.Tests.Gameplay
 
             yield return Change("note height", (_, skin) => skin.NoteHeight += 4f);
             yield return Change("note height, barely", (_, skin) => skin.NoteHeight += 0.005f);
-            yield return Change("column width", (_, skin) => skin.ColumnWidth += 4f);
+            yield return Change("column width", (_, skin) => skin.ColumnWidth = 100f);
             yield return Change("column spacing", (_, skin) => skin.ColumnSpacing += 4f);
             yield return Change("receptor position", (_, skin) => skin.ReceptorPosition -= 0.1f);
             yield return Change("scratch width", (_, skin) => skin.ScratchWidthMultiplier += 0.2f);
+            yield return Change("note shape", (_, skin) => skin.NoteShape = "circle");
             yield return Change("skin scroll direction", (_, skin) => skin.ScrollDirection = skin.IsUpscroll ? "down" : "up");
             yield return Change("player scroll direction", (playfield, _) => playfield.Upscroll = true);
             yield return Change("scratch side", (playfield, _) => playfield.ScratchSide = ScratchSide.Right);
@@ -73,6 +74,8 @@ namespace OpenRT.Tests.Gameplay
         public void AnUpdateAfterAnInputChangedInPlaceReplacesTheLayout(Action<VsrgPlayfieldDrawable, VsrgSkinData> change)
         {
             var playfield = new VsrgPlayfieldDrawable(skins, new ScoreProcessor());
+            // A height the skin names, for the changes to it to start from.
+            skins.CurrentVsrgSkin.Value.Vsrg!.NoteHeight = 28f;
             playfield.UpdateLayout(1280, 720);
             var first = playfield.Layout;
 

@@ -4,12 +4,331 @@ precision highp int;
 
 uniform highp sampler2D MainTexture;
 
-in highp vec2 vdspv_fsin0;
 flat in int vdspv_fsin2;
+in highp vec2 vdspv_fsin0;
 in highp vec4 vdspv_fsin1;
 in highp float vdspv_fsin3;
 in highp float vdspv_fsin4;
 layout(location = 0) out highp vec4 fsout_Color;
+
+highp float sdDiamond(highp vec2 p, highp float r)
+{
+    return (abs(p.x) + abs(p.y)) - r;
+}
+
+highp float sdSegment(highp vec2 p, highp vec2 a, highp vec2 b)
+{
+    highp vec2 pa = p - a;
+    highp vec2 ba = b - a;
+    highp float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+    return length(pa - (ba * h));
+}
+
+highp float sdArrow(inout highp vec2 p, highp float r)
+{
+    highp float c = r * 0.3400000035762786865234375;
+    highp vec2 tip = vec2(0.0, c - r);
+    p.x = abs(p.x);
+    highp vec2 param = p;
+    highp vec2 param_1 = tip;
+    highp vec2 param_2 = vec2(r - c, 0.0);
+    highp vec2 param_3 = p;
+    highp vec2 param_4 = tip;
+    highp vec2 param_5 = vec2(0.0, r - c);
+    return min(sdSegment(param, param_1, param_2), sdSegment(param_3, param_4, param_5)) - c;
+}
+
+highp float sdRoundDiamond(highp vec2 p, highp float r)
+{
+    highp float corner = r * 0.23999999463558197021484375;
+    highp float halfSide = (r + (corner * 0.4142135679721832275390625)) * 0.707106769084930419921875;
+    highp vec2 q = (vec2(abs(p.x + p.y), abs(p.y - p.x)) * 0.707106769084930419921875) - vec2(halfSide - corner);
+    return (length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0)) - corner;
+}
+
+highp float formDistance(highp vec2 p, int form, highp float r)
+{
+    highp float dist;
+    if (form == 1)
+    {
+        highp vec2 param = p;
+        highp float param_1 = r;
+        dist = sdDiamond(param, param_1);
+    }
+    else
+    {
+        if (form == 2)
+        {
+            highp vec2 param_2 = p;
+            highp float param_3 = r;
+            highp float _1059 = sdArrow(param_2, param_3);
+            dist = _1059;
+        }
+        else
+        {
+            if (form == 4)
+            {
+                highp vec2 param_4 = p;
+                highp float param_5 = r;
+                dist = sdRoundDiamond(param_4, param_5);
+            }
+            else
+            {
+                dist = length(p) - r;
+            }
+        }
+    }
+    return dist;
+}
+
+highp float coverage(highp float dist)
+{
+    highp float delta = max(length(vec2(dFdx(dist), dFdy(dist))), 0.001000000047497451305389404296875);
+    return clamp(0.5 - (dist / delta), 0.0, 1.0);
+}
+
+highp vec4 over(highp vec4 under, highp vec3 colour, highp float alpha)
+{
+    return vec4(colour * alpha, alpha) + (under * (1.0 - alpha));
+}
+
+highp float outlineCoverage(highp float dist, highp float thickness)
+{
+    highp float param = abs(dist + thickness) - thickness;
+    return coverage(param);
+}
+
+highp vec4 noteLayers(highp vec2 p, int form, highp vec4 fill, highp float rim, highp float edge, highp float opacity)
+{
+    bool holed = form >= 3;
+    highp vec2 param = p;
+    int param_1 = form;
+    highp float param_2 = 0.4600000083446502685546875;
+    highp float dist = formDistance(param, param_1, param_2);
+    highp float body = dist;
+    highp vec4 layers = vec4(0.0);
+    if (holed)
+    {
+        highp vec2 param_3 = p;
+        int param_4 = form;
+        highp float param_5 = 0.1563999950885772705078125;
+        highp float param_6 = formDistance(param_3, param_4, param_5);
+        highp vec4 param_7 = layers;
+        highp vec3 param_8 = fill.xyz * 0.14000000059604644775390625;
+        highp float param_9 = fill.w * coverage(param_6);
+        layers = over(param_7, param_8, param_9);
+        highp vec2 param_10 = p;
+        int param_11 = form;
+        highp float param_12 = 0.13799999654293060302734375;
+        body = max(dist, -formDistance(param_10, param_11, param_12));
+    }
+    highp float param_13 = body;
+    highp vec4 param_14 = layers;
+    highp vec3 param_15 = fill.xyz;
+    highp float param_16 = fill.w * coverage(param_13);
+    layers = over(param_14, param_15, param_16);
+    highp float param_17 = dist;
+    highp float param_18 = rim;
+    highp vec4 param_19 = layers;
+    highp vec3 param_20 = vec3(1.0);
+    highp float param_21 = (0.550000011920928955078125 * opacity) * outlineCoverage(param_17, param_18);
+    layers = over(param_19, param_20, param_21);
+    if (holed)
+    {
+        highp vec2 param_22 = p;
+        int param_23 = form;
+        highp float param_24 = 0.13799999654293060302734375 + (2.0 * rim);
+        highp float param_25 = formDistance(param_22, param_23, param_24);
+        highp float param_26 = rim;
+        highp vec4 param_27 = layers;
+        highp vec3 param_28 = vec3(1.0);
+        highp float param_29 = (0.550000011920928955078125 * opacity) * outlineCoverage(param_25, param_26);
+        layers = over(param_27, param_28, param_29);
+    }
+    highp float param_30 = dist;
+    highp float param_31 = edge;
+    highp vec4 param_32 = layers;
+    highp vec3 param_33 = vec3(0.0);
+    highp float param_34 = (0.449999988079071044921875 * opacity) * outlineCoverage(param_30, param_31);
+    return over(param_32, param_33, param_34);
+}
+
+highp vec4 unpackColour(highp float redGreen, highp float blueAlpha)
+{
+    highp float a = floor(redGreen + 0.5);
+    highp float b = floor(blueAlpha + 0.5);
+    return vec4(floor(a / 256.0), mod(a, 256.0), floor(b / 256.0), mod(b, 256.0)) / vec4(255.0);
+}
+
+highp vec4 ringedLayers(highp vec2 p, int form, highp vec4 fill, highp vec4 outline, highp float thickness)
+{
+    bool holed = form >= 3;
+    highp vec2 param = p;
+    int param_1 = form;
+    highp float param_2 = 0.4600000083446502685546875;
+    highp float dist = formDistance(param, param_1, param_2);
+    highp float body = dist;
+    if (holed)
+    {
+        highp vec2 param_3 = p;
+        int param_4 = form;
+        highp float param_5 = 0.13799999654293060302734375;
+        body = max(dist, -formDistance(param_3, param_4, param_5));
+    }
+    highp float param_6 = body;
+    highp vec4 param_7 = vec4(0.0);
+    highp vec3 param_8 = fill.xyz;
+    highp float param_9 = fill.w * coverage(param_6);
+    highp vec4 layers = over(param_7, param_8, param_9);
+    highp float param_10 = dist;
+    highp float param_11 = thickness;
+    highp vec4 param_12 = layers;
+    highp vec3 param_13 = outline.xyz;
+    highp float param_14 = outline.w * outlineCoverage(param_10, param_11);
+    layers = over(param_12, param_13, param_14);
+    if (holed)
+    {
+        highp vec2 param_15 = p;
+        int param_16 = form;
+        highp float param_17 = 0.13799999654293060302734375 + (2.0 * thickness);
+        highp float param_18 = formDistance(param_15, param_16, param_17);
+        highp float param_19 = thickness;
+        highp vec4 param_20 = layers;
+        highp vec3 param_21 = outline.xyz;
+        highp float param_22 = outline.w * outlineCoverage(param_18, param_19);
+        layers = over(param_20, param_21, param_22);
+    }
+    return layers;
+}
+
+highp float between(highp float at, highp float low, highp float high)
+{
+    highp float rounding = length(vec2(dFdx(at), dFdy(at))) / 512.0;
+    return step(low - rounding, at) * (1.0 - step(high - rounding, at));
+}
+
+highp float sdCapsuleLocal(highp vec2 p, highp float halfLength, highp float radius)
+{
+    return length(vec2(p.x - clamp(p.x, -halfLength, halfLength), p.y)) - radius;
+}
+
+highp vec4 mineLayers(highp vec2 p, highp vec4 colour, highp float halfStroke, highp float opacity)
+{
+    highp float side = 0.335799992084503173828125;
+    highp vec2 q = abs(p) - vec2(side);
+    highp float param = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0);
+    highp float param_1 = p.x;
+    highp float param_2 = -side;
+    highp float param_3 = side;
+    highp float param_4 = p.y;
+    highp float param_5 = -side;
+    highp float param_6 = side;
+    highp float square = (coverage(param) * between(param_1, param_2, param_3)) * between(param_4, param_5, param_6);
+    highp vec4 param_7 = vec4(0.0);
+    highp vec3 param_8 = colour.xyz;
+    highp float param_9 = colour.w * square;
+    highp vec4 layers = over(param_7, param_8, param_9);
+    highp vec2 param_10 = p;
+    highp float param_11 = 0.4600000083446502685546875;
+    highp float param_12 = sdDiamond(param_10, param_11);
+    highp vec4 param_13 = layers;
+    highp vec3 param_14 = colour.xyz;
+    highp float param_15 = colour.w * coverage(param_12);
+    layers = over(param_13, param_14, param_15);
+    highp float param_16 = length(p) - 0.28519999980926513671875;
+    highp vec4 param_17 = layers;
+    highp vec3 param_18 = colour.xyz * vec3(0.20000000298023223876953125, 0.1599999964237213134765625, 0.180000007152557373046875);
+    highp float param_19 = opacity * coverage(param_16);
+    layers = over(param_17, param_18, param_19);
+    highp vec2 turned = vec2(p.x + p.y, p.y - p.x) * 0.707106769084930419921875;
+    highp float halfArm = 0.18215070664882659912109375;
+    highp vec2 param_20 = turned;
+    highp float param_21 = halfArm;
+    highp float param_22 = halfStroke;
+    highp float param_23 = sdCapsuleLocal(param_20, param_21, param_22);
+    highp vec4 param_24 = layers;
+    highp vec3 param_25 = vec3(1.0);
+    highp float param_26 = (0.980000019073486328125 * opacity) * coverage(param_23);
+    layers = over(param_24, param_25, param_26);
+    highp vec2 param_27 = turned.yx;
+    highp float param_28 = halfArm;
+    highp float param_29 = halfStroke;
+    highp float param_30 = sdCapsuleLocal(param_27, param_28, param_29);
+    highp vec4 param_31 = layers;
+    highp vec3 param_32 = vec3(1.0);
+    highp float param_33 = (0.980000019073486328125 * opacity) * coverage(param_30);
+    return over(param_31, param_32, param_33);
+}
+
+highp vec4 borderedLayers(highp float across, highp vec4 fill, highp vec4 edge, highp float border)
+{
+    highp vec4 param = vec4(0.0);
+    highp vec3 param_1 = edge.xyz;
+    highp float param_2 = edge.w;
+    highp vec4 layers = over(param, param_1, param_2);
+    highp float param_3 = across;
+    highp float param_4 = border;
+    highp float param_5 = 1.0 - border;
+    highp vec4 param_6 = layers;
+    highp vec3 param_7 = fill.xyz;
+    highp float param_8 = fill.w * between(param_3, param_4, param_5);
+    return over(param_6, param_7, param_8);
+}
+
+highp vec4 layeredShape()
+{
+    int code = vdspv_fsin2 - 15;
+    int kind = code % 16;
+    highp float measure = float(code / 16);
+    highp vec2 p = vdspv_fsin0 - vec2(0.5);
+    highp vec4 layers;
+    if (kind < 5)
+    {
+        highp vec2 param = p;
+        int param_1 = kind;
+        highp vec4 param_2 = vdspv_fsin1;
+        highp float param_3 = vdspv_fsin3;
+        highp float param_4 = measure / 262144.0;
+        highp float param_5 = vdspv_fsin4;
+        layers = noteLayers(param, param_1, param_2, param_3, param_4, param_5);
+    }
+    else
+    {
+        if (kind < 10)
+        {
+            highp float param_6 = vdspv_fsin3;
+            highp float param_7 = vdspv_fsin4;
+            highp vec2 param_8 = p;
+            int param_9 = kind - 5;
+            highp vec4 param_10 = vdspv_fsin1;
+            highp vec4 param_11 = unpackColour(param_6, param_7);
+            highp float param_12 = measure / 262144.0;
+            layers = ringedLayers(param_8, param_9, param_10, param_11, param_12);
+        }
+        else
+        {
+            if (kind == 10)
+            {
+                highp vec2 param_13 = p;
+                highp vec4 param_14 = vdspv_fsin1;
+                highp float param_15 = vdspv_fsin3;
+                highp float param_16 = vdspv_fsin4;
+                layers = mineLayers(param_13, param_14, param_15, param_16);
+            }
+            else
+            {
+                highp float param_17 = vdspv_fsin3;
+                highp float param_18 = vdspv_fsin4;
+                highp float param_19 = vdspv_fsin0.x;
+                highp vec4 param_20 = vdspv_fsin1;
+                highp vec4 param_21 = unpackColour(param_17, param_18);
+                highp float param_22 = measure / 65536.0;
+                layers = borderedLayers(param_19, param_20, param_21, param_22);
+            }
+        }
+    }
+    return layers;
+}
 
 highp float sdHeart(inout highp vec2 p)
 {
@@ -39,11 +358,6 @@ highp float sdHexagon(inout highp vec2 p, highp float r)
     p -= (vec2(-0.866025388240814208984375, 0.5) * (2.0 * min(dot(vec2(-0.866025388240814208984375, 0.5), p), 0.0)));
     p -= vec2(clamp(p.x, (-0.57735025882720947265625) * r, 0.57735025882720947265625 * r), r);
     return length(p) * sign(p.y);
-}
-
-highp float sdDiamond(highp vec2 p, highp float r)
-{
-    return (abs(p.x) + abs(p.y)) - r;
 }
 
 highp float sdTriangleIsosceles(inout highp vec2 p, highp vec2 q)
@@ -78,8 +392,8 @@ highp float evalShapeSDF(highp vec2 p, int shapeType, highp float r)
                 highp float u = max(r, 0.00999999977648258209228515625) / 0.4600000083446502685546875;
                 highp vec2 hp = vec2(p.x * 1.39300000667572021484375, ((0.3564999997615814208984375 * u) - p.y) * 1.7209999561309814453125) / vec2(u);
                 highp vec2 param = hp;
-                highp float _667 = sdHeart(param);
-                return _667 * (0.64600002765655517578125 * u);
+                highp float _859 = sdHeart(param);
+                return _859 * (0.64600002765655517578125 * u);
             }
             else
             {
@@ -88,8 +402,8 @@ highp float evalShapeSDF(highp vec2 p, int shapeType, highp float r)
                     highp vec2 param_1 = vec2(p.x, -p.y);
                     highp float param_2 = r;
                     highp float param_3 = 0.5;
-                    highp float _689 = sdStar5(param_1, param_2, param_3);
-                    return _689;
+                    highp float _881 = sdStar5(param_1, param_2, param_3);
+                    return _881;
                 }
                 else
                 {
@@ -97,8 +411,8 @@ highp float evalShapeSDF(highp vec2 p, int shapeType, highp float r)
                     {
                         highp vec2 param_4 = vec2(p.y, p.x);
                         highp float param_5 = r * 0.866025388240814208984375;
-                        highp float _707 = sdHexagon(param_4, param_5);
-                        return _707;
+                        highp float _899 = sdHexagon(param_4, param_5);
+                        return _899;
                     }
                     else
                     {
@@ -115,8 +429,8 @@ highp float evalShapeSDF(highp vec2 p, int shapeType, highp float r)
                                 highp vec2 tp = vec2(p.x, p.y + r);
                                 highp vec2 param_8 = tp;
                                 highp vec2 param_9 = vec2(r, r * 1.866025447845458984375);
-                                highp float _743 = sdTriangleIsosceles(param_8, param_9);
-                                return _743;
+                                highp float _935 = sdTriangleIsosceles(param_8, param_9);
+                                return _935;
                             }
                             else
                             {
@@ -125,8 +439,8 @@ highp float evalShapeSDF(highp vec2 p, int shapeType, highp float r)
                                     highp vec2 tp_1 = vec2(p.x, (-p.y) + r);
                                     highp vec2 param_10 = tp_1;
                                     highp vec2 param_11 = vec2(r, r * 1.866025447845458984375);
-                                    highp float _767 = sdTriangleIsosceles(param_10, param_11);
-                                    return _767;
+                                    highp float _959 = sdTriangleIsosceles(param_10, param_11);
+                                    return _959;
                                 }
                                 else
                                 {
@@ -214,37 +528,32 @@ highp float sdTriangleEdges(highp vec3 e, highp float r)
     highp float param_23 = f.z;
     highp float d2 = min(segmentDistanceSq(param_12, param_13, param_14, param_15), min(segmentDistanceSq(param_16, param_17, param_18, param_19), segmentDistanceSq(param_20, param_21, param_22, param_23)));
     bool insidePulledIn = min(f.x, min(f.y, f.z)) >= 0.0;
-    highp float _574;
+    highp float _657;
     if (insidePulledIn)
     {
-        _574 = -min(e.x, min(e.y, e.z));
+        _657 = -min(e.x, min(e.y, e.z));
     }
     else
     {
-        _574 = sqrt(d2) - r;
+        _657 = sqrt(d2) - r;
     }
-    return _574;
+    return _657;
 }
 
-highp float sdCapsuleLocal(highp vec2 p, highp float halfLength, highp float radius)
-{
-    return length(vec2(p.x - clamp(p.x, -halfLength, halfLength), p.y)) - radius;
-}
-
-void main()
+void singleShape()
 {
     highp vec4 texColor = texture(MainTexture, vdspv_fsin0);
-    bool _828 = vdspv_fsin2 >= 12;
-    bool _834;
-    if (_828)
+    bool _1610 = vdspv_fsin2 >= 12;
+    bool _1616;
+    if (_1610)
     {
-        _834 = vdspv_fsin2 <= 14;
+        _1616 = vdspv_fsin2 <= 14;
     }
     else
     {
-        _834 = _828;
+        _1616 = _1610;
     }
-    if (_834)
+    if (_1616)
     {
         texColor = vec4(1.0);
     }
@@ -253,49 +562,49 @@ void main()
     highp float alpha = 1.0;
     highp float dist = 0.0;
     bool isShape = true;
-    highp float _858;
+    highp float _1635;
     if (vdspv_fsin3 < (-0.001000000047497451305389404296875))
     {
-        _858 = -vdspv_fsin3;
+        _1635 = -vdspv_fsin3;
     }
     else
     {
-        _858 = 0.0;
+        _1635 = 0.0;
     }
-    highp float thickness = _858;
+    highp float thickness = _1635;
     highp float safeRadius = clamp(0.4600000083446502685546875 - thickness, 0.0500000007450580596923828125, 0.4600000083446502685546875);
-    bool _871 = vdspv_fsin2 >= 1;
-    bool _877;
-    if (_871)
+    bool _1648 = vdspv_fsin2 >= 1;
+    bool _1654;
+    if (_1648)
     {
-        _877 = vdspv_fsin2 <= 11;
+        _1654 = vdspv_fsin2 <= 11;
     }
     else
     {
-        _877 = _871;
+        _1654 = _1648;
     }
-    if (_877)
+    if (_1654)
     {
-        bool _881 = vdspv_fsin2 == 2;
-        bool _886;
-        if (_881)
+        bool _1658 = vdspv_fsin2 == 2;
+        bool _1663;
+        if (_1658)
         {
-            _886 = vdspv_fsin3 >= 1.0;
+            _1663 = vdspv_fsin3 >= 1.0;
         }
         else
         {
-            _886 = _881;
+            _1663 = _1658;
         }
-        bool _892;
-        if (!_886)
+        bool _1669;
+        if (!_1663)
         {
-            _892 = vdspv_fsin2 == 11;
+            _1669 = vdspv_fsin2 == 11;
         }
         else
         {
-            _892 = _886;
+            _1669 = _1663;
         }
-        if (_892)
+        if (_1669)
         {
             highp vec2 dUvX = vec2(dFdx(vdspv_fsin0.x), dFdy(vdspv_fsin0.x));
             highp vec2 dUvY = vec2(dFdx(vdspv_fsin0.y), dFdy(vdspv_fsin0.y));
@@ -306,17 +615,17 @@ void main()
             highp vec2 b_pix = (pixelSize * 0.5) - vec2(rPix);
             highp vec2 q = abs(p_pix) - b_pix;
             highp float distPix = (min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0)))) - rPix;
-            bool _962 = vdspv_fsin2 == 2;
-            bool _968;
-            if (_962)
+            bool _1739 = vdspv_fsin2 == 2;
+            bool _1744;
+            if (_1739)
             {
-                _968 = vdspv_fsin4 > 0.0;
+                _1744 = vdspv_fsin4 > 0.0;
             }
             else
             {
-                _968 = _962;
+                _1744 = _1739;
             }
-            if (_968)
+            if (_1744)
             {
                 distPix = abs(distPix + (vdspv_fsin4 * 0.5)) - (vdspv_fsin4 * 0.5);
             }
@@ -343,17 +652,17 @@ void main()
             }
             else
             {
-                bool _1046 = vdspv_fsin3 > 0.001000000047497451305389404296875;
-                bool _1051;
-                if (_1046)
+                bool _1820 = vdspv_fsin3 > 0.001000000047497451305389404296875;
+                bool _1825;
+                if (_1820)
                 {
-                    _1051 = vdspv_fsin3 < 1.0;
+                    _1825 = vdspv_fsin3 < 1.0;
                 }
                 else
                 {
-                    _1051 = _1046;
+                    _1825 = _1820;
                 }
-                if (_1051)
+                if (_1825)
                 {
                     highp float innerCutout = clamp(vdspv_fsin3, 0.0, 0.980000019073486328125);
                     highp vec2 param_3 = p;
@@ -371,17 +680,17 @@ void main()
     }
     else
     {
-        bool _1076 = vdspv_fsin2 >= 12;
-        bool _1081;
-        if (_1076)
+        bool _1849 = vdspv_fsin2 >= 12;
+        bool _1854;
+        if (_1849)
         {
-            _1081 = vdspv_fsin2 <= 14;
+            _1854 = vdspv_fsin2 <= 14;
         }
         else
         {
-            _1081 = _1076;
+            _1854 = _1849;
         }
-        if (_1081)
+        if (_1854)
         {
             highp float sdf;
             if (vdspv_fsin2 == 12)
@@ -427,5 +736,22 @@ void main()
         discard;
     }
     fsout_Color = vec4(baseColor.xyz, baseColor.w * alpha);
+}
+
+void main()
+{
+    if (vdspv_fsin2 >= 15)
+    {
+        highp vec4 layers = layeredShape();
+        if (layers.w <= 0.001000000047497451305389404296875)
+        {
+            discard;
+        }
+        fsout_Color = vec4(layers.xyz / vec3(layers.w), layers.w);
+    }
+    else
+    {
+        singleShape();
+    }
 }
 

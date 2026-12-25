@@ -787,7 +787,7 @@ namespace OpenRT.Tests.Gameplay
             skins.BackgroundColour.Value = "#000000";
             var lanes = skins.CurrentVsrgSkin.Value.Vsrg!;
             string background = lanes.LaneBackground;
-            float width = lanes.ColumnWidth;
+            float? width = lanes.ColumnWidth;
             try
             {
                 lanes.LaneBackground = Marking;
@@ -872,12 +872,17 @@ namespace OpenRT.Tests.Gameplay
         public void TheHudThePauseCardAndTheHoldMeterStayAwayFromTheSettings(bool full)
         {
             skins.BackgroundColour.Value = "#000000";
+            // Lanes narrow enough that they leave the corner the score would stand in free.
+            var skin = skins.CurrentVsrgSkin.Value.Vsrg!;
+            float? width = skin.ColumnWidth;
+            skin.ColumnWidth = 96f;
             Start(ChartOf(GameMode.Vsrg));
             RunTo(800);
             OpenOverThePlay(full);
             Tick();
 
             var pixels = Draw();
+            skin.ColumnWidth = width;
 
             var lanes = Lanes.VsrgPlayfield;
             Assert.That(lanes.ScoreHUD.Hidden, Is.False, "the HUD is hidden for this frame alone");

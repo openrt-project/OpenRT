@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
@@ -51,9 +52,15 @@ namespace OpenRT.Tests
             Assert.That(def.SafeScrollDirection, Is.EqualTo("down"));
             Assert.That(def.IsUpscroll, Is.False);
             Assert.That(def.SafeReceptorPosition, Is.EqualTo(0.85f).Within(0.001f));
-            Assert.That(def.SafeColumnWidth, Is.EqualTo(96f));
+            Assert.That(def.SafeColumnWidth, Is.Null, "the built-in look's width depends on the keymode");
+            Assert.That(def.ColumnWidthFor(KeymodeKey.Vsrg(4)), Is.EqualTo(144f));
+            Assert.That(def.ColumnWidthFor(VsrgSkinData.ParseKeymodeLabel("7K+1")), Is.EqualTo(112f));
+            Assert.That(new VsrgSkinData().SafeColumnWidth, Is.EqualTo(96f), "a file that names no width");
             Assert.That(def.SafeColumnSpacing, Is.EqualTo(4f));
-            Assert.That(def.SafeNoteHeight, Is.EqualTo(28f));
+            Assert.That(def.SafeNoteHeight, Is.Null, "the built-in look's bars go by the keymode");
+            Assert.That(def.NoteHeightFor(KeymodeKey.Vsrg(4)), Is.EqualTo(42f));
+            Assert.That(def.ShapeNoteHeight, Is.EqualTo(28f));
+            Assert.That(new VsrgSkinData().SafeNoteHeight, Is.EqualTo(28f), "a file that names no height");
             Assert.That(def.SafeNoteShape, Is.EqualTo("bar"));
             Assert.That(def.ColumnColors["4K"], Has.Count.EqualTo(4));
             Assert.That(def.ColumnColors["7K"], Has.Count.EqualTo(7));
@@ -410,7 +417,7 @@ namespace OpenRT.Tests
         // ---------------------------------------------------------------- SkinEditSession & SkinEditorScreen VSRG
 
         [Test]
-        public void SkinEditSession_OpenVsrg_SupportsUndoRedoPersistenceAndOrtsV11Export()
+        public void SkinEditSession_OpenVsrg_SupportsUndoRedoPersistenceAndOrtsExport()
         {
             var typingBefore = skins.CurrentSkin.Value;
             var presetBefore = JsonConvert.SerializeObject(skins.CurrentVsrgSkin.Value);
@@ -436,14 +443,14 @@ namespace OpenRT.Tests
             Assert.That(session.Redo(), Is.True);
             Assert.That(session.Skin.Vsrg.ScratchColor, Is.EqualTo("#12AAFF"));
 
-            // Export .orts [1, 1]
+            // The copy of the built-in look leaves its sizes to the keymode, which .orts [1, 3] says.
             string exportsDir = Path.Combine(dir, "Exports");
             var exported = session.ExportOrts(exportsDir);
             Assert.That(exported.Error, Is.Null);
             Assert.That(exported.Path, Does.EndWith(".orts"));
             var readBack = OrtsPackage.Read(exported.Path!);
             Assert.That(readBack.Warnings, Is.Empty);
-            Assert.That((readBack.Skin.FormatMajorVersion, readBack.Skin.FormatMinorVersion), Is.EqualTo((1, 1)));
+            Assert.That((readBack.Skin.FormatMajorVersion, readBack.Skin.FormatMinorVersion), Is.EqualTo((1, 3)));
             Assert.That(readBack.Skin.Vsrg!.NoteShape, Is.EqualTo("circle"));
             Assert.That(readBack.Skin.Vsrg.ScratchColor, Is.EqualTo("#12AAFF"));
 
@@ -453,7 +460,7 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void SkinEditorScreen_VsrgMode_NavigatesInteractiveDiagramExportsV11AndKeepsPlayerWordingClean()
+        public void SkinEditorScreen_VsrgMode_NavigatesInteractiveDiagramExportsAndKeepsPlayerWordingClean()
         {
             using var screen = new SkinEditorScreen(
                 new SkinEditorEnvironment(skins, Path.Combine(dir, "Exports"), () => true, (_, _) => { }),
@@ -504,12 +511,12 @@ namespace OpenRT.Tests
             screen.HandleKey(Key.Y, ModifierKeys.Control);
             Assert.That(skins.CurrentVsrgSkin.Value.Vsrg!.ColumnColors["7K+1"][1], Is.EqualTo("#00CC88"));
 
-            // Export writes a valid [1, 1] .orts package.
+            // Export writes a valid [1, 3] .orts package.
             screen.Export();
             string archive = Path.Combine(dir, "Exports", $"{SkinEditSession.CustomVsrgSkinName}.orts");
             Assert.That(File.Exists(archive), Is.True);
             var verified = OrtsPackage.Read(archive);
-            Assert.That((verified.Skin.FormatMajorVersion, verified.Skin.FormatMinorVersion), Is.EqualTo((1, 1)));
+            Assert.That((verified.Skin.FormatMajorVersion, verified.Skin.FormatMinorVersion), Is.EqualTo((1, 3)));
             Assert.That(verified.Skin.Vsrg!.ColumnColors["7K+1"][1], Is.EqualTo("#00CC88"));
         }
 
@@ -592,6 +599,63 @@ namespace OpenRT.Tests
             Assert.That(read.Skin.ExtraEntries.ContainsKey("images/unused.png"), Is.False);
             Assert.That(read.Skin.Vsrg!.NoteImage.Value!.File, Is.EqualTo("images/note.png"));
             Assert.That(read.Skin.Vsrg.MineImage.IsNull, Is.True);
+        }
+
+        // ---------------------------------------------------------------- sizes that go by the keymode
+
+        [Test]
+        public void ASkinFileSaysThatASizeGoesByTheKeymodeAndWritesNoNull()
+        {
+            var written = JObject.FromObject(VsrgSkinData.CreateDefault());
+
+            Assert.That(written.Property("columnWidth"), Is.Null);
+            Assert.That(written.Property("noteHeight"), Is.Null);
+            Assert.That((bool?)written["columnWidthByKeymode"], Is.True);
+            Assert.That((bool?)written["noteHeightByKeymode"], Is.True);
+            Assert.That(written.DescendantsAndSelf().Any(token => token.Type == JTokenType.Null), Is.False);
+
+            var read = written.ToObject<VsrgSkinData>()!;
+            Assert.That((read.ColumnWidth, read.NoteHeight), Is.EqualTo(((float?)null, (float?)null)));
+        }
+
+        // A game that does not know the two words finds no number in the file, and so reads the format's defaults.
+        [TestCase("{}", 96f, 28f)]
+        [TestCase("""{ "columnWidth": 96, "noteHeight": 28 }""", 96f, 28f)]
+        [TestCase("""{ "columnWidth": 96, "columnWidthByKeymode": true, "noteHeightByKeymode": true, "noteHeight": 30 }""", 96f, 30f)]
+        [TestCase("""{ "columnWidthByKeymode": false, "noteHeightByKeymode": false }""", 96f, 28f)]
+        public void ASizeASkinFileNamesWinsAndAFileWithoutOneHasTheDefault(string json, float width, float height)
+        {
+            var read = JsonConvert.DeserializeObject<VsrgSkinData>(json)!;
+
+            Assert.That((read.ColumnWidth, read.NoteHeight), Is.EqualTo(((float?)width, (float?)height)));
+            var written = JObject.FromObject(read);
+            Assert.That((float?)written["columnWidth"], Is.EqualTo(width));
+            Assert.That(written.Property("columnWidthByKeymode"), Is.Null);
+        }
+
+        [TestCase(null)]
+        [TestCase(96f)]
+        public void AnOrtsPackageKeepsWhetherASizeGoesByTheKeymode(float? named)
+        {
+            var vsrg = VsrgSkinData.CreateDefault();
+            vsrg.ColumnWidth = named;
+            vsrg.NoteHeight = named is null ? null : 28f;
+            string path = Path.Combine(dir, "Sizes.orts");
+            OrtsPackage.Write(OrtsPackage.FromSkinData(new SkinData { Name = "Sizes", Vsrg = vsrg }), path);
+
+            string json;
+            using (var zip = ZipFile.OpenRead(path))
+            using (var reader = new StreamReader(zip.GetEntry("skin.json")!.Open()))
+                json = reader.ReadToEnd();
+            Assert.That(json.Contains("\"columnWidthByKeymode\""), Is.EqualTo(named is null));
+            Assert.That(json.Contains("\"columnWidth\":"), Is.EqualTo(named is not null));
+            Assert.That(json.Contains("\"noteHeightByKeymode\""), Is.EqualTo(named is null));
+
+            var package = OrtsPackage.Read(path);
+            Assert.That(package.Warnings, Is.Empty);
+            var back = OrtsPackage.ToSkinData(package.Skin).Vsrg!;
+            Assert.That(back.ColumnWidth, Is.EqualTo(named));
+            Assert.That(back.NoteHeight, Is.EqualTo(vsrg.NoteHeight));
         }
     }
 }

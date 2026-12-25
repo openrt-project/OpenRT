@@ -25,6 +25,7 @@ namespace OpenRT.Formats
         public const int CurrentMinorVersion = 0;
         public const int VsrgMinorVersion = 1;
         public const int KeyImageMinorVersion = 2;
+        public const int KeymodeSizeMinorVersion = 3;
         public const int MaxSkinJsonBytes = 1024 * 1024;
 
         private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
@@ -755,10 +756,17 @@ namespace OpenRT.Formats
             }
 
             var vsrg = new OrtsVsrgSkin();
+            bool columnWidthByKeymode = false, noteHeightByKeymode = false;
             foreach (var prop in el.EnumerateObject())
             {
                 switch (prop.Name)
                 {
+                    case "columnWidthByKeymode":
+                        columnWidthByKeymode = ReadBoolOrDefault(prop.Value, false, "vsrg.columnWidthByKeymode", warnings);
+                        break;
+                    case "noteHeightByKeymode":
+                        noteHeightByKeymode = ReadBoolOrDefault(prop.Value, false, "vsrg.noteHeightByKeymode", warnings);
+                        break;
                     case "scrollDirection":
                         if (prop.Value.ValueKind == JsonValueKind.String && OrtsDefaults.ValidVsrgScrollDirections.Contains(prop.Value.GetString()!))
                             vsrg.ScrollDirection = prop.Value.GetString()!;
@@ -836,6 +844,12 @@ namespace OpenRT.Formats
                         break;
                 }
             }
+
+            // A size the file names wins over the word that the keymode decides it.
+            if (columnWidthByKeymode && !el.TryGetProperty("columnWidth", out _))
+                vsrg.ColumnWidth = null;
+            if (noteHeightByKeymode && !el.TryGetProperty("noteHeight", out _))
+                vsrg.NoteHeight = null;
             return vsrg;
         }
 
@@ -1283,6 +1297,8 @@ namespace OpenRT.Formats
                     minorToWrite = Math.Max(minorToWrite, VsrgMinorVersion);
                 if (UsesKeyImageFields(skin.Keys))
                     minorToWrite = Math.Max(minorToWrite, KeyImageMinorVersion);
+                if (skin.Vsrg is { } lanes && (lanes.ColumnWidth is null || lanes.NoteHeight is null))
+                    minorToWrite = Math.Max(minorToWrite, KeymodeSizeMinorVersion);
             }
 
             using var ms = new MemoryStream();
@@ -1649,9 +1665,15 @@ namespace OpenRT.Formats
                 : OrtsDefaults.VsrgScrollDirection;
             writer.WriteString("scrollDirection", dir);
             writer.WriteNumber("receptorPosition", Math.Clamp(vsrg.ReceptorPosition, 0.0, 1.0));
-            writer.WriteNumber("columnWidth", Math.Clamp(vsrg.ColumnWidth, 20.0, 300.0));
+            if (vsrg.ColumnWidth is double columnWidth)
+                writer.WriteNumber("columnWidth", Math.Clamp(columnWidth, 20.0, 300.0));
+            else
+                writer.WriteBoolean("columnWidthByKeymode", true);
             writer.WriteNumber("columnSpacing", Math.Clamp(vsrg.ColumnSpacing, 0.0, 64.0));
-            writer.WriteNumber("noteHeight", Math.Clamp(vsrg.NoteHeight, 8.0, 120.0));
+            if (vsrg.NoteHeight is double noteHeight)
+                writer.WriteNumber("noteHeight", Math.Clamp(noteHeight, 8.0, 120.0));
+            else
+                writer.WriteBoolean("noteHeightByKeymode", true);
             string noteShape = OrtsDefaults.ValidVsrgNoteShapes.Contains(vsrg.NoteShape)
                 ? vsrg.NoteShape
                 : OrtsDefaults.VsrgNoteShape;
@@ -1723,7 +1745,8 @@ namespace OpenRT.Formats
 
         private static readonly HashSet<string> VsrgKnownFields = new(StringComparer.Ordinal)
         {
-            "scrollDirection", "receptorPosition", "columnWidth", "columnSpacing", "noteHeight", "noteShape",
+            "scrollDirection", "receptorPosition", "columnWidth", "columnWidthByKeymode", "columnSpacing",
+            "noteHeight", "noteHeightByKeymode", "noteShape",
             "receptorColor", "receptorPressedColor", "laneBackground", "laneDividerColor", "laneDividerWidth",
             "mineColor", "scratchColor", "holdBodyColor", "holdTailColor", "columnColors",
             "noteImage", "holdBodyImage", "holdTailImage", "mineImage", "receptorImage", "receptorPressedImage"
@@ -2040,9 +2063,9 @@ namespace OpenRT.Formats
                     ? src.ScrollDirection
                     : OrtsDefaults.VsrgScrollDirection,
                 ReceptorPosition = (float)Math.Clamp(src.ReceptorPosition, VsrgSkinData.MinReceptorPosition, VsrgSkinData.MaxReceptorPosition),
-                ColumnWidth = (float)Math.Clamp(src.ColumnWidth, VsrgSkinData.MinColumnWidth, VsrgSkinData.MaxColumnWidth),
+                ColumnWidth = src.ColumnWidth is double width ? (float)Math.Clamp(width, VsrgSkinData.MinColumnWidth, VsrgSkinData.MaxColumnWidth) : null,
                 ColumnSpacing = (float)Math.Clamp(src.ColumnSpacing, VsrgSkinData.MinColumnSpacing, VsrgSkinData.MaxColumnSpacing),
-                NoteHeight = (float)Math.Clamp(src.NoteHeight, VsrgSkinData.MinNoteHeight, VsrgSkinData.MaxNoteHeight),
+                NoteHeight = src.NoteHeight is double height ? (float)Math.Clamp(height, VsrgSkinData.MinNoteHeight, VsrgSkinData.MaxNoteHeight) : null,
                 NoteShape = OrtsDefaults.ValidVsrgNoteShapes.Contains(src.NoteShape) ? src.NoteShape : OrtsDefaults.VsrgNoteShape,
                 ReceptorColor = NormalizeColorForWrite(src.ReceptorColor, OrtsDefaults.VsrgReceptorColor),
                 ReceptorPressedColor = NormalizeColorForWrite(src.ReceptorPressedColor, OrtsDefaults.VsrgReceptorPressedColor),
@@ -2083,9 +2106,9 @@ namespace OpenRT.Formats
             {
                 ScrollDirection = src.SafeScrollDirection,
                 ReceptorPosition = Math.Round(src.SafeReceptorPosition, 4),
-                ColumnWidth = Math.Round(src.SafeColumnWidth, 4),
+                ColumnWidth = src.SafeColumnWidth is float width ? Math.Round(width, 4) : null,
                 ColumnSpacing = Math.Round(src.SafeColumnSpacing, 4),
-                NoteHeight = Math.Round(src.SafeNoteHeight, 4),
+                NoteHeight = src.SafeNoteHeight is float height ? Math.Round(height, 4) : null,
                 NoteShape = src.SafeNoteShape,
                 ReceptorColor = NormalizeColorForWrite(src.ReceptorColor, OrtsDefaults.VsrgReceptorColor),
                 ReceptorPressedColor = NormalizeColorForWrite(src.ReceptorPressedColor, OrtsDefaults.VsrgReceptorPressedColor),
