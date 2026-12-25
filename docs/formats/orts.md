@@ -268,6 +268,18 @@ The optional `vsrg` object configures the vertical-scrolling lane playfield. Omi
 | `vsrg.receptorImage` | image object or `null` | - | Image override for idle receptors |
 | `vsrg.receptorPressedImage` | image object or `null` | - | Image override for pressed receptors |
 
+#### Default lane colors
+
+A keymode without an entry in `vsrg.columnColors` takes the built-in colors. In every keymode but 9K, lanes are white (`#EBF2FF`) and cyan (`#47C7FF`) from the edges inward, with a yellow (`#FFD13D`) middle lane where the number of lanes that are not scratch lanes is odd.
+
+9K, nine lanes with no scratch lane, has the colors PMS players know, from left to right:
+
+| Lane | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+|---|---|---|---|---|---|---|---|---|---|
+| Color | `#E8E8EC` | `#FFE014` | `#17B355` | `#3D86FF` | `#FF4040` | `#3D86FF` | `#17B355` | `#FFE014` | `#E8E8EC` |
+
+A file that names 9K colors keeps them.
+
 #### Note colors by beat
 
 A VSRG note takes the color of its lane, or a color for its place in the beat. The player chooses which, by lane unless changed, and a skin with `noteColoring.snap` chooses instead: by beat when `enabled` is `true`, by lane when it is `false`. `noteColoring.snap.mode` and `holdRings` have no meaning here.
