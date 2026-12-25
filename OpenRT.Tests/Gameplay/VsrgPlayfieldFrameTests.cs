@@ -375,6 +375,33 @@ namespace OpenRT.Tests.Gameplay
             AssertPixel(picture, 424, 180, under, "outside");
         }
 
+        // The middle and scratch notes of an arrow skin have a hole, 0.3 of the note, with a rim of its own around it and
+        // a dark tint of the note's colour in it.
+        [Test]
+        public void AHoledNoteHasADarkMiddleWithARimAroundIt()
+        {
+            var colour = new Colour4(0.8f, 0.2f, 0.4f);
+            var picture = Drawn(1f, r => VsrgNoteShapes.Note(r, VsrgNoteForm.ArrowDisc, new Vector2(320.5f, 180.5f), 200f, colour, 1f));
+
+            var under = new Vector3(Under.R, Under.G, Under.B) * 255f;
+            Vector3 fill = Over(under, colour, 1f);
+            AssertPixel(picture, 320, 180, fill * 0.14f, "the hole");
+            // The hole ends 30 from the middle and its rim is 8 wide.
+            AssertPixel(picture, 354, 180, Over(fill, Colour4.White, 0.55f), "the rim around the hole");
+        }
+
+        [Test]
+        public void AMineHasADarkMiddleOnItsStar()
+        {
+            var colour = new Colour4(0.8f, 0.6f, 0.4f);
+            var picture = Drawn(1f, r => VsrgNoteShapes.Mine(r, new Vector2(320.5f, 180.5f), 200f, colour, 1f));
+
+            var under = new Vector3(Under.R, Under.G, Under.B) * 255f;
+            // The middle reaches 62 from the centre, the square 73 and the diamond's points 100.
+            AssertPixel(picture, 370, 180, new Vector3(colour.R * 0.20f, colour.G * 0.16f, colour.B * 0.18f) * 255f, "the middle");
+            AssertPixel(picture, 400, 180, Over(under, colour, 0.98f), "a point of the star");
+        }
+
         [Test]
         public void AFadedReceptorKeepsItsOutlineOverItsFill([Values(1f, 0.5f)] float opacity)
         {
