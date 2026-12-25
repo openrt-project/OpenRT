@@ -174,14 +174,16 @@ namespace OpenRT.Gameplay.Scoring
 
         /// <summary>
         /// Whether a press at <paramref name="pressTicks"/> takes up a dropped hold that ends at <paramref name="endTicks"/>:
-        /// any press before the end, and one up to two thirds of <paramref name="releaseBadTicks"/> after it, inclusive, while
-        /// the next note of the hold's lane or key, at <paramref name="nextStartTicks"/>, has not reached its time.
+        /// one up to two thirds of <paramref name="releaseBadTicks"/> after the end, inclusive, while the next note of the
+        /// hold's lane or key, at <paramref name="nextStartTicks"/>, has not reached its time. That note may lie inside the
+        /// hold.
         /// </summary>
-        // osu!lazer stops at the tail's window without the half it adds for releases, hence two thirds of the Bad release
-        // window. Both sides are multiplied by three, so that nothing is rounded.
+        // As in osu!lazer: a note is out of reach once the next one's time has come, and a hold can be started until the
+        // tail's window without the half it adds for releases, hence two thirds of the Bad release window. Both sides are
+        // multiplied by three, so that nothing is rounded.
         public static bool TakesUpHold(long pressTicks, long endTicks, long nextStartTicks, long releaseBadTicks) =>
-            pressTicks < endTicks
-            || (pressTicks < nextStartTicks && (Int128)pressTicks * 3 <= (Int128)endTicks * 3 + (Int128)releaseBadTicks * 2);
+            pressTicks < nextStartTicks
+            && (Int128)pressTicks * 3 <= (Int128)endTicks * 3 + (Int128)releaseBadTicks * 2;
 
         /// <summary>The judgment of a release after a break or a missed press: Bad at best.</summary>
         public static HitResult JudgmentAfterBreak(HitResult release) =>

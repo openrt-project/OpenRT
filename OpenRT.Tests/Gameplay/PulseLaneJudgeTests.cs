@@ -186,15 +186,17 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(summary.Score, Is.Zero);
         }
 
-        [Test]
-        public void AShortHoldCannotBeRescuedAfterItsEnd()
+        // The press is missed at 1124.5, and the hold can be taken up until 136.5 ms past its end.
+        [TestCase(1186.5, HitResult.Bad)]
+        [TestCase(1186.5001, HitResult.Miss)]
+        public void AMissedShortHoldCanBeTakenUpUntilShortlyAfterItsEnd(double press, HitResult release)
         {
             IVsrgJudgeSession session = Session(new[] { Hold(0, 1000, 1050) });
-            Press(session, 1200);
+            Press(session, press);
             Release(session, 1210);
             VsrgJudgeSummary summary = session.Finish();
 
-            Assert.That(Results(summary), Is.EqualTo(new[] { (0, HitResult.Miss, false), (0, HitResult.Miss, true) }));
+            Assert.That(Results(summary), Is.EqualTo(new[] { (0, HitResult.Miss, false), (0, release, true) }));
         }
 
         [Test]
@@ -228,7 +230,7 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
-        public void ANoteInsideAHoldOfItsLaneCanBeTappedAndTheHoldTakenUpAgain()
+        public void ANoteInsideAHoldOfItsLaneEndsTheTimeToTakeTheHoldUp()
         {
             IVsrgJudgeSession session = Session(new[] { Hold(0, 1000, 2000), Tap(1, 1500) });
             Press(session, 1000);
@@ -241,7 +243,7 @@ namespace OpenRT.Tests.Gameplay
 
             Assert.That(Results(summary), Is.EqualTo(new[]
             {
-                (0, HitResult.Marvelous, false), (1, HitResult.Marvelous, false), (0, HitResult.Bad, true)
+                (0, HitResult.Marvelous, false), (1, HitResult.Marvelous, false), (0, HitResult.Miss, true)
             }));
         }
 

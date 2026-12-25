@@ -670,7 +670,7 @@ namespace OpenRT.Gameplay.Drawables
                         points: judgment.Points);
                     break;
                 case TickJudgeJudgmentKind.HoldBreak:
-                    // The hold is not over: it keeps no release time, and can be pressed again.
+                    // The hold is not over: it keeps no release time, and may be taken up again.
                     note.Holding = false;
                     if (!judgment.EndsCombo) break;
                     scoreProcessor.BreakCombo();

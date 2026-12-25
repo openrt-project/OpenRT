@@ -264,12 +264,9 @@ The windows decide the judgment and this curve the worth, each on its own: a Bad
 
 ### Taking up a dropped hold
 
-A hold that was let go early, or whose press missed, waits to be pressed until its release is judged. A press judged at `s` can take it up when
+A hold that was let go early, or whose press missed, waits to be pressed until its release is judged. A press judged at `s` can take it up when `3 × s <= 3 × note.end + 2 × Bad`, where `Bad` is the Bad value of `releaseWindows`, and `s < next.start`.
 
-- `s < note.end`, or
-- `3 × s <= 3 × note.end + 2 × Bad`, where `Bad` is the Bad value of `releaseWindows`, and `s < next.start`.
-
-`next` is the note after the hold on the same column or key, in order of start and then chart order, mines left out. A hold with no such note has no `next.start` limit. The second line reaches two thirds of the Bad release window past the end of the hold.
+`next` is the note after the hold on the same column or key, in order of start and then chart order, mines left out. It may start inside the hold. A hold with no such note has no `next.start` limit. The first condition reaches two thirds of the Bad release window past the end of the hold.
 
 ### A release after a break
 

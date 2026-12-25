@@ -10,8 +10,9 @@ namespace OpenRT.Gameplay.Scoring
     internal readonly record struct VsrgCredit(long Accuracy, long Score, bool Counted);
 
     /// <summary>
-    /// What may differ between rulesets that judge holds by their press and their release: the limit on a release after
-    /// a break or a missed press, what a judgment is worth, and how the totals become accuracy and score.
+    /// What may differ between rulesets that judge holds by their press and their release: how often letting go ends the
+    /// combo, until when a dropped hold can be taken up, the limit on a release after a break or a missed press, what a
+    /// judgment is worth, and how the totals become accuracy and score.
     /// </summary>
     internal abstract class VsrgHoldScoring
     {

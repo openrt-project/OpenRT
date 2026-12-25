@@ -225,7 +225,7 @@ namespace OpenRT.Tests.Gameplay
             Assert.That((onTheTap.Status, onTheTap.NoteIndex), Is.EqualTo((TickJudgePressStatus.Hit, 1)));
             judge.Release(1980);
 
-            var next = judge.Press(2000);
+            var next = judge.Press(1999.9999);
             Assert.That((next.Status, next.NoteIndex), Is.EqualTo((TickJudgePressStatus.ResumedHold, 0)));
         }
 

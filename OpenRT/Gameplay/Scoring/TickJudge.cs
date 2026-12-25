@@ -183,7 +183,7 @@ namespace OpenRT.Gameplay.Scoring
         long ErrorTicks);
 
     /// <summary>Outcome for one hold released or settled from suspension.</summary>
-    /// <param name="Broken">Pulse only: let go too early, so the hold is not over and can be pressed again.</param>
+    /// <param name="Broken">Rhythm Judge only: let go too early, so the hold is not over and may be taken up again.</param>
     public readonly record struct TickJudgeReleaseOutcome(
         int NoteIndex,
         bool Suspended,
@@ -221,8 +221,9 @@ namespace OpenRT.Gameplay.Scoring
     /// <list type="bullet">
     /// <item>A hold is two results, one at its press and one at its release.</item>
     /// <item>A release before the release window breaks the hold, and a press of the key takes it up again until shortly
-    /// after the hold's end (<see cref="PulseRules.TakesUpHold"/>). So does a press of a hold whose own press was missed.
-    /// A press takes, in this order: a hold let go during a pause, a typing section, a note, a broken hold.</item>
+    /// after the hold's end, and only before the next note of the key (<see cref="PulseRules.TakesUpHold"/>). So does a
+    /// press of a hold whose own press was missed. A press takes, in this order: a hold let go during a pause, a typing
+    /// section, a note, a broken hold.</item>
     /// <item>Only the first break of a hold ends the combo. A missed press is no break.</item>
     /// <item>A release inside the window is judged; after a break or a missed press it is Bad at best.</item>
     /// <item>A hold still held, or still broken, when the release window has passed on the release clock is a miss.</item>

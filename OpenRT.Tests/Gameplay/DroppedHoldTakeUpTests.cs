@@ -69,6 +69,20 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(judge.ProcessPress(Ticks(ms), KeyA).Status, Is.EqualTo(expected));
         }
 
+        // The tap at 1500 lies inside the hold and is hit early, so that only the hold is left for the press after it.
+        [TestCase(1499.9999, TickJudgePressStatus.ResumedHold)]
+        [TestCase(1500, TickJudgePressStatus.NoTarget)]
+        public void OnTheKeyboardANoteInsideAHoldEndsTheTimeToTakeItUp(double ms, TickJudgePressStatus expected)
+        {
+            TickJudge judge = Keyboard(7, 1000, Held(1000, 2000), Tapped(1500));
+            judge.ProcessPress(Ticks(1000), KeyA);
+            judge.ProcessRelease(Ticks(1300), KeyA);
+            Assert.That(judge.ProcessPress(Ticks(1450), KeyA).NoteIndex, Is.EqualTo(1));
+            judge.ProcessRelease(Ticks(1460), KeyA);
+
+            Assert.That(judge.ProcessPress(Ticks(ms), KeyA).Status, Is.EqualTo(expected));
+        }
+
         [Test]
         public void OnTheKeyboardAReleaseAfterALateTakeUpIsBadAndAddsToTheCombo()
         {
@@ -130,6 +144,21 @@ namespace OpenRT.Tests.Gameplay
             session.Press(0, Ticks(2000));
             Assert.That(session.IsNoteJudged(1), Is.True);
             session.Release(0, Ticks(2010));
+            session.Press(0, Ticks(ms));
+
+            Assert.That(session.GetHoldState(0), Is.EqualTo(expected));
+        }
+
+        [TestCase(1499.9999, VsrgHoldVisualState.DroppedRelit)]
+        [TestCase(1500, VsrgHoldVisualState.Dropped)]
+        public void InTheLanesANoteInsideAHoldEndsTheTimeToTakeItUp(double ms, VsrgHoldVisualState expected)
+        {
+            IVsrgJudgeSession session = Lanes(7, 1000, Hold(0, 1000, 2000), Note(1, 1500));
+            session.Press(0, Ticks(1000));
+            session.Release(0, Ticks(1300));
+            session.Press(0, Ticks(1450));
+            Assert.That(session.IsNoteJudged(1), Is.True);
+            session.Release(0, Ticks(1460));
             session.Press(0, Ticks(ms));
 
             Assert.That(session.GetHoldState(0), Is.EqualTo(expected));
