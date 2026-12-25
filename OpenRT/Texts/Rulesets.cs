@@ -576,7 +576,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: small badge for the Rhythm Judge rulesets, on rows and with plays
-            /// Means: the short form of the Rhythm Judge name; at most 6 characters
+            /// Means: whose rules these are, the game's own; at most 6 characters
             /// Room: 6 letters
             /// </summary>
             public static partial string BadgePulse();

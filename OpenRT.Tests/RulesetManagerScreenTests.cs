@@ -190,7 +190,7 @@ namespace OpenRT.Tests
         private bool Press(Veldrid.Key key) => screen.HandleKey(key, ModifierKeys.None);
 
         [TestCase(RulesetModeFilter.Vsrg, RulesetLibrary.IdVsrgPulse, "Rhythm Judge (R7)")]
-        [TestCase(RulesetModeFilter.Typing, RulesetLibrary.IdTypingPulse, "RhythmTyper Rhythm Judge (R7)")]
+        [TestCase(RulesetModeFilter.Typing, RulesetLibrary.IdTypingPulse, "Rhythm Judge (R7, RhythmTyper)")]
         public void PulseIsListedForBothModesWithTheWindowsOfEveryLevel(RulesetModeFilter filter, string id, string name)
         {
             screen.SetModeFilter(filter);

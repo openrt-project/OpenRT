@@ -17,8 +17,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The Window mode setting has two choices, Windowed and Fullscreen, and F11 or Alt+Enter switches between them.
 - The game now starts in fullscreen on Windows and Linux, even if it opened in a window before; choose Windowed in Settings to get the window back.
 - On Windows and Linux, maximizing the window switches to fullscreen, and leaving fullscreen puts a normal window back on the same screen.
-- Plays are now judged by Rhythm Judge, OpenRT's own timing levels R1 to R13, with R7 as the default in place of Judge 4; Etterna J4 to J9 and osu!mania OD stay as choices in lane modes.
-- Ratings now compare every play by the same timing (R7), whatever rules it was played with, so numbers can change a little.
+- Plays are now judged by Rhythm Judge, OpenRT's own timing levels R1 to R13, with R7 as the default in place of Judge 4; Etterna J4 to J9 and osu!mania OD remain available in Mania.
+- Ratings now compare every play on the same timing level (Rhythm Judge R7), regardless of the ruleset it was played with, so your existing ratings can change noticeably.
 - Your profile is now a full page with graphs of your rating, accuracy, timing and days played, and a list of all your plays that you can search, sort and filter.
 - A song that goes missing keeps its difficulty ratings, so they are there as soon as it comes back.
 - Large numbers look the same on every computer, such as 1,807.

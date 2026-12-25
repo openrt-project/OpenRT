@@ -33,9 +33,9 @@ namespace OpenRT.Gameplay.Scoring
             return new CustomRulesetDefinition
             {
                 PulseLevel = chosen,
-                Name = $"{(lanes ? "Rhythm Judge" : "RhythmTyper Rhythm Judge")} ({chosenLabel})",
+                Name = lanes ? $"Rhythm Judge ({chosenLabel})" : $"Rhythm Judge ({chosenLabel}, RhythmTyper)",
                 Shipped = new ShippedRuleset(lanes ? ShippedRulesetKind.PulseLanes : ShippedRulesetKind.PulseTyping, chosenLabel),
-                Abbreviation = "Rhythm",
+                Abbreviation = "OpenRT",
                 Description = "OpenRT's own timing levels, R1 (easiest) to R13 (strictest)",
                 TargetMode = mode,
                 DecimalPlaces = 2,
