@@ -45,6 +45,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The empty Song Select shows its sentence about adding charts in full.
 - Starting a song whose file was deleted or unplugged now shows a message instead of closing the game.
 - Songs now find their audio, pictures and details when a file name differs only in upper and lower case.
+- Scores are no longer deleted on startup or song refresh when their replay file is missing or damaged, and restoring the replay file re-links it to the existing score without duplicating the play.
 - Trying a map again changes the screen smoothly, through black, instead of cutting to the start.
 - Song Select keeps your chosen song when you switch modes, clear a search with no results or refresh your songs.
 - Clicking a song no longer starts a different one, and double-clicking a song starts it.
