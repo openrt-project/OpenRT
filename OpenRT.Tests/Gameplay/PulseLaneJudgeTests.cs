@@ -290,6 +290,17 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(summary.Events[1].ErrorTicks, Is.EqualTo(Ticks(-100)));
         }
 
+        // Taps at 1000, which is skipped, and 1100 with a mine between them or just before the second.
+        [TestCase(1060, 1055, 0)]
+        [TestCase(1060, 1075, 2)]
+        [TestCase(1090, 1075, 1)]
+        public void OnlyAMineStillAheadTakesAPressFromTheNewerNote(double mine, double press, int hit)
+        {
+            IVsrgJudgeSession session = Session(new[] { Tap(0, 1000), Mine(1, mine), Tap(2, 1100) });
+            Press(session, press);
+            Assert.That(Enumerable.Range(0, 3).Where(session.IsNoteJudged), Is.EqualTo(new[] { hit }));
+        }
+
         [Test]
         public void AMineCostsThreeAndAHalfHitsAndAddsNoResult()
         {
@@ -770,7 +781,7 @@ namespace OpenRT.Tests.Gameplay
                 {
                     time += 5 + random.Next(25);
                     byte column = (byte)random.Next(4);
-                    notes.Add(Note(column, time, 0, "tap"));
+                    notes.Add(Note(column, time, 0, random.Next(5) == 0 ? "mine" : "tap"));
                     if (random.Next(6) > 0) presses[column].Add(time + random.Next(-130, 131));
                 }
                 (BeatmapSet set, BeatmapDifficulty chart) = Charted(notes, seed);
@@ -809,7 +820,8 @@ namespace OpenRT.Tests.Gameplay
                         lane.Select(i => notes[i].StartTime.Ticks).ToArray(),
                         presses[c].Select(Ticks).ToArray(),
                         PulseRules.PressWindows(7, 1000),
-                        PulseRules.NoteSwitch);
+                        PulseRules.NoteSwitch,
+                        Enumerable.Range(0, lane.Length).Where(i => notes[lane[i]].Type == NoteType.Mine).ToHashSet());
                     Assert.That(
                         live.Events.Where(x => x.Column == c).ToDictionary(x => x.NoteIndex, x => (x.Judgement, x.ErrorTicks)),
                         Is.EquivalentTo(expected.ToDictionary(x => lane[x.Key], x => x.Value)), $"seed {seed}, lane {c}");

@@ -12,7 +12,7 @@ namespace OpenRT.Gameplay.Scoring
     /// that only the first time a hold is let go early ends the combo, that hitting a note after a dropped hold's end
     /// misses its release, and that a dropped hold can be taken up until shortly after its end,
     /// and only before the next note of its column (<see cref="PulseRules.TakesUpHold"/>); mines follow
-    /// <see cref="VsrgContinuousRuleset"/>.
+    /// <see cref="VsrgContinuousRuleset"/>, except that a mine already passed takes no press from a note.
     /// <c>docs/formats/ortr.md</c> gives the full procedure.
     /// </summary>
     /// <remarks>

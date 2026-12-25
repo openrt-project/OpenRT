@@ -218,6 +218,59 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(passedHolds, Is.GreaterThan(20));
         }
 
+        // The same lanes with mines among the notes. The keyboard has none, so only the lanes are asked.
+        [TestCase(7, 10)]
+        [TestCase(1, 2)]
+        [TestCase(1, 1)]
+        public void RandomFastLanesWithMinesAreJudgedAsTheRuleSays(int numerator, int denominator)
+        {
+            var switchPoint = new NoteSwitchPoint(numerator, denominator);
+            TickJudgeWindows windows = PulseRules.PressWindows(7, 1000);
+            int minesHit = 0;
+
+            for (int seed = 0; seed < 300; seed++)
+            {
+                var random = new Random(seed);
+                FastLane lane = FastLane.Make(random);
+                var starts = new List<long>(lane.Starts);
+                var mines = new HashSet<int>();
+                var presses = new SortedSet<long>(lane.Presses);
+                foreach (long start in lane.Starts)
+                {
+                    if (random.Next(3) > 0) continue;
+                    long mine = start + random.NextInt64(-60 * Ms, 60 * Ms + 1);
+                    mines.Add(starts.Count);
+                    starts.Add(mine);
+                    if (random.Next(2) == 0) presses.Add(mine + random.NextInt64(-40 * Ms, 40 * Ms + 1));
+                }
+
+                IVsrgJudgeSession lanes = new VsrgPulseRuleset().CreateSession(
+                    starts.Select((start, i) => new VsrgNoteEntry(
+                        i, 0, mines.Contains(i) ? NoteType.Mine : NoteType.Tap, start, start)).ToArray(),
+                    new VsrgJudgeConfig(4), windows, switchPoint);
+                var apart = new List<long>();
+                foreach (long press in presses)
+                {
+                    if (apart.Count == 0 || press >= apart[^1] + 2)
+                        apart.Add(press);
+                }
+                foreach (long press in apart)
+                {
+                    lanes.Press(0, press);
+                    lanes.Release(0, press + 1);
+                }
+                VsrgJudgeSummary summary = lanes.Finish();
+
+                Assert.That(
+                    summary.Events.ToDictionary(x => x.NoteIndex, x => (x.Judgement, x.ErrorTicks)),
+                    Is.EquivalentTo(ClosestNoteRule.Judge(starts, apart, windows, switchPoint, mines)),
+                    $"seed {seed}, {numerator}/{denominator}");
+                minesHit += summary.MineHits;
+            }
+
+            Assert.That(minesHit, Is.GreaterThan(100));
+        }
+
         // A hold whose release is not judged, though its press is and a note after its end has been hit, is one a later
         // hit should have ended. Every key is up when this is asked.
         private static void AssertNoDroppedHoldBehindAHit(FastLane lane, VsrgJudgeSummary summary, string context)
@@ -287,24 +340,30 @@ namespace OpenRT.Tests.Gameplay
     /// <summary>The choice of a note as the rule states it, with every note looked at for every press.</summary>
     internal static class ClosestNoteRule
     {
-        /// <summary>What the press of every note of one lane or key is judged, and how far off it was.</summary>
+        /// <summary>
+        /// What the press of every note of one lane or key is judged, and how far off it was. A mine that was pressed is
+        /// there as a miss; one that was not is left out.
+        /// </summary>
         public static Dictionary<int, (HitResult Result, long Error)> Judge(
             IReadOnlyList<long> starts,
             IReadOnlyList<long> presses,
             TickJudgeWindows windows,
-            NoteSwitchPoint switchPoint)
+            NoteSwitchPoint switchPoint,
+            IReadOnlySet<int>? mines = null)
         {
             var judged = new Dictionary<int, (HitResult, long)>();
+            bool IsMine(int i) => mines != null && mines.Contains(i);
+            long mineWindow = VsrgRulesetRegistry.MineWindowTicks(1000);
             foreach (long press in presses)
             {
                 for (int i = 0; i < starts.Count; i++)
                 {
-                    if (!judged.ContainsKey(i) && starts[i] + windows.Miss < press)
+                    if (!judged.ContainsKey(i) && !IsMine(i) && starts[i] + windows.Miss < press)
                         judged[i] = (HitResult.Miss, windows.Miss);
                 }
 
                 List<int> open = Enumerable.Range(0, starts.Count)
-                    .Where(i => !judged.ContainsKey(i) && Math.Abs(press - starts[i]) <= windows.Miss)
+                    .Where(i => !judged.ContainsKey(i) && !IsMine(i) && Math.Abs(press - starts[i]) <= windows.Miss)
                     .ToList();
                 int? older = open.Where(i => starts[i] <= press)
                     .OrderByDescending(i => starts[i]).ThenBy(i => i).Cast<int?>().FirstOrDefault();
@@ -318,12 +377,22 @@ namespace OpenRT.Tests.Gameplay
                     taken = b;
                 }
 
-                if (taken is int note)
+                // The earliest mine in reach has the press when there is no note, or when it lies before the note and not
+                // before the press.
+                int? inReach = Enumerable.Range(0, starts.Count)
+                    .Where(i => !judged.ContainsKey(i) && IsMine(i) && Math.Abs(press - starts[i]) <= mineWindow)
+                    .OrderBy(i => starts[i]).ThenBy(i => i).Cast<int?>().FirstOrDefault();
+
+                if (inReach is int mine && (taken is not int ahead || (starts[mine] < starts[ahead] && starts[mine] >= press)))
+                    judged[mine] = (HitResult.Miss, press - starts[mine]);
+                else if (taken is int note)
                     judged[note] = (windows.JudgeAbsoluteError(Math.Abs(press - starts[note])), press - starts[note]);
             }
 
             for (int i = 0; i < starts.Count; i++)
-                judged.TryAdd(i, (HitResult.Miss, windows.Miss));
+            {
+                if (!IsMine(i)) judged.TryAdd(i, (HitResult.Miss, windows.Miss));
+            }
             return judged;
         }
     }

@@ -444,7 +444,9 @@ namespace OpenRT.Gameplay.Scoring
 
                 if (noteSlot >= 0 && (mineSlot < 0
                     || notes[noteSlot].StartTicks <= notes[mineSlot].StartTicks
-                    || noteAbsErr <= mineAbsErr))
+                    || noteAbsErr <= mineAbsErr
+                    // As in Etterna, a mine already passed takes no press from a note.
+                    || (scoring.SwitchPoint != null && mineErr > 0)))
                 {
                     HitNoteSlot(noteSlot, noteErr, noteAbsErr, judgedTicks);
                     return VsrgPress.Note(notes[noteSlot].NoteIndex);
