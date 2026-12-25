@@ -160,6 +160,33 @@ float sdTriangleEdges(vec3 e, float r)
     return insidePulledIn ? -min(e.x, min(e.y, e.z)) : sqrt(d2) - r;
 }
 
+float sdSegment(vec2 p, vec2 a, vec2 b)
+{
+    vec2 pa = p - a;
+    vec2 ba = b - a;
+    float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+    return length(pa - ba * h);
+}
+
+// A broad arrow that points up the screen and fills a square of half side r: two legs at 45 degrees from the tip and a
+// stem, all of one width with round ends.
+float sdArrow(vec2 p, float r)
+{
+    float c = r * 0.34;
+    vec2 tip = vec2(0.0, c - r);
+    p.x = abs(p.x);
+    return min(sdSegment(p, tip, vec2(r - c, 0.0)), sdSegment(p, tip, vec2(0.0, r - c))) - c;
+}
+
+// A square standing on a corner, with round corners, whose corners reach r from the centre.
+float sdRoundDiamond(vec2 p, float r)
+{
+    float corner = r * 0.24;
+    float halfSide = (r + corner * 0.41421356) * 0.70710678;
+    vec2 q = vec2(abs(p.x + p.y), abs(p.y - p.x)) * 0.70710678 - vec2(halfSide - corner);
+    return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - corner;
+}
+
 float evalShapeSDF(vec2 p, int shapeType, float r)
 {
     if (shapeType == 1) // Circle
@@ -220,6 +247,14 @@ float evalShapeSDF(vec2 p, int shapeType, float r)
         vec2 q = abs(p) - vec2(r + 0.04);
         return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0);
     }
+    else if (shapeType == 15) // Arrow
+    {
+        return sdArrow(p, r);
+    }
+    else if (shapeType == 16) // Rounded diamond
+    {
+        return sdRoundDiamond(p, r);
+    }
     return 0.0;
 }
 
@@ -256,8 +291,9 @@ void main()
     //     Stroke is how far the band has crossed the quad, 0 (just left of it) to 1 (just right of it)
     // A positive Stroke on a pixel rounded rectangle draws only an outline that many pixels wide, inside its edge.
     // 12: Arc, 13: Triangle with rounded corners, 14: Capsule. Their TexCoords, ExtraParam and Stroke hold the shape (see SdfShapes.cs).
+    // 15: Arrow pointing up (the quad's corners turn it), 16: Diamond with rounded corners
 
-    if (fsin_ShapeType >= 1 && fsin_ShapeType <= 11)
+    if ((fsin_ShapeType >= 1 && fsin_ShapeType <= 11) || fsin_ShapeType >= 15)
     {
         // Special case: Pixel-accurate Rounded Rect on Cards/HUD (where ExtraParam >= 1.0 represents pixel corner radius)
         if ((fsin_ShapeType == 2 && fsin_ExtraParam >= 1.0) || fsin_ShapeType == 11)
@@ -298,8 +334,11 @@ void main()
 
             if (fsin_ExtraParam < -0.001)
             {
-                // Outline ring mode for all shapes (shrinking approach rings & keycap borders)
-                dist = abs(s_out) - thickness;
+                // Outline ring mode for all shapes (shrinking approach rings & keycap borders). An arrow or a rounded
+                // diamond is not the same form when made smaller, so its ring is measured inside the full-size edge.
+                dist = fsin_ShapeType >= 15
+                    ? abs(evalShapeSDF(p, fsin_ShapeType, 0.46) + thickness) - thickness
+                    : abs(s_out) - thickness;
             }
             else if (fsin_ExtraParam > 0.001 && fsin_ExtraParam < 1.0)
             {

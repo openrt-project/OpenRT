@@ -22,7 +22,8 @@ namespace OpenRT.UI.Kit
         RectangleF LaneRect,
         RectangleF NoteRect,
         RectangleF ReceptorRect,
-        Colour4 NoteColor);
+        Colour4 NoteColor,
+        VsrgNoteForm Form);
 
     /// <summary>
     /// Interactive VSRG lane and scratch color diagram plus live playfield preview card used on VSRG skin editor pages
@@ -95,6 +96,7 @@ namespace OpenRT.UI.Kit
 
             var lanes = new List<VsrgDiagramLane>(km.KeyCount);
             float cursorX = startX;
+            int position = 0;
             int normalIdx = 0;
             int scratchIdx = 0;
 
@@ -131,7 +133,9 @@ namespace OpenRT.UI.Kit
                 }
                 Colour4 color = data.ResolveColumnColor(km, logical);
 
-                lanes.Add(new VsrgDiagramLane(logical, v, isScratch, label, laneRect, noteRect, receptorRect, color));
+                var form = VsrgNoteShapes.FormOf(data.SafeNoteShape, isScratch, isScratch ? 0 : position++, normalCount);
+
+                lanes.Add(new VsrgDiagramLane(logical, v, isScratch, label, laneRect, noteRect, receptorRect, color, form));
                 cursorX += colW + gap;
             }
             return lanes;
@@ -224,7 +228,7 @@ namespace OpenRT.UI.Kit
 
                 bool shaped = VsrgNoteShapes.IsShape(noteShape);
                 if (shaped)
-                    DrawShapedReceptor(p, vsrg, lane, noteShape, isPressed);
+                    DrawShapedReceptor(p, vsrg, lane, isPressed);
 
                 // Sample hold note in the penultimate lane so hold body/tail colors preview clearly.
                 if (showHold && i == Math.Max(0, lanes.Count - 2))
@@ -233,7 +237,7 @@ namespace OpenRT.UI.Kit
                     Colour4 tailCol = holdTailOverride ?? holdBodyOverride ?? lane.NoteColor;
                     if (shaped)
                     {
-                        DrawShapedHold(p, lane, noteShape, upscroll, bodyCol, tailCol);
+                        DrawShapedHold(p, lane, upscroll, holdBodyOverride ?? lane.NoteColor, tailCol);
                     }
                     else
                     {
@@ -261,7 +265,7 @@ namespace OpenRT.UI.Kit
                 }
                 else
                 {
-                    DrawPreviewNote(p, lane.NoteRect, lane.NoteColor, noteShape, upscroll);
+                    DrawPreviewNote(p, lane, shaped);
                 }
 
                 if (!shaped)
@@ -298,47 +302,49 @@ namespace OpenRT.UI.Kit
             }
         }
 
-        private static void DrawShapedReceptor(UiPainter p, VsrgSkinData vsrg, in VsrgDiagramLane lane, string shape, bool isPressed)
+        private static void DrawShapedReceptor(UiPainter p, VsrgSkinData vsrg, in VsrgDiagramLane lane, bool isPressed)
         {
-            bool upscroll = vsrg.IsUpscroll;
             float size = lane.ReceptorRect.Width;
             var centre = new Vector2(lane.ReceptorRect.X + size * 0.5f, lane.ReceptorRect.Y + size * 0.5f);
 
             VsrgNoteShapes.Receptor(
-                p.Renderer, shape, upscroll, centre, size, isPressed, lane.IsScratch, lane.NoteColor,
+                p.Renderer, lane.Form, centre, size, isPressed, lane.IsScratch, lane.NoteColor,
                 vsrg.ResolveReceptorColor(), vsrg.ResolveReceptorPressedColor(), vsrg.ResolveScratchColor(), 1f);
 
             if (isPressed && vsrg.HitLightingEnabled && vsrg.SafeHitLightingIntensity > 0.01f)
             {
                 float glowAlpha = Math.Clamp(0.45f * vsrg.SafeHitLightingIntensity, 0f, 0.9f);
-                VsrgNoteShapes.Fill(p.Renderer, shape, upscroll, centre, size + 10f, lane.NoteColor.MultiplyAlpha(glowAlpha));
+                VsrgNoteShapes.Fill(p.Renderer, lane.Form, centre, size + 10f, lane.NoteColor.MultiplyAlpha(glowAlpha));
             }
         }
 
-        // A long note on its way: the head in the lane's note place, the end cap at the lane's far end.
-        private static void DrawShapedHold(UiPainter p, in VsrgDiagramLane lane, string shape, bool upscroll, Colour4 body, Colour4 tail)
+        // A long note on its way: the head in the lane's note place, the far end at the lane's far end.
+        private static void DrawShapedHold(UiPainter p, in VsrgDiagramLane lane, bool upscroll, Colour4 body, Colour4 tail)
         {
-            float width = VsrgNoteShapes.BodyWidth(shape, lane.NoteRect.Width);
+            float width = VsrgNoteShapes.BodyWidth(lane.NoteRect.Width);
             float centreX = lane.NoteRect.X + lane.NoteRect.Width * 0.5f;
             float headY = lane.NoteRect.Y + lane.NoteRect.Height * 0.5f;
-            float tailY = upscroll ? lane.LaneRect.Bottom - width * 0.5f - 8f : lane.LaneRect.Y + width * 0.5f + 8f;
+            float tailY = upscroll ? lane.LaneRect.Bottom - width * 0.5f - 6f : lane.LaneRect.Y + width * 0.5f + 6f;
             if (MathF.Abs(headY - tailY) < 8f)
                 return;
 
-            p.Fill(new RectangleF(centreX - width * 0.5f, MathF.Min(headY, tailY), width, MathF.Abs(headY - tailY)), body);
-            VsrgNoteShapes.Fill(p.Renderer, shape, upscroll, new Vector2(centreX, tailY), width, tail);
+            static Colour4 Quiet(Colour4 colour, float strength) => new(colour.R * strength, colour.G * strength, colour.B * strength, colour.A);
+            VsrgNoteShapes.LongNoteBody(
+                p.Renderer, lane.Form, centreX, headY, tailY, upscroll ? 1f : -1f, width,
+                Quiet(body, 0.46f), Quiet(body, 0.85f), Quiet(tail, 0.46f));
         }
 
-        private static void DrawPreviewNote(UiPainter p, RectangleF rect, Colour4 color, string shape, bool upscroll)
+        private static void DrawPreviewNote(UiPainter p, in VsrgDiagramLane lane, bool shaped)
         {
-            if (VsrgNoteShapes.IsShape(shape))
+            RectangleF rect = lane.NoteRect;
+            if (shaped)
             {
                 var centre = new Vector2(rect.X + rect.Width * 0.5f, rect.Y + rect.Height * 0.5f);
-                VsrgNoteShapes.Note(p.Renderer, shape, upscroll, centre, rect.Width, color, 1f);
+                VsrgNoteShapes.Note(p.Renderer, lane.Form, centre, rect.Width, lane.NoteColor, 1f);
                 return;
             }
 
-            p.Fill(rect, color, 4f);
+            p.Fill(rect, lane.NoteColor, 4f);
             float coreH = MathF.Max(2f, rect.Height * 0.24f);
             p.Fill(new RectangleF(rect.X + 3f, rect.Y + 2f, MathF.Max(2f, rect.Width - 6f), coreH), Colour4.White.MultiplyAlpha(0.40f), 2f);
         }

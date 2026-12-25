@@ -6,53 +6,112 @@ using OpenRT.Graphics;
 
 namespace OpenRT.Gameplay.Drawables
 {
+    /// <summary>What a lane's notes and receptor look like when they are not bars.</summary>
+    public enum VsrgNoteForm
+    {
+        Circle,
+        Diamond,
+        ArrowLeft,
+        ArrowDown,
+        ArrowUp,
+        ArrowRight,
+
+        /// <summary>The middle lane of an arrow skin: a rounded diamond with a hole.</summary>
+        ArrowMiddle,
+
+        /// <summary>A scratch lane of an arrow skin: a disc with a hole.</summary>
+        ArrowDisc
+    }
+
     /// <summary>
-    /// The proportions of Mania's round, diamond and arrow notes and of the mine, and how they are drawn. The playfield and
+    /// The proportions of Mania's circle, diamond and arrow notes and of the mine, and how they are drawn. The playfield and
     /// the skin editor's preview both use this. Bars have a size of their own: the lane's width by the skin's note height.
     /// </summary>
     public static class VsrgNoteShapes
     {
         // The share of its lane's width a shape spans at the default note height. A diamond covers half the area of its
         // box and an arrow less than half, so they span more than a circle to weigh about the same.
-        private const float CircleShare = 0.88f;
-        private const float DiamondShare = 0.92f;
-        private const float ArrowShare = 0.90f;
+        private const float CircleShare = 0.93f;
+        private const float DiamondShare = 0.95f;
+        private const float ArrowShare = 0.95f;
 
         // How much larger than in another lane a shape may be in a wider lane, which is the scratch lane.
         private const float WideLaneGrowth = 1.15f;
 
-        // A long note's body and end cap, as shares of its head. An arrow is half as wide at its centre, where the body
-        // ends, as at its base, so its body is the narrowest.
-        private const float CircleBodyShare = 0.66f;
-        private const float DiamondBodyShare = 0.62f;
-        private const float ArrowBodyShare = 0.46f;
+        // A long note's body, as a share of its head, and the height of its point as a share of the body's width.
+        private const float BodyShare = 0.84f;
+        private const float ArrowPointShare = 0.36f;
+        private const float DiamondPointShare = 0.5f;
+
+        // The hole of the arrow skin's middle and scratch notes, as a share of the note.
+        private const float HoleShare = 0.3f;
 
         // A mine, as a share of a note of the same lane.
         private const float MineShare = 0.68f;
 
         // The receptor's ring, and a note's light rim and dark edge, as shares of the shape.
-        private const float RingShare = 0.065f;
-        private const float RimShare = 0.065f;
-        private const float EdgeShare = 0.025f;
+        private const float RingShare = 0.06f;
+        private const float RimShare = 0.04f;
+        private const float EdgeShare = 0.022f;
 
         private const float SmallestSize = 8f;
         private const float SmallestRing = 1.5f;
 
+        // Shapes of the shader (ShaderSources).
         private const float CircleSdf = 1f;
         private const float DiamondSdf = 6f;
-        private const float TriangleUpSdf = 7f;
         private const float SquareSdf = 9f;
-        private const float TriangleDownSdf = 10f;
+        private const float ArrowSdf = 15f;
+        private const float RoundDiamondSdf = 16f;
 
         // The shader draws a shape within 0.46 of the quad's side from its centre.
         private const float QuadFill = 0.92f;
 
-        // The shader's triangle reaches from its radius above the centre to 0.866 of it below, so its box sits this share
-        // of its width off the quad's centre, towards its point.
-        private const float ArrowCentreShift = 0.0335f;
-
         /// <summary>True for the shapes drawn here; false for bars.</summary>
         public static bool IsShape(string noteShape) => noteShape is "circle" or "diamond" or "arrow";
+
+        /// <summary>The form of the notes of a lane under the skin's shape.</summary>
+        /// <param name="noteShape">The skin's shape.</param>
+        /// <param name="scratch">Whether it is a scratch lane.</param>
+        /// <param name="position">The lane's place from the left among the lanes that are not scratch lanes.</param>
+        /// <param name="lanes">How many lanes are not scratch lanes.</param>
+        public static VsrgNoteForm FormOf(string noteShape, bool scratch, int position, int lanes) => noteShape switch
+        {
+            "diamond" => VsrgNoteForm.Diamond,
+            "arrow" => scratch ? VsrgNoteForm.ArrowDisc : ArrowAt(position, lanes),
+            _ => VsrgNoteForm.Circle
+        };
+
+        /// <summary>
+        /// Which way the arrow of a lane points. The direction belongs to the lane's place, whatever the scroll direction
+        /// and wherever a chart's notes are moved. Up to seven lanes have a set of their own; more repeat the set of half
+        /// of them, around a middle lane when their number is odd.
+        /// </summary>
+        /// <param name="position">The lane's place from the left among the lanes that are not scratch lanes.</param>
+        /// <param name="lanes">How many lanes are not scratch lanes.</param>
+        public static VsrgNoteForm ArrowAt(int position, int lanes)
+        {
+            const VsrgNoteForm L = VsrgNoteForm.ArrowLeft, D = VsrgNoteForm.ArrowDown, U = VsrgNoteForm.ArrowUp,
+                R = VsrgNoteForm.ArrowRight, M = VsrgNoteForm.ArrowMiddle;
+
+            while (lanes > 7)
+            {
+                int half = lanes / 2;
+                int middle = lanes % 2;
+                if (middle == 1 && position == half) return M;
+                if (position >= half) position -= half + middle;
+                lanes = half;
+            }
+
+            return (lanes, position) switch
+            {
+                (2, 0) or (3, 0) or (4, 0) or (5, 0) or (6, 0) or (6, 3) or (7, 0) or (7, 4) => L,
+                (4, 1) or (5, 1) or (6, 1) or (7, 1) => D,
+                (4, 2) or (5, 3) or (6, 4) or (7, 5) => U,
+                (2, 1) or (3, 2) or (4, 3) or (5, 4) or (6, 2) or (6, 5) or (7, 2) or (7, 6) => R,
+                _ => M
+            };
+        }
 
         /// <summary>
         /// The width of a tap note, and of its receptor, in a lane <paramref name="laneWidth"/> wide.
@@ -76,13 +135,8 @@ namespace OpenRT.Gameplay.Drawables
             return MathF.Max(MathF.Min(room, SmallestSize), wanted);
         }
 
-        /// <summary>The width of a long note's body and end cap for a head of this size.</summary>
-        public static float BodyWidth(string noteShape, float size) => size * noteShape switch
-        {
-            "diamond" => DiamondBodyShare,
-            "arrow" => ArrowBodyShare,
-            _ => CircleBodyShare
-        };
+        /// <summary>The width of a long note's body for a head of this size.</summary>
+        public static float BodyWidth(float size) => size * BodyShare;
 
         /// <summary>The width of a mine in a lane whose notes have this size.</summary>
         public static float MineSize(float size) => size * MineShare;
@@ -90,44 +144,49 @@ namespace OpenRT.Gameplay.Drawables
         /// <summary>How thick the ring of a receptor of this size is.</summary>
         public static float RingWidth(float size) => MathF.Max(SmallestRing, size * RingShare);
 
-        /// <summary>How wide a shape is along the horizontal line through its centre.</summary>
-        public static float WidthAtCentre(string noteShape, float size) => noteShape == "arrow" ? size * 0.5f : size;
-
-        /// <summary>The shape filled, its box centred on <paramref name="centre"/>. Arrows point the way notes travel.</summary>
-        public static void Fill(VeldridRenderer renderer, string noteShape, bool upscroll, Vector2 centre, float size, Colour4 colour)
+        /// <summary>The form filled, its box centred on <paramref name="centre"/>.</summary>
+        public static void Fill(VeldridRenderer renderer, VsrgNoteForm form, Vector2 centre, float size, Colour4 colour)
         {
-            renderer.DrawShape(QuadOf(noteShape, upscroll, centre, size), colour, SdfOf(noteShape, upscroll));
-        }
-
-        /// <summary>The outline of <see cref="Fill"/>'s shape, <paramref name="width"/> pixels wide inside its edge.</summary>
-        public static void Outline(VeldridRenderer renderer, string noteShape, bool upscroll, Vector2 centre, float size, float width, Colour4 colour)
-        {
-            Quad quad = QuadOf(noteShape, upscroll, centre, size);
-            // The shader's outline reaches this share of the quad to each side of a line drawn that far inside the edge. It
-            // measures a diamond along the axes, which is the square root of two times the distance across its side.
-            float thickness = width * QuadFill / (2f * size) * (noteShape == "diamond" ? MathF.Sqrt(2f) : 1f);
-            renderer.DrawShape(quad, colour, SdfOf(noteShape, upscroll), -Math.Clamp(thickness, 0.002f, 0.2f));
+            float hole = form is VsrgNoteForm.ArrowMiddle or VsrgNoteForm.ArrowDisc ? HoleShare : 0f;
+            renderer.DrawShape(QuadOf(form, centre, size), colour, SdfOf(form), hole);
         }
 
         /// <summary>
-        /// A tap note or a long note's head: the shape with a light rim and a thin dark edge, which keeps notes that overlap
+        /// The outline of <see cref="Fill"/>'s form, <paramref name="width"/> pixels wide inside its edge, around its hole
+        /// too.
+        /// </summary>
+        public static void Outline(VeldridRenderer renderer, VsrgNoteForm form, Vector2 centre, float size, float width, Colour4 colour)
+        {
+            Ring(renderer, form, centre, size, width, colour);
+            if (form is VsrgNoteForm.ArrowMiddle or VsrgNoteForm.ArrowDisc)
+                Ring(renderer, form, centre, size * HoleShare + width * 2f, width, colour);
+        }
+
+        /// <summary>
+        /// A tap note or a long note's head: the form with a light rim and a thin dark edge, which keeps notes that overlap
         /// apart.
         /// </summary>
-        public static void Note(VeldridRenderer renderer, string noteShape, bool upscroll, Vector2 centre, float size, Colour4 colour, float opacity)
+        public static void Note(VeldridRenderer renderer, VsrgNoteForm form, Vector2 centre, float size, Colour4 colour, float opacity)
         {
-            Fill(renderer, noteShape, upscroll, centre, size, colour.MultiplyAlpha(opacity));
-            Outline(renderer, noteShape, upscroll, centre, size, MathF.Max(1f, size * RimShare), Colour4.White.MultiplyAlpha(0.40f * opacity));
-            Outline(renderer, noteShape, upscroll, centre, size, MathF.Max(1f, size * EdgeShare), Colour4.Black.MultiplyAlpha(0.45f * opacity));
+            // Behind the hole, so that what lies under a note, such as a long note's body, does not fill half of it.
+            if (form is VsrgNoteForm.ArrowMiddle or VsrgNoteForm.ArrowDisc)
+            {
+                Colour4 inside = new Colour4(colour.R * 0.14f, colour.G * 0.14f, colour.B * 0.14f, colour.A * opacity);
+                renderer.DrawShape(QuadOf(form, centre, size * (HoleShare + RimShare)), inside, SdfOf(form));
+            }
+
+            Fill(renderer, form, centre, size, colour.MultiplyAlpha(opacity));
+            Outline(renderer, form, centre, size, MathF.Max(1f, size * RimShare), Colour4.White.MultiplyAlpha(0.55f * opacity));
+            Ring(renderer, form, centre, size, MathF.Max(1f, size * EdgeShare), Colour4.Black.MultiplyAlpha(0.45f * opacity));
         }
 
         /// <summary>
-        /// The receptor of a lane of shaped notes: a ring of the note's shape and size, so that a note lands on it. Pressed,
-        /// it fills with <paramref name="pressedColour"/> and its ring turns white.
+        /// The receptor of a lane of shaped notes: an outline of the note's form and size, so that a note lands on it.
+        /// Pressed, it fills with <paramref name="pressedColour"/> and its outline turns white.
         /// </summary>
         public static void Receptor(
             VeldridRenderer renderer,
-            string noteShape,
-            bool upscroll,
+            VsrgNoteForm form,
             Vector2 centre,
             float size,
             bool pressed,
@@ -148,8 +207,69 @@ namespace OpenRT.Gameplay.Drawables
                 : accent.MultiplyAlpha((scratch ? 0.90f : 0.72f) * opacity);
             float width = RingWidth(size);
 
-            Fill(renderer, noteShape, upscroll, centre, size, fill);
-            Outline(renderer, noteShape, upscroll, centre, size, pressed ? width * 1.3f : width, ring);
+            Fill(renderer, form, centre, size, fill);
+            Outline(renderer, form, centre, size, pressed ? width * 1.3f : width, ring);
+        }
+
+        /// <summary>
+        /// A long note's body from its head to its tail, outlined, as wide as <see cref="BodyWidth"/>. Its far end is
+        /// round for round notes and pointed for the others, pointing away from the head. The colours should be opaque:
+        /// the parts of the body overlap.
+        /// </summary>
+        /// <param name="renderer">What draws.</param>
+        /// <param name="form">The lane's form.</param>
+        /// <param name="centreX">The lane's centre.</param>
+        /// <param name="headY">The end at the head, which the head covers.</param>
+        /// <param name="tailY">The middle of the far end.</param>
+        /// <param name="away">The direction on screen from head to tail: -1 up, 1 down.</param>
+        /// <param name="width">The body's width.</param>
+        /// <param name="fill">The body's colour.</param>
+        /// <param name="edge">The outline's colour.</param>
+        /// <param name="endFill">The far end's colour.</param>
+        public static void LongNoteBody(
+            VeldridRenderer renderer,
+            VsrgNoteForm form,
+            float centreX,
+            float headY,
+            float tailY,
+            float away,
+            float width,
+            Colour4 fill,
+            Colour4 edge,
+            Colour4 endFill)
+        {
+            float line = MathF.Max(1.2f, width * 0.028f);
+            bool round = form is VsrgNoteForm.Circle or VsrgNoteForm.ArrowDisc;
+            float point = width * (form == VsrgNoteForm.Diamond ? DiamondPointShare : ArrowPointShare);
+            // A round end reaches half a width past the tail; a pointed one is centred on it. Both ends of the straight
+            // part lie on whole pixels, so that no seam shows where the end joins it.
+            float join = MathF.Round(round ? tailY : tailY - away * point * 0.5f);
+            float start = MathF.Round(headY);
+            float top = MathF.Min(start, join);
+            float height = MathF.Abs(join - start);
+
+            if (height > 0f)
+                renderer.DrawQuad(Quad.FromRectangle(centreX - width * 0.5f, top, width, height), edge);
+
+            if (round)
+            {
+                Fill(renderer, VsrgNoteForm.Circle, new Vector2(centreX, join), width, edge);
+                if (height > 0f)
+                    renderer.DrawQuad(Quad.FromRectangle(centreX - width * 0.5f + line, top, width - line * 2f, height), fill);
+                Fill(renderer, VsrgNoteForm.Circle, new Vector2(centreX, join), width - line * 2f, endFill);
+                return;
+            }
+
+            float half = width * 0.5f;
+            float tip = join + away * point;
+            renderer.DrawTriangle(new Vector2(centreX - half, join), new Vector2(centreX + half, join), new Vector2(centreX, tip), edge);
+            if (height > 0f)
+                renderer.DrawQuad(Quad.FromRectangle(centreX - half + line, top, width - line * 2f, height), fill);
+            // Moved in by the line's width from both slopes.
+            float inner = half - line;
+            float innerTip = tip - away * line * MathF.Sqrt(half * half + point * point) / half;
+            if (inner > 0f && (innerTip - join) * away > 0f)
+                renderer.DrawTriangle(new Vector2(centreX - inner, join), new Vector2(centreX + inner, join), new Vector2(centreX, innerTip), endFill);
         }
 
         /// <summary>
@@ -161,10 +281,10 @@ namespace OpenRT.Gameplay.Drawables
             Colour4 points = colour.MultiplyAlpha(0.98f * opacity);
             float square = size * 0.73f;
             renderer.DrawShape(Quad.FromRectangle(centre.X - square * 0.5f, centre.Y - square * 0.5f, square, square), points, SquareSdf);
-            Fill(renderer, "diamond", false, centre, size, points);
+            Fill(renderer, VsrgNoteForm.Diamond, centre, size, points);
 
             Colour4 dark = new Colour4(colour.R * 0.20f, colour.G * 0.16f, colour.B * 0.18f, opacity);
-            Fill(renderer, "circle", false, centre, size * 0.62f, dark);
+            Fill(renderer, VsrgNoteForm.Circle, centre, size * 0.62f, dark);
 
             float arm = size * 0.14f;
             float stroke = MathF.Max(1.6f, size * 0.10f);
@@ -173,19 +293,37 @@ namespace OpenRT.Gameplay.Drawables
             renderer.DrawCapsule(centre + new Vector2(arm, -arm), centre + new Vector2(-arm, arm), stroke, cross);
         }
 
-        private static float SdfOf(string noteShape, bool upscroll) => noteShape switch
+        private static void Ring(VeldridRenderer renderer, VsrgNoteForm form, Vector2 centre, float size, float width, Colour4 colour)
         {
-            "diamond" => DiamondSdf,
-            "arrow" => upscroll ? TriangleUpSdf : TriangleDownSdf,
+            // The shader's ring is twice this share of the quad wide. It measures the diamond along the axes, which is
+            // the square root of two times the distance across its side.
+            float thickness = width * QuadFill / (2f * size) * (form == VsrgNoteForm.Diamond ? MathF.Sqrt(2f) : 1f);
+            renderer.DrawShape(QuadOf(form, centre, size), colour, SdfOf(form), -Math.Clamp(thickness, 0.002f, 0.2f));
+        }
+
+        private static float SdfOf(VsrgNoteForm form) => form switch
+        {
+            VsrgNoteForm.Diamond => DiamondSdf,
+            VsrgNoteForm.ArrowLeft or VsrgNoteForm.ArrowDown or VsrgNoteForm.ArrowUp or VsrgNoteForm.ArrowRight => ArrowSdf,
+            VsrgNoteForm.ArrowMiddle => RoundDiamondSdf,
             _ => CircleSdf
         };
 
-        private static Quad QuadOf(string noteShape, bool upscroll, Vector2 centre, float size)
+        // The shader's arrow points up; the other directions turn the quad's corners around the centre.
+        private static Quad QuadOf(VsrgNoteForm form, Vector2 centre, float size)
         {
-            float side = size / QuadFill;
-            float shift = noteShape == "arrow" ? size * ArrowCentreShift : 0f;
-            float y = centre.Y + (upscroll ? shift : -shift);
-            return Quad.FromRectangle(centre.X - side * 0.5f, y - side * 0.5f, side, side);
+            float half = size / QuadFill * 0.5f;
+            var topLeft = new Vector2(centre.X - half, centre.Y - half);
+            var topRight = new Vector2(centre.X + half, centre.Y - half);
+            var bottomLeft = new Vector2(centre.X - half, centre.Y + half);
+            var bottomRight = new Vector2(centre.X + half, centre.Y + half);
+            return form switch
+            {
+                VsrgNoteForm.ArrowRight => new Quad(topRight, bottomRight, topLeft, bottomLeft),
+                VsrgNoteForm.ArrowDown => new Quad(bottomRight, bottomLeft, topRight, topLeft),
+                VsrgNoteForm.ArrowLeft => new Quad(bottomLeft, topLeft, bottomRight, topRight),
+                _ => new Quad(topLeft, topRight, bottomLeft, bottomRight)
+            };
         }
     }
 }

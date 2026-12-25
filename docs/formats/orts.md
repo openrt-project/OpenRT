@@ -270,12 +270,29 @@ The optional `vsrg` object configures the vertical-scrolling lane playfield. Omi
 
 `bar` notes are as wide as their lane, less a small margin, and `noteHeight` tall. `circle`, `diamond` and `arrow` notes take their size from the lane instead:
 
-- At the default `noteHeight` of 28, a circle spans 0.88 of its lane's width, a diamond 0.92 (tip to tip) and an arrow 0.90. Other values multiply that by `noteHeight / 28`, up to the whole width of the lane, so from about 32 a shape is as wide as its lane.
+- At the default `noteHeight` of 28, a circle spans 0.93 of its lane's width, and a diamond (tip to tip) and an arrow 0.95. Other values multiply that by `noteHeight / 28`, up to the whole width of the lane, so from about 30 a shape is as wide as its lane.
 - A wider lane, such as a scratch lane, counts as at most 1.15 times a normal lane.
 - A shape is at least 8 pixels wide on screen, or as wide as its lane where that is narrower.
-- Receptors have the note's shape and size. A long note's body and end cap are narrower than its head (0.66 of a circle, 0.62 of a diamond, 0.46 of an arrow), and a mine is 0.68 of a note.
+- Receptors are outlines of the note's shape and size.
+- A long note's body is 0.84 of its note wide and drawn quieter than the head. Its far end is round for circles and pointed, away from the head, for diamonds and arrows.
+- A mine is an eight-pointed star with a white cross, 0.68 of a note.
 
-A note of every shape is on time when its center is on the receptor line.
+The direction of an arrow belongs to the lane's place on screen among the lanes that are not scratch lanes. It does not change with the scroll direction. In the table, the middle lane (&#9670;) is a rounded diamond with a hole.
+
+| Lanes | From left to right |
+|---|---|
+| 1 | &#9670; |
+| 2 | left, right |
+| 3 | left, &#9670;, right |
+| 4 | left, down, up, right |
+| 5 | left, down, &#9670;, up, right |
+| 6 | left, down, right, left, up, right |
+| 7 | left, down, right, &#9670;, left, up, right |
+| 8 and more | the set of half as many lanes twice, around a &#9670; when the number is odd |
+
+A scratch lane of an `arrow` skin has a disc with a hole.
+
+A note of every shape is on time when its center is on the receptor line. A dropped long note is drawn under the receptors.
 
 ### Values kept for Rhythm Typer
 

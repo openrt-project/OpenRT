@@ -182,10 +182,13 @@ namespace OpenRT.Tests.Gameplay
         [Test]
         public void OfTwoShapesThatOverlapTheOneDueFirstIsOnTop([Values("circle", "diamond", "arrow")] string shape)
         {
-            const double first = 120.0, second = 150.0;
+            const double first = 120.0;
             var empty = Picture(ShapedPlayfield(shape, upscroll: false));
-            var alone = Picture(ShapedPlayfield(shape, upscroll: false, first));
+            var playfield = ShapedPlayfield(shape, upscroll: false, first);
+            var alone = Picture(playfield);
             var box = Difference(empty, alone);
+            // Half a note later, so that the second note's lower edge crosses the middle of the first.
+            double second = first + (box.Right - box.Left) * 0.5 / playfield.ScrollPixelsPerSecond * 1000.0;
             var both = Picture(ShapedPlayfield(shape, upscroll: false, first, second));
             Assert.That(both, Is.Not.EqualTo(alone), "the second note is on screen");
 
@@ -198,6 +201,44 @@ namespace OpenRT.Tests.Gameplay
                 for (int x = centreX - quarter / 2; x <= centreX + quarter / 2; x++)
                     Assert.That(both[y * (int)Width + x], Is.EqualTo(alone[y * (int)Width + x]), $"pixel {x}, {y}");
             }
+        }
+
+        [Test]
+        public void TheReceptorStaysOnTopOfADroppedLongNote([Values("bar", "circle", "diamond", "arrow")] string shape)
+        {
+            const double now = 200.0;
+            skins.CurrentVsrgSkin.Value.Vsrg!.NoteShape = shape;
+            VsrgPlayfieldDrawable With(bool hold)
+            {
+                var chart = new BeatmapDifficulty { Name = "Dropped", KeyCount = 4 };
+                if (hold)
+                {
+                    chart.Notes.Add(new HitNote
+                    {
+                        Column = 1,
+                        TypeString = "hold",
+                        StartTime = TimeSpan.FromMilliseconds(100),
+                        EndTime = TimeSpan.FromMilliseconds(400)
+                    });
+                }
+                var playfield = new VsrgPlayfieldDrawable(skins, new ScoreProcessor()) { ShowHud = false };
+                playfield.LoadDifficulty(chart);
+                playfield.SetColumnPressed(1, true);
+                return playfield;
+            }
+
+            var bare = Picture(With(hold: false), now);
+            var playfield = With(hold: true);
+            playfield.SetVisualHoldState(0, VsrgHoldVisualState.Dropped);
+            var dropped = Picture(playfield, now);
+            Assert.That(dropped, Is.Not.EqualTo(bare), "the dropped note is on screen");
+
+            // In the middle of the pressed receptor, which covers the body that crosses it.
+            var column = playfield.Layout.GetColumnByLogicalIndex(1);
+            int at = (int)playfield.Layout.ReceptorY * (int)Width + (int)column.CenterX;
+            Assert.That(dropped[at].R, Is.EqualTo(bare[at].R).Within(30), "red");
+            Assert.That(dropped[at].G, Is.EqualTo(bare[at].G).Within(30), "green");
+            Assert.That(dropped[at].B, Is.EqualTo(bare[at].B).Within(30), "blue");
         }
 
         [Test]

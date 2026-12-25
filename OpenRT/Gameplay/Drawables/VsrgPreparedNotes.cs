@@ -78,6 +78,9 @@ namespace OpenRT.Gameplay.Drawables
             return new VsrgPreparedNotes(curve, lane.ToArray(), holds.ToArray());
         }
 
+        /// <summary>The long notes among <see cref="Notes"/>, in the order they start.</summary>
+        public ReadOnlySpan<VsrgPreparedNote> HoldsByStart => holdsByStart;
+
         /// <summary>The curve's visual time at <paramref name="chartTicks"/>, which a frame reads once for all its notes.</summary>
         public double VisualSecondsAt(long chartTicks) => curve.GetVisualTimeSeconds(chartTicks);
 

@@ -7,6 +7,7 @@ using OpenRT.Gameplay;
 using OpenRT.Gameplay.Drawables;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
+using OpenRT.Input;
 using OpenRT.Skinning;
 using OpenRT.UI.Kit;
 
@@ -57,7 +58,7 @@ namespace OpenRT.Tests.Gameplay
                         }
                         else
                         {
-                            Assert.That(size / column.Width, Is.InRange(0.85f, 0.93f), what);
+                            Assert.That(size / column.Width, Is.InRange(0.92f, 0.951f), what);
                         }
                     }
                 }
@@ -85,6 +86,50 @@ namespace OpenRT.Tests.Gameplay
         {
             Assert.That(VsrgNoteShapes.Diameter("circle", 6f, 6f, DefaultHeight / 4f), Is.EqualTo(6f));
             Assert.That(VsrgNoteShapes.Diameter("circle", 20f, 20f, VsrgSkinData.MinNoteHeight), Is.EqualTo(8f));
+        }
+
+        [TestCase(1, "M")]
+        [TestCase(2, "LR")]
+        [TestCase(3, "LMR")]
+        [TestCase(4, "LDUR")]
+        [TestCase(5, "LDMUR")]
+        [TestCase(6, "LDRLUR")]
+        [TestCase(7, "LDRMLUR")]
+        [TestCase(8, "LDURLDUR")]
+        [TestCase(9, "LDURMLDUR")]
+        [TestCase(10, "LDMURLDMUR")]
+        [TestCase(11, "LDMURMLDMUR")]
+        [TestCase(12, "LDRLURLDRLUR")]
+        [TestCase(14, "LDRMLURLDRMLUR")]
+        [TestCase(16, "LDURLDURLDURLDUR")]
+        [TestCase(18, "LDURMLDURLDURMLDUR")]
+        public void TheArrowOfALaneGoesByItsPlace(int lanes, string expected)
+        {
+            string drawn = string.Concat(Enumerable.Range(0, lanes).Select(position => VsrgNoteShapes.ArrowAt(position, lanes) switch
+            {
+                VsrgNoteForm.ArrowLeft => "L",
+                VsrgNoteForm.ArrowDown => "D",
+                VsrgNoteForm.ArrowUp => "U",
+                VsrgNoteForm.ArrowRight => "R",
+                VsrgNoteForm.ArrowMiddle => "M",
+                _ => "?"
+            }));
+
+            Assert.That(drawn, Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void ArrowsStayWithTheirLanesAndAScratchLaneHasADisc(
+            [Values] bool upscroll,
+            [Values(ScratchSide.Left, ScratchSide.Right)] ScratchSide side)
+        {
+            var keymode = VsrgSkinData.ParseKeymodeLabel("7K+1");
+            var layout = VsrgPlayfieldLayout.Compute(
+                1920, 1080, keymode.KeyCount, keymode.ScratchMask, side, upscroll, noteShape: "arrow");
+
+            var normal = layout.VisualColumns.Where(c => !c.IsScratch).Select(c => layout.FormOf(c)).ToArray();
+            Assert.That(normal, Is.EqualTo(Enumerable.Range(0, 7).Select(p => VsrgNoteShapes.ArrowAt(p, 7)).ToArray()));
+            Assert.That(layout.FormOf(layout.VisualColumns.Single(c => c.IsScratch)), Is.EqualTo(VsrgNoteForm.ArrowDisc));
         }
 
         [Test]

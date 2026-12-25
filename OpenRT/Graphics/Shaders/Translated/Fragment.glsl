@@ -55,6 +55,36 @@ float sdTriangleIsosceles(inout vec2 p, vec2 q)
     return sqrt(d) * sign(s);
 }
 
+float sdSegment(vec2 p, vec2 a, vec2 b)
+{
+    vec2 pa = p - a;
+    vec2 ba = b - a;
+    float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+    return length(pa - (ba * h));
+}
+
+float sdArrow(inout vec2 p, float r)
+{
+    float c = r * 0.3400000035762786865234375;
+    vec2 tip = vec2(0.0, c - r);
+    p.x = abs(p.x);
+    vec2 param = p;
+    vec2 param_1 = tip;
+    vec2 param_2 = vec2(r - c, 0.0);
+    vec2 param_3 = p;
+    vec2 param_4 = tip;
+    vec2 param_5 = vec2(0.0, r - c);
+    return min(sdSegment(param, param_1, param_2), sdSegment(param_3, param_4, param_5)) - c;
+}
+
+float sdRoundDiamond(vec2 p, float r)
+{
+    float corner = r * 0.23999999463558197021484375;
+    float halfSide = (r + (corner * 0.4142135679721832275390625)) * 0.707106769084930419921875;
+    vec2 q = (vec2(abs(p.x + p.y), abs(p.y - p.x)) * 0.707106769084930419921875) - vec2(halfSide - corner);
+    return (length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0)) - corner;
+}
+
 float evalShapeSDF(vec2 p, int shapeType, float r)
 {
     if (shapeType == 1)
@@ -76,8 +106,8 @@ float evalShapeSDF(vec2 p, int shapeType, float r)
                 float u = max(r, 0.00999999977648258209228515625) / 0.4600000083446502685546875;
                 vec2 hp = vec2(p.x * 1.39300000667572021484375, ((0.3564999997615814208984375 * u) - p.y) * 1.7209999561309814453125) / vec2(u);
                 vec2 param = hp;
-                float _667 = sdHeart(param);
-                return _667 * (0.64600002765655517578125 * u);
+                float _790 = sdHeart(param);
+                return _790 * (0.64600002765655517578125 * u);
             }
             else
             {
@@ -86,8 +116,8 @@ float evalShapeSDF(vec2 p, int shapeType, float r)
                     vec2 param_1 = vec2(p.x, -p.y);
                     float param_2 = r;
                     float param_3 = 0.5;
-                    float _689 = sdStar5(param_1, param_2, param_3);
-                    return _689;
+                    float _812 = sdStar5(param_1, param_2, param_3);
+                    return _812;
                 }
                 else
                 {
@@ -95,8 +125,8 @@ float evalShapeSDF(vec2 p, int shapeType, float r)
                     {
                         vec2 param_4 = vec2(p.y, p.x);
                         float param_5 = r * 0.866025388240814208984375;
-                        float _707 = sdHexagon(param_4, param_5);
-                        return _707;
+                        float _830 = sdHexagon(param_4, param_5);
+                        return _830;
                     }
                     else
                     {
@@ -113,8 +143,8 @@ float evalShapeSDF(vec2 p, int shapeType, float r)
                                 vec2 tp = vec2(p.x, p.y + r);
                                 vec2 param_8 = tp;
                                 vec2 param_9 = vec2(r, r * 1.866025447845458984375);
-                                float _743 = sdTriangleIsosceles(param_8, param_9);
-                                return _743;
+                                float _866 = sdTriangleIsosceles(param_8, param_9);
+                                return _866;
                             }
                             else
                             {
@@ -123,8 +153,8 @@ float evalShapeSDF(vec2 p, int shapeType, float r)
                                     vec2 tp_1 = vec2(p.x, (-p.y) + r);
                                     vec2 param_10 = tp_1;
                                     vec2 param_11 = vec2(r, r * 1.866025447845458984375);
-                                    float _767 = sdTriangleIsosceles(param_10, param_11);
-                                    return _767;
+                                    float _890 = sdTriangleIsosceles(param_10, param_11);
+                                    return _890;
                                 }
                                 else
                                 {
@@ -138,6 +168,25 @@ float evalShapeSDF(vec2 p, int shapeType, float r)
                                         {
                                             vec2 q_1 = abs(p) - vec2(r + 0.039999999105930328369140625);
                                             return length(max(q_1, vec2(0.0))) + min(max(q_1.x, q_1.y), 0.0);
+                                        }
+                                        else
+                                        {
+                                            if (shapeType == 15)
+                                            {
+                                                vec2 param_12 = p;
+                                                float param_13 = r;
+                                                float _938 = sdArrow(param_12, param_13);
+                                                return _938;
+                                            }
+                                            else
+                                            {
+                                                if (shapeType == 16)
+                                                {
+                                                    vec2 param_14 = p;
+                                                    float param_15 = r;
+                                                    return sdRoundDiamond(param_14, param_15);
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -212,16 +261,16 @@ float sdTriangleEdges(vec3 e, float r)
     float param_23 = f.z;
     float d2 = min(segmentDistanceSq(param_12, param_13, param_14, param_15), min(segmentDistanceSq(param_16, param_17, param_18, param_19), segmentDistanceSq(param_20, param_21, param_22, param_23)));
     bool insidePulledIn = min(f.x, min(f.y, f.z)) >= 0.0;
-    float _574;
+    float _588;
     if (insidePulledIn)
     {
-        _574 = -min(e.x, min(e.y, e.z));
+        _588 = -min(e.x, min(e.y, e.z));
     }
     else
     {
-        _574 = sqrt(d2) - r;
+        _588 = sqrt(d2) - r;
     }
-    return _574;
+    return _588;
 }
 
 float sdCapsuleLocal(vec2 p, float halfLength, float radius)
@@ -232,17 +281,17 @@ float sdCapsuleLocal(vec2 p, float halfLength, float radius)
 void main()
 {
     vec4 texColor = texture(MainTexture, vdspv_fsin0);
-    bool _828 = vdspv_fsin2 >= 12;
-    bool _834;
-    if (_828)
+    bool _975 = vdspv_fsin2 >= 12;
+    bool _981;
+    if (_975)
     {
-        _834 = vdspv_fsin2 <= 14;
+        _981 = vdspv_fsin2 <= 14;
     }
     else
     {
-        _834 = _828;
+        _981 = _975;
     }
-    if (_834)
+    if (_981)
     {
         texColor = vec4(1.0);
     }
@@ -251,49 +300,58 @@ void main()
     float alpha = 1.0;
     float dist = 0.0;
     bool isShape = true;
-    float _858;
+    float _1005;
     if (vdspv_fsin3 < (-0.001000000047497451305389404296875))
     {
-        _858 = -vdspv_fsin3;
+        _1005 = -vdspv_fsin3;
     }
     else
     {
-        _858 = 0.0;
+        _1005 = 0.0;
     }
-    float thickness = _858;
+    float thickness = _1005;
     float safeRadius = clamp(0.4600000083446502685546875 - thickness, 0.0500000007450580596923828125, 0.4600000083446502685546875);
-    bool _871 = vdspv_fsin2 >= 1;
-    bool _877;
-    if (_871)
+    bool _1018 = vdspv_fsin2 >= 1;
+    bool _1024;
+    if (_1018)
     {
-        _877 = vdspv_fsin2 <= 11;
+        _1024 = vdspv_fsin2 <= 11;
     }
     else
     {
-        _877 = _871;
+        _1024 = _1018;
     }
-    if (_877)
+    bool _1030;
+    if (!_1024)
     {
-        bool _881 = vdspv_fsin2 == 2;
-        bool _886;
-        if (_881)
+        _1030 = vdspv_fsin2 >= 15;
+    }
+    else
+    {
+        _1030 = _1024;
+    }
+    if (_1030)
+    {
+        bool _1034 = vdspv_fsin2 == 2;
+        bool _1039;
+        if (_1034)
         {
-            _886 = vdspv_fsin3 >= 1.0;
+            _1039 = vdspv_fsin3 >= 1.0;
         }
         else
         {
-            _886 = _881;
+            _1039 = _1034;
         }
-        bool _892;
-        if (!_886)
+        bool _1045;
+        if (!_1039)
         {
-            _892 = vdspv_fsin2 == 11;
+            _1045 = vdspv_fsin2 == 11;
         }
         else
         {
-            _892 = _886;
+            _1045 = _1039;
         }
-        if (_892)
+        if (_1045)
         {
             vec2 dUvX = vec2(dFdx(vdspv_fsin0.x), dFdy(vdspv_fsin0.x));
             vec2 dUvY = vec2(dFdx(vdspv_fsin0.y), dFdy(vdspv_fsin0.y));
@@ -304,17 +362,17 @@ void main()
             vec2 b_pix = (pixelSize * 0.5) - vec2(rPix);
             vec2 q = abs(p_pix) - b_pix;
             float distPix = (min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0)))) - rPix;
-            bool _962 = vdspv_fsin2 == 2;
-            bool _968;
-            if (_962)
+            bool _1115 = vdspv_fsin2 == 2;
+            bool _1121;
+            if (_1115)
             {
-                _968 = vdspv_fsin4 > 0.0;
+                _1121 = vdspv_fsin4 > 0.0;
             }
             else
             {
-                _968 = _962;
+                _1121 = _1115;
             }
-            if (_968)
+            if (_1121)
             {
                 distPix = abs(distPix + (vdspv_fsin4 * 0.5)) - (vdspv_fsin4 * 0.5);
             }
@@ -337,27 +395,39 @@ void main()
             float s_out = evalShapeSDF(param, param_1, param_2);
             if (vdspv_fsin3 < (-0.001000000047497451305389404296875))
             {
-                dist = abs(s_out) - thickness;
-            }
-            else
-            {
-                bool _1046 = vdspv_fsin3 > 0.001000000047497451305389404296875;
-                bool _1051;
-                if (_1046)
+                float _1194;
+                if (vdspv_fsin2 >= 15)
                 {
-                    _1051 = vdspv_fsin3 < 1.0;
+                    vec2 param_3 = p;
+                    int param_4 = vdspv_fsin2;
+                    float param_5 = 0.4600000083446502685546875;
+                    _1194 = abs(evalShapeSDF(param_3, param_4, param_5) + thickness) - thickness;
                 }
                 else
                 {
-                    _1051 = _1046;
+                    _1194 = abs(s_out) - thickness;
                 }
-                if (_1051)
+                dist = _1194;
+            }
+            else
+            {
+                bool _1217 = vdspv_fsin3 > 0.001000000047497451305389404296875;
+                bool _1222;
+                if (_1217)
+                {
+                    _1222 = vdspv_fsin3 < 1.0;
+                }
+                else
+                {
+                    _1222 = _1217;
+                }
+                if (_1222)
                 {
                     float innerCutout = clamp(vdspv_fsin3, 0.0, 0.980000019073486328125);
-                    vec2 param_3 = p;
-                    int param_4 = vdspv_fsin2;
-                    float param_5 = safeRadius * innerCutout;
-                    float s_in = evalShapeSDF(param_3, param_4, param_5);
+                    vec2 param_6 = p;
+                    int param_7 = vdspv_fsin2;
+                    float param_8 = safeRadius * innerCutout;
+                    float s_in = evalShapeSDF(param_6, param_7, param_8);
                     dist = max(s_out, -s_in);
                 }
                 else
@@ -369,40 +439,40 @@ void main()
     }
     else
     {
-        bool _1076 = vdspv_fsin2 >= 12;
-        bool _1081;
-        if (_1076)
+        bool _1247 = vdspv_fsin2 >= 12;
+        bool _1252;
+        if (_1247)
         {
-            _1081 = vdspv_fsin2 <= 14;
+            _1252 = vdspv_fsin2 <= 14;
         }
         else
         {
-            _1081 = _1076;
+            _1252 = _1247;
         }
-        if (_1081)
+        if (_1252)
         {
             float sdf;
             if (vdspv_fsin2 == 12)
             {
-                vec2 param_6 = vdspv_fsin0;
-                float param_7 = vdspv_fsin4;
-                float param_8 = vdspv_fsin3;
-                sdf = sdArcRound(param_6, param_7, param_8);
+                vec2 param_9 = vdspv_fsin0;
+                float param_10 = vdspv_fsin4;
+                float param_11 = vdspv_fsin3;
+                sdf = sdArcRound(param_9, param_10, param_11);
             }
             else
             {
                 if (vdspv_fsin2 == 13)
                 {
-                    vec3 param_9 = vec3(vdspv_fsin0, vdspv_fsin3);
-                    float param_10 = vdspv_fsin4;
-                    sdf = sdTriangleEdges(param_9, param_10);
+                    vec3 param_12 = vec3(vdspv_fsin0, vdspv_fsin3);
+                    float param_13 = vdspv_fsin4;
+                    sdf = sdTriangleEdges(param_12, param_13);
                 }
                 else
                 {
-                    vec2 param_11 = vdspv_fsin0;
-                    float param_12 = vdspv_fsin3;
-                    float param_13 = vdspv_fsin4;
-                    sdf = sdCapsuleLocal(param_11, param_12, param_13);
+                    vec2 param_14 = vdspv_fsin0;
+                    float param_15 = vdspv_fsin3;
+                    float param_16 = vdspv_fsin4;
+                    sdf = sdCapsuleLocal(param_14, param_15, param_16);
                 }
             }
             float edgeWidth = max(length(vec2(dFdx(sdf), dFdy(sdf))), 9.9999999747524270787835121154785e-07);
