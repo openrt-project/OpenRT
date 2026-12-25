@@ -6783,7 +6783,7 @@ namespace OpenRT
                 return;
             }
 
-            var exported = ReplayExporter.ExportOrtr(dataRoot, replayPath);
+            var exported = ReplayExporter.ExportOrtr(dataRoot, replayPath, currentDifficulty);
             if (exported.Succeeded && exported.ExportedPath != null)
             {
                 notificationOverlay.Post(Texts.Results.ReplaySaved(), $"{ReplayExporter.ExportsFolderName}/{Path.GetFileName(exported.ExportedPath)}", ToastType.Success);

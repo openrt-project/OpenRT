@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
+using OpenRT.Gameplay.Recording;
+using OpenRT.Gameplay.Scoring;
 
 namespace OpenRT.Storage
 {
@@ -170,12 +172,17 @@ namespace OpenRT.Storage
         /// <summary>
         /// Copies an <c>.ortr</c> package from <c>Replays/</c> into <c>Exports/</c> via a flushed <c>.part</c> file
         /// and atomic rename, appending <c>-2</c>, <c>-3</c>, ... when the destination name is already occupied.
+        /// A replay that holds what was typed in the free typing box is exported without it, and the file in
+        /// <c>Replays/</c> stays as it is. <paramref name="chart"/>, the chart that was played, is needed for a replay in
+        /// which the box was opened: without it, or with another chart, nothing is exported
+        /// (<see cref="ErrReplayExportFailed"/>), as for a file that cannot be read as a replay.
         /// </summary>
-        public static ReplayExportResult ExportOrtr(string dataRoot, string replayRelativeOrFullPath) =>
-            ExportOrtr(dataRoot, replayRelativeOrFullPath, FileReplacement.Move);
+        public static ReplayExportResult ExportOrtr(string dataRoot, string replayRelativeOrFullPath, BeatmapDifficulty? chart = null) =>
+            ExportOrtr(dataRoot, replayRelativeOrFullPath, FileReplacement.Move, chart);
 
         /// <summary>The export with its move into <c>Exports/</c> given, for tests.</summary>
-        public static ReplayExportResult ExportOrtr(string dataRoot, string replayRelativeOrFullPath, Action<string, string, bool> move)
+        public static ReplayExportResult ExportOrtr(
+            string dataRoot, string replayRelativeOrFullPath, Action<string, string, bool> move, BeatmapDifficulty? chart = null)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
 
@@ -196,7 +203,7 @@ namespace OpenRT.Storage
                 using (var source = new FileStream(sourceFullPath, FileMode.Open, FileAccess.Read, FileShare.Read))
                 using (var temp = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
-                    source.CopyTo(temp);
+                    CopyForSharing(source, temp, chart);
                     // Flush copied bytes to storage before the atomic rename into the visible Exports/ path.
                     temp.Flush(flushToDisk: true);
                 }
@@ -241,11 +248,49 @@ namespace OpenRT.Storage
                 Console.WriteLine($"[WARN] {message}");
                 return new ReplayExportResult(false, null, ErrReplayExportFailed, message);
             }
+            catch (Exception ex) when (ex is InvalidDataException || ex is NotSupportedException || ex is ArgumentException || ex is OverflowException)
+            {
+                string message = $"{ErrReplayExportFailed}: {ex.Message}";
+                Console.WriteLine($"[WARN] {message}");
+                return new ReplayExportResult(false, null, ErrReplayExportFailed, message);
+            }
             finally
             {
                 if (!moved)
                     TryDeleteQuietly(tempPath);
             }
+        }
+
+        // A replay saved by an earlier version can hold what was typed in the free typing box, and an exported copy is made
+        // to be shared, so such a replay is written again without it. Any other is copied byte for byte.
+        private static void CopyForSharing(Stream source, Stream destination, BeatmapDifficulty? chart)
+        {
+            OrtrReplay replay = OrtrPackage.Read(source).Replay;
+            bool removed = FreeTypingRedaction.MayHoldText(replay) && FreeTypingRedaction.Remove(replay, SectionsFor(replay, chart));
+            source.Position = 0;
+            if (!removed)
+            {
+                source.CopyTo(destination);
+                return;
+            }
+
+            // The package's other entries go into the copy unchanged.
+            using var package = PackageArchive.Open(source, leaveOpen: true);
+            OrtrPackage.Write(destination, replay, package);
+        }
+
+        // The sections of another chart would take out the wrong inputs, so the chart has to be the one the replay names.
+        private static TickJudgeTypingSection[] SectionsFor(OrtrReplay replay, BeatmapDifficulty? chart)
+        {
+            BeatmapDifficulty? played = chart == null ? null : RtmParser.ReadDetached(chart);
+            string? wanted = replay.ChartHashHex;
+            if (played != null && wanted != null
+                && (string.Equals(wanted, ChartHashResolver.Resolve(played.ParentSet, played), StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(wanted, chart!.EarlierChartHash, StringComparison.OrdinalIgnoreCase)))
+            {
+                return PlayEvaluator.ConvertTypingSections(played);
+            }
+            throw new InvalidDataException("the chart of the replay is not at hand, so its free typing text cannot be left out.");
         }
 
         private static void TryDeleteQuietly(string path)

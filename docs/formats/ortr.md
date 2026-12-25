@@ -1,6 +1,6 @@
 # Replay format (`.ortr`)
 
-An `.ortr` file is a replay: every key press and release of one play, with the facts needed to judge that play again. A program that has the file and the chart can reproduce the play's judgments, score and accuracy exactly.
+An `.ortr` file is a replay: the key presses and releases of one play, with the facts needed to judge that play again (the [free typing box](#the-free-typing-box) is left out). A program that has the file and the chart can reproduce the play's judgments, score and accuracy exactly.
 
 This page lists the replay's contents. The rules every OpenRT format shares (zip packages, CBOR encoding, versions, ticks, key numbers, chart identity) are in the [format overview](README.md) and are not repeated here, except where this format adds to them.
 
@@ -50,7 +50,7 @@ The file holds one CBOR map. The encoding rules of the [overview](README.md#data
 | 14 | `visualOffset` | integer | Yes | The visual offset that was applied, in milliseconds. It changes drawing only and plays no part in judging. |
 | 15 | `releaseOffset` | integer | Yes | The release offset that was applied, in milliseconds. It is added to the audio offset for releases. |
 | 16 | `windows` | array of 6 unsigned integers | Yes when `ruleset` is `0`, `4` or `5` | The hit windows the play was judged with, in ticks, in this order: Marvelous, Perfect, Great, Good, Bad, Miss. Each is a half-width: a press whose error is at most that many ticks, early or late, is inside the window. The values never decrease from one entry to the next. Version 1.0 defines no `windows` for ruleset `1`; the window layout of ruleset `1` is defined in a later minor version. |
-| 17 | `events` | map | Yes | Every press and release. See [Events](#events). |
+| 17 | `events` | map | Yes | The presses and releases, without those of the [free typing box](#the-free-typing-box). See [Events](#events). |
 | 18 | `results` | map | No | The results the recorder computed, stored for convenience. See [Results](#results). |
 | 19 | `import` | map | Only when `origin` is `1` | What the conversion kept from the Rhythm Typer replay. See [Importing from Rhythm Typer](#importing-from-rhythm-typer). |
 | 20 | `typing` | map | No | Typing inputs recorded during the play (characters, backspaces and free-typing toggles). Omitted when empty. See [Typing](#typing). |
@@ -91,7 +91,7 @@ Rules for events:
 - **Only real changes are recorded.** A writer stores a press only when the key goes down and a release only when it comes up. Key repeat from the operating system is not stored. A reader ignores a press of a key that is already down and a release of a key that is already up.
 - **At the start** every key counts as up.
 - **At the end** the last event ends the play. A key still down after the last event stays down; no release is added. Every note still waiting after the last event is judged as a miss (see [Re-judging](#re-judging)).
-- **Focus loss.** When the game window loses focus, a recorder stores a release for every key that is down. Those releases are ordinary release events at that time.
+- **Focus loss.** When the game window loses focus, a recorder stores a release for every key that is down, except a key pressed in the [free typing box](#the-free-typing-box). Those releases are ordinary release events at that time.
 - **Pauses.** See [Pauses](#pauses). Events whose indices lie inside a pause's `[startEvents, endEvents)` range happened while paused; releases during a pause clamp their raw tick to at least the previous event's tick (`>= lastEventTick`) so `events.times` stays non-decreasing.
 - **Typing.** Events cover the 41 chart keys (`0` to `40`). Characters typed, backspaces and free-typing toggles are recorded separately in [Typing](#typing).
 
@@ -105,7 +105,13 @@ Key `20` is omitted when no typing inputs were recorded. When present, it is a m
 | 1 | `kinds` | array of unsigned integers | `0` for a typed character (`char`), `1` for Backspace/Delete (`backspace`), `2` for a free-typing toggle (`freeToggle`). |
 | 2 | `chars` | array of unsigned integers | Unicode scalar value (`0` to `0x10FFFF`, excluding surrogates `0xD800` to `0xDFFF`) when `kind` is `0`; `0` when `kind` is `1` or `2`. |
 
-Writers record only successful `freeToggle` inputs (when opening or closing the free-typing box succeeded) and `char` / `backspace` inputs that arrived while a typing section was active or the free-typing box was open. Key `20` is omitted when empty.
+Writers record successful `freeToggle` inputs (when opening or closing the free-typing box succeeded) and the `char` and `backspace` inputs that a typing section takes. Key `20` is omitted when empty.
+
+#### The free typing box
+
+The free typing box takes private text, and replay files are shared, so writers leave out what was typed in it. A replay says when the box opened and closed, and no more: no `char` or `backspace` input that went to the box, and no press in `events` made while the box was open, nor the release of that press. The indices of [Pauses](#pauses) count the events that are stored. The release of a key pressed before the box opened is stored, because it can judge a hold. Nothing left out plays a part in judging (steps 3 and 4 of [Re-judging](#re-judging), and the same under [Pulse](#pulse)), so the replay is judged exactly as the play was.
+
+Replay files written by earlier versions can hold the text of the box and the keys pressed in it. Readers judge them as before. A program that saves such a replay again, or copies it for sharing, leaves them out, and needs the typing sections of the chart to do so, because a section that starts closes the box.
 
 ### Pauses
 
