@@ -22,12 +22,14 @@ Charts
     unpacked songs in the same file, with "externalFolders" instead of "chartFolders".
 
 What the game keeps in this folder
-  openrt.db        your plays, likes and ratings (keep together with openrt.db-wal and
-                   openrt.db-shm whenever they are present)
+  openrt.db        your plays, likes, song list and chart ratings (keep together with
+                   openrt.db-wal and openrt.db-shm whenever they are present)
+  openrt.db.before-schema-*.bak
+                   a backup of openrt.db from before an update (not needed for playing)
   Beatmaps/        your charts
-  Replays/         saved replays
-  Skins/           Rhythm Typer skins
-  Storyboards/     storyboards for maps that do not carry their own
+  Replays/         saved replays for watching and exporting plays
+  Skins/           Rhythm Typer (.rts) and OpenRT (.orts) skins, including skins edited in-game
+  Storyboards/     standalone storyboards (.ortb) for maps that do not carry their own
   Avatars/         profile pictures
   Rulesets/        your own rulesets
   Exports/         exported replays and other copies
@@ -35,22 +37,24 @@ What the game keeps in this folder
   Logs/            openrt.log for this run, openrt.previous.log for the one before
   settings.json    your settings
   library.json     song folders you added
-  Cache/           chart index, ratings and unpacked audio and art (rebuilt on start)
+  Cache/           unpacked audio and art, and converted charts (rebuilt when needed)
 
   Only Cache/ is safe to delete. Everything else above holds your plays, setup or charts.
 
 Updating
-  Unpack the new version over this folder to keep everything listed above. Or unpack it into a new
-  folder and copy over everything listed above except Cache/. An older version may no longer open
-  the folder after an update. If you deleted portable.ini before, delete it again after unpacking,
-  because each download brings it back.
+  Close the game first. Unpack the new version into a separate folder, then copy the files inside
+  it over this folder (merge folders and replace files); everything listed above stays. Or keep
+  the new folder and, before starting it, copy everything listed above except Cache/ into it. An
+  older version may no longer open the folder after an update. If you deleted portable.ini before,
+  delete it again before starting the game, because each download brings it back.
 
 Moving or backing up
-  Copy the whole folder. Everything the game needs travels with it.
+  Close the game first, then copy the whole folder. Everything the game needs travels with it.
 
 Reporting a problem
   Report bugs in the bug reports forum on Discord: https://discord.gg/B6KPx22cFG
   Attach Logs/openrt.log, or Logs/openrt.previous.log if the game crashed and you started it again.
+  The forum is public; remove your name and folder paths from the log before posting.
 
 Windows SmartScreen
   The build is not code-signed, so Windows may warn on the first start. Choose "More info", then
