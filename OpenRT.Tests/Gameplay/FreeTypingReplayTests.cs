@@ -13,6 +13,7 @@ using OpenRT.Gameplay.Recording;
 using OpenRT.Gameplay.Replay;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Skinning;
+using OpenRT.Storage;
 using OpenRT.Timing;
 using Veldrid;
 
@@ -29,12 +30,27 @@ namespace OpenRT.Tests.Gameplay
         private static readonly Key[] PlayKeys = { Key.A, Key.S, Key.D, Key.F, Key.Space };
 
         private AudioManager audio = null!;
+        private string root = "";
 
         [OneTimeSetUp]
         public void OpenAudio() => audio = new AudioManager();
 
         [OneTimeTearDown]
         public void CloseAudio() => audio.Dispose();
+
+        [SetUp]
+        public void SetUp()
+        {
+            root = Path.Combine(Path.GetTempPath(), "openrt-free-typing-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
 
         private enum Act { Press, Release, Type, Backspace, Toggle, Pause, Resume }
 
@@ -310,6 +326,145 @@ namespace OpenRT.Tests.Gameplay
                 (1400L, OrtrEventKind.Press),
                 (1500L, OrtrEventKind.Release)
             }));
+        }
+
+        private const string OldReplayPath = "Replays/2026-06/old.ortr";
+
+        private static (BeatmapDifficulty Chart, OrtrReplay Replay) ReplayAsOnceSaved()
+        {
+            var set = new BeatmapSet
+            {
+                SetKey = "free-typing-export",
+                Meta = new BeatmapMeta { MapsetId = "free-typing-export", SongName = "Quiet Signal", AudioFile = "audio.mp3", Bpm = 120.0 },
+                TimingPoints = new List<TimingPoint> { new() { TimeSeconds = 0.0, Time = TimeSpan.Zero, Bpm = 120.0, TimeSignature = new[] { 4, 4 } } }
+            };
+            var chart = new BeatmapDifficulty
+            {
+                ParentSet = set,
+                DiffId = "free-typing",
+                Name = "Once",
+                OverallDifficulty = 6.0,
+                IsLoaded = true,
+                TimingPoints = new List<TimingPoint>(set.TimingPoints),
+                Notes = new List<HitNote>
+                {
+                    new() { Key = "A", StartTime = ChartTime.FromMilliseconds(1000), TypeString = "tap" },
+                    new() { Key = "F", StartTime = ChartTime.FromMilliseconds(8000), TypeString = "tap" }
+                },
+                TypingSections = new List<TypingSection>
+                {
+                    new() { Text = "ok", StartTime = ChartTime.FromMilliseconds(5000), EndTime = ChartTime.FromMilliseconds(7000) }
+                }
+            };
+            chart.Summarize();
+            set.Difficulties.Add(chart);
+
+            static long At(long ms) => ms * InputTiming.TicksPerMillisecond;
+            static OrtrEvent Down(long ms, string key) => new(At(ms), Number(key), OrtrEventKind.Press);
+            static OrtrEvent Up(long ms, string key) => new(At(ms), Number(key), OrtrEventKind.Release);
+            static byte Number(string key) => FormatKeys.TryFromPlayfield(key, out byte number) ? number : throw new ArgumentException(key);
+            static OrtrTypingInput Typed(long ms, char character) => new(At(ms), OrtrTypingKind.Char, character);
+            static OrtrTypingInput Toggle(long ms) => new(At(ms), OrtrTypingKind.FreeToggle);
+
+            var replay = new OrtrReplay
+            {
+                Origin = OrtrReplay.OriginOpenRt,
+                ChartHash = Convert.FromHexString(ChartHashResolver.Resolve(set, chart)!),
+                PlayedAtUnixSeconds = 1_781_533_800UL,
+                GameVersion = "0.1.0",
+                Ruleset = OrtrReplay.RulesetOpenRt,
+                RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
+                RatePermille = 1000,
+                WindowsTicks = new long[] { 225_000, 450_000, 900_000, 1_350_000, 1_800_000, 1_800_000 },
+                Events = new List<OrtrEvent>
+                {
+                    Down(1000, "A"), Up(1050, "A"),
+                    Down(2100, "S"), Up(2150, "S"),
+                    Down(2200, "D"), Up(2250, "D"),
+                    Down(4100, "G"), Up(4150, "G"),
+                    Down(5100, "O"), Up(5150, "O"),
+                    Down(5200, "K"), Up(5250, "K"),
+                    Down(8000, "F"), Up(8050, "F")
+                },
+                Typing = new List<OrtrTypingInput>
+                {
+                    // Opened and closed with its key.
+                    Toggle(2000), Typed(2101, 's'), Typed(2201, (char)0x4E2D), new(At(2300), OrtrTypingKind.Backspace), Toggle(2600),
+                    // Opened and closed by the section that starts.
+                    Toggle(4000), Typed(4101, 'g'),
+                    Typed(5101, 'o'), Typed(5201, 'k')
+                },
+                Pauses = new List<OrtrPause> { new(At(2220), 500, 5, 6) }
+            };
+            return (chart, replay);
+        }
+
+        private string Store(OrtrReplay replay)
+        {
+            string path = Path.Combine(root, "Replays", "2026-06", "old.ortr");
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            using var beside = PackageArchive.Create();
+            beside.SetText("note.txt", "kept");
+            OrtrPackage.Write(path, replay, beside);
+            return path;
+        }
+
+        [Test]
+        public void ExportingAReplayOnceSavedWithTheBoxTextLeavesItOutAndKeepsTheFile()
+        {
+            var (chart, replay) = ReplayAsOnceSaved();
+            string stored = Store(replay);
+            byte[] before = File.ReadAllBytes(stored);
+
+            ReplayExportResult result = ReplayExporter.ExportOrtr(root, OldReplayPath, chart);
+
+            Assert.That(result.Succeeded, Is.True, result.ErrorMessage);
+            Assert.That(File.ReadAllBytes(stored), Is.EqualTo(before), "the player's own file is not rewritten");
+
+            OrtrReplay exported = OrtrPackage.Read(result.ExportedPath!).Replay;
+            Assert.That(exported.Typing.Where(t => t.Kind == OrtrTypingKind.Char).Select(t => (char)t.CharScalar), Is.EqualTo(new[] { 'o', 'k' }));
+            Assert.That(exported.Typing.Count(t => t.Kind == OrtrTypingKind.FreeToggle), Is.EqualTo(3));
+            Assert.That(exported.Typing.Any(t => t.Kind == OrtrTypingKind.Backspace), Is.False);
+            Assert.That(exported.Events.Where(e => e.Kind == OrtrEventKind.Press).Select(e => FormatKeys.ToPlayfieldKey(e.Key)),
+                Is.EqualTo(new[] { "A", "O", "K", "F" }));
+            Assert.That(exported.Events, Has.Count.EqualTo(8));
+            Assert.That(exported.Pauses, Is.EqualTo(new[] { replay.Pauses[0] with { StartEventIndex = 2, EndEventIndex = 2 } }));
+
+            using (var package = PackageArchive.Open(result.ExportedPath!))
+                Assert.That(package.ReadAllBytes("note.txt", 64), Is.EqualTo(System.Text.Encoding.UTF8.GetBytes("kept")));
+
+            TickJudgeSummary wholeSummary = OrtrPackage.Rejudge(replay, chart).Summary;
+            Assert.That(OrtrPackage.Rejudge(exported, chart).Summary, Is.EqualTo(wholeSummary));
+            Assert.That(Watch(chart, exported).Judgments, Is.EqualTo(Watch(chart, replay).Judgments));
+        }
+
+        [Test]
+        public void AReplayWithAnOpenedBoxIsNotExportedWithoutItsChart()
+        {
+            var (chart, replay) = ReplayAsOnceSaved();
+            Store(replay);
+
+            ReplayExportResult without = ReplayExporter.ExportOrtr(root, OldReplayPath);
+            chart.Notes.RemoveAt(1);
+            chart.ChartHash = "";
+            ReplayExportResult another = ReplayExporter.ExportOrtr(root, OldReplayPath, chart);
+
+            Assert.That((without.Succeeded, without.ErrorCode), Is.EqualTo((false, ReplayExporter.ErrReplayExportFailed)));
+            Assert.That((another.Succeeded, another.ErrorCode), Is.EqualTo((false, ReplayExporter.ErrReplayExportFailed)));
+            Assert.That(Directory.GetFiles(ReplayExporter.ExportsDirectory(root)), Is.Empty);
+        }
+
+        [Test]
+        public void AReplayWithNothingOfTheBoxIsExportedByteForByte()
+        {
+            var (chart, replay) = ReplayAsOnceSaved();
+            Assert.That(FreeTypingRedaction.Remove(replay, PlayEvaluator.ConvertTypingSections(chart)), Is.True);
+            string stored = Store(replay);
+
+            ReplayExportResult result = ReplayExporter.ExportOrtr(root, OldReplayPath, chart);
+
+            Assert.That(result.Succeeded, Is.True, result.ErrorMessage);
+            Assert.That(File.ReadAllBytes(result.ExportedPath!), Is.EqualTo(File.ReadAllBytes(stored)));
         }
     }
 }
