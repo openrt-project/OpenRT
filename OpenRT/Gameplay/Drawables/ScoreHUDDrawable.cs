@@ -51,6 +51,8 @@ namespace OpenRT.Gameplay.Drawables
             new(13f, false), new(13f, false), new(13f, false), new(13f, false), new(13f, false), new(13f, false)
         };
         private readonly string[] countParts = new string[6];
+        // What the six parts were last built from.
+        private (JudgmentCounts Counts, TextSet? Words) partsFrom;
         // What the header was last fitted from, and what came of it.
         private (string Title, string Difficulty, string? Badge, float Room) headerFrom;
         private Header header;
@@ -67,7 +69,7 @@ namespace OpenRT.Gameplay.Drawables
 
         /// <summary>
         /// How many pixels of the window are free on each side of the playfield, or null where the corners are free.
-        /// Nothing the HUD draws in a corner is wider than that.
+        /// The title, the badge and the counts are fitted to it; the score and the combo have one smaller size.
         /// </summary>
         public float? SideRoom { get; set; }
 
@@ -95,6 +97,9 @@ namespace OpenRT.Gameplay.Drawables
             get => ReplayBadge?.Value;
             set => ReplayBadge = value;
         }
+
+        /// <summary>The first line of the song title as last drawn.</summary>
+        internal string TitleShown => header.Title;
 
         /// <summary>The line of judgment counts as last drawn.</summary>
         internal string CountsShown => countsText.Text;
@@ -223,7 +228,6 @@ namespace OpenRT.Gameplay.Drawables
                 shownCounts = counts;
                 countWords = TextStore.Current;
                 countsText.Set(atlas, countLine.Of(counts.Marvelous, counts.Perfect, counts.Great, counts.Good, counts.Bad, counts.Miss));
-                countLine.Each(countParts, counts.Marvelous, counts.Perfect, counts.Great, counts.Good, counts.Bad, counts.Miss);
             }
 
             var countColour = new Colour4(0.75f, 0.75f, 0.85f, 0.8f);
@@ -235,6 +239,11 @@ namespace OpenRT.Gameplay.Drawables
             }
             else
             {
+                if (partsFrom != (counts, countWords))
+                {
+                    partsFrom = (counts, countWords);
+                    countLine.Each(countParts, counts.Marvelous, counts.Perfect, counts.Great, counts.Good, counts.Bad, counts.Miss);
+                }
                 countLines = DrawCountsOverLines(renderer, atlas, hudBottomY, countRoom, countColour);
             }
 
@@ -326,7 +335,7 @@ namespace OpenRT.Gameplay.Drawables
                     titleSize = 14f;
                     // Between the artist and the song where both halves fit, otherwise after the last word that fits.
                     int at = title.IndexOf(" - ", StringComparison.Ordinal);
-                    if (at < 0 || Width(title[..at], titleSize, true) > room)
+                    if (at < 0 || Width(title[..at], titleSize, true) > room || Width(title[(at + 3)..], titleSize, true) > room)
                     {
                         at = title.LastIndexOf(' ');
                         while (at > 0 && Width(title[..at], titleSize, true) > room)

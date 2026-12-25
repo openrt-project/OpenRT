@@ -329,9 +329,27 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
+        public void ATitleIsSplitAtItsDashOnlyWhereBothHalvesFit()
+        {
+            var hud = new ScoreHUDDrawable(new ScoreProcessor(), skins)
+            {
+                SongTitle = "Camellia - Ghost Of The Machine Extended Mix",
+                SideRoom = 180f
+            };
+
+            renderer!.Begin(target!.Framebuffer);
+            hud.Draw(renderer);
+            renderer.End(present: false);
+            device!.WaitForIdle();
+
+            // The song alone is wider than the room, so the line holds more than the artist.
+            Assert.That(hud.TitleShown, Does.StartWith("Camellia - "));
+        }
+
+        [Test]
         public void TheHudStaysBesideTheLanes()
         {
-            // What a 4K playfield leaves free on each side of a 1280x720 window with 14K+2.
+            // What a 14K+2 playfield leaves free on each side of a 1280x720 window.
             const float side = 180f;
             var scores = new ScoreProcessor();
             scores.ApplyJudgment(HitResult.Marvelous, 0.0, 0.0, "");
