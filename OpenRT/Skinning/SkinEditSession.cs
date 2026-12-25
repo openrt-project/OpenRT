@@ -1364,6 +1364,8 @@ namespace OpenRT.Skinning
                 }
                 foreach (string relative in assetPaths)
                 {
+                    // No file of a skin has a rooted name or one with a NUL character.
+                    if (SkinArchive.IsRooted(relative) || relative.Contains('\0')) continue;
                     string full = Path.GetFullPath(Path.Combine(root, relative));
                     if (!full.StartsWith(rootPrefix, StringComparison.Ordinal) || !File.Exists(full)) continue;
                     string entryName = Path.GetRelativePath(root, full).Replace('\\', '/');

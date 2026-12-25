@@ -58,6 +58,9 @@ namespace OpenRT.Tests
                 "RulesetLibrary.TryImportFile -> FileStream.new",
                 "RulesetLibrary.WriteCustomAtomically -> FileStream.new",
                 "RulesetLibrary.WritePinnedAtomicallyUnlocked -> FileStream.new",
+                "SkinArchive.FolderNameFromSkin -> ZipFile.OpenRead",
+                "SkinArchive.Remove -> Directory.Delete",
+                "SkinArchive.Unpack -> ZipFile.OpenRead",
                 "SkinBackups.Create -> File.Copy",
                 "SkinBackups.List -> Directory.GetFiles",
                 "SkinBackups.Prune -> File.Delete",
@@ -74,7 +77,6 @@ namespace OpenRT.Tests
                 "SkinManager.LoadSkinFromDirectory -> File.ReadAllText",
                 "SkinManager.TryImportOrtsSkin -> File.Copy",
                 "SkinManager.TryImportOrtsSkin -> File.Delete",
-                "SkinManager.TryImportSkin -> ZipFile.ExtractToDirectory",
                 "UiSkinLoader.LoadAll -> Directory.GetFiles",
                 "UiSkinLoader.LoadAll -> File.ReadAllText"
             }),

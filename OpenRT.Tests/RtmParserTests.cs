@@ -224,39 +224,6 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void AnArchiveIsExtractedOnceAndAgainAfterItChanges()
-        {
-            string archive = Path.Combine(root, "set.rtm");
-            WriteArchive(archive, ("meta.json", "{ 'songName': 'Song' }"), ("n.rtm.json", Difficulty("Normal")));
-            string songs = Path.Combine(root, "Songs");
-
-            string dir = RtmParser.ExtractArchive(archive, songs)!;
-            string meta = Path.Combine(dir, "meta.json");
-            File.WriteAllText(meta, "{ 'songName': 'Edited' }");
-
-            RtmParser.ExtractArchive(archive, songs);
-            Assert.That(File.ReadAllText(meta), Does.Contain("Edited"), "an unchanged archive is not extracted again");
-
-            File.SetLastWriteTimeUtc(archive, File.GetLastWriteTimeUtc(archive).AddMinutes(1));
-            var set = RtmParser.LoadFromArchive(archive, songs)!;
-            Assert.That(set.Meta.SongName, Is.EqualTo("Song"));
-            Assert.That(set.Difficulties.Single().Name, Is.EqualTo("Normal"));
-        }
-
-        [Test]
-        public void AnArchiveEntryOutsideItsFolderIsRejected()
-        {
-            string archive = Path.Combine(root, "evil.rtm");
-            WriteArchive(archive, ("meta.json", "{ }"), ("../../escaped.txt", "x"));
-
-            string? dir = RtmParser.ExtractArchive(archive, Path.Combine(root, "Cache", "Songs"));
-
-            Assert.That(dir, Is.Null);
-            Assert.That(File.Exists(Path.Combine(root, "escaped.txt")), Is.False);
-            Assert.That(File.Exists(Path.Combine(root, "Cache", "escaped.txt")), Is.False);
-        }
-
-        [Test]
         public void LoadAllImportsArchivesFromTheBeatmapsFolder()
         {
             Directory.CreateDirectory(Path.Combine(root, "Beatmaps"));

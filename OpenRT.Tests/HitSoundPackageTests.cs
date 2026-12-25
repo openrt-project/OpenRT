@@ -283,8 +283,8 @@ namespace OpenRT.Tests
         {
             string says = Write(root, PlainNotes, true, name: "Says"), saysNot = Write(root, PlainNotes, false, name: "SaysNot");
 
-            Assert.That(RtmParser.LoadFromArchive(says, Path.Combine(root, "folders"))!.Meta.HasCustomHitsounds, Is.True);
-            Assert.That(RtmParser.LoadFromArchive(saysNot, Path.Combine(root, "folders"))!.Meta.HasCustomHitsounds, Is.False);
+            Assert.That(LoadUnpacked(says, Path.Combine(root, "folders"))!.Meta.HasCustomHitsounds, Is.True);
+            Assert.That(LoadUnpacked(saysNot, Path.Combine(root, "folders"))!.Meta.HasCustomHitsounds, Is.False);
         }
 
         // A map names its files as it likes. Unpacked on Windows, names that differ in case are one file, and "." is the folder
@@ -318,7 +318,7 @@ namespace OpenRT.Tests
             }
             BeatmapSet read = Read(back);
             Assert.That((read.Meta.SongName, read.Difficulties.Single().Name), Is.EqualTo(("Invented", "Hard")));
-            Assert.That(RtmParser.LoadFromArchive(back, Path.Combine(root, "folders"))!.Difficulties.Select(d => d.Name), Is.EqualTo(new[] { "Hard" }), "unpacked");
+            Assert.That(LoadUnpacked(back, Path.Combine(root, "folders"))!.Difficulties.Select(d => d.Name), Is.EqualTo(new[] { "Hard" }), "unpacked");
             Assert.That(Played(back, out _), Is.EqualTo(Played(ortm, out _)));
             Assert.That(exported.Warnings.Select(w => w.Code), Is.EqualTo(stays ? Array.Empty<string>() : new[] { "ERR_ORTM_EXPORT_NAME_TAKEN" }));
         }
@@ -348,7 +348,7 @@ namespace OpenRT.Tests
                 Assert.That(zip.GetEntry(name), stays ? Is.Not.Null : Is.Null);
                 Assert.That(zip.GetEntry(sound), withHitSound ? Is.Not.Null : Is.Null);
             }
-            Assert.That(RtmParser.LoadFromArchive(back, Path.Combine(root, "folders"))!.Difficulties.Select(d => d.Name), Is.EqualTo(new[] { "Hard" }), "unpacked");
+            Assert.That(LoadUnpacked(back, Path.Combine(root, "folders"))!.Difficulties.Select(d => d.Name), Is.EqualTo(new[] { "Hard" }), "unpacked");
             Assert.That(exported.Warnings.Select(w => w.Code), Is.EqualTo(stays ? Array.Empty<string>() : new[] { "ERR_ORTM_EXPORT_NAME_TAKEN" }));
         }
 
@@ -378,7 +378,7 @@ namespace OpenRT.Tests
                 Assert.That(zip.GetEntry(sound), Is.Null);
             }
             Assert.That(exported.Warnings.Select(w => w.Code), Is.EqualTo(new[] { "ERR_ORTM_HITSOUND_DAMAGED" }));
-            Assert.That(RtmParser.LoadFromArchive(back, Path.Combine(root, "folders"))!.Difficulties.Select(d => d.Name), Is.EqualTo(new[] { "Hard" }), "unpacked");
+            Assert.That(LoadUnpacked(back, Path.Combine(root, "folders"))!.Difficulties.Select(d => d.Name), Is.EqualTo(new[] { "Hard" }), "unpacked");
         }
 
         // Also one so small that it would be silence as a hit sound.
@@ -735,6 +735,14 @@ namespace OpenRT.Tests
 
             string WithSize(string heard) =>
                 string.Join(' ', heard.Split(' ').Select(word => sizes.TryGetValue(word, out int size) ? $"{word} ({size} bytes)" : word));
+        }
+
+        private static BeatmapSet? LoadUnpacked(string archive, string folders)
+        {
+            string target = Path.Combine(folders, Path.GetFileNameWithoutExtension(archive));
+            Directory.CreateDirectory(target);
+            ZipFile.ExtractToDirectory(archive, target, overwriteFiles: true);
+            return RtmParser.LoadFromDirectory(target);
         }
 
         private static string[] HitSoundEntries(string archive)

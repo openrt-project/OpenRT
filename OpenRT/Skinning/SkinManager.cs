@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
 using Newtonsoft.Json;
 using OpenRT.Formats;
@@ -588,8 +587,9 @@ namespace OpenRT.Skinning
         }
 
         /// <summary>
-        /// Loads a skin folder, an <c>.orts</c> package, or unpacks an <c>.rts</c>/<c>.zip</c> archive into
-        /// <c>Skins/&lt;name&gt;</c> and loads it. An existing target is overwritten only with <paramref name="replace"/>.
+        /// Loads a skin folder, an <c>.orts</c> package, or unpacks an <c>.rts</c>/<c>.zip</c> archive into a folder of its
+        /// own inside Skins/ (see <see cref="SkinArchive"/>) and loads it. An existing target is overwritten only with
+        /// <paramref name="replace"/>.
         /// When <paramref name="select"/> is true, the imported skin becomes active.
         /// </summary>
         public bool ImportSkin(string archiveOrFolderPath, bool replace = false, bool select = false) =>
@@ -617,15 +617,11 @@ namespace OpenRT.Skinning
 
             try
             {
-                string skinName = Path.GetFileNameWithoutExtension(archiveOrFolderPath);
-                string targetDir = Path.Combine(skinsDirectory, skinName);
-
-                // Unpack archive to Skins/<skinName>. ExtractToDirectory rejects entries that would land
-                // outside the folder; skins are shared between players, so their paths are untrusted.
-                if (replace || !Directory.Exists(targetDir))
+                string targetDir = Path.Combine(skinsDirectory, SkinArchive.FolderName(archiveOrFolderPath));
+                if ((replace || !Directory.Exists(targetDir)) && SkinArchive.Unpack(archiveOrFolderPath, targetDir) is { } refusal)
                 {
-                    Directory.CreateDirectory(targetDir);
-                    ZipFile.ExtractToDirectory(archiveOrFolderPath, targetDir, overwriteFiles: true);
+                    Console.WriteLine($"[WARN] ERR_SKIN_ARCHIVE_REFUSED: {archiveOrFolderPath}: {refusal}");
+                    return false;
                 }
 
                 if (!LoadSkinFromDirectory(targetDir)) return false;
@@ -633,7 +629,7 @@ namespace OpenRT.Skinning
                 if (select && FindFolderSkin(targetDir) is { } zipSkin) SelectImportedSkin(zipSkin);
                 return true;
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
                 Console.WriteLine($"[ERROR] ERR_SKIN_ARCHIVE_UNREADABLE: failed to import skin archive {archiveOrFolderPath}: {ex.Message}");
                 return false;
@@ -751,6 +747,12 @@ namespace OpenRT.Skinning
             {
                 string skinJsonPath = Path.Combine(directoryPath, "skin.json");
                 if (!File.Exists(skinJsonPath)) return false;
+                // The file is read whole, and again at every start, so it has the limit an .orts skin file has.
+                if (new FileInfo(skinJsonPath).Length > OrtsPackage.MaxSkinJsonBytes)
+                {
+                    Console.WriteLine($"[WARN] ERR_SKIN_FILE_TOO_LARGE: {skinJsonPath}");
+                    return false;
+                }
 
                 string json = File.ReadAllText(skinJsonPath);
                 var skinData = JsonConvert.DeserializeObject<SkinData>(json);
