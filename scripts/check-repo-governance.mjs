@@ -647,6 +647,34 @@ export function validateProjectVersionAgreement(csprojText, latestReleaseVersion
   return [];
 }
 
+/**
+ * Checks how git stores the tracked files, from the output of `git ls-files --eol -z`. Git converts a file only
+ * when it is added, so one that was stored with CRLF before stays that way without a word.
+ */
+export function validateLineEnds(listing) {
+  return listing.split("\0").filter(Boolean).flatMap((entry) => {
+    const [, stored, attributes, file] = /^i\/(\S*)\s+w\/\S*\s+attr\/([^\t]*)\t(.*)$/s.exec(entry) ?? [];
+    if (file === undefined || attributes.startsWith("-text")) return [];
+    if (stored === "crlf" || stored === "mixed") {
+      return [
+        finding(
+          "ERR_GOV_LINE_ENDS_NOT_LF",
+          `"${file}" is stored with ${stored === "crlf" ? "CRLF" : "both LF and CRLF"} line ends. Run git add --renormalize -- "${file}" and commit it. If its exact bytes matter, name it in .gitattributes with -text.`,
+        ),
+      ];
+    }
+    if (stored === "-text") {
+      return [
+        finding(
+          "ERR_GOV_BINARY_KIND_NOT_NAMED",
+          `Git takes "${file}" for a binary file, but .gitattributes does not name its kind. Add a line such as "*${path.extname(file) || path.basename(file)} binary", or save the file as UTF-8 if it is text.`,
+        ),
+      ];
+    }
+    return [];
+  });
+}
+
 function runGit(cwd, args) {
   return execFileSync("git", args, {
     cwd,
@@ -728,6 +756,20 @@ export function runGovernanceChecks({ cwd = process.cwd(), env = process.env } =
   findings.push(
     ...auditCommitRange(cwd, (env.BASE_SHA || "").trim(), (env.HEAD_SHA || "").trim(), { onMain }),
   );
+
+  // A copy of the files without .git has no stored files to check.
+  if (fs.existsSync(path.join(cwd, ".git"))) {
+    try {
+      findings.push(...validateLineEnds(runGit(cwd, ["ls-files", "--eol", "-z"])));
+    } catch (error) {
+      findings.push(
+        finding(
+          "ERR_GOV_STORED_FILES_UNREADABLE",
+          `git could not list the stored files, so their line ends were not checked. git said: ${String(error.stderr || error.message).trim()}`,
+        ),
+      );
+    }
+  }
 
   for (const folder of ["workflows", "actions"]) {
     const root = path.join(cwd, ".github", folder);

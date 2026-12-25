@@ -15,6 +15,7 @@ import {
   validateChangelogContent,
   validateCommitMessage,
   validateCommitTrailers,
+  validateLineEnds,
   validatePrBody,
   validatePrTitle,
   validateProjectVersionAgreement,
@@ -1025,5 +1026,77 @@ describe("the temporary repositories of these tests", () => {
     } finally {
       fs.rmSync(outer, { recursive: true, force: true });
     }
+  });
+});
+
+describe("line ends", () => {
+  // As git ls-files --eol -z prints it.
+  const entry = (stored, attributes, file) => `i/${stored}`.padEnd(8) + "w/lf    " + `attr/${attributes}`.padEnd(23) + `\t${file}\0`;
+  const codes = (listing) => validateLineEnds(listing).map((found) => found.code);
+
+  it("accept LF, empty files, named binary files and files whose bytes are kept", () => {
+    const listing =
+      entry("lf", "text=auto eol=lf", "a.cs") +
+      entry("none", "text=auto eol=lf", "empty.txt") +
+      entry("lf", "text eol=crlf", "run.bat") +
+      entry("-text", "-text", "picture.png") +
+      entry("crlf", "-text", "tests/kept song.bms");
+    assert.deepEqual(validateLineEnds(listing), []);
+    assert.deepEqual(validateLineEnds(""), []);
+  });
+
+  it("refuse a text file that is stored with CRLF", () => {
+    assert.deepEqual(codes(entry("crlf", "text=auto eol=lf", "a.cs")), ["ERR_GOV_LINE_ENDS_NOT_LF"]);
+    assert.deepEqual(codes(entry("mixed", "text=auto eol=lf", "b.cs")), ["ERR_GOV_LINE_ENDS_NOT_LF"]);
+    assert.deepEqual(codes(entry("crlf", "", "no rule.cs")), ["ERR_GOV_LINE_ENDS_NOT_LF"]);
+  });
+
+  it("refuse a binary file of a kind that is not named", () => {
+    const [found] = validateLineEnds(entry("-text", "text=auto eol=lf", "sounds/hit.flac"));
+    assert.equal(found.code, "ERR_GOV_BINARY_KIND_NOT_NAMED");
+    assert.match(found.message, /"\*\.flac binary"/);
+  });
+
+  it("are read from the files git stores, whatever the settings of the computer", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "openrt-gov-lines-"));
+    try {
+      const git = (args) => execFileSync("git", ["-c", "core.autocrlf=false", ...args], { cwd: tmpDir, stdio: "pipe" });
+      git(["init", "-b", "main"]);
+      fs.writeFileSync(path.join(tmpDir, "stored before.txt"), "a\r\nb\r\n");
+      git(["add", "stored before.txt"]);
+      fs.copyFileSync(path.join(repoRoot, ".gitattributes"), path.join(tmpDir, ".gitattributes"));
+      fs.writeFileSync(path.join(tmpDir, "stored after.txt"), "a\r\nb\r\n");
+      git(["add", ".gitattributes", "stored after.txt"]);
+
+      const found = runGovernanceChecks({ cwd: tmpDir, env: {} });
+      assert.deepEqual(found.map((one) => one.code), ["ERR_GOV_LINE_ENDS_NOT_LF"]);
+      assert.match(found[0].message, /"stored before\.txt"/);
+
+      git(["add", "--renormalize", "--", "stored before.txt"]);
+      assert.deepEqual(runGovernanceChecks({ cwd: tmpDir, env: {} }), []);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("are not checked in a copy without .git, and a failure of git is named", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "openrt-gov-lines-"));
+    try {
+      assert.deepEqual(runGovernanceChecks({ cwd: tmpDir, env: {} }), []);
+      execFileSync("git", ["init", "-b", "main"], { cwd: tmpDir, stdio: "pipe" });
+      fs.writeFileSync(path.join(tmpDir, ".git", "index"), "broken");
+      assert.deepEqual(
+        runGovernanceChecks({ cwd: tmpDir, env: {} }).map((one) => one.code),
+        ["ERR_GOV_STORED_FILES_UNREADABLE"],
+      );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("have a rule for every file of this repository", { skip: !fs.existsSync(path.join(repoRoot, ".git")) && "not a git repository" }, () => {
+    const listing = execFileSync("git", ["ls-files", "--eol", "-z"], { cwd: repoRoot, encoding: "utf8" });
+    const without = listing.split("\0").filter((line) => line && !/attr\/(?:-text|[^\t]*\beol=(?:lf|crlf)\b)/.test(line));
+    assert.deepEqual(without, []);
   });
 });
