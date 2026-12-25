@@ -103,8 +103,8 @@ Full details in [CONTRIBUTING.md](CONTRIBUTING.md#code-rules) ("Code rules", "Pr
 ## 5. Git, PR, and Governance Rules
 
 `scripts/check-repo-governance.mjs` (`Rules` job in `rules.yml`) checks branch names,
-commit subjects, attribution lines, the pull request title and text, pinned actions, and
-that `CHANGELOG.md` and `<Version>` agree; reviewers check the rest.
+commit subjects, attribution lines, the pull request title and text, line ends (LF),
+pinned actions, and that `CHANGELOG.md` and `<Version>` agree; reviewers check the rest.
 Full procedure in [CONTRIBUTING.md](CONTRIBUTING.md#branches):
 
 - Branch from `main` as `<type>/<plain-slug>` (`feat|fix|refactor|perf|docs|test|chore|ci|spike`,
