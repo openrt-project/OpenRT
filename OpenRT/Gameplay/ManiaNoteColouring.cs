@@ -29,7 +29,7 @@ namespace OpenRT.Gameplay
         {
             ArgumentNullException.ThrowIfNull(skin);
             var colours = DefaultColours.Beats.ToDictionary(beat => beat.Division, beat => Colour4.FromHex(beat.Hex));
-            if (skin.SnapColoringEnabled is bool own && skin.SnapColors is { } table)
+            if (skin.SnapColoringEnabled != null && skin.SnapColors is { } table)
             {
                 foreach (var (division, fallback) in DefaultColours.Beats)
                 {

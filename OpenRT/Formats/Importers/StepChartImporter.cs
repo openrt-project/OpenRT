@@ -554,11 +554,14 @@ namespace OpenRT.Formats.Importers
             var temp = new StepTimeline(offsetSeconds, bpms, stops, new List<OrtmTimingPoint>(), new List<OrtmScrollVelocity>());
 
             var timingPoints = new List<OrtmTimingPoint>(bpms.Count);
+            var anchors = new List<BeatAnchor>(bpms.Count + stops.Count);
             for (int i = 0; i < bpms.Count; i++)
             {
+                long ticks = temp.BeatToTicks(bpms[i].Beat);
+                anchors.Add(new BeatAnchor(ticks, bpms[i].Beat, 60000.0 / bpms[i].Bpm));
                 timingPoints.Add(new OrtmTimingPoint
                 {
-                    TimeTicks = temp.BeatToTicks(bpms[i].Beat),
+                    TimeTicks = ticks,
                     Bpm = bpms[i].Bpm,
                     MeterNumerator = 4,
                     MeterDenominator = 4
@@ -570,6 +573,7 @@ namespace OpenRT.Formats.Importers
             for (int i = 0; i < scrolls.Count; i++)
                 svList.Add(new OrtmScrollVelocity(temp.BeatToTicks(scrolls[i].Beat), scrolls[i].Value));
 
+            int tempo = 0;
             for (int i = 0; i < stops.Count; i++)
             {
                 double stopStartSec = temp.BeatToSeconds(stops[i].Beat);
@@ -579,22 +583,14 @@ namespace OpenRT.Formats.Importers
                 svList.Add(new OrtmScrollVelocity(startTicks, 0.0));
                 if (endTicks > startTicks)
                     svList.Add(new OrtmScrollVelocity(endTicks, resumeMultiplier));
+                while (tempo + 1 < bpms.Count && bpms[tempo + 1].Beat <= stops[i].Beat) tempo++;
+                anchors.Add(new BeatAnchor(endTicks, stops[i].Beat, 60000.0 / bpms[tempo].Bpm));
             }
 
             if (svList.Count > 1)
                 svList = svList.OrderBy(sv => sv.TimeTicks).ToList();
 
             var timeline = new StepTimeline(offsetSeconds, bpms, stops, timingPoints, svList);
-            var anchors = new List<BeatAnchor>(bpms.Count + stops.Count);
-            foreach (var (beat, bpm) in bpms)
-                anchors.Add(new BeatAnchor(temp.BeatToTicks(beat), beat, 60000.0 / bpm));
-            int tempo = 0;
-            foreach (var (beat, duration) in stops)
-            {
-                while (tempo + 1 < bpms.Count && bpms[tempo + 1].Beat <= beat) tempo++;
-                long endTicks = ChartTime.FromSeconds(temp.BeatToSeconds(beat) + duration).Ticks;
-                anchors.Add(new BeatAnchor(endTicks, beat, 60000.0 / bpms[tempo].Bpm));
-            }
             // Stable, so that of two anchors at one time the later beat stands last.
             timeline.BeatAnchors.AddRange(anchors.OrderBy(a => a.TimeTicks).ThenBy(a => a.Beat));
             return timeline;

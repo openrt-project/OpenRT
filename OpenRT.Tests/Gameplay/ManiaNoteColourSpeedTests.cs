@@ -86,8 +86,8 @@ namespace OpenRT.Tests.Gameplay
             }
         }
 
-        // 7K at 200 BPM: a note on every 48th of a beat's quarter, two lanes at once, for long enough that every frame
-        // drawn has a full screen of notes.
+        // 7K at 200 BPM: 48th notes, twelve rows a beat, two lanes at once, for long enough that every frame drawn has a
+        // full screen of notes.
         private static BeatmapDifficulty Dense()
         {
             var chart = new BeatmapDifficulty { Name = "Dense", KeyCount = 7, Mode = GameMode.Vsrg };
