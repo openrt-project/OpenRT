@@ -94,7 +94,7 @@ namespace OpenRT.Tests
                 "DiskFile.OpenSeekable -> SongFiles.OpenShared",
                 "EntryFile.OpenSeekable -> File.Delete",
                 "EntryFile.OpenSeekable -> FileStream.new",
-                "Game.EnumerateStandaloneOrtbPaths -> Directory.GetFiles",
+                "Game.StoryboardFiles -> Directory.GetFiles",
                 "ImageDecoding.ReadShared -> SongFiles.OpenShared",
                 "ManiaChartImporter.CanImportDirectory -> Directory.EnumerateFiles",
                 "MeasureChartImporter.CanImportDirectory -> Directory.EnumerateFiles",
