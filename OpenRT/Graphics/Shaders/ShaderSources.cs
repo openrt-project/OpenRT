@@ -274,12 +274,16 @@ float outlineCoverage(float dist, float thickness)
 }
 
 // The forms of LayeredForm: circle, diamond, arrow, disc with a hole, rounded diamond with a hole.
+// One way out, here and in layeredShape: the Direct3D translation turns an early return into a loop, and its compiler
+// can refuse screen derivatives there.
 float formDistance(vec2 p, int form, float r)
 {
-    if (form == 1) return sdDiamond(p, r);
-    if (form == 2) return sdArrow(p, r);
-    if (form == 4) return sdRoundDiamond(p, r);
-    return length(p) - r;
+    float dist;
+    if (form == 1) dist = sdDiamond(p, r);
+    else if (form == 2) dist = sdArrow(p, r);
+    else if (form == 4) dist = sdRoundDiamond(p, r);
+    else dist = length(p) - r;
+    return dist;
 }
 
 // Eight bits a channel: red and green in one number, blue and alpha in the other.
@@ -368,13 +372,16 @@ vec4 layeredShape()
     float measure = float(code / 16);
     vec2 p = fsin_TexCoords - vec2(0.5);
 
+    vec4 layers;
     if (kind < 5)
-        return noteLayers(p, kind, fsin_Color, fsin_ExtraParam, measure / 262144.0, fsin_Stroke);
-    if (kind < 10)
-        return ringedLayers(p, kind - 5, fsin_Color, unpackColour(fsin_ExtraParam, fsin_Stroke), measure / 262144.0);
-    if (kind == 10)
-        return mineLayers(p, fsin_Color, fsin_ExtraParam, fsin_Stroke);
-    return borderedLayers(fsin_TexCoords.x, fsin_Color, unpackColour(fsin_ExtraParam, fsin_Stroke), measure / 65536.0);
+        layers = noteLayers(p, kind, fsin_Color, fsin_ExtraParam, measure / 262144.0, fsin_Stroke);
+    else if (kind < 10)
+        layers = ringedLayers(p, kind - 5, fsin_Color, unpackColour(fsin_ExtraParam, fsin_Stroke), measure / 262144.0);
+    else if (kind == 10)
+        layers = mineLayers(p, fsin_Color, fsin_ExtraParam, fsin_Stroke);
+    else
+        layers = borderedLayers(fsin_TexCoords.x, fsin_Color, unpackColour(fsin_ExtraParam, fsin_Stroke), measure / 65536.0);
+    return layers;
 }
 
 void singleShape()

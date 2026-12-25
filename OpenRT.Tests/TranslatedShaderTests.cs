@@ -42,6 +42,45 @@ namespace OpenRT.Tests
             }
         }
 
+        // Microsoft's compiler can refuse an instruction that reads neighbouring pixels inside a loop, and the game compiles
+        // this shader only when it starts on Direct3D. The translator makes a loop of a function with an early return.
+        [Test]
+        public void TheDirect3DShaderTakesNoScreenDerivativeInsideALoop()
+        {
+            string fragment = Encoding.UTF8.GetString(TranslatedShaders.Describe(GraphicsBackend.Direct3D11)[1].ShaderBytes);
+            var blocks = new Stack<bool>();
+            bool loopOpens = false;
+            var inside = new List<string>();
+            int derivatives = 0;
+
+            foreach (var (line, number) in fragment.Split('\n').Select((line, index) => (line.Trim(), index + 1)))
+            {
+                loopOpens |= line == "do" || line.StartsWith("for (", StringComparison.Ordinal) || line.StartsWith("while (", StringComparison.Ordinal);
+                if (line.Contains("ddx", StringComparison.Ordinal) || line.Contains("ddy", StringComparison.Ordinal)
+                    || line.Contains("fwidth(", StringComparison.Ordinal) || line.Contains(".Sample(", StringComparison.Ordinal))
+                {
+                    derivatives++;
+                    if (blocks.Contains(true)) inside.Add($"{number}: {line}");
+                }
+
+                foreach (char c in line)
+                {
+                    if (c == '{')
+                    {
+                        blocks.Push(loopOpens);
+                        loopOpens = false;
+                    }
+                    else if (c == '}')
+                    {
+                        blocks.Pop();
+                    }
+                }
+            }
+
+            Assert.That(derivatives, Is.GreaterThan(0), "the search finds the shader's derivatives");
+            Assert.That(inside, Is.Empty);
+        }
+
         [Test]
         public void ABackendWithoutShadersIsReported()
         {

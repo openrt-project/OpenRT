@@ -46,26 +46,37 @@ float sdRoundDiamond(vec2 p, float r)
 
 float formDistance(vec2 p, int form, float r)
 {
+    float dist;
     if (form == 1)
     {
         vec2 param = p;
         float param_1 = r;
-        return sdDiamond(param, param_1);
+        dist = sdDiamond(param, param_1);
     }
-    if (form == 2)
+    else
     {
-        vec2 param_2 = p;
-        float param_3 = r;
-        float _1058 = sdArrow(param_2, param_3);
-        return _1058;
+        if (form == 2)
+        {
+            vec2 param_2 = p;
+            float param_3 = r;
+            float _1059 = sdArrow(param_2, param_3);
+            dist = _1059;
+        }
+        else
+        {
+            if (form == 4)
+            {
+                vec2 param_4 = p;
+                float param_5 = r;
+                dist = sdRoundDiamond(param_4, param_5);
+            }
+            else
+            {
+                dist = length(p) - r;
+            }
+        }
     }
-    if (form == 4)
-    {
-        vec2 param_4 = p;
-        float param_5 = r;
-        return sdRoundDiamond(param_4, param_5);
-    }
-    return length(p) - r;
+    return dist;
 }
 
 float coverage(float dist)
@@ -268,6 +279,7 @@ vec4 layeredShape()
     int kind = code % 16;
     float measure = float(code / 16);
     vec2 p = vdspv_fsin0 - vec2(0.5);
+    vec4 layers;
     if (kind < 5)
     {
         vec2 param = p;
@@ -276,34 +288,44 @@ vec4 layeredShape()
         float param_3 = vdspv_fsin3;
         float param_4 = measure / 262144.0;
         float param_5 = vdspv_fsin4;
-        return noteLayers(param, param_1, param_2, param_3, param_4, param_5);
+        layers = noteLayers(param, param_1, param_2, param_3, param_4, param_5);
     }
-    if (kind < 10)
+    else
     {
-        float param_6 = vdspv_fsin3;
-        float param_7 = vdspv_fsin4;
-        vec2 param_8 = p;
-        int param_9 = kind - 5;
-        vec4 param_10 = vdspv_fsin1;
-        vec4 param_11 = unpackColour(param_6, param_7);
-        float param_12 = measure / 262144.0;
-        return ringedLayers(param_8, param_9, param_10, param_11, param_12);
+        if (kind < 10)
+        {
+            float param_6 = vdspv_fsin3;
+            float param_7 = vdspv_fsin4;
+            vec2 param_8 = p;
+            int param_9 = kind - 5;
+            vec4 param_10 = vdspv_fsin1;
+            vec4 param_11 = unpackColour(param_6, param_7);
+            float param_12 = measure / 262144.0;
+            layers = ringedLayers(param_8, param_9, param_10, param_11, param_12);
+        }
+        else
+        {
+            if (kind == 10)
+            {
+                vec2 param_13 = p;
+                vec4 param_14 = vdspv_fsin1;
+                float param_15 = vdspv_fsin3;
+                float param_16 = vdspv_fsin4;
+                layers = mineLayers(param_13, param_14, param_15, param_16);
+            }
+            else
+            {
+                float param_17 = vdspv_fsin3;
+                float param_18 = vdspv_fsin4;
+                float param_19 = vdspv_fsin0.x;
+                vec4 param_20 = vdspv_fsin1;
+                vec4 param_21 = unpackColour(param_17, param_18);
+                float param_22 = measure / 65536.0;
+                layers = borderedLayers(param_19, param_20, param_21, param_22);
+            }
+        }
     }
-    if (kind == 10)
-    {
-        vec2 param_13 = p;
-        vec4 param_14 = vdspv_fsin1;
-        float param_15 = vdspv_fsin3;
-        float param_16 = vdspv_fsin4;
-        return mineLayers(param_13, param_14, param_15, param_16);
-    }
-    float param_17 = vdspv_fsin3;
-    float param_18 = vdspv_fsin4;
-    float param_19 = vdspv_fsin0.x;
-    vec4 param_20 = vdspv_fsin1;
-    vec4 param_21 = unpackColour(param_17, param_18);
-    float param_22 = measure / 65536.0;
-    return borderedLayers(param_19, param_20, param_21, param_22);
+    return layers;
 }
 
 float sdHeart(inout vec2 p)
@@ -519,17 +541,17 @@ float sdTriangleEdges(vec3 e, float r)
 void singleShape()
 {
     vec4 texColor = texture(MainTexture, vdspv_fsin0);
-    bool _1606 = vdspv_fsin2 >= 12;
-    bool _1612;
-    if (_1606)
+    bool _1610 = vdspv_fsin2 >= 12;
+    bool _1616;
+    if (_1610)
     {
-        _1612 = vdspv_fsin2 <= 14;
+        _1616 = vdspv_fsin2 <= 14;
     }
     else
     {
-        _1612 = _1606;
+        _1616 = _1610;
     }
-    if (_1612)
+    if (_1616)
     {
         texColor = vec4(1.0);
     }
@@ -538,49 +560,49 @@ void singleShape()
     float alpha = 1.0;
     float dist = 0.0;
     bool isShape = true;
-    float _1631;
+    float _1635;
     if (vdspv_fsin3 < (-0.001000000047497451305389404296875))
     {
-        _1631 = -vdspv_fsin3;
+        _1635 = -vdspv_fsin3;
     }
     else
     {
-        _1631 = 0.0;
+        _1635 = 0.0;
     }
-    float thickness = _1631;
+    float thickness = _1635;
     float safeRadius = clamp(0.4600000083446502685546875 - thickness, 0.0500000007450580596923828125, 0.4600000083446502685546875);
-    bool _1644 = vdspv_fsin2 >= 1;
-    bool _1650;
-    if (_1644)
+    bool _1648 = vdspv_fsin2 >= 1;
+    bool _1654;
+    if (_1648)
     {
-        _1650 = vdspv_fsin2 <= 11;
+        _1654 = vdspv_fsin2 <= 11;
     }
     else
     {
-        _1650 = _1644;
+        _1654 = _1648;
     }
-    if (_1650)
+    if (_1654)
     {
-        bool _1654 = vdspv_fsin2 == 2;
-        bool _1659;
-        if (_1654)
+        bool _1658 = vdspv_fsin2 == 2;
+        bool _1663;
+        if (_1658)
         {
-            _1659 = vdspv_fsin3 >= 1.0;
+            _1663 = vdspv_fsin3 >= 1.0;
         }
         else
         {
-            _1659 = _1654;
+            _1663 = _1658;
         }
-        bool _1665;
-        if (!_1659)
+        bool _1669;
+        if (!_1663)
         {
-            _1665 = vdspv_fsin2 == 11;
+            _1669 = vdspv_fsin2 == 11;
         }
         else
         {
-            _1665 = _1659;
+            _1669 = _1663;
         }
-        if (_1665)
+        if (_1669)
         {
             vec2 dUvX = vec2(dFdx(vdspv_fsin0.x), dFdy(vdspv_fsin0.x));
             vec2 dUvY = vec2(dFdx(vdspv_fsin0.y), dFdy(vdspv_fsin0.y));
@@ -591,17 +613,17 @@ void singleShape()
             vec2 b_pix = (pixelSize * 0.5) - vec2(rPix);
             vec2 q = abs(p_pix) - b_pix;
             float distPix = (min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0)))) - rPix;
-            bool _1735 = vdspv_fsin2 == 2;
-            bool _1740;
-            if (_1735)
+            bool _1739 = vdspv_fsin2 == 2;
+            bool _1744;
+            if (_1739)
             {
-                _1740 = vdspv_fsin4 > 0.0;
+                _1744 = vdspv_fsin4 > 0.0;
             }
             else
             {
-                _1740 = _1735;
+                _1744 = _1739;
             }
-            if (_1740)
+            if (_1744)
             {
                 distPix = abs(distPix + (vdspv_fsin4 * 0.5)) - (vdspv_fsin4 * 0.5);
             }
@@ -628,17 +650,17 @@ void singleShape()
             }
             else
             {
-                bool _1816 = vdspv_fsin3 > 0.001000000047497451305389404296875;
-                bool _1821;
-                if (_1816)
+                bool _1820 = vdspv_fsin3 > 0.001000000047497451305389404296875;
+                bool _1825;
+                if (_1820)
                 {
-                    _1821 = vdspv_fsin3 < 1.0;
+                    _1825 = vdspv_fsin3 < 1.0;
                 }
                 else
                 {
-                    _1821 = _1816;
+                    _1825 = _1820;
                 }
-                if (_1821)
+                if (_1825)
                 {
                     float innerCutout = clamp(vdspv_fsin3, 0.0, 0.980000019073486328125);
                     vec2 param_3 = p;
@@ -656,17 +678,17 @@ void singleShape()
     }
     else
     {
-        bool _1845 = vdspv_fsin2 >= 12;
-        bool _1850;
-        if (_1845)
+        bool _1849 = vdspv_fsin2 >= 12;
+        bool _1854;
+        if (_1849)
         {
-            _1850 = vdspv_fsin2 <= 14;
+            _1854 = vdspv_fsin2 <= 14;
         }
         else
         {
-            _1850 = _1845;
+            _1854 = _1849;
         }
-        if (_1850)
+        if (_1854)
         {
             float sdf;
             if (vdspv_fsin2 == 12)
