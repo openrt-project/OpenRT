@@ -63,7 +63,11 @@ namespace OpenRT.UI.Notifications
         /// narrower than other toasts.
         /// </summary>
         public static float ActionWidth(float titleWidth, float bodyWidth, float labelWidth, float keyCapWidth) =>
-            MathF.Max(Width, PaddingLeft + MathF.Max(titleWidth, bodyWidth) + ActionClusterGap + ActionClusterWidth(labelWidth, keyCapWidth) + PaddingRight);
+            ActionWidth(titleWidth, bodyWidth, ActionClusterWidth(labelWidth, keyCapWidth));
+
+        /// <summary>As above, for a toast whose buttons and key hints take <paramref name="clustersWidth"/> together.</summary>
+        public static float ActionWidth(float titleWidth, float bodyWidth, float clustersWidth) =>
+            MathF.Max(Width, PaddingLeft + MathF.Max(titleWidth, bodyWidth) + ActionClusterGap + clustersWidth + PaddingRight);
     }
 
     /// <summary>Word wrapping for toast text.</summary>

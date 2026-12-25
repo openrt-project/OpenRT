@@ -49,11 +49,30 @@ namespace OpenRT.UI.Notifications
     /// <summary>Where the action toast was drawn, in the toast canvas's units (the window divided by the 1080p scale).</summary>
     public readonly record struct ActionToastRects(RectangleF Card, RectangleF Button);
 
+    /// <summary>What a point is over on the notice toast.</summary>
+    public enum NoticeToastHitKind
+    {
+        /// <summary>Not over the toast.</summary>
+        Outside,
+
+        /// <summary>Over the toast, but over neither button.</summary>
+        Card,
+
+        /// <summary>Over the toast's action button.</summary>
+        Button,
+
+        /// <summary>Over the button that dismisses the toast.</summary>
+        Dismiss
+    }
+
+    /// <summary>Where the notice toast was drawn, in the toast canvas's units.</summary>
+    public readonly record struct NoticeToastRects(RectangleF Card, RectangleF Button, RectangleF Dismiss);
+
     /// <summary>
     /// A toast with a button and the key that does the same. It lives longer than the others, stops ageing while the pointer is
     /// over it, and there is at most one at a time.
     /// </summary>
-    public sealed class ActionToast : NotificationToast
+    public class ActionToast : NotificationToast
     {
         public string ButtonLabel { get; init; } = "";
         public string KeyHint { get; init; } = "";
@@ -67,6 +86,23 @@ namespace OpenRT.UI.Notifications
 
         /// <summary>Whether the pointer is over the button; set by the input layer and read by the draw thread for the hover look.</summary>
         public volatile bool ButtonHovered;
+    }
+
+    /// <summary>
+    /// Something the game has to tell of its own accord: an action toast with a second button that dismisses it. There is at most
+    /// one, it stands apart from the undo toast, and neither replaces the other. Each button has a key of its own.
+    /// </summary>
+    public sealed class NoticeToast : ActionToast
+    {
+        public string DismissLabel { get; init; } = "";
+        public string DismissKeyHint { get; init; } = "";
+        public Action OnDismiss { get; init; } = static () => { };
+
+        /// <summary>Runs when the toast has had its time without either button being used.</summary>
+        public Action OnExpired { get; init; } = static () => { };
+
+        /// <summary>Whether the pointer is over the button that dismisses; as <see cref="ActionToast.ButtonHovered"/>.</summary>
+        public volatile bool DismissHovered;
     }
 
     public class NotificationToast
@@ -112,6 +148,7 @@ namespace OpenRT.UI.Notifications
         private readonly object toastLock = new();
         private double lastUpdateTime = double.NaN;
         private ActionToastRects? actionRects;
+        private NoticeToastRects? noticeRects;
 
         /// <summary>
         /// How far from the canvas's bottom edge (1080p units) the stack must stay clear of something drawn there, such as
@@ -286,13 +323,30 @@ namespace OpenRT.UI.Notifications
             return drawn.Button.Contains(canvasPoint) ? ActionToastHitKind.Button : ActionToastHitKind.Card;
         }
 
+        // The undo toast only: what posts and runs one never means the notice.
         private ActionToast? FindActionToast()
         {
             foreach (var toast in activeToasts)
             {
-                if (toast is ActionToast action) return action;
+                if (toast is ActionToast action and not NoticeToast) return action;
             }
             return null;
+        }
+
+        private NoticeToast? FindNotice()
+        {
+            foreach (var toast in activeToasts)
+            {
+                if (toast is NoticeToast notice) return notice;
+            }
+            return null;
+        }
+
+        private NoticeToast? RemoveNotice()
+        {
+            var notice = FindNotice();
+            if (notice != null) activeToasts.Remove(notice);
+            return notice;
         }
 
         private ActionToast? RemoveActionToast()
@@ -300,6 +354,109 @@ namespace OpenRT.UI.Notifications
             var toast = FindActionToast();
             if (toast != null) activeToasts.Remove(toast);
             return toast;
+        }
+
+        /// <summary>
+        /// Shows <paramref name="notice"/> in place of a notice already showing. It lasts
+        /// <see cref="ToastMetrics.ActionDurationMs"/>, counted only while the pointer is not over it. Safe to call from any
+        /// thread.
+        /// </summary>
+        public void PostNotice(NoticeToast notice)
+        {
+            ArgumentNullException.ThrowIfNull(notice);
+            notice.SpawnTime = -1; // stamped on first update
+            notice.DurationMs = ToastMetrics.ActionDurationMs;
+            lock (toastLock)
+            {
+                RemoveNotice();
+                activeToasts.Insert(0, notice);
+            }
+        }
+
+        /// <summary>Whether the notice toast is showing.</summary>
+        public bool HasNotice
+        {
+            get
+            {
+                lock (toastLock)
+                {
+                    return FindNotice() != null;
+                }
+            }
+        }
+
+        /// <summary>Takes the notice down and runs its action; returns false, and runs nothing, when none is showing.</summary>
+        public bool InvokeNotice()
+        {
+            NoticeToast? notice;
+            lock (toastLock)
+            {
+                notice = RemoveNotice();
+            }
+            notice?.OnAction();
+            return notice != null;
+        }
+
+        /// <summary>Takes the notice down as dismissed; returns false, and runs nothing, when none is showing.</summary>
+        public bool DismissNotice()
+        {
+            NoticeToast? notice;
+            lock (toastLock)
+            {
+                notice = RemoveNotice();
+            }
+            notice?.OnDismiss();
+            return notice != null;
+        }
+
+        /// <summary>Takes the notice down and runs nothing, for a screen it has no place on.</summary>
+        public void WithdrawNotice()
+        {
+            lock (toastLock)
+            {
+                if (RemoveNotice() != null) noticeRects = null;
+            }
+        }
+
+        /// <summary>Tells the notice where the pointer is, for the timer's hold and the buttons' hover look (update thread).</summary>
+        public void NoticePointerMoved(bool overCard, bool overButton, bool overDismiss)
+        {
+            lock (toastLock)
+            {
+                if (FindNotice() is not { } notice) return;
+                notice.CardHovered = overCard;
+                notice.ButtonHovered = overButton;
+                notice.DismissHovered = overDismiss;
+            }
+        }
+
+        /// <summary>Where the draw thread last drew the notice; null while none is on the screen. As <see cref="ActionRects"/>.</summary>
+        public NoticeToastRects? NoticeRects
+        {
+            get
+            {
+                lock (toastLock)
+                {
+                    return noticeRects;
+                }
+            }
+            set
+            {
+                lock (toastLock)
+                {
+                    noticeRects = value;
+                }
+            }
+        }
+
+        /// <summary>As <see cref="Hit(ActionToastRects?, Vector2, float, float)"/>, for the notice.</summary>
+        public static NoticeToastHitKind Hit(NoticeToastRects? rects, Vector2 windowPoint, float windowWidth, float windowHeight)
+        {
+            if (rects is not { } drawn || windowWidth <= 0f || windowHeight <= 0f) return NoticeToastHitKind.Outside;
+            var canvasPoint = windowPoint / VolumeControlLayout.CanvasScale(windowWidth, windowHeight);
+            if (!drawn.Card.Contains(canvasPoint)) return NoticeToastHitKind.Outside;
+            if (drawn.Button.Contains(canvasPoint)) return NoticeToastHitKind.Button;
+            return drawn.Dismiss.Contains(canvasPoint) ? NoticeToastHitKind.Dismiss : NoticeToastHitKind.Card;
         }
 
         /// <summary>Drops every toast at once (visual snapshots start each shot from an empty stack).</summary>
@@ -310,6 +467,7 @@ namespace OpenRT.UI.Notifications
                 activeToasts.Clear();
             }
             ActionRects = null;
+            NoticeRects = null;
         }
 
         public override void Update(double currentTime, double elapsedFrameTime)
@@ -321,6 +479,7 @@ namespace OpenRT.UI.Notifications
             double sinceLastUpdate = double.IsNaN(lastUpdateTime) ? elapsedFrameTime : Math.Max(0.0, currentTime - lastUpdateTime);
             lastUpdateTime = currentTime;
 
+            NoticeToast? expired = null;
             lock (toastLock)
             {
                 for (int i = activeToasts.Count - 1; i >= 0; i--)
@@ -329,7 +488,9 @@ namespace OpenRT.UI.Notifications
                     if (toast.SpawnTime < 0) toast.SpawnTime = currentTime;
                     // Moving the spawn time forward by the time since the last update keeps the age where it was.
                     else if (toast is ActionToast { CardHovered: true }) toast.SpawnTime += sinceLastUpdate;
-                    if (currentTime - toast.SpawnTime > toast.DurationMs) activeToasts.RemoveAt(i);
+                    if (currentTime - toast.SpawnTime <= toast.DurationMs) continue;
+                    activeToasts.RemoveAt(i);
+                    if (toast is NoticeToast notice) expired = notice;
                 }
 
                 // Index 0 is the newest toast and takes the corner; each older one sits above the toasts newer than it.
@@ -344,6 +505,7 @@ namespace OpenRT.UI.Notifications
                     {
                         moved.CardHovered = false;
                         moved.ButtonHovered = false;
+                        if (moved is NoticeToast movedNotice) movedNotice.DismissHovered = false;
                     }
                     toast.TargetOffset = stack;
                     if (!toast.Placed)
@@ -360,6 +522,8 @@ namespace OpenRT.UI.Notifications
                     stack += lines.Height + ToastMetrics.Gap;
                 }
             }
+            // Outside the lock, as the buttons' actions run.
+            expired?.OnExpired();
         }
 
         public override void Draw(VeldridRenderer renderer)
@@ -369,6 +533,7 @@ namespace OpenRT.UI.Notifications
                 if (activeToasts.Count == 0)
                 {
                     ActionRects = null;
+                    NoticeRects = null;
                     return;
                 }
                 drawList.Clear();
@@ -392,6 +557,7 @@ namespace OpenRT.UI.Notifications
             float right = width - margin;
 
             ActionToastRects? drawnRects = null;
+            NoticeToastRects? drawnNotice = null;
             foreach (var toast in drawList)
             {
                 var lines = toast.Lines ??= toast is ActionToast action ? WrapAction(p, action) : Wrap(p, toast);
@@ -402,9 +568,11 @@ namespace OpenRT.UI.Notifications
                 float y = bottom - toast.CurrentOffset - lines.Height;
                 var box = new RectangleF(x, y, lines.Width, lines.Height);
                 DrawToast(p, toast, lines, box);
-                if (toast is ActionToast actionToast) drawnRects = DrawAction(p, actionToast, box, depth);
+                if (toast is NoticeToast notice) drawnNotice = DrawNotice(p, notice, box, depth);
+                else if (toast is ActionToast actionToast) drawnRects = DrawAction(p, actionToast, box, depth);
             }
             ActionRects = drawnRects;
+            NoticeRects = drawnNotice;
 
             SmallestTextSize = UiPainter.SmallestTextSize;
             renderer.ResetViewport();
@@ -426,7 +594,9 @@ namespace OpenRT.UI.Notifications
         {
             float titleWidth = p.Measure(toast.Title, ToastMetrics.TitleSize, FontFace.Text, FontWeight.SemiBold);
             float bodyWidth = p.Measure(toast.Description, ToastMetrics.BodySize);
-            float width = ToastMetrics.ActionWidth(titleWidth, bodyWidth, p.Measure(toast.ButtonLabel, ActionLabelSize, FontFace.Text, FontWeight.Medium), KeyCapWidth(p, toast));
+            float cluster = ClusterWidth(p, toast.ButtonLabel, toast.KeyHint);
+            if (toast is NoticeToast notice) cluster += ToastMetrics.ActionClusterGap + ClusterWidth(p, notice.DismissLabel, notice.DismissKeyHint);
+            float width = ToastMetrics.ActionWidth(titleWidth, bodyWidth, cluster);
             return new ToastLines(
                 toast.Title.Length > 0 ? new[] { toast.Title } : Array.Empty<string>(),
                 toast.Description.Length > 0 ? new[] { toast.Description } : Array.Empty<string>(),
@@ -434,20 +604,41 @@ namespace OpenRT.UI.Notifications
         }
 
         // KeyHintWidth counts the gap before a label, which a key hint with no label does not have.
-        private static float KeyCapWidth(UiPainter p, ActionToast toast) => p.KeyHintWidth(toast.KeyHint, "") - 10f;
+        private static float KeyCapWidth(UiPainter p, string keyHint) => p.KeyHintWidth(keyHint, "") - 10f;
+
+        // A button and the key hint after it.
+        private static float ClusterWidth(UiPainter p, string label, string keyHint) =>
+            ToastMetrics.ActionClusterWidth(p.Measure(label, ActionLabelSize, FontFace.Text, FontWeight.Medium), KeyCapWidth(p, keyHint));
+
+        /// <summary>
+        /// Draws a button and its key hint so that they end at <paramref name="right"/>, over the card <paramref name="box"/>,
+        /// and returns where the button is.
+        /// </summary>
+        private static RectangleF DrawButton(UiPainter p, string label, string keyHint, bool hovered, RectangleF box, float right, float depth)
+        {
+            float labelWidth = p.Measure(label, ActionLabelSize, FontFace.Text, FontWeight.Medium);
+            float centreY = box.Y + box.Height / 2f;
+            var button = new RectangleF(right - ClusterWidth(p, label, keyHint), centreY - ToastMetrics.ActionButtonHeight / 2f,
+                ToastMetrics.ActionButtonWidth(labelWidth), ToastMetrics.ActionButtonHeight);
+            p.Button(button, label);
+            if (hovered) FocusLook.Hover(p, new FocusTarget(button, p.Skin.Shape.Radius, depth));
+            p.KeyHint(button.Right + ToastMetrics.ActionKeyGap, centreY, keyHint, "");
+            return button;
+        }
 
         /// <summary>Draws the button and the key hint of <paramref name="toast"/> over its card and returns where they are.</summary>
         private static ActionToastRects DrawAction(UiPainter p, ActionToast toast, RectangleF box, float depth)
         {
-            float labelWidth = p.Measure(toast.ButtonLabel, ActionLabelSize, FontFace.Text, FontWeight.Medium);
-            float cluster = ToastMetrics.ActionClusterWidth(labelWidth, KeyCapWidth(p, toast));
-            float centreY = box.Y + box.Height / 2f;
-            var button = new RectangleF(box.Right - ToastMetrics.PaddingRight - cluster, centreY - ToastMetrics.ActionButtonHeight / 2f,
-                ToastMetrics.ActionButtonWidth(labelWidth), ToastMetrics.ActionButtonHeight);
-            p.Button(button, toast.ButtonLabel);
-            if (toast.ButtonHovered) FocusLook.Hover(p, new FocusTarget(button, p.Skin.Shape.Radius, depth));
-            p.KeyHint(button.Right + ToastMetrics.ActionKeyGap, centreY, toast.KeyHint, "");
+            var button = DrawButton(p, toast.ButtonLabel, toast.KeyHint, toast.ButtonHovered, box, box.Right - ToastMetrics.PaddingRight, depth);
             return new ActionToastRects(new RectangleF(box.X, box.Y, box.Width, box.Height + depth), button);
+        }
+
+        // The button that dismisses stands at the right edge, the action's button before it.
+        private static NoticeToastRects DrawNotice(UiPainter p, NoticeToast toast, RectangleF box, float depth)
+        {
+            var dismiss = DrawButton(p, toast.DismissLabel, toast.DismissKeyHint, toast.DismissHovered, box, box.Right - ToastMetrics.PaddingRight, depth);
+            var button = DrawButton(p, toast.ButtonLabel, toast.KeyHint, toast.ButtonHovered, box, dismiss.X - ToastMetrics.ActionClusterGap, depth);
+            return new NoticeToastRects(new RectangleF(box.X, box.Y, box.Width, box.Height + depth), button, dismiss);
         }
 
         /// <summary>Info takes the skin's accent; the other types take the colors the kit's result cards use for success and failure.</summary>
