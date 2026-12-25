@@ -1955,6 +1955,7 @@ namespace OpenRT.Formats
                 foreach (string div in OrtsDefaults.SnapDivisions)
                     table[div] = snap.GetColorOrDefault(div);
                 data.SnapColors = table;
+                data.SnapColorsUnnamed = OrtsDefaults.SnapDivisions.Where(div => !snap.Colors.ContainsKey(div)).ToArray();
             }
 
             foreach (var (k, assetRef) in skin.Keys.Images)

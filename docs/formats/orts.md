@@ -183,7 +183,7 @@ These are Rhythm Typer's judgment names; its `good` and `ok` are not the `good` 
 
 ### Note coloring overrides
 
-Players choose their own note coloring in OpenRT's settings: snap coloring (ring colors by beat division) and simultaneous-note coloring. A skin can replace those choices while it is active. A group that is missing leaves the player's choice alone.
+Players choose their own note coloring in OpenRT's settings: snap coloring (ring colors by beat division) and simultaneous-note coloring. A skin can replace those choices while it is active. A group that is missing leaves the player's choice alone. The fields describe RhythmTyper; [VSRG playfields](#note-colors-by-beat) read `enabled` and `colors` alone.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -267,6 +267,19 @@ The optional `vsrg` object configures the vertical-scrolling lane playfield. Omi
 | `vsrg.mineImage` | image object or `null` | - | Image override for mine notes |
 | `vsrg.receptorImage` | image object or `null` | - | Image override for idle receptors |
 | `vsrg.receptorPressedImage` | image object or `null` | - | Image override for pressed receptors |
+
+#### Note colors by beat
+
+A VSRG note takes the color of its lane, or a color for its place in the beat. The player chooses which, by lane unless changed, and a skin with `noteColoring.snap` chooses instead: by beat when `enabled` is `true`, by lane when it is `false`. `noteColoring.snap.mode` and `holdRings` have no meaning here.
+
+The place in the beat is rounded to the nearest 48th of a beat, and the note takes the coarsest division whose grid holds that step. A long note keeps the color of its head. Notes of scratch lanes keep the scratch color either way, and the receptors of the other lanes are gray (`#9A9AA2`) while notes are colored by beat.
+
+| Division | `"1"` | `"2"` | `"3"` | `"4"` | `"6"` | `"8"` | `"12"` | `"16"` | none of them |
+|---|---|---|---|---|---|---|---|---|---|
+| Notes | 4th | 8th | 12th | 16th | 24th | 32nd | 48th | 64th | |
+| Default color | `#FF4040` | `#4D7CFF` | `#3DDC5A` | `#FFDB3B` | `#FF4FC8` | `#FF9A2E` | `#35E6F0` | `#A8A8A8` | `#FFFFFF` |
+
+A color named in `noteColoring.snap.colors` replaces the default of its division; a division without one keeps the default in this table, not the snap color of the table under [Note coloring overrides](#note-coloring-overrides).
 
 #### Sizes by keymode
 

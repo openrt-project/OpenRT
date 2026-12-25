@@ -754,6 +754,7 @@ namespace OpenRT.Skinning
             var copy = skin.SnapColors == null ? new Dictionary<string, object>() : new Dictionary<string, object>(skin.SnapColors);
             copy[key] = value;
             skin.SnapColors = copy;
+            if (skin.SnapColorsUnnamed.Contains(key)) skin.SnapColorsUnnamed = skin.SnapColorsUnnamed.Where(other => other != key).ToArray();
         }
 
         private static string? TableString(IReadOnlyDictionary<string, object>? table, string key) =>
@@ -1544,6 +1545,7 @@ namespace OpenRT.Skinning
             skin.Hitsounds = data.Hitsounds;
             skin.SnapColoringEnabled = data.SnapColoringEnabled;
             skin.SnapColors = data.SnapColors;
+            skin.SnapColorsUnnamed = data.SnapColorsUnnamed;
             skin.Vsrg = data.Vsrg;
 
             document = parsed;

@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace OpenRT.Skinning
 {
     /// <summary>
@@ -19,6 +21,19 @@ namespace OpenRT.Skinning
         /// scratch color out means <c>OrtsDefaults.VsrgScratchColor</c>, another color, so that existing files look the same.
         /// </summary>
         public const string ScratchLane = "#FF4040";
+
+        /// <summary>The receptors of a Mania lane, scratch lanes apart, while notes are colored by beat.</summary>
+        public const string BeatReceptor = "#9A9AA2";
+
+        /// <summary>
+        /// Mania's note colors by beat: for each number of parts a beat is divided into ("1" for 4th notes, "4" for 16th
+        /// notes), the color of a note on that grid. A note on none of them is white.
+        /// </summary>
+        public static readonly IReadOnlyList<(string Division, string Hex)> Beats = new[]
+        {
+            ("1", "#FF4040"), ("2", "#4D7CFF"), ("3", "#3DDC5A"), ("4", "#FFDB3B"),
+            ("6", "#FF4FC8"), ("8", "#FF9A2E"), ("12", "#35E6F0"), ("16", "#A8A8A8")
+        };
 
         // The judgment colours on dark backgrounds.
         public const string Marvelous = "#2EF0F5";

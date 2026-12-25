@@ -144,6 +144,13 @@ namespace OpenRT.UI.Screens
             _ => throw new ArgumentOutOfRangeException(nameof(side), side, "ERR_SETTINGS_LABEL_UNKNOWN_SCRATCH_SIDE")
         };
 
+        public static string ManiaNoteColouring(ManiaNoteColouring colouring) => colouring switch
+        {
+            OpenRT.Gameplay.ManiaNoteColouring.ByLane => Texts.Common.NoteColoursByLane(),
+            OpenRT.Gameplay.ManiaNoteColouring.ByBeat => Texts.Common.NoteColoursByBeat(),
+            _ => throw new ArgumentOutOfRangeException(nameof(colouring), colouring, "ERR_SETTINGS_LABEL_UNKNOWN_NOTE_COLOURING")
+        };
+
         private static readonly TextBuilt<IReadOnlyList<string>> ScrollDirectionChoices = new(() => new[]
         {
             Texts.Settings.KeymodeNoteDirectionInherited(), Texts.Common.ScrollDown(), Texts.Common.ScrollUp()

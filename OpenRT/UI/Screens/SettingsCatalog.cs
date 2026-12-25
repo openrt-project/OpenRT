@@ -376,6 +376,8 @@ namespace OpenRT.UI.Screens
                     Scope = SettingModeScope.Vsrg,
                     SearchWords = Texts.Settings.HitLinePositionSearch
                 },
+                DropdownRow.ForEnum(Texts.Settings.ManiaNoteColours, Texts.Settings.ManiaNoteColoursDescription, env.Skins.ManiaNoteColours,
+                    SettingsLabels.ManiaNoteColouring, Texts.Settings.ManiaNoteColoursSearch, SettingModeScope.Vsrg),
                 new HeadingEntry(Texts.Settings.GroupPerKeymode, SettingModeScope.Vsrg),
                 new DropdownRow(Texts.Settings.EditedKeymode, Texts.Settings.EditedKeymodeDescription,
                     () => choiceLabels.Value, () => selectedIndex, i => onSelectKeymode?.Invoke(choices[i]))

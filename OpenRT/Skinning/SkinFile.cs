@@ -513,6 +513,8 @@ namespace OpenRT.Skinning
                         snap.HoldRings = holdRings;
                     foreach (string div in OrtsDefaults.SnapDivisions)
                     {
+                        // A color the reader filled in stays out of the file, which leaves each mode its own default.
+                        if (skin.SnapColorsUnnamed.Contains(div)) continue;
                         if (snapMap.TryGetValue(div, out var colObj) && FormatOptionalOrtsColor(colObj) is string hex)
                             snap.Colors[div] = hex;
                     }
