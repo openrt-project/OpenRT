@@ -355,7 +355,7 @@ namespace OpenRT.Gameplay.Scoring
             OnJudged?.Invoke(evt);
         }
 
-        /// <summary>Ends the combo without a result: a Pulse hold was let go too early.</summary>
+        /// <summary>Ends the combo without a result: a Rhythm Judge hold was let go too early for the first time.</summary>
         public void BreakCombo() => Combo = 0;
 
         private void RecalculateAccuracy() =>

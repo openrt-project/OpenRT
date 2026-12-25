@@ -4,7 +4,8 @@ namespace OpenRT.Gameplay.Scoring
 {
     /// <summary>
     /// The numbers of Pulse, OpenRT's own timing levels: R1 (easiest) to R13 (strictest), R7 the default. Holds the hit
-    /// windows for presses and releases, what one hit is worth, and the limit on a release after a break.
+    /// windows for presses and releases, what one hit is worth, which note a press counts for, the limit on a release after
+    /// a break and how long a dropped hold can be taken up.
     /// </summary>
     /// <remarks>
     /// Judging with these numbers gives the same result on every system and in every build, so they are written out as
@@ -25,6 +26,12 @@ namespace OpenRT.Gameplay.Scoring
         /// only when a miss shows.
         /// </summary>
         public const double LateInputMs = 50.0;
+
+        /// <summary>
+        /// Where a press stops counting for the older of two open notes of its lane or key and counts for the newer one:
+        /// seven tenths of the gap between them.
+        /// </summary>
+        public static readonly NoteSwitchPoint NoteSwitch = new(7, 10);
 
         // The curve is written for R7, one value every half millisecond from 0 to the edge of its Bad window.
         private const long CurveStepTicks = 5_000;
@@ -170,6 +177,19 @@ namespace OpenRT.Gameplay.Scoring
             if (rounded >= 70) return "C";
             return "D";
         }
+
+        /// <summary>
+        /// Whether a press at <paramref name="pressTicks"/> takes up a dropped hold that ends at <paramref name="endTicks"/>:
+        /// one up to two thirds of <paramref name="releaseBadTicks"/> after the end, inclusive, while the next note of the
+        /// hold's lane or key, at <paramref name="nextStartTicks"/>, has not reached its time. That note may lie inside the
+        /// hold.
+        /// </summary>
+        // As in osu!lazer: a note is out of reach once the next one's time has come, and a hold can be started until the
+        // tail's window without the half it adds for releases, hence two thirds of the Bad release window. Both sides are
+        // multiplied by three, so that nothing is rounded.
+        public static bool TakesUpHold(long pressTicks, long endTicks, long nextStartTicks, long releaseBadTicks) =>
+            pressTicks < nextStartTicks
+            && (Int128)pressTicks * 3 <= (Int128)endTicks * 3 + (Int128)releaseBadTicks * 2;
 
         /// <summary>The judgment of a release after a break or a missed press: Bad at best.</summary>
         public static HitResult JudgmentAfterBreak(HitResult release) =>

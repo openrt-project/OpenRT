@@ -186,15 +186,17 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(summary.Score, Is.Zero);
         }
 
-        [Test]
-        public void AShortHoldCannotBeRescuedAfterItsEnd()
+        // The press is missed at 1124.5, and the hold can be taken up until 136.5 ms past its end.
+        [TestCase(1186.5, HitResult.Bad)]
+        [TestCase(1186.5001, HitResult.Miss)]
+        public void AMissedShortHoldCanBeTakenUpUntilShortlyAfterItsEnd(double press, HitResult release)
         {
             IVsrgJudgeSession session = Session(new[] { Hold(0, 1000, 1050) });
-            Press(session, 1200);
+            Press(session, press);
             Release(session, 1210);
             VsrgJudgeSummary summary = session.Finish();
 
-            Assert.That(Results(summary), Is.EqualTo(new[] { (0, HitResult.Miss, false), (0, HitResult.Miss, true) }));
+            Assert.That(Results(summary), Is.EqualTo(new[] { (0, HitResult.Miss, false), (0, release, true) }));
         }
 
         [Test]
@@ -228,7 +230,7 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
-        public void ANoteInsideAHoldOfItsLaneCanBeTappedAndTheHoldTakenUpAgain()
+        public void ANoteInsideAHoldOfItsLaneEndsTheTimeToTakeTheHoldUp()
         {
             IVsrgJudgeSession session = Session(new[] { Hold(0, 1000, 2000), Tap(1, 1500) });
             Press(session, 1000);
@@ -241,7 +243,7 @@ namespace OpenRT.Tests.Gameplay
 
             Assert.That(Results(summary), Is.EqualTo(new[]
             {
-                (0, HitResult.Marvelous, false), (1, HitResult.Marvelous, false), (0, HitResult.Bad, true)
+                (0, HitResult.Marvelous, false), (1, HitResult.Marvelous, false), (0, HitResult.Miss, true)
             }));
         }
 
@@ -286,6 +288,25 @@ namespace OpenRT.Tests.Gameplay
 
             Assert.That(Results(summary), Is.EqualTo(new[] { (0, HitResult.Marvelous, false), (0, HitResult.Great, true) }));
             Assert.That(summary.Events[1].ErrorTicks, Is.EqualTo(Ticks(-100)));
+        }
+
+        // Taps at 1000, which is skipped, and 1100 with a mine between them or just before the second.
+        [TestCase(1060, 1055, 0)]
+        [TestCase(1060, 1075, 2)]
+        [TestCase(1090, 1075, 1)]
+        public void OnlyAMineStillAheadTakesAPressFromTheNewerNote(double mine, double press, int hit)
+        {
+            IVsrgJudgeSession session = Session(new[] { Tap(0, 1000), Mine(1, mine), Tap(2, 1100) });
+            Press(session, press);
+            Assert.That(Enumerable.Range(0, 3).Where(session.IsNoteJudged), Is.EqualTo(new[] { hit }));
+        }
+
+        [Test]
+        public void APassedMineDoesNotProtectFromTheNextOne()
+        {
+            IVsrgJudgeSession session = Session(new[] { Tap(0, 1000), Mine(1, 1060), Mine(2, 1090), Tap(3, 1100) });
+            Press(session, 1075);
+            Assert.That(Enumerable.Range(0, 4).Where(session.IsNoteJudged), Is.EqualTo(new[] { 2 }));
         }
 
         [Test]
@@ -752,6 +773,70 @@ namespace OpenRT.Tests.Gameplay
             OrtrReplay replay = mode.Finish(finish, wallClock + finish)!;
             Assert.That(replay, Is.Not.Null);
             return new Play(set, chart, replay, mode.GetCurrentSummary()!, focusLosses);
+        }
+
+        [Test]
+        public void FastLanesAreJudgedTheSameLiveWatchedAndJudgedAgainAsTheRuleSays()
+        {
+            for (int seed = 1; seed <= 20; seed++)
+            {
+                var random = new Random(seed * 31);
+                var notes = new List<HitNote>();
+                var presses = new SortedSet<double>[4];
+                for (int c = 0; c < 4; c++) presses[c] = new SortedSet<double>();
+                double time = 400;
+                for (int i = 0; i < 200; i++)
+                {
+                    time += 5 + random.Next(25);
+                    byte column = (byte)random.Next(4);
+                    notes.Add(Note(column, time, 0, random.Next(5) == 0 ? "mine" : "tap"));
+                    if (random.Next(6) > 0) presses[column].Add(time + random.Next(-130, 131));
+                }
+                (BeatmapSet set, BeatmapDifficulty chart) = Charted(notes, seed);
+
+                var mode = new VsrgGameMode(skins, new RecordingSamplePlayer(), new ScoreProcessor());
+                mode.BeginSession(new GameModeSessionConfig
+                {
+                    Set = set,
+                    Difficulty = chart,
+                    VsrgRulesetId = OrtrReplay.RulesetPulseLanes,
+                    ReplayRecorder = new ReplayRecorder(),
+                    RecordReplay = true
+                });
+                var inputs = new List<(double Ms, byte Column, bool Down)>();
+                for (byte c = 0; c < 4; c++)
+                {
+                    foreach (double ms in presses[c])
+                    {
+                        inputs.Add((ms, c, true));
+                        inputs.Add((ms + 0.5, c, false));
+                    }
+                }
+                foreach (var input in inputs.OrderBy(x => x.Ms))
+                {
+                    if (input.Down) mode.HandleColumnPress(input.Column, Ticks(input.Ms));
+                    else mode.HandleColumnRelease(input.Column, Ticks(input.Ms));
+                }
+                double end = time + 1500;
+                OrtrReplay replay = Reread(mode.Finish(end, end)!);
+                VsrgJudgeSummary live = mode.GetCurrentSummary()!;
+
+                for (byte c = 0; c < 4; c++)
+                {
+                    int[] lane = Enumerable.Range(0, notes.Count).Where(i => notes[i].Column == c).ToArray();
+                    var expected = ClosestNoteRule.Judge(
+                        lane.Select(i => notes[i].StartTime.Ticks).ToArray(),
+                        presses[c].Select(Ticks).ToArray(),
+                        PulseRules.PressWindows(7, 1000),
+                        PulseRules.NoteSwitch,
+                        Enumerable.Range(0, lane.Length).Where(i => notes[lane[i]].Type == NoteType.Mine).ToHashSet());
+                    Assert.That(
+                        live.Events.Where(x => x.Column == c).ToDictionary(x => x.NoteIndex, x => (x.Judgement, x.ErrorTicks)),
+                        Is.EquivalentTo(expected.ToDictionary(x => lane[x.Key], x => x.Value)), $"seed {seed}, lane {c}");
+                }
+                AssertSame(live, OrtrPackage.RejudgeVsrg(replay, chart).Summary, $"seed {seed}: judged again");
+                AssertSame(live, Watch(replay, set, chart, 17.0), $"seed {seed}: watched");
+            }
         }
 
         private static (BeatmapSet Set, BeatmapDifficulty Chart) Chart(int seed)

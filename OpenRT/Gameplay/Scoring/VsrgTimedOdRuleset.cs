@@ -10,13 +10,31 @@ namespace OpenRT.Gameplay.Scoring
     internal readonly record struct VsrgCredit(long Accuracy, long Score, bool Counted);
 
     /// <summary>
-    /// What may differ between rulesets that judge holds by their press and their release: the limit on a release after
-    /// a break or a missed press, what a judgment is worth, and how the totals become accuracy and score.
+    /// What may differ between rulesets that judge holds by their press and their release: which note a press counts for,
+    /// how often letting go ends the combo, until when a dropped hold can be taken up, whether a later hit ends it, the
+    /// limit on a release after a break or a missed press, what a judgment is worth, and how the totals become accuracy and
+    /// score.
     /// </summary>
     internal abstract class VsrgHoldScoring
     {
         /// <summary>Whether releases enter the mean error and the unstable rate.</summary>
         public virtual bool TimesReleases => true;
+
+        /// <summary>Where a press passes to the newer of two notes, or null to give it to the oldest within reach.</summary>
+        public virtual NoteSwitchPoint? SwitchPoint => null;
+
+        /// <summary>Whether a hold let go early ends the combo every time, or only the first time.</summary>
+        public virtual bool EveryDropEndsCombo => true;
+
+        /// <summary>Whether hitting a note misses the release of every dropped hold of its column that ended before it.</summary>
+        public virtual bool HitsPassDroppedHolds => false;
+
+        /// <summary>
+        /// Whether a press judged at <paramref name="pressTicks"/> takes up a dropped hold that ends at
+        /// <paramref name="endTicks"/>. The next note of its column starts at <paramref name="nextStartTicks"/>.
+        /// </summary>
+        public virtual bool TakesUp(long pressTicks, long endTicks, long nextStartTicks, long releaseBadTicks) =>
+            pressTicks < endTicks;
 
         /// <summary>The judgment of a release after a break or a missed press, from the one its timing gives.</summary>
         public abstract HitResult CapRescue(HitResult release);
@@ -211,9 +229,15 @@ namespace OpenRT.Gameplay.Scoring
             private readonly bool[] noteJudged;
             private readonly bool[] holdTailJudged;
             private readonly bool[] holdWasDropped;
+            // Holds let go early. A missed press marks a hold as dropped and leaves this unset.
+            private readonly bool[] holdWasLetGo;
             private readonly VsrgHoldVisualState[] holdStates;
             private readonly int[] noteOrderByStart;
             private readonly int[][] notesByColumn;
+            // By slot, the start of the note that follows in the same column, or long.MaxValue for the last.
+            private readonly long[] nextNoteStarts;
+            // By column, the latest time of a note that was hit: its start for a press, its end for a release.
+            private readonly long[] latestHit;
             private readonly int[][] minesByColumn;
             private readonly int[] firstPendingByColumn;
             private readonly int[] firstMineByColumn;
@@ -281,10 +305,13 @@ namespace OpenRT.Gameplay.Scoring
                 noteJudged = new bool[sourceNotes.Count];
                 holdTailJudged = new bool[sourceNotes.Count];
                 holdWasDropped = new bool[sourceNotes.Count];
+                holdWasLetGo = new bool[sourceNotes.Count];
                 holdStates = new VsrgHoldVisualState[sourceNotes.Count];
                 keyDown = new bool[keyCount];
                 firstPendingByColumn = new int[keyCount];
                 firstMineByColumn = new int[keyCount];
+                latestHit = new long[keyCount];
+                Array.Fill(latestHit, long.MinValue);
 
                 bool contiguous = true;
                 long scorable = 0L;
@@ -344,6 +371,13 @@ namespace OpenRT.Gameplay.Scoring
                     perColMines[c].Sort(byStart);
                     notesByColumn[c] = perColNotes[c].ToArray();
                     minesByColumn[c] = perColMines[c].ToArray();
+                }
+
+                nextNoteStarts = new long[notes.Length];
+                foreach (int[] column in notesByColumn)
+                {
+                    for (int i = 0; i < column.Length; i++)
+                        nextNoteStarts[column[i]] = i + 1 < column.Length ? notes[column[i + 1]].StartTicks : long.MaxValue;
                 }
             }
 
@@ -406,7 +440,9 @@ namespace OpenRT.Gameplay.Scoring
                 }
 
                 FindTargetNote(column, judgedTicks, out int noteSlot, out long noteErr, out long noteAbsErr);
-                FindTargetMine(column, judgedTicks, out int mineSlot, out long mineErr, out long mineAbsErr);
+                // As in Etterna, a mine already passed takes no press from a note.
+                FindTargetMine(column, judgedTicks, aheadOnly: noteSlot >= 0 && scoring.SwitchPoint != null,
+                    out int mineSlot, out long mineErr, out long mineAbsErr);
 
                 if (noteSlot >= 0 && (mineSlot < 0
                     || notes[noteSlot].StartTicks <= notes[mineSlot].StartTicks
@@ -604,6 +640,8 @@ namespace OpenRT.Gameplay.Scoring
                             AddDroppedHold(slot);
                         }
                         RecordJudgment(slot, HitResult.Miss, tapWindows.Miss, isRelease: false, expLong);
+                        // A later note may have been hit while this one was still open.
+                        MissPassedHolds(notes[slot].Column, expLong);
                     }
                     else if (bestKind == 1)
                     {
@@ -634,8 +672,9 @@ namespace OpenRT.Gameplay.Scoring
                                 holdWasDropped[hold.Slot] = true;
                                 holdDrops++;
                             }
-                            combo = 0;
+                            BreakComboForDrop(hold.Slot);
                             AddDroppedHold(hold.Slot);
+                            MissPassedHolds(notes[hold.Slot].Column, VsrgRulesetRegistry.ClampInt128ToLong(bestJudgedExpiry));
                         }
                         else if ((Int128)pausedRel <= (Int128)endTicks + releaseWindows.Miss)
                         {
@@ -701,6 +740,7 @@ namespace OpenRT.Gameplay.Scoring
                 while (cursor < colNotes.Length && noteJudged[colNotes[cursor]])
                     cursor++;
 
+                var choice = new NoteChoice(judgedTicks, scoring.SwitchPoint);
                 for (int i = cursor; i < colNotes.Length; i++)
                 {
                     int slot = colNotes[i];
@@ -708,19 +748,18 @@ namespace OpenRT.Gameplay.Scoring
 
                     Int128 diff = (Int128)judgedTicks - notes[slot].StartTicks;
                     if (diff < -(Int128)tapWindows.Miss) break;
-
-                    Int128 absDiff = diff < 0 ? -diff : diff;
-                    if (absDiff <= tapWindows.Miss)
-                    {
-                        targetSlot = slot;
-                        errorTicks = (long)diff;
-                        absErrorTicks = (long)absDiff;
-                        return;
-                    }
+                    if (diff <= tapWindows.Miss && !choice.Offer(slot, notes[slot].StartTicks)) break;
                 }
+
+                if (choice.Note < 0) return;
+                targetSlot = choice.Note;
+                errorTicks = judgedTicks - notes[targetSlot].StartTicks;
+                absErrorTicks = Math.Abs(errorTicks);
             }
 
-            private void FindTargetMine(byte column, long judgedTicks, out int targetSlot, out long errorTicks, out long absErrorTicks)
+            // With aheadOnly, a mine before the press is not looked at; it keeps its place for a press with no note.
+            private void FindTargetMine(
+                byte column, long judgedTicks, bool aheadOnly, out int targetSlot, out long errorTicks, out long absErrorTicks)
             {
                 targetSlot = -1;
                 errorTicks = 0L;
@@ -740,7 +779,7 @@ namespace OpenRT.Gameplay.Scoring
                 for (int i = cursor; i < colMines.Length; i++)
                 {
                     int slot = colMines[i];
-                    if (noteJudged[slot]) continue;
+                    if (noteJudged[slot] || (aheadOnly && notes[slot].StartTicks < judgedTicks)) continue;
 
                     Int128 diff = (Int128)judgedTicks - notes[slot].StartTicks;
                     if (diff < -(Int128)mineWindowTicks) break;
@@ -784,6 +823,8 @@ namespace OpenRT.Gameplay.Scoring
                         activeHolds.Add(slot);
                     }
                 }
+
+                if (result != HitResult.Miss) RememberHit(notes[slot].Column, notes[slot].StartTicks, judgedTicks);
             }
 
             private void HitMineSlot(int slot, long errorTicks, long judgedTicks)
@@ -810,7 +851,7 @@ namespace OpenRT.Gameplay.Scoring
                 {
                     int slot = droppedHolds[i];
                     if (notes[slot].Column != column || holdTailJudged[slot]) continue;
-                    if (judgedTicks >= notes[slot].EndTicks) continue;
+                    if (!scoring.TakesUp(judgedTicks, notes[slot].EndTicks, nextNoteStarts[slot], releaseWindows.Bad)) continue;
                     if (notes[slot].StartTicks < bestStart)
                     {
                         bestStart = notes[slot].StartTicks;
@@ -865,14 +906,22 @@ namespace OpenRT.Gameplay.Scoring
                             holdWasDropped[slot] = true;
                             holdDrops++;
                         }
-                        combo = 0;
+                        BreakComboForDrop(slot);
                         AddDroppedHold(slot);
+                        MissPassedHolds(column, judgedReleaseTicks);
                     }
                     else
                     {
                         SettleHoldRelease(slot, judgedReleaseTicks, isRescue: holdWasDropped[slot]);
                     }
                 }
+            }
+
+            // A hold let go early ends the combo, as often as the ruleset counts it.
+            private void BreakComboForDrop(int slot)
+            {
+                if (scoring.EveryDropEndsCombo || !holdWasLetGo[slot]) combo = 0;
+                holdWasLetGo[slot] = true;
             }
 
             private void SettleHoldRelease(int slot, long judgedReleaseTicks, bool isRescue)
@@ -899,6 +948,39 @@ namespace OpenRT.Gameplay.Scoring
 
                 RecordJudgment(
                     slot, finalResult, VsrgRulesetRegistry.ClampInt128ToLong(diff), isRelease: true, judgedReleaseTicks, isRescue);
+                if (finalResult != HitResult.Miss) RememberHit(notes[slot].Column, notes[slot].EndTicks, judgedReleaseTicks);
+            }
+
+            // Called after a hit is counted, so that the hit's miss of an earlier hold comes after it, as in osu!lazer.
+            private void RememberHit(int column, long objectTicks, long judgedTicks)
+            {
+                if (objectTicks > latestHit[column]) latestHit[column] = objectTicks;
+                MissPassedHolds(column, judgedTicks);
+            }
+
+            // Misses the release of every dropped hold of the column that ended before a note that was hit, earliest start
+            // first and then in chart order.
+            private void MissPassedHolds(int column, long judgedTicks)
+            {
+                if (!scoring.HitsPassDroppedHolds) return;
+
+                while (true)
+                {
+                    int passed = -1;
+                    foreach (int slot in droppedHolds)
+                    {
+                        if (notes[slot].Column != column || holdTailJudged[slot] || notes[slot].EndTicks >= latestHit[column]) continue;
+                        if (passed < 0 || notes[slot].StartTicks < notes[passed].StartTicks
+                            || (notes[slot].StartTicks == notes[passed].StartTicks && notes[slot].NoteIndex < notes[passed].NoteIndex))
+                            passed = slot;
+                    }
+
+                    if (passed < 0) return;
+                    droppedHolds.Remove(passed);
+                    holdStates[passed] = VsrgHoldVisualState.Dropped;
+                    holdTailJudged[passed] = true;
+                    RecordJudgment(passed, HitResult.Miss, releaseWindows.Miss, isRelease: true, judgedTicks);
+                }
             }
 
             private void AddCredit(VsrgCredit credit)

@@ -18,6 +18,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The game now starts in fullscreen on Windows and Linux, even if it opened in a window before; choose Windowed in Settings to get the window back.
 - On Windows and Linux, maximizing the window switches to fullscreen, and leaving fullscreen puts a normal window back on the same screen.
 - Plays are now judged by Rhythm Judge, OpenRT's own timing levels R1 to R13, with R7 as the default in place of Judge 4; Etterna J4 to J9 and osu!mania OD remain available in Mania.
+- With Rhythm Judge, skipping a note no longer forces your next press onto the missed one: once you are 70% of the way to the next note on that lane or key, the press counts for the newer note (Etterna and osu!mania rulesets are unchanged).
+- With Rhythm Judge, long notes now follow osu!lazer rules: dropping one breaks combo, but dropping the same one again does not, and you can re-hold it until shortly after its end. It counts as missed as soon as you hit a later note on the same lane or key.
 - Ratings now compare every play on the same timing level (Rhythm Judge R7), regardless of the ruleset it was played with, so your existing ratings can change noticeably.
 - Your profile is now a full page with graphs of your rating, accuracy, timing and days played, and a list of all your plays that you can search, sort and filter.
 - A song that goes missing keeps its difficulty ratings, so they are there as soon as it comes back.
