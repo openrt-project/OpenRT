@@ -38,7 +38,7 @@ namespace OpenRT.UI.Kit
         internal const string ScoreModePlayed = "score-mode:played";
 
         /// <summary>The ring key of the "Your best" R7 mode segment.</summary>
-        internal const string ScoreModeP7 = "score-mode:p7";
+        internal const string ScoreModeR7 = "score-mode:r7";
 
         /// <summary>The ring key of the "Your best" selected score row when tracked as a single stop.</summary>
         internal const string Scores = "scores";
@@ -101,8 +101,8 @@ namespace OpenRT.UI.Kit
                     case SongSelectHit.ScoreModePlayedAction:
                         Segment(p, targets, ScoreModePlayed, hit.Rect);
                         break;
-                    case SongSelectHit.ScoreModeP7Action:
-                        Segment(p, targets, ScoreModeP7, hit.Rect);
+                    case SongSelectHit.ScoreModeR7Action:
+                        Segment(p, targets, ScoreModeR7, hit.Rect);
                         break;
                     case SongSelectHit.ScoreAction:
                         var scoreRect = new RectangleF(hit.Rect.X, hit.Rect.Y + RowWashInset, hit.Rect.Width, Math.Max(0f, hit.Rect.Height - RowWashInset * 2f));

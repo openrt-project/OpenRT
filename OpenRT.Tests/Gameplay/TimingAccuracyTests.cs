@@ -143,7 +143,7 @@ namespace OpenRT.Tests.Gameplay
             };
             var evalOpenRt = PlayEvaluator.Evaluate(openRtStored, "Replays/2026-08/a.ortr", new string('a', 64), 128, 100L);
             Assert.That(evalOpenRt.Accuracy, Is.EqualTo(98.76543).Within(1e-12));
-            Assert.That((evalOpenRt.P7Version, evalOpenRt.P7Grade), Is.EqualTo((0, "")), "no chart, so no R7 result yet");
+            Assert.That((evalOpenRt.R7Version, evalOpenRt.R7Grade), Is.EqualTo((0, "")), "no chart, so no R7 result yet");
 
             var rtFallback = new OrtrReplay
             {
@@ -179,11 +179,11 @@ namespace OpenRT.Tests.Gameplay
                     Accuracy = accE5 / 100_000.0,
                     AccuracyE5 = accE5,
                     Grade = "A",
-                    P7Score = j4Score,
-                    P7Accuracy = j4AccE5 / 100_000.0,
-                    P7AccuracyE5 = j4AccE5,
-                    P7Grade = j4Grade,
-                    P7Miss = j4Miss
+                    R7Score = j4Score,
+                    R7Accuracy = j4AccE5 / 100_000.0,
+                    R7AccuracyE5 = j4AccE5,
+                    R7Grade = j4Grade,
+                    R7Miss = j4Miss
                 };
 
                 store.TryEnqueueUpsert(Make("p-low-acc-high-score.ortr", 999_999, 9_500_000, 999_999, 9_500_000, "A", 0, "2026-08-01T10:00:00Z"));
@@ -201,8 +201,8 @@ namespace OpenRT.Tests.Gameplay
                     "p-fallback-no-j4.ortr"
                 };
 
-                Assert.That(store.GetTopPlaysForChart(hash, 10, orderByP7: false).Select(r => r.ReplayPath), Is.EqualTo(expected));
-                Assert.That(store.GetTopPlaysForChart(hash, 10, orderByP7: true).Select(r => r.ReplayPath), Is.EqualTo(expected));
+                Assert.That(store.GetTopPlaysForChart(hash, 10, orderByR7: false).Select(r => r.ReplayPath), Is.EqualTo(expected));
+                Assert.That(store.GetTopPlaysForChart(hash, 10, orderByR7: true).Select(r => r.ReplayPath), Is.EqualTo(expected));
             }
             finally
             {

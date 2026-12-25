@@ -59,14 +59,14 @@ namespace OpenRT.Tests
         [Test]
         public void ZeroScoresPreservesEmptyDatabaseTabOrderAndPopulatedScoresAddModeAndRows()
         {
-            screen.SyncScores(Array.Empty<ScoreRow>(), ScoreListState.Empty, p7Mode: false, chartKey: "c1");
+            screen.SyncScores(Array.Empty<ScoreRow>(), ScoreListState.Empty, r7Mode: false, chartKey: "c1");
             Assert.That(WalkTabs(4), Is.EqualTo(new[]
             {
                 SongSelectFocus.Mods, SongSelectFocus.Settings, SongSelectFocus.Search, SongSelectFocus.List
             }));
 
             SetPillCount(2, active: 0);
-            screen.SyncScores(MakeRows(3), ScoreListState.Ready, p7Mode: false, chartKey: "c1");
+            screen.SyncScores(MakeRows(3), ScoreListState.Ready, r7Mode: false, chartKey: "c1");
             Assert.That(WalkTabs(7), Is.EqualTo(new[]
             {
                 SongSelectFocus.Mods, SongSelectFocus.Settings, SongSelectFocus.Difficulties,
@@ -74,7 +74,7 @@ namespace OpenRT.Tests
             }));
 
             // In J4 mode with 0 rows on the chart, ScoreMode remains reachable to toggle back while Scores is omitted.
-            screen.SyncScores(Array.Empty<ScoreRow>(), ScoreListState.Empty, p7Mode: true, chartKey: "c2");
+            screen.SyncScores(Array.Empty<ScoreRow>(), ScoreListState.Empty, r7Mode: true, chartKey: "c2");
             Assert.That(WalkTabs(6), Is.EqualTo(new[]
             {
                 SongSelectFocus.Mods, SongSelectFocus.Settings, SongSelectFocus.Difficulties,
@@ -89,19 +89,19 @@ namespace OpenRT.Tests
             var selectedIndices = new List<int>();
             screen.OnScoreModeChanged += modeChanges.Add;
             screen.OnScoreSelected += selectedIndices.Add;
-            screen.SyncScores(MakeRows(4), ScoreListState.Ready, p7Mode: false, chartKey: "c1", viewportHeight: 200f);
+            screen.SyncScores(MakeRows(4), ScoreListState.Ready, r7Mode: false, chartKey: "c1", viewportHeight: 200f);
 
             SetDrawnHits(
                 new SongSelectHit(SongSelectHit.ScoresAreaAction, -1, new RectangleF(40f, 700f, 900f, 200f)),
                 new SongSelectHit(SongSelectHit.ScoreModePlayedAction, -1, new RectangleF(800f, 664f, 64f, 28f)),
-                new SongSelectHit(SongSelectHit.ScoreModeP7Action, -1, new RectangleF(866f, 664f, 44f, 28f)),
+                new SongSelectHit(SongSelectHit.ScoreModeR7Action, -1, new RectangleF(866f, 664f, 44f, 28f)),
                 new SongSelectHit(SongSelectHit.ScoreAction, 0, new RectangleF(48f, 700f, 884f, 52f)),
                 new SongSelectHit(SongSelectHit.ScoreAction, 2, new RectangleF(48f, 804f, 884f, 52f)));
 
             var j4Hit = screen.HitAt(new Vector2(880f, 675f));
             Assert.That(j4Hit, Is.Not.Null);
             Assert.That(screen.HandleScoreClick(j4Hit!.Value.Hit), Is.True);
-            Assert.That(screen.IsP7Scores, Is.True);
+            Assert.That(screen.IsR7Scores, Is.True);
             Assert.That(screen.FocusedStop, Is.EqualTo(SongSelectFocus.ScoreMode));
             Assert.That(modeChanges, Is.EqualTo(new[] { true }));
 
@@ -128,13 +128,13 @@ namespace OpenRT.Tests
             screen.OnScoreSelected += opened.Add;
             // Viewport fits exactly 3 rows out of 8 rows.
             float threeRows = 3f * PreviewScreens.ScoreRowHeight;
-            screen.SyncScores(MakeRows(8), ScoreListState.Ready, p7Mode: false, chartKey: "chart-a", viewportHeight: threeRows);
+            screen.SyncScores(MakeRows(8), ScoreListState.Ready, r7Mode: false, chartKey: "chart-a", viewportHeight: threeRows);
 
             screen.SetFocus(SongSelectFocus.ScoreMode);
             Assert.That(screen.MoveScoreMode(1), Is.True);
-            Assert.That(screen.IsP7Scores, Is.True);
+            Assert.That(screen.IsR7Scores, Is.True);
             Assert.That(screen.ToggleScoreMode(), Is.True);
-            Assert.That(screen.IsP7Scores, Is.False);
+            Assert.That(screen.IsR7Scores, Is.False);
             Assert.That(modeChanges, Is.EqualTo(new[] { true, false }));
 
             screen.SetFocus(SongSelectFocus.Scores);
@@ -152,7 +152,7 @@ namespace OpenRT.Tests
             Assert.That(screen.ScoreScrollOffset, Is.EqualTo(1f * PreviewScreens.ScoreRowHeight).Within(0.01f));
 
             // Changing ScoreChartKey resets scroll and selection back to the top row.
-            screen.SyncScores(MakeRows(8), ScoreListState.Ready, p7Mode: false, chartKey: "chart-b", viewportHeight: threeRows);
+            screen.SyncScores(MakeRows(8), ScoreListState.Ready, r7Mode: false, chartKey: "chart-b", viewportHeight: threeRows);
             Assert.That(screen.SelectedScoreIndex, Is.EqualTo(0));
             Assert.That(screen.ScoreScrollOffset, Is.EqualTo(0f));
         }
@@ -161,7 +161,7 @@ namespace OpenRT.Tests
         public void WheelScrollOverScoresClampsToBoundsAndIdentifiesScoresRegion()
         {
             // 6 rows = 336 px content, 160 px viewport => maxScroll = 176 px.
-            screen.SyncScores(MakeRows(6), ScoreListState.Ready, p7Mode: false, chartKey: "c1", viewportHeight: 160f);
+            screen.SyncScores(MakeRows(6), ScoreListState.Ready, r7Mode: false, chartKey: "c1", viewportHeight: 160f);
             SetDrawnHits(
                 new SongSelectHit(SongSelectHit.ScoresAreaAction, -1, new RectangleF(40f, 700f, 900f, 160f)),
                 new SongSelectHit(SongSelectHit.ListAction, -1, new RectangleF(1100f, 200f, 780f, 780f)));
@@ -189,7 +189,7 @@ namespace OpenRT.Tests
             var rng = new Random(89_2026);
             float viewport = 180f;
             int rows = 10;
-            screen.SyncScores(MakeRows(rows), ScoreListState.Ready, p7Mode: false, chartKey: "p0", viewportHeight: viewport);
+            screen.SyncScores(MakeRows(rows), ScoreListState.Ready, r7Mode: false, chartKey: "p0", viewportHeight: viewport);
             screen.SetFocus(SongSelectFocus.Scores);
 
             for (int iter = 0; iter < 1000; iter++)
@@ -200,7 +200,7 @@ namespace OpenRT.Tests
                     case 0:
                         rows = rng.Next(0, 51);
                         viewport = (float)(52.0 + rng.NextDouble() * 340.0);
-                        screen.SyncScores(MakeRows(rows), rows > 0 ? ScoreListState.Ready : ScoreListState.Empty, p7Mode: rng.Next(2) == 1, chartKey: $"p{rng.Next(4)}", viewportHeight: viewport);
+                        screen.SyncScores(MakeRows(rows), rows > 0 ? ScoreListState.Ready : ScoreListState.Empty, r7Mode: rng.Next(2) == 1, chartKey: $"p{rng.Next(4)}", viewportHeight: viewport);
                         if (rows > 0) screen.SetFocus(SongSelectFocus.Scores);
                         break;
                     case 1:
@@ -249,25 +249,25 @@ namespace OpenRT.Tests
                 RhythmScore = 28.45,
                 MeanErrorMs = -4.25,
                 UnstableRate = 82.6,
-                P7Grade = "S",
-                P7Score = 8_420_000,
-                P7Accuracy = 98.10,
-                P7Marvelous = 365, P7Perfect = 35, P7Great = 5, P7Good = 2, P7Bad = 0, P7Miss = 3
+                R7Grade = "S",
+                R7Score = 8_420_000,
+                R7Accuracy = 98.10,
+                R7Marvelous = 365, R7Perfect = 35, R7Great = 5, R7Good = 2, R7Bad = 0, R7Miss = 3
             };
 
-            var playedRow = Game.ProjectScoreRow(j7Record, isP7: false, now);
-            var j4Row = Game.ProjectScoreRow(j7Record, isP7: true, now);
+            var playedRow = Game.ProjectScoreRow(j7Record, isR7: false, now);
+            var j4Row = Game.ProjectScoreRow(j7Record, isR7: true, now);
             Assert.That((playedRow.Grade, playedRow.Score, playedRow.Accuracy, playedRow.Mods, playedRow.JudgeLabel, playedRow.When),
                 Is.EqualTo(("A", 7_500_000L, 94.20, Texts.Mods.FasterSpeedBadge(), Texts.Common.JudgeLevel(7), Texts.Common.AgeMinutes(10))));
             Assert.That((j4Row.Grade, j4Row.Score, j4Row.Accuracy, j4Row.JudgeLabel),
                 Is.EqualTo(("S", 8_420_000L, 98.10, Texts.Common.JudgeLevel(7))));
 
-            var pastResult = Game.BuildPastPlayResult(j7Record, preferP7: true, canExport: true, now);
+            var pastResult = Game.BuildPastPlayResult(j7Record, preferR7: true, canExport: true, now);
             Assert.That(pastResult.PrimaryActionLabel, Is.EqualTo(PlayResult.PlayAction));
-            Assert.That(pastResult.AlternateP7, Is.Not.Null);
-            Assert.That((pastResult.AlternateP7!.Grade, pastResult.AlternateP7.Score, pastResult.AlternateP7.Accuracy),
+            Assert.That(pastResult.AlternateR7, Is.Not.Null);
+            Assert.That((pastResult.AlternateR7!.Grade, pastResult.AlternateR7.Score, pastResult.AlternateR7.Accuracy),
                 Is.EqualTo(("S", 8_420_000L, 98.10)));
-            Assert.That(pastResult.IsP7Selected, Is.True);
+            Assert.That(pastResult.IsR7Selected, Is.True);
             Assert.That(pastResult.CanExportReplay, Is.True);
             Assert.That(pastResult.TimingStatusText, Is.EqualTo(Texts.Results.ErrorGraphPending()));
             Assert.That(pastResult.PlayedText, Is.EqualTo(Texts.Results.FinishedEarlier(Texts.Common.AgeMinutes(10))));
@@ -278,7 +278,7 @@ namespace OpenRT.Tests
                 ("not-a-time", Texts.Results.FinishedUndated())
             };
             foreach (var (at, text) in ages)
-                Assert.That(Game.BuildPastPlayResult(j7Record with { PlayedAtUtc = at }, preferP7: true, canExport: true, now).PlayedText,
+                Assert.That(Game.BuildPastPlayResult(j7Record with { PlayedAtUtc = at }, preferR7: true, canExport: true, now).PlayedText,
                     Is.EqualTo(text), at);
             Assert.That(pastResult.MeanError, Is.EqualTo(-4.25).Within(1e-9), "falls back to stored SQLite MeanErrorMs before .ortr hydration");
             Assert.That(pastResult.UnstableRate, Is.EqualTo(82.6).Within(1e-9), "falls back to stored SQLite UnstableRate before .ortr hydration");
@@ -287,10 +287,10 @@ namespace OpenRT.Tests
             Assert.That(hydrated.MeanError, Is.EqualTo(0.0).Within(1e-9));
             Assert.That(hydrated.UnstableRate, Is.EqualTo(100.0).Within(1e-9));
 
-            var p7Native = j7Record with { JudgeLevel = null, PulseLevel = P7Evaluator.Level };
-            Assert.That(Game.BuildAlternateP7(p7Native), Is.Null, "plays made at R7 omit AlternateP7");
-            Assert.That(Game.BuildPastPlayResult(p7Native, preferP7: true, canExport: false, now).IsP7Selected, Is.False);
-            Assert.That(Game.BuildPastPlayResult(p7Native, preferP7: true, canExport: false, now).TimingStatusText, Is.EqualTo(Texts.Results.ErrorGraphMissing()));
+            var r7Native = j7Record with { JudgeLevel = null, RhythmJudgeLevel = R7Evaluator.Level };
+            Assert.That(Game.BuildAlternateR7(r7Native), Is.Null, "plays made at R7 omit AlternateR7");
+            Assert.That(Game.BuildPastPlayResult(r7Native, preferR7: true, canExport: false, now).IsR7Selected, Is.False);
+            Assert.That(Game.BuildPastPlayResult(r7Native, preferR7: true, canExport: false, now).TimingStatusText, Is.EqualTo(Texts.Results.ErrorGraphMissing()));
         }
 
         [Test]
@@ -304,13 +304,13 @@ namespace OpenRT.Tests
             var judged = new PlayRecord
             {
                 PlayedAtUtc = "2026-07-15T11:50:00Z", Grade = "SS", Score = 987_654, Accuracy = 99.9, MaxCombo = 412,
-                P7Grade = "A", P7Score = 912_345, P7Accuracy = 95.5
+                R7Grade = "A", R7Score = 912_345, R7Accuracy = 95.5
             };
-            var waiting = judged with { P7Grade = "", P7Score = 0, P7Accuracy = 0.0 };
+            var waiting = judged with { R7Grade = "", R7Score = 0, R7Accuracy = 0.0 };
 
             List<string> Draw(PlayRecord record)
             {
-                var view = UiCapture.BuildVsrgSongSelectView(charts) with { Scores = new[] { Game.ProjectScoreRow(record, isP7: false, now) } };
+                var view = UiCapture.BuildVsrgSongSelectView(charts) with { Scores = new[] { Game.ProjectScoreRow(record, isR7: false, now) } };
                 var theme = PreviewTheme.For(canvas!.Shipped, new UiPreferences { Mode = ThemeMode.Light });
                 var (_, texts) = canvas.DrawAndRecord("score-card", r =>
                     PreviewScreens.SongSelect(r, theme, view, canvas.Images, UiCapture.Width, UiCapture.Height));
@@ -351,7 +351,7 @@ namespace OpenRT.Tests
                 };
                 foreach (var (at, text) in ages)
                 {
-                    var past = Game.BuildPastPlayResult(record with { PlayedAtUtc = at }, preferP7: false, canExport: false, now);
+                    var past = Game.BuildPastPlayResult(record with { PlayedAtUtc = at }, preferR7: false, canExport: false, now);
                     Assert.That(past.PlayedText, Is.EqualTo(text), at);
                 }
             });

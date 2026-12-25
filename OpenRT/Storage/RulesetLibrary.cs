@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -45,11 +46,11 @@ namespace OpenRT.Storage
         /// </summary>
         public const string IdTypingStandardJ4 = "builtin:typing-standard-j4";
 
-        /// <summary>The typing mode's Pulse rules; the level chosen is a setting of its own.</summary>
-        public const string IdTypingPulse = "builtin:typing-pulse";
+        /// <summary>The typing mode's Rhythm Judge rules; the level chosen is a setting of its own.</summary>
+        public const string IdTypingRhythmJudge = "builtin:typing-rhythm-judge";
 
-        /// <summary>The lane modes' Pulse row. It stands for every level; a saved choice names its level.</summary>
-        public const string IdVsrgPulse = "builtin:vsrg-pulse-p7";
+        /// <summary>The lane modes' Rhythm Judge row. It stands for every level; a saved choice names its level.</summary>
+        public const string IdVsrgRhythmJudge = "builtin:vsrg-rhythm-judge-r7";
         public const string IdVsrgContinuousJ4 = "builtin:vsrg-continuous-j4";
         public const string IdVsrgContinuousJ5 = "builtin:vsrg-continuous-j5";
         public const string IdVsrgContinuousJ6 = "builtin:vsrg-continuous-j6";
@@ -81,14 +82,34 @@ namespace OpenRT.Storage
             RulesetsDirectory = Path.Combine(DataRoot, RulesetsFolderName);
         }
 
-        /// <summary>Whether <paramref name="id"/> names Pulse, which no ruleset of the player's own can express.</summary>
-        public static bool IsPulseId(string? id) =>
-            id != null && (id.Equals(IdTypingPulse, StringComparison.OrdinalIgnoreCase)
-                || id.StartsWith("builtin:vsrg-pulse-", StringComparison.OrdinalIgnoreCase));
+        /// <summary>
+        /// The id a built-in ruleset has for the saved <paramref name="id"/>: an id of Rhythm Judge under its former name,
+        /// Pulse, becomes today's, and every other id is returned as it is.
+        /// </summary>
+        public static string CurrentRulesetId(string id)
+        {
+            string saved = id.Trim();
+            if (saved.Equals("builtin:typing-pulse", StringComparison.OrdinalIgnoreCase)) return RulesetLibrary.IdTypingRhythmJudge;
+
+            const string formerLanePrefix = "builtin:vsrg-pulse-p";
+            return saved.StartsWith(formerLanePrefix, StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(saved.AsSpan(formerLanePrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int level)
+                && RhythmJudgeRules.IsValidLevel(level)
+                    ? VsrgRulesetChoice.IdOfRhythmJudge(level)
+                    : id;
+        }
+
+        /// <summary>Whether <paramref name="id"/> names rules this build has, listed or saved only.</summary>
+        public static bool HasBuiltIn(string id) => BuiltInIndex.ContainsKey(id.Trim()) || VsrgRulesetChoice.Names(id);
+
+        /// <summary>Whether <paramref name="id"/> names Rhythm Judge, which no ruleset of the player's own can express.</summary>
+        public static bool IsRhythmJudgeId(string? id) =>
+            id != null && (id.Equals(IdTypingRhythmJudge, StringComparison.OrdinalIgnoreCase)
+                || id.StartsWith("builtin:vsrg-rhythm-judge-", StringComparison.OrdinalIgnoreCase));
 
         /// <summary>
         /// Whether a play can be judged by <paramref name="id"/>: the built-in rules can, except Rhythm Typer's judge-level
-        /// scoring, which Pulse replaces for plays.
+        /// scoring, which Rhythm Judge replaces for plays.
         /// </summary>
         public static bool JudgesPlays(string? id) =>
             id != null && id.StartsWith(BuiltInIdPrefix, StringComparison.OrdinalIgnoreCase)
@@ -262,7 +283,7 @@ namespace OpenRT.Storage
         /// </summary>
         public RulesetEntry Clone(string sourceId, string newName, string? description = null)
         {
-            if (IsPulseId(sourceId))
+            if (IsRhythmJudgeId(sourceId))
                 throw new InvalidOperationException($"ERR_RULESET_NOT_CLONABLE: ruleset '{sourceId}' cannot be copied.");
             if (!TryGetById(sourceId, out var source))
                 throw new KeyNotFoundException($"ERR_RULESET_NOT_FOUND: ruleset '{sourceId}' was not found.");
@@ -471,7 +492,7 @@ namespace OpenRT.Storage
                         {
                             string? raw = ids[i];
                             if (!string.IsNullOrWhiteSpace(raw))
-                                loaded.Add(raw.Trim());
+                                loaded.Add(CurrentRulesetId(raw.Trim()));
                         }
                     }
                 }
@@ -719,9 +740,9 @@ namespace OpenRT.Storage
         {
             var entries = new (string Id, CustomRulesetDefinition Def)[]
             {
-                (IdTypingPulse, CustomRulesetPresets.Pulse(PulseRules.DefaultLevel, GameMode.Typing)),
+                (IdTypingRhythmJudge, CustomRulesetPresets.RhythmJudge(RhythmJudgeRules.DefaultLevel, GameMode.Typing)),
                 (IdTypingStandardJ4, CustomRulesetPresets.TypingStandard(4)),
-                (IdVsrgPulse, CustomRulesetPresets.Pulse(PulseRules.DefaultLevel, GameMode.Vsrg)),
+                (IdVsrgRhythmJudge, CustomRulesetPresets.RhythmJudge(RhythmJudgeRules.DefaultLevel, GameMode.Vsrg)),
                 (IdVsrgContinuousJ4, CustomRulesetPresets.VsrgContinuous(4)),
                 (IdVsrgContinuousJ5, CustomRulesetPresets.VsrgContinuous(5)),
                 (IdVsrgContinuousJ6, CustomRulesetPresets.VsrgContinuous(6)),

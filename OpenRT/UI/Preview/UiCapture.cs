@@ -387,7 +387,7 @@ namespace OpenRT.UI.Preview
             };
 
             bool isOsuTab = popoverTab == ScoringPopoverTab.OsuMania;
-            int? pulse = popoverTab == ScoringPopoverTab.Pulse ? PulseRules.DefaultLevel : null;
+            int? rhythmJudgeLevel = popoverTab == ScoringPopoverTab.RhythmJudge ? RhythmJudgeRules.DefaultLevel : null;
             bool useChartOd = !overrideOd.HasValue;
             int resolvedOverrideOd = overrideOd ?? 8;
             double effectiveOd = ScoringPopoverView.EffectiveOd(useChartOd, selected.Od, resolvedOverrideOd);
@@ -395,7 +395,7 @@ namespace OpenRT.UI.Preview
                 isRhythmTyperMode: false,
                 isTimedOd: isOsuTab,
                 effectiveOd: effectiveOd,
-                pulseLevel: pulse,
+                rhythmJudgeLevel: rhythmJudgeLevel,
                 activeDefinition: CustomRulesetPresets.VsrgContinuous(JudgeLevels.Standard));
             string osuPillLabel = useChartOd
                 ? $"osu!mania · OD {selected.Od.ToString("0.0", CultureInfo.InvariantCulture)}"
@@ -406,15 +406,15 @@ namespace OpenRT.UI.Preview
                 IsRhythmTyperMode: false,
                 ActiveModeLabel: say("4K"),
                 TotalInstalledCount: 13,
-                ActivePillLabel: say(isOsuTab ? osuPillLabel : pulse != null ? "Rhythm Judge · R7" : "Etterna · J4"),
+                ActivePillLabel: say(isOsuTab ? osuPillLabel : rhythmJudgeLevel != null ? "Rhythm Judge · R7" : "Etterna · J4"),
                 ActiveEtternaLevel: "J4",
                 UseChartOd: useChartOd,
                 ChartOd: selected.Od,
                 OverrideOd: resolvedOverrideOd,
-                BarLeftCaption: say(pulse != null ? "Marvelous ±15.5 ms" : "Marvelous ±22.5 ms"),
-                BarRightCaption: say(pulse != null ? "Bad ±124.5 ms" : "Bad ±180 ms"),
+                BarLeftCaption: say(rhythmJudgeLevel != null ? "Marvelous ±15.5 ms" : "Marvelous ±22.5 ms"),
+                BarRightCaption: say(rhythmJudgeLevel != null ? "Bad ±124.5 ms" : "Bad ±180 ms"),
                 ActiveRulesetForBar: barDef,
-                ActivePulseLevel: pulse);
+                ActiveRhythmJudgeLevel: rhythmJudgeLevel);
 
             return new SongSelectView(
                 LibraryState.Loaded,

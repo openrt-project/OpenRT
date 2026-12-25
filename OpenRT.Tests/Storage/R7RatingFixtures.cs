@@ -10,7 +10,7 @@ using OpenRT.Timing;
 namespace OpenRT.Tests.Storage
 {
     /// <summary>Made-up charts and replays for the tests of R7 ratings. The same seed always gives the same play.</summary>
-    internal static class P7RatingFixtures
+    internal static class R7RatingFixtures
     {
         private const long Ms = 10_000;
 

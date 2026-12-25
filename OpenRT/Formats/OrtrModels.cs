@@ -24,8 +24,8 @@ namespace OpenRT.Formats
         RhythmTyper = 1,
         VsrgContinuous = 2,
         VsrgTimedOd = 3,
-        PulseTyping = 4,
-        PulseLanes = 5
+        RhythmJudgeTyping = 4,
+        RhythmJudgeLanes = 5
     }
 
     /// <summary>Event kind stored in <c>events.kinds</c> (key 17.2).</summary>
@@ -64,7 +64,7 @@ namespace OpenRT.Formats
         public ulong MaxCombo { get; set; }
 
         /// <summary>
-        /// Mines hit (results key 4), which lane Pulse alone stores: a grade needs it and no other number holds it. Null
+        /// Mines hit (results key 4), which lane Rhythm Judge alone stores: a grade needs it and no other number holds it. Null
         /// when none were hit, and for every other ruleset.
         /// </summary>
         public ulong? MineHits { get; set; }
@@ -391,8 +391,8 @@ namespace OpenRT.Formats
         public const ulong RulesetRhythmTyper = 1;
         public const ulong RulesetVsrgContinuous = 2;
         public const ulong RulesetVsrgTimedOd = 3;
-        public const ulong RulesetPulseTyping = 4;
-        public const ulong RulesetPulseLanes = 5;
+        public const ulong RulesetRhythmJudgeTyping = 4;
+        public const ulong RulesetRhythmJudgeLanes = 5;
 
         public int MajorVersion { get; set; } = OrtrPackage.SupportedMajorVersion;
         public int MinorVersion { get; set; } = OrtrPackage.CurrentMinorVersion;
@@ -413,11 +413,11 @@ namespace OpenRT.Formats
         public long ReleaseOffsetMs { get; set; }
         public long[]? WindowsTicks { get; set; }
 
-        /// <summary>Hold release windows of a Pulse replay (key 25); null for every other ruleset.</summary>
+        /// <summary>Hold release windows of a Rhythm Judge replay (key 25); null for every other ruleset.</summary>
         public long[]? ReleaseWindowsTicks { get; set; }
 
-        /// <summary>Timing level of a Pulse replay (key 26); null for every other ruleset.</summary>
-        public int? PulseLevel { get; set; }
+        /// <summary>Timing level of a Rhythm Judge replay (key 26); null for every other ruleset.</summary>
+        public int? RhythmJudgeLevel { get; set; }
 
         public List<OrtrEvent> Events { get; set; } = new();
         public OrtrResults? Results { get; set; }
@@ -429,10 +429,10 @@ namespace OpenRT.Formats
         public ulong? ScratchMask { get; set; }
 
         /// <summary>Whether <see cref="Ruleset"/> is one of the VSRG rulesets (2, 3 or 5), which count keys as lanes.</summary>
-        public bool IsVsrgRuleset => Ruleset is RulesetVsrgContinuous or RulesetVsrgTimedOd or RulesetPulseLanes;
+        public bool IsVsrgRuleset => Ruleset is RulesetVsrgContinuous or RulesetVsrgTimedOd or RulesetRhythmJudgeLanes;
 
-        /// <summary>Whether <see cref="Ruleset"/> is Pulse (4 for Typing, 5 for lanes).</summary>
-        public bool IsPulseRuleset => Ruleset is RulesetPulseTyping or RulesetPulseLanes;
+        /// <summary>Whether <see cref="Ruleset"/> is Rhythm Judge (4 for Typing, 5 for lanes).</summary>
+        public bool IsRhythmJudgeRuleset => Ruleset is RulesetRhythmJudgeTyping or RulesetRhythmJudgeLanes;
 
         public Dictionary<ulong, byte[]> UnknownTopKeys { get; set; } = new();
         internal List<CborRawEntry>? ExtraUnknownTopEntries { get; set; }

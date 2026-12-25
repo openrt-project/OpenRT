@@ -128,8 +128,8 @@ namespace OpenRT.Configuration
         public const double ReceptorPositionStep = 0.01;
 
         public const string DefaultActiveSkin = "OpenRT VSRG";
-        public const string DefaultActiveRulesetId = RulesetLibrary.IdVsrgPulse;
-        public const string DefaultTypingActiveRulesetId = RulesetLibrary.IdTypingPulse;
+        public const string DefaultActiveRulesetId = RulesetLibrary.IdVsrgRhythmJudge;
+        public const string DefaultTypingActiveRulesetId = RulesetLibrary.IdTypingRhythmJudge;
 
         /// <summary>Common VSRG keymodes offered in settings dropdowns when not overridden by the active chart.</summary>
         public static IReadOnlyList<KeymodeKey> StandardKeymodes { get; } = new[]
@@ -484,7 +484,10 @@ namespace OpenRT.Configuration
             if (obj.TryGetValue("activeRulesetId", StringComparison.Ordinal, out var idToken) && idToken.Type != JTokenType.Null)
             {
                 if (idToken.Type == JTokenType.String && !string.IsNullOrWhiteSpace(idToken.Value<string>()))
+                {
                     TypingActiveRulesetId.Value = idToken.Value<string>()!.Trim();
+                    ReportUnknownRuleset("modes.typing.activeRulesetId", TypingActiveRulesetId.Value);
+                }
                 else
                     report("[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.typing.activeRulesetId' invalid; keeping default");
             }
@@ -539,7 +542,17 @@ namespace OpenRT.Configuration
             if (TryReadNonEmptyString(obj, "activeSkin", "modes.vsrg.defaults.activeSkin", out string? skin))
                 ActiveSkin.Value = skin!;
             if (TryReadNonEmptyString(obj, "activeRulesetId", "modes.vsrg.defaults.activeRulesetId", out string? ruleset))
+            {
                 ActiveRulesetId.Value = ruleset!;
+                ReportUnknownRuleset("modes.vsrg.defaults.activeRulesetId", ruleset!);
+            }
+        }
+
+        // An id of a built-in ruleset that this build does not have stays saved, for the build that has it.
+        private void ReportUnknownRuleset(string path, string id)
+        {
+            if (id.StartsWith(RulesetLibrary.BuiltInIdPrefix, StringComparison.OrdinalIgnoreCase) && !RulesetLibrary.HasBuiltIn(id))
+                report($"[WARN] ERR_SETTINGS_RULESET_UNKNOWN: '{path}' names '{id}', which this build does not have; the standard rules of the mode apply");
         }
 
         private VsrgKeymodeProfile LoadProfile(string label, JObject obj)
@@ -557,7 +570,10 @@ namespace OpenRT.Configuration
             if (TryReadNonEmptyString(obj, "activeSkin", $"{prefix}.activeSkin", out string? skin))
                 profile.ActiveSkin = skin;
             if (TryReadNonEmptyString(obj, "activeRulesetId", $"{prefix}.activeRulesetId", out string? ruleset))
+            {
                 profile.ActiveRulesetId = ruleset;
+                ReportUnknownRuleset($"{prefix}.activeRulesetId", ruleset!);
+            }
 
             if (obj.TryGetValue("keybinds", StringComparison.Ordinal, out var kbToken) && kbToken.Type != JTokenType.Null)
             {

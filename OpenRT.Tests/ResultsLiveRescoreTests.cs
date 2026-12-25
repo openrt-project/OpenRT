@@ -62,7 +62,7 @@ namespace OpenRT.Tests
             try
             {
                 var library = new RulesetLibrary(tempDir);
-                var vsrgRulesets = library.ListAll().Where(r => r.Definition.TargetMode == GameMode.Vsrg && r.Definition.PulseLevel == null).ToList();
+                var vsrgRulesets = library.ListAll().Where(r => r.Definition.TargetMode == GameMode.Vsrg && r.Definition.RhythmJudgeLevel == null).ToList();
                 var chart = MakeVsrg4KChart();
                 var replay = MakeVsrg4KReplay();
                 var notes = ResultsLiveRescoreSession.BuildNoteEntries(chart, replay.Mods);
@@ -119,7 +119,7 @@ namespace OpenRT.Tests
             {
                 var library = new RulesetLibrary(tempDir);
                 var typingOnlyBuiltIn = library.ListAll().Where(r => r.Definition.TargetMode == GameMode.Typing).ToList();
-                // Pulse is not offered without the chart its judge reads, which leaves Rhythm Typer's rules alone.
+                // Rhythm Judge is not offered without the chart its judge reads, which leaves Rhythm Typer's rules alone.
                 Assert.That(typingOnlyBuiltIn.Count, Is.EqualTo(2));
 
                 var typingChart = new BeatmapDifficulty
@@ -182,7 +182,7 @@ namespace OpenRT.Tests
             try
             {
                 var rulesets = new RulesetLibrary(tempDir).ListAll()
-                    .Where(r => r.Definition.TargetMode == GameMode.Vsrg && r.Definition.PulseLevel == null).ToList();
+                    .Where(r => r.Definition.TargetMode == GameMode.Vsrg && r.Definition.RhythmJudgeLevel == null).ToList();
                 var replay = MakeVsrg4KReplay();
                 var session = new ResultsLiveRescoreSession();
                 session.Configure(replay, ResultsLiveRescoreSession.BuildNoteEntries(MakeVsrg4KChart(), replay.Mods), rulesets,
@@ -234,11 +234,11 @@ namespace OpenRT.Tests
             return (typing, replay, mode);
         }
 
-        [TestCase(GameMode.Vsrg, RulesetLibrary.IdVsrgPulse, RulesetLibrary.IdVsrgContinuousJ4)]
-        [TestCase(GameMode.Typing, RulesetLibrary.IdTypingPulse, RulesetLibrary.IdTypingStandardJ4)]
-        public void APlayIsShownAgainUnderPulseAndAPulsePlayUnderOtherRules(GameMode mode, string pulseId, string judgeId)
+        [TestCase(GameMode.Vsrg, RulesetLibrary.IdVsrgRhythmJudge, RulesetLibrary.IdVsrgContinuousJ4)]
+        [TestCase(GameMode.Typing, RulesetLibrary.IdTypingRhythmJudge, RulesetLibrary.IdTypingStandardJ4)]
+        public void APlayIsShownAgainUnderRhythmJudgeAndARhythmJudgePlayUnderOtherRules(GameMode mode, string rhythmJudgeId, string judgeId)
         {
-            string tempDir = Path.Combine(Path.GetTempPath(), "openrt-pulse-live-rescore-" + Guid.NewGuid().ToString("N"));
+            string tempDir = Path.Combine(Path.GetTempPath(), "openrt-rhythm-judge-live-rescore-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(tempDir);
             try
             {
@@ -247,20 +247,20 @@ namespace OpenRT.Tests
                 var notes = ResultsLiveRescoreSession.BuildNoteEntries(chart);
                 var session = new ResultsLiveRescoreSession();
 
-                // From judge levels to Pulse: the entry stands at R7 and judges as the R7 score does.
+                // From judge levels to Rhythm Judge: the entry stands at R7 and judges as the R7 score does.
                 session.Configure(replay, notes, rulesets, judgeId, "J4", chart);
                 Assert.That(session.TryCycle(-1, out var shown, out _), Is.True);
-                var atP7 = P7Evaluator.Judge(replay, chart)!;
-                Assert.That(shown!.RulesetId, Is.EqualTo(pulseId));
-                Assert.That(shown.RulesetName, Does.Contain(Texts.Common.PulseLevel(7)));
-                Assert.That((shown.Score, shown.Accuracy, shown.Grade), Is.EqualTo((atP7.Score, atP7.AccuracyE5 / 100_000.0, atP7.Grade)));
+                var atR7 = R7Evaluator.Judge(replay, chart)!;
+                Assert.That(shown!.RulesetId, Is.EqualTo(rhythmJudgeId));
+                Assert.That(shown.RulesetName, Does.Contain(Texts.Common.RhythmJudgeLevel(7)));
+                Assert.That((shown.Score, shown.Accuracy, shown.Grade), Is.EqualTo((atR7.Score, atR7.AccuracyE5 / 100_000.0, atR7.Grade)));
                 Assert.That(shown.Judgements.Take(5).Select(j => j.Count),
-                    Is.EqualTo(new[] { atP7.Marvelous, atP7.Perfect, atP7.Great, atP7.Good, atP7.Bad }));
+                    Is.EqualTo(new[] { atR7.Marvelous, atR7.Perfect, atR7.Great, atR7.Good, atR7.Bad }));
                 Assert.That(shown.HitErrors, Is.Not.Empty);
 
-                // From a Pulse play at R9: it is the played entry, and the judge levels are shown from it.
-                session.Configure(P7Evaluator.AsPulse(replay, 9), notes, rulesets, pulseId, "R9", chart);
-                Assert.That(session.ActiveRulesetName, Does.Contain(Texts.Common.PulseLevel(9)));
+                // From a Rhythm Judge play at R9: it is the played entry, and the judge levels are shown from it.
+                session.Configure(R7Evaluator.AsRhythmJudge(replay, 9), notes, rulesets, rhythmJudgeId, "R9", chart);
+                Assert.That(session.ActiveRulesetName, Does.Contain(Texts.Common.RhythmJudgeLevel(9)));
                 Assert.That(session.TryCycle(1, out var other, out _), Is.True);
                 Assert.That(other!.RulesetId, Is.EqualTo(judgeId));
                 Assert.That(session.TryCycle(-1, out var back, out _), Is.True);
@@ -323,7 +323,7 @@ namespace OpenRT.Tests
                 playStore.UpsertAsync(record).GetAwaiter().GetResult();
 
                 var library = new RulesetLibrary(tempDir);
-                var vsrgRulesets = library.ListAll().Where(r => r.Definition.TargetMode == GameMode.Vsrg && r.Definition.PulseLevel == null).ToList();
+                var vsrgRulesets = library.ListAll().Where(r => r.Definition.TargetMode == GameMode.Vsrg && r.Definition.RhythmJudgeLevel == null).ToList();
                 var notes = ResultsLiveRescoreSession.BuildNoteEntries(chart, mirroredReplay.Mods);
 
                 var session = new ResultsLiveRescoreSession();
@@ -335,7 +335,7 @@ namespace OpenRT.Tests
                 // Verify disk .ortr bytes and SQLite row are untouched.
                 byte[] hashAfter = SHA256.HashData(File.ReadAllBytes(replayFullPath));
                 Assert.That(hashAfter, Is.EqualTo(hashBefore));
-                var stored = playStore.GetTopPlaysForChart("abcd1234", limit: 5, orderByP7: false);
+                var stored = playStore.GetTopPlaysForChart("abcd1234", limit: 5, orderByR7: false);
                 Assert.That(stored.Count, Is.EqualTo(1));
                 Assert.That(stored[0].Score, Is.EqualTo(990_000));
                 Assert.That(stored[0].Accuracy, Is.EqualTo(99.50));

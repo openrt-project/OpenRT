@@ -143,7 +143,7 @@ namespace OpenRT
             /// Means: a recorded play is being shown, with the timing rules it was judged by
             /// Room: about 40 letters with the rules, one line
             /// </summary>
-            /// <param name="rules">a short rules name, such as common-pulse-level (R7), common-judge-level (J4), common-od-value (OD 8) or common-chart-own-rules</param>
+            /// <param name="rules">a short rules name, such as common-rhythm-judge-level (R7), common-judge-level (J4), common-od-value (OD 8) or common-chart-own-rules</param>
             public static partial string ReplayBadgeRules(string rules);
 
             /// <summary>

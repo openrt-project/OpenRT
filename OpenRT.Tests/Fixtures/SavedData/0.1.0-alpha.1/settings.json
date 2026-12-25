@@ -1,0 +1,24 @@
+{
+  "modes": {
+    "typing": {
+      "activeRulesetId": "builtin:typing-standard-j4"
+    },
+    "vsrg": {
+      "defaults": {
+        "scrollSpeedPxPerSec": 900.0,
+        "upscroll": false,
+        "scratchSide": "Left",
+        "receptorPosition": 0.85,
+        "activeSkin": "OpenRT VSRG",
+        "activeRulesetId": "builtin:vsrg-continuous-j4"
+      },
+      "profiles": {
+        "7K": {
+          "activeRulesetId": "builtin:vsrg-continuous-j5"
+        }
+      }
+    }
+  },
+  "timing.judge": 6,
+  "scores.standardizeJ4": true
+}

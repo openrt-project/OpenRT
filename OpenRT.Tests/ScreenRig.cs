@@ -76,7 +76,7 @@ namespace OpenRT.Tests
 
             game = new Game(new StorageLocation(Root, StorageKind.Temporary));
             var visibility = Get<FocusVisibility>("focusVisibility");
-            Mods = new ModSelectScreen(mods, Skins.PulseLevel) { Visibility = visibility };
+            Mods = new ModSelectScreen(mods, Skins.RhythmJudgeLevel) { Visibility = visibility };
             SongSelect = new SongSelectScreen(Root) { Visibility = visibility };
             var environment = new SettingsEnvironment(Skins, library.Audio, () => new[] { "default" }, () => "default", _ => { }, () => false,
                 () => { }, () => { }, () => Call("OpenSkinEditor"), mods, Toasts, OpenRulesets: () => Call("OpenRulesetManager"));

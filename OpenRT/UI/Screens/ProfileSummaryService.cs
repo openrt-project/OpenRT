@@ -23,14 +23,14 @@ namespace OpenRT.UI.Screens
         private const string HistorySql = """
             SELECT
                 id, chart_hash, chart_name, replay_path, grade, accuracy,
-                CASE WHEN p7_grade != '' THEN p7_accuracy END,
-                CASE WHEN grade = '' AND p7_grade != '' THEN p7_score ELSE score END,
+                CASE WHEN r7_grade != '' THEN r7_accuracy END,
+                CASE WHEN grade = '' AND r7_grade != '' THEN r7_score ELSE score END,
                 playback_rate, mods, played_at_utc,
-                CASE WHEN p7_grade != '' THEN rhythm_score END,
-                miss, mean_error_ms, ruleset, rules_version, p7_grade,
-                CASE WHEN p7_grade != '' THEN p7_accuracy_e5 END,
-                CASE WHEN p7_grade != '' THEN p7_miss END,
-                pulse_level, judge_level, od_override, overall_difficulty
+                CASE WHEN r7_grade != '' THEN rhythm_score END,
+                miss, mean_error_ms, ruleset, rules_version, r7_grade,
+                CASE WHEN r7_grade != '' THEN r7_accuracy_e5 END,
+                CASE WHEN r7_grade != '' THEN r7_miss END,
+                rhythm_judge_level, judge_level, od_override, overall_difficulty
             FROM plays
             WHERE mode = $mode AND key_count = $key_count AND scratch_mask = $scratch_mask;
             """;
@@ -44,8 +44,8 @@ namespace OpenRT.UI.Screens
         private const string ModeAggregateSql = """
             SELECT
                 COUNT(*) AS total_plays,
-                AVG(CASE WHEN p7_grade != '' AND p7_accuracy >= 0.0 AND p7_accuracy <= 100.0 THEN p7_accuracy END) AS avg_acc,
-                MAX(CASE WHEN p7_grade != '' AND p7_accuracy >= 0.0 AND p7_accuracy <= 100.0 THEN p7_accuracy END) AS best_acc
+                AVG(CASE WHEN r7_grade != '' AND r7_accuracy >= 0.0 AND r7_accuracy <= 100.0 THEN r7_accuracy END) AS avg_acc,
+                MAX(CASE WHEN r7_grade != '' AND r7_accuracy >= 0.0 AND r7_accuracy <= 100.0 THEN r7_accuracy END) AS best_acc
             FROM plays
             WHERE mode = $mode AND key_count = $key_count AND scratch_mask = $scratch_mask;
             """;
@@ -68,19 +68,19 @@ namespace OpenRT.UI.Screens
                         ''
                     ) AS resolved_title,
                     p.replay_path,
-                    p.p7_grade AS grade,
-                    CASE WHEN p.p7_grade != '' THEN p.p7_accuracy END AS accuracy,
+                    p.r7_grade AS grade,
+                    CASE WHEN p.r7_grade != '' THEN p.r7_accuracy END AS accuracy,
                     p.score,
                     p.max_combo,
                     p.playback_rate,
                     p.mods,
                     p.played_at_utc,
-                    CASE WHEN p.p7_grade != '' THEN p.rhythm_score END AS perf_rating,
+                    CASE WHEN p.r7_grade != '' THEN p.rhythm_score END AS perf_rating,
                     ROW_NUMBER() OVER (
                         PARTITION BY CASE WHEN p.chart_hash != '' THEN current_chart_hash(p.chart_hash) ELSE p.replay_path END
                         ORDER BY
-                            COALESCE(CASE WHEN p.p7_grade != '' THEN p.rhythm_score END, -1.0) DESC,
-                            CASE WHEN p.p7_grade != '' THEN p.p7_accuracy_e5 END DESC,
+                            COALESCE(CASE WHEN p.r7_grade != '' THEN p.rhythm_score END, -1.0) DESC,
+                            CASE WHEN p.r7_grade != '' THEN p.r7_accuracy_e5 END DESC,
                             p.score DESC,
                             p.played_at_utc DESC,
                             p.id DESC
@@ -375,18 +375,18 @@ namespace OpenRT.UI.Screens
                     MeanErrorMs = reader.IsDBNull(13) ? null : reader.GetDouble(13),
                     Ruleset = reader.GetInt32(14),
                     RulesVersion = reader.GetInt32(15),
-                    P7Grade = reader.GetString(16),
-                    P7Accuracy = reader.IsDBNull(6) ? 0.0 : reader.GetDouble(6),
-                    P7Score = reader.GetInt64(7),
-                    P7Miss = reader.IsDBNull(18) ? 0 : reader.GetInt32(18),
-                    PulseLevel = reader.IsDBNull(19) ? null : reader.GetInt32(19),
+                    R7Grade = reader.GetString(16),
+                    R7Accuracy = reader.IsDBNull(6) ? 0.0 : reader.GetDouble(6),
+                    R7Score = reader.GetInt64(7),
+                    R7Miss = reader.IsDBNull(18) ? 0 : reader.GetInt32(18),
+                    RhythmJudgeLevel = reader.IsDBNull(19) ? null : reader.GetInt32(19),
                     JudgeLevel = reader.IsDBNull(20) ? null : reader.GetInt32(20),
                     OdOverride = reader.IsDBNull(21) ? null : reader.GetDouble(21),
                     OverallDifficulty = reader.GetDouble(22)
                 };
                 // A play without a result at R7 is listed, and none of its results is shown or counted.
-                bool judged = record.P7Grade.Length > 0;
-                var shown = Game.ShownResult(record, atP7: false);
+                bool judged = record.R7Grade.Length > 0;
+                var shown = Game.ShownResult(record, atR7: false);
 
                 plays.Add(new ProfilePlay
                 {
@@ -401,9 +401,9 @@ namespace OpenRT.UI.Screens
                     Accuracy = double.IsNaN(shown.Accuracy) ? null : shown.Accuracy,
                     Misses = judged ? shown.Misses : null,
                     TimingMs = judged ? record.MeanErrorMs : null,
-                    P7Accuracy = judged && double.IsFinite(record.P7Accuracy) ? Math.Clamp(record.P7Accuracy, 0.0, 100.0) : null,
-                    P7AccuracyE5 = reader.IsDBNull(17) ? -1 : reader.GetInt64(17),
-                    P7Misses = judged ? record.P7Miss : null,
+                    R7Accuracy = judged && double.IsFinite(record.R7Accuracy) ? Math.Clamp(record.R7Accuracy, 0.0, 100.0) : null,
+                    R7AccuracyE5 = reader.IsDBNull(17) ? -1 : reader.GetInt64(17),
+                    R7Misses = judged ? record.R7Miss : null,
                     Score = record.Score,
                     Rate = rate,
                     // The speed has its own column, so the mods are formatted without it.

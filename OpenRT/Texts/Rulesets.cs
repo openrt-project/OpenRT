@@ -207,7 +207,7 @@ namespace OpenRT
             /// Means: this timing system was made for the game; its rules are fixed and no copy of it can be made
             /// Room: about 65 letters, one line, longer text is cut
             /// </summary>
-            public static partial string PulseExplanation();
+            public static partial string RhythmJudgeExplanation();
 
             /// <summary>
             /// Where: rulesets screen, details card, line under the name of a shipped ruleset that has no description
@@ -383,7 +383,7 @@ namespace OpenRT
             /// Means: Rhythm Judge can be neither changed nor copied
             /// Room: about 58 letters, one line
             /// </summary>
-            public static partial string PulseLocked();
+            public static partial string RhythmJudgeLocked();
 
             /// <summary>
             /// Where: rulesets screen, card above the list, when the Delete key is pressed on a shipped ruleset
@@ -524,15 +524,15 @@ namespace OpenRT
             /// Room: about 35 letters
             /// </summary>
             /// <param name="level">a level code from R1 to R13</param>
-            public static partial string NamePulseLanes(string level);
+            public static partial string NameRhythmJudgeLanes(string level);
 
             /// <summary>
             /// Where: name of the shipped ruleset for the typing mode
-            /// Means: the same system as rulesets-name-pulse-lanes, for typing
+            /// Means: the same system as rulesets-name-rhythm-judge-lanes, for typing
             /// Room: about 35 letters
             /// </summary>
             /// <param name="level">a level code from R1 to R13</param>
-            public static partial string NamePulseTyping(string level);
+            public static partial string NameRhythmJudgeTyping(string level);
 
             /// <summary>
             /// Where: name of a shipped ruleset
@@ -579,7 +579,7 @@ namespace OpenRT
             /// Means: whose rules these are, the game's own; at most 6 characters
             /// Room: 6 letters
             /// </summary>
-            public static partial string BadgePulse();
+            public static partial string BadgeRhythmJudge();
 
             /// <summary>
             /// Where: small badge for the Rhythm Typer scoring ruleset
@@ -614,7 +614,7 @@ namespace OpenRT
             /// Means: the game's own timing system with thirteen levels, the first the most forgiving
             /// Room: about 65 letters
             /// </summary>
-            public static partial string PulseDescription();
+            public static partial string RhythmJudgeDescription();
 
             /// <summary>
             /// Where: rulesets screen, details card, under the name of the Rhythm Typer scoring ruleset

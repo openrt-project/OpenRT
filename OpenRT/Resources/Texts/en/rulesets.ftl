@@ -149,7 +149,7 @@ rulesets-details-empty = Select a ruleset to inspect or customize it.
 # Where: rulesets screen, details card, line under the name of a Rhythm Judge ruleset
 # Means: this timing system was made for the game; its rules are fixed and no copy of it can be made
 # Room: about 65 letters, one line, longer text is cut
-rulesets-pulse-explanation = OpenRT's own timing levels. Cannot be edited or cloned.
+rulesets-rhythm-judge-explanation = OpenRT's own timing levels. Cannot be edited or cloned.
 
 # Where: rulesets screen, details card, line under the name of a shipped ruleset that has no description
 # Means: a copy of it can be changed: how close hits must be, what each grade is worth, and the clear awards
@@ -297,7 +297,7 @@ rulesets-copy-failed = Could not clone that ruleset.
 # Where: rulesets screen, card above the list, when the copy or edit key is pressed on a Rhythm Judge ruleset
 # Means: Rhythm Judge can be neither changed nor copied
 # Room: about 58 letters, one line
-rulesets-pulse-locked = Rhythm Judge cannot be edited or cloned.
+rulesets-rhythm-judge-locked = Rhythm Judge cannot be edited or cloned.
 
 # Where: rulesets screen, card above the list, when the Delete key is pressed on a shipped ruleset
 # Means: rulesets that come with the game stay
@@ -400,13 +400,13 @@ rulesets-confirm-remove-effect = Existing scores remain in your history, and bui
 # Means: the game's own timing system at one level; Rhythm Judge is its name
 # Room: about 35 letters
 # $level: a level code from R1 to R13
-rulesets-name-pulse-lanes = Rhythm Judge ({ $level })
+rulesets-name-rhythm-judge-lanes = Rhythm Judge ({ $level })
 
 # Where: name of the shipped ruleset for the typing mode
-# Means: the same system as rulesets-name-pulse-lanes, for typing
+# Means: the same system as rulesets-name-rhythm-judge-lanes, for typing
 # Room: about 35 letters
 # $level: a level code from R1 to R13
-rulesets-name-pulse-typing = Rhythm Judge ({ $level }, RhythmTyper)
+rulesets-name-rhythm-judge-typing = Rhythm Judge ({ $level }, RhythmTyper)
 
 # Where: name of a shipped ruleset
 # Means: the scoring of the game Rhythm Typer at its usual strictness; a proper name
@@ -441,7 +441,7 @@ rulesets-name-osumania-scaled = osu!mania OD { $od } x{ $scale }
 # Where: small badge for the Rhythm Judge rulesets, on rows and with plays
 # Means: whose rules these are, the game's own; at most 6 characters
 # Room: 6 letters
-rulesets-badge-pulse = OpenRT
+rulesets-badge-rhythm-judge = OpenRT
 
 # Where: small badge for the Rhythm Typer scoring ruleset
 # Means: its two-letter short form; at most 6 characters
@@ -466,7 +466,7 @@ rulesets-badge-fallback = CR
 # Where: description of the Rhythm Judge rulesets; the list search reads it
 # Means: the game's own timing system with thirteen levels, the first the most forgiving
 # Room: about 65 letters
-rulesets-pulse-description = OpenRT's own timing levels, R1 (easiest) to R13 (strictest)
+rulesets-rhythm-judge-description = OpenRT's own timing levels, R1 (easiest) to R13 (strictest)
 
 # Where: rulesets screen, details card, under the name of the Rhythm Typer scoring ruleset
 # Means: the usual scoring of Rhythm Typer

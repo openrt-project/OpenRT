@@ -19,9 +19,9 @@ namespace OpenRT.Tests.Gameplay
         // ---- The keyboard. ----
 
         private static TickJudge Keyboard(int level, int rate, params TickJudgeNote[] notes) =>
-            new(notes, Array.Empty<TickJudgeTypingSection>(), PulseRules.PressWindows(level, rate), rate)
+            new(notes, Array.Empty<TickJudgeTypingSection>(), RhythmJudgeRules.PressWindows(level, rate), rate)
             {
-                Pulse = new TickJudgePulse(level, PulseRules.ReleaseWindows(level, rate))
+                RhythmJudge = new RhythmJudgeTickRules(level, RhythmJudgeRules.ReleaseWindows(level, rate))
             };
 
         private static TickJudgeNote Held(double start, double end, byte key = KeyA) => new(Ticks(start), Ticks(end), key, IsHold: true);
@@ -95,8 +95,8 @@ namespace OpenRT.Tests.Gameplay
 
         private static IVsrgJudgeSession Lanes(int level, int rate, params VsrgNoteEntry[] notes)
         {
-            Assert.That(VsrgRulesetRegistry.TryGet(OrtrReplay.RulesetPulseLanes, out IVsrgRuleset ruleset), Is.True);
-            return ruleset.CreateSession(notes, new VsrgJudgeConfig(4, ratePermille: rate) { PulseLevel = level });
+            Assert.That(VsrgRulesetRegistry.TryGet(OrtrReplay.RulesetRhythmJudgeLanes, out IVsrgRuleset ruleset), Is.True);
+            return ruleset.CreateSession(notes, new VsrgJudgeConfig(4, ratePermille: rate) { RhythmJudgeLevel = level });
         }
 
         private static VsrgNoteEntry Hold(int index, double start, double end) =>

@@ -77,7 +77,7 @@ namespace OpenRT.Tests
             Set("skinManager", skins);
             Set("audioManager", library.Audio);
             Set("modManager", mods);
-            Set("modSelect", new ModSelectScreen(mods, skins.PulseLevel));
+            Set("modSelect", new ModSelectScreen(mods, skins.RhythmJudgeLevel));
             Set("songSelectScreen", new SongSelectScreen(data));
             Set("volumeControl", new VolumeControlState(new AudioVolumeLevels(library.Audio)));
             Set("settingsSidebar", new SettingsSidebar(environment, () => { }, (_, _) => { }));

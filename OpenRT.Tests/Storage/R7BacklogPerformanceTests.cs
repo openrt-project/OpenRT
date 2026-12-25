@@ -14,7 +14,7 @@ namespace OpenRT.Tests.Storage
     /// The work the upgrade to R7 ratings leaves: 3,000 saved plays, half RhythmTyper and half 4K, over 200 charts.
     /// </summary>
     [TestFixture, Explicit("A measurement"), Category("Performance")]
-    public class P7BacklogPerformanceTests
+    public class R7BacklogPerformanceTests
     {
         private const int PlayCount = 3000;
         private const int ChartCount = 200;
@@ -23,13 +23,13 @@ namespace OpenRT.Tests.Storage
         [Test]
         public void ThreeThousandWaitingPlaysAreJudgedInTheBackground()
         {
-            string root = Path.Combine(Path.GetTempPath(), "openrt-p7-scale-" + Guid.NewGuid().ToString("N"));
+            string root = Path.Combine(Path.GetTempPath(), "openrt-r7-scale-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             try
             {
                 (BeatmapSet Set, BeatmapDifficulty Chart) Made(int seed) => seed % 2 == 0
-                    ? P7RatingFixtures.TypingChart(seed, NotesPerChart)
-                    : P7RatingFixtures.LaneChart(seed, NotesPerChart);
+                    ? R7RatingFixtures.TypingChart(seed, NotesPerChart)
+                    : R7RatingFixtures.LaneChart(seed, NotesPerChart);
 
                 var seedByHash = new Dictionary<string, int>();
                 for (int c = 0; c < ChartCount; c++)
@@ -37,7 +37,7 @@ namespace OpenRT.Tests.Storage
                     var (set, chart) = Made(c + 1);
                     seedByHash[chart.ChartHash!] = c + 1;
                     for (int i = 0; i < PlayCount / ChartCount; i++)
-                        ReplayPath.WriteAtomic(root, P7RatingFixtures.Play(chart, c * 100 + i), set.Meta.SongName + " " + i);
+                        ReplayPath.WriteAtomic(root, R7RatingFixtures.Play(chart, c * 100 + i), set.Meta.SongName + " " + i);
                 }
 
                 using (var seeded = OpenRtDatabase.Open(root))
@@ -51,7 +51,7 @@ namespace OpenRT.Tests.Storage
                 using var database = OpenRtDatabase.Open(root);
                 opening.Stop();
                 var store = new PlayStore(database);
-                Assert.That(store.LoadPlaysWithoutP7(), Has.Count.EqualTo(PlayCount));
+                Assert.That(store.LoadPlaysWithoutR7(), Has.Count.EqualTo(PlayCount));
 
                 // As the game loads a chart for the scanner: a fresh object each time, which the scanner then holds or drops.
                 using var scanner = new ReplayRepairScanner(root, store, hash =>
@@ -82,11 +82,11 @@ namespace OpenRT.Tests.Storage
 
                 long live = GC.GetTotalMemory(forceFullCollection: true);
                 TestContext.Progress.WriteLine(
-                    $"[P7-BACKLOG] plays {PlayCount}, charts {ChartCount}, {NotesPerChart} notes; open with upgrade {opening.ElapsedMilliseconds} ms; " +
+                    $"[R7-BACKLOG] plays {PlayCount}, charts {ChartCount}, {NotesPerChart} notes; open with upgrade {opening.ElapsedMilliseconds} ms; " +
                     $"Start() {starting.Elapsed.TotalMilliseconds:F2} ms; pass {working.Elapsed.TotalSeconds:F1} s; " +
                     $"heap before {heapBefore / 1048576} MB, peak {heapPeak / 1048576} MB, after {live / 1048576} MB; " +
                     $"working set before {setBefore / 1048576} MB, peak {setPeak / 1048576} MB");
-                Assert.That(scanner.LastReport!.ScoredAtP7, Is.EqualTo(PlayCount));
+                Assert.That(scanner.LastReport!.ScoredAtR7, Is.EqualTo(PlayCount));
             }
             finally
             {

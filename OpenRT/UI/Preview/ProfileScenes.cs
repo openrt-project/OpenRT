@@ -64,9 +64,9 @@ namespace OpenRT.UI.Preview
                         OtherSpeed = i % 5 == 4,
                         Grade = accuracy >= 95 ? "S" : accuracy >= 90 ? "A" : "B",
                         Accuracy = accuracy,
-                        P7Accuracy = accuracy,
-                        P7AccuracyE5 = (long)(accuracy * 100_000),
-                        P7Misses = accuracy >= 95 ? 0 : (int)(95 - accuracy) + 1,
+                        R7Accuracy = accuracy,
+                        R7AccuracyE5 = (long)(accuracy * 100_000),
+                        R7Misses = accuracy >= 95 ? 0 : (int)(95 - accuracy) + 1,
                         Rules = StandInWords.Say("R7"),
                         Rating = difficulty * Math.Max(0.4, 1.0 - (98.5 - accuracy) * 0.035),
                         Rate = i % 5 == 4 ? 1.1 : 1.0,
@@ -92,9 +92,9 @@ namespace OpenRT.UI.Preview
                 Grade = "B",
                 Accuracy = 89.42,
                 Misses = 7,
-                P7Accuracy = 94.10,
-                P7AccuracyE5 = 9_410_000,
-                P7Misses = 3,
+                R7Accuracy = 94.10,
+                R7AccuracyE5 = 9_410_000,
+                R7Misses = 3,
                 Rules = StandInWords.Say("R9"),
                 Rating = 13.62,
                 TimingMs = -0.6,
@@ -132,12 +132,12 @@ namespace OpenRT.UI.Preview
             // The card's numbers are worked out from the same plays as the graphs, so that they say the same.
             double overall = Insights(ProfilePeriod.All).Over[^1].Value;
             var top = ProfileInsights.BestPerChart(history).Take(ProfileInsights.RatedCharts).Select((play, i) => new ProfileTopPlayRow(
-                i + 1, play.ChartHash, $"{play.Title} [{play.Level}]", play.Grade, play.P7Accuracy ?? double.NaN, play.Rating ?? 0.0, play.Rate, play.Mods.Value,
+                i + 1, play.ChartHash, $"{play.Title} [{play.Level}]", play.Grade, play.R7Accuracy ?? double.NaN, play.Rating ?? 0.0, play.Rate, play.Mods.Value,
                 play.PlayedUtc.ToString("O"), 0, 0, play.ReplayPath)).ToList();
             string[] labels = mode.Mode != GameMode.Vsrg ? Array.Empty<string>()
                 : (mode.HasScratch ? ProfileSkillsetLabels.VsrgScratch : ProfileSkillsetLabels.VsrgNonScratch).ToArray();
             var bars = labels.Select((label, i) => new ProfileSkillsetBar(label, overall * (1.06 - i * 0.034), 0.97 - i * 0.031)).ToList();
-            var summary = new ProfileModeSummary(mode, history.Count, overall, history.Average(p => p.P7Accuracy), history.Max(p => p.P7Accuracy), bars, top)
+            var summary = new ProfileModeSummary(mode, history.Count, overall, history.Average(p => p.R7Accuracy), history.Max(p => p.R7Accuracy), bars, top)
             {
                 PlayingSinceUtc = history[0].PlayedUtc
             };

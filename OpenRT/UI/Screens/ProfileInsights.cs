@@ -33,15 +33,15 @@ namespace OpenRT.UI.Screens
         public double? Accuracy { get; init; }
 
         /// <summary>The accuracy at R7, which averages, bests, graphs and ranking use; null while the play has none.</summary>
-        public double? P7Accuracy { get; init; }
+        public double? R7Accuracy { get; init; }
 
-        public long P7AccuracyE5 { get; init; }
+        public long R7AccuracyE5 { get; init; }
 
         /// <summary>The misses at R7, which full combos are counted by.</summary>
-        public int? P7Misses { get; init; }
+        public int? R7Misses { get; init; }
 
         /// <summary>Whether the play has been judged at R7.</summary>
-        public bool Judged => P7Accuracy != null;
+        public bool Judged => R7Accuracy != null;
 
         /// <summary>The rules it was played with, as song select names them ("R9", "J4", "OD 8"), or null.</summary>
         public TextBuilt<string>? Rules { get; init; }
@@ -247,7 +247,7 @@ namespace OpenRT.UI.Screens
                 Days = counts,
                 Today = today,
                 Zone = zone,
-                FullCombos = plays.Count(p => p.P7Misses == 0),
+                FullCombos = plays.Count(p => p.R7Misses == 0),
                 SecondsPlayed = plays.Any(p => p.Seconds != null) ? seconds : null,
                 RatingChange = now is double latest && then is double earlier ? latest - earlier : null,
                 Dots = DotsOf(inPeriod, counting),
@@ -268,7 +268,7 @@ namespace OpenRT.UI.Screens
         private static int Compare(ProfilePlay a, ProfilePlay b)
         {
             int by = (a.Rating ?? -1.0).CompareTo(b.Rating ?? -1.0);
-            if (by == 0) by = a.P7AccuracyE5.CompareTo(b.P7AccuracyE5);
+            if (by == 0) by = a.R7AccuracyE5.CompareTo(b.R7AccuracyE5);
             if (by == 0) by = a.Score.CompareTo(b.Score);
             if (by == 0) by = a.PlayedUtc.CompareTo(b.PlayedUtc);
             return by != 0 ? by : a.Id.CompareTo(b.Id);
@@ -372,7 +372,7 @@ namespace OpenRT.UI.Screens
                 if (days[i] < from || days[i] > today || (today.DayNumber - days[i].DayNumber) / length >= buckets) continue;
                 double? value = measure switch
                 {
-                    ProfileMeasure.Accuracy => plays[i].P7Accuracy,
+                    ProfileMeasure.Accuracy => plays[i].R7Accuracy,
                     ProfileMeasure.Timing => plays[i].TimingMs,
                     _ => 1.0
                 };
@@ -437,16 +437,16 @@ namespace OpenRT.UI.Screens
             var rated = plays.Where(p => p.Judged && p.Difficulty is double d && double.IsFinite(d)).ToList();
             if (rated.Count == 0) return new List<ProfileDot>();
             double left = rated.Min(p => p.Difficulty!.Value), right = rated.Max(p => p.Difficulty!.Value);
-            double low = rated.Min(p => p.P7Accuracy!.Value);
+            double low = rated.Min(p => p.R7Accuracy!.Value);
             var cells = new Dictionary<(int, int), ProfileDot>();
             foreach (var play in rated)
             {
                 double difficulty = play.Difficulty!.Value;
                 var cell = ((int)((difficulty - left) / Math.Max(1e-9, right - left) * DotColumns),
-                    (int)((play.P7Accuracy!.Value - low) / Math.Max(1e-9, 100.0 - low) * DotRows));
+                    (int)((play.R7Accuracy!.Value - low) / Math.Max(1e-9, 100.0 - low) * DotRows));
                 bool counts = counting.Contains(play.Id);
                 if (!cells.TryGetValue(cell, out var shown) || counts && !shown.Counts)
-                    cells[cell] = new ProfileDot(play, difficulty, play.P7Accuracy!.Value, counts);
+                    cells[cell] = new ProfileDot(play, difficulty, play.R7Accuracy!.Value, counts);
             }
             return cells.Values.OrderBy(d => d.Difficulty).ThenBy(d => d.Accuracy).ThenBy(d => d.Play.Id).ToList();
         }

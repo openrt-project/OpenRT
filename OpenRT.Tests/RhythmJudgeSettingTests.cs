@@ -14,11 +14,11 @@ using Veldrid;
 namespace OpenRT.Tests
 {
     /// <summary>
-    /// The Pulse level of the typing mode: its default and range, its saved value, its row in Settings > Timing, and what
-    /// settings saved before Pulse was the default turn into.
+    /// The Rhythm Judge level of the typing mode: its default and range, its saved value, its row in Settings > Timing, and what
+    /// settings saved before Rhythm Judge was the default turn into.
     /// </summary>
     [TestFixture]
-    public class PulseSettingTests
+    public class RhythmJudgeSettingTests
     {
         private string dir = "";
         private SkinManager skins = null!;
@@ -28,7 +28,7 @@ namespace OpenRT.Tests
         [SetUp]
         public void SetUp()
         {
-            dir = Path.Combine(Path.GetTempPath(), "openrt-pulse-setting-" + Guid.NewGuid().ToString("N"));
+            dir = Path.Combine(Path.GetTempPath(), "openrt-rhythm-judge-setting-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             skins = new SkinManager(Path.Combine(dir, "Skins"));
             audio = new AudioManager();
@@ -45,7 +45,7 @@ namespace OpenRT.Tests
 
         private string FilePath => Path.Combine(dir, SettingsStore.FileName);
 
-        private void FocusPulseRow()
+        private void FocusRhythmJudgeRow()
         {
             settings.SelectSection(Texts.Settings.SectionTiming());
             for (int i = 0; i < 12 && settings.FocusedRow != Texts.Settings.JudgingStrictness(); i++) Assert.That(settings.HandleKey(Key.Down, ModifierKeys.None), Is.True);
@@ -53,69 +53,69 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void TheLevelStartsAtP7AndStaysInRange()
+        public void TheLevelStartsAtR7AndStaysInRange()
         {
-            Assert.That(skins.PulseLevel.Value, Is.EqualTo(7));
+            Assert.That(skins.RhythmJudgeLevel.Value, Is.EqualTo(7));
 
-            skins.PulseLevel.Value = 0;
-            Assert.That(skins.PulseLevel.Value, Is.EqualTo(1));
-            skins.PulseLevel.Value = 20;
-            Assert.That(skins.PulseLevel.Value, Is.EqualTo(13));
+            skins.RhythmJudgeLevel.Value = 0;
+            Assert.That(skins.RhythmJudgeLevel.Value, Is.EqualTo(1));
+            skins.RhythmJudgeLevel.Value = 20;
+            Assert.That(skins.RhythmJudgeLevel.Value, Is.EqualTo(13));
         }
 
         [TestCase(0, 1)]
         [TestCase(20, 13)]
         public void ASavedLevelOutsideTheRangeIsClamped(int saved, int level)
         {
-            File.WriteAllText(FilePath, $$"""{ "timing.pulse": {{saved}} }""");
+            File.WriteAllText(FilePath, $$"""{ "timing.rhythmJudge": {{saved}} }""");
 
             Assert.That(Run().TypingLevel, Is.EqualTo(level));
         }
 
         [Test]
-        public void TheTimingSectionOffersThePulseRowWithItsWordingAndKeywords()
+        public void TheTimingSectionOffersTheRhythmJudgeRowWithItsWordingAndKeywords()
         {
             var row = settings.Settings.Single(s => s.Label == Texts.Settings.JudgingStrictness());
 
             Assert.That(row.Section, Is.EqualTo(Texts.Settings.SectionTiming()));
             Assert.That(row.Description, Is.EqualTo("How strict hit timing is in RhythmTyper."));
             Assert.That(row.Keywords, Does.Contain("judge").And.Contain("od").And.Contain("windows"));
-            Assert.That(SettingsLabels.PulseOptions, Has.Count.EqualTo(13));
-            Assert.That((SettingsLabels.PulseOptions[0], SettingsLabels.PulseOptions[6], SettingsLabels.PulseOptions[12]),
+            Assert.That(SettingsLabels.RhythmJudgeOptions, Has.Count.EqualTo(13));
+            Assert.That((SettingsLabels.RhythmJudgeOptions[0], SettingsLabels.RhythmJudgeOptions[6], SettingsLabels.RhythmJudgeOptions[12]),
                 Is.EqualTo(("R1 (easiest)", "R7 (standard)", "R13 (strictest)")));
         }
 
         [Test]
-        public void ThePulseRowChoosesTheLevelFromItsDropdown()
+        public void TheRhythmJudgeRowChoosesTheLevelFromItsDropdown()
         {
-            FocusPulseRow();
+            FocusRhythmJudgeRow();
             Assert.That(settings.HandleKey(Key.Enter, ModifierKeys.None), Is.True);
             Assert.That(settings.HasOpenDropdown, Is.True);
 
             for (int i = 0; i < 3; i++) settings.HandleKey(Key.Down, ModifierKeys.None);
             settings.HandleKey(Key.Enter, ModifierKeys.None);
 
-            Assert.That(skins.PulseLevel.Value, Is.EqualTo(10));
+            Assert.That(skins.RhythmJudgeLevel.Value, Is.EqualTo(10));
         }
 
         [Test]
-        public void ThePulseRowDoesNothingWhileOfficialRatingsAreOn()
+        public void TheRhythmJudgeRowDoesNothingWhileOfficialRatingsAreOn()
         {
             skins.ShowOfficialRatings.Value = true;
-            FocusPulseRow();
+            FocusRhythmJudgeRow();
 
             settings.HandleKey(Key.Enter, ModifierKeys.None);
             Assert.That(settings.HasOpenDropdown, Is.False);
 
             settings.HandleKey(Key.Right, ModifierKeys.None);
-            Assert.That(skins.PulseLevel.Value, Is.EqualTo(7));
+            Assert.That(skins.RhythmJudgeLevel.Value, Is.EqualTo(7));
 
             skins.ShowOfficialRatings.Value = false;
             settings.HandleKey(Key.Right, ModifierKeys.None);
-            Assert.That(skins.PulseLevel.Value, Is.EqualTo(8));
+            Assert.That(skins.RhythmJudgeLevel.Value, Is.EqualTo(8));
         }
 
-        // ---- settings saved before Pulse was the default ----
+        // ---- settings saved before Rhythm Judge was the default ----
 
         private sealed record Choices(int TypingLevel, string Typing, string Lanes, string SevenKeys);
 
@@ -127,9 +127,9 @@ namespace OpenRT.Tests
             using var store = new SettingsStore(dir, _ => { });
             SettingsMigrations.Apply(store);
             lanes.BindTo(store);
-            store.Bind("timing.pulse", player.PulseLevel);
+            store.Bind("timing.rhythmJudge", player.RhythmJudgeLevel);
             store.Bind("display.showFps", player.ShowFps);
-            var choices = new Choices(player.PulseLevel.Value, lanes.TypingActiveRulesetId.Value,
+            var choices = new Choices(player.RhythmJudgeLevel.Value, lanes.TypingActiveRulesetId.Value,
                 lanes.Resolve(KeymodeKey.Vsrg(4)).ActiveRulesetId, lanes.Resolve(KeymodeKey.Vsrg(7)).ActiveRulesetId);
             play?.Invoke(player, lanes);
             return choices;
@@ -160,33 +160,33 @@ namespace OpenRT.Tests
             File.WriteAllText(FilePath, file.ToString());
         }
 
-        private static readonly Choices Pulse7 = new(7, "builtin:typing-pulse", "builtin:vsrg-pulse-p7", "builtin:vsrg-pulse-p7");
+        private static readonly Choices AllR7 = new(7, "builtin:typing-rhythm-judge", "builtin:vsrg-rhythm-judge-r7", "builtin:vsrg-rhythm-judge-r7");
 
         [Test]
-        public void ANewPlayerStartsAtP7InBothModesEveryTime()
+        public void ANewPlayerStartsAtR7InBothModesEveryTime()
         {
-            Assert.That(Run(), Is.EqualTo(Pulse7));
+            Assert.That(Run(), Is.EqualTo(AllR7));
             Assert.That(File.Exists(FilePath), Is.False, "nothing is written until something changes");
 
-            Assert.That(Run(ChangeAnotherSetting), Is.EqualTo(Pulse7));
-            Assert.That(Run(), Is.EqualTo(Pulse7));
+            Assert.That(Run(ChangeAnotherSetting), Is.EqualTo(AllR7));
+            Assert.That(Run(), Is.EqualTo(AllR7));
             Assert.That((int?)JObject.Parse(File.ReadAllText(FilePath))[SettingsStore.VersionKey], Is.EqualTo(2));
         }
 
         [Test]
-        public void TheFormerDefaultsBecomeP7AndTheSecondStartChangesNothing()
+        public void TheFormerDefaultsBecomeR7AndTheSecondStartChangesNothing()
         {
             Save(4, "builtin:typing-standard-j4", "builtin:vsrg-continuous-j4");
 
-            Assert.That(Run(), Is.EqualTo(Pulse7));
-            Assert.That(Run(ChangeAnotherSetting), Is.EqualTo(Pulse7));
+            Assert.That(Run(), Is.EqualTo(AllR7));
+            Assert.That(Run(ChangeAnotherSetting), Is.EqualTo(AllR7));
             string written = File.ReadAllText(FilePath);
 
-            Assert.That(Run(), Is.EqualTo(Pulse7));
+            Assert.That(Run(), Is.EqualTo(AllR7));
             Assert.That(File.ReadAllText(FilePath), Is.EqualTo(written));
 
             var file = JObject.Parse(written);
-            Assert.That((int?)file["timing.pulse"], Is.EqualTo(7));
+            Assert.That((int?)file["timing.rhythmJudge"], Is.EqualTo(7));
             Assert.That((int?)file["timing.judge"], Is.EqualTo(4), "an older build still reads its own level");
             Assert.That((int?)file["timing.audioOffset"], Is.EqualTo(-30));
             Assert.That((string?)file["future.key"], Is.EqualTo("kept"));
@@ -198,11 +198,11 @@ namespace OpenRT.Tests
         [TestCase(7, 13)]
         [TestCase(8, 13)]
         [TestCase(9, 13)]
-        public void ASavedJudgeLevelBecomesThePulseLevelAboutAsStrict(int judge, int pulse)
+        public void ASavedJudgeLevelBecomesTheRhythmJudgeLevelAboutAsStrict(int judge, int level)
         {
             Save(judge, "builtin:typing-standard-j4", "builtin:vsrg-continuous-j4");
 
-            Assert.That(Run().TypingLevel, Is.EqualTo(pulse));
+            Assert.That(Run().TypingLevel, Is.EqualTo(level));
         }
 
         [TestCase("builtin:vsrg-continuous-j5")]
@@ -221,7 +221,7 @@ namespace OpenRT.Tests
         {
             Save(4, "builtin:typing-standard-j4", "builtin:vsrg-continuous-j4", sevenKeys: "builtin:vsrg-continuous-j4");
 
-            var expected = Pulse7 with { SevenKeys = "builtin:vsrg-continuous-j4" };
+            var expected = AllR7 with { SevenKeys = "builtin:vsrg-continuous-j4" };
             Assert.That(Run(ChangeAnotherSetting), Is.EqualTo(expected));
             Assert.That(Run(), Is.EqualTo(expected));
         }
@@ -242,7 +242,7 @@ namespace OpenRT.Tests
         {
             Save(6, "builtin:typing-standard-j4", "builtin:vsrg-continuous-j4");
 
-            Run((player, _) => player.PulseLevel.Value = 3);
+            Run((player, _) => player.RhythmJudgeLevel.Value = 3);
 
             Assert.That(Run().TypingLevel, Is.EqualTo(3));
         }

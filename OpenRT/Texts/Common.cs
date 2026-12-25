@@ -407,7 +407,7 @@ namespace OpenRT
             /// Room: about 3 characters
             /// </summary>
             /// <param name="level">a number from 1 to 13</param>
-            public static partial string PulseLevel(int level);
+            public static partial string RhythmJudgeLevel(int level);
 
             /// <summary>
             /// Where: level buttons of the rules panel, tags of saved plays, the header button of the judging rules
@@ -430,7 +430,7 @@ namespace OpenRT
             /// Means: the chosen Rhythm Judge level has no effect while a certain setting is on; the sentence names that setting, so the name must match settings-rhythm-typer-numbers
             /// Room: about 58 letters, one line
             /// </summary>
-            public static partial string PulseRulesUnused();
+            public static partial string RhythmJudgeRulesUnused();
 
             /// <summary>
             /// Where: rulesets screen, details card under the name of an Etterna ruleset; rules panel on Song Select, above the level buttons

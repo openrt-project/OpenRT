@@ -147,8 +147,8 @@ namespace OpenRT.Tests
             Assert.That(leakedCodes, Is.Empty, $"{audit.Shot}: internal error code leaked in UI:\n{Format(leakedCodes)}");
         }
 
-        [TestCase(ThemeMode.Light, ScoringPopoverTab.Pulse)]
-        [TestCase(ThemeMode.Dark, ScoringPopoverTab.Pulse)]
+        [TestCase(ThemeMode.Light, ScoringPopoverTab.RhythmJudge)]
+        [TestCase(ThemeMode.Dark, ScoringPopoverTab.RhythmJudge)]
         [TestCase(ThemeMode.Light, ScoringPopoverTab.Etterna)]
         [TestCase(ThemeMode.Dark, ScoringPopoverTab.Etterna)]
         [TestCase(ThemeMode.Light, ScoringPopoverTab.OsuMania)]
@@ -173,24 +173,24 @@ namespace OpenRT.Tests
 
         // A row left at R7 while R9 is in use would call the wrong level active.
         [Test]
-        public void ThePulseRowsAreDrawnAtTheLevelInUse()
+        public void TheRhythmJudgeRowsAreDrawnAtTheLevelInUse()
         {
             if (sharedCanvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
-            string root = Path.Combine(Path.GetTempPath(), "openrt-pulse-row-" + Guid.NewGuid().ToString("N"));
+            string root = Path.Combine(Path.GetTempPath(), "openrt-rhythm-judge-row-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             try
             {
                 var manager = new RulesetManagerScreen(new RulesetManagerEnvironment(
                     new OpenRT.Storage.RulesetLibrary(root),
                     () => OpenRT.Beatmaps.GameMode.Vsrg,
-                    mode => mode == OpenRT.Beatmaps.GameMode.Vsrg ? "builtin:vsrg-pulse-p9" : "builtin:typing-pulse",
+                    mode => mode == OpenRT.Beatmaps.GameMode.Vsrg ? "builtin:vsrg-rhythm-judge-r9" : "builtin:typing-rhythm-judge",
                     (_, _) => { }, () => false, (_, _) => { },
-                    TypingPulseLevel: () => 5), () => { });
+                    TypingRhythmJudgeLevel: () => 5), () => { });
                 manager.Open(RulesetModeFilter.All);
                 var (_, theme) = sharedCanvas.ThemesFor(ThemeMode.Light).First();
                 var chart = UiCapture.BuildVsrgSampleCharts()[0];
 
-                var (_, texts) = sharedCanvas.DrawAndRecord("rulesets-pulse-row", r => manager.Draw(r, theme, sharedCanvas.Images, chart));
+                var (_, texts) = sharedCanvas.DrawAndRecord("rulesets-rhythm-judge-row", r => manager.Draw(r, theme, sharedCanvas.Images, chart));
                 var drawn = texts.Select(t => t.Text).ToList();
 
                 // The lane row, which the screen opens on, is named in the list and above its details.
@@ -207,19 +207,19 @@ namespace OpenRT.Tests
 
         // The list has no wheel in the mod menu, so every level has to be on screen for the mouse to reach it.
         [Test]
-        public void EveryLevelOfTheModMenusPulseListCanBeClicked()
+        public void EveryLevelOfTheModMenusRhythmJudgeListCanBeClicked()
         {
             if (sharedCanvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
             var level = new OpenRT.Framework.Bindables.BindableInt(7, 1, 13, 1);
             var menu = new ModSelectScreen(new OpenRT.Gameplay.Mods.ModManager(), level);
             var (_, theme) = sharedCanvas.ThemesFor(ThemeMode.Light).First();
             var chart = UiCapture.BuildVsrgSampleCharts()[0];
-            void Draw() => sharedCanvas.DrawAndRecord("mods-pulse-list", r => menu.Draw(r, theme, sharedCanvas.Images, chart));
+            void Draw() => sharedCanvas.DrawAndRecord("mods-rhythm-judge-list", r => menu.Draw(r, theme, sharedCanvas.Images, chart));
 
             for (int wanted = 1; wanted <= 13; wanted++)
             {
                 menu.Open();
-                while (menu.FocusedModId != ModSelectScreen.PulseId) menu.HandleKey(Veldrid.Key.Down, Veldrid.ModifierKeys.None);
+                while (menu.FocusedModId != ModSelectScreen.RhythmJudgeId) menu.HandleKey(Veldrid.Key.Down, Veldrid.ModifierKeys.None);
                 level.Value = 7;
                 menu.HandleKey(Veldrid.Key.Enter, Veldrid.ModifierKeys.None);
                 Draw();

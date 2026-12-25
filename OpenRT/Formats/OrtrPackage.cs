@@ -15,7 +15,7 @@ namespace OpenRT.Formats
 {
     /// <summary>
     /// Reads, validates, encodes, writes, and re-judges <c>.ortr</c> replay packages (format versions <c>[1, 0]</c>
-    /// and <c>[2, 0]</c>, and <c>[1, 1]</c> and <c>[2, 1]</c> for Pulse) according to <c>docs/formats/ortr.md</c>.
+    /// and <c>[2, 0]</c>, and <c>[1, 1]</c> and <c>[2, 1]</c> for Rhythm Judge) according to <c>docs/formats/ortr.md</c>.
     /// </summary>
     public static class OrtrPackage
     {
@@ -28,14 +28,14 @@ namespace OpenRT.Formats
         public const int CurrentMinorVersion = 0;
         public const ulong SupportedOpenRtRulesVersion = 1;
 
-        /// <summary>The minor version that defines the Pulse rulesets and keys 25 and 26.</summary>
-        public const int PulseMinorVersion = 1;
+        /// <summary>The minor version that defines the Rhythm Judge rulesets and keys 25 and 26.</summary>
+        public const int RhythmJudgeMinorVersion = 1;
 
         // The key of results.mineHits inside the results map (key 18).
         private const ulong MineHitsResultKey = 4;
 
-        /// <summary>The rules version of Pulse whose windows this reader can derive, and so checks.</summary>
-        public const ulong PulseRulesVersion = 1;
+        /// <summary>The rules version of Rhythm Judge whose windows this reader can derive, and so checks.</summary>
+        public const ulong RhythmJudgeRulesVersion = 1;
 
         public const int MaxReplayCborBytes = 64 * 1024 * 1024;
         public const int MaxEvents = 5_000_000;
@@ -328,24 +328,24 @@ namespace OpenRT.Formats
             if (ruleset == OrtrReplay.RulesetOpenRt && windows is null)
                 throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: windows (key 16) is required when ruleset is 0.");
 
-            // Keys 25 and 26 belong to Pulse; under any other ruleset they stay unknown keys.
+            // Keys 25 and 26 belong to Rhythm Judge; under any other ruleset they stay unknown keys.
             long[]? releaseWindows = null;
-            int? pulseLevel = null;
-            if (ruleset is OrtrReplay.RulesetPulseTyping or OrtrReplay.RulesetPulseLanes)
+            int? rhythmJudgeLevel = null;
+            if (ruleset is OrtrReplay.RulesetRhythmJudgeTyping or OrtrReplay.RulesetRhythmJudgeLanes)
             {
                 if (unknownTopKeys.Remove(25, out byte[]? rawReleaseWindows))
                     known[25] = rawReleaseWindows;
                 if (unknownTopKeys.Remove(26, out byte[]? rawLevel))
                     known[26] = rawLevel;
 
-                if (minor < PulseMinorVersion)
-                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: ruleset {ruleset} requires format minor version {PulseMinorVersion} or later.");
+                if (minor < RhythmJudgeMinorVersion)
+                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: ruleset {ruleset} requires format minor version {RhythmJudgeMinorVersion} or later.");
                 releaseWindows = ReadOptionalWindows(known, 25, "releaseWindows");
                 ulong level = ReadRequiredUInt(known, 26, "level");
                 if (level > int.MaxValue)
                     throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: level (key 26) {level} is out of range.");
-                pulseLevel = (int)level;
-                ValidatePulse(ruleset, rulesVersion, ratePermille, windows, releaseWindows, pulseLevel);
+                rhythmJudgeLevel = (int)level;
+                ValidateRhythmJudge(ruleset, rulesVersion, ratePermille, windows, releaseWindows, rhythmJudgeLevel);
             }
 
             if (!known.TryGetValue(17, out var eventsRaw))
@@ -377,7 +377,7 @@ namespace OpenRT.Formats
             ulong? scratchMask = null;
             byte maxEventKey;
 
-            bool isVsrgRuleset = ruleset is OrtrReplay.RulesetVsrgContinuous or OrtrReplay.RulesetVsrgTimedOd or OrtrReplay.RulesetPulseLanes;
+            bool isVsrgRuleset = ruleset is OrtrReplay.RulesetVsrgContinuous or OrtrReplay.RulesetVsrgTimedOd or OrtrReplay.RulesetRhythmJudgeLanes;
             if (isVsrgRuleset)
             {
                 if (major < 2)
@@ -396,7 +396,7 @@ namespace OpenRT.Formats
             }
             else
             {
-                if (ruleset is OrtrReplay.RulesetOpenRt or OrtrReplay.RulesetRhythmTyper or OrtrReplay.RulesetPulseTyping)
+                if (ruleset is OrtrReplay.RulesetOpenRt or OrtrReplay.RulesetRhythmTyper or OrtrReplay.RulesetRhythmJudgeTyping)
                 {
                     if (rawKeyCountVal is not null)
                         throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: keyCount (key 23) is only allowed for VSRG rulesets (2, 3 or 5).");
@@ -428,8 +428,8 @@ namespace OpenRT.Formats
             // Step 10: Results (when key 18 is present).
             OrtrResults? results = known.TryGetValue(18, out var resultsRaw) ? ParseResults(resultsRaw) : null;
 
-            // Key 4 of the results belongs to lane Pulse; under any other ruleset it stays an unknown key.
-            if (ruleset == OrtrReplay.RulesetPulseLanes && results != null
+            // Key 4 of the results belongs to lane Rhythm Judge; under any other ruleset it stays an unknown key.
+            if (ruleset == OrtrReplay.RulesetRhythmJudgeLanes && results != null
                 && results.UnknownKeys.Remove(MineHitsResultKey, out byte[]? rawMineHits))
             {
                 var mineReader = DeterministicCbor.CreateReader(rawMineHits, requireCanonical: false);
@@ -460,7 +460,7 @@ namespace OpenRT.Formats
                 ReleaseOffsetMs = releaseOffset,
                 WindowsTicks = windows,
                 ReleaseWindowsTicks = releaseWindows,
-                PulseLevel = pulseLevel,
+                RhythmJudgeLevel = rhythmJudgeLevel,
                 Events = events,
                 Results = results,
                 Import = importData,
@@ -674,9 +674,9 @@ namespace OpenRT.Formats
             return windows;
         }
 
-        // What a Pulse replay must hold, when it is read and when it is written. A rules version this program does not know
+        // What a Rhythm Judge replay must hold, when it is read and when it is written. A rules version this program does not know
         // may set other levels and windows, so only the presence of the three fields is asked of it.
-        private static void ValidatePulse(
+        private static void ValidateRhythmJudge(
             ulong ruleset,
             ulong rulesVersion,
             ulong ratePermille,
@@ -688,28 +688,28 @@ namespace OpenRT.Formats
                 throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: windows (key 16) is required when ruleset is {ruleset}.");
             if (releaseWindows is null)
                 throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: releaseWindows (key 25) is required when ruleset is {ruleset}.");
-            if (level is not int pulseLevel)
+            if (level is not int rhythmJudgeLevel)
                 throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: level (key 26) is required when ruleset is {ruleset}.");
-            if (pulseLevel < 0)
-                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: level (key 26) cannot be negative, found {pulseLevel}.");
-            if (rulesVersion != PulseRulesVersion)
+            if (rhythmJudgeLevel < 0)
+                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: level (key 26) cannot be negative, found {rhythmJudgeLevel}.");
+            if (rulesVersion != RhythmJudgeRulesVersion)
                 return;
 
-            if (!PulseRules.IsValidLevel(pulseLevel))
-                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: level (key 26) must be {PulseRules.MinLevel}..{PulseRules.MaxLevel}, found {pulseLevel}.");
+            if (!RhythmJudgeRules.IsValidLevel(rhythmJudgeLevel))
+                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: level (key 26) must be {RhythmJudgeRules.MinLevel}..{RhythmJudgeRules.MaxLevel}, found {rhythmJudgeLevel}.");
             if (ratePermille > int.MaxValue)
                 throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: ratePermille {ratePermille} is outside the range of ruleset {ruleset}.");
 
-            if (!WindowsMatchExactly(windows, PulseRules.PressWindows(pulseLevel, (int)ratePermille)))
-                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: windows (key 16) are not those of level {pulseLevel} at this speed.");
-            if (!WindowsMatchExactly(releaseWindows, PulseRules.ReleaseWindows(pulseLevel, (int)ratePermille)))
-                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: releaseWindows (key 25) are not those of level {pulseLevel} at this speed.");
+            if (!WindowsMatchExactly(windows, RhythmJudgeRules.PressWindows(rhythmJudgeLevel, (int)ratePermille)))
+                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: windows (key 16) are not those of level {rhythmJudgeLevel} at this speed.");
+            if (!WindowsMatchExactly(releaseWindows, RhythmJudgeRules.ReleaseWindows(rhythmJudgeLevel, (int)ratePermille)))
+                throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: releaseWindows (key 25) are not those of level {rhythmJudgeLevel} at this speed.");
         }
 
         // Under rules version 1 a mine is hit by a press, so no replay holds more mine hits than presses.
         private static void ValidateMineHits(ulong rulesVersion, ulong mineHits, List<OrtrEvent>? events)
         {
-            if (rulesVersion != PulseRulesVersion)
+            if (rulesVersion != RhythmJudgeRulesVersion)
                 return;
 
             ulong presses = 0;
@@ -1209,8 +1209,8 @@ namespace OpenRT.Formats
             int minorToWrite = isVsrg && replay.MajorVersion <= 1
                 ? CurrentMinorVersion
                 : replay.MinorVersion;
-            if (replay.IsPulseRuleset)
-                minorToWrite = Math.Max(minorToWrite, PulseMinorVersion);
+            if (replay.IsRhythmJudgeRuleset)
+                minorToWrite = Math.Max(minorToWrite, RhythmJudgeMinorVersion);
 
             var fields = new List<(ulong Key, Action<CborWriter> WriteValue)>(25)
             {
@@ -1266,9 +1266,9 @@ namespace OpenRT.Formats
                 if (replay.ScratchMask is ulong mask && mask != 0UL)
                     fields.Add((24, w => w.WriteUInt64(mask)));
             }
-            if (replay.IsPulseRuleset)
+            if (replay.IsRhythmJudgeRuleset)
             {
-                ulong level = (ulong)replay.PulseLevel!.Value;
+                ulong level = (ulong)replay.RhythmJudgeLevel!.Value;
                 fields.Add((25, w => WriteWindowsArray(w, replay.ReleaseWindowsTicks!)));
                 fields.Add((26, w => w.WriteUInt64(level)));
             }
@@ -1360,14 +1360,14 @@ namespace OpenRT.Formats
                 throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: windows is required when ruleset is 0.");
             ValidateWindowsForWrite(replay.WindowsTicks, "windows");
             ValidateWindowsForWrite(replay.ReleaseWindowsTicks, "releaseWindows");
-            if (replay.IsPulseRuleset)
-                ValidatePulse(replay.Ruleset, replay.RulesVersion, replay.RatePermille, replay.WindowsTicks, replay.ReleaseWindowsTicks, replay.PulseLevel);
-            else if (replay.ReleaseWindowsTicks != null || replay.PulseLevel != null)
-                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: releaseWindows and level are only allowed for Pulse rulesets (4 or 5).");
+            if (replay.IsRhythmJudgeRuleset)
+                ValidateRhythmJudge(replay.Ruleset, replay.RulesVersion, replay.RatePermille, replay.WindowsTicks, replay.ReleaseWindowsTicks, replay.RhythmJudgeLevel);
+            else if (replay.ReleaseWindowsTicks != null || replay.RhythmJudgeLevel != null)
+                throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: releaseWindows and level are only allowed for Rhythm Judge rulesets (4 or 5).");
 
             if (replay.Results?.MineHits is ulong mineHits)
             {
-                if (replay.Ruleset != OrtrReplay.RulesetPulseLanes)
+                if (replay.Ruleset != OrtrReplay.RulesetRhythmJudgeLanes)
                     throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: results.mineHits is only allowed for ruleset 5.");
                 ValidateMineHits(replay.RulesVersion, mineHits, replay.Events);
             }
@@ -1387,7 +1387,7 @@ namespace OpenRT.Formats
                         throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: scratchMask 0x{mask:X} has bits outside 0..{kc - 1}.");
                 }
             }
-            else if (replay.Ruleset is OrtrReplay.RulesetOpenRt or OrtrReplay.RulesetRhythmTyper or OrtrReplay.RulesetPulseTyping)
+            else if (replay.Ruleset is OrtrReplay.RulesetOpenRt or OrtrReplay.RulesetRhythmTyper or OrtrReplay.RulesetRhythmJudgeTyping)
             {
                 if (replay.KeyCount is not null)
                     throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: keyCount is only allowed for VSRG rulesets (2, 3 or 5).");
@@ -1801,25 +1801,25 @@ namespace OpenRT.Formats
             TickJudgeNote[] notes,
             TickJudgeTypingSection[] typingSections)
         {
-            bool isPulse = replay.Ruleset == OrtrReplay.RulesetPulseTyping && replay.RulesVersion == PulseRulesVersion;
-            if (!isPulse && (replay.Ruleset != OrtrReplay.RulesetOpenRt || replay.RulesVersion != SupportedOpenRtRulesVersion))
+            bool isRhythmJudge = replay.Ruleset == OrtrReplay.RulesetRhythmJudgeTyping && replay.RulesVersion == RhythmJudgeRulesVersion;
+            if (!isRhythmJudge && (replay.Ruleset != OrtrReplay.RulesetOpenRt || replay.RulesVersion != SupportedOpenRtRulesVersion))
             {
                 throw new NotSupportedException(
-                    $"ERR_ORTR_RULESET_UNSUPPORTED: cannot re-judge ruleset {replay.Ruleset} version {replay.RulesVersion}; only rulesets 0 version {SupportedOpenRtRulesVersion} and 4 version {PulseRulesVersion} are supported.");
+                    $"ERR_ORTR_RULESET_UNSUPPORTED: cannot re-judge ruleset {replay.Ruleset} version {replay.RulesVersion}; only rulesets 0 version {SupportedOpenRtRulesVersion} and 4 version {RhythmJudgeRulesVersion} are supported.");
             }
             if (replay.WindowsTicks is not { Length: 6 } w)
                 throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: ruleset {replay.Ruleset} replay requires 6 hit windows.");
 
-            TickJudgePulse? pulse = null;
-            if (isPulse)
+            RhythmJudgeTickRules? rhythmJudge = null;
+            if (isRhythmJudge)
             {
-                if (replay.PulseLevel is not int level || !PulseRules.IsValidLevel(level))
-                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: level (key 26) must be {PulseRules.MinLevel}..{PulseRules.MaxLevel} to re-judge a Pulse replay.");
+                if (replay.RhythmJudgeLevel is not int level || !RhythmJudgeRules.IsValidLevel(level))
+                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: level (key 26) must be {RhythmJudgeRules.MinLevel}..{RhythmJudgeRules.MaxLevel} to re-judge a Rhythm Judge replay.");
                 if (replay.ReleaseWindowsTicks is not { Length: 6 } r)
-                    throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: releaseWindows (key 25) is required to re-judge a Pulse replay.");
+                    throw new InvalidDataException("ERR_ORTR_FIELD_INVALID: releaseWindows (key 25) is required to re-judge a Rhythm Judge replay.");
                 var release = new TickJudgeWindows(r[0], r[1], r[2], r[3], r[4], r[5]);
                 release.Validate();
-                pulse = new TickJudgePulse(level, release);
+                rhythmJudge = new RhythmJudgeTickRules(level, release);
             }
             if (replay.RatePermille == 0 || replay.RatePermille > int.MaxValue)
                 throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: ratePermille {replay.RatePermille} is outside valid Int32 re-judge range.");
@@ -1840,7 +1840,7 @@ namespace OpenRT.Formats
                 long pressOffset = OpenRT.Timing.InputTiming.PressOffsetTicks(audioOffsetMs, ratePermille);
                 var keyEvents = BuildTickJudgeKeyEvents(replay, pressOffset);
                 var typingEvents = BuildTickJudgeTypingEvents(replay);
-                summary = TickJudge.Rejudge(notes, typingSections, windows, ratePermille, audioOffsetMs, releaseOffsetMs, keyEvents, typingEvents, pulse);
+                summary = TickJudge.Rejudge(notes, typingSections, windows, ratePermille, audioOffsetMs, releaseOffsetMs, keyEvents, typingEvents, rhythmJudge);
             }
             catch (OverflowException ex)
             {
@@ -1881,12 +1881,12 @@ namespace OpenRT.Formats
             int audioOffsetMs = (int)replay.AudioOffsetMs;
             int releaseOffsetMs = (int)replay.ReleaseOffsetMs;
             double effectiveOd = ResolveVsrgOd(replay.Mods, chartOverallDifficulty, odOverride);
-            int pulseLevel = PulseRules.DefaultLevel;
-            if (replay.Ruleset == OrtrReplay.RulesetPulseLanes)
+            int rhythmJudgeLevel = RhythmJudgeRules.DefaultLevel;
+            if (replay.Ruleset == OrtrReplay.RulesetRhythmJudgeLanes)
             {
-                if (replay.PulseLevel is not int storedLevel || !PulseRules.IsValidLevel(storedLevel))
-                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: level (key 26) must be {PulseRules.MinLevel}..{PulseRules.MaxLevel} to re-judge a Pulse replay.");
-                pulseLevel = storedLevel;
+                if (replay.RhythmJudgeLevel is not int storedLevel || !RhythmJudgeRules.IsValidLevel(storedLevel))
+                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: level (key 26) must be {RhythmJudgeRules.MinLevel}..{RhythmJudgeRules.MaxLevel} to re-judge a Rhythm Judge replay.");
+                rhythmJudgeLevel = storedLevel;
             }
 
             var events = replay.Events ?? new List<OrtrEvent>();
@@ -1911,7 +1911,7 @@ namespace OpenRT.Formats
                     pressOffset,
                     releaseOffset)
                 {
-                    PulseLevel = pulseLevel
+                    RhythmJudgeLevel = rhythmJudgeLevel
                 };
 
                 IReadOnlyList<VsrgNoteEntry> effectiveNotes = VsrgChartTransforms.TryParseFromMods(replay.Mods, out var transformOptions)
@@ -2135,8 +2135,8 @@ namespace OpenRT.Formats
             if (judgeLevelOverride is int forcedLevel)
                 return (JudgeLevels.Clamp(forcedLevel), 1.0);
 
-            // Pulse has no judge level and no window scale: its windows follow from its level and the speed alone.
-            if (windowsTicks is not { Length: 6 } || ruleset == OrtrReplay.RulesetPulseLanes)
+            // Rhythm Judge has no judge level and no window scale: its windows follow from its level and the speed alone.
+            if (windowsTicks is not { Length: 6 } || ruleset == OrtrReplay.RulesetRhythmJudgeLanes)
                 return (JudgeLevels.Standard, 1.0);
 
             double rate = ratePermille / (double)InputTiming.RatePermilleScale;

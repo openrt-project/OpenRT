@@ -19,8 +19,8 @@ namespace OpenRT.UI
             string level = shipped.Kind == ShippedRulesetKind.OsuMania ? shipped.Level : LevelOf(definition, shipped.Level);
             return shipped.Kind switch
             {
-                ShippedRulesetKind.PulseLanes => Texts.Rulesets.NamePulseLanes(level),
-                ShippedRulesetKind.PulseTyping => Texts.Rulesets.NamePulseTyping(level),
+                ShippedRulesetKind.RhythmJudgeLanes => Texts.Rulesets.NameRhythmJudgeLanes(level),
+                ShippedRulesetKind.RhythmJudgeTyping => Texts.Rulesets.NameRhythmJudgeTyping(level),
                 ShippedRulesetKind.RhythmTyper => shipped.Level == JudgeLevels.LabelOf(JudgeLevels.Standard)
                     ? Texts.Rulesets.NameTypingStandard()
                     : Texts.Rulesets.NameTypingJudged(level),
@@ -33,7 +33,7 @@ namespace OpenRT.UI
 
         public static string DescriptionOf(CustomRulesetDefinition definition) => definition.Shipped?.Kind switch
         {
-            ShippedRulesetKind.PulseLanes or ShippedRulesetKind.PulseTyping => Texts.Rulesets.PulseDescription(),
+            ShippedRulesetKind.RhythmJudgeLanes or ShippedRulesetKind.RhythmJudgeTyping => Texts.Rulesets.RhythmJudgeDescription(),
             ShippedRulesetKind.RhythmTyper => Texts.Rulesets.TypingDescription(),
             ShippedRulesetKind.Etterna => Texts.Common.EtternaScoringSummary(),
             ShippedRulesetKind.OsuMania => Texts.Rulesets.OsumaniaDescription(),
@@ -43,7 +43,7 @@ namespace OpenRT.UI
         /// <summary>The short badge of a ruleset, in capitals.</summary>
         public static string BadgeOf(CustomRulesetDefinition definition) => definition.Shipped?.Kind switch
         {
-            ShippedRulesetKind.PulseLanes or ShippedRulesetKind.PulseTyping => CustomRulesetDefinition.AsBadge(Texts.Rulesets.BadgePulse()),
+            ShippedRulesetKind.RhythmJudgeLanes or ShippedRulesetKind.RhythmJudgeTyping => CustomRulesetDefinition.AsBadge(Texts.Rulesets.BadgeRhythmJudge()),
             ShippedRulesetKind.RhythmTyper => CustomRulesetDefinition.AsBadge(Texts.Rulesets.BadgeTyping()),
             ShippedRulesetKind.Etterna => CustomRulesetDefinition.AsBadge(Texts.Rulesets.BadgeEtterna()),
             ShippedRulesetKind.OsuMania => CustomRulesetDefinition.AsBadge(Texts.Rulesets.BadgeOsumania()),
@@ -100,7 +100,7 @@ namespace OpenRT.UI
             }
             if (label.Length > 1 && int.TryParse(label.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out int level))
             {
-                if (label[0] == 'R') return Texts.Common.PulseLevel(level);
+                if (label[0] == 'R') return Texts.Common.RhythmJudgeLevel(level);
                 if (label[0] == 'J') return Texts.Common.JudgeLevel(level);
             }
             return label;

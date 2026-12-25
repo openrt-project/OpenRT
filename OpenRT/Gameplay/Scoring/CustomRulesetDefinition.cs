@@ -184,15 +184,15 @@ namespace OpenRT.Gameplay.Scoring
     /// <summary>Which of the game's presets a ruleset is.</summary>
     public enum ShippedRulesetKind
     {
-        PulseLanes,
-        PulseTyping,
+        RhythmJudgeLanes,
+        RhythmJudgeTyping,
         RhythmTyper,
         Etterna,
         OsuMania
     }
 
     /// <summary>The id of a ruleset of the game and the values its name holds; the screens find its words by these.</summary>
-    /// <param name="Level">"R7" for Pulse, "J4" for Etterna and RhythmTyper, the OD such as "8.5" for osu!mania.</param>
+    /// <param name="Level">"R7" for Rhythm Judge, "J4" for Etterna and RhythmTyper, the OD such as "8.5" for osu!mania.</param>
     /// <param name="Scale">The factor on every window of an osu!mania preset, or null when there is none.</param>
     public sealed record ShippedRuleset(ShippedRulesetKind Kind, string Level, string? Scale = null);
 
@@ -228,11 +228,11 @@ namespace OpenRT.Gameplay.Scoring
         };
 
         /// <summary>
-        /// The Pulse level a built-in Pulse preset shows, or null. A ruleset of the player's own cannot express Pulse, so
-        /// these presets are for showing and comparing: a play is judged by <see cref="PulseRules"/>.
+        /// The Rhythm Judge level a built-in Rhythm Judge preset shows, or null. A ruleset of the player's own cannot express Rhythm Judge, so
+        /// these presets are for showing and comparing: a play is judged by <see cref="RhythmJudgeRules"/>.
         /// </summary>
         [JsonIgnore]
-        public int? PulseLevel { get; init; }
+        public int? RhythmJudgeLevel { get; init; }
 
         /// <summary>
         /// Which preset of the game this is, or null. A ruleset read from a file is none, and renaming a preset makes it none.
@@ -294,7 +294,7 @@ namespace OpenRT.Gameplay.Scoring
         /// <summary>Returns a deep copy of this definition, optionally replacing <see cref="Name"/>.</summary>
         public CustomRulesetDefinition Clone(string? newName = null) => new()
         {
-            PulseLevel = PulseLevel,
+            RhythmJudgeLevel = RhythmJudgeLevel,
             Name = newName ?? Name,
             Shipped = newName == null ? Shipped : null,
             Description = Description,
@@ -382,13 +382,13 @@ namespace OpenRT.Gameplay.Scoring
         /// </summary>
         public CustomRulesetDefinition ApplyLevel(string? levelLabel)
         {
-            // A Pulse level is a table of its own, not a scaling of another level's windows.
-            if (PulseLevel != null)
+            // A Rhythm Judge level is a table of its own, not a scaling of another level's windows.
+            if (RhythmJudgeLevel != null)
             {
                 return TargetMode is GameMode mode
-                    && levelLabel?.Trim() is ['R' or 'r', .. var digits] && int.TryParse(digits, out int pulse)
-                    && PulseRules.IsValidLevel(pulse)
-                        ? CustomRulesetPresets.Pulse(pulse, mode)
+                    && levelLabel?.Trim() is ['R' or 'r', .. var digits] && int.TryParse(digits, out int level)
+                    && RhythmJudgeRules.IsValidLevel(level)
+                        ? CustomRulesetPresets.RhythmJudge(level, mode)
                         : Clone();
             }
             var copy = Clone();

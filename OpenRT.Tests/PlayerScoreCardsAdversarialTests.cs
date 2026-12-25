@@ -532,10 +532,10 @@ namespace OpenRT.Tests
             var ortrDiff = OrtrPackage.Rejudge(replay, diff);
             var ortrChartRes = OrtrPackage.Rejudge(replay, ortmChart);
             var eval = PlayEvaluator.EvaluateDetailed(replay, "Replays/2026-08/parity.ortr", new string('c', 64), 512L, 1000L, set: null, difficulty: diff);
-            var expectedP7 = TickJudge.Rejudge(
-                tickNotes, tickSections, PulseRules.PressWindows(P7Evaluator.Level, tc.RatePermille), tc.RatePermille,
+            var expectedR7 = TickJudge.Rejudge(
+                tickNotes, tickSections, RhythmJudgeRules.PressWindows(R7Evaluator.Level, tc.RatePermille), tc.RatePermille,
                 tc.AudioOffsetMs, tc.ReleaseOffsetMs, keyEvents, typingEvents,
-                new TickJudgePulse(P7Evaluator.Level, PulseRules.ReleaseWindows(P7Evaluator.Level, tc.RatePermille)));
+                new RhythmJudgeTickRules(R7Evaluator.Level, RhythmJudgeRules.ReleaseWindows(R7Evaluator.Level, tc.RatePermille)));
 
             if (liveSummary != rejudgeSummary || liveSummary != ortrDiff.Summary || liveSummary != ortrChartRes.Summary)
                 return new PropertyFailure("TickJudge/OrtrPackage summary mismatch", $"live={liveSummary}, rejudge={rejudgeSummary}, ortrDiff={ortrDiff.Summary}, ortrChart={ortrChartRes.Summary}");
@@ -549,8 +549,8 @@ namespace OpenRT.Tests
                 return new PropertyFailure("PlayEvaluator played parity mismatch", $"eval=(Score:{eval.Record.Score}, E5:{eval.Record.AccuracyE5}) vs live={liveSummary}");
             if (BitConverter.DoubleToInt64Bits(eval.Record.Accuracy) != BitConverter.DoubleToInt64Bits(liveSummary.AccuracyE5 / 100_000.0))
                 return new PropertyFailure("PlayEvaluator Accuracy ULP drift", $"eval={D(eval.Record.Accuracy)} vs expected={D(liveSummary.AccuracyE5 / 100_000.0)}");
-            if (eval.Record.P7Score != expectedP7.Score || eval.Record.P7AccuracyE5 != expectedP7.AccuracyE5 || eval.Record.P7Miss != expectedP7.Miss)
-                return new PropertyFailure("PlayEvaluator R7 parity mismatch", $"eval=(Score:{eval.Record.P7Score}, E5:{eval.Record.P7AccuracyE5}, Miss:{eval.Record.P7Miss}) vs expectedP7={expectedP7}");
+            if (eval.Record.R7Score != expectedR7.Score || eval.Record.R7AccuracyE5 != expectedR7.AccuracyE5 || eval.Record.R7Miss != expectedR7.Miss)
+                return new PropertyFailure("PlayEvaluator R7 parity mismatch", $"eval=(Score:{eval.Record.R7Score}, E5:{eval.Record.R7AccuracyE5}, Miss:{eval.Record.R7Miss}) vs expectedR7={expectedR7}");
             return null;
         }
 
@@ -611,9 +611,9 @@ namespace OpenRT.Tests
             long PlayedAccE5,
             long J4AccE5,
             int PlayedMiss,
-            int P7Miss,
+            int R7Miss,
             long PlayedScore,
-            long P7Score,
+            long R7Score,
             int SecondOffset);
 
         private sealed record PlaySortCohort(PlaySortRowSpec[] Rows, int Limit)
@@ -630,7 +630,7 @@ namespace OpenRT.Tests
             int runId = 0;
 
             ColourPickerPropertyKit.ForAll(
-                "PlayStore.GetTopPlaysForChart unconditionally orders by standardized J4 accuracy regardless of orderByP7 or combo Score disparities",
+                "PlayStore.GetTopPlaysForChart unconditionally orders by standardized J4 accuracy regardless of orderByR7 or combo Score disparities",
                 91_1003,
                 GeneratePlaySortCohort,
                 cohort =>
@@ -648,21 +648,21 @@ namespace OpenRT.Tests
                         AccuracyE5 = s.PlayedAccE5,
                         Grade = PlayResult.GradeOf(s.PlayedAccE5 / 100_000.0, s.PlayedMiss),
                         Miss = s.PlayedMiss,
-                        P7Score = s.HasJ4 ? s.P7Score : 0L,
-                        P7Accuracy = s.HasJ4 ? s.J4AccE5 / 100_000.0 : 0.0,
-                        P7AccuracyE5 = s.HasJ4 ? s.J4AccE5 : 0L,
-                        P7Grade = s.HasJ4 ? PlayResult.GradeOf(s.J4AccE5 / 100_000.0, s.P7Miss) : "",
-                        P7Miss = s.HasJ4 ? s.P7Miss : 0
+                        R7Score = s.HasJ4 ? s.R7Score : 0L,
+                        R7Accuracy = s.HasJ4 ? s.J4AccE5 / 100_000.0 : 0.0,
+                        R7AccuracyE5 = s.HasJ4 ? s.J4AccE5 : 0L,
+                        R7Grade = s.HasJ4 ? PlayResult.GradeOf(s.J4AccE5 / 100_000.0, s.R7Miss) : "",
+                        R7Miss = s.HasJ4 ? s.R7Miss : 0
                     }).ToArray();
 
                     store.UpsertBatchAsync(records).GetAwaiter().GetResult();
-                    var topFalse = store.GetTopPlaysForChart(chartHash, cohort.Limit, orderByP7: false);
-                    var topTrue = store.GetTopPlaysForChart(chartHash, cohort.Limit, orderByP7: true);
+                    var topFalse = store.GetTopPlaysForChart(chartHash, cohort.Limit, orderByR7: false);
+                    var topTrue = store.GetTopPlaysForChart(chartHash, cohort.Limit, orderByR7: true);
                     var expectedPaths = records
-                        .OrderBy(r => r.P7Grade.Length == 0)
-                        .ThenByDescending(r => r.P7Grade.Length > 0 ? r.P7AccuracyE5 : r.AccuracyE5)
-                        .ThenBy(r => r.P7Grade.Length > 0 ? r.P7Miss : r.Miss)
-                        .ThenByDescending(r => r.P7Grade.Length > 0 ? r.P7Score : r.Score)
+                        .OrderBy(r => r.R7Grade.Length == 0)
+                        .ThenByDescending(r => r.R7Grade.Length > 0 ? r.R7AccuracyE5 : r.AccuracyE5)
+                        .ThenBy(r => r.R7Grade.Length > 0 ? r.R7Miss : r.Miss)
+                        .ThenByDescending(r => r.R7Grade.Length > 0 ? r.R7Score : r.Score)
                         .ThenByDescending(r => r.Score)
                         .ThenByDescending(r => r.PlayedAtUtc, StringComparer.Ordinal)
                         .Take(cohort.Limit)
@@ -672,7 +672,7 @@ namespace OpenRT.Tests
                     var actualFalse = topFalse.Select(r => r.ReplayPath).ToArray();
                     var actualTrue = topTrue.Select(r => r.ReplayPath).ToArray();
                     if (!actualFalse.SequenceEqual(actualTrue, StringComparer.Ordinal))
-                        return new PropertyFailure("orderByP7 flag altered ordering", $"false=[{string.Join(", ", actualFalse)}] vs true=[{string.Join(", ", actualTrue)}]");
+                        return new PropertyFailure("orderByR7 flag altered ordering", $"false=[{string.Join(", ", actualFalse)}] vs true=[{string.Join(", ", actualTrue)}]");
                     if (!actualFalse.SequenceEqual(expectedPaths, StringComparer.Ordinal))
                         return new PropertyFailure("standardized J4 ordering mismatch", $"actual=[{string.Join(", ", actualFalse)}] vs expected=[{string.Join(", ", expectedPaths)}]");
                     return null;
@@ -747,14 +747,14 @@ namespace OpenRT.Tests
                 AccuracyE5 = 100_000L,
                 Grade = "F",
                 Miss = 200,
-                P7Score = 99_000_000L,
-                P7Accuracy = 1.0,
-                P7AccuracyE5 = 100_000L,
-                P7Grade = "F",
-                P7Miss = 200
+                R7Score = 99_000_000L,
+                R7Accuracy = 1.0,
+                R7AccuracyE5 = 100_000L,
+                R7Grade = "F",
+                R7Miss = 200
             };
             store.UpsertBatchAsync(new[] { terriblePlay, legacyRec }).GetAwaiter().GetResult();
-            var ranked = store.GetTopPlaysForChart(chartHash, 10, orderByP7: false);
+            var ranked = store.GetTopPlaysForChart(chartHash, 10, orderByR7: false);
             Assert.That(ranked.Select(r => r.ReplayPath), Is.EqualTo(new[] { terriblePlay.ReplayPath, legacyRec.ReplayPath }),
                 "a play not judged at R7 follows every judged one");
         }
@@ -1191,7 +1191,7 @@ namespace OpenRT.Tests
             int AvatarMode,
             bool IsJ4,
             double Accuracy,
-            double P7Accuracy,
+            double R7Accuracy,
             double PlaybackRate,
             double OverallDifficulty,
             double? OdOverride,
@@ -1202,7 +1202,7 @@ namespace OpenRT.Tests
         {
             public override string ToString() =>
                 $"IdentityUiFuzzCase(Stored:\"{StoredPlayer}\", Current:\"{CurrentPlayer}\", AvatarMode:{AvatarMode}, " +
-                $"IsJ4:{IsJ4}, Acc:{D(Accuracy)}, J4Acc:{D(P7Accuracy)}, Rate:{D(PlaybackRate)}, OD:{D(OverallDifficulty)}, Scroll:{ScrollOffset})";
+                $"IsJ4:{IsJ4}, Acc:{D(Accuracy)}, J4Acc:{D(R7Accuracy)}, Rate:{D(PlaybackRate)}, OD:{D(OverallDifficulty)}, Scroll:{ScrollOffset})";
         }
 
         [Test, CancelAfter(HangGuard.LimitMs)]
@@ -1266,15 +1266,15 @@ namespace OpenRT.Tests
                         Pp = tc.UnstableRate,
                         MeanErrorMs = tc.MeanErrorMs,
                         UnstableRate = tc.UnstableRate,
-                        P7Grade = "S",
-                        P7Score = 8_900_000L,
-                        P7Accuracy = tc.P7Accuracy,
-                        P7Marvelous = 320, P7Perfect = 28, P7Great = 3, P7Good = 0, P7Bad = 0, P7Miss = 1
+                        R7Grade = "S",
+                        R7Score = 8_900_000L,
+                        R7Accuracy = tc.R7Accuracy,
+                        R7Marvelous = 320, R7Perfect = 28, R7Great = 3, R7Good = 0, R7Bad = 0, R7Miss = 1
                     };
 
                     var row = Game.ProjectScoreRow(rec, tc.IsJ4, fixedNow, tc.CurrentPlayer, store, selectedFile);
                     var past = Game.BuildPastPlayResult(rec, tc.IsJ4, canExport: true, fixedNow, tc.CurrentPlayer, store, selectedFile);
-                    _ = Game.BuildAlternateP7(rec);
+                    _ = Game.BuildAlternateR7(rec);
 
                     if (!double.IsFinite(row.Accuracy) || row.Accuracy < 0.0 || row.Accuracy > 100.0)
                         return new PropertyFailure("invalid ScoreRow.Accuracy", $"Accuracy={D(row.Accuracy)} for {tc}");
@@ -1307,7 +1307,7 @@ namespace OpenRT.Tests
                                 0, 0f, 0, 1, Array.Empty<string>(), Array.Empty<string>(),
                                 "", "Search", "Title", new[] { row }, null, "Empty",
                                 Array.Empty<string>(), null, Array.Empty<(string, string)>(), "1 difficulty",
-                                ScoreState: ScoreListState.Ready, IsP7Scores: tc.IsJ4, ScoreScrollOffset: tc.ScrollOffset);
+                                ScoreState: ScoreListState.Ready, IsR7Scores: tc.IsJ4, ScoreScrollOffset: tc.ScrollOffset);
                             sharedCanvas.DrawFrame(r => PreviewScreens.SongSelect(r, sharedCanvas.Theme, view, sharedCanvas.Images, 1920f, 1080f));
                             foreach (var t in recorder.End())
                             {
@@ -1355,7 +1355,7 @@ namespace OpenRT.Tests
                 AvatarMode: rng.Next(4),
                 IsJ4: rng.Next(2) == 1,
                 Accuracy: rng.Next(4) == 0 ? PickUiDouble(rng) : 98.4,
-                P7Accuracy: rng.Next(4) == 0 ? PickUiDouble(rng) : 99.1,
+                R7Accuracy: rng.Next(4) == 0 ? PickUiDouble(rng) : 99.1,
                 PlaybackRate: rng.Next(4) == 0 ? PickUiDouble(rng) : 1.25,
                 OverallDifficulty: rng.Next(4) == 0 ? PickUiDouble(rng) : 7.5,
                 OdOverride: rng.Next(3) == 0 ? null : PickUiDouble(rng),
@@ -1375,8 +1375,8 @@ namespace OpenRT.Tests
                 yield return tc with { AvatarMode = 0 };
             if (tc.Accuracy != 98.4)
                 yield return tc with { Accuracy = 98.4 };
-            if (tc.P7Accuracy != 99.1)
-                yield return tc with { P7Accuracy = 99.1 };
+            if (tc.R7Accuracy != 99.1)
+                yield return tc with { R7Accuracy = 99.1 };
             if (tc.PlaybackRate != 1.0)
                 yield return tc with { PlaybackRate = 1.0 };
             if (tc.OverallDifficulty != 7.5)

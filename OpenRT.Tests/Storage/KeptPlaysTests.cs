@@ -36,7 +36,7 @@ namespace OpenRT.Tests.Storage
             Directory.CreateDirectory(root);
             database = OpenRtDatabase.Open(root);
             store = new PlayStore(database);
-            (set, chart) = P7RatingFixtures.TypingChart(1, notes: 24);
+            (set, chart) = R7RatingFixtures.TypingChart(1, notes: 24);
             log.Clear();
         }
 
@@ -62,7 +62,7 @@ namespace OpenRT.Tests.Storage
         }
 
         private ReplayWriteResult Write(int seed) =>
-            ReplayPath.WriteAtomic(root, P7RatingFixtures.Play(chart, seed), set.Meta.SongName);
+            ReplayPath.WriteAtomic(root, R7RatingFixtures.Play(chart, seed), set.Meta.SongName);
 
         // Saved and indexed plays, each with a result at R7 and a rating.
         private List<ReplayWriteResult> Saved(int count)
@@ -70,7 +70,7 @@ namespace OpenRT.Tests.Storage
             var written = Enumerable.Range(1, count).Select(Write).ToList();
             Scan();
             Assert.That(Rows(), Has.Count.EqualTo(count));
-            Assert.That(Rows(), Has.All.Matches<PlayRecord>(r => r.P7Grade.Length > 0 && r.RhythmScore != null && r.MeanErrorMs != null));
+            Assert.That(Rows(), Has.All.Matches<PlayRecord>(r => r.R7Grade.Length > 0 && r.RhythmScore != null && r.MeanErrorMs != null));
             return written;
         }
 
@@ -80,7 +80,7 @@ namespace OpenRT.Tests.Storage
         private static object Result(PlayRecord r) => (
             (r.ReplaySha256, r.PlayedAtUtc, r.Score, r.AccuracyE5, r.MaxCombo, r.Grade, r.Miss),
             (r.OverallDifficulty, r.MeanErrorMs, r.UnstableRate),
-            (r.P7Version, r.P7Score, r.P7AccuracyE5, r.P7Grade, r.RhythmScore, r.Pp));
+            (r.R7Version, r.R7Score, r.R7AccuracyE5, r.R7Grade, r.RhythmScore, r.Pp));
 
         private Dictionary<string, object> Results() => Rows().ToDictionary(r => r.ReplaySha256, Result);
 
@@ -435,7 +435,7 @@ namespace OpenRT.Tests.Storage
                 using var command = connection.CreateCommand();
                 command.Transaction = transaction;
                 command.CommandText =
-                    "UPDATE plays SET p7_version = 0, p7_grade = '', rhythm_score = NULL, mean_error_ms = NULL WHERE replay_path = $path;";
+                    "UPDATE plays SET r7_version = 0, r7_grade = '', rhythm_score = NULL, mean_error_ms = NULL WHERE replay_path = $path;";
                 command.Parameters.AddWithValue("$path", poorer);
                 command.ExecuteNonQuery();
             });
@@ -455,7 +455,7 @@ namespace OpenRT.Tests.Storage
         [TestCase(true)]
         public void ReadingAReplayAgainKeepsTheDateOfItsPlay(bool moved)
         {
-            OrtrReplay replay = P7RatingFixtures.Play(chart, 7);
+            OrtrReplay replay = R7RatingFixtures.Play(chart, 7);
             replay.PlayedAtUnixSeconds = null;
             ReplayWriteResult written = ReplayPath.WriteAtomic(root, replay, set.Meta.SongName, new DateTimeOffset(2026, 3, 4, 5, 6, 7, TimeSpan.Zero));
             File.SetLastWriteTimeUtc(written.FullPath, new DateTime(2026, 3, 4, 5, 6, 7, DateTimeKind.Utc));
@@ -537,7 +537,7 @@ namespace OpenRT.Tests.Storage
 
         // The chart is read between the look for the file of a waiting play and the reading of it.
         [Test]
-        public void AFileExchangedWhileItsPlayWaitsForP7LeavesThatPlay()
+        public void AFileExchangedWhileItsPlayWaitsForR7LeavesThatPlay()
         {
             ReplayWriteResult waiting = Write(1);
             Scan(WithoutChart);
@@ -551,9 +551,9 @@ namespace OpenRT.Tests.Storage
                 return WithChart(hash);
             });
 
-            Assert.That((report.ScoredAtP7, report.WaitingForP7), Is.EqualTo((0, 1)));
+            Assert.That((report.ScoredAtR7, report.WaitingForR7), Is.EqualTo((0, 1)));
             Assert.That(Results(), Is.EquivalentTo(before));
-            Assert.That(store.LoadPlaysWithoutP7(), Has.Count.EqualTo(1), "not marked as failed");
+            Assert.That(store.LoadPlaysWithoutR7(), Has.Count.EqualTo(1), "not marked as failed");
 
             Scan();
 

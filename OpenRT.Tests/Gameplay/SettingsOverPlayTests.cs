@@ -117,7 +117,7 @@ namespace OpenRT.Tests.Gameplay
             Set("dbWriteQueue", writes);
             Set("playStore", new PlayStore(database, writes));
             Set("songSelectScreen", new SongSelectScreen(root));
-            Set("modSelect", new ModSelectScreen(mods, skins.PulseLevel));
+            Set("modSelect", new ModSelectScreen(mods, skins.RhythmJudgeLevel));
             Set("notificationOverlay", new NotificationOverlay(_ => UiSkin.CreateDefault()));
             Set("currentSkinEditor", new SkinEditorScreen(new SkinEditorEnvironment(skins, Path.Combine(root, "Exports"), () => true, (_, _) => { }), () => { }));
             Set("skinGallery", new SkinGallery(new UiSkinLibrary(UiSkinLoader.DefaultDirectory, watch: false), _ => PreviewData.Samples(), skins));
@@ -1242,9 +1242,9 @@ namespace OpenRT.Tests.Gameplay
 
         [TestCase(GameMode.Typing)]
         [TestCase(GameMode.Vsrg)]
-        public void AChangeOfRulesOrPulseLevelLeavesTheTimingBarOfThePausedPlay(GameMode mode)
+        public void AChangeOfRulesOrRhythmJudgeLevelLeavesTheTimingBarOfThePausedPlay(GameMode mode)
         {
-            skins.PulseLevel.Value = 7;
+            skins.RhythmJudgeLevel.Value = 7;
             Settings.ActiveRulesetId.Value = VsrgRulesetChoice.IdOfJudge(4);
             Start(ChartOf(mode));
             RunTo(800);
@@ -1253,7 +1253,7 @@ namespace OpenRT.Tests.Gameplay
             string? rules = bar.ActiveRuleset?.Name;
             CtrlO();
 
-            skins.PulseLevel.Value = 12;
+            skins.RhythmJudgeLevel.Value = 12;
             Settings.ActiveRulesetId.Value = VsrgRulesetChoice.IdOfJudge(9);
             Tick();
 

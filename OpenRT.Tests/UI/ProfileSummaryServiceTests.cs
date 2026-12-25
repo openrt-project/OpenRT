@@ -244,14 +244,14 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public async Task AccuracyAndGradeAreThoseAtP7AndAPlayWithoutThemShowsNone()
+        public async Task AccuracyAndGradeAreThoseAtR7AndAPlayWithoutThemShowsNone()
         {
             var fourK = KeymodeKey.Vsrg(4);
             await playStore.UpsertAsync(MakePlay("judged.ortr", "h-judged", fourK, "Judged", 95.0, 14.0, null, "A"));
             // A play whose chart is missing: it has its values as played and none at R7.
             await playStore.UpsertAsync(MakePlay("waiting.ortr", "h-waiting", fourK, "Waiting", 99.0, null, null, "SS") with
             {
-                P7Version = 0, P7Grade = "", P7Accuracy = 99.9, P7AccuracyE5 = 9_990_000, Accuracy = 99.8, Grade = "SS"
+                R7Version = 0, R7Grade = "", R7Accuracy = 99.9, R7AccuracyE5 = 9_990_000, Accuracy = 99.8, Grade = "SS"
             });
 
             var summary = new ProfileSummaryService(playStore, clock: () => FixedNow).GetModeSummary(fourK);
@@ -266,7 +266,7 @@ namespace OpenRT.Tests
         private static PlayRecord Unjudged(string replayPath, string chartHash) =>
             MakePlay(replayPath, chartHash, KeymodeKey.Vsrg(4), "Waiting", 99.0, null, null, "SS") with
             {
-                P7Version = 0, P7Grade = "", P7Accuracy = 0.0, P7AccuracyE5 = 0,
+                R7Version = 0, R7Grade = "", R7Accuracy = 0.0, R7AccuracyE5 = 0,
                 Accuracy = 99.9, AccuracyE5 = 9_990_000, Grade = "SS", MaxCombo = 512
             };
 
@@ -279,11 +279,11 @@ namespace OpenRT.Tests
             var record = playStore.GetByReplayPath("waiting.ortr")!;
 
             Assert.That((page.Grade, page.Accuracy), Is.EqualTo(("-", (double?)null)));
-            foreach (bool p7 in new[] { false, true })
+            foreach (bool r7 in new[] { false, true })
             {
-                var row = Game.ProjectScoreRow(record, p7, FixedNow);
+                var row = Game.ProjectScoreRow(record, r7, FixedNow);
                 Assert.That((row.Grade, row.Score, double.IsNaN(row.Accuracy)), Is.EqualTo((page.Grade, 0L, page.Accuracy == null)),
-                    $"song select, with its R7 switch {(p7 ? "on" : "off")}");
+                    $"song select, with its R7 switch {(r7 ? "on" : "off")}");
                 Assert.That(PreviewScreens.ComboText(row.MaxCombo), Is.EqualTo("-"), "the combo is part of the result");
             }
         }
@@ -368,10 +368,10 @@ namespace OpenRT.Tests
                 Mods = mods,
                 PlayedAtUtc = FixedNow.AddHours(-2).ToString("O", CultureInfo.InvariantCulture),
                 RhythmScore = rhythmScore,
-                P7Version = P7Evaluator.Version,
-                P7Grade = grade,
-                P7Accuracy = accuracy,
-                P7AccuracyE5 = (long)Math.Round(accuracy * 100_000.0),
+                R7Version = R7Evaluator.Version,
+                R7Grade = grade,
+                R7Accuracy = accuracy,
+                R7AccuracyE5 = (long)Math.Round(accuracy * 100_000.0),
                 Pp = pp
             };
         }

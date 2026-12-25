@@ -229,7 +229,7 @@ namespace OpenRT.UI.Preview
         /// <paramref name="rightEdge"/> on opaque fills so both labels maintain WCAG AA contrast even over a backdrop.
         /// </summary>
         private static (RectangleF Group, RectangleF Played, RectangleF R7) DrawModeToggle(
-            UiPainter p, float rightEdge, float centreY, string playedLabel, bool p7Selected)
+            UiPainter p, float rightEdge, float centreY, string playedLabel, bool r7Selected)
         {
             var skin = p.Skin;
             var c = skin.Colours;
@@ -239,8 +239,8 @@ namespace OpenRT.UI.Preview
             const float segGap = 2f;
 
             float playedWidth = p.Measure(playedLabel, fontSize, FontFace.Text, FontWeight.SemiBold) + padX * 2f;
-            float p7Width = Math.Max(44f, p.Measure(PlayResult.P7ModeLabel, fontSize, FontFace.Text, FontWeight.SemiBold) + padX * 2f);
-            float groupWidth = playedWidth + segGap + p7Width + 4f;
+            float r7Width = Math.Max(44f, p.Measure(PlayResult.R7ModeLabel, fontSize, FontFace.Text, FontWeight.SemiBold) + padX * 2f);
+            float groupWidth = playedWidth + segGap + r7Width + 4f;
             float groupHeight = segHeight + 4f;
             var group = new RectangleF(rightEdge - groupWidth, centreY - groupHeight / 2f, groupWidth, groupHeight);
 
@@ -250,12 +250,12 @@ namespace OpenRT.UI.Preview
             p.Fill(UiPainter.Inset(group, 1f), c.Raised, Math.Max(0f, outerRadius - 1f));
 
             var playedRect = new RectangleF(group.X + 2f, group.Y + 2f, playedWidth, segHeight);
-            var p7Rect = new RectangleF(playedRect.Right + segGap, group.Y + 2f, p7Width, segHeight);
-            p.Fill(playedRect, !p7Selected ? c.Accent : c.Raised, innerRadius);
-            p.Fill(p7Rect, p7Selected ? c.Accent : c.Raised, innerRadius);
-            p.TextMiddle(playedLabel, playedRect.X + playedWidth / 2f, centreY, fontSize, !p7Selected ? c.OnAccent : c.Muted, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
-            p.TextMiddle(PlayResult.P7ModeLabel, p7Rect.X + p7Width / 2f, centreY, fontSize, p7Selected ? c.OnAccent : c.Muted, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
-            return (group, playedRect, p7Rect);
+            var r7Rect = new RectangleF(playedRect.Right + segGap, group.Y + 2f, r7Width, segHeight);
+            p.Fill(playedRect, !r7Selected ? c.Accent : c.Raised, innerRadius);
+            p.Fill(r7Rect, r7Selected ? c.Accent : c.Raised, innerRadius);
+            p.TextMiddle(playedLabel, playedRect.X + playedWidth / 2f, centreY, fontSize, !r7Selected ? c.OnAccent : c.Muted, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+            p.TextMiddle(PlayResult.R7ModeLabel, r7Rect.X + r7Width / 2f, centreY, fontSize, r7Selected ? c.OnAccent : c.Muted, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+            return (group, playedRect, r7Rect);
         }
 
         // ================================================================== song select
@@ -898,10 +898,10 @@ namespace OpenRT.UI.Preview
 
             // Segmented tab bar, one tab per family of built-in rules.
             var segTabs = pop.IsRhythmTyperMode
-                ? new[] { (ScoringPopoverTab.Pulse, Texts.Sidebar.ShowPulseRules()) }
+                ? new[] { (ScoringPopoverTab.RhythmJudge, Texts.Sidebar.ShowRhythmJudgeRules()) }
                 : new[]
                 {
-                    (ScoringPopoverTab.Pulse, Texts.Sidebar.ShowPulseRules()),
+                    (ScoringPopoverTab.RhythmJudge, Texts.Sidebar.ShowRhythmJudgeRules()),
                     (ScoringPopoverTab.Etterna, Texts.Sidebar.ShowEtternaRules()),
                     (ScoringPopoverTab.OsuMania, Texts.Sidebar.ShowOsuRules())
                 };
@@ -923,7 +923,7 @@ namespace OpenRT.UI.Preview
             float footerH = 34f;
             float footerY = popRect.Bottom - pad - footerH;
             if (tab == ScoringPopoverTab.OsuMania) DrawScoringOsuBody(p, renderer, pop, x, y, innerW, hits);
-            else DrawScoringLevelBody(p, renderer, pop, tab == ScoringPopoverTab.Pulse, x, y, innerW, hits);
+            else DrawScoringLevelBody(p, renderer, pop, tab == ScoringPopoverTab.RhythmJudge, x, y, innerW, hits);
 
             p.Divider(x, footerY - 5f, innerW);
             string manageText = Texts.Sidebar.OpenAllRulesets(pop.TotalInstalledCount);
@@ -952,32 +952,32 @@ namespace OpenRT.UI.Preview
             TimingWindowBarRenderer.DrawBar(renderer, barRect, bands, axisMs, alpha: 1f, scale: 1f, drawCenterLine: true);
         }
 
-        // The Pulse and Etterna tabs: a line about the levels, one chip per level and the windows of the chosen one.
+        // The Rhythm Judge and Etterna tabs: a line about the levels, one chip per level and the windows of the chosen one.
         private static void DrawScoringLevelBody(
-            UiPainter p, VeldridRenderer renderer, ScoringPopoverView pop, bool pulse, float x, float y, float w, List<SongSelectHit> hits)
+            UiPainter p, VeldridRenderer renderer, ScoringPopoverView pop, bool isRhythmJudge, float x, float y, float w, List<SongSelectHit> hits)
         {
             var c = p.Skin.Colours;
-            string desc = !pulse ? Texts.Common.EtternaScoringSummary()
-                : pop.PulseUnused ? ScoringPopoverView.PulseUnusedText
-                : Texts.Sidebar.PulseLevelsRange();
+            string desc = !isRhythmJudge ? Texts.Common.EtternaScoringSummary()
+                : pop.RhythmJudgeUnused ? ScoringPopoverView.RhythmJudgeUnusedText
+                : Texts.Sidebar.RhythmJudgeLevelsRange();
             p.Text(desc, x, y, 14f, c.Muted);
             y += 22f;
 
-            // Thirteen Pulse chips fit the row by their numbers alone, as the OD chips do.
-            int count = pulse ? PulseRules.MaxLevel : ScoringPopoverView.EtternaLevels.Length;
-            float gap = pulse ? 4f : 6f;
+            // Thirteen Rhythm Judge chips fit the row by their numbers alone, as the OD chips do.
+            int count = isRhythmJudge ? RhythmJudgeRules.MaxLevel : ScoringPopoverView.EtternaLevels.Length;
+            float gap = isRhythmJudge ? 4f : 6f;
             float chipW = (w - gap * (count - 1)) / count;
             for (int i = 0; i < count; i++)
             {
-                string label = pulse ? (PulseRules.MinLevel + i).ToString(Invariant) : Texts.Common.JudgeLevel(JudgeLevels.Min + i);
-                bool active = pulse
-                    ? pop.ActivePulseLevel == PulseRules.MinLevel + i
+                string label = isRhythmJudge ? (RhythmJudgeRules.MinLevel + i).ToString(Invariant) : Texts.Common.JudgeLevel(JudgeLevels.Min + i);
+                bool active = isRhythmJudge
+                    ? pop.ActiveRhythmJudgeLevel == RhythmJudgeRules.MinLevel + i
                     : string.Equals(pop.ActiveEtternaLevel, ScoringPopoverView.EtternaLevels[i], StringComparison.OrdinalIgnoreCase);
                 var rect = new RectangleF(x + i * (chipW + gap), y, chipW, 30f);
                 p.Fill(rect, active ? c.Accent : c.Raised, 7f);
                 p.Outline(rect, 7f, 1f, active ? c.Accent : c.Edge);
                 p.TextMiddle(label, rect.X + chipW / 2f, rect.Y + 15f, 14f, active ? c.OnAccent : c.Text, FontFace.Mono, FontWeight.Bold, TextAlign.Centre);
-                hits.Add(new SongSelectHit(pulse ? SongSelectHit.ScoringPulseLevelAction : SongSelectHit.ScoringEtternaLevelAction, i, rect));
+                hits.Add(new SongSelectHit(isRhythmJudge ? SongSelectHit.ScoringRhythmJudgeLevelAction : SongSelectHit.ScoringEtternaLevelAction, i, rect));
             }
             y += 38f;
 
@@ -1039,12 +1039,12 @@ namespace OpenRT.UI.Preview
             ScoreListState effectiveState = !hasLibrary && view.State == LibraryState.Loading
                 ? ScoreListState.Loading
                 : view.ScoreState;
-            bool showToggle = hasLibrary && ((effectiveState == ScoreListState.Ready && view.Scores.Count > 0) || view.IsP7Scores);
+            bool showToggle = hasLibrary && ((effectiveState == ScoreListState.Ready && view.Scores.Count > 0) || view.IsR7Scores);
             if (showToggle)
             {
-                var (_, playedRect, p7Rect) = DrawModeToggle(p, inner.Right, inner.Y + 9f, Texts.Common.ShowRecordedResult(), view.IsP7Scores);
+                var (_, playedRect, r7Rect) = DrawModeToggle(p, inner.Right, inner.Y + 9f, Texts.Common.ShowRecordedResult(), view.IsR7Scores);
                 hits.Add(new SongSelectHit(SongSelectHit.ScoreModePlayedAction, -1, playedRect));
-                hits.Add(new SongSelectHit(SongSelectHit.ScoreModeP7Action, -1, p7Rect));
+                hits.Add(new SongSelectHit(SongSelectHit.ScoreModeR7Action, -1, r7Rect));
             }
             else
             {
@@ -1503,7 +1503,7 @@ namespace OpenRT.UI.Preview
             var j = skin.Judgements;
             float pad = Math.Max(22f, skin.Shape.Gap * 1.5f);
             var rescore = result.TemporaryRescore;
-            var p7 = rescore == null && result.IsP7Selected ? result.AlternateP7 : null;
+            var r7 = rescore == null && result.IsR7Selected ? result.AlternateR7 : null;
             var errors = rescore?.HitErrors ?? result.HitErrors;
             double mean = rescore != null
                 ? (double.IsFinite(rescore.MeanErrorMs) ? rescore.MeanErrorMs : 0.0)
@@ -1532,16 +1532,16 @@ namespace OpenRT.UI.Preview
                         chipsLeft -= modsWidth;
                         p.Chip(result.ModsLabel, chipsLeft, cy - 15f, 30f, c.OnAccent, c.Accent);
                     }
-                    if (result.AlternateP7 != null)
+                    if (result.AlternateR7 != null)
                     {
                         if (chipsLeft < r.Right) chipsLeft -= 8f;
                         string playedLabel = !string.IsNullOrEmpty(result.JudgeLabel)
                             ? Texts.Results.OwnRulesTabDetail(result.JudgeLabel)
                             : Texts.Common.ShowRecordedResult();
-                        var (groupRect, playedRect, p7Rect) = DrawModeToggle(p, chipsLeft, cy, playedLabel, result.IsP7Selected);
+                        var (groupRect, playedRect, r7Rect) = DrawModeToggle(p, chipsLeft, cy, playedLabel, result.IsR7Selected);
                         chipsLeft = groupRect.X;
                         headerButtons.Add((PlayResult.PlayedModeAction, playedRect));
-                        headerButtons.Add((PlayResult.P7ModeAction, p7Rect));
+                        headerButtons.Add((PlayResult.R7ModeAction, r7Rect));
                     }
                     else if (result.JudgeLabel != null)
                     {
@@ -1589,9 +1589,9 @@ namespace OpenRT.UI.Preview
 
                 ["grade"] = new(_ => 300f, r =>
                 {
-                    string grade = TextNames.Grade(rescore?.Grade ?? p7?.Grade ?? result.Grade);
-                    long score = rescore?.Score ?? p7?.Score ?? result.Score;
-                    double rawAccuracy = rescore?.Accuracy ?? p7?.Accuracy ?? result.Accuracy;
+                    string grade = TextNames.Grade(rescore?.Grade ?? r7?.Grade ?? result.Grade);
+                    long score = rescore?.Score ?? r7?.Score ?? result.Score;
+                    double rawAccuracy = rescore?.Accuracy ?? r7?.Accuracy ?? result.Accuracy;
                     double accuracy = double.IsFinite(rawAccuracy) ? Math.Clamp(rawAccuracy, 0.0, 100.0) : 0.0;
                     int decimals = rescore != null ? Math.Clamp(rescore.DecimalPlaces, 2, 4) : 2;
                     string accFmt = decimals switch { 3 => "0.000", 4 => "0.0000", _ => "0.00" };
@@ -1654,12 +1654,12 @@ namespace OpenRT.UI.Preview
                     }
                     else
                     {
-                        rows.Add((Texts.Common.SecondTier(), p7?.Perfect ?? result.Perfect, j.Perfect));
-                        rows.Add((Texts.Common.ThirdTier(), p7?.Great ?? result.Great, j.Great));
-                        rows.Add((Texts.Common.FourthTier(), p7?.Good ?? result.Good, j.Good));
-                        rows.Add((Texts.Common.FifthTier(), p7?.Bad ?? result.Bad, j.Bad));
-                        rows.Add((Texts.Common.SixthTier(), p7?.Miss ?? result.Miss, j.Miss));
-                        int? shownMarvelous = p7 != null ? p7.Marvelous : result.Marvelous;
+                        rows.Add((Texts.Common.SecondTier(), r7?.Perfect ?? result.Perfect, j.Perfect));
+                        rows.Add((Texts.Common.ThirdTier(), r7?.Great ?? result.Great, j.Great));
+                        rows.Add((Texts.Common.FourthTier(), r7?.Good ?? result.Good, j.Good));
+                        rows.Add((Texts.Common.FifthTier(), r7?.Bad ?? result.Bad, j.Bad));
+                        rows.Add((Texts.Common.SixthTier(), r7?.Miss ?? result.Miss, j.Miss));
+                        int? shownMarvelous = r7 != null ? r7.Marvelous : result.Marvelous;
                         if (shownMarvelous is int marvelous) rows.Insert(0, (Texts.Common.FirstTier(), marvelous, j.Marvelous));
                     }
                     int total = Math.Max(1, rows.Sum(x => x.Count));

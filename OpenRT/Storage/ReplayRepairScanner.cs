@@ -16,8 +16,8 @@ namespace OpenRT.Storage
 
     /// <summary>
     /// Summary counts produced by one pass of <see cref="ReplayRepairScanner"/>. <paramref name="MissingReplays"/> counts
-    /// the plays whose replay file was not found, <paramref name="ScoredAtP7"/> the plays that waited for an R7 result and
-    /// got one, <paramref name="WaitingForP7"/> those that still wait.
+    /// the plays whose replay file was not found, <paramref name="ScoredAtR7"/> the plays that waited for an R7 result and
+    /// got one, <paramref name="WaitingForR7"/> those that still wait.
     /// </summary>
     public sealed record ReplayRepairReport(
         int ScannedFiles,
@@ -25,8 +25,8 @@ namespace OpenRT.Storage
         int IndexedPlays,
         int MissingReplays,
         int CorruptFiles,
-        int ScoredAtP7 = 0,
-        int WaitingForP7 = 0);
+        int ScoredAtR7 = 0,
+        int WaitingForR7 = 0);
 
     /// <summary>
     /// Scans <c>Replays/**/*.ortr</c> on a background thread (or synchronously via <see cref="ScanOnce"/>) to
@@ -434,7 +434,7 @@ namespace OpenRT.Storage
 
                 // Without its chart a replay says less than its row holds, such as the result at R7 and the timing
                 // figures, so only the file of such a row changes.
-                bool keepsRow = savedAs != null && (record == null || record.P7Version < P7Evaluator.Version);
+                bool keepsRow = savedAs != null && (record == null || record.R7Version < R7Evaluator.Version);
                 if (savedAs != null && (keepsRow || savedAs != relativePath))
                     pendingChanges.Add(new PlayFileChange(savedAs, relativePath, fileLength, writeTicks));
                 if (!keepsRow)
@@ -460,19 +460,19 @@ namespace OpenRT.Storage
             int scored = 0;
             int waiting = 0;
             if (completedWalk && !cancellationToken.IsCancellationRequested)
-                (scored, waiting) = ScoreAtP7(charts, respectPause, cancellationToken);
+                (scored, waiting) = ScoreAtR7(charts, respectPause, cancellationToken);
 
             return new ReplayRepairReport(scannedFiles, skippedUnchanged, indexedPlays, missingReplays, corruptFiles, scored, waiting);
         }
 
         // Judges every indexed play that has no R7 result, the plays of one chart together so that it is read once. A stop
         // loses at most the unsaved batch: the next pass starts with whatever is still without a result.
-        private (int Scored, int Waiting) ScoreAtP7(PassCache charts, bool respectPause, CancellationToken cancellationToken)
+        private (int Scored, int Waiting) ScoreAtR7(PassCache charts, bool respectPause, CancellationToken cancellationToken)
         {
-            List<PlayWithoutP7> pending;
+            List<PlayWithoutR7> pending;
             try
             {
-                pending = store.LoadPlaysWithoutP7();
+                pending = store.LoadPlaysWithoutR7();
             }
             catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException or ObjectDisposedException)
             {
@@ -484,7 +484,7 @@ namespace OpenRT.Storage
             var failed = new List<string>();
             int scored = 0;
             int waiting = 0;
-            foreach (PlayWithoutP7 play in pending)
+            foreach (PlayWithoutR7 play in pending)
             {
                 if (cancellationToken.IsCancellationRequested || (respectPause && !WaitIfPaused(cancellationToken)))
                     break;
@@ -505,15 +505,15 @@ namespace OpenRT.Storage
                         if (sameReplay)
                             record = TryEvaluate(read!, play.ReplayPath, info.Length, info.LastWriteTimeUtc.Ticks, charts);
                         // The chart is there and the file holds the play, so what stops the play is its judging.
-                        judgingFailed = sameReplay && (record == null || record.P7Version < P7Evaluator.Version);
+                        judgingFailed = sameReplay && (record == null || record.R7Version < R7Evaluator.Version);
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
                 {
-                    SafeReport($"[WARN] ERR_REPLAY_REPAIR_P7_FAILED: {play.ReplayPath}: {ex.Message}");
+                    SafeReport($"[WARN] ERR_REPLAY_REPAIR_R7_FAILED: {play.ReplayPath}: {ex.Message}");
                 }
 
-                if (record == null || record.P7Version < P7Evaluator.Version)
+                if (record == null || record.R7Version < R7Evaluator.Version)
                 {
                     if (judgingFailed) failed.Add(play.ReplayPath);
                     waiting++;
@@ -529,7 +529,7 @@ namespace OpenRT.Storage
             if (batch.Count > 0 && !cancellationToken.IsCancellationRequested)
                 FlushUpserts(batch, cancellationToken);
             if (failed.Count > 0 && !cancellationToken.IsCancellationRequested)
-                store.MarkP7FailedAsync(failed, cancellationToken).GetAwaiter().GetResult();
+                store.MarkR7FailedAsync(failed, cancellationToken).GetAwaiter().GetResult();
             return (scored, waiting);
         }
 

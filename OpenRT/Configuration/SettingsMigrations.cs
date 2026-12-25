@@ -24,11 +24,32 @@ namespace OpenRT.Configuration
             {
                 if (!(macOs ?? OperatingSystem.IsMacOS())) store.Rewrite("display.windowMode", WithoutWindowed);
             });
-            // The typing mode's judge level becomes the Pulse level about as strict. An older build still reads its own key.
-            store.Migrate("timing.judge", "timing.pulse", token => PulseFromJudge(token.Value<int>()));
-            // Version 2. Pulse became the default. A shared "Etterna J4" saved before is mostly no one's choice, because every
+            // Development builds of 0.1.0 saved the level and the ids of Rhythm Judge under its former name, Pulse. A saved
+            // level under that name is a choice made with these levels, so it goes before the one worked out from the judge level.
+            store.Migrate("timing.pulse", "timing.rhythmJudge", token => token);
+            store.MigrateObject(VsrgSettings.ModesKey, RenameRulesetIds);
+            // The typing mode's judge level becomes the Rhythm Judge level about as strict. An older build still reads its own key.
+            store.Migrate("timing.judge", "timing.rhythmJudge", token => RhythmJudgeLevelFromJudge(token.Value<int>()));
+            // Version 2. Rhythm Judge became the default. A shared "Etterna J4" saved before is mostly no one's choice, because every
             // setting is saved on any change; a choice made for one key count is somebody's.
             store.UpgradeTo(2, () => store.MigrateObject(VsrgSettings.ModesKey, ReplaceFormerDefaults));
+        }
+
+        private static void RenameRulesetIds(JObject modes)
+        {
+            Rename(modes["typing"]);
+            Rename(modes["vsrg"]?["defaults"]);
+            if (modes["vsrg"]?["profiles"] is not JObject profiles) return;
+            foreach (JToken profile in profiles.PropertyValues()) Rename(profile);
+        }
+
+        private static void Rename(JToken? section)
+        {
+            if (section is JObject chosen && chosen["activeRulesetId"] is JValue { Value: string id })
+            {
+                string current = RulesetLibrary.CurrentRulesetId(id);
+                if (current != id) chosen["activeRulesetId"] = current;
+            }
         }
 
         // Saved by name, or as 0 in a file edited by hand.
@@ -55,8 +76,8 @@ namespace OpenRT.Configuration
             return borderless ? new JValue(nameof(WindowMode.Fullscreen)) : null;
         }
 
-        /// <summary>The Pulse level for judge level <paramref name="judge"/> of the typing mode: J4 R7, J5 R9, J6 R11, J7 and up R13.</summary>
-        public static int PulseFromJudge(int judge) => judge switch
+        /// <summary>The Rhythm Judge level for judge level <paramref name="judge"/> of the typing mode: J4 R7, J5 R9, J6 R11, J7 and up R13.</summary>
+        public static int RhythmJudgeLevelFromJudge(int judge) => judge switch
         {
             <= 4 => 7,
             5 => 9,

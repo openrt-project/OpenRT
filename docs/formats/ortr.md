@@ -109,7 +109,7 @@ Writers record successful `freeToggle` inputs (when opening or closing the free-
 
 #### The free typing box
 
-The free typing box takes private text, and replay files are shared, so writers leave out what was typed in it. A replay says when the box opened and closed, and no more: no `char` or `backspace` input that went to the box, and no press in `events` made while the box was open, nor the release of that press. The indices of [Pauses](#pauses) count the events that are stored. The release of a key pressed before the box opened is stored, because it can judge a hold. Nothing left out plays a part in judging (steps 3 and 4 of [Re-judging](#re-judging), and the same under [Pulse](#pulse)), so the replay is judged exactly as the play was.
+The free typing box takes private text, and replay files are shared, so writers leave out what was typed in it. A replay says when the box opened and closed, and no more: no `char` or `backspace` input that went to the box, and no press in `events` made while the box was open, nor the release of that press. The indices of [Pauses](#pauses) count the events that are stored. The release of a key pressed before the box opened is stored, because it can judge a hold. Nothing left out plays a part in judging (steps 3 and 4 of [Re-judging](#re-judging), and the same under [Rhythm Judge](#rhythm-judge)), so the replay is judged exactly as the play was.
 
 Replay files written by earlier versions can hold the text of the box and the keys pressed in it. Readers judge them as before. A program that saves such a replay again, or copies it for sharing, leaves them out, and needs the typing sections of the chart to do so, because a section that starts closes the box.
 
@@ -202,7 +202,7 @@ A hold gets one judgment, at its press, plus a Miss if it is released early. Hol
 
 Rhythm Judge (rulesets `4` and `5`, rules version 1) is OpenRT's set of timing levels, `R1` (easiest) to `R13` (strictest), with `R7` the default. This section defines its levels, its windows, what one hit is worth, and how a [Typing replay](#re-judging-a-typing-replay) (ruleset `4`) and a [VSRG replay](#re-judging-a-vsrg-replay) (ruleset `5`) are re-judged.
 
-Everything in this section is whole-number arithmetic, so it gives the same result on every system. The game holds the tables in [`PulseRules.cs`](../../OpenRT/Gameplay/Scoring/PulseRules.cs).
+Everything in this section is whole-number arithmetic, so it gives the same result on every system. The game holds the tables in [`RhythmJudgeRules.cs`](../../OpenRT/Gameplay/Scoring/RhythmJudgeRules.cs).
 
 ### Windows
 

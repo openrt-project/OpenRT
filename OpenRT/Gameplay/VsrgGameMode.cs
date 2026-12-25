@@ -192,9 +192,9 @@ namespace OpenRT.Gameplay
                 pressOffsetTicks,
                 releaseOffsetTicks)
             {
-                PulseLevel = watchingReplay
-                    ? activeReplayPlayer!.Replay.PulseLevel ?? PulseRules.DefaultLevel
-                    : config.PulseLevel
+                RhythmJudgeLevel = watchingReplay
+                    ? activeReplayPlayer!.Replay.RhythmJudgeLevel ?? RhythmJudgeRules.DefaultLevel
+                    : config.RhythmJudgeLevel
             };
             activeConfig.Validate();
 
@@ -217,16 +217,16 @@ namespace OpenRT.Gameplay
             judgeSession = ruleset.CreateSession(noteEntries, activeConfig, activeWindows);
 
             scoreProcessor.Reset();
-            // A lane play gives the score processor its Pulse level with the replay override below, never as the typing level.
-            scoreProcessor.PulseLevel = null;
+            // A lane play gives the score processor its Rhythm Judge level with the replay override below, never as the typing level.
+            scoreProcessor.RhythmJudgeLevel = null;
             scoreProcessor.SpeedMultiplier = effectiveRate;
             scoreProcessor.OverallDifficulty = effectiveOd;
             scoreProcessor.MaxOverallDifficulty = config.OdOverride != null ? OdOverrideMod.Max : ScoreProcessor.ChartMaxOverallDifficulty;
             scoreProcessor.JudgeLevel = rulesetId == OrtrReplay.RulesetVsrgContinuous ? effectiveJudgeLevel : null;
-            // A live Pulse play takes the override too: it gives the score processor the session's windows and level.
-            bool isPulse = rulesetId == OrtrReplay.RulesetPulseLanes;
-            if (watchingReplay || isPulse)
-                scoreProcessor.SetReplayOverride(activeWindows, ratePermille, isPulse ? activeConfig.PulseLevel : null);
+            // A live Rhythm Judge play takes the override too: it gives the score processor the session's windows and level.
+            bool isRhythmJudge = rulesetId == OrtrReplay.RulesetRhythmJudgeLanes;
+            if (watchingReplay || isRhythmJudge)
+                scoreProcessor.SetReplayOverride(activeWindows, ratePermille, isRhythmJudge ? activeConfig.RhythmJudgeLevel : null);
             else
                 scoreProcessor.ClearReplayOverride();
 
@@ -286,7 +286,7 @@ namespace OpenRT.Gameplay
                         isAutoplay: false,
                         playedAtUtc: config.PlayedAtUtc ?? DateTimeOffset.UtcNow,
                         randomSeed: recordedRandomSeed,
-                        pulseLevel: activeConfig.PulseLevel);
+                        rhythmJudgeLevel: activeConfig.RhythmJudgeLevel);
                 }
                 else
                 {
@@ -441,8 +441,8 @@ namespace OpenRT.Gameplay
             }
             else
             {
-                bool isPulse = activeRuleset?.RulesetId == OrtrReplay.RulesetPulseLanes;
-                double behindMs = isPulse ? PulseRules.LateInputMs * activeConfig!.RatePermille / 1000.0 : 0.0;
+                bool isRhythmJudge = activeRuleset?.RulesetId == OrtrReplay.RulesetRhythmJudgeLanes;
+                double behindMs = isRhythmJudge ? RhythmJudgeRules.LateInputMs * activeConfig!.RatePermille / 1000.0 : 0.0;
                 judgeSession.AdvanceTo(rawTicks - InputTiming.MillisecondsToTicks(behindMs));
                 SettleHoldSounds();
             }
@@ -548,8 +548,8 @@ namespace OpenRT.Gameplay
             TextBuilt<string> playedText,
             bool hasReplay,
             TextBuilt<string>? judgeLabel,
-            PlayResultP7View? alternateP7,
-            bool isP7Selected,
+            PlayResultR7View? alternateR7,
+            bool isR7Selected,
             bool? canExport,
             bool canWatchReplay,
             string primaryActionLabel,
@@ -567,13 +567,13 @@ namespace OpenRT.Gameplay
             if (rate <= 0.0 || !double.IsFinite(rate)) rate = 1.0;
 
             ulong rulesetId = activeRuleset?.RulesetId ?? OrtrReplay.RulesetVsrgContinuous;
-            bool isPulse = rulesetId == OrtrReplay.RulesetPulseLanes;
+            bool isRhythmJudge = rulesetId == OrtrReplay.RulesetRhythmJudgeLanes;
             var hitErrors = new List<double>(summary.Events.Count);
             for (int i = 0; i < summary.Events.Count; i++)
             {
                 var ev = summary.Events[i];
                 if (!ev.IsMineHit && ev.Judgement != HitResult.Miss && ev.Judgement != HitResult.None
-                    && !(ev.IsRelease && isPulse))
+                    && !(ev.IsRelease && isRhythmJudge))
                     hitErrors.Add(InputTiming.TicksToMilliseconds(ev.ErrorTicks) / rate);
             }
 
@@ -582,8 +582,8 @@ namespace OpenRT.Gameplay
             double windowPerfectMs = InputTiming.TicksToMilliseconds(activeWindows.Perfect) / rate;
             double windowGreatMs = InputTiming.TicksToMilliseconds(activeWindows.Great) / rate;
             double windowGoodMs = InputTiming.TicksToMilliseconds(activeWindows.Good) / rate;
-            string grade = isPulse
-                ? PulseRules.GradeOf(accuracy, (long)summary.Great + summary.Good + summary.Bad + summary.Miss + summary.MineHits)
+            string grade = isRhythmJudge
+                ? RhythmJudgeRules.GradeOf(accuracy, (long)summary.Great + summary.Good + summary.Bad + summary.Miss + summary.MineHits)
                 : PlayResult.GradeOf(accuracy, summary.Miss);
 
             return new PlayResult(
@@ -608,8 +608,8 @@ namespace OpenRT.Gameplay
                 HasReplay: hasReplay,
                 JudgeLabelWords: judgeLabel,
                 GoodWindowMs: windowGoodMs,
-                AlternateP7: alternateP7,
-                IsP7Selected: isP7Selected,
+                AlternateR7: alternateR7,
+                IsR7Selected: isR7Selected,
                 CanExport: canExport,
                 CanWatchReplay: canWatchReplay,
                 PrimaryActionLabel: primaryActionLabel,
@@ -725,8 +725,8 @@ namespace OpenRT.Gameplay
                         $"C{ev.Column}",
                         note,
                         ev.ErrorTicks,
-                        // Pulse releases have windows of their own, so they stay off the timing bar.
-                        isRelease: ev.IsRelease && activeRuleset?.RulesetId == OrtrReplay.RulesetPulseLanes);
+                        // Rhythm Judge releases have windows of their own, so they stay off the timing bar.
+                        isRelease: ev.IsRelease && activeRuleset?.RulesetId == OrtrReplay.RulesetRhythmJudgeLanes);
                 }
             }
 

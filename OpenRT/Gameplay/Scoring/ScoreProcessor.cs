@@ -25,7 +25,7 @@ namespace OpenRT.Gameplay.Scoring
         public string Key { get; set; } = "";
         public object? Note { get; set; }
 
-        /// <summary>Whether this judges the release of a hold, which only Pulse does.</summary>
+        /// <summary>Whether this judges the release of a hold, which only Rhythm Judge does.</summary>
         public bool IsRelease { get; set; }
 
         /// <summary>
@@ -43,9 +43,9 @@ namespace OpenRT.Gameplay.Scoring
         private double earnedPoints;
         private long judgedCount;
 
-        // A play judged by Pulse keeps whole points instead, and stays a Pulse play until the next Reset.
-        private long pulsePoints;
-        private bool pulseScored;
+        // A play judged by Rhythm Judge keeps whole points instead, and stays a Rhythm Judge play until the next Reset.
+        private long rhythmJudgePoints;
+        private bool rhythmJudgeScored;
 
         public long Score { get; private set; }
         public int Combo { get; private set; }
@@ -59,8 +59,8 @@ namespace OpenRT.Gameplay.Scoring
             {
                 // Read once: another thread can load a chart, which starts the count again.
                 long judged = judgedCount;
-                return pulseScored && judged > 0
-                    ? pulsePoints / judged
+                return rhythmJudgeScored && judged > 0
+                    ? rhythmJudgePoints / judged
                     : TimingAccuracy.AccuracyE5FromPoints(earnedPoints, judged);
             }
         }
@@ -82,8 +82,8 @@ namespace OpenRT.Gameplay.Scoring
         public double SpeedMultiplier { get; set; } = 1.0;
 
         private int? judgeLevel;
-        private int? pulseLevel;
-        private int? replayPulseLevel;
+        private int? rhythmJudgeLevel;
+        private int? replayRhythmJudgeLevel;
         private TickJudgeWindows? replayWindowsOverride;
         private int? replayRatePermilleOverride;
 
@@ -108,22 +108,22 @@ namespace OpenRT.Gameplay.Scoring
         }
 
         /// <summary>
-        /// A Pulse level (<see cref="PulseRules.MinLevel"/> to <see cref="PulseRules.MaxLevel"/>; other values are clamped)
-        /// that judges the play by Pulse, or null for the rules above. It takes the place of <see cref="JudgeLevel"/> and the
+        /// A Rhythm Judge level (<see cref="RhythmJudgeRules.MinLevel"/> to <see cref="RhythmJudgeRules.MaxLevel"/>; other values are clamped)
+        /// that judges the play by Rhythm Judge, or null for the rules above. It takes the place of <see cref="JudgeLevel"/> and the
         /// overall difficulty.
         /// </summary>
-        public int? PulseLevel
+        public int? RhythmJudgeLevel
         {
-            get => pulseLevel;
-            set => pulseLevel = value is int level ? Math.Clamp(level, PulseRules.MinLevel, PulseRules.MaxLevel) : null;
+            get => rhythmJudgeLevel;
+            set => rhythmJudgeLevel = value is int level ? Math.Clamp(level, RhythmJudgeRules.MinLevel, RhythmJudgeRules.MaxLevel) : null;
         }
 
-        /// <summary>The Pulse level that judges now: the replay's while a replay override is active, else <see cref="PulseLevel"/>.</summary>
-        public int? ActivePulseLevel => HasReplayOverride ? replayPulseLevel : pulseLevel;
+        /// <summary>The Rhythm Judge level that judges now: the replay's while a replay override is active, else <see cref="RhythmJudgeLevel"/>.</summary>
+        public int? ActiveRhythmJudgeLevel => HasReplayOverride ? replayRhythmJudgeLevel : rhythmJudgeLevel;
 
-        /// <summary>What <see cref="TickJudge"/> needs to judge by Pulse, or null when the play is not judged by it.</summary>
-        public TickJudgePulse? TickPulse => ActivePulseLevel is int level
-            ? new TickJudgePulse(level, PulseRules.ReleaseWindows(level, RatePermille))
+        /// <summary>What <see cref="TickJudge"/> needs to judge by Rhythm Judge, or null when the play is not judged by it.</summary>
+        public RhythmJudgeTickRules? RhythmJudgeTickRules => ActiveRhythmJudgeLevel is int level
+            ? new RhythmJudgeTickRules(level, RhythmJudgeRules.ReleaseWindows(level, RatePermille))
             : null;
 
         /// <summary>Whether non-mutating replay window and playback-rate overrides are active.</summary>
@@ -138,10 +138,10 @@ namespace OpenRT.Gameplay.Scoring
         /// <summary>
         /// Overrides active hit windows and playback rate for replay playback without mutating
         /// <see cref="JudgeLevel"/>, <see cref="OverallDifficulty"/>, <see cref="MaxOverallDifficulty"/>, or <see cref="SpeedMultiplier"/>.
-        /// A Pulse replay also gives its <paramref name="pulseLevel"/>; any other replay is not judged by Pulse, whatever
-        /// <see cref="PulseLevel"/> says.
+        /// A Rhythm Judge replay also gives its <paramref name="rhythmJudgeLevel"/>; any other replay is not judged by Rhythm Judge, whatever
+        /// <see cref="RhythmJudgeLevel"/> says.
         /// </summary>
-        public void SetReplayOverride(TickJudgeWindows windows, int ratePermille, int? pulseLevel = null)
+        public void SetReplayOverride(TickJudgeWindows windows, int ratePermille, int? rhythmJudgeLevel = null)
         {
             windows.Validate();
             if (ratePermille <= 0)
@@ -152,17 +152,17 @@ namespace OpenRT.Gameplay.Scoring
                     "ERR_SCORE_PROCESSOR_INVALID_RATE: ratePermille must be greater than 0.");
             }
 
-            if (pulseLevel is int level && !PulseRules.IsValidLevel(level))
+            if (rhythmJudgeLevel is int level && !RhythmJudgeRules.IsValidLevel(level))
             {
                 throw new ArgumentOutOfRangeException(
-                    nameof(pulseLevel),
+                    nameof(rhythmJudgeLevel),
                     level,
-                    "ERR_SCORE_PROCESSOR_INVALID_LEVEL: the Pulse level is out of range.");
+                    "ERR_SCORE_PROCESSOR_INVALID_LEVEL: the Rhythm Judge level is out of range.");
             }
 
             replayWindowsOverride = windows;
             replayRatePermilleOverride = ratePermille;
-            replayPulseLevel = pulseLevel;
+            replayRhythmJudgeLevel = rhythmJudgeLevel;
         }
 
         /// <summary>Clears any active replay window and playback-rate overrides.</summary>
@@ -170,7 +170,7 @@ namespace OpenRT.Gameplay.Scoring
         {
             replayWindowsOverride = null;
             replayRatePermilleOverride = null;
-            replayPulseLevel = null;
+            replayRhythmJudgeLevel = null;
         }
 
         public readonly List<JudgmentEvent> Judgments = new();
@@ -202,9 +202,9 @@ namespace OpenRT.Gameplay.Scoring
 
         private double RangeAtOd(double easy, double mid, double hard) => CalculateDifficultyRange(OverallDifficulty, easy, mid, hard, MaxOverallDifficulty);
 
-        // The windows that are exact in ticks: a replay's, or a Pulse level's table at the playback rate.
+        // The windows that are exact in ticks: a replay's, or a Rhythm Judge level's table at the playback rate.
         private TickJudgeWindows? ExactWindows => replayWindowsOverride
-            ?? (pulseLevel is int level ? PulseRules.PressWindows(level, RatePermille) : null);
+            ?? (rhythmJudgeLevel is int level ? RhythmJudgeRules.PressWindows(level, RatePermille) : null);
 
         // The windows below are in chart time: real milliseconds times the playback rate, or the exact tick windows
         // converted to milliseconds.
@@ -234,7 +234,7 @@ namespace OpenRT.Gameplay.Scoring
             : Math.Floor(RangeAtOd(188.0, 173.0, 158.0) * SpeedMultiplier) + 0.5;
 
         /// <summary>
-        /// The active hit windows in whole 100 ns ticks for <see cref="TickJudge"/>, returning a replay override or a Pulse
+        /// The active hit windows in whole 100 ns ticks for <see cref="TickJudge"/>, returning a replay override or a Rhythm Judge
         /// level's ticks verbatim: a trip through milliseconds could lose a tick.
         /// </summary>
         public TickJudgeWindows TickWindows => ExactWindows ?? TickJudgeWindows.FromScoreProcessor(this);
@@ -249,9 +249,9 @@ namespace OpenRT.Gameplay.Scoring
         }
 
         /// <summary>Takes one result into the score, combo and accuracy, and announces it.</summary>
-        /// <param name="isRelease">The result is for the release of a hold (Pulse).</param>
+        /// <param name="isRelease">The result is for the release of a hold (Rhythm Judge).</param>
         /// <param name="points">
-        /// Under Pulse, what the judge found the result to be worth; null works it out from the offset, which cannot know of a
+        /// Under Rhythm Judge, what the judge found the result to be worth; null works it out from the offset, which cannot know of a
         /// broken hold. Ignored by all other rules.
         /// </param>
         public void ApplyJudgment(
@@ -314,13 +314,13 @@ namespace OpenRT.Gameplay.Scoring
             if (result != HitResult.None)
             {
                 judgedCount++;
-                if (ActivePulseLevel is int pulse)
+                if (ActiveRhythmJudgeLevel is int level)
                 {
-                    pulseScored = true;
-                    pulsePoints += points ?? TickJudge.PulsePointsOf(
+                    rhythmJudgeScored = true;
+                    rhythmJudgePoints += points ?? TickJudge.RhythmJudgePointsOf(
                         result,
                         exactErrorTicks ?? InputTiming.MillisecondsToTicks(offsetMs),
-                        pulse,
+                        level,
                         RatePermille,
                         isRelease,
                         evt.IsTyping);
@@ -359,7 +359,7 @@ namespace OpenRT.Gameplay.Scoring
         public void BreakCombo() => Combo = 0;
 
         private void RecalculateAccuracy() =>
-            Accuracy = pulseScored ? AccuracyE5 / 100_000.0 : TimingAccuracy.PercentFromPoints(earnedPoints, judgedCount);
+            Accuracy = rhythmJudgeScored ? AccuracyE5 / 100_000.0 : TimingAccuracy.PercentFromPoints(earnedPoints, judgedCount);
 
         /// <summary>
         /// Count-only tier accuracy fallback in percent for ruleset 1 imports (100 for zero judgments): marvelous and perfect
@@ -382,8 +382,8 @@ namespace OpenRT.Gameplay.Scoring
             MaxCombo = 0;
             earnedPoints = 0.0;
             judgedCount = 0L;
-            pulsePoints = 0L;
-            pulseScored = false;
+            rhythmJudgePoints = 0L;
+            rhythmJudgeScored = false;
             Accuracy = 100.0;
             CountMarvelous = 0;
             CountPerfect = 0;

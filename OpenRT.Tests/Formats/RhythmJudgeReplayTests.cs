@@ -15,16 +15,16 @@ using OpenRT.UI.Preview;
 
 namespace OpenRT.Tests.Formats
 {
-    /// <summary>Pulse replays (rulesets 4 and 5): what is written, what is refused, and what is shown of them.</summary>
+    /// <summary>Rhythm Judge replays (rulesets 4 and 5): what is written, what is refused, and what is shown of them.</summary>
     [TestFixture]
-    public class PulseReplayTests
+    public class RhythmJudgeReplayTests
     {
         private static readonly byte[] ChartHash = Enumerable.Range(0, 32).Select(i => (byte)(i + 1)).ToArray();
 
-        private static OrtrReplay PulseReplay(ulong ruleset, int level = 7, int ratePermille = 1000)
+        private static OrtrReplay RhythmJudgeReplay(ulong ruleset, int level = 7, int ratePermille = 1000)
         {
-            TickJudgeWindows press = PulseRules.PressWindows(level, ratePermille);
-            TickJudgeWindows release = PulseRules.ReleaseWindows(level, ratePermille);
+            TickJudgeWindows press = RhythmJudgeRules.PressWindows(level, ratePermille);
+            TickJudgeWindows release = RhythmJudgeRules.ReleaseWindows(level, ratePermille);
             return new OrtrReplay
             {
                 ChartHash = ChartHash.ToArray(),
@@ -32,10 +32,10 @@ namespace OpenRT.Tests.Formats
                 Ruleset = ruleset,
                 RulesVersion = 1,
                 RatePermille = (ulong)ratePermille,
-                KeyCount = ruleset == OrtrReplay.RulesetPulseLanes ? 4 : null,
+                KeyCount = ruleset == OrtrReplay.RulesetRhythmJudgeLanes ? 4 : null,
                 WindowsTicks = new[] { press.Marvelous, press.Perfect, press.Great, press.Good, press.Bad, press.Miss },
                 ReleaseWindowsTicks = new[] { release.Marvelous, release.Perfect, release.Great, release.Good, release.Bad, release.Miss },
-                PulseLevel = level,
+                RhythmJudgeLevel = level,
                 Events = new List<OrtrEvent>
                 {
                     new(10_000_000, 1, OrtrEventKind.Press),
@@ -96,13 +96,13 @@ namespace OpenRT.Tests.Formats
             return OrtrPackage.Read(stream).Replay;
         }
 
-        [TestCase(OrtrReplay.RulesetPulseTyping, 1UL)]
-        [TestCase(OrtrReplay.RulesetPulseLanes, 2UL)]
-        public void APulseReplayIsWrittenWithItsMinorVersionAndReadBackAsItWas(ulong ruleset, ulong major)
+        [TestCase(OrtrReplay.RulesetRhythmJudgeTyping, 1UL)]
+        [TestCase(OrtrReplay.RulesetRhythmJudgeLanes, 2UL)]
+        public void ARhythmJudgeReplayIsWrittenWithItsMinorVersionAndReadBackAsItWas(ulong ruleset, ulong major)
         {
             foreach (int level in new[] { 1, 7, 13 })
             {
-                OrtrReplay replay = PulseReplay(ruleset, level, ratePermille: 1500);
+                OrtrReplay replay = RhythmJudgeReplay(ruleset, level, ratePermille: 1500);
                 byte[] cbor = OrtrPackage.EncodeReplayCbor(replay);
                 var map = TopMap(cbor);
                 Assert.That(map[0], Is.EqualTo(Array(major, 1)));
@@ -110,7 +110,7 @@ namespace OpenRT.Tests.Formats
 
                 OrtrReplay read = Read(Package(replay));
                 Assert.That(read.Ruleset, Is.EqualTo(ruleset));
-                Assert.That(read.PulseLevel, Is.EqualTo(level));
+                Assert.That(read.RhythmJudgeLevel, Is.EqualTo(level));
                 Assert.That(read.WindowsTicks, Is.EqualTo(replay.WindowsTicks));
                 Assert.That(read.ReleaseWindowsTicks, Is.EqualTo(replay.ReleaseWindowsTicks));
                 Assert.That(read.KeyCount, Is.EqualTo(replay.KeyCount));
@@ -119,15 +119,15 @@ namespace OpenRT.Tests.Formats
             }
         }
 
-        [TestCase(OrtrReplay.RulesetPulseTyping)]
-        [TestCase(OrtrReplay.RulesetPulseLanes)]
+        [TestCase(OrtrReplay.RulesetRhythmJudgeTyping)]
+        [TestCase(OrtrReplay.RulesetRhythmJudgeLanes)]
         public void ReadingRefusesMissingWrongAndImpossibleValues(ulong ruleset)
         {
-            OrtrReplay replay = PulseReplay(ruleset);
-            ulong major = ruleset == OrtrReplay.RulesetPulseLanes ? 2UL : 1UL;
+            OrtrReplay replay = RhythmJudgeReplay(ruleset);
+            ulong major = ruleset == OrtrReplay.RulesetRhythmJudgeLanes ? 2UL : 1UL;
             ulong[] press = replay.WindowsTicks!.Select(t => (ulong)t).ToArray();
             ulong[] release = replay.ReleaseWindowsTicks!.Select(t => (ulong)t).ToArray();
-            ulong[] other = PulseReplay(ruleset, level: 8).WindowsTicks!.Select(t => (ulong)t).ToArray();
+            ulong[] other = RhythmJudgeReplay(ruleset, level: 8).WindowsTicks!.Select(t => (ulong)t).ToArray();
 
             var cases = new List<(string Name, (ulong, byte[]?)[] Changes)>
             {
@@ -147,7 +147,7 @@ namespace OpenRT.Tests.Formats
                 ("a speed past 32 bits", new (ulong, byte[]?)[] { (12, Value(w => w.WriteUInt64(1UL << 33))) }),
                 ("minor version 0", new (ulong, byte[]?)[] { (0, Array(major, 0)) })
             };
-            if (ruleset == OrtrReplay.RulesetPulseLanes)
+            if (ruleset == OrtrReplay.RulesetRhythmJudgeLanes)
             {
                 cases.Add(("major version 1", new (ulong, byte[]?)[] { (0, Array(1, 1)) }));
                 cases.Add(("no key count", new (ulong, byte[]?)[] { (23, null) }));
@@ -170,13 +170,13 @@ namespace OpenRT.Tests.Formats
         [Test]
         public void ARulesVersionThisReaderDoesNotKnowOpensWithWhateverItHolds()
         {
-            byte[] package = Package(PulseReplay(OrtrReplay.RulesetPulseTyping),
+            byte[] package = Package(RhythmJudgeReplay(OrtrReplay.RulesetRhythmJudgeTyping),
                 (10, Value(w => w.WriteUInt64(2))),
                 (26, Value(w => w.WriteUInt64(20))),
                 (16, Array(1, 2, 3, 4, 5, 6)));
 
             OrtrReplay read = Read(package);
-            Assert.That(read.PulseLevel, Is.EqualTo(20));
+            Assert.That(read.RhythmJudgeLevel, Is.EqualTo(20));
             Assert.That(read.Results!.Score, Is.EqualTo(102UL));
             Assert.That(() => OrtrPackage.Rejudge(read, new OrtmChart()), Throws.TypeOf<NotSupportedException>());
         }
@@ -184,9 +184,9 @@ namespace OpenRT.Tests.Formats
         [Test]
         public void WritingRefusesWhatReadingRefuses()
         {
-            void Refused(Action<OrtrReplay> change, ulong ruleset = OrtrReplay.RulesetPulseTyping)
+            void Refused(Action<OrtrReplay> change, ulong ruleset = OrtrReplay.RulesetRhythmJudgeTyping)
             {
-                OrtrReplay replay = PulseReplay(ruleset);
+                OrtrReplay replay = RhythmJudgeReplay(ruleset);
                 change(replay);
                 var refused = Assert.Throws<InvalidDataException>(() => OrtrPackage.EncodeReplayCbor(replay));
                 Assert.That(refused!.Message, Does.StartWith("ERR_ORTR_FIELD_INVALID"));
@@ -194,24 +194,24 @@ namespace OpenRT.Tests.Formats
 
             Refused(r => r.WindowsTicks = null);
             Refused(r => r.ReleaseWindowsTicks = null);
-            Refused(r => r.PulseLevel = null);
-            Refused(r => r.PulseLevel = 14);
-            Refused(r => r.PulseLevel = 8);
+            Refused(r => r.RhythmJudgeLevel = null);
+            Refused(r => r.RhythmJudgeLevel = 14);
+            Refused(r => r.RhythmJudgeLevel = 8);
             Refused(r => r.RatePermille = 1001);
             Refused(r => r.ReleaseWindowsTicks = r.WindowsTicks);
             Refused(r => r.KeyCount = 4);
-            Refused(r => r.KeyCount = null, OrtrReplay.RulesetPulseLanes);
+            Refused(r => r.KeyCount = null, OrtrReplay.RulesetRhythmJudgeLanes);
 
-            // Release windows and a level belong to Pulse alone.
+            // Release windows and a level belong to Rhythm Judge alone.
             Refused(r => r.Ruleset = OrtrReplay.RulesetOpenRt);
             Refused(r => { r.Ruleset = OrtrReplay.RulesetOpenRt; r.ReleaseWindowsTicks = null; });
-            Refused(r => { r.Ruleset = OrtrReplay.RulesetOpenRt; r.PulseLevel = null; });
+            Refused(r => { r.Ruleset = OrtrReplay.RulesetOpenRt; r.RhythmJudgeLevel = null; });
         }
 
         [Test]
         public void ALanePlayStoresItsMineHitsAndNoMoreThanItHasPresses()
         {
-            OrtrReplay replay = PulseReplay(OrtrReplay.RulesetPulseLanes);
+            OrtrReplay replay = RhythmJudgeReplay(OrtrReplay.RulesetRhythmJudgeLanes);
             replay.Results!.MineHits = 1;
 
             OrtrReplay read = Read(Package(replay));
@@ -233,7 +233,7 @@ namespace OpenRT.Tests.Formats
             Assert.That(() => Read(Package(replay)), Throws.TypeOf<InvalidDataException>().With.Message.StartsWith("ERR_ORTR_RESULTS_INVALID"));
 
             // Under another ruleset the key means nothing, and is kept as it is.
-            OrtrReplay typing = PulseReplay(OrtrReplay.RulesetPulseTyping);
+            OrtrReplay typing = RhythmJudgeReplay(OrtrReplay.RulesetRhythmJudgeTyping);
             typing.Results!.UnknownKeys[4] = Value(w => w.WriteUInt64(9));
             OrtrReplay kept = Read(Package(typing));
             Assert.That(kept.Results!.MineHits, Is.Null);
@@ -246,29 +246,29 @@ namespace OpenRT.Tests.Formats
         }
 
         [Test]
-        public void APulseTypingReplayIsJudgedAgainByItsLevelAndCanBePlayedBack()
+        public void ARhythmJudgeTypingReplayIsJudgedAgainByItsLevelAndCanBePlayedBack()
         {
-            OrtrReplay replay = PulseReplay(OrtrReplay.RulesetPulseTyping);
+            OrtrReplay replay = RhythmJudgeReplay(OrtrReplay.RulesetRhythmJudgeTyping);
             var chart = new OrtmChart { Notes = { new OrtmNote(10_000_000, 1) } };
 
             TickJudgeSummary summary = OrtrPackage.Rejudge(replay, chart).Summary;
 
-            Assert.That((summary.Marvelous, summary.AccuracyE5), Is.EqualTo((1L, PulseRules.FullPoints)));
-            Assert.That(new ReplayPlayer(replay).Windows, Is.EqualTo(PulseRules.PressWindows(7, 1000)));
+            Assert.That((summary.Marvelous, summary.AccuracyE5), Is.EqualTo((1L, RhythmJudgeRules.FullPoints)));
+            Assert.That(new ReplayPlayer(replay).Windows, Is.EqualTo(RhythmJudgeRules.PressWindows(7, 1000)));
         }
 
         [Test]
-        public void APulseTypingReplayIsAcceptedForWatching()
+        public void ARhythmJudgeTypingReplayIsAcceptedForWatching()
         {
-            string root = Path.Combine(Path.GetTempPath(), "openrt-pulse-watch-" + Guid.NewGuid().ToString("N"));
+            string root = Path.Combine(Path.GetTempPath(), "openrt-rhythm-judge-watch-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             try
             {
-                OrtrPackage.Write(Path.Combine(root, "pulse.ortr"), PulseReplay(OrtrReplay.RulesetPulseTyping));
-                var result = Game.TryLoadReplayForPlayback(root, "pulse.ortr", expectedChartHash: null);
+                OrtrPackage.Write(Path.Combine(root, "rhythm-judge.ortr"), RhythmJudgeReplay(OrtrReplay.RulesetRhythmJudgeTyping));
+                var result = Game.TryLoadReplayForPlayback(root, "rhythm-judge.ortr", expectedChartHash: null);
 
                 Assert.That(result.Succeeded, Is.True, result.UserMessage);
-                Assert.That(result.Player!.Replay.PulseLevel, Is.EqualTo(7));
+                Assert.That(result.Player!.Replay.RhythmJudgeLevel, Is.EqualTo(7));
             }
             finally
             {
@@ -276,15 +276,15 @@ namespace OpenRT.Tests.Formats
             }
         }
 
-        [TestCase(OrtrReplay.RulesetPulseTyping, GameMode.Typing)]
-        [TestCase(OrtrReplay.RulesetPulseLanes, GameMode.Vsrg)]
+        [TestCase(OrtrReplay.RulesetRhythmJudgeTyping, GameMode.Typing)]
+        [TestCase(OrtrReplay.RulesetRhythmJudgeLanes, GameMode.Vsrg)]
         public void TheLibraryShowsTheStoredResultsAndNamesNoOtherRules(ulong ruleset, GameMode mode)
         {
-            // R1 has a 180 ms Bad window like the J levels, and the OD mod means nothing to Pulse.
-            OrtrReplay replay = PulseReplay(ruleset, level: 1);
+            // R1 has a 180 ms Bad window like the J levels, and the OD mod means nothing to Rhythm Judge.
+            OrtrReplay replay = RhythmJudgeReplay(ruleset, level: 1);
             replay.Mods.Add("od-override=8");
 
-            PlayRecord record = PlayEvaluator.Evaluate(replay, "Replays/pulse.ortr", new string('0', 64), 0, 0);
+            PlayRecord record = PlayEvaluator.Evaluate(replay, "Replays/rhythm-judge.ortr", new string('0', 64), 0, 0);
 
             Assert.That(record.Mode, Is.EqualTo(mode));
             Assert.That(record.Ruleset, Is.EqualTo((int)ruleset));
@@ -294,11 +294,11 @@ namespace OpenRT.Tests.Formats
             Assert.That(record.Bad, Is.EqualTo(2));
             Assert.That(record.JudgeLevel, Is.Null);
             Assert.That(record.OdOverride, Is.Null);
-            Assert.That(record.P7Grade, Is.Empty);
+            Assert.That(record.R7Grade, Is.Empty);
 
             var now = DateTimeOffset.UtcNow;
-            Assert.That(Game.ProjectScoreRow(record, isP7: true, now).JudgeLabel, Is.EqualTo("R1"));
-            PlayResult past = Game.BuildPastPlayResult(record, preferP7: true, canExport: true, now);
+            Assert.That(Game.ProjectScoreRow(record, isR7: true, now).JudgeLabel, Is.EqualTo("R1"));
+            PlayResult past = Game.BuildPastPlayResult(record, preferR7: true, canExport: true, now);
             Assert.That(past.RatingLabel, Is.EqualTo(RatingWords.Heading(false)));
             Assert.That(past.JudgeLabel, Is.EqualTo("R1"));
             // Past lane plays offer no watching under any rules.
@@ -306,11 +306,11 @@ namespace OpenRT.Tests.Formats
             Assert.That(past.Accuracy, Is.Zero);
         }
 
-        [TestCase(OrtrReplay.RulesetPulseTyping)]
-        [TestCase(OrtrReplay.RulesetPulseLanes)]
-        public void TheResultsOfAPulsePlayOfferOtherRulesButNoPulseWithoutItsChart(ulong ruleset)
+        [TestCase(OrtrReplay.RulesetRhythmJudgeTyping)]
+        [TestCase(OrtrReplay.RulesetRhythmJudgeLanes)]
+        public void TheResultsOfARhythmJudgePlayOfferOtherRulesButNoRhythmJudgeWithoutItsChart(ulong ruleset)
         {
-            string root = Path.Combine(Path.GetTempPath(), "openrt-pulse-rescore-" + Guid.NewGuid().ToString("N"));
+            string root = Path.Combine(Path.GetTempPath(), "openrt-rhythm-judge-rescore-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             try
             {
@@ -318,7 +318,7 @@ namespace OpenRT.Tests.Formats
                 Assert.That(rulesets, Has.Count.GreaterThan(1));
                 var session = new ResultsLiveRescoreSession();
 
-                session.Configure(PulseReplay(ruleset), System.Array.Empty<VsrgNoteEntry>(), rulesets);
+                session.Configure(RhythmJudgeReplay(ruleset), System.Array.Empty<VsrgNoteEntry>(), rulesets);
 
                 Assert.That(session.IsAvailable, Is.True);
                 Assert.That(session.AvailableNames, Has.None.Contains("Rhythm Judge"));

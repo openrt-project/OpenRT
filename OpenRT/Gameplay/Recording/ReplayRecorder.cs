@@ -49,7 +49,7 @@ namespace OpenRT.Gameplay.Recording
         private long releaseOffsetMs;
         private long[]? windowsTicks;
         private long[]? releaseWindowsTicks;
-        private int? activePulseLevel;
+        private int? activeRhythmJudgeLevel;
         private bool? storyboardVisuals;
 
         private bool hasLastEventTicks;
@@ -69,24 +69,24 @@ namespace OpenRT.Gameplay.Recording
 
         /// <summary>Whether the active recording session targets a VSRG ruleset (2, 3 or 5).</summary>
         public bool IsVsrgRecording =>
-            isRecording && activeRuleset is OrtrReplay.RulesetVsrgContinuous or OrtrReplay.RulesetVsrgTimedOd or OrtrReplay.RulesetPulseLanes;
+            isRecording && activeRuleset is OrtrReplay.RulesetVsrgContinuous or OrtrReplay.RulesetVsrgTimedOd or OrtrReplay.RulesetRhythmJudgeLanes;
 
         /// <summary>Active ruleset identifier of the current recording session.</summary>
         public ulong ActiveRuleset => activeRuleset;
 
-        /// <summary>Whether a Pulse play is being recorded, in a typing or a lane mode.</summary>
-        public bool IsPulseRecording => isRecording && activePulseLevel != null;
+        /// <summary>Whether a Rhythm Judge play is being recorded, in a typing or a lane mode.</summary>
+        public bool IsRhythmJudgeRecording => isRecording && activeRhythmJudgeLevel != null;
 
         /// <summary>
         /// The chart tick the live judge takes a key input at. A stored time never goes back before the input stored ahead
-        /// of it, so an input that arrives stamped earlier is moved up. A Pulse play is judged at the moved time, and its file
+        /// of it, so an input that arrives stamped earlier is moved up. A Rhythm Judge play is judged at the moved time, and its file
         /// therefore judges as the play did; other plays are judged at <paramref name="rawChartTicks"/> itself, as they
         /// always have been.
         /// </summary>
-        public long JudgedEventTicks(long rawChartTicks) => IsPulseRecording ? StoredEventTicks(rawChartTicks) : rawChartTicks;
+        public long JudgedEventTicks(long rawChartTicks) => IsRhythmJudgeRecording ? StoredEventTicks(rawChartTicks) : rawChartTicks;
 
         /// <summary><see cref="JudgedEventTicks"/> for a typed character, a Backspace or a free typing toggle.</summary>
-        public long JudgedTypingTicks(long rawChartTicks) => IsPulseRecording ? StoredTypingTicks(rawChartTicks) : rawChartTicks;
+        public long JudgedTypingTicks(long rawChartTicks) => IsRhythmJudgeRecording ? StoredTypingTicks(rawChartTicks) : rawChartTicks;
 
         /// <summary>Whether the active recording session is currently inside an open pause.</summary>
         public bool IsPaused => isRecording && pauseActive;
@@ -145,8 +145,8 @@ namespace OpenRT.Gameplay.Recording
         /// <summary>
         /// Begins a new recording session of a typing play of <paramref name="diff"/>. Discards any prior session first.
         /// Returns <c>false</c> without starting when autoplay is active or <see cref="ChartHashResolver.Resolve"/>
-        /// cannot derive a valid chart identity. With <paramref name="pulseLevel"/> the play is recorded as Pulse
-        /// (<see cref="OrtrReplay.RulesetPulseTyping"/>): <paramref name="windows"/> are then that level's press windows,
+        /// cannot derive a valid chart identity. With <paramref name="rhythmJudgeLevel"/> the play is recorded as Rhythm Judge
+        /// (<see cref="OrtrReplay.RulesetRhythmJudgeTyping"/>): <paramref name="windows"/> are then that level's press windows,
         /// and the replay stores the level with its release windows.
         /// </summary>
         public bool Start(
@@ -164,7 +164,7 @@ namespace OpenRT.Gameplay.Recording
             bool isAutoplay = false,
             DateTimeOffset? playedAtUtc = null,
             string? gameVersion = null,
-            int? pulseLevel = null)
+            int? rhythmJudgeLevel = null)
         {
             ArgumentNullException.ThrowIfNull(diff);
             Discard();
@@ -203,13 +203,13 @@ namespace OpenRT.Gameplay.Recording
             storyboardVisuals = effectiveSet?.HasStoryboard == true ? storyboardVisualsEnabled : null;
             activeRuleset = OrtrReplay.RulesetOpenRt;
             activeRulesVersion = OrtrPackage.SupportedOpenRtRulesVersion;
-            if (pulseLevel is int level)
+            if (rhythmJudgeLevel is int level)
             {
-                TickJudgeWindows release = PulseRules.ReleaseWindows(level, permille);
+                TickJudgeWindows release = RhythmJudgeRules.ReleaseWindows(level, permille);
                 releaseWindowsTicks = new[] { release.Marvelous, release.Perfect, release.Great, release.Good, release.Bad, release.Miss };
-                activePulseLevel = level;
-                activeRuleset = OrtrReplay.RulesetPulseTyping;
-                activeRulesVersion = OrtrPackage.PulseRulesVersion;
+                activeRhythmJudgeLevel = level;
+                activeRuleset = OrtrReplay.RulesetRhythmJudgeTyping;
+                activeRulesVersion = OrtrPackage.RhythmJudgeRulesVersion;
             }
             activeKeyCount = null;
             activeScratchMask = null;
@@ -219,12 +219,12 @@ namespace OpenRT.Gameplay.Recording
         }
 
         /// <summary>
-        /// Begins a new VSRG (<c>[2, 0]</c>, or <c>[2, 1]</c> for Pulse) recording session for <paramref name="diff"/> under
+        /// Begins a new VSRG (<c>[2, 0]</c>, or <c>[2, 1]</c> for Rhythm Judge) recording session for <paramref name="diff"/> under
         /// <paramref name="ruleset"/> (<see cref="OrtrReplay.RulesetVsrgContinuous"/>,
-        /// <see cref="OrtrReplay.RulesetVsrgTimedOd"/> or <see cref="OrtrReplay.RulesetPulseLanes"/>). Discards any prior
+        /// <see cref="OrtrReplay.RulesetVsrgTimedOd"/> or <see cref="OrtrReplay.RulesetRhythmJudgeLanes"/>). Discards any prior
         /// session first.
         /// Returns <c>false</c> without starting when autoplay is active or chart identity cannot be resolved.
-        /// Under <see cref="OrtrReplay.RulesetPulseLanes"/> <paramref name="pulseLevel"/> is required, and the replay
+        /// Under <see cref="OrtrReplay.RulesetRhythmJudgeLanes"/> <paramref name="rhythmJudgeLevel"/> is required, and the replay
         /// stores it with the release windows of that level; other rulesets ignore it.
         /// </summary>
         public bool Start(
@@ -246,7 +246,7 @@ namespace OpenRT.Gameplay.Recording
             DateTimeOffset? playedAtUtc = null,
             string? gameVersion = null,
             int? randomSeed = null,
-            int? pulseLevel = null)
+            int? rhythmJudgeLevel = null)
         {
             ArgumentNullException.ThrowIfNull(diff);
             Discard();
@@ -276,12 +276,12 @@ namespace OpenRT.Gameplay.Recording
             ValidateOffsetProducts(permille, audioOffsetMs, visualOffsetMs, releaseOffsetMs);
 
             TickJudgeWindows? release = null;
-            if (vsrgRuleset.RulesetId == OrtrReplay.RulesetPulseLanes)
+            if (vsrgRuleset.RulesetId == OrtrReplay.RulesetRhythmJudgeLanes)
             {
-                if (pulseLevel is not int level)
-                    throw new ArgumentNullException(nameof(pulseLevel),
-                        "ERR_REPLAY_RECORDER_PULSE_LEVEL_MISSING: a Pulse replay needs its level.");
-                release = PulseRules.ReleaseWindows(level, permille);
+                if (rhythmJudgeLevel is not int level)
+                    throw new ArgumentNullException(nameof(rhythmJudgeLevel),
+                        "ERR_REPLAY_RECORDER_RHYTHM_JUDGE_LEVEL_MISSING: a Rhythm Judge replay needs its level.");
+                release = RhythmJudgeRules.ReleaseWindows(level, permille);
             }
 
             string? hashHex = ChartHashResolver.Resolve(set, diff);
@@ -307,7 +307,7 @@ namespace OpenRT.Gameplay.Recording
             if (release is TickJudgeWindows r)
             {
                 releaseWindowsTicks = new[] { r.Marvelous, r.Perfect, r.Great, r.Good, r.Bad, r.Miss };
-                activePulseLevel = pulseLevel;
+                activeRhythmJudgeLevel = rhythmJudgeLevel;
             }
             storyboardVisuals = effectiveSet?.HasStoryboard == true ? storyboardVisualsEnabled : null;
             activeRuleset = vsrgRuleset.RulesetId;
@@ -488,7 +488,7 @@ namespace OpenRT.Gameplay.Recording
             releaseOffsetMs = 0;
             windowsTicks = null;
             releaseWindowsTicks = null;
-            activePulseLevel = null;
+            activeRhythmJudgeLevel = null;
             storyboardVisuals = null;
             typingSections = Array.Empty<TickJudgeTypingSection>();
 
@@ -540,7 +540,7 @@ namespace OpenRT.Gameplay.Recording
 
         /// <summary>
         /// Completes an active VSRG recording session using the authoritative <see cref="VsrgJudgeSummary"/>,
-        /// producing a canonical <c>[2, 0]</c> (<c>[2, 1]</c> for Pulse) <see cref="OrtrReplay"/> package.
+        /// producing a canonical <c>[2, 0]</c> (<c>[2, 1]</c> for Rhythm Judge) <see cref="OrtrReplay"/> package.
         /// </summary>
         public OrtrReplay? Finish(VsrgJudgeSummary summary, double? endWallClockMs = null)
         {
@@ -562,7 +562,7 @@ namespace OpenRT.Gameplay.Recording
                 Score = ClampNonNegativeUlong(summary.Score),
                 Accuracy = ClampNonNegativeUlong(summary.AccuracyE5),
                 MaxCombo = ClampNonNegativeUlong(summary.MaxCombo),
-                MineHits = activeRuleset == OrtrReplay.RulesetPulseLanes && summary.MineHits > 0 ? (ulong)summary.MineHits : null
+                MineHits = activeRuleset == OrtrReplay.RulesetRhythmJudgeLanes && summary.MineHits > 0 ? (ulong)summary.MineHits : null
             };
 
             return BuildAndResetReplay(results, endWallClockMs);
@@ -577,7 +577,7 @@ namespace OpenRT.Gameplay.Recording
             var replay = new OrtrReplay
             {
                 MajorVersion = isVsrg ? OrtrPackage.MaxSupportedMajorVersion : OrtrPackage.SupportedMajorVersion,
-                MinorVersion = activePulseLevel is null ? OrtrPackage.CurrentMinorVersion : OrtrPackage.PulseMinorVersion,
+                MinorVersion = activeRhythmJudgeLevel is null ? OrtrPackage.CurrentMinorVersion : OrtrPackage.RhythmJudgeMinorVersion,
                 Origin = OrtrReplay.OriginOpenRt,
                 ChartHash = chartHashBytes!.ToArray(),
                 MapId = mapId,
@@ -595,7 +595,7 @@ namespace OpenRT.Gameplay.Recording
                 ReleaseOffsetMs = releaseOffsetMs,
                 WindowsTicks = windowsTicks!.ToArray(),
                 ReleaseWindowsTicks = releaseWindowsTicks?.ToArray(),
-                PulseLevel = activePulseLevel,
+                RhythmJudgeLevel = activeRhythmJudgeLevel,
                 Events = new List<OrtrEvent>(events),
                 Results = results,
                 Import = null,

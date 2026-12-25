@@ -339,9 +339,9 @@ namespace OpenRT.Tests
                 host.Calls.Add("LeaveSkinEditor");
             });
             modManager = new ModManager();
-            modPulse = new OpenRT.Framework.Bindables.BindableInt(
-                OpenRT.Gameplay.Scoring.PulseRules.DefaultLevel, OpenRT.Gameplay.Scoring.PulseRules.MinLevel, OpenRT.Gameplay.Scoring.PulseRules.MaxLevel, 1);
-            modSelect = new ModSelectScreen(modManager, modPulse);
+            modRhythmJudgeLevel = new OpenRT.Framework.Bindables.BindableInt(
+                OpenRT.Gameplay.Scoring.RhythmJudgeRules.DefaultLevel, OpenRT.Gameplay.Scoring.RhythmJudgeRules.MinLevel, OpenRT.Gameplay.Scoring.RhythmJudgeRules.MaxLevel, 1);
+            modSelect = new ModSelectScreen(modManager, modRhythmJudgeLevel);
             host.SkinEditor = editor;
             visibility = new FocusVisibility();
             settings.Visibility = visibility;
@@ -354,7 +354,7 @@ namespace OpenRT.Tests
         private NotificationOverlay toasts = null!;
         private FocusVisibility visibility = null!;
         private ModManager modManager = null!;
-        private OpenRT.Framework.Bindables.BindableInt modPulse = null!;
+        private OpenRT.Framework.Bindables.BindableInt modRhythmJudgeLevel = null!;
 
         [TearDown]
         public void TearDown()
@@ -1482,24 +1482,24 @@ namespace OpenRT.Tests
             var field = typeof(ModSelectScreen).GetField("drawn", BindingFlags.NonPublic | BindingFlags.Instance)!;
             var frame = Activator.CreateInstance(field.FieldType, Array.Empty<RectangleF>(), default(RectangleF), default(RectangleF), panel)!;
             field.FieldType.GetProperty("OdField")!.SetValue(frame, odField);
-            // Six options of the Pulse list, first option at the top.
+            // Six options of the Rhythm Judge list, first option at the top.
             if (list.Width > 0f)
                 field.FieldType.GetProperty("DropdownList")!.SetValue(frame, Activator.CreateInstance(KitType("DropdownGeometry"), list, 0, 6));
             field.SetValue(modSelect, frame);
         }
 
-        // Rhythm Rating mode (the default): the Pulse row is the sixth, after the five mods.
-        private void OpenModSelectOnThePulseRow()
+        // Rhythm Rating mode (the default): the Rhythm Judge row is the sixth, after the five mods.
+        private void OpenModSelectOnTheRhythmJudgeRow()
         {
             OpenModSelect();
             for (int i = 0; i < 5; i++) Press(Key.Down);
-            Assert.That(modSelect.FocusedModId, Is.EqualTo(ModSelectScreen.PulseId));
+            Assert.That(modSelect.FocusedModId, Is.EqualTo(ModSelectScreen.RhythmJudgeId));
         }
 
         [Test]
-        public void EnterOnThePulseRowOpensItsListAndEscClosesTheListBeforeTheScreen()
+        public void EnterOnTheRhythmJudgeRowOpensItsListAndEscClosesTheListBeforeTheScreen()
         {
-            OpenModSelectOnThePulseRow();
+            OpenModSelectOnTheRhythmJudgeRow();
 
             Assert.That(Press(Key.Enter), Is.True);
             Assert.That(modSelect.HasOpenDropdown, Is.True);
@@ -1507,7 +1507,7 @@ namespace OpenRT.Tests
             Assert.That(Press(Key.Escape), Is.True);
             Assert.That(modSelect.HasOpenDropdown, Is.False, "the first Esc closes the list");
             Assert.That(modSelect.IsOpen, Is.True);
-            Assert.That(modPulse.Value, Is.EqualTo(7));
+            Assert.That(modRhythmJudgeLevel.Value, Is.EqualTo(7));
 
             Assert.That(Press(Key.Escape), Is.True);
             Assert.That(modSelect.IsOpen, Is.False, "the second Esc closes the screen");
@@ -1515,9 +1515,9 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void TheOpenPulseListOwnsTheKeyboardUntilItIsClosed()
+        public void TheOpenRhythmJudgeListOwnsTheKeyboardUntilItIsClosed()
         {
-            OpenModSelectOnThePulseRow();
+            OpenModSelectOnTheRhythmJudgeRow();
             Press(Key.Enter);
 
             Press(Key.Down);
@@ -1525,20 +1525,20 @@ namespace OpenRT.Tests
             Press(Key.F5);
             Type("abc");
             Assert.That(modSelect.DropdownHighlight, Is.EqualTo(8), "two down from R7");
-            Assert.That(modSelect.FocusedModId, Is.EqualTo(ModSelectScreen.PulseId), "the screen under the list did not move");
+            Assert.That(modSelect.FocusedModId, Is.EqualTo(ModSelectScreen.RhythmJudgeId), "the screen under the list did not move");
             Assert.That(host.Calls, Is.Empty);
 
             Press(Key.Enter);
 
-            Assert.That(modPulse.Value, Is.EqualTo(9));
+            Assert.That(modRhythmJudgeLevel.Value, Is.EqualTo(9));
             Assert.That(modSelect.HasOpenDropdown, Is.False);
             Assert.That(modSelect.IsOpen, Is.True);
         }
 
         [Test]
-        public void APressOutsideThePulseListClosesItWithoutPickingAndGoesNoFurther()
+        public void APressOutsideTheRhythmJudgeListClosesItWithoutPickingAndGoesNoFurther()
         {
-            OpenModSelectOnThePulseRow();
+            OpenModSelectOnTheRhythmJudgeRow();
             SetModSelectDrawn(new RectangleF(100f, 100f, 800f, 600f), default, new RectangleF(500f, 300f, 300f, 250f));
             Press(Key.Enter);
             Press(Key.Down);
@@ -1547,21 +1547,21 @@ namespace OpenRT.Tests
 
             Assert.That(modSelect.HasOpenDropdown, Is.False);
             Assert.That(modSelect.IsOpen, Is.True, "the press went no further than the list");
-            Assert.That(modPulse.Value, Is.EqualTo(7));
+            Assert.That(modRhythmJudgeLevel.Value, Is.EqualTo(7));
             Assert.That(host.Calls, Is.Empty);
         }
 
         [Test]
-        public void APressOnAnOptionOfThePulseListPicksItAndClosesTheList()
+        public void APressOnAnOptionOfTheRhythmJudgeListPicksItAndClosesTheList()
         {
-            OpenModSelectOnThePulseRow();
+            OpenModSelectOnTheRhythmJudgeRow();
             // The options start 8 px inside the list and are 38 px high: the fourth is at y = 300 + 8 + 3 * 38 .. + 38.
             SetModSelectDrawn(new RectangleF(100f, 100f, 800f, 600f), default, new RectangleF(500f, 300f, 300f, 250f));
             Press(Key.Enter);
 
             Assert.That(stack.PointerDown(new Vector2(600f, 300f + 8f + 3 * 38f + 10f)), Is.True);
 
-            Assert.That(modPulse.Value, Is.EqualTo(4));
+            Assert.That(modRhythmJudgeLevel.Value, Is.EqualTo(4));
             Assert.That(modSelect.HasOpenDropdown, Is.False);
             Assert.That(modSelect.IsOpen, Is.True);
         }
@@ -1569,7 +1569,7 @@ namespace OpenRT.Tests
         [Test]
         public void ThePointerOverAnOptionMovesTheJudgeListsHighlight()
         {
-            OpenModSelectOnThePulseRow();
+            OpenModSelectOnTheRhythmJudgeRow();
             SetModSelectDrawn(new RectangleF(100f, 100f, 800f, 600f), default, new RectangleF(500f, 300f, 300f, 250f));
             Press(Key.Enter);
 
@@ -1581,7 +1581,7 @@ namespace OpenRT.Tests
         [Test]
         public void F1WithTheJudgeListOpenClosesTheScreenAndTheList()
         {
-            OpenModSelectOnThePulseRow();
+            OpenModSelectOnTheRhythmJudgeRow();
             Press(Key.Enter);
 
             Press(Key.F1);

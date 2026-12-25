@@ -82,7 +82,7 @@ namespace OpenRT.Tests
             Set("skinManager", skins);
             Set("audioManager", library.Audio);
             Set("modManager", mods);
-            Set("modSelect", new ModSelectScreen(mods, skins.PulseLevel));
+            Set("modSelect", new ModSelectScreen(mods, skins.RhythmJudgeLevel));
             Set("songSelectScreen", new SongSelectScreen(data));
             Set("settingsSidebar", new SettingsSidebar(environment, () => { }, (_, _) => { }));
             var chartList = new ChartList();
@@ -209,10 +209,10 @@ namespace OpenRT.Tests
                 Grade = "S",
                 Accuracy = 99.0,
                 RhythmScore = 8.0,
-                P7Version = P7Evaluator.Version,
-                P7Grade = "S",
-                P7Accuracy = 99.0,
-                P7AccuracyE5 = 9_900_000
+                R7Version = R7Evaluator.Version,
+                R7Grade = "S",
+                R7Accuracy = 99.0,
+                R7AccuracyE5 = 9_900_000
             });
             return written.RelativePath;
         }

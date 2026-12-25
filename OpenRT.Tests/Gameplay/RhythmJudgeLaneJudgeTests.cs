@@ -19,14 +19,14 @@ using Veldrid;
 namespace OpenRT.Tests.Gameplay
 {
     /// <summary>
-    /// Pulse in lane modes: what a play earns, that the play, its replay and the library agree to the tick, and that a
+    /// Rhythm Judge in lane modes: what a play earns, that the play, its replay and the library agree to the tick, and that a
     /// stricter level of R7 to R13 judges the same inputs the same notes, never better.
     /// </summary>
     [TestFixture]
-    public class PulseLaneJudgeTests
+    public class RhythmJudgeLaneJudgeTests
     {
         private const long Ms = 10_000;
-        private const long Full = PulseRules.FullPoints;
+        private const long Full = RhythmJudgeRules.FullPoints;
 
         // What a press at the edge of R7's Good window is worth, the most a release after a break earns there.
         private const long AfterBreakCap = 591_958;
@@ -37,7 +37,7 @@ namespace OpenRT.Tests.Gameplay
         [SetUp]
         public void SetUp()
         {
-            root = Path.Combine(Path.GetTempPath(), "openrt-pulse-lanes-" + Guid.NewGuid().ToString("N"));
+            root = Path.Combine(Path.GetTempPath(), "openrt-rhythm-judge-lanes-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             skins = new SkinManager(Path.Combine(root, "Skins"));
         }
@@ -49,9 +49,9 @@ namespace OpenRT.Tests.Gameplay
                 Directory.Delete(root, recursive: true);
         }
 
-        private static IVsrgRuleset Pulse()
+        private static IVsrgRuleset RhythmJudge()
         {
-            Assert.That(VsrgRulesetRegistry.TryGet(OrtrReplay.RulesetPulseLanes, out IVsrgRuleset ruleset), Is.True);
+            Assert.That(VsrgRulesetRegistry.TryGet(OrtrReplay.RulesetRhythmJudgeLanes, out IVsrgRuleset ruleset), Is.True);
             return ruleset;
         }
 
@@ -67,7 +67,7 @@ namespace OpenRT.Tests.Gameplay
         private static long Ticks(double ms) => (long)Math.Round(ms * Ms);
 
         private static IVsrgJudgeSession Session(VsrgNoteEntry[] notes, double releaseOffsetMs = 0) =>
-            Pulse().CreateSession(notes, new VsrgJudgeConfig(4) { ReleaseOffsetTicks = Ticks(releaseOffsetMs) });
+            RhythmJudge().CreateSession(notes, new VsrgJudgeConfig(4) { ReleaseOffsetTicks = Ticks(releaseOffsetMs) });
 
         private static void Press(IVsrgJudgeSession session, double ms, byte column = 0) => session.Press(column, Ticks(ms));
 
@@ -100,7 +100,7 @@ namespace OpenRT.Tests.Gameplay
             VsrgJudgeSummary summary = session.Finish();
 
             Assert.That(summary.Events[1].Judgement, Is.EqualTo(HitResult.Perfect), "a release is Marvelous up to 29.25 ms");
-            Assert.That(summary.AccuracyE5, Is.EqualTo((Full + PulseRules.ReleasePoints(292_600, 7, 1000)) / 2));
+            Assert.That(summary.AccuracyE5, Is.EqualTo((Full + RhythmJudgeRules.ReleasePoints(292_600, 7, 1000)) / 2));
         }
 
         [Test]
@@ -345,10 +345,10 @@ namespace OpenRT.Tests.Gameplay
         {
             var config = new VsrgJudgeConfig(4, ratePermille: 1500, overallDifficulty: 10, judgeLevel: 9, windowScale: 3.0)
             {
-                PulseLevel = 3
+                RhythmJudgeLevel = 3
             };
 
-            Assert.That(Pulse().WindowsFor(config), Is.EqualTo(PulseRules.PressWindows(3, 1500)));
+            Assert.That(RhythmJudge().WindowsFor(config), Is.EqualTo(RhythmJudgeRules.PressWindows(3, 1500)));
         }
 
         [TestCase(95.0, 0L, "SS")]
@@ -364,9 +364,9 @@ namespace OpenRT.Tests.Gameplay
         [TestCase(69.99, 0L, "D")]
         [TestCase(0.0, 9L, "D")]
         [TestCase(double.NaN, 0L, "D")]
-        public void PulseHasItsOwnGrades(double accuracy, long belowPerfect, string grade)
+        public void RhythmJudgeHasItsOwnGrades(double accuracy, long belowPerfect, string grade)
         {
-            Assert.That(PulseRules.GradeOf(accuracy, belowPerfect), Is.EqualTo(grade));
+            Assert.That(RhythmJudgeRules.GradeOf(accuracy, belowPerfect), Is.EqualTo(grade));
         }
 
         [Test]
@@ -374,9 +374,9 @@ namespace OpenRT.Tests.Gameplay
         {
             // R13 at 1.5 times speed: a press is Marvelous up to 11.625 chart ms, a release Great up to 92.8125. The release
             // offset leaves a release at 1990 judged 70 ms early.
-            IVsrgJudgeSession session = Pulse().CreateSession(
+            IVsrgJudgeSession session = RhythmJudge().CreateSession(
                 new[] { Hold(0, 1000, 2000) },
-                new VsrgJudgeConfig(4, ratePermille: 1500) { PulseLevel = 13, ReleaseOffsetTicks = Ticks(60) });
+                new VsrgJudgeConfig(4, ratePermille: 1500) { RhythmJudgeLevel = 13, ReleaseOffsetTicks = Ticks(60) });
             Press(session, 1015);
             Release(session, 1990);
             VsrgJudgeSummary summary = session.Finish();
@@ -403,7 +403,7 @@ namespace OpenRT.Tests.Gameplay
             {
                 Set = set,
                 Difficulty = chart,
-                VsrgRulesetId = OrtrReplay.RulesetPulseLanes,
+                VsrgRulesetId = OrtrReplay.RulesetRhythmJudgeLanes,
                 ReplayRecorder = new ReplayRecorder(),
                 RecordReplay = true
             });
@@ -420,8 +420,8 @@ namespace OpenRT.Tests.Gameplay
                 mode.HandleColumnRelease(0, Ticks(at + 20));
             }
             OrtrReplay replay = Reread(mode.Finish(22_000, 22_000)!);
-            var live = mode.BuildPlayResult(null, "", hasReplay: true, judgeLabel: null, alternateP7: null,
-                isP7Selected: false, canExport: null, canWatchReplay: false, primaryActionLabel: "", replayPath: null,
+            var live = mode.BuildPlayResult(null, "", hasReplay: true, judgeLabel: null, alternateR7: null,
+                isR7Selected: false, canExport: null, canWatchReplay: false, primaryActionLabel: "", replayPath: null,
                 playerName: null, avatarPath: null, avatarWriteTicks: 0);
 
             Assert.That(mode.GetCurrentSummary()!.AccuracyE5, Is.EqualTo(accuracy));
@@ -434,14 +434,14 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
-        public void ARecorderRefusesAPulsePlayWithoutALevel()
+        public void ARecorderRefusesARhythmJudgePlayWithoutALevel()
         {
             (BeatmapSet set, BeatmapDifficulty chart) = Chart(1);
 
             Assert.That(
-                () => new ReplayRecorder().Start(set, chart, OrtrReplay.RulesetPulseLanes, 4, 0UL, PulseRules.PressWindows(7, 1000),
+                () => new ReplayRecorder().Start(set, chart, OrtrReplay.RulesetRhythmJudgeLanes, 4, 0UL, RhythmJudgeRules.PressWindows(7, 1000),
                     1.0, 0, 0, 0),
-                Throws.ArgumentNullException.With.Message.StartsWith("ERR_REPLAY_RECORDER_PULSE_LEVEL_MISSING"));
+                Throws.ArgumentNullException.With.Message.StartsWith("ERR_REPLAY_RECORDER_RHYTHM_JUDGE_LEVEL_MISSING"));
         }
 
         [TestCase(1, 0.75)]
@@ -459,8 +459,8 @@ namespace OpenRT.Tests.Gameplay
                 AudioOffsetMs = 80,
                 ReleaseOffsetMs = 60,
                 IsAutoplay = true,
-                PulseLevel = level,
-                VsrgRulesetId = OrtrReplay.RulesetPulseLanes
+                RhythmJudgeLevel = level,
+                VsrgRulesetId = OrtrReplay.RulesetRhythmJudgeLanes
             });
             double end = chart.Notes.Max(n => n.EffectiveEndTime.TotalMilliseconds) + 1000;
             for (double t = -500; t <= end; t += 8)
@@ -486,18 +486,18 @@ namespace OpenRT.Tests.Gameplay
             {
                 Set = set,
                 Difficulty = chart,
-                PulseLevel = 9,
-                VsrgRulesetId = OrtrReplay.RulesetPulseLanes
+                RhythmJudgeLevel = 9,
+                VsrgRulesetId = OrtrReplay.RulesetRhythmJudgeLanes
             });
-            Assert.That(scores.TickWindows, Is.EqualTo(PulseRules.PressWindows(9, 1000)), "the timing bar shows the level's windows");
-            Assert.That(scores.ActivePulseLevel, Is.EqualTo(9));
+            Assert.That(scores.TickWindows, Is.EqualTo(RhythmJudgeRules.PressWindows(9, 1000)), "the timing bar shows the level's windows");
+            Assert.That(scores.ActiveRhythmJudgeLevel, Is.EqualTo(9));
 
             mode.HandleColumnPress(0, Ticks(1010));
             mode.HandleColumnRelease(0, Ticks(1900));
             Assert.That(scores.Judgments.Select(j => j.IsRelease), Is.EqualTo(new[] { false, true }));
             Assert.That(mode.VsrgPlayfield.URBar.TickCount, Is.EqualTo(1), "a release has no place on the bar");
-            var result = mode.BuildPlayResult(null, "", hasReplay: false, judgeLabel: null, alternateP7: null,
-                isP7Selected: false, canExport: null, canWatchReplay: false, primaryActionLabel: "", replayPath: null,
+            var result = mode.BuildPlayResult(null, "", hasReplay: false, judgeLabel: null, alternateR7: null,
+                isR7Selected: false, canExport: null, canWatchReplay: false, primaryActionLabel: "", replayPath: null,
                 playerName: null, avatarPath: null, avatarWriteTicks: 0);
 
             Assert.That(result.HitErrors, Is.EqualTo(new[] { 10.0 }));
@@ -523,8 +523,8 @@ namespace OpenRT.Tests.Gameplay
                 afterBreak += play.Summary.Events.Count(e => e.IsRelease && e.Judgement == HitResult.Bad);
 
                 OrtrReplay read = Reread(play.Replay);
-                Assert.That(read.PulseLevel, Is.EqualTo(level));
-                Assert.That(read.MinorVersion, Is.EqualTo(OrtrPackage.PulseMinorVersion));
+                Assert.That(read.RhythmJudgeLevel, Is.EqualTo(level));
+                Assert.That(read.MinorVersion, Is.EqualTo(OrtrPackage.RhythmJudgeMinorVersion));
 
                 var (rejudged, check) = OrtrPackage.RejudgeVsrg(read, play.Chart);
                 Assert.That(check.MatchesStoredResults, Is.True, $"seed {seed}: {check.MismatchDetail}");
@@ -534,7 +534,7 @@ namespace OpenRT.Tests.Gameplay
                     AssertSame(play.Summary, Watch(read, play.Set, play.Chart, frameMs), $"seed {seed}: watched in {frameMs} ms frames");
 
                 PlayEvaluation stored = PlayEvaluator.EvaluateDetailed(
-                    read, "Replays/pulse.ortr", new string('0', 64), 0, 0, play.Set, play.Chart);
+                    read, "Replays/rhythm-judge.ortr", new string('0', 64), 0, 0, play.Set, play.Chart);
                 Assert.That(stored.Rejudged, Is.True);
                 Assert.That(stored.MatchesStoredResults, Is.True, stored.MismatchDetail);
                 Assert.That(stored.Record.Score, Is.EqualTo(play.Summary.Score));
@@ -542,7 +542,7 @@ namespace OpenRT.Tests.Gameplay
                 Assert.That(stored.Record.MaxCombo, Is.EqualTo(play.Summary.MaxCombo));
                 Assert.That(stored.Record.Miss, Is.EqualTo(play.Summary.Miss));
                 Assert.That(stored.Record.JudgeLevel, Is.Null);
-                Assert.That(stored.Record.Grade, Is.EqualTo(PulseRules.GradeOf(play.Summary.AccuracyPercent,
+                Assert.That(stored.Record.Grade, Is.EqualTo(RhythmJudgeRules.GradeOf(play.Summary.AccuracyPercent,
                     play.Summary.Great + play.Summary.Good + play.Summary.Bad + play.Summary.Miss + play.Summary.MineHits)));
                 Assert.That(stored.HitErrorsMs, Has.Count.EqualTo(play.Summary.Events.Count(
                     e => !e.IsRelease && !e.IsMineHit && e.Judgement != HitResult.Miss)));
@@ -555,13 +555,13 @@ namespace OpenRT.Tests.Gameplay
         [TestCase(1.0, 0)]
         [TestCase(0.75, 45)]
         [TestCase(1.5, 70)]
-        public void FromP7UpAStricterLevelHitsTheSameNotesAndNeverJudgesBetter(double rate, int releaseOffsetMs)
+        public void FromR7UpAStricterLevelHitsTheSameNotesAndNeverJudgesBetter(double rate, int releaseOffsetMs)
         {
             for (int seed = 1; seed <= 25; seed++)
             {
                 Play play = PlayLive(seed, 7, rate, releaseOffsetMs);
                 VsrgJudgeSummary easier = play.Summary;
-                for (int level = 8; level <= PulseRules.MaxLevel; level++)
+                for (int level = 8; level <= RhythmJudgeRules.MaxLevel; level++)
                 {
                     VsrgJudgeSummary stricter = OrtrPackage.RejudgeVsrg(AtLevel(play.Replay, level), play.Chart).Summary;
                     string context = $"seed {seed}, R{level}";
@@ -608,9 +608,9 @@ namespace OpenRT.Tests.Gameplay
         private static OrtrReplay AtLevel(OrtrReplay replay, int level)
         {
             OrtrReplay copy = Reread(replay);
-            TickJudgeWindows press = PulseRules.PressWindows(level, (int)copy.RatePermille);
-            TickJudgeWindows release = PulseRules.ReleaseWindows(level, (int)copy.RatePermille);
-            copy.PulseLevel = level;
+            TickJudgeWindows press = RhythmJudgeRules.PressWindows(level, (int)copy.RatePermille);
+            TickJudgeWindows release = RhythmJudgeRules.ReleaseWindows(level, (int)copy.RatePermille);
+            copy.RhythmJudgeLevel = level;
             copy.WindowsTicks = new[] { press.Marvelous, press.Perfect, press.Great, press.Good, press.Bad, press.Miss };
             copy.ReleaseWindowsTicks = new[] { release.Marvelous, release.Perfect, release.Great, release.Good, release.Bad, release.Miss };
             copy.Results = null;
@@ -627,7 +627,7 @@ namespace OpenRT.Tests.Gameplay
                 Difficulty = chart,
                 PlaybackRate = player.PlaybackRate,
                 // The replay's own level judges it, not the one that is set now.
-                PulseLevel = PulseRules.MaxLevel,
+                RhythmJudgeLevel = RhythmJudgeRules.MaxLevel,
                 ReplayPlayer = player
             });
             double end = chart.Notes.Max(n => n.EffectiveEndTime.TotalMilliseconds) + 1500;
@@ -728,8 +728,8 @@ namespace OpenRT.Tests.Gameplay
                 PlaybackRate = rate,
                 AudioOffsetMs = audioOffsetMs,
                 ReleaseOffsetMs = releaseOffsetMs,
-                PulseLevel = level,
-                VsrgRulesetId = OrtrReplay.RulesetPulseLanes,
+                RhythmJudgeLevel = level,
+                VsrgRulesetId = OrtrReplay.RulesetRhythmJudgeLanes,
                 KeybindMap = keys,
                 ReplayRecorder = recorder,
                 RecordReplay = true
@@ -799,7 +799,7 @@ namespace OpenRT.Tests.Gameplay
                 {
                     Set = set,
                     Difficulty = chart,
-                    VsrgRulesetId = OrtrReplay.RulesetPulseLanes,
+                    VsrgRulesetId = OrtrReplay.RulesetRhythmJudgeLanes,
                     ReplayRecorder = new ReplayRecorder(),
                     RecordReplay = true
                 });
@@ -827,8 +827,8 @@ namespace OpenRT.Tests.Gameplay
                     var expected = ClosestNoteRule.Judge(
                         lane.Select(i => notes[i].StartTime.Ticks).ToArray(),
                         presses[c].Select(Ticks).ToArray(),
-                        PulseRules.PressWindows(7, 1000),
-                        PulseRules.NoteSwitch,
+                        RhythmJudgeRules.PressWindows(7, 1000),
+                        RhythmJudgeRules.NoteSwitch,
                         Enumerable.Range(0, lane.Length).Where(i => notes[lane[i]].Type == NoteType.Mine).ToHashSet());
                     Assert.That(
                         live.Events.Where(x => x.Column == c).ToDictionary(x => x.NoteIndex, x => (x.Judgement, x.ErrorTicks)),
@@ -878,7 +878,7 @@ namespace OpenRT.Tests.Gameplay
         {
             var chart = new BeatmapDifficulty
             {
-                DiffId = "pulse-" + seed.ToString(CultureInfo.InvariantCulture),
+                DiffId = "rhythm-judge-" + seed.ToString(CultureInfo.InvariantCulture),
                 Name = "4K",
                 Mode = GameMode.Vsrg,
                 KeyCount = 4,
@@ -890,7 +890,7 @@ namespace OpenRT.Tests.Gameplay
             };
             var set = new BeatmapSet
             {
-                Meta = new BeatmapMeta { MapsetId = "pulse-set", SongName = "Test Song", ArtistName = "OpenRT" },
+                Meta = new BeatmapMeta { MapsetId = "rhythm-judge-set", SongName = "Test Song", ArtistName = "OpenRT" },
                 Difficulties = new List<BeatmapDifficulty> { chart }
             };
             chart.ParentSet = set;

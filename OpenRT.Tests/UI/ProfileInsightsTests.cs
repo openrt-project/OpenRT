@@ -25,9 +25,9 @@ namespace OpenRT.Tests
             Accuracy = accuracy,
             Grade = "A",
             Misses = 0,
-            P7Accuracy = accuracy,
-            P7AccuracyE5 = (long)(accuracy * 100_000),
-            P7Misses = 0,
+            R7Accuracy = accuracy,
+            R7AccuracyE5 = (long)(accuracy * 100_000),
+            R7Misses = 0,
             Difficulty = difficulty,
             PlayedUtc = at
         };
@@ -105,7 +105,7 @@ namespace OpenRT.Tests
             var plays = new[]
             {
                 Play(1, "A", Utc(11, 1), 10.0, 95.0, 5.0) with { Seconds = 100.0 },
-                Play(2, "B", Utc(11, 1), 8.0, 90.0, 8.0) with { P7Misses = 3 },
+                Play(2, "B", Utc(11, 1), 8.0, 90.0, 8.0) with { R7Misses = 3 },
                 Play(3, "A", Utc(12, 1), 12.0, 97.0, 5.0) with { Seconds = 50.0 }
             };
 
@@ -151,7 +151,7 @@ namespace OpenRT.Tests
             Assert.That(Listed(new ProfileListing(sort, ascending, false, "")), Is.EqualTo(expected));
 
         [Test]
-        public async Task APlayIsShownAsPlayedRankedAtP7AndShowsNothingWhileNotJudged()
+        public async Task APlayIsShownAsPlayedRankedAtR7AndShowsNothingWhileNotJudged()
         {
             string root = Path.Combine(Path.GetTempPath(), "openrt-profile-rules-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
@@ -167,23 +167,23 @@ namespace OpenRT.Tests
                     Mode = GameMode.Vsrg,
                     KeyCount = 4,
                     PlayedAtUtc = $"2026-12-01T{hour:00}:00:00Z",
-                    Ruleset = (int)OrtrReplay.RulesetPulseLanes,
-                    RulesVersion = (int)OrtrPackage.PulseRulesVersion,
+                    Ruleset = (int)OrtrReplay.RulesetRhythmJudgeLanes,
+                    RulesVersion = (int)OrtrPackage.RhythmJudgeRulesVersion,
                     RhythmScore = 9.0,
                     MeanErrorMs = -2.0,
-                    P7Version = P7Evaluator.Version,
-                    P7Grade = "S",
-                    P7Accuracy = 97.0,
-                    P7AccuracyE5 = 9_700_000
+                    R7Version = R7Evaluator.Version,
+                    R7Grade = "S",
+                    R7Accuracy = 97.0,
+                    R7AccuracyE5 = 9_700_000
                 };
                 await store.UpsertBatchAsync(new[]
                 {
                     // Played at R9: three misses there, none at R7.
-                    Record("strict", 1) with { PulseLevel = 9, Grade = "A", Accuracy = 92.0, AccuracyE5 = 9_200_000, Miss = 3 },
+                    Record("strict", 1) with { RhythmJudgeLevel = 9, Grade = "A", Accuracy = 92.0, AccuracyE5 = 9_200_000, Miss = 3 },
                     // Not judged yet, or its chart is missing: what an earlier build worked out does not show.
-                    Record("waiting", 2) with { PulseLevel = 7, Grade = "SS", Accuracy = 99.9, AccuracyE5 = 9_990_000, P7Version = 0, P7Grade = "", RhythmScore = 30.0 },
+                    Record("waiting", 2) with { RhythmJudgeLevel = 7, Grade = "SS", Accuracy = 99.9, AccuracyE5 = 9_990_000, R7Version = 0, R7Grade = "", RhythmScore = 30.0 },
                     // Another game's play has only its result at R7.
-                    Record("converted", 3) with { Grade = "", Accuracy = 0.0, P7Miss = 2 }
+                    Record("converted", 3) with { Grade = "", Accuracy = 0.0, R7Miss = 2 }
                 });
                 var service = new ProfileSummaryService(store);
 
@@ -265,11 +265,11 @@ namespace OpenRT.Tests
                     PlayedAtUtc = start.AddMinutes(i * 11).ToString("O"),
                     Accuracy = 90.0 + i % 100 / 10.0,
                     AccuracyE5 = 9_000_000 + i % 100 * 10_000,
-                    P7Version = P7Evaluator.Version,
-                    P7Grade = "A",
-                    P7Accuracy = 90.0 + i % 100 / 10.0,
-                    P7AccuracyE5 = 9_000_000 + i % 100 * 10_000,
-                    P7Miss = i % 3,
+                    R7Version = R7Evaluator.Version,
+                    R7Grade = "A",
+                    R7Accuracy = 90.0 + i % 100 / 10.0,
+                    R7AccuracyE5 = 9_000_000 + i % 100 * 10_000,
+                    R7Miss = i % 3,
                     Grade = "A",
                     RhythmScore = 5.0 + i % 1000 / 100.0,
                     MeanErrorMs = i % 9 - 4.0,
@@ -397,10 +397,10 @@ namespace OpenRT.Tests
                     Accuracy = 90.0 + i % 10,
                     AccuracyE5 = 9_000_000 + i % 10 * 100_000,
                     // Some plays are not judged at R7, though an earlier build rated them.
-                    P7Version = i % 7 == 3 ? 0 : P7Evaluator.Version,
-                    P7Grade = i % 7 == 3 ? "" : "A",
-                    P7Accuracy = 89.0 + i % 10,
-                    P7AccuracyE5 = 8_900_000 + i % 10 * 100_000,
+                    R7Version = i % 7 == 3 ? 0 : R7Evaluator.Version,
+                    R7Grade = i % 7 == 3 ? "" : "A",
+                    R7Accuracy = 89.0 + i % 10,
+                    R7AccuracyE5 = 8_900_000 + i % 10 * 100_000,
                     Grade = "A",
                     RhythmScore = i % 3 == 0 ? null : 5.0 + i * 37 % 41 / 3.0,
                     Pp = i % 6 == 0 ? 4.0 + i % 11 : null
@@ -411,7 +411,7 @@ namespace OpenRT.Tests
                 var history = await service.GetHistoryAsync(KeymodeKey.Vsrg(4));
                 // The header's rating of the same plays, and the accuracy of those judged.
                 Assert.That(summary.OverallRating, Is.EqualTo(Game.ReadModeRating(store, KeymodeKey.Vsrg(4), new Dictionary<string, string> { ["old"] = "chart 0" })).Within(1e-9));
-                Assert.That(summary.BestAccuracy, Is.EqualTo(history.Max(p => p.P7Accuracy)));
+                Assert.That(summary.BestAccuracy, Is.EqualTo(history.Max(p => p.R7Accuracy)));
                 Assert.That(history.Count(p => !p.Judged), Is.GreaterThan(5).And.EqualTo(history.Count(p => p.Rating == null && p.Accuracy == null && p.Grade == "-")));
 
                 foreach (var period in Enum.GetValues<ProfilePeriod>())
@@ -463,10 +463,10 @@ namespace OpenRT.Tests
                     PlayedAtUtc = at,
                     Accuracy = 95.5,
                     AccuracyE5 = 9_550_000,
-                    P7Version = P7Evaluator.Version,
-                    P7Grade = "S",
-                    P7Accuracy = 95.5,
-                    P7AccuracyE5 = 9_550_000,
+                    R7Version = R7Evaluator.Version,
+                    R7Grade = "S",
+                    R7Accuracy = 95.5,
+                    R7AccuracyE5 = 9_550_000,
                     Grade = "S",
                     RhythmScore = rhythm,
                     Pp = pp

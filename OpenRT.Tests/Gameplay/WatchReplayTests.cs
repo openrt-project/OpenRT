@@ -106,25 +106,25 @@ namespace OpenRT.Tests.Gameplay
                 Mods = "double-time"
             };
 
-            var watchable = Game.BuildPastPlayResult(openRtRecord, preferP7: false, canExport: true, now);
+            var watchable = Game.BuildPastPlayResult(openRtRecord, preferR7: false, canExport: true, now);
             Assert.That(watchable.CanWatchReplay, Is.True);
             Assert.That(watchable.CanExportReplay, Is.True);
             Assert.That(watchable.PrimaryActionLabel, Is.EqualTo(PlayResult.PlayAction));
 
             var convertedOrigin1 = openRtRecord with { Origin = OrtrReplay.OriginRhythmTyper };
-            Assert.That(Game.BuildPastPlayResult(convertedOrigin1, preferP7: false, canExport: true, now).CanWatchReplay, Is.True);
+            Assert.That(Game.BuildPastPlayResult(convertedOrigin1, preferR7: false, canExport: true, now).CanWatchReplay, Is.True);
 
-            var missingFile = Game.BuildPastPlayResult(openRtRecord, preferP7: false, canExport: false, now);
+            var missingFile = Game.BuildPastPlayResult(openRtRecord, preferR7: false, canExport: false, now);
             Assert.That(missingFile.CanWatchReplay, Is.False);
             Assert.That(missingFile.CanExportReplay, Is.False);
 
             var rhythmTyperRuleset = openRtRecord with { Ruleset = (int)OrtrReplay.RulesetRhythmTyper };
-            var rtResult = Game.BuildPastPlayResult(rhythmTyperRuleset, preferP7: false, canExport: true, now);
+            var rtResult = Game.BuildPastPlayResult(rhythmTyperRuleset, preferR7: false, canExport: true, now);
             Assert.That(rtResult.CanWatchReplay, Is.False);
             Assert.That(rtResult.CanExportReplay, Is.True);
 
             var unknownRuleset = openRtRecord with { Ruleset = 2 };
-            Assert.That(Game.BuildPastPlayResult(unknownRuleset, preferP7: false, canExport: true, now).CanWatchReplay, Is.False);
+            Assert.That(Game.BuildPastPlayResult(unknownRuleset, preferR7: false, canExport: true, now).CanWatchReplay, Is.False);
         }
 
         [Test]
@@ -225,7 +225,7 @@ namespace OpenRT.Tests.Gameplay
         {
             using var game = new Game(new OpenRT.Configuration.StorageLocation(root, OpenRT.Configuration.StorageKind.Temporary));
             var skinMgr = new SkinManager(Path.Combine(root, "Skins"));
-            skinMgr.PulseLevel.Value = 6;
+            skinMgr.RhythmJudgeLevel.Value = 6;
             skinMgr.HiddenApproach.Value = false;
             skinMgr.FreeTypingKey.Value = Key.Tab;
             var scores = new ScoreProcessor { JudgeLevel = 6, SpeedMultiplier = 1.0 };
@@ -261,7 +261,7 @@ namespace OpenRT.Tests.Gameplay
             SetField(game, "currentScreen", ScreenState.Results);
             SetField(game, "playResult", Game.BuildPastPlayResult(
                 new PlayRecord { ReplayPath = "Replays/2026-07/missing.ortr", Ruleset = 0, JudgeLevel = 7, Score = 100, Accuracy = 100.0 },
-                preferP7: false, canExport: true, DateTimeOffset.UtcNow));
+                preferR7: false, canExport: true, DateTimeOffset.UtcNow));
 
             // 1. Missing/invalid replay from Results posts a warning toast and leaves Results + settings untouched.
             typeof(Game).GetMethod("PerformResultsAction", BindingFlags.NonPublic | BindingFlags.Instance)!
@@ -269,7 +269,7 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(game.IsWatchingReplay, Is.False);
             Assert.That(GetField<ScreenState>(game, "currentScreen"), Is.EqualTo(ScreenState.Results));
             Assert.That(scores.HasReplayOverride, Is.False);
-            Assert.That(skinMgr.PulseLevel.Value, Is.EqualTo(6));
+            Assert.That(skinMgr.RhythmJudgeLevel.Value, Is.EqualTo(6));
             var activeToasts = GetField<List<NotificationToast>>(toasts, "activeToasts");
             Assert.That(activeToasts, Has.Count.EqualTo(1));
             Assert.That(activeToasts[0].Type, Is.EqualTo(ToastType.Warning));
@@ -315,7 +315,7 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(scores.HasReplayOverride, Is.False);
             Assert.That(pf.ReplayHiddenOverride, Is.Null);
             Assert.That(pf.ScoreHUD.ReplayBadgeText, Is.Null);
-            Assert.That((skinMgr.PulseLevel.Value, skinMgr.HiddenApproach.Value), Is.EqualTo((6, false)));
+            Assert.That((skinMgr.RhythmJudgeLevel.Value, skinMgr.HiddenApproach.Value), Is.EqualTo((6, false)));
 
             var finishedResult = GetField<PlayResult>(game, "playResult");
             Assert.That((finishedResult.CanWatchReplay, finishedResult.CanExport, finishedResult.HasReplay), Is.EqualTo((true, true, true)));

@@ -94,8 +94,8 @@ namespace OpenRT.UI.Screens
     {
         public static string DropHint => Texts.Settings.OtherGameFileDrop();
 
-        /// <summary>What the Pulse row says it does; the mod menu's Pulse row says the same.</summary>
-        public static string PulseDescription => Texts.Settings.JudgingStrictnessDescription();
+        /// <summary>What the Rhythm Judge row says it does; the mod menu's Rhythm Judge row says the same.</summary>
+        public static string RhythmJudgeDescription => Texts.Settings.JudgingStrictnessDescription();
 
         /// <summary>
         /// The OD override's switch and value, rows of the typing mode which edit the same state as the mod menu's row. Both are
@@ -256,7 +256,7 @@ namespace OpenRT.UI.Screens
                 };
             }
 
-            yield return new ToggleRow(Texts.Settings.ComparisonLevelScores, Texts.Settings.ComparisonLevelScoresDescription, s.StandardizeP7Scores)
+            yield return new ToggleRow(Texts.Settings.ComparisonLevelScores, Texts.Settings.ComparisonLevelScoresDescription, s.StandardizeR7Scores)
             {
                 SearchWords = Texts.Settings.ComparisonLevelScoresSearch
             };
@@ -874,8 +874,8 @@ namespace OpenRT.UI.Screens
                     // The typing mode's level; the lane modes are judged by the ruleset chosen in song select. Official mode takes its
                     // windows from the chart, so the row stays visible but cannot change anything; the reason shows only while it is
                     // dimmed.
-                    new DropdownRow(Texts.Settings.JudgingStrictness, Texts.Settings.JudgingStrictnessDescription, () => SettingsLabels.PulseOptions,
-                        () => s.PulseLevel.Value - Gameplay.Scoring.PulseRules.MinLevel, i => s.PulseLevel.Value = Gameplay.Scoring.PulseRules.MinLevel + i,
+                    new DropdownRow(Texts.Settings.JudgingStrictness, Texts.Settings.JudgingStrictnessDescription, () => SettingsLabels.RhythmJudgeOptions,
+                        () => s.RhythmJudgeLevel.Value - Gameplay.Scoring.RhythmJudgeRules.MinLevel, i => s.RhythmJudgeLevel.Value = Gameplay.Scoring.RhythmJudgeRules.MinLevel + i,
                         enabled: () => !s.ShowOfficialRatings.Value,
                         describe: () => s.ShowOfficialRatings.Value
                             ? Texts.Settings.JudgingStrictnessUnavailable()

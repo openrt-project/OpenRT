@@ -55,8 +55,8 @@ namespace OpenRT.Tests.Storage
                 "idx_chart_ratings_hash",
                 "idx_plays_chart_score",
                 "idx_plays_chart_ruleset_keys_score",
-                "idx_plays_chart_p7",
-                "idx_plays_chart_p7_acc"
+                "idx_plays_chart_r7",
+                "idx_plays_chart_r7_acc"
             }));
 
             Assert.That(ReadIndexColumns(conn, "idx_charts_hash"), Is.EqualTo(new[] { "chart_hash" }));
@@ -64,15 +64,15 @@ namespace OpenRT.Tests.Storage
             Assert.That(ReadIndexColumns(conn, "idx_chart_ratings_hash"), Is.EqualTo(new[] { "chart_hash", "rate" }));
             Assert.That(ReadIndexColumns(conn, "idx_plays_chart_score"), Is.EqualTo(new[] { "chart_hash", "score" }));
             Assert.That(ReadIndexColumns(conn, "idx_plays_chart_ruleset_keys_score"), Is.EqualTo(new[] { "chart_hash", "ruleset", "key_count", "score" }));
-            Assert.That(ReadIndexColumns(conn, "idx_plays_chart_p7"), Is.EqualTo(new[] { "chart_hash", "p7_score", "p7_accuracy_e5" }));
-            Assert.That(ReadIndexColumns(conn, "idx_plays_chart_p7_acc"), Is.EqualTo(new[] { "chart_hash", "p7_accuracy_e5", "p7_miss", "p7_score" }));
+            Assert.That(ReadIndexColumns(conn, "idx_plays_chart_r7"), Is.EqualTo(new[] { "chart_hash", "r7_score", "r7_accuracy_e5" }));
+            Assert.That(ReadIndexColumns(conn, "idx_plays_chart_r7_acc"), Is.EqualTo(new[] { "chart_hash", "r7_accuracy_e5", "r7_miss", "r7_score" }));
             Assert.That(ScalarString(conn, "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_plays_chart_score';"), Does.Contain("score DESC"));
             string rulesetKeysScoreSql = ScalarString(conn, "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_plays_chart_ruleset_keys_score';");
             Assert.That(rulesetKeysScoreSql, Does.Contain("score DESC"));
-            string p7IndexSql = ScalarString(conn, "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_plays_chart_p7';");
-            Assert.That(p7IndexSql, Does.Contain("p7_score DESC").And.Contain("p7_accuracy_e5 DESC"));
-            string p7AccIndexSql = ScalarString(conn, "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_plays_chart_p7_acc';");
-            Assert.That(p7AccIndexSql, Does.Contain("p7_accuracy_e5 DESC").And.Contain("p7_miss ASC").And.Contain("p7_score DESC"));
+            string r7IndexSql = ScalarString(conn, "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_plays_chart_r7';");
+            Assert.That(r7IndexSql, Does.Contain("r7_score DESC").And.Contain("r7_accuracy_e5 DESC"));
+            string r7AccIndexSql = ScalarString(conn, "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_plays_chart_r7_acc';");
+            Assert.That(r7AccIndexSql, Does.Contain("r7_accuracy_e5 DESC").And.Contain("r7_miss ASC").And.Contain("r7_score DESC"));
 
             Assert.That(ReadColumns(conn, "map_sets"), Is.EquivalentTo(new[]
             {
@@ -111,9 +111,9 @@ namespace OpenRT.Tests.Storage
                 "judge_level", "overall_difficulty", "od_override", "playback_rate", "rate_permille",
                 "mods", "audio_offset_ms", "visual_offset_ms", "release_offset_ms", "storyboard_visuals",
                 "rhythm_score", "pp", "mean_error_ms", "unstable_rate",
-                "p7_score", "p7_accuracy", "p7_accuracy_e5", "p7_grade",
-                "p7_marvelous", "p7_perfect", "p7_great", "p7_good", "p7_bad", "p7_miss",
-                "mode", "key_count", "scratch_mask", "p7_version", "pulse_level"
+                "r7_score", "r7_accuracy", "r7_accuracy_e5", "r7_grade",
+                "r7_marvelous", "r7_perfect", "r7_great", "r7_good", "r7_bad", "r7_miss",
+                "mode", "key_count", "scratch_mask", "r7_version", "rhythm_judge_level"
             }));
         }
 
@@ -380,7 +380,7 @@ namespace OpenRT.Tests.Storage
             using var verifyConn = migrated.CreateConnection();
             Assert.That(ScalarLong(verifyConn, "PRAGMA user_version;"), Is.EqualTo(OpenRtDatabase.CurrentSchemaVersion));
             Assert.That(ScalarLong(verifyConn, "SELECT write_ticks FROM plays WHERE replay_path = 'Replays/2026-07/legacy.ortr';"), Is.EqualTo(0L));
-            Assert.That(ReadIndexColumns(verifyConn, "idx_plays_chart_p7_acc"), Is.EqualTo(new[] { "chart_hash", "p7_accuracy_e5", "p7_miss", "p7_score" }));
+            Assert.That(ReadIndexColumns(verifyConn, "idx_plays_chart_r7_acc"), Is.EqualTo(new[] { "chart_hash", "r7_accuracy_e5", "r7_miss", "r7_score" }));
         }
 
         [Test]
@@ -515,7 +515,7 @@ namespace OpenRT.Tests.Storage
                 INSERT INTO plays (
                     replay_path, chart_hash, played_at_utc, score, accuracy, max_combo, grade,
                     marvelous, perfect, great, good, bad, miss, overall_difficulty,
-                    p7_marvelous, p7_perfect, p7_great, p7_good, p7_bad, p7_miss, p7_accuracy
+                    r7_marvelous, r7_perfect, r7_great, r7_good, r7_bad, r7_miss, r7_accuracy
                 ) VALUES (
                     $replayPath, $chartHash, '2026-01-01T00:00:00Z', $score, 98.5, 500, 'S',
                     400, 90, 8, 2, 0, 0, 7.0,

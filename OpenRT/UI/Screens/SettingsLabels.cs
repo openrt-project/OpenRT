@@ -176,19 +176,19 @@ namespace OpenRT.UI.Screens
             return string.IsNullOrWhiteSpace(name) ? trimmed : name;
         }
 
-        private static readonly TextBuilt<IReadOnlyList<string>> PulseChoices = new(() => Enumerable
-            .Range(Gameplay.Scoring.PulseRules.MinLevel, Gameplay.Scoring.PulseRules.MaxLevel - Gameplay.Scoring.PulseRules.MinLevel + 1)
+        private static readonly TextBuilt<IReadOnlyList<string>> RhythmJudgeChoices = new(() => Enumerable
+            .Range(Gameplay.Scoring.RhythmJudgeRules.MinLevel, Gameplay.Scoring.RhythmJudgeRules.MaxLevel - Gameplay.Scoring.RhythmJudgeRules.MinLevel + 1)
             .Select(level => level switch
             {
-                Gameplay.Scoring.PulseRules.MinLevel => Texts.Settings.JudgingStrictnessLoosest(Texts.Common.PulseLevel(level)),
-                Gameplay.Scoring.PulseRules.DefaultLevel => Texts.Settings.JudgingStrictnessDefault(Texts.Common.PulseLevel(level)),
-                Gameplay.Scoring.PulseRules.MaxLevel => Texts.Settings.JudgingStrictnessTightest(Texts.Common.PulseLevel(level)),
-                _ => Texts.Common.PulseLevel(level)
+                Gameplay.Scoring.RhythmJudgeRules.MinLevel => Texts.Settings.JudgingStrictnessLoosest(Texts.Common.RhythmJudgeLevel(level)),
+                Gameplay.Scoring.RhythmJudgeRules.DefaultLevel => Texts.Settings.JudgingStrictnessDefault(Texts.Common.RhythmJudgeLevel(level)),
+                Gameplay.Scoring.RhythmJudgeRules.MaxLevel => Texts.Settings.JudgingStrictnessTightest(Texts.Common.RhythmJudgeLevel(level)),
+                _ => Texts.Common.RhythmJudgeLevel(level)
             })
             .ToList());
 
-        /// <summary>The options of the Pulse dropdown, strictest last: option <c>i</c> is level <c>PulseRules.MinLevel + i</c>.</summary>
-        public static IReadOnlyList<string> PulseOptions => PulseChoices.Value;
+        /// <summary>The options of the Rhythm Judge dropdown, strictest last: option <c>i</c> is level <c>RhythmJudgeRules.MinLevel + i</c>.</summary>
+        public static IReadOnlyList<string> RhythmJudgeOptions => RhythmJudgeChoices.Value;
 
         /// <summary>The labels of every value of an enum, in declaration order, as <paramref name="label"/> names them.</summary>
         public static IReadOnlyList<string> EnumOptions<T>(Func<T, string> label) where T : struct, Enum =>

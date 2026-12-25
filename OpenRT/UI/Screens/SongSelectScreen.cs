@@ -78,7 +78,7 @@ namespace OpenRT.UI.Screens
         IReadOnlyList<ScoreRow>? Scores = null,
         ScoreListState ScoreState = ScoreListState.Ready,
         string? ScoreStatusText = null,
-        bool IsP7Scores = false,
+        bool IsR7Scores = false,
         string? ScoreChartKey = null,
         IReadOnlyList<string>? Tabs = null,
         int ActiveTabIndex = 0,
@@ -159,7 +159,7 @@ namespace OpenRT.UI.Screens
         private float scoresViewportHeight = 345f;
         private int scoreCount;
         private ScoreListState scoreState = ScoreListState.Ready;
-        private bool isP7Scores;
+        private bool isR7Scores;
         private bool hasLibraryForScores = true;
         private string? scoreChartKey;
         // What a held press on the list landed on, resolved when it went down so a click is not moved by a list that eased on.
@@ -338,7 +338,7 @@ namespace OpenRT.UI.Screens
         public int SelectedScoreIndex { get { lock (sync) return selectedScoreIndex; } }
 
         /// <summary>Whether the "Your best" panel is currently showing R7 rankings.</summary>
-        public bool IsP7Scores { get { lock (sync) return isP7Scores; } }
+        public bool IsR7Scores { get { lock (sync) return isR7Scores; } }
 
         /// <summary>The control the keyboard focus is on.</summary>
         public SongSelectFocus FocusedStop
@@ -400,7 +400,7 @@ namespace OpenRT.UI.Screens
 
         private bool HasScoresLocked() => hasLibraryForScores && scoreState == ScoreListState.Ready && scoreCount > 0;
 
-        private bool HasScoreModeLocked() => hasLibraryForScores && ((scoreState == ScoreListState.Ready && scoreCount > 0) || isP7Scores);
+        private bool HasScoreModeLocked() => hasLibraryForScores && ((scoreState == ScoreListState.Ready && scoreCount > 0) || isR7Scores);
 
         /// <summary>
         /// A click on <paramref name="action"/> (a <see cref="SongSelectHit"/> constant): a row or a difficulty button leaves the
@@ -422,7 +422,7 @@ namespace OpenRT.UI.Screens
                     SetFocus(SongSelectFocus.Search);
                     break;
                 case SongSelectHit.ScoreModePlayedAction:
-                case SongSelectHit.ScoreModeP7Action:
+                case SongSelectHit.ScoreModeR7Action:
                     SetFocus(SongSelectFocus.ScoreMode);
                     break;
                 case SongSelectHit.ScoreAction:
@@ -567,7 +567,7 @@ namespace OpenRT.UI.Screens
         public void SyncScores(
             IReadOnlyList<ScoreRow>? scores,
             ScoreListState state,
-            bool p7Mode,
+            bool r7Mode,
             string? chartKey,
             float? viewportHeight = null,
             bool hasLibrary = true)
@@ -576,20 +576,20 @@ namespace OpenRT.UI.Screens
             {
                 if (viewportHeight is float vh && float.IsFinite(vh) && vh >= 0f)
                     scoresViewportHeight = vh;
-                SyncScoresLocked(scores?.Count ?? 0, state, p7Mode, chartKey, hasLibrary);
+                SyncScoresLocked(scores?.Count ?? 0, state, r7Mode, chartKey, hasLibrary);
             }
         }
 
-        private void SyncScoresLocked(int count, ScoreListState state, bool p7Mode, string? chartKey, bool hasLibrary)
+        private void SyncScoresLocked(int count, ScoreListState state, bool r7Mode, string? chartKey, bool hasLibrary)
         {
-            if (!string.Equals(scoreChartKey, chartKey, StringComparison.Ordinal) || isP7Scores != p7Mode)
+            if (!string.Equals(scoreChartKey, chartKey, StringComparison.Ordinal) || isR7Scores != r7Mode)
             {
                 scoreChartKey = chartKey;
                 scoreScrollOffset = 0f;
                 selectedScoreIndex = 0;
             }
 
-            isP7Scores = p7Mode;
+            isR7Scores = r7Mode;
             scoreState = state;
             scoreCount = Math.Max(0, count);
             hasLibraryForScores = hasLibrary;
@@ -694,21 +694,21 @@ namespace OpenRT.UI.Screens
         }
 
         /// <summary>Sets the score mode to Played (<c>false</c>) or R7 (<c>true</c>), raising <see cref="OnScoreModeChanged"/> on change.</summary>
-        public void SelectScoreMode(bool p7)
+        public void SelectScoreMode(bool r7)
         {
             bool changed;
             lock (sync)
             {
-                changed = isP7Scores != p7;
+                changed = isR7Scores != r7;
                 if (changed)
                 {
-                    isP7Scores = p7;
+                    isR7Scores = r7;
                     scoreScrollOffset = 0f;
                     selectedScoreIndex = 0;
                 }
                 DemoteInvalidScoreFocusLocked();
             }
-            if (changed) OnScoreModeChanged?.Invoke(p7);
+            if (changed) OnScoreModeChanged?.Invoke(r7);
         }
 
         /// <summary>Toggles Played | R7 while <see cref="SongSelectFocus.ScoreMode"/> has focus; returns false otherwise.</summary>
@@ -718,8 +718,8 @@ namespace OpenRT.UI.Screens
             lock (sync)
             {
                 if (focusStop != SongSelectFocus.ScoreMode || !HasScoreModeLocked()) return false;
-                next = !isP7Scores;
-                isP7Scores = next;
+                next = !isR7Scores;
+                isR7Scores = next;
                 scoreScrollOffset = 0f;
                 selectedScoreIndex = 0;
                 DemoteInvalidScoreFocusLocked();
@@ -736,10 +736,10 @@ namespace OpenRT.UI.Screens
             lock (sync)
             {
                 if (focusStop != SongSelectFocus.ScoreMode || !HasScoreModeLocked()) return false;
-                changed = isP7Scores != next;
+                changed = isR7Scores != next;
                 if (changed)
                 {
-                    isP7Scores = next;
+                    isR7Scores = next;
                     scoreScrollOffset = 0f;
                     selectedScoreIndex = 0;
                     DemoteInvalidScoreFocusLocked();
@@ -815,7 +815,7 @@ namespace OpenRT.UI.Screens
                     NoteClick(hit.Action);
                     SelectScoreMode(false);
                     return true;
-                case SongSelectHit.ScoreModeP7Action:
+                case SongSelectHit.ScoreModeR7Action:
                     lock (sync) { if (!HasScoreModeLocked()) return true; }
                     NoteClick(hit.Action);
                     SelectScoreMode(true);
@@ -837,7 +837,7 @@ namespace OpenRT.UI.Screens
             foreach (var hit in drawn.Hits)
             {
                 if (hit.Action is SongSelectHit.ScoresAreaAction or SongSelectHit.ScoreAction
-                        or SongSelectHit.ScoreModePlayedAction or SongSelectHit.ScoreModeP7Action
+                        or SongSelectHit.ScoreModePlayedAction or SongSelectHit.ScoreModeR7Action
                     && hit.Rect.Contains(canvasPoint))
                 {
                     return true;
@@ -1125,14 +1125,14 @@ namespace OpenRT.UI.Screens
                     }
                 }
                 hasRulesetSwitcher = input.ScoringPopover != null || !string.IsNullOrWhiteSpace(input.ActiveRulesetLabel);
-                SyncScoresLocked(scores.Count, input.ScoreState, input.IsP7Scores, input.ScoreChartKey, hasLibrary);
+                SyncScoresLocked(scores.Count, input.ScoreState, input.IsR7Scores, input.ScoreChartKey, hasLibrary);
                 view = new SongSelectView(
                     input.State, selected ?? Placeholder, selected, setCharts, listed, first, offset, selectedRow, total,
                     visibleTabs, input.Mods, input.SearchText, input.SearchPlaceholder, input.SortLabel,
                     scores, input.Status, input.EmptyMessage, input.EmptyActions, input.ListMessage, input.Hints, input.CountText,
                     input.Player, new MusicPlayerPointer(UnderOverlay || drag.Phase is DragPhase.Dragging or DragPhase.Gliding
                         || (BesidePanel && hover is { } away && !PointsBesidePanel(away, drawn.Hits)) ? null : hover, seekFraction),
-                    ScoreState: input.ScoreState, ScoreStatusText: input.ScoreStatusText, IsP7Scores: isP7Scores, ScoreScrollOffset: scoreScrollOffset,
+                    ScoreState: input.ScoreState, ScoreStatusText: input.ScoreStatusText, IsR7Scores: isR7Scores, ScoreScrollOffset: scoreScrollOffset,
                     ActiveTabIndex: activeTab, ActiveRulesetLabel: input.ActiveRulesetLabel, RulesetChoices: input.RulesetChoices,
                     RulesetMenuOpen: input.RulesetMenuOpen, RulesetMenuHighlight: input.RulesetMenuHighlight,
                     ShowPersistentHeader: input.ShowPersistentHeader, UserPill: input.UserPill,
@@ -1205,7 +1205,7 @@ namespace OpenRT.UI.Screens
                     SongSelectFocus.Settings => FocusTargets.Settings,
                     SongSelectFocus.Search => FocusTargets.Search,
                     SongSelectFocus.Difficulties => FocusTargets.Pill(pillFocus),
-                    SongSelectFocus.ScoreMode => isP7Scores ? FocusTargets.ScoreModeP7 : FocusTargets.ScoreModePlayed,
+                    SongSelectFocus.ScoreMode => isR7Scores ? FocusTargets.ScoreModeR7 : FocusTargets.ScoreModePlayed,
                     SongSelectFocus.Scores => FocusTargets.Scores,
                     _ => FocusTargets.List
                 };

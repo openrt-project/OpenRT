@@ -65,7 +65,7 @@ namespace OpenRT.Gameplay
         private readonly ScoreProcessor scoreProcessor;
         private ReplayRecorder? replayRecorder;
         private ReplayPlayer? activeReplayPlayer;
-        // The offsets of the session, which place the judged time of a Pulse input recorded at a moved tick.
+        // The offsets of the session, which place the judged time of a Rhythm Judge input recorded at a moved tick.
         private long pressOffsetTicks;
         private long releaseOffsetTotalTicks;
 
@@ -105,7 +105,7 @@ namespace OpenRT.Gameplay
             if (watchingReplay)
             {
                 activeReplayPlayer!.Reset();
-                scoreProcessor.SetReplayOverride(activeReplayPlayer.Windows, activeReplayPlayer.RatePermille, activeReplayPlayer.Replay.PulseLevel);
+                scoreProcessor.SetReplayOverride(activeReplayPlayer.Windows, activeReplayPlayer.RatePermille, activeReplayPlayer.Replay.RhythmJudgeLevel);
                 playfield.ReplayHiddenOverride = activeReplayPlayer.HasHiddenMod;
                 var replaying = activeReplayPlayer;
                 playfield.ScoreHUD.ReplayBadge = new TextBuilt<string>(() => replaying.BadgeText);
@@ -117,10 +117,10 @@ namespace OpenRT.Gameplay
                 scoreProcessor.ClearReplayOverride();
                 playfield.ReplayHiddenOverride = null;
                 playfield.ScoreHUD.ReplayBadgeText = null;
-                scoreProcessor.PulseLevel = config.TypingRulesetId == OrtrReplay.RulesetPulseTyping ? config.PulseLevel : null;
+                scoreProcessor.RhythmJudgeLevel = config.TypingRulesetId == OrtrReplay.RulesetRhythmJudgeTyping ? config.RhythmJudgeLevel : null;
                 scoreProcessor.OverallDifficulty = config.OdOverride ?? config.Difficulty.OverallDifficulty;
                 scoreProcessor.MaxOverallDifficulty = config.OdOverride != null ? Mods.OdOverrideMod.Max : ScoreProcessor.ChartMaxOverallDifficulty;
-                scoreProcessor.JudgeLevel = config.OfficialMode || scoreProcessor.PulseLevel != null ? null : config.JudgeLevel;
+                scoreProcessor.JudgeLevel = config.OfficialMode || scoreProcessor.RhythmJudgeLevel != null ? null : config.JudgeLevel;
                 scoreProcessor.SpeedMultiplier = config.PlaybackRate;
                 playfield.PlaybackRate = config.PlaybackRate;
                 playfield.ReleaseOffsetMs = isAuto ? 0.0 : config.ReleaseOffsetMs * config.PlaybackRate;
@@ -135,8 +135,8 @@ namespace OpenRT.Gameplay
 
             if (!watchingReplay && !isAuto && config.RecordReplay && replayRecorder != null)
             {
-                // Pulse has no overall difficulty, so an OD override is not part of its replay.
-                bool isPulse = scoreProcessor.PulseLevel != null;
+                // Rhythm Judge has no overall difficulty, so an OD override is not part of its replay.
+                bool isRhythmJudge = scoreProcessor.RhythmJudgeLevel != null;
                 replayRecorder.Start(
                     config.Set,
                     config.Difficulty,
@@ -146,12 +146,12 @@ namespace OpenRT.Gameplay
                     config.VisualOffsetMs,
                     config.ReleaseOffsetMs,
                     activeModIds: config.ActiveModIds,
-                    odOverride: isPulse ? null : config.OdOverride,
+                    odOverride: isRhythmJudge ? null : config.OdOverride,
                     playerName: config.PlayerName,
                     storyboardVisualsEnabled: config.StoryboardVisualsEnabled,
                     isAutoplay: false,
                     playedAtUtc: config.PlayedAtUtc ?? DateTimeOffset.UtcNow,
-                    pulseLevel: scoreProcessor.PulseLevel);
+                    rhythmJudgeLevel: scoreProcessor.RhythmJudgeLevel);
             }
             else
             {
@@ -159,10 +159,10 @@ namespace OpenRT.Gameplay
             }
         }
 
-        // Under Pulse an input is judged at the tick the replay stores, in whole ticks; any other play at the times given.
+        // Under Rhythm Judge an input is judged at the tick the replay stores, in whole ticks; any other play at the times given.
         private (double Judged, double Released) Times(long rawChartTicks, double judgedTimeMs, double releaseTimeMs, bool typed = false)
         {
-            if (replayRecorder?.IsPulseRecording != true)
+            if (replayRecorder?.IsRhythmJudgeRecording != true)
                 return (judgedTimeMs, releaseTimeMs);
 
             long stored = typed ? replayRecorder.JudgedTypingTicks(rawChartTicks) : replayRecorder.JudgedEventTicks(rawChartTicks);
@@ -259,7 +259,7 @@ namespace OpenRT.Gameplay
                 return;
 
             // The clock does not go back into a pause, so its tick is stored as it is.
-            if (replayRecorder?.IsPulseRecording == true)
+            if (replayRecorder?.IsRhythmJudgeRecording == true)
                 judgedTimeMs = InputTiming.TicksToMilliseconds(rawChartTicks - pressOffsetTicks);
             playfield.PauseHolds(judgedTimeMs);
             replayRecorder?.BeginPause(rawChartTicks, wallClockMs);

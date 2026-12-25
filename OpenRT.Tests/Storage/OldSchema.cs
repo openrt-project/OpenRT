@@ -6,11 +6,42 @@ namespace OpenRT.Tests.Storage
     internal static class OldSchema
     {
         /// <summary>
+        /// Schema 6: the columns and indexes of the result at R7 and of the level of a play under their former names. The
+        /// user version is set to 6.
+        /// </summary>
+        public static void BackToVersion6(SqliteConnection connection, SqliteTransaction transaction)
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                DROP INDEX IF EXISTS idx_plays_chart_r7;
+                DROP INDEX IF EXISTS idx_plays_chart_r7_acc;
+                ALTER TABLE plays RENAME COLUMN r7_score TO p7_score;
+                ALTER TABLE plays RENAME COLUMN r7_accuracy TO p7_accuracy;
+                ALTER TABLE plays RENAME COLUMN r7_accuracy_e5 TO p7_accuracy_e5;
+                ALTER TABLE plays RENAME COLUMN r7_grade TO p7_grade;
+                ALTER TABLE plays RENAME COLUMN r7_marvelous TO p7_marvelous;
+                ALTER TABLE plays RENAME COLUMN r7_perfect TO p7_perfect;
+                ALTER TABLE plays RENAME COLUMN r7_great TO p7_great;
+                ALTER TABLE plays RENAME COLUMN r7_good TO p7_good;
+                ALTER TABLE plays RENAME COLUMN r7_bad TO p7_bad;
+                ALTER TABLE plays RENAME COLUMN r7_miss TO p7_miss;
+                ALTER TABLE plays RENAME COLUMN r7_version TO p7_version;
+                ALTER TABLE plays RENAME COLUMN rhythm_judge_level TO pulse_level;
+                CREATE INDEX idx_plays_chart_p7 ON plays(chart_hash, p7_score DESC, p7_accuracy_e5 DESC);
+                CREATE INDEX idx_plays_chart_p7_acc ON plays(chart_hash, p7_accuracy_e5 DESC, p7_miss ASC, p7_score DESC);
+                PRAGMA user_version = 6;
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        /// <summary>
         /// Schema 5: <c>map_sets</c> and <c>charts</c> without the columns of the song library. The user version is set
         /// to 5.
         /// </summary>
         public static void BackToVersion5(SqliteConnection connection, SqliteTransaction transaction)
         {
+            BackToVersion6(connection, transaction);
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
@@ -31,6 +62,7 @@ namespace OpenRT.Tests.Storage
         /// </summary>
         public static void BackToVersion4(SqliteConnection connection, SqliteTransaction transaction)
         {
+            BackToVersion6(connection, transaction);
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """

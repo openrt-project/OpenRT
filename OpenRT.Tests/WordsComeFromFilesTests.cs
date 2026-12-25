@@ -187,7 +187,7 @@ namespace OpenRT.Tests
             using var folder = new TextFolder();
             using var used = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }));
 
-            string open = Texts.Common.PulseLevel(7);
+            string open = Texts.Common.RhythmJudgeLevel(7);
 
             Assert.That(open.Any(char.IsAsciiLetter), Is.True, "it names itself in plain letters");
             Assert.That(HasStrayLetters(open, Array.Empty<string>()), Is.False);
@@ -235,7 +235,7 @@ namespace OpenRT.Tests
         {
             var library = new RulesetLibrary(Path.Combine(root, "results-preview"));
             var rulesets = library.ListAll()
-                .Where(r => r.Definition.TargetMode == GameMode.Vsrg && r.Definition.PulseLevel == null).ToList();
+                .Where(r => r.Definition.TargetMode == GameMode.Vsrg && r.Definition.RhythmJudgeLevel == null).ToList();
             var difficulty = new BeatmapDifficulty
             {
                 Name = "4K",

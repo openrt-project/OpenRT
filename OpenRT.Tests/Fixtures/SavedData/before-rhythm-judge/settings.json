@@ -1,0 +1,28 @@
+{
+  "modes": {
+    "typing": {
+      "activeRulesetId": "builtin:typing-pulse"
+    },
+    "vsrg": {
+      "defaults": {
+        "scrollSpeedPxPerSec": 900.0,
+        "upscroll": false,
+        "scratchSide": "Left",
+        "receptorPosition": 0.85,
+        "activeSkin": "OpenRT VSRG",
+        "activeRulesetId": "builtin:vsrg-pulse-p9"
+      },
+      "profiles": {
+        "4K": {
+          "activeRulesetId": "builtin:vsrg-continuous-j5"
+        },
+        "7K": {
+          "activeRulesetId": "builtin:vsrg-pulse-p11"
+        }
+      }
+    }
+  },
+  "settings.version": 2,
+  "timing.pulse": 9,
+  "scores.standardizeJ4": true
+}

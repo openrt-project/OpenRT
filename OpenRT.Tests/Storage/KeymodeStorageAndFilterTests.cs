@@ -685,10 +685,10 @@ namespace OpenRT.Tests.Storage
             MaxCombo = 400,
             Grade = "S",
             OverallDifficulty = 7.0,
-            P7Score = mode == GameMode.Typing ? score : 0,
-            P7Accuracy = mode == GameMode.Typing ? acc : 0.0,
-            P7AccuracyE5 = mode == GameMode.Typing ? (long)Math.Round(acc * 100_000.0) : 0,
-            P7Grade = mode == GameMode.Typing ? "S" : ""
+            R7Score = mode == GameMode.Typing ? score : 0,
+            R7Accuracy = mode == GameMode.Typing ? acc : 0.0,
+            R7AccuracyE5 = mode == GameMode.Typing ? (long)Math.Round(acc * 100_000.0) : 0,
+            R7Grade = mode == GameMode.Typing ? "S" : ""
         };
 
         private static ChartRatings MakeRatings(double rrBase, double srBase) => new()

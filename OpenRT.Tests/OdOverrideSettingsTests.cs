@@ -11,8 +11,8 @@ using Veldrid;
 namespace OpenRT.Tests
 {
     /// <summary>
-    /// The OD override rows in Settings > Timing beside the Pulse row: they edit the mod menu's state, are dimmed in Rhythm Rating
-    /// mode (the Pulse row in official mode), and say why only while dimmed. Pulse and OD override are each offered in both places.
+    /// The OD override rows in Settings > Timing beside the Rhythm Judge row: they edit the mod menu's state, are dimmed in Rhythm Rating
+    /// mode (the Rhythm Judge row in official mode), and say why only while dimmed. Rhythm Judge and OD override are each offered in both places.
     /// </summary>
     [TestFixture]
     public class OdOverrideSettingsTests
@@ -163,7 +163,7 @@ namespace OpenRT.Tests
         {
             SetOfficial(true);
             mods.ToggleMod(OdOverrideMod.Id);
-            var menu = new ModSelectScreen(mods, skins.PulseLevel);
+            var menu = new ModSelectScreen(mods, skins.RhythmJudgeLevel);
             menu.Open();
             while (menu.FocusedModId != OdOverrideMod.Id) menu.HandleKey(Key.Down, ModifierKeys.None);
             menu.HandleKey(Key.Right, ModifierKeys.None);
@@ -183,19 +183,19 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void ThePulseRowAndTheModMenuEditOneLevel()
+        public void TheRhythmJudgeRowAndTheModMenuEditOneLevel()
         {
             SetOfficial(false);
-            var menu = new ModSelectScreen(mods, skins.PulseLevel);
+            var menu = new ModSelectScreen(mods, skins.RhythmJudgeLevel);
             menu.Open();
-            while (menu.FocusedModId != ModSelectScreen.PulseId) menu.HandleKey(Key.Down, ModifierKeys.None);
+            while (menu.FocusedModId != ModSelectScreen.RhythmJudgeId) menu.HandleKey(Key.Down, ModifierKeys.None);
             menu.HandleKey(Key.Right, ModifierKeys.None);
             menu.HandleKey(Key.Right, ModifierKeys.None);
-            Assert.That(skins.PulseLevel.Value, Is.EqualTo(9));
+            Assert.That(skins.RhythmJudgeLevel.Value, Is.EqualTo(9));
 
             Focus(Texts.Settings.JudgingStrictness());
             settings.HandleKey(Key.Right, ModifierKeys.None);
-            Assert.That(skins.PulseLevel.Value, Is.EqualTo(10));
+            Assert.That(skins.RhythmJudgeLevel.Value, Is.EqualTo(10));
         }
     }
 }

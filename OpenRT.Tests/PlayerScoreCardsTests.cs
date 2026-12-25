@@ -105,30 +105,30 @@ namespace OpenRT.Tests
                 PlaybackRate = 1.25,
                 Mods = "double-time",
                 RhythmScore = 26.8,
-                P7Grade = "S",
-                P7Score = 8_510_000,
-                P7Accuracy = 97.90,
-                P7Marvelous = 370, P7Perfect = 38, P7Great = 9, P7Good = 2, P7Bad = 0, P7Miss = 1
+                R7Grade = "S",
+                R7Score = 8_510_000,
+                R7Accuracy = 97.90,
+                R7Marvelous = 370, R7Perfect = 38, R7Great = 9, R7Good = 2, R7Bad = 0, R7Miss = 1
             };
 
-            var ownPlayed = Game.ProjectScoreRow(baseRecord, isP7: false, now, "Nova", avatarStore, entry.FileName);
-            var ownJ4 = Game.ProjectScoreRow(baseRecord, isP7: true, now, "Nova", avatarStore, entry.FileName);
+            var ownPlayed = Game.ProjectScoreRow(baseRecord, isR7: false, now, "Nova", avatarStore, entry.FileName);
+            var ownJ4 = Game.ProjectScoreRow(baseRecord, isR7: true, now, "Nova", avatarStore, entry.FileName);
             Assert.That((ownPlayed.Grade, ownPlayed.Score, ownPlayed.Accuracy, ownPlayed.PlayerName, ownPlayed.IsOwnPlay, ownPlayed.AvatarPath, ownPlayed.AvatarWriteTicks),
                 Is.EqualTo(("A", 7_600_000L, 93.45, "Nova", true, entry.FullPath, entry.WriteTicks)));
             Assert.That((ownJ4.Grade, ownJ4.Score, ownJ4.Accuracy, ownJ4.JudgeLabel, ownJ4.IsOwnPlay),
                 Is.EqualTo(("S", 8_510_000L, 97.90, "J7", true)));
 
             var guestRecord = baseRecord with { Player = "Sora" };
-            var guestRow = Game.ProjectScoreRow(guestRecord, isP7: true, now, "Nova", avatarStore, entry.FileName);
+            var guestRow = Game.ProjectScoreRow(guestRecord, isR7: true, now, "Nova", avatarStore, entry.FileName);
             Assert.That((guestRow.PlayerName, guestRow.IsOwnPlay, guestRow.AvatarPath, guestRow.AvatarWriteTicks),
                 Is.EqualTo(("Sora", false, (string?)null, 0L)));
 
-            var ownPast = Game.BuildPastPlayResult(baseRecord, preferP7: true, canExport: true, now, "Nova", avatarStore, entry.FileName);
-            Assert.That((ownPast.PlayerName, ownPast.AvatarPath, ownPast.AvatarWriteTicks, ownPast.IsP7Selected),
+            var ownPast = Game.BuildPastPlayResult(baseRecord, preferR7: true, canExport: true, now, "Nova", avatarStore, entry.FileName);
+            Assert.That((ownPast.PlayerName, ownPast.AvatarPath, ownPast.AvatarWriteTicks, ownPast.IsR7Selected),
                 Is.EqualTo(("Nova", entry.FullPath, entry.WriteTicks, true)));
 
-            var guestPast = Game.BuildPastPlayResult(guestRecord, preferP7: false, canExport: true, now, "Nova", avatarStore, entry.FileName);
-            Assert.That((guestPast.PlayerName, guestPast.AvatarPath, guestPast.AvatarWriteTicks, guestPast.IsP7Selected),
+            var guestPast = Game.BuildPastPlayResult(guestRecord, preferR7: false, canExport: true, now, "Nova", avatarStore, entry.FileName);
+            Assert.That((guestPast.PlayerName, guestPast.AvatarPath, guestPast.AvatarWriteTicks, guestPast.IsR7Selected),
                 Is.EqualTo(("Sora", (string?)null, 0L, false)));
         }
 
@@ -197,9 +197,9 @@ namespace OpenRT.Tests
             Assert.That(openedFolder, Is.EqualTo(1));
 
             FocusGameplay(Texts.Settings.ComparisonLevelScores());
-            Assert.That(skins.StandardizeP7Scores.Value, Is.False);
+            Assert.That(skins.StandardizeR7Scores.Value, Is.False);
             screen.HandleKey(Key.Enter, ModifierKeys.None);
-            Assert.That(skins.StandardizeP7Scores.Value, Is.True);
+            Assert.That(skins.StandardizeR7Scores.Value, Is.True);
         }
 
         [Test]
@@ -212,7 +212,7 @@ namespace OpenRT.Tests
                 .ToArray();
 
             // 6 * 56 = 336 px content, 160 px viewport => maxScroll = 176 px.
-            songSelect.SyncScores(rows, ScoreListState.Ready, p7Mode: false, chartKey: "k1", viewportHeight: 160f);
+            songSelect.SyncScores(rows, ScoreListState.Ready, r7Mode: false, chartKey: "k1", viewportHeight: 160f);
             songSelect.ScrollScores(-1f);
             Assert.That(songSelect.ScoreScrollOffset, Is.EqualTo(112f).Within(0.01f));
             songSelect.ScrollScores(-10f);

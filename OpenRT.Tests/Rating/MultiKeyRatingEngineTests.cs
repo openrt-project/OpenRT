@@ -54,10 +54,10 @@ namespace OpenRT.Tests.Rating
             Assert.That(p6[3].Finger, Is.EqualTo(FingerRole.Index));
             Assert.That(p6[5].Finger, Is.EqualTo(FingerRole.Ring));
 
-            var p7 = HandFingerProfile.Create(7);
-            Assert.That(p7[3].Hand, Is.EqualTo(HandSide.Center));
-            Assert.That(p7[3].Finger, Is.EqualTo(FingerRole.Thumb));
-            Assert.That(p7[3].ErgonomicWeight, Is.EqualTo(1.10).Within(1e-12));
+            var r7 = HandFingerProfile.Create(7);
+            Assert.That(r7[3].Hand, Is.EqualTo(HandSide.Center));
+            Assert.That(r7[3].Finger, Is.EqualTo(FingerRole.Thumb));
+            Assert.That(r7[3].ErgonomicWeight, Is.EqualTo(1.10).Within(1e-12));
 
             // 7K+1 with scratch on col 0 vs scratch on col 7: non-scratch lanes keep exact 7K topology.
             var p7s0 = HandFingerProfile.Create(8, 1UL << 0);
