@@ -1184,7 +1184,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: line under skins-hold-body-colour while the skin sets none
-            /// Means: each lane's own color is used until one is chosen
+            /// Means: each note's own color is used until one is chosen
             /// Room: about 80 letters, one line
             /// </summary>
             [TextPart(nameof(HoldBodyColour), "description")]

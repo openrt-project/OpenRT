@@ -1831,8 +1831,8 @@ settings-hit-line-position = Receptor position
 # Means: words that find settings-mania-note-colours, single words separated by commas
 # Room: 6 words at most
 settings-mania-note-colours = Note colors
-    .description = Color Mania notes by lane or by beat.
-    .search = colour, beat, lane, snap, mania
+    .description = Color Mania notes by lane or by beat. A skin with its own setting overrides this while active.
+    .search = colour, beat, lane, snap, timing, mania
 
 ## Lane modes: settings for one key count
 
