@@ -7,6 +7,7 @@ using OpenRT.Formats;
 using OpenRT.Gameplay.Mods;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Skinning;
+using OpenRT.Storage;
 using OpenRT.Timing;
 
 namespace OpenRT.Gameplay.Recording
@@ -26,6 +27,7 @@ namespace OpenRT.Gameplay.Recording
         private readonly List<OrtrEvent> events = new();
         private readonly List<OrtrTypingInput> typing = new();
         private readonly List<OrtrPause> pauses = new();
+        private TickJudgeTypingSection[] typingSections = Array.Empty<TickJudgeTypingSection>();
 
         private bool isRecording;
         private ulong activeRuleset = OrtrReplay.RulesetOpenRt;
@@ -211,6 +213,7 @@ namespace OpenRT.Gameplay.Recording
             }
             activeKeyCount = null;
             activeScratchMask = null;
+            typingSections = PlayEvaluator.ConvertTypingSections(diff);
             isRecording = true;
             return true;
         }
@@ -487,6 +490,7 @@ namespace OpenRT.Gameplay.Recording
             releaseWindowsTicks = null;
             activePulseLevel = null;
             storyboardVisuals = null;
+            typingSections = Array.Empty<TickJudgeTypingSection>();
 
             hasLastEventTicks = false;
             lastEventTicks = 0;
@@ -602,6 +606,7 @@ namespace OpenRT.Gameplay.Recording
                 ScratchMask = isVsrg ? activeScratchMask : null
             };
 
+            FreeTypingRedaction.Remove(replay, typingSections);
             Discard();
             return replay;
         }

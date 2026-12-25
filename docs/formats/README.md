@@ -6,7 +6,7 @@ OpenRT defines its own file formats for maps, skins, replays and storyboards. Th
 |---|---|---|---|
 | `.ortm` | A map: its charts, the song, images and an optional storyboard | Yes, to `.rtm` | [Map format](ortm.md) |
 | `.orts` | A skin: colors, sizes, images and sounds | Yes, to `.rts` | [Skin format](orts.md) |
-| `.ortr` | A replay: every key press and release of one play | Yes, to `.rtr` (with less precision) | [Replay format](ortr.md) |
+| `.ortr` | A replay: the key presses and releases of one play | Yes, to `.rtr` (with less precision) | [Replay format](ortr.md) |
 | `.ortb` | A storyboard: a timeline, and the scripts that build it, that animate the game's visuals | No | [Storyboard format](ortb.md) |
 
 This page lists the rules every format shares. Each format's page describes its own contents.

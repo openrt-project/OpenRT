@@ -1,6 +1,6 @@
 # Replay format (`.ortr`)
 
-An `.ortr` file is a replay: every key press and release of one play, with the facts needed to judge that play again. A program that has the file and the chart can reproduce the play's judgments, score and accuracy exactly.
+An `.ortr` file is a replay: the key presses and releases of one play, with the facts needed to judge that play again (the [free typing box](#the-free-typing-box) is left out). A program that has the file and the chart can reproduce the play's judgments, score and accuracy exactly.
 
 This page lists the replay's contents. The rules every OpenRT format shares (zip packages, CBOR encoding, versions, ticks, key numbers, chart identity) are in the [format overview](README.md) and are not repeated here, except where this format adds to them.
 
@@ -105,7 +105,13 @@ Key `20` is omitted when no typing inputs were recorded. When present, it is a m
 | 1 | `kinds` | array of unsigned integers | `0` for a typed character (`char`), `1` for Backspace/Delete (`backspace`), `2` for a free-typing toggle (`freeToggle`). |
 | 2 | `chars` | array of unsigned integers | Unicode scalar value (`0` to `0x10FFFF`, excluding surrogates `0xD800` to `0xDFFF`) when `kind` is `0`; `0` when `kind` is `1` or `2`. |
 
-Writers record only successful `freeToggle` inputs (when opening or closing the free-typing box succeeded) and `char` / `backspace` inputs that arrived while a typing section was active or the free-typing box was open. Key `20` is omitted when empty.
+Writers record successful `freeToggle` inputs (when opening or closing the free-typing box succeeded) and the `char` and `backspace` inputs that a typing section takes. Key `20` is omitted when empty.
+
+#### The free typing box
+
+The free typing box takes private text, and replay files are shared, so writers leave out what was typed in it. A replay says when the box opened and closed, and no more: no `char` or `backspace` input that went to the box, and no press in `events` made while the box was open, nor the release of that press. The indices of [Pauses](#pauses) count the events that are stored. The release of a key pressed before the box opened is stored, because it can judge a hold. Nothing left out plays a part in judging (steps 3 and 4 of [Re-judging](#re-judging), and the same under [Pulse](#pulse)), so the replay is judged exactly as the play was.
+
+Replay files written by earlier versions can hold the text of the box and the keys pressed in it. Readers judge them as before.
 
 ### Pauses
 
