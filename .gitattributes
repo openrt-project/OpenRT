@@ -6,13 +6,18 @@
 *.cmd text eol=crlf
 
 # Never changed by git. A small binary file can look like text, so each kind is named here.
+*.flac binary
+*.gif binary
+*.gz binary
 *.icns binary
 *.ico binary
+*.jpeg binary
 *.jpg binary
 *.mp3 binary
 *.mp4 binary
 *.ogg binary
 *.otf binary
+*.pdf binary
 *.png binary
 *.spv binary
 *.ttf binary

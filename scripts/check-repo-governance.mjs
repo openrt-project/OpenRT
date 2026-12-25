@@ -757,13 +757,19 @@ export function runGovernanceChecks({ cwd = process.cwd(), env = process.env } =
     ...auditCommitRange(cwd, (env.BASE_SHA || "").trim(), (env.HEAD_SHA || "").trim(), { onMain }),
   );
 
-  let storedFiles = "";
-  try {
-    storedFiles = runGit(cwd, ["ls-files", "--eol", "-z"]);
-  } catch {
-    // Outside a git repository there is no stored file to check.
+  // A copy of the files without .git has no stored files to check.
+  if (fs.existsSync(path.join(cwd, ".git"))) {
+    try {
+      findings.push(...validateLineEnds(runGit(cwd, ["ls-files", "--eol", "-z"])));
+    } catch (error) {
+      findings.push(
+        finding(
+          "ERR_GOV_STORED_FILES_UNREADABLE",
+          `git could not list the stored files, so their line ends were not checked. git said: ${String(error.stderr || error.message).trim()}`,
+        ),
+      );
+    }
   }
-  findings.push(...validateLineEnds(storedFiles));
 
   for (const folder of ["workflows", "actions"]) {
     const root = path.join(cwd, ".github", folder);

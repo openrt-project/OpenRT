@@ -1079,7 +1079,22 @@ describe("line ends", () => {
     }
   });
 
-  it("have a rule for every file of this repository", () => {
+  it("are not checked in a copy without .git, and a failure of git is named", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "openrt-gov-lines-"));
+    try {
+      assert.deepEqual(runGovernanceChecks({ cwd: tmpDir, env: {} }), []);
+      execFileSync("git", ["init", "-b", "main"], { cwd: tmpDir, stdio: "pipe" });
+      fs.writeFileSync(path.join(tmpDir, ".git", "index"), "broken");
+      assert.deepEqual(
+        runGovernanceChecks({ cwd: tmpDir, env: {} }).map((one) => one.code),
+        ["ERR_GOV_STORED_FILES_UNREADABLE"],
+      );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("have a rule for every file of this repository", { skip: !fs.existsSync(path.join(repoRoot, ".git")) && "not a git repository" }, () => {
     const listing = execFileSync("git", ["ls-files", "--eol", "-z"], { cwd: repoRoot, encoding: "utf8" });
     const without = listing.split("\0").filter((line) => line && !/attr\/(?:-text|[^\t]*\beol=(?:lf|crlf)\b)/.test(line));
     assert.deepEqual(without, []);

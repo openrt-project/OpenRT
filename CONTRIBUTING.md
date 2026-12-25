@@ -225,7 +225,7 @@ Tests play no sound (`SilentAudioFixture`, audio device 0).
   `.editorconfig` see to it, whatever your own git settings say. `Rules` refuses a
   text file that is stored with CRLF, and a binary file whose kind `.gitattributes`
   does not name. A file whose exact bytes matter, such as a chart with CRLF for a
-  test, is named there with `-text`. Code reads files with LF and with CRLF, and
+  test, is named there with `-text`. New code reads files with LF and with CRLF, and
   writes `\n`, not `Environment.NewLine`.
 - **Pinned tools.** Third-party GitHub Actions are pinned to a 40-character
   commit SHA, and `package-lock.json` stays committed and in step with
