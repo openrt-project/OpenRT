@@ -8381,7 +8381,7 @@ namespace OpenRT
             bool onlyP7 = record.HasOnlyP7;
             // Lane plays have no pp, under either rules, and neither has a Pulse play.
             bool official = !onlyP7 && record.JudgeLevel is null && !IsLanePlay(record) && !IsPulsePlay(record);
-            // A Rhythm Score counts only when it was worked out from a R7 result.
+            // A Rhythm Score counts only when it was worked out from an R7 result.
             double? ratingValue = official ? record.Pp : record.P7Grade.Length > 0 ? record.RhythmScore : null;
             TextBuilt<string> ratingText = ratingValue is double rv && double.IsFinite(rv)
                 ? rv.ToString("0.00", CultureInfo.InvariantCulture)

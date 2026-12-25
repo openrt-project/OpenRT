@@ -33,7 +33,7 @@ namespace OpenRT.Storage
     public static class P7Evaluator
     {
         /// <summary>
-        /// Stored beside a R7 score. A change that could alter a R7 score raises it, and every play below it is judged
+        /// Stored beside an R7 score. A change that could alter an R7 score raises it, and every play below it is judged
         /// again.
         /// </summary>
         public const int Version = 1;

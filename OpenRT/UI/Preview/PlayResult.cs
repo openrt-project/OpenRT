@@ -560,7 +560,7 @@ namespace OpenRT.UI.Preview
                 throw new InvalidDataException("ERR_RESULTS_RESCORE_UNAVAILABLE: the play cannot be judged by Pulse.");
 
             // The copy is never written, so it needs no file hash of its own.
-            // Nor is it rated: a R7 judging with no result keeps the evaluator from judging the play twice and rating the chart.
+            // Nor is it rated: an R7 judging with no result keeps the evaluator from judging the play twice and rating the chart.
             var evaluation = PlayEvaluator.EvaluateDetailed(
                 P7Evaluator.AsPulse(replay, level), "rescore", new string('0', 64), 0, 0, difficulty.ParentSet, difficulty,
                 judged: new P7Judgement(null, Failed: false));

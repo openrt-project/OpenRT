@@ -15,7 +15,7 @@ namespace OpenRT.Storage
 
     /// <summary>
     /// Summary counts produced by one pass of <see cref="ReplayRepairScanner"/>. <paramref name="ScoredAtP7"/> counts the
-    /// plays that waited for a R7 result and got one, <paramref name="WaitingForP7"/> those that still wait.
+    /// plays that waited for an R7 result and got one, <paramref name="WaitingForP7"/> those that still wait.
     /// </summary>
     public sealed record ReplayRepairReport(
         int ScannedFiles,

@@ -207,7 +207,7 @@ The press and release windows of `R7` at normal speed are these, in milliseconds
 | Press | 15.5 | 37.5 | 70.5 | 100.5 | 124.5 |
 | Release | 29.25 | 74.25 | 123.75 | 168.75 | 204.75 |
 
-Level `P` multiplies each by `2^(-(P-7)/6)`, so that six levels double or halve a window. Two rules come on top:
+Each level multiplies them by `2^(-(level - 7) / 6)`, so that six levels double or halve a window. Two rules come on top:
 
 - From `R7` to `R13`, Bad stays at its `R7` value: a stricter level turns no hit into a miss.
 - Below `R7`, no press window is wider than 180 ms and no release window wider than 270 ms.

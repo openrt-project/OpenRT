@@ -67,7 +67,7 @@ namespace OpenRT.Storage
         // The version negated: this version has tried the play, and another one tries it again.
         private const string MarkP7FailedSql = "UPDATE plays SET p7_version = -$version WHERE replay_path = $replay_path;";
 
-        // A record without a R7 result (its chart is missing) leaves the R7 columns and the rating of the same replay as
+        // A record without an R7 result (its chart is missing) leaves the R7 columns and the rating of the same replay as
         // they are, so that reading a library without the chart loses nothing.
         private const string UpsertPlaySql = """
             INSERT INTO plays (

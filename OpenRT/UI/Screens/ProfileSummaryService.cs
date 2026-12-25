@@ -441,7 +441,7 @@ namespace OpenRT.UI.Screens
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var play = topPlays[i];
-                // A play without a R7 result does not count.
+                // A play without an R7 result does not count.
                 if (!double.IsFinite(play.Accuracy)) continue;
                 var entries = skillsetProvider.GetSkillsets(play.ChartHash, keymode, play.PlaybackRate, play.Accuracy);
                 if (entries == null || entries.Count == 0) continue;

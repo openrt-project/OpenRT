@@ -193,7 +193,7 @@ namespace OpenRT.Input
         /// <summary>Presses the focused button or mode segment of the results screen.</summary>
         void ActivateResultsFocus();
 
-        /// <summary>Switches Played | R7 on the results screen when a R7 result is available; false otherwise.</summary>
+        /// <summary>Switches Played | R7 on the results screen when an R7 result is available; false otherwise.</summary>
         bool MoveResultsScoreMode(int direction) => false;
 
         /// <summary>Cycles the temporary live replay rescore ruleset forward (1) or backward (-1) on the results screen; false when unavailable.</summary>
