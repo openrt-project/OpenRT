@@ -298,16 +298,18 @@ namespace OpenRT.Gameplay
         /// <summary>
         /// Draws the lanes as the player now wants them to look, for a paused play: how fast and which way the notes travel,
         /// the side of the scratch lane and the visual offset. None of it is judged. The replay keeps the visual offset the
-        /// play started with, and a watched replay is drawn with its own.
+        /// play started with, and a watched replay is drawn with its own. The default scratch key depends on the side, so
+        /// <paramref name="keysForSide"/> gives the lane keys again when the side changes.
         /// </summary>
-        public void ShowWith(double scrollPixelsPerSecond, bool upscroll, ScratchSide scratchSide, int visualOffsetMs)
+        public void ShowWith(double scrollPixelsPerSecond, bool upscroll, ScratchSide scratchSide, int visualOffsetMs,
+            Func<VsrgKeybindMap> keysForSide)
         {
             if (activeConfig == null || keybindMap == null) return;
             playfield.ScrollPixelsPerSecond = scrollPixelsPerSecond;
             playfield.Upscroll = upscroll;
-            // Which key plays which lane does not depend on the side; only the order the lanes are drawn in does.
             playfield.ScratchSide = scratchSide;
-            keybindMap.ScratchSide = scratchSide;
+            if (keybindMap.ScratchSide != scratchSide)
+                keybindMap = keysForSide();
             if (activeReplayPlayer == null && !isAutoplay)
             {
                 double rate = activeConfig.RatePermille / (double)InputTiming.RatePermilleScale;
@@ -341,17 +343,17 @@ namespace OpenRT.Gameplay
             if (isAutoplay || IsWatchingReplay || judgeSession == null || keybindMap == null)
                 return;
 
-            if (!keybindMap.TryResolveColumn(key, out byte column) || column >= heldKeysByColumn.Length)
-                return;
-
-            var held = heldKeysByColumn[column];
-            if (!held.Remove(key))
+            // A key lets go of the lane it pressed, which may have another key by now (see ShowWith).
+            int column = 0;
+            while (column < heldKeysByColumn.Length && !heldKeysByColumn[column].Remove(key))
+                column++;
+            if (column == heldKeysByColumn.Length)
                 return;
 
             if (activeOwnerKeyByColumn[column] == key)
             {
                 activeOwnerKeyByColumn[column] = null;
-                EmitColumnRelease(column, rawChartTicks);
+                EmitColumnRelease((byte)column, rawChartTicks);
             }
         }
 

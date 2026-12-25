@@ -433,11 +433,68 @@ namespace OpenRT.Tests.Gameplay
                 Is.EqualTo(new[] { Key.S, Key.D, Key.F, Key.Space, Key.J, Key.K, Key.L }));
 
             VsrgKeybindMap map7Plus1 = VsrgKeybindMap.CreateDefault(8, 1UL);
-            Assert.That(map7Plus1.GetBinding(0), Is.EqualTo(new VsrgLaneBinding(Key.ShiftLeft, Key.ControlLeft)));
-            Assert.That(map7Plus1.TryResolveColumn(Key.ShiftLeft, out byte colA), Is.True);
-            Assert.That(map7Plus1.TryResolveColumn(Key.ControlLeft, out byte colB), Is.True);
+            Assert.That(map7Plus1.GetBinding(0), Is.EqualTo(new VsrgLaneBinding(Key.A, Key.ShiftLeft)));
+            Assert.That(map7Plus1.TryResolveColumn(Key.A, out byte colA), Is.True);
+            Assert.That(map7Plus1.TryResolveColumn(Key.ShiftLeft, out byte colB), Is.True);
             Assert.That(colA, Is.EqualTo(0));
             Assert.That(colB, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void NoDefaultGivesOneKeyToTwoLanesInAnyKeymodeOnEitherSide()
+        {
+            var used = new HashSet<Key>();
+            for (int count = KeymodeKey.MinVsrgKeyCount; count <= KeymodeKey.MaxVsrgKeyCount; count++)
+            {
+                for (ulong mask = 0; mask < 1UL << count; mask++)
+                {
+                    foreach (ScratchSide side in new[] { ScratchSide.Left, ScratchSide.Right })
+                    {
+                        VsrgKeybindMap map = VsrgKeybindMap.CreateDefault(count, mask, side);
+                        used.Clear();
+                        for (int col = 0; col < count; col++)
+                        {
+                            VsrgLaneBinding lane = map.GetBinding(col);
+                            if (!used.Add(lane.PrimaryKey) || lane.AlternateKey is Key alt && !used.Add(alt))
+                                Assert.Fail($"{count} lanes, scratch mask 0x{mask:X}, {side}: lane {col} repeats a key");
+                        }
+                    }
+                }
+            }
+        }
+
+        private static readonly Key[] LeftShiftCtrl = { Key.ShiftLeft, Key.ControlLeft };
+        private static readonly Key[] LeftBeside = { Key.A, Key.ShiftLeft };
+        private static readonly Key[] RightBeside = { Key.Semicolon, Key.ShiftRight };
+
+        // Lanes and scratch mask of the keymode, then each scratch lane's two keys with the scratch side left and right.
+        private static IEnumerable<TestCaseData> DefaultScratchKeys()
+        {
+            static TestCaseData Keys(string name, int count, ulong mask, Key[][] left, Key[][] right) =>
+                new TestCaseData(count, mask, left, right).SetArgDisplayNames(name);
+
+            yield return Keys("5K+1", 6, 1UL, new[] { LeftBeside }, new[] { RightBeside });
+            yield return Keys("7K+1", 8, 1UL, new[] { LeftBeside }, new[] { RightBeside });
+            yield return Keys("8K+1", 9, 1UL, new[] { LeftShiftCtrl }, new[] { LeftShiftCtrl });
+            var two = new[] { LeftBeside, RightBeside };
+            yield return Keys("5K+2", 7, 1UL | 1UL << 6, two, two);
+            var modifiers = new[] { LeftShiftCtrl, new[] { Key.ShiftRight, Key.ControlRight } };
+            yield return Keys("10K+2", 12, 1UL | 1UL << 11, modifiers, modifiers);
+            yield return Keys("14K+2", 16, 1UL | 1UL << 15, modifiers, modifiers);
+        }
+
+        [TestCaseSource(nameof(DefaultScratchKeys))]
+        public void TheDefaultScratchKeyIsBesideTheOtherKeysWhereThatKeyIsFree(int count, ulong mask, Key[][] left, Key[][] right)
+        {
+            foreach (var (side, expected) in new[] { (ScratchSide.Left, left), (ScratchSide.Right, right) })
+            {
+                VsrgKeybindMap map = VsrgKeybindMap.CreateDefault(count, mask, side);
+                var scratch = Enumerable.Range(0, count)
+                    .Where(col => (mask >> col & 1UL) != 0UL)
+                    .Select(col => map.GetBinding(col))
+                    .Select(lane => new[] { lane.PrimaryKey, lane.AlternateKey!.Value });
+                Assert.That(scratch, Is.EqualTo(expected), side.ToString());
+            }
         }
 
         private static void AssertConflictFreeAndResolvable(VsrgKeybindMap map)

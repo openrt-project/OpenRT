@@ -1139,6 +1139,24 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
+        public void TheDefaultScratchKeyOfAPausedPlayFollowsTheSide()
+        {
+            Start(WithSet(new BeatmapDifficulty
+            {
+                Name = "Turntable", Mode = GameMode.Vsrg, KeyCount = 8, ScratchMask = 1UL, IsLoaded = true,
+                ChartHash = new string('9', 64), Notes = new List<HitNote> { Tap("A", 0, 1200), Tap("S", 1, 9000) }
+            }));
+            RunTo(800);
+            CtrlO();
+            Assert.That(Lanes.KeybindMap!.GetBinding(0).PrimaryKey, Is.EqualTo(Key.A));
+
+            Settings.ScratchSide.Value = ScratchSide.Right;
+            Tick();
+
+            Assert.That(Lanes.KeybindMap!.GetBinding(0).PrimaryKey, Is.EqualTo(Key.Semicolon));
+        }
+
+        [Test]
         public void TheNoteColouringShowsOnThePausedLanes()
         {
             object? Colouring() => typeof(VsrgPlayfieldDrawable)

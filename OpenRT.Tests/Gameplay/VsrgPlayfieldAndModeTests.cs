@@ -363,16 +363,50 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
+        public void AScratchKeyHeldWhileTheSideChangesStillLetsItsLaneGo()
+        {
+            var (set, diff) = Build8KScratchChart(1UL);
+            var mode = new VsrgGameMode(skinManager, samples, new ScoreProcessor());
+            mode.BeginSession(new GameModeSessionConfig
+            {
+                Set = set,
+                Difficulty = diff,
+                PlaybackRate = 1.0,
+                VsrgRulesetId = OrtrReplay.RulesetVsrgContinuous,
+                KeybindMap = VsrgKeybindMap.CreateDefault(8, 1UL, ScratchSide.Left),
+                ReplayRecorder = new ReplayRecorder(),
+                RecordReplay = true
+            });
+
+            mode.HandleKeyDown(Key.A, repeat: false, InputTiming.MillisecondsToTicks(500), 500);
+            mode.Pause(InputTiming.MillisecondsToTicks(600), 600, wallClockMs: 1000);
+            mode.ShowWith(1000.0, upscroll: false, ScratchSide.Right, 0, () => VsrgKeybindMap.CreateDefault(8, 1UL, ScratchSide.Right));
+            mode.HandleKeyUp(Key.A, InputTiming.MillisecondsToTicks(600), 600, 600);
+            mode.Resume(wallClockMs: 2000);
+            mode.HandleKeyDown(Key.A, repeat: false, InputTiming.MillisecondsToTicks(700), 700);
+            mode.HandleKeyDown(Key.Semicolon, repeat: false, InputTiming.MillisecondsToTicks(700), 700);
+            mode.HandleKeyUp(Key.Semicolon, InputTiming.MillisecondsToTicks(750), 750, 750);
+            OrtrReplay replay = mode.Finish(2200.0, wallClockMs: 3000.0)!;
+
+            Assert.That(mode.KeybindMap!.GetBinding(0).PrimaryKey, Is.EqualTo(Key.Semicolon));
+            Assert.That(replay.Events.Select(e => (e.Key, e.Kind)), Is.EqualTo(new[]
+            {
+                ((byte)0, OrtrEventKind.Press), ((byte)0, OrtrEventKind.Release),
+                ((byte)0, OrtrEventKind.Press), ((byte)0, OrtrEventKind.Release)
+            }));
+        }
+
+        [Test]
         public void VsrgGameMode_8K7Plus1_DualKeyScratchOverlappingPresses_AndMirrorNoMinesTransforms_RoundTripBitExact()
         {
             const ulong scratchMask = 1UL << 0;
             var (set, sourceDiff) = Build8KScratchChart(scratchMask);
             var keybinds = VsrgKeybindMap.CreateDefault(8, scratchMask, ScratchSide.Left);
 
-            // Verify column 0 has both Primary (ShiftLeft) and Alternate (ControlLeft)
+            // Verify column 0 has both Primary (A) and Alternate (ShiftLeft)
             var scratchBinding = keybinds.GetBinding(0);
-            Assert.That(scratchBinding.PrimaryKey, Is.EqualTo(Key.ShiftLeft));
-            Assert.That(scratchBinding.AlternateKey, Is.EqualTo(Key.ControlLeft));
+            Assert.That(scratchBinding.PrimaryKey, Is.EqualTo(Key.A));
+            Assert.That(scratchBinding.AlternateKey, Is.EqualTo(Key.ShiftLeft));
 
             var liveScores = new ScoreProcessor();
             var recorder = new ReplayRecorder();
@@ -399,15 +433,15 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(sourceDiff.Notes.Any(n => n.Type == NoteType.Mine), Is.True);
             Assert.That(activeDiff.Notes.Count(n => n.Column == 0), Is.EqualTo(sourceDiff.Notes.Count(n => n.Column == 0)));
 
-            // Drive overlapping dual-key scratch presses: ShiftLeft down on first scratch note (500ms),
-            // ControlLeft down on second scratch note (700ms) BEFORE ShiftLeft is released (740ms)!
+            // Drive overlapping dual-key scratch presses: A down on first scratch note (500ms),
+            // ShiftLeft down on second scratch note (700ms) BEFORE A is released (740ms)!
             // Also hit mirrored normal notes (originally col 1 -> mirrored to col 7, originally col 7 -> mirrored to col 1).
             var scripted = new List<(long Ticks, Key Key, bool IsPress)>
             {
-                (InputTiming.MillisecondsToTicks(500), Key.ShiftLeft, true),
-                (InputTiming.MillisecondsToTicks(700), Key.ControlLeft, true), // overlapping dual-key scratch press!
-                (InputTiming.MillisecondsToTicks(740), Key.ShiftLeft, false),
-                (InputTiming.MillisecondsToTicks(780), Key.ControlLeft, false),
+                (InputTiming.MillisecondsToTicks(500), Key.A, true),
+                (InputTiming.MillisecondsToTicks(700), Key.ShiftLeft, true), // overlapping dual-key scratch press!
+                (InputTiming.MillisecondsToTicks(740), Key.A, false),
+                (InputTiming.MillisecondsToTicks(780), Key.ShiftLeft, false),
                 // Originally col 1 at 1000ms -> mirrored to col 7
                 (InputTiming.MillisecondsToTicks(1000), keybinds.GetBinding(7).PrimaryKey, true),
                 (InputTiming.MillisecondsToTicks(1060), keybinds.GetBinding(7).PrimaryKey, false),

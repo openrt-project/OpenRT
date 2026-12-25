@@ -316,6 +316,97 @@ namespace OpenRT.Tests
             Assert.That(upLanes[0].ReceptorRect.Y, Is.LessThan(upLanes[0].NoteRect.Y));
         }
 
+        // ---------------------------------------------------------------- the scratch lane's color
+
+        private static readonly string[] ScratchKeymodes = { "5K+1", "7K+1", "10K+2", "14K+2" };
+
+        private static void AssertScratchLanes(SkinData skin, string hex)
+        {
+            var expected = Colour4.FromHex(hex);
+            foreach (string label in ScratchKeymodes)
+            {
+                var keymode = VsrgSkinData.ParseKeymodeLabel(label);
+                var style = VsrgPlayfieldDrawable.ResolveSkinStyle(skin, keymode);
+                Assert.That(style.ScratchColor, Is.EqualTo(expected), $"{label}: the lane ground and receptor");
+                for (int c = 0; c < keymode.KeyCount; c++)
+                {
+                    if (keymode.RoleOf(c) == LaneRole.Scratch)
+                        Assert.That(style.ColumnColors[c], Is.EqualTo(expected), $"{label}: the notes of lane {c}");
+                }
+                var drawn = VsrgSkinDiagram.ComputeInteractiveLanes(skin.Vsrg, keymode, new RectangleF(0f, 0f, 1200f, 232f));
+                Assert.That(drawn.Where(lane => lane.IsScratch).Select(lane => lane.NoteColor), Is.All.EqualTo(expected), $"{label}: the diagram");
+            }
+        }
+
+        [TestCase("#1F9E8E")]
+        [TestCase("#FF3B30")]
+        public void TheBuiltInLookDrawsTheScratchLaneRedUnderAnyAccent(string accent)
+        {
+            skins.ApplyAccent(Colour4.FromHex(accent));
+
+            AssertScratchLanes(skins.CurrentVsrgSkin.Value, "#FF4040");
+        }
+
+        [Test]
+        public void ANewLaneSkinStartsWithARedScratchLane()
+        {
+            skins.ApplyAccent(Colour4.FromHex("#1F9E8E"));
+
+            using var session = SkinEditSession.OpenVsrg(skins)!;
+
+            Assert.That(session.VsrgScratchColor, Is.EqualTo(Colour4.FromHex("#FF4040")));
+            AssertScratchLanes(session.Skin, "#FF4040");
+        }
+
+        [Test]
+        public void ResettingTheLaneColorsOrTheWholeSkinMakesTheScratchLaneRed()
+        {
+            skins.ApplyAccent(Colour4.FromHex("#1F9E8E"));
+            using var session = SkinEditSession.OpenVsrg(skins)!;
+            session.SelectVsrgKeymode("7K+1");
+
+            session.SetVsrgScratchColor(Colour4.FromHex("#12AAFF"));
+            session.ResetVsrgPalette();
+            Assert.That(session.VsrgColumnColor("7K+1", 0), Is.EqualTo(Colour4.FromHex("#FF4040")));
+            AssertScratchLanes(session.Skin, "#FF4040");
+
+            session.SetVsrgScratchColor(Colour4.FromHex("#12AAFF"));
+            session.ResetToDefaults();
+            AssertScratchLanes(session.Skin, "#FF4040");
+        }
+
+        [TestCase("{}", "#FF6A3D")]
+        [TestCase("{ \"scratchColor\": \"#FF6A3D\", \"columnColors\": { \"7K+1\": [\"#FF6A3D\", \"#111111\", \"#222222\", \"#333333\", \"#444444\", \"#555555\", \"#666666\", \"#777777\"] } }", "#FF6A3D")]
+        [TestCase("{ \"scratchColor\": \"#22CCAA\" }", "#22CCAA")]
+        [TestCase("{ \"scratchColor\": \"#FF4040\" }", "#FF4040")]
+        public void AStoredSkinKeepsItsScratchColor(string vsrg, string hex)
+        {
+            string folder = Path.Combine(dir, "Stored");
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "skin.json"), "{ \"name\": \"Stored\", \"vsrg\": " + vsrg + " }");
+
+            Assert.That(skins.ImportSkin(folder, replace: true, select: true), Is.True);
+            skins.ApplyAccent(Colour4.FromHex("#1F9E8E"));
+
+            AssertScratchLanes(skins.CurrentVsrgSkin.Value, hex);
+        }
+
+        [TestCase("#FF6A3D")]
+        [TestCase("#FF4040")]
+        public void AChosenScratchColorIsKeptThroughAnOrtsPackage(string hex)
+        {
+            using var session = SkinEditSession.OpenVsrg(skins)!;
+            session.SelectVsrgKeymode("7K+1");
+            session.SelectVsrgColumn(0);
+            session.SetVsrgSelectedColumnColor(Colour4.FromHex(hex));
+
+            var exported = session.ExportOrts(Path.Combine(dir, "Exports"));
+            Assert.That(exported.Error, Is.Null);
+            var readBack = OrtsPackage.ToSkinData(OrtsPackage.Read(exported.Path!).Skin);
+
+            AssertScratchLanes(readBack, hex);
+        }
+
         // ---------------------------------------------------------------- SkinEditSession & SkinEditorScreen VSRG
 
         [Test]
@@ -341,7 +432,7 @@ namespace OpenRT.Tests
 
             // Undo & Redo
             Assert.That(session.Undo(), Is.True);
-            Assert.That(session.Skin.Vsrg.ScratchColor, Is.EqualTo(DefaultColours.AccentDark), "a new lane skin starts from the player's accent");
+            Assert.That(session.Skin.Vsrg.ScratchColor, Is.EqualTo(DefaultColours.ScratchLane), "a new lane skin starts with the built-in scratch lane");
             Assert.That(session.Redo(), Is.True);
             Assert.That(session.Skin.Vsrg.ScratchColor, Is.EqualTo("#12AAFF"));
 

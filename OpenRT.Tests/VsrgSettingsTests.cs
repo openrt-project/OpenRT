@@ -204,6 +204,29 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void TheDefaultScratchKeyFollowsTheSideAndAPlayersOwnKeysStay()
+        {
+            var km = KeymodeKey.Vsrg(8, 1UL);
+            var vsrg = new VsrgSettings(reports.Add);
+            VsrgLaneBinding Scratch() => vsrg.GetKeybindMap(km).GetBinding(0);
+
+            Assert.That(Scratch(), Is.EqualTo(new VsrgLaneBinding(Key.A, Key.ShiftLeft)));
+            vsrg.ScratchSide.Value = ScratchSide.Right;
+            Assert.That(Scratch(), Is.EqualTo(new VsrgLaneBinding(Key.Semicolon, Key.ShiftRight)));
+            vsrg.SetProfileScratchSide(km, ScratchSide.Left);
+            Assert.That(Scratch(), Is.EqualTo(new VsrgLaneBinding(Key.A, Key.ShiftLeft)));
+
+            // One lane changed: the whole map is the player's from then on, the scratch lane included.
+            Assert.That(vsrg.TrySetLanePrimary(km, 1, Key.Q, out _), Is.True);
+            vsrg.SetProfileScratchSide(km, ScratchSide.Right);
+            Assert.That(Scratch(), Is.EqualTo(new VsrgLaneBinding(Key.A, Key.ShiftLeft)));
+            Assert.That(vsrg.GetKeybindMap(km).GetBinding(1).PrimaryKey, Is.EqualTo(Key.Q));
+
+            vsrg.ResetKeybinds(km);
+            Assert.That(Scratch(), Is.EqualTo(new VsrgLaneBinding(Key.Semicolon, Key.ShiftRight)));
+        }
+
+        [Test]
         public void ResetProfileOverridesKeepsCustomKeybinds()
         {
             var km4 = KeymodeKey.Vsrg(4);
