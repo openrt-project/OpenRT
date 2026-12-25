@@ -109,6 +109,98 @@ namespace OpenRT.Tests
             Assert.That(tip.Y, Is.EqualTo(y * 40f).Within(1e-3f));
         }
 
+        private static float DistanceToSegment(Vector2 p, Vector2 a, Vector2 b)
+        {
+            var ab = b - a;
+            float t = Math.Clamp(Vector2.Dot(p - a, ab) / ab.LengthSquared(), 0f, 1f);
+            return (p - (a + ab * t)).Length();
+        }
+
+        // The fragment shader's distance functions, in units of the texture square.
+        private static float Distance(LayeredForm form, Vector2 p, float r)
+        {
+            switch (form)
+            {
+                case LayeredForm.Diamond:
+                    return (MathF.Abs(p.X) + MathF.Abs(p.Y) - r) / MathF.Sqrt(2f);
+                case LayeredForm.Arrow:
+                    float c = r * 0.34f;
+                    var half = new Vector2(MathF.Abs(p.X), p.Y);
+                    var tip = new Vector2(0f, c - r);
+                    return MathF.Min(
+                        DistanceToSegment(half, tip, new Vector2(r - c, 0f)),
+                        DistanceToSegment(half, tip, new Vector2(0f, r - c))) - c;
+                case LayeredForm.HoledDiamond:
+                    float corner = r * 0.24f;
+                    float halfSide = (r + corner * 0.41421356f) * 0.70710678f;
+                    var q = new Vector2(MathF.Abs(p.X + p.Y), MathF.Abs(p.Y - p.X)) * 0.70710678f - new Vector2(halfSide - corner);
+                    return Vector2.Max(q, Vector2.Zero).Length() + MathF.Min(MathF.Max(q.X, q.Y), 0f) - corner;
+                default:
+                    return p.Length() - r;
+            }
+        }
+
+        private static bool Holds(Vertex2D[] quad, Vector2 point)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                var side = quad[(i + 1) % 4].Position - quad[i].Position;
+                var to = point - quad[i].Position;
+                if (side.X * to.Y - side.Y * to.X < -1e-3f) return false;
+            }
+            return true;
+        }
+
+        [Test]
+        public void TheQuadHoldsTheShapeAndItsSoftEdge(
+            [Values] LayeredForm form, [Values(0, 1, 2, 3)] int quarterTurns, [Values(20f, 47.5f, 141.6f)] float size)
+        {
+            var vertices = new Vertex2D[4];
+            Assert.That(LayeredShapes.TryNote(Centre, size, form, quarterTurns, Fill, 1f, 1f, 1f, vertices));
+            float perUnit = LayeredShapes.DiameterShare / size;
+            int inside = 0;
+
+            // The shader shades a pixel up to half a pixel outside the edge; three quarters are asked for here.
+            for (float y = -size * 0.6f; y <= size * 0.6f; y += 0.25f)
+            {
+                for (float x = -size * 0.6f; x <= size * 0.6f; x += 0.25f)
+                {
+                    var screen = new Vector2(x, y);
+                    Vector2 local = quarterTurns switch
+                    {
+                        1 => new Vector2(y, -x),
+                        2 => new Vector2(-x, -y),
+                        3 => new Vector2(-y, x),
+                        _ => screen
+                    };
+                    if (Distance(form, local * perUnit, LayeredShapes.DiameterShare * 0.5f) > 0.75f * perUnit) continue;
+
+                    inside++;
+                    if (!Holds(vertices, Centre + screen)) Assert.Fail($"{form} turned {quarterTurns}, {size}: {screen} is cut off");
+                }
+            }
+
+            Assert.That(inside, Is.GreaterThan(0));
+        }
+
+        [TestCase(LayeredForm.Diamond, 0.6f)]
+        [TestCase(LayeredForm.Arrow, 0.75f)]
+        [TestCase(LayeredForm.HoledDiamond, 0.7f)]
+        [TestCase(LayeredForm.Circle, 1.1f)]
+        [TestCase(LayeredForm.HoledDisc, 1.1f)]
+        public void AQuadIsNotMuchLargerThanItsShape(LayeredForm form, float share)
+        {
+            var vertices = new Vertex2D[4];
+            Assert.That(LayeredShapes.TryNote(Centre, 140f, form, 0, Fill, 1f, 1f, 1f, vertices));
+
+            var first = vertices[2].Position - vertices[0].Position;
+            var second = vertices[3].Position - vertices[1].Position;
+            float area = MathF.Abs(first.X * second.Y - first.Y * second.X) * 0.5f;
+
+            // Against the square of the shape's diameter.
+            Assert.That(area / (140f * 140f), Is.LessThan(share));
+        }
+
         [TestCase(float.NaN)]
         [TestCase(float.PositiveInfinity)]
         [TestCase(0f)]

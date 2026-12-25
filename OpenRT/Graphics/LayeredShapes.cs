@@ -44,8 +44,9 @@ namespace OpenRT.Graphics
     /// width.</item>
     /// </list>
     /// Thicknesses and stroke widths are in units of the texture square. Sizes and widths given to the methods are in the
-    /// canvas's units. All methods fill four vertices in the order top left, top right, bottom right, bottom left of
-    /// <see cref="QuadBatch"/>, and return false, leaving the vertices untouched, for input that draws nothing.
+    /// canvas's units. All methods fill four vertices, clockwise on screen, for <see cref="QuadBatch"/>, and return false,
+    /// leaving the vertices untouched, for input that draws nothing. A note's and a ringed shape's quad holds only the shape
+    /// and <see cref="SdfShapes.EdgeMargin"/> around it.
     /// </summary>
     public static class LayeredShapes
     {
@@ -71,6 +72,13 @@ namespace OpenRT.Graphics
         private const float ThinnestOutline = 0.002f;
         private const float ThickestOutline = 0.2f;
 
+        // How far along an axis a form on its corner reaches, as a share of its diameter. The legs of the arrow run at 45
+        // degrees from 0.66 of the radius and are round, 0.34 of the radius to each side; the rounded diamond's sides lie
+        // where a diamond of 1.0995 of the radius has its own.
+        private const float DiamondReach = 0.5f;
+        private const float ArrowReach = 0.5f * (0.66f + 0.34f * 1.41421356f);
+        private const float HoledDiamondReach = 0.5f * 1.0995f;
+
         /// <summary>A form with a rim and an edge, <paramref name="size"/> across.</summary>
         /// <param name="centre">The shape's centre.</param>
         /// <param name="size">The shape's diameter.</param>
@@ -88,7 +96,7 @@ namespace OpenRT.Graphics
             if (!IsDrawn(centre, size, vertices)) return false;
 
             float shapeType = ShapeType((int)form, Thickness(form, size, edgeWidth) * ThicknessSteps);
-            Write(centre, size, quarterTurns, fill, shapeType, Thickness(form, size, rimWidth), opacity, vertices);
+            Write(centre, size, ReachOf(form), quarterTurns, fill, shapeType, Thickness(form, size, rimWidth), opacity, vertices);
             return true;
         }
 
@@ -109,7 +117,7 @@ namespace OpenRT.Graphics
 
             float shapeType = ShapeType(RingedKind + (int)form, Thickness(form, size, width) * ThicknessSteps);
             var (redGreen, blueAlpha) = Pack(outline);
-            Write(centre, size, quarterTurns, fill, shapeType, redGreen, blueAlpha, vertices);
+            Write(centre, size, ReachOf(form), quarterTurns, fill, shapeType, redGreen, blueAlpha, vertices);
             return true;
         }
 
@@ -125,7 +133,7 @@ namespace OpenRT.Graphics
             if (!IsDrawn(centre, size, vertices)) return false;
 
             float halfStroke = strokeWidth * 0.5f * DiameterShare / size;
-            Write(centre, size, 0, colour, ShapeType(MineKind, 0f), halfStroke, opacity, vertices);
+            Write(centre, size, 0f, 0, colour, ShapeType(MineKind, 0f), halfStroke, opacity, vertices);
             return true;
         }
 
@@ -170,12 +178,22 @@ namespace OpenRT.Graphics
 
         private static float ShapeType(int kind, float measure) => FirstShape + kind + KindCount * MathF.Round(measure);
 
+        // A form on its corner reaches this far; 0 for a form that fills its box.
+        private static float ReachOf(LayeredForm form) => form switch
+        {
+            LayeredForm.Diamond => DiamondReach,
+            LayeredForm.Arrow => ArrowReach,
+            LayeredForm.HoledDiamond => HoledDiamondReach,
+            _ => 0f
+        };
+
+        // The quad holds the shape and the room its antialiased edge fades out in, no more: a diamond standing on a
+        // corner for a form that reaches that way, about half the square's pixels, and otherwise a square.
         private static void Write(
-            Vector2 centre, float size, int quarterTurns, Vector4 colour, float shapeType, float extraParam, float stroke,
-            Span<Vertex2D> vertices)
+            Vector2 centre, float size, float reach, int quarterTurns, Vector4 colour, float shapeType, float extraParam,
+            float stroke, Span<Vertex2D> vertices)
         {
             float perUnit = DiameterShare / size;
-            float half = size / DiameterShare * 0.5f;
 
             Vertex2D Corner(float x, float y)
             {
@@ -191,6 +209,19 @@ namespace OpenRT.Graphics
                     centre + new Vector2(x, y), new Vector2(0.5f) + local * perUnit, colour, shapeType, extraParam, stroke);
             }
 
+            if (reach > 0f)
+            {
+                // A margin across a side that runs at 45 degrees is the square root of two times as long along an axis.
+                float tip = size * reach + SdfShapes.EdgeMargin * MathF.Sqrt(2f);
+                vertices[0] = Corner(0f, -tip);
+                vertices[1] = Corner(tip, 0f);
+                vertices[2] = Corner(0f, tip);
+                vertices[3] = Corner(-tip, 0f);
+                return;
+            }
+
+            // Never past the texture square.
+            float half = MathF.Min(size * 0.5f + SdfShapes.EdgeMargin, size / DiameterShare * 0.5f);
             vertices[0] = Corner(-half, -half);
             vertices[1] = Corner(half, -half);
             vertices[2] = Corner(half, half);
