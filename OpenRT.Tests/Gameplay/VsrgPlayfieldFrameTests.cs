@@ -241,6 +241,93 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(dropped[at].B, Is.EqualTo(bare[at].B).Within(30), "blue");
         }
 
+        // A 4K chart with one long note in column 1 where given, and taps and mines there.
+        private VsrgPlayfieldDrawable ColumnOne(string shape, (double Start, double End)? hold, double? tap = null, double? mine = null)
+        {
+            skins.CurrentVsrgSkin.Value.Vsrg!.NoteShape = shape;
+            var chart = new BeatmapDifficulty { Name = "Column", KeyCount = 4 };
+            void Add(string type, double start, double? end = null) => chart.Notes.Add(new HitNote
+            {
+                Column = 1,
+                TypeString = type,
+                StartTime = TimeSpan.FromMilliseconds(start),
+                EndTime = end is double until ? TimeSpan.FromMilliseconds(until) : null
+            });
+            if (hold is var (from, to)) Add("hold", from, to);
+            if (tap is double tapAt) Add("tap", tapAt);
+            if (mine is double mineAt) Add("mine", mineAt);
+            var playfield = new VsrgPlayfieldDrawable(skins, new ScoreProcessor()) { ShowHud = false };
+            playfield.LoadDifficulty(chart);
+            return playfield;
+        }
+
+        [Test]
+        public void AMineInsideALongNoteIsSeen([Values("circle", "diamond", "arrow")] string shape)
+        {
+            const double mineAt = 200.0;
+            var playfield = ColumnOne(shape, (100.0, 600.0), mine: mineAt);
+            var picture = Picture(playfield);
+
+            // The middle of the mine is where the strokes of its white cross meet.
+            var layout = playfield.Layout;
+            var column = layout.GetColumnByLogicalIndex(1);
+            float y = layout.ReceptorY - (float)(mineAt / 1000.0 * playfield.ScrollPixelsPerSecond);
+            RgbaPixel middle = picture[(int)y * (int)Width + (int)column.CenterX];
+            Assert.That(Math.Min(middle.R, Math.Min(middle.G, middle.B)), Is.GreaterThan(200), $"{middle.R} {middle.G} {middle.B}");
+        }
+
+        [Test]
+        public void ATapSoonAfterALongNoteLooksAsItDoesAlone([Values("circle", "diamond", "arrow")] string shape)
+        {
+            var empty = Picture(ColumnOne(shape, null));
+            var measured = ColumnOne(shape, null, tap: 120.0);
+            var box = Difference(empty, Picture(measured));
+            int size = box.Right - box.Left;
+
+            // The long note ends a sixth of a note before the tap, so its far end reaches under the tap's middle.
+            double end = 120.0;
+            double tapAt = end + size * 0.15 / measured.ScrollPixelsPerSecond * 1000.0;
+            var alonePlayfield = ColumnOne(shape, null, tap: tapAt);
+            var alone = Picture(alonePlayfield);
+            var after = Picture(ColumnOne(shape, (40.0, end), tap: tapAt));
+            var tapBox = Difference(empty, alone);
+            Assert.That(after, Is.Not.EqualTo(alone), "the long note is on screen");
+
+            // Well inside the tap, where all three shapes are solid.
+            int reach = size / 10;
+            int centreX = (tapBox.Left + tapBox.Right) / 2;
+            int centreY = (tapBox.Top + tapBox.Bottom) / 2;
+            for (int y = centreY - reach; y <= centreY + reach; y++)
+            {
+                for (int x = centreX - reach; x <= centreX + reach; x++)
+                    Assert.That(after[y * (int)Width + x], Is.EqualTo(alone[y * (int)Width + x]), $"pixel {x}, {y}");
+            }
+        }
+
+        [Test]
+        public void AHeldDiamondNearItsEndDrawsNothingPastItsHead()
+        {
+            const double now = 200.0;
+            var empty = Picture(ColumnOne("diamond", null), now);
+            var playfield = ColumnOne("diamond", (0.0, now + 2.0));
+            playfield.SetVisualHoldState(0, VsrgHoldVisualState.Active);
+            var held = Picture(playfield, now);
+            Assert.That(held, Is.Not.EqualTo(empty), "the held note is on screen");
+
+            // Below the receptor, which is past the head where notes travel down, only the head itself may differ.
+            var layout = playfield.Layout;
+            var column = layout.GetColumnByLogicalIndex(1);
+            float half = VsrgNoteShapes.Diameter("diamond", column.Width, layout.NormalColumnWidth, 28f) * 0.5f + 2f;
+            for (int y = (int)layout.ReceptorY + 1; y < (int)Height; y++)
+            {
+                for (int x = (int)column.X; x < (int)column.Right; x++)
+                {
+                    if (MathF.Abs(x + 0.5f - column.CenterX) + MathF.Abs(y + 0.5f - layout.ReceptorY) <= half) continue;
+                    Assert.That(held[y * (int)Width + x], Is.EqualTo(empty[y * (int)Width + x]), $"pixel {x}, {y}");
+                }
+            }
+        }
+
         [Test]
         public void TheHudStaysBesideTheLanes()
         {

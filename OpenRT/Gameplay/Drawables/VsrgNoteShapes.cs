@@ -245,6 +245,10 @@ namespace OpenRT.Gameplay.Drawables
             // part lie on whole pixels, so that no seam shows where the end joins it.
             float join = MathF.Round(round ? tailY : tailY - away * point * 0.5f);
             float start = MathF.Round(headY);
+            // A pointed end is centred on the tail. Once the tail is nearer to the head than half the point, the straight
+            // part would turn round and reach past the head, on the far side of the receptor under a held note.
+            if ((join - start) * away < 0f)
+                join = start;
             float top = MathF.Min(start, join);
             float height = MathF.Abs(join - start);
 

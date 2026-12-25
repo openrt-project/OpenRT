@@ -420,6 +420,14 @@ namespace OpenRT.Gameplay.Drawables
         private const double JudgmentDisplayLifetimeMs = 650.0;
 
         private sealed record ReceptorFlash(double SpawnTimeMs, Colour4 Colour);
+        private readonly record struct ShapedHead(
+            NoteType Type,
+            VsrgColumnRect Column,
+            VsrgNotePlacement Placement,
+            Colour4 Colour,
+            float Size,
+            VsrgNoteForm Form);
+
         private sealed record CenterJudgment(HitResult Result, bool IsMineHit, double SpawnTimeMs);
 
         private static readonly VsrgSkinData FallbackVsrgSkin = VsrgSkinData.CreateDefault();
@@ -463,6 +471,8 @@ namespace OpenRT.Gameplay.Drawables
         private readonly Dictionary<int, VsrgHoldOverride> drawHoldOverrides = new();
         private readonly HashSet<int> drawHiddenNotes = new();
         private readonly VsrgSkinStyleCache styleCache = new();
+        // The heads, taps and mines of shaped lanes, placed by the pass over the notes and drawn after it.
+        private readonly List<ShapedHead> shapedHeads = new(256);
         private readonly NumberText comboText = new(36f, true);
         private IGlyphSource? comboGlyphs;
         private int comboShown;
@@ -1211,7 +1221,9 @@ namespace OpenRT.Gameplay.Drawables
             bool snapEnabled = skinManager.SnapColoringEnabled.Value;
             double currentVisualSeconds = notes.VisualSecondsAt(renderTicks);
 
-            // Shapes overlap in a fast lane, so the note that arrives first is drawn last, on top. Bars keep chart order.
+            // Shapes overlap in a fast lane, so the note that arrives first is drawn last, on top, and every long note's
+            // body lies under every head, tap and mine. Bars keep chart order.
+            shapedHeads.Clear();
             ReadOnlySpan<VsrgPreparedNote> all = notes.Notes;
             for (int i = 0; i < all.Length; i++)
             {
@@ -1231,12 +1243,28 @@ namespace OpenRT.Gameplay.Drawables
                 float shapeSize = shaped ? ShapeSize(style.NoteShape, col, layout, style) : 0f;
                 VsrgNoteForm form = layout.FormOf(col);
 
-                if (note.Type == NoteType.Hold)
+                if (shaped)
+                {
+                    if (note.Type == NoteType.Hold)
+                        DrawShapedLongNote(renderer, col, placement.Hold, baseColor, noteH, shapeSize, form, layout.Upscroll, style, body: true, head: false);
+                    shapedHeads.Add(new ShapedHead(note.Type, col, placement, baseColor, shapeSize, form));
+                }
+                else if (note.Type == NoteType.Hold)
                     DrawLongNote(renderer, col, placement.Hold, baseColor, noteH, shapeSize, form, layout.Upscroll, style);
                 else if (note.Type == NoteType.Mine)
                     DrawMine(renderer, col, placement.NoteY, noteH, shapeSize, style.MineColor);
                 else
                     DrawTapNote(renderer, col, placement.NoteY, noteH, shapeSize, form, baseColor);
+            }
+
+            foreach (ShapedHead note in shapedHeads)
+            {
+                if (note.Type == NoteType.Hold)
+                    DrawShapedLongNote(renderer, note.Column, note.Placement.Hold, note.Colour, noteH, note.Size, note.Form, layout.Upscroll, style, body: false, head: true);
+                else if (note.Type == NoteType.Mine)
+                    DrawMine(renderer, note.Column, note.Placement.NoteY, noteH, note.Size, style.MineColor);
+                else
+                    DrawTapNote(renderer, note.Column, note.Placement.NoteY, noteH, note.Size, note.Form, note.Colour);
             }
         }
 
@@ -1275,7 +1303,7 @@ namespace OpenRT.Gameplay.Drawables
         {
             if (shapeSize > 0f)
             {
-                DrawShapedLongNote(renderer, col, geom, baseColor, noteHeight, shapeSize, form, upscroll, style);
+                DrawShapedLongNote(renderer, col, geom, baseColor, noteHeight, shapeSize, form, upscroll, style, body: true, head: true);
                 return;
             }
 
@@ -1345,7 +1373,7 @@ namespace OpenRT.Gameplay.Drawables
             }
         }
 
-        // A long note of a shaped skin: a quieter body than its head, with the head over it.
+        // A long note of a shaped skin: a quieter body than its head, with the head over it. Either can be drawn alone.
         private void DrawShapedLongNote(
             VeldridRenderer renderer,
             VsrgColumnRect col,
@@ -1355,13 +1383,15 @@ namespace OpenRT.Gameplay.Drawables
             float shapeSize,
             VsrgNoteForm form,
             bool upscroll,
-            in VsrgResolvedSkinStyle style)
+            in VsrgResolvedSkinStyle style,
+            bool body,
+            bool head)
         {
             float width = VsrgNoteShapes.BodyWidth(shapeSize);
             Colour4 bodySource = style.HoldBodyColor ?? baseColor;
             Colour4 tailSource = style.HoldTailColor ?? bodySource;
 
-            if (geom.DrawBody || geom.DrawTail)
+            if (body && (geom.DrawBody || geom.DrawTail))
             {
                 Colour4 fill, edge, end;
                 if (geom.IsDimmed)
@@ -1398,12 +1428,12 @@ namespace OpenRT.Gameplay.Drawables
                 }
             }
 
-            if (geom.DrawHead)
+            if (head && geom.DrawHead)
             {
                 Colour4 headColor = geom.IsClampedToReceptor ? BlendTowardWhite(baseColor, 0.25f) : baseColor;
                 DrawTapNote(renderer, col, geom.HeadY, noteHeight, shapeSize, form, headColor);
             }
-            else if (geom.IsRelit && geom.IsClampedToReceptor)
+            else if (head && geom.IsRelit && geom.IsClampedToReceptor)
             {
                 var spark = new Vector2(col.CenterX, geom.HeadY);
                 VsrgNoteShapes.Fill(renderer, form, spark, shapeSize, new Colour4(0.75f, 0.98f, 1.0f, 0.90f * Alpha));
