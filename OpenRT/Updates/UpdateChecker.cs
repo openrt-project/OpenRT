@@ -99,7 +99,8 @@ namespace OpenRT.Updates
         private bool IsDue()
         {
             long asked = settings.LastAsked.Value;
-            DateTimeOffset? last = asked > 0 && asked <= DateTimeOffset.MaxValue.ToUnixTimeSeconds()
+            // 0 is "never asked"; a clock set before 1970 gives a time below it, which counts like any other.
+            DateTimeOffset? last = asked != 0 && asked >= DateTimeOffset.MinValue.ToUnixTimeSeconds() && asked <= DateTimeOffset.MaxValue.ToUnixTimeSeconds()
                 ? DateTimeOffset.FromUnixTimeSeconds(asked)
                 : null;
             return UpdateRules.IsCheckDue(last, clock());

@@ -132,6 +132,8 @@ namespace OpenRT.Tests
 
             Assert.That(layer.HandleUnusedKeyDown(Down(Key.U, ModifierKeys.None)), Is.False);
             Assert.That(layer.HandleUnusedKeyDown(Down(Key.U, ModifierKeys.Control | ModifierKeys.Shift)), Is.False);
+            Assert.That(layer.HandleUnusedKeyDown(Down(Key.U, ModifierKeys.Control | ModifierKeys.Alt)), Is.False);
+            Assert.That(layer.HandleUnusedKeyDown(Down(Key.D, ModifierKeys.Control | ModifierKeys.Alt)), Is.False);
             Assert.That(layer.HandleUnusedKeyDown(Down(Key.D, repeat: true)), Is.False);
             Assert.That(layer.HandleUnusedKeyDown(Down(Key.Z)), Is.False);
 

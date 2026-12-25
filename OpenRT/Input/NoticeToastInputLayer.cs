@@ -45,7 +45,8 @@ namespace OpenRT.Input
 
         public override bool HandleUnusedKeyDown(in TimestampedKeyEvent e)
         {
-            if (e.Repeat || !e.Modifiers.HasFlag(ModifierKeys.Control) || e.Modifiers.HasFlag(ModifierKeys.Shift)) return false;
+            // Control alone: Windows reports AltGr, which types letters such as ú, as Control and Alt together.
+            if (e.Repeat || e.Modifiers != ModifierKeys.Control) return false;
             return e.Key switch
             {
                 Key.U => overlay.InvokeNotice(),

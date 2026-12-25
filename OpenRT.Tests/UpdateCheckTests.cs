@@ -400,6 +400,21 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void AClockBeforeNineteenSeventyStillAsksOnceADay()
+        {
+            now = new DateTimeOffset(1969, 5, 2, 12, 0, 0, TimeSpan.Zero);
+            OnMenu();
+            now = now.AddHours(1);
+            OnMenu();
+            Assert.That(releases.Asked, Is.EqualTo(1));
+
+            now = now.AddHours(23);
+            OnMenu();
+
+            Assert.That(releases.Asked, Is.EqualTo(2));
+        }
+
+        [Test]
         public void WhatItRemembersIsSavedWithTheSettings()
         {
             string folder = Path.Combine(Path.GetTempPath(), "openrt-updates-" + Guid.NewGuid().ToString("N"));
