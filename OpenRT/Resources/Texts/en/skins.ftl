@@ -729,6 +729,51 @@ skins-scratch-colour = Scratch lane color
 skins-lane-colour-set = Lane palette
     .description = Restore the default colors for { $keymode }.
 
+# Where: page skins-notes-page, list; its choices are skins-mania-note-colours-followed, common-note-colours-by-lane and common-note-colours-by-beat
+# Means: what the colors of this skin's Mania notes show
+# Room: about 35 letters, one line
+skins-mania-note-colours = Note colors
+
+# Where: first choice of skins-mania-note-colours
+# Means: the skin chooses nothing, so settings-mania-note-colours decides
+# Room: about 20 letters, one line (dropdown list and closed box)
+skins-mania-note-colours-followed = Use player setting
+
+# Where: page skins-notes-page, row of color squares labelled 1/1, 1/2 and so on
+# Means: the color of a note for each way a beat is divided, used when the notes are colored by beat
+# Room: about 30 letters, the squares take the rest
+skins-mania-beat-colour-list = Beat colors
+
+# Where: page skins-lane-colours-page, list below the lane colors
+# Means: which set of colors the nine lanes of the 9K layout have
+# Room: name about 35 letters
+# .description
+# Where: line under skins-nine-key-colours
+# Means: says that the list sets the colors of the nine lanes
+# Room: about 80 letters, one line
+skins-nine-key-colours = 9K lane colors
+    .description = Color pattern for the nine lanes.
+
+# Where: line under skins-nine-key-colours while another layout is shown
+# Means: says that the list works once 9K is chosen at the top of the page
+# Room: about 80 letters, one line
+skins-nine-key-colours-unavailable = Select 9K under Layout above to change this.
+
+# Where: choice of skins-nine-key-colours
+# Means: white, yellow, green, blue and red lanes, as PMS players know them
+# Room: about 28 letters
+skins-nine-key-colours-pms = PMS
+
+# Where: choice of skins-nine-key-colours
+# Means: lanes that are white and cyan in turns
+# Room: about 28 letters
+skins-nine-key-colours-alternating = White and cyan
+
+# Where: closed box of skins-nine-key-colours while the lanes match neither choice
+# Means: the skin has colors of its own
+# Room: about 28 letters
+skins-nine-key-colours-own = Custom
+
 # Where: button of skins-lane-colour-set
 # Means: puts the shown layout's lane colors back to how a new skin has them
 # Room: about 28 letters
@@ -797,10 +842,10 @@ skins-held-target-colour = Pressed receptor color
 # Room: name about 35 letters, description about 80
 # .description
 # Where: line under skins-hold-body-colour while the skin sets none
-# Means: each lane's own color is used until one is chosen
+# Means: each note's own color is used until one is chosen
 # Room: about 80 letters, one line
 skins-hold-body-colour = Hold body color
-    .description = Matches each lane color until you change it.
+    .description = Matches each note's color until you change it.
 
 # Where: same page, color field; the line under it shows while no own color is set
 # Means: color of the end piece of a long note

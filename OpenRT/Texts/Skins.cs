@@ -1024,6 +1024,70 @@ namespace OpenRT
             public static partial string LaneColourSetDescription(string keymode);
 
             /// <summary>
+            /// Where: page skins-notes-page, list; its choices are skins-mania-note-colours-followed, common-note-colours-by-lane and common-note-colours-by-beat
+            /// Means: what the colors of this skin's Mania notes show
+            /// Room: about 35 letters, one line
+            /// </summary>
+            public static partial string ManiaNoteColours();
+
+            /// <summary>
+            /// Where: first choice of skins-mania-note-colours
+            /// Means: the skin chooses nothing, so settings-mania-note-colours decides
+            /// Room: about 20 letters, one line (dropdown list and closed box)
+            /// </summary>
+            public static partial string ManiaNoteColoursFollowed();
+
+            /// <summary>
+            /// Where: page skins-notes-page, row of color squares labelled 1/1, 1/2 and so on
+            /// Means: the color of a note for each way a beat is divided, used when the notes are colored by beat
+            /// Room: about 30 letters, the squares take the rest
+            /// </summary>
+            public static partial string ManiaBeatColourList();
+
+            /// <summary>
+            /// Where: page skins-lane-colours-page, list below the lane colors
+            /// Means: which set of colors the nine lanes of the 9K layout have
+            /// Room: name about 35 letters
+            /// </summary>
+            public static partial string NineKeyColours();
+
+            /// <summary>
+            /// Where: line under skins-nine-key-colours
+            /// Means: says that the list sets the colors of the nine lanes
+            /// Room: about 80 letters, one line
+            /// </summary>
+            [TextPart(nameof(NineKeyColours), "description")]
+            public static partial string NineKeyColoursDescription();
+
+            /// <summary>
+            /// Where: line under skins-nine-key-colours while another layout is shown
+            /// Means: says that the list works once 9K is chosen at the top of the page
+            /// Room: about 80 letters, one line
+            /// </summary>
+            public static partial string NineKeyColoursUnavailable();
+
+            /// <summary>
+            /// Where: choice of skins-nine-key-colours
+            /// Means: white, yellow, green, blue and red lanes, as PMS players know them
+            /// Room: about 28 letters
+            /// </summary>
+            public static partial string NineKeyColoursPms();
+
+            /// <summary>
+            /// Where: choice of skins-nine-key-colours
+            /// Means: lanes that are white and cyan in turns
+            /// Room: about 28 letters
+            /// </summary>
+            public static partial string NineKeyColoursAlternating();
+
+            /// <summary>
+            /// Where: closed box of skins-nine-key-colours while the lanes match neither choice
+            /// Means: the skin has colors of its own
+            /// Room: about 28 letters
+            /// </summary>
+            public static partial string NineKeyColoursOwn();
+
+            /// <summary>
             /// Where: button of skins-lane-colour-set
             /// Means: puts the shown layout's lane colors back to how a new skin has them
             /// Room: about 28 letters
@@ -1120,7 +1184,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: line under skins-hold-body-colour while the skin sets none
-            /// Means: each lane's own color is used until one is chosen
+            /// Means: each note's own color is used until one is chosen
             /// Room: about 80 letters, one line
             /// </summary>
             [TextPart(nameof(HoldBodyColour), "description")]

@@ -154,7 +154,8 @@ namespace OpenRT.Formats.Importers
                         KeyCount = parsed.KeyCount,
                         ScratchMask = parsed.ScratchMask,
                         Notes = parsed.Notes,
-                        ScrollVelocities = parsed.ScrollVelocities
+                        ScrollVelocities = parsed.ScrollVelocities,
+                        BeatAnchors = parsed.BeatAnchors
                     };
                     chart.ChartHash = ChartIdentity.ComputeFromModel(parsed.TimingPoints, chart.Play);
                     playable.Add((parsed, chart));
@@ -335,6 +336,7 @@ namespace OpenRT.Formats.Importers
             public List<string> BgmWavIds { get; } = new();
             public List<OrtmTimingPoint> TimingPoints { get; set; } = new();
             public List<OrtmScrollVelocity> ScrollVelocities { get; set; } = new();
+            public IReadOnlyList<BeatAnchor> BeatAnchors { get; set; } = Array.Empty<BeatAnchor>();
             public List<OrtmNote> Notes { get; set; } = new();
 
             // The #WAV lines as the chart writes their ids, which in base 62 tell two cases apart.
@@ -750,6 +752,7 @@ namespace OpenRT.Formats.Importers
             if (svs.Count > 1)
                 svs = svs.OrderBy(sv => sv.TimeTicks).ToList();
             chart.ScrollVelocities = svs;
+            chart.BeatAnchors = BeatAnchorsOf(measureStartBeats, bpmSegments, stopWindows, SecondsWithoutStops);
 
             var notes = new List<OrtmNote>(tapEvents.Count + lnEvents.Count / 2 + mineEvents.Count);
 
@@ -836,30 +839,77 @@ namespace OpenRT.Formats.Importers
 
             // A note adds the stops before it one by one, which fixes the last bit of its time and so the chart's
             // identity. Sounds have no part in that and can be tens of thousands, so they take a running total.
-            var stopTotals = new double[stopWindows.Count + 1];
-            for (int i = 0; i < stopWindows.Count; i++)
-                stopTotals[i + 1] = stopTotals[i] + stopWindows[i].DurationSec;
-
-            int StopsBefore(double beat)
-            {
-                int low = 0, high = stopWindows.Count;
-                while (low < high)
-                {
-                    int middle = low + (high - low) / 2;
-                    if (stopWindows[middle].Beat < beat) low = middle + 1;
-                    else high = middle;
-                }
-                return low;
-            }
+            var stopTotals = StopTotals(stopWindows);
 
             chart.BackgroundSounds = background
                 .OrderBy(sound => sound.Beat)
                 .Select(sound => new BackgroundSound(
-                    ChartTime.FromSeconds(SecondsWithoutStops(sound.Beat) + stopTotals[StopsBefore(sound.Beat)]).Ticks,
+                    ChartTime.FromSeconds(SecondsWithoutStops(sound.Beat) + stopTotals[StopsBefore(stopWindows, sound.Beat)]).Ticks,
                     sound.Sound,
                     sounds.Volume))
                 .ToArray();
         }
 
+        // The seconds of all stops before each stop, with the total of all of them at the end.
+        private static double[] StopTotals(List<(double Beat, double StartSec, double DurationSec)> stopWindows)
+        {
+            var totals = new double[stopWindows.Count + 1];
+            for (int i = 0; i < stopWindows.Count; i++)
+                totals[i + 1] = totals[i] + stopWindows[i].DurationSec;
+            return totals;
+        }
+
+        private static int StopsBefore(List<(double Beat, double StartSec, double DurationSec)> stopWindows, double beat)
+        {
+            int low = 0, high = stopWindows.Count;
+            while (low < high)
+            {
+                int middle = low + (high - low) / 2;
+                if (stopWindows[middle].Beat < beat) low = middle + 1;
+                else high = middle;
+            }
+            return low;
+        }
+
+        // Where the chart's beats stand: one anchor for each tempo change, one where each stop ends and one at each measure
+        // line, where the beat starts anew. A measure need not hold a whole number of beats, and its own beats are the ones
+        // its notes are written on.
+        private static List<BeatAnchor> BeatAnchorsOf(
+            double[] measureStartBeats,
+            List<(double Beat, double TimeSec, double Bpm)> bpmSegments,
+            List<(double Beat, double StartSec, double DurationSec)> stopWindows,
+            Func<double, double> secondsWithoutStops)
+        {
+            var stopTotals = StopTotals(stopWindows);
+            var anchors = new List<BeatAnchor>(measureStartBeats.Length + bpmSegments.Count + stopWindows.Count);
+            int measure = 0, tempo = 0;
+
+            void Add(double beat, int stopsPassed)
+            {
+                double seconds = secondsWithoutStops(beat) + stopTotals[stopsPassed];
+                anchors.Add(new BeatAnchor(
+                    ChartTime.FromSeconds(seconds).Ticks,
+                    beat - measureStartBeats[measure],
+                    60000.0 / bpmSegments[tempo].Bpm));
+            }
+
+            void MoveTo(double beat)
+            {
+                while (measure + 1 < measureStartBeats.Length && measureStartBeats[measure + 1] <= beat) measure++;
+                while (tempo + 1 < bpmSegments.Count && bpmSegments[tempo + 1].Beat <= beat) tempo++;
+            }
+
+            var places = measureStartBeats.Select(beat => (Beat: beat, Stop: -1))
+                .Concat(bpmSegments.Select(segment => (segment.Beat, Stop: -1)))
+                .Concat(stopWindows.Select((window, index) => (window.Beat, Stop: index)))
+                .OrderBy(place => place.Beat)
+                .ThenBy(place => place.Stop);
+            foreach (var (beat, stop) in places)
+            {
+                MoveTo(beat);
+                Add(beat, stop < 0 ? StopsBefore(stopWindows, beat) : stop + 1);
+            }
+            return anchors;
+        }
     }
 }

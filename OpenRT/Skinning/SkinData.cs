@@ -95,6 +95,13 @@ namespace OpenRT.Skinning
         [JsonProperty("snapColors")]
         public Dictionary<string, object>? SnapColors { get; set; }
 
+        /// <summary>
+        /// The divisions of <see cref="SnapColors"/> that the skin's <c>.orts</c> file does not name: the reader filled in
+        /// RhythmTyper's default, while Mania takes its own.
+        /// </summary>
+        [JsonIgnore]
+        public IReadOnlyCollection<string> SnapColorsUnnamed { get; set; } = Array.Empty<string>();
+
         /// <summary>Optional VSRG playfield styling; null for pure Typing skins.</summary>
         [JsonProperty("vsrg", NullValueHandling = NullValueHandling.Ignore)]
         public VsrgSkinData? Vsrg { get; set; }

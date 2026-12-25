@@ -79,8 +79,11 @@ namespace OpenRT.Skinning
         public BindableFloat NoteOpacity { get; } = new(100.0f, 0.0f, 100.0f, 5.0f);
         public BindableBool ParticlesEnabled { get; } = new(true);
         public BindableBool KeyPressAnimation { get; } = new(true);
-        // Note colouring: Rhythm Typer keeps these with the player's custom colours, so they apply whichever skin is active
-        // unless the skin sets its own (see NoteColouringOptions.Resolve).
+        /// <summary>What colors Mania notes, unless the lane skin chooses (see <see cref="OpenRT.Gameplay.ManiaNoteColouringOptions"/>).</summary>
+        public Bindable<OpenRT.Gameplay.ManiaNoteColouring> ManiaNoteColours { get; } = new(OpenRT.Gameplay.ManiaNoteColouring.ByLane);
+
+        // RhythmTyper's note colouring. Rhythm Typer keeps these with the player's custom colours, so they apply whichever
+        // skin is active unless the skin sets its own (see NoteColouringOptions.Resolve).
 
         /// <summary>Approach rings take the colour of the beat division their note falls on.</summary>
         public BindableBool SnapColoringEnabled { get; } = new(false);
@@ -777,7 +780,7 @@ namespace OpenRT.Skinning
         /// <summary>The note colouring in effect now: the player's settings after the current skin's overrides.</summary>
         public OpenRT.Gameplay.NoteColouringOptions CurrentNoteColouring() => CurrentNoteColouringFor(CurrentSkin.Value);
 
-        /// <summary>The note colouring resolved against <paramref name="skin"/> (for Typing or VSRG playfields).</summary>
+        /// <summary>RhythmTyper's note colouring resolved against <paramref name="skin"/>.</summary>
         public OpenRT.Gameplay.NoteColouringOptions CurrentNoteColouringFor(SkinData skin)
         {
             var player = new OpenRT.Gameplay.NoteColouringOptions(

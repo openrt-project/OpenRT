@@ -2718,6 +2718,29 @@ namespace OpenRT
             [TextPart(nameof(HitLinePosition), "search")]
             public static partial string HitLinePositionSearch();
 
+            /// <summary>
+            /// Where: Settings, section settings-section-lane-modes, one setting row
+            /// Means: what the colors of Mania notes show: the lane a note falls in, or where in the musical beat it lies .search holds words that find this setting in the search box.
+            /// Room: name about 40 letters, one line; description about 50 letters a line, 3 lines at most
+            /// </summary>
+            public static partial string ManiaNoteColours();
+
+            /// <summary>
+            /// Where: Settings, under the name settings-mania-note-colours
+            /// Means: says what the setting does; a skin can make this choice itself
+            /// Room: about 50 letters a line, 3 lines at most
+            /// </summary>
+            [TextPart(nameof(ManiaNoteColours), "description")]
+            public static partial string ManiaNoteColoursDescription();
+
+            /// <summary>
+            /// Where: not shown; typed into the search box of Settings
+            /// Means: words that find settings-mania-note-colours, single words separated by commas
+            /// Room: 6 words at most
+            /// </summary>
+            [TextPart(nameof(ManiaNoteColours), "search")]
+            public static partial string ManiaNoteColoursSearch();
+
             // ---------------------------------------------------------------- lane modes: settings for one key count
 
             /// <summary>

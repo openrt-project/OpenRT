@@ -44,6 +44,7 @@ dotnet test OpenRT.slnx --configuration Release --filter TestCategory=Performanc
 | `DenseTenThousandNoteSevenKeyPlusOneLatencyMeetsCiBudgets` | The same for a 7K+1 chart |
 | `Benchmark512Objects20kKeyframes16ReactionsAllocatesZeroBytesAndRunsUnderOneMillisecond` | A frame of a storyboard with 512 objects: under 1 ms on average |
 | `AWaitUsuallyEndsWithinHalfAMillisecond` | A precise wait ends less than 0.5 ms late (median) |
+| `AFrameOfADenseChartByBeatTakesNoLongerThanByLane` | A frame of a dense Mania chart colored by beat: under 1.1 times the frame by lane |
 
 The fast check still runs what these tests check apart from the time: that a saved play is stored exactly as it was judged, the index plans, the ranking order, that a cold load parses no chart, the rating results, and that a storyboard frame allocates nothing. The search claim has no such counterpart: the fast check does not search a library of that size. The precise wait has its own tests in the fast check, which hold the earliest of 60 waits to half a millisecond.
 

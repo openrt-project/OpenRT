@@ -460,6 +460,16 @@ common-scroll-down = Downscroll
 # Room: about 14 letters
 common-scroll-up = Upscroll
 
+# Where: first choice of the list settings-mania-note-colours, second of skins-mania-note-colours
+# Means: each Mania note takes the color of its lane
+# Room: about 20 letters, one line (dropdown list and closed box)
+common-note-colours-by-lane = By lane
+
+# Where: second choice of the list settings-mania-note-colours, third of skins-mania-note-colours
+# Means: each Mania note takes a color that shows where in the musical beat it lies
+# Room: about 20 letters, one line (dropdown list and closed box)
+common-note-colours-by-beat = By beat
+
 # Where: first choice of the lists settings-beat-rounding and skins-beat-rounding
 # Means: a note takes the beat line closest to it
 # Room: about 28 letters

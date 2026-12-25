@@ -1819,6 +1819,21 @@ settings-hit-line-position = Receptor position
     .description = Where the hit line sits along the playfield.
     .search = receptor, hitline, line, position, height, vsrg
 
+# Where: Settings, section settings-section-lane-modes, one setting row
+# Means: what the colors of Mania notes show: the lane a note falls in, or where in the musical beat it lies .search holds words that find this setting in the search box.
+# Room: name about 40 letters, one line; description about 50 letters a line, 3 lines at most
+# .description
+# Where: Settings, under the name settings-mania-note-colours
+# Means: says what the setting does; a skin can make this choice itself
+# Room: about 50 letters a line, 3 lines at most
+# .search
+# Where: not shown; typed into the search box of Settings
+# Means: words that find settings-mania-note-colours, single words separated by commas
+# Room: 6 words at most
+settings-mania-note-colours = Note colors
+    .description = Color Mania notes by lane or by beat. A skin with its own setting overrides this while active.
+    .search = colour, beat, lane, snap, timing, mania
+
 ## Lane modes: settings for one key count
 
 # Where: Settings, section settings-section-lane-modes, one setting row

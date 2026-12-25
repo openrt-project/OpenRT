@@ -392,6 +392,12 @@ namespace OpenRT.Formats
         public string? OnlineId { get; set; }
         public string? Background { get; set; }
 
+        /// <summary>
+        /// The beat count an importer read from a source that counts beats through stops and tempo changes, sorted by
+        /// time, else null. It stays in memory: no package stores it.
+        /// </summary>
+        public IReadOnlyList<BeatAnchor>? BeatAnchors { get; set; }
+
         /// <summary>The chart's play map (<c>chart[4]</c>).</summary>
         public OrtmPlay Play
         {

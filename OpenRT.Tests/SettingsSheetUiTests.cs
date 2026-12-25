@@ -9,6 +9,7 @@ using NUnit.Framework;
 using OpenRT.Audio;
 using OpenRT.Beatmaps;
 using OpenRT.Configuration;
+using OpenRT.Gameplay;
 using OpenRT.Graphics;
 using OpenRT.Input;
 using OpenRT.Localization;
@@ -661,6 +662,26 @@ namespace OpenRT.Tests
             Assert.That(options, Is.Not.Empty);
             Assert.That(options.Max(o => o.Rect.Bottom), Is.LessThan(row.Rect.Y), "the list opens upward");
             Assert.That(options.Min(o => o.Rect.Y), Is.GreaterThan(rect.Y), "and stays under the header");
+        }
+
+        [Test]
+        public void ManiaNoteColorsAreChosenByKeyAndByMouse()
+        {
+            Build(game: GameMode.Vsrg);
+            page.SelectSection(Texts.Settings.SectionLaneModes());
+            for (int i = 0; i < 60 && page.FocusedRow != Texts.Settings.ManiaNoteColours(); i++) page.HandleKey(Key.Down, ModifierKeys.None);
+            DrawPage();
+
+            page.HandleKey(Key.Enter, ModifierKeys.None);
+            page.HandleKey(Key.Down, ModifierKeys.None);
+            page.HandleKey(Key.Enter, ModifierKeys.None);
+            Assert.That(skins.ManiaNoteColours.Value, Is.EqualTo(ManiaNoteColouring.ByBeat));
+
+            DrawPage();
+            ClickPage(RowHits(page).First(h => h.Part == "Dropdown" && h.Row == Texts.Settings.ManiaNoteColours()).Rect);
+            DrawPage();
+            ClickPage(RowHits(page).First(h => h.Part == "Option").Rect);
+            Assert.That(skins.ManiaNoteColours.Value, Is.EqualTo(ManiaNoteColouring.ByLane));
         }
 
         // ---------------------------------------------------------------- how it reads

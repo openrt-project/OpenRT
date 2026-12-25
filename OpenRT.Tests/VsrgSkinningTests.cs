@@ -111,6 +111,34 @@ namespace OpenRT.Tests
             Assert.That(corrupt.ResolveHoldTailColor(), Is.Null);
         }
 
+        private static readonly string[] PmsColours =
+        {
+            "#E8E8EC", "#FFE014", "#17B355", "#3D86FF", "#FF4040", "#3D86FF", "#17B355", "#FFE014", "#E8E8EC"
+        };
+
+        [Test]
+        public void NineKeysHaveThePmsLaneColorsUnlessTheSkinNamesItsOwn()
+        {
+            var nine = KeymodeKey.Vsrg(9);
+
+            Assert.That(VsrgSkinData.CreateDefault().ColumnColors["9K"], Is.EqualTo(PmsColours));
+            Assert.That(Enumerable.Range(0, 9).Select(c => new VsrgSkinData().ResolveColumnHex(nine, c)), Is.EqualTo(PmsColours),
+                "a skin file without 9K colors");
+
+            var own = new VsrgSkinData();
+            own.ColumnColors["9K"] = Enumerable.Repeat("#123456", 9).ToList();
+            Assert.That(Enumerable.Range(0, 9).Select(c => own.ResolveColumnHex(nine, c)), Is.All.EqualTo("#123456"));
+        }
+
+        [Test]
+        public void NineLanesWithAScratchLaneKeepTheUsualColors()
+        {
+            var eightAndScratch = VsrgSkinData.ParseKeymodeLabel("8K+1");
+
+            Assert.That(VsrgSkinData.DefaultPaletteForKeymode(eightAndScratch), Has.None.EqualTo("#17B355"));
+            Assert.That(VsrgSkinData.DefaultPalette("7K")[0], Is.EqualTo(VsrgSkinData.DefaultOuterLaneHex));
+        }
+
         [Test]
         public void SkinData_PureTypingOmitsVsrgAndVsrgSkinRoundTrips()
         {

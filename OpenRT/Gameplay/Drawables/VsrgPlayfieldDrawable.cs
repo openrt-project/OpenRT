@@ -446,9 +446,13 @@ namespace OpenRT.Gameplay.Drawables
         private Dictionary<int, VsrgHoldOverride>? visualHoldOverrides;
         private HashSet<int>? visualHiddenNotes;
         private volatile CenterJudgment? centerJudgment;
-        private NoteColouring? noteColouring;
+        private ManiaNoteColours noteColouring = ManiaNoteColours.ByLane;
         // Set when something the colouring was built from changes; the next frame builds it again.
         private volatile bool colouringChanged;
+        // What the colouring read from the lane skin, under stateLock with it. An edit changes the skin in place, which
+        // raises no event, so each frame holds these against the skin's own.
+        private bool? colouredChoice;
+        private object? colouredTable;
         private double lastUpdateChartMs;
         private bool hasLastUpdateChartMs;
         // What Layout was last computed from, written under stateLock together with it.
@@ -530,13 +534,7 @@ namespace OpenRT.Gameplay.Drawables
         {
             this.skinManager = skinManager ?? throw new ArgumentNullException(nameof(skinManager));
             this.scoreProcessor = scoreProcessor ?? throw new ArgumentNullException(nameof(scoreProcessor));
-            skinManager.SnapColoringEnabled.ValueChanged += _ => colouringChanged = true;
-            skinManager.SnapMode.ValueChanged += _ => colouringChanged = true;
-            skinManager.HoldSnapColoring.ValueChanged += _ => colouringChanged = true;
-            skinManager.SnapColours.ValueChanged += _ => colouringChanged = true;
-            skinManager.SimultaneousNotes.ValueChanged += _ => colouringChanged = true;
-            skinManager.IgnoreSimultaneousHolds.ValueChanged += _ => colouringChanged = true;
-            skinManager.SimultaneousNoteColour.ValueChanged += _ => colouringChanged = true;
+            skinManager.ManiaNoteColours.ValueChanged += _ => colouringChanged = true;
             skinManager.CurrentVsrgSkin.ValueChanged += _ => colouringChanged = true;
             RelativeSizeAxes = Axes.Both;
             Size = Vector2.One;
@@ -593,8 +591,14 @@ namespace OpenRT.Gameplay.Drawables
             RecomputeLayout(Layout.ViewportWidth, Layout.ViewportHeight);
         }
 
-        private NoteColouring ColouringOf(BeatmapDifficulty difficulty) =>
-            new(difficulty.Notes, NoteColouring.PointsOf(difficulty), skinManager.CurrentNoteColouringFor(skinManager.CurrentVsrgSkin.Value));
+        private ManiaNoteColours ColouringOf(BeatmapDifficulty difficulty)
+        {
+            var skin = skinManager.CurrentVsrgSkin.Value;
+            // Noted before the skin is read, so that an edit in between is seen by the next frame.
+            colouredChoice = skin.SnapColoringEnabled;
+            colouredTable = skin.SnapColors;
+            return ManiaNoteColours.For(difficulty, ManiaNoteColouringOptions.Resolve(skin, skinManager.ManiaNoteColours.Value));
+        }
 
         /// <summary>Attaches the live or replay <see cref="IVsrgJudgeSession"/> queried for note/hold visual states.</summary>
         public void AttachSession(IVsrgJudgeSession? session)
@@ -781,7 +785,7 @@ namespace OpenRT.Gameplay.Drawables
             VsrgPreparedNotes? notes;
             IVsrgJudgeSession? session;
             VsrgJudgeSummary? summary;
-            NoteColouring? colouring;
+            ManiaNoteColours colouring;
             long[] consumed;
             Dictionary<int, VsrgHoldOverride>? holdOverrides = null;
             HashSet<int>? hiddenNotes = null;
@@ -791,7 +795,8 @@ namespace OpenRT.Gameplay.Drawables
                 notes = preparedNotes;
                 session = judgeSession;
                 summary = latestSummary;
-                if (colouringChanged && currentDifficulty != null)
+                if (currentDifficulty != null
+                    && (colouringChanged || skin.SnapColoringEnabled != colouredChoice || !ReferenceEquals(skin.SnapColors, colouredTable)))
                 {
                     colouringChanged = false;
                     noteColouring = ColouringOf(currentDifficulty);
@@ -828,13 +833,13 @@ namespace OpenRT.Gameplay.Drawables
             long renderTicks = clockStarted ? InputTiming.MillisecondsToTicks(renderTimeMs) : 0L;
             double rate = PlaybackRate > 0.0 && double.IsFinite(PlaybackRate) ? PlaybackRate : 1.0;
 
-            DrawStageAndLanes(renderer, layout, skin, style, drawPressed);
+            DrawStageAndLanes(renderer, layout, skin, style, colouring.ByBeat, drawPressed);
             if (notes != null && clockStarted)
             {
                 DrawDroppedLongNotes(
                     renderer, layout, notes, session, colouring, consumed, holdOverrides, hiddenNotes, renderTicks, rate, style);
             }
-            DrawReceptors(renderer, layout, style, drawPressed, drawFlashes, renderTimeMs, rate);
+            DrawReceptors(renderer, layout, style, colouring.ByBeat, drawPressed, drawFlashes, renderTimeMs, rate);
 
             if (notes != null && clockStarted)
             {
@@ -956,6 +961,7 @@ namespace OpenRT.Gameplay.Drawables
             VsrgPlayfieldLayout layout,
             SkinData skin,
             in VsrgResolvedSkinStyle style,
+            bool byBeat,
             bool[] pressed)
         {
             float borderPad = StageBorder;
@@ -998,7 +1004,8 @@ namespace OpenRT.Gameplay.Drawables
 
                 if (col.LogicalColumn < pressed.Length && pressed[col.LogicalColumn])
                 {
-                    Colour4 baseBeam = ColumnAccentColor(col, style);
+                    // By beat a lane has no color of its own, so its light is white. A scratch lane keeps its color.
+                    Colour4 baseBeam = byBeat && !col.IsScratch ? Colour4.White : ColumnAccentColor(col, style);
                     Colour4 nearCol = baseBeam.MultiplyAlpha(0.36f * Alpha);
                     Colour4 farCol = baseBeam.MultiplyAlpha(0f);
                     if (layout.Upscroll)
@@ -1019,6 +1026,7 @@ namespace OpenRT.Gameplay.Drawables
             VeldridRenderer renderer,
             VsrgPlayfieldLayout layout,
             in VsrgResolvedSkinStyle style,
+            bool byBeat,
             bool[] pressed,
             ReceptorFlash?[] flashes,
             double renderTimeMs,
@@ -1026,7 +1034,7 @@ namespace OpenRT.Gameplay.Drawables
         {
             if (VsrgNoteShapes.IsShape(style.NoteShape))
             {
-                DrawShapedReceptors(renderer, layout, style, pressed, flashes, renderTimeMs, rate);
+                DrawShapedReceptors(renderer, layout, style, byBeat, pressed, flashes, renderTimeMs, rate);
                 return;
             }
 
@@ -1042,7 +1050,7 @@ namespace OpenRT.Gameplay.Drawables
             {
                 VsrgColumnRect col = cols[v];
                 bool isPressed = col.LogicalColumn < pressed.Length && pressed[col.LogicalColumn];
-                Colour4 accent = ColumnAccentColor(col, style);
+                Colour4 accent = ReceptorAccent(col, style, byBeat);
 
                 float padX = 2f;
                 Quad recQuad = Quad.FromRectangle(col.X + padX, recY, MathF.Max(4f, col.Width - padX * 2f), recH);
@@ -1106,6 +1114,7 @@ namespace OpenRT.Gameplay.Drawables
             VeldridRenderer renderer,
             VsrgPlayfieldLayout layout,
             in VsrgResolvedSkinStyle style,
+            bool byBeat,
             bool[] pressed,
             ReceptorFlash?[] flashes,
             double renderTimeMs,
@@ -1136,7 +1145,7 @@ namespace OpenRT.Gameplay.Drawables
             {
                 VsrgColumnRect col = cols[v];
                 bool isPressed = col.LogicalColumn < pressed.Length && pressed[col.LogicalColumn];
-                Colour4 accent = ColumnAccentColor(col, style);
+                Colour4 accent = ReceptorAccent(col, style, byBeat);
                 float size = ShapeSize(shape, col, layout, style);
                 var centre = new Vector2(col.CenterX, layout.ReceptorY);
 
@@ -1169,7 +1178,7 @@ namespace OpenRT.Gameplay.Drawables
             VsrgPlayfieldLayout layout,
             VsrgPreparedNotes notes,
             IVsrgJudgeSession? session,
-            NoteColouring? colouring,
+            ManiaNoteColours colouring,
             long[] consumedTicks,
             Dictionary<int, VsrgHoldOverride>? holdOverrides,
             HashSet<int>? hiddenNotes,
@@ -1179,7 +1188,6 @@ namespace OpenRT.Gameplay.Drawables
         {
             float noteH = layout.NoteHeight;
             bool shaped = VsrgNoteShapes.IsShape(style.NoteShape);
-            bool snapEnabled = skinManager.SnapColoringEnabled.Value;
             double currentVisualSeconds = notes.VisualSecondsAt(renderTicks);
 
             foreach (ref readonly VsrgPreparedNote hold in notes.HoldsByStart)
@@ -1198,7 +1206,7 @@ namespace OpenRT.Gameplay.Drawables
 
                 VsrgColumnRect col = layout.GetColumnByLogicalIndex(hold.Column);
                 DrawLongNote(
-                    renderer, col, placement.Hold, ResolveNoteColor(col, style, hold.Index, colouring, snapEnabled), noteH,
+                    renderer, col, placement.Hold, ResolveNoteColor(col, style, hold.Index, colouring), noteH,
                     shaped ? ShapeSize(style.NoteShape, col, layout, style) : 0f, layout.FormOf(col), layout.Upscroll, style);
             }
         }
@@ -1208,7 +1216,7 @@ namespace OpenRT.Gameplay.Drawables
             VsrgPlayfieldLayout layout,
             VsrgPreparedNotes notes,
             IVsrgJudgeSession? session,
-            NoteColouring? colouring,
+            ManiaNoteColours colouring,
             long[] consumedTicks,
             Dictionary<int, VsrgHoldOverride>? holdOverrides,
             HashSet<int>? hiddenNotes,
@@ -1218,7 +1226,6 @@ namespace OpenRT.Gameplay.Drawables
         {
             float noteH = layout.NoteHeight;
             bool shaped = VsrgNoteShapes.IsShape(style.NoteShape);
-            bool snapEnabled = skinManager.SnapColoringEnabled.Value;
             double currentVisualSeconds = notes.VisualSecondsAt(renderTicks);
 
             // Shapes overlap in a fast lane, so the note that arrives first is drawn last, on top, and every long note's
@@ -1238,7 +1245,7 @@ namespace OpenRT.Gameplay.Drawables
                     continue;
 
                 VsrgColumnRect col = layout.GetColumnByLogicalIndex(note.Column);
-                Colour4 baseColor = ResolveNoteColor(col, style, note.Index, colouring, snapEnabled);
+                Colour4 baseColor = ResolveNoteColor(col, style, note.Index, colouring);
 
                 float shapeSize = shaped ? ShapeSize(style.NoteShape, col, layout, style) : 0f;
                 VsrgNoteForm form = layout.FormOf(col);
@@ -1536,17 +1543,19 @@ namespace OpenRT.Gameplay.Drawables
             VsrgColumnRect col,
             in VsrgResolvedSkinStyle style,
             int noteIndex,
-            NoteColouring? colouring,
-            bool snapEnabled)
+            ManiaNoteColours colouring)
         {
-            if (col.IsScratch)
-                return ColumnAccentColor(col, style);
-
-            if (snapEnabled && colouring != null && colouring.Snap(noteIndex) is Colour4 snapCol)
-                return snapCol;
+            if (!col.IsScratch && colouring.Of(noteIndex) is Colour4 beat)
+                return beat;
 
             return ColumnAccentColor(col, style);
         }
+
+        private static readonly Colour4 BeatReceptorColour = Colour4.FromHex(DefaultColours.BeatReceptor);
+
+        // By beat a lane has no color of its own to show, so its receptor is gray. A scratch lane keeps its color.
+        private static Colour4 ReceptorAccent(VsrgColumnRect col, in VsrgResolvedSkinStyle style, bool byBeat) =>
+            byBeat && !col.IsScratch ? BeatReceptorColour : ColumnAccentColor(col, style);
 
         private static Colour4 ColumnAccentColor(VsrgColumnRect col, in VsrgResolvedSkinStyle style)
         {

@@ -413,7 +413,8 @@ namespace OpenRT.Formats.Importers
                 KeyCount = keyCount,
                 ScratchMask = 0UL,
                 Notes = notes,
-                ScrollVelocities = timeline.ScrollVelocities
+                ScrollVelocities = timeline.ScrollVelocities,
+                BeatAnchors = timeline.BeatAnchors
             };
 
             return (chart, timeline.TimingPoints);
@@ -489,6 +490,9 @@ namespace OpenRT.Formats.Importers
             public List<OrtmTimingPoint> TimingPoints { get; }
             public List<OrtmScrollVelocity> ScrollVelocities { get; }
 
+            /// <summary>Where the chart's beats stand: one anchor for each tempo change and one where each stop ends.</summary>
+            public List<BeatAnchor> BeatAnchors { get; } = new();
+
             public StepTimeline(
                 double offsetSeconds,
                 List<(double Beat, double Bpm)> bpms,
@@ -550,11 +554,14 @@ namespace OpenRT.Formats.Importers
             var temp = new StepTimeline(offsetSeconds, bpms, stops, new List<OrtmTimingPoint>(), new List<OrtmScrollVelocity>());
 
             var timingPoints = new List<OrtmTimingPoint>(bpms.Count);
+            var anchors = new List<BeatAnchor>(bpms.Count + stops.Count);
             for (int i = 0; i < bpms.Count; i++)
             {
+                long ticks = temp.BeatToTicks(bpms[i].Beat);
+                anchors.Add(new BeatAnchor(ticks, bpms[i].Beat, 60000.0 / bpms[i].Bpm));
                 timingPoints.Add(new OrtmTimingPoint
                 {
-                    TimeTicks = temp.BeatToTicks(bpms[i].Beat),
+                    TimeTicks = ticks,
                     Bpm = bpms[i].Bpm,
                     MeterNumerator = 4,
                     MeterDenominator = 4
@@ -566,6 +573,7 @@ namespace OpenRT.Formats.Importers
             for (int i = 0; i < scrolls.Count; i++)
                 svList.Add(new OrtmScrollVelocity(temp.BeatToTicks(scrolls[i].Beat), scrolls[i].Value));
 
+            int tempo = 0;
             for (int i = 0; i < stops.Count; i++)
             {
                 double stopStartSec = temp.BeatToSeconds(stops[i].Beat);
@@ -575,12 +583,17 @@ namespace OpenRT.Formats.Importers
                 svList.Add(new OrtmScrollVelocity(startTicks, 0.0));
                 if (endTicks > startTicks)
                     svList.Add(new OrtmScrollVelocity(endTicks, resumeMultiplier));
+                while (tempo + 1 < bpms.Count && bpms[tempo + 1].Beat <= stops[i].Beat) tempo++;
+                anchors.Add(new BeatAnchor(endTicks, stops[i].Beat, 60000.0 / bpms[tempo].Bpm));
             }
 
             if (svList.Count > 1)
                 svList = svList.OrderBy(sv => sv.TimeTicks).ToList();
 
-            return new StepTimeline(offsetSeconds, bpms, stops, timingPoints, svList);
+            var timeline = new StepTimeline(offsetSeconds, bpms, stops, timingPoints, svList);
+            // Stable, so that of two anchors at one time the later beat stands last.
+            timeline.BeatAnchors.AddRange(anchors.OrderBy(a => a.TimeTicks).ThenBy(a => a.Beat));
+            return timeline;
         }
 
         private static List<(double Beat, double Bpm)> NormalizeBeatPairs(List<(double Beat, double Bpm)> raw, double defaultAtZero)

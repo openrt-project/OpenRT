@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The README in the Windows and Linux downloads says what to keep and how to update.
 - BMS and PMS songs, and osu!mania maps without a music file, in your song folders now play whole.
 - The menus now check GitHub once a day for newer versions (sending only the app version; GitHub sees your IP as with any web request), and you can turn this off in Settings (Check for updates).
+- Mania notes can now be colored by their place in the beat instead of by lane, either in Settings or per skin in the skin editor, where you can also customize the eight beat colors.
 
 ### Changed
 
@@ -26,6 +27,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Your profile is now a full page with graphs of your rating, accuracy, timing and days played, and a list of all your plays that you can search, sort and filter.
 - A song that goes missing keeps its difficulty ratings, so they are there as soon as it comes back.
 - Large numbers look the same on every computer, such as 1,807.
+- 9K Mania lanes now use PMS colors by default, with a white-and-cyan option in the skin editor; existing custom skins keep their own colors.
+- RhythmTyper's "Snap coloring" setting now applies only to RhythmTyper and no longer affects Mania notes or Mania skins; to color Mania notes by beat, choose "By beat" under Mania's Note colors setting.
 - The results of a Mania play call its rating Rhythm Score, also right after the play.
 - Mania lanes and bar notes are larger in the default skin, especially in lower keymodes like 4K and 7K; custom and imported skins keep their own sizes.
 - Circle, diamond, and arrow notes in Mania now fill their lanes with matching receptors and long notes, arrows point in each lane's direction (with a center diamond in 7K), and mines use a spiked wheel with a white cross.

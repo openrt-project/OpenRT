@@ -1164,20 +1164,18 @@ namespace OpenRT.Tests.Gameplay
         [Test]
         public void TheNoteColouringShowsOnThePausedLanes()
         {
-            object? Colouring() => typeof(VsrgPlayfieldDrawable)
-                .GetField("noteColouring", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(Lanes.VsrgPlayfield);
+            bool ByBeat() => ((ManiaNoteColours)typeof(VsrgPlayfieldDrawable)
+                .GetField("noteColouring", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(Lanes.VsrgPlayfield)!).ByBeat;
             Start(ChartOf(GameMode.Vsrg));
             RunTo(800);
             CtrlO();
             Draw();
-            object? before = Colouring();
+            Assert.That(ByBeat(), Is.False);
 
-            skins.SnapColoringEnabled.Value = !skins.SnapColoringEnabled.Value;
+            skins.ManiaNoteColours.Value = ManiaNoteColouring.ByBeat;
             Draw();
 
-            var after = (NoteColouring)Colouring()!;
-            Assert.That(after, Is.Not.SameAs(before));
-            Assert.That(after.Options.Snap, Is.EqualTo(skins.CurrentNoteColouringFor(skins.CurrentVsrgSkin.Value).Snap));
+            Assert.That(ByBeat(), Is.True);
         }
 
         [Test]

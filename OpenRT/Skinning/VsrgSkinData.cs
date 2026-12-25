@@ -58,6 +58,19 @@ namespace OpenRT.Skinning
         public const string DefaultInnerLaneHex = "#47C7FF";
         public const string DefaultCenterLaneHex = "#FFD13D";
 
+        /// <summary>The default lane colors of 9K, left to right: the ones PMS players know.</summary>
+        public static IReadOnlyList<string> PmsLaneHexes { get; } = new[]
+        {
+            "#E8E8EC", "#FFE014", "#17B355", "#3D86FF", "#FF4040", "#3D86FF", "#17B355", "#FFE014", "#E8E8EC"
+        };
+
+        /// <summary>The other set of lane colors 9K offers: the other keymodes' white and cyan in turns.</summary>
+        public static IReadOnlyList<string> AlternatingNineKeyHexes { get; } = new[]
+        {
+            DefaultOuterLaneHex, DefaultInnerLaneHex, DefaultOuterLaneHex, DefaultInnerLaneHex, DefaultOuterLaneHex,
+            DefaultInnerLaneHex, DefaultOuterLaneHex, DefaultInnerLaneHex, DefaultOuterLaneHex
+        };
+
         [JsonProperty("scrollDirection")]
         public string ScrollDirection { get; set; } = OrtsDefaults.VsrgScrollDirection;
 
@@ -452,6 +465,9 @@ namespace OpenRT.Skinning
                 if (c == logicalColumn) normalPos = normalTotal;
                 normalTotal++;
             }
+
+            if (keyCount == PmsLaneHexes.Count && scratchMask == 0UL)
+                return PmsLaneHexes[logicalColumn];
 
             if (normalTotal % 2 == 1 && normalPos == normalTotal / 2)
                 return DefaultCenterLaneHex;

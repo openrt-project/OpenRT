@@ -303,6 +303,7 @@ namespace OpenRT.Beatmaps
             difficulty.TypingSections = full.TypingSections;
             difficulty.TimingPoints = full.TimingPoints;
             difficulty.ScrollVelocities = full.ScrollVelocities;
+            difficulty.BeatAnchors = full.BeatAnchors;
             difficulty.ChartTimingPoints = full.ChartTimingPoints;
             difficulty.Sounds = full.Sounds;
             difficulty.BackgroundSounds = full.BackgroundSounds;
