@@ -1,0 +1,23 @@
+# Text files have LF line ends in git and on every computer, whatever its own git settings say.
+* text=auto eol=lf
+
+# The command prompt of Windows needs CRLF in its scripts.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Never changed by git. A small binary file can look like text, so each kind is named here.
+*.icns binary
+*.ico binary
+*.jpg binary
+*.mp3 binary
+*.mp4 binary
+*.ogg binary
+*.otf binary
+*.png binary
+*.spv binary
+*.ttf binary
+*.wav binary
+*.webm binary
+*.webp binary
+*.woff2 binary
+*.zip binary
