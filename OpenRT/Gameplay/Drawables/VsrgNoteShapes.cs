@@ -26,6 +26,8 @@ namespace OpenRT.Gameplay.Drawables
     /// <summary>
     /// The proportions of Mania's circle, diamond and arrow notes and of the mine, and how they are drawn. The playfield and
     /// the skin editor's preview both use this. Bars have a size of their own: the lane's width by the skin's note height.
+    /// What lies inside a note's or a mine's quad, such as its hole or its cross, is in the fragment shader
+    /// (<see cref="LayeredShapes"/>).
     /// </summary>
     public static class VsrgNoteShapes
     {
@@ -43,9 +45,6 @@ namespace OpenRT.Gameplay.Drawables
         private const float ArrowPointShare = 0.36f;
         private const float DiamondPointShare = 0.5f;
 
-        // The hole of the arrow skin's middle and scratch notes, as a share of the note.
-        private const float HoleShare = 0.3f;
-
         // A mine, as a share of a note of the same lane.
         private const float MineShare = 0.68f;
 
@@ -56,16 +55,6 @@ namespace OpenRT.Gameplay.Drawables
 
         private const float SmallestSize = 8f;
         private const float SmallestRing = 1.5f;
-
-        // Shapes of the shader (ShaderSources).
-        private const float CircleSdf = 1f;
-        private const float DiamondSdf = 6f;
-        private const float SquareSdf = 9f;
-        private const float ArrowSdf = 15f;
-        private const float RoundDiamondSdf = 16f;
-
-        // The shader draws a shape within 0.46 of the quad's side from its centre.
-        private const float QuadFill = 0.92f;
 
         /// <summary>True for the shapes drawn here; false for bars.</summary>
         public static bool IsShape(string noteShape) => noteShape is "circle" or "diamond" or "arrow";
@@ -145,40 +134,25 @@ namespace OpenRT.Gameplay.Drawables
         public static float RingWidth(float size) => MathF.Max(SmallestRing, size * RingShare);
 
         /// <summary>The form filled, its box centred on <paramref name="centre"/>.</summary>
-        public static void Fill(VeldridRenderer renderer, VsrgNoteForm form, Vector2 centre, float size, Colour4 colour)
-        {
-            float hole = form is VsrgNoteForm.ArrowMiddle or VsrgNoteForm.ArrowDisc ? HoleShare : 0f;
-            renderer.DrawShape(QuadOf(form, centre, size), colour, SdfOf(form), hole);
-        }
+        public static void Fill(VeldridRenderer renderer, VsrgNoteForm form, Vector2 centre, float size, Colour4 colour) =>
+            Outlined(renderer, form, centre, size, colour, default, 0f);
 
         /// <summary>
-        /// The outline of <see cref="Fill"/>'s form, <paramref name="width"/> pixels wide inside its edge, around its hole
+        /// <see cref="Fill"/>'s form with an outline <paramref name="width"/> pixels wide inside its edge, around its hole
         /// too.
         /// </summary>
-        public static void Outline(VeldridRenderer renderer, VsrgNoteForm form, Vector2 centre, float size, float width, Colour4 colour)
-        {
-            Ring(renderer, form, centre, size, width, colour);
-            if (form is VsrgNoteForm.ArrowMiddle or VsrgNoteForm.ArrowDisc)
-                Ring(renderer, form, centre, size * HoleShare + width * 2f, width, colour);
-        }
+        public static void Outlined(
+            VeldridRenderer renderer, VsrgNoteForm form, Vector2 centre, float size, Colour4 fill, Colour4 outline, float width) =>
+            renderer.DrawRingedShape(LayeredOf(form), QuarterTurnsOf(form), centre, size, fill, outline, width);
 
         /// <summary>
         /// A tap note or a long note's head: the form with a light rim and a thin dark edge, which keeps notes that overlap
         /// apart.
         /// </summary>
-        public static void Note(VeldridRenderer renderer, VsrgNoteForm form, Vector2 centre, float size, Colour4 colour, float opacity)
-        {
-            // Behind the hole, so that what lies under a note, such as a long note's body, does not fill half of it.
-            if (form is VsrgNoteForm.ArrowMiddle or VsrgNoteForm.ArrowDisc)
-            {
-                Colour4 inside = new Colour4(colour.R * 0.14f, colour.G * 0.14f, colour.B * 0.14f, colour.A * opacity);
-                renderer.DrawShape(QuadOf(form, centre, size * (HoleShare + RimShare)), inside, SdfOf(form));
-            }
-
-            Fill(renderer, form, centre, size, colour.MultiplyAlpha(opacity));
-            Outline(renderer, form, centre, size, MathF.Max(1f, size * RimShare), Colour4.White.MultiplyAlpha(0.55f * opacity));
-            Ring(renderer, form, centre, size, MathF.Max(1f, size * EdgeShare), Colour4.Black.MultiplyAlpha(0.45f * opacity));
-        }
+        public static void Note(VeldridRenderer renderer, VsrgNoteForm form, Vector2 centre, float size, Colour4 colour, float opacity) =>
+            renderer.DrawNoteShape(
+                LayeredOf(form), QuarterTurnsOf(form), centre, size, colour.MultiplyAlpha(opacity),
+                MathF.Max(1f, size * RimShare), MathF.Max(1f, size * EdgeShare), opacity);
 
         /// <summary>
         /// The receptor of a lane of shaped notes: an outline of the note's form and size, so that a note lands on it.
@@ -207,8 +181,7 @@ namespace OpenRT.Gameplay.Drawables
                 : accent.MultiplyAlpha((scratch ? 0.90f : 0.72f) * opacity);
             float width = RingWidth(size);
 
-            Fill(renderer, form, centre, size, fill);
-            Outline(renderer, form, centre, size, pressed ? width * 1.3f : width, ring);
+            Outlined(renderer, form, centre, size, fill, ring, pressed ? width * 1.3f : width);
         }
 
         /// <summary>
@@ -252,14 +225,13 @@ namespace OpenRT.Gameplay.Drawables
             float top = MathF.Min(start, join);
             float height = MathF.Abs(join - start);
 
-            if (height > 0f)
-                renderer.DrawQuad(Quad.FromRectangle(centreX - width * 0.5f, top, width, height), edge);
+            // The end's outline and the straight part's border are one colour, so which of them is drawn first is no matter.
+            var straight = new RectangleF(centreX - width * 0.5f, top, width, height);
 
             if (round)
             {
                 Fill(renderer, VsrgNoteForm.Circle, new Vector2(centreX, join), width, edge);
-                if (height > 0f)
-                    renderer.DrawQuad(Quad.FromRectangle(centreX - width * 0.5f + line, top, width - line * 2f, height), fill);
+                renderer.DrawBorderedRectangle(straight, fill, edge, line);
                 Fill(renderer, VsrgNoteForm.Circle, new Vector2(centreX, join), width - line * 2f, endFill);
                 return;
             }
@@ -267,8 +239,7 @@ namespace OpenRT.Gameplay.Drawables
             float half = width * 0.5f;
             float tip = join + away * point;
             renderer.DrawTriangle(new Vector2(centreX - half, join), new Vector2(centreX + half, join), new Vector2(centreX, tip), edge);
-            if (height > 0f)
-                renderer.DrawQuad(Quad.FromRectangle(centreX - half + line, top, width - line * 2f, height), fill);
+            renderer.DrawBorderedRectangle(straight, fill, edge, line);
             // Moved in by the line's width from both slopes.
             float inner = half - line;
             float innerTip = tip - away * line * MathF.Sqrt(half * half + point * point) / half;
@@ -280,54 +251,25 @@ namespace OpenRT.Gameplay.Drawables
         /// A mine, <paramref name="size"/> pixels across: an eight-pointed star with a dark middle and a white cross, the
         /// same for every note shape and unlike all of them.
         /// </summary>
-        public static void Mine(VeldridRenderer renderer, Vector2 centre, float size, Colour4 colour, float opacity)
+        public static void Mine(VeldridRenderer renderer, Vector2 centre, float size, Colour4 colour, float opacity) =>
+            renderer.DrawMineShape(centre, size, colour.MultiplyAlpha(0.98f * opacity), MathF.Max(1.6f, size * 0.10f), opacity);
+
+        private static LayeredForm LayeredOf(VsrgNoteForm form) => form switch
         {
-            Colour4 points = colour.MultiplyAlpha(0.98f * opacity);
-            float square = size * 0.73f;
-            renderer.DrawShape(Quad.FromRectangle(centre.X - square * 0.5f, centre.Y - square * 0.5f, square, square), points, SquareSdf);
-            Fill(renderer, VsrgNoteForm.Diamond, centre, size, points);
-
-            Colour4 dark = new Colour4(colour.R * 0.20f, colour.G * 0.16f, colour.B * 0.18f, opacity);
-            Fill(renderer, VsrgNoteForm.Circle, centre, size * 0.62f, dark);
-
-            float arm = size * 0.14f;
-            float stroke = MathF.Max(1.6f, size * 0.10f);
-            Colour4 cross = Colour4.White.MultiplyAlpha(0.98f * opacity);
-            renderer.DrawCapsule(centre + new Vector2(-arm, -arm), centre + new Vector2(arm, arm), stroke, cross);
-            renderer.DrawCapsule(centre + new Vector2(arm, -arm), centre + new Vector2(-arm, arm), stroke, cross);
-        }
-
-        private static void Ring(VeldridRenderer renderer, VsrgNoteForm form, Vector2 centre, float size, float width, Colour4 colour)
-        {
-            // The shader's ring is twice this share of the quad wide. It measures the diamond along the axes, which is
-            // the square root of two times the distance across its side.
-            float thickness = width * QuadFill / (2f * size) * (form == VsrgNoteForm.Diamond ? MathF.Sqrt(2f) : 1f);
-            renderer.DrawShape(QuadOf(form, centre, size), colour, SdfOf(form), -Math.Clamp(thickness, 0.002f, 0.2f));
-        }
-
-        private static float SdfOf(VsrgNoteForm form) => form switch
-        {
-            VsrgNoteForm.Diamond => DiamondSdf,
-            VsrgNoteForm.ArrowLeft or VsrgNoteForm.ArrowDown or VsrgNoteForm.ArrowUp or VsrgNoteForm.ArrowRight => ArrowSdf,
-            VsrgNoteForm.ArrowMiddle => RoundDiamondSdf,
-            _ => CircleSdf
+            VsrgNoteForm.Diamond => LayeredForm.Diamond,
+            VsrgNoteForm.ArrowLeft or VsrgNoteForm.ArrowDown or VsrgNoteForm.ArrowUp or VsrgNoteForm.ArrowRight => LayeredForm.Arrow,
+            VsrgNoteForm.ArrowMiddle => LayeredForm.HoledDiamond,
+            VsrgNoteForm.ArrowDisc => LayeredForm.HoledDisc,
+            _ => LayeredForm.Circle
         };
 
-        // The shader's arrow points up; the other directions turn the quad's corners around the centre.
-        private static Quad QuadOf(VsrgNoteForm form, Vector2 centre, float size)
+        // The arrow points up; the other directions are quarter turns clockwise.
+        private static int QuarterTurnsOf(VsrgNoteForm form) => form switch
         {
-            float half = size / QuadFill * 0.5f;
-            var topLeft = new Vector2(centre.X - half, centre.Y - half);
-            var topRight = new Vector2(centre.X + half, centre.Y - half);
-            var bottomLeft = new Vector2(centre.X - half, centre.Y + half);
-            var bottomRight = new Vector2(centre.X + half, centre.Y + half);
-            return form switch
-            {
-                VsrgNoteForm.ArrowRight => new Quad(topRight, bottomRight, topLeft, bottomLeft),
-                VsrgNoteForm.ArrowDown => new Quad(bottomRight, bottomLeft, topRight, topLeft),
-                VsrgNoteForm.ArrowLeft => new Quad(bottomLeft, topLeft, bottomRight, topRight),
-                _ => new Quad(topLeft, topRight, bottomLeft, bottomRight)
-            };
-        }
+            VsrgNoteForm.ArrowRight => 1,
+            VsrgNoteForm.ArrowDown => 2,
+            VsrgNoteForm.ArrowLeft => 3,
+            _ => 0
+        };
     }
 }

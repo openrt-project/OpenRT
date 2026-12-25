@@ -19,7 +19,8 @@ namespace OpenRT.Graphics.Batches
         /// <summary>
         /// Outline width in pixels of a pixel rounded rectangle (shape 2 with a pixel radius), inside its edge; 0 fills it.
         /// For the sweeping band (shape 11) it is instead how far the band has crossed the quad, 0 to 1.
-        /// Shapes 12 to 14 carry their own data in TexCoords, ExtraParam and Stroke (see <see cref="SdfShapes"/>).
+        /// Shapes 12 to 14 carry their own data in TexCoords, ExtraParam and Stroke (see <see cref="SdfShapes"/>), and so do
+        /// the shapes from 15 up (see <see cref="LayeredShapes"/>).
         /// </summary>
         public float Stroke;
 

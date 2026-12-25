@@ -1,7 +1,9 @@
 using System;
 using System.IO;
+using System.Numerics;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
+using OpenRT.Framework.Graphics;
 using OpenRT.Gameplay.Drawables;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
@@ -326,6 +328,84 @@ namespace OpenRT.Tests.Gameplay
                     Assert.That(held[y * (int)Width + x], Is.EqualTo(empty[y * (int)Width + x]), $"pixel {x}, {y}");
                 }
             }
+        }
+
+        // What a colour gives over another at an opacity, on the scale of 255.
+        private static Vector3 Over(Vector3 under, Colour4 colour, float alpha) =>
+            under * (1f - alpha) + new Vector3(colour.R, colour.G, colour.B) * 255f * alpha;
+
+        private static readonly Colour4 Under = new(0.2f, 0.4f, 0.2f);
+
+        // One frame of a plain background with what is drawn over it at an opacity.
+        private RgbaPixel[] Drawn(float opacity, Action<VeldridRenderer> draw)
+        {
+            renderer!.Begin(target!.Framebuffer);
+            renderer.DrawQuad(Quad.FromRectangle(0f, 0f, Width, Height), Under);
+            renderer.Opacity = opacity;
+            draw(renderer);
+            renderer.Opacity = 1f;
+            renderer.End(present: false);
+            device!.WaitForIdle();
+            return target.ReadPixels();
+        }
+
+        private static void AssertPixel(RgbaPixel[] picture, int x, int y, Vector3 expected, string what)
+        {
+            RgbaPixel pixel = picture[y * (int)Width + x];
+            Assert.That(pixel.R, Is.EqualTo(expected.X).Within(2f), $"{what}: red");
+            Assert.That(pixel.G, Is.EqualTo(expected.Y).Within(2f), $"{what}: green");
+            Assert.That(pixel.B, Is.EqualTo(expected.Z).Within(2f), $"{what}: blue");
+        }
+
+        // A circle 200 across, whose layers are drawn from one quad. Faded, every layer fades before it lies on the ones
+        // under it, as if each were drawn on its own.
+        [Test]
+        public void EveryLayerOfANoteFadesOnItsOwn([Values(1f, 0.5f)] float opacity)
+        {
+            var colour = new Colour4(0.8f, 0.2f, 0.4f);
+            var picture = Drawn(opacity, r => VsrgNoteShapes.Note(r, VsrgNoteForm.Circle, new Vector2(320.5f, 180.5f), 200f, colour, 1f));
+
+            var under = new Vector3(Under.R, Under.G, Under.B) * 255f;
+            Vector3 fill = Over(under, colour, opacity);
+            Vector3 rim = Over(fill, Colour4.White, 0.55f * opacity);
+            AssertPixel(picture, 320, 180, fill, "the middle");
+            // The rim is 8 wide inside the outline and the edge 4.4.
+            AssertPixel(picture, 414, 180, rim, "the rim");
+            AssertPixel(picture, 418, 180, Over(rim, Colour4.Black, 0.45f * opacity), "the edge");
+            AssertPixel(picture, 424, 180, under, "outside");
+        }
+
+        [Test]
+        public void AFadedReceptorKeepsItsOutlineOverItsFill([Values(1f, 0.5f)] float opacity)
+        {
+            var fill = new Colour4(0.9f, 0.9f, 1f, 0.25f);
+            var outline = new Colour4(0.2f, 0.8f, 1f, 0.75f);
+            var picture = Drawn(opacity, r => VsrgNoteShapes.Outlined(
+                r, VsrgNoteForm.Circle, new Vector2(320.5f, 180.5f), 200f, fill, outline, 12f));
+
+            var under = new Vector3(Under.R, Under.G, Under.B) * 255f;
+            Vector3 inside = Over(under, fill, fill.A * opacity);
+            AssertPixel(picture, 320, 180, inside, "the middle");
+            AssertPixel(picture, 414, 180, Over(inside, outline, outline.A * opacity), "the outline");
+        }
+
+        [Test]
+        public void ATranslucentFillOfABorderedRectangleShowsTheBorderThroughIt([Values(1f, 0.5f)] float opacity)
+        {
+            var fill = new Colour4(0.9f, 0.1f, 0.1f, 0.5f);
+            var edge = new Colour4(0.1f, 0.2f, 0.9f, 0.8f);
+            var picture = Drawn(opacity, r => r.DrawBorderedRectangle(new RectangleF(100f, 50f, 100f, 100f), fill, edge, 10f));
+
+            var under = new Vector3(Under.R, Under.G, Under.B) * 255f;
+            Vector3 border = Over(under, edge, edge.A * opacity);
+            Vector3 inside = Over(border, fill, fill.A * opacity);
+            AssertPixel(picture, 100, 100, border, "the left border");
+            AssertPixel(picture, 109, 100, border, "the left border's last column");
+            AssertPixel(picture, 110, 100, inside, "the first column inside");
+            AssertPixel(picture, 189, 100, inside, "the last column inside");
+            AssertPixel(picture, 190, 100, border, "the right border");
+            AssertPixel(picture, 99, 100, under, "beside the rectangle");
+            AssertPixel(picture, 200, 100, under, "past the rectangle");
         }
 
         [Test]

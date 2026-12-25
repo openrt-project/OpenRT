@@ -454,6 +454,44 @@ namespace OpenRT.Graphics
             quadBatch.AddQuad(TextureManager.WhitePixel, quad, color, shapeType, extraParam);
         }
 
+        /// <summary>A form with a white rim and a black edge, in one quad (see <see cref="LayeredShapes.TryNote"/>).</summary>
+        public void DrawNoteShape(
+            LayeredForm form, int quarterTurns, Vector2 centre, float size, Colour4 fill, float rimWidth, float edgeWidth,
+            float opacity)
+        {
+            Span<Vertex2D> vertices = stackalloc Vertex2D[4];
+            if (LayeredShapes.TryNote(centre, size, form, quarterTurns, fill.ToVector4(), rimWidth, edgeWidth, opacity * Opacity, vertices))
+                quadBatch.AddVertices(TextureManager.WhitePixel, vertices);
+        }
+
+        /// <summary>A form filled and outlined, in one quad (see <see cref="LayeredShapes.TryRinged"/>).</summary>
+        public void DrawRingedShape(
+            LayeredForm form, int quarterTurns, Vector2 centre, float size, Colour4 fill, Colour4 outline, float outlineWidth)
+        {
+            Span<Vertex2D> vertices = stackalloc Vertex2D[4];
+            // The batch fades the vertex colour itself; a colour packed beside it is faded here.
+            var faded = outline.MultiplyAlpha(Opacity).ToVector4();
+            if (LayeredShapes.TryRinged(centre, size, form, quarterTurns, fill.ToVector4(), faded, outlineWidth, vertices))
+                quadBatch.AddVertices(TextureManager.WhitePixel, vertices);
+        }
+
+        /// <summary>A mine in one quad (see <see cref="LayeredShapes.TryMine"/>).</summary>
+        public void DrawMineShape(Vector2 centre, float size, Colour4 colour, float strokeWidth, float opacity)
+        {
+            Span<Vertex2D> vertices = stackalloc Vertex2D[4];
+            if (LayeredShapes.TryMine(centre, size, colour.ToVector4(), strokeWidth, opacity * Opacity, vertices))
+                quadBatch.AddVertices(TextureManager.WhitePixel, vertices);
+        }
+
+        /// <summary>A rectangle with a border on its left and right, in one quad (see <see cref="LayeredShapes.TryBordered"/>).</summary>
+        public void DrawBorderedRectangle(RectangleF area, Colour4 fill, Colour4 borderColour, float border)
+        {
+            Span<Vertex2D> vertices = stackalloc Vertex2D[4];
+            var faded = borderColour.MultiplyAlpha(Opacity).ToVector4();
+            if (LayeredShapes.TryBordered(area, fill.ToVector4(), faded, border, vertices))
+                quadBatch.AddVertices(TextureManager.WhitePixel, vertices);
+        }
+
         /// <summary>
         /// An antialiased ring segment (see <see cref="SdfShapes.TryArc"/>): clock-face angles in degrees, 0 up and growing
         /// clockwise, with round ends. A sweep of 0 draws nothing and 360 or more is a full ring.

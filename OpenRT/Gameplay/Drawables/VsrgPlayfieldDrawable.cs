@@ -1152,7 +1152,7 @@ namespace OpenRT.Gameplay.Drawables
                     float glowAlpha = Math.Clamp(0.55f * style.HitLightingIntensity, 0f, 1f) * t * Alpha;
                     VsrgNoteShapes.Fill(renderer, form, centre, size + glowExpand, flash.Colour.MultiplyAlpha(glowAlpha));
                     float ring = VsrgNoteShapes.RingWidth(size) * 1.3f;
-                    VsrgNoteShapes.Outline(renderer, form, centre, size, ring, Colour4.White.MultiplyAlpha(0.85f * t * Alpha));
+                    VsrgNoteShapes.Outlined(renderer, form, centre, size, default, Colour4.White.MultiplyAlpha(0.85f * t * Alpha), ring);
                 }
             }
         }
@@ -1436,10 +1436,9 @@ namespace OpenRT.Gameplay.Drawables
             else if (head && geom.IsRelit && geom.IsClampedToReceptor)
             {
                 var spark = new Vector2(col.CenterX, geom.HeadY);
-                VsrgNoteShapes.Fill(renderer, form, spark, shapeSize, new Colour4(0.75f, 0.98f, 1.0f, 0.90f * Alpha));
-                VsrgNoteShapes.Outline(
-                    renderer, form, spark, shapeSize, VsrgNoteShapes.RingWidth(shapeSize) * 1.6f,
-                    new Colour4(0.75f, 0.98f, 1.0f, 0.92f * Alpha));
+                VsrgNoteShapes.Outlined(
+                    renderer, form, spark, shapeSize, new Colour4(0.75f, 0.98f, 1.0f, 0.90f * Alpha),
+                    new Colour4(0.75f, 0.98f, 1.0f, 0.92f * Alpha), VsrgNoteShapes.RingWidth(shapeSize) * 1.6f);
             }
         }
 

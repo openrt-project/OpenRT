@@ -247,18 +247,126 @@ float evalShapeSDF(vec2 p, int shapeType, float r)
         vec2 q = abs(p) - vec2(r + 0.04);
         return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0);
     }
-    else if (shapeType == 15) // Arrow
-    {
-        return sdArrow(p, r);
-    }
-    else if (shapeType == 16) // Rounded diamond
-    {
-        return sdRoundDiamond(p, r);
-    }
     return 0.0;
 }
 
-void main()
+// Shapes from 15 up are several layers on each other, drawn from one quad and blended here (see LayeredShapes.cs). Each
+// layer has its own distance and edge, so it looks as it does drawn on its own.
+
+// Lays a colour over the layers so far, which are premultiplied.
+vec4 over(vec4 under, vec3 colour, float alpha)
+{
+    return vec4(colour * alpha, alpha) + under * (1.0 - alpha);
+}
+
+// How much of the pixel lies inside a distance function's edge.
+float coverage(float dist)
+{
+    float delta = max(length(vec2(dFdx(dist), dFdy(dist))), 0.001);
+    return clamp(0.5 - dist / delta, 0.0, 1.0);
+}
+
+// The coverage of an outline twice the thickness wide inside the edge. An arrow or a rounded diamond is not the same
+// form when made smaller, so an outline is measured inside the full-size edge.
+float outlineCoverage(float dist, float thickness)
+{
+    return coverage(abs(dist + thickness) - thickness);
+}
+
+// The forms of LayeredForm: circle, diamond, arrow, disc with a hole, rounded diamond with a hole.
+float formDistance(vec2 p, int form, float r)
+{
+    if (form == 1) return sdDiamond(p, r);
+    if (form == 2) return sdArrow(p, r);
+    if (form == 4) return sdRoundDiamond(p, r);
+    return length(p) - r;
+}
+
+// Eight bits a channel: red and green in one number, blue and alpha in the other.
+vec4 unpackColour(float redGreen, float blueAlpha)
+{
+    float a = floor(redGreen + 0.5);
+    float b = floor(blueAlpha + 0.5);
+    return vec4(floor(a / 256.0), mod(a, 256.0), floor(b / 256.0), mod(b, 256.0)) / 255.0;
+}
+
+// A note: the fill, a white rim and a black edge. A hole is 0.3 of the note; under it a dark tint of the fill, 0.34 of
+// the note, keeps what lies under a note, such as a long note's body, from filling half of it.
+vec4 noteLayers(vec2 p, int form, vec4 fill, float rim, float edge, float opacity)
+{
+    bool holed = form >= 3;
+    float dist = formDistance(p, form, 0.46);
+    float body = dist;
+    vec4 layers = vec4(0.0);
+    if (holed)
+    {
+        layers = over(layers, fill.rgb * 0.14, fill.a * coverage(formDistance(p, form, 0.46 * 0.34)));
+        body = max(dist, -formDistance(p, form, 0.46 * 0.3));
+    }
+    layers = over(layers, fill.rgb, fill.a * coverage(body));
+    layers = over(layers, vec3(1.0), 0.55 * opacity * outlineCoverage(dist, rim));
+    // The hole's rim runs along a form of 0.3 of the note and twice the rim's width: a radius of 0.138 + 2 rim.
+    if (holed)
+        layers = over(layers, vec3(1.0), 0.55 * opacity * outlineCoverage(formDistance(p, form, 0.46 * 0.3 + 2.0 * rim), rim));
+    return over(layers, vec3(0.0), 0.45 * opacity * outlineCoverage(dist, edge));
+}
+
+// A filled form with an outline, around its hole too.
+vec4 ringedLayers(vec2 p, int form, vec4 fill, vec4 outline, float thickness)
+{
+    bool holed = form >= 3;
+    float dist = formDistance(p, form, 0.46);
+    float body = dist;
+    if (holed)
+        body = max(dist, -formDistance(p, form, 0.46 * 0.3));
+    vec4 layers = over(vec4(0.0), fill.rgb, fill.a * coverage(body));
+    layers = over(layers, outline.rgb, outline.a * outlineCoverage(dist, thickness));
+    if (holed)
+        layers = over(layers, outline.rgb, outline.a * outlineCoverage(formDistance(p, form, 0.46 * 0.3 + 2.0 * thickness), thickness));
+    return layers;
+}
+
+// An eight-pointed star of a square and a diamond, a dark middle and a white cross. Lengths are shares of the mine's
+// width, which is 0.92 of the texture square: the square is 0.73, the middle 0.62, each arm of the cross 0.14.
+vec4 mineLayers(vec2 p, vec4 colour, float halfStroke, float opacity)
+{
+    vec2 q = abs(p) - vec2(0.73 * 0.46);
+    float square = coverage(length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0)) * step(max(q.x, q.y), 0.0);
+    vec4 layers = over(vec4(0.0), colour.rgb, colour.a * square);
+    layers = over(layers, colour.rgb, colour.a * coverage(sdDiamond(p, 0.46)));
+    layers = over(layers, colour.rgb * vec3(0.20, 0.16, 0.18), opacity * coverage(length(p) - 0.62 * 0.46));
+    // Along the two diagonals, x along one stroke and y along the other.
+    vec2 turned = vec2(p.x + p.y, p.y - p.x) * 0.70710678;
+    float halfArm = 0.14 * 0.92 * 1.41421356;
+    layers = over(layers, vec3(1.0), 0.98 * opacity * coverage(sdCapsuleLocal(turned, halfArm, halfStroke)));
+    return over(layers, vec3(1.0), 0.98 * opacity * coverage(sdCapsuleLocal(turned.yx, halfArm, halfStroke)));
+}
+
+// An upright rectangle with a border on its left and right, without antialiasing, as a plain quad has none.
+vec4 borderedLayers(float across, vec4 fill, vec4 edge, float border)
+{
+    vec4 layers = over(vec4(0.0), edge.rgb, edge.a);
+    return over(layers, fill.rgb, fill.a * step(border, across) * step(border, 1.0 - across));
+}
+
+// Kinds 0 to 4 are a note of that form, 5 to 9 a filled and outlined one, 10 a mine, 11 a bordered rectangle.
+vec4 layeredShape()
+{
+    int code = fsin_ShapeType - 15;
+    int kind = code % 16;
+    float measure = float(code / 16);
+    vec2 p = fsin_TexCoords - vec2(0.5);
+
+    if (kind < 5)
+        return noteLayers(p, kind, fsin_Color, fsin_ExtraParam, measure / 262144.0, fsin_Stroke);
+    if (kind < 10)
+        return ringedLayers(p, kind - 5, fsin_Color, unpackColour(fsin_ExtraParam, fsin_Stroke), measure / 262144.0);
+    if (kind == 10)
+        return mineLayers(p, fsin_Color, fsin_ExtraParam, fsin_Stroke);
+    return borderedLayers(fsin_TexCoords.x, fsin_Color, unpackColour(fsin_ExtraParam, fsin_Stroke), measure / 65536.0);
+}
+
+void singleShape()
 {
     vec4 texColor = texture(sampler2D(MainTexture, MainSampler), fsin_TexCoords);
     // Shapes 12 to 14 use the texture coordinates as shape data, so their sample is replaced by white.
@@ -291,9 +399,8 @@ void main()
     //     Stroke is how far the band has crossed the quad, 0 (just left of it) to 1 (just right of it)
     // A positive Stroke on a pixel rounded rectangle draws only an outline that many pixels wide, inside its edge.
     // 12: Arc, 13: Triangle with rounded corners, 14: Capsule. Their TexCoords, ExtraParam and Stroke hold the shape (see SdfShapes.cs).
-    // 15: Arrow pointing up (the quad's corners turn it), 16: Diamond with rounded corners
 
-    if ((fsin_ShapeType >= 1 && fsin_ShapeType <= 11) || fsin_ShapeType >= 15)
+    if (fsin_ShapeType >= 1 && fsin_ShapeType <= 11)
     {
         // Special case: Pixel-accurate Rounded Rect on Cards/HUD (where ExtraParam >= 1.0 represents pixel corner radius)
         if ((fsin_ShapeType == 2 && fsin_ExtraParam >= 1.0) || fsin_ShapeType == 11)
@@ -334,11 +441,8 @@ void main()
 
             if (fsin_ExtraParam < -0.001)
             {
-                // Outline ring mode for all shapes (shrinking approach rings & keycap borders). An arrow or a rounded
-                // diamond is not the same form when made smaller, so its ring is measured inside the full-size edge.
-                dist = fsin_ShapeType >= 15
-                    ? abs(evalShapeSDF(p, fsin_ShapeType, 0.46) + thickness) - thickness
-                    : abs(s_out) - thickness;
+                // Outline ring mode for all shapes (shrinking approach rings & keycap borders)
+                dist = abs(s_out) - thickness;
             }
             else if (fsin_ExtraParam > 0.001 && fsin_ExtraParam < 1.0)
             {
@@ -386,6 +490,22 @@ void main()
         discard;
 
     fsout_Color = vec4(baseColor.rgb, baseColor.a * alpha);
+}
+
+void main()
+{
+    if (fsin_ShapeType >= 15)
+    {
+        vec4 layers = layeredShape();
+        if (layers.a <= 0.001)
+            discard;
+
+        fsout_Color = vec4(layers.rgb / layers.a, layers.a);
+    }
+    else
+    {
+        singleShape();
+    }
 }
 ";
     }
