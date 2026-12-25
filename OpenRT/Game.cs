@@ -35,6 +35,7 @@ using OpenRT.Threading;
 using OpenRT.Timing;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Notifications;
+using OpenRT.Updates;
 using OpenRT.UI.Preview;
 using OpenRT.UI.Screens;
 using Veldrid;
@@ -672,6 +673,7 @@ namespace OpenRT
 
             // Saved settings apply after the handlers above, so a saved window mode or frame limit takes effect.
             BindSettings();
+            CreateUpdateChecker();
 
             // Load default hitsounds & beatmaps
             LoadDefaultSounds();
@@ -968,6 +970,7 @@ namespace OpenRT
                 volumeControl.PointerMoved(false, null, (long)frameStampMs);
                 // The same holds for the undo toast: its timer would stay held by a pointer that is gone.
                 notificationOverlay.ActionPointerMoved(false, false);
+                notificationOverlay.NoticePointerMoved(false, false, false);
                 // Nor does a screen hear that the pointer has left, so whatever it was over would stay lit.
                 songSelectScreen.ClearHover();
                 settingsScreen.ClearHover();
@@ -2207,8 +2210,21 @@ namespace OpenRT
             ToastShot("light-stacked", ThemeMode.Light, Stacked);
             ToastShot("dark-screenshot-long-path", ThemeMode.Dark, LongPath);
             ToastShot("dark-stacked", ThemeMode.Dark, Stacked);
+            // The notice of a newer version, in a narrow and in a wide window. The version is invented.
+            void NoticeShot(string name, ThemeMode mode, WindowShape shape) => Shot($"game-notice-new-version-{name}", 900, () =>
+            {
+                captureToasts = true;
+                skinManager.InterfaceMode.Value = mode;
+                notificationOverlay.DismissAll();
+                snapshotShape = shape;
+                if (SemanticVersion.TryParse("0.1.0-alpha.2", out var newer))
+                    notificationOverlay.PostNotice(UpdateChecker.Notice(newer, () => { }, () => { }, () => { }));
+            });
+            NoticeShot("narrow", ThemeMode.Dark, new WindowShape(960, 1080));
+            NoticeShot("wide", ThemeMode.Light, new WindowShape(2560, 1080));
             snapshotSteps.Add((null, 0, () =>
             {
+                snapshotShape = null;
                 captureToasts = false;
                 notificationOverlay.DismissAll();
                 skinManager.InterfaceMode.Value = savedMode;
@@ -6071,6 +6087,8 @@ namespace OpenRT
             // The window's size: the draw thread switches the renderer's canvas while this runs.
             Vector2 viewport = PlayWindow;
 
+            // Not before the songs are in, so that the start of the game neither waits for the check nor competes with it.
+            if (libraryApplied) updateChecker?.Update(currentScreen == ScreenState.Gameplay, IsMenuInView);
             notificationOverlay.Update(uiClock.CurrentTime, elapsedFrameTime);
             notificationOverlay.UpdateLayout(viewport, Vector2.Zero);
 
@@ -9541,6 +9559,7 @@ namespace OpenRT
             settings.Bind("ui.menuRail", s.MenuRail);
             settings.Bind("ui.colourPickerMode", s.ColourPickerMode);
             s.Accent.Bind(settings);
+            s.Updates.Bind(settings);
             // The volume control changes these in steps from the keyboard and the wheel.
             settings.Bind("audio.master", audioManager.MasterVolume, SettingsStore.QuickSaveDelayMs);
             settings.Bind("audio.music", audioManager.MusicVolume, SettingsStore.QuickSaveDelayMs);
@@ -9845,6 +9864,7 @@ namespace OpenRT
             if (snapshotDirectory != null) UiBusy.Track(null);
             ClearReplayPlayback();
             profileScreen?.Dispose();
+            updateChecker?.Dispose();
             settings?.Dispose();
             songLibrary?.Dispose();
             ratingCache?.Dispose();
