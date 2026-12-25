@@ -274,7 +274,7 @@ A hold that was let go early, or whose press missed, waits to be pressed until i
 
 ### A dropped hold that a later note passes
 
-A hold that waits to be pressed misses its release at once when a note of its column or key that lies after the hold's end is hit: by the press of a note that starts after that end, or by the release of a hold that ends after it, in both cases judged other than a miss. The hit is counted first and the hold's miss right after it, so the miss ends the combo the hit has just added to. A hold that comes to wait after such a hit, as one whose own press expires, misses its release at that moment. Of several such holds the earlier start goes first, then chart order. A missed note ends no hold: the hold then misses its release when its window ends. From then on the hold cannot be taken up.
+A hold that waits to be pressed misses its release at once when a note of its column or key that lies after the hold's end is hit: by the press of a note that starts after that end, or by the release of a hold that ends after it, in both cases judged other than a miss. From then on the hold cannot be taken up. The hit is counted first and the hold's miss right after it, so the miss ends the combo the hit has just added to. A hold that comes to wait after such a hit, as one whose own press expires, misses its release at that moment. Of several such holds the earlier start goes first, then chart order. A missed note ends no hold: the hold then misses its release when its window ends.
 
 ### A release after a break
 
@@ -345,7 +345,7 @@ On equal deadlines the order is: the note not yet pressed, the holds, the holds 
 **Press.** It is ignored when the key is already down. Otherwise, in this order:
 
 1. A hold of this column set aside by a pause at `q` is held again when the press is judged no later than `q + W.Miss`. The press does nothing else.
-2. The press takes the note of the column that [it counts for](#the-note-a-press-counts-for). The earliest mine not yet hit of the column within 90 ms (scaled by the speed) is taken instead when there is no such note, or when the mine lies before that note and not before the press.
+2. The press takes the note of the column that [it counts for](#the-note-a-press-counts-for). A mine of the column not yet hit and within 90 ms (scaled by the speed) is taken instead: the earliest one when there is no such note, otherwise the earliest one not before the press, if it lies before that note.
 3. Otherwise, a hold of the column that was let go early or missed, whose release is not yet judged and that [can be taken up](#taking-up-a-dropped-hold) at the press, is held again (the earliest start, then the one let go or missed first).
 
 **Release.** It is ignored when the key is up. Every held hold of the column, judged at tick `s`: with `s < note.end - R.Miss` the hold is let go early, which judges nothing; otherwise its release is judged at `s`. The first time a hold is let go early, the combo is `0`; a later time leaves the combo as it is. A missed press is not a time the hold was let go early.

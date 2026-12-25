@@ -302,6 +302,14 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
+        public void APassedMineDoesNotProtectFromTheNextOne()
+        {
+            IVsrgJudgeSession session = Session(new[] { Tap(0, 1000), Mine(1, 1060), Mine(2, 1090), Tap(3, 1100) });
+            Press(session, 1075);
+            Assert.That(Enumerable.Range(0, 4).Where(session.IsNoteJudged), Is.EqualTo(new[] { 2 }));
+        }
+
+        [Test]
         public void AMineCostsThreeAndAHalfHitsAndAddsNoResult()
         {
             VsrgNoteEntry[] notes =

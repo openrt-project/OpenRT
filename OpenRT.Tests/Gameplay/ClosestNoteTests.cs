@@ -377,13 +377,14 @@ namespace OpenRT.Tests.Gameplay
                     taken = b;
                 }
 
-                // The earliest mine in reach has the press when there is no note, or when it lies before the note and not
-                // before the press.
+                // With a note to press, only the mines not before the press count. The earliest of them in reach has the
+                // press when there is no note, or when it lies before the note.
                 int? inReach = Enumerable.Range(0, starts.Count)
-                    .Where(i => !judged.ContainsKey(i) && IsMine(i) && Math.Abs(press - starts[i]) <= mineWindow)
+                    .Where(i => !judged.ContainsKey(i) && IsMine(i) && Math.Abs(press - starts[i]) <= mineWindow
+                        && (taken is null || starts[i] >= press))
                     .OrderBy(i => starts[i]).ThenBy(i => i).Cast<int?>().FirstOrDefault();
 
-                if (inReach is int mine && (taken is not int ahead || (starts[mine] < starts[ahead] && starts[mine] >= press)))
+                if (inReach is int mine && (taken is not int ahead || starts[mine] < starts[ahead]))
                     judged[mine] = (HitResult.Miss, press - starts[mine]);
                 else if (taken is int note)
                     judged[note] = (windows.JudgeAbsoluteError(Math.Abs(press - starts[note])), press - starts[note]);

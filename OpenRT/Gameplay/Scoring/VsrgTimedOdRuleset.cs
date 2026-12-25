@@ -440,13 +440,13 @@ namespace OpenRT.Gameplay.Scoring
                 }
 
                 FindTargetNote(column, judgedTicks, out int noteSlot, out long noteErr, out long noteAbsErr);
-                FindTargetMine(column, judgedTicks, out int mineSlot, out long mineErr, out long mineAbsErr);
+                // As in Etterna, a mine already passed takes no press from a note.
+                FindTargetMine(column, judgedTicks, aheadOnly: noteSlot >= 0 && scoring.SwitchPoint != null,
+                    out int mineSlot, out long mineErr, out long mineAbsErr);
 
                 if (noteSlot >= 0 && (mineSlot < 0
                     || notes[noteSlot].StartTicks <= notes[mineSlot].StartTicks
-                    || noteAbsErr <= mineAbsErr
-                    // As in Etterna, a mine already passed takes no press from a note.
-                    || (scoring.SwitchPoint != null && mineErr > 0)))
+                    || noteAbsErr <= mineAbsErr))
                 {
                     HitNoteSlot(noteSlot, noteErr, noteAbsErr, judgedTicks);
                     return VsrgPress.Note(notes[noteSlot].NoteIndex);
@@ -757,7 +757,9 @@ namespace OpenRT.Gameplay.Scoring
                 absErrorTicks = Math.Abs(errorTicks);
             }
 
-            private void FindTargetMine(byte column, long judgedTicks, out int targetSlot, out long errorTicks, out long absErrorTicks)
+            // With aheadOnly, a mine before the press is not looked at; it keeps its place for a press with no note.
+            private void FindTargetMine(
+                byte column, long judgedTicks, bool aheadOnly, out int targetSlot, out long errorTicks, out long absErrorTicks)
             {
                 targetSlot = -1;
                 errorTicks = 0L;
@@ -777,7 +779,7 @@ namespace OpenRT.Gameplay.Scoring
                 for (int i = cursor; i < colMines.Length; i++)
                 {
                     int slot = colMines[i];
-                    if (noteJudged[slot]) continue;
+                    if (noteJudged[slot] || (aheadOnly && notes[slot].StartTicks < judgedTicks)) continue;
 
                     Int128 diff = (Int128)judgedTicks - notes[slot].StartTicks;
                     if (diff < -(Int128)mineWindowTicks) break;
