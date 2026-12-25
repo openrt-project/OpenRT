@@ -13,10 +13,11 @@ namespace OpenRT.Gameplay.Recording
     /// openings and closings stay.
     /// </summary>
     /// <remarks>
-    /// Nothing removed plays a part in judging: a press made while the box is open hits no note and takes up no hold, and a
-    /// character or a Backspace counts only when a typing section takes it. The replay is therefore judged the same with
-    /// and without them, by every ruleset. When the box is open follows from the toggles, the typing sections and the speed
-    /// (a section that starts closes it), which is why the chart's sections are needed.
+    /// Nothing removed played a part in judging the play: a press made while the box is open hits no note and takes up no
+    /// hold, and a character or a Backspace counts only when a typing section takes it. When the box is open follows from
+    /// the toggles, the typing sections and the audio offset: each stored toggle did open or close it, and a section that
+    /// starts closes it, which is why the chart's sections are needed. The wait before the box may open after a section is
+    /// not applied again: outside Pulse a section's end can be stored later than it was judged.
     /// </remarks>
     public static class FreeTypingRedaction
     {
@@ -41,8 +42,10 @@ namespace OpenRT.Gameplay.Recording
 
             int ratePermille = checked((int)replay.RatePermille);
             long pressOffset = InputTiming.PressOffsetTicks(checked((int)replay.AudioOffsetMs), ratePermille);
-            // The box's state does not depend on notes or windows, so a judge without them follows it.
-            var judge = new TickJudge(Array.Empty<TickJudgeNote>(), sections, default, ratePermille);
+            // Sorted by start, and without the sections that have nothing to type, which close no box.
+            long[] sectionStarts = TickJudge.PrepareTypingSections(sections).Select(section => section.StartTicks).ToArray();
+            // The box is open at a judged tick that lies before this one.
+            long closesAt = long.MinValue;
 
             var typing = replay.Typing;
             var events = replay.Events;
@@ -62,39 +65,29 @@ namespace OpenRT.Gameplay.Recording
                 {
                     OrtrTypingInput input = typing[ti++];
                     long at = InputTiming.JudgedPressTicks(input.TimeTicks, pressOffset);
-                    bool kept = true;
-                    switch (input.Kind)
-                    {
-                        case OrtrTypingKind.Char:
-                            kept = judge.ProcessTypingChar(at, input.CharScalar).HandledBySection || !judge.FreeTypingOpen;
-                            break;
-                        case OrtrTypingKind.Backspace:
-                            kept = judge.ProcessTypingBackspace(at).HandledBySection || !judge.FreeTypingOpen;
-                            break;
-                        default:
-                            judge.ProcessFreeTypingToggle(at);
-                            break;
-                    }
-                    if (kept) keptTyping.Add(input);
+                    bool open = at < closesAt;
+                    if (input.Kind == OrtrTypingKind.FreeToggle)
+                        closesAt = open ? long.MinValue : sectionStarts.FirstOrDefault(start => start >= at, long.MaxValue);
+                    if (input.Kind == OrtrTypingKind.FreeToggle || !open) keptTyping.Add(input);
                 }
                 else
                 {
                     keptAhead[ki] = keptEvents.Count;
                     OrtrEvent keyEvent = events[ki++];
-                    judge.AdvanceTo(InputTiming.JudgedPressTicks(keyEvent.TimeTicks, pressOffset));
+                    bool open = InputTiming.JudgedPressTicks(keyEvent.TimeTicks, pressOffset) < closesAt;
                     byte key = keyEvent.Key;
                     bool kept;
                     if (keyEvent.Kind == OrtrEventKind.Press)
                     {
-                        if (!down[key]) pressedInBox[key] = judge.FreeTypingOpen;
+                        if (!down[key]) pressedInBox[key] = open;
                         // A second press of a held key does nothing, so one made in the box can go too.
-                        kept = !pressedInBox[key] && (!down[key] || !judge.FreeTypingOpen);
+                        kept = !pressedInBox[key] && (!down[key] || !open);
                         down[key] = true;
                     }
                     else
                     {
                         // A key held since before the box opened is released in the replay: its release can judge a hold.
-                        kept = down[key] ? !pressedInBox[key] : !judge.FreeTypingOpen;
+                        kept = down[key] ? !pressedInBox[key] : !open;
                         down[key] = false;
                         pressedInBox[key] = false;
                     }

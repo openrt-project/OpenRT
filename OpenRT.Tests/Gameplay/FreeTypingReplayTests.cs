@@ -257,6 +257,41 @@ namespace OpenRT.Tests.Gameplay
             return steps;
         }
 
+        private const long LateSectionMs = 100_000;
+
+        // A section typed in full while two more keys go down in the same tick, and the box opened right after the wait. Keys
+        // are taken before characters within a tick, so the section's end is stored later than it was judged. The play ends with
+        // the box open. Returns the step that types into the box.
+        private static int AddBoxRightAfterASection(Random random, BeatmapDifficulty chart, List<Step> steps, Rules rules)
+        {
+            long typed = LateSectionMs + 200;
+            long opened = typed + (long)(InputTiming.FreeTypingQuietMs * rules.Rate);
+            int apart = random.Next(2, 30);
+            chart.TypingSections.Add(new TypingSection
+            {
+                Text = "ok",
+                StartTime = ChartTime.FromMilliseconds(LateSectionMs),
+                EndTime = ChartTime.FromMilliseconds(LateSectionMs + 2000)
+            });
+            chart.Notes.Add(new HitNote { Key = "S", StartTime = ChartTime.FromMilliseconds(opened + 200), TypeString = "tap" });
+            chart.Summarize();
+
+            steps.Add(new Step(LateSectionMs - 100, Act.Resume));
+            foreach (Key key in PlayKeys) steps.Add(new Step(LateSectionMs - 50, Act.Release, key));
+            steps.Add(new Step(typed - 100, Act.Type, Character: 'o'));
+            steps.Add(new Step(typed, Act.Press, Key.A));
+            steps.Add(new Step(typed + apart, Act.Press, Key.D));
+            steps.Add(new Step(typed, Act.Type, Character: 'k'));
+            steps.Add(new Step(typed + apart + 1, Act.Release, Key.A));
+            steps.Add(new Step(typed + apart + 2, Act.Release, Key.D));
+            steps.Add(new Step(opened + random.Next(apart), Act.Toggle));
+            int boxText = steps.Count;
+            steps.Add(new Step(opened + 100, Act.Type, Character: BoxCharacter(random)));
+            steps.Add(new Step(opened + 200, Act.Press, Key.S));
+            steps.Add(new Step(opened + 250, Act.Release, Key.S));
+            return boxText;
+        }
+
         [Test]
         public void ASavedReplayIsTheSameWhateverWasTypedInTheBoxAndIsJudgedAsThePlayWas()
         {
@@ -267,10 +302,13 @@ namespace OpenRT.Tests.Gameplay
                 BeatmapDifficulty chart = RandomChart(random);
                 List<Step> steps = RandomSteps(random);
                 var rules = new Rules(c % 2 == 0, c % 3 == 0 ? 1.5 : 1.0, c % 5 == 0 ? 17 : 0, c % 7 == 0 ? -9 : 0);
+                int lateBoxText = AddBoxRightAfterASection(random, chart, steps, rules);
                 string context = $"case {c}";
 
                 Play typed = PlayThrough(chart, steps, rules);
                 Play silent = PlayThrough(chart, steps, rules, skipped: typed.InBox);
+                // A Pulse play judges the section at the stored time, so there the key comes inside the wait and opens nothing.
+                Assert.That(typed.InBox.Contains(lateBoxText), Is.EqualTo(!rules.Pulse), context + ": the box right after a section");
                 boxSteps += typed.InBox.Count;
                 if (typed.InBox.Any(i => steps[i].Act == Act.Type)) casesWithBoxText++;
 
@@ -326,6 +364,38 @@ namespace OpenRT.Tests.Gameplay
                 (1400L, OrtrEventKind.Press),
                 (1500L, OrtrEventKind.Release)
             }));
+        }
+
+        [Test]
+        public void ABoxOpenedRightAfterTheWaitBehindASectionLeavesNothing()
+        {
+            var sections = new[] { new TickJudgeTypingSection(5000 * InputTiming.TicksPerMillisecond, 7000 * InputTiming.TicksPerMillisecond, "ok") };
+            static long At(long ms) => ms * InputTiming.TicksPerMillisecond;
+            var replay = new OrtrReplay
+            {
+                Ruleset = OrtrReplay.RulesetOpenRt,
+                RatePermille = 1000,
+                Events = new List<OrtrEvent>
+                {
+                    new(At(5200), 17, OrtrEventKind.Press),
+                    new(At(5201), 16, OrtrEventKind.Press),
+                    new(At(5800), 11, OrtrEventKind.Press),
+                    new(At(5850), 11, OrtrEventKind.Release)
+                },
+                Typing = new List<OrtrTypingInput>
+                {
+                    new(At(5100), OrtrTypingKind.Char, 'o'),
+                    // Judged at 5200 ms, and stored behind the key taken before it in the same tick.
+                    new(At(5201) + 1, OrtrTypingKind.Char, 'k'),
+                    new(At(5700), OrtrTypingKind.FreeToggle),
+                    new(At(5801), OrtrTypingKind.Char, 's')
+                }
+            };
+
+            Assert.That(FreeTypingRedaction.Remove(replay, sections), Is.True);
+
+            Assert.That(replay.Events.Select(e => e.TimeTicks), Is.EqualTo(new[] { At(5200), At(5201) }));
+            Assert.That(replay.Typing.Select(t => t.TimeTicks), Is.EqualTo(new[] { At(5100), At(5201) + 1, At(5700) }));
         }
 
         private const string OldReplayPath = "Replays/2026-06/old.ortr";
