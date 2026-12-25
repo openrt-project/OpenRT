@@ -340,6 +340,9 @@ namespace OpenRT.Gameplay.Drawables
                         at = title.LastIndexOf(' ');
                         while (at > 0 && Width(title[..at], titleSize, true) > room)
                             at = title.LastIndexOf(' ', at - 1);
+                        // A line does not end in the dash between artist and song.
+                        if (at > 1 && title[at - 1] == '-' && title[at - 2] == ' ')
+                            at -= 2;
                     }
                     if (at > 0)
                     {

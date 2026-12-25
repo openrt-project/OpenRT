@@ -347,6 +347,27 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
+        public void NoLineOfATitleEndsInTheDashBetweenArtistAndSong()
+        {
+            // Some of these rooms hold the artist and the dash, but not the first word of the song as well.
+            for (float room = 100f; room <= 240f; room += 4f)
+            {
+                var hud = new ScoreHUDDrawable(new ScoreProcessor(), skins)
+                {
+                    SongTitle = "A long artist name - Extraordinarily long song title",
+                    SideRoom = room
+                };
+
+                renderer!.Begin(target!.Framebuffer);
+                hud.Draw(renderer);
+                renderer.End(present: false);
+                device!.WaitForIdle();
+
+                Assert.That(hud.TitleShown, Does.Not.EndWith("-"), $"room {room}");
+            }
+        }
+
+        [Test]
         public void TheHudStaysBesideTheLanes()
         {
             // What a 14K+2 playfield leaves free on each side of a 1280x720 window.
