@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
+using OpenRT.Framework.Graphics;
 using OpenRT.Gameplay;
 using OpenRT.Gameplay.Drawables;
 using OpenRT.Gameplay.Scoring;
@@ -174,6 +175,28 @@ namespace OpenRT.Tests.Gameplay
             skins.ManiaNoteColours.Value = ManiaNoteColouring.ByBeat;
 
             Assert.That(Picture(playfield), Is.EqualTo(expected));
+        }
+
+        // The skin editor changes the skin in use in place, also while a play is paused over its lanes.
+        [Test]
+        public void AnEditOfTheSkinInUseShowsOnTheNextFrame()
+        {
+            var byBeat = Picture(Lanes("bar", choice: true), ManiaNoteColouring.ByLane);
+            var chosen = Lanes("bar", choice: true);
+            chosen.SnapColors = new Dictionary<string, object> { ["2"] = "#FFFFFF" };
+            var recolored = Picture(chosen, ManiaNoteColouring.ByLane);
+            Assert.That(recolored, Is.Not.EqualTo(byBeat));
+            var skin = Lanes("bar");
+            skins.CurrentVsrgSkin.Value = skin;
+            var playfield = Playfield(Chart());
+            Assert.That(Picture(playfield), Is.Not.EqualTo(byBeat));
+            using var session = new SkinEditSession(skin, null, skins);
+
+            session.SetManiaNoteColouring(ManiaNoteColouring.ByBeat);
+            Assert.That(Picture(playfield), Is.EqualTo(byBeat), "after the choice");
+
+            session.SetManiaBeatColour("2", Colour4.White);
+            Assert.That(Picture(playfield), Is.EqualTo(recolored), "after a color of the same choice");
         }
 
         [Test]

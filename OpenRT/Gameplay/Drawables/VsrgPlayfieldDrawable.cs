@@ -449,6 +449,10 @@ namespace OpenRT.Gameplay.Drawables
         private ManiaNoteColours noteColouring = ManiaNoteColours.ByLane;
         // Set when something the colouring was built from changes; the next frame builds it again.
         private volatile bool colouringChanged;
+        // What the colouring read from the lane skin, under stateLock with it. An edit changes the skin in place, which
+        // raises no event, so each frame holds these against the skin's own.
+        private bool? colouredChoice;
+        private object? colouredTable;
         private double lastUpdateChartMs;
         private bool hasLastUpdateChartMs;
         // What Layout was last computed from, written under stateLock together with it.
@@ -587,8 +591,14 @@ namespace OpenRT.Gameplay.Drawables
             RecomputeLayout(Layout.ViewportWidth, Layout.ViewportHeight);
         }
 
-        private ManiaNoteColours ColouringOf(BeatmapDifficulty difficulty) => ManiaNoteColours.For(
-            difficulty, ManiaNoteColouringOptions.Resolve(skinManager.CurrentVsrgSkin.Value, skinManager.ManiaNoteColours.Value));
+        private ManiaNoteColours ColouringOf(BeatmapDifficulty difficulty)
+        {
+            var skin = skinManager.CurrentVsrgSkin.Value;
+            // Noted before the skin is read, so that an edit in between is seen by the next frame.
+            colouredChoice = skin.SnapColoringEnabled;
+            colouredTable = skin.SnapColors;
+            return ManiaNoteColours.For(difficulty, ManiaNoteColouringOptions.Resolve(skin, skinManager.ManiaNoteColours.Value));
+        }
 
         /// <summary>Attaches the live or replay <see cref="IVsrgJudgeSession"/> queried for note/hold visual states.</summary>
         public void AttachSession(IVsrgJudgeSession? session)
@@ -785,7 +795,8 @@ namespace OpenRT.Gameplay.Drawables
                 notes = preparedNotes;
                 session = judgeSession;
                 summary = latestSummary;
-                if (colouringChanged && currentDifficulty != null)
+                if (currentDifficulty != null
+                    && (colouringChanged || skin.SnapColoringEnabled != colouredChoice || !ReferenceEquals(skin.SnapColors, colouredTable)))
                 {
                     colouringChanged = false;
                     noteColouring = ColouringOf(currentDifficulty);
