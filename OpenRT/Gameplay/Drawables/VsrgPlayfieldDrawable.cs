@@ -833,7 +833,7 @@ namespace OpenRT.Gameplay.Drawables
             long renderTicks = clockStarted ? InputTiming.MillisecondsToTicks(renderTimeMs) : 0L;
             double rate = PlaybackRate > 0.0 && double.IsFinite(PlaybackRate) ? PlaybackRate : 1.0;
 
-            DrawStageAndLanes(renderer, layout, skin, style, drawPressed);
+            DrawStageAndLanes(renderer, layout, skin, style, colouring.ByBeat, drawPressed);
             if (notes != null && clockStarted)
             {
                 DrawDroppedLongNotes(
@@ -961,6 +961,7 @@ namespace OpenRT.Gameplay.Drawables
             VsrgPlayfieldLayout layout,
             SkinData skin,
             in VsrgResolvedSkinStyle style,
+            bool byBeat,
             bool[] pressed)
         {
             float borderPad = StageBorder;
@@ -1003,7 +1004,8 @@ namespace OpenRT.Gameplay.Drawables
 
                 if (col.LogicalColumn < pressed.Length && pressed[col.LogicalColumn])
                 {
-                    Colour4 baseBeam = ColumnAccentColor(col, style);
+                    // By beat a lane has no color of its own, so its light is white. A scratch lane keeps its color.
+                    Colour4 baseBeam = byBeat && !col.IsScratch ? Colour4.White : ColumnAccentColor(col, style);
                     Colour4 nearCol = baseBeam.MultiplyAlpha(0.36f * Alpha);
                     Colour4 farCol = baseBeam.MultiplyAlpha(0f);
                     if (layout.Upscroll)

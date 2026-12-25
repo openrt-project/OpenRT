@@ -145,6 +145,28 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
+        public void ByBeatTheLightAboveAHeldLaneIsWhiteAndAScratchLanesItsOwn()
+        {
+            // The scratch lane and one other are held.
+            RgbaPixel[] Held(SkinData skin, ManiaNoteColouring player)
+            {
+                skins.CurrentVsrgSkin.Value = skin;
+                skins.ManiaNoteColours.Value = player;
+                var playfield = Playfield(Chart(notes: false));
+                playfield.SetColumnPressed(0, true);
+                playfield.SetColumnPressed(2, true);
+                return AboveTheReceptors(Picture(playfield));
+            }
+
+            var white = new[] { Scratch, "#FFFFFF", "#FFFFFF", "#FFFFFF", "#FFFFFF", "#FFFFFF", "#FFFFFF", "#FFFFFF" };
+            var byBeat = Held(Lanes("bar"), ManiaNoteColouring.ByBeat);
+
+            Assert.That(byBeat, Is.EqualTo(Held(Lanes("bar", white), ManiaNoteColouring.ByLane)));
+            Assert.That(byBeat, Is.Not.EqualTo(AboveTheReceptors(Picture(Lanes("bar"), ManiaNoteColouring.ByBeat, notes: false))),
+                "the held lanes are lit");
+        }
+
+        [Test]
         public void TheSkinsChoiceIsDrawnOverThePlayers()
         {
             var byLane = Picture(Lanes("bar"), ManiaNoteColouring.ByLane);

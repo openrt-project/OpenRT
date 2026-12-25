@@ -284,7 +284,7 @@ A file that names 9K colors keeps them. The other set the skin editor offers is 
 
 A VSRG note takes the color of its lane, or a color for its place in the beat. The player chooses which, by lane unless changed, and a skin with `noteColoring.snap` chooses instead: by beat when `enabled` is `true`, by lane when it is `false`. `noteColoring.snap.mode` and `holdRings` have no meaning here.
 
-The place in the beat is rounded to the nearest 48th of a beat, and the note takes the coarsest division whose grid holds that step. A long note keeps the color of its head. Notes of scratch lanes keep the scratch color either way, and the receptors of the other lanes are gray (`#9A9AA2`) while notes are colored by beat.
+The place in the beat is rounded to the nearest 48th of a beat, and the note takes the coarsest division whose grid holds that step. A long note keeps the color of its head. Notes of scratch lanes keep the scratch color either way, and the receptors of the other lanes are gray (`#9A9AA2`) while notes are colored by beat, with a white light above a lane while it is held.
 
 | Division | `"1"` | `"2"` | `"3"` | `"4"` | `"6"` | `"8"` | `"12"` | `"16"` | none of them |
 |---|---|---|---|---|---|---|---|---|---|
