@@ -503,19 +503,21 @@ namespace OpenRT.UI.Screens
                     {
                         Texts.Skins.NoteShapeBar(), Texts.Skins.NoteShapeCircle(), Texts.Skins.NoteShapeArrow(), Texts.Skins.NoteShapeDiamond()
                     };
-                    ManiaNoteColouring[] colourings = { ManiaNoteColouring.ByLane, ManiaNoteColouring.ByBeat };
-                    string[] colouringNames = { Texts.Common.NoteColoursByLane(), Texts.Common.NoteColoursByBeat() };
+                    ManiaNoteColouring?[] colourings = { null, ManiaNoteColouring.ByLane, ManiaNoteColouring.ByBeat };
+                    string[] colouringNames = { Texts.Skins.ManiaNoteColoursFollowed(), Texts.Common.NoteColoursByLane(), Texts.Common.NoteColoursByBeat() };
                     return new SettingRow[]
                     {
                         new DropdownRow(Texts.Skins.NoteShape(), Texts.Skins.NoteShapeDescription(), () => shapeNames,
                             () => Math.Max(0, Array.IndexOf(shapeIds, s.VsrgNoteShape)), i => s.SetVsrgNoteShape(shapeIds[i])),
                         new DescribedSliderRow(Texts.Skins.NoteHeight(), new SliderPart(VsrgSkinData.MinNoteHeight, VsrgSkinData.MaxNoteHeight, 2,
                             () => s.VsrgNoteHeight, v => s.SetVsrgNoteHeight((float)v), v => $"{v:0}", NumberEntry.Plain)),
-                        new DropdownRow(Texts.Skins.ManiaNoteColours(), Replaces(Texts.Settings.ManiaNoteColours()),
+                        new DropdownRow(Texts.Skins.ManiaNoteColours(), "",
                             () => colouringNames,
-                            () => Array.IndexOf(colourings, s.ManiaColoursByBeat ? ManiaNoteColouring.ByBeat : ManiaNoteColouring.ByLane),
-                            i => s.SetManiaNoteColouring(colourings[i])),
-                        new SnapColoursRow(Texts.Skins.ManiaBeatColourList(), s.ManiaBeatColours, s.SetManiaBeatColour, () => s.ManiaColoursByBeat),
+                            () => Array.IndexOf(colourings, s.ManiaOwnColouring),
+                            i => s.SetManiaNoteColouring(colourings[i]),
+                            describe: () => s.ManiaOwnColouring == null ? "" : Replaces(Texts.Settings.ManiaNoteColours())),
+                        new SnapColoursRow(Texts.Skins.ManiaBeatColourList(), s.ManiaBeatColours, s.SetManiaBeatColour,
+                            () => s.ManiaOwnColouring == ManiaNoteColouring.ByBeat),
                         new ColourFieldRow(Texts.Skins.HitTargetColour(), () => s.VsrgReceptorColor, s.SetVsrgReceptorColor),
                         new ColourFieldRow(Texts.Skins.HeldTargetColour(), () => s.VsrgReceptorPressedColor, s.SetVsrgReceptorPressedColor),
                         new ColourFieldRow(Texts.Skins.HoldBodyColour(), () => s.VsrgHoldBodyColor, c => s.SetVsrgHoldBodyColor(c),

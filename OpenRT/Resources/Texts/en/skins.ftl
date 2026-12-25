@@ -734,6 +734,11 @@ skins-lane-colour-set = Lane palette
 # Room: about 35 letters, one line
 skins-mania-note-colours = Note colors
 
+# Where: first choice of skins-mania-note-colours
+# Means: the skin chooses nothing, so settings-mania-note-colours decides
+# Room: about 20 letters, one line (dropdown list and closed box)
+skins-mania-note-colours-followed = Use your setting
+
 # Where: page skins-notes-page, row of color squares labelled 1/1, 1/2 and so on
 # Means: the color of a note for each way a beat is divided, used when the notes are colored by beat
 # Room: about 30 letters, the squares take the rest

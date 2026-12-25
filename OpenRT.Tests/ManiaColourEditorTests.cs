@@ -103,21 +103,51 @@ namespace OpenRT.Tests
             Assert.That(Lane(Skin, 1), Is.EqualTo(VsrgSkinData.DefaultInnerLaneHex));
 
             screen.SelectPage(Texts.Skins.NotesPage());
-            ChooseByMouse(Draw, Texts.Skins.ManiaNoteColours(), 1);
+            ChooseByMouse(Draw, Texts.Skins.ManiaNoteColours(), 2);
             Assert.That(Skin.SnapColoringEnabled, Is.True);
         }
 
         // ---------------------------------------------------------------- note colors by beat
 
+        // The list's choices are the player's setting, by lane and by beat.
+        private void ChooseByBeat()
+        {
+            MoveDownTo(Texts.Skins.ManiaNoteColours());
+            Press(Key.Enter);
+            Press(Key.Down);
+            Press(Key.Down);
+            Press(Key.Enter);
+        }
+
+        [Test]
+        public void TheFirstChoiceFollowsThePlayersSettingAgainAndDimsTheBeatColors()
+        {
+            skins.ManiaNoteColours.Value = ManiaNoteColouring.ByBeat;
+            screen.SelectPage(Texts.Skins.NotesPage());
+            ChooseByBeat();
+
+            Press(Key.Enter);
+            Press(Key.Up);
+            Press(Key.Up);
+            Press(Key.Enter);
+
+            Assert.That(Skin.SnapColoringEnabled, Is.Null);
+            Assert.That(Skin.SnapColors, Is.Null);
+
+            MoveDownTo(Texts.Skins.ManiaBeatColourList());
+            Press(Key.Enter);
+            Type("#0A0B0C");
+            Press(Key.Enter);
+            Assert.That(Skin.SnapColoringEnabled, Is.Null, "a dimmed row takes no color");
+            Assert.That(Skin.SnapColors, Is.Null);
+        }
+
         [Test]
         public void TheNotesPageChoosesByBeatForTheSkinAndUndoTakesItBack()
         {
             screen.SelectPage(Texts.Skins.NotesPage());
-            MoveDownTo(Texts.Skins.ManiaNoteColours());
 
-            Press(Key.Enter);
-            Press(Key.Down);
-            Press(Key.Enter);
+            ChooseByBeat();
 
             Assert.That(Skin.SnapColoringEnabled, Is.True);
             Assert.That(ManiaNoteColouringOptions.Resolve(Skin, ManiaNoteColouring.ByLane).ByBeat, Is.True);
@@ -130,8 +160,8 @@ namespace OpenRT.Tests
         [Test]
         public void ABeatColorIsTypedIntoItsSwatchAndTheOthersKeepTheirs()
         {
-            skins.ManiaNoteColours.Value = ManiaNoteColouring.ByBeat;
             screen.SelectPage(Texts.Skins.NotesPage());
+            ChooseByBeat();
             MoveDownTo(Texts.Skins.ManiaBeatColourList());
 
             Press(Key.Right);
@@ -142,12 +172,15 @@ namespace OpenRT.Tests
             var palette = ManiaNoteColouringOptions.Resolve(Skin, ManiaNoteColouring.ByLane).Palette;
             Assert.Multiple(() =>
             {
-                Assert.That(Skin.SnapColoringEnabled, Is.True, "the choice in effect becomes the skin's");
+                Assert.That(Skin.SnapColoringEnabled, Is.True);
                 Assert.That(palette.ColourFor(2), Is.EqualTo(Colour4.FromHex("#0A0B0C")));
                 Assert.That(palette.ColourFor(1), Is.EqualTo(Colour4.FromHex("#FF4040")));
                 Assert.That(palette.ColourFor(16), Is.EqualTo(Colour4.FromHex("#A8A8A8")));
             });
 
+            Press(Key.Z, ModifierKeys.Control);
+            Assert.That(ManiaNoteColouringOptions.Resolve(Skin, ManiaNoteColouring.ByLane).Palette.ColourFor(2),
+                Is.EqualTo(Colour4.FromHex("#4D7CFF")));
             Press(Key.Z, ModifierKeys.Control);
             Assert.That(Skin.SnapColoringEnabled, Is.Null);
         }

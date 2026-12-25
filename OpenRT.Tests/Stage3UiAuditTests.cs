@@ -275,8 +275,9 @@ namespace OpenRT.Tests
                     PreviewSkinEditor.DrawVsrg(r, theme, chart, skinManager.CurrentVsrgSkin.Value, null, skinManager, page, sharedCanvas.Images, UiCapture.Width, UiCapture.Height));
 
                 // A row that does not apply is dimmed by the same scrim as everywhere in the game, which takes its control's
-                // text under the contrast the audit asks of inactive text; on these pages the 9K colors and the beat colors are.
-                AssertAuditClean(audit, finding => finding.Rule == UiAuditRules.InactiveTextRule);
+                // text under the contrast the audit asks of inactive text: the 9K colors and the beat colors on their pages.
+                if (page == VsrgSkinEditorState.Playfield) AssertAuditClean(audit);
+                else AssertAuditClean(audit, finding => finding.Rule == UiAuditRules.InactiveTextRule);
             }
         }
 

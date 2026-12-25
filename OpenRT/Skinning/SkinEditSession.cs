@@ -1050,8 +1050,27 @@ namespace OpenRT.Skinning
                 .ToList();
         }
 
-        public void SetManiaNoteColouring(ManiaNoteColouring choice) => Edit(() =>
+        /// <summary>The coloring the skin chooses for itself, or null when it follows the player's setting.</summary>
+        public ManiaNoteColouring? ManiaOwnColouring => skin.SnapColoringEnabled switch
         {
+            true => ManiaNoteColouring.ByBeat,
+            false => ManiaNoteColouring.ByLane,
+            null => null,
+        };
+
+        /// <summary>
+        /// Sets the skin's own coloring, or with null takes the skin's choice and its colors away, so that the player's
+        /// setting applies.
+        /// </summary>
+        public void SetManiaNoteColouring(ManiaNoteColouring? choice) => Edit(() =>
+        {
+            if (choice == null)
+            {
+                skin.SnapColoringEnabled = null;
+                skin.SnapColors = null;
+                skin.SnapColorsUnnamed = Array.Empty<string>();
+                return;
+            }
             OwnManiaColouring();
             skin.SnapColoringEnabled = choice == ManiaNoteColouring.ByBeat;
         });
