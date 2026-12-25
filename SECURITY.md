@@ -12,3 +12,7 @@ Tell us what can happen and how to make it happen.
 
 For example: a song, skin, replay or storyboard file that runs code or touches files outside the game's
 folder. A file that only crashes the game is a normal bug. If you're not sure, report it in private.
+
+We fix confirmed issues in private, release a new version, and publish the details about a week later so players can
+update first (or sooner if the issue is already public or being exploited). If you would like credit, let us know and we
+will name you there.
