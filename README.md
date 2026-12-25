@@ -5,7 +5,7 @@
 <h1 align="center">OpenRT</h1>
 
 <p align="center">
-  OpenRT is a free, open-source keyboard rhythm game for Windows and Linux. Play <strong>Mania</strong> falling notes across 1 to 18 keys, or <strong>RhythmTyper</strong> by hitting timed notes on an on-screen keyboard.
+  OpenRT is a free, open-source rhythm game for Windows and Linux. It has two modes: <strong>Mania</strong>, a vertical scrolling rhythm game (VSRG) with 1 to 18 keys, and <strong>RhythmTyper</strong>, which uses your whole keyboard.
 </p>
 
 <p align="center">
@@ -45,7 +45,7 @@ OpenRT does **not** include starter songs yet. Use your own songs (charts) from 
 
 ## Features
 
-- **Mania and RhythmTyper:** Play Mania (the settings still call it VSRG) falling notes across any number of keys from 1 to 18, including Double Play (10K+2 and 14K+2), or play RhythmTyper by hitting timed notes on an on-screen keyboard.
+- **Mania and RhythmTyper:** Mania is a VSRG with any number of keys from 1 to 18, including Double Play (10K+2 and 14K+2). RhythmTyper uses your whole keyboard (up to 41 keys).
 - **Chart support:** Plays charts from Rhythm Typer (`.rtm`), osu!mania (`.osu`, `.osz`), StepMania and Etterna (`.sm`, `.ssc`), BMS/PMS (`.bms`, `.bme`, `.bml`, `.pms`), and OpenRT's own `.ortm` format. Some charts do not play correctly yet: a few StepMania and Etterna charts drift out of time or do not load, and Rhythm Typer charts play without their own hit sounds.
 - **Separate mode tracking:** Keeps separate profiles, difficulty ratings, and replays for RhythmTyper and each number of keys in Mania.
 - **Custom judging:** Choose a judging style, create your own judging rules, and score finished plays again with different rules.
@@ -93,6 +93,10 @@ dotnet test OpenRT.slnx --no-build
 - [Commit messages](docs/commits.md): Conventional Commits rules and local hook setup
 - [References](REFERENCES.md): architectural inspiration and external format interoperability
 - [Credits](CREDITS.md): Rhythm Typer, third-party libraries, native binaries, and font notices
+
+## About the name
+
+The project began as an independent whole-keyboard rhythm game, and the name OpenRT was just short for "Open Rhythm Typer". Later, playing Etterna led to a fork of Etterna and a theme for it to try out a different look and broader changes; that was useful, though working inside an unfamiliar codebase built around Etterna's own direction only went so far. Returning to OpenRT came down to a straightforward thought: a keyboard rhythm game can hold a VSRG just as well as RhythmTyper, with room to grow beyond a single mode or key count. The scope widened, and the original name stayed, though it may still change one day; nobody knows what the future holds.
 
 ## License
 

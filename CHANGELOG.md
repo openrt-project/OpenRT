@@ -23,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A song that goes missing keeps its difficulty ratings, so they are there as soon as it comes back.
 - Large numbers look the same on every computer, such as 1,807.
 - The results of a Mania play call its rating Rhythm Score, also right after the play.
+- The Linux menu entry now names both modes, Mania and RhythmTyper.
 
 ### Removed
 
