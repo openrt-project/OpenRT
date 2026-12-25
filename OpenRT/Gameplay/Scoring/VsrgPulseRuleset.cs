@@ -7,8 +7,10 @@ namespace OpenRT.Gameplay.Scoring
     /// <summary>
     /// Pulse in lane modes (ruleset 5, version 1): OpenRT's own timing levels, R1 to R13. A tap is one result and a hold
     /// two, its press and its release, each judged by the windows of <see cref="PulseRules"/> and worth what its distance
-    /// gives. Presses, holds and pauses are handled as under <see cref="VsrgTimedOdRuleset"/>, except that only the first
-    /// time a hold is let go early ends the combo, and that a dropped hold can be taken up until shortly after its end,
+    /// gives. Presses, holds and pauses are handled as under <see cref="VsrgTimedOdRuleset"/>, except that a press counts
+    /// for the older of the notes around it for seven tenths of the gap between them (<see cref="PulseRules.NoteSwitch"/>),
+    /// that only the first time a hold is let go early ends the combo, and that a dropped hold can be taken up until
+    /// shortly after its end,
     /// and only before the next note of its column (<see cref="PulseRules.TakesUpHold"/>); mines follow
     /// <see cref="VsrgContinuousRuleset"/>.
     /// <c>docs/formats/ortr.md</c> gives the full procedure.
@@ -37,7 +39,14 @@ namespace OpenRT.Gameplay.Scoring
         public IVsrgJudgeSession CreateSession(
             IReadOnlyList<VsrgNoteEntry> notes,
             VsrgJudgeConfig config,
-            TickJudgeWindows windows)
+            TickJudgeWindows windows) =>
+            CreateSession(notes, config, windows, PulseRules.NoteSwitch);
+
+        internal IVsrgJudgeSession CreateSession(
+            IReadOnlyList<VsrgNoteEntry> notes,
+            VsrgJudgeConfig config,
+            TickJudgeWindows windows,
+            NoteSwitchPoint switchPoint)
         {
             ArgumentNullException.ThrowIfNull(config);
             config.Validate();
@@ -46,7 +55,7 @@ namespace OpenRT.Gameplay.Scoring
                 config,
                 windows,
                 PulseRules.ReleaseWindows(config.PulseLevel, config.RatePermille),
-                new PulseScoring(config.PulseLevel, config.RatePermille));
+                new PulseScoring(config.PulseLevel, config.RatePermille, switchPoint));
         }
 
         /// <summary>
@@ -63,11 +72,14 @@ namespace OpenRT.Gameplay.Scoring
             private readonly int level;
             private readonly int ratePermille;
 
-            public PulseScoring(int level, int ratePermille)
+            public PulseScoring(int level, int ratePermille, NoteSwitchPoint switchPoint)
             {
                 this.level = level;
                 this.ratePermille = ratePermille;
+                SwitchPoint = switchPoint;
             }
+
+            public override NoteSwitchPoint? SwitchPoint { get; }
 
             public override bool TimesReleases => false;
 

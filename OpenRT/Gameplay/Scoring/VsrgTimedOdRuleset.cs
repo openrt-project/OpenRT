@@ -10,14 +10,17 @@ namespace OpenRT.Gameplay.Scoring
     internal readonly record struct VsrgCredit(long Accuracy, long Score, bool Counted);
 
     /// <summary>
-    /// What may differ between rulesets that judge holds by their press and their release: how often letting go ends the
-    /// combo, until when a dropped hold can be taken up, the limit on a release after a break or a missed press, what a
-    /// judgment is worth, and how the totals become accuracy and score.
+    /// What may differ between rulesets that judge holds by their press and their release: which note a press counts for,
+    /// how often letting go ends the combo, until when a dropped hold can be taken up, the limit on a release after a break
+    /// or a missed press, what a judgment is worth, and how the totals become accuracy and score.
     /// </summary>
     internal abstract class VsrgHoldScoring
     {
         /// <summary>Whether releases enter the mean error and the unstable rate.</summary>
         public virtual bool TimesReleases => true;
+
+        /// <summary>Where a press passes to the newer of two notes, or null to give it to the oldest within reach.</summary>
+        public virtual NoteSwitchPoint? SwitchPoint => null;
 
         /// <summary>Whether a hold let go early ends the combo every time, or only the first time.</summary>
         public virtual bool EveryDropEndsCombo => true;
@@ -724,6 +727,7 @@ namespace OpenRT.Gameplay.Scoring
                 while (cursor < colNotes.Length && noteJudged[colNotes[cursor]])
                     cursor++;
 
+                var choice = new NoteChoice(judgedTicks, scoring.SwitchPoint);
                 for (int i = cursor; i < colNotes.Length; i++)
                 {
                     int slot = colNotes[i];
@@ -731,16 +735,13 @@ namespace OpenRT.Gameplay.Scoring
 
                     Int128 diff = (Int128)judgedTicks - notes[slot].StartTicks;
                     if (diff < -(Int128)tapWindows.Miss) break;
-
-                    Int128 absDiff = diff < 0 ? -diff : diff;
-                    if (absDiff <= tapWindows.Miss)
-                    {
-                        targetSlot = slot;
-                        errorTicks = (long)diff;
-                        absErrorTicks = (long)absDiff;
-                        return;
-                    }
+                    if (diff <= tapWindows.Miss && !choice.Offer(slot, notes[slot].StartTicks)) break;
                 }
+
+                if (choice.Note < 0) return;
+                targetSlot = choice.Note;
+                errorTicks = judgedTicks - notes[targetSlot].StartTicks;
+                absErrorTicks = Math.Abs(errorTicks);
             }
 
             private void FindTargetMine(byte column, long judgedTicks, out int targetSlot, out long errorTicks, out long absErrorTicks)

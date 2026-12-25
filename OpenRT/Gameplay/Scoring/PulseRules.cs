@@ -4,8 +4,8 @@ namespace OpenRT.Gameplay.Scoring
 {
     /// <summary>
     /// The numbers of Pulse, OpenRT's own timing levels: R1 (easiest) to R13 (strictest), R7 the default. Holds the hit
-    /// windows for presses and releases, what one hit is worth, the limit on a release after a break and how long a dropped
-    /// hold can be taken up.
+    /// windows for presses and releases, what one hit is worth, which note a press counts for, the limit on a release after
+    /// a break and how long a dropped hold can be taken up.
     /// </summary>
     /// <remarks>
     /// Judging with these numbers gives the same result on every system and in every build, so they are written out as
@@ -26,6 +26,12 @@ namespace OpenRT.Gameplay.Scoring
         /// only when a miss shows.
         /// </summary>
         public const double LateInputMs = 50.0;
+
+        /// <summary>
+        /// Where a press stops counting for the older of two open notes of its lane or key and counts for the newer one:
+        /// seven tenths of the gap between them.
+        /// </summary>
+        public static readonly NoteSwitchPoint NoteSwitch = new(7, 10);
 
         // The curve is written for R7, one value every half millisecond from 0 to the edge of its Bad window.
         private const long CurveStepTicks = 5_000;

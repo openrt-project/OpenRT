@@ -597,6 +597,50 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(focusLosses, Is.GreaterThan(30));
         }
 
+        [Test]
+        public void AKeyRepeatedFastIsJudgedTheSameLiveReplayedAndEvaluatedAsTheRuleSays()
+        {
+            var seen = new long[2];
+            for (int seed = 0; seed < 150; seed++)
+            {
+                var random = new Random(seed);
+                var play = new Play();
+                var presses = new List<long>();
+                long time = 1000;
+                for (int i = random.Next(8, 40); i > 0; i--)
+                {
+                    time += random.Next(20, 151);
+                    play.Notes.Add(Tap(time));
+                    long press = time + random.Next(-130, 131);
+                    if (random.Next(5) > 0 && (presses.Count == 0 || press >= presses[^1] + 3))
+                    {
+                        presses.Add(press);
+                        play.Inputs.Add(new Input(press, KeyA, Release: false));
+                        play.Inputs.Add(new Input(press + 1, KeyA, Release: true));
+                    }
+                }
+
+                var expected = ClosestNoteRule.Judge(
+                    play.Notes.Select(n => n.Start * Ms).ToArray(),
+                    presses.Select(p => p * Ms).ToArray(),
+                    PulseRules.PressWindows(7, 1000),
+                    PulseRules.NoteSwitch);
+                long Count(HitResult result) => expected.Values.Count(x => x.Result == result);
+                Outcome evaluated = Evaluated(play);
+
+                Assert.That(
+                    (evaluated.Marvelous, evaluated.Perfect, evaluated.Great, evaluated.Good, evaluated.Bad, evaluated.Miss),
+                    Is.EqualTo((Count(HitResult.Marvelous), Count(HitResult.Perfect), Count(HitResult.Great),
+                        Count(HitResult.Good), Count(HitResult.Bad), Count(HitResult.Miss))), $"seed {seed}");
+                Assert.That(Live(play, seed), Is.EqualTo(evaluated), $"live, seed {seed}");
+                Assert.That(Replayed(play, seed + 1), Is.EqualTo(evaluated), $"replay, seed {seed}");
+                seen[0] += expected.Values.Count(x => x.Result != HitResult.Miss && x.Error < 0);
+                seen[1] += expected.Values.Count(x => x.Result == HitResult.Miss);
+            }
+
+            Assert.That(seen, Has.All.GreaterThan(100));
+        }
+
         // Every result of a play at one level, by note and by end.
         private static Dictionary<(int Note, bool Release), (HitResult Result, long Points)> ResultsAt(Play play, int level)
         {

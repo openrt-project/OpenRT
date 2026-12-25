@@ -756,6 +756,69 @@ namespace OpenRT.Tests.Gameplay
             return new Play(set, chart, replay, mode.GetCurrentSummary()!, focusLosses);
         }
 
+        [Test]
+        public void FastLanesAreJudgedTheSameLiveWatchedAndJudgedAgainAsTheRuleSays()
+        {
+            for (int seed = 1; seed <= 20; seed++)
+            {
+                var random = new Random(seed * 31);
+                var notes = new List<HitNote>();
+                var presses = new SortedSet<double>[4];
+                for (int c = 0; c < 4; c++) presses[c] = new SortedSet<double>();
+                double time = 400;
+                for (int i = 0; i < 200; i++)
+                {
+                    time += 5 + random.Next(25);
+                    byte column = (byte)random.Next(4);
+                    notes.Add(Note(column, time, 0, "tap"));
+                    if (random.Next(6) > 0) presses[column].Add(time + random.Next(-130, 131));
+                }
+                (BeatmapSet set, BeatmapDifficulty chart) = Charted(notes, seed);
+
+                var mode = new VsrgGameMode(skins, new RecordingSamplePlayer(), new ScoreProcessor());
+                mode.BeginSession(new GameModeSessionConfig
+                {
+                    Set = set,
+                    Difficulty = chart,
+                    VsrgRulesetId = OrtrReplay.RulesetPulseLanes,
+                    ReplayRecorder = new ReplayRecorder(),
+                    RecordReplay = true
+                });
+                var inputs = new List<(double Ms, byte Column, bool Down)>();
+                for (byte c = 0; c < 4; c++)
+                {
+                    foreach (double ms in presses[c])
+                    {
+                        inputs.Add((ms, c, true));
+                        inputs.Add((ms + 0.5, c, false));
+                    }
+                }
+                foreach (var input in inputs.OrderBy(x => x.Ms))
+                {
+                    if (input.Down) mode.HandleColumnPress(input.Column, Ticks(input.Ms));
+                    else mode.HandleColumnRelease(input.Column, Ticks(input.Ms));
+                }
+                double end = time + 1500;
+                OrtrReplay replay = Reread(mode.Finish(end, end)!);
+                VsrgJudgeSummary live = mode.GetCurrentSummary()!;
+
+                for (byte c = 0; c < 4; c++)
+                {
+                    int[] lane = Enumerable.Range(0, notes.Count).Where(i => notes[i].Column == c).ToArray();
+                    var expected = ClosestNoteRule.Judge(
+                        lane.Select(i => notes[i].StartTime.Ticks).ToArray(),
+                        presses[c].Select(Ticks).ToArray(),
+                        PulseRules.PressWindows(7, 1000),
+                        PulseRules.NoteSwitch);
+                    Assert.That(
+                        live.Events.Where(x => x.Column == c).ToDictionary(x => x.NoteIndex, x => (x.Judgement, x.ErrorTicks)),
+                        Is.EquivalentTo(expected.ToDictionary(x => lane[x.Key], x => x.Value)), $"seed {seed}, lane {c}");
+                }
+                AssertSame(live, OrtrPackage.RejudgeVsrg(replay, chart).Summary, $"seed {seed}: judged again");
+                AssertSame(live, Watch(replay, set, chart, 17.0), $"seed {seed}: watched");
+            }
+        }
+
         private static (BeatmapSet Set, BeatmapDifficulty Chart) Chart(int seed)
         {
             var random = new Random(seed);

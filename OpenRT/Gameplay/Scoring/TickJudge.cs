@@ -125,7 +125,8 @@ namespace OpenRT.Gameplay.Scoring
     /// What Pulse (ruleset 4) adds to the typing judge: the timing level a hit's worth comes from, and the windows the
     /// release of a hold is judged with.
     /// </summary>
-    public readonly record struct TickJudgePulse(int Level, TickJudgeWindows ReleaseWindows);
+    /// <param name="SwitchPoint">Where a press passes to the newer of two notes; null is <see cref="PulseRules.NoteSwitch"/>.</param>
+    public readonly record struct TickJudgePulse(int Level, TickJudgeWindows ReleaseWindows, NoteSwitchPoint? SwitchPoint = null);
 
     /// <summary>Category of a judgment emitted by <see cref="TickJudge"/>.</summary>
     public enum TickJudgeJudgmentKind
@@ -220,6 +221,8 @@ namespace OpenRT.Gameplay.Scoring
     /// With <see cref="Pulse"/> set it judges by Pulse instead (ruleset 4, rules version 1):
     /// <list type="bullet">
     /// <item>A hold is two results, one at its press and one at its release.</item>
+    /// <item>A press counts for the older of the open notes around it for seven tenths of the gap between them
+    /// (<see cref="PulseRules.NoteSwitch"/>), and for the newer one from there on. The other stays open.</item>
     /// <item>A release before the release window breaks the hold, and a press of the key takes it up again until shortly
     /// after the hold's end, and only before the next note of the key (<see cref="PulseRules.TakesUpHold"/>). So does a
     /// press of a hold whose own press was missed. A press takes, in this order: a hold let go during a pause, a typing
@@ -722,6 +725,9 @@ namespace OpenRT.Gameplay.Scoring
             return chosen;
         }
 
+        // Null outside Rhythm Judge, where a press takes the oldest note within reach.
+        private NoteSwitchPoint? SwitchPoint => pulse is { } rules ? rules.SwitchPoint ?? PulseRules.NoteSwitch : null;
+
         /// <summary>Processes a key press at <paramref name="judgedTicks"/>, expiring overdue objects first.</summary>
         public TickJudgePressOutcome ProcessPress(long judgedTicks, byte key)
         {
@@ -755,9 +761,7 @@ namespace OpenRT.Gameplay.Scoring
             while (cursor < keyNotes.Length && (noteHit[keyNotes[cursor]] || noteMissed[keyNotes[cursor]]))
                 cursor++;
 
-            int targetIndex = -1;
-            long targetError = 0L;
-            long targetAbsError = 0L;
+            var choice = new NoteChoice(judgedTicks, SwitchPoint);
             for (int i = cursor; i < keyNotes.Length; i++)
             {
                 int idx = keyNotes[i];
@@ -765,16 +769,9 @@ namespace OpenRT.Gameplay.Scoring
 
                 Int128 diff = (Int128)judgedTicks - notes[idx].StartTicks;
                 if (diff < -(Int128)windows.Miss) break;
-
-                Int128 absDiff = diff < 0 ? -diff : diff;
-                if (absDiff <= windows.Miss)
-                {
-                    targetIndex = idx;
-                    targetError = (long)diff;
-                    targetAbsError = (long)absDiff;
-                    break;
-                }
+                if (diff <= windows.Miss && !choice.Offer(idx, notes[idx].StartTicks)) break;
             }
+            int targetIndex = choice.Note;
 
             if (targetIndex < 0)
             {
@@ -785,7 +782,8 @@ namespace OpenRT.Gameplay.Scoring
             }
 
             noteHit[targetIndex] = true;
-            var result = windows.JudgeAbsoluteError(targetAbsError);
+            long targetError = judgedTicks - notes[targetIndex].StartTicks;
+            var result = windows.JudgeAbsoluteError(Math.Abs(targetError));
             if (notes[targetIndex].IsHold)
             {
                 noteHolding[targetIndex] = true;
