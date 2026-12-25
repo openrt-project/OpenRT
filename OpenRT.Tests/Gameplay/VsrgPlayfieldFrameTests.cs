@@ -350,6 +350,7 @@ namespace OpenRT.Tests.Gameplay
         public void NoLineOfATitleEndsInTheDashBetweenArtistAndSong()
         {
             // Some of these rooms hold the artist and the dash, but not the first word of the song as well.
+            bool artistAlone = false;
             for (float room = 100f; room <= 240f; room += 4f)
             {
                 var hud = new ScoreHUDDrawable(new ScoreProcessor(), skins)
@@ -363,8 +364,11 @@ namespace OpenRT.Tests.Gameplay
                 renderer.End(present: false);
                 device!.WaitForIdle();
 
-                Assert.That(hud.TitleShown, Does.Not.EndWith("-"), $"room {room}");
+                Assert.That(hud.TitleShown, Does.Not.Match("[- ]$"), $"room {room}");
+                artistAlone |= hud.TitleShown == "A long artist name";
             }
+
+            Assert.That(artistAlone, "one of the rooms holds the artist and not the first word of the song");
         }
 
         [Test]
