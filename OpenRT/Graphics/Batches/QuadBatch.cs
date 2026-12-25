@@ -160,7 +160,7 @@ namespace OpenRT.Graphics.Batches
         /// <summary>
         /// Four ready-made vertices as one quad (top left, top right, bottom right, bottom left), for shapes whose vertices
         /// carry their own data (see <see cref="SdfShapes"/>). They are drawn with <see cref="FragmentShaderKind.Single"/>,
-        /// as every other quad of <see cref="AddQuad(Texture2D, Quad, Colour4, float, float, float)"/> is.
+        /// as every quad of <see cref="AddQuad(Texture2D, Quad, Colour4, float, float, float)"/> is.
         /// </summary>
         public void AddVertices(Texture2D texture, ReadOnlySpan<Vertex2D> quadVertices)
         {

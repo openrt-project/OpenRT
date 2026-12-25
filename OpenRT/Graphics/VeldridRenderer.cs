@@ -22,6 +22,8 @@ namespace OpenRT.Graphics
 
         // One for each fragment shader, at the place of its number.
         private readonly Pipeline[] pipelines = new Pipeline[Enum.GetValues<FragmentShaderKind>().Length];
+        // The shaders the pipelines are made of. A pipeline does not release its shaders.
+        private readonly List<Shader> shaders = new();
         // A bit for each fragment shader that has drawn a run since Begin.
         private int shadersDrawn;
         private DeviceBuffer projBuffer = null!;
@@ -121,8 +123,9 @@ namespace OpenRT.Graphics
             var layouts = new[] { projLayout, textureLayout };
             foreach (var kind in Enum.GetValues<FragmentShaderKind>())
             {
-                pipelines[(int)kind] = factory.CreateGraphicsPipeline(
-                    DescribePipeline(layouts, TranslatedShaders.Create(factory, kind), outputDescription));
+                Shader[] pair = TranslatedShaders.Create(factory, kind);
+                shaders.AddRange(pair);
+                pipelines[(int)kind] = factory.CreateGraphicsPipeline(DescribePipeline(layouts, pair, outputDescription));
             }
 
             quadBatch = new QuadBatch(GraphicsDevice, (shader, tex, indexCount, indexOffset) =>
@@ -550,6 +553,7 @@ namespace OpenRT.Graphics
             // First, because it waits for the device, and nothing below may go while a frame still uses it.
             quadBatch.Dispose();
             foreach (var pipeline in pipelines) pipeline.Dispose();
+            foreach (var shader in shaders) shader.Dispose();
             projBuffer.Dispose();
             projResourceSet.Dispose();
             projLayout.Dispose();

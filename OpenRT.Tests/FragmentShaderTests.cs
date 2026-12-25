@@ -41,7 +41,7 @@ namespace OpenRT.Tests
         }
 
         private static string[] FunctionsOf(FragmentShaderKind kind) => Regex
-            .Matches(ShaderSources.Fragment(kind), @"^(?:void|float|vec[234]) (\w+)\(", RegexOptions.Multiline)
+            .Matches(ShaderSources.Fragment(kind), @"^\w+ (\w+)\(", RegexOptions.Multiline)
             .Select(match => match.Groups[1].Value)
             .ToArray();
 

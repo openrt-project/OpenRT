@@ -99,6 +99,16 @@ namespace OpenRT.Tests
             Assert.That(places, Is.EqualTo(Enumerable.Range(0, places.Length)));
         }
 
+        // Where the processor draws the picture, every pixel of a menu pays for this shader's size.
+        [Test]
+        public void TheShaderOfTheSingleShapesStaysSmall()
+        {
+            int bytes = TranslatedShaders.Describe(GraphicsBackend.Vulkan, FragmentShaderKind.Single)[1].ShaderBytes.Length;
+
+            Assert.That(bytes, Is.LessThanOrEqualTo(20 * 1024),
+                "A shape that needs much code gets a fragment shader of its own: docs/testing.md, \"Translated shaders\".");
+        }
+
         [Test]
         public void ABackendWithoutShadersIsReported()
         {
