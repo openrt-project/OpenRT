@@ -583,7 +583,8 @@ namespace OpenRT.Tests.Storage
             HangGuard.Wait("ReplayRepairScanner.Dispose to return", Task.Run(scanner.Dispose));
             Assert.That(exceptions, Is.Empty, string.Join("; ", exceptions.Select(e => e.ToString())));
 
-            // Final convergence pass on a fresh scanner against the same DB must match exact valid files on disk.
+            // Final convergence pass on a fresh scanner against the same DB must match every valid file on disk. The plays
+            // of files that were deleted or damaged on the way keep their rows.
             using var finalScanner = new ReplayRepairScanner(
                 dataRoot,
                 store,
@@ -594,7 +595,11 @@ namespace OpenRT.Tests.Storage
             await queue.FlushAsync();
 
             var finalStamps = store.LoadFileStamps();
-            Assert.That(finalStamps.Keys, Is.EquivalentTo(trackedValidPaths.Keys), "DB rows failed to converge to valid replays on disk.");
+            Assert.That(trackedValidPaths.Keys, Is.SubsetOf(finalStamps.Keys), "a valid replay on disk has no row");
+            Assert.That(
+                trackedValidPaths.Keys.Select(path => finalStamps[path].ReplaySha256),
+                Is.EqualTo(trackedValidPaths.Keys.Select(path => OrtrPackage.Read(trackedValidPaths[path]).ReplaySha256)),
+                "DB rows failed to converge to valid replays on disk.");
         }
 
         [Test]
@@ -695,7 +700,7 @@ namespace OpenRT.Tests.Storage
                         Assert.That(roStore.TryEnqueueUpsert(sampleRecord), Is.False);
                         await roStore.UpsertAsync(sampleRecord);
                         await roStore.UpsertBatchAsync(new[] { sampleRecord });
-                        await roStore.DeleteByReplayPathsAsync(new[] { sampleRecord.ReplayPath });
+                        await roStore.UpdateFilesAsync(new[] { new PlayFileChange(sampleRecord.ReplayPath, sampleRecord.ReplayPath, 1, 1) });
                         roScanner.Start();
                         roScanner.PauseForPlay();
                         roScanner.ResumeAfterPlay();

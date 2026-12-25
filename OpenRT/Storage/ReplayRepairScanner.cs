@@ -14,25 +14,27 @@ namespace OpenRT.Storage
     public readonly record struct ResolvedReplayChart(BeatmapSet? Set, BeatmapDifficulty? Difficulty);
 
     /// <summary>
-    /// Summary counts produced by one pass of <see cref="ReplayRepairScanner"/>. <paramref name="ScoredAtP7"/> counts the
-    /// plays that waited for an R7 result and got one, <paramref name="WaitingForP7"/> those that still wait.
+    /// Summary counts produced by one pass of <see cref="ReplayRepairScanner"/>. <paramref name="MissingReplays"/> counts
+    /// the plays whose replay file was not found, <paramref name="ScoredAtP7"/> the plays that waited for an R7 result and
+    /// got one, <paramref name="WaitingForP7"/> those that still wait.
     /// </summary>
     public sealed record ReplayRepairReport(
         int ScannedFiles,
         int SkippedUnchanged,
         int IndexedPlays,
-        int PrunedRows,
+        int MissingReplays,
         int CorruptFiles,
         int ScoredAtP7 = 0,
         int WaitingForP7 = 0);
 
     /// <summary>
     /// Scans <c>Replays/**/*.ortr</c> on a background thread (or synchronously via <see cref="ScanOnce"/>) to
-    /// index new or changed replay files, prune rows whose files were removed or became corrupt, and rebuild the
-    /// SQLite <c>plays</c> table from disk. It then judges at R7 every indexed play that has not been. A play whose chart
-    /// is missing keeps its row as it is and is tried again on a later pass. One whose judging fails keeps its row too, and
-    /// is tried again once the evaluator's version or its replay file changes; its chart is named by its content, so it
-    /// cannot change. Completely disabled when <c>!persist || !database.IsWritable</c>.
+    /// index new or changed replay files and rebuild the SQLite <c>plays</c> table from disk. A pass never deletes a row:
+    /// a play whose file is missing, damaged or cannot be read keeps it, and a replay found under another path belongs to
+    /// the row of the same content again. It then judges at R7 every indexed play that has not been. A play whose file or
+    /// chart is missing keeps its row as it is and is tried again on a later pass. One whose judging fails keeps its row
+    /// too, and is tried again once the evaluator's version or its replay file changes; its chart is named by its content,
+    /// so it cannot change. Completely disabled when <c>!persist || !database.IsWritable</c>.
     /// </summary>
     public sealed class ReplayRepairScanner : IDisposable
     {
@@ -55,6 +57,7 @@ namespace OpenRT.Storage
         private bool scanRequested;
         private bool scanning;
         private ReplayRepairReport? lastReport;
+        private bool toldOfMissing;
 
         private bool CanPersist => persist && store.Database.IsWritable;
 
@@ -311,7 +314,24 @@ namespace OpenRT.Storage
             }
 
             var (files, enumerationSucceeded) = EnumerateReplayFiles();
-            var validOnDisk = new HashSet<string>(StringComparer.Ordinal);
+            var onDisk = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string file in files)
+                onDisk.Add(ReplayPath.NormalizeRelativePath(dataRoot, file));
+
+            // The rows whose file is not where it was, by the replay they hold.
+            var lost = new Dictionary<string, Queue<string>>(StringComparer.OrdinalIgnoreCase);
+            int missingReplays = 0;
+            foreach (var (path, stamp) in existingStamps)
+            {
+                if (onDisk.Contains(path))
+                    continue;
+                missingReplays++;
+                if (!lost.TryGetValue(stamp.ReplaySha256, out var paths))
+                    lost[stamp.ReplaySha256] = paths = new Queue<string>();
+                paths.Enqueue(path);
+            }
+
+            var pendingChanges = new List<PlayFileChange>(UpsertBatchSize);
             var pendingUpserts = new List<PlayRecord>(UpsertBatchSize);
             var charts = new PassCache();
 
@@ -351,7 +371,6 @@ namespace OpenRT.Storage
                     && stamp.FileLength == fileLength
                     && stamp.WriteTicks == writeTicks)
                 {
-                    validOnDisk.Add(relativePath);
                     skippedUnchanged++;
                     continue;
                 }
@@ -366,31 +385,53 @@ namespace OpenRT.Storage
                     continue;
                 }
 
-                validOnDisk.Add(relativePath);
                 // A replay that reads but cannot be evaluated keeps the row it has.
                 if (record == null)
                     continue;
 
-                pendingUpserts.Add(record);
+                // Where the row of this very replay is saved, if it has one.
+                string? savedAs = null;
+                if (existingStamps.TryGetValue(relativePath, out var known))
+                {
+                    if (string.Equals(known.ReplaySha256, record.ReplaySha256, StringComparison.OrdinalIgnoreCase))
+                        savedAs = relativePath;
+                }
+                else if (lost.TryGetValue(record.ReplaySha256, out var paths) && paths.TryDequeue(out savedAs))
+                {
+                    missingReplays--;
+                }
+
+                // Without its chart a replay says less than its row holds, such as the result at R7 and the timing
+                // figures, so only the file of such a row changes.
+                bool keepsRow = savedAs != null && record.P7Version < P7Evaluator.Version;
+                if (savedAs != null && (keepsRow || savedAs != relativePath))
+                    pendingChanges.Add(new PlayFileChange(savedAs, relativePath, fileLength, writeTicks));
+                if (!keepsRow)
+                    pendingUpserts.Add(record);
                 indexedPlays++;
 
-                if (pendingUpserts.Count >= UpsertBatchSize)
-                    FlushUpserts(pendingUpserts, cancellationToken);
+                if (pendingChanges.Count >= UpsertBatchSize || pendingUpserts.Count >= UpsertBatchSize)
+                    FlushFound(pendingChanges, pendingUpserts, cancellationToken);
             }
 
-            if (pendingUpserts.Count > 0 && !cancellationToken.IsCancellationRequested)
-                FlushUpserts(pendingUpserts, cancellationToken);
+            if (!cancellationToken.IsCancellationRequested)
+                FlushFound(pendingChanges, pendingUpserts, cancellationToken);
 
-            int prunedRows = 0;
-            if (enumerationSucceeded && completedWalk && !cancellationToken.IsCancellationRequested)
-                prunedRows = PruneStaleRows(existingStamps, validOnDisk, cancellationToken);
+            // Only a walk that saw the whole folder can say what is not in it.
+            if (!completedWalk || !enumerationSucceeded)
+                missingReplays = 0;
+            if (missingReplays > 0 && !toldOfMissing)
+            {
+                toldOfMissing = true;
+                SafeReport($"[INFO] plays without a replay file, all kept: {missingReplays}");
+            }
 
             int scored = 0;
             int waiting = 0;
             if (completedWalk && !cancellationToken.IsCancellationRequested)
                 (scored, waiting) = ScoreAtP7(charts, respectPause, cancellationToken);
 
-            return new ReplayRepairReport(scannedFiles, skippedUnchanged, indexedPlays, prunedRows, corruptFiles, scored, waiting);
+            return new ReplayRepairReport(scannedFiles, skippedUnchanged, indexedPlays, missingReplays, corruptFiles, scored, waiting);
         }
 
         // Judges every indexed play that has no R7 result, the plays of one chart together so that it is read once. A stop
@@ -419,25 +460,23 @@ namespace OpenRT.Storage
 
                 PlayRecord? record = null;
                 bool judgingFailed = false;
-                if (ResolveChart(play.ChartHash, charts).Difficulty is { IsLoaded: true })
+                try
                 {
-                    try
+                    string fullPath = ReplayPath.ResolveFullPath(dataRoot, play.ReplayPath);
+                    var info = new FileInfo(fullPath);
+                    // The file is looked for first: a play without one must not have its chart read on every pass.
+                    if (info.Exists && ResolveChart(play.ChartHash, charts).Difficulty is { IsLoaded: true })
                     {
-                        string fullPath = ReplayPath.ResolveFullPath(dataRoot, play.ReplayPath);
-                        var info = new FileInfo(fullPath);
-                        if (info.Exists)
-                        {
-                            record = TryReadAndEvaluate(
-                                fullPath, play.ReplayPath, info.Length, info.LastWriteTimeUtc.Ticks, charts,
-                                out bool vanished, out bool unreadable);
-                            // The chart is there and the file reads, so what stops the play is its judging.
-                            judgingFailed = !vanished && !unreadable && (record == null || record.P7Version < P7Evaluator.Version);
-                        }
+                        record = TryReadAndEvaluate(
+                            fullPath, play.ReplayPath, info.Length, info.LastWriteTimeUtc.Ticks, charts,
+                            out bool vanished, out bool unreadable);
+                        // The chart is there and the file reads, so what stops the play is its judging.
+                        judgingFailed = !vanished && !unreadable && (record == null || record.P7Version < P7Evaluator.Version);
                     }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
-                    {
-                        SafeReport($"[WARN] ERR_REPLAY_REPAIR_P7_FAILED: {play.ReplayPath}: {ex.Message}");
-                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+                {
+                    SafeReport($"[WARN] ERR_REPLAY_REPAIR_P7_FAILED: {play.ReplayPath}: {ex.Message}");
                 }
 
                 if (record == null || record.P7Version < P7Evaluator.Version)
@@ -615,22 +654,16 @@ namespace OpenRT.Storage
             BatchSaved?.Invoke();
         }
 
-        private int PruneStaleRows(
-            Dictionary<string, PlayFileStamp> existingStamps,
-            HashSet<string> validOnDisk,
-            CancellationToken cancellationToken)
+        // The rows move first, so that what is saved under a new path lands in the row that moved there.
+        private void FlushFound(List<PlayFileChange> changes, List<PlayRecord> upserts, CancellationToken cancellationToken)
         {
-            var toPrune = new List<string>();
-            foreach (var path in existingStamps.Keys)
-            {
-                if (!validOnDisk.Contains(path))
-                    toPrune.Add(path);
-            }
-            if (toPrune.Count == 0)
-                return 0;
-
-            store.DeleteByReplayPathsAsync(toPrune, cancellationToken).GetAwaiter().GetResult();
-            return toPrune.Count;
+            if (changes.Count == 0 && upserts.Count == 0)
+                return;
+            store.UpdateFilesAsync(changes, cancellationToken).GetAwaiter().GetResult();
+            store.UpsertBatchAsync(upserts, cancellationToken).GetAwaiter().GetResult();
+            changes.Clear();
+            upserts.Clear();
+            BatchSaved?.Invoke();
         }
 
         private (List<string> Files, bool Succeeded) EnumerateReplayFiles()
