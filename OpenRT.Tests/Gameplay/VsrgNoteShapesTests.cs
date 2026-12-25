@@ -146,6 +146,28 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
+        public void SizesLeftToTheKeymodeCountTheLanesThatAreNotScratchLanes()
+        {
+            var keymode = VsrgSkinData.ParseKeymodeLabel("7K+1");
+
+            var layout = VsrgPlayfieldLayout.Compute(
+                1920, 1080, keymode.KeyCount, keymode.ScratchMask, baseNoteHeight: null, baseColumnWidth: null);
+
+            Assert.That(layout.NormalColumnWidth, Is.EqualTo(112f), "seven lanes, not eight");
+            Assert.That(layout.NoteHeight, Is.EqualTo(MathF.Round(28f * 112f / 96f)));
+        }
+
+        [TestCase(18)]
+        [TestCase(14)]
+        public void ManyLanesStayWithinTheirShareOfTheWindow(int keys)
+        {
+            var layout = VsrgPlayfieldLayout.Compute(1920, 1080, keys, baseNoteHeight: null, baseColumnWidth: null);
+
+            Assert.That(layout.PlayfieldWidth, Is.LessThanOrEqualTo(1920 * 0.72f));
+            Assert.That(layout.NormalColumnWidth, Is.LessThan(VsrgSkinData.BuiltInColumnWidth(keys)));
+        }
+
+        [Test]
         public void ATallShapeIsDrawnWhileAnyOfItIsOnScreen()
         {
             var layout = LayoutOf(KeymodeKey.Vsrg(4), 1920, 1080, "circle", columnWidth: VsrgSkinData.MaxColumnWidth);
