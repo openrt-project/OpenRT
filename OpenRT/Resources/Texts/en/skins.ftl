@@ -716,7 +716,7 @@ skins-lane-colour = Selected lane color
 # Means: says that the color marks turntable lanes
 # Room: about 80 letters, one line
 skins-scratch-colour = Scratch lane color
-    .description = Accent color used for scratch lanes.
+    .description = Color used for scratch lanes.
 
 # Where: same page, last line with a button
 # Means: the set of lane colors of the shown layout
