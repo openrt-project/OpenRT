@@ -15,8 +15,9 @@ namespace OpenRT.Tests.Storage
 {
     /// <summary>
     /// Data saved before Rhythm Judge had its names reads as it was and is written under today's names. The files under
-    /// <c>Fixtures/SavedData</c> are those two builds wrote: 0.1.0-alpha.1 (schema 4, no Rhythm Judge yet), and a development
-    /// build of 0.1.0 from before the names (schema 6, Rhythm Judge saved as Pulse). Their databases are kept as SQL.
+    /// <c>Fixtures/SavedData</c> were written by the storage code of two builds: 0.1.0-alpha.1 (schema 4, without Rhythm
+    /// Judge), and a development build of 0.1.0 from before the names (schema 6, Rhythm Judge saved as Pulse). The
+    /// databases are kept as SQL.
     /// </summary>
     [TestFixture]
     public class RhythmJudgeNamesUpgradeTests
