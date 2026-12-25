@@ -129,7 +129,7 @@ namespace OpenRT.Storage
             DateTimeOffset? fallbackPlayedAtUtc = null,
             RatingResult? precomputedRhythmRating = null,
             VsrgDifficultyBreakdown? precomputedLaneRating = null,
-            P7Judgement? judged = null) =>
+            R7Judgement? judged = null) =>
             EvaluateDetailed(
                 replay,
                 replayRelativePath,
@@ -146,7 +146,7 @@ namespace OpenRT.Storage
 
         /// <summary>
         /// Evaluates <paramref name="replay"/> and returns the record, hit errors, and stored-result diff. The record also
-        /// holds the play's result at R7 (<see cref="P7Evaluator"/>) and the rating that result gives.
+        /// holds the play's result at R7 (<see cref="R7Evaluator"/>) and the rating that result gives.
         /// <paramref name="judged"/> is a judging of this replay at R7 the caller has already done; without it the play is
         /// judged here.
         /// </summary>
@@ -162,7 +162,7 @@ namespace OpenRT.Storage
             DateTimeOffset? fallbackPlayedAtUtc = null,
             RatingResult? precomputedRhythmRating = null,
             VsrgDifficultyBreakdown? precomputedLaneRating = null,
-            P7Judgement? judged = null)
+            R7Judgement? judged = null)
         {
             PlayEvaluation played = EvaluateAsPlayed(
                 replay, replayRelativePath, replaySha256, fileLength, writeTicks, set, difficulty, odOverride,
@@ -170,7 +170,7 @@ namespace OpenRT.Storage
             BeatmapSet? resolvedSet = set ?? difficulty?.ParentSet;
             return played with
             {
-                Record = WithP7(played.Record, replay, resolvedSet, difficulty, precomputedRhythmRating, precomputedLaneRating, judged)
+                Record = WithR7(played.Record, replay, resolvedSet, difficulty, precomputedRhythmRating, precomputedLaneRating, judged)
             };
         }
 
@@ -198,10 +198,10 @@ namespace OpenRT.Storage
                 ? (int)replay.RatePermille
                 : InputTiming.RatePermilleScale;
             double playbackRate = ratePermille / (double)InputTiming.RatePermilleScale;
-            int? judgeLevel = replay.Ruleset == OrtrReplay.RulesetVsrgTimedOd || replay.IsPulseRuleset
+            int? judgeLevel = replay.Ruleset == OrtrReplay.RulesetVsrgTimedOd || replay.IsRhythmJudgeRuleset
                 ? null
                 : RecoverJudgeLevel(replay.WindowsTicks, replay.RatePermille);
-            double? effectiveOdOverride = judgeLevel is null && !replay.IsPulseRuleset
+            double? effectiveOdOverride = judgeLevel is null && !replay.IsRhythmJudgeRuleset
                 ? (odOverride is double explicitOd && double.IsFinite(explicitOd)
                     ? OdOverrideMod.Normalize(explicitOd)
                     : ParseOdOverride(replay.Mods))
@@ -215,11 +215,11 @@ namespace OpenRT.Storage
             string playedAtUtc = FormatPlayedAtUtc(replay.PlayedAtUnixSeconds, fallbackTime);
             string modsText = FormatMods(replay.Mods);
 
-            bool canRejudgePulseTyping = difficulty != null
+            bool canRejudgeRhythmJudgeTyping = difficulty != null
                 && difficulty.IsLoaded
-                && replay.Ruleset == OrtrReplay.RulesetPulseTyping
-                && replay.RulesVersion == OrtrPackage.PulseRulesVersion
-                && replay.PulseLevel is int storedLevel && PulseRules.IsValidLevel(storedLevel)
+                && replay.Ruleset == OrtrReplay.RulesetRhythmJudgeTyping
+                && replay.RulesVersion == OrtrPackage.RhythmJudgeRulesVersion
+                && replay.RhythmJudgeLevel is int storedLevel && RhythmJudgeRules.IsValidLevel(storedLevel)
                 && replay.WindowsTicks is { Length: 6 }
                 && replay.ReleaseWindowsTicks is { Length: 6 }
                 && replay.RatePermille > 0
@@ -227,9 +227,9 @@ namespace OpenRT.Storage
                 && replay.AudioOffsetMs is >= int.MinValue and <= int.MaxValue
                 && replay.ReleaseOffsetMs is >= int.MinValue and <= int.MaxValue;
 
-            if (canRejudgePulseTyping)
+            if (canRejudgeRhythmJudgeTyping)
             {
-                return EvaluateRejudgedPulseTyping(
+                return EvaluateRejudgedRhythmJudgeTyping(
                     replay,
                     normalizedPath,
                     sha256,
@@ -427,8 +427,8 @@ namespace OpenRT.Storage
             return new PlayEvaluation(record, hitErrorsMs, Rejudged: true, matches, detail);
         }
 
-        // A Pulse typing play judged again from its chart. It has no pp: its windows are not those pp is worked out from.
-        private static PlayEvaluation EvaluateRejudgedPulseTyping(
+        // A Rhythm Judge typing play judged again from its chart. It has no pp: its windows are not those pp is worked out from.
+        private static PlayEvaluation EvaluateRejudgedRhythmJudgeTyping(
             OrtrReplay replay,
             string replayRelativePath,
             string replaySha256,
@@ -448,7 +448,7 @@ namespace OpenRT.Storage
             var windows = new TickJudgeWindows(w[0], w[1], w[2], w[3], w[4], w[5]);
             windows.Validate();
             var r = replay.ReleaseWindowsTicks!;
-            var pulse = new TickJudgePulse(replay.PulseLevel!.Value, new TickJudgeWindows(r[0], r[1], r[2], r[3], r[4], r[5]));
+            var rhythmJudge = new RhythmJudgeTickRules(replay.RhythmJudgeLevel!.Value, new TickJudgeWindows(r[0], r[1], r[2], r[3], r[4], r[5]));
 
             var hitErrorsMs = new List<double>();
             TickJudgeSummary summary;
@@ -476,7 +476,7 @@ namespace OpenRT.Storage
                             hitErrorsMs.Add(InputTiming.TicksToMilliseconds(judgment.ErrorTicks) / playbackRate);
                         }
                     },
-                    pulse);
+                    rhythmJudge);
             }
             catch (OverflowException ex)
             {
@@ -504,7 +504,7 @@ namespace OpenRT.Storage
                 accuracy,
                 summary.AccuracyE5,
                 ClampLongToInt(summary.MaxCombo),
-                PulseRules.GradeOf(accuracy, summary.Great + summary.Good + summary.Bad + summary.Miss),
+                RhythmJudgeRules.GradeOf(accuracy, summary.Great + summary.Good + summary.Bad + summary.Miss),
                 ClampLongToInt(summary.Marvelous),
                 ClampLongToInt(summary.Perfect),
                 ClampLongToInt(summary.Great),
@@ -542,13 +542,13 @@ namespace OpenRT.Storage
             {
                 var ev = summary.Events[i];
                 if (!ev.IsMineHit && ev.Judgement != HitResult.Miss && ev.Judgement != HitResult.None
-                    && !(ev.IsRelease && replay.IsPulseRuleset))
+                    && !(ev.IsRelease && replay.IsRhythmJudgeRuleset))
                     hitErrorsMs.Add(InputTiming.TicksToMilliseconds(ev.ErrorTicks) / playbackRate);
             }
 
             double accuracy = summary.AccuracyE5 / AccuracyE5Divisor;
-            string grade = replay.IsPulseRuleset
-                ? PulseRules.GradeOf(accuracy, (long)summary.Great + summary.Good + summary.Bad + summary.Miss + summary.MineHits)
+            string grade = replay.IsRhythmJudgeRuleset
+                ? RhythmJudgeRules.GradeOf(accuracy, (long)summary.Great + summary.Good + summary.Bad + summary.Miss + summary.MineHits)
                 : PlayResult.GradeOf(accuracy, summary.Miss);
             var (meanErrorMs, unstableRate) = ComputeTimingStats(hitErrorsMs);
 
@@ -623,7 +623,7 @@ namespace OpenRT.Storage
                 miss = ClampUlongToInt(stored.Miss);
 
                 long total = (long)marvelous + perfect + great + good + bad + miss;
-                if (replay.Ruleset == OrtrReplay.RulesetOpenRt || replay.IsVsrgRuleset || replay.IsPulseRuleset)
+                if (replay.Ruleset == OrtrReplay.RulesetOpenRt || replay.IsVsrgRuleset || replay.IsRhythmJudgeRuleset)
                 {
                     accuracy = (accuracyE5 > 0 || total > 0)
                         ? Math.Clamp(accuracyE5 / AccuracyE5Divisor, 0.0, 100.0)
@@ -643,8 +643,8 @@ namespace OpenRT.Storage
                     accuracyE5 = Math.Clamp((long)Math.Floor(accuracy * AccuracyE5Divisor + 0.5), 0L, TimingAccuracy.MaxAccuracyE5);
                 else
                     accuracyE5 = Math.Clamp(accuracyE5, 0L, TimingAccuracy.MaxAccuracyE5);
-                grade = replay.IsPulseRuleset
-                    ? PulseRules.GradeOf(accuracy, (long)great + good + bad + miss + (stored.MineHits > 0 ? 1 : 0))
+                grade = replay.IsRhythmJudgeRuleset
+                    ? RhythmJudgeRules.GradeOf(accuracy, (long)great + good + bad + miss + (stored.MineHits > 0 ? 1 : 0))
                     : PlayResult.GradeOf(accuracy, miss);
             }
 
@@ -750,30 +750,30 @@ namespace OpenRT.Storage
                 Pp = pp,
                 MeanErrorMs = meanErrorMs,
                 UnstableRate = unstableRate,
-                PulseLevel = replay.IsPulseRuleset ? replay.PulseLevel : null
+                RhythmJudgeLevel = replay.IsRhythmJudgeRuleset ? replay.RhythmJudgeLevel : null
             };
 
-        // Adds the R7 result and the rating it gives. A record stays at P7Version 0 when its chart is missing or the judging
+        // Adds the R7 result and the rating it gives. A record stays at R7Version 0 when its chart is missing or the judging
         // failed.
-        private static PlayRecord WithP7(
+        private static PlayRecord WithR7(
             PlayRecord record,
             OrtrReplay replay,
             BeatmapSet? set,
             BeatmapDifficulty? difficulty,
             RatingResult? precomputedRhythmRating,
             VsrgDifficultyBreakdown? precomputedLaneRating,
-            P7Judgement? judged)
+            R7Judgement? judged)
         {
             if (difficulty == null || !difficulty.IsLoaded)
                 return record;
 
-            P7Judgement judgement = judged ?? P7Evaluator.TryJudge(replay, difficulty, record.ReplayPath);
+            R7Judgement judgement = judged ?? R7Evaluator.TryJudge(replay, difficulty, record.ReplayPath);
             if (judgement.Failed)
                 return record;
-            if (judgement.Result is not { } p7)
-                return record with { P7Version = P7Evaluator.Version };
+            if (judgement.Result is not { } r7)
+                return record with { R7Version = R7Evaluator.Version };
 
-            double accuracy = p7.AccuracyE5 / AccuracyE5Divisor;
+            double accuracy = r7.AccuracyE5 / AccuracyE5Divisor;
             double? rhythmScore = replay.IsVsrgRuleset
                 ? ComputeVsrgRhythmScore(difficulty, record.PlaybackRate, accuracy, precomputedLaneRating)
                 : ComputeRhythmScore(set, difficulty, record.PlaybackRate, accuracy, precomputedRhythmRating);
@@ -781,17 +781,17 @@ namespace OpenRT.Storage
             return record with
             {
                 RhythmScore = rhythmScore,
-                P7Version = P7Evaluator.Version,
-                P7Score = p7.Score,
-                P7Accuracy = accuracy,
-                P7AccuracyE5 = p7.AccuracyE5,
-                P7Grade = p7.Grade,
-                P7Marvelous = p7.Marvelous,
-                P7Perfect = p7.Perfect,
-                P7Great = p7.Great,
-                P7Good = p7.Good,
-                P7Bad = p7.Bad,
-                P7Miss = p7.Miss
+                R7Version = R7Evaluator.Version,
+                R7Score = r7.Score,
+                R7Accuracy = accuracy,
+                R7AccuracyE5 = r7.AccuracyE5,
+                R7Grade = r7.Grade,
+                R7Marvelous = r7.Marvelous,
+                R7Perfect = r7.Perfect,
+                R7Great = r7.Great,
+                R7Good = r7.Good,
+                R7Bad = r7.Bad,
+                R7Miss = r7.Miss
             };
         }
 
@@ -805,11 +805,11 @@ namespace OpenRT.Storage
             TickJudgeKeyEvent[] keyEvents,
             TickJudgeTypingEvent[]? typingEvents,
             Action<TickJudgeJudgment>? onJudgment,
-            TickJudgePulse? pulse = null)
+            RhythmJudgeTickRules? rhythmJudge = null)
         {
             var judge = new TickJudge(notes, typingSections, windows, ratePermille, onJudgment: onJudgment)
             {
-                Pulse = pulse,
+                RhythmJudge = rhythmJudge,
                 ReleaseOffsetTicks = checked(releaseOffsetTotal - pressOffset)
             };
 

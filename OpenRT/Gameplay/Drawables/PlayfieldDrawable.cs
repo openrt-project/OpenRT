@@ -76,7 +76,7 @@ namespace OpenRT.Gameplay.Drawables
 
         /// <summary>
         /// Chart milliseconds by which a release's judged time runs behind a press's (the release offset at the playback rate).
-        /// Pulse alone needs it between releases: it moves when a hold that is never released runs out.
+        /// Rhythm Judge alone needs it between releases: it moves when a hold that is never released runs out.
         /// </summary>
         public double ReleaseOffsetMs { get; set; }
 
@@ -210,7 +210,7 @@ namespace OpenRT.Gameplay.Drawables
 
             var skin = skinManager.CurrentSkin.Value;
 
-            // 1. Trigger hitsounds. A release is judged under Pulse but is no hit: it shows its judgment without sound,
+            // 1. Trigger hitsounds. A release is judged under Rhythm Judge but is no hit: it shows its judgment without sound,
             // glow or particles.
             bool hit = evt.Result != HitResult.Miss && !evt.IsRelease;
             if (hit)
@@ -412,7 +412,7 @@ namespace OpenRT.Gameplay.Drawables
                 keys = new string[heldKeys.Count];
                 heldKeys.CopyTo(keys);
             }
-            // A replay stores these releases by ascending key number (ReplayRecorder.RecordReleaseAll). Under Pulse the
+            // A replay stores these releases by ascending key number (ReplayRecorder.RecordReleaseAll). Under Rhythm Judge the
             // order can decide the combo, as when one hold breaks and another is judged, so the live play takes the same.
             Array.Sort(keys, (a, b) => ResolveKeyNumber(a, registerIfMissing: false).CompareTo(ResolveKeyNumber(b, registerIfMissing: false)));
             foreach (var key in keys)
@@ -589,7 +589,7 @@ namespace OpenRT.Gameplay.Drawables
                 HandleSuspendedHoldSettled,
                 Typing.HandleFreeTypingClosed)
             {
-                Pulse = scoreProcessor.TickPulse,
+                RhythmJudge = scoreProcessor.TickRhythmJudge,
                 ReleaseOffsetTicks = ReleaseOffsetTicks
             };
 
@@ -597,7 +597,7 @@ namespace OpenRT.Gameplay.Drawables
         {
             tickJudge.Windows = scoreProcessor.TickWindows;
             tickJudge.RatePermille = EffectiveRatePermille;
-            tickJudge.Pulse = scoreProcessor.TickPulse;
+            tickJudge.RhythmJudge = scoreProcessor.TickRhythmJudge;
             tickJudge.ReleaseOffsetTicks = ReleaseOffsetTicks;
             if (currentDifficulty == null) return;
 
@@ -909,7 +909,7 @@ namespace OpenRT.Gameplay.Drawables
             if (!replayDriven && !scoreProcessor.HasReplayOverride)
             {
                 PrepareTickJudgeForStep();
-                double behindMs = scoreProcessor.ActivePulseLevel != null ? PulseRules.LateInputMs * PlaybackRate : 0.0;
+                double behindMs = scoreProcessor.ActiveRhythmJudgeLevel != null ? RhythmJudgeRules.LateInputMs * PlaybackRate : 0.0;
                 tickJudge.AdvanceTo(InputTiming.MillisecondsToTicks(currentTime - JudgementOffsetMs - behindMs));
             }
         }

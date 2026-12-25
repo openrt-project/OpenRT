@@ -124,8 +124,8 @@ namespace OpenRT.Gameplay.Scoring
             ArgumentNullException.ThrowIfNull(rulesetDefinition);
             ArgumentNullException.ThrowIfNull(config);
 
-            if (rulesetDefinition.PulseLevel != null)
-                throw new ArgumentException("ERR_CUSTOM_RULESET_PULSE_PRESET: Pulse is judged by PulseRules.", nameof(rulesetDefinition));
+            if (rulesetDefinition.RhythmJudgeLevel != null)
+                throw new ArgumentException("ERR_CUSTOM_RULESET_RHYTHM_JUDGE_PRESET: Rhythm Judge is judged by RhythmJudgeRules.", nameof(rulesetDefinition));
 
             var validation = rulesetDefinition.Validate();
             if (!validation.IsValid)

@@ -63,8 +63,8 @@ namespace OpenRT.Tests
                     dir => openedFolders.Add(dir),
                     entry => openedEditors.Add(entry),
                     (l, r) => openedCompares.Add((l, r)),
-                    TypingPulseLevel: () => typingLevel,
-                    SelectTypingPulseLevel: level => typingLevel = level,
+                    TypingRhythmJudgeLevel: () => typingLevel,
+                    SelectTypingRhythmJudgeLevel: level => typingLevel = level,
                     TypingIsOfficial: () => typingOfficial),
                 () => closedCount++);
             screen.Open();
@@ -189,9 +189,9 @@ namespace OpenRT.Tests
 
         private bool Press(Veldrid.Key key) => screen.HandleKey(key, ModifierKeys.None);
 
-        [TestCase(RulesetModeFilter.Vsrg, RulesetLibrary.IdVsrgPulse, "Rhythm Judge (R7)")]
-        [TestCase(RulesetModeFilter.Typing, RulesetLibrary.IdTypingPulse, "Rhythm Judge (R7, RhythmTyper)")]
-        public void PulseIsListedForBothModesWithTheWindowsOfEveryLevel(RulesetModeFilter filter, string id, string name)
+        [TestCase(RulesetModeFilter.Vsrg, RulesetLibrary.IdVsrgRhythmJudge, "Rhythm Judge (R7)")]
+        [TestCase(RulesetModeFilter.Typing, RulesetLibrary.IdTypingRhythmJudge, "Rhythm Judge (R7, RhythmTyper)")]
+        public void RhythmJudgeIsListedForBothModesWithTheWindowsOfEveryLevel(RulesetModeFilter filter, string id, string name)
         {
             screen.SetModeFilter(filter);
             Assert.That(screen.SelectById(id), Is.True);
@@ -200,15 +200,15 @@ namespace OpenRT.Tests
             Assert.That(screen.AvailablePreviewLevels, Has.Count.EqualTo(13));
             Assert.That(screen.SelectPreviewLevel("R13"), Is.True);
             var inspected = screen.GetInspectedDefinition()!;
-            Assert.That(inspected.PulseLevel, Is.EqualTo(13));
+            Assert.That(inspected.RhythmJudgeLevel, Is.EqualTo(13));
             Assert.That(inspected.Judgements[0].TimingWindow!.Value.LateMs, Is.EqualTo(7.75).Within(1e-9));
             Assert.That(inspected.HoldMechanics.ReleaseWindows![0]!.Value.LateMs, Is.EqualTo(14.625).Within(1e-9));
         }
 
         [Test]
-        public void LeftAndRightChooseAPulseLevelAndEnterMakesItActive()
+        public void LeftAndRightChooseARhythmJudgeLevelAndEnterMakesItActive()
         {
-            Assert.That(screen.SelectById(RulesetLibrary.IdVsrgPulse), Is.True);
+            Assert.That(screen.SelectById(RulesetLibrary.IdVsrgRhythmJudge), Is.True);
             Assert.That(screen.SelectedPreviewLevel, Is.EqualTo("R7"));
 
             Assert.That(Press(Veldrid.Key.Right), Is.True);
@@ -220,18 +220,18 @@ namespace OpenRT.Tests
 
             // Opened again, the screen is on the row and the level in use.
             screen.Open();
-            Assert.That((screen.SelectedEntry!.Id, screen.SelectedPreviewLevel), Is.EqualTo((RulesetLibrary.IdVsrgPulse, "R9")));
+            Assert.That((screen.SelectedEntry!.Id, screen.SelectedPreviewLevel), Is.EqualTo((RulesetLibrary.IdVsrgRhythmJudge, "R9")));
         }
 
         [Test]
-        public void ATypingPulseLevelIsSavedAsTheTypingModesLevel()
+        public void ATypingRhythmJudgeLevelIsSavedAsTheTypingModesLevel()
         {
             screen.SetModeFilter(RulesetModeFilter.Typing);
-            Assert.That(screen.SelectById(RulesetLibrary.IdTypingPulse), Is.True);
+            Assert.That(screen.SelectById(RulesetLibrary.IdTypingRhythmJudge), Is.True);
             Press(Veldrid.Key.Left);
             Press(Veldrid.Key.Enter);
 
-            Assert.That((activeTypingId, typingLevel), Is.EqualTo((RulesetLibrary.IdTypingPulse, 6)));
+            Assert.That((activeTypingId, typingLevel), Is.EqualTo((RulesetLibrary.IdTypingRhythmJudge, 6)));
             Assert.That(screen.NoticeText, Is.EqualTo(Texts.Rulesets.RulesetActivated(Texts.Rulesets.NameRhythmJudgeTyping("R6"), Texts.Common.TypingMode())));
         }
 
@@ -240,7 +240,7 @@ namespace OpenRT.Tests
         {
             typingOfficial = true;
             screen.SetModeFilter(RulesetModeFilter.Typing);
-            Assert.That(screen.SelectById(RulesetLibrary.IdTypingPulse), Is.True);
+            Assert.That(screen.SelectById(RulesetLibrary.IdTypingRhythmJudge), Is.True);
             Press(Veldrid.Key.Right);
             Press(Veldrid.Key.Right);
             Press(Veldrid.Key.Enter);
@@ -259,10 +259,10 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void PulseCannotBeEditedOrClonedAndTheScreenSaysSo()
+        public void RhythmJudgeCannotBeEditedOrClonedAndTheScreenSaysSo()
         {
             int before = library.ListAll().Count;
-            Assert.That(screen.SelectById(RulesetLibrary.IdVsrgPulse), Is.True);
+            Assert.That(screen.SelectById(RulesetLibrary.IdVsrgRhythmJudge), Is.True);
 
             Press(Veldrid.Key.E);
 
@@ -270,7 +270,7 @@ namespace OpenRT.Tests
             Assert.That(screen.CloneSelected(), Is.Null);
             Assert.That(library.ListAll(), Has.Count.EqualTo(before));
             Assert.That(openedEditors, Is.Empty);
-            Assert.That(() => library.Clone(RulesetLibrary.IdTypingPulse, "A copy"), Throws.InvalidOperationException);
+            Assert.That(() => library.Clone(RulesetLibrary.IdTypingRhythmJudge, "A copy"), Throws.InvalidOperationException);
             for (int i = 0; i < 12; i++)
             {
                 Press(Veldrid.Key.Tab);
@@ -279,10 +279,10 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void PulseIsComparedWithAnotherRuleset()
+        public void RhythmJudgeIsComparedWithAnotherRuleset()
         {
             var compare = new RulesetCompareScreen(library, () => { });
-            compare.Open(RulesetLibrary.IdVsrgPulse, RulesetLibrary.IdVsrgContinuousJ4);
+            compare.Open(RulesetLibrary.IdVsrgRhythmJudge, RulesetLibrary.IdVsrgContinuousJ4);
 
             var snapshot = compare.BuildSnapshot();
 

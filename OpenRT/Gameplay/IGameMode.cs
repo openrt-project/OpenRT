@@ -44,9 +44,9 @@ namespace OpenRT.Gameplay
         public bool IsAutoplay { get; init; }
         public bool OfficialMode { get; init; }
         public int JudgeLevel { get; init; } = JudgeLevels.Standard;
-        /// <summary>The Pulse level of a play under a Pulse ruleset.</summary>
-        public int PulseLevel { get; init; } = PulseRules.DefaultLevel;
-        /// <summary>The rules of a typing play: <see cref="OrtrReplay.RulesetPulseTyping"/> judges it by <see cref="PulseLevel"/>.</summary>
+        /// <summary>The Rhythm Judge level of a play under a Rhythm Judge ruleset.</summary>
+        public int RhythmJudgeLevel { get; init; } = RhythmJudgeRules.DefaultLevel;
+        /// <summary>The rules of a typing play: <see cref="OrtrReplay.RulesetRhythmJudgeTyping"/> judges it by <see cref="RhythmJudgeLevel"/>.</summary>
         public ulong TypingRulesetId { get; init; } = OrtrReplay.RulesetOpenRt;
         public double? OdOverride { get; init; }
         public double WindowScale { get; init; } = 1.0;

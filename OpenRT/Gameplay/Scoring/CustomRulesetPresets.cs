@@ -16,25 +16,25 @@ namespace OpenRT.Gameplay.Scoring
         public const double DefaultMineHitWindowMs = 90.0;
 
         /// <summary>
-        /// Pulse at <paramref name="level"/> (R1 to R13) for <paramref name="mode"/>, to show and to compare: its windows at
-        /// normal speed and its grades. It cannot be judged with, see <see cref="CustomRulesetDefinition.PulseLevel"/>.
+        /// Rhythm Judge at <paramref name="level"/> (R1 to R13) for <paramref name="mode"/>, to show and to compare: its windows at
+        /// normal speed and its grades. It cannot be judged with, see <see cref="CustomRulesetDefinition.RhythmJudgeLevel"/>.
         /// </summary>
-        public static CustomRulesetDefinition Pulse(int level = PulseRules.DefaultLevel, GameMode mode = GameMode.Vsrg)
+        public static CustomRulesetDefinition RhythmJudge(int level = RhythmJudgeRules.DefaultLevel, GameMode mode = GameMode.Vsrg)
         {
-            int chosen = Math.Clamp(level, PulseRules.MinLevel, PulseRules.MaxLevel);
+            int chosen = Math.Clamp(level, RhythmJudgeRules.MinLevel, RhythmJudgeRules.MaxLevel);
             bool lanes = mode == GameMode.Vsrg;
-            var press = Milliseconds(PulseRules.PressWindows(chosen, InputTiming.RatePermilleScale));
-            var release = Milliseconds(PulseRules.ReleaseWindows(chosen, InputTiming.RatePermilleScale));
-            var levels = new List<CustomRulesetLevel>(PulseRules.MaxLevel);
-            for (int i = PulseRules.MinLevel; i <= PulseRules.MaxLevel; i++)
-                levels.Add(new CustomRulesetLevel(PulseRules.LabelOf(i), 1.0));
+            var press = Milliseconds(RhythmJudgeRules.PressWindows(chosen, InputTiming.RatePermilleScale));
+            var release = Milliseconds(RhythmJudgeRules.ReleaseWindows(chosen, InputTiming.RatePermilleScale));
+            var levels = new List<CustomRulesetLevel>(RhythmJudgeRules.MaxLevel);
+            for (int i = RhythmJudgeRules.MinLevel; i <= RhythmJudgeRules.MaxLevel; i++)
+                levels.Add(new CustomRulesetLevel(RhythmJudgeRules.LabelOf(i), 1.0));
 
-            string chosenLabel = PulseRules.LabelOf(chosen);
+            string chosenLabel = RhythmJudgeRules.LabelOf(chosen);
             return new CustomRulesetDefinition
             {
-                PulseLevel = chosen,
+                RhythmJudgeLevel = chosen,
                 Name = lanes ? $"Rhythm Judge ({chosenLabel})" : $"Rhythm Judge ({chosenLabel}, RhythmTyper)",
-                Shipped = new ShippedRuleset(lanes ? ShippedRulesetKind.PulseLanes : ShippedRulesetKind.PulseTyping, chosenLabel),
+                Shipped = new ShippedRuleset(lanes ? ShippedRulesetKind.RhythmJudgeLanes : ShippedRulesetKind.RhythmJudgeTyping, chosenLabel),
                 Abbreviation = "OpenRT",
                 Description = "OpenRT's own timing levels, R1 (easiest) to R13 (strictest)",
                 TargetMode = mode,
@@ -74,7 +74,7 @@ namespace OpenRT.Gameplay.Scoring
                     PenaltyPoints = VsrgContinuousRuleset.MinePenaltyPoints,
                     BreaksCombo = true
                 },
-                // PulseRules.GradeOf decides a play's grade; SS also needs nothing below Perfect.
+                // RhythmJudgeRules.GradeOf decides a play's grade; SS also needs nothing below Perfect.
                 Grades = new List<CustomGradeThreshold>
                 {
                     new() { MinAccuracy = 0.0, Name = "D", ColorHex = DefaultColours.Miss },

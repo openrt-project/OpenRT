@@ -297,7 +297,7 @@ namespace OpenRT.Tests.Storage
             Assert.That(eval.Record.RhythmScore!.Value, Is.GreaterThan(0.0));
 
             var expectedBreakdown = MultiKeyRatingCalculator.Instance.CalculateBreakdown(diff, 1.0);
-            var expectedPerf = VsrgPerformanceCalculator.Calculate(expectedBreakdown, eval.Record.P7Accuracy);
+            var expectedPerf = VsrgPerformanceCalculator.Calculate(expectedBreakdown, eval.Record.R7Accuracy);
             Assert.That(eval.Record.RhythmScore!.Value, Is.EqualTo(expectedPerf.Overall).Within(1e-9));
         }
 
@@ -384,7 +384,7 @@ namespace OpenRT.Tests.Storage
             var env = new SettingsEnvironment(skinManager, audioManager, () => new[] { "default" }, () => "default", _ => { }, () => false, () => { }, () => { }, () => { }, modManager);
             var settings = new SettingsScreen(env, () => { });
             var sidebar = new SettingsSidebar(env, () => { }, (_, _) => { });
-            var mods = new ModSelectScreen(modManager, skinManager.PulseLevel);
+            var mods = new ModSelectScreen(modManager, skinManager.RhythmJudgeLevel);
             var stack = GameInputLayout.Create(host, settings, sidebar, mods, profile: profileScreen);
 
             Assert.That(profileScreen.IsOpen, Is.False);
@@ -449,10 +449,10 @@ namespace OpenRT.Tests.Storage
                 PlaybackRate = 1.0,
                 RatePermille = 1000,
                 RhythmScore = rhythmScore,
-                P7Version = P7Evaluator.Version,
-                P7Grade = "S",
-                P7Accuracy = accuracy,
-                P7AccuracyE5 = (long)Math.Round(accuracy * 100_000.0)
+                R7Version = R7Evaluator.Version,
+                R7Grade = "S",
+                R7Accuracy = accuracy,
+                R7AccuracyE5 = (long)Math.Round(accuracy * 100_000.0)
             };
 
         private static BeatmapDifficulty BuildLoaded4kChart(string name, int noteCount)

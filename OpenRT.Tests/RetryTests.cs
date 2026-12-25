@@ -117,7 +117,7 @@ namespace OpenRT.Tests
                 var settings = new SettingsEnvironment(Skins, audio, () => new[] { "default" }, () => "default", _ => { }, () => true, () => { }, () => { });
                 var settingsScreen = new SettingsScreen(settings, () => { }, (_, _) => { });
                 var sidebar = new SettingsSidebar(settings, () => { }, (_, _) => { });
-                var modSelect = new ModSelectScreen(Mods, Skins.PulseLevel);
+                var modSelect = new ModSelectScreen(Mods, Skins.RhythmJudgeLevel);
                 var rulesets = new RulesetLibrary(dir);
 
                 Game = new Game(new StorageLocation(dir, StorageKind.Temporary));

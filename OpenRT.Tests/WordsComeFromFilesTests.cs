@@ -235,7 +235,7 @@ namespace OpenRT.Tests
         {
             var library = new RulesetLibrary(Path.Combine(root, "results-preview"));
             var rulesets = library.ListAll()
-                .Where(r => r.Definition.TargetMode == GameMode.Vsrg && r.Definition.PulseLevel == null).ToList();
+                .Where(r => r.Definition.TargetMode == GameMode.Vsrg && r.Definition.RhythmJudgeLevel == null).ToList();
             var difficulty = new BeatmapDifficulty
             {
                 Name = "4K",

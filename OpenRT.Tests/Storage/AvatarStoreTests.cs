@@ -185,25 +185,25 @@ namespace OpenRT.Tests.Storage
             {
                 var skins = new SkinManager(skinsDir);
                 settings.Bind("player.avatar", skins.PlayerAvatar);
-                settings.Bind("scores.standardizeJ4", skins.StandardizeP7Scores);
+                settings.Bind("scores.standardizeJ4", skins.StandardizeR7Scores);
 
                 Assert.That(skins.PlayerAvatar.Value, Is.EqualTo(""));
-                Assert.That(skins.StandardizeP7Scores.Value, Is.False);
+                Assert.That(skins.StandardizeR7Scores.Value, Is.False);
 
                 skins.PlayerAvatar.Value = "  ../escape.png  ";
                 Assert.That(skins.PlayerAvatar.Value, Is.EqualTo(""));
 
                 skins.PlayerAvatar.Value = "  mira_avatar.webp  ";
-                skins.StandardizeP7Scores.Value = true;
+                skins.StandardizeR7Scores.Value = true;
                 Assert.That(skins.PlayerAvatar.Value, Is.EqualTo("mira_avatar.webp"));
             }
 
             using var reopened = new SettingsStore(root);
             var reloaded = new SkinManager(skinsDir);
             reopened.Bind("player.avatar", reloaded.PlayerAvatar);
-            reopened.Bind("scores.standardizeJ4", reloaded.StandardizeP7Scores);
+            reopened.Bind("scores.standardizeJ4", reloaded.StandardizeR7Scores);
             Assert.That(reloaded.PlayerAvatar.Value, Is.EqualTo("mira_avatar.webp"));
-            Assert.That(reloaded.StandardizeP7Scores.Value, Is.True);
+            Assert.That(reloaded.StandardizeR7Scores.Value, Is.True);
         }
 
         [Test]

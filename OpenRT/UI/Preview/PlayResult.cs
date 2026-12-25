@@ -49,8 +49,8 @@ namespace OpenRT.UI.Preview
         public string BannerText => Texts.Results.TemporaryViewNotice(RulesetName);
     }
 
-    /// <summary>A finished play judged again at Pulse R7, when it was not played at R7.</summary>
-    public sealed record PlayResultP7View(
+    /// <summary>A finished play judged again at Rhythm Judge R7, when it was not played at R7.</summary>
+    public sealed record PlayResultR7View(
         string Grade,
         long Score,
         double Accuracy,
@@ -88,8 +88,8 @@ namespace OpenRT.UI.Preview
         TextBuilt<string>? ModsLabelWords, TextBuilt<string> PlayedTextWords, bool HasReplay,
         TextBuilt<string>? JudgeLabelWords = null,
         double GoodWindowMs = double.PositiveInfinity,
-        PlayResultP7View? AlternateP7 = null,
-        bool IsP7Selected = false,
+        PlayResultR7View? AlternateR7 = null,
+        bool IsR7Selected = false,
         bool? CanExport = null,
         bool CanWatchReplay = false,
         string PrimaryActionLabel = PlayResult.RetryAction,
@@ -120,10 +120,10 @@ namespace OpenRT.UI.Preview
         public const string WatchReplayAction = "Watch replay";
         public const string ExportReplayAction = "Export replay";
         public const string PlayedModeAction = "Played";
-        public const string P7ModeAction = "scoreAtP7";
+        public const string R7ModeAction = "scoreAtR7";
 
         /// <summary>What the R7 segment of the mode toggle says.</summary>
-        public static string P7ModeLabel => Texts.Common.RhythmJudgeLevel(P7Evaluator.Level);
+        public static string R7ModeLabel => Texts.Common.RhythmJudgeLevel(R7Evaluator.Level);
         public const string RescorePreviousAction = "RescorePrevious";
         public const string RescoreNextAction = "RescoreNext";
         public const string RescoreResetAction = "Reset ruleset";
@@ -206,7 +206,7 @@ namespace OpenRT.UI.Preview
     /// <summary>
     /// Manages temporary, strictly in-memory replay rescoring on the Results screen, using
     /// <see cref="CustomRulesetSession.RescoreReplay(OrtrReplay, IReadOnlyList{VsrgNoteEntry}, CustomRulesetDefinition)"/>
-    /// and, for Pulse, the judges the library evaluates saved plays with.
+    /// and, for Rhythm Judge, the judges the library evaluates saved plays with.
     /// Never writes to the play database or replay files; <see cref="Clear"/> reverts all state on exit.
     /// </summary>
     public sealed class ResultsLiveRescoreSession
@@ -251,9 +251,9 @@ namespace OpenRT.UI.Preview
         }
 
         /// <summary>
-        /// Configures the session for a finished or hydrated replay. Resets any active preview. Pulse is offered when
+        /// Configures the session for a finished or hydrated replay. Resets any active preview. Rhythm Judge is offered when
         /// <paramref name="sourceDifficulty"/> is given and the replay holds the inputs its judge needs: at the level of a
-        /// Pulse play, and at R7 for any other.
+        /// Rhythm Judge play, and at R7 for any other.
         /// </summary>
         public void Configure(
             OrtrReplay? sourceReplay,
@@ -448,29 +448,29 @@ namespace OpenRT.UI.Preview
             return typing;
         }
 
-        // The entries this replay can be shown under. A Pulse entry stands at the level of a Pulse play, so that the play
+        // The entries this replay can be shown under. A Rhythm Judge entry stands at the level of a Rhythm Judge play, so that the play
         // itself is found in the list, and at R7 for any other.
         private static IReadOnlyList<RulesetEntry>? OfferedFor(
             OrtrReplay source, BeatmapDifficulty? chart, IReadOnlyList<RulesetEntry>? candidates)
         {
             if (candidates == null) return null;
-            bool pulseJudgeable = chart is { IsLoaded: true } && P7Evaluator.CanJudge(source, chart);
-            int level = source.IsPulseRuleset && source.PulseLevel is int played && PulseRules.IsValidLevel(played)
+            bool rhythmJudgeJudgeable = chart is { IsLoaded: true } && R7Evaluator.CanJudge(source, chart);
+            int level = source.IsRhythmJudgeRuleset && source.RhythmJudgeLevel is int played && RhythmJudgeRules.IsValidLevel(played)
                 ? played
-                : PulseRules.DefaultLevel;
+                : RhythmJudgeRules.DefaultLevel;
 
             var offered = new List<RulesetEntry>(candidates.Count);
             foreach (var entry in candidates)
             {
-                if (entry.Definition.PulseLevel == null) offered.Add(entry);
-                else if (pulseJudgeable) offered.Add(entry with { Definition = entry.Definition.ApplyLevel(PulseRules.LabelOf(level)) });
+                if (entry.Definition.RhythmJudgeLevel == null) offered.Add(entry);
+                else if (rhythmJudgeJudgeable) offered.Add(entry with { Definition = entry.Definition.ApplyLevel(RhythmJudgeRules.LabelOf(level)) });
             }
             return offered;
         }
 
         /// <summary>
-        /// Rescores <paramref name="replay"/> in memory under <paramref name="entry"/> into a display view. A Pulse entry is
-        /// judged against <paramref name="difficulty"/> by the Pulse judge of the replay's mode.
+        /// Rescores <paramref name="replay"/> in memory under <paramref name="entry"/> into a display view. A Rhythm Judge entry is
+        /// judged against <paramref name="difficulty"/> by the judge of Rhythm Judge for the replay's mode.
         /// </summary>
         /// <exception cref="InvalidDataException">The replay cannot be judged under <paramref name="entry"/>.</exception>
         public static PlayResultRescoreView RescoreToView(
@@ -484,7 +484,7 @@ namespace OpenRT.UI.Preview
             ArgumentNullException.ThrowIfNull(entry);
 
             CustomRulesetDefinition def = entry.Definition;
-            if (def.PulseLevel is int level) return RescoreAtPulse(replay, difficulty, entry, level);
+            if (def.RhythmJudgeLevel is int level) return RescoreAtRhythmJudge(replay, difficulty, entry, level);
             CustomRulesetSummary summary = CustomRulesetSession.RescoreReplay(replay, notes, def);
             VsrgJudgeSummary baseSummary = summary.BaseSummary;
 
@@ -553,19 +553,19 @@ namespace OpenRT.UI.Preview
             return (rows, timingRangeMs, perfectMs, greatMs, goodMs);
         }
 
-        // Judged as the library judges a saved Pulse play, so the numbers are those the play would have had at this level.
-        private static PlayResultRescoreView RescoreAtPulse(OrtrReplay replay, BeatmapDifficulty? difficulty, RulesetEntry entry, int level)
+        // Judged as the library judges a saved Rhythm Judge play, so the numbers are those the play would have had at this level.
+        private static PlayResultRescoreView RescoreAtRhythmJudge(OrtrReplay replay, BeatmapDifficulty? difficulty, RulesetEntry entry, int level)
         {
-            if (difficulty == null || !difficulty.IsLoaded || !P7Evaluator.CanJudge(replay, difficulty))
-                throw new InvalidDataException("ERR_RESULTS_RESCORE_UNAVAILABLE: the play cannot be judged by Pulse.");
+            if (difficulty == null || !difficulty.IsLoaded || !R7Evaluator.CanJudge(replay, difficulty))
+                throw new InvalidDataException("ERR_RESULTS_RESCORE_UNAVAILABLE: the play cannot be judged by Rhythm Judge.");
 
             // The copy is never written, so it needs no file hash of its own.
             // Nor is it rated: an R7 judging with no result keeps the evaluator from judging the play twice and rating the chart.
             var evaluation = PlayEvaluator.EvaluateDetailed(
-                P7Evaluator.AsPulse(replay, level), "rescore", new string('0', 64), 0, 0, difficulty.ParentSet, difficulty,
-                judged: new P7Judgement(null, Failed: false));
+                R7Evaluator.AsRhythmJudge(replay, level), "rescore", new string('0', 64), 0, 0, difficulty.ParentSet, difficulty,
+                judged: new R7Judgement(null, Failed: false));
             if (!evaluation.Rejudged)
-                throw new InvalidDataException("ERR_RESULTS_RESCORE_UNAVAILABLE: the play cannot be judged by Pulse.");
+                throw new InvalidDataException("ERR_RESULTS_RESCORE_UNAVAILABLE: the play cannot be judged by Rhythm Judge.");
 
             PlayRecord record = evaluation.Record;
             CustomRulesetDefinition def = entry.Definition;

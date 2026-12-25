@@ -28,8 +28,8 @@ namespace OpenRT.UI.Screens
         Action<RulesetEntry>? OpenEditor = null,
         Action<RulesetEntry, RulesetEntry?>? OpenCompare = null,
         Action<string>? OnDeleted = null,
-        Func<int>? TypingPulseLevel = null,
-        Action<int>? SelectTypingPulseLevel = null,
+        Func<int>? TypingRhythmJudgeLevel = null,
+        Action<int>? SelectTypingRhythmJudgeLevel = null,
         Func<bool>? TypingIsOfficial = null);
 
     /// <summary>
@@ -349,7 +349,7 @@ namespace OpenRT.UI.Screens
         {
             string id;
             GameMode targetMode;
-            int? typingPulse = null;
+            int? typingRhythmJudge = null;
             lock (sync)
             {
                 var selected = CurrentSelectedUnlocked();
@@ -357,8 +357,8 @@ namespace OpenRT.UI.Screens
                 targetMode = ResolveTargetModeUnlocked(selected);
                 id = ActivationIdUnlocked(selected, previewLevelLabel);
                 var inspected = BuildInspectedDefinitionUnlocked(selected, previewLevelLabel)!;
-                if (targetMode == GameMode.Typing) typingPulse = inspected.PulseLevel;
-                var named = string.Equals(id, selected.Id, StringComparison.OrdinalIgnoreCase) && selected.Definition.PulseLevel == null
+                if (targetMode == GameMode.Typing) typingRhythmJudge = inspected.RhythmJudgeLevel;
+                var named = string.Equals(id, selected.Id, StringComparison.OrdinalIgnoreCase) && selected.Definition.RhythmJudgeLevel == null
                     ? selected.Definition
                     : inspected;
                 noticeText = targetMode == GameMode.Typing && env.TypingIsOfficial?.Invoke() == true
@@ -367,7 +367,7 @@ namespace OpenRT.UI.Screens
                 noticeIsError = false;
             }
             env.SelectActiveRuleset(targetMode, id);
-            if (typingPulse is int level) env.SelectTypingPulseLevel?.Invoke(level);
+            if (typingRhythmJudge is int level) env.SelectTypingRhythmJudgeLevel?.Invoke(level);
             return true;
         }
 
@@ -419,10 +419,10 @@ namespace OpenRT.UI.Screens
             return editable;
         }
 
-        // Pulse has nothing to copy or edit; the key for either says why.
+        // Rhythm Judge has nothing to copy or edit; the key for either says why.
         private bool RefuseCopy(RulesetEntry entry)
         {
-            if (!RulesetLibrary.IsPulseId(entry.Id)) return false;
+            if (!RulesetLibrary.IsRhythmJudgeId(entry.Id)) return false;
             lock (sync)
             {
                 noticeText = Texts.Rulesets.RhythmJudgeLocked;
@@ -994,8 +994,8 @@ namespace OpenRT.UI.Screens
                     noticeText?.Invoke(),
                     noticeIsError,
                     selected == null ? null : ActivationIdUnlocked(selected, previewLevelLabel),
-                    inspected is { PulseLevel: int level, TargetMode: GameMode.Typing }
-                        ? RulesetLibrary.IsPulseId(env.GetActiveRulesetId(GameMode.Typing)) && level == ActivePulseLevel(GameMode.Typing)
+                    inspected is { RhythmJudgeLevel: int level, TargetMode: GameMode.Typing }
+                        ? RulesetLibrary.IsRhythmJudgeId(env.GetActiveRulesetId(GameMode.Typing)) && level == ActiveRhythmJudgeLevel(GameMode.Typing)
                         : null,
                     dialogView,
                     focus,
@@ -1128,10 +1128,10 @@ namespace OpenRT.UI.Screens
             }
             // The focus cannot stay on a button the row does not have.
             if (focus == FocusSelect && !RulesetLibrary.JudgesPlays(selected.Id)) focus = FocusEdit;
-            if (focus is FocusEdit or FocusClone && RulesetLibrary.IsPulseId(selected.Id)) focus = FocusSelect;
-            // An osu!mania, Etterna or Pulse row opens on its own level: activating takes the level on show, so another row's
+            if (focus is FocusEdit or FocusClone && RulesetLibrary.IsRhythmJudgeId(selected.Id)) focus = FocusSelect;
+            // An osu!mania, Etterna or Rhythm Judge row opens on its own level: activating takes the level on show, so another row's
             // pick must not come along.
-            if ((IsBuiltInOdPreset(selected) || IsBuiltInEtternaPreset(selected) || selected.Definition.PulseLevel != null)
+            if ((IsBuiltInOdPreset(selected) || IsBuiltInEtternaPreset(selected) || selected.Definition.RhythmJudgeLevel != null)
                 && !string.Equals(selected.Id, previewRowId, StringComparison.OrdinalIgnoreCase))
             {
                 previewLevelLabel = null;
@@ -1167,9 +1167,9 @@ namespace OpenRT.UI.Screens
                 return VsrgRulesetChoice.IdOfOd(od);
             if (IsBuiltInEtternaPreset(entry) && levelLabel is { Length: > 1 } && int.TryParse(levelLabel.AsSpan(1), out int judge))
                 return VsrgRulesetChoice.IdOfJudge(judge);
-            if (entry.Definition is { PulseLevel: not null, TargetMode: GameMode.Vsrg }
-                && levelLabel is { Length: > 1 } && int.TryParse(levelLabel.AsSpan(1), out int pulse))
-                return VsrgRulesetChoice.IdOfPulse(pulse);
+            if (entry.Definition is { RhythmJudgeLevel: not null, TargetMode: GameMode.Vsrg }
+                && levelLabel is { Length: > 1 } && int.TryParse(levelLabel.AsSpan(1), out int level))
+                return VsrgRulesetChoice.IdOfRhythmJudge(level);
             return entry.Id;
         }
 
@@ -1181,23 +1181,23 @@ namespace OpenRT.UI.Screens
             return lvls.Where(l => !string.IsNullOrWhiteSpace(l?.Label)).Select(l => l.Label.Trim()).ToList();
         }
 
-        // The Pulse level in effect for the row's mode, or the default while other rules are.
-        private int ActivePulseLevel(GameMode mode) =>
+        // The Rhythm Judge level in effect for the row's mode, or the default while other rules are.
+        private int ActiveRhythmJudgeLevel(GameMode mode) =>
             (mode == GameMode.Typing
-                ? env.TypingPulseLevel?.Invoke()
-                : VsrgRulesetChoice.Parse(env.GetActiveRulesetId(mode)).PulseLevel)
-            ?? PulseRules.DefaultLevel;
+                ? env.TypingRhythmJudgeLevel?.Invoke()
+                : VsrgRulesetChoice.Parse(env.GetActiveRulesetId(mode)).RhythmJudgeLevel)
+            ?? RhythmJudgeRules.DefaultLevel;
 
-        // A Pulse row is drawn at the level in use, so that it never calls another level active.
+        // A Rhythm Judge row is drawn at the level in use, so that it never calls another level active.
         private RulesetEntry AtLevelInUse(RulesetEntry entry) =>
-            entry.Definition is { PulseLevel: not null, TargetMode: GameMode mode }
-                ? entry with { Definition = entry.Definition.ApplyLevel(PulseRules.LabelOf(ActivePulseLevel(mode))) }
+            entry.Definition is { RhythmJudgeLevel: not null, TargetMode: GameMode mode }
+                ? entry with { Definition = entry.Definition.ApplyLevel(RhythmJudgeRules.LabelOf(ActiveRhythmJudgeLevel(mode))) }
                 : entry;
 
         private string? DefaultPreviewLevelUnlocked(RulesetEntry entry)
         {
-            if (entry.Definition is { PulseLevel: not null, TargetMode: GameMode mode })
-                return PulseRules.LabelOf(ActivePulseLevel(mode));
+            if (entry.Definition is { RhythmJudgeLevel: not null, TargetMode: GameMode mode })
+                return RhythmJudgeRules.LabelOf(ActiveRhythmJudgeLevel(mode));
             if (IsBuiltInOdPreset(entry)) return $"OD {VsrgRulesetChoice.Parse(entry.Id).OverallDifficulty}";
 
             if (entry.Definition.Levels is not { Count: > 0 } lvls)
@@ -1246,7 +1246,7 @@ namespace OpenRT.UI.Screens
             if (selected != null)
             {
                 if (RulesetLibrary.JudgesPlays(selected.Id)) stops.Add(FocusSelect);
-                if (!RulesetLibrary.IsPulseId(selected.Id))
+                if (!RulesetLibrary.IsRhythmJudgeId(selected.Id))
                 {
                     stops.Add(FocusEdit);
                     stops.Add(FocusClone);

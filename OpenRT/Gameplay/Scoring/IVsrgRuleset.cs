@@ -32,8 +32,8 @@ namespace OpenRT.Gameplay.Scoring
         public long PressOffsetTicks { get; init; }
         public long ReleaseOffsetTicks { get; init; }
 
-        /// <summary>The Pulse level; only the Pulse ruleset reads it.</summary>
-        public int PulseLevel { get; init; } = PulseRules.DefaultLevel;
+        /// <summary>The Rhythm Judge level; only the Rhythm Judge ruleset reads it.</summary>
+        public int RhythmJudgeLevel { get; init; } = RhythmJudgeRules.DefaultLevel;
 
         public VsrgJudgeConfig() { }
 
@@ -214,7 +214,7 @@ namespace OpenRT.Gameplay.Scoring
     {
         private static readonly IVsrgRuleset Continuous = new VsrgContinuousRuleset();
         private static readonly IVsrgRuleset TimedOd = new VsrgTimedOdRuleset();
-        private static readonly IVsrgRuleset Pulse = new VsrgPulseRuleset();
+        private static readonly IVsrgRuleset RhythmJudge = new VsrgRhythmJudgeRuleset();
 
         public static bool TryGet(ulong rulesetId, out IVsrgRuleset ruleset)
         {
@@ -226,8 +226,8 @@ namespace OpenRT.Gameplay.Scoring
                 case OrtrReplay.RulesetVsrgTimedOd:
                     ruleset = TimedOd;
                     return true;
-                case OrtrReplay.RulesetPulseLanes:
-                    ruleset = Pulse;
+                case OrtrReplay.RulesetRhythmJudgeLanes:
+                    ruleset = RhythmJudge;
                     return true;
                 default:
                     ruleset = null!;

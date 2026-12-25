@@ -18,11 +18,11 @@ namespace OpenRT.Tests
     {
         [TestCase(null)]
         [TestCase(7)]
-        public void TestPlayfieldConcurrentJudgmentAndEnumerationChaos(int? pulseLevel)
+        public void TestPlayfieldConcurrentJudgmentAndEnumerationChaos(int? rhythmJudgeLevel)
         {
             var skinManager = new SkinManager("TestSkins");
             var audioManager = new AudioManager();
-            var scoreProcessor = new ScoreProcessor { PulseLevel = pulseLevel };
+            var scoreProcessor = new ScoreProcessor { RhythmJudgeLevel = rhythmJudgeLevel };
             var playfield = new PlayfieldDrawable(skinManager, audioManager, scoreProcessor);
 
             var diff = new BeatmapDifficulty { Name = "ChaosTest", OverallDifficulty = 8.0 };

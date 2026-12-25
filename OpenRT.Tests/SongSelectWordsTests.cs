@@ -63,7 +63,7 @@ namespace OpenRT.Tests
                 MaxCombo = 412,
                 JudgeLevel = 7,
                 PlaybackRate = 1.0,
-                P7Grade = "S"
+                R7Grade = "S"
             };
             return view with
             {
@@ -71,7 +71,7 @@ namespace OpenRT.Tests
                 Selected = chart,
                 SetCharts = new[] { chart },
                 Rows = new[] { chart },
-                Scores = new[] { Game.ProjectScoreRow(play, isP7: false, now) },
+                Scores = new[] { Game.ProjectScoreRow(play, isR7: false, now) },
                 ScoreState = ScoreListState.Ready,
                 Player = new NowPlaying(unnamed.SongName, unnamed.ArtistName, 51_000, 134_000, MusicPlayerState.Playing, CanPrevious: true, CanNext: true)
             };

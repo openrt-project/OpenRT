@@ -159,7 +159,7 @@ namespace OpenRT.Tests
 
         // A play that is better than every one of the sample history.
         private static ProfilePlay Best(IReadOnlyList<ProfilePlay> history) =>
-            history[^1] with { Id = 9_000, ChartHash = "sample-new", Rating = 99.0, Grade = "S", Accuracy = 99.99, P7Accuracy = 99.99, P7AccuracyE5 = 9_999_000 };
+            history[^1] with { Id = 9_000, ChartHash = "sample-new", Rating = 99.0, Grade = "S", Accuracy = 99.99, R7Accuracy = 99.99, R7AccuracyE5 = 9_999_000 };
 
         [Test]
         public async Task AnOpenPageReadsAgainWithoutALoadingStateAndKeepsThePlayersPlaceInTheList()
@@ -551,7 +551,7 @@ namespace OpenRT.Tests
             Grade = "A",
             Rating = rating,
             CanWatch = rating != 2,
-            P7Accuracy = 90.0 + rating,
+            R7Accuracy = 90.0 + rating,
             // The middle one was played last, so it heads the list by date.
             PlayedUtc = ProfileScenes.Today.ToDateTime(new TimeOnly(rating == 2 ? 12 : 8 + rating, 0), DateTimeKind.Utc),
             ReplayPath = $"{rating}.ortr"

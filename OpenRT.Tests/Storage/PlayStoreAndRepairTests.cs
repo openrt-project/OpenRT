@@ -209,8 +209,8 @@ namespace OpenRT.Tests.Storage
             // Warm past .NET Tier-1 JIT threshold (~30 calls) before benchmarking top-50 queries.
             for (int w = 0; w < 40; w++)
             {
-                Assert.That(playStore.GetTopPlaysForChart(hotChartHash, 50, orderByP7: false), Has.Count.EqualTo(50));
-                Assert.That(playStore.GetTopPlaysForChart(hotChartHash, 50, orderByP7: true), Has.Count.EqualTo(50));
+                Assert.That(playStore.GetTopPlaysForChart(hotChartHash, 50, orderByR7: false), Has.Count.EqualTo(50));
+                Assert.That(playStore.GetTopPlaysForChart(hotChartHash, 50, orderByR7: true), Has.Count.EqualTo(50));
             }
 
             var scoreQueryMs = new double[25];
@@ -220,12 +220,12 @@ namespace OpenRT.Tests.Storage
             for (int run = 0; run < scoreQueryMs.Length; run++)
             {
                 var swScore = Stopwatch.StartNew();
-                topScore = playStore.GetTopPlaysForChart(hotChartHash, 50, orderByP7: false);
+                topScore = playStore.GetTopPlaysForChart(hotChartHash, 50, orderByR7: false);
                 swScore.Stop();
                 scoreQueryMs[run] = swScore.Elapsed.TotalMilliseconds;
 
                 var swJ4 = Stopwatch.StartNew();
-                topJ4 = playStore.GetTopPlaysForChart(hotChartHash, 50, orderByP7: true);
+                topJ4 = playStore.GetTopPlaysForChart(hotChartHash, 50, orderByR7: true);
                 swJ4.Stop();
                 j4QueryMs[run] = swJ4.Elapsed.TotalMilliseconds;
             }
@@ -237,14 +237,14 @@ namespace OpenRT.Tests.Storage
             {
                 var prev = topJ4[i - 1];
                 var cur = topJ4[i];
-                bool prevHasJ4 = !string.IsNullOrEmpty(prev.P7Grade);
-                bool curHasJ4 = !string.IsNullOrEmpty(cur.P7Grade);
-                long prevAcc = prevHasJ4 ? prev.P7AccuracyE5 : prev.AccuracyE5;
-                long curAcc = curHasJ4 ? cur.P7AccuracyE5 : cur.AccuracyE5;
-                int prevMiss = prevHasJ4 ? prev.P7Miss : prev.Miss;
-                int curMiss = curHasJ4 ? cur.P7Miss : cur.Miss;
-                long prevJ4Score = prevHasJ4 ? prev.P7Score : prev.Score;
-                long curJ4Score = curHasJ4 ? cur.P7Score : cur.Score;
+                bool prevHasJ4 = !string.IsNullOrEmpty(prev.R7Grade);
+                bool curHasJ4 = !string.IsNullOrEmpty(cur.R7Grade);
+                long prevAcc = prevHasJ4 ? prev.R7AccuracyE5 : prev.AccuracyE5;
+                long curAcc = curHasJ4 ? cur.R7AccuracyE5 : cur.AccuracyE5;
+                int prevMiss = prevHasJ4 ? prev.R7Miss : prev.Miss;
+                int curMiss = curHasJ4 ? cur.R7Miss : cur.Miss;
+                long prevJ4Score = prevHasJ4 ? prev.R7Score : prev.Score;
+                long curJ4Score = curHasJ4 ? cur.R7Score : cur.Score;
                 // Judged plays first.
                 int cmp = curHasJ4.CompareTo(prevHasJ4);
                 if (cmp == 0) cmp = curAcc.CompareTo(prevAcc);
@@ -335,7 +335,7 @@ namespace OpenRT.Tests.Storage
 
                 await queue.FlushAsync();
 
-                var initialRows = store.GetTopPlaysForChart(chartHash, limit: 50, orderByP7: false);
+                var initialRows = store.GetTopPlaysForChart(chartHash, limit: 50, orderByR7: false);
                 Assert.That(initialRows, Has.Count.EqualTo(scenarios.Length));
                 foreach (var row in initialRows)
                     expectedByPath[row.ReplayPath] = row;
@@ -376,7 +376,7 @@ namespace OpenRT.Tests.Storage
             Assert.That(report.MissingReplays, Is.EqualTo(0));
             Assert.That(report.CorruptFiles, Is.EqualTo(0));
 
-            var rebuiltRows = rebuiltStore.GetTopPlaysForChart(chartHash, limit: 50, orderByP7: false);
+            var rebuiltRows = rebuiltStore.GetTopPlaysForChart(chartHash, limit: 50, orderByR7: false);
             Assert.That(rebuiltRows, Has.Count.EqualTo(scenarios.Length));
             foreach (var rebuilt in rebuiltRows)
             {
@@ -463,7 +463,7 @@ namespace OpenRT.Tests.Storage
             Assert.That(indexed!.Score, Is.EqualTo((long)replay3.Results!.Score));
             Assert.That(indexed.AccuracyE5, Is.EqualTo((long)replay3.Results.Accuracy));
             Assert.That(indexed.MaxCombo, Is.EqualTo((int)replay3.Results.MaxCombo));
-            Assert.That((indexed.P7Version, indexed.P7Score, indexed.P7Grade), Is.EqualTo((0, 0L, "")), "no chart, so no R7 result yet");
+            Assert.That((indexed.R7Version, indexed.R7Score, indexed.R7Grade), Is.EqualTo((0, 0L, "")), "no chart, so no R7 result yet");
             Assert.That(indexed.RhythmScore, Is.Null);
             Assert.That(indexed.Pp, Is.Null);
             Assert.That(indexed.MeanErrorMs, Is.Null);
@@ -487,7 +487,7 @@ namespace OpenRT.Tests.Storage
                     ChartHash = new string('b', 64),
                     PlayedAtUtc = "2026-09-02T10:00:00Z",
                     Grade = "S",
-                    P7Grade = "S"
+                    R7Grade = "S"
                 };
 
                 Assert.That(roStore.TryEnqueueUpsert(sample), Is.False);
@@ -941,16 +941,16 @@ namespace OpenRT.Tests.Storage
             AssertNullableDoubleBitExact(actual.Pp, expected.Pp, nameof(PlayRecord.Pp));
             AssertNullableDoubleBitExact(actual.MeanErrorMs, expected.MeanErrorMs, nameof(PlayRecord.MeanErrorMs));
             AssertNullableDoubleBitExact(actual.UnstableRate, expected.UnstableRate, nameof(PlayRecord.UnstableRate));
-            Assert.That(actual.P7Score, Is.EqualTo(expected.P7Score));
-            AssertDoubleBitExact(actual.P7Accuracy, expected.P7Accuracy, nameof(PlayRecord.P7Accuracy));
-            Assert.That(actual.P7AccuracyE5, Is.EqualTo(expected.P7AccuracyE5));
-            Assert.That(actual.P7Grade, Is.EqualTo(expected.P7Grade));
-            Assert.That(actual.P7Marvelous, Is.EqualTo(expected.P7Marvelous));
-            Assert.That(actual.P7Perfect, Is.EqualTo(expected.P7Perfect));
-            Assert.That(actual.P7Great, Is.EqualTo(expected.P7Great));
-            Assert.That(actual.P7Good, Is.EqualTo(expected.P7Good));
-            Assert.That(actual.P7Bad, Is.EqualTo(expected.P7Bad));
-            Assert.That(actual.P7Miss, Is.EqualTo(expected.P7Miss));
+            Assert.That(actual.R7Score, Is.EqualTo(expected.R7Score));
+            AssertDoubleBitExact(actual.R7Accuracy, expected.R7Accuracy, nameof(PlayRecord.R7Accuracy));
+            Assert.That(actual.R7AccuracyE5, Is.EqualTo(expected.R7AccuracyE5));
+            Assert.That(actual.R7Grade, Is.EqualTo(expected.R7Grade));
+            Assert.That(actual.R7Marvelous, Is.EqualTo(expected.R7Marvelous));
+            Assert.That(actual.R7Perfect, Is.EqualTo(expected.R7Perfect));
+            Assert.That(actual.R7Great, Is.EqualTo(expected.R7Great));
+            Assert.That(actual.R7Good, Is.EqualTo(expected.R7Good));
+            Assert.That(actual.R7Bad, Is.EqualTo(expected.R7Bad));
+            Assert.That(actual.R7Miss, Is.EqualTo(expected.R7Miss));
         }
 
         private static void AssertDoubleBitExact(double actual, double expected, string field)

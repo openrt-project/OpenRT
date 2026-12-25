@@ -71,7 +71,7 @@ namespace OpenRT.Tests
                 PlaybackRate = 1.5,
                 Mods = "double-time"
             };
-            var result = Game.BuildPastPlayResult(record, preferP7: false, canExport: true,
+            var result = Game.BuildPastPlayResult(record, preferR7: false, canExport: true,
                 new DateTimeOffset(2026, 7, 15, 12, 0, 0, TimeSpan.Zero));
             List<string> Draw() => Drawn("play-results-words", r =>
                 PreviewScreens.Results(r, Theme, Chart, result, canvas!.Images, UiCapture.Width, UiCapture.Height));
@@ -98,7 +98,7 @@ namespace OpenRT.Tests
         public void TheResultsCallAnUnnamedPlayerByTheWordsInUse()
         {
             var record = new PlayRecord { ReplayPath = "Replays/2026-07/play.ortr", Grade = "A", PlaybackRate = 1.0 };
-            var result = Game.BuildPastPlayResult(record, preferP7: false, canExport: false, DateTimeOffset.UtcNow);
+            var result = Game.BuildPastPlayResult(record, preferR7: false, canExport: false, DateTimeOffset.UtcNow);
             Assert.That(result.PlayerName, Is.EqualTo(Texts.Common.PlayerUnnamed()));
 
             using var folder = new TextFolder();
@@ -115,7 +115,7 @@ namespace OpenRT.Tests
             var manager = new ModManager { OfficialMode = true };
             manager.ToggleMod(OdOverrideMod.Id);
             var official = new ModSelectScreen(manager);
-            var rhythm = new ModSelectScreen(new ModManager(), new BindableInt(7, PulseRules.MinLevel, PulseRules.MaxLevel));
+            var rhythm = new ModSelectScreen(new ModManager(), new BindableInt(7, RhythmJudgeRules.MinLevel, RhythmJudgeRules.MaxLevel));
             official.Open();
             rhythm.Open();
             List<string> Draw(ModSelectScreen screen) =>

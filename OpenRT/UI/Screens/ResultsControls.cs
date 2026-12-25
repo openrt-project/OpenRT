@@ -79,7 +79,7 @@ namespace OpenRT.UI.Screens
             var targets = new LookTargets();
             foreach (var (action, rect) in buttons)
             {
-                if (action is PlayResult.PlayedModeAction or PlayResult.P7ModeAction
+                if (action is PlayResult.PlayedModeAction or PlayResult.R7ModeAction
                     or PlayResult.RescorePreviousAction or PlayResult.RescoreNextAction or PlayResult.RescoreResetAction)
                 {
                     FocusTargets.Segment(p, targets, action, rect);

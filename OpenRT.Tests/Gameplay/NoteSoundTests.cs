@@ -251,7 +251,7 @@ namespace OpenRT.Tests.Gameplay
 
         [Test]
         public void AHoldEndWithItsOwnSoundIsHeardWhenTheHoldIsKept(
-            [Values(OrtrReplay.RulesetVsrgContinuous, OrtrReplay.RulesetVsrgTimedOd, OrtrReplay.RulesetPulseLanes)] ulong ruleset)
+            [Values(OrtrReplay.RulesetVsrgContinuous, OrtrReplay.RulesetVsrgTimedOd, OrtrReplay.RulesetRhythmJudgeLanes)] ulong ruleset)
         {
             VsrgGameMode mode = Begin(Song(), ruleset);
 
@@ -282,7 +282,7 @@ namespace OpenRT.Tests.Gameplay
 
         [Test]
         public void ADroppedHoldHasNoEndSoundAndTakingItUpAgainIsSilent(
-            [Values(OrtrReplay.RulesetVsrgContinuous, OrtrReplay.RulesetVsrgTimedOd, OrtrReplay.RulesetPulseLanes)] ulong ruleset)
+            [Values(OrtrReplay.RulesetVsrgContinuous, OrtrReplay.RulesetVsrgTimedOd, OrtrReplay.RulesetRhythmJudgeLanes)] ulong ruleset)
         {
             VsrgGameMode mode = Begin(Song(), ruleset);
 
@@ -411,7 +411,7 @@ namespace OpenRT.Tests.Gameplay
 
         [Test]
         public void JudgmentsAndTheReplayAreTheSameWithAndWithoutSounds(
-            [Values(OrtrReplay.RulesetVsrgContinuous, OrtrReplay.RulesetVsrgTimedOd, OrtrReplay.RulesetPulseLanes)] ulong ruleset,
+            [Values(OrtrReplay.RulesetVsrgContinuous, OrtrReplay.RulesetVsrgTimedOd, OrtrReplay.RulesetRhythmJudgeLanes)] ulong ruleset,
             [Range(1, 5)] int seed)
         {
             var inputs = new List<(double Ms, bool Press, byte Column)>();

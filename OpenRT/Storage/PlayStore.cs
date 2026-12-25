@@ -77,12 +77,12 @@ namespace OpenRT.Storage
             "UPDATE OR IGNORE plays SET replay_path = $replay_path, file_length = $file_length, write_ticks = $write_ticks" +
             " WHERE replay_path = $from_path;";
 
-        private const string SelectPlaysWithoutP7Sql =
+        private const string SelectPlaysWithoutR7Sql =
             "SELECT replay_path, chart_hash, rate_permille, replay_sha256 FROM plays WHERE p7_version < $version AND p7_version != -$version" +
             " ORDER BY chart_hash, rate_permille, replay_path;";
 
         // The version negated: this version has tried the play, and another one tries it again.
-        private const string MarkP7FailedSql = "UPDATE plays SET p7_version = -$version WHERE replay_path = $replay_path;";
+        private const string MarkR7FailedSql = "UPDATE plays SET p7_version = -$version WHERE replay_path = $replay_path;";
 
         // A record without an R7 result (its chart is missing) leaves the R7 columns and the rating of the same replay as
         // they are, so that reading a library without the chart loses nothing.
@@ -288,13 +288,13 @@ namespace OpenRT.Storage
         /// Returns up to <paramref name="limit"/> top plays for <paramref name="chartHash"/> ordered by standardized
         /// R7 accuracy, R7 misses, R7 score, played score, and play timestamp. Plays without a result at R7
         /// (<c>p7_grade</c> empty) follow all that have one. Plays saved under <paramref name="earlierChartHash"/>, an
-        /// identity an earlier build gave the same chart, are ranked with them. The <paramref name="orderByP7"/> parameter
+        /// identity an earlier build gave the same chart, are ranked with them. The <paramref name="orderByR7"/> parameter
         /// is retained for caller compatibility.
         /// </summary>
-        public List<PlayRecord> GetTopPlaysForChart(string chartHash, int limit = 50, bool orderByP7 = false, string? earlierChartHash = null)
+        public List<PlayRecord> GetTopPlaysForChart(string chartHash, int limit = 50, bool orderByR7 = false, string? earlierChartHash = null)
         {
             ArgumentNullException.ThrowIfNull(chartHash);
-            _ = orderByP7;
+            _ = orderByR7;
             if (limit <= 0)
             {
                 throw new ArgumentOutOfRangeException(
@@ -347,7 +347,7 @@ namespace OpenRT.Storage
                     "ERR_PLAY_STORE_LIMIT_INVALID: limit must be greater than 0.");
             }
 
-            bool isTypingRuleset = ruleset is (int)OrtrRuleset.OpenRt or (int)OrtrRuleset.RhythmTyper or (int)OrtrRuleset.PulseTyping;
+            bool isTypingRuleset = ruleset is (int)OrtrRuleset.OpenRt or (int)OrtrRuleset.RhythmTyper or (int)OrtrRuleset.RhythmJudgeTyping;
             string orderClause = isTypingRuleset
                 ? " ORDER BY (CASE WHEN p7_grade != '' THEN p7_accuracy_e5 ELSE accuracy_e5 END) DESC," +
                   " (CASE WHEN p7_grade != '' THEN p7_miss ELSE miss END) ASC," +
@@ -378,9 +378,9 @@ namespace OpenRT.Storage
         }
 
         /// <summary>Returns the highest-ranked play for <paramref name="chartHash"/>, or null when none exist.</summary>
-        public PlayRecord? GetBestPlayForChart(string chartHash, bool orderByP7 = false)
+        public PlayRecord? GetBestPlayForChart(string chartHash, bool orderByR7 = false)
         {
-            var top = GetTopPlaysForChart(chartHash, limit: 1, orderByP7: orderByP7);
+            var top = GetTopPlaysForChart(chartHash, limit: 1, orderByR7: orderByR7);
             return top.Count > 0 ? top[0] : null;
         }
 
@@ -429,18 +429,18 @@ namespace OpenRT.Storage
 
         /// <summary>
         /// Every play still to be judged at R7, the plays of one chart together. A play that this
-        /// <see cref="P7Evaluator.Version"/> has failed to judge is not one of them.
+        /// <see cref="R7Evaluator.Version"/> has failed to judge is not one of them.
         /// </summary>
-        public List<PlayWithoutP7> LoadPlaysWithoutP7()
+        public List<PlayWithoutR7> LoadPlaysWithoutR7()
         {
-            var plays = new List<PlayWithoutP7>();
+            var plays = new List<PlayWithoutR7>();
             using var conn = Database.CreateConnection();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = SelectPlaysWithoutP7Sql;
-            cmd.Parameters.AddWithValue("$version", P7Evaluator.Version);
+            cmd.CommandText = SelectPlaysWithoutR7Sql;
+            cmd.Parameters.AddWithValue("$version", R7Evaluator.Version);
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
-                plays.Add(new PlayWithoutP7(reader.GetString(0), reader.GetString(1), reader.GetString(3)));
+                plays.Add(new PlayWithoutR7(reader.GetString(0), reader.GetString(1), reader.GetString(3)));
             return plays;
         }
 
@@ -448,7 +448,7 @@ namespace OpenRT.Storage
         /// Records that judging these plays at R7 failed, leaving everything else of their rows as it is. No-op when
         /// read-only.
         /// </summary>
-        public Task MarkP7FailedAsync(IReadOnlyList<string> replayPaths, CancellationToken cancellationToken = default)
+        public Task MarkR7FailedAsync(IReadOnlyList<string> replayPaths, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(replayPaths);
             cancellationToken.ThrowIfCancellationRequested();
@@ -460,8 +460,8 @@ namespace OpenRT.Storage
             {
                 using var cmd = conn.CreateCommand();
                 cmd.Transaction = tx;
-                cmd.CommandText = MarkP7FailedSql;
-                cmd.Parameters.AddWithValue("$version", P7Evaluator.Version);
+                cmd.CommandText = MarkR7FailedSql;
+                cmd.Parameters.AddWithValue("$version", R7Evaluator.Version);
                 var pathParam = cmd.Parameters.Add("$replay_path", SqliteType.Text);
                 for (int i = 0; i < snapshot.Count; i++)
                 {
@@ -603,21 +603,21 @@ namespace OpenRT.Storage
             Pp = r.IsDBNull(37) ? null : r.GetDouble(37),
             MeanErrorMs = r.IsDBNull(38) ? null : r.GetDouble(38),
             UnstableRate = r.IsDBNull(39) ? null : r.GetDouble(39),
-            P7Score = r.GetInt64(40),
-            P7Accuracy = r.GetDouble(41),
-            P7AccuracyE5 = r.GetInt64(42),
-            P7Grade = r.GetString(43),
-            P7Marvelous = r.GetInt32(44),
-            P7Perfect = r.GetInt32(45),
-            P7Great = r.GetInt32(46),
-            P7Good = r.GetInt32(47),
-            P7Bad = r.GetInt32(48),
-            P7Miss = r.GetInt32(49),
+            R7Score = r.GetInt64(40),
+            R7Accuracy = r.GetDouble(41),
+            R7AccuracyE5 = r.GetInt64(42),
+            R7Grade = r.GetString(43),
+            R7Marvelous = r.GetInt32(44),
+            R7Perfect = r.GetInt32(45),
+            R7Great = r.GetInt32(46),
+            R7Good = r.GetInt32(47),
+            R7Bad = r.GetInt32(48),
+            R7Miss = r.GetInt32(49),
             Mode = (GameMode)r.GetInt32(50),
             KeyCount = r.GetInt32(51),
             ScratchMask = unchecked((ulong)r.GetInt64(52)),
-            P7Version = r.GetInt32(53),
-            PulseLevel = r.IsDBNull(54) ? null : r.GetInt32(54)
+            R7Version = r.GetInt32(53),
+            RhythmJudgeLevel = r.IsDBNull(54) ? null : r.GetInt32(54)
         };
 
         private readonly record struct PlayParameters(
@@ -631,11 +631,11 @@ namespace OpenRT.Storage
             SqliteParameter PlaybackRate, SqliteParameter RatePermille, SqliteParameter Mods, SqliteParameter AudioOffsetMs,
             SqliteParameter VisualOffsetMs, SqliteParameter ReleaseOffsetMs, SqliteParameter StoryboardVisuals,
             SqliteParameter RhythmScore, SqliteParameter Pp, SqliteParameter MeanErrorMs, SqliteParameter UnstableRate,
-            SqliteParameter P7Score, SqliteParameter P7Accuracy, SqliteParameter P7AccuracyE5, SqliteParameter P7Grade,
-            SqliteParameter P7Marvelous, SqliteParameter P7Perfect, SqliteParameter P7Great, SqliteParameter P7Good,
-            SqliteParameter P7Bad, SqliteParameter P7Miss,
+            SqliteParameter R7Score, SqliteParameter R7Accuracy, SqliteParameter R7AccuracyE5, SqliteParameter R7Grade,
+            SqliteParameter R7Marvelous, SqliteParameter R7Perfect, SqliteParameter R7Great, SqliteParameter R7Good,
+            SqliteParameter R7Bad, SqliteParameter R7Miss,
             SqliteParameter Mode, SqliteParameter KeyCount, SqliteParameter ScratchMask,
-            SqliteParameter P7Version, SqliteParameter PulseLevel);
+            SqliteParameter R7Version, SqliteParameter RhythmJudgeLevel);
 
         private static SqliteCommand CreateUpsertCommand(SqliteConnection conn, SqliteTransaction tx, out PlayParameters p)
         {
@@ -741,21 +741,21 @@ namespace OpenRT.Storage
             p.Pp.Value = (object?)r.Pp ?? DBNull.Value;
             p.MeanErrorMs.Value = (object?)r.MeanErrorMs ?? DBNull.Value;
             p.UnstableRate.Value = (object?)r.UnstableRate ?? DBNull.Value;
-            p.P7Score.Value = r.P7Score;
-            p.P7Accuracy.Value = r.P7Accuracy;
-            p.P7AccuracyE5.Value = r.P7AccuracyE5;
-            p.P7Grade.Value = r.P7Grade ?? "";
-            p.P7Marvelous.Value = r.P7Marvelous;
-            p.P7Perfect.Value = r.P7Perfect;
-            p.P7Great.Value = r.P7Great;
-            p.P7Good.Value = r.P7Good;
-            p.P7Bad.Value = r.P7Bad;
-            p.P7Miss.Value = r.P7Miss;
+            p.R7Score.Value = r.R7Score;
+            p.R7Accuracy.Value = r.R7Accuracy;
+            p.R7AccuracyE5.Value = r.R7AccuracyE5;
+            p.R7Grade.Value = r.R7Grade ?? "";
+            p.R7Marvelous.Value = r.R7Marvelous;
+            p.R7Perfect.Value = r.R7Perfect;
+            p.R7Great.Value = r.R7Great;
+            p.R7Good.Value = r.R7Good;
+            p.R7Bad.Value = r.R7Bad;
+            p.R7Miss.Value = r.R7Miss;
             p.Mode.Value = (int)r.Mode;
             p.KeyCount.Value = r.Mode == GameMode.Typing && r.KeyCount <= 0 ? FormatKeys.KeyCount : r.KeyCount;
             p.ScratchMask.Value = unchecked((long)r.ScratchMask);
-            p.P7Version.Value = r.P7Version;
-            p.PulseLevel.Value = (object?)r.PulseLevel ?? DBNull.Value;
+            p.R7Version.Value = r.R7Version;
+            p.RhythmJudgeLevel.Value = (object?)r.RhythmJudgeLevel ?? DBNull.Value;
         }
     }
 }

@@ -69,10 +69,10 @@ namespace OpenRT.Tests.Storage
             Assert.That(ScalarString(conn, "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_plays_chart_score';"), Does.Contain("score DESC"));
             string rulesetKeysScoreSql = ScalarString(conn, "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_plays_chart_ruleset_keys_score';");
             Assert.That(rulesetKeysScoreSql, Does.Contain("score DESC"));
-            string p7IndexSql = ScalarString(conn, "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_plays_chart_p7';");
-            Assert.That(p7IndexSql, Does.Contain("p7_score DESC").And.Contain("p7_accuracy_e5 DESC"));
-            string p7AccIndexSql = ScalarString(conn, "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_plays_chart_p7_acc';");
-            Assert.That(p7AccIndexSql, Does.Contain("p7_accuracy_e5 DESC").And.Contain("p7_miss ASC").And.Contain("p7_score DESC"));
+            string r7IndexSql = ScalarString(conn, "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_plays_chart_p7';");
+            Assert.That(r7IndexSql, Does.Contain("p7_score DESC").And.Contain("p7_accuracy_e5 DESC"));
+            string r7AccIndexSql = ScalarString(conn, "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_plays_chart_p7_acc';");
+            Assert.That(r7AccIndexSql, Does.Contain("p7_accuracy_e5 DESC").And.Contain("p7_miss ASC").And.Contain("p7_score DESC"));
 
             Assert.That(ReadColumns(conn, "map_sets"), Is.EquivalentTo(new[]
             {

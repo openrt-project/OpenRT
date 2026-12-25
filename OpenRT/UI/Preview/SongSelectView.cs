@@ -44,7 +44,7 @@ namespace OpenRT.UI.Preview
     /// <summary>Active tab inside the compact Song Select Scoring System popover.</summary>
     public enum ScoringPopoverTab
     {
-        Pulse = 0,
+        RhythmJudge = 0,
         Etterna = 1,
         OsuMania = 2
     }
@@ -69,17 +69,17 @@ namespace OpenRT.UI.Preview
         string? BarRightCaption = null,
         CustomRulesetDefinition? ActiveRulesetForBar = null,
         Action<VeldridRenderer, RectangleF>? DrawRulesetBar = null,
-        int? ActivePulseLevel = null,
-        bool PulseUnused = false)
+        int? ActiveRhythmJudgeLevel = null,
+        bool RhythmJudgeUnused = false)
     {
-        /// <summary>Said of a Pulse level chosen while the typing mode's official rating judges by the chart's OD.</summary>
-        public static string PulseUnusedText => Texts.Common.RhythmJudgeRulesUnused();
+        /// <summary>Said of a Rhythm Judge level chosen while the typing mode's official rating judges by the chart's OD.</summary>
+        public static string RhythmJudgeUnusedText => Texts.Common.RhythmJudgeRulesUnused();
 
         public static readonly string[] EtternaLevels = { "J4", "J5", "J6", "J7", "J8", "J9" };
 
-        /// <summary>The typing mode has Pulse alone.</summary>
+        /// <summary>The typing mode has Rhythm Judge alone.</summary>
         public static ScoringPopoverTab SanitizeTab(ScoringPopoverTab tab, bool isRhythmTyperMode) =>
-            isRhythmTyperMode ? ScoringPopoverTab.Pulse : tab;
+            isRhythmTyperMode ? ScoringPopoverTab.RhythmJudge : tab;
 
         public static double EffectiveOd(bool useChartOd, double chartOd, int? overrideOd)
         {
@@ -103,19 +103,19 @@ namespace OpenRT.UI.Preview
 
         /// <summary>
         /// Resolves the live <see cref="CustomRulesetDefinition"/> passed to the shared timing-window bar renderer
-        /// so <c>osu!mania</c> OD <c>0–10</c> / chart OD and Pulse <c>R1–R13</c> dynamically scale their windows.
+        /// so <c>osu!mania</c> OD <c>0–10</c> / chart OD and Rhythm Judge <c>R1–R13</c> dynamically scale their windows.
         /// </summary>
         public static CustomRulesetDefinition? ResolveBarDefinition(
             bool isRhythmTyperMode,
             bool isTimedOd,
             double effectiveOd,
-            int? pulseLevel,
+            int? rhythmJudgeLevel,
             CustomRulesetDefinition? activeDefinition)
         {
             if (isTimedOd && !isRhythmTyperMode)
                 return CustomRulesetPresets.VsrgTimedOd(effectiveOd);
-            if (pulseLevel is int pulse)
-                return CustomRulesetPresets.Pulse(pulse, isRhythmTyperMode ? GameMode.Typing : GameMode.Vsrg);
+            if (rhythmJudgeLevel is int level)
+                return CustomRulesetPresets.RhythmJudge(level, isRhythmTyperMode ? GameMode.Typing : GameMode.Vsrg);
             return activeDefinition;
         }
 
@@ -270,7 +270,7 @@ namespace OpenRT.UI.Preview
         MusicPlayerPointer PlayerPointer = default,
         ScoreListState ScoreState = ScoreListState.Ready,
         string? ScoreStatusText = null,
-        bool IsP7Scores = false,
+        bool IsR7Scores = false,
         float ScoreScrollOffset = 0f,
         int ActiveTabIndex = 0,
         string? ActiveRulesetLabel = null,
@@ -303,7 +303,7 @@ namespace OpenRT.UI.Preview
         public const string UserPillAction = "user-pill";
         public const string ScoringPopoverAreaAction = "scoring-popover-area";
         public const string ScoringTabAction = "scoring-tab";
-        public const string ScoringPulseLevelAction = "scoring-pulse-level";
+        public const string ScoringRhythmJudgeLevelAction = "scoring-rhythm-judge-level";
         public const string ScoringEtternaLevelAction = "scoring-etterna-level";
         public const string ScoringOsuAutoOdAction = "scoring-osu-auto-od";
         public const string ScoringOsuOdAction = "scoring-osu-od";
@@ -313,7 +313,7 @@ namespace OpenRT.UI.Preview
         public const string ListAction = "list";
         public const string ScoreAction = "score";
         public const string ScoreModePlayedAction = "scoreModePlayed";
-        public const string ScoreModeP7Action = "scoreModeP7";
+        public const string ScoreModeR7Action = "scoreModeR7";
         public const string ScoresAreaAction = "scoresArea";
         public const string PreviousSongAction = "player-previous";
         public const string PlayPauseAction = "player-play-pause";
@@ -330,7 +330,7 @@ namespace OpenRT.UI.Preview
         public static bool IsScoringPopoverAction(string action) => action is
             ScoringPopoverAreaAction
             or ScoringTabAction
-            or ScoringPulseLevelAction
+            or ScoringRhythmJudgeLevelAction
             or ScoringEtternaLevelAction
             or ScoringOsuAutoOdAction
             or ScoringOsuOdAction

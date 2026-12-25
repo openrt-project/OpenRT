@@ -33,7 +33,7 @@ namespace OpenRT.Tests.Gameplay
     /// moves, and read back from the results, the library, the replay file and a watched replay.
     /// </summary>
     [TestFixture]
-    public class PulsePlayTests
+    public class RhythmJudgePlayTests
     {
         private const int AudioMs = 12;
         private const int ReleaseMs = 40;
@@ -58,7 +58,7 @@ namespace OpenRT.Tests.Gameplay
         [SetUp]
         public void SetUp()
         {
-            root = Path.Combine(Path.GetTempPath(), "openrt-pulse-play-" + Guid.NewGuid().ToString("N"));
+            root = Path.Combine(Path.GetTempPath(), "openrt-rhythm-judge-play-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             audio = new AudioManager();
             game = new Game(new StorageLocation(root, StorageKind.Temporary));
@@ -250,8 +250,8 @@ namespace OpenRT.Tests.Gameplay
         // The level of both modes, chosen as the menus save it.
         private void ChooseLevel(int level)
         {
-            Get<SkinManager>("skinManager").PulseLevel.Value = level;
-            Get<VsrgSettings>("vsrgSettings").ActiveRulesetId.Value = VsrgRulesetChoice.IdOfPulse(level);
+            Get<SkinManager>("skinManager").RhythmJudgeLevel.Value = level;
+            Get<VsrgSettings>("vsrgSettings").ActiveRulesetId.Value = VsrgRulesetChoice.IdOfRhythmJudge(level);
         }
 
         private double RateOf(string mod) => mod == "half-time" ? 0.75 : mod == "double-time" ? 1.5 : 1.0;
@@ -308,8 +308,8 @@ namespace OpenRT.Tests.Gameplay
             return moves.OrderBy(m => m.At).ToList();
         }
 
-        // Recorded from the game before Pulse could be chosen: the replay's bytes, without when, by which build and for how
-        // long on the wall clock the play was paused. The rules without a Pulse level are the chart's OD in the typing mode's
+        // Recorded from the game before Rhythm Judge could be chosen: the replay's bytes, without when, by which build and for how
+        // long on the wall clock the play was paused. The rules without a Rhythm Judge level are the chart's OD in the typing mode's
         // official ratings, and Etterna J4 in the lane modes.
         [TestCase(GameMode.Typing, "", "f1a1560890bbe2c5d5e3def1aed407c463fadbcdc14b340870db0bf21fb69f64")]
         [TestCase(GameMode.Typing, "double-time", "a90cacde61be72a3a9d63843394d2ab1c87b3619057d2bd08d87a9aa32fac8f1")]
@@ -347,12 +347,12 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(replay.Events.Zip(replay.Events.Skip(1)).Count(pair => pair.First.TimeTicks == pair.Second.TimeTicks), Is.GreaterThanOrEqualTo(2));
         }
 
-        // ---- Pulse. ----
+        // ---- Rhythm Judge. ----
 
         // A play with a break, a hold let go in a pause, a lost window, inputs stamped earlier than the ones ahead of them,
         // and a last release 180 ms late. Press(t) and Release(t) are the clock times at which an input is judged at chart
         // time t under this speed's offsets.
-        private static List<Move> PulsePlay(GameMode mode, double rate)
+        private static List<Move> RhythmJudgePlay(GameMode mode, double rate)
         {
             double Press(double judged) => judged + AudioMs * rate;
             double Release(double judged) => judged + (AudioMs + ReleaseMs) * rate;
@@ -399,12 +399,12 @@ namespace OpenRT.Tests.Gameplay
         [TestCase(GameMode.Vsrg, "half-time", "B 814616 80.42321 7: 7 1 0 0 2 0")]
         [TestCase(GameMode.Vsrg, "", "B 817839 80.56781 7: 8 0 0 0 2 0")]
         [TestCase(GameMode.Vsrg, "double-time", "B 814732 80.44636 7: 7 1 0 0 2 0")]
-        public void APulsePlayIsTheSameLiveStoredEvaluatedAndWatched(GameMode mode, string mod, string expected)
+        public void ARhythmJudgePlayIsTheSameLiveStoredEvaluatedAndWatched(GameMode mode, string mod, string expected)
         {
             double rate = RateOf(mod);
             ChooseLevel(9);
             BeatmapDifficulty chart = ChartOf(mode);
-            List<Move> moves = PulsePlay(mode, rate);
+            List<Move> moves = RhythmJudgePlay(mode, rate);
 
             // Live, up to just before the last release.
             Start(chart, mod);
@@ -433,8 +433,8 @@ namespace OpenRT.Tests.Gameplay
 
             // The replay file.
             OrtrReplay replay = OrtrPackage.Read(file).Replay;
-            Assert.That(replay.Ruleset, Is.EqualTo(mode == GameMode.Vsrg ? OrtrReplay.RulesetPulseLanes : OrtrReplay.RulesetPulseTyping));
-            Assert.That((replay.PulseLevel, replay.RatePermille), Is.EqualTo((9, (ulong)(rate * 1000))));
+            Assert.That(replay.Ruleset, Is.EqualTo(mode == GameMode.Vsrg ? OrtrReplay.RulesetRhythmJudgeLanes : OrtrReplay.RulesetRhythmJudgeTyping));
+            Assert.That((replay.RhythmJudgeLevel, replay.RatePermille), Is.EqualTo((9, (ulong)(rate * 1000))));
             OrtrResults written = replay.Results!;
             Assert.That(
                 (written.Score, written.MaxCombo, string.Join(" ", written.Counts)),
@@ -457,19 +457,19 @@ namespace OpenRT.Tests.Gameplay
             HangGuard.Until(() => store.GetBestPlayForChart(chart.ChartHash!) != null, "the play to be in the library");
             PlayRecord row = store.GetBestPlayForChart(chart.ChartHash!)!;
             Assert.That(Stored(row), Is.EqualTo(Shown(live)));
-            Assert.That((row.JudgeLevel, row.PulseLevel, row.P7Version), Is.EqualTo(((int?)null, (int?)9, P7Evaluator.Version)));
-            Assert.That(Game.ProjectScoreRow(row, isP7: false, DateTimeOffset.UtcNow).Grade, Is.EqualTo(live.Grade));
+            Assert.That((row.JudgeLevel, row.RhythmJudgeLevel, row.R7Version), Is.EqualTo(((int?)null, (int?)9, R7Evaluator.Version)));
+            Assert.That(Game.ProjectScoreRow(row, isR7: false, DateTimeOffset.UtcNow).Grade, Is.EqualTo(live.Grade));
             // The results, the library's row and the past result of it name the same level.
             Assert.That(
-                (live.JudgeLabel, Game.ProjectScoreRow(row, isP7: false, DateTimeOffset.UtcNow).JudgeLabel,
-                    Game.BuildPastPlayResult(row, preferP7: false, canExport: true, DateTimeOffset.UtcNow).JudgeLabel),
+                (live.JudgeLabel, Game.ProjectScoreRow(row, isR7: false, DateTimeOffset.UtcNow).JudgeLabel,
+                    Game.BuildPastPlayResult(row, preferR7: false, canExport: true, DateTimeOffset.UtcNow).JudgeLabel),
                 Is.EqualTo(("R9", "R9", "R9")));
-            Assert.That(Game.ProjectScoreRow(row, isP7: true, DateTimeOffset.UtcNow).Grade, Is.EqualTo(row.P7Grade));
+            Assert.That(Game.ProjectScoreRow(row, isR7: true, DateTimeOffset.UtcNow).Grade, Is.EqualTo(row.R7Grade));
             // R9 is stricter than R7, and the results screen offers the same R7 result as the library's row.
-            Assert.That(row.P7Accuracy, Is.GreaterThan(live.Accuracy));
-            Assert.That(live.AlternateP7!.Accuracy, Is.EqualTo(row.P7Accuracy).Within(1e-9));
+            Assert.That(row.R7Accuracy, Is.GreaterThan(live.Accuracy));
+            Assert.That(live.AlternateR7!.Accuracy, Is.EqualTo(row.R7Accuracy).Within(1e-9));
             if (mode == GameMode.Typing)
-                Assert.That(live.RatingLabel, Is.EqualTo(RatingWords.Heading(official: false)), "a Pulse play has no official rating");
+                Assert.That(live.RatingLabel, Is.EqualTo(RatingWords.Heading(official: false)), "a Rhythm Judge play has no official rating");
 
             // Watched.
             Call("StartReplayPlayback", Get<PlayResult>("playResult").ReplayPath);
@@ -528,26 +528,26 @@ namespace OpenRT.Tests.Gameplay
 
         [TestCase(GameMode.Typing)]
         [TestCase(GameMode.Vsrg)]
-        public void APulsePlayOfAPastRowCanBeWatchedWhenItIsATypingPlay(GameMode mode)
+        public void ARhythmJudgePlayOfAPastRowCanBeWatchedWhenItIsATypingPlay(GameMode mode)
         {
             ChooseLevel(7);
             BeatmapDifficulty chart = ChartOf(mode);
-            Play(chart, "", PulsePlay(mode, 1.0));
+            Play(chart, "", RhythmJudgePlay(mode, 1.0));
             PlayStore store = Get<PlayStore>("playStore");
             HangGuard.Until(() => store.GetBestPlayForChart(chart.ChartHash!) != null, "the play to be in the library");
 
-            PlayResult past = Game.BuildPastPlayResult(store.GetBestPlayForChart(chart.ChartHash!)!, preferP7: true, canExport: true, DateTimeOffset.UtcNow);
+            PlayResult past = Game.BuildPastPlayResult(store.GetBestPlayForChart(chart.ChartHash!)!, preferR7: true, canExport: true, DateTimeOffset.UtcNow);
 
             // Past lane plays offer no watching under any rules.
             Assert.That(past.CanWatchReplay, Is.EqualTo(mode == GameMode.Typing));
-            Assert.That(past.AlternateP7, Is.Null, "a play at R7 has no other view");
+            Assert.That(past.AlternateR7, Is.Null, "a play at R7 has no other view");
         }
 
         [TestCase(GameMode.Typing, "half-time")]
         [TestCase(GameMode.Typing, "double-time")]
         [TestCase(GameMode.Vsrg, "half-time")]
         [TestCase(GameMode.Vsrg, "double-time")]
-        public void AutoplayUnderPulseHasNoMiss(GameMode mode, string mod)
+        public void AutoplayUnderRhythmJudgeHasNoMiss(GameMode mode, string mod)
         {
             ChooseLevel(13);
             BeatmapDifficulty chart = ChartOf(mode);
@@ -568,7 +568,7 @@ namespace OpenRT.Tests.Gameplay
 
         // The typing game mode, which drives a play without the host, with inputs given as raw ticks and judged times.
         [Test]
-        public void TheTypingGameModeRecordsAndWatchesAPulsePlay()
+        public void TheTypingGameModeRecordsAndWatchesARhythmJudgePlay()
         {
             var scores = Scores;
             var mode = new TypingGameMode(Playfield, new AutoplayEngine(Playfield, audio, scores) { IsEnabled = false }, scores,
@@ -579,7 +579,7 @@ namespace OpenRT.Tests.Gameplay
             mode.BeginSession(new GameModeSessionConfig
             {
                 Set = chart.ParentSet, Difficulty = chart, AudioOffsetMs = AudioMs, ReleaseOffsetMs = ReleaseMs, RecordReplay = true,
-                TypingRulesetId = OrtrReplay.RulesetPulseTyping, PulseLevel = 9
+                TypingRulesetId = OrtrReplay.RulesetRhythmJudgeTyping, RhythmJudgeLevel = 9
             });
 
             void Down(long at, Key key) => mode.HandleKeyDown(key, false, at * Ms, at - AudioMs);
@@ -597,14 +597,14 @@ namespace OpenRT.Tests.Gameplay
             OrtrReplay replay = mode.Finish(20_000, 0)!;
             var live = (scores.Score, scores.AccuracyE5, scores.CountMiss, scores.CountBad);
 
-            Assert.That((replay.Ruleset, replay.PulseLevel), Is.EqualTo((OrtrReplay.RulesetPulseTyping, (int?)9)));
+            Assert.That((replay.Ruleset, replay.RhythmJudgeLevel), Is.EqualTo((OrtrReplay.RulesetRhythmJudgeTyping, (int?)9)));
             Assert.That(OrtrPackage.Rejudge(replay, chart).MatchesStoredResults, Is.True);
 
             mode.BeginSession(new GameModeSessionConfig
             {
                 Set = chart.ParentSet, Difficulty = chart, ReplayPlayer = new OpenRT.Gameplay.Replay.ReplayPlayer(replay)
             });
-            Assert.That((scores.ActivePulseLevel, Playfield.ReleaseOffsetMs), Is.EqualTo(((int?)9, (double)ReleaseMs)));
+            Assert.That((scores.ActiveRhythmJudgeLevel, Playfield.ReleaseOffsetMs), Is.EqualTo(((int?)9, (double)ReleaseMs)));
             mode.Update(20_000, 16);
             mode.Finish(20_000, 0);
 

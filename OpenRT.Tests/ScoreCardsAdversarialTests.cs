@@ -519,7 +519,7 @@ namespace OpenRT.Tests
                 {
                     (PlayResult.PlayAction, new RectangleF(40f, 980f, 180f, 48f)),
                     (PlayResult.PlayedModeAction, new RectangleF(1500f, 20f, 90f, 28f)),
-                    (PlayResult.P7ModeAction, new RectangleF(1592f, 20f, 50f, 28f)),
+                    (PlayResult.R7ModeAction, new RectangleF(1592f, 20f, 50f, 28f)),
                     (PlayResult.ExportReplayAction, new RectangleF(234f, 980f, 200f, 48f)),
                     (PlayResult.DoneAction, new RectangleF(1730f, 980f, 150f, 48f))
                 };
@@ -566,7 +566,7 @@ namespace OpenRT.Tests
                             items, 0, (set, diffA), LibraryState.Loaded, null, Array.Empty<string>(),
                             "", "Search", "Title", "Empty", Array.Empty<string>(), null,
                             new[] { ("Enter", "Play") }, "2 difficulties",
-                            Scores: slice, ScoreState: st, IsP7Scores: j4, ScoreChartKey: chartKey);
+                            Scores: slice, ScoreState: st, IsR7Scores: j4, ScoreChartKey: chartKey);
 
                         if (canvas != null && stepIdx == iter % drawSteps.Length)
                         {
@@ -578,8 +578,8 @@ namespace OpenRT.Tests
                                     "Rhythm Score", "30.10", new[] { -4.0, 3.5 }, 180, 22.5, 45.0,
                                     "DT 1.5×", "Played just now", HasReplay: drawCount > 0, JudgeLabelWords: "J7",
                                     GoodWindowMs: 67.5,
-                                    AlternateP7: drawCount > 0 ? new PlayResultP7View("SS", 9_800_000, 100.0, 390, 10, 0, 0, 0, 0) : null,
-                                    IsP7Selected: j4 && drawCount > 0,
+                                    AlternateR7: drawCount > 0 ? new PlayResultR7View("SS", 9_800_000, 100.0, 390, 10, 0, 0, 0, 0) : null,
+                                    IsR7Selected: j4 && drawCount > 0,
                                     PrimaryActionLabel: PlayResult.PlayAction);
                                 var drawnBtns = PreviewScreens.Results(r, canvas.Theme, previewChart, playRes, canvas.Images, 1920f, 1080f);
                                 Volatile.Write(ref latestResultsButtons, drawnBtns);
@@ -606,7 +606,7 @@ namespace OpenRT.Tests
                 Assert.That(exceptions, Is.Empty, $"iter={iter}: {string.Join(" | ", exceptions)}");
 
                 // Settle onto a 0-score chart in Played mode and verify valid focus and exact 0-score Tab cycle.
-                screen.SyncScores(rows0, ScoreListState.Empty, p7Mode: false, chartKey: $"empty-{iter}", viewportHeight: 208f);
+                screen.SyncScores(rows0, ScoreListState.Empty, r7Mode: false, chartKey: $"empty-{iter}", viewportHeight: 208f);
                 Assert.That(float.IsFinite(screen.ScoreScrollOffset), Is.True, $"iter={iter}: non-finite scroll offset");
                 Assert.That(screen.ScoreScrollOffset, Is.EqualTo(0f), $"iter={iter}");
                 Assert.That(screen.SelectedScoreIndex, Is.EqualTo(0), $"iter={iter}");
@@ -669,7 +669,7 @@ namespace OpenRT.Tests
         {
             var screen = new SongSelectScreen(root);
             var model = new ScoreModelState();
-            screen.SyncScores(rowsPool, ScoreListState.Ready, p7Mode: false, chartKey: "c0", viewportHeight: model.ViewportHeight);
+            screen.SyncScores(rowsPool, ScoreListState.Ready, r7Mode: false, chartKey: "c0", viewportHeight: model.ViewportHeight);
 
             foreach (var step in seq.Steps)
             {
@@ -687,11 +687,11 @@ namespace OpenRT.Tests
                     return new PropertyFailure("SelectedScoreIndex out of bounds", $"idx={screen.SelectedScoreIndex}, count={model.Count} after {step}");
 
                 bool scoresVisible = model.HasLibrary && model.State == ScoreListState.Ready && model.Count > 0;
-                bool modeVisible = model.HasLibrary && ((model.State == ScoreListState.Ready && model.Count > 0) || screen.IsP7Scores);
+                bool modeVisible = model.HasLibrary && ((model.State == ScoreListState.Ready && model.Count > 0) || screen.IsR7Scores);
                 if (!scoresVisible && screen.FocusedStop == SongSelectFocus.Scores)
                     return new PropertyFailure("orphaned Scores focus", $"FocusedStop=Scores while count={model.Count}, state={model.State} after {step}");
                 if (!modeVisible && screen.FocusedStop == SongSelectFocus.ScoreMode)
-                    return new PropertyFailure("orphaned ScoreMode focus", $"FocusedStop=ScoreMode while count={model.Count}, isP7={screen.IsP7Scores} after {step}");
+                    return new PropertyFailure("orphaned ScoreMode focus", $"FocusedStop=ScoreMode while count={model.Count}, isR7={screen.IsR7Scores} after {step}");
             }
             return null;
         }
@@ -715,7 +715,7 @@ namespace OpenRT.Tests
                     4 => new ScoreStateStep("ToggleScoreMode()", (s, _) => s.ToggleScoreMode()),
                     5 => MakeSelectModeStep(rng.Next(2) == 1),
                     6 => MakeMoveScoreStep(rng.Next(2) == 0 ? -1 : 1),
-                    7 => MakeStaleClickStep(rng.Next(3) switch { 0 => SongSelectHit.ScoreAction, 1 => SongSelectHit.ScoreModePlayedAction, _ => SongSelectHit.ScoreModeP7Action }, rng.Next(2) == 0 ? 0 : 49),
+                    7 => MakeStaleClickStep(rng.Next(3) switch { 0 => SongSelectHit.ScoreAction, 1 => SongSelectHit.ScoreModePlayedAction, _ => SongSelectHit.ScoreModeR7Action }, rng.Next(2) == 0 ? 0 : 49),
                     _ => new ScoreStateStep("ActivateFocusedScore()", (s, _) => s.ActivateFocusedScore())
                 });
             }
@@ -786,8 +786,8 @@ namespace OpenRT.Tests
             double GreatWindowMs,
             double GoodWindowMs,
             bool HasAlternateJ4,
-            double P7Accuracy,
-            bool IsP7Selected,
+            double R7Accuracy,
+            bool IsR7Selected,
             bool NullTimingStatus,
             double PlaybackRate,
             double? OdOverride,
@@ -797,7 +797,7 @@ namespace OpenRT.Tests
                 $"PlayProjectionCase(HitErrors:[{string.Join(", ", HitErrors.Select(D))}], " +
                 $"StoredMean:{(StoredMeanErrorMs is double m ? D(m) : "null")}, " +
                 $"StoredUr:{(StoredUnstableRate is double u ? D(u) : "null")}, " +
-                $"Acc:{D(Accuracy)}, Range:{D(TimingRangeMs)}, HasJ4:{HasAlternateJ4}, J4Sel:{IsP7Selected}, " +
+                $"Acc:{D(Accuracy)}, Range:{D(TimingRangeMs)}, HasJ4:{HasAlternateJ4}, J4Sel:{IsR7Selected}, " +
                 $"NullTimingStatus:{NullTimingStatus}, Rate:{D(PlaybackRate)}, OdOverride:{(OdOverride is double o ? D(o) : "null")}, Judge:{JudgeLevel?.ToString() ?? "null"})";
         }
 
@@ -812,7 +812,7 @@ namespace OpenRT.Tests
             var recorder = new UiTextRecorder();
             int drawnCount = 0;
             ColourPickerPropertyKit.ForAll(
-                "PlayResult with bounded HitErrors, non-finite StoredMeanErrorMs/StoredUnstableRate, and IsP7Selected with null AlternateP7",
+                "PlayResult with bounded HitErrors, non-finite StoredMeanErrorMs/StoredUnstableRate, and IsR7Selected with null AlternateR7",
                 89_4003,
                 GenerateBoundedHitsNonFiniteStoredCase,
                 tc => CheckPlayProjectionCase(tc, recorder, drawUi: drawnCount++ < 48),
@@ -853,8 +853,8 @@ namespace OpenRT.Tests
                         tc.HitErrors, tc.TimingRangeMs, tc.PerfectWindowMs, tc.GreatWindowMs,
                         "DT 1.5×", "Played 5m ago", HasReplay: true,
                         GoodWindowMs: tc.GoodWindowMs,
-                        AlternateP7: tc.HasAlternateJ4 ? new PlayResultP7View("S", 8_900_000, tc.P7Accuracy, 300, 50, 10, 2, 0, 1) : null,
-                        IsP7Selected: tc.IsP7Selected,
+                        AlternateR7: tc.HasAlternateJ4 ? new PlayResultR7View("S", 8_900_000, tc.R7Accuracy, 300, 50, 10, 2, 0, 1) : null,
+                        IsR7Selected: tc.IsR7Selected,
                         TimingStatusWords: tc.NullTimingStatus ? null : "Loading timing…",
                         StoredMeanErrorMs: tc.StoredMeanErrorMs,
                         StoredUnstableRate: tc.StoredUnstableRate);
@@ -884,7 +884,7 @@ namespace OpenRT.Tests
                 "Horizon", "Artist", "Mapper", "Expert", ShownRating.Rated(RatingKind.Rhythm, 6.4),
                 175, 110, 500, 8.5, "EN", 1, null, Colour4.FromHex("#2E2A3A"), Colour4.FromHex("#E85D75"));
                     var altJ4 = tc.HasAlternateJ4
-                        ? new PlayResultP7View("S", 8_900_000, tc.P7Accuracy, 300, 50, 10, 2, 0, 1)
+                        ? new PlayResultR7View("S", 8_900_000, tc.R7Accuracy, 300, 50, 10, 2, 0, 1)
                         : null;
                     var result = new PlayResult(
                         PlayResult.GradeOf(tc.Accuracy, misses: 0), 9_100_000, tc.Accuracy, 420,
@@ -894,8 +894,8 @@ namespace OpenRT.Tests
                         "DT 1.5×", "Played 5m ago", HasReplay: true,
                         JudgeLabelWords: tc.JudgeLevel is int jl ? JudgeLevels.LabelOf(jl) : null,
                         GoodWindowMs: tc.GoodWindowMs,
-                        AlternateP7: altJ4,
-                        IsP7Selected: tc.IsP7Selected,
+                        AlternateR7: altJ4,
+                        IsR7Selected: tc.IsR7Selected,
                         CanExport: true,
                         PrimaryActionLabel: PlayResult.PlayAction,
                         TimingStatusWords: tc.NullTimingStatus ? null : "Loading timing…",
@@ -927,15 +927,15 @@ namespace OpenRT.Tests
                         Pp = tc.StoredUnstableRate,
                         MeanErrorMs = tc.StoredMeanErrorMs,
                         UnstableRate = tc.StoredUnstableRate,
-                        P7Grade = tc.HasAlternateJ4 ? "S" : "",
-                        P7Score = 8_900_000,
-                        P7Accuracy = tc.P7Accuracy,
-                        P7Marvelous = 300, P7Perfect = 50, P7Great = 10, P7Good = 2, P7Bad = 0, P7Miss = 1
+                        R7Grade = tc.HasAlternateJ4 ? "S" : "",
+                        R7Score = 8_900_000,
+                        R7Accuracy = tc.R7Accuracy,
+                        R7Marvelous = 300, R7Perfect = 50, R7Great = 10, R7Good = 2, R7Bad = 0, R7Miss = 1
                     };
 
-                    var scoreRow = Game.ProjectScoreRow(record, tc.IsP7Selected, fixedNow);
-                    var pastPlay = Game.BuildPastPlayResult(record, tc.IsP7Selected, canExport: true, fixedNow);
-                    _ = Game.BuildAlternateP7(record);
+                    var scoreRow = Game.ProjectScoreRow(record, tc.IsR7Selected, fixedNow);
+                    var pastPlay = Game.BuildPastPlayResult(record, tc.IsR7Selected, canExport: true, fixedNow);
+                    _ = Game.BuildAlternateR7(record);
 
                     if (ContainsNonFiniteToken(scoreRow.Mods) || ContainsNonFiniteToken(scoreRow.Grade) || ContainsNonFiniteToken(scoreRow.When))
                         return new PropertyFailure("non-finite ScoreRow text", $"row={scoreRow}");
@@ -966,7 +966,7 @@ namespace OpenRT.Tests
                                 0, 0f, 0, 1, Array.Empty<string>(), Array.Empty<string>(),
                                 "", "Search", "Title", new[] { scoreRow }, null, "Empty",
                                 Array.Empty<string>(), null, Array.Empty<(string, string)>(), "1 difficulty",
-                                ScoreState: ScoreListState.Ready, IsP7Scores: tc.IsP7Selected);
+                                ScoreState: ScoreListState.Ready, IsR7Scores: tc.IsR7Selected);
                             canvas.DrawFrame(r => PreviewScreens.SongSelect(r, canvas.Theme, view, canvas.Images, 1920f, 1080f));
                             foreach (var drawnText in recorder.End())
                             {
@@ -1000,8 +1000,8 @@ namespace OpenRT.Tests
                 GreatWindowMs: 90.0,
                 GoodWindowMs: 135.0,
                 HasAlternateJ4: rng.Next(2) == 1,
-                P7Accuracy: 99.2,
-                IsP7Selected: rng.Next(2) == 1,
+                R7Accuracy: 99.2,
+                IsR7Selected: rng.Next(2) == 1,
                 NullTimingStatus: rng.Next(2) == 1,
                 PlaybackRate: rng.Next(2) == 0 ? 1.0 : 1.5,
                 OdOverride: rng.Next(2) == 0 ? null : 8.5,
@@ -1023,8 +1023,8 @@ namespace OpenRT.Tests
                 GreatWindowMs: rng.Next(6) == 0 ? PickDouble(rng) : 90.0,
                 GoodWindowMs: rng.Next(6) == 0 ? PickDouble(rng) : 135.0,
                 HasAlternateJ4: rng.Next(2) == 1,
-                P7Accuracy: rng.Next(5) == 0 ? PickDouble(rng) : 99.2,
-                IsP7Selected: rng.Next(2) == 1,
+                R7Accuracy: rng.Next(5) == 0 ? PickDouble(rng) : 99.2,
+                IsR7Selected: rng.Next(2) == 1,
                 NullTimingStatus: rng.Next(2) == 1,
                 PlaybackRate: rng.Next(5) == 0 ? PickDouble(rng) : 1.5,
                 OdOverride: rng.Next(3) == 0 ? null : PickDouble(rng),
@@ -1052,8 +1052,8 @@ namespace OpenRT.Tests
             if (tc.GreatWindowMs != 90.0) yield return tc with { GreatWindowMs = 90.0 };
             if (tc.GoodWindowMs != 135.0) yield return tc with { GoodWindowMs = 135.0 };
             if (tc.HasAlternateJ4) yield return tc with { HasAlternateJ4 = false };
-            if (tc.P7Accuracy != 99.2) yield return tc with { P7Accuracy = 99.2 };
-            if (tc.IsP7Selected) yield return tc with { IsP7Selected = false };
+            if (tc.R7Accuracy != 99.2) yield return tc with { R7Accuracy = 99.2 };
+            if (tc.IsR7Selected) yield return tc with { IsR7Selected = false };
             if (!tc.NullTimingStatus) yield return tc with { NullTimingStatus = true };
             if (tc.PlaybackRate != 1.0) yield return tc with { PlaybackRate = 1.0 };
             if (tc.OdOverride != null) yield return tc with { OdOverride = null };

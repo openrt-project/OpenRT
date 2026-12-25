@@ -5,7 +5,7 @@ using OpenRT.Formats;
 namespace OpenRT.Storage
 {
     /// <summary>An indexed play that has not been judged at R7 yet.</summary>
-    public readonly record struct PlayWithoutP7(string ReplayPath, string ChartHash, string ReplaySha256);
+    public readonly record struct PlayWithoutR7(string ReplayPath, string ChartHash, string ReplaySha256);
 
     /// <summary>
     /// Cached file size and UTC write timestamp for an indexed <c>.ortr</c> replay, and the hash of the replay itself.
@@ -67,34 +67,34 @@ namespace OpenRT.Storage
         public double? Pp { get; init; }
         public double? MeanErrorMs { get; init; }
         public double? UnstableRate { get; init; }
-        /// <summary>The Pulse level the play was made with; null under any other rules.</summary>
-        public int? PulseLevel { get; init; }
+        /// <summary>The Rhythm Judge level the play was made with; null under any other rules.</summary>
+        public int? RhythmJudgeLevel { get; init; }
 
         /// <summary>
-        /// The <see cref="P7Evaluator.Version"/> that judged the play at R7, or 0 while it has not been: its chart is
+        /// The <see cref="R7Evaluator.Version"/> that judged the play at R7, or 0 while it has not been: its chart is
         /// missing or the judging failed. The database holds the version negated once that version's judging of an old play
-        /// has failed, so that it is not tried again. A play counts for ratings only with a <see cref="P7Grade"/>.
+        /// has failed, so that it is not tried again. A play counts for ratings only with a <see cref="R7Grade"/>.
         /// </summary>
-        public int P7Version { get; init; }
+        public int R7Version { get; init; }
 
-        public long P7Score { get; init; }
-        public double P7Accuracy { get; init; }
-        public long P7AccuracyE5 { get; init; }
+        public long R7Score { get; init; }
+        public double R7Accuracy { get; init; }
+        public long R7AccuracyE5 { get; init; }
 
         /// <summary>The grade at R7; empty when the play has no R7 result.</summary>
-        public string P7Grade { get; init; } = "";
+        public string R7Grade { get; init; } = "";
 
-        public int P7Marvelous { get; init; }
-        public int P7Perfect { get; init; }
-        public int P7Great { get; init; }
-        public int P7Good { get; init; }
-        public int P7Bad { get; init; }
-        public int P7Miss { get; init; }
+        public int R7Marvelous { get; init; }
+        public int R7Perfect { get; init; }
+        public int R7Great { get; init; }
+        public int R7Good { get; init; }
+        public int R7Bad { get; init; }
+        public int R7Miss { get; init; }
 
         /// <summary>
         /// Whether the play has a result at R7 and none as it was played, as a converted replay of another game does. Such a
         /// play shows its R7 result wherever a played one would stand.
         /// </summary>
-        public bool HasOnlyP7 => Grade.Length == 0 && P7Grade.Length > 0;
+        public bool HasOnlyR7 => Grade.Length == 0 && R7Grade.Length > 0;
     }
 }

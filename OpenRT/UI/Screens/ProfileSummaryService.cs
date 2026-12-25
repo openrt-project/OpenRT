@@ -375,18 +375,18 @@ namespace OpenRT.UI.Screens
                     MeanErrorMs = reader.IsDBNull(13) ? null : reader.GetDouble(13),
                     Ruleset = reader.GetInt32(14),
                     RulesVersion = reader.GetInt32(15),
-                    P7Grade = reader.GetString(16),
-                    P7Accuracy = reader.IsDBNull(6) ? 0.0 : reader.GetDouble(6),
-                    P7Score = reader.GetInt64(7),
-                    P7Miss = reader.IsDBNull(18) ? 0 : reader.GetInt32(18),
-                    PulseLevel = reader.IsDBNull(19) ? null : reader.GetInt32(19),
+                    R7Grade = reader.GetString(16),
+                    R7Accuracy = reader.IsDBNull(6) ? 0.0 : reader.GetDouble(6),
+                    R7Score = reader.GetInt64(7),
+                    R7Miss = reader.IsDBNull(18) ? 0 : reader.GetInt32(18),
+                    RhythmJudgeLevel = reader.IsDBNull(19) ? null : reader.GetInt32(19),
                     JudgeLevel = reader.IsDBNull(20) ? null : reader.GetInt32(20),
                     OdOverride = reader.IsDBNull(21) ? null : reader.GetDouble(21),
                     OverallDifficulty = reader.GetDouble(22)
                 };
                 // A play without a result at R7 is listed, and none of its results is shown or counted.
-                bool judged = record.P7Grade.Length > 0;
-                var shown = Game.ShownResult(record, atP7: false);
+                bool judged = record.R7Grade.Length > 0;
+                var shown = Game.ShownResult(record, atR7: false);
 
                 plays.Add(new ProfilePlay
                 {
@@ -401,9 +401,9 @@ namespace OpenRT.UI.Screens
                     Accuracy = double.IsNaN(shown.Accuracy) ? null : shown.Accuracy,
                     Misses = judged ? shown.Misses : null,
                     TimingMs = judged ? record.MeanErrorMs : null,
-                    P7Accuracy = judged && double.IsFinite(record.P7Accuracy) ? Math.Clamp(record.P7Accuracy, 0.0, 100.0) : null,
-                    P7AccuracyE5 = reader.IsDBNull(17) ? -1 : reader.GetInt64(17),
-                    P7Misses = judged ? record.P7Miss : null,
+                    R7Accuracy = judged && double.IsFinite(record.R7Accuracy) ? Math.Clamp(record.R7Accuracy, 0.0, 100.0) : null,
+                    R7AccuracyE5 = reader.IsDBNull(17) ? -1 : reader.GetInt64(17),
+                    R7Misses = judged ? record.R7Miss : null,
                     Score = record.Score,
                     Rate = rate,
                     // The speed has its own column, so the mods are formatted without it.

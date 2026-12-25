@@ -39,7 +39,7 @@ namespace OpenRT.Tests.Gameplay
             {
                 if (inLanes)
                 {
-                    Assert.That(VsrgRulesetRegistry.TryGet(OrtrReplay.RulesetPulseLanes, out IVsrgRuleset ruleset), Is.True);
+                    Assert.That(VsrgRulesetRegistry.TryGet(OrtrReplay.RulesetRhythmJudgeLanes, out IVsrgRuleset ruleset), Is.True);
                     lanes = ruleset.CreateSession(notes.Select((n, index) => new VsrgNoteEntry(
                         index, (byte)(n.Other ? 1 : 0), n.End > n.Start ? NoteType.Hold : NoteType.Tap,
                         Ticks(n.Start), Ticks(n.End))).ToArray(), new VsrgJudgeConfig(4));
@@ -48,9 +48,9 @@ namespace OpenRT.Tests.Gameplay
                 {
                     keyboard = new TickJudge(
                         notes.Select(n => new TickJudgeNote(Ticks(n.Start), Ticks(n.End), n.Other ? KeyS : KeyA, n.End > n.Start)).ToArray(),
-                        Array.Empty<TickJudgeTypingSection>(), PulseRules.PressWindows(7, 1000), 1000, judgments.Add)
+                        Array.Empty<TickJudgeTypingSection>(), RhythmJudgeRules.PressWindows(7, 1000), 1000, judgments.Add)
                     {
-                        Pulse = new TickJudgePulse(7, PulseRules.ReleaseWindows(7, 1000))
+                        RhythmJudge = new RhythmJudgeTickRules(7, RhythmJudgeRules.ReleaseWindows(7, 1000))
                     };
                 }
             }
@@ -111,7 +111,7 @@ namespace OpenRT.Tests.Gameplay
 
             Assert.That(judge.Combo, Is.EqualTo(2));
             Assert.That(judge.Results, Has.Length.EqualTo(5));
-            Assert.That(judge.AccuracyE5, Is.EqualTo(4 * PulseRules.FullPoints / 5));
+            Assert.That(judge.AccuracyE5, Is.EqualTo(4 * RhythmJudgeRules.FullPoints / 5));
         }
 
         [TestCase(false)]

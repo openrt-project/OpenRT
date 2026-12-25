@@ -22,14 +22,14 @@ namespace OpenRT.Tests.Gameplay
 
         private static TickJudge Keyboard(List<TickJudgeJudgment> judgments, params (double Start, double End)[] notes) =>
             new(notes.Select(n => new TickJudgeNote(Ticks(n.Start), Ticks(n.End), KeyA, n.End > n.Start)).ToArray(),
-                Array.Empty<TickJudgeTypingSection>(), PulseRules.PressWindows(7, 1000), 1000, judgments.Add)
+                Array.Empty<TickJudgeTypingSection>(), RhythmJudgeRules.PressWindows(7, 1000), 1000, judgments.Add)
             {
-                Pulse = new TickJudgePulse(7, PulseRules.ReleaseWindows(7, 1000))
+                RhythmJudge = new RhythmJudgeTickRules(7, RhythmJudgeRules.ReleaseWindows(7, 1000))
             };
 
         private static IVsrgJudgeSession Lanes(params (double Start, double End)[] notes)
         {
-            Assert.That(VsrgRulesetRegistry.TryGet(OrtrReplay.RulesetPulseLanes, out IVsrgRuleset ruleset), Is.True);
+            Assert.That(VsrgRulesetRegistry.TryGet(OrtrReplay.RulesetRhythmJudgeLanes, out IVsrgRuleset ruleset), Is.True);
             VsrgNoteEntry[] entries = notes.Select((n, index) => new VsrgNoteEntry(
                 index, 0, n.End > n.Start ? NoteType.Hold : NoteType.Tap, Ticks(n.Start), Ticks(n.End))).ToArray();
             return ruleset.CreateSession(entries, new VsrgJudgeConfig(4));
@@ -148,8 +148,8 @@ namespace OpenRT.Tests.Gameplay
         public void RandomFastLanesAreJudgedAsTheRuleSays(int numerator, int denominator)
         {
             var switchPoint = new NoteSwitchPoint(numerator, denominator);
-            TickJudgeWindows windows = PulseRules.PressWindows(7, 1000);
-            var pulse = new TickJudgePulse(7, PulseRules.ReleaseWindows(7, 1000), switchPoint);
+            TickJudgeWindows windows = RhythmJudgeRules.PressWindows(7, 1000);
+            var rhythmJudge = new RhythmJudgeTickRules(7, RhythmJudgeRules.ReleaseWindows(7, 1000), switchPoint);
             int keptByTheOlder = 0;
             int passedHolds = 0;
 
@@ -166,10 +166,10 @@ namespace OpenRT.Tests.Gameplay
                 var judgments = new List<TickJudgeJudgment>();
                 var keyboard = new TickJudge(keyNotes, Array.Empty<TickJudgeTypingSection>(), windows, 1000, judgments.Add)
                 {
-                    Pulse = pulse
+                    RhythmJudge = rhythmJudge
                 };
                 var events = new List<TickJudgeKeyEvent>();
-                IVsrgJudgeSession lanes = new VsrgPulseRuleset().CreateSession(
+                IVsrgJudgeSession lanes = new VsrgRhythmJudgeRuleset().CreateSession(
                     lane.Starts.Select((start, i) => new VsrgNoteEntry(
                         i, 0, lane.Ends[i] > start ? NoteType.Hold : NoteType.Tap, start, lane.Ends[i])).ToArray(),
                     new VsrgJudgeConfig(4), windows, switchPoint);
@@ -201,14 +201,14 @@ namespace OpenRT.Tests.Gameplay
                     summary.Events.Where(x => !x.IsRelease).ToDictionary(x => x.NoteIndex, x => (x.Judgement, x.ErrorTicks)),
                     Is.EquivalentTo(expected), "lanes, " + context);
                 Assert.That(
-                    TickJudge.Rejudge(keyNotes, Array.Empty<TickJudgeTypingSection>(), windows, 1000, 0, 0, events, pulse: pulse),
+                    TickJudge.Rejudge(keyNotes, Array.Empty<TickJudgeTypingSection>(), windows, 1000, 0, 0, events, rhythmJudge: rhythmJudge),
                     Is.EqualTo(keyboard.GetSummary()), "judged again, " + context);
 
                 Assert.That(
                     judgments.Where(x => x.Result != HitResult.None).Select(x => (x.TargetIndex, x.Result, x.IsRelease)),
                     Is.EqualTo(summary.Events.Select(x => (x.NoteIndex, x.Judgement, x.IsRelease))), "the two modes, " + context);
                 passedHolds += summary.Events.Count(x => x.IsRelease && x.Judgement == HitResult.Miss
-                    && x.ChartTicks < lane.Ends[x.NoteIndex] + pulse.ReleaseWindows.Miss);
+                    && x.ChartTicks < lane.Ends[x.NoteIndex] + rhythmJudge.ReleaseWindows.Miss);
                 keptByTheOlder += ClosestNoteRule.Judge(lane.Starts, lane.Presses, windows, new NoteSwitchPoint(0, 1))
                     .Count(x => !expected[x.Key].Equals(x.Value));
             }
@@ -225,7 +225,7 @@ namespace OpenRT.Tests.Gameplay
         public void RandomFastLanesWithMinesAreJudgedAsTheRuleSays(int numerator, int denominator)
         {
             var switchPoint = new NoteSwitchPoint(numerator, denominator);
-            TickJudgeWindows windows = PulseRules.PressWindows(7, 1000);
+            TickJudgeWindows windows = RhythmJudgeRules.PressWindows(7, 1000);
             int minesHit = 0;
 
             for (int seed = 0; seed < 300; seed++)
@@ -244,7 +244,7 @@ namespace OpenRT.Tests.Gameplay
                     if (random.Next(2) == 0) presses.Add(mine + random.NextInt64(-40 * Ms, 40 * Ms + 1));
                 }
 
-                IVsrgJudgeSession lanes = new VsrgPulseRuleset().CreateSession(
+                IVsrgJudgeSession lanes = new VsrgRhythmJudgeRuleset().CreateSession(
                     starts.Select((start, i) => new VsrgNoteEntry(
                         i, 0, mines.Contains(i) ? NoteType.Mine : NoteType.Tap, start, start)).ToArray(),
                     new VsrgJudgeConfig(4), windows, switchPoint);

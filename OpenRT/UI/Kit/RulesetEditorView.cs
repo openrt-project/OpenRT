@@ -156,13 +156,13 @@ namespace OpenRT.UI.Kit
 
                 double accPct;
                 double normPct;
-                if (definition.PulseLevel is int pulse)
+                if (definition.RhythmJudgeLevel is int level)
                 {
                     bool miss = definition.Judgements[matchedTier]?.TimingWindow is null;
                     long worth = miss
                         ? 0L
-                        : PulseRules.PressPoints(InputTiming.MillisecondsToTicks(ms), pulse, InputTiming.RatePermilleScale);
-                    normPct = accPct = 100.0 * worth / PulseRules.FullPoints;
+                        : RhythmJudgeRules.PressPoints(InputTiming.MillisecondsToTicks(ms), level, InputTiming.RatePermilleScale);
+                    normPct = accPct = 100.0 * worth / RhythmJudgeRules.FullPoints;
                 }
                 else if (acc.Kind == CustomAccuracyKind.DiscretePoints)
                 {
@@ -269,7 +269,7 @@ namespace OpenRT.UI.Kit
 
         public static string FormatAccuracySummary(CustomRulesetDefinition def) => def.Accuracy.Kind switch
         {
-            _ when def.PulseLevel is int pulse => Texts.Rulesets.AccuracyCurveSummary(Texts.Common.RhythmJudgeLevel(pulse)),
+            _ when def.RhythmJudgeLevel is int level => Texts.Rulesets.AccuracyCurveSummary(Texts.Common.RhythmJudgeLevel(level)),
             CustomAccuracyKind.ContinuousCurve => Texts.Rulesets.AccuracyCurveSummary(Texts.Common.JudgeLevel(JudgeLevels.Clamp(def.Accuracy.JudgeLevel))),
             CustomAccuracyKind.DiscretePoints => Texts.Rulesets.AccuracyModelPoints(),
             _ => Texts.Rulesets.AccuracyUnrecognised()
@@ -530,7 +530,7 @@ namespace OpenRT.UI.Kit
             var hintBar = new RectangleF(margin, height - margin - 30f, width - margin * 2f, 30f);
             var chosen = scene.SelectedIndex >= 0 && scene.SelectedIndex < scene.Entries.Count ? scene.Entries[scene.SelectedIndex] : null;
             bool canActivate = chosen != null && RulesetLibrary.JudgesPlays(chosen.Id);
-            bool canCopy = chosen == null || !RulesetLibrary.IsPulseId(chosen.Id);
+            bool canCopy = chosen == null || !RulesetLibrary.IsRhythmJudgeId(chosen.Id);
             bool hasLevels = scene.PreviewLevels.Count > 0;
             Hints(p, hintBar, scene.Hints ?? new[]
             {
@@ -661,8 +661,8 @@ namespace OpenRT.UI.Kit
 
                 bool selected = i == scene.SelectedIndex;
                 bool isPinned = scene.PinnedIds.Contains(entry.Id);
-                // Every Pulse level stands at one row; an osu!mania OD without a row of its own marks none.
-                string activeVsrgRow = RulesetLibrary.IsPulseId(scene.ActiveVsrgId) ? VsrgRulesetChoice.RowIdOf(scene.ActiveVsrgId) : scene.ActiveVsrgId;
+                // Every Rhythm Judge level stands at one row; an osu!mania OD without a row of its own marks none.
+                string activeVsrgRow = RulesetLibrary.IsRhythmJudgeId(scene.ActiveVsrgId) ? VsrgRulesetChoice.RowIdOf(scene.ActiveVsrgId) : scene.ActiveVsrgId;
                 bool isActive = string.Equals(entry.Id, activeVsrgRow, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(entry.Id, scene.ActiveTypingId, StringComparison.OrdinalIgnoreCase);
 
@@ -671,7 +671,7 @@ namespace OpenRT.UI.Kit
                 var titleColour = selected ? p.PanelText(true) : c.Text;
                 var mutedColour = selected ? p.PanelMuted(true) : c.Muted;
 
-                string? rowLevel = entry.Definition.PulseLevel is int pulse ? PulseRules.LabelOf(pulse) : null;
+                string? rowLevel = entry.Definition.RhythmJudgeLevel is int level ? RhythmJudgeRules.LabelOf(level) : null;
                 if (rowLevel == null && entry.Definition.Levels is { Count: > 0 } lvls)
                 {
                     if (entry.Definition.Accuracy.Kind == CustomAccuracyKind.ContinuousCurve)
@@ -750,12 +750,12 @@ namespace OpenRT.UI.Kit
             var entry = scene.Entries[scene.SelectedIndex];
             var def = entry.Definition;
             var inspected = scene.InspectedDefinition ?? def;
-            bool isPulse = def.PulseLevel != null;
-            string blurb = isPulse ? Texts.Rulesets.RhythmJudgeExplanation() : string.IsNullOrWhiteSpace(def.Description)
+            bool isRhythmJudge = def.RhythmJudgeLevel != null;
+            string blurb = isRhythmJudge ? Texts.Rulesets.RhythmJudgeExplanation() : string.IsNullOrWhiteSpace(def.Description)
                 ? (entry.IsBuiltIn ? Texts.Rulesets.ShippedExplanation() : Texts.Rulesets.OwnExplanation())
                 : ShippedNames.DescriptionOf(def);
 
-            float y = PanelHeader(p, panel, p.Fit(ShippedNames.NameOf(isPulse ? inspected : def), panel.Width - 72f, 30f, p.Skin.Type.TitleFace, FontWeight.Bold), p.Fit(blurb, panel.Width - 72f, 16f)) + 8f;
+            float y = PanelHeader(p, panel, p.Fit(ShippedNames.NameOf(isRhythmJudge ? inspected : def), panel.Width - 72f, 30f, p.Skin.Type.TitleFace, FontWeight.Bold), p.Fit(blurb, panel.Width - 72f, 16f)) + 8f;
             float x = panel.X + 32f;
             float innerW = panel.Width - 64f;
 
@@ -826,10 +826,10 @@ namespace OpenRT.UI.Kit
             float halfW = (innerW - btnGap) * 0.5f;
 
             // A ruleset of the player's own scores finished plays only, so it has no button to make it active.
-            // Pulse has no copy or edit button at all, so its one button takes the whole row.
+            // Rhythm Judge has no copy or edit button at all, so its one button takes the whole row.
             bool selectable = RulesetLibrary.JudgesPlays(entry.Id);
-            var selectRect = selectable ? new RectangleF(x, row1Y, isPulse ? innerW : halfW, btnH) : default;
-            var editRect = isPulse ? default
+            var selectRect = selectable ? new RectangleF(x, row1Y, isRhythmJudge ? innerW : halfW, btnH) : default;
+            var editRect = isRhythmJudge ? default
                 : selectable ? new RectangleF(x + halfW + btnGap, row1Y, halfW, btnH)
                 : new RectangleF(x, row1Y, innerW, btnH);
             float thirdW = (innerW - btnGap * 2f) / 3f;
@@ -844,7 +844,7 @@ namespace OpenRT.UI.Kit
                     || string.Equals(activates, scene.ActiveTypingId, StringComparison.OrdinalIgnoreCase));
 
             if (selectable) p.Button(selectRect, isActive ? Texts.Rulesets.RulesetInUse() : Texts.Rulesets.UseRuleset(), primary: !isActive);
-            if (isPulse)
+            if (isRhythmJudge)
             {
                 cloneRect = default;
                 compareRect = new RectangleF(x, row2Y, innerW, btnH);
@@ -856,7 +856,7 @@ namespace OpenRT.UI.Kit
                 p.Button(cloneRect, Texts.Rulesets.CopyRuleset());
             }
             p.Button(compareRect, Texts.Rulesets.CompareRulesets());
-            if (entry.IsBuiltIn && !isPulse)
+            if (entry.IsBuiltIn && !isRhythmJudge)
             {
                 p.Panel(deleteRect, raised: false);
                 p.TextMiddle(Texts.Rulesets.RemoveRuleset(), deleteRect.X + deleteRect.Width / 2f, deleteRect.Y + deleteRect.Height / 2f, 16f, c.Faint, FontFace.Text, FontWeight.Medium, TextAlign.Centre);

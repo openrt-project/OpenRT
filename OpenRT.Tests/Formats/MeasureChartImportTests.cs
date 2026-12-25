@@ -399,9 +399,9 @@ namespace OpenRT.Tests.Formats
             var store = new PlayStore(database);
             store.UpsertBatchAsync(new[]
             {
-                Play("old.ortr", "old-hash", score: 1) with { RhythmScore = 10.0, P7Grade = "A" },
-                Play("new.ortr", "new-hash", score: 1) with { RhythmScore = 20.0, P7Grade = "A" },
-                Play("other.ortr", "other-hash", score: 1) with { RhythmScore = 30.0, P7Grade = "A" }
+                Play("old.ortr", "old-hash", score: 1) with { RhythmScore = 10.0, R7Grade = "A" },
+                Play("new.ortr", "new-hash", score: 1) with { RhythmScore = 20.0, R7Grade = "A" },
+                Play("other.ortr", "other-hash", score: 1) with { RhythmScore = 30.0, R7Grade = "A" }
             }).GetAwaiter().GetResult();
             var keymode = KeymodeKey.Vsrg(6, 1UL);
             var renamed = new Dictionary<string, string> { ["old-hash"] = "new-hash" };
@@ -430,11 +430,11 @@ namespace OpenRT.Tests.Formats
             Accuracy = 95.0,
             AccuracyE5 = 9_500_000,
             // Only a play judged at R7 counts for a rating.
-            P7Grade = "S",
-            P7Score = score,
-            P7Accuracy = 95.0,
-            P7AccuracyE5 = 9_500_000,
-            P7Version = P7Evaluator.Version,
+            R7Grade = "S",
+            R7Score = score,
+            R7Accuracy = 95.0,
+            R7AccuracyE5 = 9_500_000,
+            R7Version = R7Evaluator.Version,
             PlaybackRate = 1.0,
             RatePermille = 1000,
             PlayedAtUtc = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero).ToString("O", CultureInfo.InvariantCulture)

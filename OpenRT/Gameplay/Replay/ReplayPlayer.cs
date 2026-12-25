@@ -60,7 +60,7 @@ namespace OpenRT.Gameplay.Replay
             }
 
             bool isTyping = (replay.Ruleset == OrtrReplay.RulesetOpenRt && replay.RulesVersion == OrtrPackage.SupportedOpenRtRulesVersion)
-                || (replay.Ruleset == OrtrReplay.RulesetPulseTyping && replay.RulesVersion == OrtrPackage.PulseRulesVersion);
+                || (replay.Ruleset == OrtrReplay.RulesetRhythmJudgeTyping && replay.RulesVersion == OrtrPackage.RhythmJudgeRulesVersion);
             IVsrgRuleset? vsrgRuleset = VsrgRulesetRegistry.TryGet(replay.Ruleset, out var registered)
                 && replay.RulesVersion == registered.RulesVersion
                     ? registered
@@ -70,7 +70,7 @@ namespace OpenRT.Gameplay.Replay
             if (!isTyping && !isVsrg)
             {
                 throw new NotSupportedException(
-                    $"ERR_ORTR_RULESET_UNSUPPORTED: cannot play ruleset {replay.Ruleset} version {replay.RulesVersion}; only Typing rulesets 0 v{OrtrPackage.SupportedOpenRtRulesVersion} and 4 v{OrtrPackage.PulseRulesVersion} and VSRG rulesets 2/3/5 v1 are supported.");
+                    $"ERR_ORTR_RULESET_UNSUPPORTED: cannot play ruleset {replay.Ruleset} version {replay.RulesVersion}; only Typing rulesets 0 v{OrtrPackage.SupportedOpenRtRulesVersion} and 4 v{OrtrPackage.RhythmJudgeRulesVersion} and VSRG rulesets 2/3/5 v1 are supported.");
             }
 
             int keyCount = FormatKeys.KeyCount;

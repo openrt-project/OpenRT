@@ -3,7 +3,7 @@ using System;
 namespace OpenRT.Gameplay.Scoring
 {
     /// <summary>
-    /// The numbers of Pulse, OpenRT's own timing levels: R1 (easiest) to R13 (strictest), R7 the default. Holds the hit
+    /// The numbers of Rhythm Judge, OpenRT's own timing levels: R1 (easiest) to R13 (strictest), R7 the default. Holds the hit
     /// windows for presses and releases, what one hit is worth, which note a press counts for, the limit on a release after
     /// a break and how long a dropped hold can be taken up.
     /// </summary>
@@ -11,7 +11,7 @@ namespace OpenRT.Gameplay.Scoring
     /// Judging with these numbers gives the same result on every system and in every build, so they are written out as
     /// tables and read with whole-number arithmetic only. <c>docs/formats/ortr.md</c> says how each table is made.
     /// </remarks>
-    public static class PulseRules
+    public static class RhythmJudgeRules
     {
         public const int MinLevel = 1;
         public const int MaxLevel = 13;
@@ -161,7 +161,7 @@ namespace OpenRT.Gameplay.Scoring
         }
 
         /// <summary>
-        /// The letter grade of a Pulse play, with osu!lazer's limits for osu!mania: accuracy rounded to two decimals; S
+        /// The letter grade of a Rhythm Judge play, with osu!lazer's limits for osu!mania: accuracy rounded to two decimals; S
         /// from 95%, and SS instead of S when <paramref name="belowPerfect"/> is 0; A from 90%, B from 80%, C from 70%,
         /// and D below.
         /// </summary>
@@ -227,13 +227,13 @@ namespace OpenRT.Gameplay.Scoring
         private static void RequireLevel(int level)
         {
             if (!IsValidLevel(level))
-                throw new ArgumentOutOfRangeException(nameof(level), level, $"ERR_PULSE_INVALID_LEVEL: the level must be {MinLevel}..{MaxLevel}.");
+                throw new ArgumentOutOfRangeException(nameof(level), level, $"ERR_RHYTHM_JUDGE_INVALID_LEVEL: the level must be {MinLevel}..{MaxLevel}.");
         }
 
         private static void RequireRate(int ratePermille)
         {
             if (ratePermille <= 0)
-                throw new ArgumentOutOfRangeException(nameof(ratePermille), ratePermille, "ERR_PULSE_INVALID_RATE: ratePermille must be greater than 0.");
+                throw new ArgumentOutOfRangeException(nameof(ratePermille), ratePermille, "ERR_RHYTHM_JUDGE_INVALID_RATE: ratePermille must be greater than 0.");
         }
     }
 }

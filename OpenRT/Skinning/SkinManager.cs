@@ -218,11 +218,11 @@ namespace OpenRT.Skinning
         };
 
         /// <summary>
-        /// The typing mode's setting: how strict hit timing is in Rhythm Rating mode, as a Pulse level (7 is the standard).
+        /// The typing mode's setting: how strict hit timing is in Rhythm Rating mode, as a Rhythm Judge level (7 is the standard).
         /// Official mode takes its windows from the chart's overall difficulty and ignores it. The lane modes are judged by the
         /// ruleset chosen in song select.
         /// </summary>
-        public BindableInt PulseLevel { get; } = new(OpenRT.Gameplay.Scoring.PulseRules.DefaultLevel, OpenRT.Gameplay.Scoring.PulseRules.MinLevel, OpenRT.Gameplay.Scoring.PulseRules.MaxLevel, 1);
+        public BindableInt RhythmJudgeLevel { get; } = new(OpenRT.Gameplay.Scoring.RhythmJudgeRules.DefaultLevel, OpenRT.Gameplay.Scoring.RhythmJudgeRules.MinLevel, OpenRT.Gameplay.Scoring.RhythmJudgeRules.MaxLevel, 1);
         public BindableBool ShowMarvelousJudgments { get; } = new(false);
         public BindableBool ShowFps { get; } = new(true);
         public BindableBool ShowThreadMetrics { get; } = new(false);
@@ -266,7 +266,7 @@ namespace OpenRT.Skinning
         public Bindable<string> PlayerAvatar { get; } = new NormalizedStringBindable("", NormalizeAvatarFileName);
 
         /// <summary>Whether Song Select and Results show R7 values by default.</summary>
-        public BindableBool StandardizeP7Scores { get; } = new(false);
+        public BindableBool StandardizeR7Scores { get; } = new(false);
 
         /// <summary>Normalizes a stored avatar setting to a bare supported image filename, or <c>""</c> for initials.</summary>
         public static string NormalizeAvatarFileName(string? value) =>

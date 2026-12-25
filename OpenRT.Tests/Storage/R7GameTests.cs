@@ -20,7 +20,7 @@ namespace OpenRT.Tests.Storage
     /// the database only after its reads of it.
     /// </summary>
     [TestFixture]
-    public class P7GameTests
+    public class R7GameTests
     {
         private string root = "";
         private Game game = null!;
@@ -29,7 +29,7 @@ namespace OpenRT.Tests.Storage
         [SetUp]
         public void SetUp()
         {
-            root = Path.Combine(Path.GetTempPath(), "openrt-p7-game-" + Guid.NewGuid().ToString("N"));
+            root = Path.Combine(Path.GetTempPath(), "openrt-r7-game-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             game = new Game(new StorageLocation(root, StorageKind.Temporary));
         }

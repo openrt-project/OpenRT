@@ -205,13 +205,13 @@ namespace OpenRT.Tests
             yield return Of("Rulesets: keep it", Deleting, s => s.Key(Key.Enter), s => s.ManagerHits.DialogButtons[0]);
             yield return Of("Rulesets: confirm Delete", Deleting, s => { s.Key(Key.Tab); s.Key(Key.Enter); }, s => s.ManagerHits.DialogButtons[1]);
 
-            static void ManagerOnPulse(Screens s)
+            static void ManagerOnRhythmJudge(Screens s)
             {
                 Manager(s);
-                Assert.That(s.Manager.SelectById(RulesetLibrary.IdVsrgPulse), Is.True);
+                Assert.That(s.Manager.SelectById(RulesetLibrary.IdVsrgRhythmJudge), Is.True);
             }
-            yield return Of("Rulesets: a Pulse level", ManagerOnPulse, s => s.Key(Key.Right), s => s.ManagerHits.LevelChips[7].Rect, then: s => s.Key(Key.Enter));
-            yield return Of("Rulesets: Set Pulse active", ManagerOnPulse, s => s.Key(Key.Enter), s => s.ManagerHits.SelectButton);
+            yield return Of("Rulesets: a Rhythm Judge level", ManagerOnRhythmJudge, s => s.Key(Key.Right), s => s.ManagerHits.LevelChips[7].Rect, then: s => s.Key(Key.Enter));
+            yield return Of("Rulesets: Set Rhythm Judge active", ManagerOnRhythmJudge, s => s.Key(Key.Enter), s => s.ManagerHits.SelectButton);
 
             static void Comparing(Screens s) => s.Compare.Open(RulesetLibrary.IdVsrgContinuousJ4, RulesetLibrary.IdVsrgTimedOd9);
             // The compare screen's focus starts on the left picker, and Tab moves it to the right one.

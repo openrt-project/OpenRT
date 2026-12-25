@@ -105,8 +105,8 @@ namespace OpenRT.Gameplay.Autoplay
                     activeHolds.Remove(hold);
                     playfield.Keyboard.ReleaseKey(hold.Key);
 
-                    // Pulse judges the release too.
-                    if (scoreProcessor.ActivePulseLevel != null)
+                    // Rhythm Judge judges the release too.
+                    if (scoreProcessor.ActiveRhythmJudgeLevel != null)
                         scoreProcessor.ApplyJudgment(HitResult.Marvelous, 0.0, currentTime, hold.Key, hold, isRelease: true);
                 }
             }

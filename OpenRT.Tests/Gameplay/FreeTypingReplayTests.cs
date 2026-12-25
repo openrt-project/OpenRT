@@ -56,7 +56,7 @@ namespace OpenRT.Tests.Gameplay
 
         private readonly record struct Step(long AtMs, Act Act, Key Key = Key.Unknown, char Character = '\0');
 
-        private readonly record struct Rules(bool Pulse, double Rate, int AudioOffsetMs, int ReleaseOffsetMs);
+        private readonly record struct Rules(bool RhythmJudge, double Rate, int AudioOffsetMs, int ReleaseOffsetMs);
 
         private readonly record struct Judged(HitResult Result, long? ErrorTicks, bool IsRelease, bool IsTyping, string Key);
 
@@ -87,7 +87,7 @@ namespace OpenRT.Tests.Gameplay
                 AudioOffsetMs = rules.AudioOffsetMs,
                 ReleaseOffsetMs = rules.ReleaseOffsetMs,
                 RecordReplay = true,
-                TypingRulesetId = rules.Pulse ? OrtrReplay.RulesetPulseTyping : OrtrReplay.RulesetOpenRt,
+                TypingRulesetId = rules.RhythmJudge ? OrtrReplay.RulesetRhythmJudgeTyping : OrtrReplay.RulesetOpenRt,
                 PlayedAtUtc = new DateTimeOffset(2026, 6, 15, 14, 30, 0, TimeSpan.Zero)
             });
 
@@ -307,8 +307,8 @@ namespace OpenRT.Tests.Gameplay
 
                 Play typed = PlayThrough(chart, steps, rules);
                 Play silent = PlayThrough(chart, steps, rules, skipped: typed.InBox);
-                // A Pulse play judges the section at the stored time, so there the key comes inside the wait and opens nothing.
-                Assert.That(typed.InBox.Contains(lateBoxText), Is.EqualTo(!rules.Pulse), context + ": the box right after a section");
+                // A Rhythm Judge play judges the section at the stored time, so there the key comes inside the wait and opens nothing.
+                Assert.That(typed.InBox.Contains(lateBoxText), Is.EqualTo(!rules.RhythmJudge), context + ": the box right after a section");
                 boxSteps += typed.InBox.Count;
                 if (typed.InBox.Any(i => steps[i].Act == Act.Type)) casesWithBoxText++;
 

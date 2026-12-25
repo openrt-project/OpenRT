@@ -13,9 +13,9 @@ using OpenRT.Timing;
 
 namespace OpenRT.Tests.Gameplay
 {
-    /// <summary>The RhythmTyper mode judged by Pulse: the judge itself, and the playfield that plays by it.</summary>
+    /// <summary>The RhythmTyper mode judged by Rhythm Judge: the judge itself, and the playfield that plays by it.</summary>
     [TestFixture]
-    public class PulseTypingTests
+    public class RhythmJudgeTypingTests
     {
         private const long Ms = 10_000;
         private const byte KeyA = 10;
@@ -66,11 +66,11 @@ namespace OpenRT.Tests.Gameplay
                 Inner = new TickJudge(
                     notes.Select(n => new TickJudgeNote(n.Start * Ms, n.End * Ms, n.Key, n.Hold)).ToArray(),
                     Array.Empty<TickJudgeTypingSection>(),
-                    PulseRules.PressWindows(level, 1000),
+                    RhythmJudgeRules.PressWindows(level, 1000),
                     1000,
                     Judgments.Add)
                 {
-                    Pulse = new TickJudgePulse(level, PulseRules.ReleaseWindows(level, 1000))
+                    RhythmJudge = new RhythmJudgeTickRules(level, RhythmJudgeRules.ReleaseWindows(level, 1000))
                 };
             }
 
@@ -90,7 +90,7 @@ namespace OpenRT.Tests.Gameplay
 
         private static Note Tap(long at, byte key = KeyA) => new(at, at, key, Hold: false);
 
-        private static (HitResult, long) Perfectly => (HitResult.Marvelous, PulseRules.FullPoints);
+        private static (HitResult, long) Perfectly => (HitResult.Marvelous, RhythmJudgeRules.FullPoints);
 
         private static (HitResult, long) Missed => (HitResult.Miss, 0L);
 
@@ -108,7 +108,7 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(judge.Results, Is.EqualTo(new[] { Perfectly, Perfectly }));
             Assert.That(judge.Inner.MaxCombo, Is.EqualTo(2));
             Assert.That(judge.Inner.Score, Is.EqualTo(320 + 336));
-            Assert.That(judge.Inner.AccuracyE5, Is.EqualTo(PulseRules.FullPoints));
+            Assert.That(judge.Inner.AccuracyE5, Is.EqualTo(RhythmJudgeRules.FullPoints));
         }
 
         [TestCase(-204.75, HitResult.Bad)]
@@ -127,7 +127,7 @@ namespace OpenRT.Tests.Gameplay
             var release = judge.Judgments.Last();
             Assert.That(release.Kind, Is.EqualTo(TickJudgeJudgmentKind.HoldRelease));
             Assert.That(release.Result, Is.EqualTo(expected));
-            Assert.That(release.Points, Is.EqualTo(PulseRules.ReleasePoints(release.ErrorTicks, 7, 1000)));
+            Assert.That(release.Points, Is.EqualTo(RhythmJudgeRules.ReleasePoints(release.ErrorTicks, 7, 1000)));
         }
 
         [Test]
@@ -278,11 +278,11 @@ namespace OpenRT.Tests.Gameplay
             var judge = new TickJudge(
                 new[] { new TickJudgeNote(1000 * Ms, 3000 * Ms, KeyA, IsHold: true) },
                 Array.Empty<TickJudgeTypingSection>(),
-                PulseRules.PressWindows(7, 1500),
+                RhythmJudgeRules.PressWindows(7, 1500),
                 1500,
                 judgments.Add)
             {
-                Pulse = new TickJudgePulse(7, PulseRules.ReleaseWindows(7, 1500)),
+                RhythmJudge = new RhythmJudgeTickRules(7, RhythmJudgeRules.ReleaseWindows(7, 1500)),
                 ReleaseOffsetTicks = 60 * Ms
             };
 
@@ -311,11 +311,11 @@ namespace OpenRT.Tests.Gameplay
             var judge = new TickJudge(
                 Array.Empty<TickJudgeNote>(),
                 new[] { new TickJudgeTypingSection(1000 * Ms, 2000 * Ms, "abcd") },
-                PulseRules.PressWindows(7, 1000),
+                RhythmJudgeRules.PressWindows(7, 1000),
                 1000,
                 judgments.Add)
             {
-                Pulse = new TickJudgePulse(7, PulseRules.ReleaseWindows(7, 1000))
+                RhythmJudge = new RhythmJudgeTickRules(7, RhythmJudgeRules.ReleaseWindows(7, 1000))
             };
             foreach (char c in typed) judge.ProcessTypingChar(1500 * Ms, c);
             judge.DrainRemaining();
@@ -335,7 +335,7 @@ namespace OpenRT.Tests.Gameplay
             judge.Release(2010);
             judge.Press(3000.0001);
 
-            Assert.That(judge.Inner.AccuracyE5, Is.EqualTo(PulseRules.FullPoints - 1));
+            Assert.That(judge.Inner.AccuracyE5, Is.EqualTo(RhythmJudgeRules.FullPoints - 1));
         }
 
         // ---- The same plays three ways: live on the playfield, fed as a replay feeds it, and judged again. ----
@@ -355,7 +355,7 @@ namespace OpenRT.Tests.Gameplay
 
         private static BeatmapDifficulty ChartOf(Play play)
         {
-            var chart = new BeatmapDifficulty { Name = "Pulse" };
+            var chart = new BeatmapDifficulty { Name = "Rhythm Judge" };
             foreach (var n in play.Notes)
             {
                 chart.Notes.Add(new HitNote
@@ -375,7 +375,7 @@ namespace OpenRT.Tests.Gameplay
         private Outcome Live(Play play, int frameSeed)
         {
             var frames = new Random(frameSeed);
-            var scores = new ScoreProcessor { PulseLevel = play.Level, SpeedMultiplier = play.Rate / 1000.0 };
+            var scores = new ScoreProcessor { RhythmJudgeLevel = play.Level, SpeedMultiplier = play.Rate / 1000.0 };
             var playfield = NewPlayfield(play, scores, ChartOf(play));
             long clock = -2000;
 
@@ -428,7 +428,7 @@ namespace OpenRT.Tests.Gameplay
         {
             var frames = new Random(frameSeed);
             var scores = new ScoreProcessor();
-            scores.SetReplayOverride(PulseRules.PressWindows(play.Level, play.Rate), play.Rate, play.Level);
+            scores.SetReplayOverride(RhythmJudgeRules.PressWindows(play.Level, play.Rate), play.Rate, play.Level);
             var playfield = NewPlayfield(play, scores, ChartOf(play));
             long clock = -2000;
 
@@ -463,12 +463,12 @@ namespace OpenRT.Tests.Gameplay
             var s = TickJudge.Rejudge(
                 notes,
                 Array.Empty<TickJudgeTypingSection>(),
-                PulseRules.PressWindows(play.Level, play.Rate),
+                RhythmJudgeRules.PressWindows(play.Level, play.Rate),
                 play.Rate,
                 play.AudioMs,
                 play.ReleaseMs,
                 events,
-                pulse: new TickJudgePulse(play.Level, PulseRules.ReleaseWindows(play.Level, play.Rate)));
+                rhythmJudge: new RhythmJudgeTickRules(play.Level, RhythmJudgeRules.ReleaseWindows(play.Level, play.Rate)));
             return new Outcome(s.Marvelous, s.Perfect, s.Great, s.Good, s.Bad, s.Miss, s.Score, s.AccuracyE5, s.MaxCombo);
         }
 
@@ -623,8 +623,8 @@ namespace OpenRT.Tests.Gameplay
                 var expected = ClosestNoteRule.Judge(
                     play.Notes.Select(n => n.Start * Ms).ToArray(),
                     presses.Select(p => p * Ms).ToArray(),
-                    PulseRules.PressWindows(7, 1000),
-                    PulseRules.NoteSwitch);
+                    RhythmJudgeRules.PressWindows(7, 1000),
+                    RhythmJudgeRules.NoteSwitch);
                 long Count(HitResult result) => expected.Values.Count(x => x.Result == result);
                 Outcome evaluated = Evaluated(play);
 
@@ -648,14 +648,14 @@ namespace OpenRT.Tests.Gameplay
             var judge = new TickJudge(
                 play.Notes.Select(n => new TickJudgeNote(n.Start * Ms, n.End * Ms, n.Key, n.Hold)).ToArray(),
                 Array.Empty<TickJudgeTypingSection>(),
-                PulseRules.PressWindows(level, play.Rate),
+                RhythmJudgeRules.PressWindows(level, play.Rate),
                 play.Rate,
                 j =>
                 {
                     if (j.Result != HitResult.None) results.Add((j.TargetIndex, j.IsRelease), (j.Result, j.Points));
                 })
             {
-                Pulse = new TickJudgePulse(level, PulseRules.ReleaseWindows(level, play.Rate)),
+                RhythmJudge = new RhythmJudgeTickRules(level, RhythmJudgeRules.ReleaseWindows(level, play.Rate)),
                 ReleaseOffsetTicks = play.Chart(play.ReleaseMs) * Ms
             };
 
@@ -672,7 +672,7 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
-        public void FromP7ToP13TheSameNotesAreHitAndNoJudgmentGetsBetter()
+        public void FromR7ToP13TheSameNotesAreHitAndNoJudgmentGetsBetter()
         {
             for (int seed = 0; seed < 200; seed++)
             {
@@ -701,7 +701,7 @@ namespace OpenRT.Tests.Gameplay
         [TestCase(1.5)]
         public void AutoplayHasNoMissAndReleasesMarvelous(double rate)
         {
-            var scores = new ScoreProcessor { PulseLevel = 13, SpeedMultiplier = rate };
+            var scores = new ScoreProcessor { RhythmJudgeLevel = 13, SpeedMultiplier = rate };
             var samples = new RecordingSamplePlayer();
             var playfield = new PlayfieldDrawable(new SkinManager("TestSkins"), samples, scores) { PlaybackRate = rate };
             playfields.Add(playfield);
@@ -726,7 +726,7 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(scores.CountMiss, Is.Zero);
             Assert.That(scores.CountMarvelous, Is.EqualTo(4 + 2 + 1));
             Assert.That(scores.Judgments.Where(j => j.IsRelease).Select(j => j.Result), Is.EqualTo(new[] { HitResult.Marvelous, HitResult.Marvelous }));
-            Assert.That(scores.AccuracyE5, Is.EqualTo(PulseRules.FullPoints));
+            Assert.That(scores.AccuracyE5, Is.EqualTo(RhythmJudgeRules.FullPoints));
             Assert.That(scores.Accuracy, Is.EqualTo(100.0));
             Assert.That(samples.Count("hitsound"), Is.EqualTo(4), "a release makes no hit sound");
         }
@@ -734,7 +734,7 @@ namespace OpenRT.Tests.Gameplay
         [Test]
         public void ReleasesAreLeftOutOfTheTimingFiguresAndTheBar()
         {
-            var scores = new ScoreProcessor { PulseLevel = 7 };
+            var scores = new ScoreProcessor { RhythmJudgeLevel = 7 };
             var play = new Play { Notes = { Hold(1000, 2000) } };
             var playfield = NewPlayfield(play, scores, ChartOf(play));
 
@@ -749,7 +749,7 @@ namespace OpenRT.Tests.Gameplay
         [Test]
         public void ABreakEndsTheComboOnScreenWithItsSoundAndTheHoldCanBeTakenUp()
         {
-            var scores = new ScoreProcessor { PulseLevel = 7 };
+            var scores = new ScoreProcessor { RhythmJudgeLevel = 7 };
             var samples = new RecordingSamplePlayer();
             var chart = ChartOf(new Play { Notes = { Hold(1000, 3000) } });
             var playfield = new PlayfieldDrawable(new SkinManager("TestSkins"), samples, scores);
@@ -775,7 +775,7 @@ namespace OpenRT.Tests.Gameplay
         [Test]
         public void ASecondDropLeavesTheComboOnScreen()
         {
-            var scores = new ScoreProcessor { PulseLevel = 7 };
+            var scores = new ScoreProcessor { RhythmJudgeLevel = 7 };
             var play = new Play { Notes = { Hold(1000, 3000), Tap(2000, KeyS) } };
             var chart = ChartOf(play);
             var playfield = NewPlayfield(play, scores, chart);
@@ -795,7 +795,7 @@ namespace OpenRT.Tests.Gameplay
         public void LosingFocusReleasesKeysInTheOrderAReplayStoresThem()
         {
             // S was pressed first, but A has the lower key number: A breaks, then S is judged, and the combo counts it.
-            var scores = new ScoreProcessor { PulseLevel = 7 };
+            var scores = new ScoreProcessor { RhythmJudgeLevel = 7 };
             var play = new Play { Notes = { Hold(1000, 2000, KeyS), Hold(1000, 5000, KeyA) } };
             var playfield = NewPlayfield(play, scores, ChartOf(play));
 
@@ -807,24 +807,24 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
-        public void ThePulseWindowsReachTheJudgeToTheTick()
+        public void TheRhythmJudgeWindowsReachTheJudgeToTheTick()
         {
             foreach (int level in Enumerable.Range(1, 13))
             {
                 foreach (int rate in new[] { 500, 750, 1000, 1337, 1500, 2000 })
                 {
-                    var scores = new ScoreProcessor { PulseLevel = level, SpeedMultiplier = rate / 1000.0 };
-                    Assert.That(scores.TickWindows, Is.EqualTo(PulseRules.PressWindows(level, rate)), $"R{level}, {rate}");
-                    Assert.That(scores.TickPulse, Is.EqualTo(new TickJudgePulse(level, PulseRules.ReleaseWindows(level, rate))));
+                    var scores = new ScoreProcessor { RhythmJudgeLevel = level, SpeedMultiplier = rate / 1000.0 };
+                    Assert.That(scores.TickWindows, Is.EqualTo(RhythmJudgeRules.PressWindows(level, rate)), $"R{level}, {rate}");
+                    Assert.That(scores.TickRhythmJudge, Is.EqualTo(new RhythmJudgeTickRules(level, RhythmJudgeRules.ReleaseWindows(level, rate))));
                     Assert.That(scores.WindowMiss, Is.EqualTo(scores.WindowBad));
                 }
             }
 
             var plain = new ScoreProcessor { JudgeLevel = 4 };
-            Assert.That(plain.TickPulse, Is.Null);
-            plain.PulseLevel = 7;
-            plain.SetReplayOverride(PulseRules.PressWindows(1, 1000), 1000);
-            Assert.That(plain.TickPulse, Is.Null, "another replay is not judged by the player's Pulse level");
+            Assert.That(plain.TickRhythmJudge, Is.Null);
+            plain.RhythmJudgeLevel = 7;
+            plain.SetReplayOverride(RhythmJudgeRules.PressWindows(1, 1000), 1000);
+            Assert.That(plain.TickRhythmJudge, Is.Null, "another replay is not judged by the player's Rhythm Judge level");
         }
 
         [TestCase(100.0, 0, 0, 0, 0, "SS")]
@@ -838,7 +838,7 @@ namespace OpenRT.Tests.Gameplay
         [TestCase(80.0, 0, 0, 1, 0, "B")]
         [TestCase(70.0, 0, 0, 1, 0, "C")]
         [TestCase(69.99, 0, 0, 0, 1, "D")]
-        public void PulseGradesFollowOsuLazer(double accuracy, int great, int good, int bad, int miss, string grade) =>
-            Assert.That(PulseRules.GradeOf(accuracy, great + good + bad + miss), Is.EqualTo(grade));
+        public void RhythmJudgeGradesFollowOsuLazer(double accuracy, int great, int good, int bad, int miss, string grade) =>
+            Assert.That(RhythmJudgeRules.GradeOf(accuracy, great + good + bad + miss), Is.EqualTo(grade));
     }
 }

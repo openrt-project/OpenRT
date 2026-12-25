@@ -5,31 +5,31 @@ using OpenRT.Formats;
 namespace OpenRT.Gameplay.Scoring
 {
     /// <summary>
-    /// Pulse in lane modes (ruleset 5, version 1): OpenRT's own timing levels, R1 to R13. A tap is one result and a hold
-    /// two, its press and its release, each judged by the windows of <see cref="PulseRules"/> and worth what its distance
+    /// Rhythm Judge in lane modes (ruleset 5, version 1): OpenRT's own timing levels, R1 to R13. A tap is one result and a hold
+    /// two, its press and its release, each judged by the windows of <see cref="RhythmJudgeRules"/> and worth what its distance
     /// gives. Presses, holds and pauses are handled as under <see cref="VsrgTimedOdRuleset"/>, except that a press counts
-    /// for the older of the notes around it for seven tenths of the gap between them (<see cref="PulseRules.NoteSwitch"/>),
+    /// for the older of the notes around it for seven tenths of the gap between them (<see cref="RhythmJudgeRules.NoteSwitch"/>),
     /// that only the first time a hold is let go early ends the combo, that hitting a note after a dropped hold's end
     /// misses its release, and that a dropped hold can be taken up until shortly after its end,
-    /// and only before the next note of its column (<see cref="PulseRules.TakesUpHold"/>); mines follow
+    /// and only before the next note of its column (<see cref="RhythmJudgeRules.TakesUpHold"/>); mines follow
     /// <see cref="VsrgContinuousRuleset"/>, except that a mine already passed takes no press from a note.
     /// <c>docs/formats/ortr.md</c> gives the full procedure.
     /// </summary>
     /// <remarks>
-    /// The level is <see cref="VsrgJudgeConfig.PulseLevel"/>. The judge level, the overall difficulty and the window
+    /// The level is <see cref="VsrgJudgeConfig.RhythmJudgeLevel"/>. The judge level, the overall difficulty and the window
     /// scale of the configuration have no effect.
     /// </remarks>
-    public sealed class VsrgPulseRuleset : IVsrgRuleset
+    public sealed class VsrgRhythmJudgeRuleset : IVsrgRuleset
     {
-        public ulong RulesetId => OrtrReplay.RulesetPulseLanes;
-        public uint RulesVersion => (uint)OrtrPackage.PulseRulesVersion;
-        public string Name => "VSRG Pulse";
+        public ulong RulesetId => OrtrReplay.RulesetRhythmJudgeLanes;
+        public uint RulesVersion => (uint)OrtrPackage.RhythmJudgeRulesVersion;
+        public string Name => "VSRG Rhythm Judge";
 
         public TickJudgeWindows WindowsFor(VsrgJudgeConfig config)
         {
             ArgumentNullException.ThrowIfNull(config);
             config.Validate();
-            return PulseRules.PressWindows(config.PulseLevel, config.RatePermille);
+            return RhythmJudgeRules.PressWindows(config.RhythmJudgeLevel, config.RatePermille);
         }
 
         public IVsrgJudgeSession CreateSession(IReadOnlyList<VsrgNoteEntry> notes, VsrgJudgeConfig config) =>
@@ -40,7 +40,7 @@ namespace OpenRT.Gameplay.Scoring
             IReadOnlyList<VsrgNoteEntry> notes,
             VsrgJudgeConfig config,
             TickJudgeWindows windows) =>
-            CreateSession(notes, config, windows, PulseRules.NoteSwitch);
+            CreateSession(notes, config, windows, RhythmJudgeRules.NoteSwitch);
 
         internal IVsrgJudgeSession CreateSession(
             IReadOnlyList<VsrgNoteEntry> notes,
@@ -54,25 +54,25 @@ namespace OpenRT.Gameplay.Scoring
                 notes,
                 config,
                 windows,
-                PulseRules.ReleaseWindows(config.PulseLevel, config.RatePermille),
-                new PulseScoring(config.PulseLevel, config.RatePermille, switchPoint));
+                RhythmJudgeRules.ReleaseWindows(config.RhythmJudgeLevel, config.RatePermille),
+                new RhythmJudgeScoring(config.RhythmJudgeLevel, config.RatePermille, switchPoint));
         }
 
         /// <summary>
         /// Accuracy is the mean worth of the results, rounded down as in <see cref="TickJudge"/>. The score is Etterna's mix over the chart's results, half by
         /// judgment and half by worth. The totals are whole numbers, so every system gets the same ones.
         /// </summary>
-        private sealed class PulseScoring : VsrgHoldScoring
+        private sealed class RhythmJudgeScoring : VsrgHoldScoring
         {
             // VsrgContinuousRuleset.MinePenaltyPoints is 7 of the 2 points a hit is worth there: three and a half hits.
-            private const long MinePenalty = 7 * PulseRules.FullPoints / 2;
+            private const long MinePenalty = 7 * RhythmJudgeRules.FullPoints / 2;
 
-            private const long OnePercent = PulseRules.FullPoints / 100;
+            private const long OnePercent = RhythmJudgeRules.FullPoints / 100;
 
             private readonly int level;
             private readonly int ratePermille;
 
-            public PulseScoring(int level, int ratePermille, NoteSwitchPoint switchPoint)
+            public RhythmJudgeScoring(int level, int ratePermille, NoteSwitchPoint switchPoint)
             {
                 this.level = level;
                 this.ratePermille = ratePermille;
@@ -88,13 +88,13 @@ namespace OpenRT.Gameplay.Scoring
             public override bool HitsPassDroppedHolds => true;
 
             public override bool TakesUp(long pressTicks, long endTicks, long nextStartTicks, long releaseBadTicks) =>
-                PulseRules.TakesUpHold(pressTicks, endTicks, nextStartTicks, releaseBadTicks);
+                RhythmJudgeRules.TakesUpHold(pressTicks, endTicks, nextStartTicks, releaseBadTicks);
 
-            public override HitResult CapRescue(HitResult release) => PulseRules.JudgmentAfterBreak(release);
+            public override HitResult CapRescue(HitResult release) => RhythmJudgeRules.JudgmentAfterBreak(release);
 
             public override VsrgCredit Judged(HitResult result, long errorTicks, bool isRelease, bool isRescue)
             {
-                long worth = TickJudge.PulsePointsOf(result, errorTicks, level, ratePermille, isRelease, afterBreak: isRescue);
+                long worth = TickJudge.RhythmJudgePointsOf(result, errorTicks, level, ratePermille, isRelease, afterBreak: isRescue);
                 long tierPercent = result switch
                 {
                     HitResult.Marvelous => 100L,
@@ -110,13 +110,13 @@ namespace OpenRT.Gameplay.Scoring
             }
 
             // A mine is no result of the chart, so it takes worth away without adding to what is averaged over.
-            public override VsrgCredit Mine => new(-MinePenalty, -PulseRules.FullPoints, Counted: false);
+            public override VsrgCredit Mine => new(-MinePenalty, -RhythmJudgeRules.FullPoints, Counted: false);
 
             public override (long AccuracyE5, double Percent) Accuracy(long earned, long counted, int mineHits)
             {
                 long accuracy;
                 if (counted <= 0)
-                    accuracy = mineHits > 0 ? 0L : PulseRules.FullPoints;
+                    accuracy = mineHits > 0 ? 0L : RhythmJudgeRules.FullPoints;
                 else
                     accuracy = Math.Max(0L, earned) / counted;
                 return (accuracy, accuracy / 100_000.0);
@@ -127,7 +127,7 @@ namespace OpenRT.Gameplay.Scoring
                 if (scorableObjects <= 0)
                     return 0;
 
-                Int128 full = (Int128)scorableObjects * 2 * PulseRules.FullPoints;
+                Int128 full = (Int128)scorableObjects * 2 * RhythmJudgeRules.FullPoints;
                 Int128 score = ((Int128)2 * Math.Max(0L, scoreEarned) * 1_000_000 + full) / (2 * full);
                 return (int)Int128.Min(score, 1_000_000);
             }

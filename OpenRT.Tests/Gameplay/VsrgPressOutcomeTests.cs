@@ -14,7 +14,7 @@ namespace OpenRT.Tests.Gameplay
         {
             Continuous,
             TimedOd,
-            Pulse,
+            RhythmJudge,
             Custom,
             CustomGhostTaps
         }
@@ -34,7 +34,7 @@ namespace OpenRT.Tests.Gameplay
             var config = new VsrgJudgeConfig(4);
             if (judge == Judge.Continuous) return new VsrgContinuousRuleset().CreateSession(notes, config);
             if (judge == Judge.TimedOd) return new VsrgTimedOdRuleset().CreateSession(notes, config);
-            if (judge == Judge.Pulse) return new VsrgPulseRuleset().CreateSession(notes, config);
+            if (judge == Judge.RhythmJudge) return new VsrgRhythmJudgeRuleset().CreateSession(notes, config);
 
             var definition = CustomRulesetPresets.VsrgContinuous();
             if (judge == Judge.CustomGhostTaps) definition.HitMechanics.GhostTapJudgement = 4;

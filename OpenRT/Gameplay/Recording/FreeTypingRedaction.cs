@@ -17,7 +17,7 @@ namespace OpenRT.Gameplay.Recording
     /// hold, and a character or a Backspace counts only when a typing section takes it. When the box is open follows from
     /// the toggles, the typing sections and the audio offset: each stored toggle did open or close it, and a section that
     /// starts closes it, which is why the chart's sections are needed. The wait before the box may open after a section is
-    /// not applied again: outside Pulse a section's end can be stored later than it was judged.
+    /// not applied again: outside Rhythm Judge a section's end can be stored later than it was judged.
     /// </remarks>
     public static class FreeTypingRedaction
     {
