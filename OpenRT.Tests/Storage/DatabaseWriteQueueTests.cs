@@ -353,7 +353,7 @@ namespace OpenRT.Tests.Storage
                 INSERT INTO plays (
                     replay_path, chart_hash, played_at_utc, score, accuracy, max_combo, grade,
                     marvelous, perfect, great, good, bad, miss, overall_difficulty,
-                    p7_marvelous, p7_perfect, p7_great, p7_good, p7_bad, p7_miss, p7_accuracy
+                    r7_marvelous, r7_perfect, r7_great, r7_good, r7_bad, r7_miss, r7_accuracy
                 ) VALUES (
                     $replayPath, $chartHash, '2026-01-01T00:00:00Z', $score, 99.0, 250, 'S',
                     200, 40, 10, 0, 0, 0, 7.0,

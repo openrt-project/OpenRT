@@ -47,7 +47,7 @@ namespace OpenRT.Tests.Storage
         [Test]
         public void SchemaVersionAndRatingCacheRatesAreThoseOfThisBuild()
         {
-            Assert.That(OpenRtDatabase.CurrentSchemaVersion, Is.EqualTo(6));
+            Assert.That(OpenRtDatabase.CurrentSchemaVersion, Is.EqualTo(7));
             Assert.That(RatingCache.Rates, Is.EqualTo(new[] { 0.75, 1.0, 1.5 }));
 
             using var db = OpenRtDatabase.Open(root);

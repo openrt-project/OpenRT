@@ -435,7 +435,7 @@ namespace OpenRT.Tests.Storage
                 using var command = connection.CreateCommand();
                 command.Transaction = transaction;
                 command.CommandText =
-                    "UPDATE plays SET p7_version = 0, p7_grade = '', rhythm_score = NULL, mean_error_ms = NULL WHERE replay_path = $path;";
+                    "UPDATE plays SET r7_version = 0, r7_grade = '', rhythm_score = NULL, mean_error_ms = NULL WHERE replay_path = $path;";
                 command.Parameters.AddWithValue("$path", poorer);
                 command.ExecuteNonQuery();
             });

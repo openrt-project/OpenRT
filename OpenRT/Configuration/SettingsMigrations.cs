@@ -1,5 +1,7 @@
 using System;
+using System.Globalization;
 using Newtonsoft.Json.Linq;
+using OpenRT.Gameplay.Scoring;
 using OpenRT.Storage;
 
 namespace OpenRT.Configuration
@@ -24,11 +26,49 @@ namespace OpenRT.Configuration
             {
                 if (!(macOs ?? OperatingSystem.IsMacOS())) store.Rewrite("display.windowMode", WithoutWindowed);
             });
+            // Development builds of 0.1.0 saved the level and the ids of Rhythm Judge under its former name, Pulse. A saved
+            // level under that name is a choice made with these levels, so it goes before the one worked out from the judge level.
+            store.Migrate("timing.pulse", "timing.rhythmJudge", token => token);
+            store.MigrateObject(VsrgSettings.ModesKey, RenameRulesetIds);
             // The typing mode's judge level becomes the Rhythm Judge level about as strict. An older build still reads its own key.
-            store.Migrate("timing.judge", "timing.pulse", token => RhythmJudgeLevelFromJudge(token.Value<int>()));
+            store.Migrate("timing.judge", "timing.rhythmJudge", token => RhythmJudgeLevelFromJudge(token.Value<int>()));
             // Version 2. Rhythm Judge became the default. A shared "Etterna J4" saved before is mostly no one's choice, because every
             // setting is saved on any change; a choice made for one key count is somebody's.
             store.UpgradeTo(2, () => store.MigrateObject(VsrgSettings.ModesKey, ReplaceFormerDefaults));
+        }
+
+        /// <summary>
+        /// The id a built-in ruleset has for the saved <paramref name="id"/>: an id of Rhythm Judge under its former name,
+        /// Pulse, becomes today's, and every other id is returned as it is.
+        /// </summary>
+        public static string CurrentRulesetId(string id)
+        {
+            string saved = id.Trim();
+            if (saved.Equals("builtin:typing-pulse", StringComparison.OrdinalIgnoreCase)) return RulesetLibrary.IdTypingRhythmJudge;
+
+            const string formerLanePrefix = "builtin:vsrg-pulse-p";
+            return saved.StartsWith(formerLanePrefix, StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(saved.AsSpan(formerLanePrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int level)
+                && RhythmJudgeRules.IsValidLevel(level)
+                    ? VsrgRulesetChoice.IdOfRhythmJudge(level)
+                    : id;
+        }
+
+        private static void RenameRulesetIds(JObject modes)
+        {
+            Rename(modes["typing"]);
+            Rename(modes["vsrg"]?["defaults"]);
+            if (modes["vsrg"]?["profiles"] is not JObject profiles) return;
+            foreach (JToken profile in profiles.PropertyValues()) Rename(profile);
+        }
+
+        private static void Rename(JToken? section)
+        {
+            if (section is JObject chosen && chosen["activeRulesetId"] is JValue { Value: string id })
+            {
+                string current = CurrentRulesetId(id);
+                if (current != id) chosen["activeRulesetId"] = current;
+            }
         }
 
         // Saved by name, or as 0 in a file edited by hand.

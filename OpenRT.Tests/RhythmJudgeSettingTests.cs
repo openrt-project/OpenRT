@@ -67,7 +67,7 @@ namespace OpenRT.Tests
         [TestCase(20, 13)]
         public void ASavedLevelOutsideTheRangeIsClamped(int saved, int level)
         {
-            File.WriteAllText(FilePath, $$"""{ "timing.pulse": {{saved}} }""");
+            File.WriteAllText(FilePath, $$"""{ "timing.rhythmJudge": {{saved}} }""");
 
             Assert.That(Run().TypingLevel, Is.EqualTo(level));
         }
@@ -127,7 +127,7 @@ namespace OpenRT.Tests
             using var store = new SettingsStore(dir, _ => { });
             SettingsMigrations.Apply(store);
             lanes.BindTo(store);
-            store.Bind("timing.pulse", player.RhythmJudgeLevel);
+            store.Bind("timing.rhythmJudge", player.RhythmJudgeLevel);
             store.Bind("display.showFps", player.ShowFps);
             var choices = new Choices(player.RhythmJudgeLevel.Value, lanes.TypingActiveRulesetId.Value,
                 lanes.Resolve(KeymodeKey.Vsrg(4)).ActiveRulesetId, lanes.Resolve(KeymodeKey.Vsrg(7)).ActiveRulesetId);
@@ -160,7 +160,7 @@ namespace OpenRT.Tests
             File.WriteAllText(FilePath, file.ToString());
         }
 
-        private static readonly Choices AllR7 = new(7, "builtin:typing-pulse", "builtin:vsrg-pulse-r7", "builtin:vsrg-pulse-r7");
+        private static readonly Choices AllR7 = new(7, "builtin:typing-rhythm-judge", "builtin:vsrg-rhythm-judge-r7", "builtin:vsrg-rhythm-judge-r7");
 
         [Test]
         public void ANewPlayerStartsAtR7InBothModesEveryTime()
@@ -186,7 +186,7 @@ namespace OpenRT.Tests
             Assert.That(File.ReadAllText(FilePath), Is.EqualTo(written));
 
             var file = JObject.Parse(written);
-            Assert.That((int?)file["timing.pulse"], Is.EqualTo(7));
+            Assert.That((int?)file["timing.rhythmJudge"], Is.EqualTo(7));
             Assert.That((int?)file["timing.judge"], Is.EqualTo(4), "an older build still reads its own level");
             Assert.That((int?)file["timing.audioOffset"], Is.EqualTo(-30));
             Assert.That((string?)file["future.key"], Is.EqualTo("kept"));

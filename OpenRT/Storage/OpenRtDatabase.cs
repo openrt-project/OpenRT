@@ -17,7 +17,10 @@ namespace OpenRT.Storage
         // of the database is released before it.
         private const int SongLibrarySchemaVersion = 6;
 
-        public const int CurrentSchemaVersion = SongLibrarySchemaVersion;
+        // The step that gives the columns of Rhythm Judge their names, numbered once for the same reason.
+        private const int RhythmJudgeSchemaVersion = 7;
+
+        public const int CurrentSchemaVersion = RhythmJudgeSchemaVersion;
         public const string DatabaseFileName = "openrt.db";
         private const int BusyTimeoutMs = 5000;
 
@@ -244,6 +247,30 @@ namespace OpenRT.Storage
                 score DESC,
                 played_at_utc DESC
             );
+            """;
+
+        // Version 5 names the columns of the result at R7 and of the level of a play after Pulse, the former name of Rhythm
+        // Judge; this step gives them their names. SQLite writes the new names into idx_plays_chart_std_rank, and the two
+        // indexes named after the columns are made again.
+        private const string SchemaV7Sql = """
+            DROP INDEX IF EXISTS idx_plays_chart_p7;
+            DROP INDEX IF EXISTS idx_plays_chart_p7_acc;
+
+            ALTER TABLE plays RENAME COLUMN p7_score TO r7_score;
+            ALTER TABLE plays RENAME COLUMN p7_accuracy TO r7_accuracy;
+            ALTER TABLE plays RENAME COLUMN p7_accuracy_e5 TO r7_accuracy_e5;
+            ALTER TABLE plays RENAME COLUMN p7_grade TO r7_grade;
+            ALTER TABLE plays RENAME COLUMN p7_marvelous TO r7_marvelous;
+            ALTER TABLE plays RENAME COLUMN p7_perfect TO r7_perfect;
+            ALTER TABLE plays RENAME COLUMN p7_great TO r7_great;
+            ALTER TABLE plays RENAME COLUMN p7_good TO r7_good;
+            ALTER TABLE plays RENAME COLUMN p7_bad TO r7_bad;
+            ALTER TABLE plays RENAME COLUMN p7_miss TO r7_miss;
+            ALTER TABLE plays RENAME COLUMN p7_version TO r7_version;
+            ALTER TABLE plays RENAME COLUMN pulse_level TO rhythm_judge_level;
+
+            CREATE INDEX idx_plays_chart_r7 ON plays(chart_hash, r7_score DESC, r7_accuracy_e5 DESC);
+            CREATE INDEX idx_plays_chart_r7_acc ON plays(chart_hash, r7_accuracy_e5 DESC, r7_miss ASC, r7_score DESC);
             """;
 
         private readonly string connectionString;
@@ -551,6 +578,11 @@ namespace OpenRT.Storage
                 if (version < SongLibrarySchemaVersion)
                 {
                     AddSongLibraryColumns(connection, transaction);
+                }
+
+                if (version < RhythmJudgeSchemaVersion)
+                {
+                    ExecuteSql(connection, transaction, SchemaV7Sql);
                 }
 
                 if (version < CurrentSchemaVersion)

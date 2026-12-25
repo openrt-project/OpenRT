@@ -28,7 +28,10 @@ namespace OpenRT.Storage
         public static string IdOfOd(int od) => $"builtin:vsrg-timed-od{Math.Clamp(od, MinOd, MaxOd)}";
 
         public static string IdOfRhythmJudge(int level) =>
-            $"builtin:vsrg-pulse-p{Math.Clamp(level, RhythmJudgeRules.MinLevel, RhythmJudgeRules.MaxLevel)}";
+            $"builtin:vsrg-rhythm-judge-r{Math.Clamp(level, RhythmJudgeRules.MinLevel, RhythmJudgeRules.MaxLevel)}";
+
+        /// <summary>Whether <paramref name="id"/> names built-in rules of a lane mode.</summary>
+        public static bool Names(string id) => ById.ContainsKey(id.Trim());
 
         /// <summary>The rules <paramref name="id"/> names, or <see cref="Default"/> for an id that names no built-in rules.</summary>
         public static VsrgRulesetChoice Parse(string? id) =>

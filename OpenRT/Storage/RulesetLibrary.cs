@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using OpenRT.Beatmaps;
+using OpenRT.Configuration;
 using OpenRT.Gameplay.Scoring;
 
 namespace OpenRT.Storage
@@ -46,10 +47,10 @@ namespace OpenRT.Storage
         public const string IdTypingStandardJ4 = "builtin:typing-standard-j4";
 
         /// <summary>The typing mode's Rhythm Judge rules; the level chosen is a setting of its own.</summary>
-        public const string IdTypingRhythmJudge = "builtin:typing-pulse";
+        public const string IdTypingRhythmJudge = "builtin:typing-rhythm-judge";
 
         /// <summary>The lane modes' Rhythm Judge row. It stands for every level; a saved choice names its level.</summary>
-        public const string IdVsrgRhythmJudge = "builtin:vsrg-pulse-r7";
+        public const string IdVsrgRhythmJudge = "builtin:vsrg-rhythm-judge-r7";
         public const string IdVsrgContinuousJ4 = "builtin:vsrg-continuous-j4";
         public const string IdVsrgContinuousJ5 = "builtin:vsrg-continuous-j5";
         public const string IdVsrgContinuousJ6 = "builtin:vsrg-continuous-j6";
@@ -81,10 +82,13 @@ namespace OpenRT.Storage
             RulesetsDirectory = Path.Combine(DataRoot, RulesetsFolderName);
         }
 
+        /// <summary>Whether <paramref name="id"/> names rules this build has, listed or saved only.</summary>
+        public static bool HasBuiltIn(string id) => BuiltInIndex.ContainsKey(id.Trim()) || VsrgRulesetChoice.Names(id);
+
         /// <summary>Whether <paramref name="id"/> names Rhythm Judge, which no ruleset of the player's own can express.</summary>
         public static bool IsRhythmJudgeId(string? id) =>
             id != null && (id.Equals(IdTypingRhythmJudge, StringComparison.OrdinalIgnoreCase)
-                || id.StartsWith("builtin:vsrg-pulse-", StringComparison.OrdinalIgnoreCase));
+                || id.StartsWith("builtin:vsrg-rhythm-judge-", StringComparison.OrdinalIgnoreCase));
 
         /// <summary>
         /// Whether a play can be judged by <paramref name="id"/>: the built-in rules can, except Rhythm Typer's judge-level
@@ -471,7 +475,7 @@ namespace OpenRT.Storage
                         {
                             string? raw = ids[i];
                             if (!string.IsNullOrWhiteSpace(raw))
-                                loaded.Add(raw.Trim());
+                                loaded.Add(SettingsMigrations.CurrentRulesetId(raw.Trim()));
                         }
                     }
                 }

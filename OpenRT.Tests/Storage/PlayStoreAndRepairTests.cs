@@ -153,9 +153,9 @@ namespace OpenRT.Tests.Storage
 
                 string j4Plan = ExplainQueryPlan(
                     conn,
-                    "SELECT id FROM plays WHERE chart_hash = $chart_hash ORDER BY p7_accuracy_e5 DESC, p7_miss ASC, p7_score DESC LIMIT 50;",
+                    "SELECT id FROM plays WHERE chart_hash = $chart_hash ORDER BY r7_accuracy_e5 DESC, r7_miss ASC, r7_score DESC LIMIT 50;",
                     hotChartHash);
-                Assert.That(j4Plan, Does.Contain("idx_plays_chart_p7_acc"));
+                Assert.That(j4Plan, Does.Contain("idx_plays_chart_r7_acc"));
                 Assert.That(j4Plan, Does.Not.Contain("SCAN plays"));
 
                 string standardizedPlan = ExplainQueryPlan(
@@ -832,8 +832,8 @@ namespace OpenRT.Tests.Storage
                         score, accuracy, accuracy_e5, max_combo, grade,
                         marvelous, perfect, great, good, bad, miss,
                         judge_level, overall_difficulty, playback_rate, rate_permille, mods,
-                        p7_score, p7_accuracy, p7_accuracy_e5, p7_grade,
-                        p7_marvelous, p7_perfect, p7_great, p7_good, p7_bad, p7_miss
+                        r7_score, r7_accuracy, r7_accuracy_e5, r7_grade,
+                        r7_marvelous, r7_perfect, r7_great, r7_good, r7_bad, r7_miss
                     ) VALUES (
                         $path, $sha, 2048, $wt, $hash,
                         $played, '0.9.0', 0, 0, 1,

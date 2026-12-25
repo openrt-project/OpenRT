@@ -7379,7 +7379,7 @@ namespace OpenRT
                     SELECT MAX(rhythm_score) AS top_rs
                     FROM plays
                     WHERE mode = $mode AND key_count = $key_count AND scratch_mask = $scratch_mask
-                      AND p7_grade != '' AND rhythm_score > 0
+                      AND r7_grade != '' AND rhythm_score > 0
                     GROUP BY CASE WHEN chart_hash != '' THEN current_chart_hash(chart_hash) ELSE replay_path END
                     ORDER BY top_rs DESC
                     LIMIT 20
@@ -9538,7 +9538,7 @@ namespace OpenRT
             settings.Bind("timing.releaseOffsetMs", s.ReleaseOffsetMs);
             settings.Bind("timing.initialDelayMs", s.InitialDelayMs);
             settings.Bind("timing.retryDelayMs", s.RetryDelayMs);
-            settings.Bind("timing.pulse", s.RhythmJudgeLevel);
+            settings.Bind("timing.rhythmJudge", s.RhythmJudgeLevel);
             s.RhythmJudgeLevel.ValueChanged += _ => RefreshSongSelectRulesetSnapshot();
             settings.Bind("display.showFps", s.ShowFps);
             settings.Bind("display.showThreadMetrics", s.ShowThreadMetrics);

@@ -183,7 +183,7 @@ namespace OpenRT.Tests
                 var manager = new RulesetManagerScreen(new RulesetManagerEnvironment(
                     new OpenRT.Storage.RulesetLibrary(root),
                     () => OpenRT.Beatmaps.GameMode.Vsrg,
-                    mode => mode == OpenRT.Beatmaps.GameMode.Vsrg ? "builtin:vsrg-pulse-p9" : "builtin:typing-pulse",
+                    mode => mode == OpenRT.Beatmaps.GameMode.Vsrg ? "builtin:vsrg-rhythm-judge-r9" : "builtin:typing-rhythm-judge",
                     (_, _) => { }, () => false, (_, _) => { },
                     TypingRhythmJudgeLevel: () => 5), () => { });
                 manager.Open(RulesetModeFilter.All);

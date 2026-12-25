@@ -221,8 +221,8 @@ namespace OpenRT.Tests.Storage
                             score, accuracy, accuracy_e5, max_combo, grade,
                             marvelous, perfect, great, good, bad, miss, judge_level, overall_difficulty, od_override,
                             rhythm_score, pp, mean_error_ms, storyboard_visuals,
-                            p7_score, p7_accuracy, p7_accuracy_e5, p7_grade,
-                            p7_marvelous, p7_perfect, p7_great, p7_good, p7_bad, p7_miss
+                            r7_score, r7_accuracy, r7_accuracy_e5, r7_grade,
+                            r7_marvelous, r7_perfect, r7_great, r7_good, r7_bad, r7_miss
                         ) VALUES (
                             'Replays/{i}-é.ortr', '{hash}', {Maybe("'Hard'")}, {Maybe("'Nova'")}, '2026-12-01T00:00:00Z',
                             {ruleset}, {(lanes ? 1 : 0)}, {(lanes ? 4 : 41)},
@@ -258,10 +258,10 @@ namespace OpenRT.Tests.Storage
                 {
                     foreach (var (column, value) in before[i])
                     {
-                        string now = column.StartsWith("j4_", StringComparison.Ordinal) ? "p7_" + column[3..] : column;
+                        string now = column.StartsWith("j4_", StringComparison.Ordinal) ? "r7_" + column[3..] : column;
                         Assert.That(after[i][now], Is.EqualTo(column == "j4_grade" ? "" : value), $"row {i}, {column}");
                     }
-                    Assert.That((after[i]["p7_version"], after[i]["pulse_level"]), Is.EqualTo(((object)0L, (object)DBNull.Value)));
+                    Assert.That((after[i]["r7_version"], after[i]["rhythm_judge_level"]), Is.EqualTo(((object)0L, (object)DBNull.Value)));
                 }
             }
 
@@ -397,7 +397,7 @@ namespace OpenRT.Tests.Storage
             {
                 using var command = connection.CreateCommand();
                 command.Transaction = transaction;
-                command.CommandText = $"UPDATE plays SET p7_version = {-(R7Evaluator.Version + 1)} WHERE p7_version < 0;";
+                command.CommandText = $"UPDATE plays SET r7_version = {-(R7Evaluator.Version + 1)} WHERE r7_version < 0;";
                 command.ExecuteNonQuery();
             });
             report = Scan(store, Charts(fine, missing, failing));

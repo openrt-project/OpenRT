@@ -215,7 +215,7 @@ namespace OpenRT.Tests
             Press(Veldrid.Key.Right);
             Assert.That(Press(Veldrid.Key.Enter), Is.True);
 
-            Assert.That(activeVsrgId, Is.EqualTo("builtin:vsrg-pulse-p9"));
+            Assert.That(activeVsrgId, Is.EqualTo("builtin:vsrg-rhythm-judge-r9"));
             Assert.That(screen.NoticeText, Is.EqualTo(Texts.Rulesets.RulesetActivated(Texts.Rulesets.NameRhythmJudgeLanes("R9"), Texts.Common.LaneMode())));
 
             // Opened again, the screen is on the row and the level in use.

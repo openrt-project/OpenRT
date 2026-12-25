@@ -23,14 +23,14 @@ namespace OpenRT.UI.Screens
         private const string HistorySql = """
             SELECT
                 id, chart_hash, chart_name, replay_path, grade, accuracy,
-                CASE WHEN p7_grade != '' THEN p7_accuracy END,
-                CASE WHEN grade = '' AND p7_grade != '' THEN p7_score ELSE score END,
+                CASE WHEN r7_grade != '' THEN r7_accuracy END,
+                CASE WHEN grade = '' AND r7_grade != '' THEN r7_score ELSE score END,
                 playback_rate, mods, played_at_utc,
-                CASE WHEN p7_grade != '' THEN rhythm_score END,
-                miss, mean_error_ms, ruleset, rules_version, p7_grade,
-                CASE WHEN p7_grade != '' THEN p7_accuracy_e5 END,
-                CASE WHEN p7_grade != '' THEN p7_miss END,
-                pulse_level, judge_level, od_override, overall_difficulty
+                CASE WHEN r7_grade != '' THEN rhythm_score END,
+                miss, mean_error_ms, ruleset, rules_version, r7_grade,
+                CASE WHEN r7_grade != '' THEN r7_accuracy_e5 END,
+                CASE WHEN r7_grade != '' THEN r7_miss END,
+                rhythm_judge_level, judge_level, od_override, overall_difficulty
             FROM plays
             WHERE mode = $mode AND key_count = $key_count AND scratch_mask = $scratch_mask;
             """;
@@ -44,8 +44,8 @@ namespace OpenRT.UI.Screens
         private const string ModeAggregateSql = """
             SELECT
                 COUNT(*) AS total_plays,
-                AVG(CASE WHEN p7_grade != '' AND p7_accuracy >= 0.0 AND p7_accuracy <= 100.0 THEN p7_accuracy END) AS avg_acc,
-                MAX(CASE WHEN p7_grade != '' AND p7_accuracy >= 0.0 AND p7_accuracy <= 100.0 THEN p7_accuracy END) AS best_acc
+                AVG(CASE WHEN r7_grade != '' AND r7_accuracy >= 0.0 AND r7_accuracy <= 100.0 THEN r7_accuracy END) AS avg_acc,
+                MAX(CASE WHEN r7_grade != '' AND r7_accuracy >= 0.0 AND r7_accuracy <= 100.0 THEN r7_accuracy END) AS best_acc
             FROM plays
             WHERE mode = $mode AND key_count = $key_count AND scratch_mask = $scratch_mask;
             """;
@@ -68,19 +68,19 @@ namespace OpenRT.UI.Screens
                         ''
                     ) AS resolved_title,
                     p.replay_path,
-                    p.p7_grade AS grade,
-                    CASE WHEN p.p7_grade != '' THEN p.p7_accuracy END AS accuracy,
+                    p.r7_grade AS grade,
+                    CASE WHEN p.r7_grade != '' THEN p.r7_accuracy END AS accuracy,
                     p.score,
                     p.max_combo,
                     p.playback_rate,
                     p.mods,
                     p.played_at_utc,
-                    CASE WHEN p.p7_grade != '' THEN p.rhythm_score END AS perf_rating,
+                    CASE WHEN p.r7_grade != '' THEN p.rhythm_score END AS perf_rating,
                     ROW_NUMBER() OVER (
                         PARTITION BY CASE WHEN p.chart_hash != '' THEN current_chart_hash(p.chart_hash) ELSE p.replay_path END
                         ORDER BY
-                            COALESCE(CASE WHEN p.p7_grade != '' THEN p.rhythm_score END, -1.0) DESC,
-                            CASE WHEN p.p7_grade != '' THEN p.p7_accuracy_e5 END DESC,
+                            COALESCE(CASE WHEN p.r7_grade != '' THEN p.rhythm_score END, -1.0) DESC,
+                            CASE WHEN p.r7_grade != '' THEN p.r7_accuracy_e5 END DESC,
                             p.score DESC,
                             p.played_at_utc DESC,
                             p.id DESC

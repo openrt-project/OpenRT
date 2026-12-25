@@ -25,17 +25,17 @@ namespace OpenRT.Storage
             judge_level, overall_difficulty, od_override, playback_rate, rate_permille,
             mods, audio_offset_ms, visual_offset_ms, release_offset_ms, storyboard_visuals,
             rhythm_score, pp, mean_error_ms, unstable_rate,
-            p7_score, p7_accuracy, p7_accuracy_e5, p7_grade,
-            p7_marvelous, p7_perfect, p7_great, p7_good, p7_bad, p7_miss,
+            r7_score, r7_accuracy, r7_accuracy_e5, r7_grade,
+            r7_marvelous, r7_perfect, r7_great, r7_good, r7_bad, r7_miss,
             mode, key_count, scratch_mask,
-            p7_version, pulse_level
+            r7_version, rhythm_judge_level
             """;
 
         internal const string TopStandardizedOrder =
-            " ORDER BY (p7_grade = '')," +
-            " (CASE WHEN p7_grade != '' THEN p7_accuracy_e5 ELSE accuracy_e5 END) DESC," +
-            " (CASE WHEN p7_grade != '' THEN p7_miss ELSE miss END) ASC," +
-            " (CASE WHEN p7_grade != '' THEN p7_score ELSE score END) DESC," +
+            " ORDER BY (r7_grade = '')," +
+            " (CASE WHEN r7_grade != '' THEN r7_accuracy_e5 ELSE accuracy_e5 END) DESC," +
+            " (CASE WHEN r7_grade != '' THEN r7_miss ELSE miss END) ASC," +
+            " (CASE WHEN r7_grade != '' THEN r7_score ELSE score END) DESC," +
             " score DESC, played_at_utc DESC LIMIT $limit;";
 
         private const string SelectTopStandardizedSql =
@@ -65,8 +65,8 @@ namespace OpenRT.Storage
                 SELECT id FROM (
                     SELECT id, ROW_NUMBER() OVER (
                         PARTITION BY lower(replay_sha256)
-                        ORDER BY (p7_grade != '') DESC, (rhythm_score IS NOT NULL) DESC,
-                            (mean_error_ms IS NOT NULL) DESC, (pp IS NOT NULL) DESC, p7_version DESC, id
+                        ORDER BY (r7_grade != '') DESC, (rhythm_score IS NOT NULL) DESC,
+                            (mean_error_ms IS NOT NULL) DESC, (pp IS NOT NULL) DESC, r7_version DESC, id
                     ) AS place
                     FROM plays WHERE replay_sha256 != '')
                 WHERE place > 1);
@@ -78,11 +78,11 @@ namespace OpenRT.Storage
             " WHERE replay_path = $from_path;";
 
         private const string SelectPlaysWithoutR7Sql =
-            "SELECT replay_path, chart_hash, rate_permille, replay_sha256 FROM plays WHERE p7_version < $version AND p7_version != -$version" +
+            "SELECT replay_path, chart_hash, rate_permille, replay_sha256 FROM plays WHERE r7_version < $version AND r7_version != -$version" +
             " ORDER BY chart_hash, rate_permille, replay_path;";
 
         // The version negated: this version has tried the play, and another one tries it again.
-        private const string MarkR7FailedSql = "UPDATE plays SET p7_version = -$version WHERE replay_path = $replay_path;";
+        private const string MarkR7FailedSql = "UPDATE plays SET r7_version = -$version WHERE replay_path = $replay_path;";
 
         // A record without an R7 result (its chart is missing) leaves the R7 columns and the rating of the same replay as
         // they are, so that reading a library without the chart loses nothing.
@@ -96,10 +96,10 @@ namespace OpenRT.Storage
                 judge_level, overall_difficulty, od_override, playback_rate, rate_permille,
                 mods, audio_offset_ms, visual_offset_ms, release_offset_ms, storyboard_visuals,
                 rhythm_score, pp, mean_error_ms, unstable_rate,
-                p7_score, p7_accuracy, p7_accuracy_e5, p7_grade,
-                p7_marvelous, p7_perfect, p7_great, p7_good, p7_bad, p7_miss,
+                r7_score, r7_accuracy, r7_accuracy_e5, r7_grade,
+                r7_marvelous, r7_perfect, r7_great, r7_good, r7_bad, r7_miss,
                 mode, key_count, scratch_mask,
-                p7_version, pulse_level
+                r7_version, rhythm_judge_level
             ) VALUES (
                 $replay_path, $replay_sha256, $file_length, $write_ticks,
                 $chart_hash, $online_map_id, $online_chart_id, $chart_name, $player,
@@ -109,10 +109,10 @@ namespace OpenRT.Storage
                 $judge_level, $overall_difficulty, $od_override, $playback_rate, $rate_permille,
                 $mods, $audio_offset_ms, $visual_offset_ms, $release_offset_ms, $storyboard_visuals,
                 $rhythm_score, $pp, $mean_error_ms, $unstable_rate,
-                $p7_score, $p7_accuracy, $p7_accuracy_e5, $p7_grade,
-                $p7_marvelous, $p7_perfect, $p7_great, $p7_good, $p7_bad, $p7_miss,
+                $r7_score, $r7_accuracy, $r7_accuracy_e5, $r7_grade,
+                $r7_marvelous, $r7_perfect, $r7_great, $r7_good, $r7_bad, $r7_miss,
                 $mode, $key_count, $scratch_mask,
-                $p7_version, $pulse_level
+                $r7_version, $rhythm_judge_level
             )
             ON CONFLICT(replay_path) DO UPDATE SET
                 replay_sha256 = excluded.replay_sha256,
@@ -149,25 +149,25 @@ namespace OpenRT.Storage
                 visual_offset_ms = excluded.visual_offset_ms,
                 release_offset_ms = excluded.release_offset_ms,
                 storyboard_visuals = excluded.storyboard_visuals,
-                rhythm_score = CASE WHEN excluded.p7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.rhythm_score ELSE excluded.rhythm_score END,
-                pp = CASE WHEN excluded.p7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.pp ELSE excluded.pp END,
+                rhythm_score = CASE WHEN excluded.r7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.rhythm_score ELSE excluded.rhythm_score END,
+                pp = CASE WHEN excluded.r7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.pp ELSE excluded.pp END,
                 mean_error_ms = excluded.mean_error_ms,
                 unstable_rate = excluded.unstable_rate,
-                p7_score = CASE WHEN excluded.p7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.p7_score ELSE excluded.p7_score END,
-                p7_accuracy = CASE WHEN excluded.p7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.p7_accuracy ELSE excluded.p7_accuracy END,
-                p7_accuracy_e5 = CASE WHEN excluded.p7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.p7_accuracy_e5 ELSE excluded.p7_accuracy_e5 END,
-                p7_grade = CASE WHEN excluded.p7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.p7_grade ELSE excluded.p7_grade END,
-                p7_marvelous = CASE WHEN excluded.p7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.p7_marvelous ELSE excluded.p7_marvelous END,
-                p7_perfect = CASE WHEN excluded.p7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.p7_perfect ELSE excluded.p7_perfect END,
-                p7_great = CASE WHEN excluded.p7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.p7_great ELSE excluded.p7_great END,
-                p7_good = CASE WHEN excluded.p7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.p7_good ELSE excluded.p7_good END,
-                p7_bad = CASE WHEN excluded.p7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.p7_bad ELSE excluded.p7_bad END,
-                p7_miss = CASE WHEN excluded.p7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.p7_miss ELSE excluded.p7_miss END,
+                r7_score = CASE WHEN excluded.r7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.r7_score ELSE excluded.r7_score END,
+                r7_accuracy = CASE WHEN excluded.r7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.r7_accuracy ELSE excluded.r7_accuracy END,
+                r7_accuracy_e5 = CASE WHEN excluded.r7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.r7_accuracy_e5 ELSE excluded.r7_accuracy_e5 END,
+                r7_grade = CASE WHEN excluded.r7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.r7_grade ELSE excluded.r7_grade END,
+                r7_marvelous = CASE WHEN excluded.r7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.r7_marvelous ELSE excluded.r7_marvelous END,
+                r7_perfect = CASE WHEN excluded.r7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.r7_perfect ELSE excluded.r7_perfect END,
+                r7_great = CASE WHEN excluded.r7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.r7_great ELSE excluded.r7_great END,
+                r7_good = CASE WHEN excluded.r7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.r7_good ELSE excluded.r7_good END,
+                r7_bad = CASE WHEN excluded.r7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.r7_bad ELSE excluded.r7_bad END,
+                r7_miss = CASE WHEN excluded.r7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.r7_miss ELSE excluded.r7_miss END,
                 mode = excluded.mode,
                 key_count = excluded.key_count,
                 scratch_mask = excluded.scratch_mask,
-                p7_version = CASE WHEN excluded.p7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.p7_version ELSE excluded.p7_version END,
-                pulse_level = excluded.pulse_level;
+                r7_version = CASE WHEN excluded.r7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.r7_version ELSE excluded.r7_version END,
+                rhythm_judge_level = excluded.rhythm_judge_level;
             """;
 
         public OpenRtDatabase Database { get; }
@@ -287,7 +287,7 @@ namespace OpenRT.Storage
         /// <summary>
         /// Returns up to <paramref name="limit"/> top plays for <paramref name="chartHash"/> ordered by standardized
         /// R7 accuracy, R7 misses, R7 score, played score, and play timestamp. Plays without a result at R7
-        /// (<c>p7_grade</c> empty) follow all that have one. Plays saved under <paramref name="earlierChartHash"/>, an
+        /// (<c>r7_grade</c> empty) follow all that have one. Plays saved under <paramref name="earlierChartHash"/>, an
         /// identity an earlier build gave the same chart, are ranked with them. The <paramref name="orderByR7"/> parameter
         /// is retained for caller compatibility.
         /// </summary>
@@ -349,9 +349,9 @@ namespace OpenRT.Storage
 
             bool isTypingRuleset = ruleset is (int)OrtrRuleset.OpenRt or (int)OrtrRuleset.RhythmTyper or (int)OrtrRuleset.RhythmJudgeTyping;
             string orderClause = isTypingRuleset
-                ? " ORDER BY (CASE WHEN p7_grade != '' THEN p7_accuracy_e5 ELSE accuracy_e5 END) DESC," +
-                  " (CASE WHEN p7_grade != '' THEN p7_miss ELSE miss END) ASC," +
-                  " (CASE WHEN p7_grade != '' THEN p7_score ELSE score END) DESC," +
+                ? " ORDER BY (CASE WHEN r7_grade != '' THEN r7_accuracy_e5 ELSE accuracy_e5 END) DESC," +
+                  " (CASE WHEN r7_grade != '' THEN r7_miss ELSE miss END) ASC," +
+                  " (CASE WHEN r7_grade != '' THEN r7_score ELSE score END) DESC," +
                   " score DESC, played_at_utc DESC LIMIT $limit;"
                 : " ORDER BY score DESC, accuracy_e5 DESC, played_at_utc DESC LIMIT $limit;";
 
@@ -682,21 +682,21 @@ namespace OpenRT.Storage
                 cmd.Parameters.Add("$pp", SqliteType.Real),
                 cmd.Parameters.Add("$mean_error_ms", SqliteType.Real),
                 cmd.Parameters.Add("$unstable_rate", SqliteType.Real),
-                cmd.Parameters.Add("$p7_score", SqliteType.Integer),
-                cmd.Parameters.Add("$p7_accuracy", SqliteType.Real),
-                cmd.Parameters.Add("$p7_accuracy_e5", SqliteType.Integer),
-                cmd.Parameters.Add("$p7_grade", SqliteType.Text),
-                cmd.Parameters.Add("$p7_marvelous", SqliteType.Integer),
-                cmd.Parameters.Add("$p7_perfect", SqliteType.Integer),
-                cmd.Parameters.Add("$p7_great", SqliteType.Integer),
-                cmd.Parameters.Add("$p7_good", SqliteType.Integer),
-                cmd.Parameters.Add("$p7_bad", SqliteType.Integer),
-                cmd.Parameters.Add("$p7_miss", SqliteType.Integer),
+                cmd.Parameters.Add("$r7_score", SqliteType.Integer),
+                cmd.Parameters.Add("$r7_accuracy", SqliteType.Real),
+                cmd.Parameters.Add("$r7_accuracy_e5", SqliteType.Integer),
+                cmd.Parameters.Add("$r7_grade", SqliteType.Text),
+                cmd.Parameters.Add("$r7_marvelous", SqliteType.Integer),
+                cmd.Parameters.Add("$r7_perfect", SqliteType.Integer),
+                cmd.Parameters.Add("$r7_great", SqliteType.Integer),
+                cmd.Parameters.Add("$r7_good", SqliteType.Integer),
+                cmd.Parameters.Add("$r7_bad", SqliteType.Integer),
+                cmd.Parameters.Add("$r7_miss", SqliteType.Integer),
                 cmd.Parameters.Add("$mode", SqliteType.Integer),
                 cmd.Parameters.Add("$key_count", SqliteType.Integer),
                 cmd.Parameters.Add("$scratch_mask", SqliteType.Integer),
-                cmd.Parameters.Add("$p7_version", SqliteType.Integer),
-                cmd.Parameters.Add("$pulse_level", SqliteType.Integer));
+                cmd.Parameters.Add("$r7_version", SqliteType.Integer),
+                cmd.Parameters.Add("$rhythm_judge_level", SqliteType.Integer));
             return cmd;
         }
 

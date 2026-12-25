@@ -326,7 +326,7 @@ namespace OpenRT.Tests.Gameplay
         {
             var four = Chart(4);
             var seven = Chart(7);
-            Settings.SetProfileActiveRulesetId(KeymodeKey.Vsrg(7), "builtin:vsrg-pulse-p9");
+            Settings.SetProfileActiveRulesetId(KeymodeKey.Vsrg(7), "builtin:vsrg-rhythm-judge-r9");
 
             Hold(four);
             ChooseRhythmJudge(3);
@@ -430,7 +430,7 @@ namespace OpenRT.Tests.Gameplay
 
             player.Click(SongSelectHit.RulesetAction);
             player.Click(SongSelectHit.ScoringRhythmJudgeLevelAction, 10);
-            Assert.That(Chosen, Is.EqualTo("builtin:vsrg-pulse-p11"));
+            Assert.That(Chosen, Is.EqualTo("builtin:vsrg-rhythm-judge-r11"));
 
             Tab(ScoringPopoverTab.Etterna);
             Assert.That(Chosen, Is.EqualTo("builtin:vsrg-continuous-j4"));
@@ -441,7 +441,7 @@ namespace OpenRT.Tests.Gameplay
 
             // Each tab comes back at the level it was left at.
             Tab(ScoringPopoverTab.RhythmJudge);
-            Assert.That(Chosen, Is.EqualTo("builtin:vsrg-pulse-p11"));
+            Assert.That(Chosen, Is.EqualTo("builtin:vsrg-rhythm-judge-r11"));
             Tab(ScoringPopoverTab.Etterna);
             Assert.That(Chosen, Is.EqualTo("builtin:vsrg-continuous-j7"));
             Tab(ScoringPopoverTab.OsuMania);
@@ -455,7 +455,7 @@ namespace OpenRT.Tests.Gameplay
             // A closed menu keeps nothing back.
             player.Click(SongSelectHit.RulesetAction);
             Tab(ScoringPopoverTab.RhythmJudge);
-            Assert.That(Chosen, Is.EqualTo("builtin:vsrg-pulse-r7"));
+            Assert.That(Chosen, Is.EqualTo("builtin:vsrg-rhythm-judge-r7"));
         }
 
         [Test]
@@ -473,9 +473,9 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(player.MenuIsOpen, Is.True);
 
             for (int i = 0; i < 4; i++) player.Key(Veldrid.Key.Right);
-            Press(Veldrid.Key.Right, "builtin:vsrg-pulse-p12");
-            Press(Veldrid.Key.Right, "builtin:vsrg-pulse-p13");
-            Press(Veldrid.Key.Right, "builtin:vsrg-pulse-p13");
+            Press(Veldrid.Key.Right, "builtin:vsrg-rhythm-judge-r12");
+            Press(Veldrid.Key.Right, "builtin:vsrg-rhythm-judge-r13");
+            Press(Veldrid.Key.Right, "builtin:vsrg-rhythm-judge-r13");
             Press(Veldrid.Key.Down, "builtin:vsrg-continuous-j4");
             Press(Veldrid.Key.Right, "builtin:vsrg-continuous-j5");
             Press(Veldrid.Key.Down, "builtin:vsrg-timed-chart-od");
@@ -484,7 +484,7 @@ namespace OpenRT.Tests.Gameplay
             Press(Veldrid.Key.Left, "builtin:vsrg-timed-od0");
             Press(Veldrid.Key.Left, "builtin:vsrg-timed-chart-od");
             Press(Veldrid.Key.Up, "builtin:vsrg-continuous-j5");
-            Press(Veldrid.Key.Up, "builtin:vsrg-pulse-p13");
+            Press(Veldrid.Key.Up, "builtin:vsrg-rhythm-judge-r13");
 
             player.Key(Veldrid.Key.Escape);
             Assert.That(player.MenuIsOpen, Is.False);
@@ -494,7 +494,7 @@ namespace OpenRT.Tests.Gameplay
         public void SteppingOnTheClosedButtonBringsBackTheLevelOfATab()
         {
             var player = SongSelect(Chart());
-            Settings.ActiveRulesetId.Value = "builtin:vsrg-pulse-p11";
+            Settings.ActiveRulesetId.Value = "builtin:vsrg-rhythm-judge-r11";
             player.TabToRulesetButton();
             void Press(Veldrid.Key key, string chosen)
             {
@@ -503,7 +503,7 @@ namespace OpenRT.Tests.Gameplay
             }
 
             Press(Veldrid.Key.Right, "builtin:vsrg-continuous-j4");
-            Press(Veldrid.Key.Left, "builtin:vsrg-pulse-p11");
+            Press(Veldrid.Key.Left, "builtin:vsrg-rhythm-judge-r11");
 
             // OD 8's row stands for the chart's OD too, and Rhythm Judge's last row stands before the first.
             Settings.ActiveRulesetId.Value = "builtin:vsrg-timed-chart-od";
@@ -512,7 +512,7 @@ namespace OpenRT.Tests.Gameplay
             // Within a tab every row is its own choice.
             Press(Veldrid.Key.Right, "builtin:vsrg-timed-od9");
             Press(Veldrid.Key.Right, "builtin:vsrg-timed-od10");
-            Press(Veldrid.Key.Right, "builtin:vsrg-pulse-p11");
+            Press(Veldrid.Key.Right, "builtin:vsrg-rhythm-judge-r11");
             Press(Veldrid.Key.Left, "builtin:vsrg-timed-od10");
             Assert.That(player.MenuIsOpen, Is.False);
         }
@@ -521,13 +521,13 @@ namespace OpenRT.Tests.Gameplay
         public void SteppingOnTheClosedButtonPassesEveryRowInEveryRound()
         {
             var player = SongSelect(Chart());
-            Settings.ActiveRulesetId.Value = "builtin:vsrg-pulse-p11";
+            Settings.ActiveRulesetId.Value = "builtin:vsrg-rhythm-judge-r11";
             player.TabToRulesetButton();
             string[] round =
             {
                 "builtin:vsrg-continuous-j4", "builtin:vsrg-continuous-j5", "builtin:vsrg-continuous-j6",
                 "builtin:vsrg-continuous-j7", "builtin:vsrg-continuous-j8", "builtin:vsrg-continuous-j9",
-                "builtin:vsrg-timed-od8", "builtin:vsrg-timed-od9", "builtin:vsrg-timed-od10", "builtin:vsrg-pulse-p11"
+                "builtin:vsrg-timed-od8", "builtin:vsrg-timed-od9", "builtin:vsrg-timed-od10", "builtin:vsrg-rhythm-judge-r11"
             };
 
             var seen = new List<string>();
@@ -588,7 +588,7 @@ namespace OpenRT.Tests.Gameplay
                 Assert.That((result.RatingLabel, reopened.RatingLabel), Is.EqualTo(("By score", "By score")));
         }
 
-        [TestCase("builtin:vsrg-pulse-p3", "R3")]
+        [TestCase("builtin:vsrg-rhythm-judge-r3", "R3")]
         [TestCase("builtin:vsrg-continuous-j7", "J7")]
         [TestCase("builtin:vsrg-timed-chart-od", "OD 5.5")]
         public void TheHeaderResultsListsAndReplayNameTheSameRules(string id, string label)
@@ -1007,7 +1007,7 @@ namespace OpenRT.Tests.Gameplay
             var chart = mode == GameMode.Vsrg ? Chart() : TypingChart();
             Hold(chart);
             Set("currentScreen", ScreenState.Results);
-            string fallback = mode == GameMode.Vsrg ? "builtin:vsrg-pulse-r7" : "builtin:typing-pulse";
+            string fallback = mode == GameMode.Vsrg ? "builtin:vsrg-rhythm-judge-r7" : "builtin:typing-rhythm-judge";
 
             // The header, and what the Rulesets screen is told is active.
             Assert.That(Header, Is.EqualTo(mode == GameMode.Vsrg ? "Rhythm Judge · R7" : "RhythmTyper · R7"));
