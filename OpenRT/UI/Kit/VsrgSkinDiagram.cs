@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Numerics;
 using OpenRT.Beatmaps;
 using OpenRT.Framework.Graphics;
+using OpenRT.Gameplay;
 using OpenRT.Gameplay.Drawables;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
@@ -23,6 +24,7 @@ namespace OpenRT.UI.Kit
         RectangleF NoteRect,
         RectangleF ReceptorRect,
         Colour4 NoteColor,
+        Colour4 ReceptorColor,
         VsrgNoteForm Form);
 
     /// <summary>
@@ -37,12 +39,20 @@ namespace OpenRT.UI.Kit
         // What a lane keeps free for its number, at the receptors' end.
         private const float LabelSpace = 30f;
 
-        /// <summary>Computes centered lane, note, and receptor rectangles inside <paramref name="stageArea"/>.</summary>
+        // The beats of the sample notes, in lane order: the coarse grids a player meets most often come first.
+        private static readonly int[] SampleDivisions = { 1, 2, 3, 4, 6, 8, 12, 16 };
+
+        /// <summary>
+        /// Computes centered lane, note, and receptor rectangles inside <paramref name="stageArea"/>, in the lanes' colors,
+        /// or as play colors them by beat when <paramref name="colouring"/> says so: each sample note then stands for
+        /// another division of the beat.
+        /// </summary>
         public static IReadOnlyList<VsrgDiagramLane> ComputeInteractiveLanes(
             VsrgSkinData? vsrg,
             KeymodeKey keymode,
             RectangleF stageArea,
-            ScratchSide scratchSide = ScratchSide.Left)
+            ScratchSide scratchSide = ScratchSide.Left,
+            ManiaNoteColouringOptions? colouring = null)
         {
             var data = vsrg ?? VsrgSkinData.CreateDefault();
             var km = keymode.Mode == GameMode.Vsrg && keymode.IsValid ? keymode : KeymodeKey.Vsrg(4);
@@ -133,10 +143,16 @@ namespace OpenRT.UI.Kit
                     receptorRect = new RectangleF(centreX - size * 0.5f, shapeLine - size * 0.5f, size, size);
                 }
                 Colour4 color = data.ResolveColumnColor(km, logical);
+                Colour4 receptor = color;
+                if (colouring is { ByBeat: true } && !isScratch)
+                {
+                    color = colouring.Palette.ColourFor(SampleDivisions[position % SampleDivisions.Length]);
+                    receptor = Colour4.FromHex(DefaultColours.BeatReceptor);
+                }
 
                 var form = VsrgNoteShapes.FormOf(data.SafeNoteShape, isScratch, isScratch ? 0 : position++, normalCount);
 
-                lanes.Add(new VsrgDiagramLane(logical, v, isScratch, label, laneRect, noteRect, receptorRect, color, form));
+                lanes.Add(new VsrgDiagramLane(logical, v, isScratch, label, laneRect, noteRect, receptorRect, color, receptor, form));
                 cursorX += colW + gap;
             }
             return lanes;
@@ -172,7 +188,7 @@ namespace OpenRT.UI.Kit
             var vsrg = session.Skin.Vsrg ?? VsrgSkinData.CreateDefault();
             var km = session.VsrgActiveKeymodeKey;
             var inner = new RectangleF(card.X + 12f, card.Y + 12f, MathF.Max(80f, card.Width - 24f), MathF.Max(80f, card.Height - 46f));
-            var lanes = ComputeInteractiveLanes(vsrg, km, inner);
+            var lanes = ComputeInteractiveLanes(vsrg, km, inner, colouring: session.ManiaColouring);
             DrawStageLanes(p, vsrg, lanes, selectedColumn: -1, pressedColumn: lanes.Count > 1 ? lanes[1].LogicalColumn : 0, p.Skin.Colours.Accent, showMine: true, showHold: true);
 
             string caption = $"{TextNames.Mode(km)} · {(vsrg.IsUpscroll ? Texts.Common.ScrollUp() : Texts.Common.ScrollDown())}";
@@ -276,7 +292,7 @@ namespace OpenRT.UI.Kit
                     p.Renderer.DrawCard(
                         Quad.FromRectangle(lane.ReceptorRect.X, lane.ReceptorRect.Y, lane.ReceptorRect.Width, lane.ReceptorRect.Height),
                         recFill,
-                        isPressed ? Colour4.White : lane.NoteColor.MultiplyAlpha(0.75f),
+                        isPressed ? Colour4.White : lane.ReceptorColor.MultiplyAlpha(0.75f),
                         cornerRadius: 4f,
                         borderThickness: isPressed ? 2f : 1.5f);
 
@@ -284,7 +300,7 @@ namespace OpenRT.UI.Kit
                     {
                         float glowAlpha = Math.Clamp(0.45f * vsrg.SafeHitLightingIntensity, 0f, 0.9f);
                         var glowRect = UiPainter.Inset(lane.ReceptorRect, -5f);
-                        p.Renderer.DrawRoundedRectangle(Quad.FromRectangle(glowRect.X, glowRect.Y, glowRect.Width, glowRect.Height), lane.NoteColor.MultiplyAlpha(glowAlpha), 6f);
+                        p.Renderer.DrawRoundedRectangle(Quad.FromRectangle(glowRect.X, glowRect.Y, glowRect.Width, glowRect.Height), lane.ReceptorColor.MultiplyAlpha(glowAlpha), 6f);
                     }
                 }
 
@@ -309,13 +325,13 @@ namespace OpenRT.UI.Kit
             var centre = new Vector2(lane.ReceptorRect.X + size * 0.5f, lane.ReceptorRect.Y + size * 0.5f);
 
             VsrgNoteShapes.Receptor(
-                p.Renderer, lane.Form, centre, size, isPressed, lane.IsScratch, lane.NoteColor,
+                p.Renderer, lane.Form, centre, size, isPressed, lane.IsScratch, lane.ReceptorColor,
                 vsrg.ResolveReceptorColor(), vsrg.ResolveReceptorPressedColor(), vsrg.ResolveScratchColor(), 1f);
 
             if (isPressed && vsrg.HitLightingEnabled && vsrg.SafeHitLightingIntensity > 0.01f)
             {
                 float glowAlpha = Math.Clamp(0.45f * vsrg.SafeHitLightingIntensity, 0f, 0.9f);
-                VsrgNoteShapes.Fill(p.Renderer, lane.Form, centre, size + 10f, lane.NoteColor.MultiplyAlpha(glowAlpha));
+                VsrgNoteShapes.Fill(p.Renderer, lane.Form, centre, size + 10f, lane.ReceptorColor.MultiplyAlpha(glowAlpha));
             }
         }
 

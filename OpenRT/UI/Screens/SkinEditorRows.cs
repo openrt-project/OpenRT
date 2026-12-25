@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using OpenRT.Framework.Graphics;
+using OpenRT.Gameplay;
 using OpenRT.Localization;
 using OpenRT.Skinning;
 using OpenRT.UI.Kit;
@@ -113,38 +114,43 @@ namespace OpenRT.UI.Screens
     /// <summary>The snap colour table as a row of swatches; one swatch is chosen at a time and edited as hex text.</summary>
     internal sealed class SnapColoursRow : SettingRow
     {
-        private readonly SkinEditSession session;
+        private readonly Func<IReadOnlyList<(string Divisor, string Hex)>> colours;
+        private readonly Action<string, Colour4> change;
 
-        public SnapColoursRow(string label, SkinEditSession session, Func<bool>? enabled = null, string description = "")
+        /// <param name="colours">The table, one entry for each divisor of the beat, in the order it is shown.</param>
+        /// <param name="change">Sets the colour of one divisor.</param>
+        public SnapColoursRow(string label, Func<IReadOnlyList<(string Divisor, string Hex)>> colours, Action<string, Colour4> change,
+            Func<bool>? enabled = null, string description = "")
             : base(label, description, enabled)
         {
-            this.session = session;
+            this.colours = colours;
+            this.change = change;
         }
 
         /// <summary>The chosen swatch, an index into the table's divisors.</summary>
         public int Selected { get; set; }
 
         /// <summary>The chosen swatch's division as its label under the swatch shows it, such as "1/4".</summary>
-        public string SelectedDivision => DivisionLabel(session.SnapColours()[Selected].Divisor);
+        public string SelectedDivision => DivisionLabel(colours()[Selected].Divisor);
 
         private static string DivisionLabel(string divisor) => $"1/{divisor}";
 
         /// <summary>The chosen swatch's colour as hex text.</summary>
-        public string Hex => session.SnapColours()[Selected].Hex;
+        public string Hex => colours()[Selected].Hex;
 
         /// <summary>Sets the chosen swatch's colour from <paramref name="text"/> when it is a complete hex colour; returns whether it was.</summary>
         public bool TryApply(string text)
         {
             if (!HexColour.TryParse(text, out var colour)) return false;
-            session.SetSnapColour(session.SnapColours()[Selected].Divisor, colour);
+            change(colours()[Selected].Divisor, colour);
             return true;
         }
 
         /// <summary>Left and right on the keyboard move the choice along the swatches.</summary>
-        public override void Step(int direction, int part = 0) => Selected = Math.Clamp(Selected + direction, 0, session.SnapColours().Count - 1);
+        public override void Step(int direction, int part = 0) => Selected = Math.Clamp(Selected + direction, 0, colours().Count - 1);
 
         /// <summary>The swatches without a mark: the screen marks <see cref="Selected"/> only while the row has the keyboard.</summary>
-        public override Control Display() => new SwatchesControl(session.SnapColours().Select(s => (DivisionLabel(s.Divisor), s.Hex)).ToList());
+        public override Control Display() => new SwatchesControl(colours().Select(s => (DivisionLabel(s.Divisor), s.Hex)).ToList());
     }
 
     /// <summary>
@@ -403,7 +409,7 @@ namespace OpenRT.UI.Screens
                         Opacity(Texts.Skins.TogetherNoteOpacity(), s, SkinColourField.Simultaneous, enabled: () => s.SimultaneousNotes, describe: () => ReplacesSimultaneousColour),
                         new StateToggleRow(Texts.Skins.BeatColouringSwitch(), () => s.SnapColouring, s.SetSnapColouring, description: Replaces(Texts.Settings.BeatColouring())),
                         new DropdownRow(Texts.Skins.BeatRounding(), Replaces(Texts.Settings.BeatRounding()), () => names, () => Math.Max(0, Array.IndexOf(modes, s.SnapMode)), i => s.SetSnapMode(modes[i]), null, () => s.SnapColouring),
-                        new SnapColoursRow(Texts.Skins.BeatColourList(), s, () => s.SnapColouring, Replaces(Texts.Settings.BeatColourList())),
+                        new SnapColoursRow(Texts.Skins.BeatColourList(), s.SnapColours, s.SetSnapColour, () => s.SnapColouring, Replaces(Texts.Settings.BeatColourList())),
                         new StateToggleRow(Texts.Skins.HoldBeatColouring(), () => s.HoldSnapColouring, s.SetHoldSnapColouring, () => s.SnapColouring, Replaces(Texts.Settings.HoldBeatColouring()))
                     };
                 case EditorPage.Typing:
@@ -460,6 +466,8 @@ namespace OpenRT.UI.Screens
                             () => s.VsrgLaneDividerWidth, v => s.SetVsrgLaneDividerWidth((float)v))
                     };
                 case EditorPage.VsrgLanes:
+                    bool IsNineKeys() => s.VsrgActiveKeymodeKey == VsrgSkinData.ParseKeymodeLabel("9K");
+                    string[] nineKeySets = { Texts.Skins.NineKeyColoursPms(), Texts.Skins.NineKeyColoursAlternating() };
                     return new SettingRow[]
                     {
                         new ColourFieldRow(Texts.Skins.LaneColour(), () => s.VsrgSelectedColumnColor, s.SetVsrgSelectedColumnColor,
@@ -480,7 +488,14 @@ namespace OpenRT.UI.Screens
                         new SwitchRow(Texts.Skins.LaneColourSet(),
                             () => Texts.Skins.LaneColourSetDescription(TextNames.Mode(s.VsrgActiveKeymodeKey)),
                             Texts.Skins.ResetLaneColours,
-                            s.ResetVsrgPalette)
+                            s.ResetVsrgPalette),
+                        new DropdownRow(() => Texts.Skins.NineKeyColours(), () => Texts.Skins.NineKeyColoursDescription(),
+                            () => nineKeySets,
+                            () => s.VsrgNineKeyColours is { } set ? (int)set : -1,
+                            i => s.SetVsrgNineKeyColours((NineKeyColourSet)i),
+                            fallback: Texts.Skins.NineKeyColoursOwn,
+                            enabled: IsNineKeys,
+                            describe: () => IsNineKeys() ? Texts.Skins.NineKeyColoursDescription() : Texts.Skins.NineKeyColoursUnavailable())
                     };
                 case EditorPage.VsrgNotes:
                     string[] shapeIds = { "bar", "circle", "arrow", "diamond" };
@@ -488,12 +503,19 @@ namespace OpenRT.UI.Screens
                     {
                         Texts.Skins.NoteShapeBar(), Texts.Skins.NoteShapeCircle(), Texts.Skins.NoteShapeArrow(), Texts.Skins.NoteShapeDiamond()
                     };
+                    ManiaNoteColouring[] colourings = { ManiaNoteColouring.ByLane, ManiaNoteColouring.ByBeat };
+                    string[] colouringNames = { Texts.Common.NoteColoursByLane(), Texts.Common.NoteColoursByBeat() };
                     return new SettingRow[]
                     {
                         new DropdownRow(Texts.Skins.NoteShape(), Texts.Skins.NoteShapeDescription(), () => shapeNames,
                             () => Math.Max(0, Array.IndexOf(shapeIds, s.VsrgNoteShape)), i => s.SetVsrgNoteShape(shapeIds[i])),
                         new DescribedSliderRow(Texts.Skins.NoteHeight(), new SliderPart(VsrgSkinData.MinNoteHeight, VsrgSkinData.MaxNoteHeight, 2,
                             () => s.VsrgNoteHeight, v => s.SetVsrgNoteHeight((float)v), v => $"{v:0}", NumberEntry.Plain)),
+                        new DropdownRow(Texts.Skins.ManiaNoteColours(), Replaces(Texts.Settings.ManiaNoteColours()),
+                            () => colouringNames,
+                            () => Array.IndexOf(colourings, s.ManiaColoursByBeat ? ManiaNoteColouring.ByBeat : ManiaNoteColouring.ByLane),
+                            i => s.SetManiaNoteColouring(colourings[i])),
+                        new SnapColoursRow(Texts.Skins.ManiaBeatColourList(), s.ManiaBeatColours, s.SetManiaBeatColour, () => s.ManiaColoursByBeat),
                         new ColourFieldRow(Texts.Skins.HitTargetColour(), () => s.VsrgReceptorColor, s.SetVsrgReceptorColor),
                         new ColourFieldRow(Texts.Skins.HeldTargetColour(), () => s.VsrgReceptorPressedColor, s.SetVsrgReceptorPressedColor),
                         new ColourFieldRow(Texts.Skins.HoldBodyColour(), () => s.VsrgHoldBodyColor, c => s.SetVsrgHoldBodyColor(c),

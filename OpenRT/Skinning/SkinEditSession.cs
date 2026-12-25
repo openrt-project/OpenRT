@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -85,6 +86,16 @@ namespace OpenRT.Skinning
         PerKey
     }
 
+    /// <summary>The sets of 9K lane colors the skin editor offers, in the order it lists them.</summary>
+    public enum NineKeyColourSet
+    {
+        /// <summary>The colors PMS players know (<see cref="VsrgSkinData.PmsLaneHexes"/>).</summary>
+        Pms,
+
+        /// <summary>White and cyan in turns (<see cref="VsrgSkinData.AlternatingNineKeyHexes"/>).</summary>
+        Alternating,
+    }
+
     /// <summary>
     /// An edit of one skin: every read gives the value the skin editor shows for the skin's <see cref="Style"/> and every
     /// change applies to the skin at once, then reaches its <c>skin.json</c> shortly after through a temporary file. A
@@ -99,7 +110,7 @@ namespace OpenRT.Skinning
         public const string CustomVsrgSkinName = "Custom VSRG skin";
 
         /// <summary>Keymodes offered in the VSRG lane color editor.</summary>
-        public static readonly IReadOnlyList<string> VsrgKeymodes = new[] { "4K", "5K", "6K", "7K", "7K+1" };
+        public static readonly IReadOnlyList<string> VsrgKeymodes = new[] { "4K", "5K", "6K", "7K", "7K+1", "9K" };
 
         /// <summary>Changes are gathered for this long before skin.json is written.</summary>
         public const int SaveDelayMs = 500;
@@ -1024,6 +1035,49 @@ namespace OpenRT.Skinning
             VsrgSelectedColumn = Math.Clamp(logicalColumn, 0, count - 1);
         }
 
+        /// <summary>Mania's note coloring in effect: the skin's choice when it sets one, else the player's setting.</summary>
+        public ManiaNoteColouringOptions ManiaColouring =>
+            ManiaNoteColouringOptions.Resolve(skin, player?.ManiaNoteColours.Value ?? ManiaNoteColouring.ByLane);
+
+        public bool ManiaColoursByBeat => skin.SnapColoringEnabled ?? player?.ManiaNoteColours.Value == ManiaNoteColouring.ByBeat;
+
+        /// <summary>The colors Mania draws by beat, one for each divisor ("1", "2", ...), as hex text.</summary>
+        public IReadOnlyList<(string Divisor, string Hex)> ManiaBeatColours()
+        {
+            var palette = ManiaColouring.Palette;
+            return DefaultColours.Beats
+                .Select(beat => (beat.Division, HexColour.FormatLower(palette.ColourFor(int.Parse(beat.Division, CultureInfo.InvariantCulture)))))
+                .ToList();
+        }
+
+        public void SetManiaNoteColouring(ManiaNoteColouring choice) => Edit(() =>
+        {
+            OwnManiaColouring();
+            skin.SnapColoringEnabled = choice == ManiaNoteColouring.ByBeat;
+        });
+
+        /// <summary>Sets the color Mania draws for beat division <paramref name="divisor"/> ("1", "2", ...).</summary>
+        public void SetManiaBeatColour(string divisor, Colour4 rgb) => Edit(() =>
+        {
+            OwnManiaColouring();
+            ReplaceSnapEntry(divisor, HexColour.FormatLower(rgb));
+        }, $"mania-beat-colour:{divisor}");
+
+        // The skin's choice and colors are the snap fields RhythmTyper reads too, which apply only together: the first edit
+        // of one writes Mania's colors in effect, and leaves RhythmTyper's mode and hold rule as they apply now.
+        private void OwnManiaColouring()
+        {
+            if (skin.SnapColoringEnabled != null) return;
+            var table = new Dictionary<string, object>();
+            foreach (var (divisor, hex) in ManiaBeatColours()) table[divisor] = hex;
+            table["relativeSnapMode"] = SnapMode;
+            table["holdNoteSnapColoringEnabled"] = HoldSnapColouring;
+            bool byBeat = ManiaColoursByBeat;
+            skin.SnapColors = table;
+            skin.SnapColorsUnnamed = Array.Empty<string>();
+            skin.SnapColoringEnabled = byBeat;
+        }
+
         private VsrgSkinData EnsureVsrg() => skin.Vsrg ??= VsrgSkinData.CreateDefault();
         private VsrgSkinData ReadVsrg() => skin.Vsrg ?? VsrgSkinData.CreateDefault();
 
@@ -1176,6 +1230,36 @@ namespace OpenRT.Skinning
             if (km.RoleOf(col) == LaneRole.Scratch)
                 v.ScratchColor = hex;
         }, $"vsrg:col:{keymodeLabel}:{logicalColumn}");
+
+        /// <summary>The set of 9K lane colors the skin draws, or null when its colors are its own.</summary>
+        public NineKeyColourSet? VsrgNineKeyColours
+        {
+            get
+            {
+                var vsrg = ReadVsrg();
+                var nine = VsrgSkinData.ParseKeymodeLabel("9K");
+                foreach (var set in Enum.GetValues<NineKeyColourSet>())
+                {
+                    var colours = NineKeyHexes(set);
+                    if (Enumerable.Range(0, nine.KeyCount).All(lane =>
+                            string.Equals(vsrg.ResolveColumnHex(nine, lane), colours[lane], StringComparison.OrdinalIgnoreCase)))
+                        return set;
+                }
+                return null;
+            }
+        }
+
+        public void SetVsrgNineKeyColours(NineKeyColourSet set) => Edit(() =>
+        {
+            var v = EnsureVsrg();
+            v.ColumnColors = new Dictionary<string, List<string>>(v.ColumnColors, StringComparer.Ordinal)
+            {
+                [VsrgSkinData.ParseKeymodeLabel("9K").Label] = NineKeyHexes(set).ToList()
+            };
+        });
+
+        private static IReadOnlyList<string> NineKeyHexes(NineKeyColourSet set) =>
+            set == NineKeyColourSet.Pms ? VsrgSkinData.PmsLaneHexes : VsrgSkinData.AlternatingNineKeyHexes;
 
         public void ResetVsrgPalette() => Edit(() =>
         {

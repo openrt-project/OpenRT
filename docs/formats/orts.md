@@ -278,7 +278,7 @@ A keymode without an entry in `vsrg.columnColors` takes the built-in colors. In 
 |---|---|---|---|---|---|---|---|---|---|
 | Color | `#E8E8EC` | `#FFE014` | `#17B355` | `#3D86FF` | `#FF4040` | `#3D86FF` | `#17B355` | `#FFE014` | `#E8E8EC` |
 
-A file that names 9K colors keeps them.
+A file that names 9K colors keeps them. The other set the skin editor offers is white and cyan in turns, starting with white.
 
 #### Note colors by beat
 
