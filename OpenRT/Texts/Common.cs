@@ -637,14 +637,14 @@ namespace OpenRT
             public static partial string ScrollUp();
 
             /// <summary>
-            /// Where: first choice of the list settings-mania-note-colours, and of the same list in the skin editor
+            /// Where: first choice of the list settings-mania-note-colours, second of skins-mania-note-colours
             /// Means: each Mania note takes the color of its lane
             /// Room: about 20 letters, one line (dropdown list and closed box)
             /// </summary>
             public static partial string NoteColoursByLane();
 
             /// <summary>
-            /// Where: second choice of the list settings-mania-note-colours, and of the same list in the skin editor
+            /// Where: second choice of the list settings-mania-note-colours, third of skins-mania-note-colours
             /// Means: each Mania note takes a color that shows where in the musical beat it lies
             /// Room: about 20 letters, one line (dropdown list and closed box)
             /// </summary>

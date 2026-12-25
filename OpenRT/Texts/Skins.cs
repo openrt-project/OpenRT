@@ -1024,7 +1024,7 @@ namespace OpenRT
             public static partial string LaneColourSetDescription(string keymode);
 
             /// <summary>
-            /// Where: page skins-notes-page, list; its choices are common-note-colours-by-lane and common-note-colours-by-beat
+            /// Where: page skins-notes-page, list; its choices are skins-mania-note-colours-followed, common-note-colours-by-lane and common-note-colours-by-beat
             /// Means: what the colors of this skin's Mania notes show
             /// Room: about 35 letters, one line
             /// </summary>
