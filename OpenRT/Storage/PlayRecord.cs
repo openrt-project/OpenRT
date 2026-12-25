@@ -5,7 +5,7 @@ using OpenRT.Formats;
 namespace OpenRT.Storage
 {
     /// <summary>An indexed play that has not been judged at R7 yet.</summary>
-    public readonly record struct PlayWithoutP7(string ReplayPath, string ChartHash);
+    public readonly record struct PlayWithoutP7(string ReplayPath, string ChartHash, string ReplaySha256);
 
     /// <summary>
     /// Cached file size and UTC write timestamp for an indexed <c>.ortr</c> replay, and the hash of the replay itself.

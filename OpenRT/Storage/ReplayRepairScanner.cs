@@ -498,11 +498,14 @@ namespace OpenRT.Storage
                     // The file is looked for first: a play without one must not have its chart read on every pass.
                     if (info.Exists && ResolveChart(play.ChartHash, charts).Difficulty is { IsLoaded: true })
                     {
-                        var read = TryRead(fullPath, play.ReplayPath, out bool vanished, out bool unreadable);
-                        if (read != null)
-                            record = TryEvaluate(read, play.ReplayPath, info.Length, info.LastWriteTimeUtc.Ticks, charts);
-                        // The chart is there and the file reads, so what stops the play is its judging.
-                        judgingFailed = !vanished && !unreadable && (record == null || record.P7Version < P7Evaluator.Version);
+                        var read = TryRead(fullPath, play.ReplayPath, out _, out _);
+                        // A file exchanged since the walk holds another play; the next pass sorts the two out.
+                        bool sameReplay = read != null && (play.ReplaySha256.Length == 0
+                            || string.Equals(read.ReplaySha256, play.ReplaySha256, StringComparison.OrdinalIgnoreCase));
+                        if (sameReplay)
+                            record = TryEvaluate(read!, play.ReplayPath, info.Length, info.LastWriteTimeUtc.Ticks, charts);
+                        // The chart is there and the file holds the play, so what stops the play is its judging.
+                        judgingFailed = sameReplay && (record == null || record.P7Version < P7Evaluator.Version);
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)

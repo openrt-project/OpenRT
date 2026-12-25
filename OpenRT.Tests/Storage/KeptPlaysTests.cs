@@ -495,6 +495,72 @@ namespace OpenRT.Tests.Storage
             Assert.That(store.GetByReplayPath("Replays/first.ortr")!.ReplaySha256, Is.EqualTo(written[0].ReplaySha256));
         }
 
+        [Test]
+        public void TwoFilesThatSwapTheirNamesKeepBothPlays()
+        {
+            var written = Saved(2);
+            var before = Results();
+            string spare = Path.Combine(root, "spare.ortr");
+            File.Move(written[0].FullPath, spare);
+            File.Move(written[1].FullPath, written[0].FullPath);
+            File.Move(spare, written[1].FullPath);
+            Touch(Replays);
+
+            Scan();
+            Assert.That(Rows(), Has.Count.EqualTo(2), "after one pass");
+            Scan();
+
+            Assert.That(Results(), Is.EquivalentTo(before));
+            Assert.That(store.GetByReplayPath(written[1].RelativePath)!.ReplaySha256, Is.EqualTo(written[0].ReplaySha256));
+            Assert.That(store.GetByReplayPath(written[0].RelativePath)!.ReplaySha256, Is.EqualTo(written[1].ReplaySha256));
+        }
+
+        [Test]
+        public void AnOldReplayBackUnderItsOwnNameLeavesTheNewerPlayItsRow()
+        {
+            var written = Saved(1);
+            byte[] first = File.ReadAllBytes(written[0].FullPath);
+            ReplayWriteResult newer = Write(2);
+            File.Move(newer.FullPath, written[0].FullPath, overwrite: true);
+            Touch(Replays);
+            Scan();
+            var both = Results();
+            Assert.That(both, Has.Count.EqualTo(2));
+
+            File.WriteAllBytes(written[0].FullPath, first);
+            Scan();
+            Scan();
+
+            Assert.That(Results(), Is.EquivalentTo(both));
+            Assert.That(store.GetByReplayPath(written[0].RelativePath)!.ReplaySha256, Is.EqualTo(written[0].ReplaySha256));
+        }
+
+        // The chart is read between the look for the file of a waiting play and the reading of it.
+        [Test]
+        public void AFileExchangedWhileItsPlayWaitsForP7LeavesThatPlay()
+        {
+            ReplayWriteResult waiting = Write(1);
+            Scan(WithoutChart);
+            var before = Results();
+            string other = Path.Combine(root, "other.ortr");
+            File.Move(Write(2).FullPath, other);
+
+            ReplayRepairReport report = Scan(hash =>
+            {
+                File.Copy(other, waiting.FullPath, overwrite: true);
+                return WithChart(hash);
+            });
+
+            Assert.That((report.ScoredAtP7, report.WaitingForP7), Is.EqualTo((0, 1)));
+            Assert.That(Results(), Is.EquivalentTo(before));
+            Assert.That(store.LoadPlaysWithoutP7(), Has.Count.EqualTo(1), "not marked as failed");
+
+            Scan();
+
+            Assert.That(Rows(), Has.Count.EqualTo(2));
+            Assert.That(Results().Where(r => r.Key == waiting.ReplaySha256), Is.EquivalentTo(before));
+        }
+
         // Schema 4 is that of a released version, which saved no result at R7.
         [Test]
         public void AnOlderDatabaseUpgradedWithoutItsReplaysKeepsEveryPlay()

@@ -78,7 +78,7 @@ namespace OpenRT.Storage
             " WHERE replay_path = $from_path;";
 
         private const string SelectPlaysWithoutP7Sql =
-            "SELECT replay_path, chart_hash, rate_permille FROM plays WHERE p7_version < $version AND p7_version != -$version" +
+            "SELECT replay_path, chart_hash, rate_permille, replay_sha256 FROM plays WHERE p7_version < $version AND p7_version != -$version" +
             " ORDER BY chart_hash, rate_permille, replay_path;";
 
         // The version negated: this version has tried the play, and another one tries it again.
@@ -440,7 +440,7 @@ namespace OpenRT.Storage
             cmd.Parameters.AddWithValue("$version", P7Evaluator.Version);
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
-                plays.Add(new PlayWithoutP7(reader.GetString(0), reader.GetString(1)));
+                plays.Add(new PlayWithoutP7(reader.GetString(0), reader.GetString(1), reader.GetString(3)));
             return plays;
         }
 
