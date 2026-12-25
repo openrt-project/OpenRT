@@ -211,7 +211,7 @@ namespace OpenRT.UI.Screens
 
         private int RhythmJudgeLevelNow => Math.Clamp(rhythmJudgeLevel?.Value ?? RhythmJudgeRules.DefaultLevel, RhythmJudgeRules.MinLevel, RhythmJudgeRules.MaxLevel);
 
-        private const int RhythmJudgeCount = RhythmJudgeRules.MaxLevel - RhythmJudgeRules.MinLevel + 1;
+        private const int RhythmJudgeLevelCount = RhythmJudgeRules.MaxLevel - RhythmJudgeRules.MinLevel + 1;
 
         private ModsView BuildView()
         {
@@ -362,7 +362,7 @@ namespace OpenRT.UI.Screens
 
         private void SelectRhythmJudge(int option)
         {
-            if (rhythmJudgeLevel != null) rhythmJudgeLevel.Value = RhythmJudgeRules.MinLevel + Math.Clamp(option, 0, RhythmJudgeCount - 1);
+            if (rhythmJudgeLevel != null) rhythmJudgeLevel.Value = RhythmJudgeRules.MinLevel + Math.Clamp(option, 0, RhythmJudgeLevelCount - 1);
         }
 
         // Up and Down move the highlight, Enter and Space pick it, Esc closes; every other key is used and does nothing.
@@ -377,7 +377,7 @@ namespace OpenRT.UI.Screens
                     highlight = Math.Max(0, highlight - 1);
                     break;
                 case Key.Down:
-                    highlight = Math.Min(RhythmJudgeCount - 1, highlight + 1);
+                    highlight = Math.Min(RhythmJudgeLevelCount - 1, highlight + 1);
                     break;
                 case Key.Enter:
                 case Key.KeypadEnter:
@@ -647,7 +647,7 @@ namespace OpenRT.UI.Screens
             if (listOpen && rhythmJudgeAnchor.Width > 0f)
             {
                 // Past the panel's top edge if need be: the list has no wheel, so the mouse can only reach what is shown.
-                list = DropdownListGeometry(p, rhythmJudgeAnchor, RhythmJudgeCount, listHighlight, 0, 24f, height - 24f);
+                list = DropdownListGeometry(p, rhythmJudgeAnchor, RhythmJudgeLevelCount, listHighlight, 0, 24f, height - 24f);
                 DrawDropdownList(p, list, SettingsLabels.RhythmJudgeOptions, RhythmJudgeLevelNow - RhythmJudgeRules.MinLevel, listHighlight);
             }
 

@@ -122,7 +122,7 @@ namespace OpenRT.Gameplay.Scoring
         public int? ActiveRhythmJudgeLevel => HasReplayOverride ? replayRhythmJudgeLevel : rhythmJudgeLevel;
 
         /// <summary>What <see cref="TickJudge"/> needs to judge by Rhythm Judge, or null when the play is not judged by it.</summary>
-        public RhythmJudgeTickRules? TickRhythmJudge => ActiveRhythmJudgeLevel is int level
+        public RhythmJudgeTickRules? RhythmJudgeTickRules => ActiveRhythmJudgeLevel is int level
             ? new RhythmJudgeTickRules(level, RhythmJudgeRules.ReleaseWindows(level, RatePermille))
             : null;
 

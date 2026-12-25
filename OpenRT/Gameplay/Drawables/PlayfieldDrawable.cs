@@ -589,7 +589,7 @@ namespace OpenRT.Gameplay.Drawables
                 HandleSuspendedHoldSettled,
                 Typing.HandleFreeTypingClosed)
             {
-                RhythmJudge = scoreProcessor.TickRhythmJudge,
+                RhythmJudge = scoreProcessor.RhythmJudgeTickRules,
                 ReleaseOffsetTicks = ReleaseOffsetTicks
             };
 
@@ -597,7 +597,7 @@ namespace OpenRT.Gameplay.Drawables
         {
             tickJudge.Windows = scoreProcessor.TickWindows;
             tickJudge.RatePermille = EffectiveRatePermille;
-            tickJudge.RhythmJudge = scoreProcessor.TickRhythmJudge;
+            tickJudge.RhythmJudge = scoreProcessor.RhythmJudgeTickRules;
             tickJudge.ReleaseOffsetTicks = ReleaseOffsetTicks;
             if (currentDifficulty == null) return;
 

@@ -2596,7 +2596,7 @@ namespace OpenRT
             }));
             if (endSet != null && endDiff != null && GameplayTimeline.EndOf(endDiff.Notes, endDiff.TypingSections) is TimeSpan judgeEndTime)
             {
-                int savedRhythmJudge = skinManager.RhythmJudgeLevel.Value;
+                int savedRhythmJudgeLevel = skinManager.RhythmJudgeLevel.Value;
                 Shot("game-results-judge", 2000 + 200 + ResultsDelayMs + ResultsFadeOutMs + ResultsFadeInMs + 800, () =>
                 {
                     ResetFocusScene();
@@ -2610,7 +2610,7 @@ namespace OpenRT
                 {
                     if (currentScreen is ScreenState.Gameplay or ScreenState.Results) ReturnToSongSelect();
                     if (modManager.IsModActive("autoplay") != autoplayWasOn) modManager.ToggleMod("autoplay");
-                    skinManager.RhythmJudgeLevel.Value = savedRhythmJudge;
+                    skinManager.RhythmJudgeLevel.Value = savedRhythmJudgeLevel;
                 }));
             }
 
@@ -6203,7 +6203,7 @@ namespace OpenRT
                 ? Math.Max(0.0, InputTiming.JudgementOffset(playAudioOffsetMs, activeReplayPlayer.PlaybackRate))
                 : 0.0;
             double wait = scoreProcessor.WindowMiss + extraOffsetMs;
-            if (scoreProcessor.TickRhythmJudge is not { } rhythmJudge)
+            if (scoreProcessor.RhythmJudgeTickRules is not { } rhythmJudge)
                 return wait;
 
             double rate = scoreProcessor.RatePermille / (double)InputTiming.RatePermilleScale;
@@ -6318,14 +6318,14 @@ namespace OpenRT
                     ResolvePlayedRulesetId(vsrgRescoreReplay, diff, vsrgJudgeLevel),
                     ResolvePlayedRulesetLabel(vsrgRescoreReplay, diff, vsrgJudgeLevel));
                 ulong vsrgPlayedRules = finishedVsrg.ActiveRuleset?.RulesetId ?? OrtrReplay.RulesetVsrgContinuous;
-                int? vsrgPlayedRhythmJudge = finishedVsrg.ActiveConfig?.RhythmJudgeLevel;
+                int? vsrgPlayedRhythmJudgeLevel = finishedVsrg.ActiveConfig?.RhythmJudgeLevel;
                 double? vsrgPlayedOd = vsrgOdOverride == null ? finishedVsrg.ActiveConfig?.EffectiveOverallDifficulty : null;
                 playResult = finishedVsrg.BuildPlayResult(
                     vsrgModsLabel,
                     vsrgPlayedText,
                     hasReplay: wasWatchingReplay,
                     // An OD chosen in the ruleset menu is named by its chip, so it is not named twice.
-                    judgeLabel: TextBuilt.IfAny(() => PlayLabel.Of(vsrgPlayedRules, vsrgPlayedRhythmJudge, vsrgJudgeLevel, vsrgPlayedOd)),
+                    judgeLabel: TextBuilt.IfAny(() => PlayLabel.Of(vsrgPlayedRules, vsrgPlayedRhythmJudgeLevel, vsrgJudgeLevel, vsrgPlayedOd)),
                     // Filled in below, once the play has been judged at R7.
                     alternateR7: null,
                     isR7Selected: false,
@@ -6401,8 +6401,8 @@ namespace OpenRT
             double rate = wasWatchingReplay ? watchedPlayer!.PlaybackRate : modManager.GetPlaybackRate();
             double accuracy = scoreProcessor.AccuracyE5 / 100_000.0;
             // Asked while a watched replay's override still stands.
-            int? playedRhythmJudge = scoreProcessor.ActiveRhythmJudgeLevel;
-            bool rhythmJudgePlay = playedRhythmJudge != null;
+            int? playedRhythmJudgeLevel = scoreProcessor.ActiveRhythmJudgeLevel;
+            bool rhythmJudgePlay = playedRhythmJudgeLevel != null;
             double windowBadMs = Math.Round(scoreProcessor.WindowBad / rate);
             double windowPerfectMs = scoreProcessor.WindowPerfect / rate;
             double windowGreatMs = scoreProcessor.WindowGreat / rate;
@@ -6464,7 +6464,7 @@ namespace OpenRT
                 // An OD chosen for an official play is named by its chip, so it is not named twice.
                 JudgeLabelWords: official && odOverride != null
                     ? null
-                    : TextBuilt.IfAny(() => PlayLabel.Of(rhythmJudgePlay ? OrtrReplay.RulesetRhythmJudgeTyping : OrtrReplay.RulesetOpenRt, playedRhythmJudge, judgeLevel)),
+                    : TextBuilt.IfAny(() => PlayLabel.Of(rhythmJudgePlay ? OrtrReplay.RulesetRhythmJudgeTyping : OrtrReplay.RulesetOpenRt, playedRhythmJudgeLevel, judgeLevel)),
                 GoodWindowMs: windowGoodMs,
                 CanExport: wasWatchingReplay ? true : null,
                 CanWatchReplay: wasWatchingReplay,
@@ -7527,8 +7527,8 @@ namespace OpenRT
                 ? Texts.Sidebar.RulesOsu(PlayLabel.OfOd(rules.OverallDifficulty ?? chartOd))
                 : isRhythmTyper
                     ? Texts.Sidebar.RulesTyping(TypingRulesLabel())
-                    : rhythmJudgeLevel is int laneRhythmJudge
-                        ? Texts.Sidebar.RulesRhythmJudge(Texts.Common.RhythmJudgeLevel(laneRhythmJudge))
+                    : rhythmJudgeLevel is int laneLevel
+                        ? Texts.Sidebar.RulesRhythmJudge(Texts.Common.RhythmJudgeLevel(laneLevel))
                         : Texts.Sidebar.RulesEtterna(Texts.Common.JudgeLevel(JudgeLevels.Clamp(rules.JudgeLevel)));
 
             bool useChartOd = rules.OverallDifficulty == null;

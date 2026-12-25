@@ -349,7 +349,7 @@ namespace OpenRT.UI.Screens
         {
             string id;
             GameMode targetMode;
-            int? typingRhythmJudge = null;
+            int? typingRhythmJudgeLevel = null;
             lock (sync)
             {
                 var selected = CurrentSelectedUnlocked();
@@ -357,7 +357,7 @@ namespace OpenRT.UI.Screens
                 targetMode = ResolveTargetModeUnlocked(selected);
                 id = ActivationIdUnlocked(selected, previewLevelLabel);
                 var inspected = BuildInspectedDefinitionUnlocked(selected, previewLevelLabel)!;
-                if (targetMode == GameMode.Typing) typingRhythmJudge = inspected.RhythmJudgeLevel;
+                if (targetMode == GameMode.Typing) typingRhythmJudgeLevel = inspected.RhythmJudgeLevel;
                 var named = string.Equals(id, selected.Id, StringComparison.OrdinalIgnoreCase) && selected.Definition.RhythmJudgeLevel == null
                     ? selected.Definition
                     : inspected;
@@ -367,7 +367,7 @@ namespace OpenRT.UI.Screens
                 noticeIsError = false;
             }
             env.SelectActiveRuleset(targetMode, id);
-            if (typingRhythmJudge is int level) env.SelectTypingRhythmJudgeLevel?.Invoke(level);
+            if (typingRhythmJudgeLevel is int level) env.SelectTypingRhythmJudgeLevel?.Invoke(level);
             return true;
         }
 

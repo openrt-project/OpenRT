@@ -253,10 +253,10 @@ namespace OpenRT.Tests
             Assert.That(od0Bar!.Judgements[1].TimingWindow!.Value.LateMs, Is.EqualTo(64.0).Within(0.05));
             Assert.That(od7Bar!.Judgements[1].TimingWindow!.Value.LateMs, Is.EqualTo(43.0).Within(0.05));
 
-            var p13Bar = ScoringPopoverView.ResolveBarDefinition(
+            var r13Bar = ScoringPopoverView.ResolveBarDefinition(
                 isRhythmTyperMode: true, isTimedOd: false, effectiveOd: 8.0, rhythmJudgeLevel: 13, activeDefinition: null);
-            Assert.That(p13Bar!.Judgements[0].TimingWindow!.Value.LateMs, Is.EqualTo(7.75).Within(0.05));
-            Assert.That(p13Bar.Judgements[4].TimingWindow!.Value.LateMs, Is.EqualTo(124.5).Within(0.05));
+            Assert.That(r13Bar!.Judgements[0].TimingWindow!.Value.LateMs, Is.EqualTo(7.75).Within(0.05));
+            Assert.That(r13Bar.Judgements[4].TimingWindow!.Value.LateMs, Is.EqualTo(124.5).Within(0.05));
         }
     }
 }

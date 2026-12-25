@@ -339,9 +339,9 @@ namespace OpenRT.Tests
                 host.Calls.Add("LeaveSkinEditor");
             });
             modManager = new ModManager();
-            modRhythmJudge = new OpenRT.Framework.Bindables.BindableInt(
+            modRhythmJudgeLevel = new OpenRT.Framework.Bindables.BindableInt(
                 OpenRT.Gameplay.Scoring.RhythmJudgeRules.DefaultLevel, OpenRT.Gameplay.Scoring.RhythmJudgeRules.MinLevel, OpenRT.Gameplay.Scoring.RhythmJudgeRules.MaxLevel, 1);
-            modSelect = new ModSelectScreen(modManager, modRhythmJudge);
+            modSelect = new ModSelectScreen(modManager, modRhythmJudgeLevel);
             host.SkinEditor = editor;
             visibility = new FocusVisibility();
             settings.Visibility = visibility;
@@ -354,7 +354,7 @@ namespace OpenRT.Tests
         private NotificationOverlay toasts = null!;
         private FocusVisibility visibility = null!;
         private ModManager modManager = null!;
-        private OpenRT.Framework.Bindables.BindableInt modRhythmJudge = null!;
+        private OpenRT.Framework.Bindables.BindableInt modRhythmJudgeLevel = null!;
 
         [TearDown]
         public void TearDown()
@@ -1507,7 +1507,7 @@ namespace OpenRT.Tests
             Assert.That(Press(Key.Escape), Is.True);
             Assert.That(modSelect.HasOpenDropdown, Is.False, "the first Esc closes the list");
             Assert.That(modSelect.IsOpen, Is.True);
-            Assert.That(modRhythmJudge.Value, Is.EqualTo(7));
+            Assert.That(modRhythmJudgeLevel.Value, Is.EqualTo(7));
 
             Assert.That(Press(Key.Escape), Is.True);
             Assert.That(modSelect.IsOpen, Is.False, "the second Esc closes the screen");
@@ -1530,7 +1530,7 @@ namespace OpenRT.Tests
 
             Press(Key.Enter);
 
-            Assert.That(modRhythmJudge.Value, Is.EqualTo(9));
+            Assert.That(modRhythmJudgeLevel.Value, Is.EqualTo(9));
             Assert.That(modSelect.HasOpenDropdown, Is.False);
             Assert.That(modSelect.IsOpen, Is.True);
         }
@@ -1547,7 +1547,7 @@ namespace OpenRT.Tests
 
             Assert.That(modSelect.HasOpenDropdown, Is.False);
             Assert.That(modSelect.IsOpen, Is.True, "the press went no further than the list");
-            Assert.That(modRhythmJudge.Value, Is.EqualTo(7));
+            Assert.That(modRhythmJudgeLevel.Value, Is.EqualTo(7));
             Assert.That(host.Calls, Is.Empty);
         }
 
@@ -1561,7 +1561,7 @@ namespace OpenRT.Tests
 
             Assert.That(stack.PointerDown(new Vector2(600f, 300f + 8f + 3 * 38f + 10f)), Is.True);
 
-            Assert.That(modRhythmJudge.Value, Is.EqualTo(4));
+            Assert.That(modRhythmJudgeLevel.Value, Is.EqualTo(4));
             Assert.That(modSelect.HasOpenDropdown, Is.False);
             Assert.That(modSelect.IsOpen, Is.True);
         }

@@ -672,7 +672,7 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
-        public void FromR7ToP13TheSameNotesAreHitAndNoJudgmentGetsBetter()
+        public void FromR7ToR13TheSameNotesAreHitAndNoJudgmentGetsBetter()
         {
             for (int seed = 0; seed < 200; seed++)
             {
@@ -815,16 +815,16 @@ namespace OpenRT.Tests.Gameplay
                 {
                     var scores = new ScoreProcessor { RhythmJudgeLevel = level, SpeedMultiplier = rate / 1000.0 };
                     Assert.That(scores.TickWindows, Is.EqualTo(RhythmJudgeRules.PressWindows(level, rate)), $"R{level}, {rate}");
-                    Assert.That(scores.TickRhythmJudge, Is.EqualTo(new RhythmJudgeTickRules(level, RhythmJudgeRules.ReleaseWindows(level, rate))));
+                    Assert.That(scores.RhythmJudgeTickRules, Is.EqualTo(new RhythmJudgeTickRules(level, RhythmJudgeRules.ReleaseWindows(level, rate))));
                     Assert.That(scores.WindowMiss, Is.EqualTo(scores.WindowBad));
                 }
             }
 
             var plain = new ScoreProcessor { JudgeLevel = 4 };
-            Assert.That(plain.TickRhythmJudge, Is.Null);
+            Assert.That(plain.RhythmJudgeTickRules, Is.Null);
             plain.RhythmJudgeLevel = 7;
             plain.SetReplayOverride(RhythmJudgeRules.PressWindows(1, 1000), 1000);
-            Assert.That(plain.TickRhythmJudge, Is.Null, "another replay is not judged by the player's Rhythm Judge level");
+            Assert.That(plain.RhythmJudgeTickRules, Is.Null, "another replay is not judged by the player's Rhythm Judge level");
         }
 
         [TestCase(100.0, 0, 0, 0, 0, "SS")]
