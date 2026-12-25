@@ -4,7 +4,9 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace OpenRT.Configuration
 {
@@ -33,7 +35,7 @@ namespace OpenRT.Configuration
         {
             try
             {
-                if (OperatingSystem.IsWindows()) return new FilePickerResult(WindowsOpenDialog.Pick(title, filterName, patterns));
+                if (OperatingSystem.IsWindows()) return new FilePickerResult(OnDialogThread(() => WindowsOpenDialog.Pick(title, filterName, patterns)));
                 if (OperatingSystem.IsLinux() && LinuxTool.Value is { } tool) return LinuxPick(tool, title, filterName, patterns);
                 Console.WriteLine("[WARN] ERR_FILE_PICKER_UNAVAILABLE: no file picker on this system");
                 return new FilePickerResult(null, Failed: true);
@@ -53,7 +55,7 @@ namespace OpenRT.Configuration
         {
             try
             {
-                if (OperatingSystem.IsWindows()) return new FilePickerResult(WindowsFolderDialog.Pick(title));
+                if (OperatingSystem.IsWindows()) return new FilePickerResult(OnDialogThread(() => WindowsFolderDialog.Pick(title)));
                 if (OperatingSystem.IsLinux() && LinuxTool.Value is { } tool) return LinuxPickFolder(tool, title);
                 Console.WriteLine("[WARN] ERR_FILE_PICKER_UNAVAILABLE: no folder picker on this system");
                 return new FilePickerResult(null, Failed: true);
@@ -63,6 +65,37 @@ namespace OpenRT.Configuration
                 Console.WriteLine($"[ERROR] ERR_FILE_PICKER_FAILED: {ex.Message}");
                 return new FilePickerResult(null, Failed: true);
             }
+        }
+
+        /// <summary>
+        /// Runs <paramref name="show"/> on a thread of its own and returns what it returns or throws. Windows' dialogs need a
+        /// single-threaded apartment, which the thread pool does not have: there the folder dialog puts its tree on another
+        /// thread, never appears, and takes the game's window down with it.
+        /// </summary>
+        internal static T OnDialogThread<T>(Func<T> show)
+        {
+            T result = default!;
+            ExceptionDispatchInfo? failure = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    result = show();
+                }
+                catch (Exception ex)
+                {
+                    failure = ExceptionDispatchInfo.Capture(ex);
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "File picker"
+            };
+            if (OperatingSystem.IsWindows()) thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            failure?.Throw();
+            return result;
         }
 
         /// <summary>The first of zenity and kdialog found on the search path, or null.</summary>
