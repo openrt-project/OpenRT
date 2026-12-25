@@ -25,7 +25,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The results of a Mania play call its rating Rhythm Score, also right after the play.
 - The Linux menu entry now names both modes, Mania and RhythmTyper.
 - The scratch lane is now red by default in every keymode that has one; existing player skins keep their own colors.
-- In scratch keymodes with up to 7 normal keys (such as 5K+1 and 7K+1), the scratch lane now defaults to A or Left Shift on the left, and ; or Right Shift on the right; your existing bindings stay unchanged.
+- In scratch keymodes with up to 7 normal keys (such as 5K+1 and 7K+1), the scratch lane now defaults to A or Left Shift on the left, and ; or Right Shift on the right; keys you have set yourself stay unchanged.
 
 ### Removed
 
