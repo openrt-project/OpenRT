@@ -187,6 +187,13 @@ namespace OpenRT.Beatmaps
         [JsonIgnore]
         public List<TimingPoint> TimingPoints { get; set; } = new();
 
+        /// <summary>
+        /// The beat count of a chart read from a source that has one, sorted by time, else null: each timing point then
+        /// starts a new beat (see <c>BeatGrid</c>). A chart package does not store it, so it is no part of the identity.
+        /// </summary>
+        [JsonIgnore]
+        public IReadOnlyList<BeatAnchor>? BeatAnchors { get; set; }
+
         [JsonProperty("notes")]
         public List<HitNote> Notes { get; set; } = new();
 

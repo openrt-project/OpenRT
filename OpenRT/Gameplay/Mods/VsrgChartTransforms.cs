@@ -249,6 +249,7 @@ namespace OpenRT.Gameplay.Mods
                 KeyCount = source.KeyCount,
                 ScratchMask = source.ScratchMask,
                 ScrollVelocities = new List<ScrollVelocityPoint>(source.ScrollVelocities),
+                BeatAnchors = source.BeatAnchors,
                 ChartTimingPoints = source.ChartTimingPoints != null ? new List<TimingPoint>(source.ChartTimingPoints) : null,
                 TimingPoints = new List<TimingPoint>(source.TimingPoints),
                 Notes = transformedNotes,

@@ -128,4 +128,11 @@ namespace OpenRT.Beatmaps
         /// <summary>Timestamp in milliseconds.</summary>
         public double TimeMs => TimeTicks / 10_000.0;
     }
+
+    /// <summary>
+    /// From <paramref name="TimeTicks"/> on, the chart stands at beat <paramref name="Beat"/> and a beat lasts
+    /// <paramref name="BeatLengthMs"/>. A list of these, sorted by time, is the beat count of a chart whose source counts
+    /// beats through stops and tempo changes.
+    /// </summary>
+    public readonly record struct BeatAnchor(long TimeTicks, double Beat, double BeatLengthMs);
 }

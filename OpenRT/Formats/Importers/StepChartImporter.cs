@@ -413,7 +413,8 @@ namespace OpenRT.Formats.Importers
                 KeyCount = keyCount,
                 ScratchMask = 0UL,
                 Notes = notes,
-                ScrollVelocities = timeline.ScrollVelocities
+                ScrollVelocities = timeline.ScrollVelocities,
+                BeatAnchors = timeline.BeatAnchors
             };
 
             return (chart, timeline.TimingPoints);
@@ -488,6 +489,9 @@ namespace OpenRT.Formats.Importers
 
             public List<OrtmTimingPoint> TimingPoints { get; }
             public List<OrtmScrollVelocity> ScrollVelocities { get; }
+
+            /// <summary>Where the chart's beats stand: one anchor for each tempo change and one where each stop ends.</summary>
+            public List<BeatAnchor> BeatAnchors { get; } = new();
 
             public StepTimeline(
                 double offsetSeconds,
@@ -580,7 +584,20 @@ namespace OpenRT.Formats.Importers
             if (svList.Count > 1)
                 svList = svList.OrderBy(sv => sv.TimeTicks).ToList();
 
-            return new StepTimeline(offsetSeconds, bpms, stops, timingPoints, svList);
+            var timeline = new StepTimeline(offsetSeconds, bpms, stops, timingPoints, svList);
+            var anchors = new List<BeatAnchor>(bpms.Count + stops.Count);
+            foreach (var (beat, bpm) in bpms)
+                anchors.Add(new BeatAnchor(temp.BeatToTicks(beat), beat, 60000.0 / bpm));
+            int tempo = 0;
+            foreach (var (beat, duration) in stops)
+            {
+                while (tempo + 1 < bpms.Count && bpms[tempo + 1].Beat <= beat) tempo++;
+                long endTicks = ChartTime.FromSeconds(temp.BeatToSeconds(beat) + duration).Ticks;
+                anchors.Add(new BeatAnchor(endTicks, beat, 60000.0 / bpms[tempo].Bpm));
+            }
+            // Stable, so that of two anchors at one time the later beat stands last.
+            timeline.BeatAnchors.AddRange(anchors.OrderBy(a => a.TimeTicks).ThenBy(a => a.Beat));
+            return timeline;
         }
 
         private static List<(double Beat, double Bpm)> NormalizeBeatPairs(List<(double Beat, double Bpm)> raw, double defaultAtZero)

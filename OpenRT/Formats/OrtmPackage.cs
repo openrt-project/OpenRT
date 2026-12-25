@@ -1745,6 +1745,7 @@ namespace OpenRT.Formats
                 ScrollVelocities = scrollVelocities,
                 ChartTimingPoints = chartTimingOverride,
                 ParentSet = parentSet,
+                BeatAnchors = chart.BeatAnchors,
                 EntryName = $"chart:{chartIndex}",
                 BackgroundEntryName = chartBg,
                 TimingPoints = effectiveTiming,
@@ -1766,6 +1767,7 @@ namespace OpenRT.Formats
                 diff.TimingPoints.Clear();
                 diff.ChartTimingPoints = null;
                 diff.ScrollVelocities.Clear();
+                diff.BeatAnchors = null;
                 diff.IsLoaded = false;
             }
             else
