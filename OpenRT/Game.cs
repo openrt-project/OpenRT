@@ -4912,6 +4912,13 @@ namespace OpenRT
             ReleaseTrack();
 
             LoadChartData(set, diff);
+            // Here, before the chart's music starts, rather than in the frames of the play: the first play of a session
+            // lays out a few hundred short texts, which would take those frames several times their budget.
+            if (startImmediately && renderer != null)
+            {
+                if (diff.Mode == GameMode.Vsrg) VsrgPlayfieldDrawable.PrepareNumbers(renderer.FontAtlas);
+                else ScoreHUDDrawable.PrepareNumbers(renderer.FontAtlas);
+            }
             var track = OpenChartMusic(set, diff, listening, startImmediately);
             ApplyChart(set, diff, track, startImmediately, start: start);
         }

@@ -104,6 +104,10 @@ namespace OpenRT.Graphics.Fonts
         private const long GlyphCacheBudgetBytes = 16L * 1024 * 1024;
         private readonly BudgetedCache<FontGlyph> glyphCache;
         private readonly object glyphSync = new();
+        // The cache's key of each text asked for, so that asking for a kept text every frame builds no string. Cheap to
+        // build again, so a full set is emptied.
+        private const int MaxGlyphKeys = 4096;
+        private readonly Dictionary<(string Text, float Size, bool Bold), string> glyphKeys = new();
         // Glyphs a caller holds between frames (the digits of a score). They are never evicted one by one: a released texture is
         // disposed a few frames later, and a holder still drawing it then gets a solid block (the renderer's white pixel), so the
         // whole set is released together when it outgrows its budget and PinnedGeneration tells holders to ask again.
@@ -416,12 +420,21 @@ namespace OpenRT.Graphics.Fonts
         {
             TextAsked?.Invoke(text);
             if (string.IsNullOrEmpty(text)) text = " ";
-            string key = $"{text}_{fontSize}_{(isBold ? "b" : "r")}";
             lock (glyphSync)
             {
-                return glyphCache.Get(key, () => CreateText(text, fontSize, isBold))!;
+                if (!glyphKeys.TryGetValue((text, fontSize, isBold), out string? key))
+                {
+                    if (glyphKeys.Count >= MaxGlyphKeys) glyphKeys.Clear();
+                    key = $"{text}_{fontSize}_{(isBold ? "b" : "r")}";
+                    glyphKeys[(text, fontSize, isBold)] = key;
+                }
+                return glyphCache.TryGet(key, out var kept) ? kept! : AddGlyph(key, text, fontSize, isBold);
             }
         }
+
+        // Apart from the lookup, so that only a miss allocates the closure that makes the glyph. Held under glyphSync.
+        private FontGlyph AddGlyph(string key, string text, float fontSize, bool isBold) =>
+            glyphCache.Get(key, () => CreateText(text, fontSize, isBold))!;
 
         /// <summary>
         /// A text drawn as <see cref="CreateText"/> draws it, kept for as long as <see cref="PinnedGeneration"/> stays the same: for

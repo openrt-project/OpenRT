@@ -38,23 +38,32 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void AJudgedNoteBuildsOnlyTheCountLine()
+        public void AJudgedNoteBuildsNoString()
         {
             var line = new CountLine();
-            string text = line.Of(100, 0, 0, 0, 0, 0);
+            int length = 0;
+            void Notes()
+            {
+                for (int i = 1; i <= 300; i++)
+                {
+                    length += line.Of(100 + i, 0, 0, 0, 0, 0).Length + line.Item(0, 100 + i).Length;
+                    length += line.Combo(100 + i).Length + line.Accuracy(100.0 - i / 100.0).Length;
+                }
+            }
+            Notes();
 
-            long limit = 2 * text.Length + 32, least = long.MaxValue;
-            // Code the runtime has not compiled fully yet also boxes the numbers, so the leanest round counts.
-            for (int round = 0; round < 2000 && least > limit; round++)
+            long least = long.MaxValue;
+            // Code the runtime has not compiled fully yet boxes the numbers, so the leanest round counts.
+            for (int round = 0; round < 2000 && least > 0; round++)
             {
                 if (round > 0) Thread.Sleep(10);
                 long before = GC.GetAllocatedBytesForCurrentThread();
-                for (int i = 1; i <= 300; i++) text = line.Of(100 + i, 0, 0, 0, 0, 0);
-                least = Math.Min(least, (GC.GetAllocatedBytesForCurrentThread() - before) / 300);
+                Notes();
+                least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
             }
 
-            // One string of the line's length: two bytes a letter and the header of a string.
-            Assert.That(least, Is.LessThanOrEqualTo(limit));
+            Assert.That(least, Is.Zero);
+            Assert.That(length, Is.Positive);
         }
 
         [Test]
@@ -62,14 +71,14 @@ namespace OpenRT.Tests
         {
             var line = new CountLine();
 
-            Assert.That(line.Of(1807, 214, 31, 8, 2, 1), Is.EqualTo(string.Join("   ",
+            Assert.That(line.Of(1807, 214, 31, 8, 2, 1).ToString(), Is.EqualTo(string.Join("   ",
                 Texts.Play.FirstTierCount("1807"), Texts.Play.SecondTierCount("214"), Texts.Play.ThirdTierCount("31"),
                 Texts.Play.FourthTierCount("8"), Texts.Play.FifthTierCount("2"), Texts.Play.SixthTierCount("1"))));
 
             using var folder = new TextFolder();
             folder.Write("en", "play", "play-first-tier-count = { $count } best\n");
             using (TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn())))
-                Assert.That(line.Of(5, 0, 0, 0, 0, 0), Does.StartWith("5 best   "));
+                Assert.That(line.Of(5, 0, 0, 0, 0, 0).ToString(), Does.StartWith("5 best   "));
         }
     }
 }

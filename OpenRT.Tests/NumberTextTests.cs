@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using OpenRT.Gameplay.Drawables;
 using OpenRT.Graphics.Fonts;
 using SixLabors.Fonts;
 using SixLabors.ImageSharp;
@@ -168,10 +169,13 @@ namespace OpenRT.Tests
             var number = new NumberText(28f, true);
 
             number.Set(glyphs, "00001234");
+            int laidOut = glyphs.CharacterAdvanceCalls;
+            var pieces = number.Pieces.ToArray();
             number.Set(glyphs, "00001234");
             number.Set(glyphs, new string("00001234".ToCharArray()));
 
-            Assert.That(glyphs.CharacterAdvanceCalls, Is.EqualTo(1));
+            Assert.That(glyphs.CharacterAdvanceCalls, Is.EqualTo(laidOut));
+            Assert.That(number.Pieces.ToArray(), Is.EqualTo(pieces));
         }
 
         [Test]
@@ -192,6 +196,153 @@ namespace OpenRT.Tests
             Assert.That(after, Has.None.SameAs(before[0]));
             Assert.That(after, Is.All.Not.Null);
             Assert.That(glyphs.PinnedDrawn, Is.EqualTo(3), "0, 1 and 2 were drawn again for the new generation");
+        }
+
+        // The words of other languages around a number, and signs that other number formats use.
+        private static readonly Func<Random, string>[] Shapes =
+        {
+            random => random.Next(0, 100_000_000).ToString("D8"),
+            random => $"{random.Next(0, 10001) / 100.0:F2}%",
+            random => $"{random.Next(101)},{random.Next(100):D2}\u00A0%",
+            random => $"{random.Next(101)},{random.Next(100):D2}\u202F%",
+            random => $"%{random.Next(101)}.{random.Next(100):D2}",
+            random => $"{random.Next(1, 100_000)}x",
+            random => $"\u00D7{random.Next(1, 100_000)}",
+            random => $"Marv: {random.Next(2000)}   Perf: {random.Next(300)}   Great: {random.Next(99)}   Good: {random.Next(99)}   Bad: {random.Next(9)}   Miss: {random.Next(99)}",
+            random => $"{random.Next(1000)} best, {random.Next(1000)}.",
+            random => $"Pr\u00E9cision : {random.Next(100)},{random.Next(100):D2} %",
+            random => $"\u041A\u043E\u043C\u0431\u043E: {random.Next(10_000)}.",
+            random => $"\u03A3\u03B5\u03B9\u03C1\u03AC {random.Next(10_000)}.",
+            random => $"{random.Next(10_000)}\u30B3\u30F3\u30DC",
+            random => $"\u826F: {random.Next(1000)}   \u53EF: {random.Next(1000)}.",
+            random => $"e\u0301 {random.Next(1000)}.",
+            random => $"{random.Next(1000)}(r) {random.Next(1000)}[i]",
+            random => AnyOf(random, "0123456789.,:%x+-/'\" abXPvroidAT\u00E9\u00D7\u00A0"),
+            random => AnyOf(random, "0123456789.,:%+-/'\" \u0416\u043E\u043D\u0430\u0413\u0422\u00D7"),
+            random => AnyOf(random, "0123456789.,:%+-/'\" \u03B1\u03B2\u03A3\u03C4\u00D7"),
+            random => AnyOf(random, "0123456789.,:%x+-()[]/ abXv\u0416\u03B1\u00E9\u3042\u30F3")
+        };
+
+        private static string AnyOf(Random random, string characters) =>
+            string.Concat(Enumerable.Range(0, random.Next(1, 16)).Select(_ => characters[random.Next(characters.Length)]));
+
+        [TestCase(13f, false)]
+        [TestCase(18f, true)]
+        [TestCase(28f, true)]
+        [TestCase(36f, true)]
+        [TestCase(38f, true)]
+        public void ThePiecesOfRandomNumbersSitWhereALayoutOfTheWholeTextPutsThem(float size, bool bold)
+        {
+            var glyphs = new RecordingGlyphSource();
+            var number = new NumberText(size, bold);
+            var random = new Random(23);
+
+            for (int i = 0; i < 1500; i++)
+            {
+                string text = Shapes[random.Next(Shapes.Length)](random);
+                number.Set(glyphs, text);
+
+                float[] advances = glyphs.CharacterAdvances(text, size, bold);
+                int at = 0;
+                float pen = 0f;
+                foreach (var piece in number.Pieces)
+                {
+                    Assert.That(text.AsSpan(at, piece.Text.Length).ToString(), Is.EqualTo(piece.Text), text);
+                    Assert.That(piece.Left, Is.EqualTo(pen).Within(1e-3), $"'{piece.Text}' at {at} of '{text}'");
+                    for (int k = 0; k < piece.Text.Length; k++) pen += advances[at + k];
+                    at += piece.Text.Length;
+                }
+                Assert.That(at, Is.EqualTo(text.Length), text);
+                Assert.That(number.Text, Is.EqualTo(text));
+            }
+        }
+
+        [TestCase("Marv: ", "   Perf: ", "x")]
+        [TestCase("Pr\u00E9cision : ", "\u00A0: ", "\u00A0%")]
+        [TestCase("\u041A\u043E\u043C\u0431\u043E: ", "   \u0422\u043E\u0447\u043D\u043E: ", ".")]
+        [TestCase("\u03A3\u03B5\u03B9\u03C1\u03AC ", "   \u03A3 ", ",")]
+        [TestCase("", ".", "%")]
+        public void ANewNumberIsNeitherLaidOutNorBuiltOnceItsDigitsAndWordsHaveBeenShown(string first, string between, string last)
+        {
+            var glyphs = new RecordingGlyphSource();
+            var number = new NumberText(13f, false);
+            var random = new Random(29);
+            string Line(int a, int b) => $"{first}{a}{between}{b}{last}";
+            number.Set(glyphs, Line(123456789, 1234567890));
+            string[] later = Enumerable.Range(0, 500).Select(_ => Line(random.Next(100_000), random.Next(1000))).ToArray();
+            int laidOut = glyphs.CharacterAdvanceCalls;
+
+            long least = long.MaxValue;
+            // The runtime allocates once or twice while it is still compiling the calls, so the leanest round counts.
+            for (int round = 0; round < 40 && least > 0; round++)
+            {
+                if (round > 0) Thread.Sleep(50);
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                foreach (string text in later) number.Set(glyphs, text.AsSpan());
+                least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+            }
+
+            Assert.That(glyphs.CharacterAdvanceCalls, Is.EqualTo(laidOut));
+            Assert.That(least, Is.Zero);
+        }
+
+        [Test]
+        public void WhatAPlayShowsIsMeasuredWhileItLoads()
+        {
+            var glyphs = new RecordingGlyphSource();
+            VsrgPlayfieldDrawable.PrepareNumbers(glyphs);
+            int laidOut = glyphs.CharacterAdvanceCalls;
+            var words = new CountLine();
+            var random = new Random(31);
+
+            void Show(float size, bool bold, ReadOnlySpan<char> value) => new NumberText(size, bold).Set(glyphs, value);
+
+            for (int i = 0; i < 100; i++)
+            {
+                string score = random.Next(0, 100_000_000).ToString("D8");
+                int combo = random.Next(1, 100_000);
+                int count = random.Next(0, 10_000);
+                Show(28f, true, score);
+                Show(20f, true, score);
+                Show(18f, true, words.Accuracy(random.Next(0, 10001) / 100.0));
+                Show(38f, true, words.Combo(combo));
+                Show(28f, true, words.Combo(combo));
+                Show(36f, true, combo.ToString());
+                Show(13f, false, words.Of(count, combo % 997, count % 101, i, i % 7, i % 3));
+                for (int tier = 0; tier < 6; tier++) Show(13f, false, words.Item(tier, count));
+            }
+
+            Assert.That(glyphs.CharacterAdvanceCalls, Is.EqualTo(laidOut));
+        }
+
+        [Test]
+        public void WhatWasRememberedOutlivesTheSourcesGlyphs()
+        {
+            var glyphs = new RecordingGlyphSource();
+            var number = new NumberText(28f, true);
+            number.Set(glyphs, "0123");
+            number.Set(glyphs, "3210");
+            int laidOut = glyphs.CharacterAdvanceCalls;
+
+            glyphs.ReleasePinned();
+            number.Set(glyphs, "2301");
+
+            Assert.That(glyphs.CharacterAdvanceCalls, Is.EqualTo(laidOut));
+        }
+
+        [TestCase("e\u0301 ")]
+        [TestCase("(r) ")]
+        [TestCase("\u30B3 ")]
+        [TestCase("x \u0416 ")]
+        public void TextThatCannotBePlacedPieceByPieceIsLaidOutWhole(string words)
+        {
+            var glyphs = new RecordingGlyphSource();
+            var number = new NumberText(28f, true);
+
+            number.Set(glyphs, words + "12");
+            number.Set(glyphs, words + "21");
+
+            Assert.That(glyphs.CharacterAdvanceCalls, Is.EqualTo(2));
         }
 
         [Test]

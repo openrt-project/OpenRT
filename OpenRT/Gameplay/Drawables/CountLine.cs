@@ -5,8 +5,8 @@ namespace OpenRT.Gameplay.Drawables
 {
     /// <summary>
     /// The numbers of the play HUD that stand among words: the line of six judgments, the combo and the accuracy. They change
-    /// with a judged note, so the words around the numbers are built once for the words in use, and a judged note builds only
-    /// the strings it shows. Use it from one thread.
+    /// with a judged note, so the words around the numbers are built once for the words in use, and each text is written into
+    /// one buffer, which the next call writes over: a judged note builds no string. Use it from one thread.
     /// </summary>
     internal sealed class CountLine
     {
@@ -15,39 +15,67 @@ namespace OpenRT.Gameplay.Drawables
 
         private TextSet? from;
         private Words marvelousWords, perfectWords, greatWords, goodWords, badWords, missWords, comboWords, accuracyWords;
+        private char[] buffer = new char[128];
 
-        public string Of(int marvelous, int perfect, int great, int good, int bad, int miss)
+        public ReadOnlySpan<char> Of(int marvelous, int perfect, int great, int good, int bad, int miss)
         {
             BuildWords();
-            return $"{marvelousWords.Before}{marvelous}{marvelousWords.After}   {perfectWords.Before}{perfect}{perfectWords.After}   " +
-                $"{greatWords.Before}{great}{greatWords.After}   {goodWords.Before}{good}{goodWords.After}   " +
-                $"{badWords.Before}{bad}{badWords.After}   {missWords.Before}{miss}{missWords.After}";
+            int written;
+            while (!buffer.AsSpan().TryWrite(
+                $"{marvelousWords.Before}{marvelous}{marvelousWords.After}   {perfectWords.Before}{perfect}{perfectWords.After}   {greatWords.Before}{great}{greatWords.After}   {goodWords.Before}{good}{goodWords.After}   {badWords.Before}{bad}{badWords.After}   {missWords.Before}{miss}{missWords.After}",
+                out written))
+            {
+                Grow();
+            }
+            return buffer.AsSpan(0, written);
         }
 
-        /// <summary>The six judgments of <see cref="Of"/>, each as a text of its own.</summary>
-        public void Each(string[] into, int marvelous, int perfect, int great, int good, int bad, int miss)
+        /// <summary>One of the six judgments of <see cref="Of"/> as a text of its own, 0 for the first.</summary>
+        public ReadOnlySpan<char> Item(int tier, int count)
         {
             BuildWords();
-            into[0] = $"{marvelousWords.Before}{marvelous}{marvelousWords.After}";
-            into[1] = $"{perfectWords.Before}{perfect}{perfectWords.After}";
-            into[2] = $"{greatWords.Before}{great}{greatWords.After}";
-            into[3] = $"{goodWords.Before}{good}{goodWords.After}";
-            into[4] = $"{badWords.Before}{bad}{badWords.After}";
-            into[5] = $"{missWords.Before}{miss}{missWords.After}";
+            var words = tier switch
+            {
+                0 => marvelousWords,
+                1 => perfectWords,
+                2 => greatWords,
+                3 => goodWords,
+                4 => badWords,
+                _ => missWords
+            };
+            return Around(words, count);
         }
 
-        public string Combo(int combo)
+        public ReadOnlySpan<char> Combo(int combo)
         {
             BuildWords();
-            return $"{comboWords.Before}{combo}{comboWords.After}";
+            return Around(comboWords, combo);
         }
 
         /// <summary>The accuracy with two decimals, as a share of a hundred.</summary>
-        public string Accuracy(double accuracy)
+        public ReadOnlySpan<char> Accuracy(double accuracy)
         {
             BuildWords();
-            return $"{accuracyWords.Before}{accuracy:F2}{accuracyWords.After}";
+            int written;
+            while (!buffer.AsSpan().TryWrite($"{accuracyWords.Before}{accuracy:F2}{accuracyWords.After}", out written))
+            {
+                Grow();
+            }
+            return buffer.AsSpan(0, written);
         }
+
+        private ReadOnlySpan<char> Around(Words words, int number)
+        {
+            int written;
+            while (!buffer.AsSpan().TryWrite($"{words.Before}{number}{words.After}", out written))
+            {
+                Grow();
+            }
+            return buffer.AsSpan(0, written);
+        }
+
+        // The words come from files, so no length is known ahead.
+        private void Grow() => buffer = new char[buffer.Length * 2];
 
         private void BuildWords()
         {
