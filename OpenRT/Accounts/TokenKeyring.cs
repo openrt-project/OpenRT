@@ -1,3 +1,5 @@
+using System;
+
 namespace OpenRT.Accounts
 {
     /// <summary>
@@ -6,11 +8,11 @@ namespace OpenRT.Accounts
     /// </summary>
     internal interface ITokenKeyring
     {
-        /// <summary>Whether this computer has a keyring the game can ask.</summary>
-        bool Available { get; }
-
-        /// <summary>The token kept for <paramref name="server"/>; null when there is none or it cannot be read.</summary>
-        string? Read(string server);
+        /// <summary>
+        /// The token kept for <paramref name="server"/>; null when there is none or it cannot be read. <c>Answers</c> is false
+        /// when no keyring answers, and then nothing can be kept.
+        /// </summary>
+        (bool Answers, string? Token) Read(string server);
 
         /// <summary>Keeps <paramref name="token"/> for <paramref name="server"/> in place of an earlier one. False when it is not kept.</summary>
         bool Write(string server, string token);
@@ -19,12 +21,19 @@ namespace OpenRT.Accounts
         void Delete(string server);
     }
 
+    internal static class TokenKeyring
+    {
+        /// <summary>The keyring of the system the game runs on. A Mac, which has no download yet, keeps nothing.</summary>
+        public static ITokenKeyring ForThisSystem(Action<string> log) =>
+            OperatingSystem.IsWindows() ? new CredentialManagerKeyring(log) :
+            OperatingSystem.IsLinux() ? new SecretServiceKeyring(log) :
+            new NoKeyring();
+    }
+
     /// <summary>For a system without a keyring the game knows: a token stays in memory and ends with the game.</summary>
     internal sealed class NoKeyring : ITokenKeyring
     {
-        public bool Available => false;
-
-        public string? Read(string server) => null;
+        public (bool Answers, string? Token) Read(string server) => (false, null);
 
         public bool Write(string server, string token) => false;
 

@@ -9,15 +9,16 @@ namespace OpenRT.Tests.Accounts
     {
         public ConcurrentDictionary<string, string> Kept { get; } = new();
 
+        /// <summary>False as on a computer whose keyring does not answer.</summary>
         public bool Available { get; set; } = true;
 
         /// <summary>While the task runs, nothing is answered.</summary>
         public Task? Locked { get; set; }
 
-        public string? Read(string server)
+        public (bool Answers, string? Token) Read(string server)
         {
             Locked?.Wait();
-            return Available && Kept.TryGetValue(server, out var token) ? token : null;
+            return (Available, Available && Kept.TryGetValue(server, out var token) ? token : null);
         }
 
         public bool Write(string server, string token)

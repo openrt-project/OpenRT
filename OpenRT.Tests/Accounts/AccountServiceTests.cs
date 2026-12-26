@@ -176,13 +176,25 @@ namespace OpenRT.Tests.Accounts
         public void WithoutAKeyringTheSessionStaysInMemoryAndEndsAtClose()
         {
             world.Keyring.Available = false;
-            Assert.That(Account.CanStaySignedIn, Is.False);
 
             SignIn(stay: true);
-            Assert.That(Account.StaysSignedIn, Is.False);
+            Assert.That((Account.CanStaySignedIn, Account.StaysSignedIn), Is.EqualTo((false, false)));
             world.Service.Dispose();
 
             Assert.That(Ended(), Has.Length.EqualTo(1));
+        }
+
+        [Test]
+        public void WhetherTheSignInCanBeKeptIsKnownOnceTheKeyringHasAnswered()
+        {
+            var locked = new TaskCompletionSource();
+            world.Keyring.Locked = locked.Task;
+            world.Step();
+            Assert.That(Account.CanStaySignedIn, Is.False);
+
+            locked.SetResult();
+
+            world.Until(() => Account.CanStaySignedIn, "the keyring's answer");
         }
 
         [Test]

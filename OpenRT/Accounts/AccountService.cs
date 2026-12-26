@@ -31,7 +31,7 @@ namespace OpenRT.Accounts
         // The sessions being ended behind the player's back, which closing the game waits for briefly.
         private readonly List<Task> endings = new();
 
-        private Task<string?>? loading;
+        private Task<(bool Answers, string? Token)>? loading;
         private Task<Action>? asking;
         private CancellationTokenSource? cancel;
         // The token the keyring holds; a session with any other ends when the game closes.
@@ -63,8 +63,11 @@ namespace OpenRT.Accounts
 
         public AccountState State { get; private set; } = new AccountState.SignedOut(SignOutCause.None);
 
-        /// <summary>Whether this computer has a keyring that can keep the sign-in.</summary>
-        public bool CanStaySignedIn => keyring.Available;
+        /// <summary>
+        /// Whether a keyring answers that can keep the sign-in. False until it has been asked, which the first steps of the game
+        /// do.
+        /// </summary>
+        public bool CanStaySignedIn { get; private set; }
 
         /// <summary>Whether the session is kept for the next start of the game.</summary>
         public bool StaysSignedIn => session.Token is { } held && ReferenceEquals(held, kept);
@@ -84,7 +87,7 @@ namespace OpenRT.Accounts
         {
             if (started || disposed) return;
             started = true;
-            string? found = null;
+            (bool Answers, string? Token) found = default;
             loading = keyringWorker.Run(() => found = keyring.Read(server))
                 .ContinueWith(_ => found, CancellationToken.None, TaskContinuationOptions.DenyChildAttach, TaskScheduler.Default);
         }
@@ -196,10 +199,12 @@ namespace OpenRT.Accounts
             client.Dispose();
         }
 
-        private void TakeLoaded(Task<string?> read)
+        private void TakeLoaded(Task<(bool Answers, string? Token)> read)
         {
             loading = null;
-            var token = read.IsCompletedSuccessfully ? SessionToken.From(read.Result) : null;
+            var (answers, text) = read.IsCompletedSuccessfully ? read.Result : default;
+            CanStaySignedIn = answers;
+            var token = SessionToken.From(text);
             if (token == null) return;
             // The player signed in or out before the keyring answered: the kept session is not wanted any more.
             if (commanded)
@@ -305,7 +310,7 @@ namespace OpenRT.Accounts
             kept = null;
             keyringWorker.Post(() =>
             {
-                if (gone == null || keyring.Read(server) == gone.Value) keyring.Delete(server);
+                if (gone == null || keyring.Read(server).Token == gone.Value) keyring.Delete(server);
             });
         }
 
