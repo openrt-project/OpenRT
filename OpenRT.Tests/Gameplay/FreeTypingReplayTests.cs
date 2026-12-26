@@ -290,7 +290,7 @@ namespace OpenRT.Tests.Gameplay
                 new(2000, "", Tap(Key.Tab)),
                 new(2100, Shown("g"), Typed(Key.G, 'g')),
                 new(2510, Shown("g"), Tap(Key.D)),
-                // The section starts, and closes the box. A live Rhythm Judge play settles that a moment behind its clock.
+                // The section starts, and closes the box. A live play settles that a moment behind its clock.
                 new(4090, null),
                 new(4100, null, Tap(Key.H, 'h')),
                 new(4200, null, Tap(Key.I, 'i')),
@@ -354,9 +354,9 @@ namespace OpenRT.Tests.Gameplay
         }
 
         // The last letter of a section is typed in one frame with a key that goes down after it, so the letter is stored behind
-        // that key and, read from the replay, the section ends a moment later than the play judged it. The box is opened as soon
-        // as the play allows. The quiet time after a section is 500 real ms, so it is longer in chart time at a higher speed.
-        // Rhythm Judge judges a live play at the stored times, so there the typing key still comes inside the quiet time.
+        // that key and the section ends at the key's time. The quiet time after a section is 500 real ms, so it is longer in
+        // chart time at a higher speed. It counts from the stored end, live as when watched: the typing key that comes that long
+        // after the letter was typed opens nothing, and the one that comes that long after the key opens the box.
         [TestCase(false, "", 500)]
         [TestCase(false, "double-time", 750)]
         [TestCase(false, "half-time", 375)]
@@ -366,15 +366,17 @@ namespace OpenRT.Tests.Gameplay
             ChooseRules(rhythmJudge);
             BeatmapDifficulty chart = Chart(("S", 5510), ("A", 12_000));
             AddSection(chart, "ok", 4000, 6000);
-            int opens = 4200 + quietMs + 1;
-            string? Shown(string text) => rhythmJudge ? null : text;
+            // The letter is typed at 4200 and the key after it goes down at 4203. The second typing key comes late enough that
+            // the watched box is still shut when it is looked at after the first.
+            int opens = 4203 + quietMs + 8;
             var frames = new List<Frame>
             {
                 new(4100, null, Tap(Key.O, 'o')),
                 new(4210, null, Tap(Key.K, 'k', early: 10), Tap(Key.D, early: 7)),
-                new(opens + 9, Shown(""), Tap(Key.Tab, early: 9)),
-                new(5000, Shown("z"), Tap(Key.Z, 'z')),
-                new(5520, Shown("z"), Tap(Key.S))
+                new(4200 + quietMs + 2, null, Tap(Key.Tab, early: 1)),
+                new(opens + 9, "", Tap(Key.Tab, early: 9)),
+                new(5000, "z", Tap(Key.Z, 'z')),
+                new(5520, "z", Tap(Key.S))
             };
 
             Played played = Play(chart, mod, frames);
@@ -603,9 +605,10 @@ namespace OpenRT.Tests.Gameplay
 
         private const long LateSectionMs = 100_000;
 
-        // A section typed in full while two more keys go down in the same frame, and the box opened right after the quiet time.
-        // Keys are taken before characters within a frame, so the section's end is stored later than it was judged. The play
-        // ends with the box open. Returns the step that types into the box.
+        // A section typed in full while two more keys go down in the same frame, and the free typing key pressed right after the
+        // quiet time that follows the typing of the last letter. Keys are taken before characters within a frame, so the
+        // section's end is stored later than that, and the key comes inside the quiet time and opens nothing. Returns the step
+        // that types afterwards.
         private static int AddBoxRightAfterASection(Random random, BeatmapDifficulty chart, List<Step> steps, Rules rules)
         {
             long typed = LateSectionMs + 200;
@@ -646,8 +649,7 @@ namespace OpenRT.Tests.Gameplay
 
                 RandomPlay typed = PlayThrough(chart, steps, rules);
                 RandomPlay silent = PlayThrough(chart, steps, rules, skipped: typed.Text);
-                // A Rhythm Judge play judges the section at the stored time, so there the key comes inside the quiet time and opens nothing.
-                Assert.That(typed.Text.Contains(lateBoxText), Is.EqualTo(!rules.RhythmJudge), context + ": the box right after a section");
+                Assert.That(typed.Text, Does.Not.Contain(lateBoxText), context + ": the box right after a section");
                 textSteps += typed.Text.Count;
                 if (typed.Text.Any(i => steps[i].Act == Act.Type)) casesWithBoxText++;
 

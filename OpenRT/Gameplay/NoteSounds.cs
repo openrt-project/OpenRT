@@ -118,15 +118,18 @@ namespace OpenRT.Gameplay
 
         /// <summary>
         /// Plays the end of every hold that has been kept to it since the last call, and forgets the holds that were dropped.
-        /// Call it after whatever can complete a hold: a release, or time passing.
+        /// Call it after whatever can complete a hold: a release, or time passing. A live session judges what time decides a
+        /// moment behind the clock, so <paramref name="clockTicks"/>, the chart time the clock shows, lets the end of a hold
+        /// still held there be heard on time.
         /// </summary>
-        public void SettleHolds(IVsrgJudgeSession session, INoteSoundOutput output)
+        public void SettleHolds(IVsrgJudgeSession session, INoteSoundOutput output, long clockTicks = long.MinValue)
         {
             for (int i = heldCount - 1; i >= 0; i--)
             {
                 int index = heldEnds[i];
                 VsrgHoldVisualState state = session.GetHoldState(index);
-                if (state is not (VsrgHoldVisualState.Completed or VsrgHoldVisualState.Dropped)) continue;
+                if (state is not (VsrgHoldVisualState.Completed or VsrgHoldVisualState.Dropped)
+                    && !session.IsHeldToEnd(index, clockTicks)) continue;
 
                 heldEnds[i] = heldEnds[--heldCount];
                 int moment = endMoment[index];

@@ -6,6 +6,7 @@ using OpenRT.Gameplay.Drawables;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Gameplay.Typing;
 using OpenRT.Skinning;
+using OpenRT.Timing;
 
 namespace OpenRT.Tests
 {
@@ -281,7 +282,7 @@ namespace OpenRT.Tests
             holds.ToggleFreeTyping(1550.0);
 
             holds.HandleKeyDown("A", 1600.0);
-            holds.Update(1500.0 + scores.WindowMiss + 1.0, 16.0);
+            holds.Update(1500.0 + scores.WindowMiss + 1.0 + InputTiming.LateInputMs, 16.0);
 
             Assert.That(holdChart.Notes[0].Holding, Is.False);
             Assert.That(scores.CountMiss, Is.EqualTo(1), "settled as a hold not pressed again: a miss, as without the box");

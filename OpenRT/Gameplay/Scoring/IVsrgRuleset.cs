@@ -187,6 +187,12 @@ namespace OpenRT.Gameplay.Scoring
         VsrgJudgeSummary GetCurrentSummary();
         VsrgHoldVisualState GetHoldState(int noteIndex);
         bool IsNoteJudged(int noteIndex);
+
+        /// <summary>
+        /// Whether the hold is still held at its end by <paramref name="chartTicks"/>, under rules that complete it there
+        /// without a release, although the session may not have judged that far yet.
+        /// </summary>
+        bool IsHeldToEnd(int noteIndex, long chartTicks) => false;
     }
 
     /// <summary>Factory contract for a deterministic VSRG judging ruleset.</summary>

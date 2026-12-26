@@ -21,13 +21,6 @@ namespace OpenRT.Gameplay.Scoring
         public const long FullPoints = TimingAccuracy.MaxAccuracyE5;
 
         /// <summary>
-        /// How far behind the clock a live play judges what is overdue, in real milliseconds. An input stamped before a frame can
-        /// still be handled after it. Every input first settles what was overdue at its own time, so this changes no result,
-        /// only when a miss shows.
-        /// </summary>
-        public const double LateInputMs = 50.0;
-
-        /// <summary>
         /// Where a press stops counting for the older of two open notes of its lane or key and counts for the newer one:
         /// seven tenths of the gap between them.
         /// </summary>

@@ -209,7 +209,7 @@ namespace OpenRT.Tests
             playfield.HandleKeyDown("A", 1600.0);
 
             Assert.That(chart.Notes[0].Holding, Is.True, "pressing again within the window carries the hold on");
-            playfield.Update(1500.0 + scores.WindowMiss + 1.0, 16.0);
+            playfield.Update(1500.0 + scores.WindowMiss + 1.0 + InputTiming.LateInputMs, 16.0);
             Assert.That(scores.CountMiss, Is.EqualTo(0));
         }
 
@@ -222,9 +222,10 @@ namespace OpenRT.Tests
             playfield.HandleKeyUp("A", 1500.0);
             playfield.ResumeHolds();
 
-            playfield.Update(1500.0 + scores.WindowMiss, 16.0);
+            // A play settles what is overdue this far behind its clock.
+            playfield.Update(1500.0 + scores.WindowMiss + InputTiming.LateInputMs, 16.0);
             Assert.That(scores.CountMiss, Is.EqualTo(0), "the window is still open");
-            playfield.Update(1500.0 + scores.WindowMiss + 1.0, 16.0);
+            playfield.Update(1500.0 + scores.WindowMiss + 1.0 + InputTiming.LateInputMs, 16.0);
 
             Assert.That(scores.CountMiss, Is.EqualTo(1), "released long before the end: a miss, as any early release");
             Assert.That(chart.Notes[0].ReleasedWithMiss, Is.True);
@@ -240,7 +241,7 @@ namespace OpenRT.Tests
             playfield.HandleKeyUp("A", 2950.0);
             playfield.ResumeHolds();
 
-            playfield.Update(2950.0 + scores.WindowMiss + 1.0, 16.0);
+            playfield.Update(2950.0 + scores.WindowMiss + 1.0 + InputTiming.LateInputMs, 16.0);
 
             Assert.That(scores.CountMiss, Is.EqualTo(0), "the pause came within the miss window of the hold's end");
             Assert.That(chart.Notes[0].ReleasedWithMiss, Is.False);
@@ -271,7 +272,7 @@ namespace OpenRT.Tests
             playfield.PauseHolds(1100.0);
             playfield.HandleKeyUp("A", 1100.0);
             playfield.ResumeHolds();
-            playfield.Update(1100.0 + scores.WindowMiss + 1.0, 16.0);
+            playfield.Update(1100.0 + scores.WindowMiss + 1.0 + InputTiming.LateInputMs, 16.0);
 
             Assert.That(chart.Notes[0].Holding, Is.False);
             Assert.That(scores.CountMiss, Is.EqualTo(1), "no free head hit: the lifted finger counts as an early release");

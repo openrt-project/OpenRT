@@ -439,6 +439,12 @@ namespace OpenRT.Gameplay.Scoring
                 return slot >= 0 && noteJudged[slot];
             }
 
+            public bool IsHeldToEnd(int noteIndex, long chartTicks)
+            {
+                int slot = ResolveSlot(noteIndex);
+                return slot >= 0 && (Int128)chartTicks - pressOffsetTicks >= notes[slot].EndTicks && activeHolds.Contains(slot);
+            }
+
             private int ResolveSlot(int noteIndex)
             {
                 if (noteIndexToSlot is null)
