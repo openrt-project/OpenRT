@@ -139,7 +139,7 @@ Full release and hotfix rules in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-
 - A player-visible change adds one plain sentence in a file of its own,
   `changelog.d/<issue>.<added|changed|deprecated|removed|fixed|security>.md`, one change per
   line, no commit SHAs or source paths. Do not edit `CHANGELOG.md`; the release gathers the
-  files into it. It also keeps `<Version>` in
+  files into it. The change also keeps `<Version>` in
   `OpenRT/OpenRT.csproj` ending in `.dev` (e.g. `0.1.0-alpha.1.dev` after
   `0.1.0-alpha.1`). Update `GameVersionTests` (`OpenRT.Tests/Formats/FormatKeysTests.cs`)
   whenever `<Version>` changes.

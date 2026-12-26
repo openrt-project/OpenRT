@@ -270,7 +270,10 @@ A change does not edit that file. It adds a small one of its own in
 - **A branch that still adds to `CHANGELOG.md`** keeps working. To move its
   lines into files, rebase it onto `main`, run
   `node scripts/changelog.mjs move <issue>` and commit what it changed. If the
-  rebase stops at `CHANGELOG.md`, keep the lines of both sides.
+  rebase stops at `CHANGELOG.md`, keep the lines of both sides. It compares
+  with `origin/main`. Where `origin` is your fork, name the repository's `main`
+  as you have it, such as `move <issue> upstream/main`: an old base takes other
+  people's lines along.
 
 | Stage | `<Version>` | For players |
 | :--- | :--- | :--- |
@@ -284,11 +287,13 @@ A change does not edit that file. It adds a small one of its own in
   for the next planned version: `0.2.0`, or `0.1.1` when only fixes are planned
   after `0.1.0`. A `feat` turns a planned `0.1.1` into `0.2.0`.
 - **Between releases.** The first player-visible change sets `<Version>` in
-  `OpenRT/OpenRT.csproj` to the last release plus `.dev`. Before the first release it is `0.1.0-alpha.0.dev`; after a full
-  release, the next planned version with `-alpha.0.dev`.
+  `OpenRT/OpenRT.csproj` to the last release plus `.dev`. Before the first
+  release it is `0.1.0-alpha.0.dev`; after a full release, the next planned
+  version with `-alpha.0.dev`.
 - **Version test.** Update `GameVersionTests` in
   `OpenRT.Tests/Formats/FormatKeysTests.cs` whenever `<Version>` changes.
-- **Open pull requests at a release.** A file in `changelog.d/` waits for the
+- **Open pull requests at a release.** Rebase them after it: the first one
+  that players notice also sets `.dev`. A file in `changelog.d/` waits for the
   next release. A line that a branch added to `CHANGELOG.md` can end up under
   the released heading after a rebase, without a conflict, and the check does
   not notice: move it into a file.
@@ -308,11 +313,12 @@ A change does not edit that file. It adds a small one of its own in
    scripts/release-notes.mjs 0.1.0-alpha.1` shows the page players will see.
 4. Open the pull request `chore(release): 0.1.0-alpha.1`. It changes nothing
    else. If another change with a line reaches `main` first, make the release
-   branch again from `main`, so that the line is in the section. Run the full
-   gate. GitHub then builds the downloads for Windows and Linux and opens them;
-   merge when all is green. With the
-   [Mac jobs](docs/testing.md#macs) on, it builds the two Mac ones too, and opens
-   the Apple one only as described below.
+   branch again from `main`, so that the line is in the section. If it was
+   merged all the same, `Release` refuses to publish: move its line into the
+   section and delete the file. Run the full gate. GitHub then builds the
+   downloads for Windows and Linux and opens them; merge when all is green. With
+   the [Mac jobs](docs/testing.md#macs) on, it builds the two Mac ones too, and
+   opens the Apple one only as described below.
 
 The rest happens by itself: once `Linux` and `Windows` have passed on `main`, the
 workflow `Release` builds every download, opens them on their own systems (the
