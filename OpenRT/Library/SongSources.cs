@@ -30,13 +30,16 @@ namespace OpenRT.Library
         /// <summary>Whether a song of this source is a folder rather than an archive.</summary>
         public abstract bool HoldsFolders { get; }
 
+        /// <summary>Whether the player added the directory, so that song settings show how far it is read.</summary>
+        public virtual bool IsAddedFolder => false;
+
         /// <summary>
-        /// The full paths of the songs, in the order they enter the library; none when the directory is not there.
-        /// <paramref name="unreadable"/> is told of each folder below it that cannot be listed.
+        /// The full paths of the songs, as they are found; none when the directory is not there.
+        /// <paramref name="skipped"/> is told of each folder below it that is left out.
         /// </summary>
         /// <exception cref="IOException">The directory cannot be listed.</exception>
         /// <exception cref="UnauthorizedAccessException">The directory may not be listed.</exception>
-        public abstract IEnumerable<string> List(Action<string>? unreadable = null);
+        public abstract IEnumerable<string> List(Action<string, FolderSkip>? skipped = null);
 
         /// <summary>The song at <paramref name="path"/> without reading it, or null when it is gone.</summary>
         public abstract FoundSong? Look(string path);
@@ -94,7 +97,7 @@ namespace OpenRT.Library
 
         public override bool HoldsFolders => false;
 
-        public override IEnumerable<string> List(Action<string>? unreadable = null) =>
+        public override IEnumerable<string> List(Action<string, FolderSkip>? skipped = null) =>
             ChartLibrary.ArchivesIn(Root).Select(Path.GetFullPath);
 
         public override FoundSong? Look(string path)
@@ -117,7 +120,7 @@ namespace OpenRT.Library
 
         public override bool HoldsFolders => true;
 
-        public override IEnumerable<string> List(Action<string>? unreadable = null) => Directory.Exists(Root)
+        public override IEnumerable<string> List(Action<string, FolderSkip>? skipped = null) => Directory.Exists(Root)
             ? Directory.GetDirectories(Root).Select(Path.GetFullPath).OrderBy(p => p, StringComparer.Ordinal)
             : Enumerable.Empty<string>();
 
@@ -145,8 +148,10 @@ namespace OpenRT.Library
 
         public override bool HoldsFolders => true;
 
-        public override IEnumerable<string> List(Action<string>? unreadable = null) => Directory.Exists(Root)
-            ? ExternalFolderChartSource.DiscoverChartFolders(Root, registry, unreadable, listSubfolders)
+        public override bool IsAddedFolder => true;
+
+        public override IEnumerable<string> List(Action<string, FolderSkip>? skipped = null) => Directory.Exists(Root)
+            ? ExternalFolderChartSource.WalkChartFolders(Root, registry, skipped, listSubfolders)
             : Enumerable.Empty<string>();
 
         public override FoundSong? Look(string path)

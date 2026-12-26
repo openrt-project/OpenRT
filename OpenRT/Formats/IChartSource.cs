@@ -34,6 +34,16 @@ namespace OpenRT.Formats
         BeatmapDifficulty? LoadDifficulty(BeatmapSet set, BeatmapDifficulty difficulty);
     }
 
+    /// <summary>Why a folder inside a song folder was not searched.</summary>
+    public enum FolderSkip
+    {
+        /// <summary>It lies deeper than the search goes.</summary>
+        TooDeep,
+
+        /// <summary>It cannot be listed.</summary>
+        Unreadable
+    }
+
     /// <summary>
     /// Read-only, zero-copy chart source that mounts an external directory containing chart folders
     /// (<c>.osu</c>, <c>.sm</c>/<c>.ssc</c>, <c>.bms</c>/<c>.bme</c>/<c>.bml</c>/<c>.pms</c>), emitting
@@ -45,7 +55,11 @@ namespace OpenRT.Formats
         /// <summary><see cref="BeatmapSet.SourceKind"/> value for mounted read-only external folders.</summary>
         public const int ExternalSourceKind = 3;
 
-        private const int MaxScanDepth = 4;
+        /// <summary>
+        /// How many folders below an added one the search goes. Packs sorted by source, table, level, artist and song
+        /// reach about seven; this is more than twice that, and still ends on a drive added by mistake.
+        /// </summary>
+        internal const int MaxScanDepth = 16;
 
         private readonly ChartImporterRegistry registry;
         private readonly bool loadNotesOnScan;
@@ -223,45 +237,111 @@ namespace OpenRT.Formats
             return match;
         }
 
-        internal static List<string> DiscoverChartFolders(
+        /// <summary>Every chart folder under <paramref name="rootPath"/>, sorted by path.</summary>
+        internal static List<string> DiscoverChartFolders(string rootPath, ChartImporterRegistry registry)
+        {
+            var found = WalkChartFolders(rootPath, registry, skipped: null).ToList();
+            found.Sort(StringComparer.Ordinal);
+            return found;
+        }
+
+        /// <summary>
+        /// Every chart folder under <paramref name="rootPath"/>, one at a time as the search reaches it. Each real folder
+        /// is searched once: links are followed after everything else, so that a song keeps the place it really lies at,
+        /// and a link that leads back up is not followed.
+        /// </summary>
+        /// <param name="rootPath">The added folder.</param>
+        /// <param name="registry">Tells which folders hold charts.</param>
+        /// <param name="skipped">Told of each folder that is left out, and why.</param>
+        /// <param name="listSubfolders">Lists the folders directly in a folder; null reads the disk.</param>
+        internal static IEnumerable<string> WalkChartFolders(
             string rootPath,
             ChartImporterRegistry registry,
-            Action<string>? unreadable = null,
+            Action<string, FolderSkip>? skipped,
             Func<DirectoryInfo, IEnumerable<DirectoryInfo>>? listSubfolders = null)
         {
             listSubfolders ??= folder => folder.EnumerateDirectories();
-            var found = new List<string>();
-            var visited = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-            Walk(rootPath, depth: 0);
-            found.Sort(StringComparer.Ordinal);
-            return found;
+            var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            var visited = new HashSet<string>(comparer);
+            string root = Path.GetFullPath(rootPath);
+            string realRoot = LinkTarget(new DirectoryInfo(root)) ?? root;
+            var folders = new Stack<(string Path, string Real, int Depth)>();
+            var links = new Queue<(string Path, string Real, int Depth)>();
+            folders.Push((root, realRoot, 0));
 
-            void Walk(string dir, int depth)
+            while (folders.Count > 0 || links.Count > 0)
             {
-                if (depth > MaxScanDepth) return;
-                string full = Path.GetFullPath(dir);
-                if (!visited.Add(full)) return;
+                var (folder, real, depth) = folders.Count > 0 ? folders.Pop() : links.Dequeue();
+                if (!visited.Add(real)) continue;
 
+                bool holdsCharts = false;
+                var below = new List<DirectoryInfo>();
                 try
                 {
-                    if (registry.FindForDirectory(full) != null)
+                    holdsCharts = registry.FindForDirectory(folder) != null;
+                    if (!holdsCharts)
                     {
-                        found.Add(full);
-                        return;
-                    }
-
-                    foreach (string sub in listSubfolders(new DirectoryInfo(full)).Select(d => d.FullName).OrderBy(p => p, StringComparer.Ordinal))
-                    {
-                        string name = Path.GetFileName(sub);
-                        if (name.Length > 0 && name[0] == '.') continue;
-                        Walk(sub, depth + 1);
+                        below.AddRange(listSubfolders(new DirectoryInfo(folder))
+                            .Where(sub => sub.Name.Length > 0 && sub.Name[0] != '.')
+                            .OrderByDescending(sub => sub.Name, StringComparer.Ordinal));
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    Console.WriteLine($"[WARN] ERR_EXTERNAL_FOLDER_UNREADABLE: {full}: {ex.Message}");
-                    unreadable?.Invoke(full);
+                    Console.WriteLine($"[WARN] ERR_EXTERNAL_FOLDER_UNREADABLE: {folder}: {ex.Message}");
+                    skipped?.Invoke(folder, FolderSkip.Unreadable);
+                    continue;
                 }
+
+                if (holdsCharts)
+                {
+                    yield return folder;
+                    continue;
+                }
+
+                if (depth >= MaxScanDepth)
+                {
+                    foreach (var sub in below)
+                    {
+                        Console.WriteLine($"[WARN] ERR_EXTERNAL_FOLDER_TOO_DEEP: {sub.FullName}: more than {MaxScanDepth} folders down");
+                        skipped?.Invoke(sub.FullName, FolderSkip.TooDeep);
+                    }
+                    continue;
+                }
+
+                // Listed last name first, so that the stack gives the first name first. Links wait in line, first name first.
+                var linked = new Stack<(string Path, string Real, int Depth)>();
+                foreach (var sub in below)
+                {
+                    if (LinkTarget(sub) is not { } target)
+                    {
+                        folders.Push((sub.FullName, Path.Join(real, sub.Name), depth + 1));
+                        continue;
+                    }
+                    // A folder that holds the added one would lead the search back to where it is.
+                    if (!(realRoot + Path.DirectorySeparatorChar).StartsWith(Path.TrimEndingDirectorySeparator(target) + Path.DirectorySeparatorChar, comparison))
+                        linked.Push((sub.FullName, target, depth + 1));
+                }
+                foreach (var link in linked) links.Enqueue(link);
+            }
+        }
+
+        // Where a link leads, or null for a folder that is none or whose link cannot be followed.
+        private static string? LinkTarget(DirectoryInfo folder)
+        {
+            try
+            {
+                if (!folder.Exists || (folder.Attributes & FileAttributes.ReparsePoint) == 0) return null;
+                // Without the separator a link may end its target with, or the same folder would be searched twice.
+                return folder.ResolveLinkTarget(returnFinalTarget: true) is { } target
+                    ? Path.TrimEndingDirectorySeparator(target.FullName)
+                    : null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.WriteLine($"[WARN] ERR_EXTERNAL_FOLDER_LINK_UNRESOLVED: {folder.FullName}: {ex.Message}");
+                return null;
             }
         }
 

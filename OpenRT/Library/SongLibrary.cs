@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using Microsoft.Data.Sqlite;
 using OpenRT.Beatmaps;
+using OpenRT.Formats;
 using OpenRT.Storage;
 
 namespace OpenRT.Library
@@ -200,7 +201,12 @@ namespace OpenRT.Library
             {
                 try
                 {
-                    foreach (string path in source.List(unlisted.Add).ToList())
+                    void Skipped(string folder, FolderSkip reason)
+                    {
+                        // What lies under a folder that cannot be listed stays as it was known.
+                        if (reason == FolderSkip.Unreadable) unlisted.Add(folder);
+                    }
+                    foreach (string path in source.List(Skipped).ToList())
                     {
                         if (listed.Add(path)) songs.Add((source, path));
                     }
