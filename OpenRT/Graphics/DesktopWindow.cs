@@ -90,6 +90,36 @@ namespace OpenRT.Graphics
             Load<SetWindowPosition>("SDL_SetWindowPosition")(window, area.X, area.Y);
         }
 
+        /// <summary>
+        /// Leaves <paramref name="window"/> open when the player or the system asks to close it, and calls
+        /// <paramref name="asked"/> instead, on the thread that reads the window's events: a window destroyed while a frame is
+        /// drawn into it can leave the graphics driver waiting for ever. <see cref="Destroy"/> takes it once drawing and the
+        /// graphics device are done. The returned action stops listening for the system's quit request.
+        /// </summary>
+        public static Action KeepOpenWhenAskedToClose(Sdl2Window window, Action asked)
+        {
+            window.SetCloseRequestedHandler(() =>
+            {
+                asked();
+                return true;
+            });
+            // A quit request names no window, so Veldrid hands it to none.
+            SDLEventHandler quit = (ref SDL_Event e) =>
+            {
+                if (e.type == SDL_EventType.Quit) asked();
+            };
+            Sdl2Events.Subscribe(quit);
+            return () => Sdl2Events.Unsubscribe(quit);
+        }
+
+        /// <summary>Destroys <paramref name="window"/>. Nothing happens for one that is gone or was never made.</summary>
+        public static void Destroy(Sdl2Window? window)
+        {
+            if (window is not { Exists: true }) return;
+            window.SetCloseRequestedHandler(null);
+            window.Close();
+        }
+
         // Sdl2Native.LoadFunction answers null for a function SDL lacks, whatever its documentation says.
         private static T Load<T>(string name) where T : Delegate =>
             Sdl2Native.LoadFunction<T>(name) ?? throw new InvalidOperationException($"SDL has no function {name}");

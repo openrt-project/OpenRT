@@ -1,0 +1,318 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Threading;
+using Microsoft.Data.Sqlite;
+using NUnit.Framework;
+using OpenRT.Configuration;
+using OpenRT.Graphics;
+using OpenRT.Storage;
+using OpenRT.Threading;
+using OpenRT.UI.Preview;
+using Veldrid;
+using Veldrid.Sdl2;
+
+namespace OpenRT.Tests
+{
+    /// <summary>
+    /// The end of the game: drawing stops before the graphics device goes and the window goes last, and a game that was closed
+    /// ends whatever the driver does, with its data saved.
+    /// </summary>
+    [TestFixture]
+    [NonParallelizable]
+    public class GameClosingTests
+    {
+        private string dir = null!;
+
+        [OneTimeSetUp]
+        public void OneTimeSetUp() => UiCapture.EnsureVulkanLoader();
+
+        [SetUp]
+        public void SetUp()
+        {
+            dir = Path.Combine(Path.GetTempPath(), "openrt-closing-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            SqliteConnection.ClearAllPools();
+            try
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                TestContext.Out.WriteLine($"left {dir}: {ex.Message}");
+            }
+        }
+
+        public enum CloseRequest
+        {
+            CloseButton,
+            SystemQuit
+        }
+
+        // The whole game, with its window, device and draw thread.
+        [TestCase(CloseRequest.CloseButton)]
+        [TestCase(CloseRequest.SystemQuit)]
+        public void AWindowAskedToCloseDuringAFrameIsDestroyedAfterDrawingAndTheDevice(CloseRequest request)
+        {
+            if (!OperatingSystem.IsLinux() || Environment.GetEnvironmentVariable("OPENRT_TESTS_DRAW") != "1"
+                || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")))
+                Assert.Ignore("Needs a Linux display and OPENRT_TESTS_DRAW=1.");
+
+            var game = new Game(new StorageLocation(dir, StorageKind.Temporary));
+            bool ended = false;
+            game.EndStuckProcess = () => Volatile.Write(ref ended, true);
+            Exception? failure = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    using (game) game.Run();
+                }
+                catch (Exception ex)
+                {
+                    failure = ex;
+                }
+            })
+            { IsBackground = true, Name = "game under test" };
+            thread.Start();
+            HangGuard.Until(() => failure != null || Get<bool>(game, "firstFrameLogged"), "the first frame");
+            Assert.That(failure, Is.Null);
+            // The window's first events, a resize among them, are read by then; a resize would wait for the held frame.
+            Thread.Sleep(1000);
+
+            var window = Get<Sdl2Window>(game, "window");
+            var runner = Get<ThreadRunner>(game, "threadRunner");
+            var renderer = Get<VeldridRenderer>(game, "renderer");
+            var device = Get<GraphicsDevice>(game, "graphicsDevice");
+            int destroyed = 0;
+            bool drawingAtDestroy = true, rendererLeft = true, deviceLeft = true;
+            window.Closing += () =>
+            {
+                destroyed++;
+                drawingAtDestroy = runner.DrawThread.IsActive || runner.DrawThread.IsAbandoned;
+                rendererLeft = !Get<bool>(renderer, "disposed");
+                deviceLeft = !device.PointSampler.IsDisposed;
+            };
+
+            // A frame takes this lock once it has begun, so holding it keeps the draw thread inside a frame.
+            object insideAFrame = Get<object>(game, "frameProbeSync");
+            object frame = Get<object>(game, "graphicsLock");
+            Monitor.Enter(insideAFrame);
+            try
+            {
+                HangGuard.Until(() =>
+                {
+                    Thread.Sleep(50);
+                    if (!Monitor.TryEnter(frame)) return true;
+                    Monitor.Exit(frame);
+                    return false;
+                }, "a frame to be under way");
+
+                Push(request, window);
+
+                var waited = Stopwatch.StartNew();
+                while (Get<bool>(game, "isRunning") && window.Exists && waited.Elapsed < TimeSpan.FromSeconds(30)) Thread.Sleep(5);
+                // The game has the request before the window library acts on the handler's answer.
+                Thread.Sleep(200);
+                Assert.Multiple(() =>
+                {
+                    Assert.That(Get<bool>(game, "isRunning"), Is.False, "the request did not reach the game");
+                    Assert.That(window.Exists, Is.True, "the window was destroyed while a frame was drawn into it");
+                });
+            }
+            finally
+            {
+                Monitor.Exit(insideAFrame);
+                // Ends a game that did not take the request, so that the test fails and does not hang.
+                typeof(Game).GetField("isRunning", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(game, false);
+                HangGuard.Until(() => !thread.IsAlive, "the game to end");
+            }
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(failure, Is.Null);
+                Assert.That(destroyed, Is.EqualTo(1), "the window goes once");
+                Assert.That(window.Exists, Is.False);
+                Assert.That(drawingAtDestroy, Is.False, "drawing had not ended when the window went");
+                Assert.That(rendererLeft, Is.False, "the renderer was left when the window went");
+                Assert.That(deviceLeft, Is.False, "the graphics device was left when the window went");
+                Assert.That(ended, Is.False, "a normal close must not end the process by force");
+            });
+        }
+
+        [Test]
+        public void ADrawThreadThatNeverComesBackDoesNotKeepTheGameOpen()
+        {
+            using var release = new ManualResetEventSlim();
+            using var inFrame = new ManualResetEventSlim();
+            var game = new Game(new StorageLocation(dir, StorageKind.Temporary));
+            bool ended = false;
+            game.EndStuckProcess = () => Volatile.Write(ref ended, true);
+            var runner = new ThreadRunner(_ => { }, _ => { }, _ =>
+            {
+                inFrame.Set();
+                release.Wait();
+            });
+            Set(game, "threadRunner", runner);
+            SaveOnClose(game);
+            using var canvas = Stage3UiAuditTests.HeadlessCanvas.TryCreate();
+            if (canvas != null) Set(game, "renderer", canvas.Renderer);
+
+            var closing = new Thread(game.Dispose) { IsBackground = true };
+            try
+            {
+                runner.Start();
+                HangGuard.Until(() => inFrame.IsSet, "a frame to begin");
+                closing.Start();
+
+                Assert.That(closing.Join(TimeSpan.FromSeconds(60)), Is.True, "closing waited for the draw thread without a limit");
+                Assert.Multiple(() =>
+                {
+                    Assert.That(SavedRows(), Is.EqualTo(1), "what waited to be saved is saved");
+                    Assert.That(game.GraphicsLeftBehind, Is.True, "the device must be left alone while a frame is drawn");
+                    if (canvas != null) Assert.That(Get<bool>(canvas.Renderer, "disposed"), Is.False);
+                    Assert.That(ended, Is.False, "the caller ends the process, once it has done its own part");
+                });
+            }
+            finally
+            {
+                release.Set();
+                if (closing.IsAlive) closing.Join(TimeSpan.FromSeconds(30));
+            }
+        }
+
+        [Test]
+        public void ADeviceThatDoesNotAnswerEndsTheProcessAfterEverythingIsSaved()
+        {
+            using var canvas = Stage3UiAuditTests.HeadlessCanvas.TryCreate();
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            var game = new Game(new StorageLocation(dir, StorageKind.Temporary))
+            {
+                GraphicsLimit = TimeSpan.FromMilliseconds(300)
+            };
+            Set(game, "renderer", canvas!.Renderer);
+            SaveOnClose(game);
+
+            // Releasing the renderer takes this lock, so holding it stands for a device that does not answer.
+            AssertEndedWhileHeld(game, Get<object>(canvas.Renderer.FontAtlas, "glyphSync"));
+        }
+
+        [Test]
+        public void AWaitInClosingThatNeverReturnsEndsTheProcess()
+        {
+            var game = new Game(new StorageLocation(dir, StorageKind.Temporary))
+            {
+                ClosingLimit = TimeSpan.FromSeconds(2)
+            };
+            SaveOnClose(game);
+
+            AssertEndedWhileHeld(game, Get<object>(game, "storyboardLock"));
+        }
+
+        // Closes the game while another thread holds a lock closing needs. Ending the process stands for letting the lock go.
+        private void AssertEndedWhileHeld(Game game, object held)
+        {
+            using var taken = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            int savedAtEnd = -1;
+            game.EndStuckProcess = () =>
+            {
+                savedAtEnd = SavedRows();
+                release.Set();
+            };
+            var holder = new Thread(() =>
+            {
+                lock (held)
+                {
+                    taken.Set();
+                    release.Wait();
+                }
+            })
+            { IsBackground = true };
+            holder.Start();
+            HangGuard.Until(() => taken.IsSet, "the lock to be taken");
+
+            var closing = new Thread(game.Dispose) { IsBackground = true };
+            try
+            {
+                closing.Start();
+                Assert.That(closing.Join(TimeSpan.FromSeconds(60)), Is.True, "nothing ended a closing that waited without a limit");
+                Assert.That(savedAtEnd, Is.EqualTo(1), "the process may only end once everything is saved");
+            }
+            finally
+            {
+                release.Set();
+                holder.Join();
+                if (closing.IsAlive) closing.Join(TimeSpan.FromSeconds(30));
+            }
+        }
+
+        // A database with one write that is still waiting when closing begins.
+        private void SaveOnClose(Game game)
+        {
+            var database = OpenRtDatabase.Open(dir);
+            var writes = new DatabaseWriteQueue(database);
+            Assert.That(writes.TryEnqueue((connection, transaction) =>
+            {
+                Thread.Sleep(200);
+                using var command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = "CREATE TABLE saved_on_close (n INTEGER); INSERT INTO saved_on_close VALUES (1);";
+                command.ExecuteNonQuery();
+            }), Is.True);
+            Set(game, "database", database);
+            Set(game, "dbWriteQueue", writes);
+        }
+
+        private int SavedRows()
+        {
+            using var database = OpenRtDatabase.Open(dir, writable: false);
+            using var connection = database.CreateConnection();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT COUNT(*) FROM saved_on_close;";
+            try
+            {
+                return Convert.ToInt32(command.ExecuteScalar());
+            }
+            catch (SqliteException)
+            {
+                return 0;
+            }
+        }
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int PushEvent(ref SDL_Event e);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate uint GetWindowId(IntPtr window);
+
+        // What SDL queues for the window's close button (Alt+F4 as well), and for a quit request of the system.
+        private static void Push(CloseRequest request, Sdl2Window window)
+        {
+            var e = new SDL_Event { type = SDL_EventType.Quit };
+            if (request == CloseRequest.CloseButton)
+                Unsafe.As<SDL_Event, SDL_WindowEvent>(ref e) = new SDL_WindowEvent
+                {
+                    type = SDL_EventType.WindowEvent,
+                    windowID = Sdl2Native.LoadFunction<GetWindowId>("SDL_GetWindowID")(window.SdlWindowHandle),
+                    @event = SDL_WindowEventID.Close
+                };
+            Assert.That(Sdl2Native.LoadFunction<PushEvent>("SDL_PushEvent")(ref e), Is.EqualTo(1), "SDL took no event");
+        }
+
+        private static FieldInfo Field(object of, string name) =>
+            of.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+        private static T Get<T>(object of, string name) => (T)Field(of, name).GetValue(of)!;
+
+        private static void Set(object of, string name, object value) => Field(of, name).SetValue(of, value);
+    }
+}

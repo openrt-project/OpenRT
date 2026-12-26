@@ -566,6 +566,7 @@ namespace OpenRT
                     else if (snapshotDirectory == null) DesktopWindow.PlaceWindowed(window.SdlWindowHandle, ScreenRefresh.ScreenOf(window.SdlWindowHandle));
                 },
                 () => window.Visible = true);
+            Action stopListening = DesktopWindow.KeepOpenWhenAskedToClose(window, () => isRunning = false);
             Console.WriteLine($"[INFO] graphics: {graphicsDevice.BackendType}, {graphicsDevice.DeviceName}, window {window.Width}x{window.Height}");
             renderer = new VeldridRenderer(graphicsDevice, window.Width, window.Height);
 
@@ -787,7 +788,7 @@ namespace OpenRT
             while (isRunning && window.Exists)
             {
                 InputSnapshot snapshot = window.PumpEvents();
-                if (!window.Exists) break;
+                if (!isRunning || !window.Exists) break;
                 capsLockOn = capsLockSource();
 
                 // Process pending window mode switches on the main thread
@@ -825,7 +826,9 @@ namespace OpenRT
                 appliedCursorVisible = 1;
             }
 
-            // Stop rendering before the window and device go away.
+            stopListening();
+
+            // Drawing ends first. Dispose releases the graphics device after it, and destroys the window last.
             threadRunner.DrawThread.Stop();
         }
 
@@ -9901,6 +9904,7 @@ namespace OpenRT
         {
             // Run may have failed part-way (no graphics device, no audio device), leaving later fields unset; a
             // failure here would replace the startup error in the log.
+            using var closing = Deadline(ClosingLimit, "the game to close");
             if (snapshotDirectory != null) UiBusy.Track(null);
             ClearReplayPlayback();
             profileScreen?.Dispose();
@@ -9928,6 +9932,8 @@ namespace OpenRT
             // Frame, rating, conversion, repair, and play-save work must finish before the write queue drains and the last SQLite handle closes.
             dbWriteQueue?.Dispose();
             database?.Dispose();
+            // Everything is saved. What follows frees memory and devices, some of which a draw thread that never stopped still uses.
+            if (LeaveGraphicsToTheProcessEnd()) return;
             skinGallery?.Dispose();
             uiSkins?.Dispose();
             TakeLoadedPreview()?.Track?.Dispose();
@@ -9937,8 +9943,7 @@ namespace OpenRT
             chartSoundLoader?.Dispose();
             audioManager?.Dispose();
             DisposeActiveStoryboard();
-            renderer?.Dispose();
-            graphicsDevice?.Dispose();
+            ReleaseGraphics();
         }
     }
 }
