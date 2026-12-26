@@ -16,6 +16,9 @@ namespace OpenRT.Threading
 
         internal const int StopTimeoutMs = 2000;
 
+        /// <summary>Told of each tick, to say in the log which took far too long; null watches nothing.</summary>
+        public TickWatch? Watch { get; set; }
+
         private Thread? thread;
         // The last thread Stop gave up waiting for.
         private Thread? abandoned;
@@ -76,7 +79,10 @@ namespace OpenRT.Threading
                 long startTicks = Stopwatch.GetTimestamp();
 
                 // Execute thread frame payload
+                var watch = Watch;
+                watch?.Begin();
                 OnTick(elapsedMs);
+                watch?.End();
 
                 frameCount++;
                 if (hzStopwatch.ElapsedMilliseconds >= 250)

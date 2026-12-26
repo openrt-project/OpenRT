@@ -789,6 +789,7 @@ namespace OpenRT
                 notificationOverlay, () => new Vector2(window.Width, window.Height),
                 rulesetManager, rulesetCompare, rulesetEditor, profileScreen, musicScreen, getMapsScreen);
 
+            WatchTicks();
             threadRunner.Start();
             Action showWindow = () => ShowWindow(window);
 
@@ -1063,6 +1064,7 @@ namespace OpenRT
 
             ApplyPlayOffsets();
 
+            updateWatch?.Step("library");
             // A reloaded library replaces the chart list and switches the music, so it waits for song select. Before there
             // are songs there is nothing to disturb.
             if ((currentScreen == ScreenState.SongSelect || (!libraryApplied && loadedBeatmaps.Count == 0))
@@ -1071,10 +1073,12 @@ namespace OpenRT
                 ShowLibrary(library);
                 if (library.Final) TellOfUnreadSongFolders();
             }
+            updateWatch?.Step("dropped files");
             UpdateDroppedFiles();
             AnswerCloseRequest();
             UpdateMapDownloads();
 
+            updateWatch?.Step("input");
             if (Interlocked.Exchange(ref maximizedPending, 0) == 1) skinManager.WindowMode.Value = WindowMode.Fullscreen;
             TakeSavedBatches(frameStampMs);
             TakeModeLists();
@@ -1087,7 +1091,9 @@ namespace OpenRT
             if (settingsSidebarOpen) settingsSidebar.FollowActiveMode();
             skinEditor.ApplyPendingColour();
             rulesetEditor.ApplyPendingColour();
+            updateWatch?.Step("screen");
             Update();
+            updateWatch?.Step("music and preview");
             // The music first: a fade-out that has finished disposes its track before a new selection can unpack audio.
             UpdateSongMusic(frameStampMs);
             UpdatePreview(frameStampMs);
