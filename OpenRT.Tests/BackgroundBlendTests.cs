@@ -18,7 +18,7 @@ namespace OpenRT.Tests
         [Test]
         public void TheOpacityIsOneMinusTheDimAtTheDefaults()
         {
-            Assert.That(BackgroundBlend.ImageAlpha(50.0), Is.EqualTo(0.5f), "the song select default");
+            Assert.That(BackgroundBlend.ImageAlpha(50.0), Is.EqualTo(0.5f), "half");
             Assert.That(BackgroundBlend.ImageAlpha(80.0), Is.EqualTo(0.2f).Within(1e-6), "the play default");
         }
 
