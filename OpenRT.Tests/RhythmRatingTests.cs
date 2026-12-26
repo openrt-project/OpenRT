@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Rating;
@@ -213,6 +215,18 @@ namespace OpenRT.Tests
             AssertMode(expected.Dt, dt, $"{name} DT", tolerance);
             AssertMode(expected.Ht, ht, $"{name} HT", tolerance);
             Assert.That(nm.Limits, Is.EqualTo(expected.Limits), $"{name} limits");
+        }
+
+        // Ratings written to a file are told apart by RhythmRating.FormulaVersion, so a change to a number above needs a
+        // new version: raise it and record the new version and hash here.
+        [Test]
+        public void ChangedReferenceRatingsNeedANewFormulaVersion()
+        {
+            string ratings = string.Join(";", Reference.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .Select(pair => FormattableString.Invariant($"{pair.Key}={pair.Value.Nm.Rr:R}")));
+            string hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(ratings)))[..16];
+
+            Assert.That((RhythmRating.FormulaVersion, hash), Is.EqualTo((1, "7bd83e8bf11a58d0")), ratings);
         }
 
         [TestCaseSource(nameof(ChartNames))]

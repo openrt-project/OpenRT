@@ -68,6 +68,13 @@ namespace OpenRT.Rating
     /// </summary>
     public static class RhythmRating
     {
+        /// <summary>
+        /// The version of the calculator's code. Raise it with every change here, in the calculator or in how a chart is
+        /// handed to it that can change a number: a list of ratings written by <see cref="MapRatingsCommand"/> is told apart
+        /// by it. A change of the model file alone needs no new version, because the list also names the file's content.
+        /// </summary>
+        public const int FormulaVersion = 1;
+
         /// <summary>Playback rate of the DoubleTime mod.</summary>
         public const double DoubleTimeRate = 1.5;
 
