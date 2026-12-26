@@ -23,7 +23,8 @@ namespace OpenRT
         /// <summary>
         /// A library ready to be shown: the sets with their mode tabs, and the rows of the list for the mode, search and
         /// order it was made for, all by <paramref name="Lists"/>. <paramref name="Final"/> is false for a portion of a scan
-        /// that still runs. <paramref name="Order"/> is higher for what was read later.
+        /// that still runs. <paramref name="Order"/> is higher for what was read later. <paramref name="RatingChanges"/> is how
+        /// often the shown ratings had changed when the rows were made.
         /// <paramref name="Dropped"/> is the set of the chart dropped onto the window as <paramref name="DropRequest"/>,
         /// when this library brings it.
         /// </summary>
@@ -38,6 +39,7 @@ namespace OpenRT
             KeymodeKey? Keymode,
             string Query,
             SortMode Sort,
+            int RatingChanges,
             List<ChartListItem> Rows,
             DroppedFile? DropRequest,
             BeatmapSet? Dropped);
@@ -160,6 +162,8 @@ namespace OpenRT
             // A chart dropped onto the window clears the search, so its rows are made without one.
             string query = dropped != null ? "" : searchQuery;
             var sort = searchSort;
+            // Read before the rows are sorted, so that a rating which arrives meanwhile counts as after them.
+            int ratingsSeen = Volatile.Read(ref ratingChanges);
 
             var rows = new List<ChartListItem>();
             if (wanted is KeymodeKey keymode)
@@ -170,8 +174,8 @@ namespace OpenRT
                     foreach (var difficulty in found.Difficulties) rows.Add(new ChartListItem(found.Set, difficulty));
                 }
             }
-            return new PreparedLibrary(scan, order, sets, final, everyFolderPresent, lists, tabs, wanted, query, sort, rows, request,
-                dropped);
+            return new PreparedLibrary(scan, order, sets, final, everyFolderPresent, lists, tabs, wanted, query, sort, ratingsSeen,
+                rows, request, dropped);
         }
 
         /// <summary>Shows a whole library that was read elsewhere (update thread).</summary>
@@ -262,11 +266,9 @@ namespace OpenRT
                     searchMatches = library.Rows.Count;
                     listedBySearch = true;
                 }
-                else
-                {
-                    // Typed or changed while the rows were made: searched again, off this thread.
-                    RefreshSearch();
-                }
+                // Typed or changed while the rows were made, or ratings or mods changed since, whose re-sort ran on the rows
+                // before these or is dropped with them: searched again, off this thread.
+                if (!asPrepared || library.RatingChanges != ratingChanges) RefreshSearch();
                 var preferred = dropped?.Difficulties.FirstOrDefault(d => library.Lists.Lists(activeKm, d.Keymode)) is { } added
                     ? new ChartListItem(dropped, added)
                     : chosen ?? playing;

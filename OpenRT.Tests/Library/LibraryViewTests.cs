@@ -151,6 +151,68 @@ namespace OpenRT.Tests.Library
             }
         }
 
+        // Ratings arrive, or the speed changes, after a portion's rows were sorted and before they are taken over: the list
+        // is sorted again, whether that was still to run or had run on the rows of before.
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public void APortionSortedBeforeTheRatingsChangedIsSortedAgain(bool speedChanged, bool sortedBeforeTheTakeover)
+        {
+            // By song: the rating at normal speed, then at one and a half times.
+            var ratings = new Dictionary<string, (double Normal, double Fast)>
+            {
+                ["view-0"] = (3, 2),
+                ["view-1"] = (2, 3),
+                ["view-2"] = (1, 1)
+            };
+            var cache = new RatingCache(Path.Combine(root, "view-ratings.json"), persist: false, rater: difficulty => new ChartRatings
+            {
+                At =
+                {
+                    new RateRating { Rate = 1.0, Rr = ratings[difficulty.ChartHash].Normal, RrStatus = RatingStatus.Rated },
+                    new RateRating { Rate = 1.5, Rr = ratings[difficulty.ChartHash].Fast, RrStatus = RatingStatus.Rated }
+                }
+            });
+            rig.Set("ratingCache", cache);
+            var shownRatings = new ShownRatings(cache);
+            rig.Set("shownRatings", shownRatings);
+            rig.Set("searchSort", SortMode.Rating);
+            // Their titles are in the order of their numbers.
+            var songs = Enumerable.Range(0, 3).Select(Song).ToList();
+            void Arrive()
+            {
+                foreach (var song in songs) cache.RateNow(song.Difficulties[0]);
+                rig.Call("UpdateRatings");
+            }
+            IEnumerable<string> Rows() => List.Items.Select(item => item.Difficulty.ChartHash);
+            void UntilRows(params string[] expected) => HangGuard.Until(() =>
+            {
+                rig.Tick();
+                return Rows().SequenceEqual(expected);
+            }, $"the rows {string.Join(", ", expected)}");
+
+            if (speedChanged) Arrive();
+            Portion(songs.Take(2).ToList());
+            var prepared = rig.Call("PrepareLibrary", rig.Get<int>("libraryScan"), songs, false, false);
+            if (speedChanged)
+            {
+                shownRatings.Rate = 1.5;
+                rig.Call("RatingDisplayChanged");
+            }
+            else
+            {
+                Arrive();
+            }
+            // The two songs of before, lowest rating first.
+            var before = speedChanged ? new[] { "view-0", "view-1" } : new[] { "view-1", "view-0" };
+            if (sortedBeforeTheTakeover) UntilRows(before);
+
+            rig.Call("ShowLibrary", prepared);
+
+            UntilRows(speedChanged ? new[] { "view-2", "view-0", "view-1" } : new[] { "view-2", "view-1", "view-0" });
+        }
+
         [Test]
         public void ADroppedChartIsChosenByThePortionThatBringsItAndTheSearchIsCleared()
         {

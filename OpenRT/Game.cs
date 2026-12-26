@@ -9097,6 +9097,8 @@ namespace OpenRT
         private int ratedViewFirst, ratedViewCount;
         private BeatmapSet? ratedViewSet;
         private int ratingsShownProgress;
+        // Goes up with every change seen in the shown ratings, so that rows made ready before one are searched again.
+        private int ratingChanges;
         private double ratingsRefreshMs;
 
         /// <summary>
@@ -9129,6 +9131,7 @@ namespace OpenRT
             if (progress == ratingsShownProgress) return;
             ratingsRefreshMs = now;
             ratingsShownProgress = progress;
+            Interlocked.Increment(ref ratingChanges);
             if (SearchUsesRating()) RefreshSearch();
         }
 
@@ -9141,6 +9144,7 @@ namespace OpenRT
         /// <summary>The shown rating changed (mods, or the official-ratings setting): a list that depends on it is searched again.</summary>
         private void RatingDisplayChanged()
         {
+            Interlocked.Increment(ref ratingChanges);
             if (SearchUsesRating()) RefreshSearch();
         }
 
