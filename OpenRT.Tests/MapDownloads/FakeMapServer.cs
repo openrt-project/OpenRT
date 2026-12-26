@@ -25,6 +25,9 @@ namespace OpenRT.Tests.MapDownloads
         public List<(string Name, byte[] Content)> Files { get; set; } = new();
         public List<string> ChartHashes { get; set; } = new();
         public bool Packed { get; set; }
+
+        /// <summary>The picture of the cover; null for a map without one.</summary>
+        public byte[]? Cover { get; set; }
     }
 
     /// <summary>What the stand-in server was asked.</summary>
@@ -108,7 +111,7 @@ namespace OpenRT.Tests.MapDownloads
             ["source"] = "local",
             ["language"] = "English",
             ["explicit"] = false,
-            ["cover"] = null,
+            ["cover"] = map.Cover == null ? null : Hash(map.Cover),
             ["music"] = new string('9', 64),
             ["preview_ms"] = 41_500,
             ["length"] = 125,
@@ -197,7 +200,8 @@ namespace OpenRT.Tests.MapDownloads
                 return Status(HttpStatusCode.Forbidden);
 
             string sha = address.Segments[^1];
-            var content = Maps.Values.SelectMany(m => m.Files).Select(f => f.Content).FirstOrDefault(c => Hash(c) == sha);
+            var content = Maps.Values.SelectMany(m => m.Files.Select(f => f.Content).Append(m.Cover)).OfType<byte[]>()
+                .FirstOrDefault(c => Hash(c) == sha);
             if (content == null) return Status(HttpStatusCode.NotFound);
             byte[] sent = Sent?.Invoke(sha, content) ?? content;
 
