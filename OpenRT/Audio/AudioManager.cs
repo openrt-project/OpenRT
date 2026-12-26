@@ -245,6 +245,11 @@ namespace OpenRT.Audio
             int requested = device ?? DefaultDevice;
             try
             {
+                // An MP3 that does not state its encoder's delay starts where the file's own sound starts. BASS otherwise takes
+                // 529 samples off it (about 12 ms at 44.1 kHz), and whatever an iTunSMPB tag says, while charts of other games,
+                // such as osu!'s, are timed to the file as it is (https://github.com/ppy/osu-framework sets the same option,
+                // BASS_CONFIG_MP3_OLDGAPS). A file with a LAME header starts the same either way.
+                Bass.Configure((ManagedBass.Configuration)68, true);
                 IsInitialized = Bass.Init(requested, 44100, DeviceInitFlags.Default, IntPtr.Zero);
                 if (!IsInitialized && Bass.LastError == Errors.Already)
                 {
