@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\OpenRT\OpenRT.csproj" />
+    <ProjectReference Include="..\OpenRT.Judge\OpenRT.Judge.csproj" />
     <ProjectReference Include="..\OpenRT.TextGenerator\OpenRT.TextGenerator.csproj" />
   </ItemGroup>
 

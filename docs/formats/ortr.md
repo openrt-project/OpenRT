@@ -378,6 +378,10 @@ Re-judging makes its results one after another, each at one tick on a judged clo
 
 A play's grade follows from its accuracy and from its results below Perfect. `S` is an accuracy of `9499500` or more, `A` of `8999500`, `B` of `7999500`, `C` of `6999500`, and `D` anything less. An `S` with no Great, Good, Bad or Miss and no mine hit is shown as `SS`.
 
+### Checking another program
+
+[`OpenRT.Judge`](../../OpenRT.Judge/README.md) re-judges replays with OpenRT's own classes and writes every result, and it makes charts and plays with those results to check another program with.
+
 ### Older readers
 
 A reader made before Rhythm Judge opens a Rhythm Judge replay, shows its stored results and does not re-judge it. It keeps keys `25` and `26` as unknown keys. It does not know that ruleset `5` counts lanes, so it can list such a replay as a Typing play. When it saves such a replay again, it leaves out the number of lanes (key `23`), and a reader that knows Rhythm Judge then refuses the file.
