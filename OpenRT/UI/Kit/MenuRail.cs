@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using System.Numerics;
 using OpenRT.Configuration;
 using OpenRT.Framework.Graphics;
@@ -18,7 +20,8 @@ namespace OpenRT.UI.Kit
         Rulesets,
         Skins,
         Settings,
-        Music
+        Music,
+        GetMaps
     }
 
     /// <summary>The screens the menu rail opens, as the game provides them.</summary>
@@ -30,6 +33,9 @@ namespace OpenRT.UI.Kit
         void ShowProfile();
 
         void ShowMusic();
+
+        /// <summary>Opens the screen that searches and downloads maps.</summary>
+        void ShowGetMaps() { }
 
         /// <summary>
         /// Opens the settings panel for the rail entry <paramref name="opener"/>, on <paramref name="section"/>, or on the
@@ -55,6 +61,7 @@ namespace OpenRT.UI.Kit
         {
             RailDestination.Play => Texts.Sidebar.ChooseSong(),
             RailDestination.Music => Texts.Sidebar.OpenMusic(),
+            RailDestination.GetMaps => Texts.Sidebar.OpenMaps(),
             RailDestination.Profile => Texts.Sidebar.OpenProfile(),
             RailDestination.Import => Texts.Sidebar.AddFiles(),
             RailDestination.Rulesets => Texts.Sidebar.OpenRulesets(),
@@ -82,9 +89,9 @@ namespace OpenRT.UI.Kit
         private const float LabelSize = 14f;
         private const float TooltipHeight = 28f;
         private const float TooltipPad = 11f;
+        private const float BadgeSize = 22f;
 
-        /// <summary>The entries from the top down, which is also the order the keyboard walks them in.</summary>
-        public static IReadOnlyList<MenuRailEntry> Entries { get; } = new[]
+        private static readonly MenuRailEntry[] WithoutMaps = new[]
         {
             new MenuRailEntry(RailDestination.Play, MenuRailGlyphs.Play, t => t.ShowSongSelect()),
             new MenuRailEntry(RailDestination.Music, MenuRailGlyphs.Music, t => t.ShowMusic()),
@@ -94,6 +101,39 @@ namespace OpenRT.UI.Kit
             new MenuRailEntry(RailDestination.Skins, MenuRailGlyphs.Skins, t => t.ShowSettingsPanel(RailDestination.Skins, SettingsSectionId.Skin)),
             new MenuRailEntry(RailDestination.Settings, MenuRailGlyphs.Settings, t => t.ShowSettingsPanel(RailDestination.Settings, null), AtBottom: true)
         };
+
+        // The same with the entry of the maps after the music, for a game that has a map server.
+        private static readonly MenuRailEntry[] WithMaps = WithoutMaps.Take(2)
+            .Append(new MenuRailEntry(RailDestination.GetMaps, MenuRailGlyphs.GetMaps, t => t.ShowGetMaps()))
+            .Concat(WithoutMaps.Skip(2))
+            .ToArray();
+
+        private static volatile bool offersMaps;
+        private static volatile string waitingLabel = "";
+        private static int waiting;
+
+        /// <summary>The entries from the top down, which is also the order the keyboard walks them in.</summary>
+        public static IReadOnlyList<MenuRailEntry> Entries => offersMaps ? WithMaps : WithoutMaps;
+
+        /// <summary>Whether the rail has the entry of the maps, which only a game with a map server has. Set once at its start.</summary>
+        public static bool OffersMaps
+        {
+            get => offersMaps;
+            set => offersMaps = value;
+        }
+
+        /// <summary>How many downloads are not finished, shown on the entry of the maps (update thread).</summary>
+        public static int MapsWaiting
+        {
+            get => waiting;
+            set
+            {
+                if (value == waiting) return;
+                waiting = value;
+                // Formatted here, once for each number, so that drawing the rail builds nothing.
+                waitingLabel = value > 99 ? "99+" : value > 0 ? value.ToString(CultureInfo.InvariantCulture) : "";
+            }
+        }
 
         /// <summary>The position of <paramref name="destination"/> in <see cref="Entries"/>, or -1.</summary>
         public static int IndexOf(RailDestination destination)
@@ -171,6 +211,22 @@ namespace OpenRT.UI.Kit
                 DrawGlyph(p, entry.Glyph, cx, r.Y + 22f, colour);
                 p.TextMiddle(entry.Label, cx, r.Y + 47f, LabelSize, colour, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
             }
+            DrawWaiting(p, height, style);
+        }
+
+        // The number of unfinished downloads, on the corner of the maps' button.
+        private static void DrawWaiting(UiPainter p, float height, MenuRailStyle style)
+        {
+            string label = waitingLabel;
+            int index = IndexOf(RailDestination.GetMaps);
+            if (index < 0 || label.Length == 0) return;
+            var c = p.Skin.Colours;
+            var button = EntryRect(index, style, height);
+            float width = Math.Max(BadgeSize, p.Measure(label, LabelSize, FontFace.Text, FontWeight.Bold) + 10f);
+            var badge = new RectangleF(button.Right + 5f - width, button.Y - 4f, width, BadgeSize);
+            p.Fill(new RectangleF(badge.X - 2f, badge.Y - 2f, badge.Width + 4f, badge.Height + 4f), c.Surface, BadgeSize / 2f + 2f);
+            p.Fill(badge, c.Text, BadgeSize / 2f);
+            p.TextMiddle(label, badge.X + badge.Width / 2f, badge.Y + badge.Height / 2f, LabelSize, c.Surface, FontFace.Text, FontWeight.Bold, TextAlign.Centre);
         }
 
         /// <summary>The name of the entry at <paramref name="index"/> beside its button, for the rail without labels.</summary>
@@ -245,6 +301,14 @@ namespace OpenRT.UI.Kit
             Points(4, 12, 7, 12), Points(11, 12, 20, 12),
             Points(4, 17, 12, 17), Points(16, 17, 20, 17)
         }, new[] { new MenuRailArc(16f, 7f, 2f), new MenuRailArc(9f, 12f, 2f), new MenuRailArc(14f, 17f, 2f) }, NoDots);
+
+        // An arrow down onto a line.
+        public static readonly MenuRailGlyph GetMaps = new(new[]
+        {
+            Points(12, 4, 12, 15),
+            Points(7.5f, 10.5f, 12, 15, 16.5f, 10.5f),
+            Points(5, 20, 19, 20)
+        }, NoArcs, NoDots);
 
         // A painter's palette.
         public static readonly MenuRailGlyph Skins = new(new[] { Palette() }, NoArcs,
