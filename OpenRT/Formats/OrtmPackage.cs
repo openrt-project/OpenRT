@@ -28,7 +28,10 @@ namespace OpenRT.Formats
         /// <summary>The minor version that defines map key 19.</summary>
         public const int AudioReaderMinorVersion = 1;
 
-        /// <summary>The minor version that defines chart key 6 (<c>halves</c>); a map with a chart that states it is written at it.</summary>
+        /// <summary>
+        /// The minor version that defines chart keys 6 (<c>halves</c>) and 7 (<c>layoutScratches</c>); a map with a chart
+        /// that states either is written at it.
+        /// </summary>
         public const int LaneLayoutMinorVersion = 2;
 
         public const int MaxMapCborBytes = 64 * 1024 * 1024;
@@ -1107,7 +1110,7 @@ namespace OpenRT.Formats
                 : Math.Max(map.FormatMinorVersion, 0);
             if (map.AudioReader != AudioReader.Default)
                 minorToWrite = Math.Max(minorToWrite, AudioReaderMinorVersion);
-            if (map.Charts.Any(c => c.TwoHalves))
+            if (map.Charts.Any(c => c.TwoHalves || c.LayoutScratchMask != 0UL))
                 minorToWrite = Math.Max(minorToWrite, LaneLayoutMinorVersion);
 
             var fields = new List<(ulong Key, Action<CborWriter> WriteValue)>(20)

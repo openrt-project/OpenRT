@@ -2,7 +2,7 @@
 
 An `.ortm` file is a map: one song, one or more charts, and the images that go with them. This page defines versions 1.0, 1.1, 2.0, 2.1 and 2.2 of the format.
 
-Pure Typing maps (no VSRG charts, no mines, no scroll velocities, no per-chart timing overrides and no scratch lanes) write version `[1, 0]` and omit play map keys 10 to 14, producing byte-identical files and identical chart identities. Maps using any of those features write version `[2, 0]`. A map with `audioReader` writes minor version `1`, and a map with a chart that states `halves` writes `[2, 2]`. Readers accept major versions `1` and `2` and refuse any major version above `2`.
+Pure Typing maps (no VSRG charts, no mines, no scroll velocities, no per-chart timing overrides and no scratch lanes) write version `[1, 0]` and omit play map keys 10 to 14, producing byte-identical files and identical chart identities. Maps using any of those features write version `[2, 0]`. A map with `audioReader` writes minor version `1`, and a map with a chart that states `halves` or `layoutScratches` writes `[2, 2]`. Readers accept major versions `1` and `2` and refuse any major version above `2`.
 
 The rules every OpenRT format shares (zip packages, CBOR encoding, integer keys, versions, ticks, delta-encoded time lists, key numbers, chart identity) are on the [formats overview](README.md). This page does not repeat them. It lists what is specific to maps.
 
@@ -61,7 +61,7 @@ A reader that meets a larger value refuses the map (`ERR_ORTM_LIMIT_EXCEEDED`). 
 
 ## `map.cbor`
 
-`map.cbor` is one CBOR map with integer keys. Key `0` is the version: `[1, 0]` for pure Typing maps and `[2, 0]` for maps that use VSRG features, mines, scroll velocities, per-chart timing overrides or scratch lanes. A map with `audioReader` writes minor version `1`, and one with a chart that states `halves` minor version `2`. The [shared CBOR rules](README.md#data-is-cbor) apply, with one addition for numbers:
+`map.cbor` is one CBOR map with integer keys. Key `0` is the version: `[1, 0]` for pure Typing maps and `[2, 0]` for maps that use VSRG features, mines, scroll velocities, per-chart timing overrides or scratch lanes. A map with `audioReader` writes minor version `1`, and one with a chart that states `halves` or `layoutScratches` minor version `2`. The [shared CBOR rules](README.md#data-is-cbor) apply, with one addition for numbers:
 
 - **Floats.** The format uses floating-point numbers in four places: the tempo of a timing point (`bpm`), a chart's `overallDifficulty`, the `exactSeconds` of a timing point, and the multiplier of a scroll velocity point (`scrollVelocities`). A writer always writes these as CBOR floats, even when the value is whole (`120.0`, not `120`), so one value has exactly one encoding. Writers normalize `-0.0` to `+0.0` (`0xF90000`), and finite floats use the shortest lossless IEEE-754 width per [RFC 8949, section 4.2.1](https://www.rfc-editor.org/rfc/rfc8949.html#section-4.2.1). NaN and infinity are not allowed. The one other place is the copied [hitsounds](#hitsounds) column, which keeps whatever numbers Rhythm Typer wrote: a whole number is a CBOR integer, any other number is a CBOR float.
 

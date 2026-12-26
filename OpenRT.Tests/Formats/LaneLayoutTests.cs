@@ -180,6 +180,8 @@ namespace OpenRT.Tests.Formats
         [TestCase(8, "0", "8K")]
         [TestCase(8, "1", "7K+1")]
         [TestCase(10, "1", "10K")]
+        [TestCase(12, "0", "12K")]
+        [TestCase(12, "1", "10K+2")]
         [TestCase(16, "0", "16K")]
         [TestCase(16, "1", "14K+2")]
         [TestCase(18, "1", "18K")]
@@ -194,6 +196,7 @@ namespace OpenRT.Tests.Formats
 
         [TestCase(6, "5K+1")]
         [TestCase(8, "7K+1")]
+        [TestCase(12, "10K+2")]
         [TestCase(16, "14K+2")]
         public void TheSpecialStyleIsNoPartOfTheChartsIdentityAndAPackageKeepsIt(int keys, string layout)
         {
@@ -223,6 +226,25 @@ namespace OpenRT.Tests.Formats
 
             Assert.That(imported.EarlierCharts.Single()!.Keymode, Is.EqualTo(imported.Map!.Charts.Single().Keymode));
             Assert.That(imported.Map.Charts.Single().Keymode.Label, Is.EqualTo("7K+1"));
+        }
+
+        [TestCase("plain", false)]
+        [TestCase("special style", true)]
+        [TestCase("two halves", true)]
+        public void APackageWithALayoutKeyIsWrittenAtTheMinorVersionThatHasIt(string chart, bool later)
+        {
+            Write("audio.ogg", "sound");
+            string package = Path.Combine(root, "versioned.ortm");
+            var converted = chart == "two halves"
+                ? new StepChartImporter().ConvertToOrtm(Write("song.ssc",
+                    "#TITLE:T;\n#MUSIC:audio.ogg;\n#BPMS:0=120;\n#NOTEDATA:;\n#STEPSTYPE:dance-double;\n#DIFFICULTY:Hard;\n#METER:5;\n#NOTES:\n10000001\n;\n"), package)
+                : new ManiaChartImporter().ConvertToOrtm(Osu(8, chart == "plain" ? "0" : "1"), package);
+            Assert.That(converted.Succeeded, Is.True);
+
+            var map = OrtmPackage.Read(package).Map;
+
+            Assert.That(map.FormatMajorVersion, Is.EqualTo(2));
+            Assert.That(map.FormatMinorVersion, Is.EqualTo(later ? OrtmPackage.LaneLayoutMinorVersion : OrtmPackage.CurrentMinorVersion));
         }
 
         [TestCase(8, 1UL << 8, 0UL)]

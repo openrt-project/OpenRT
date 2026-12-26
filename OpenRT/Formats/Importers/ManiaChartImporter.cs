@@ -831,12 +831,13 @@ namespace OpenRT.Formats.Importers
         private static List<OrtmNote> InTimeOrder(List<OrtmNote> notes) =>
             notes.Count > 1 ? notes.OrderBy(note => note.StartTicks).ToList() : notes;
 
-        // osu!'s special style is the N+1 layout of 5K+1 and 7K+1, with the first lane as the scratch, and 16 keys are two
-        // of 7K+1. Other numbers of keys have no such layout, and the mark says nothing there.
+        // osu!'s special style is the N+1 layout of 5K+1 and 7K+1, with the first lane as the scratch. osu! reads a chart of
+        // more than 10 keys as two stages, so 12 and 16 keys are two of 5K+1 and two of 7K+1, with a scratch at each edge.
+        // The game names no scratch layout for other numbers of keys, and the mark says nothing there.
         private static ulong ScratchesOfSpecialStyle(int keys) => keys switch
         {
             6 or 8 => 1UL,
-            16 => KeymodeKey.EdgeScratches(16),
+            12 or 16 => KeymodeKey.EdgeScratches(keys),
             _ => 0UL
         };
 
