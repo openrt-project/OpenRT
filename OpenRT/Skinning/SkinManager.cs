@@ -82,6 +82,29 @@ namespace OpenRT.Skinning
         /// <summary>What colors Mania notes, unless the lane skin chooses (see <see cref="OpenRT.Gameplay.ManiaNoteColouringOptions"/>).</summary>
         public Bindable<OpenRT.Gameplay.ManiaNoteColouring> ManiaNoteColours { get; } = new(OpenRT.Gameplay.ManiaNoteColouring.ByLane);
 
+        /// <summary>How a Mania long note looks while it is held again after it was let go.</summary>
+        public Bindable<OpenRT.Gameplay.ManiaHeldAgainLook> ManiaHeldAgain { get; } = new(OpenRT.Gameplay.ManiaHeldAgainLook.LightsUp);
+
+        /// <summary>The "#RRGGBB" color of a Mania long note that was let go.</summary>
+        public Bindable<string> ManiaLetGoColour { get; } = new(DefaultColours.LetGoHold);
+
+        /// <summary>The "#RRGGBB" color of a long note held again, for <see cref="OpenRT.Gameplay.ManiaHeldAgainLook.OwnColour"/>.</summary>
+        public Bindable<string> ManiaHeldAgainColour { get; } = new(DefaultColours.HeldAgainHold);
+
+        /// <summary><see cref="ManiaLetGoColour"/> as a colour, parsed when it changes: the draw thread reads it every frame.</summary>
+        public Colour4 ManiaLetGoColourValue { get; private set; } = Colour4.FromHex(DefaultColours.LetGoHold);
+
+        /// <summary><see cref="ManiaHeldAgainColour"/> as a colour, parsed when it changes.</summary>
+        public Colour4 ManiaHeldAgainColourValue { get; private set; } = Colour4.FromHex(DefaultColours.HeldAgainHold);
+
+        // A hand-edited settings file can hold any text.
+        private static Colour4 ParseHoldColour(string text, string fallback)
+        {
+            if (HexColour.TryParse(text, out var colour)) return colour;
+            Console.WriteLine($"[WARN] ERR_SKIN_HOLD_COLOUR_INVALID: '{text}' is no \"#RRGGBB\" colour; using {fallback}");
+            return Colour4.FromHex(fallback);
+        }
+
         // RhythmTyper's note colouring. Rhythm Typer keeps these with the player's custom colours, so they apply whichever
         // skin is active unless the skin sets its own (see NoteColouringOptions.Resolve).
 
@@ -369,6 +392,10 @@ namespace OpenRT.Skinning
             HitGlowIntensity.ValueChanged += e => CurrentSkin.Value.Visual.HitGlowIntensity = e.NewValue;
             // A value loaded from the settings file arrives as a change too, so it is parsed (and a bad one reported) here.
             BackgroundColour.ValueChanged += e => BackgroundColourValue = ParseBackgroundColour(e.NewValue);
+            ManiaLetGoColour.ValueChanged += e => ManiaLetGoColourValue = ParseHoldColour(e.NewValue, DefaultColours.LetGoHold);
+            ManiaHeldAgainColour.ValueChanged += e => ManiaHeldAgainColourValue = ParseHoldColour(e.NewValue, DefaultColours.HeldAgainHold);
+            // The settings file can name a choice by a number that stands for none.
+            ManiaHeldAgain.ValueChanged += e => { if (!Enum.IsDefined(e.NewValue)) ManiaHeldAgain.Value = ManiaHeldAgain.Default; };
 
             // Mixed reverses only holds and combined draws both directions, so at most one of them is on.
             MixedApproach.ValueChanged += e => { if (e.NewValue) CombinedApproach.Value = false; };

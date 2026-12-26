@@ -157,6 +157,8 @@ namespace OpenRT.UI.Screens
             focus = sections.Count > 0 ? sections[0].Rows.FirstOrDefault()?.Label : null;
             // The "Your own color" row is listed only while that is the accent choice.
             if (environment.AccentSkin != null) environment.Skins.Accent.Source.ValueChanged += _ => RefreshCatalog();
+            // So is the color of a long note held again.
+            if (environment.Vsrg != null) environment.Skins.ManiaHeldAgain.ValueChanged += _ => RefreshCatalog();
         }
 
         /// <summary>

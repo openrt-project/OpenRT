@@ -17,7 +17,7 @@ namespace OpenRT.Tests.Gameplay
     {
         private static long Ms(double ms) => InputTiming.MillisecondsToTicks(ms);
 
-        private static CustomRulesetDefinition MakeCustomDiscreteRuleset() => new()
+        internal static CustomRulesetDefinition MakeCustomDiscreteRuleset() => new()
         {
             Name = "Asymmetric Test Ruleset",
             Description = "Asymmetric windows for verification.",

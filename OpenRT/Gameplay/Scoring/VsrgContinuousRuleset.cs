@@ -636,9 +636,12 @@ namespace OpenRT.Gameplay.Scoring
                 {
                     if (result == HitResult.Miss)
                     {
-                        holdStates[slot] = VsrgHoldVisualState.Dropped;
-                        if (judgedTicks < notes[slot].EndTicks)
-                            AddDroppedHold(slot);
+                        // The key is down: the hold is judged no further, and shown as one taken up again until the key is
+                        // let go.
+                        bool stillRuns = judgedTicks < notes[slot].EndTicks;
+                        holdStates[slot] = stillRuns ? VsrgHoldVisualState.DroppedRelit : VsrgHoldVisualState.Dropped;
+                        if (stillRuns)
+                            relitHolds.Add(slot);
                     }
                     else if (judgedTicks >= notes[slot].EndTicks)
                     {

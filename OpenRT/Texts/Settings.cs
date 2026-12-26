@@ -2741,6 +2741,96 @@ namespace OpenRT
             [TextPart(nameof(ManiaNoteColours), "search")]
             public static partial string ManiaNoteColoursSearch();
 
+            /// <summary>
+            /// Where: Settings, section settings-section-lane-modes, one setting row
+            /// Means: what color a long note has after the player let go of it, in Mania .search holds words that find this setting in the search box.
+            /// Room: name about 40 letters, one line; description about 50 letters a line, 3 lines at most
+            /// </summary>
+            public static partial string ManiaLetGoColour();
+
+            /// <summary>
+            /// Where: Settings, under the name settings-mania-let-go-colour
+            /// Means: says what the color is used for
+            /// Room: about 50 letters a line, 3 lines at most
+            /// </summary>
+            [TextPart(nameof(ManiaLetGoColour), "description")]
+            public static partial string ManiaLetGoColourDescription();
+
+            /// <summary>
+            /// Where: not shown; typed into the search box of Settings
+            /// Means: words that find settings-mania-let-go-colour, single words separated by commas
+            /// Room: 6 words at most
+            /// </summary>
+            [TextPart(nameof(ManiaLetGoColour), "search")]
+            public static partial string ManiaLetGoColourSearch();
+
+            /// <summary>
+            /// Where: Settings, section settings-section-lane-modes, one setting row
+            /// Means: how a long note looks while the player holds it again after letting go, in Mania .search holds words that find this setting in the search box.
+            /// Room: name about 40 letters, one line; description about 50 letters a line, 3 lines at most
+            /// </summary>
+            public static partial string ManiaHeldAgain();
+
+            /// <summary>
+            /// Where: Settings, under the name settings-mania-held-again
+            /// Means: says what the choice decides
+            /// Room: about 50 letters a line, 3 lines at most
+            /// </summary>
+            [TextPart(nameof(ManiaHeldAgain), "description")]
+            public static partial string ManiaHeldAgainDescription();
+
+            /// <summary>
+            /// Where: not shown; typed into the search box of Settings
+            /// Means: words that find settings-mania-held-again, single words separated by commas
+            /// Room: 6 words at most
+            /// </summary>
+            [TextPart(nameof(ManiaHeldAgain), "search")]
+            public static partial string ManiaHeldAgainSearch();
+
+            /// <summary>
+            /// Where: Settings, section settings-section-lane-modes, one setting row
+            /// Means: the color of a long note held again; listed while settings-held-again-own-colour is chosen .search holds words that find this setting in the search box.
+            /// Room: name about 40 letters, one line; description about 50 letters a line, 3 lines at most
+            /// </summary>
+            public static partial string ManiaHeldAgainColour();
+
+            /// <summary>
+            /// Where: Settings, under the name settings-mania-held-again-colour
+            /// Means: says what the color is used for
+            /// Room: about 50 letters a line, 3 lines at most
+            /// </summary>
+            [TextPart(nameof(ManiaHeldAgainColour), "description")]
+            public static partial string ManiaHeldAgainColourDescription();
+
+            /// <summary>
+            /// Where: not shown; typed into the search box of Settings
+            /// Means: words that find settings-mania-held-again-colour, single words separated by commas
+            /// Room: 6 words at most
+            /// </summary>
+            [TextPart(nameof(ManiaHeldAgainColour), "search")]
+            public static partial string ManiaHeldAgainColourSearch();
+
+            /// <summary>
+            /// Where: Settings, one choice of settings-mania-held-again
+            /// Means: the long note looks like one held from the start
+            /// Room: about 24 letters, one line
+            /// </summary>
+            public static partial string HeldAgainLightsUp();
+
+            /// <summary>
+            /// Where: Settings, one choice of settings-mania-held-again
+            /// Means: the long note keeps the color it has after being let go
+            /// Room: about 24 letters, one line
+            /// </summary>
+            public static partial string HeldAgainAsLetGo();
+
+            /// <summary>
+            /// Where: Settings, one choice of settings-mania-held-again
+            /// Means: the long note gets a color the player picks in settings-mania-held-again-colour
+            /// Room: about 24 letters, one line
+            /// </summary>
+            public static partial string HeldAgainOwnColour();
+
             // ---------------------------------------------------------------- lane modes: settings for one key count
 
             /// <summary>

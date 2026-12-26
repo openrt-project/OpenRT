@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - BMS and PMS songs, and osu!mania maps without a music file, in your song folders now play whole.
 - The menus now check GitHub once a day for newer versions (sending only the app version; GitHub sees your IP as with any web request), and you can turn this off in Settings (Check for updates).
 - Mania notes can now be colored by their place in the beat instead of by lane, either in Settings or per skin in the skin editor, where you can also customize the eight beat colors.
+- A Mania long note you hold again after releasing it now lights up like any held note, and Settings lets you keep the released color or use a custom one, and choose the released long note color.
 
 ### Changed
 
@@ -73,7 +74,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Replays of new plays now get the same judgments, combo and score as the play under every ruleset; with rules other than Rhythm Judge, a miss can show a moment later than before.
 - A like, a listen count or a queue place no longer moves to another song with the same title and artist when a song or folder cannot be read, or the game is closed during loading.
 - One song with unexpected contents no longer keeps all songs from appearing.
-- In Mania, a long note you let go of is now gray in every lane and stays gray when you take it again, without a white line down its middle.
+- In Mania, a long note you let go of is now gray in every lane, and holding it again no longer draws a white line down its middle.
+- In Mania, a long note whose start your press missed, under a ruleset that counts such a press, no longer stays gray while you hold the key.
 - Audio now recovers automatically if your audio device disconnects, and an active song pauses instead of freezing.
 
 ## [0.1.0-alpha.1] - 2026-12-23

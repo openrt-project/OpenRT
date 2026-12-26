@@ -232,7 +232,7 @@ namespace OpenRT.Tests.Gameplay
                     foreach (var note in prepared.Notes)
                     {
                         if (!prepared.TryPlace(
-                                in note, layout, visualNow, now, rate, session, consumed, overrides, hidden, out var placement))
+                                in note, layout, visualNow, now, rate, session, consumed, overrides, hidden, lightTakenAgain: false, out var placement))
                             continue;
                         placed.Add(new Drawn(note.Index, placement.NoteY, placement.Hold));
 
@@ -320,7 +320,7 @@ namespace OpenRT.Tests.Gameplay
                 double visualNow = prepared.VisualSecondsAt(now);
                 foreach (var note in prepared.Notes)
                 {
-                    if (prepared.TryPlace(in note, layout, visualNow, now, 1.0, session, consumed, null, null, out _))
+                    if (prepared.TryPlace(in note, layout, visualNow, now, 1.0, session, consumed, null, null, lightTakenAgain: false, out _))
                         placed++;
                 }
                 return placed;

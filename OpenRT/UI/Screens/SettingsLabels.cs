@@ -151,6 +151,14 @@ namespace OpenRT.UI.Screens
             _ => throw new ArgumentOutOfRangeException(nameof(colouring), colouring, "ERR_SETTINGS_LABEL_UNKNOWN_NOTE_COLOURING")
         };
 
+        public static string ManiaHeldAgain(ManiaHeldAgainLook look) => look switch
+        {
+            ManiaHeldAgainLook.LightsUp => Texts.Settings.HeldAgainLightsUp(),
+            ManiaHeldAgainLook.AsLetGo => Texts.Settings.HeldAgainAsLetGo(),
+            ManiaHeldAgainLook.OwnColour => Texts.Settings.HeldAgainOwnColour(),
+            _ => throw new ArgumentOutOfRangeException(nameof(look), look, "ERR_SETTINGS_LABEL_UNKNOWN_HELD_AGAIN_LOOK")
+        };
+
         private static readonly TextBuilt<IReadOnlyList<string>> ScrollDirectionChoices = new(() => new[]
         {
             Texts.Settings.KeymodeNoteDirectionInherited(), Texts.Common.ScrollDown(), Texts.Common.ScrollUp()
