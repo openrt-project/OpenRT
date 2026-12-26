@@ -69,11 +69,17 @@ namespace OpenRT.MapDownloads
             {
                 lock (gate)
                 {
-                    return snapshot ??= jobs.Select(j => new MapDownload(
-                        j.Record.Number, j.Record.Version, j.Record.Title, j.Record.Artist, j.State, j.Received, j.Record.TotalBytes)).ToArray();
+                    if (snapshot != null) return snapshot;
+                    SnapshotsBuilt++;
+                    var items = new MapDownload[jobs.Count];
+                    for (int i = 0; i < items.Length; i++) items[i] = jobs[i].Item();
+                    return snapshot = items;
                 }
             }
         }
+
+        /// <summary>How often <see cref="Items"/> has made a new list.</summary>
+        internal int SnapshotsBuilt { get; private set; }
 
         /// <summary>How many downloads have added a file to the library since the queue was made.</summary>
         internal int Installed => Volatile.Read(ref installed);
@@ -92,7 +98,10 @@ namespace OpenRT.MapDownloads
             }
         }
 
-        /// <summary>Adds a map at the end. One already in the queue is left there, unless it has finished or failed.</summary>
+        /// <summary>
+        /// Adds a map at the end. One already in the queue is left there, unless it has finished or failed; one that failed while
+        /// it was put into the library is tried again instead.
+        /// </summary>
         public void Add(ListedMap map)
         {
             lock (gate)
@@ -101,6 +110,13 @@ namespace OpenRT.MapDownloads
                 if (Find(map.Number) is { } earlier)
                 {
                     if (earlier.State is not (DownloadState.Done or DownloadState.Failed)) return;
+                    // Its file may already be in the library without a record, which only the same record knows to be its own.
+                    // A new one would take that file for the player's.
+                    if (earlier.State is DownloadState.Failed && earlier.Record.Importing)
+                    {
+                        Retry(map.Number);
+                        return;
+                    }
                     jobs.Remove(earlier);
                 }
                 var record = new JobRecord
@@ -562,7 +578,18 @@ namespace OpenRT.MapDownloads
                 State = state;
             }
 
+            private MapDownload? item;
+
             public JobRecord Record { get; }
+
+            // As it is shown; the same object for as long as nothing of it changes, so that a reader can tell.
+            public MapDownload Item()
+            {
+                if (item is { } made && made.ReceivedBytes == Received && made.TotalBytes == Record.TotalBytes && made.State == State)
+                    return made;
+                return item = new MapDownload(Record.Number, Record.Version, Record.Title, Record.Artist, State, Received, Record.TotalBytes);
+            }
+
             public DownloadState State { get; set; }
             public long Received { get; set; }
             public Task? Run { get; set; }

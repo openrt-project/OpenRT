@@ -516,6 +516,73 @@ namespace OpenRT.Tests.MapDownloads
         }
 
         [Test]
+        public void AFailedImportAskedForAgainStillKnowsItsOwnFile()
+        {
+            string job = Path.Combine(world.Staging, "4821");
+            // The files are fetched while a play holds the import back, so that every record of them is written before the
+            // drive starts to refuse, and the one the import itself writes is the next.
+            var map = DownloadWorld.RhythmTyper();
+            world.Server.Maps[map.Number] = map;
+            var listed = world.Listed(map);
+            world.Step(playing: true);
+            world.Service.Downloads.Add(listed);
+            string written = Path.Combine(job, DownloadStore.JobFileName);
+            HangGuard.Until(() => world.State() is DownloadState.Installing
+                && File.Exists(written) && File.ReadAllText(written).Contains("meta.json", StringComparison.Ordinal), "the files to be here");
+            bool refused = false;
+            // The file lands in the library and the drive takes nothing more, so no record of the installed map is written.
+            world.Disk.Accessing = path =>
+            {
+                if (refused || path != job || !Directory.Exists(job)) return;
+                if (Directory.EnumerateFiles(job, "*.rtm", SearchOption.AllDirectories).SingleOrDefault() is not { } archive) return;
+                refused = true;
+                string landed = Path.Combine(world.Charts, Path.GetFileName(archive));
+                File.Copy(archive, landed);
+                File.SetLastWriteTimeUtc(landed, File.GetLastWriteTimeUtc(archive));
+                throw new IOException("no space left", OperatingSystem.IsWindows() ? unchecked((int)0x80070070) : 28);
+            };
+            Assert.That(world.Finish(), Is.EqualTo(Failed(DownloadFailure.NoSpace)));
+            world.Disk.Accessing = null;
+
+            world.Service.Downloads.Add(listed);
+
+            Assert.That(world.Finish(), Is.EqualTo(Done(DownloadOutcome.Installed)));
+            Assert.That(world.Service.FileOf(4821), Is.EqualTo(InstalledFile()));
+        }
+
+        [Test]
+        public void AFullDriveThatRefusesTheLockIsToldAsAFullDrive()
+        {
+            world.Disk.Accessing = path =>
+            {
+                if (path.EndsWith(".lock", StringComparison.Ordinal))
+                    throw new IOException("no space left", OperatingSystem.IsWindows() ? unchecked((int)0x80070070) : 28);
+            };
+
+            world.Add(DownloadWorld.RhythmTyper());
+
+            Assert.That(world.Finish(), Is.EqualTo(Failed(DownloadFailure.NoSpace)));
+        }
+
+        [Test]
+        public void ALinkWhereAVersionIsPutTogetherIsRemovedAndNotFollowed()
+        {
+            if (OperatingSystem.IsWindows()) Assert.Ignore("Windows makes links only for some accounts.");
+            string elsewhere = Path.Combine(world.Root, "elsewhere");
+            Directory.CreateDirectory(elsewhere);
+            File.WriteAllText(Path.Combine(elsewhere, "keep"), "keep");
+            // A list of its own, so that the lock of the running service is not in the way.
+            using var store = new DownloadStore(world.Charts, Path.Combine(world.Root, "other.json"), world.Disk, world.Log.Enqueue);
+            store.Prepare(4821);
+            Directory.CreateSymbolicLink(store.VersionFolder(4821, 1), elsewhere);
+
+            store.ClearOtherVersions(4821, 1);
+
+            Assert.That(new DirectoryInfo(store.VersionFolder(4821, 1)).LinkTarget, Is.Null);
+            Assert.That(Directory.GetFiles(elsewhere).Select(Path.GetFileName), Is.EqualTo(new[] { "keep" }));
+        }
+
+        [Test]
         public void SpaceThatShrinksDuringADownloadStopsIt()
         {
             world.Server.Intercept = request =>
@@ -629,9 +696,9 @@ namespace OpenRT.Tests.MapDownloads
             foreach (var difficulty in world.Library.Single().Difficulties) difficulty.ChartHash = map.ChartHashes[0];
             world.Restart();
             var listed = world.Listed(map);
-            world.Step();
 
-            Assert.That(world.Service.Presence(listed), Is.EqualTo(MapPresence.Present));
+            // The charts of the library are indexed on a worker.
+            world.Until(() => world.Service.Presence(listed) == MapPresence.Present, "the map to be known as the player's");
             world.Add(map);
             Assert.That(world.Finish(), Is.EqualTo(Done(DownloadOutcome.AlreadyPresent)));
         }

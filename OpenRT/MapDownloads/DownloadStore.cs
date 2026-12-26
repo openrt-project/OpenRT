@@ -122,14 +122,17 @@ namespace OpenRT.MapDownloads
         public string VersionFolder(long number, long version) =>
             Path.Combine(JobFolder(number), "v" + version.ToString(CultureInfo.InvariantCulture));
 
-        /// <summary>Removes what was put together for other versions of the map, which is of no more use and takes room.</summary>
+        /// <summary>
+        /// Removes what was put together for other versions of the map, which is of no more use and takes room, and a link that
+        /// stands where the folder of this version is to be.
+        /// </summary>
         public void ClearOtherVersions(long number, long version)
         {
             if (!Claim()) return;
             string keep = VersionFolder(number, version);
             foreach (var folder in new DirectoryInfo(JobFolder(number)).EnumerateDirectories("v*").ToList())
             {
-                if (folder.FullName != keep) Delete(folder);
+                if (folder.FullName != keep || folder.LinkTarget != null) Delete(folder);
             }
         }
 
@@ -283,7 +286,8 @@ namespace OpenRT.MapDownloads
                 return refusal switch
                 {
                     UnauthorizedAccessException denied => new UnauthorizedAccessException(denied.Message, denied),
-                    IOException failed when !IsHeldElsewhere(failed) => new IOException(failed.Message, failed),
+                    // The code of the error stays, by which a full drive is told from a folder that takes no file.
+                    IOException failed when !IsHeldElsewhere(failed) => new IOException(failed.Message, failed.HResult),
                     _ => new AnotherWindowException()
                 };
             }
@@ -304,6 +308,7 @@ namespace OpenRT.MapDownloads
                 try
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(installedPath)!);
+                    disk.Accessing(Path.ChangeExtension(installedPath, ".lock"));
                     lockFile = new FileStream(Path.ChangeExtension(installedPath, ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite,
                         FileShare.None);
                 }

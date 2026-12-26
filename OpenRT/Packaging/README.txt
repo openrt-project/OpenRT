@@ -26,7 +26,11 @@ What the game keeps in this folder
                    openrt.db-wal and openrt.db-shm whenever they are present)
   openrt.db.before-schema-*.bak
                    a backup of openrt.db from before an update (not needed for playing)
-  Beatmaps/        your charts
+  Beatmaps/        your charts, and in Beatmaps/.downloads the maps that are still downloading
+  downloads.json   the maps you downloaded in the game
+  downloads.lock, downloads.json.bad
+                   an empty file that lets one window download, and a copy kept when the list
+                   could not be read
   Replays/         saved replays for watching and exporting plays
   Skins/           Rhythm Typer (.rts) and OpenRT (.orts) skins, including skins edited in-game
   Storyboards/     standalone storyboards (.ortb) for maps that do not carry their own
