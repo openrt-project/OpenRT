@@ -14,7 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - BMS and PMS songs, and osu!mania maps without a music file, in your song folders now play whole.
 - The menus now check GitHub once a day for newer versions (sending only the app version; GitHub sees your IP as with any web request), and you can turn this off in Settings (Check for updates).
 - Mania notes can now be colored by their place in the beat instead of by lane, either in Settings or per skin in the skin editor, where you can also customize the eight beat colors.
-- A Mania long note you hold again after letting go now lights up like any held note.
+- A Mania long note you hold again after letting go now lights up like any held note, and Settings lets you keep it in the let-go color or give it its own, and choose the let-go color.
 
 ### Changed
 

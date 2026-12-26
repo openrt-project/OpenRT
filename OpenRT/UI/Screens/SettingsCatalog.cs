@@ -357,6 +357,30 @@ namespace OpenRT.UI.Screens
             }
         }
 
+        /// <summary>
+        /// How a Mania long note looks once it was let go. The color of a note held again is listed only while it is the
+        /// choice; each screen rebuilds its rows when the choice changes.
+        /// </summary>
+        private static IEnumerable<CatalogEntry> LetGoHoldRows(SettingsEnvironment env)
+        {
+            var skins = env.Skins;
+            yield return new ColourFieldRow(Texts.Settings.ManiaLetGoColour, () => skins.ManiaLetGoColourValue,
+                c => skins.ManiaLetGoColour.Value = HexColour.Format(c), describe: Texts.Settings.ManiaLetGoColourDescription)
+            {
+                Scope = SettingModeScope.Vsrg,
+                SearchWords = Texts.Settings.ManiaLetGoColourSearch
+            };
+            yield return DropdownRow.ForEnum(Texts.Settings.ManiaHeldAgain, Texts.Settings.ManiaHeldAgainDescription, skins.ManiaHeldAgain,
+                SettingsLabels.ManiaHeldAgain, Texts.Settings.ManiaHeldAgainSearch, SettingModeScope.Vsrg);
+            if (skins.ManiaHeldAgain.Value != ManiaHeldAgainLook.OwnColour) yield break;
+            yield return new ColourFieldRow(Texts.Settings.ManiaHeldAgainColour, () => skins.ManiaHeldAgainColourValue,
+                c => skins.ManiaHeldAgainColour.Value = HexColour.Format(c), describe: Texts.Settings.ManiaHeldAgainColourDescription)
+            {
+                Scope = SettingModeScope.Vsrg,
+                SearchWords = Texts.Settings.ManiaHeldAgainColourSearch
+            };
+        }
+
         private static SettingsSection BuildVsrgSection(SettingsEnvironment env, KeymodeKey selectedKeymode, Action<KeymodeKey>? onSelectKeymode)
         {
             VsrgSettings vsrg = env.Vsrg!;
@@ -392,6 +416,8 @@ namespace OpenRT.UI.Screens
                 },
                 DropdownRow.ForEnum(Texts.Settings.ManiaNoteColours, Texts.Settings.ManiaNoteColoursDescription, env.Skins.ManiaNoteColours,
                     SettingsLabels.ManiaNoteColouring, Texts.Settings.ManiaNoteColoursSearch, SettingModeScope.Vsrg),
+            }.Concat(LetGoHoldRows(env)).Concat(new CatalogEntry[]
+            {
                 new HeadingEntry(Texts.Settings.GroupPerKeymode, SettingModeScope.Vsrg),
                 new DropdownRow(Texts.Settings.EditedKeymode, Texts.Settings.EditedKeymodeDescription,
                     () => choiceLabels.Value, () => selectedIndex, i => onSelectKeymode?.Invoke(choices[i]))
@@ -457,7 +483,7 @@ namespace OpenRT.UI.Screens
                     Scope = SettingModeScope.Vsrg,
                     SearchWords = Texts.Settings.OwnKeymodeResetSearch
                 }
-            };
+            }).ToArray();
             return new SettingsSection(SettingsSectionId.LaneModes, Texts.Settings.SectionLaneModes, Texts.Settings.SectionLaneModesDescription,
                 entries, SettingModeScope.Vsrg);
         }

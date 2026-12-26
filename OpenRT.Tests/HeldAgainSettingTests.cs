@@ -1,11 +1,17 @@
 using System;
 using System.IO;
+using System.Linq;
 using NUnit.Framework;
+using OpenRT.Audio;
+using OpenRT.Beatmaps;
 using OpenRT.Configuration;
 using OpenRT.Framework.Graphics;
 using OpenRT.Gameplay;
 using OpenRT.Gameplay.Drawables;
 using OpenRT.Skinning;
+using OpenRT.UI.Kit;
+using OpenRT.UI.Preview;
+using OpenRT.UI.Screens;
 
 namespace OpenRT.Tests
 {
@@ -119,6 +125,32 @@ namespace OpenRT.Tests
             Assert.That(colours.Body, Is.EqualTo(Colour4.FromHex(hex)));
             Assert.That(Light(colours.Edge), Is.GreaterThanOrEqualTo(Light(gray.Edge) - 0.001f));
             Assert.That(Light(colours.BarEnd), Is.GreaterThanOrEqualTo(Light(gray.BarEnd) - 0.001f));
+        }
+
+        [Test]
+        public void TheOwnColourIsListedOnlyWhileItIsTheChoice([Values("page", "sidebar")] string surface)
+        {
+            using var audio = new AudioManager();
+            var skins = Skins();
+            var environment = SettingsScenes.Environment(skins, audio, UiSkinLoader.LoadAll(UiSkinLoader.DefaultDirectory, _ => { })[UiSkinLoader.DefaultName], () => GameMode.Vsrg);
+            var page = new SettingsScreen(environment, () => { });
+            var sidebar = new SettingsSidebar(environment, () => { }, (_, _) => { });
+            string[] Listed() => (surface == "page" ? page.Settings : sidebar.Settings)
+                .Select(s => s.Label)
+                .Where(label => label == Texts.Settings.ManiaLetGoColour() || label == Texts.Settings.ManiaHeldAgain()
+                    || label == Texts.Settings.ManiaHeldAgainColour())
+                .ToArray();
+
+            Assert.That(Listed(), Is.EqualTo(new[] { Texts.Settings.ManiaLetGoColour(), Texts.Settings.ManiaHeldAgain() }));
+
+            skins.ManiaHeldAgain.Value = ManiaHeldAgainLook.OwnColour;
+            Assert.That(Listed(), Is.EqualTo(new[]
+            {
+                Texts.Settings.ManiaLetGoColour(), Texts.Settings.ManiaHeldAgain(), Texts.Settings.ManiaHeldAgainColour()
+            }));
+
+            skins.ManiaHeldAgain.Value = ManiaHeldAgainLook.AsLetGo;
+            Assert.That(Listed(), Has.Length.EqualTo(2));
         }
     }
 }
