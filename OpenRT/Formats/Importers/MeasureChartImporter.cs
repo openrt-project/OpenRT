@@ -129,7 +129,8 @@ namespace OpenRT.Formats.Importers
         private ChartImportResult Read(ISongFiles files, IReadOnlyList<string> charts, CancellationToken stop)
         {
             var warnings = new List<OrtmDiagnostic>();
-            var playable = new List<(ParsedMeasureChart Parsed, OrtmChart Chart)>();
+            // Own is the chart as earlier builds read it, with the identity its own tempos gave it, when that was another.
+            var playable = new List<(ParsedMeasureChart Parsed, OrtmChart Chart, (ParsedMeasureChart Parsed, OrtmChart Chart)? Own)>();
             // The timing of the folder's first readable chart, playable or not: earlier builds hashed every chart of a
             // folder against it, and plays saved by them carry those hashes.
             List<OrtmTimingPoint>? firstFileTiming = null;
@@ -143,22 +144,13 @@ namespace OpenRT.Formats.Importers
                     bool isBme = string.Equals(Path.GetExtension(file), BmeExtension, StringComparison.OrdinalIgnoreCase);
                     var chartFile = files.Find(file) ?? throw new FileNotFoundException($"'{file}' is not a file of the song.");
                     string content = ChartText.Decode(ChartImportUtilities.ReadChartBytes(chartFile));
-                    var parsed = ParseMeasureText(content, Path.GetFileNameWithoutExtension(file), isPms, isBme);
-                    firstFileTiming ??= parsed.TimingPoints;
+                    string fallbackName = Path.GetFileNameWithoutExtension(file);
+                    var parsed = ParseMeasureText(content, fallbackName, isPms, isBme, earlierReading: false);
+                    var earlier = parsed.MayHaveBeenReadOtherwise ? ReadAsEarlier(content, fallbackName, isPms, isBme) : null;
+                    firstFileTiming ??= earlier?.Parsed.TimingPoints ?? parsed.TimingPoints;
 
-                    var chart = new OrtmChart
-                    {
-                        Name = parsed.ChartName,
-                        OverallDifficulty = parsed.OverallDifficulty,
-                        Mode = GameMode.Vsrg,
-                        KeyCount = parsed.KeyCount,
-                        ScratchMask = parsed.ScratchMask,
-                        Notes = parsed.Notes,
-                        ScrollVelocities = parsed.ScrollVelocities,
-                        BeatAnchors = parsed.BeatAnchors
-                    };
-                    chart.ChartHash = ChartIdentity.ComputeFromModel(parsed.TimingPoints, chart.Play);
-                    playable.Add((parsed, chart));
+                    var chart = ToChart(parsed);
+                    playable.Add((parsed, chart, earlier?.Chart.ChartHash == chart.ChartHash ? null : earlier));
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
@@ -211,7 +203,7 @@ namespace OpenRT.Formats.Importers
             var addedBackgrounds = new HashSet<string>(StringComparer.Ordinal);
             var earlierHashes = new List<string?>(playable.Count);
 
-            foreach (var (parsed, chart) in playable)
+            foreach (var (parsed, chart, own) in playable)
             {
                 string? resolvedBg = ResolveChartBackground(parsed, files);
                 string? rawBgName = parsed.StageFile ?? parsed.Banner ?? parsed.BackBmp;
@@ -226,22 +218,21 @@ namespace OpenRT.Formats.Importers
                         map.Backgrounds.Add(safeBg);
                 }
 
-                string? earlier = null;
-                if (firstFileTiming != null && !ChartImportUtilities.TimingPointsEqual(firstFileTiming, parsed.TimingPoints))
+                // Plays of a chart that is read another way were saved by the identity it had by its own tempos; the one
+                // against the folder's first chart is older still, and a chart has room for one.
+                string? earlier = own?.Chart.ChartHash;
+                if (earlier == null && firstFileTiming != null && !ChartImportUtilities.TimingPointsEqual(firstFileTiming, parsed.TimingPoints))
                 {
                     chart.Play.TimingPoints = parsed.TimingPoints;
                     earlier = ChartIdentity.ComputeFromModel(firstFileTiming, chart.Play);
                 }
                 earlierHashes.Add(earlier);
 
-                // Set after the identity: a map holds one timing list, and a chart that differs from it keeps its own.
-                chart.Play.TimingPoints = OwnTiming(map.TimingPoints, parsed.TimingPoints);
-                // The song file is the music, so it is not a sound to play over itself.
-                if (!oneSong)
+                Complete(chart, parsed);
+                if (own is { } was)
                 {
-                    chart.Sounds = parsed.Sounds;
-                    chart.BackgroundSounds = parsed.BackgroundSounds;
-                    chart.PlaysNoMusic = parsed.Sounds.Count > 0;
+                    was.Chart.Background = chart.Background;
+                    Complete(was.Chart, was.Parsed);
                 }
                 map.Charts.Add(chart);
             }
@@ -257,11 +248,55 @@ namespace OpenRT.Formats.Importers
                 }
             }
 
+            // What a chart takes from its set, once its identity is made: a map holds one timing list, and a chart that
+            // differs from it keeps its own.
+            void Complete(OrtmChart chart, ParsedMeasureChart parsed)
+            {
+                chart.Play.TimingPoints = OwnTiming(map.TimingPoints, parsed.TimingPoints);
+                // The song file is the music, so it is not a sound to play over itself.
+                if (oneSong) return;
+                chart.Sounds = parsed.Sounds;
+                chart.BackgroundSounds = parsed.BackgroundSounds;
+                chart.PlaysNoMusic = parsed.Sounds.Count > 0;
+            }
+
             return new ChartImportResult(map, assetPaths, warnings, Array.Empty<OrtmDiagnostic>(), FormatId)
             {
                 EarlierChartHashes = earlierHashes,
+                EarlierCharts = playable.Select(p => p.Own?.Chart).ToList(),
                 AudioIsKeySound = resolvedAudio != null && !IsSongRecording(primary, files, resolvedAudio)
             };
+        }
+
+        private static OrtmChart ToChart(ParsedMeasureChart parsed)
+        {
+            var chart = new OrtmChart
+            {
+                Name = parsed.ChartName,
+                OverallDifficulty = parsed.OverallDifficulty,
+                Mode = GameMode.Vsrg,
+                KeyCount = parsed.KeyCount,
+                ScratchMask = parsed.ScratchMask,
+                Notes = parsed.Notes,
+                ScrollVelocities = parsed.ScrollVelocities,
+                BeatAnchors = parsed.BeatAnchors
+            };
+            chart.ChartHash = ChartIdentity.ComputeFromModel(parsed.TimingPoints, chart.Play);
+            return chart;
+        }
+
+        // The chart as earlier builds read it, or null when they could not.
+        private static (ParsedMeasureChart Parsed, OrtmChart Chart)? ReadAsEarlier(string content, string fallbackName, bool isPms, bool isBme)
+        {
+            try
+            {
+                var parsed = ParseMeasureText(content, fallbackName, isPms, isBme, earlierReading: true);
+                return (parsed, ToChart(parsed));
+            }
+            catch (Exception ex) when (ex is InvalidDataException || ex is OverflowException)
+            {
+                return null;
+            }
         }
 
         // The format has no notion of a song file: everything heard is a sound the chart places. A recording of the whole
@@ -341,7 +376,20 @@ namespace OpenRT.Formats.Importers
 
             // The #WAV lines as the chart writes their ids, which in base 62 tell two cases apart.
             public List<(string Id, string File)> SoundDefinitions { get; } = new();
+
+            // The #BPMxx, #STOPxx and #LNOBJ ids as the chart writes them, in its order. Whether two cases are one id is
+            // known only once every line is read, since #BASE may come after them.
+            public List<(string Id, double Bpm)> TempoDefinitions { get; } = new();
+            public List<(string Id, double Units)> StopDefinitions { get; } = new();
+            public List<string> LongNoteEndIds { get; } = new();
             public bool Base62 { get; set; }
+
+            /// <summary>
+            /// Whether 0.1.0-alpha.1 and builds before it may have read the chart another way, and so given it another
+            /// identity.
+            /// </summary>
+            public bool MayHaveBeenReadOtherwise => Base62;
+
             public double? VolumeWav { get; set; }
             public IReadOnlyList<ChartSound> Sounds { get; set; } = Array.Empty<ChartSound>();
             public IReadOnlyList<BackgroundSound> BackgroundSounds { get; set; } = Array.Empty<BackgroundSound>();
@@ -356,15 +404,14 @@ namespace OpenRT.Formats.Importers
 
         private readonly record struct RawChannelLine(int Measure, string Channel, string Data);
 
-        private static ParsedMeasureChart ParseMeasureText(string content, string fallbackName, bool isPms, bool isBme)
+        // With earlierReading, a chart is read as 0.1.0-alpha.1 read it: tempo, stop and #LNOBJ ids that differ only in case
+        // are one id in every chart.
+        private static ParsedMeasureChart ParseMeasureText(string content, string fallbackName, bool isPms, bool isBme, bool earlierReading)
         {
             var chart = new ParsedMeasureChart { FallbackName = string.IsNullOrWhiteSpace(fallbackName) ? "Normal" : fallbackName };
             double initialBpm = 130.0;
             int? difficultyCode = null;
             string playLevel = "";
-            var extendedBpms = new Dictionary<string, double>(StringComparer.Ordinal);
-            var stopDefs = new Dictionary<string, double>(StringComparer.Ordinal);
-            var lnObjIds = new HashSet<string>(StringComparer.Ordinal);
             var measureLengths = new Dictionary<int, double>();
             var dataLines = new List<RawChannelLine>();
 
@@ -398,7 +445,7 @@ namespace OpenRT.Formats.Importers
                     continue;
                 }
 
-                ParseHeaderDirective(line, chart, ref initialBpm, ref difficultyCode, ref playLevel, extendedBpms, stopDefs, lnObjIds);
+                ParseHeaderDirective(line, chart, ref initialBpm, ref difficultyCode, ref playLevel);
             }
 
             chart.ChartName = ResolveMeasureChartName(chart.Subtitle, difficultyCode, playLevel, chart.FallbackName);
@@ -417,6 +464,14 @@ namespace OpenRT.Formats.Importers
             var lanes = MeasureLanes.Read(dataLines.Select(d => (d.Channel, d.Data)).ToList(), isPms, isBme);
             chart.KeyCount = lanes.KeyCount;
             chart.ScratchMask = lanes.ScratchMask;
+
+            // Only a base 62 chart tells two cases of an id apart.
+            var ids = chart.Base62 && !earlierReading ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+            var extendedBpms = new Dictionary<string, double>(ids);
+            foreach (var (id, bpm) in chart.TempoDefinitions) extendedBpms[id] = bpm;
+            var stopDefs = new Dictionary<string, double>(ids);
+            foreach (var (id, units) in chart.StopDefinitions) stopDefs[id] = units;
+            var lnObjIds = new HashSet<string>(chart.LongNoteEndIds, ids);
 
             BuildTimelineAndNotes(chart, initialBpm, extendedBpms, stopDefs, lnObjIds, measureStartBeats, dataLines, lanes);
             return chart;
@@ -445,10 +500,7 @@ namespace OpenRT.Formats.Importers
             ParsedMeasureChart chart,
             ref double initialBpm,
             ref int? difficultyCode,
-            ref string playLevel,
-            Dictionary<string, double> extendedBpms,
-            Dictionary<string, double> stopDefs,
-            HashSet<string> lnObjIds)
+            ref string playLevel)
         {
             int sep = line.IndexOfAny(new[] { ' ', '\t', ':' });
             if (sep <= 1) return;
@@ -460,14 +512,14 @@ namespace OpenRT.Formats.Importers
             {
                 if (double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out double extBpm)
                     && double.IsFinite(extBpm) && extBpm > 0.0)
-                    extendedBpms[cmd[3..]] = extBpm;
+                    chart.TempoDefinitions.Add((line.Substring(4, 2), extBpm));
                 return;
             }
             if (cmd.Length == 6 && cmd.StartsWith("STOP", StringComparison.Ordinal))
             {
                 if (double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out double stopVal)
                     && double.IsFinite(stopVal) && stopVal > 0.0)
-                    stopDefs[cmd[4..]] = stopVal;
+                    chart.StopDefinitions.Add((line.Substring(5, 2), stopVal));
                 return;
             }
             if (cmd.Length == 5 && cmd.StartsWith("WAV", StringComparison.Ordinal))
@@ -512,7 +564,7 @@ namespace OpenRT.Formats.Importers
                     break;
                 case "LNOBJ":
                     if (val.Length >= 2)
-                        lnObjIds.Add(val[..2].ToUpperInvariant());
+                        chart.LongNoteEndIds.Add(val[..2]);
                     break;
             }
         }
@@ -546,8 +598,8 @@ namespace OpenRT.Formats.Importers
         }
 
         private readonly record struct MeasureEvent(double Beat, double Bpm, double StopUnits, bool IsBpm);
-        // Token is the object's id in upper case; Written keeps its case, for the sounds.
-        private readonly record struct RawLaneEvent(double Beat, int Lane, string Token, string Written);
+        // Written is the object's id in the case the chart writes it.
+        private readonly record struct RawLaneEvent(double Beat, int Lane, string Written);
 
         private static void BuildTimelineAndNotes(
             ParsedMeasureChart chart,
@@ -610,13 +662,13 @@ namespace OpenRT.Formats.Importers
                     }
                     if (dl.Channel == "08")
                     {
-                        if (extendedBpms.TryGetValue(token, out double extBpm) && extBpm > 0.0)
+                        if (extendedBpms.TryGetValue(written, out double extBpm) && extBpm > 0.0)
                             timingEvents.Add(new MeasureEvent(beat, extBpm, 0.0, IsBpm: true));
                         continue;
                     }
                     if (dl.Channel == "09")
                     {
-                        if (stopDefs.TryGetValue(token, out double stopUnits) && stopUnits > 0.0)
+                        if (stopDefs.TryGetValue(written, out double stopUnits) && stopUnits > 0.0)
                             timingEvents.Add(new MeasureEvent(beat, 0.0, stopUnits, IsBpm: false));
                         continue;
                     }
@@ -625,9 +677,9 @@ namespace OpenRT.Formats.Importers
                     {
                         if (tapEvents.Count + lnEvents.Count + mineEvents.Count >= MaxLaneObjects)
                             throw new InvalidDataException($"ERR_IMPORT_CHART_TOO_LARGE: more than {MaxLaneObjects} objects in lanes.");
-                        if (kind == 0) tapEvents.Add(new RawLaneEvent(beat, lane, token, written));
-                        else if (kind == 1) lnEvents.Add(new RawLaneEvent(beat, lane, token, written));
-                        else if (kind == 2) mineEvents.Add(new RawLaneEvent(beat, lane, token, written));
+                        if (kind == 0) tapEvents.Add(new RawLaneEvent(beat, lane, written));
+                        else if (kind == 1) lnEvents.Add(new RawLaneEvent(beat, lane, written));
+                        else if (kind == 2) mineEvents.Add(new RawLaneEvent(beat, lane, written));
                     }
                     else if (MeasureLanes.IsKeyChannel(dl.Channel, out bool longNote))
                     {
@@ -635,9 +687,9 @@ namespace OpenRT.Formats.Importers
                         {
                             // Held until the ends are paired, and each may become a background sound.
                             RequireRoom(leftOutLong.Count);
-                            leftOutLong.Add(new RawLaneEvent(beat, (dl.Channel[0] << 8) | dl.Channel[1], token, written));
+                            leftOutLong.Add(new RawLaneEvent(beat, (dl.Channel[0] << 8) | dl.Channel[1], written));
                         }
-                        else if (!lnObjIds.Contains(token))
+                        else if (!lnObjIds.Contains(written))
                             PlaceInBackground(beat, sounds.Use(written));
                     }
                 }
@@ -764,7 +816,7 @@ namespace OpenRT.Formats.Importers
                 foreach (var ev in ordered)
                 {
                     long ticks = BeatToTicks(ev.Beat);
-                    if (lnObjIds.Contains(ev.Token) && laneNotes.Count > 0)
+                    if (lnObjIds.Contains(ev.Written) && laneNotes.Count > 0)
                     {
                         var prev = laneNotes[^1];
                         if (prev.Kind == OrtmNoteKind.Tap && ticks > prev.StartTicks)

@@ -219,6 +219,7 @@ namespace OpenRT.Formats
                 return null;
 
             match.ParentSet = set;
+            if (match.EarlierReading is { } earlier) earlier.ParentSet = set;
             return match;
         }
 
@@ -332,6 +333,13 @@ namespace OpenRT.Formats
                     && File.Exists(chartBgPath)
                     ? chartBgPath
                     : bgDiskPath;
+                if (loadNotes && i < imported.EarlierCharts.Count && imported.EarlierCharts[i] is { } was)
+                {
+                    var earlier = OrtmPackage.BuildBeatmapDifficulty(was, i, set, timingPoints, fallbackBg: null, missing, loadNotes: true);
+                    earlier.BackgroundEntryName = null;
+                    earlier.BackgroundFilePath = diff.BackgroundFilePath;
+                    diff.EarlierReading = earlier;
+                }
                 set.Difficulties.Add(diff);
             }
 

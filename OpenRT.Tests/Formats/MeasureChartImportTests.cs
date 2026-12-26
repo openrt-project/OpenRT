@@ -392,6 +392,119 @@ namespace OpenRT.Tests.Formats
                 Is.EqualTo("ERR_REPLAY_CHART_MISMATCH"));
         }
 
+        // Each kind of id in two cases: tempos aa and AA, stops bb and BB, and the long note end ZZ beside the sound zz.
+        private const string TwoCases =
+            "#TITLE Cases\n#BPM 150\n#BPMaa 100\n#BPMAA 200\n#STOPbb 48\n#STOPBB 192\n#LNOBJ ZZ\n"
+            + "#WAV01 a.wav\n#WAVzz b.wav\n"
+            + "#00008:aa\n#00011:01zz\n#00108:AA\n#00109:bb\n#00111:01ZZ\n#00209:BB\n#00211:01\n#00311:01\n";
+
+        // After the lines that depend on it, where a chart may put it.
+        private const string Base62Line = "#BASE 62\n";
+
+        private static IEnumerable<(long Start, OrtmNoteKind Kind, long Length)> NotesOf(OrtmChart chart) =>
+            chart.Notes.Select(n => (n.StartTicks, n.Kind, n.HoldLengthTicks));
+
+        [Test]
+        public void IdsThatDifferOnlyInCaseStayApartInABase62Chart()
+        {
+            var map = Import(Write(root, "cases.bms", TwoCases + Base62Line)).Map!;
+
+            Assert.That(map.TimingPoints.Select(t => (t.TimeTicks, t.Bpm)), Is.EqualTo(new[] { (0L, 100.0), (24_000_000L, 200.0) }));
+            Assert.That(NotesOf(map.Charts[0]), Is.EqualTo(new[]
+            {
+                (0L, OrtmNoteKind.Tap, 0L),
+                (12_000_000L, OrtmNoteKind.Tap, 0L),
+                (24_000_000L, OrtmNoteKind.Hold, 9_000_000L),
+                (39_000_000L, OrtmNoteKind.Tap, 0L),
+                (63_000_000L, OrtmNoteKind.Tap, 0L)
+            }));
+            Assert.That(map.Charts[0].Notes[1].Sound, Is.Not.Null, "zz is a sound, not the long note end ZZ");
+        }
+
+        [Test]
+        public void WithoutBase62IdsThatDifferOnlyInCaseAreOne()
+        {
+            var map = Import(Write(root, "cases.bms", TwoCases)).Map!;
+
+            // The later line of an id wins.
+            Assert.That(map.TimingPoints.Select(t => (t.TimeTicks, t.Bpm)), Is.EqualTo(new[] { (0L, 200.0), (12_000_000L, 200.0) }));
+            Assert.That(NotesOf(map.Charts[0]), Is.EqualTo(new[]
+            {
+                (0L, OrtmNoteKind.Hold, 6_000_000L),
+                (12_000_000L, OrtmNoteKind.Hold, 18_000_000L),
+                (36_000_000L, OrtmNoteKind.Tap, 0L),
+                (60_000_000L, OrtmNoteKind.Tap, 0L)
+            }));
+        }
+
+        // Builds before base 62 ids were told apart read such a chart as one without the #BASE line.
+        [Test]
+        public void ABase62ChartKeepsTheIdentityItHadBeforeItsIdsWereToldApart()
+        {
+            var before = Import(Write(root, "before.bms", TwoCases));
+            var now = Import(Write(root, "now.bms", TwoCases + Base62Line));
+
+            Assert.That(before.EarlierChartHashes, Is.EqualTo(new string?[] { null }));
+            Assert.That(now.Map!.Charts[0].ChartHash, Is.Not.EqualTo(before.Map!.Charts[0].ChartHash));
+            Assert.That(now.EarlierChartHashes, Is.EqualTo(new[] { before.Map.Charts[0].ChartHash }));
+        }
+
+        [Test]
+        public void ABase62ChartWhoseIdsNeedNoCaseKeepsItsIdentity()
+        {
+            const string plain = "#BPM 150\n#BPMaa 100\n#STOPbb 48\n#LNOBJ ZZ\n#00008:aa\n#00109:bb\n#00111:01ZZ\n";
+
+            var before = Import(Write(root, "before.bms", plain));
+            var now = Import(Write(root, "now.bms", plain + Base62Line));
+
+            Assert.That(now.Map!.Charts[0].ChartHash, Is.EqualTo(before.Map!.Charts[0].ChartHash));
+            Assert.That(now.EarlierChartHashes, Is.EqualTo(new string?[] { null }));
+        }
+
+        // A chart after another in its folder was once hashed against the first one's tempos, and has plays saved so.
+        [Test]
+        public void ANeighbourOfABase62ChartKeepsItsIdentities()
+        {
+            const string neighbour = "#BPM 120\n#00011:01\n";
+            string before = Folder("before");
+            Write(before, "a.bms", TwoCases);
+            Write(before, "b.bms", neighbour);
+            string now = Folder("now");
+            Write(now, "a.bms", TwoCases + Base62Line);
+            Write(now, "b.bms", neighbour);
+
+            var was = Import(before);
+            var result = Import(now);
+
+            Assert.That(was.EarlierChartHashes[1], Is.Not.Null);
+            Assert.That(result.Map!.Charts[1].ChartHash, Is.EqualTo(was.Map!.Charts[1].ChartHash));
+            Assert.That(result.EarlierChartHashes[1], Is.EqualTo(was.EarlierChartHashes[1]));
+            Assert.That(result.EarlierChartHashes[0], Is.EqualTo(was.Map.Charts[0].ChartHash));
+        }
+
+        [TestCase(TwoCases + Base62Line, TwoCases, TestName = "a base 62 chart")]
+        public void PlaysAndReplaysOfAChartThatIsReadAnotherWayStayWithIt(string chart, string readBefore)
+        {
+            string songs = Path.Combine(root, "songs");
+            Write(Folder(Path.Combine("songs", "set")), "a.bms", chart);
+            // The identity earlier builds gave the chart, which is that of what they read.
+            string earlier = Import(Write(root, "before.bms", readBefore)).Map!.Charts[0].ChartHash;
+
+            var listed = new ExternalFolderChartSource(songs).ScanSets().Single().Difficulties.Single();
+            Assert.That(listed.ChartHash, Is.Not.EqualTo(earlier));
+            Assert.That(listed.EarlierChartHash, Is.EqualTo(earlier));
+
+            string dataRoot = Folder("data");
+            using var database = OpenRtDatabase.Open(dataRoot, writable: true);
+            var store = new PlayStore(database);
+            store.UpsertBatchAsync(new[] { Play("old.ortr", earlier, score: 900_000) }).GetAwaiter().GetResult();
+            Assert.That(store.GetTopPlaysForChart(listed.ChartHash, earlierChartHash: listed.EarlierChartHash).Select(p => p.ReplayPath),
+                Is.EqualTo(new[] { "old.ortr" }));
+
+            var written = ReplayPath.WriteAtomic(dataRoot, Replay(earlier), "Set");
+            Assert.That(Game.TryLoadReplayForPlayback(dataRoot, written.RelativePath, listed.ChartHash, listed.EarlierChartHash).Succeeded, Is.True);
+        }
+
         [Test]
         public void TheModeRatingCountsOldAndNewPlaysOfAChartOnce()
         {

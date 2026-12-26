@@ -28,6 +28,12 @@ namespace OpenRT.Formats
         public IReadOnlyList<string?> EarlierChartHashes { get; init; } = Array.Empty<string?>();
 
         /// <summary>
+        /// For each chart of <see cref="Map"/> in order, the chart as the build behind its earlier identity read it, when
+        /// its notes, tempos or difficulty differed, else null. Empty for formats that were never read another way.
+        /// </summary>
+        public IReadOnlyList<OrtmChart?> EarlierCharts { get; init; } = Array.Empty<OrtmChart?>();
+
+        /// <summary>
         /// Whether the audio of <see cref="Map"/> is only one of the sounds a key-sounded chart is assembled from, not a
         /// recording of the song.
         /// </summary>

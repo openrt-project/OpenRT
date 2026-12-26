@@ -8,8 +8,7 @@ namespace OpenRT.Formats.Importers
     /// <summary>
     /// The sounds of one measure chart: what its <c>#WAV</c> lines define, and which of those it plays. A sound's number
     /// is its two-character id read in base 36, or in base 62, where upper and lower case are different ids, in a chart
-    /// that says <c>#BASE 62</c>. Only the sounds are read that way: tempos, stops and <c>#LNOBJ</c> ignore case in every
-    /// chart, because note times and so chart identities rest on them.
+    /// that says <c>#BASE 62</c>.
     /// </summary>
     internal sealed class MeasureSounds
     {

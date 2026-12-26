@@ -245,6 +245,20 @@ namespace OpenRT.Beatmaps
         public string EarlierChartHash { get; set; } = "";
 
         /// <summary>
+        /// The chart as replays under <see cref="EarlierChartHash"/> were played, when its notes, tempos or difficulty
+        /// were read another way, else null. Only a chart read with its notes has it.
+        /// </summary>
+        [JsonIgnore]
+        public BeatmapDifficulty? EarlierReading { get; set; }
+
+        /// <summary>
+        /// The chart a play under <paramref name="chartHash"/> was made on: <see cref="EarlierReading"/> when that is its
+        /// identity, else this one.
+        /// </summary>
+        public BeatmapDifficulty ReadingOf(string? chartHash) =>
+            EarlierReading is { } was && string.Equals(was.ChartHash, chartHash, StringComparison.OrdinalIgnoreCase) ? was : this;
+
+        /// <summary>
         /// Whether <see cref="Notes"/>, <see cref="TypingSections"/>, <see cref="Sounds"/>, <see cref="BackgroundSounds"/>,
         /// <see cref="PlaysNoMusic"/> and <see cref="TimingPoints"/> are filled.
         /// Sets listed from the database start as summaries and load a difficulty when it is selected
