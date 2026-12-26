@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using System.Text;
 using NUnit.Framework;
@@ -292,9 +293,9 @@ namespace OpenRT.Tests
         }
 
         // Cards of every kind at places and sizes that do not lie on whole pixels, on a canvas of its own size.
-        private static void Cards(VeldridRenderer renderer, UiSkin skin, float canvasWidth)
+        private static void Cards(VeldridRenderer renderer, UiSkin skin, float canvasWidth, float canvasHeight)
         {
-            renderer.SetVirtualViewport(canvasWidth, canvasWidth * 9f / 16f);
+            renderer.SetVirtualViewport(canvasWidth, canvasHeight);
             var p = new UiPainter(renderer, skin);
             p.FillScreen(skin.Colours.Background);
             p.Panel(new RectangleF(40.3f, 40.7f, 400.5f, 180.25f));
@@ -314,18 +315,20 @@ namespace OpenRT.Tests
         public void ACardWithoutItsHiddenLayersLooksAsTheWholeOne(
             [Values(SurfaceStyle.Solid, SurfaceStyle.Keycap, SurfaceStyle.Hairline)] SurfaceStyle style,
             [Values(false, true)] bool accentFill,
-            // The window itself, a small window on a larger canvas and a large window on a smaller one.
-            [Values(1920f, 2560f, 1280f)] float canvasWidth)
+            // The window itself, a small window on a larger canvas, large windows on smaller ones (one at a scale of 1.25),
+            // and a canvas of another shape than the window, which stands between margins.
+            [Values("1920x1080", "2560x1440", "1280x720", "1536x864", "1440x1080")] string canvasSize)
         {
             var skin = Skin(style, accentFill);
+            float[] size = canvasSize.Split('x').Select(part => float.Parse(part, CultureInfo.InvariantCulture)).ToArray();
 
-            var parts = Picture(r => Cards(r, skin, canvasWidth));
+            var parts = Picture(r => Cards(r, skin, size[0], size[1]));
             double painted = Painted().Screens;
             // Under a transform nothing is left out, and one that moves nothing changes no pixel.
             var whole = Picture(r =>
             {
                 r.PushTransform(Matrix3x2.Identity);
-                Cards(r, skin, canvasWidth);
+                Cards(r, skin, size[0], size[1]);
                 r.PopTransform();
             });
             double everything = Painted().Screens;
@@ -356,6 +359,27 @@ namespace OpenRT.Tests
             double cardArea = card.Width * card.Height / (double)(canvas!.Target.Width * canvas.Target.Height);
             Assert.That(faded, Is.GreaterThan(cardArea * 8), "shadow, lip, edge and face, each in full");
             Assert.That(opaque, Is.LessThan(cardArea * 3));
+        }
+
+        [Test]
+        public void ACardWithASeeThroughFaceKeepsEveryLayer()
+        {
+            var skin = Skin(SurfaceStyle.Keycap, accentFill: false);
+            skin.Colours.Surface = skin.Colours.Surface.MultiplyAlpha(0.5f);
+            var card = new RectangleF(100f, 100f, 600f, 400f);
+
+            var parts = Picture(r => new UiPainter(r, skin).Panel(card));
+            double painted = Painted().Screens;
+            var whole = Picture(r =>
+            {
+                r.PushTransform(Matrix3x2.Identity);
+                new UiPainter(r, skin).Panel(card);
+                r.PopTransform();
+            });
+
+            double cardArea = card.Width * card.Height / (double)(canvas!.Target.Width * canvas.Target.Height);
+            Assert.That(painted, Is.GreaterThan(cardArea * 8), "shadow, lip, edge and face, each in full: all of them show");
+            Assert.That(Difference(parts, whole), Is.EqualTo((0, 0)));
         }
 
         [Test]

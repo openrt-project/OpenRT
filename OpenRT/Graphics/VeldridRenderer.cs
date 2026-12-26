@@ -345,7 +345,8 @@ namespace OpenRT.Graphics
         /// Leaves <paramref name="hidden"/> unpainted in what is drawn up to <see cref="EndAround"/>, for layers that something
         /// opaque drawn next covers there, or that are empty there. The quads are drawn four times, clipped to the four parts
         /// around that middle, so each pixel outside it gets the value it gets without. A small middle, and one inside a
-        /// transform, is painted as everything else.
+        /// transform, is painted as everything else. The four parts are taken from the clip, canvas and transform in force
+        /// here: the caller changes none of them before <see cref="EndAround"/>, and does not call this again before it.
         /// </summary>
         public void BeginAround(RectangleF hidden)
         {
@@ -455,7 +456,8 @@ namespace OpenRT.Graphics
         /// <summary>
         /// Fills everything the window shows. An opaque colour hides all the frame has drawn so far, so none of that is painted
         /// and the window is cleared to the colour, which costs less than painting it. A translucent colour or a fade paints a
-        /// quad over what is there, and so does a fill inside a placed picture, a clip or a transform, which covers only a part.
+        /// quad over what is there. So does a fill inside a clip or a transform, which may cover only a part, and one inside
+        /// a placed picture.
         /// </summary>
         public void FillWindow(Colour4 colour)
         {

@@ -699,7 +699,7 @@ namespace OpenRT.UI.Kit
             var shade = dimPercent is { } percent
                 ? new Colour4(colour.R, colour.G, colour.B, (float)(Math.Clamp(percent, 0.0, 100.0) / 100.0))
                 : colour.MultiplyAlpha(Math.Clamp(backdrop.Dim, 0f, 1f));
-            // A layer nothing shows through is still painted pixel by pixel.
+            // A layer with no opacity would still cost a pass over every pixel.
             if (shade.A > 0f) FillScreen(shade);
             BackdropDrawn = true;
         }
