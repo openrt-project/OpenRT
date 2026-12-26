@@ -96,6 +96,7 @@ namespace OpenRT.Tests.Storage
             "#TITLE Two\n#BPM 150\n#BPMaa 100\n#BPMAA 200\n#00008:aa\n#00011:0101\n";
 
         [TestCase(ReadApart + "#BASE 62\n", ReadApart, TestName = "a base 62 chart and one without the line")]
+        [TestCase("#BPM 120\n#RANK 4\n#00011:01\n", "#BPM 120\n#RANK 2\n#00011:01\n", TestName = "a very easy chart and a normal one")]
         public void PlaysUnderAnIdentityTwoChartsSharedStayWithTheOneThatStillHasIt(string changed, string unchanged)
         {
             string folder = Path.Combine(root, "two");
@@ -126,6 +127,7 @@ namespace OpenRT.Tests.Storage
             "#BPM 120\n#BPMaa 100\n#BPMAA 200\n#00008:aa\n#00011:01010101\n#00111:01010101\n";
 
         [TestCase(TwoTempos, TwoTempos + "#BASE 62\n", TestName = "a replay on a base 62 chart keeps its numbers")]
+        [TestCase("#BPM 120\n#RANK 2\n#00011:01010101\n", "#BPM 120\n#RANK 4\n#00011:01010101\n", TestName = "a replay on a very easy chart keeps its numbers")]
         public void AnOldReplayIsJudgedOnTheChartItWasPlayedOn(string asReadThen, string file)
         {
             string folder = Path.Combine(root, "song");
