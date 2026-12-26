@@ -11,6 +11,17 @@
     <ApplicationIcon>Resources\Icons\openrt.ico</ApplicationIcon>
   </PropertyGroup>
 
+  <!--
+    The address of the map server, taken from the MapServerAddress property or environment variable of the build. The source
+    names none, and without one the game downloads no maps (MapDownloads/MapServerAddress.cs).
+  -->
+  <ItemGroup Condition="'$(MapServerAddress)' != ''">
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>MapServerAddress</_Parameter1>
+      <_Parameter2>$(MapServerAddress)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
   <!-- A build for a Windows runtime identifier (-r win-x64, the portable profile) opens no console window; its output goes to Logs/openrt.log (LogFile). -->
   <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('win'))">
     <OutputType>WinExe</OutputType>

@@ -1,0 +1,268 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
+
+namespace OpenRT.Tests.MapDownloads
+{
+    internal sealed class FakeMap
+    {
+        public long Number { get; init; } = 4821;
+        public long Version { get; set; } = 1;
+        public string Game { get; set; } = "rhythmtyper";
+        public string Title { get; set; } = "Invented Song";
+        public string Artist { get; set; } = "Invented Artist";
+        public List<(string Name, byte[] Content)> Files { get; set; } = new();
+        public List<string> ChartHashes { get; set; } = new();
+        public bool Packed { get; set; }
+    }
+
+    /// <summary>What the stand-in server was asked.</summary>
+    internal sealed record Asked(Uri Address, long? From, string? IfRange, string UserAgent)
+    {
+        public bool ForFile => Address.Host == FakeMapServer.FilesHost;
+    }
+
+    /// <summary>
+    /// The map server and the place its files lie, inside the test process: it answers requests as a message handler, so no test
+    /// opens a connection.
+    /// </summary>
+    internal sealed class FakeMapServer : HttpMessageHandler
+    {
+        public const string Address = "https://maps.example.test/";
+        public const string FilesHost = "files.example.test";
+
+        private readonly ConcurrentQueue<Asked> asked = new();
+        private int generation;
+
+        public ConcurrentDictionary<long, FakeMap> Maps { get; } = new();
+
+        /// <summary>Answers a request in the server's place; null lets the server answer.</summary>
+        public Func<HttpRequestMessage, HttpResponseMessage?>? Intercept { get; set; }
+
+        /// <summary>After how many bytes of a file's answer the connection breaks; null for never.</summary>
+        public Func<string, int, int?>? BreakAfter { get; set; }
+
+        /// <summary>Holds a file's answer after this many bytes until the task ends.</summary>
+        public (int After, Task Until)? Hold { get; set; }
+
+        /// <summary>Changes what is sent for a file, not what was listed.</summary>
+        public Func<string, byte[], byte[]>? Sent { get; set; }
+
+        public bool StatesLength { get; set; } = true;
+
+        /// <summary>Sends every file whole, whatever part is asked for.</summary>
+        public bool IgnoresRange { get; set; }
+
+        /// <summary>The entity tags of the files, which a test changes to make a file count as another one.</summary>
+        public string TagSalt { get; set; } = "";
+
+        public List<Asked> Requests => asked.ToList();
+
+        public List<Asked> FileRequests => asked.Where(a => a.ForFile).ToList();
+
+        /// <summary>Makes every address handed out so far stop working.</summary>
+        public void ExpireAddresses() => Interlocked.Increment(ref generation);
+
+        public static string Hash(byte[] content) => Convert.ToHexStringLower(SHA256.HashData(content));
+
+        public static HttpResponseMessage Status(HttpStatusCode status, TimeSpan? retryAfter = null, string? code = null)
+        {
+            var response = new HttpResponseMessage(status);
+            if (retryAfter is { } wait) response.Headers.RetryAfter = new RetryConditionHeaderValue(wait);
+            if (code != null)
+                response.Content = new StringContent(new JObject { ["code"] = code }.ToString(), Encoding.UTF8, "application/problem+json");
+            return response;
+        }
+
+        public static HttpResponseMessage Json(JToken body)
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body.ToString(), Encoding.UTF8, "application/json")
+            };
+            response.Headers.Date = DateTimeOffset.UtcNow;
+            return response;
+        }
+
+        public static JObject Listed(FakeMap map) => new()
+        {
+            ["number"] = map.Number,
+            ["version"] = map.Version,
+            ["game"] = map.Game,
+            ["modes"] = new JArray("30k"),
+            ["title"] = map.Title,
+            ["artist"] = map.Artist,
+            ["author"] = "Invented Mapper",
+            ["credits"] = new JArray(new JObject { ["name"] = "Invented Collector", ["link"] = "https://example.com/collector" }),
+            ["source"] = "local",
+            ["language"] = "English",
+            ["explicit"] = false,
+            ["cover"] = null,
+            ["music"] = new string('9', 64),
+            ["preview_ms"] = 41_500,
+            ["length"] = 125,
+            ["added"] = "2026-12-24",
+            ["total_bytes"] = map.Files.Sum(f => (long)f.Content.Length),
+            ["difficulties"] = new JArray(map.ChartHashes.Select((hash, i) => new JObject
+            {
+                ["chart"] = i + 1,
+                ["hash"] = hash,
+                ["name"] = "Hard",
+                ["mode"] = "30k",
+                ["notes"] = 1,
+                ["length"] = 125,
+                ["overall_difficulty"] = 7.5,
+                ["rating"] = 4.25
+            }))
+        };
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+        {
+            cancel.ThrowIfCancellationRequested();
+            var address = request.RequestUri!;
+            asked.Enqueue(new Asked(address, request.Headers.Range?.Ranges.First().From, request.Headers.IfRange?.EntityTag?.Tag,
+                request.Headers.UserAgent.ToString()));
+            var response = Intercept?.Invoke(request)
+                ?? (address.Host == FilesHost ? File(request) : Api(address));
+            return Task.FromResult(response);
+        }
+
+        private HttpResponseMessage Api(Uri address)
+        {
+            string[] parts = address.AbsolutePath.Trim('/').Split('/');
+            if (parts.Length == 4 && parts[2] == "files")
+            {
+                var redirect = new HttpResponseMessage(HttpStatusCode.TemporaryRedirect);
+                redirect.Headers.Location = FileAddress(parts[3]);
+                return redirect;
+            }
+            if (parts.Length == 3 && parts[2] == "maps")
+                return Json(new JObject
+                {
+                    ["maps"] = new JArray(Maps.Values.OrderBy(m => m.Number).Select(Listed)),
+                    ["next"] = null,
+                    ["close_matches"] = new JArray()
+                });
+            if (parts.Length == 4 && parts[3] == "counts")
+                return Json(new JObject
+                {
+                    ["modes"] = new JArray(new JObject { ["mode"] = "30k", ["maps"] = Maps.Count }),
+                    ["games"] = new JArray(new JObject { ["game"] = "rhythmtyper", ["maps"] = Maps.Count })
+                });
+            if (!Maps.TryGetValue(long.Parse(parts[3], CultureInfo.InvariantCulture), out var map)) return Status(HttpStatusCode.NotFound);
+            if (parts.Length == 4) return Json(Listed(map));
+
+            var files = map.Files.Select(f =>
+            {
+                var file = new JObject { ["name"] = f.Name, ["bytes"] = f.Content.Length, ["sha256"] = Hash(f.Content) };
+                if (map.Packed)
+                {
+                    file["pack"] = new string('a', 64);
+                    file["offset"] = 0;
+                }
+                else file["url"] = FileAddress(Hash(f.Content)).AbsoluteUri;
+                return file;
+            });
+            var answer = Json(new JObject
+            {
+                ["map"] = map.Number,
+                ["version"] = long.Parse(parts[5], CultureInfo.InvariantCulture),
+                ["game"] = map.Game,
+                ["expires"] = DateTimeOffset.UtcNow.AddMinutes(15).ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
+                ["total_bytes"] = map.Files.Sum(f => (long)f.Content.Length),
+                ["files"] = new JArray(files),
+                ["packs"] = map.Packed ? new JArray(new JObject { ["sha256"] = new string('a', 64), ["bytes"] = 1 }) : new JArray(),
+                ["a_member_from_later"] = true
+            });
+            return answer;
+        }
+
+        private Uri FileAddress(string sha) => new($"https://{FilesHost}/files/{sha}?t={Volatile.Read(ref generation)}");
+
+        private HttpResponseMessage File(HttpRequestMessage request)
+        {
+            var address = request.RequestUri!;
+            if (address.Query != "?t=" + Volatile.Read(ref generation).ToString(CultureInfo.InvariantCulture))
+                return Status(HttpStatusCode.Forbidden);
+
+            string sha = address.Segments[^1];
+            var content = Maps.Values.SelectMany(m => m.Files).Select(f => f.Content).FirstOrDefault(c => Hash(c) == sha);
+            if (content == null) return Status(HttpStatusCode.NotFound);
+            byte[] sent = Sent?.Invoke(sha, content) ?? content;
+
+            var tag = new EntityTagHeaderValue($"\"{sha[..16]}{TagSalt}\"");
+            long from = IgnoresRange ? 0 : request.Headers.Range?.Ranges.First().From ?? 0;
+            if (request.Headers.IfRange?.EntityTag is { } known && !known.Equals(tag)) from = 0;
+            if (from >= sent.Length && from > 0) return Status(HttpStatusCode.RequestedRangeNotSatisfiable);
+
+            int length = sent.Length - (int)from;
+            var response = new HttpResponseMessage(from > 0 ? HttpStatusCode.PartialContent : HttpStatusCode.OK)
+            {
+                Content = new StreamContent(new Flaky(sent.AsMemory((int)from), BreakAfter?.Invoke(sha, length), Hold))
+            };
+            response.Headers.ETag = tag;
+            if (StatesLength) response.Content.Headers.ContentLength = length;
+            if (from > 0) response.Content.Headers.ContentRange = new ContentRangeHeaderValue(from, sent.Length - 1, sent.Length);
+            return response;
+        }
+
+        /// <summary>A file's bytes as they arrive: in small pieces, at times held, at times broken off.</summary>
+        private sealed class Flaky : Stream
+        {
+            private const int Piece = 1024;
+
+            private readonly ReadOnlyMemory<byte> content;
+            private readonly int? breaksAfter;
+            private readonly (int After, Task Until)? hold;
+            private int position;
+
+            public Flaky(ReadOnlyMemory<byte> content, int? breaksAfter, (int After, Task Until)? hold)
+            {
+                this.content = content;
+                this.breaksAfter = breaksAfter;
+                this.hold = hold;
+            }
+
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => position; set => throw new NotSupportedException(); }
+
+            public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancel = default)
+            {
+                if (breaksAfter is { } limit && position >= limit)
+                    throw new IOException("the connection was lost");
+                if (hold is { } held && position >= held.After) await held.Until.WaitAsync(cancel);
+                cancel.ThrowIfCancellationRequested();
+
+                int count = Math.Min(Math.Min(buffer.Length, Piece), content.Length - position);
+                if (breaksAfter is { } end) count = Math.Min(count, end - position);
+                if (hold is { } next && position < next.After) count = Math.Min(count, next.After - position);
+                content.Slice(position, count).CopyTo(buffer);
+                position += count;
+                return count;
+            }
+
+            public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancel) =>
+                ReadAsync(buffer.AsMemory(offset, count), cancel).AsTask();
+
+            public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+            public override void Flush() { }
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        }
+    }
+}
