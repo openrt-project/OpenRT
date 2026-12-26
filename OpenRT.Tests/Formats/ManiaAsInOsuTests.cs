@@ -6,8 +6,10 @@ using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using NUnit.Framework;
+using OpenRT.Beatmaps;
 using OpenRT.Formats;
 using OpenRT.Formats.Importers;
+using OpenRT.Gameplay;
 
 namespace OpenRT.Tests.Formats
 {
@@ -165,6 +167,91 @@ namespace OpenRT.Tests.Formats
 
             Assert.That(imported.Map!.Charts.Single().Notes.Count(n => n.Kind == OrtmNoteKind.Hold), Is.EqualTo(2));
             Assert.That(imported.EarlierChartHashes, Is.EqualTo(new[] { before.Map!.Charts.Single().ChartHash }));
+        }
+
+        // The scroll speed the playfield has at each time.
+        private static double[] SpeedsAt(ChartImportResult imported, params double[] times)
+        {
+            var curve = new VsrgScrollCurve(imported.Map!.Charts.Single().ScrollVelocities
+                .Select(point => new ScrollVelocityPoint(point.TimeTicks, point.Multiplier)).ToList());
+            return times.Select(ms => Math.Round(curve.GetMultiplierAt((long)(ms * TimeSpan.TicksPerMillisecond)), 4)).ToArray();
+        }
+
+        // Single notes at these times, the last of which ends what the common tempo is measured over.
+        private static string Taps(params int[] times) => string.Concat(times.Select(
+            ms => $"64,192,{ms.ToString(CultureInfo.InvariantCulture)},1,0,0:0:0:0:\n"));
+
+        [Test]
+        public void ATempoChangeChangesTheScrollSpeedAgainstTheTempoThatLastsLongest()
+        {
+            // 250 ms a beat for 2 s, then 500 ms a beat for 8 s, which is the common one, then 1000 ms a beat.
+            var imported = Import(Map(
+                "0,250,4,1,0,100,1,0\n2000,500,4,1,0,100,1,0\n10000,1000,4,1,0,100,1,0\n", Taps(1000, 12000)));
+
+            Assert.That(SpeedsAt(imported, -3000, 1000, 5000, 11000), Is.EqualTo(new[] { 2.0, 2.0, 1.0, 0.5 }),
+                "the first speed also holds before the first line");
+        }
+
+        [Test]
+        public void ATempoLineOrAGreenLineWithoutASpeedEndsASpeedChange()
+        {
+            var imported = Import(Map(
+                "0,500,4,1,0,100,1,0\n1000,-50,4,1,0,100,0,0\n2000,500,4,1,0,100,1,0\n"
+                + "3000,-25,4,1,0,100,0,0\n4000,50,4,1,0,100,0,0\n5000,-200,4,1,0,100,0,0\n6000,NaN,4,1,0,100,0,0\n",
+                Taps(7000)));
+
+            Assert.That(SpeedsAt(imported, 500, 1500, 2500, 3500, 4500, 5500, 6500),
+                Is.EqualTo(new[] { 1.0, 2.0, 1.0, 4.0, 1.0, 0.5, 1.0 }));
+        }
+
+        [Test]
+        public void SpeedChangesAndBeatLengthsAreHeldWithinOsusLimits()
+        {
+            // Beat lengths count as 6 to 60000 ms and speed changes as 0.01 to 10.
+            var imported = Import(Map(
+                "0,500,4,1,0,100,1,0\n1000,-1,4,1,0,100,0,0\n2000,-100000,4,1,0,100,0,0\n"
+                + "3000,100000,4,1,0,100,1,0\n4000,1,4,1,0,100,1,0\n4100,500,4,1,0,100,1,0\n",
+                Taps(200000)));
+
+            Assert.That(SpeedsAt(imported, 500, 1500, 2500, 3500, 4050, 5000),
+                Is.EqualTo(new[] { 1.0, 10.0, 0.01, Math.Round(500.0 / 60000, 4), Math.Round(500.0 / 6, 4), 1.0 }));
+        }
+
+        [Test]
+        public void OfSeveralLinesOfOneTimeTheGreenOneGivesTheSpeed()
+        {
+            var imported = Import(Map(
+                "0,500,4,1,0,100,1,0\n"
+                // A green line before and after its tempo line alike.
+                + "1000,-50,4,1,0,100,0,0\n1000,500,4,1,0,100,1,0\n"
+                + "2000,500,4,1,0,100,1,0\n2000,-25,4,1,0,100,0,0\n"
+                // The last of two green lines, and the first of two tempo lines.
+                + "3000,-50,4,1,0,100,0,0\n3000,-200,4,1,0,100,0,0\n"
+                + "4000,250,4,1,0,100,1,0\n4000,1000,4,1,0,100,1,0\n",
+                Taps(5000)));
+
+            Assert.That(SpeedsAt(imported, 1500, 2500, 3500, 4500), Is.EqualTo(new[] { 2.0, 4.0, 0.5, 2.0 }));
+        }
+
+        [Test]
+        public void SpeedChangesAfterTheLastNoteAreNotShown()
+        {
+            var imported = Import(Map("0,500,4,1,0,100,1,0\n2000,100,4,1,0,100,1,0\n", Taps(1000)));
+
+            Assert.That(imported.Map!.Charts.Single().ScrollVelocities, Is.Empty);
+        }
+
+        // Maps that scrolled right keep what was stored of them, and so their identity.
+        [TestCase("500,500,4,1,0,100,1,0\n", TestName = "OneTempo")]
+        [TestCase("500,500,4,1,0,100,1,0\n2500,500,4,1,0,100,1,0\n", TestName = "OneTempoWrittenTwice")]
+        [TestCase("500,500,4,1,0,100,1,0\n1000,-50,4,1,0,100,0,0\n3000,-100,4,1,0,100,0,0\n", TestName = "OneTempoWithGreenLines")]
+        public void AMapOfOneTempoScrollsAsBefore(string timing)
+        {
+            var imported = Import(Map(timing, TapAndHold));
+
+            Assert.That(imported.EarlierChartHashes.Where(hash => hash != null), Is.Empty);
+            Assert.That(imported.Map!.Charts.Single().ScrollVelocities.Count,
+                Is.EqualTo(timing.Split('\n').Count(line => line.Contains(",-", StringComparison.Ordinal))));
         }
 
         // Sliders, one a second, whose paths all have the same points.
