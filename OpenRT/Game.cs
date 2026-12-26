@@ -3977,8 +3977,11 @@ namespace OpenRT
                 try
                 {
                     var sets = songLibrary.Load(progress);
+                    // A list cut short by closing is not the library: taken for it, songs not yet read would look renamed.
+                    if (songLibrary.Stopped) return;
                     Console.WriteLine($"[INFO] chart library: {sets.Count} sets, {sets.Sum(s => s.Difficulties.Count)} difficulties in {watch.Elapsed.TotalSeconds:F1} s");
-                    Interlocked.Exchange(ref pendingLibrary, new DiscoveredLibrary(sets, SongFoldersPresent()));
+                    // Likes follow renamed songs only when the list holds every song there is.
+                    Interlocked.Exchange(ref pendingLibrary, new DiscoveredLibrary(sets, songLibrary.LastScanWhole && SongFoldersPresent()));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or Microsoft.Data.Sqlite.SqliteException)
                 {

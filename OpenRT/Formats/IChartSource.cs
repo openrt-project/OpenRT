@@ -222,8 +222,13 @@ namespace OpenRT.Formats
             return match;
         }
 
-        internal static List<string> DiscoverChartFolders(string rootPath, ChartImporterRegistry registry)
+        internal static List<string> DiscoverChartFolders(
+            string rootPath,
+            ChartImporterRegistry registry,
+            Action<string>? unreadable = null,
+            Func<DirectoryInfo, IEnumerable<DirectoryInfo>>? listSubfolders = null)
         {
+            listSubfolders ??= folder => folder.EnumerateDirectories();
             var found = new List<string>();
             var visited = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
             Walk(rootPath, depth: 0);
@@ -244,7 +249,7 @@ namespace OpenRT.Formats
                         return;
                     }
 
-                    foreach (string sub in Directory.EnumerateDirectories(full).OrderBy(p => p, StringComparer.Ordinal))
+                    foreach (string sub in listSubfolders(new DirectoryInfo(full)).Select(d => d.FullName).OrderBy(p => p, StringComparer.Ordinal))
                     {
                         string name = Path.GetFileName(sub);
                         if (name.Length > 0 && name[0] == '.') continue;
@@ -254,6 +259,7 @@ namespace OpenRT.Formats
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     Console.WriteLine($"[WARN] ERR_EXTERNAL_FOLDER_UNREADABLE: {full}: {ex.Message}");
+                    unreadable?.Invoke(full);
                 }
             }
         }

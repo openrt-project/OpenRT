@@ -49,6 +49,9 @@ namespace OpenRT.Beatmaps
         private static readonly string[] ImageExtensions = { ".jpg", ".png", ".jpeg", ".webp" };
         private static readonly string[] AudioExtensions = { ".mp3", ".ogg", ".wav" };
 
+        // A property a file sets to null keeps its default, as one the file leaves out does.
+        private static readonly JsonSerializerSettings NullsAsAbsent = new() { NullValueHandling = NullValueHandling.Ignore };
+
         public static BeatmapSet? LoadFromArchive(string rtmFilePath, string extractionDirectory = "Cache/Songs")
         {
             string? targetDir = ExtractArchive(rtmFilePath, extractionDirectory);
@@ -101,7 +104,8 @@ namespace OpenRT.Beatmaps
             {
                 try
                 {
-                    set.Meta = JsonConvert.DeserializeObject<BeatmapMeta>(ChartImportUtilities.ReadChartText(metaFile, ChartImportUtilities.MaxRhythmTyperFileBytes)) ?? new BeatmapMeta();
+                    set.Meta = Cleaned(JsonConvert.DeserializeObject<BeatmapMeta>(
+                        ChartImportUtilities.ReadChartText(metaFile, ChartImportUtilities.MaxRhythmTyperFileBytes), NullsAsAbsent));
                 }
                 catch (Exception ex) when (ex is JsonException || ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
                 {
@@ -124,7 +128,8 @@ namespace OpenRT.Beatmaps
                 BeatmapDifficulty? diff;
                 try
                 {
-                    diff = JsonConvert.DeserializeObject<BeatmapDifficulty>(ChartImportUtilities.ReadChartText(diffFile, ChartImportUtilities.MaxRhythmTyperFileBytes));
+                    diff = Cleaned(JsonConvert.DeserializeObject<BeatmapDifficulty>(
+                        ChartImportUtilities.ReadChartText(diffFile, ChartImportUtilities.MaxRhythmTyperFileBytes), NullsAsAbsent));
                 }
                 catch (Exception ex) when (ex is JsonException || ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
                 {
@@ -194,7 +199,7 @@ namespace OpenRT.Beatmaps
                 };
 
                 if (FindEntry(files, "meta.json") is { } metaEntry)
-                    set.Meta = Deserialize<BeatmapMeta>(metaEntry) ?? new BeatmapMeta();
+                    set.Meta = Cleaned(Deserialize<BeatmapMeta>(metaEntry));
 
                 set.SetKey = string.IsNullOrEmpty(set.Meta.MapsetId) ? Path.GetFileNameWithoutExtension(rtmFilePath) : set.Meta.MapsetId;
                 set.TimingPoints = TimingPointsFor(set.Meta);
@@ -213,7 +218,7 @@ namespace OpenRT.Beatmaps
                     BeatmapDifficulty? diff;
                     try
                     {
-                        diff = Deserialize<BeatmapDifficulty>(files.Find(name)!);
+                        diff = Cleaned(Deserialize<BeatmapDifficulty>(files.Find(name)!));
                     }
                     catch (JsonException ex)
                     {
@@ -339,7 +344,7 @@ namespace OpenRT.Beatmaps
             {
                 using var files = SongFiles.OpenArchive(set.ArchivePath);
                 var entry = files.Find(difficulty.EntryName);
-                var full = entry == null ? null : Deserialize<BeatmapDifficulty>(entry);
+                var full = entry == null ? null : Cleaned(Deserialize<BeatmapDifficulty>(entry));
                 if (full == null)
                 {
                     Console.WriteLine($"[ERROR] ERR_RTM_DIFFICULTY_MISSING: {difficulty.EntryName} is no longer in {set.ArchivePath}");
@@ -608,7 +613,24 @@ namespace OpenRT.Beatmaps
         {
             using var reader = new StreamReader(entry.OpenRead(ChartImportUtilities.MaxRhythmTyperFileBytes));
             using var json = new JsonTextReader(reader);
-            return JsonSerializer.CreateDefault().Deserialize<T>(json);
+            return JsonSerializer.CreateDefault(NullsAsAbsent).Deserialize<T>(json);
+        }
+
+        // A list can hold a null where an entry should be, which nothing that walks the list expects.
+        private static BeatmapMeta Cleaned(BeatmapMeta? meta)
+        {
+            meta ??= new BeatmapMeta();
+            meta.TimingPoints.RemoveAll(point => point == null);
+            meta.Difficulties.RemoveAll(difficulty => difficulty == null);
+            meta.BackgroundFiles.RemoveAll(file => file == null);
+            return meta;
+        }
+
+        private static BeatmapDifficulty? Cleaned(BeatmapDifficulty? difficulty)
+        {
+            difficulty?.Notes.RemoveAll(note => note == null);
+            difficulty?.TypingSections.RemoveAll(section => section == null);
+            return difficulty;
         }
 
         private static string SafeFolderName(string name)
