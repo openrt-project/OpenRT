@@ -65,6 +65,17 @@ namespace OpenRT.Tests
             Assert.That(TrackSoundStart(plain) - TrackSoundStart(lame), Is.EqualTo(LameDelay + DecoderDelay).Within(2), "a song");
         }
 
+        // FFmpeg writes its own name where LAME writes its name, and the delay in the same place.
+        [Test]
+        public void TheDelayInAHeaderFFmpegWroteIsTakenOff()
+        {
+            byte[] plain = Mp3(null, lame: false, itunes: false);
+            byte[] ffmpeg = Mp3("Info", lame: true, itunes: false, encoder: "Lavc57.10");
+
+            Assert.That(SoundStart(plain) - SoundStart(ffmpeg), Is.EqualTo(LameDelay + DecoderDelay).Within(2), "a key sound");
+            Assert.That(TrackSoundStart(plain) - TrackSoundStart(ffmpeg), Is.EqualTo(LameDelay + DecoderDelay).Within(2), "a song");
+        }
+
         // The first sample of a key sound that reaches a twentieth of its loudest.
         private static int SoundStart(byte[] file)
         {
@@ -96,11 +107,11 @@ namespace OpenRT.Tests
             return Array.FindIndex(samples, sample => Math.Abs(sample) >= peak / 20);
         }
 
-        private static byte[] Mp3(string? header, bool lame, bool itunes)
+        private static byte[] Mp3(string? header, bool lame, bool itunes, string encoder = "LAME3.100")
         {
             var file = new List<byte>();
             if (itunes) file.AddRange(ITunSmpb());
-            if (header != null) file.AddRange(Header(header, lame));
+            if (header != null) file.AddRange(Header(header, lame, encoder));
             for (int i = 0; i < Frames; i++) file.AddRange(Frame(i == SoundingFrame));
             return file.ToArray();
         }
@@ -135,7 +146,7 @@ namespace OpenRT.Tests
 
         // The silent frame some encoders put first, with a Xing or Info tag and, for LAME, its delay and padding
         // (http://gabriel.mp3-tech.org/mp3infotag.html).
-        private static byte[] Header(string tag, bool lame)
+        private static byte[] Header(string tag, bool lame, string encoder)
         {
             byte[] frame = Frame(sounding: false);
             const int at = 21; // after the frame header and the side information of a mono frame
@@ -148,7 +159,7 @@ namespace OpenRT.Tests
 
             const int extension = at + 120;
             const int padding = 1000;
-            Encoding.ASCII.GetBytes("LAME3.100").CopyTo(frame, extension);
+            Encoding.ASCII.GetBytes(encoder).CopyTo(frame, extension);
             frame[extension + 21] = LameDelay >> 4;
             frame[extension + 22] = (LameDelay & 15) << 4 | padding >> 8;
             frame[extension + 23] = unchecked((byte)padding);
