@@ -45,7 +45,7 @@ export function checkNextVersion(version, latest) {
 }
 
 /** The entries of a section by heading. A line that goes on below a bullet stays with it. */
-export function entriesOf(section) {
+function entriesOf(section) {
   const entries = new Map();
   let heading = null;
   for (const line of section.split("\n")) {
