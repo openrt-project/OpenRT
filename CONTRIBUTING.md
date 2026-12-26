@@ -199,8 +199,12 @@ Tests play no sound (`SilentAudioFixture`, audio device 0).
   Replay recording, playback and live rescoring stay bit-exact in every mode and
   ruleset, and rescoring never overwrites the original play.
 - **Modes stay apart.** Charts, difficulty pills, search results, scores,
-  ratings, settings and replays of `RhythmTyper` and of each
-  Mania key count (`4K`, `7K`, `7K+1`, others) do not mix.
+  ratings, settings and replays of `RhythmTyper` and of each number of lanes in
+  Mania, scratch lanes included, do not mix. Keymodes with the same number of
+  lanes, such as `7K+1`, `8K` and 4K Double (two sides of four), are layouts of
+  one mode: they share charts, difficulty and judging. Scores and ratings count
+  together; players can split their own, but not online. A layout has its own
+  controls and look, and which charts it shows first. A play keeps its layout.
 - **No player loses files silently.** Saved data the game cannot read must not crash
   it, and no file of a player is deleted without telling them. Alpha and beta versions
   may stop reading databases, settings, scores, replays and `.ortm`, `.ortr`, `.orts`,
