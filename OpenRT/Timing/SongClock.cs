@@ -29,6 +29,8 @@ namespace OpenRT.Timing
         private double lastWallMs;
         private bool onWall;
         private bool paused;
+        // BASS refused to start the music, as it does while the output is stopped; it still stands where it was sent.
+        private bool startOwed;
 
         /// <param name="track">The song's music, or null when it has none. The caller keeps and disposes it.</param>
         /// <param name="rateWithoutTrack">The speed of a clock without a track; a track brings its own.</param>
@@ -68,6 +70,7 @@ namespace OpenRT.Timing
             position = timeMs;
             lastWallMs = wallMs();
             paused = false;
+            startOwed = false;
             // Within the tolerance of the end the music counts as over and only wall-clock time is left. BASS also refuses a
             // position at or past the end and would play from where it stands. The start is always the track's, however short.
             onWall = track == null || (timeMs > 0 && timeMs >= track.Length - EndToleranceMs);
@@ -78,7 +81,7 @@ namespace OpenRT.Timing
                 return;
             }
             track.CurrentTime = timeMs;
-            track.Play();
+            startOwed = !track.Play();
         }
 
         /// <summary>Stops the clock and the music where they are. Pausing a paused clock changes nothing.</summary>
@@ -97,7 +100,7 @@ namespace OpenRT.Timing
             paused = false;
             lastWallMs = wallMs();
             // BASS plays a stopped stream again from its start, so music that has ended or failed stays stopped.
-            if (!onWall && track is { IsStopped: false }) track.Play();
+            if (!onWall && track != null && (startOwed || !track.IsStopped)) startOwed = !track.Play();
         }
 
         private double Read()

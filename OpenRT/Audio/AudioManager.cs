@@ -110,11 +110,9 @@ namespace OpenRT.Audio
             Length = lengthBytes > 0 ? Bass.ChannelBytes2Seconds(handle, lengthBytes) * 1000.0 : 0.0;
         }
 
-        public void Play(bool restart = false)
-        {
-            if (playbackStream != 0)
-                Bass.ChannelPlay(playbackStream, restart);
-        }
+        /// <summary>Starts or resumes the track. False when BASS refuses, as it does while the output is stopped.</summary>
+        public bool Play(bool restart = false) =>
+            playbackStream != 0 && Bass.ChannelPlay(playbackStream, restart);
 
         public void Pause()
         {

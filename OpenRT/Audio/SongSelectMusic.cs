@@ -20,6 +20,8 @@ namespace OpenRT.Audio
         private int paused;
         private double positionMs;
         private double lengthMs;
+        // BASS refused to start the track, as it does while the output is stopped: it is asked again at each update.
+        private bool startOwed;
 
         /// <summary>Whether the player paused the music. It holds until <see cref="Resume"/> or <see cref="Begin"/>.</summary>
         public bool Paused => Volatile.Read(ref paused) != 0;
@@ -52,7 +54,7 @@ namespace OpenRT.Audio
                 : MusicTiming.PreviewPoint(previewTimeMs, track.Length);
             fader.FadeIn(track, nowMs);
             track.CurrentTime = start;
-            track.Play();
+            startOwed = !track.Play();
             Volatile.Write(ref paused, 0);
             playedMs = 0;
             lastTickMs = nowMs;
@@ -67,6 +69,7 @@ namespace OpenRT.Audio
         public void Continue(AudioTrack track, bool isPaused, long nowMs)
         {
             fader.Forget(track);
+            startOwed = false;
             track.Fade = 1f;
             Volatile.Write(ref paused, isPaused ? 1 : 0);
             playedMs = 0;
@@ -105,6 +108,7 @@ namespace OpenRT.Audio
 
         private void ForgetTrackState()
         {
+            startOwed = false;
             Volatile.Write(ref paused, 0);
             playedMs = 0;
             Volatile.Write(ref positionMs, 0.0);
@@ -121,7 +125,7 @@ namespace OpenRT.Audio
         /// <summary>Continues <paramref name="track"/> from where <see cref="Pause"/> stopped it.</summary>
         public void Resume(AudioTrack track)
         {
-            track.Play();
+            startOwed = !track.Play();
             Volatile.Write(ref paused, 0);
         }
 
@@ -141,6 +145,7 @@ namespace OpenRT.Audio
                 return;
             }
 
+            if (startOwed && !Paused) startOwed = !current.Play();
             bool playing = current.IsPlaying;
             long tick = nowMs - lastTickMs;
             lastTickMs = nowMs;
