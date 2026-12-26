@@ -276,7 +276,7 @@ namespace OpenRT.Gameplay.Drawables
                 }
             }
 
-            // Marvelouses are invisible by default (toggleable in Settings), and "hide perfect judgments" hides the two best.
+            // "Show marvelous" off hides the best judgment's word, and "Hide perfect judgments" hides the two best.
             bool hidden = JudgmentIndicator.IsHiddenBySettings(evt.Result, skinManager.ShowMarvelousJudgments.Value, skinManager.HidePerfectJudgments.Value);
 
             if (skinManager.JudgmentPosition.Value == JudgmentPosition.TopOfPlayfield)

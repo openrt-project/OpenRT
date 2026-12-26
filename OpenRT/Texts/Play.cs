@@ -9,14 +9,14 @@ namespace OpenRT
 
             /// <summary>
             /// Where: during a song, large over the playfield, and small beside a single note
-            /// Means: timing grade 1 of 6, the closest. In the typing mode shown only if the player turned it on; with falling notes always shown. The same grade as common-first-tier, written in capitals
+            /// Means: timing grade 1 of 6, the closest. Shown unless the player switches settings-top-judgment-shown off. The same grade as common-first-tier, written in capitals
             /// Room: about 12 letters large, 10 small, one line
             /// </summary>
             public static partial string FirstTierPopup();
 
             /// <summary>
             /// Where: during a song, large over the playfield, and small beside a single note
-            /// Means: timing grade 2 of 6. The same grade as common-second-tier. In the typing mode the player can hide it; with falling notes it always shows
+            /// Means: timing grade 2 of 6. The same grade as common-second-tier. The player can hide it with settings-best-judgments-off
             /// Room: about 12 letters large, 10 small, one line
             /// </summary>
             public static partial string SecondTierPopup();

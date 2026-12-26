@@ -816,7 +816,8 @@ namespace OpenRT.UI.Screens
                     {
                         SearchWords = Texts.Settings.BestJudgmentsOffSearch
                     },
-                    new ToggleRow(Texts.Settings.TopJudgmentShown, Texts.Settings.TopJudgmentShownDescription, s.ShowMarvelousJudgments)
+                    new ToggleRow(Texts.Settings.TopJudgmentShown, Texts.Settings.TopJudgmentShownDescription, s.ShowMarvelousJudgments,
+                        () => !s.HidePerfectJudgments.Value)
                     {
                         SearchWords = Texts.Settings.TopJudgmentShownSearch
                     },

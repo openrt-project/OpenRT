@@ -416,6 +416,12 @@ namespace OpenRT.Gameplay.Drawables
     {
         private const double ReceptorFlashLifetimeMs = 180.0;
         private const double JudgmentDisplayLifetimeMs = 650.0;
+        // The size of the judgment in the middle of the lanes, in points, at a Judgment size of 100%.
+        private const float CentreJudgmentSize = 30f;
+        // The popup over one lane, as long and as far as RhythmTyper's popup over a key.
+        private const double LanePopupLifetimeMs = 700.0;
+        private const float LanePopupGap = 20f;
+        private const float LanePopupRise = 35f;
 
         private sealed record ReceptorFlash(double SpawnTimeMs, Colour4 Colour);
         private readonly record struct ShapedHead(
@@ -426,7 +432,7 @@ namespace OpenRT.Gameplay.Drawables
             float Size,
             VsrgNoteForm Form);
 
-        private sealed record CenterJudgment(HitResult Result, bool IsMineHit, double SpawnTimeMs);
+        private sealed record ShownJudgment(HitResult Result, bool IsMineHit, double SpawnTimeMs);
 
         private static readonly VsrgSkinData FallbackVsrgSkin = VsrgSkinData.CreateDefault();
 
@@ -449,7 +455,9 @@ namespace OpenRT.Gameplay.Drawables
         private long[] holdConsumedTicks = Array.Empty<long>();
         private Dictionary<int, VsrgHoldOverride>? visualHoldOverrides;
         private HashSet<int>? visualHiddenNotes;
-        private volatile CenterJudgment? centerJudgment;
+        private volatile ShownJudgment? centerJudgment;
+        // The last judgment of each lane, for the popups of Judgment position "On each note"; under stateLock.
+        private readonly ShownJudgment?[] laneJudgments = new ShownJudgment?[KeymodeKey.MaxVsrgKeyCount];
         private ManiaNoteColours noteColouring = ManiaNoteColours.ByLane;
         // Set when something the colouring was built from changes; the next frame builds it again.
         private volatile bool colouringChanged;
@@ -476,6 +484,7 @@ namespace OpenRT.Gameplay.Drawables
         // otherwise build again from unchanged values.
         private readonly bool[] drawPressed = new bool[KeymodeKey.MaxVsrgKeyCount];
         private readonly ReceptorFlash?[] drawFlashes = new ReceptorFlash?[KeymodeKey.MaxVsrgKeyCount];
+        private readonly ShownJudgment?[] drawLaneJudgments = new ShownJudgment?[KeymodeKey.MaxVsrgKeyCount];
         private readonly Dictionary<int, VsrgHoldOverride> drawHoldOverrides = new();
         private readonly HashSet<int> drawHiddenNotes = new();
         private readonly VsrgSkinStyleCache styleCache = new();
@@ -485,8 +494,9 @@ namespace OpenRT.Gameplay.Drawables
         private readonly NumberText comboText = new(CentreComboSize, true);
         private IGlyphSource? comboGlyphs;
         private int comboShown;
-        private string? judgmentColourHex;
-        private Colour4 judgmentColourShown;
+        // The colour of each judgment as last parsed, and the skin's text it was parsed from.
+        private readonly string?[] judgmentColourHex = new string?[(int)HitResult.Marvelous + 1];
+        private readonly Colour4[] judgmentColourShown = new Colour4[(int)HitResult.Marvelous + 1];
 
         /// <summary>Resolves all active VSRG skin styling values for <paramref name="keymode"/> with safe fallbacks.</summary>
         public static VsrgResolvedSkinStyle ResolveSkinStyle(SkinData? skin, KeymodeKey keymode)
@@ -577,6 +587,7 @@ namespace OpenRT.Gameplay.Drawables
                 visualHoldOverrides = null;
                 visualHiddenNotes = null;
                 centerJudgment = null;
+                Array.Clear(laneJudgments);
                 latestSummary = null;
                 hasLastUpdateChartMs = false;
 
@@ -683,26 +694,30 @@ namespace OpenRT.Gameplay.Drawables
             var vsrg = skin.Vsrg;
             Colour4 mineCol = vsrg != null ? vsrg.ResolveMineColor() : new Colour4(1f, 0.22f, 0.25f, 1f);
             Colour4 colour = evt.IsMineHit ? mineCol : JudgmentColour(skin, evt.Judgement);
-            if (!evt.IsMineHit && evt.Judgement != HitResult.Miss && evt.Judgement != HitResult.None)
+            var shown = new ShownJudgment(evt.Judgement, evt.IsMineHit, eventTimeMs);
+            lock (stateLock)
             {
-                lock (stateLock)
-                {
-                    if (evt.Column < receptorFlashes.Length)
-                        receptorFlashes[evt.Column] = new ReceptorFlash(eventTimeMs, colour);
-                }
+                if (!evt.IsMineHit && evt.Judgement != HitResult.Miss && evt.Judgement != HitResult.None
+                    && evt.Column < receptorFlashes.Length)
+                    receptorFlashes[evt.Column] = new ReceptorFlash(eventTimeMs, colour);
+                if (evt.Column < laneJudgments.Length)
+                    laneJudgments[evt.Column] = shown;
             }
 
-            centerJudgment = new CenterJudgment(evt.Judgement, evt.IsMineHit, eventTimeMs);
+            centerJudgment = shown;
         }
 
         /// <summary>Triggers a receptor hit flash and center judgment directly (used by preview capture scenes).</summary>
         public void TriggerPreviewFeedback(byte column, HitResult result, double timeMs, int? previewCombo = null)
         {
             var skin = skinManager.CurrentVsrgSkin.Value;
+            var shown = new ShownJudgment(result, IsMineHit: false, timeMs);
             lock (stateLock)
             {
                 if (column < receptorFlashes.Length)
                     receptorFlashes[column] = new ReceptorFlash(timeMs, JudgmentColour(skin, result));
+                if (column < laneJudgments.Length)
+                    laneJudgments[column] = shown;
                 if (previewCombo is int combo)
                 {
                     latestSummary = new VsrgJudgeSummary(
@@ -726,7 +741,7 @@ namespace OpenRT.Gameplay.Drawables
                     ScoreHUD.SetVsrgOverride(latestSummary);
                 }
             }
-            centerJudgment = new CenterJudgment(result, IsMineHit: false, timeMs);
+            centerJudgment = shown;
         }
 
         /// <summary>Clears transient visual effects and held lane states.</summary>
@@ -737,6 +752,7 @@ namespace OpenRT.Gameplay.Drawables
                 Array.Clear(columnPressed);
                 Array.Clear(receptorFlashes);
                 centerJudgment = null;
+                Array.Clear(laneJudgments);
                 judgeSession = null;
                 latestSummary = null;
                 hasLastUpdateChartMs = false;
@@ -814,6 +830,7 @@ namespace OpenRT.Gameplay.Drawables
                 consumed = holdConsumedTicks;
                 columnPressed.AsSpan().CopyTo(drawPressed);
                 receptorFlashes.AsSpan().CopyTo(drawFlashes);
+                laneJudgments.AsSpan().CopyTo(drawLaneJudgments);
 
                 if (visualHoldOverrides != null)
                 {
@@ -879,8 +896,9 @@ namespace OpenRT.Gameplay.Drawables
         }
 
         // Half the width of the judgment word and the combo, which stand in the middle of the lanes and, over one or two
-        // lanes, reach past them. Their size does not follow the lanes'.
-        private const float FeedbackHalfWidth = 100f;
+        // lanes, reach past them. Their size does not follow the lanes'. The word also grows with Judgment size and moves
+        // with Judgment offset.
+        private const float FeedbackHalfWidth = 130f;
 
         // The stage is drawn this much wider than its lanes on each side.
         private const float StageBorder = 8f;
@@ -893,8 +911,18 @@ namespace OpenRT.Gameplay.Drawables
             float middle = layout.PlayfieldX + layout.PlayfieldWidth * 0.5f;
             var lanes = new PlayExtent(layout.PlayfieldX - StageBorder, layout.PlayfieldRight + StageBorder, middle)
                 .Including(middle - FeedbackHalfWidth, middle + FeedbackHalfWidth);
+            if (skinManager.JudgmentPosition.Value == JudgmentPosition.TopOfPlayfield)
+            {
+                float word = middle + skinManager.JudgmentOffsetX.Value * CanvasScale(layout);
+                float half = FeedbackHalfWidth * MathF.Max(1f, JudgmentIndicator.SizeFactor(skinManager.JudgmentSize.Value));
+                lanes = lanes.Including(word - half, word + half);
+            }
             return URBar.Including(lanes);
         }
+
+        // The judgment offsets are pixels of the 1080p canvas, as they are in RhythmTyper.
+        private static float CanvasScale(VsrgPlayfieldLayout layout) =>
+            Math.Min(layout.ViewportWidth / 1920f, layout.ViewportHeight / 1080f);
 
         // The update thread and the draw thread both call this: the check and the layout it leads to are one step.
         private void RefreshLayout(int viewportWidth, int viewportHeight)
@@ -1452,30 +1480,10 @@ namespace OpenRT.Gameplay.Drawables
             float centerX = layout.PlayfieldX + layout.PlayfieldWidth * 0.5f;
             float feedbackY = layout.ViewportHeight * (layout.Upscroll ? 0.56f : 0.40f);
 
-            if (centerJudgment is { } shown)
-            {
-                double elapsedRealMs = (renderTimeMs - shown.SpawnTimeMs) / rate;
-                if (elapsedRealMs >= 0.0 && elapsedRealMs < JudgmentDisplayLifetimeMs)
-                {
-                    float progress = (float)(elapsedRealMs / JudgmentDisplayLifetimeMs);
-                    float opacity = Math.Clamp(1f - progress * progress, 0f, 1f) * Alpha;
-                    float popScale = elapsedRealMs < 70.0 ? 1.12f - 0.12f * (float)(elapsedRealMs / 70.0) : 1f;
-                    string label = shown.IsMineHit ? Texts.Play.MinePopup() : JudgmentIndicator.Text(shown.Result);
-                    if (label.Length > 0 && opacity > 0.01f)
-                    {
-                        var glyph = renderer.FontAtlas.GetPinnedText(label, 30f, true);
-                        float w = glyph.Width * popScale;
-                        float h = glyph.Height * popScale;
-                        Colour4 col = shown.IsMineHit
-                            ? new Colour4(1.0f, 0.24f, 0.28f, opacity)
-                            : ShownJudgmentColour(skin, shown.Result).MultiplyAlpha(opacity);
-                        renderer.DrawTexturedQuad(
-                            glyph.Texture,
-                            Quad.FromRectangle(centerX - w * 0.5f, feedbackY - h * 0.5f, w, h),
-                            col);
-                    }
-                }
-            }
+            if (skinManager.JudgmentPosition.Value == JudgmentPosition.OnEachNote)
+                DrawLaneJudgments(renderer, layout, skin, renderTimeMs, rate);
+            else
+                DrawCentreJudgment(renderer, layout, skin, centerX, feedbackY, renderTimeMs, rate);
 
             int combo = summary?.Combo ?? scoreProcessor.Combo;
             if (combo > 0)
@@ -1485,6 +1493,92 @@ namespace OpenRT.Gameplay.Drawables
                 text.Draw(renderer, centerX - text.Width * 0.5f, cy, Colour4.White.MultiplyAlpha(0.92f * Alpha));
             }
         }
+
+        // One word in the middle of the lanes, which each new judgment replaces; a hidden one takes its place too.
+        private void DrawCentreJudgment(
+            VeldridRenderer renderer,
+            VsrgPlayfieldLayout layout,
+            SkinData skin,
+            float centerX,
+            float feedbackY,
+            double renderTimeMs,
+            double rate)
+        {
+            if (centerJudgment is not { } shown) return;
+            double elapsedRealMs = (renderTimeMs - shown.SpawnTimeMs) / rate;
+            if (!(elapsedRealMs >= 0.0 && elapsedRealMs < JudgmentDisplayLifetimeMs)) return;
+
+            float progress = (float)(elapsedRealMs / JudgmentDisplayLifetimeMs);
+            float opacity = Math.Clamp(1f - progress * progress, 0f, 1f) * Alpha;
+            string label = LabelOf(shown);
+            if (label.Length == 0 || opacity <= 0.01f) return;
+
+            float size = JudgmentIndicator.SizeFactor(skinManager.JudgmentSize.Value);
+            float popScale = elapsedRealMs < 70.0 ? 1.12f - 0.12f * (float)(elapsedRealMs / 70.0) : 1f;
+            var glyph = renderer.FontAtlas.GetPinnedText(label, CentreJudgmentSize * size, true);
+            float w = glyph.Width * popScale;
+            float h = glyph.Height * popScale;
+            // A larger word grows upwards, off the combo under it.
+            float grown = size > 1f ? glyph.Height * (1f - 1f / size) * 0.5f : 0f;
+            float scale = CanvasScale(layout);
+            float x = centerX + skinManager.JudgmentOffsetX.Value * scale;
+            float y = feedbackY - grown + skinManager.JudgmentOffsetY.Value * scale;
+            renderer.DrawTexturedQuad(
+                glyph.Texture,
+                Quad.FromRectangle(x - w * 0.5f, y - h * 0.5f, w, h),
+                ColourOf(skin, shown, opacity));
+        }
+
+        // A popup in each judged lane, on the side of the hit line the notes come from.
+        private void DrawLaneJudgments(
+            VeldridRenderer renderer,
+            VsrgPlayfieldLayout layout,
+            SkinData skin,
+            double renderTimeMs,
+            double rate)
+        {
+            float size = JudgmentIndicator.SizeFactor(skinManager.JudgmentSize.Value);
+            float points = JudgmentIndicator.PopupFontSize(skinManager.JudgmentSize.Value);
+            var cols = layout.VisualColumns;
+            for (int v = 0; v < cols.Count; v++)
+            {
+                VsrgColumnRect col = cols[v];
+                if (drawLaneJudgments[col.LogicalColumn] is not { } shown) continue;
+                double elapsedRealMs = (renderTimeMs - shown.SpawnTimeMs) / rate;
+                if (!(elapsedRealMs >= 0.0 && elapsedRealMs < LanePopupLifetimeMs)) continue;
+
+                float progress = (float)(elapsedRealMs / LanePopupLifetimeMs);
+                float opacity = (1f - progress * progress) * Alpha;
+                string label = LabelOf(shown);
+                if (label.Length == 0 || opacity <= 0.01f) continue;
+
+                var glyph = renderer.FontAtlas.GetPinnedText(label, points, true);
+                // At 100% no wider than its lane, so that the words of a chord stay apart; a larger Judgment size may reach past it.
+                float fit = MathF.Min(1f, col.Width * MathF.Max(1f, size) / Math.Max(1f, glyph.Width));
+                float w = glyph.Width * fit;
+                float h = glyph.Height * fit;
+                float away = layout.NoteExtent * 0.5f + h * 0.5f + LanePopupGap * size + progress * LanePopupRise;
+                float y = layout.Upscroll ? layout.ReceptorY + away : layout.ReceptorY - away;
+                renderer.DrawTexturedQuad(
+                    glyph.Texture,
+                    Quad.FromRectangle(col.CenterX - w * 0.5f, y - h * 0.5f, w, h),
+                    ColourOf(skin, shown, opacity));
+            }
+        }
+
+        // What the judgment says; empty where the settings hide it. A mine hit is always said.
+        private string LabelOf(ShownJudgment shown)
+        {
+            if (shown.IsMineHit) return Texts.Play.MinePopup();
+            return JudgmentIndicator.IsHiddenBySettings(
+                shown.Result, skinManager.ShowMarvelousJudgments.Value, skinManager.HidePerfectJudgments.Value)
+                ? ""
+                : JudgmentIndicator.Text(shown.Result);
+        }
+
+        private Colour4 ColourOf(SkinData skin, ShownJudgment shown, float opacity) => shown.IsMineHit
+            ? new Colour4(1.0f, 0.24f, 0.28f, opacity)
+            : ShownJudgmentColour(skin, shown.Result).MultiplyAlpha(opacity);
 
         /// <summary>
         /// <see cref="ScoreHUDDrawable.PrepareNumbers"/> for every number of a Mania play, the centre combo's digits included.
@@ -1513,7 +1607,7 @@ namespace OpenRT.Gameplay.Drawables
             return comboText;
         }
 
-        // Parsing a hex colour allocates, so the shown judgment's colour is parsed again only when the skin's text for it
+        // Parsing a hex colour allocates, so a judgment's colour is parsed again only when the skin's text for it
         // is another string, which covers a skin edited while the judgment shows.
         private Colour4 ShownJudgmentColour(SkinData skin, HitResult result)
         {
@@ -1521,12 +1615,13 @@ namespace OpenRT.Gameplay.Drawables
             if (hex == null)
                 return Colour4.White;
 
-            if (!ReferenceEquals(hex, judgmentColourHex))
+            int at = (int)result;
+            if (!ReferenceEquals(hex, judgmentColourHex[at]))
             {
-                judgmentColourShown = Colour4.FromHex(hex);
-                judgmentColourHex = hex;
+                judgmentColourShown[at] = Colour4.FromHex(hex);
+                judgmentColourHex[at] = hex;
             }
-            return judgmentColourShown;
+            return judgmentColourShown[at];
         }
 
         private static Colour4 ResolveNoteColor(

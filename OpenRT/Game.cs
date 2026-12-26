@@ -9554,7 +9554,9 @@ namespace OpenRT
             settings.Bind("gameplay.backgroundDim", s.BackgroundDim);
             settings.Bind("gameplay.songSelectPictureDim", s.SongSelectDim);
             settings.Bind("gameplay.backgroundColour", s.BackgroundColour);
-            settings.Bind("gameplay.showMarvelous", s.ShowMarvelousJudgments);
+            // Not gameplay.showMarvelous: that setting was off by default and every setting is saved on any change, so a saved
+            // "off" under that name is mostly no one's choice.
+            settings.Bind("gameplay.marvelousShown", s.ShowMarvelousJudgments);
             // gameplay.holdToActMs (one hold time for both keys, still read by older builds) is deliberately not migrated: the file
             // saves every setting on any change, so a stored value is mostly that build's 3 s default rather than a choice.
             settings.Bind("gameplay.instantPause", s.InstantPause);

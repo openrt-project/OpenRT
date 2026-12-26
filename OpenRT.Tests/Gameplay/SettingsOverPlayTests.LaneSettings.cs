@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
@@ -114,6 +115,45 @@ namespace OpenRT.Tests.Gameplay
             own.Activate();
 
             Assert.That(Settings.GetProfile(KeymodeKey.Vsrg(4))?.ReceptorPosition, Is.EqualTo(0.7).Within(0.001));
+        }
+
+        [TestCase(GameMode.Typing)]
+        [TestCase(GameMode.Vsrg)]
+        public void EachModeIsOfferedTheOneMarvelousSwitch(GameMode mode)
+        {
+            var rows = RowsFor(mode).Where(row => row.Label == OpenRT.Texts.Settings.TopJudgmentShown()).ToList();
+
+            Assert.That(rows, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public void AnOffSavedWhileItWasTheDefaultIsNotReadAndAChoiceMadeNowIsKept()
+        {
+            string file = Path.Combine(root, "settings.json");
+            File.WriteAllText(file, "{ \"gameplay.showMarvelous\": false }");
+            var fresh = new SkinManager(Path.Combine(root, "Skins"));
+            Set("skinManager", fresh);
+
+            Call("BindSettings");
+            Assert.That(fresh.ShowMarvelousJudgments.Value, Is.True);
+
+            fresh.ShowMarvelousJudgments.Value = false;
+            Get<SettingsStore>("settings").Flush();
+            var later = new SkinManager(Path.Combine(root, "Skins"));
+            Set("skinManager", later);
+            Call("BindSettings");
+            Assert.That(later.ShowMarvelousJudgments.Value, Is.False);
+        }
+
+        [Test]
+        public void ShowMarvelousIsGrayedOutWhileHidePerfectJudgmentsIsOn()
+        {
+            bool Enabled() => RowsFor(GameMode.Vsrg).Single(row => row.Label == OpenRT.Texts.Settings.TopJudgmentShown()).Enabled;
+            Assert.That(Enabled(), Is.True);
+
+            skins.HidePerfectJudgments.Value = true;
+
+            Assert.That(Enabled(), Is.False);
         }
     }
 }

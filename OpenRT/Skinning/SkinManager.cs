@@ -252,7 +252,8 @@ namespace OpenRT.Skinning
         /// ruleset chosen in song select.
         /// </summary>
         public BindableInt RhythmJudgeLevel { get; } = new(OpenRT.Gameplay.Scoring.RhythmJudgeRules.DefaultLevel, OpenRT.Gameplay.Scoring.RhythmJudgeRules.MinLevel, OpenRT.Gameplay.Scoring.RhythmJudgeRules.MaxLevel, 1);
-        public BindableBool ShowMarvelousJudgments { get; } = new(false);
+        /// <summary>Whether a play says the word of its best judgment, in both modes.</summary>
+        public BindableBool ShowMarvelousJudgments { get; } = new(true);
         public BindableBool ShowFps { get; } = new(true);
         public BindableBool ShowThreadMetrics { get; } = new(false);
 

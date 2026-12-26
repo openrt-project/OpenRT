@@ -19,7 +19,7 @@ namespace OpenRT.Tests.Gameplay
     /// so it is skipped where none can be created.
     /// </summary>
     [TestFixture]
-    public class VsrgPlayfieldFrameTests
+    public partial class VsrgPlayfieldFrameTests
     {
         private const uint Width = 640;
         private const uint Height = 360;
