@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- Menus draw faster, most of all at high resolutions, because what is hidden behind something else is no longer drawn.
 - The Window mode setting has two choices, Windowed and Fullscreen, and F11 or Alt+Enter switches between them.
 - After the update, the difficulties of RhythmTyper charts are calculated once more in the background.
 - The game now starts in fullscreen on Windows and Linux, even if it opened in a window before; choose Windowed in Settings to get the window back.
@@ -44,6 +45,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- The Song select dim setting now works: it says how dark the song's picture is on song select, and starts at the menu skin's own dim (55% in the built-in one).
 - Buttons such as Back, Save and Delete on the Rulesets screen, the compare screen and the ruleset editor now work with the mouse.
 - The filter box on the Rulesets screen takes typing, and the arrow keys keep the chosen ruleset in view.
 - The settings reopen at the same section, row and scroll position, also between panel and full page.

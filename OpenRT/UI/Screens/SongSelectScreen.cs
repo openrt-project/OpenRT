@@ -93,7 +93,8 @@ namespace OpenRT.UI.Screens
         string? EmptyHeading = null,
         IReadOnlyList<SongSelectKeymodeTab>? ModeTabs = null,
         MenuRailStyle RailStyle = MenuRailStyle.IconsAndLabels,
-        RailDestination RailActive = RailDestination.Play);
+        RailDestination RailActive = RailDestination.Play,
+        double? BackdropDim = null);
 
     /// <summary>
     /// Song select drawn with the UI kit on a 1920×1080 canvas. The game keeps the list, search and selection (in
@@ -1138,7 +1139,7 @@ namespace OpenRT.UI.Screens
                     ShowPersistentHeader: input.ShowPersistentHeader, UserPill: input.UserPill,
                     ScoringPopover: input.ScoringPopover, EmptyHeading: input.EmptyHeading,
                     ModeTabs: input.ModeTabs, ModeMenuOpen: modeMenuOpen, ModeMenuHighlight: modeMenuHighlight,
-                    RailStyle: input.RailStyle, RailActive: input.RailActive, RailTooltip: tooltip);
+                    RailStyle: input.RailStyle, RailActive: input.RailActive, RailTooltip: tooltip, BackdropDim: input.BackdropDim);
             }
 
             if (SynchronousArt) Art.Drain();

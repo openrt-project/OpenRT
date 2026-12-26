@@ -11,9 +11,9 @@ namespace OpenRT.Graphics
     public static class BackgroundBlend
     {
         /// <summary>
-        /// The opacity to draw the image with over the solid background colour, for the dim of the screen it is drawn on (the
-        /// background dim during play, the song select dim on the song select). 0 % dim shows the image in full, 100 % shows
-        /// the colour alone, and every whole percent between gives its own opacity: the opacity falls strictly as the dim rises.
+        /// The opacity to draw the image with over the solid background colour, for the background dim setting. 0 % dim shows
+        /// the image in full, 100 % shows the colour alone, and every whole percent between gives its own opacity: the opacity
+        /// falls strictly as the dim rises.
         /// </summary>
         /// <param name="dimPercent">The dim setting, 0 to 100; values outside are limited to that range.</param>
         public static float ImageAlpha(double dimPercent) => (float)(1.0 - Math.Clamp(dimPercent, 0.0, 100.0) / 100.0);

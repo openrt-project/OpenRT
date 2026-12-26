@@ -108,8 +108,11 @@ namespace OpenRT.Skinning
         /// <summary>How far the map background is dimmed during play and on the results, 0 to 100 percent; the image fades toward <see cref="BackgroundColour"/>.</summary>
         public BindableDouble BackgroundDim { get; } = new(80.0, 0.0, 100.0, 1.0);
 
-        /// <summary>How far the map background is dimmed on the song select, 0 to 100 percent; the image fades toward <see cref="BackgroundColour"/>.</summary>
-        public BindableDouble SongSelectDim { get; } = new(50.0, 0.0, 100.0, 1.0);
+        /// <summary>
+        /// How far the song's picture is dimmed on the song select, 0 to 100 percent; null, until the player sets a number,
+        /// is as far as the menu skin dims it.
+        /// </summary>
+        public Bindable<double?> SongSelectDim { get; } = new(null);
 
         /// <summary>
         /// The opaque "#RRGGBB" colour behind the map background image: dimming fades the image toward it, and a map without

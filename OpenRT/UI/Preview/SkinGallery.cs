@@ -137,6 +137,12 @@ namespace OpenRT.UI.Preview
             get { lock (sync) return CurrentSkin(); }
         }
 
+        /// <summary>The opacity the skin shown, with the player's choices for it, dims a menu's picture with, 0 to 1.</summary>
+        public float BackdropDim
+        {
+            get { lock (sync) return WithSettings(CurrentSkin(), preferences).Backdrop.Dim; }
+        }
+
         /// <summary>The skin shown; an unknown name shows the default.</summary>
         public string SkinName
         {

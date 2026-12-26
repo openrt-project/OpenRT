@@ -88,8 +88,9 @@ namespace OpenRT.Tests
         }
 
         // A game with what a play, its pause menu and its results need, without a window.
-        private sealed class Rig : IDisposable
+        internal sealed class Rig : IDisposable
         {
+            private readonly Stage3UiAuditTests.HeadlessCanvas canvas;
             public readonly Game Game;
             public readonly SkinManager Skins;
             public readonly ModManager Mods = new();
@@ -97,8 +98,9 @@ namespace OpenRT.Tests
             public readonly IGameInputHost Host;
             public long Clock = 100_000;
 
-            public Rig(string dir, AudioManager audio)
+            public Rig(string dir, AudioManager audio, Stage3UiAuditTests.HeadlessCanvas canvas)
             {
+                this.canvas = canvas;
                 Directory.CreateDirectory(dir);
                 Skins = new SkinManager(Path.Combine(dir, "Skins"));
                 Skins.BackgroundColour.Value = "#FFFFFF";
@@ -154,7 +156,7 @@ namespace OpenRT.Tests
                 var uiSkins = new UiSkinLibrary(UiSkinLibrary.FindDirectory(dir), watch: false);
                 Set("uiSkins", uiSkins);
                 Set("skinGallery", new SkinGallery(uiSkins, _ => PreviewData.Samples(), Skins, () => (null, null)));
-                Set("renderer", canvas!.Renderer);
+                Set("renderer", canvas.Renderer);
                 Set("libraryApplied", true);
                 Set("frozenHoldClockMs", Clock);
                 Call("CreateMusic");
@@ -231,7 +233,7 @@ namespace OpenRT.Tests
             /// </summary>
             public (double Background, int Brightest) Frame()
             {
-                Call("DrawFrame", canvas!.Target.Framebuffer);
+                Call("DrawFrame", canvas.Target.Framebuffer);
                 var pixels = canvas.Target.ReadPixels();
                 int width = (int)canvas.Target.Width, height = (int)canvas.Target.Height;
                 long sum = 0;
@@ -264,7 +266,7 @@ namespace OpenRT.Tests
         private Rig NewRig()
         {
             if (canvas == null) Assert.Ignore("no Vulkan device to draw with");
-            var rig = new Rig(Path.Combine(root, "data" + rigs.Count), audio);
+            var rig = new Rig(Path.Combine(root, "data" + rigs.Count), audio, canvas);
             rigs.Add(rig);
             return rig;
         }

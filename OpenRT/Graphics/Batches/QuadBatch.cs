@@ -146,6 +146,18 @@ namespace OpenRT.Graphics.Batches
             hasTransform = false;
         }
 
+        /// <summary>The frame's quads as added so far, four vertices each.</summary>
+        internal ReadOnlySpan<Vertex2D> FrameVertices => vertices.AsSpan(0, (int)totalVerticesThisFrame);
+
+        /// <summary>
+        /// Takes the area from every quad added this frame, for something opaque that hides them all. A run already flushed
+        /// reads the same vertices, which are uploaded with the frame's end, so it paints nothing either.
+        /// </summary>
+        public void EmptyQuads()
+        {
+            for (int i = 0; i < totalVerticesThisFrame; i++) vertices[i].Position = default;
+        }
+
         public void BindBuffers(CommandList cl)
         {
             cl.SetVertexBuffer(0, vertexBuffers[frameSlot]);

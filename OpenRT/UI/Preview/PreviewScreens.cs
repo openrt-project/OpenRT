@@ -282,7 +282,7 @@ namespace OpenRT.UI.Preview
             RectangleF? rulesetPillRect = null;
 
             p.FillScreen(c.Background);
-            if (hasLibrary) p.Backdrop(chart.BackgroundPath);
+            if (hasLibrary) p.Backdrop(chart.BackgroundPath, view.BackdropDim);
 
             var sections = new Dictionary<string, Section>
             {

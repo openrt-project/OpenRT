@@ -749,6 +749,7 @@ namespace OpenRT
                 VsrgSkin: () => vsrgSettings.ActiveSkin.Value,
                 SelectVsrgSkin: name => skinManager.SelectVsrgSkin(name),
                 ScreenRefreshHz: () => drawPacing.RefreshHz,
+                SongSelectSkinDim: () => Math.Round(gallery.BackdropDim * 100.0, 4),
                 ExternalFolders: () => ChartLibrary.ExternalFolders(dataRoot),
                 AddExternalFolder: AddExternalFolderWithPicker,
                 RemoveExternalFolder: RemoveExternalFolderByPath,
@@ -8111,7 +8112,8 @@ namespace OpenRT
                 RulesetMenuOpen: rulesetSnap.MenuOpen, RulesetMenuHighlight: rulesetSnap.Highlight,
                 ActiveKeymode: activeKm, ShowPersistentHeader: true, UserPill: userPill,
                 ScoringPopover: rulesetSnap.Popover, EmptyHeading: SongSelectKeymodeTabs.EmptyLibraryHeading(activeKm),
-                ModeTabs: tabSnap.ModeTabs, RailStyle: skinManager.MenuRail.Value, RailActive: ActiveRailEntry());
+                ModeTabs: tabSnap.ModeTabs, RailStyle: skinManager.MenuRail.Value, RailActive: ActiveRailEntry(),
+                BackdropDim: skinManager.SongSelectDim.Value);
         }
 
         // The name of the order the list is in, as the search box shows it.
@@ -8686,7 +8688,7 @@ namespace OpenRT
             // The player's background colour fills the area first: it is all a map without an image shows, and the image
             // fades toward it as the dim rises.
             var wallpaperArea = Quad.FromRectangle(0, 0, renderer.ViewportWidth, renderer.ViewportHeight);
-            renderer.DrawQuad(wallpaperArea, skinManager.BackgroundColourValue);
+            renderer.FillWindow(skinManager.BackgroundColourValue);
             // Browsing waits for the selection to settle before loading it; a play that is starting loads at once.
             var wallpaper = art?.Wallpaper(wallpaperPath, (int)MathF.Ceiling(renderer.ViewportWidth), (int)MathF.Ceiling(renderer.ViewportHeight), settle: currentScreen == ScreenState.SongSelect);
             if (sbState != null)
@@ -8695,7 +8697,7 @@ namespace OpenRT
             }
             else if (wallpaper != null)
             {
-                float alpha = BackgroundBlend.ImageAlpha(currentScreen == ScreenState.SongSelect ? skinManager.SongSelectDim.Value : skinManager.BackgroundDim.Value);
+                float alpha = BackgroundBlend.ImageAlpha(skinManager.BackgroundDim.Value);
                 renderer.DrawTexturedQuad(wallpaper, wallpaperArea, Colour4.White.MultiplyAlpha(alpha));
             }
 
@@ -9522,7 +9524,7 @@ namespace OpenRT
             settings.Bind("gameplay.keyPressGlow", s.KeyPressGlowIntensity);
             settings.Bind("gameplay.hitGlow", s.HitGlowIntensity);
             settings.Bind("gameplay.backgroundDim", s.BackgroundDim);
-            settings.Bind("gameplay.songSelectDim", s.SongSelectDim);
+            settings.Bind("gameplay.songSelectPictureDim", s.SongSelectDim);
             settings.Bind("gameplay.backgroundColour", s.BackgroundColour);
             settings.Bind("gameplay.showMarvelous", s.ShowMarvelousJudgments);
             // gameplay.holdToActMs (one hold time for both keys, still read by older builds) is deliberately not migrated: the file

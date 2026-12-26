@@ -44,6 +44,18 @@ namespace OpenRT.Graphics
         private float scissorScale = 1f;
         private float scissorOffsetX;
         private float scissorOffsetY;
+        // The clip now in force, in framebuffer pixels: the whole framebuffer where none is.
+        private PixelArea clip;
+        // The clips that paint around a hidden middle, between BeginAround and EndAround.
+        private readonly PixelArea[] around = new PixelArea[4];
+        private bool paintingAround;
+
+        // Four draws in place of one are worth it only for a middle of this many pixels.
+        private const long SmallestSaving = 1024;
+
+        private readonly record struct PixelArea(uint X, uint Y, uint Width, uint Height);
+
+        private PixelArea FullClip => new(0, 0, (uint)framebufferWidth, (uint)framebufferHeight);
         // Where SetPlacement puts the picture: its size against the window, and how far it is moved in window units.
         private float placementScale = 1f;
         private Vector2 placementOffset;
@@ -144,8 +156,25 @@ namespace OpenRT.Graphics
                 CommandList.SetPipeline(pipelines[(int)shader]);
                 CommandList.SetGraphicsResourceSet(0, projResourceSet);
                 CommandList.SetGraphicsResourceSet(1, tex.ResourceSet);
-                CommandList.DrawIndexed(indexCount, 1, indexOffset, 0, 0);
+                if (!paintingAround)
+                {
+                    Draw(indexCount, indexOffset, clip);
+                    return;
+                }
+                foreach (var part in around)
+                {
+                    if (part.Width == 0 || part.Height == 0) continue;
+                    CommandList.SetScissorRect(0, part.X, part.Y, part.Width, part.Height);
+                    Draw(indexCount, indexOffset, part);
+                }
             });
+        }
+
+        private void Draw(uint indexCount, uint indexOffset, in PixelArea area)
+        {
+            CommandList.DrawIndexed(indexCount, 1, indexOffset, 0, 0);
+            RunDrawn?.Invoke(indexOffset / 6, indexCount / 6, new RectangleF(area.X, area.Y, area.Width, area.Height),
+                scissorScale, new Vector2(scissorOffsetX, scissorOffsetY));
         }
 
         internal static GraphicsPipelineDescription DescribePipeline(ResourceLayout[] layouts, Shader[] shaders, OutputDescription outputs) => new()
@@ -283,6 +312,8 @@ namespace OpenRT.Graphics
             CommandList.ClearColorTarget(0, clearColor ?? new RgbaFloat(0.08f, 0.08f, 0.12f, 1f));
             CommandList.SetFullViewports();
             CommandList.SetFullScissorRects();
+            clip = FullClip;
+            paintingAround = false;
 
             CommandList.SetPipeline(pipelines[(int)FragmentShaderKind.Single]);
             CommandList.SetGraphicsResourceSet(0, projResourceSet);
@@ -304,19 +335,58 @@ namespace OpenRT.Graphics
             float maxX = Math.Min(framebufferWidth, (effective.Right + scissorOffsetX) * scissorScale);
             float maxY = Math.Min(framebufferHeight, (effective.Bottom + scissorOffsetY) * scissorScale);
 
-            if (maxX <= minX || maxY <= minY)
-            {
-                CommandList.SetScissorRect(0, 0, 0, 0, 0);
-            }
-            else
-            {
-                uint x = (uint)minX;
-                uint y = (uint)minY;
-                uint w = (uint)(maxX - minX);
-                uint h = (uint)(maxY - minY);
-                CommandList.SetScissorRect(0, x, y, Math.Max(1, w), Math.Max(1, h));
-            }
+            clip = maxX <= minX || maxY <= minY
+                ? default
+                : new PixelArea((uint)minX, (uint)minY, Math.Max(1, (uint)(maxX - minX)), Math.Max(1, (uint)(maxY - minY)));
+            CommandList.SetScissorRect(0, clip.X, clip.Y, clip.Width, clip.Height);
         }
+
+        /// <summary>
+        /// Leaves <paramref name="hidden"/> unpainted in what is drawn up to <see cref="EndAround"/>, for layers that something
+        /// opaque drawn next covers there, or that are empty there. The quads are drawn four times, clipped to the four parts
+        /// around that middle, so each pixel outside it gets the value it gets without. A small middle, and one inside a
+        /// transform, is painted as everything else. The four parts are taken from the clip, canvas and transform in force
+        /// here: the caller changes none of them before <see cref="EndAround"/>, and does not call this again before it.
+        /// </summary>
+        public void BeginAround(RectangleF hidden)
+        {
+            if (hidden.Width <= 0f || hidden.Height <= 0f || transformStack.Count > 0) return;
+
+            // Only pixels whose centre lies inside the middle may be left out, so its edges move inward to whole pixels.
+            long left = (long)MathF.Ceiling((hidden.X + scissorOffsetX) * scissorScale);
+            long top = (long)MathF.Ceiling((hidden.Y + scissorOffsetY) * scissorScale);
+            long right = (long)MathF.Floor((hidden.Right + scissorOffsetX) * scissorScale);
+            long bottom = (long)MathF.Floor((hidden.Bottom + scissorOffsetY) * scissorScale);
+            long clipRight = clip.X + clip.Width, clipBottom = clip.Y + clip.Height;
+            left = Math.Clamp(left, clip.X, clipRight);
+            right = Math.Clamp(right, left, clipRight);
+            top = Math.Clamp(top, clip.Y, clipBottom);
+            bottom = Math.Clamp(bottom, top, clipBottom);
+            if ((right - left) * (bottom - top) < SmallestSaving) return;
+
+            quadBatch.Flush();
+            around[0] = new PixelArea(clip.X, clip.Y, clip.Width, (uint)(top - clip.Y));
+            around[1] = new PixelArea(clip.X, (uint)bottom, clip.Width, (uint)(clipBottom - bottom));
+            around[2] = new PixelArea(clip.X, (uint)top, (uint)(left - clip.X), (uint)(bottom - top));
+            around[3] = new PixelArea((uint)right, (uint)top, (uint)(clipRight - right), (uint)(bottom - top));
+            paintingAround = true;
+        }
+
+        /// <summary>Returns to painting all of what is drawn after <see cref="BeginAround"/>.</summary>
+        public void EndAround()
+        {
+            if (!paintingAround) return;
+            quadBatch.Flush();
+            paintingAround = false;
+            CommandList.SetScissorRect(0, clip.X, clip.Y, clip.Width, clip.Height);
+        }
+
+        /// <summary>
+        /// How far inside the edge of a rounded rectangle an upright rectangle lies wholly within its corners and past its
+        /// antialiased edge and <paramref name="stroke"/>, with the radius and the stroke in framebuffer pixels, as the shader
+        /// takes them. The corner reaches 0.293 of the radius in along the diagonal.
+        /// </summary>
+        internal float InsideInset(float cornerRadius, float stroke = 0f) => (Math.Max(0f, cornerRadius) * 0.3f + stroke + 1f) / scissorScale;
 
         /// <summary>The active scissor clip rectangle in virtual canvas coordinates, or null when unclipped.</summary>
         public RectangleF? ActiveScissor => scissorStack.Count > 0 ? scissorStack.Peek() : null;
@@ -343,6 +413,7 @@ namespace OpenRT.Graphics
             else
             {
                 CommandList.SetFullScissorRects();
+                clip = FullClip;
             }
         }
 
@@ -381,6 +452,36 @@ namespace OpenRT.Graphics
         }
 
         public void DrawRectangle(Quad quad, Colour4 color) => DrawQuad(quad, color);
+
+        /// <summary>
+        /// Fills everything the window shows. An opaque colour hides all the frame has drawn so far, so none of that is painted
+        /// and the window is cleared to the colour, which costs less than painting it. A translucent colour or a fade paints a
+        /// quad over what is there. So does a fill inside a clip or a transform, which may cover only a part, and one inside
+        /// a placed picture.
+        /// </summary>
+        public void FillWindow(Colour4 colour)
+        {
+            if (colour.A * Opacity < 1f || IsPlaced || scissorStack.Count > 0 || transformStack.Count > 0)
+            {
+                var area = VisibleArea;
+                DrawQuad(Quad.FromRectangle(area.X, area.Y, area.Width, area.Height), colour);
+                return;
+            }
+            quadBatch.EmptyQuads();
+            CommandList.ClearColorTarget(0, new RgbaFloat(colour.R, colour.G, colour.B, 1f));
+            // Vulkan and Metal carry a clear out with the draw that follows it, and lose it where none does and the frame
+            // has drawn before. A quad of no area is that draw, and paints nothing.
+            quadBatch.AddQuad(TextureManager.WhitePixel, default, colour);
+        }
+
+        /// <summary>The frame's quads as added so far, four vertices each, in the units each was drawn in.</summary>
+        internal ReadOnlySpan<Vertex2D> FrameVertices => quadBatch.FrameVertices;
+
+        /// <summary>
+        /// Told of every run of quads as it is drawn, for counting what a frame paints: its first quad, how many, the clip in
+        /// framebuffer pixels, and the scale and shift that take the quads' units to those pixels. Null in the game.
+        /// </summary>
+        internal Action<uint, uint, RectangleF, float, Vector2>? RunDrawn { get; set; }
 
         public void DrawRoundedRectangle(Quad quad, Colour4 color, float cornerRadius = 6f)
         {
