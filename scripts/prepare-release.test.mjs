@@ -6,7 +6,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { readChangelogFiles } from "./check-repo-governance.mjs";
+import { readChangelogFiles, validateChangelogFiles } from "./check-repo-governance.mjs";
 import { checkNextVersion, combine, prepare, unreleasedSection } from "./prepare-release.mjs";
 
 const files = (changelog, version) => ({
@@ -164,9 +164,11 @@ describe("the files of a release pull request", () => {
     const read = (name) => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", name), "utf8");
     const changelog = read("CHANGELOG.md");
     const lines = readChangelogFiles(path.join(path.dirname(fileURLToPath(import.meta.url)), ".."));
-    if (!unreleasedSection(changelog, lines)) return;
     const project = read("OpenRT/OpenRT.csproj");
-    const version = project.match(/<Version>([^<]+)\.dev</)[1].replace(/\d+$/, (number) => Number(number) + 1);
+    const planned = project.match(/<Version>([^<]+)\.dev</)?.[1];
+    // The repository check says what is wrong with a file or the version. A failure here comes first and would hide it.
+    if (!planned || validateChangelogFiles(lines).length > 0 || !unreleasedSection(changelog, lines)) return;
+    const version = planned.replace(/\d+$/, (number) => Number(number) + 1);
 
     assert.doesNotThrow(() => prepare({
       changelog, project, versionTest: read("OpenRT.Tests/Formats/FormatKeysTests.cs"), files: lines, version, date: "2099-01-01",
