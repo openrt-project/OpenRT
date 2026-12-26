@@ -1,0 +1,691 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using OpenRT.Beatmaps;
+using OpenRT.Formats;
+
+namespace OpenRT.MapDownloads
+{
+    /// <summary>
+    /// The downloads of maps: <see cref="AtOnce"/> run, the others wait in order. Every member is safe to call from any thread,
+    /// and none waits for a disk. A download that is not finished keeps its files, so that the next start of the game goes on
+    /// with it.
+    /// </summary>
+    public sealed class DownloadQueue : IDisposable
+    {
+        public const int AtOnce = 3;
+        private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(5);
+
+        // How long the others wait after the server has refused the files of one download at new addresses too.
+        private static readonly TimeSpan ClosedPause = TimeSpan.FromMinutes(15);
+
+        private readonly IMapServer server;
+        private readonly DownloadStore store;
+        private readonly MapInstaller installer;
+        private readonly IDownloadDisk disk;
+        private readonly DiskWorker worker;
+        private readonly DownloadEnvironment environment;
+        private readonly Action<string> log;
+
+        // Held for changes in memory only, never while a file is read, written or removed.
+        private readonly object gate = new();
+        private readonly List<Job> jobs = new();
+        // Cancelled downloads whose work has not ended yet; their folders go when it has.
+        private readonly List<Job> retiring = new();
+        private readonly SemaphoreSlim installing = new(1, 1);
+
+        private IReadOnlyList<MapDownload>? snapshot;
+        private volatile IReadOnlyList<BeatmapSet> library = Array.Empty<BeatmapSet>();
+        private TaskCompletionSource? held;
+        private volatile bool holding;
+        private int awaitingTurn;
+        private int awaitingPlayEnd;
+        private long order;
+        private DateTimeOffset closedUntil;
+        private int installed;
+        private volatile bool starting;
+        private bool started;
+        private bool disposed;
+
+        internal DownloadQueue(IMapServer server, DownloadStore store, MapInstaller installer, IDownloadDisk disk,
+            DiskWorker worker, DownloadEnvironment environment, Action<string> log)
+        {
+            this.server = server;
+            this.store = store;
+            this.installer = installer;
+            this.disk = disk;
+            this.worker = worker;
+            this.environment = environment;
+            this.log = log;
+        }
+
+        /// <summary>The downloads in their order. The same list is returned until something changes.</summary>
+        public IReadOnlyList<MapDownload> Items
+        {
+            get
+            {
+                lock (gate)
+                {
+                    if (snapshot != null) return snapshot;
+                    SnapshotsBuilt++;
+                    var items = new MapDownload[jobs.Count];
+                    for (int i = 0; i < items.Length; i++) items[i] = jobs[i].Item();
+                    return snapshot = items;
+                }
+            }
+        }
+
+        /// <summary>How often <see cref="Items"/> has made a new list.</summary>
+        internal int SnapshotsBuilt { get; private set; }
+
+        /// <summary>How many downloads have added a file to the library since the queue was made.</summary>
+        internal int Installed => Volatile.Read(ref installed);
+
+        /// <summary>How many downloads wait for their turn to be put together.</summary>
+        internal int AwaitingTurn => Volatile.Read(ref awaitingTurn);
+
+        /// <summary>How many downloads wait for a play to end.</summary>
+        internal int AwaitingPlayEnd => Volatile.Read(ref awaitingPlayEnd);
+
+        internal bool IsBusy
+        {
+            get
+            {
+                lock (gate) return jobs.Any(j => j.State is DownloadState.Queued or DownloadState.Downloading or DownloadState.Installing);
+            }
+        }
+
+        /// <summary>
+        /// Adds a map at the end. One already in the queue is left there, unless it has finished or failed; one that failed while
+        /// it was put into the library is tried again instead.
+        /// </summary>
+        public void Add(ListedMap map)
+        {
+            lock (gate)
+            {
+                if (disposed) return;
+                if (Find(map.Number) is { } earlier)
+                {
+                    if (earlier.State is not (DownloadState.Done or DownloadState.Failed)) return;
+                    // Its file may already be in the library without a record, which only the same record knows to be its own.
+                    // A new one would take that file for the player's.
+                    if (earlier.State is DownloadState.Failed && earlier.Record.Importing)
+                    {
+                        Retry(map.Number);
+                        return;
+                    }
+                    jobs.Remove(earlier);
+                }
+                var record = new JobRecord
+                {
+                    Number = map.Number,
+                    Version = map.Version,
+                    Game = map.Game,
+                    Title = map.Title,
+                    Artist = map.Artist,
+                    Hashes = map.Difficulties.Select(d => d.Hash).ToList(),
+                    // Larger maps fail when their files are listed; until then the figure is only added up and shown.
+                    TotalBytes = Math.Clamp(map.TotalBytes, 0, PackageArchive.MaxUnpackedBytes),
+                    Order = NextOrder()
+                };
+                var job = new Job(record, new DownloadState.Queued());
+                jobs.Add(job);
+                Save(record);
+                Changed();
+                Pump();
+            }
+        }
+
+        /// <summary>Stops a download where it is; it frees its place. One being put into the library goes on.</summary>
+        public void Pause(long number)
+        {
+            lock (gate)
+            {
+                if (Find(number) is not { State: DownloadState.Queued or DownloadState.Downloading or DownloadState.Waiting } job) return;
+                job.State = new DownloadState.Paused();
+                job.Record.Paused = true;
+                job.Record.Failure = null;
+                Stop(job);
+                Save(job.Record);
+                Changed();
+            }
+        }
+
+        public void Resume(long number)
+        {
+            lock (gate)
+            {
+                if (Find(number) is not { State: DownloadState.Paused } job) return;
+                job.State = new DownloadState.Queued();
+                job.Record.Paused = false;
+                Save(job.Record);
+                Changed();
+                Pump();
+            }
+        }
+
+        /// <summary>Removes a download and what it has brought. A finished one is only taken off the list.</summary>
+        public void Cancel(long number)
+        {
+            lock (gate)
+            {
+                if (Find(number) is not { } job) return;
+                jobs.Remove(job);
+                if (job.Run != null)
+                {
+                    retiring.Add(job);
+                    Stop(job);
+                }
+                else worker.Post(() => store.Delete(number));
+                Changed();
+                Pump();
+            }
+        }
+
+        /// <summary>Starts a failed download again, or ends the wait of one that waits for the connection or the server.</summary>
+        public void Retry(long number)
+        {
+            lock (gate)
+            {
+                var job = Find(number);
+                // The player asks for the server to be tried again now, which also ends the others' wait for it; they hold
+                // the places a download tried again needs.
+                if (job != null && closedUntil > environment.Clock())
+                {
+                    closedUntil = default;
+                    foreach (var waiting in jobs.Where(j => j.State is DownloadState.Waiting { Reason: WaitReason.Closed }))
+                        waiting.Wake?.TrySetResult();
+                }
+                if (job?.State is DownloadState.Failed)
+                {
+                    job.State = new DownloadState.Queued();
+                    job.Record.Failure = null;
+                    Save(job.Record);
+                    Changed();
+                    Pump();
+                }
+                else job?.Wake?.TrySetResult();
+            }
+        }
+
+        public void PauseAll() => ForAll(Pause);
+
+        public void ResumeAll() => ForAll(Resume);
+
+        /// <summary>Removes every download that is not finished.</summary>
+        public void CancelAll() => ForAll(Cancel, job => job.State is not DownloadState.Done);
+
+        public void RetryAll() => ForAll(Retry);
+
+        /// <summary>Takes the finished downloads off the list.</summary>
+        public void ClearFinished()
+        {
+            lock (gate)
+            {
+                if (jobs.RemoveAll(j => j.State is DownloadState.Done) > 0) Changed();
+            }
+        }
+
+        /// <summary>
+        /// Takes up what an earlier run left, in the background, and begins. Called once the library is there, which the
+        /// downloads are compared with.
+        /// </summary>
+        internal void Start(IReadOnlyList<BeatmapSet> sets)
+        {
+            library = sets;
+            if (starting) return;
+            starting = true;
+            worker.Post(TakeUpLeftovers);
+        }
+
+        // Runs on the disk worker, before anything that is given to it later.
+        private void TakeUpLeftovers()
+        {
+            var left = new List<Job>();
+            try
+            {
+                store.LoadInstalled();
+                foreach (var record in store.LoadJobs())
+                {
+                    // A failure that another try cannot mend leaves nothing to keep.
+                    if (record.Failure is { } failure && !CanMend(failure))
+                    {
+                        store.Delete(record.Number);
+                        continue;
+                    }
+                    DownloadState state = record.Failure is { } reason ? new DownloadState.Failed(reason)
+                        : record.Paused ? new DownloadState.Paused()
+                        : new DownloadState.Queued();
+                    left.Add(new Job(record, state) { Received = BytesOnDisk(record) });
+                }
+            }
+            finally
+            {
+                // Downloads begin even when the leftovers cannot all be read.
+                lock (gate)
+                {
+                    foreach (var job in left) order = Math.Max(order, job.Record.Order);
+                    jobs.InsertRange(0, left.Where(job => Find(job.Record.Number) == null).ToList());
+                    started = true;
+                    Changed();
+                    Pump();
+                }
+            }
+        }
+
+        /// <summary>Gives the queue the sets of the library as they are now.</summary>
+        internal void SetLibrary(IReadOnlyList<BeatmapSet> sets) => library = sets;
+
+        /// <summary>Holds downloaded maps back from being put together and imported, while a play must not be disturbed.</summary>
+        internal void HoldInstalls(bool hold)
+        {
+            // Asked at every step of the game, so nothing is locked while nothing changes.
+            if (hold == holding) return;
+            lock (gate)
+            {
+                holding = hold;
+                if (hold) held ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                else
+                {
+                    held?.TrySetResult();
+                    held = null;
+                }
+            }
+        }
+
+        /// <summary>Stops the work and keeps what it has, for the next start.</summary>
+        public void Dispose()
+        {
+            Task[] running;
+            lock (gate)
+            {
+                if (disposed) return;
+                disposed = true;
+                foreach (var job in jobs.Concat(retiring)) Stop(job);
+                running = jobs.Concat(retiring).Select(j => j.Run).OfType<Task>().ToArray();
+            }
+            if (!Task.WaitAll(running, StopTimeout) || !worker.Finish(StopTimeout))
+                log($"[WARN] ERR_MAPS_STOP_TIMEOUT: a download was still working after {StopTimeout.TotalSeconds:F0} s");
+        }
+
+        private Job? Find(long number) => jobs.FirstOrDefault(j => j.Record.Number == number);
+
+        // The work notices on a thread of its own: what it does next must not happen inside the caller's hold of the gate.
+        private static void Stop(Job job) => _ = job.Cancel?.CancelAsync();
+
+        private void Changed() => snapshot = null;
+
+        private long NextOrder() => order = Math.Max(order + 1, environment.Clock().UtcTicks);
+
+        private void ForAll(Action<long> action, Func<Job, bool>? which = null)
+        {
+            lock (gate)
+            {
+                foreach (long number in jobs.Where(j => which?.Invoke(j) ?? true).Select(j => j.Record.Number).ToList()) action(number);
+            }
+        }
+
+        // Starts waiting downloads while a place is free. Called with the gate held.
+        private void Pump()
+        {
+            if (!started || disposed) return;
+            int places = AtOnce - jobs.Count(j => j.Run != null) - retiring.Count;
+            foreach (var job in jobs)
+            {
+                if (places <= 0) return;
+                if (job.State is not DownloadState.Queued || job.Run != null || retiring.Any(r => r.Record.Number == job.Record.Number)) continue;
+                var cancel = new CancellationTokenSource();
+                job.Cancel = cancel;
+                job.State = new DownloadState.Downloading();
+                job.Run = Task.Run(() => RunAsync(job, cancel.Token));
+                places--;
+                Changed();
+            }
+        }
+
+        private async Task RunAsync(Job job, CancellationToken cancel)
+        {
+            try
+            {
+                var outcome = AlreadyThere(job.Record) ?? await BringAsync(job, cancel).ConfigureAwait(false);
+                Task removed = Task.CompletedTask;
+                lock (gate)
+                {
+                    // A download of the same map added after this one was cancelled keeps the folder.
+                    long number = job.Record.Number;
+                    if (Find(number) is var current && (current == null || current == job)) removed = worker.Run(() => store.Delete(number));
+                }
+                await removed.ConfigureAwait(false);
+                lock (gate)
+                {
+                    job.State = new DownloadState.Done(outcome);
+                    job.Received = job.Record.TotalBytes;
+                    if (outcome == DownloadOutcome.Installed) installed++;
+                    Changed();
+                }
+            }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+            {
+                // Paused, cancelled or closing: whoever cancelled has set the state.
+            }
+            catch (DownloadFailedException ex)
+            {
+                await FailAsync(job, cancel, ex.Reason, ex.Message).ConfigureAwait(false);
+            }
+            catch (AnotherWindowException ex)
+            {
+                await FailAsync(job, cancel, DownloadFailure.UsedByAnotherWindow, ex.Message).ConfigureAwait(false);
+            }
+            catch (IOException ex)
+            {
+                await FailAsync(job, cancel, DownloadDisk.IsFull(ex) ? DownloadFailure.NoSpace : DownloadFailure.Unwritable, ex.Message)
+                    .ConfigureAwait(false);
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                await FailAsync(job, cancel, DownloadFailure.Unwritable, ex.Message).ConfigureAwait(false);
+            }
+            // The boundary of the worker: a download that ended some other way must not stand as running for good.
+            catch (Exception ex)
+            {
+                await FailAsync(job, cancel, DownloadFailure.NotImportable, $"{ex.GetType().Name}: {ex.Message}").ConfigureAwait(false);
+            }
+            finally
+            {
+                lock (gate)
+                {
+                    job.Run = null;
+                    job.Wake = null;
+                    job.Cancel = null;
+                    long number = job.Record.Number;
+                    if (retiring.Remove(job) && Find(number) == null) worker.Post(() => store.Delete(number));
+                    Pump();
+                }
+            }
+        }
+
+        // The failure shows once the record of it is written, or what is of no use is removed.
+        private async Task FailAsync(Job job, CancellationToken cancel, DownloadFailure reason, string detail)
+        {
+            log($"[WARN] ERR_MAPS_DOWNLOAD_FAILED: map {job.Record.Number}: {reason}: {detail.ReplaceLineEndings(" ")}");
+            Task written;
+            lock (gate)
+            {
+                if (cancel.IsCancellationRequested) return;
+                long number = job.Record.Number;
+                if (reason == DownloadFailure.UsedByAnotherWindow)
+                {
+                    // The files are the other window's: nothing of them is written or removed.
+                    written = Task.CompletedTask;
+                }
+                else if (CanMend(reason))
+                {
+                    job.Record.Failure = reason;
+                    string text = DownloadStore.Text(job.Record);
+                    written = worker.Run(() => store.Save(number, text));
+                }
+                else
+                {
+                    // What was brought is of no use: another try starts from nothing, and the next start knows nothing of it.
+                    job.Record.Failure = reason;
+                    job.Record.Importing = false;
+                    job.Record.Files.Clear();
+                    job.Received = 0;
+                    written = worker.Run(() => store.Delete(number));
+                }
+            }
+            try
+            {
+                await written.ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                log($"[WARN] ERR_MAPS_JOB_UNSAVED: map {job.Record.Number}: {ex.Message}");
+            }
+            lock (gate)
+            {
+                if (cancel.IsCancellationRequested) return;
+                job.State = new DownloadState.Failed(reason);
+                Changed();
+            }
+        }
+
+        // Whether another try can go on with the files that are here.
+        private static bool CanMend(DownloadFailure reason) => reason is DownloadFailure.Connection or DownloadFailure.Closed
+            or DownloadFailure.NoSpace or DownloadFailure.Unwritable;
+
+        // What can be told before anything is downloaded.
+        private DownloadOutcome? AlreadyThere(JobRecord record)
+        {
+            if (record.Importing) return null;
+            if (store.Installed(record.Number) is { } earlier && File.Exists(store.PathOf(earlier)))
+            {
+                if (!store.IsUnchanged(earlier)) return DownloadOutcome.KeptPlayerCopy;
+                // A list page from before a newer version was downloaded still names the earlier one.
+                return earlier.Version >= record.Version ? DownloadOutcome.AlreadyPresent : null;
+            }
+            if (record.Hashes.Count == 0) return null;
+            var here = library.SelectMany(s => s.Difficulties).Select(d => d.ChartHash).ToHashSet(StringComparer.Ordinal);
+            return record.Hashes.All(here.Contains) ? DownloadOutcome.AlreadyPresent : null;
+        }
+
+        private async Task<DownloadOutcome> BringAsync(Job job, CancellationToken cancel)
+        {
+            var record = job.Record;
+            // After whatever the worker was given before, such as the removal of a cancelled download of this map.
+            await worker.Run(() =>
+            {
+                store.Prepare(record.Number);
+                store.ClearOtherVersions(record.Number, record.Version);
+            }).ConfigureAwait(false);
+            // Asked again: a window that got the lock only now has read the list anew, with what the other one installed.
+            if (AlreadyThere(record) is { } there) return there;
+            if (!installer.IsAssembled(record))
+            {
+                var fetch = new MapFetch(server, disk, environment, new Host(this, job, cancel),
+                    store.FilesFolder(record.Number), record.Number, record.Version);
+                await fetch.RunAsync(cancel).ConfigureAwait(false);
+            }
+
+            SetState(job, cancel, new DownloadState.Installing());
+            while (true)
+            {
+                await WaitWhileHeldAsync(cancel).ConfigureAwait(false);
+                Interlocked.Increment(ref awaitingTurn);
+                try
+                {
+                    await installing.WaitAsync(cancel).ConfigureAwait(false);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref awaitingTurn);
+                }
+
+                // A play may have started while this one waited for its turn, or while it was put together: then the turn is
+                // given up and asked for again once the play is over.
+                try
+                {
+                    if (holding) continue;
+                    if (!installer.IsAssembled(record) && !installer.Assemble(record, () => holding, cancel)) continue;
+                    if (holding) continue;
+                    cancel.ThrowIfCancellationRequested();
+                    return installer.Import(record, library);
+                }
+                finally
+                {
+                    installing.Release();
+                }
+            }
+        }
+
+        private async Task WaitWhileHeldAsync(CancellationToken cancel)
+        {
+            while (true)
+            {
+                Task? wait;
+                lock (gate) wait = held?.Task;
+                if (wait == null) return;
+                Interlocked.Increment(ref awaitingPlayEnd);
+                try
+                {
+                    await wait.WaitAsync(cancel).ConfigureAwait(false);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref awaitingPlayEnd);
+                }
+            }
+        }
+
+        private void SetState(Job job, CancellationToken cancel, DownloadState state)
+        {
+            lock (gate)
+            {
+                cancel.ThrowIfCancellationRequested();
+                job.State = state;
+                Changed();
+            }
+        }
+
+        // Takes the record as it is now, to be written in the background. A download whose record cannot be written goes on;
+        // only a start after this one would not know of it.
+        private void Save(JobRecord record)
+        {
+            long number = record.Number;
+            string text = DownloadStore.Text(record);
+            worker.Post(() => store.Save(number, text));
+        }
+
+        private long BytesOnDisk(JobRecord record)
+        {
+            var folder = new DirectoryInfo(store.FilesFolder(record.Number));
+            if (!folder.Exists) return 0;
+            var sizes = folder.EnumerateFiles()
+                .Where(f => f.Extension != ".tag")
+                .GroupBy(f => Path.GetFileNameWithoutExtension(f.Name), StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.Max(f => f.Length), StringComparer.Ordinal);
+            return record.Files.Sum(f => sizes.TryGetValue(f.Sha256, out long length) ? Math.Min(length, f.Bytes) : 0);
+        }
+
+        private sealed class Job
+        {
+            public Job(JobRecord record, DownloadState state)
+            {
+                Record = record;
+                State = state;
+            }
+
+            private MapDownload? item;
+
+            public JobRecord Record { get; }
+
+            // As it is shown; the same object for as long as nothing of it changes, so that a reader can tell.
+            public MapDownload Item()
+            {
+                if (item is { } made && made.ReceivedBytes == Received && made.TotalBytes == Record.TotalBytes && made.State == State)
+                    return made;
+                return item = new MapDownload(Record.Number, Record.Version, Record.Title, Record.Artist, State, Received, Record.TotalBytes);
+            }
+
+            public DownloadState State { get; set; }
+            public long Received { get; set; }
+            public Task? Run { get; set; }
+            public CancellationTokenSource? Cancel { get; set; }
+
+            /// <summary>Set while the download waits and the wait may be cut short.</summary>
+            public TaskCompletionSource? Wake { get; set; }
+        }
+
+        private sealed class Host : IFetchHost
+        {
+            private readonly DownloadQueue queue;
+            private readonly Job job;
+            private readonly CancellationToken run;
+
+            public Host(DownloadQueue queue, Job job, CancellationToken run)
+            {
+                this.queue = queue;
+                this.job = job;
+                this.run = run;
+            }
+
+            public long ReservedBytes
+            {
+                get
+                {
+                    lock (queue.gate)
+                    {
+                        return queue.jobs.Where(j => j != job && j.Run != null && j.Record.Order < job.Record.Order)
+                            .Sum(j => Math.Max(0, j.Record.TotalBytes - j.Received) + j.Record.TotalBytes);
+                    }
+                }
+            }
+
+            public TimeSpan? ClosedFor
+            {
+                get
+                {
+                    lock (queue.gate)
+                    {
+                        var rest = queue.closedUntil - queue.environment.Clock();
+                        return rest > TimeSpan.Zero ? rest : null;
+                    }
+                }
+            }
+
+            public bool Close()
+            {
+                lock (queue.gate)
+                {
+                    var now = queue.environment.Clock();
+                    if (queue.closedUntil > now) return false;
+                    queue.closedUntil = now + ClosedPause;
+                    return true;
+                }
+            }
+
+            public void Progress(long received)
+            {
+                lock (queue.gate)
+                {
+                    job.Received = received;
+                    queue.Changed();
+                }
+            }
+
+            public void Listed(List<JobFile> files, long totalBytes)
+            {
+                lock (queue.gate)
+                {
+                    run.ThrowIfCancellationRequested();
+                    job.Record.Files = files;
+                    job.Record.TotalBytes = totalBytes;
+                    queue.Save(job.Record);
+                    queue.Changed();
+                }
+            }
+
+            public async Task WaitAsync(WaitReason reason, TimeSpan duration, CancellationToken cancel)
+            {
+                var wake = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                lock (queue.gate)
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    job.Wake = reason == WaitReason.TooManyRequests ? null : wake;
+                    job.State = new DownloadState.Waiting(reason, queue.environment.Clock() + duration);
+                    queue.Changed();
+                }
+                using (var stop = CancellationTokenSource.CreateLinkedTokenSource(cancel))
+                {
+                    await Task.WhenAny(queue.environment.Delay(duration, stop.Token), wake.Task).ConfigureAwait(false);
+                    stop.Cancel();
+                }
+                queue.SetState(job, cancel, new DownloadState.Downloading());
+                lock (queue.gate) job.Wake = null;
+            }
+        }
+    }
+}
