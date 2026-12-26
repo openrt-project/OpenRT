@@ -58,6 +58,13 @@ namespace OpenRT.Tests.Storage
             return connection;
         }
 
+        // Opening a path without a file makes an empty database there, which would read as a copy of version 0.
+        private static SqliteConnection OpenCopy(string path)
+        {
+            Assert.That(File.Exists(path), Is.True, "there is a copy of the database");
+            return OpenFile(path);
+        }
+
         private static void Execute(SqliteConnection connection, string sql)
         {
             using var command = connection.CreateCommand();
@@ -134,7 +141,7 @@ namespace OpenRT.Tests.Storage
                     Is.EqualTo(((int?)9, "S", 901234L, 9650000L, 1)));
             }
 
-            using var old = OpenFile(copy);
+            using var old = OpenCopy(copy);
             Assert.That(VersionOf(old), Is.EqualTo(6));
             Assert.That(Query(old, "SELECT * FROM plays ORDER BY id;"), Is.EqualTo(before));
         }
@@ -161,7 +168,7 @@ namespace OpenRT.Tests.Storage
                 Assert.That(new PlayStore(database).LoadPlaysWithoutR7(), Has.Count.EqualTo(2));
             }
 
-            using var old = OpenFile(copy);
+            using var old = OpenCopy(copy);
             Assert.That(VersionOf(old), Is.EqualTo(4));
             Assert.That(Query(old, "SELECT * FROM plays ORDER BY id;"), Is.EqualTo(before));
         }
@@ -209,8 +216,10 @@ namespace OpenRT.Tests.Storage
             using var upgraded = OpenFile(OpenRtDatabase.PathIn(root));
             Assert.That(VersionOf(upgraded), Is.EqualTo(7));
             AssertSchemaIsThatOfANewDatabase(upgraded);
-            using var old = OpenFile(Path.Combine(root, CopyName));
+            using var old = OpenCopy(Path.Combine(root, CopyName));
             Assert.That(VersionOf(old), Is.EqualTo(version), "the copy is of the database before the upgrade");
+            Assert.That(Query(old, "SELECT * FROM plays;"), Has.Count.EqualTo(2));
+            Assert.That(File.Exists(Path.Combine(root, CopyName + ".old")), Is.False, "the copy is made once");
             Assert.That(Directory.GetFiles(root, "*.partial*"), Is.Empty);
         }
 
@@ -242,7 +251,7 @@ namespace OpenRT.Tests.Storage
             using (var database = OpenRtDatabase.Open(second))
                 Assert.That(new PlayStore(database).CountPlays(), Is.EqualTo(3));
 
-            using var copy = OpenFile(Path.Combine(second, CopyName));
+            using var copy = OpenCopy(Path.Combine(second, CopyName));
             Assert.That(VersionOf(copy), Is.EqualTo(6));
             Assert.That(Query(copy, "SELECT id FROM plays;"), Has.Count.EqualTo(3));
         }
