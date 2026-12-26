@@ -247,16 +247,63 @@ namespace OpenRT.Tests
         public void TheRatingOfAChartDoesNotDependOnWhereItIsPlayed()
         {
             var (_, chart) = Chart(FiveOne);
-            var calculator = new MultiKeyRatingCalculator();
-            double rated = calculator.CalculateBreakdown(chart, 1.0).Overall;
+            double? Rated()
+            {
+                using var cache = new RatingCache(Path.Combine(root, "ratings.json"), persist: false);
+                return cache.RateNow(chart).RatingAt(1.0)!.Sr;
+            }
+            double? before = Rated();
+            Assert.That(before, Is.Not.Null);
 
             foreach (var mode in KeymodeKey.LayoutsWith(6))
             {
                 var session = Play(chart, mode, VsrgModFlags.Mirror);
                 Assert.That(chart.Keymode, Is.EqualTo(FiveOne), mode.Label);
                 Assert.That(session.Mode.ActiveDifficulty!.Keymode, Is.EqualTo(FiveOne), mode.Label);
-                Assert.That(calculator.CalculateBreakdown(chart, 1.0).Overall, Is.EqualTo(rated), mode.Label);
+                Assert.That(Rated(), Is.EqualTo(before), mode.Label);
             }
+        }
+
+        [TestCase("1", false)]
+        [TestCase(MultiKeyRatingCalculator.DefaultCalcVersion, true)]
+        public void ARatingCachedBeforeLaneLayoutsIsWorkedOutAgain(string version, bool kept)
+        {
+            var (_, chart) = Chart(SevenOne);
+            using var database = OpenRtDatabase.Open(Path.Combine(root, "data"), writable: true);
+            var store = new RatingStore(database);
+            var scope = new RatingScope(GameMode.Vsrg, 8, MultiKeyRatingCalculator.DefaultCalcId, version);
+            var ratings = new ChartRatings
+            {
+                ChartHash = chart.ChartHash,
+                At = RatingCache.Rates.Select(rate => new RateRating { Rate = rate, Rr = 14.0, RrStatus = RatingStatus.Rated, Sr = 14.0 }).ToList()
+            };
+            store.SaveChanges(scope, new Dictionary<string, ChartRatings> { [chart.ChartHash] = ratings }, Array.Empty<string>());
+
+            using var cache = new RatingCache(store, persist: false);
+
+            Assert.That(cache.TryGet(chart, out _), Is.EqualTo(kept));
+        }
+
+        [TestCase(1UL, 0, "", "")]
+        [TestCase(0UL, 1, "", "8K")]
+        [TestCase(0UL, 2, "", "4K Double")]
+        [TestCase(0UL, 1, "mirror", "8K MIRROR")]
+        public void AScoreRowNamesTheKeymodeOfAPlayMadeAnotherWay(ulong scratches, int halves, string mods, string said)
+        {
+            var record = new PlayRecord
+            {
+                Mode = GameMode.Vsrg,
+                KeyCount = 8,
+                ScratchMask = scratches,
+                Halves = halves,
+                Mods = mods,
+                PlaybackRate = 1.0,
+                PlayedAtUtc = "2026-12-01T00:00:00.000Z"
+            };
+
+            var row = Game.ProjectScoreRow(record, isR7: false, new DateTimeOffset(2026, 12, 2, 0, 0, 0, TimeSpan.Zero), chartLayout: SevenOne);
+
+            Assert.That(row.Words!.Mods, Is.EqualTo(said));
         }
 
         // Every own layout a file can give, with a keymode other than its own that has as many lanes.
@@ -269,19 +316,22 @@ namespace OpenRT.Tests
             })
             {
                 foreach (var mods in new[] { VsrgModFlags.None, VsrgModFlags.Mirror, VsrgModFlags.Random })
-                    yield return new TestCaseData(own, mode, mods);
+                    yield return new TestCaseData(own, mode, mods, 1.0, OrtrReplay.RulesetVsrgContinuous);
             }
+            yield return new TestCaseData("5K+1", "6K", VsrgModFlags.Mirror, 1.25, OrtrReplay.RulesetRhythmJudgeLanes);
+            yield return new TestCaseData("7K+1", "4K Double", VsrgModFlags.Random, 0.75, OrtrReplay.RulesetVsrgTimedOd);
         }
 
         [TestCaseSource(nameof(Pairs))]
-        public void TheSamePressesByLaneGiveTheSameResultInBothKeymodes(string ownName, string otherName, VsrgModFlags mods)
+        public void TheSamePressesByLaneGiveTheSameResultInBothKeymodes(string ownName, string otherName, VsrgModFlags mods,
+            double speed, ulong ruleset)
         {
             var own = Named(ownName);
             var other = Named(otherName);
             var (_, chart) = Chart(own);
 
-            var there = Play(chart, own, mods);
-            var here = Play(chart, other, mods);
+            var there = Play(chart, own, mods, speed, ruleset);
+            var here = Play(chart, other, mods, speed, ruleset);
 
             Assert.That(here.Mode.Keymode, Is.EqualTo(other));
             Assert.That(Judged(here.Summary), Is.EqualTo(Judged(there.Summary)));
@@ -378,7 +428,8 @@ namespace OpenRT.Tests
 
         // Plays the chart in a keymode with that keymode's own keys, each note pressed a little off its time by the same
         // amount whatever the keymode.
-        private (VsrgGameMode Mode, VsrgJudgeSummary Summary, OrtrReplay Replay) Play(BeatmapDifficulty chart, KeymodeKey keymode, VsrgModFlags mods)
+        private (VsrgGameMode Mode, VsrgJudgeSummary Summary, OrtrReplay Replay) Play(BeatmapDifficulty chart, KeymodeKey keymode, VsrgModFlags mods,
+            double speed = 1.0, ulong ruleset = OrtrReplay.RulesetVsrgContinuous)
         {
             var keys = VsrgKeybindMap.CreateDefault(keymode);
             var mode = new VsrgGameMode(skins, new SilentSamples(), new ScoreProcessor());
@@ -387,9 +438,9 @@ namespace OpenRT.Tests
                 Set = chart.ParentSet!,
                 Difficulty = chart,
                 Keymode = keymode,
-                PlaybackRate = 1.0,
+                PlaybackRate = speed,
                 JudgeLevel = 5,
-                VsrgRulesetId = OrtrReplay.RulesetVsrgContinuous,
+                VsrgRulesetId = ruleset,
                 VsrgModFlags = mods,
                 ActiveModIds = mods == VsrgModFlags.None ? Array.Empty<string>() : new[] { mods == VsrgModFlags.Mirror ? "mirror" : "random" },
                 RandomSeed = 1234,

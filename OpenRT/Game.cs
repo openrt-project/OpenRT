@@ -4537,6 +4537,9 @@ namespace OpenRT
                 ? keymodeTabs.ActiveMode
                 : (currentDifficulty?.Mode ?? highlighted?.Difficulty.Mode ?? keymodeTabs.ActiveMode);
 
+        // The keymode of the play on screen or behind its results, for "Try again"; null in song select.
+        private KeymodeKey? playKeymode;
+
         // The keymode a chart is played in from where the player stands: the chosen tab when it lists the chart.
         private KeymodeKey PlayKeymodeOf(BeatmapDifficulty difficulty) =>
             vsrgSettings.Lists.PlayIn(difficulty.Keymode, keymodeTabs.ActiveKeymode);
@@ -5467,7 +5470,11 @@ namespace OpenRT
 
             // Typing: Rhythm Rating mode judges by the player's Rhythm Judge level; official mode keeps the chart's own windows, or the OD
             // override's. The lane modes are judged by the ruleset chosen in the header menu, which alone sets their OD.
-            KeymodeKey playedIn = PlayKeymodeOf(diff);
+            // "Try again" plays in the keymode of the play before it, whatever the lists have been told since.
+            KeymodeKey playedIn = start == PlayStart.Retry && playKeymode is { } before && before.IsInterchangeableWith(diff.Keymode)
+                ? before
+                : PlayKeymodeOf(diff);
+            playKeymode = playedIn;
             int? rhythmJudgeLevel = RhythmJudgeLevelFor(diff.Mode, playedIn);
             bool official = skinManager.ShowOfficialRatings.Value;
             playOdOverride = official && rhythmJudgeLevel == null ? modManager.OdOverride : null;
@@ -5684,6 +5691,7 @@ namespace OpenRT
         public void ReturnToSongSelect()
         {
             EndRecording();
+            playKeymode = null;
             returnToProfile = false;
             ClearReplayPlayback();
             resultsRescoreSession.Clear();
