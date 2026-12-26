@@ -13,7 +13,8 @@ namespace OpenRT
     {
         private Action? drawSettingsPanel;
 
-        private RailDestination ActiveRailEntry() => musicScreen?.IsOpen == true
+        private RailDestination ActiveRailEntry() => IsGetMapsOpen ? RailDestination.GetMaps
+            : musicScreen?.IsOpen == true
             ? RailDestination.Music
             : MenuRail.ActiveFor(IsProfileOpen, settingsSidebarOpen || settingsOpen, sidebarOpener,
                 settingsOpen ? settingsScreen.ShownSectionId : settingsSidebarOpen ? settingsSidebar.OpenSectionId : null);
@@ -72,6 +73,8 @@ namespace OpenRT
             }
 
             public void ShowMusic() => game.OpenMusic();
+
+            public void ShowGetMaps() => game.OpenGetMaps();
 
             public void ShowProfile()
             {

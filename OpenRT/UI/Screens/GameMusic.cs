@@ -79,6 +79,7 @@ namespace OpenRT
         private void OpenMusic()
         {
             if (currentScreen != ScreenState.SongSelect || musicScreen.IsOpen) return;
+            CloseGetMaps();
             CloseSongSelectRulesetMenu();
             songSelectScreen.CloseModeMenu();
             modSelect.Close();
@@ -93,7 +94,12 @@ namespace OpenRT
             musicScreen.Open();
         }
 
-        private void CloseMusic() => musicScreen?.Close();
+        // The music screen and the page of maps both lie over song select, and give way to the same things.
+        private void CloseMusic()
+        {
+            musicScreen?.Close();
+            CloseGetMaps();
+        }
 
         /// <summary>
         /// The music screen shows what is heard: the player takes song select's music over when that loses nothing, and song
@@ -145,9 +151,9 @@ namespace OpenRT
         private bool KeepListening(BeatmapSet set)
         {
             if (musicPlayer?.IsListening != true) return false;
-            // The music screen and the profile page take every key and click, so a selection that moves under them came from an
+            // The music screen, the page of maps and the profile page take every key and click, so a selection that moves under them came from an
             // import or a reload.
-            if (musicScreen?.IsOpen != true && !IsProfileOpen && set.SetKey != listeningSelectionKey && set.SetKey != musicPlayer.CurrentKey) return false;
+            if (musicScreen?.IsOpen != true && !IsProfileOpen && !IsGetMapsOpen && set.SetKey != listeningSelectionKey && set.SetKey != musicPlayer.CurrentKey) return false;
             listeningSelectionKey = set.SetKey;
             return true;
         }

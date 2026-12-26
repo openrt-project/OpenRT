@@ -776,9 +776,10 @@ namespace OpenRT
                 Visibility = focusVisibility
             };
             CreateMusic();
+            CreateGetMaps();
             inputStack = GameInputLayout.Create(new InputHost(this), settingsScreen, settingsSidebar, modSelect, focusVisibility,
                 notificationOverlay, () => new Vector2(window.Width, window.Height),
-                rulesetManager, rulesetCompare, rulesetEditor, profileScreen, musicScreen);
+                rulesetManager, rulesetCompare, rulesetEditor, profileScreen, musicScreen, getMapsScreen);
 
             threadRunner.Start();
 
@@ -958,6 +959,7 @@ namespace OpenRT
                 settingsSidebar.CancelPointer();
                 skinEditor.CancelPointer();
                 musicScreen.CancelPointer();
+                getMapsScreen?.CancelPointer();
                 profileScreen.CancelPointer();
                 rulesetEditor?.CancelPointer();
                 ReleaseKeysOnFocusLoss();
@@ -980,6 +982,7 @@ namespace OpenRT
                 modSelect.ClearHover();
                 skinEditor.ClearHover();
                 musicScreen.ClearHover();
+                getMapsScreen?.ClearHover();
                 profileScreen.ClearHover();
                 rulesetManager?.ClearHover();
                 rulesetCompare?.ClearHover();
@@ -1063,6 +1066,7 @@ namespace OpenRT
             UpdatePreview(frameStampMs);
             UpdateChartSounds();
             UpdateMusic(frameStampMs);
+            UpdateGetMaps();
             AdvanceVisualSnapshots(frameStampMs);
         }
 
@@ -1134,6 +1138,7 @@ namespace OpenRT
                     : rulesetManager.IsOpen ? rulesetManager.SmallestTextSize
                     : IsProfileOpen ? profileScreen.SmallestTextSize
                     : musicScreen.IsOpen ? musicScreen.SmallestTextSize
+                    : IsGetMapsOpen ? getMapsScreen!.SmallestTextSize
                     : modSelect.IsOpen ? modSelect.SmallestTextSize
                     : settingsSidebarOpen && !settingsOpen ? settingsSidebar.SmallestTextSize
                     : settingsOpen && skinEditorOpen ? skinEditor.SmallestTextSize
@@ -8743,6 +8748,12 @@ namespace OpenRT
                 musicScreen.Draw(renderer, skinGallery.Theme(), images, songSelectScreen.ThemeChart(currentBeatmapSet, currentDifficulty, images), songSelectScreen.Art);
                 renderer.ResetViewport();
             }
+            else if (currentScreen == ScreenState.SongSelect && IsGetMapsOpen && skinGallery != null)
+            {
+                var images = skinGallery.Images(renderer);
+                getMapsScreen!.Draw(renderer, skinGallery.Theme(), images, songSelectScreen.ThemeChart(currentBeatmapSet, currentDifficulty, images));
+                renderer.ResetViewport();
+            }
             else if (currentScreen == ScreenState.SongSelect && skinGallery != null)
             {
                 songSelectScreen.UnderOverlay = modSelect.IsOpen;
@@ -9408,8 +9419,8 @@ namespace OpenRT
         }
 
         /// <summary>How far (window pixels) the readout, and the toasts above it, are lifted off the bottom edge.</summary>
-        // The panels of the music screen and the profile page reach to the foot of the window, so the readout stays in the corner there.
-        private float ReadoutLift(float scale) => currentScreen == ScreenState.SongSelect && !settingsOpen && !IsRulesetOverlayOpen && !IsProfileOpen && musicScreen?.IsOpen != true ? 76f * scale : 0f;
+        // The panels of the music screen, the page of maps and the profile page reach to the foot of the window, so the readout stays in the corner there.
+        private float ReadoutLift(float scale) => currentScreen == ScreenState.SongSelect && !settingsOpen && !IsRulesetOverlayOpen && !IsProfileOpen && musicScreen?.IsOpen != true && !IsGetMapsOpen ? 76f * scale : 0f;
 
         /// <summary>
         /// The space (1080p units) at the window's bottom edge that toasts leave free: the readout when it is drawn, and the
@@ -9585,6 +9596,7 @@ namespace OpenRT
             settings.Bind("debug.checks", s.ShowDebugChecks);
             settings.Bind("ui.mode", s.InterfaceMode);
             settings.Bind("ui.menuRail", s.MenuRail);
+            settings.Bind("maps.showExplicit", s.ShowExplicitMaps);
             settings.Bind("ui.colourPickerMode", s.ColourPickerMode);
             s.Accent.Bind(settings);
             s.Updates.Bind(settings);
@@ -9893,7 +9905,6 @@ namespace OpenRT
             ClearReplayPlayback();
             profileScreen?.Dispose();
             updateChecker?.Dispose();
-            mapDownloads?.Dispose();
             settings?.Dispose();
             songLibrary?.Dispose();
             ratingCache?.Dispose();
@@ -9902,6 +9913,9 @@ namespace OpenRT
             replayRepairScanner?.Dispose();
             skinEditor?.Dispose();
             threadRunner?.Dispose();
+            // After the update thread, which steps the page, its search and a sounding preview.
+            DisposeGetMaps();
+            mapDownloads?.Dispose();
             WaitForPendingReplaySaves();
             // After the saves, which each end with a rating read.
             WaitForRatingReads();

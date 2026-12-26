@@ -17,6 +17,7 @@ using OpenRT.Gameplay.Mods;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
 using OpenRT.Input;
+using OpenRT.MapDownloads;
 using OpenRT.Rating;
 using OpenRT.Skinning;
 using OpenRT.Storage;
@@ -59,7 +60,8 @@ namespace OpenRT.Tests
         /// <param name="laneModes">
         /// Gives the settings the rows of the lane modes, so that they follow the mode tab of song select as in the game.
         /// </param>
-        public ScreenRig(bool laneModes = false)
+        /// <param name="maps">A map server's side of the game, which gives the rail its entry and the game its page of maps.</param>
+        public ScreenRig(bool laneModes = false, MapDownloadService? maps = null)
         {
             Sets = library.Songs("Alpha", "Bravo");
             Root = Path.Combine(library.Root, "data");
@@ -134,12 +136,17 @@ namespace OpenRT.Tests
             Set("canvasWindowSize", (Func<(int Width, int Height)>)(() => (1920, 1080)));
             Call("CreateMusic");
             Call("CreateProfile");
+            if (maps != null)
+            {
+                Set("mapDownloads", maps);
+                Call("CreateGetMaps");
+            }
             Get<MusicPlayer>("musicPlayer").LibraryLoaded(Sets, everyFolderPresent: true);
 
             var hostType = typeof(Game).GetNestedType("InputHost", BindingFlags.NonPublic)!;
             var host = (IGameInputHost)Activator.CreateInstance(hostType, game)!;
             Set("inputStack", GameInputLayout.Create(host, Page, Panel, Mods, visibility, Toasts, () => new Vector2(1920f, 1080f),
-                Manager, Compare, Editor, Get<ProfileScreen>("profileScreen"), Get<MusicScreen>("musicScreen")));
+                Manager, Compare, Editor, Get<ProfileScreen>("profileScreen"), Get<MusicScreen>("musicScreen"), Get<GetMapsScreen?>("getMapsScreen")));
         }
 
         public void Dispose()
