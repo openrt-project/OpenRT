@@ -8101,7 +8101,8 @@ namespace OpenRT
                 RulesetMenuOpen: rulesetSnap.MenuOpen, RulesetMenuHighlight: rulesetSnap.Highlight,
                 ActiveKeymode: activeKm, ShowPersistentHeader: true, UserPill: userPill,
                 ScoringPopover: rulesetSnap.Popover, EmptyHeading: SongSelectKeymodeTabs.EmptyLibraryHeading(activeKm),
-                ModeTabs: tabSnap.ModeTabs, RailStyle: skinManager.MenuRail.Value, RailActive: ActiveRailEntry());
+                ModeTabs: tabSnap.ModeTabs, RailStyle: skinManager.MenuRail.Value, RailActive: ActiveRailEntry(),
+                BackdropDim: skinManager.SongSelectDim.Value);
         }
 
         // The name of the order the list is in, as the search box shows it.

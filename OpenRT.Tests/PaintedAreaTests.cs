@@ -200,6 +200,25 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void TheSongSelectDimDarkensTheSongsPicture()
+        {
+            NewRig();
+            Show(Library(2, Art())[0]);
+
+            long Light(double percent)
+            {
+                rig!.Skins.SongSelectDim.Value = percent;
+                Frame();
+                return canvas!.Target.ReadPixels().Sum(pixel => (long)(pixel.R + pixel.G + pixel.B));
+            }
+
+            long bright = Light(0), start = Light(50), dark = Light(100);
+
+            Assert.That(start, Is.LessThan(bright));
+            Assert.That(dark, Is.LessThan(start));
+        }
+
+        [Test]
         public void TheSettingsPagePaintsTheSongsPictureAndNothingUnderIt()
         {
             NewRig();

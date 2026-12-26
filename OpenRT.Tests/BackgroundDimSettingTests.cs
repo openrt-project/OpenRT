@@ -4,6 +4,7 @@ using System.Linq;
 using NUnit.Framework;
 using OpenRT.Audio;
 using OpenRT.Configuration;
+using OpenRT.Graphics;
 using OpenRT.Skinning;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Screens;
@@ -85,6 +86,18 @@ namespace OpenRT.Tests
             var songSelect = appearance[3];
             Assert.That(songSelect.Description, Is.EqualTo("Darkens the map background on song select."));
             Assert.That(songSelect.Keywords, Is.EqualTo(new[] { "dim", "darken", "wallpaper", "menu", "select", "brightness" }));
+        }
+
+        [Test]
+        public void TheSongSelectDimAtItsStartLeavesThePictureAsTheSkinDimsIt(
+            [Values(0f, 0.55f, 1f)] float skinDim)
+        {
+            Assert.That(BackgroundBlend.SongSelectShade(skinDim, skins.SongSelectDim.Value), Is.EqualTo(skinDim));
+            Assert.That(BackgroundBlend.SongSelectShade(skinDim, 0.0), Is.Zero);
+            Assert.That(BackgroundBlend.SongSelectShade(skinDim, 100.0), Is.EqualTo(1f));
+            for (int percent = 1; percent <= 100; percent++)
+                Assert.That(BackgroundBlend.SongSelectShade(skinDim, percent),
+                    Is.GreaterThanOrEqualTo(BackgroundBlend.SongSelectShade(skinDim, percent - 1)), $"{percent} %");
         }
 
         [Test]

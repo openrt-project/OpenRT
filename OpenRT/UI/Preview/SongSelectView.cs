@@ -286,7 +286,8 @@ namespace OpenRT.UI.Preview
         int ModeMenuHighlight = -1,
         MenuRailStyle RailStyle = MenuRailStyle.IconsAndLabels,
         RailDestination RailActive = RailDestination.Play,
-        int RailTooltip = -1);
+        int RailTooltip = -1,
+        double BackdropDim = BackgroundBlend.SongSelectDimStart);
 
     /// <summary>A clickable part of the song select screen, in canvas units.</summary>
     /// <param name="Action">What it is: one of the constants below, or an empty-library button's action.</param>

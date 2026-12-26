@@ -679,7 +679,8 @@ namespace OpenRT.UI.Kit
         }
 
         /// <summary>The skin's backdrop: the song's background, blurred and dimmed, over everything the window shows.</summary>
-        public void Backdrop(string? path)
+        /// <param name="dim">The opacity of the dimming layer where a screen has its own, in place of the skin's.</param>
+        public void Backdrop(string? path, float? dim = null)
         {
             var backdrop = Skin.Backdrop;
             if (!backdrop.Show) return;
@@ -692,7 +693,9 @@ namespace OpenRT.UI.Kit
             var art = new RectangleF(screen.X + (screen.Width - width * scale) / 2f, screen.Y + (screen.Height - height * scale) / 2f, width * scale, height * scale);
             Audit?.NoteImage(art);
             Renderer.DrawTexturedQuad(texture, Quad.FromRectangle(art.X, art.Y, art.Width, art.Height), Colour4.White);
-            FillScreen(backdrop.Colour.MultiplyAlpha(Math.Clamp(backdrop.Dim, 0f, 1f)));
+            var shade = backdrop.Colour.MultiplyAlpha(Math.Clamp(dim ?? backdrop.Dim, 0f, 1f));
+            // A layer nothing shows through is still painted pixel by pixel.
+            if (shade.A > 0f) FillScreen(shade);
             BackdropDrawn = true;
         }
 
