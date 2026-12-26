@@ -1818,7 +1818,8 @@ namespace OpenRT.Formats
                 Sounds = entry.TryGetProperty("sounds", out var sounds) ? ToSounds(sounds) : null,
                 Start = entry.TryGetProperty("start", out var start) ? ToSample(start) : null,
                 Hold = entry.TryGetProperty("hold", out var hold) ? ToHoldLoop(hold) : null,
-                End = entry.TryGetProperty("end", out var end) ? ToSample(end) : null
+                End = entry.TryGetProperty("end", out var end) ? ToSample(end) : null,
+                Index = TryGetDouble(entry, "index")
             };
             return hs;
         }
@@ -1827,7 +1828,8 @@ namespace OpenRT.Formats
             entry.Kind != OrtmHitsoundValueKind.Map ? null : new HitsoundSample
             {
                 Volume = TryGetDouble(entry, "volume"),
-                Sounds = entry.TryGetProperty("sounds", out var sounds) ? ToSounds(sounds) : null
+                Sounds = entry.TryGetProperty("sounds", out var sounds) ? ToSounds(sounds) : null,
+                Index = TryGetDouble(entry, "index")
             };
 
         private static HoldLoopSound? ToHoldLoop(OrtmHitsoundEntry entry) =>
