@@ -46,6 +46,13 @@ namespace OpenRT.Graphics
         private float scissorOffsetY;
         // The clip now in force, in framebuffer pixels: the whole framebuffer where none is.
         private PixelArea clip;
+        // The clips that paint around a hidden middle, between BeginAround and EndAround.
+        private readonly PixelArea[] around = new PixelArea[4];
+        private bool paintingAround;
+
+        // Four draws in place of one are worth it only for a middle of this many pixels.
+        private const long SmallestSaving = 1024;
+
         private readonly record struct PixelArea(uint X, uint Y, uint Width, uint Height);
 
         private PixelArea FullClip => new(0, 0, (uint)framebufferWidth, (uint)framebufferHeight);
@@ -149,7 +156,17 @@ namespace OpenRT.Graphics
                 CommandList.SetPipeline(pipelines[(int)shader]);
                 CommandList.SetGraphicsResourceSet(0, projResourceSet);
                 CommandList.SetGraphicsResourceSet(1, tex.ResourceSet);
-                Draw(indexCount, indexOffset, clip);
+                if (!paintingAround)
+                {
+                    Draw(indexCount, indexOffset, clip);
+                    return;
+                }
+                foreach (var part in around)
+                {
+                    if (part.Width == 0 || part.Height == 0) continue;
+                    CommandList.SetScissorRect(0, part.X, part.Y, part.Width, part.Height);
+                    Draw(indexCount, indexOffset, part);
+                }
             });
         }
 
@@ -296,6 +313,7 @@ namespace OpenRT.Graphics
             CommandList.SetFullViewports();
             CommandList.SetFullScissorRects();
             clip = FullClip;
+            paintingAround = false;
 
             CommandList.SetPipeline(pipelines[(int)FragmentShaderKind.Single]);
             CommandList.SetGraphicsResourceSet(0, projResourceSet);
@@ -322,6 +340,52 @@ namespace OpenRT.Graphics
                 : new PixelArea((uint)minX, (uint)minY, Math.Max(1, (uint)(maxX - minX)), Math.Max(1, (uint)(maxY - minY)));
             CommandList.SetScissorRect(0, clip.X, clip.Y, clip.Width, clip.Height);
         }
+
+        /// <summary>
+        /// Leaves <paramref name="hidden"/> unpainted in what is drawn up to <see cref="EndAround"/>, for layers that something
+        /// opaque drawn next covers there, or that are empty there. The quads are drawn four times, clipped to the four parts
+        /// around that middle, so each pixel outside it gets the value it gets without. A small middle, and one inside a
+        /// transform, is painted as everything else.
+        /// </summary>
+        public void BeginAround(RectangleF hidden)
+        {
+            if (hidden.Width <= 0f || hidden.Height <= 0f || transformStack.Count > 0) return;
+
+            // Only pixels whose centre lies inside the middle may be left out, so its edges move inward to whole pixels.
+            long left = (long)MathF.Ceiling((hidden.X + scissorOffsetX) * scissorScale);
+            long top = (long)MathF.Ceiling((hidden.Y + scissorOffsetY) * scissorScale);
+            long right = (long)MathF.Floor((hidden.Right + scissorOffsetX) * scissorScale);
+            long bottom = (long)MathF.Floor((hidden.Bottom + scissorOffsetY) * scissorScale);
+            long clipRight = clip.X + clip.Width, clipBottom = clip.Y + clip.Height;
+            left = Math.Clamp(left, clip.X, clipRight);
+            right = Math.Clamp(right, left, clipRight);
+            top = Math.Clamp(top, clip.Y, clipBottom);
+            bottom = Math.Clamp(bottom, top, clipBottom);
+            if ((right - left) * (bottom - top) < SmallestSaving) return;
+
+            quadBatch.Flush();
+            around[0] = new PixelArea(clip.X, clip.Y, clip.Width, (uint)(top - clip.Y));
+            around[1] = new PixelArea(clip.X, (uint)bottom, clip.Width, (uint)(clipBottom - bottom));
+            around[2] = new PixelArea(clip.X, (uint)top, (uint)(left - clip.X), (uint)(bottom - top));
+            around[3] = new PixelArea((uint)right, (uint)top, (uint)(clipRight - right), (uint)(bottom - top));
+            paintingAround = true;
+        }
+
+        /// <summary>Returns to painting all of what is drawn after <see cref="BeginAround"/>.</summary>
+        public void EndAround()
+        {
+            if (!paintingAround) return;
+            quadBatch.Flush();
+            paintingAround = false;
+            CommandList.SetScissorRect(0, clip.X, clip.Y, clip.Width, clip.Height);
+        }
+
+        /// <summary>
+        /// How far inside the edge of a rounded rectangle an upright rectangle lies wholly within its corners and past its
+        /// antialiased edge and <paramref name="stroke"/>, with the radius and the stroke in framebuffer pixels, as the shader
+        /// takes them. The corner reaches 0.293 of the radius in along the diagonal.
+        /// </summary>
+        internal float InsideInset(float cornerRadius, float stroke = 0f) => (Math.Max(0f, cornerRadius) * 0.3f + stroke + 1f) / scissorScale;
 
         /// <summary>The active scissor clip rectangle in virtual canvas coordinates, or null when unclipped.</summary>
         public RectangleF? ActiveScissor => scissorStack.Count > 0 ? scissorStack.Peek() : null;

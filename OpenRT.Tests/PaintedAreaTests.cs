@@ -226,9 +226,9 @@ namespace OpenRT.Tests
         }
 
         // The screens' worth each frame may paint: less than one layer over the whole window above what it paints.
-        private const double EmptySongSelectScreens = 5.0;
-        private const double FilledSongSelectScreens = 9.4;
-        private const double SettingsScreens = 3.6;
+        private const double EmptySongSelectScreens = 1.8;
+        private const double FilledSongSelectScreens = 4.6;
+        private const double SettingsScreens = 3.4;
         private const double PlayScreens = 2.4;
 
         // ---------------------------------------------------------------- the pictures stay what they were
@@ -254,6 +254,82 @@ namespace OpenRT.Tests
                 largest = Math.Max(largest, most);
             }
             return (count, largest);
+        }
+
+        private static UiSkin Skin(SurfaceStyle style, bool accentFill)
+        {
+            var skin = UiSkin.CreateDefault();
+            skin.Shape.Style = style;
+            skin.Shape.Radius = 14f;
+            skin.AccentFill = accentFill;
+            return skin;
+        }
+
+        // Cards of every kind at places and sizes that do not lie on whole pixels, on a canvas of its own size.
+        private static void Cards(VeldridRenderer renderer, UiSkin skin, float canvasWidth)
+        {
+            renderer.SetVirtualViewport(canvasWidth, canvasWidth * 9f / 16f);
+            var p = new UiPainter(renderer, skin);
+            p.FillScreen(skin.Colours.Background);
+            p.Panel(new RectangleF(40.3f, 40.7f, 400.5f, 180.25f));
+            p.Panel(new RectangleF(470.6f, 40.2f, 300f, 90f), raised: true);
+            p.Panel(new RectangleF(800.1f, 40.9f, 260.4f, 120f), highlighted: true);
+            p.Button(new RectangleF(40.5f, 260.5f, 240f, 56f), "Play", primary: true);
+            p.Outline(new RectangleF(320.25f, 260.75f, 300f, 140f), 16f, 2.5f, skin.Colours.Accent);
+            p.Outline(new RectangleF(640.9f, 260.1f, 120f, 120f), 60f, 6f, skin.Colours.Text.MultiplyAlpha(0.5f));
+            // A card that a list's edge cuts through.
+            renderer.PushScissor(new RectangleF(800.4f, 260.3f, 300f, 130.6f));
+            p.Panel(new RectangleF(780.2f, 300.8f, 360f, 160f), raised: true);
+            renderer.PopScissor();
+            renderer.ResetViewport();
+        }
+
+        [Test]
+        public void ACardWithoutItsHiddenLayersLooksAsTheWholeOne(
+            [Values(SurfaceStyle.Solid, SurfaceStyle.Keycap, SurfaceStyle.Hairline)] SurfaceStyle style,
+            [Values(false, true)] bool accentFill,
+            // The window itself, a small window on a larger canvas and a large window on a smaller one.
+            [Values(1920f, 2560f, 1280f)] float canvasWidth)
+        {
+            var skin = Skin(style, accentFill);
+
+            var parts = Picture(r => Cards(r, skin, canvasWidth));
+            double painted = Painted().Screens;
+            // Under a transform nothing is left out, and one that moves nothing changes no pixel.
+            var whole = Picture(r =>
+            {
+                r.PushTransform(Matrix3x2.Identity);
+                Cards(r, skin, canvasWidth);
+                r.PopTransform();
+            });
+            double everything = Painted().Screens;
+
+            Assert.That(Difference(parts, whole), Is.EqualTo((0, 0)), "differing pixels and the largest difference");
+            Assert.That(painted, Is.LessThan(everything / 2));
+        }
+
+        [Test]
+        public void AFadedCardKeepsEveryLayer()
+        {
+            var skin = Skin(SurfaceStyle.Keycap, accentFill: true);
+            var card = new RectangleF(100f, 100f, 600f, 400f);
+            double Area(float opacity)
+            {
+                Picture(r =>
+                {
+                    r.Opacity = opacity;
+                    new UiPainter(r, skin).Panel(card);
+                    r.Opacity = 1f;
+                });
+                return Painted().Screens;
+            }
+
+            double faded = Area(0.5f);
+            double opaque = Area(1f);
+
+            double cardArea = card.Width * card.Height / (double)(canvas!.Target.Width * canvas.Target.Height);
+            Assert.That(faded, Is.GreaterThan(cardArea * 8), "shadow, lip, edge and face, each in full");
+            Assert.That(opaque, Is.LessThan(cardArea * 3));
         }
 
         [Test]

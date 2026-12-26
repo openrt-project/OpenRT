@@ -306,6 +306,11 @@ namespace OpenRT.UI.Kit
                 Renderer.DrawQuad(quad, colour);
         }
 
+        // The part of a face that hides everything under it: inside its corners and its antialiased edge, and nothing of a
+        // face that lets what is under it through.
+        private RectangleF HiddenBy(RectangleF face, Colour4 fill, float radius) =>
+            fill.A >= 1f && Renderer.Opacity >= 1f ? Inset(face, Renderer.InsideInset(radius)) : default;
+
         public void HorizontalGradient(RectangleF r, Colour4 left, Colour4 right, float radius = 0f)
         {
             if (r.Width <= 0 || r.Height <= 0) return;
@@ -377,7 +382,10 @@ namespace OpenRT.UI.Kit
         public void Outline(RectangleF r, float radius, float thickness, Colour4 colour)
         {
             if (r.Width <= 0 || r.Height <= 0) return;
+            // Inside the line the shader discards every pixel, after having worked out that it is empty.
+            Renderer.BeginAround(Inset(r, Renderer.InsideInset(Math.Max(1f, radius), Math.Max(0.5f, Math.Abs(thickness)))));
             Renderer.DrawRoundedBorder(Quad.FromRectangle(r.X, r.Y, r.Width, r.Height), colour, radius, thickness);
+            Renderer.EndAround();
         }
 
         /// <summary>
@@ -435,31 +443,41 @@ namespace OpenRT.UI.Kit
             var fill = accentFill ? C.Accent : raised ? C.Raised : C.Surface;
             var edge = accentFill ? Over(new Colour4(0f, 0f, 0f, 0.18f), C.Accent) : highlighted ? C.Accent : Over(C.Edge, fill);
             float edgeWidth = highlighted && !accentFill ? 2f : 1f;
+            var face = Inset(r, edgeWidth);
+            float faceRadius = Math.Max(0f, radius - edgeWidth);
+            var covered = HiddenBy(face, fill, faceRadius);
 
             switch (Skin.Shape.Style)
             {
                 case SurfaceStyle.Solid:
+                    Renderer.BeginAround(covered);
                     Shadow(r, radius, 18f, 0.22f, 6f);
                     Fill(r, edge, radius);
-                    Fill(Inset(r, edgeWidth), fill, Math.Max(0f, radius - edgeWidth));
+                    Renderer.EndAround();
+                    Fill(face, fill, faceRadius);
                     break;
 
                 case SurfaceStyle.Keycap:
                     float lip = raised ? 6f : 4f;
                     var lipColour = accentFill ? Over(new Colour4(0f, 0f, 0f, 0.28f), C.Accent)
                         : highlighted ? Over(C.Accent.MultiplyAlpha(0.65f), C.Lip) : C.Lip;
+                    Renderer.BeginAround(covered);
                     Shadow(new RectangleF(r.X, r.Y + lip, r.Width, r.Height), radius, 10f, 0.10f, 4f);
                     Fill(new RectangleF(r.X, r.Y + lip, r.Width, r.Height), lipColour, radius);
                     Fill(r, accentFill ? edge : highlighted ? C.Accent : C.Edge, radius);
-                    Fill(Inset(r, edgeWidth), fill, Math.Max(0f, radius - edgeWidth));
+                    Renderer.EndAround();
+                    Fill(face, fill, faceRadius);
                     // Light catches the top edge of the cap.
                     Fill(new RectangleF(r.X + radius, r.Y + edgeWidth + 1f, Math.Max(0f, r.Width - radius * 2f), 1.5f), accentFill ? new Colour4(1f, 1f, 1f, 0.45f) : C.Highlight);
                     break;
 
                 case SurfaceStyle.Hairline:
                     var under = accentFill ? C.Accent : raised ? C.Raised : C.Background;
+                    float inner = Math.Max(0f, radius - 1f);
+                    Renderer.BeginAround(HiddenBy(Inset(r, 1f), under, inner));
                     Fill(r, highlighted ? C.Accent : Over(C.Edge, under), radius);
-                    Fill(Inset(r, 1f), under, Math.Max(0f, radius - 1f));
+                    Renderer.EndAround();
+                    Fill(Inset(r, 1f), under, inner);
                     break;
 
                 default:
@@ -738,7 +756,11 @@ namespace OpenRT.UI.Kit
             if (primary)
             {
                 if (Skin.Shape.Style == SurfaceStyle.Keycap)
+                {
+                    Renderer.BeginAround(HiddenBy(r, C.Accent, Skin.Shape.Radius));
                     Fill(new RectangleF(r.X, r.Y + 4f, r.Width, r.Height), Over(new Colour4(0f, 0f, 0f, 0.25f), C.Accent), Skin.Shape.Radius);
+                    Renderer.EndAround();
+                }
                 Fill(r, C.Accent, Skin.Shape.Radius);
                 TextMiddle(text, r.X + r.Width / 2f, r.Y + r.Height / 2f, 16f, C.OnAccent, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
                 return;
