@@ -127,6 +127,7 @@ namespace OpenRT.Storage
               AND calc_id = $calc_id
               AND calc_version = $calc_version
               AND failed = 0
+            ORDER BY (rating_key = $rating_key) DESC
             LIMIT 1;
             """;
 
@@ -139,7 +140,7 @@ namespace OpenRT.Storage
               AND calc_id = $calc_id
               AND calc_version = $calc_version
               AND failed = 0
-            ORDER BY ABS(rate - $rate) ASC, rate ASC;
+            ORDER BY (rating_key = $rating_key) DESC, ABS(rate - $rate) ASC, rate ASC;
             """;
 
         private const string DeleteScopedRatingKeySql = """
@@ -388,7 +389,9 @@ namespace OpenRT.Storage
 
         /// <summary>
         /// Looks up cached VSRG skillset ratings by <paramref name="chartHash"/> using <c>idx_chart_ratings_hash</c>,
-        /// preferring an exact <paramref name="rate"/> match and falling back to the closest cached rate when absent.
+        /// preferring an exact <paramref name="rate"/> match and falling back to the closest cached rate when absent. Copies
+        /// of one chart that differ only in their scratch lanes share the hash; the one with the scratches of
+        /// <paramref name="scratchMask"/> comes first (<see cref="RatingCache.KeyOf(string, ulong)"/>).
         /// </summary>
         public SkillsetRatings? TryLoadSkillsetsByChartHash(
             string chartHash,
@@ -396,7 +399,8 @@ namespace OpenRT.Storage
             int keyCount,
             string calcId,
             string calcVersion,
-            double rate)
+            double rate,
+            ulong scratchMask = 0UL)
         {
             if (string.IsNullOrWhiteSpace(chartHash)
                 || mode == GameMode.Typing
@@ -407,6 +411,7 @@ namespace OpenRT.Storage
                 return null;
             }
 
+            string ratingKey = RatingCache.KeyOf(chartHash, scratchMask);
             using var connection = Database.CreateConnection();
             using (var exactCmd = connection.CreateCommand())
             {
@@ -417,6 +422,7 @@ namespace OpenRT.Storage
                 exactCmd.Parameters.AddWithValue("$key_count", keyCount);
                 exactCmd.Parameters.AddWithValue("$calc_id", calcId);
                 exactCmd.Parameters.AddWithValue("$calc_version", calcVersion ?? "");
+                exactCmd.Parameters.AddWithValue("$rating_key", ratingKey);
 
                 object? rawExact = exactCmd.ExecuteScalar();
                 if (rawExact is string exactJson && SkillsetRatings.TryParseCompact(exactJson, out var exactSkillsets))
@@ -431,6 +437,7 @@ namespace OpenRT.Storage
             fallbackCmd.Parameters.AddWithValue("$key_count", keyCount);
             fallbackCmd.Parameters.AddWithValue("$calc_id", calcId);
             fallbackCmd.Parameters.AddWithValue("$calc_version", calcVersion ?? "");
+            fallbackCmd.Parameters.AddWithValue("$rating_key", ratingKey);
 
             using var reader = fallbackCmd.ExecuteReader();
             while (reader.Read())

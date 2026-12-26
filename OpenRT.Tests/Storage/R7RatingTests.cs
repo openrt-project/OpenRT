@@ -355,6 +355,31 @@ namespace OpenRT.Tests.Storage
         private static double? Rating(PlayStore store) =>
             Game.ReadModeRating(store, KeymodeKey.Typing, new Dictionary<string, string>());
 
+        // Version 3 rates a chart of 8 lanes without a mark as one with a scratch, on another scale than a later version.
+        [Test]
+        public void APlayRatedByAnEarlierEvaluatorIsRatedAgain()
+        {
+            (BeatmapSet set, BeatmapDifficulty chart) = R7RatingFixtures.LaneChart(3);
+            Saved play = Save(set, chart, 3);
+            database = OpenRtDatabase.Open(root);
+            var store = new PlayStore(database);
+            Scan(store, Charts(play));
+            double? rated = store.GetByReplayPath(play.Path)!.RhythmScore;
+            Assert.That(rated, Is.GreaterThan(0.0));
+            database.ExecuteWriteTransaction((connection, transaction) =>
+            {
+                using var command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = "UPDATE plays SET r7_version = 3, rhythm_score = 99.0;";
+                command.ExecuteNonQuery();
+            });
+
+            ReplayRepairReport report = Scan(store, Charts(play));
+
+            Assert.That((report.ScoredAtR7, Game.ReadModeRating(store, KeymodeKey.Vsrg(4), new Dictionary<string, string>())),
+                Is.EqualTo((1, rated)));
+        }
+
         [Test]
         public void APlayThatCannotBeJudgedKeepsItsRowAndCountsOnceItCan()
         {

@@ -360,11 +360,60 @@ namespace OpenRT.Tests
                 ChartHash = chart.ChartHash,
                 At = RatingCache.Rates.Select(rate => new RateRating { Rate = rate, Rr = 14.0, RrStatus = RatingStatus.Rated, Sr = 14.0 }).ToList()
             };
-            store.SaveChanges(scope, new Dictionary<string, ChartRatings> { [chart.ChartHash] = ratings }, Array.Empty<string>());
+            store.SaveChanges(scope, new Dictionary<string, ChartRatings> { [RatingCache.KeyOf(chart)] = ratings }, Array.Empty<string>());
 
             using var cache = new RatingCache(store, persist: false);
 
             Assert.That(cache.TryGet(chart, out _), Is.EqualTo(kept));
+        }
+
+        [Test]
+        public void AMarkedAndAnUnmarkedCopyOfOneChartAreEachRatedOnItsOwn()
+        {
+            var (_, plain) = Chart(EightK);
+            var (_, marked) = Chart(SevenOne);
+            Assert.That(marked.ChartHash, Is.EqualTo(plain.ChartHash));
+            using var cache = new RatingCache(Path.Combine(root, "ratings.json"), persist: false, rater: difficulty => new ChartRatings
+            {
+                ChartHash = difficulty.ChartHash,
+                At = { new RateRating { Rate = 1.0, Rr = difficulty.ScratchMask == 0UL ? 10.0 : 12.0, RrStatus = RatingStatus.Rated } }
+            });
+
+            cache.RateNow(plain);
+            Assert.That(cache.TryGet(marked, out _), Is.False, "the marked copy is not rated yet");
+            cache.RateNow(marked);
+
+            Assert.That((cache.RatingAt(plain, 1.0)!.Rr, cache.RatingAt(marked, 1.0)!.Rr), Is.EqualTo(((double?)10.0, (double?)12.0)));
+        }
+
+        // A rate that was rated and one that is read from the closest rate.
+        [TestCase(1.0)]
+        [TestCase(1.2)]
+        public void TheSkillsetsOfAKeymodeAreThoseOfTheCopyWithItsScratches(double rate)
+        {
+            var (_, plain) = Chart(EightK);
+            var (_, marked) = Chart(SevenOne);
+            using var database = OpenRtDatabase.Open(Path.Combine(root, "data"), writable: true);
+            var store = new RatingStore(database);
+            var scope = new RatingScope(GameMode.Vsrg, 8, MultiKeyRatingCalculator.DefaultCalcId, MultiKeyRatingCalculator.DefaultCalcVersion);
+            ChartRatings Skilled(double stream) => new()
+            {
+                ChartHash = plain.ChartHash,
+                At = RatingCache.Rates.Select(rated => new RateRating
+                {
+                    Rate = rated, Rr = stream, Sr = stream, RrStatus = RatingStatus.Rated,
+                    Skillsets = new SkillsetRatings(stream, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0)
+                }).ToList()
+            };
+            var saved = new Dictionary<string, ChartRatings>();
+            saved[RatingCache.KeyOf(plain)] = Skilled(10.0);
+            saved[RatingCache.KeyOf(marked)] = Skilled(12.0);
+            store.SaveChanges(scope, saved, Array.Empty<string>());
+            var provider = new RatingStoreSkillsetProvider(store);
+            double Stream(KeymodeKey page) =>
+                provider.GetSkillsets(plain.ChartHash, page, rate, 95.0)!.Single(value => value.Label == ProfileSkillsetLabels.Stream).Value;
+
+            Assert.That(Stream(SevenOne) / Stream(EightK), Is.EqualTo(1.2).Within(1e-9));
         }
 
         [TestCase(1UL, 0, "", "", "")]

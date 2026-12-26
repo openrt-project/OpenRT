@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -169,11 +170,16 @@ namespace OpenRT.Rating
         }
 
         /// <summary>
-        /// The key of a difficulty's ratings: its chart identity, which names its notes wherever the song lies, or
-        /// <see cref="PlaceKeyOf"/> while it has none.
+        /// The key of a difficulty's ratings: its chart identity, which names its notes wherever the song lies, with its
+        /// scratch lanes where it has any, or <see cref="PlaceKeyOf"/> while it has no identity.
         /// </summary>
         public static string KeyOf(BeatmapDifficulty difficulty) =>
-            string.IsNullOrEmpty(difficulty.ChartHash) ? PlaceKeyOf(difficulty) : difficulty.ChartHash;
+            string.IsNullOrEmpty(difficulty.ChartHash) ? PlaceKeyOf(difficulty) : KeyOf(difficulty.ChartHash, difficulty.ScratchMask);
+
+        // Scratches can be named beside the notes, where they change the difficulty and not the identity, so a copy with
+        // them and one without are rated each on its own.
+        internal static string KeyOf(string chartHash, ulong scratchMask) =>
+            scratchMask == 0UL ? chartHash : string.Create(CultureInfo.InvariantCulture, $"{chartHash}|{scratchMask:X}");
 
         /// <summary>The archive (or folder) of a difficulty and its entry in it.</summary>
         internal static string PlaceKeyOf(BeatmapDifficulty difficulty) =>
