@@ -38,6 +38,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The Linux menu entry now names both modes, Mania and RhythmTyper.
 - The scratch lane is now red by default in every keymode that has one; existing player skins keep their own colors.
 - In scratch keymodes with up to 7 normal keys (such as 5K+1 and 7K+1), the scratch lane now defaults to A or Left Shift on the left, and ; or Right Shift on the right; keys you have set yourself stay unchanged.
+- Reduced audio delay for music, hit sounds, and key sounds. If you set a manual audio offset, check and adjust it.
 - MP3 files that do not say how much silence their encoder added now start as they do in osu!, usually about 12 ms later than before.
 
 ### Removed
@@ -73,6 +74,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A like, a listen count or a queue place no longer moves to another song with the same title and artist when a song or folder cannot be read, or the game is closed during loading.
 - One song with unexpected contents no longer keeps all songs from appearing.
 - In Mania, a long note you let go of is now gray in every lane and stays gray when you take it again, without a white line down its middle.
+- Audio now recovers automatically if your audio device disconnects, and an active song pauses instead of freezing.
 
 ## [0.1.0-alpha.1] - 2026-12-23
 

@@ -6111,6 +6111,8 @@ namespace OpenRT
 
             Volatile.Write(ref desiredCursorVisible, CursorRule.IsVisible(currentScreen, paused, settingsOpen || IsRulesetOverlayOpen || IsProfileOpen, skinGallery?.IsOpen == true) ? 1 : 0);
 
+            WatchSoundOutput(NowMs());
+
             // The play before stands still while the screen falls black.
             if (retryPending)
             {
@@ -6149,6 +6151,14 @@ namespace OpenRT
 
                 UpdatePlay(currentTime, elapsedFrameTime, viewport);
             }
+        }
+
+        // A play whose sound output stopped, as when headphones are pulled out, is paused, so that nothing is judged while
+        // the player hears nothing. A retry falling black has left its play behind; an output that stays stopped is found
+        // again at the next check, which pauses the new one.
+        private void WatchSoundOutput(double nowMs)
+        {
+            if (audioManager.RestoreOutput(nowMs) && currentScreen == ScreenState.Gameplay && !retryPending) PausePlay();
         }
 
         // One tick of a running play after its input: the judging that time alone brings, watched replays, autoplay and the end.

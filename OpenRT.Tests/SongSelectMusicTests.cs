@@ -1,3 +1,4 @@
+using ManagedBass;
 using OpenRT.Audio;
 
 namespace OpenRT.Tests
@@ -70,6 +71,48 @@ namespace OpenRT.Tests
                 Assert.That(Begin(-5), Is.Zero);
                 Assert.That(Begin(10_000), Is.Zero, "a position at the end starts the song over");
                 Assert.That(Begin(double.NaN), Is.Zero);
+                music.Release(track);
+                track.Dispose();
+            }
+            finally
+            {
+                File.Delete(tone);
+            }
+        }
+
+        [Test, NonParallelizable]
+        public void ASongAskedForWhileTheOutputIsStoppedStartsWhenItIsBack([Values] bool resumed)
+        {
+            string tone = Path.Combine(Path.GetTempPath(), $"openrt-music-{Guid.NewGuid():N}.wav");
+            WriteSilence(tone, seconds: 10);
+            try
+            {
+                var track = audio.LoadTrack(tone);
+                if (track == null) Assert.Ignore("BASS audio device not available in this test environment");
+                if (resumed)
+                {
+                    music.Begin(track, previewTimeMs: 4000, nowMs: 0);
+                    music.Pause(track);
+                }
+                Bass.CurrentDevice = audio.Device;
+                Assert.That(Bass.Pause(), Is.True);
+                try
+                {
+                    if (resumed) music.Resume(track);
+                    else music.Begin(track, previewTimeMs: 4000, nowMs: 0);
+                    music.Update(track, 4000, loop: true, nowMs: 100);
+                    Assert.That(track.IsPlaying, Is.False, "BASS starts nothing on a stopped output");
+                    Bass.Start();
+
+                    music.Update(track, 4000, loop: true, nowMs: 200);
+
+                    Assert.That(track.IsPlaying, Is.True);
+                    Assert.That(track.CurrentTime, Is.GreaterThanOrEqualTo(3950), "from where it was asked to play");
+                }
+                finally
+                {
+                    Bass.Start();
+                }
                 music.Release(track);
                 track.Dispose();
             }

@@ -341,6 +341,54 @@ namespace OpenRT.Tests
         }
 
         [Test, NonParallelizable]
+        public void MusicThatCouldNotStartStartsWhenTheClockRunsOn()
+        {
+            var track = Track(20.0);
+            var clock = Clock(track);
+            Bass.CurrentDevice = audio.Device;
+            Assert.That(Bass.Pause(), Is.True);
+            try
+            {
+                clock.Seek(5_000.0);
+                Assert.That(clock.IsRunning, Is.False, "BASS starts nothing on a stopped output");
+                Bass.Start();
+
+                clock.Pause();
+                clock.Resume();
+
+                Assert.That(clock.IsRunning, Is.True);
+                Until(() => clock.CurrentTime > 5_100.0);
+                Assert.That(clock.CurrentTime, Is.LessThan(15_000.0), "it starts where it was sent");
+            }
+            finally
+            {
+                Bass.Start();
+            }
+        }
+
+        [Test, NonParallelizable]
+        public void APauseWhileTheOutputIsStoppedHoldsWhenItIsBack()
+        {
+            var track = Track(20.0);
+            var clock = Clock(track);
+            clock.Seek(0.0);
+            Until(() => clock.CurrentTime > 100.0);
+            Bass.CurrentDevice = audio.Device;
+            Assert.That(Bass.Pause(), Is.True);
+            try
+            {
+                clock.Pause();
+                Bass.Start();
+
+                Assert.That(track.IsPlaying, Is.False, "no music runs under the pause menu");
+            }
+            finally
+            {
+                Bass.Start();
+            }
+        }
+
+        [Test, NonParallelizable]
         public void APausedDeviceHoldsTheClock()
         {
             var track = Track(20.0);
