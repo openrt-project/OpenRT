@@ -1009,13 +1009,13 @@ namespace OpenRT
             }
         }
 
-        // The tick a live typing input is recorded at and the times it is judged at. A Rhythm Judge play is judged in whole ticks at
+        // The tick a live typing input is recorded at and the times it is judged at. A recorded play is judged in whole ticks at
         // the tick the replay stores, which is never before the input stored ahead of it, so the saved file judges every input
-        // as the play did. Any other play is judged at the input's own time.
+        // as the play did. A play without a recording is judged at the input's own time.
         private (long RawTicks, double JudgedMs, double ReleasedMs) TypingInputTimes(double rawChartMs, bool typed = false)
         {
             long rawTicks = InputTiming.MillisecondsToTicks(rawChartMs);
-            if (!replayRecorder.IsRhythmJudgeRecording)
+            if (!replayRecorder.IsRecording)
                 return (rawTicks, JudgedEventTime(rawChartMs), ReleasedEventTime(rawChartMs));
 
             long stored = typed ? replayRecorder.JudgedTypingTicks(rawTicks) : replayRecorder.JudgedEventTicks(rawTicks);
@@ -5495,9 +5495,9 @@ namespace OpenRT
                 }
                 else
                 {
-                    // The clock does not go back into a pause, so its tick is stored as it is; Rhythm Judge judges it in whole ticks.
+                    // The clock does not go back into a pause, so its tick is stored as it is; a recorded play judges it in whole ticks.
                     long pauseTicks = InputTiming.MillisecondsToTicks(rawChartMs);
-                    playfield.PauseHolds(replayRecorder.IsRhythmJudgeRecording
+                    playfield.PauseHolds(replayRecorder.IsRecording
                         ? InputTiming.TicksToMilliseconds(pauseTicks - InputTiming.PressOffsetTicks(playAudioOffsetMs, scoreProcessor.RatePermille))
                         : JudgedEventTime(rawChartMs));
                     replayRecorder.BeginPause(pauseTicks, pausedAtWallMs);
@@ -6008,9 +6008,9 @@ namespace OpenRT
                 double rawMs = game.RawEventTime(game.routedText.TimestampMs, game.inputFrameStampMs);
                 double time = game.TypingInputTimes(rawMs, typed: true).JudgedMs;
                 bool typingActive = game.playfield.Typing.Free.IsOpen || game.playfield.Typing.IsActive(time);
-                bool completesSection = game.playfield.HandleText(character, time);
+                game.playfield.HandleText(character, time);
                 if (typingActive)
-                    game.replayRecorder.RecordTypingChar(InputTiming.MillisecondsToTicks(rawMs), character, completesSection);
+                    game.replayRecorder.RecordTypingChar(InputTiming.MillisecondsToTicks(rawMs), character);
             }
 
             public void PlayfieldKeyDown(in TimestampedKeyEvent e)

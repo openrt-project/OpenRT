@@ -345,9 +345,9 @@ namespace OpenRT.Gameplay.Drawables
 
         /// <summary>
         /// A character the keyboard layout produced at <paramref name="time"/> (chart milliseconds, offsets already applied);
-        /// only an open typing section or the free typing box takes it. Returns whether it typed the last letter of a section.
+        /// only an open typing section or the free typing box takes it.
         /// </summary>
-        public bool HandleText(char character, double time) => Typing.Type(character, TypingTime(time));
+        public void HandleText(char character, double time) => Typing.Type(character, TypingTime(time));
 
         /// <summary>Backspace or Delete at <paramref name="time"/> (chart milliseconds, offsets already applied); the open typing section or free typing box takes it.</summary>
         public void HandleBackspace(double time) => Typing.Backspace(TypingTime(time));

@@ -169,18 +169,15 @@ namespace OpenRT.Gameplay.Typing
         public bool CanOpenFree(double timeMs) =>
             judge.CanOpenFreeTyping(InputTiming.MillisecondsToTicks(timeMs));
 
-        /// <summary>
-        /// A character typed at <paramref name="timeMs"/>: it goes to the open section, if any, else to the open free typing box,
-        /// and nowhere else. Returns whether it typed the last letter of a section.
-        /// </summary>
-        public bool Type(char character, double timeMs)
+        /// <summary>A character typed at <paramref name="timeMs"/>: it goes to the open section, if any, else to the open free typing box, and nowhere else.</summary>
+        public void Type(char character, double timeMs)
         {
             beforeJudgeStep?.Invoke();
             var outcome = judge.ProcessTypingChar(InputTiming.MillisecondsToTicks(timeMs), character);
             if (!outcome.HandledBySection)
             {
                 if (Free.Type(character)) samples.PlaySample(TypeSample);
-                return false;
+                return;
             }
 
             var play = sections[outcome.SectionIndex];
@@ -198,7 +195,6 @@ namespace OpenRT.Gameplay.Typing
                     samples.PlaySample(CorrectSample);
                     break;
             }
-            return outcome.KeyResult == TypingKeyResult.Completed;
         }
 
         /// <summary>Backspace or Delete pressed at <paramref name="timeMs"/>: removes the last typed character of the open section, else of the free typing box, silently.</summary>

@@ -65,7 +65,7 @@ namespace OpenRT.Gameplay
         private readonly ScoreProcessor scoreProcessor;
         private ReplayRecorder? replayRecorder;
         private ReplayPlayer? activeReplayPlayer;
-        // The offsets of the session, which place the judged time of a Rhythm Judge input recorded at a moved tick.
+        // The offsets of the session, which place the judged time of a recorded input at its stored tick.
         private long pressOffsetTicks;
         private long releaseOffsetTotalTicks;
 
@@ -159,10 +159,11 @@ namespace OpenRT.Gameplay
             }
         }
 
-        // Under Rhythm Judge an input is judged at the tick the replay stores, in whole ticks; any other play at the times given.
+        // An input of a recorded play is judged at the tick the replay stores, in whole ticks; without a recording at the times
+        // given.
         private (double Judged, double Released) Times(long rawChartTicks, double judgedTimeMs, double releaseTimeMs, bool typed = false)
         {
-            if (replayRecorder?.IsRhythmJudgeRecording != true)
+            if (replayRecorder?.IsRecording != true)
                 return (judgedTimeMs, releaseTimeMs);
 
             long stored = typed ? replayRecorder.JudgedTypingTicks(rawChartTicks) : replayRecorder.JudgedEventTicks(rawChartTicks);
@@ -223,9 +224,9 @@ namespace OpenRT.Gameplay
 
             judgedTimeMs = Times(rawChartTicks, judgedTimeMs, judgedTimeMs, typed: true).Judged;
             bool typingActive = playfield.Typing.Free.IsOpen || playfield.Typing.IsActive(judgedTimeMs);
-            bool completesSection = playfield.HandleText(character, judgedTimeMs);
+            playfield.HandleText(character, judgedTimeMs);
             if (typingActive)
-                replayRecorder?.RecordTypingChar(rawChartTicks, character, completesSection);
+                replayRecorder?.RecordTypingChar(rawChartTicks, character);
         }
 
         public void HandleReleaseAll(long rawChartTicks, double judgedTimeMs, double releaseTimeMs)
@@ -259,7 +260,7 @@ namespace OpenRT.Gameplay
                 return;
 
             // The clock does not go back into a pause, so its tick is stored as it is.
-            if (replayRecorder?.IsRhythmJudgeRecording == true)
+            if (replayRecorder?.IsRecording == true)
                 judgedTimeMs = InputTiming.TicksToMilliseconds(rawChartTicks - pressOffsetTicks);
             playfield.PauseHolds(judgedTimeMs);
             replayRecorder?.BeginPause(rawChartTicks, wallClockMs);
