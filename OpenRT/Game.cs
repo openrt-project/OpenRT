@@ -5174,7 +5174,7 @@ namespace OpenRT
                 // A chart that plays no music file gets none here: its mix is made with its sounds. A chart with one takes over
                 // from a mix that was to go on.
                 if (!diff.PlaysNoMusic && (!keepsMusic || keepsMix) && !string.IsNullOrEmpty(set.AudioFilePath))
-                    track = audioManager.LoadTrack(set.AudioFilePath);
+                    track = audioManager.LoadMusic(set);
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
             {

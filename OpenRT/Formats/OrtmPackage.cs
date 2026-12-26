@@ -25,6 +25,9 @@ namespace OpenRT.Formats
         public const int MaxSupportedMajorVersion = 2;
         public const int CurrentMinorVersion = 0;
 
+        /// <summary>The minor version that defines map key 19.</summary>
+        public const int AudioReaderMinorVersion = 1;
+
         public const int MaxMapCborBytes = 64 * 1024 * 1024;
         public const int MaxCharts = 64;
         public const int MaxNotesPerChart = 1_000_000;
@@ -156,7 +159,7 @@ namespace OpenRT.Formats
                 throw new InvalidDataException($"ERR_ORTM_CBOR_INVALID: map.cbor root must be a CBOR map, found {reader.PeekState()}.");
 
             int fieldCount = DeterministicCbor.ReadDefiniteMapLength(reader, MaxCborDepth);
-            var known = new Dictionary<int, ReadOnlyMemory<byte>>(19);
+            var known = new Dictionary<int, ReadOnlyMemory<byte>>(20);
             var unknownMapKeys = new Dictionary<int, byte[]>();
             List<CborRawEntry>? extraUnknown = null;
 
@@ -168,7 +171,7 @@ namespace OpenRT.Formats
                     var keyReader = DeterministicCbor.CreateReader(rawKey, requireCanonical: false);
                     ulong key = keyReader.ReadUInt64();
                     ReadOnlyMemory<byte> rawValue = reader.ReadEncodedValue();
-                    if (key <= 18)
+                    if (key <= 19)
                         known[(int)key] = rawValue;
                     else if (key <= int.MaxValue)
                         unknownMapKeys[(int)key] = rawValue.ToArray();
@@ -210,6 +213,7 @@ namespace OpenRT.Formats
                 Video = ReadOptionalMapText(known, 14, "video", MaxEntryNameBytes),
                 VideoStartTicks = ReadOptionalMapTick(known, 15, "videoStart"),
                 PreviewTimeTicks = ReadOptionalMapTick(known, 16, "previewTime"),
+                AudioReader = (AudioReader)ReadOptionalMapUInt(known, 19, "audioReader"),
                 ExtraUnknownMapEntries = extraUnknown
             };
 
@@ -898,6 +902,15 @@ namespace OpenRT.Formats
             return reader.ReadBoolean();
         }
 
+        private static ulong ReadOptionalMapUInt(Dictionary<int, ReadOnlyMemory<byte>> known, int key, string name)
+        {
+            if (!known.TryGetValue(key, out var raw)) return 0;
+            var reader = DeterministicCbor.CreateReader(raw, requireCanonical: false);
+            if (reader.PeekState() != CborReaderState.UnsignedInteger)
+                throw new InvalidDataException($"ERR_ORTM_FIELD_INVALID: map key {key} ({name}) must be an unsigned integer.");
+            return reader.ReadUInt64();
+        }
+
         private static long? ReadOptionalMapTick(Dictionary<int, ReadOnlyMemory<byte>> known, int key, string name)
         {
             if (!known.TryGetValue(key, out var raw)) return null;
@@ -1075,8 +1088,10 @@ namespace OpenRT.Formats
             int minorToWrite = requiresV2 && map.FormatMajorVersion <= 1
                 ? CurrentMinorVersion
                 : Math.Max(map.FormatMinorVersion, 0);
+            if (map.AudioReader != AudioReader.Default)
+                minorToWrite = Math.Max(minorToWrite, AudioReaderMinorVersion);
 
-            var fields = new List<(ulong Key, Action<CborWriter> WriteValue)>(19)
+            var fields = new List<(ulong Key, Action<CborWriter> WriteValue)>(20)
             {
                 (0, w => { w.WriteStartArray(2); w.WriteUInt64((ulong)majorToWrite); w.WriteUInt64((ulong)minorToWrite); w.WriteEndArray(); }),
                 (1, w => w.WriteTextString(map.Title ?? "")),
@@ -1120,6 +1135,8 @@ namespace OpenRT.Formats
                 ValidateTickRange(pt, "previewTime");
                 fields.Add((16, w => w.WriteInt64(pt)));
             }
+            if (map.AudioReader != AudioReader.Default)
+                fields.Add((19, w => w.WriteUInt64((ulong)map.AudioReader)));
 
             byte[] encoded = DeterministicCbor.Encode(w =>
                 DeterministicCbor.WriteSortedUIntMap(w, fields, ToUIntUnknowns(unknownMapKeys), map.ExtraUnknownMapEntries));
@@ -1582,6 +1599,9 @@ namespace OpenRT.Formats
                 var missing = result.MissingAssetNames;
                 string? fallbackBg = parentSet?.BackgroundEntryName
                     ?? result.Map.Backgrounds.FirstOrDefault(bg => !string.IsNullOrEmpty(bg) && !missing.Contains(bg));
+
+                // The map is read here anyway, so loading the set's music need not read it again.
+                if (parentSet != null) parentSet.AudioReader ??= new(result.Map.AudioReader);
 
                 return BuildBeatmapDifficulty(result.Map.Charts[chartIndex], chartIndex, parentSet, timingPoints, fallbackBg, missing, loadNotes: true);
             }

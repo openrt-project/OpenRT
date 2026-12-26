@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
 using Newtonsoft.Json;
 using OpenRT.Formats;
@@ -484,6 +485,12 @@ namespace OpenRT.Beatmaps
         /// Gameplay plays it all the same; a music player has nothing to play.
         /// </summary>
         public bool AudioIsKeySound { get; set; }
+
+        /// <summary>
+        /// How the set's music is to be decoded; null until <see cref="AudioReaders.Of"/> has worked it out. It is boxed
+        /// because loads on several threads ask for it, and a reference is never seen half written.
+        /// </summary>
+        [JsonIgnore] public StrongBox<AudioReader>? AudioReader { get; set; }
 
         /// <summary>
         /// The archive (.rtm or .ortm) the set is read from in place, or null for an extracted folder. Media paths

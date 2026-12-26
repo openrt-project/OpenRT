@@ -1,8 +1,8 @@
 # Map format (`.ortm`)
 
-An `.ortm` file is a map: one song, one or more charts, and the images that go with them. This page defines versions 1.0 and 2.0 of the format.
+An `.ortm` file is a map: one song, one or more charts, and the images that go with them. This page defines versions 1.0, 1.1, 2.0 and 2.1 of the format.
 
-Pure Typing maps (no VSRG charts, no mines, no scroll velocities, no per-chart timing overrides and no scratch lanes) write version `[1, 0]` and omit play map keys 10 to 14, producing byte-identical files and identical chart identities. Maps using any of those features write version `[2, 0]`. Readers accept major versions `1` and `2` and refuse any major version above `2`.
+Pure Typing maps (no VSRG charts, no mines, no scroll velocities, no per-chart timing overrides and no scratch lanes) write version `[1, 0]` and omit play map keys 10 to 14, producing byte-identical files and identical chart identities. Maps using any of those features write version `[2, 0]`. A map with `audioReader` writes minor version `1`. Readers accept major versions `1` and `2` and refuse any major version above `2`.
 
 The rules every OpenRT format shares (zip packages, CBOR encoding, integer keys, versions, ticks, delta-encoded time lists, key numbers, chart identity) are on the [formats overview](README.md). This page does not repeat them. It lists what is specific to maps.
 
@@ -12,12 +12,13 @@ Maps convert to and from Rhythm Typer `.rtm` files. [Converting to and from Rhyt
 
 1. [The package](#the-package)
 2. [`map.cbor`](#mapcbor)
-3. [Timing points](#timing-points)
-4. [Charts](#charts)
-5. [Chart identity](#chart-identity)
-6. [Converting to and from Rhythm Typer](#converting-to-and-from-rhythm-typer)
-7. [Worked example](#worked-example)
-8. [Validation](#validation)
+3. [Audio of StepMania maps](#audio-of-stepmania-maps)
+4. [Timing points](#timing-points)
+5. [Charts](#charts)
+6. [Chart identity](#chart-identity)
+7. [Converting to and from Rhythm Typer](#converting-to-and-from-rhythm-typer)
+8. [Worked example](#worked-example)
+9. [Validation](#validation)
 
 ## The package
 
@@ -58,7 +59,7 @@ A reader that meets a larger value refuses the map (`ERR_ORTM_LIMIT_EXCEEDED`). 
 
 ## `map.cbor`
 
-`map.cbor` is one CBOR map with integer keys. Key `0` is the version: `[1, 0]` for pure Typing maps and `[2, 0]` for maps that use VSRG features, mines, scroll velocities, per-chart timing overrides or scratch lanes. The [shared CBOR rules](README.md#data-is-cbor) apply, with one addition for numbers:
+`map.cbor` is one CBOR map with integer keys. Key `0` is the version: `[1, 0]` for pure Typing maps and `[2, 0]` for maps that use VSRG features, mines, scroll velocities, per-chart timing overrides or scratch lanes. A map with `audioReader` writes minor version `1`. The [shared CBOR rules](README.md#data-is-cbor) apply, with one addition for numbers:
 
 - **Floats.** The format uses floating-point numbers in four places: the tempo of a timing point (`bpm`), a chart's `overallDifficulty`, the `exactSeconds` of a timing point, and the multiplier of a scroll velocity point (`scrollVelocities`). A writer always writes these as CBOR floats, even when the value is whole (`120.0`, not `120`), so one value has exactly one encoding. Writers normalize `-0.0` to `+0.0` (`0xF90000`), and finite floats use the shortest lossless IEEE-754 width per [RFC 8949, section 4.2.1](https://www.rfc-editor.org/rfc/rfc8949.html#section-4.2.1). NaN and infinity are not allowed. The one other place is the copied [hitsounds](#hitsounds) column, which keeps whatever numbers Rhythm Typer wrote: a whole number is a CBOR integer, any other number is a CBOR float.
 
@@ -89,10 +90,23 @@ Optional keys are left out when they have no value. A writer must not write an e
 | 16 | `previewTime` | int | No | Tick of the song where the song-list preview starts. Left out to start at the beginning. |
 | 17 | `timingPoints` | array of maps | Yes | The tempo sections of the song. At least one. See [Timing points](#timing-points). |
 | 18 | `charts` | array of maps | Yes | The charts, in the order the map lists them. At least one. See [Charts](#charts). |
+| 19 | `audioReader` | uint | No | Whose decoding of the audio the chart times fit. `1` for a StepMania or Etterna map. Left out otherwise. See [Audio of StepMania maps](#audio-of-stepmania-maps). |
 
-Keys 2, 4 and 6 have no equivalent in Rhythm Typer. They are not part of a conversion to `.rtm`.
+Keys 2, 4, 6 and 19 have no equivalent in Rhythm Typer. They are not part of a conversion to `.rtm`.
 
 The map has no key for breaks, bookmarks or layers. The format does not store them (see [what is not kept](#what-is-not-kept)).
+
+## Audio of StepMania maps
+
+The audio entry is the song's file, unchanged. Where an MP3's sound starts depends on the program that decodes it: the encoder and the decoder each add silence at the start, the first frame may state how much, and programs differ in what they take off. StepMania and Etterna charts are timed against their own decoder, which takes nothing off.
+
+A map with `audioReader` `1` is played that way. In an MP3:
+
+- Nothing is taken off the start, whatever the first frame or an ID3 tag states.
+- A first frame with an `Info` or `VBRI` tag is played as one frame of silence.
+- A first frame with a `Xing` tag is not played. One with a `Xing` tag and a frame checksum is played.
+
+Other audio formats are not affected. A reader that does not know the key, or a value other than `1`, ignores it and plays the audio as it decodes it. The key is outside the play map and the timing points, so it is not part of a chart's identity.
 
 ## Timing points
 

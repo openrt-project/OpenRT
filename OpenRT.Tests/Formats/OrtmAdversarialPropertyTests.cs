@@ -356,7 +356,7 @@ namespace OpenRT.Tests.Formats
 
             return new GeneratedPackage(
                 map,
-                RandomUnknownKeys(rng, minKey: 19, maxSubDepth: 2),
+                RandomUnknownKeys(rng, minKey: 20, maxSubDepth: 2),
                 extras,
                 HasStoryboard: rng.Next(2) == 0,
                 UseDisk: run % 20 == 0);

@@ -492,6 +492,16 @@ namespace OpenRT.Formats
         }
     }
 
+    /// <summary>Whose way of decoding the audio a map's chart times fit (<c>map.cbor</c> key 19).</summary>
+    public enum AudioReader : ulong
+    {
+        /// <summary>The audio as the game decodes it.</summary>
+        Default = 0,
+
+        /// <summary>StepMania's and Etterna's, which keeps an MP3's encoder delay and plays some header frames.</summary>
+        StepMania = 1
+    }
+
     /// <summary>Decoded contents of an <c>.ortm</c> package's <c>map.cbor</c>.</summary>
     public sealed class OrtmMap
     {
@@ -513,6 +523,7 @@ namespace OpenRT.Formats
         public string? Video { get; set; }
         public long? VideoStartTicks { get; set; }
         public long? PreviewTimeTicks { get; set; }
+        public AudioReader AudioReader { get; set; }
         public List<OrtmTimingPoint> TimingPoints { get; set; } = new();
         public List<OrtmChart> Charts { get; set; } = new();
         internal List<CborRawEntry>? ExtraUnknownMapEntries { get; set; }
