@@ -270,7 +270,7 @@ namespace OpenRT.Tests.Formats
             Assert.That(c7.TimingPoints![0].Bpm, Is.EqualTo(150.0));
             Assert.That(c7.ScrollVelocities.Any(sv => sv.Multiplier == 2.0), Is.True);
             Assert.That(c7.Notes.Count(n => n.Kind == OrtmNoteKind.Mine), Is.EqualTo(1));
-            Assert.That(c7.Notes.Single(n => n.Kind == OrtmNoteKind.Hold).Key, Is.EqualTo(6));
+            Assert.That(c7.Notes.Single(n => n.Kind == OrtmNoteKind.Roll).Key, Is.EqualTo(6));
         }
 
         [Test]
@@ -320,6 +320,48 @@ namespace OpenRT.Tests.Formats
             Assert.That(map.Charts[0].Notes[1].StartTicks, Is.EqualTo(9_000_000L));
             Assert.That(map.Charts[1].KeyCount, Is.EqualTo(9));
             Assert.That(map.Charts[1].Notes.Select(n => n.Key), Is.EqualTo(new byte[] { 0, 8 }));
+        }
+
+        [Test]
+        public void StepImporterReadsRollsAndSaysWhatItLeavesOut()
+        {
+            string smPath = Path.Combine(root, "rolls.sm");
+            File.WriteAllText(Path.Combine(root, "audio.mp3"), "audio");
+            File.WriteAllText(smPath, """
+                #TITLE:Rolls;
+                #MUSIC:audio.mp3;
+                #BPMS:0.000=120.000;
+                #NOTES:
+                     dance-single:
+                     :
+                     Hard:
+                     9:
+                     0,0,0,0,0:
+                4200
+                00LF
+                3300
+                4000
+                ,
+                3000
+                0000
+                0000
+                0000
+                ;
+                """);
+
+            var result = ChartImporterRegistry.Default.ImportFile(smPath);
+
+            Assert.That(result.Succeeded, Is.True);
+            Assert.That(
+                result.Map!.Charts[0].Notes.Select(n => (n.Key, n.Kind, n.EndTicks - n.StartTicks)),
+                Is.EqualTo(new[]
+                {
+                    ((byte)0, OrtmNoteKind.Roll, 10_000_000L),
+                    ((byte)1, OrtmNoteKind.Hold, 10_000_000L),
+                    ((byte)0, OrtmNoteKind.Roll, 5_000_000L)
+                }));
+            var leftOut = result.Warnings.Single(w => w.Code == "ERR_IMPORT_NOTES_LEFT_OUT");
+            Assert.That(leftOut.Message, Does.StartWith("Left out 1 lift notes and 1 fake notes"));
         }
 
         [Test]

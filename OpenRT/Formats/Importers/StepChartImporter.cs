@@ -338,7 +338,12 @@ namespace OpenRT.Formats.Importers
             }
 
             StepTimeline timeline = timing.Timeline;
-            var notes = ParseNoteData(noteData, keyCount, timeline);
+            var notes = ParseNoteData(noteData, keyCount, timeline, out int lifts, out int fakes);
+            if (lifts > 0 || fakes > 0)
+            {
+                warnings.Add(new OrtmDiagnostic("ERR_IMPORT_NOTES_LEFT_OUT",
+                    $"Left out {lifts} lift notes and {fakes} fake notes, which OpenRT does not play.", chartName));
+            }
 
             var chart = new OrtmChart
             {
@@ -357,11 +362,14 @@ namespace OpenRT.Formats.Importers
             return (chart, timeline.TimingPoints);
         }
 
-        // An object of a lane by its row; a hold has the row of its end once that is read. One without a kind is never judged.
+        // An object of a lane by its row; a hold or a roll has the row of its end once that is read. One without a kind is never
+        // judged.
         private readonly record struct StepObject(long Row, byte Lane, OrtmNoteKind? Kind, long? EndRow = null);
 
-        private static List<OrtmNote> ParseNoteData(string noteData, int keyCount, StepTimeline timeline)
+        private static List<OrtmNote> ParseNoteData(string noteData, int keyCount, StepTimeline timeline, out int lifts, out int fakes)
         {
+            lifts = 0;
+            fakes = 0;
             var objects = new List<StepObject>();
             // For each lane, where in that list its last object is, where the hold that has not ended, and where the one that had
             // not when that hold began. -1 is nowhere.
@@ -382,7 +390,7 @@ namespace OpenRT.Formats.Importers
                 }
                 objects[last[lane]] = new StepObject(row, (byte)lane, kind);
                 if (held[lane] == last[lane]) held[lane] = before[lane];
-                if (kind != OrtmNoteKind.Hold) return;
+                if (kind?.HasLength() != true) return;
                 before[lane] = held[lane];
                 held[lane] = last[lane];
             }
@@ -412,8 +420,10 @@ namespace OpenRT.Formats.Importers
                                 Place(row, lane, OrtmNoteKind.Tap);
                                 break;
                             case '2':
-                            case '4':
                                 Place(row, lane, OrtmNoteKind.Hold);
+                                break;
+                            case '4':
+                                Place(row, lane, OrtmNoteKind.Roll);
                                 break;
                             // An end belongs to a start on an earlier row, also when the next hold already begins on its own.
                             case '3':
@@ -427,6 +437,8 @@ namespace OpenRT.Formats.Importers
                                 break;
                             // A lift, a fake note and a sound that plays by itself are not judged here, but take the place of a note.
                             case 'L' or 'F' or 'K':
+                                if (sign == 'L') lifts++;
+                                if (sign == 'F') fakes++;
                                 Place(row, lane, null);
                                 break;
                         }
@@ -434,10 +446,10 @@ namespace OpenRT.Formats.Importers
                 }
             }
 
-            // A hold without an end is no note, and neither is what Etterna does not judge: the start of a hold decides for all of
-            // it. Of notes that start together, the one that ends first comes first.
+            // A hold or a roll without an end is no note, and neither is what Etterna does not judge: the start of one decides
+            // for all of it. Of notes that start together, the one that ends first comes first.
             return objects
-                .Where(placed => placed.Kind != null && (placed.Kind != OrtmNoteKind.Hold || placed.EndRow != null) && timeline.IsJudged(placed.Row))
+                .Where(placed => placed.Kind is { } kind && (!kind.HasLength() || placed.EndRow != null) && timeline.IsJudged(placed.Row))
                 .OrderBy(placed => placed.EndRow ?? placed.Row)
                 .Select(placed =>
                 {
@@ -445,7 +457,7 @@ namespace OpenRT.Formats.Importers
                     if (placed.EndRow is not long endRow) return new OrtmNote(start, placed.Lane, placed.Kind!.Value);
                     long length = timeline.TicksAt(endRow) - start;
                     return length > 0
-                        ? new OrtmNote(start, placed.Lane, OrtmNoteKind.Hold, length)
+                        ? new OrtmNote(start, placed.Lane, placed.Kind!.Value, length)
                         : new OrtmNote(start, placed.Lane, OrtmNoteKind.Tap);
                 })
                 .OrderBy(note => note.StartTicks)

@@ -188,6 +188,11 @@ namespace OpenRT.Tests.Formats
         [TestCase("1:2 3:2 4:1 8:3", "100000 0 hold end=400000|200000 0 tap", TestName = "a tap takes the place of a start on its row and leaves the hold before it")]
         [TestCase("1:2 3:3 4:3 5:3", "100000 0 hold end=200000", TestName = "a second end of a hold is passed over")]
         [TestCase("1:2 7:3 8:1", "100000 0 hold end=400000|400000 0 tap", TestName = "a tap on the row where a hold ends stays")]
+        [TestCase("1:4 7:3", "100000 0 roll end=400000", TestName = "a roll is a roll and no hold")]
+        [TestCase("3:2 4:4 8:3", "200000 0 roll end=400000", TestName = "a roll takes the place of a hold that starts on its row")]
+        [TestCase("1:4 3:3 4:2 8:3", "100000 0 roll end=200000|200000 0 hold end=400000", TestName = "a hold starts on the row where a roll ends")]
+        [TestCase("1:2 3:4 4:3 8:3", "100000 0 hold end=200000|200000 0 roll end=400000", TestName = "a hold ends on the row where a roll, written first, starts")]
+        [TestCase("3:4 4:3", "", TestName = "a roll that only ends on the row of its start is no note")]
         public void OfTwoObjectsOfALaneOnOneRowTheLaterStays(string lane, string expected)
         {
             var written = lane.Split(' ').Select(one => one.Split(':')).ToDictionary(one => int.Parse(one[0], CultureInfo.InvariantCulture), one => one[1]);

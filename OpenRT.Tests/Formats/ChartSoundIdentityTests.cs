@@ -157,7 +157,7 @@ namespace OpenRT.Tests.Formats
                 ["PMS"] = "426b5b761c33737d443cb7f49a7fe36025131b78eeb746e81d40f53cd8f16e0e",
                 ["osu!mania"] = "bf2e06dc08adc6fd92024ec0b7c0b927c74bd9f1a9ff09b6e1f7dad221371bc2",
                 ["osu!mania, as an earlier build saw it"] = "d72ec6bbfc33c9ceadd023ee48f4b0ffb3a10ef6e3fa4d208fadc7d35089ee29",
-                ["StepMania"] = "73c35ee7523f870e5cfe11371e12aed0a51d6b599051cc7551ee1100f0828362",
+                ["StepMania"] = "d46c682d5fd9b96375cccdc65ec82df5e5c70bbc3dfabfc55def8499b46004f3",
                 ["read from the .rtm"] = "535687f47e40e0bb8f93df4be4526cb42dc7a32074c6ef4ffa6758628e8fe45e",
                 ["read from the .ortm"] = "535687f47e40e0bb8f93df4be4526cb42dc7a32074c6ef4ffa6758628e8fe45e"
             };
