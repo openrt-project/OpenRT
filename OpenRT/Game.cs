@@ -4499,6 +4499,8 @@ namespace OpenRT
             // The rows of a keymode's own settings.
             settingsScreen?.RefreshCatalog();
             settingsSidebar?.RefreshCatalog();
+            // The tab of the profile page that counts layouts together is named by the one in use.
+            profileScreen?.Refresh();
         }
 
         // Outside song select the list keeps what it has, so that a play and its results keep their chart.
@@ -7400,13 +7402,14 @@ namespace OpenRT
             }
             int gen = Interlocked.Increment(ref modeRatingGeneration);
             var store = playStore;
+            bool split = vsrgSettings.SplitRatings.Value;
             void Read()
             {
                 if (ratingReadsEnded) return;
                 double? avg = null;
                 try
                 {
-                    avg = ratingReader != null ? ratingReader(store, keymode) : ReadModeRating(store, keymode, EarlierChartHashes());
+                    avg = ratingReader != null ? ratingReader(store, keymode) : ReadModeRating(store, keymode, EarlierChartHashes(), split);
                 }
                 catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or ObjectDisposedException or InvalidOperationException)
                 {
@@ -7444,10 +7447,12 @@ namespace OpenRT
 
         /// <summary>
         /// The player's rating in <paramref name="keymode"/>: the average of the best performance at R7 on each of the 20
-        /// best charts, or null without a rated play. <paramref name="earlierChartHashes"/> maps identities an earlier build
-        /// gave charts to their current ones, so that old and new plays of a chart count as one chart.
+        /// best charts, or null without a rated play. The plays of every layout with its number of lanes count, or with
+        /// <paramref name="splitByLayout"/> those of this layout alone. <paramref name="earlierChartHashes"/> maps identities
+        /// an earlier build gave charts to their current ones, so that old and new plays of a chart count as one chart.
         /// </summary>
-        public static double? ReadModeRating(PlayStore store, KeymodeKey keymode, IReadOnlyDictionary<string, string> earlierChartHashes)
+        public static double? ReadModeRating(PlayStore store, KeymodeKey keymode, IReadOnlyDictionary<string, string> earlierChartHashes,
+            bool splitByLayout = false)
         {
             ArgumentNullException.ThrowIfNull(store);
             ArgumentNullException.ThrowIfNull(earlierChartHashes);
@@ -7466,7 +7471,7 @@ namespace OpenRT
                     LIMIT 20
                 );
                 """;
-            PlayStore.BindPlayedIn(cmd, keymode);
+            PlayStore.BindPlayedIn(cmd, keymode, everyLayout: !splitByLayout);
             object? scalar = cmd.ExecuteScalar();
             if (scalar == null || scalar == DBNull.Value)
                 return null;

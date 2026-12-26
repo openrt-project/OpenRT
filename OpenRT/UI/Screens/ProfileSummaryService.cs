@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
@@ -13,7 +14,8 @@ namespace OpenRT.UI.Screens
 {
     /// <summary>
     /// Aggregates mode-partitioned profile statistics, top-20 distinct-chart plays, and weighted skillset bars
-    /// from <see cref="PlayStore"/> strictly partitioned by the keymode each play was played in.
+    /// from <see cref="PlayStore"/>. Layouts with the same number of lanes are one mode, counted together unless the player
+    /// has each counted on its own, by the layout each play was played in.
     /// </summary>
     public sealed class ProfileSummaryService
     {
@@ -107,10 +109,16 @@ namespace OpenRT.UI.Screens
         private readonly Func<string, string?>? chartTitleResolver;
         private readonly Func<IReadOnlyDictionary<string, string>>? earlierChartHashes;
         private readonly Func<Func<string, double, ProfileChartInfo?>>? chartLookup;
+        private readonly Func<bool> splitByLayout;
+        private readonly Func<KeymodeKey, KeymodeKey> groupOf;
 
         /// <param name="earlierChartHashes">
         /// Identities an earlier build gave charts, each mapped to the chart's current one, so that old and new plays
         /// of a chart count as one chart.
+        /// </param>
+        /// <param name="splitByLayout">Whether each layout is counted on its own; by default they are counted together.</param>
+        /// <param name="groupOf">
+        /// The layout that names the tab of the layouts counted together with the one given; by default the usual one.
         /// </param>
         public ProfileSummaryService(
             PlayStore playStore,
@@ -118,8 +126,12 @@ namespace OpenRT.UI.Screens
             Func<DateTimeOffset>? clock = null,
             Func<string, string?>? chartTitleResolver = null,
             Func<IReadOnlyDictionary<string, string>>? earlierChartHashes = null,
-            Func<Func<string, double, ProfileChartInfo?>>? chartLookup = null)
+            Func<Func<string, double, ProfileChartInfo?>>? chartLookup = null,
+            Func<bool>? splitByLayout = null,
+            Func<KeymodeKey, KeymodeKey>? groupOf = null)
         {
+            this.splitByLayout = splitByLayout ?? (static () => false);
+            this.groupOf = groupOf ?? (static keymode => LaneLayouts.UsualLayout(keymode.KeyCount));
             this.earlierChartHashes = earlierChartHashes;
             this.chartLookup = chartLookup;
             this.playStore = playStore ?? throw new ArgumentNullException(nameof(playStore));
@@ -130,20 +142,24 @@ namespace OpenRT.UI.Screens
 
         /// <summary>
         /// Builds the ordered list of profile mode tabs: core modes (<c>RhythmTyper | 4K | 7K | 7K+1</c>),
-        /// plus any installed or played keymodes, with indexed play counts per mode.
+        /// plus any installed or played keymodes, with indexed play counts per mode. Counted together, the layouts with a
+        /// number of lanes share one tab.
         /// </summary>
         public IReadOnlyList<ProfileModeTab> GetModeTabs(IEnumerable<KeymodeKey>? installedKeymodes = null)
         {
+            bool split = splitByLayout();
+            KeymodeKey TabOf(KeymodeKey keymode) => split || keymode.Mode != GameMode.Vsrg ? keymode : groupOf(keymode);
+
             var counts = new Dictionary<KeymodeKey, long>(SongSelectKeymodeTabs.CoreKeymodes.Count);
             for (int i = 0; i < SongSelectKeymodeTabs.CoreKeymodes.Count; i++)
-                counts[SongSelectKeymodeTabs.CoreKeymodes[i]] = 0L;
+                counts[TabOf(SongSelectKeymodeTabs.CoreKeymodes[i])] = 0L;
 
             if (installedKeymodes != null)
             {
                 foreach (var km in installedKeymodes)
                 {
                     if (km.IsValid)
-                        counts.TryAdd(km, 0L);
+                        counts.TryAdd(TabOf(km), 0L);
                 }
             }
 
@@ -160,8 +176,9 @@ namespace OpenRT.UI.Screens
                 long count = reader.GetInt64(4);
                 var km = KeymodeKey.OfPlay(mode, keyCount, scratchMask, halves);
                 if (!km.IsValid) continue;
-                // Plays with and without noted halves can belong to one keymode.
-                counts[km] = counts.GetValueOrDefault(km) + count;
+                // Plays with and without noted halves can belong to one keymode, and several layouts to one tab.
+                var tab = TabOf(km);
+                counts[tab] = counts.GetValueOrDefault(tab) + count;
             }
 
             var tabs = new ProfileModeTab[counts.Count];
@@ -190,6 +207,7 @@ namespace OpenRT.UI.Screens
             cancellationToken.ThrowIfCancellationRequested();
 
             DateTimeOffset nowUtc = clock();
+            bool everyLayout = !splitByLayout();
             long totalPlays;
             double? avgAccuracy = null;
             double? bestAccuracy = null;
@@ -198,7 +216,7 @@ namespace OpenRT.UI.Screens
             using (var aggCmd = conn.CreateCommand())
             {
                 aggCmd.CommandText = ModeAggregateSql;
-                PlayStore.BindPlayedIn(aggCmd, keymode);
+                PlayStore.BindPlayedIn(aggCmd, keymode, everyLayout);
                 using var reader = aggCmd.ExecuteReader();
                 if (!reader.Read())
                 {
@@ -256,7 +274,7 @@ namespace OpenRT.UI.Screens
             using (var topCmd = conn.CreateCommand())
             {
                 topCmd.CommandText = TopPlaysSql;
-                PlayStore.BindPlayedIn(topCmd, keymode);
+                PlayStore.BindPlayedIn(topCmd, keymode, everyLayout);
                 topCmd.Parameters.AddWithValue("$limit", TopPlayLimit);
                 using var reader = topCmd.ExecuteReader();
                 while (reader.Read())
@@ -314,7 +332,7 @@ namespace OpenRT.UI.Screens
             }
 
             double? overallRating = ratedCount > 0 ? ratingSum / ratedCount : null;
-            var skillsets = AggregateSkillsets(keymode, topPlays, cancellationToken);
+            var skillsets = AggregateSkillsets(keymode, everyLayout, topPlays, cancellationToken);
 
             return new ProfileModeSummary(
                 keymode,
@@ -349,7 +367,7 @@ namespace OpenRT.UI.Screens
             using var conn = playStore.Database.CreateConnection();
             using var cmd = conn.CreateCommand();
             cmd.CommandText = HistorySql;
-            PlayStore.BindPlayedIn(cmd, keymode);
+            PlayStore.BindPlayedIn(cmd, keymode, everyLayout: !splitByLayout());
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
             {
@@ -429,6 +447,7 @@ namespace OpenRT.UI.Screens
 
         private IReadOnlyList<ProfileSkillsetBar> AggregateSkillsets(
             KeymodeKey keymode,
+            bool everyLayout,
             IReadOnlyList<ProfileTopPlayRow> topPlays,
             CancellationToken cancellationToken)
         {
@@ -439,13 +458,18 @@ namespace OpenRT.UI.Screens
             var weightTotals = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             var perPlayMax = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
 
+            // Counted together, a chart with a scratch keeps that skillset whichever layout names the page.
+            var asked = everyLayout && keymode.Mode == GameMode.Vsrg
+                ? KeymodeKey.LayoutsWith(keymode.KeyCount).Where(layout => layout.HasScratch).Cast<KeymodeKey?>().FirstOrDefault() ?? keymode
+                : keymode;
+
             for (int i = 0; i < topPlays.Count; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var play = topPlays[i];
                 // A play without an R7 result does not count.
                 if (!double.IsFinite(play.Accuracy)) continue;
-                var entries = skillsetProvider.GetSkillsets(play.ChartHash, keymode, play.PlaybackRate, play.Accuracy);
+                var entries = skillsetProvider.GetSkillsets(play.ChartHash, asked, play.PlaybackRate, play.Accuracy);
                 if (entries == null || entries.Count == 0) continue;
 
                 perPlayMax.Clear();
@@ -473,7 +497,10 @@ namespace OpenRT.UI.Screens
 
             if (keymode.Mode == GameMode.Vsrg)
             {
-                var labels = keymode.HasScratch ? ProfileSkillsetLabels.VsrgScratch : ProfileSkillsetLabels.VsrgNonScratch;
+                // Where another layout counted on this page has a scratch, what that adds is shown when a counted chart has it.
+                bool scratched = keymode.HasScratch || (asked.HasScratch && ProfileSkillsetLabels.VsrgScratch
+                    .Except(ProfileSkillsetLabels.VsrgNonScratch).Any(label => weightedSums.GetValueOrDefault(label) > 0.0));
+                var labels = scratched ? ProfileSkillsetLabels.VsrgScratch : ProfileSkillsetLabels.VsrgNonScratch;
                 var values = new double[labels.Count];
                 double maxVal = 0.0;
                 for (int i = 0; i < labels.Count; i++)

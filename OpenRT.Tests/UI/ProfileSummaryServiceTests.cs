@@ -60,7 +60,7 @@ namespace OpenRT.Tests
                 MakePlay("8k1.ortr", "hash-8k1", eightK, "Eight Key Plain", 92.0, 12.1, null, "B")
             });
 
-            var service = new ProfileSummaryService(playStore, clock: () => FixedNow);
+            var service = new ProfileSummaryService(playStore, clock: () => FixedNow, splitByLayout: () => true);
 
             var sTyping = service.GetModeSummary(typing);
             Assert.That(sTyping.TotalPlays, Is.EqualTo(1));
@@ -214,7 +214,7 @@ namespace OpenRT.Tests
             var sixK = KeymodeKey.Vsrg(6);
             await playStore.UpsertAsync(MakePlay("5k1.ortr", "h-5k1", fivePlusOne, "Scratch Five", 95.0, 14.0, null, "A"));
 
-            var service = new ProfileSummaryService(playStore, clock: () => FixedNow);
+            var service = new ProfileSummaryService(playStore, clock: () => FixedNow, splitByLayout: () => true);
             var tabs = service.GetModeTabs(installedKeymodes: new[] { sixK });
 
             Assert.That(tabs.Select(t => t.Label), Is.EqualTo(new[]
@@ -224,6 +224,59 @@ namespace OpenRT.Tests
             }));
             Assert.That(tabs.First(t => t.Keymode == fivePlusOne).PlayCount, Is.EqualTo(1));
             Assert.That(tabs.First(t => t.Keymode == sixK).PlayCount, Is.EqualTo(0));
+        }
+
+        [Test]
+        public async Task LayoutsOfANumberOfLanesAreOneModeUnlessEachIsRatedOnItsOwn()
+        {
+            var sevenAndScratch = KeymodeKey.Vsrg(8, 1UL);
+            var eight = KeymodeKey.Vsrg(8);
+            var fourDouble = KeymodeKey.Double(8);
+            await playStore.UpsertBatchAsync(new[]
+            {
+                MakePlay("a.ortr", "h-a", sevenAndScratch, "A", 97.0, 20.0, null, "S"),
+                MakePlay("b.ortr", "h-b", eight, "B", 95.0, 14.0, null, "A"),
+                MakePlay("c.ortr", "h-c", fourDouble, "C", 93.0, 11.0, null, "A")
+            });
+            var together = new ProfileSummaryService(playStore, groupOf: keymode => keymode.KeyCount == 8 ? eight : keymode);
+            var apart = new ProfileSummaryService(playStore, splitByLayout: () => true);
+            var none = new Dictionary<string, string>();
+
+            var all = together.GetModeSummary(eight);
+            Assert.That((all.TotalPlays, all.TopPlays.Count), Is.EqualTo((3L, 3)));
+            Assert.That(all.OverallRating, Is.EqualTo(15.0).Within(1e-9));
+            Assert.That(together.GetHistory(sevenAndScratch), Has.Count.EqualTo(3), "asked by any layout of the lanes");
+            Assert.That(Game.ReadModeRating(playStore, sevenAndScratch, none), Is.EqualTo(15.0).Within(1e-9));
+            Assert.That(together.GetModeTabs(new[] { sevenAndScratch, fourDouble })
+                .Where(tab => tab.Keymode.KeyCount == 8).Select(tab => (tab.Keymode, tab.PlayCount)), Is.EqualTo(new[] { (eight, 3L) }));
+
+            Assert.That((apart.GetModeSummary(eight).TotalPlays, apart.GetModeSummary(eight).OverallRating), Is.EqualTo((1L, (double?)14.0)));
+            Assert.That(apart.GetHistory(sevenAndScratch), Has.Count.EqualTo(1));
+            Assert.That(Game.ReadModeRating(playStore, sevenAndScratch, none, splitByLayout: true), Is.EqualTo(20.0).Within(1e-9));
+            Assert.That(apart.GetModeTabs().Where(tab => tab.Keymode.KeyCount == 8).Select(tab => (tab.Keymode, tab.PlayCount)),
+                Is.EqualTo(new[] { (sevenAndScratch, 1L), (eight, 1L), (fourDouble, 1L) }));
+        }
+
+        [Test]
+        public async Task LayoutsCountedTogetherShowTheScratchSkillOfAChartThatHasOne()
+        {
+            var eight = KeymodeKey.Vsrg(8);
+            await playStore.UpsertBatchAsync(new[]
+            {
+                MakePlay("a.ortr", "h-a", KeymodeKey.Vsrg(8, 1UL), "A", 97.0, 20.0, null, "S"),
+                MakePlay("b.ortr", "h-b", eight, "B", 95.0, 14.0, null, "A")
+            });
+            var provider = new StubSkillsetProvider(new Dictionary<string, IReadOnlyList<ProfileSkillsetValue>>
+            {
+                ["h-a"] = new[] { new ProfileSkillsetValue("Scratch", 24.0) },
+                ["h-b"] = new[] { new ProfileSkillsetValue("Stream", 10.0) }
+            });
+
+            var together = new ProfileSummaryService(playStore, provider).GetModeSummary(eight);
+            var apart = new ProfileSummaryService(playStore, provider, splitByLayout: () => true).GetModeSummary(eight);
+
+            Assert.That(together.Skillsets.Select(bar => bar.Label), Is.EqualTo(ProfileSkillsetLabels.VsrgScratch));
+            Assert.That(apart.Skillsets.Select(bar => bar.Label), Is.EqualTo(ProfileSkillsetLabels.VsrgNonScratch));
         }
 
         [Test]

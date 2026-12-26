@@ -26,12 +26,16 @@ namespace OpenRT
         private void CreateProfile()
         {
             var service = new ProfileSummaryService(playStore, new RatingStoreSkillsetProvider(ratingStore), earlierChartHashes: EarlierChartHashes,
-                chartLookup: ProfileChartLookup);
+                chartLookup: ProfileChartLookup, splitByLayout: () => vsrgSettings.SplitRatings.Value,
+                groupOf: keymode => vsrgSettings.Layouts.Chosen(keymode.KeyCount, LibraryLayouts()));
+            // The header's rating and an open page read the plays anew.
+            vsrgSettings.SplitRatings.ValueChanged += _ => PlaysChanged();
             profileScreen = new ProfileScreen(new ProfileScreenEnvironment
             {
                 LoadSummary = service.GetModeSummaryAsync,
                 LoadHistory = service.GetHistoryAsync,
-                LoadModeTabs = token => Task.Run(() => service.GetModeTabs(LibraryLayouts().Select(own => own.Home)), token),
+                LoadModeTabs = token => Task.Run(() => service.GetModeTabs(LibraryLayouts()), token),
+                RatesByLayout = () => vsrgSettings.SplitRatings.Value,
                 Identity = GetProfilePlayerIdentity,
                 Player = () => PlayerNow(chartList.Items, highlighted?.Set ?? currentBeatmapSet),
                 PlayerAction = ProfilePlayerAction,

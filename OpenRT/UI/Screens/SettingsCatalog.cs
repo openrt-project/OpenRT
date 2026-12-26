@@ -439,6 +439,11 @@ namespace OpenRT.UI.Screens
                     SettingsLabels.ManiaNoteColouring, Texts.Settings.ManiaNoteColoursSearch, SettingModeScope.Vsrg),
             }.Concat(LetGoHoldRows(env)).Concat(new CatalogEntry[]
             {
+                new ToggleRow(Texts.Settings.SplitRatings, Texts.Settings.SplitRatingsDescription, vsrg.SplitRatings)
+                {
+                    Scope = SettingModeScope.Vsrg,
+                    SearchWords = Texts.Settings.SplitRatingsSearch
+                },
                 new HeadingEntry(Texts.Settings.GroupPerKeymode, SettingModeScope.Vsrg),
                 new DropdownRow(Texts.Settings.EditedKeymode, Texts.Settings.EditedKeymodeDescription,
                     () => choiceLabels.Value, () => selectedIndex, i => onSelectKeymode?.Invoke(choices[i]))

@@ -105,8 +105,8 @@ namespace OpenRT.Beatmaps
         public bool IsInterchangeableWith(KeymodeKey other) => Mode == other.Mode && KeyCount == other.KeyCount;
 
         /// <summary>
-        /// The keymode the Music screen and the profile name charts of this own layout by: 6K for 5K+1, 12K for 10K+2, 18K
-        /// for 9K Double, and for every other layout itself.
+        /// The keymode the Music screen names charts of this own layout by: 6K for 5K+1, 12K for 10K+2, 18K for 9K Double,
+        /// and for every other layout itself.
         /// </summary>
         public KeymodeKey Home => (Mode, KeyCount, ScratchCount, IsDouble) switch
         {

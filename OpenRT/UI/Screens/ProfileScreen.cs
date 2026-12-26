@@ -80,6 +80,9 @@ namespace OpenRT.UI.Screens
         /// <summary>Leaves for song select on the mode's tab.</summary>
         public Action<KeymodeKey> FindChart { get; init; } = _ => { };
 
+        /// <summary>Whether each layout has a mode tab of its own; else those with a number of lanes share one.</summary>
+        public Func<bool> RatesByLayout { get; init; } = () => false;
+
         /// <summary>Shows a saved play's results, or starts its replay.</summary>
         public Action<string, string, bool> OpenPlay { get; init; } = (_, _, _) => { };
 
@@ -169,7 +172,7 @@ namespace OpenRT.UI.Screens
             {
                 ObjectDisposedException.ThrowIf(disposed, this);
                 tabs = WithCoreTabs(Array.Empty<ProfileModeTab>(), keymode);
-                activeTab = Math.Max(0, tabs.FindIndex(t => t.Keymode == keymode));
+                activeTab = Math.Max(0, tabs.FindIndex(t => SameTab(t.Keymode, keymode)));
                 isOpen = true;
                 ArriveUnlocked(asLeft);
                 hover = null;
@@ -252,7 +255,7 @@ namespace OpenRT.UI.Screens
             LoadStart? start;
             lock (sync)
             {
-                int index = tabs.FindIndex(t => t.Keymode == keymode);
+                int index = tabs.FindIndex(t => SameTab(t.Keymode, keymode));
                 start = index >= 0 ? SelectTabUnlocked(index) : null;
             }
             if (start is not { } load) return false;
@@ -491,7 +494,7 @@ namespace OpenRT.UI.Screens
                     if (disposed || !isOpen || token.IsCancellationRequested) return;
                     var shown = ActiveKeymodeUnlocked();
                     tabs = WithCoreTabs(loaded, shown);
-                    activeTab = Math.Max(0, tabs.FindIndex(t => t.Keymode == shown));
+                    activeTab = Math.Max(0, tabs.FindIndex(t => SameTab(t.Keymode, shown)));
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -504,16 +507,21 @@ namespace OpenRT.UI.Screens
             }
         }
 
-        private static List<ProfileModeTab> WithCoreTabs(IReadOnlyList<ProfileModeTab> supplied, KeymodeKey include)
+        // Whether the two layouts are counted on one tab.
+        private bool SameTab(KeymodeKey one, KeymodeKey other) =>
+            one == other || (!environment.RatesByLayout() && one.IsInterchangeableWith(other));
+
+        // The layout asked for comes before the core modes, so that the tab of its lanes is named by it.
+        private List<ProfileModeTab> WithCoreTabs(IReadOnlyList<ProfileModeTab> supplied, KeymodeKey include)
         {
             var list = new List<ProfileModeTab>();
             foreach (var tab in supplied)
             {
-                if (tab.Keymode.IsValid && !list.Any(t => t.Keymode == tab.Keymode)) list.Add(tab);
+                if (tab.Keymode.IsValid && !list.Any(t => SameTab(t.Keymode, tab.Keymode))) list.Add(tab);
             }
-            foreach (var keymode in SongSelectKeymodeTabs.CoreKeymodes.Append(include))
+            foreach (var keymode in SongSelectKeymodeTabs.CoreKeymodes.Prepend(include))
             {
-                if (!list.Any(t => t.Keymode == keymode)) list.Add(new ProfileModeTab(keymode, 0));
+                if (!list.Any(t => SameTab(t.Keymode, keymode))) list.Add(new ProfileModeTab(keymode, 0));
             }
             list.Sort(static (a, b) => a.Keymode.CompareTo(b.Keymode));
             return list;

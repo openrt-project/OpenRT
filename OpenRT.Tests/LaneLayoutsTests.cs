@@ -301,6 +301,28 @@ namespace OpenRT.Tests
             Assert.That(warnings, Has.Count.EqualTo(1));
         }
 
+        [TestCase("true", true, 0)]
+        [TestCase("false", false, 0)]
+        [TestCase("null", false, 0)]
+        [TestCase("\"yes\"", false, 1)]
+        public void SplittingRatingsByLayoutIsOffUntilTheFileSaysTrue(string value, bool split, int warned)
+        {
+            File.WriteAllText(Path.Combine(root, SettingsStore.FileName), $$$$"""{"modes":{"vsrg":{"splitRatings":{{{{value}}}}}}}""");
+            var warnings = new List<string>();
+            using (var store = new SettingsStore(root, _ => { }))
+            {
+                var settings = new VsrgSettings(warnings.Add);
+                settings.BindTo(store);
+                Assert.That((settings.SplitRatings.Value, warnings.Count), Is.EqualTo((split, warned)));
+                settings.SplitRatings.Value = !split;
+            }
+
+            using var again = new SettingsStore(root, _ => { });
+            var restarted = new VsrgSettings(_ => { });
+            restarted.BindTo(again);
+            Assert.That(restarted.SplitRatings.Value, Is.EqualTo(!split));
+        }
+
         [Test]
         public void TheRatingOfAChartDoesNotDependOnWhereItIsPlayed()
         {
@@ -446,10 +468,15 @@ namespace OpenRT.Tests
             var listed = store.GetTopPlaysForChart(chart.ChartHash);
             Assert.That(listed.Select(p => p.PlayedIn), Is.EquivalentTo(new[] { SevenOne, FourDouble, EightK }));
 
-            var profile = new ProfileSummaryService(store);
+            var together = new ProfileSummaryService(store);
+            var apart = new ProfileSummaryService(store, splitByLayout: () => true);
             foreach (var mode in new[] { SevenOne, FourDouble, EightK })
-                Assert.That(profile.GetModeSummary(mode).TotalPlays, Is.EqualTo(1), mode.Label);
-            Assert.That(profile.GetModeTabs().Where(tab => tab.PlayCount > 0).Select(tab => tab.Keymode),
+            {
+                Assert.That(together.GetModeSummary(mode).TotalPlays, Is.EqualTo(3), mode.Label);
+                Assert.That(apart.GetModeSummary(mode).TotalPlays, Is.EqualTo(1), mode.Label);
+            }
+            Assert.That(together.GetModeTabs().Where(tab => tab.PlayCount > 0).Select(tab => tab.Keymode), Is.EqualTo(new[] { SevenOne }));
+            Assert.That(apart.GetModeTabs().Where(tab => tab.PlayCount > 0).Select(tab => tab.Keymode),
                 Is.EqualTo(new[] { SevenOne, EightK, FourDouble }));
         }
 

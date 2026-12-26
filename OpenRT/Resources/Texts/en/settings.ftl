@@ -135,6 +135,21 @@ settings-section-creator-tools = Developer
 
 ## Group headings inside a section
 
+# Where: Settings, section settings-section-lane-modes, one setting row
+# Means: the player's rating and profile count each lane layout on its own, not all with as many lanes together
+# Room: name about 34 letters, one line; description about 42 letters a line, 3 lines at most
+# .description
+# Where: Settings, under the name settings-split-ratings
+# Means: says what the setting does
+# Room: about 42 letters a line, 3 lines at most
+# .search
+# Where: not shown; typed into the search box of Settings
+# Means: words that find settings-split-ratings, single words separated by commas
+# Room: 6 words at most
+settings-split-ratings = Rate each layout on its own
+    .description = Keeps the rating and profile of 7K+1, 8K and other layouts apart.
+    .search = rating, profile, layout, split, separate, lanes
+
 # Where: Settings, section settings-section-lane-modes, a small heading over a group of rows
 # Means: heads the settings that apply to every key count
 # Room: about 50 letters, one line; some looks show it in capitals

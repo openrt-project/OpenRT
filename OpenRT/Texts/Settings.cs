@@ -207,6 +207,29 @@ namespace OpenRT
             // ---------------------------------------------------------------- group headings inside a section
 
             /// <summary>
+            /// Where: Settings, section settings-section-lane-modes, one setting row
+            /// Means: the player's rating and profile count each lane layout on its own, not all with as many lanes together
+            /// Room: name about 34 letters, one line; description about 42 letters a line, 3 lines at most
+            /// </summary>
+            public static partial string SplitRatings();
+
+            /// <summary>
+            /// Where: Settings, under the name settings-split-ratings
+            /// Means: says what the setting does
+            /// Room: about 42 letters a line, 3 lines at most
+            /// </summary>
+            [TextPart(nameof(SplitRatings), "description")]
+            public static partial string SplitRatingsDescription();
+
+            /// <summary>
+            /// Where: not shown; typed into the search box of Settings
+            /// Means: words that find settings-split-ratings, single words separated by commas
+            /// Room: 6 words at most
+            /// </summary>
+            [TextPart(nameof(SplitRatings), "search")]
+            public static partial string SplitRatingsSearch();
+
+            /// <summary>
             /// Where: Settings, section settings-section-lane-modes, a small heading over a group of rows
             /// Means: heads the settings that apply to every key count
             /// Room: about 50 letters, one line; some looks show it in capitals

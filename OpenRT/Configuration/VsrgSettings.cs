@@ -172,6 +172,12 @@ namespace OpenRT.Configuration
 
         public Bindable<string> TypingActiveRulesetId { get; } = new(DefaultTypingActiveRulesetId);
 
+        /// <summary>
+        /// Whether the player's rating and profile count each layout on its own; off, they count all layouts with a number
+        /// of lanes together. A play keeps its layout either way.
+        /// </summary>
+        public BindableBool SplitRatings { get; } = new();
+
         public event Action? Changed;
 
         /// <summary>
@@ -219,6 +225,7 @@ namespace OpenRT.Configuration
             ActiveSkin.ValueChanged += _ => NotifyChanged();
             ActiveRulesetId.ValueChanged += _ => NotifyChanged();
             TypingActiveRulesetId.ValueChanged += _ => NotifyChanged();
+            SplitRatings.ValueChanged += _ => NotifyChanged();
         }
 
         /// <summary>Binds this cascade to <paramref name="store"/> under top-level <c>"modes"</c>.</summary>
@@ -585,6 +592,11 @@ namespace OpenRT.Configuration
             else if (vsrgObj["defaults"] != null && vsrgObj["defaults"]!.Type != JTokenType.Null)
                 report("[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.defaults' expected JSON object; keeping defaults");
 
+            var split = vsrgObj["splitRatings"];
+            if (split != null && split.Type != JTokenType.Boolean && split.Type != JTokenType.Null)
+                report("[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.splitRatings' expected true or false; keeping default");
+            SplitRatings.Value = split is { Type: JTokenType.Boolean } && split.Value<bool>();
+
             layouts = LaneLayouts.Default;
             LoadObject(vsrgObj, "layouts", LoadLayouts);
             LoadObject(vsrgObj, "alsoShow", LoadAlsoShown);
@@ -778,6 +790,7 @@ namespace OpenRT.Configuration
                     others.Add(other.Label);
                 }
                 vsrgObj["alsoShow"] = shownObj;
+                vsrgObj["splitRatings"] = SplitRatings.Value;
                 root["vsrg"] = vsrgObj;
                 return root;
             }

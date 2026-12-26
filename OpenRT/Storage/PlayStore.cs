@@ -33,15 +33,17 @@ namespace OpenRT.Storage
             """;
 
         /// <summary>
-        /// The condition for the plays of one keymode (<see cref="KeymodeKey.OfPlay"/>), to be bound with
-        /// <see cref="BindPlayedIn"/>; <paramref name="table"/> is the alias of <c>plays</c> with its dot, or empty.
+        /// The condition for the plays of one keymode (<see cref="KeymodeKey.OfPlay"/>), or of every layout with its number of
+        /// lanes, to be bound with <see cref="BindPlayedIn"/>; <paramref name="table"/> is the alias of <c>plays</c> with its
+        /// dot, or empty.
         /// </summary>
         internal static string PlayedIn(string table = "") =>
-            $"{table}mode = $mode AND {table}key_count = $key_count AND {table}scratch_mask = $scratch_mask"
-            + $" AND {table}halves IN ($halves_0, $halves_1, $halves_2)";
+            $"{table}mode = $mode AND {table}key_count = $key_count AND ($every_layout = 1 OR ({table}scratch_mask = $scratch_mask"
+            + $" AND {table}halves IN ($halves_0, $halves_1, $halves_2)))";
 
-        internal static void BindPlayedIn(SqliteCommand cmd, KeymodeKey keymode)
+        internal static void BindPlayedIn(SqliteCommand cmd, KeymodeKey keymode, bool everyLayout = false)
         {
+            cmd.Parameters.AddWithValue("$every_layout", everyLayout ? 1 : 0);
             cmd.Parameters.AddWithValue("$mode", (int)keymode.Mode);
             cmd.Parameters.AddWithValue("$key_count", keymode.KeyCount);
             cmd.Parameters.AddWithValue("$scratch_mask", unchecked((long)keymode.ScratchMask));
