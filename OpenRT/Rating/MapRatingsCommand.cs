@@ -40,7 +40,8 @@ namespace OpenRT.Rating
         // Each worker holds one map at a time, so memory grows with this number and the largest map.
         private const int MaxWorkers = 8;
 
-        // The most JSON a map may state, so that one map cannot take the memory of the whole run.
+        // The most JSON a map may state. A map within it can still list far more notes than a chart may hold, so a map with a
+        // chart over a limit is left out before the library reader builds its notes.
         private const long MaxJsonBytesPerMap = 64 * 1024 * 1024;
 
         private const int MaxReasonLength = 300;
@@ -270,6 +271,13 @@ namespace OpenRT.Rating
             {
                 var before = StampOf(path);
                 var identities = OrtmConverter.ReadRtmIdentities(path, MaxJsonBytesPerMap);
+                // The library reader builds every chart of a map, also one that conversion refused for its size.
+                if (identities.Refused.FirstOrDefault(r => r.Reason.Code == "ERR_ORTM_LIMIT_EXCEEDED") is { Reason: not null } over)
+                {
+                    LeaveOut($"{path} ({over.Entry})", over.Reason.Code, $"the whole map is left out: {over.Reason.Message}");
+                    return;
+                }
+
                 if (identities.Charts.Count == 0)
                 {
                     var reasons = identities.Errors.Count > 0 ? identities.Errors : identities.Refused.Select(r => r.Reason).ToList();

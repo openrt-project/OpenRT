@@ -281,6 +281,20 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void AMapWithAChartOverALimitIsLeftOutWhole()
+        {
+            WriteMap("good.rtm", ("Easy", Stream(40, 300)));
+            // One note more than a chart may hold, in a few megabytes of JSON.
+            string notes = string.Join(",", Enumerable.Repeat("{}", OrtmPackage.MaxNotesPerChart + 1));
+            WriteMap("crowded.rtm", ("Fine", Stream(30, 200)), ("Crowded", notes));
+
+            Assert.That(Write(), Is.EqualTo(MapRatingsCommand.ExitLeftOut), string.Join("\n", complaints));
+
+            Assert.That(Lines(), Has.Count.EqualTo(1));
+            Assert.That(complaints.Single(), Does.Contain("crowded.rtm (Crowded.rtm.json)").And.Contains("the whole map is left out"));
+        }
+
+        [Test]
         public void AMapThatChangesWhileItIsReadIsLeftOut()
         {
             string map = WriteMap("moving.rtm",

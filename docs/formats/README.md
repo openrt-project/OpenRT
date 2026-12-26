@@ -107,7 +107,7 @@ It opens no window and reads every `.rtm` file in the folder and below, without 
 - `formula` changes whenever a number could change. Numbers with different formulas do not compare.
 - `rating` is the Rhythm Rating at normal speed, unrounded, and `null` where the formula gives no number. Song select cuts it to two decimals.
 
-A map or difficulty that cannot be read or converted is named on standard error and left out. The exit code is `0` when nothing was left out, `1` when something was, `4` when the folder, the rating model or the file cannot be used, and `64` for a wrong command line.
+A map or difficulty that cannot be read or converted is named on standard error and left out. A whole map is left out when its JSON files are stated at more than 64 MiB, when one of its charts is over a limit of the [map format](ortm.md), or when it changes during the run. The exit code is `0` when nothing was left out, `1` when something was, `4` when the folder, the rating model or the file cannot be used, and `64` for a wrong command line.
 
 ## Converting to and from Rhythm Typer
 
