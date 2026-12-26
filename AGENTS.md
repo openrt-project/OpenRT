@@ -109,7 +109,8 @@ Full details in [CONTRIBUTING.md](CONTRIBUTING.md#code-rules) ("Code rules", "Pr
 
 `scripts/check-repo-governance.mjs` (`Rules` job in `rules.yml`) checks branch names,
 commit subjects, attribution lines, the pull request title and text, line ends (LF),
-pinned actions, and that `CHANGELOG.md` and `<Version>` agree; reviewers check the rest.
+pinned actions, the files in `changelog.d/`, and that they, `CHANGELOG.md` and `<Version>`
+agree; reviewers check the rest.
 Full procedure in [CONTRIBUTING.md](CONTRIBUTING.md#branches):
 
 - Branch from `main` as `<type>/<plain-slug>` (`feat|fix|refactor|perf|docs|test|chore|ci|spike`,
@@ -135,11 +136,12 @@ Full procedure in [CONTRIBUTING.md](CONTRIBUTING.md#branches):
 
 Full release and hotfix rules in [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-changelog):
 
-- A player-visible change adds one plain sentence under `## [Unreleased]` in
-  `CHANGELOG.md` (using `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, or
-  `Security`; no commit SHAs or source paths) and keeps `<Version>` in
+- A player-visible change adds one plain sentence in a file of its own,
+  `changelog.d/<issue>.<added|changed|deprecated|removed|fixed|security>.md`, one change per
+  line, no commit SHAs or source paths. Do not edit `CHANGELOG.md`; the release gathers the
+  files into it. It also keeps `<Version>` in
   `OpenRT/OpenRT.csproj` ending in `.dev` (e.g. `0.1.0-alpha.1.dev` after
   `0.1.0-alpha.1`). Update `GameVersionTests` (`OpenRT.Tests/Formats/FormatKeysTests.cs`)
   whenever `<Version>` changes.
-- Otherwise leave both files alone. Versions are `X.Y.Z-alpha.N`, `X.Y.Z-beta.N`, or
-  `X.Y.Z`; the tag adds a `v`.
+- Otherwise add no file and leave `<Version>` alone. Versions are `X.Y.Z-alpha.N`,
+  `X.Y.Z-beta.N`, or `X.Y.Z`; the tag adds a `v`.
