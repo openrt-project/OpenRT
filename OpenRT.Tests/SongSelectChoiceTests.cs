@@ -510,6 +510,31 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void AChartPlayedFromAProfilePageIsPlayedInThePagesKeymode()
+        {
+            Call("ApplyLibrary", WaysLibrary(), true);
+            Call("OpenProfile");
+
+            Call("PlayChartFromProfile", "hash-Delta", FourDouble);
+
+            Assert.That((Tabs.ActiveKeymode, Chosen), Is.EqualTo(((KeymodeKey?)FourDouble, "Delta")));
+            var chart = List.SelectedDifficulty!;
+            Assert.That((chart.Keymode, (KeymodeKey)Call("PlayKeymodeOf", chart)!), Is.EqualTo((SevenOne, FourDouble)));
+        }
+
+        // Songs that arrive can put a tab before those of a list already drawn, whose rows then point at the tab beside theirs.
+        [Test]
+        public void ARowPickedFromAListDrawnBeforeTheTabsChangedGoesToItsKeymode()
+        {
+            Call("ApplyLibrary", WaysLibrary(), true);
+
+            Call("ChooseMode", new SongSelectHit(SongSelectHit.ModeChoiceAction, 0, default, FiveOne));
+
+            Assert.That((Tabs.ActiveKeymode, Settings.Ways.Choices.Single()), Is.EqualTo(((KeymodeKey?)FiveOne, FiveOne)));
+            Assert.That(Listed, Is.EqualTo(new[] { "Charlie" }));
+        }
+
+        [Test]
         public void TheKeymodeNamedOnTheProfileIsTheWayItsChartsAreFoundIn()
         {
             Call("ApplyLibrary", WaysLibrary(), true);
@@ -1354,7 +1379,7 @@ namespace OpenRT.Tests
             Search();
             Call("OpenProfile");
 
-            Call("PlayChartFromProfile", chart);
+            Call("PlayChartFromProfile", chart, KeymodeKey.Vsrg(4));
 
             Assert.That((Query, Chosen, Listed.Length), Is.EqualTo((query, song, listed)));
         }
@@ -1371,7 +1396,7 @@ namespace OpenRT.Tests
             Assert.That(Listed, Is.EqualTo(new[] { "Alpha", "Charlie" }), "only the hard charts match");
             Call("OpenProfile");
 
-            Call("PlayChartFromProfile", "hash-Charlie");
+            Call("PlayChartFromProfile", "hash-Charlie", KeymodeKey.Vsrg(4));
 
             Assert.That((Query, Chosen, List.SelectedDifficulty?.Name), Is.EqualTo(("od>8", "Charlie", "Normal")));
             // The arrows go on from the song's row, not from the one chosen before.
@@ -1387,7 +1412,7 @@ namespace OpenRT.Tests
             Search();
             Call("OpenProfile");
 
-            Call("PlayChartFromProfile", chart);
+            Call("PlayChartFromProfile", chart, KeymodeKey.Vsrg(4));
 
             Assert.That((Query, Chosen, Listed.Length), Is.EqualTo(("", song, listed)));
         }

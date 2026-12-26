@@ -4465,7 +4465,7 @@ namespace OpenRT
             if (currentScreen == ScreenState.SongSelect)
                 return keymodeTabs.ActiveKeymode ?? KeymodeKey.Typing;
             var chart = currentDifficulty ?? highlighted?.Difficulty;
-            // During a play, the keymode it was started in, whatever the lists have been told since.
+            // During a play, the keymode it was started in, whatever way has been chosen since.
             if (currentScreen == ScreenState.Gameplay && vsrgGameMode != null && ReferenceEquals(activeGameMode, vsrgGameMode)
                 && chart != null && vsrgGameMode.Keymode.IsInterchangeableWith(chart.Keymode))
                 return vsrgGameMode.Keymode;
@@ -4500,11 +4500,17 @@ namespace OpenRT
             : chosen is { } own && tabs.Has(own) ? own
             : tabs.First;
 
-        // A row of a list of modes: where it names a way that one is chosen, and its tab is gone to.
+        // A row of a list of modes stands for a keymode: its tab is gone to, and where that tab has ways, that one is chosen.
+        // The tab is found by the keymode, since songs that arrive can move the tabs after the list was drawn.
         private void ChooseMode(SongSelectHit pick)
         {
-            if (pick.Way is KeymodeKey way) ChooseWay(way);
-            SelectKeymodeTab(pick.Index);
+            if (pick.Way is not KeymodeKey way)
+            {
+                SelectKeymodeTab(pick.Index);
+                return;
+            }
+            if (keymodeTabs.Tabs.Any(tab => tab.HasWays && tab.Keymode.IsInterchangeableWith(way))) ChooseWay(way);
+            if (keymodeTabs.SelectKeymode(way)) ApplyActiveKeymodeSwitch();
         }
 
         private void AddExternalFolderWithPicker()
@@ -5367,7 +5373,7 @@ namespace OpenRT
 
             // Typing: Rhythm Rating mode judges by the player's Rhythm Judge level; official mode keeps the chart's own windows, or the OD
             // override's. The lane modes are judged by the ruleset chosen in the header menu, which alone sets their OD.
-            // "Try again" plays in the keymode of the play before it, whatever the lists have been told since.
+            // "Try again" plays in the keymode of the play before it, whatever way has been chosen since.
             KeymodeKey playedIn = start == PlayStart.Retry && playKeymode is { } before && before.IsInterchangeableWith(diff.Keymode)
                 ? before
                 : PlayKeymodeOf(diff);

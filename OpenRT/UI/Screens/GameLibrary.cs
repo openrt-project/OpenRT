@@ -156,13 +156,14 @@ namespace OpenRT
             return portions.Sets;
         }
 
-        // What a scan stopped for a newer one still makes is dropped, and so is what was read before a library that waits.
+        // What a scan stopped for a newer one still makes is dropped, and so is what was read before a library that waits. A
+        // thread held up between the first look and the second cannot replace what a newer scan has left to be taken.
         private void Hand(PreparedLibrary library)
         {
             while (library.Scan == Volatile.Read(ref libraryScan))
             {
                 var waiting = Volatile.Read(ref pendingLibrary);
-                if (waiting != null && waiting.Scan == library.Scan && waiting.Order > library.Order) return;
+                if (waiting != null && (waiting.Scan > library.Scan || (waiting.Scan == library.Scan && waiting.Order > library.Order))) return;
                 if (Interlocked.CompareExchange(ref pendingLibrary, library, waiting) == waiting) return;
             }
         }

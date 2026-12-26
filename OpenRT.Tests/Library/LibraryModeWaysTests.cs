@@ -342,6 +342,46 @@ namespace OpenRT.Tests.Library
             AssertAgrees(rig, "back on song select");
         }
 
+        // ---------------------------------------------------------------- a tab whose rows are still being made
+
+        // Enough charts of 6 and of 8 lanes that the rows of a tab are made off the update thread.
+        private static List<BeatmapSet> Many() => Enumerable.Range(0, 1_700)
+            .Select(i => i < 100 ? Song(i, FourK) : i % 2 == 0 ? Song(i, SevenOne, FourDouble) : Song(i, SixK, FiveOne))
+            .ToList();
+
+        [Test]
+        public void AWayChosenWhileATabWaitsForItsRowsNeitherSearchesAgainNorDropsThem()
+        {
+            Portion(rig, Many());
+            Choose(rig, SevenOne);
+            var awaited = List(rig).Items;
+            Assert.That(awaited, Is.Empty, "the rows are on their way");
+            int searches = rig.Get<int>("searchGeneration");
+
+            Play(rig, FourDouble);
+
+            Assert.That((List(rig).Items, rig.Get<int>("searchGeneration")), Is.EqualTo((awaited, searches)));
+            TickUntil(rig, () => List(rig).Items.Count > 0, "the rows");
+            Assert.That(rig.Get<int>("searchGeneration"), Is.EqualTo(searches));
+            Assert.That(Tabs(rig).ActiveKeymode, Is.EqualTo(FourDouble));
+            AssertAgrees(rig, "when the rows are there");
+        }
+
+        [Test]
+        public void AWayPickedBehindMoreNamesItsTabWhileItsRowsAreMade()
+        {
+            Portion(rig, Many());
+            Choose(rig, FourK);
+            int searches = rig.Get<int>("searchGeneration");
+
+            rig.Call("ChooseMode", new SongSelectHit(SongSelectHit.ModeChoiceAction, 0, default, FiveOne));
+
+            Assert.That((Tabs(rig).ActiveKeymode, List(rig).Items.Count), Is.EqualTo(((KeymodeKey?)FiveOne, 0)));
+            TickUntil(rig, () => List(rig).Items.Count > 0, "the rows");
+            Assert.That(rig.Get<int>("searchGeneration"), Is.EqualTo(searches + 1), "one search for the tab gone to");
+            AssertAgrees(rig, "when the rows are there");
+        }
+
         // ---------------------------------------------------------------- the end of a read
 
         // The tabs, the chosen chart and the rows as they stand, then the rows of every tab.

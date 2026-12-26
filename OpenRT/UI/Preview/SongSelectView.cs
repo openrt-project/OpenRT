@@ -294,7 +294,7 @@ namespace OpenRT.UI.Preview
     /// <summary>A clickable part of the song select screen, in canvas units.</summary>
     /// <param name="Action">What it is: one of the constants below, or an empty-library button's action.</param>
     /// <param name="Index">The absolute row for <see cref="RowAction"/>, the score index for <see cref="ScoreAction"/>, the set position for <see cref="PillAction"/>, the tab position for <see cref="TabAction"/> and <see cref="ModeChoiceAction"/>, the entry for <see cref="RailAction"/>, or the choice index for <see cref="RulesetChoiceAction"/>; otherwise -1.</param>
-    /// <param name="Way">The way to play that a <see cref="ModeChoiceAction"/> row names, or null for a row that names a tab only.</param>
+    /// <param name="Way">The keymode a <see cref="ModeChoiceAction"/> row stands for, or null where the row names a tab only.</param>
     public readonly record struct SongSelectHit(string Action, int Index, RectangleF Rect, KeymodeKey? Way = null)
     {
         public const string RowAction = "row";

@@ -919,7 +919,7 @@ namespace OpenRT.UI.Preview
                 if (line.Chosen) p.Fill(new RectangleF(rect.Right - 20f, middle - 4f, 8f, 8f), c.Accent, 4f);
                 else if (line.Note.Length > 0)
                     p.TextMiddle(line.Note, rect.Right - 12f, middle, 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
-                hits.Add(new SongSelectHit(SongSelectHit.ModeChoiceAction, line.Tab, rect, line.Way));
+                hits.Add(new SongSelectHit(SongSelectHit.ModeChoiceAction, line.Tab, rect, line.Way ?? modes[line.Tab].Keymode));
                 row++;
             }
         }

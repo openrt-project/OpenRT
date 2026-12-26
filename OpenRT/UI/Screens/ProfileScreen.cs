@@ -83,8 +83,8 @@ namespace OpenRT.UI.Screens
         /// <summary>Shows a saved play's results, or starts its replay.</summary>
         public Action<string, string, bool> OpenPlay { get; init; } = (_, _, _) => { };
 
-        /// <summary>Leaves for song select on the chart of this hash.</summary>
-        public Action<string> PlayChart { get; init; } = _ => { };
+        /// <summary>Leaves for song select on the chart of this hash, to play it in the page's keymode.</summary>
+        public Action<string, KeymodeKey> PlayChart { get; init; } = (_, _) => { };
 
         public Action Closed { get; init; } = () => { };
     }

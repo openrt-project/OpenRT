@@ -284,8 +284,9 @@ namespace OpenRT.UI.Screens
             var play = Listed[row];
             selectedRow = row;
             selectedColumn = column;
+            var keymode = ActiveKeymodeUnlocked();
             return column == 2
-                ? () => environment.PlayChart(play.ChartHash)
+                ? () => environment.PlayChart(play.ChartHash, keymode)
                 : () => environment.OpenPlay(play.ReplayPath, play.ChartHash, column == 1);
         }
 

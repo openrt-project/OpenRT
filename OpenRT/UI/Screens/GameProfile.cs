@@ -185,7 +185,7 @@ namespace OpenRT
             if (watch && playResult?.CanWatchReplay == true) PerformResultsAction(PlayResult.WatchReplayAction);
         }
 
-        private void PlayChartFromProfile(string chartHash)
+        private void PlayChartFromProfile(string chartHash, KeymodeKey keymode)
         {
             if (ChartOfHash(chartHash) is not { } chart)
             {
@@ -193,6 +193,8 @@ namespace OpenRT
                 return;
             }
             CloseProfile();
+            // The plays on the page are of one keymode, so the chart is played in that one.
+            if (keymode.Mode == GameMode.Vsrg) ChooseWay(keymode);
             SelectInSongSelect(chart.Set, chart.Difficulty);
             songSelectScreen.SetFocus(SongSelectFocus.List);
         }
