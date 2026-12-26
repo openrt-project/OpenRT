@@ -58,6 +58,9 @@ namespace OpenRT.MapDownloads
     /// </summary>
     public interface IMapServer : IDisposable
     {
+        /// <summary>Rises with each sign-in to the server, after which what it refused may be had.</summary>
+        long SignIns => 0;
+
         /// <summary>One page of the list; <paramref name="cursor"/> is <see cref="MapPage.Next"/> of the page before.</summary>
         Task<MapAnswer<MapPage>> ListAsync(MapQuery query, string? cursor, CancellationToken cancel);
 
@@ -134,6 +137,8 @@ namespace OpenRT.MapDownloads
 
         /// <summary>The session whose token goes with each question to the server; null asks without one.</summary>
         internal ServerSession? Session { get; init; }
+
+        public long SignIns => Session?.SignIns ?? 0;
 
         /// <summary>
         /// A handler that follows no redirect, keeps no cookie, adds no tracing header, and connects to no private address,

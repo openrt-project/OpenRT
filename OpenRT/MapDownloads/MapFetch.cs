@@ -36,6 +36,15 @@ namespace OpenRT.MapDownloads
         public DownloadFailure Reason { get; }
     }
 
+    /// <summary>A download that cannot go on until the player signs in.</summary>
+    internal sealed class SignInNeededException : Exception
+    {
+        public SignInNeededException(string message)
+            : base(message)
+        {
+        }
+    }
+
     /// <summary>What a fetch tells the queue, and asks of it.</summary>
     internal interface IFetchHost
     {
@@ -117,6 +126,7 @@ namespace OpenRT.MapDownloads
         }
 
         /// <exception cref="DownloadFailedException">The download cannot go on.</exception>
+        /// <exception cref="SignInNeededException">The server gives the files to a signed-in player only.</exception>
         /// <exception cref="OperationCanceledException"><paramref name="cancel"/> was cancelled.</exception>
         public async Task RunAsync(CancellationToken cancel)
         {
@@ -464,6 +474,10 @@ namespace OpenRT.MapDownloads
                     if (++closed > MaxClosed) throw new DownloadFailedException(DownloadFailure.Closed, $"{failure.Code}: {failure.Detail}");
                     await host.WaitAsync(WaitReason.Closed, failure.RetryAfter ?? Backoff(closed), cancel).ConfigureAwait(false);
                     break;
+                case MapFault.SignInNeeded or MapFault.SessionEnded or MapFault.Suspended or MapFault.Closing:
+                    throw new SignInNeededException($"{failure.Code}: {failure.Detail}");
+                case MapFault.DailyLimit:
+                    throw new DownloadFailedException(DownloadFailure.DailyLimit, $"{failure.Code}: {failure.Detail}");
                 default:
                     throw Lost(failure);
             }

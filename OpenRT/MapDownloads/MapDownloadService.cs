@@ -35,6 +35,8 @@ namespace OpenRT.MapDownloads
         private int taken;
         private DateTimeOffset? waitingSince;
         private bool newMaps;
+        // How many sign-ins there had been when a list was last answered or asked again.
+        private long searchedAt;
 
         /// <summary>The downloads of the game at <paramref name="address"/>.</summary>
         /// <param name="dataRoot">The folder of the player's files.</param>
@@ -68,7 +70,7 @@ namespace OpenRT.MapDownloads
                 string text = DownloadStore.Text(job);
                 worker.Run(() => store.Save(number, text)).GetAwaiter().GetResult();
             });
-            Downloads = new DownloadQueue(server, store, installer, disk, worker, environment, log);
+            Downloads = new DownloadQueue(server, store, installer, disk, worker, environment, log, account?.Session);
             Search = new MapSearch(server, environment.Clock, log);
         }
 
@@ -124,6 +126,7 @@ namespace OpenRT.MapDownloads
         public void Update(IReadOnlyList<BeatmapSet>? library, bool playing)
         {
             Account?.Update();
+            Downloads.TakeSignIn();
             Downloads.HoldInstalls(playing);
             if (library != null)
             {
@@ -132,6 +135,7 @@ namespace OpenRT.MapDownloads
                 Downloads.Start(library);
             }
             Search.Update();
+            AskAgainAfterSignIn();
 
             int installed = Downloads.Installed;
             if (installed == taken) return;
@@ -141,6 +145,19 @@ namespace OpenRT.MapDownloads
             taken = installed;
             waitingSince = null;
             newMaps = true;
+        }
+
+        // A list the server refused for want of a session, or to a limited account, is asked for once after the next sign-in.
+        private void AskAgainAfterSignIn()
+        {
+            if (Account == null) return;
+            long signIns = Account.Session.SignIns;
+            // What has been answered since the last sign-in needs no other question, so a later refusal waits for the next one.
+            if (Search.State.Phase == SearchPhase.Ready) searchedAt = signIns;
+            if (signIns == searchedAt || Search.State.Failure?.Fault
+                is not (MapFault.SignInNeeded or MapFault.SessionEnded or MapFault.Suspended or MapFault.Closing)) return;
+            searchedAt = signIns;
+            Search.Retry();
         }
 
         /// <summary>Whether downloads have put maps into the library that it has yet to read; true once for them.</summary>
