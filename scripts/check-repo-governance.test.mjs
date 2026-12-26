@@ -937,12 +937,17 @@ describe("the files of changelog.d", () => {
     inFolder(Object.fromEntries(names.map((name) => [`changelog.d/${name}`, "One.\n"])), (root) => {
       assert.deepEqual(readChangelogFiles(root).map(({ name }) => name), ["9.added.md", "9.fixed.md", "12.added.md", "100.fixed.md"]);
     });
-    inFolder({ "elsewhere.md": "One.\n", "changelog.d/1.fixed.md/inner": "Two.\n" }, (root) => {
+    inFolder({ "changelog.d/1.fixed.md/inner": "Two.\n" }, (root) => assert.deepEqual(readChangelogFiles(root), [{ name: "1.fixed.md", text: null }]));
+    inFolder({}, (root) => assert.deepEqual(readChangelogFiles(root), []));
+  });
+
+  const needsPrivilege = process.platform === "win32" && "Windows makes links to files only with a privilege";
+  it("are never read through a link", { skip: needsPrivilege }, () => {
+    inFolder({ "elsewhere.md": "One.\n", "changelog.d/README.md": "About this folder.\n" }, (root) => {
       fs.symlinkSync(path.join(root, "elsewhere.md"), path.join(root, "changelog.d/2.fixed.md"), "file");
       fs.symlinkSync(path.join(root, "nowhere"), path.join(root, "changelog.d/3.fixed.md"), "file");
-      assert.deepEqual(readChangelogFiles(root).map(({ text }) => text), [null, null, null]);
+      assert.deepEqual(readChangelogFiles(root).map(({ text }) => text), [null, null]);
     });
-    inFolder({}, (root) => assert.deepEqual(readChangelogFiles(root), []));
   });
 
   it("count as unreleased, and a broken one is reported by the check of the repository", () => {
