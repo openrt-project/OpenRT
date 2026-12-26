@@ -40,9 +40,9 @@ namespace OpenRT.Tests.Rating
             var multiKey = new MultiKeyRatingCalculator();
             var baseline = new VsrgBaselineRatingCalculator();
             Assert.That((MultiKeyRatingCalculator.DefaultCalcVersion, Rated(chart => multiKey.Calculate(chart, 1.0))),
-                Is.EqualTo(("2", "4K=22.99700;7K=28.57291;7K+1=28.57454;14K+2=36.60850")));
+                Is.EqualTo(("3", "4K=22.99700;7K=28.57291;7K+1=28.57454;14K+2=36.60850")));
             Assert.That((VsrgBaselineRatingCalculator.DefaultCalcVersion, Rated(chart => baseline.Calculate(chart, 1.0))),
-                Is.EqualTo(("2", "4K=11.31091;7K=12.45469;7K+1=13.37513;14K+2=16.45247")));
+                Is.EqualTo(("3", "4K=11.31091;7K=12.45469;7K+1=13.37513;14K+2=16.45247")));
         }
     }
 }

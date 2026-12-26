@@ -249,7 +249,7 @@ namespace OpenRT.Tests.Storage
 
                 using var conn = db.CreateConnection();
                 Assert.That(
-                    ScalarLong(conn, "SELECT COUNT(*) FROM chart_ratings WHERE mode = 1 AND key_count = 4 AND calc_id = 'vsrg-multikey' AND calc_version = '2';"),
+                    ScalarLong(conn, "SELECT COUNT(*) FROM chart_ratings WHERE mode = 1 AND key_count = 4 AND calc_id = 'vsrg-multikey' AND calc_version = '3';"),
                     Is.EqualTo(RatingCache.Rates.Count));
             }
 
@@ -339,7 +339,7 @@ namespace OpenRT.Tests.Storage
         {
             var calc = VsrgBaselineRatingCalculator.Instance;
             Assert.That(calc.CalcId, Is.EqualTo("vsrg-baseline"));
-            Assert.That(calc.CalcVersion, Is.EqualTo("2"));
+            Assert.That(calc.CalcVersion, Is.EqualTo("3"));
             Assert.That(calc.Supports(GameMode.Vsrg, 4), Is.True);
             Assert.That(calc.Supports(GameMode.Vsrg, 18), Is.True);
             Assert.That(calc.Supports(GameMode.Typing, 41), Is.False);

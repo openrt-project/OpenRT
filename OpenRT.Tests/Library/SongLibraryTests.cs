@@ -293,6 +293,30 @@ namespace OpenRT.Tests.Library
             Assert.That(read.Select(Path.GetFileName), Is.EquivalentTo(new[] { "unpacked", "mania", "measures", "zipped.osz" }));
         }
 
+        [Test]
+        public void AnOszArchiveKeptFromAnEarlierBuildIsListedAsItsChartsSayNow()
+        {
+            folder.Osz("zipped", "Zipped");
+            folder.Load(out _, "build-1");
+            // As a build that read an 8 key chart its own way left it.
+            using (var database = OpenRtDatabase.Open(folder.Root))
+                database.ExecuteWriteTransaction((connection, transaction) =>
+                {
+                    using var command = connection.CreateCommand();
+                    command.Transaction = transaction;
+                    command.CommandText = "UPDATE charts SET key_count = 8, scratch_mask = 1;";
+                    command.ExecuteNonQuery();
+                });
+
+            var kept = folder.Load(out var none, "build-1").Single().Difficulties.Single();
+            var again = folder.Load(out var read, "build-2").Single().Difficulties.Single();
+
+            Assert.That(none, Is.Empty);
+            Assert.That(kept.Keymode.Label, Is.EqualTo("7K+1"));
+            Assert.That(read, Has.Count.EqualTo(1));
+            Assert.That(again.Keymode.Label, Is.EqualTo("4K"));
+        }
+
         private sealed class Killed : Exception { }
 
         [Test]

@@ -12,7 +12,7 @@ namespace OpenRT.Rating
     public sealed class VsrgBaselineRatingCalculator : IRatingCalculator
     {
         public const string DefaultCalcId = "vsrg-baseline";
-        public const string DefaultCalcVersion = "2";
+        public const string DefaultCalcVersion = "3";
 
         private const double MinSpanSeconds = 1.0;
         private const double PeakWindowSeconds = 1.0;

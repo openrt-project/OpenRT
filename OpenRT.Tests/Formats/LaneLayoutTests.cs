@@ -112,6 +112,18 @@ namespace OpenRT.Tests.Formats
             }
         }
 
+        [Test]
+        public void APlayStoresHalvesOnlyWhereItsLanesAndScratchesDoNotSayThem()
+        {
+            foreach (var (layout, _) in EveryShape())
+            {
+                Assert.That(KeymodeKey.OfPlay(layout.Mode, layout.KeyCount, layout.ScratchMask, layout.StoredHalves), Is.EqualTo(layout), layout.Label);
+                Assert.That(layout.StoredHalves, Is.EqualTo(layout.IsDouble && !layout.HasScratch ? 2 : 0), layout.Label);
+            }
+            // A play may say that its lanes form one block.
+            Assert.That(KeymodeKey.OfPlay(GameMode.Vsrg, 8, 0UL, 1), Is.EqualTo(KeymodeKey.Vsrg(8)));
+        }
+
         [TestCase(6, "5K+1, 6K")]
         [TestCase(8, "7K+1, 8K, 4K Double")]
         [TestCase(10, "10K, 5K Double")]
@@ -152,36 +164,78 @@ namespace OpenRT.Tests.Formats
         }
 
         [Test]
-        public void OnlyEightAndSixteenLanesAreAssumedWhereAFileIsSilent()
+        public void AFileThatNamesNeitherScratchNorHalvesIsOneBlock()
         {
             for (int lanes = 1; lanes <= KeymodeKey.MaxVsrgKeyCount; lanes++)
-            {
-                string expected = lanes switch { 8 => "7K+1", 16 => "14K+2", _ => $"{lanes}K" };
-                Assert.That(KeymodeKey.Own(GameMode.Vsrg, lanes, 0UL, twoHalves: false).Label, Is.EqualTo(expected));
-            }
-            Assert.That(KeymodeKey.Own(GameMode.Vsrg, 8, 0UL, twoHalves: true).Label, Is.EqualTo("4K Double"));
-            Assert.That(KeymodeKey.Own(GameMode.Typing, FormatKeys.KeyCount, 0UL, twoHalves: false), Is.EqualTo(KeymodeKey.Typing));
+                Assert.That(new OrtmChart { Mode = GameMode.Vsrg, KeyCount = lanes }.Keymode.Label, Is.EqualTo($"{lanes}K"));
+            Assert.That(new OrtmChart { Mode = GameMode.Vsrg, KeyCount = 8, TwoHalves = true }.Keymode.Label, Is.EqualTo("4K Double"));
         }
 
-        [TestCase(4, "4K")]
-        [TestCase(6, "6K")]
-        [TestCase(7, "7K")]
-        [TestCase(8, "7K+1")]
-        [TestCase(10, "10K")]
-        [TestCase(12, "12K")]
-        [TestCase(16, "14K+2")]
-        [TestCase(18, "18K")]
-        public void AnOsuChartIsReadByItsNumberOfKeys(int keys, string layout)
+        [TestCase(4, "", "4K")]
+        [TestCase(6, "", "6K")]
+        [TestCase(6, "0", "6K")]
+        [TestCase(6, "1", "5K+1")]
+        [TestCase(7, "1", "7K")]
+        [TestCase(8, "", "8K")]
+        [TestCase(8, "0", "8K")]
+        [TestCase(8, "1", "7K+1")]
+        [TestCase(10, "1", "10K")]
+        [TestCase(16, "0", "16K")]
+        [TestCase(16, "1", "14K+2")]
+        [TestCase(18, "1", "18K")]
+        public void AnOsuChartHasTheLayoutItsSpecialStyleSays(int keys, string specialStyle, string layout)
         {
-            string path = Write("chart.osu",
-                $"osu file format v14\n[General]\nAudioFilename: audio.ogg\nMode: 3\n[Difficulty]\nCircleSize:{keys}\n"
-                + "[TimingPoints]\n0,500,4,1,0,100,1,0\n[HitObjects]\n0,192,1000,1,0,0:0:0:0:\n");
+            var chart = new ManiaChartImporter().ImportFile(Osu(keys, specialStyle)).Map!.Charts.Single();
 
-            var chart = new ManiaChartImporter().ImportFile(path).Map!.Charts.Single();
-
-            Assert.That(chart.ScratchMask, Is.Zero, "the file names no scratch, and none is stored");
+            Assert.That(chart.ScratchMask, Is.Zero, "the play map names no scratch");
             Assert.That(chart.TwoHalves, Is.False);
             Assert.That(chart.Keymode.Label, Is.EqualTo(layout));
+        }
+
+        [TestCase(6, "5K+1")]
+        [TestCase(8, "7K+1")]
+        [TestCase(16, "14K+2")]
+        public void TheSpecialStyleIsNoPartOfTheChartsIdentityAndAPackageKeepsIt(int keys, string layout)
+        {
+            var plain = new ManiaChartImporter().ImportFile(Osu(keys, "0")).Map!.Charts.Single();
+            var marked = new ManiaChartImporter().ImportFile(Osu(keys, "1")).Map!.Charts.Single();
+            Write("audio.ogg", "sound");
+            string package = Path.Combine(root, "marked.ortm");
+            Assert.That(new ManiaChartImporter().ConvertToOrtm(Osu(keys, "1"), package).Succeeded, Is.True);
+
+            var read = OrtmPackage.Read(package).Map;
+            var chart = read.Charts.Single();
+
+            Assert.That(marked.ChartHash, Is.EqualTo(plain.ChartHash).And.Not.Empty);
+            Assert.That(chart.ChartHash, Is.EqualTo(plain.ChartHash));
+            Assert.That((chart.ScratchMask, chart.Keymode.Label), Is.EqualTo((0UL, layout)));
+            Assert.That(OrtmPackage.ToBeatmapSet(OrtmPackage.Read(package), package, loadNotes: false).Difficulties.Single().Keymode.Label,
+                Is.EqualTo(layout));
+        }
+
+        [Test]
+        public void TheReadingOfAnEarlierBuildHasTheSameLayout()
+        {
+            // The times of a file this old are read differently today, so its saved plays are watched on the earlier reading.
+            string old = Write("old.osu", File.ReadAllText(Osu(8, "1")).Replace("osu file format v14", "osu file format v3"));
+
+            var imported = new ManiaChartImporter().ImportFile(old);
+
+            Assert.That(imported.EarlierCharts.Single()!.Keymode, Is.EqualTo(imported.Map!.Charts.Single().Keymode));
+            Assert.That(imported.Map.Charts.Single().Keymode.Label, Is.EqualTo("7K+1"));
+        }
+
+        [TestCase(8, 1UL << 8, 0UL)]
+        [TestCase(8, 1UL, 2UL)]
+        public void APackageRefusesLayoutScratchesThatDoNotFit(int lanes, ulong layoutScratches, ulong laneRoles)
+        {
+            var map = new ManiaChartImporter().ImportFile(Osu(lanes, "1")).Map!;
+            map.Charts[0].ScratchMask = laneRoles;
+            map.Charts[0].LayoutScratchMask = layoutScratches;
+
+            var refused = Assert.Throws<InvalidDataException>(() => OrtmPackage.EncodeMapCbor(map));
+
+            Assert.That(refused!.Message, Does.StartWith("ERR_ORTM_CHART_INVALID"));
         }
 
         [TestCase("dance-single", "4K")]
@@ -302,6 +356,14 @@ namespace OpenRT.Tests.Formats
             Assert.That(forms.Skip(4), Is.EqualTo(forms.Take(4)));
             Assert.That(VsrgNoteShapes.FormOf("arrow", scratch: false, 3, 6, twoHalves: true),
                 Is.EqualTo(VsrgNoteShapes.FormOf("arrow", scratch: false, 0, 3)), "each half counts for itself");
+        }
+
+        private string Osu(int keys, string specialStyle)
+        {
+            string mark = specialStyle.Length > 0 ? $"SpecialStyle: {specialStyle}\n" : "";
+            return Write($"chart{keys}-{specialStyle}.osu",
+                $"osu file format v14\n[General]\nAudioFilename: audio.ogg\nMode: 3\n{mark}[Difficulty]\nCircleSize:{keys}\n"
+                + "[TimingPoints]\n0,500,4,1,0,100,1,0\n[HitObjects]\n0,192,1000,1,0,0:0:0:0:\n");
         }
 
         private string Write(string name, string text)

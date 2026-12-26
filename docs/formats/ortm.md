@@ -152,7 +152,7 @@ Each entry of `charts` is a CBOR map. The tick `0` of a chart is the start of th
 A chart has two parts:
 
 - The **play data** decides how the chart plays: the overall difficulty, the notes and the typing sections. It sits in one nested map under chart key 4, called the **play map**. The play map, together with the map's timing points, is what the chart's [identity](#chart-identity) is made from.
-- Everything else about the chart sits beside the play map in the chart map: its name, ids, background, hitsounds and the two halves of its lanes. These do not change the chart's identity.
+- Everything else about the chart sits beside the play map in the chart map: its name, ids, background, hitsounds, the two halves of its lanes and the scratch lanes of its layout. These do not change the chart's identity.
 
 ### Chart keys
 
@@ -164,18 +164,19 @@ A chart has two parts:
 | 4 | `play` | map | Yes | The play map: the chart's play data. See [Play map keys](#play-map-keys). |
 | 5 | `hitsounds` | array | No | Rhythm Typer's per-note hitsounds, kept so that export gives them back. See [Hitsounds](#hitsounds). |
 | 6 | `halves` | uint | No | `2` when the lanes of a VSRG chart form two halves, one for each hand, such as the two pads of dance-double or the two players of a BMS chart. Left out otherwise. The number of lanes is even, and the lane roles of the two halves mirror each other, with at most one scratch in each. See [Lane layout](#lane-layout). |
+| 7 | `layoutScratches` | uint | No | Bit `i` set: lane `i` is a scratch in the layout a VSRG chart was made for, where the play map names none, such as the first lane of an osu!mania chart with `SpecialStyle: 1`. Left out when 0, and never beside `laneRoles`. |
 
 ### Lane layout
 
-A VSRG chart's lane layout is its number of lanes, its scratch lanes and whether it has two halves. A chart file states what it knows: `keyCount`, `laneRoles` and `halves`. The layout follows from them:
+A VSRG chart's lane layout is its number of lanes, its scratch lanes and whether it has two halves. A chart file states what it knows: `keyCount`, `laneRoles` or `layoutScratches`, and `halves`. The layout follows from them:
 
 | What the file states | Layout | Name |
 |---|---|---|
-| No scratch lane, no `halves` | `n` lanes in one block; but 8 lanes are read as a scratch and seven keys, and 16 lanes as two halves of a scratch and seven keys | `4K`, `7K`; `7K+1`, `14K+2` |
-| Scratch lanes, no `halves` | those lanes; a scratch as first and last lane forms two halves | `5K+1`, `10K+2` |
+| No scratch lane, no `halves` | `n` lanes in one block | `4K`, `7K`, `8K`, `16K` |
+| Scratch lanes, no `halves` | those lanes; a scratch as first and last lane forms two halves | `5K+1`, `7K+1`, `10K+2` |
 | `halves` | two halves | `4K Double`, `9K Double` |
 
-The reading of 8 and 16 lanes is an assumption for files that name neither, such as charts converted from osu!mania. It is made when the chart is read and is stored nowhere, so it changes no chart and no identity.
+Layouts with the same number of lanes play each other's charts: lane `i` of one is lane `i` of the other.
 
 ### Play map keys
 
@@ -571,6 +572,7 @@ A reader checks a map in this order. A failure in the package or the map stops t
 | `holdLengths` is absent when the chart has no holds, and `holdFlags` is absent when there is no `holdLengths`. | The chart is left out. |
 | The three typing columns are either all present or all absent, have the same length, and have at least one item. Every item after the first of `typingStarts` is 0 or more. | The chart is left out. |
 | `halves`, when present, is `2`, on a VSRG chart with an even number of lanes whose two halves have mirrored lane roles. | The chart is left out. |
+| `layoutScratches`, when present, is an unsigned integer with no bit at or above `keyCount`, on a VSRG chart without `laneRoles`. | The chart is left out. |
 | The chart's `name` is text, and `overallDifficulty` is a finite float. | The chart is left out (a non-finite `overallDifficulty` drops only that chart). |
 | `hitsounds`, when present, has one item per note. | The chart is left out. |
 

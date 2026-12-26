@@ -27,8 +27,8 @@ namespace OpenRT.Beatmaps
     /// <remarks>
     /// Two VSRG layouts with the same number of lanes are interchangeable: lane <c>i</c> of one is lane <c>i</c> of the
     /// other, so a chart made for one plays in the other with the same notes, judgments, score and combo. They differ in
-    /// keys, look and settings. A chart's own layout is the one <see cref="Own"/> reads from its file, and each own
-    /// layout has a <see cref="Home"/>, the keymode its charts are named by where no way of playing them is chosen.
+    /// keys, look and settings. A chart's own layout is what its file says: the lanes, those it names as scratches, and
+    /// whether it names two halves. A file that names neither leaves one block of normal lanes.
     /// </remarks>
     public readonly record struct KeymodeKey : IComparable<KeymodeKey>
     {
@@ -77,34 +77,16 @@ namespace OpenRT.Beatmaps
             keyCount is >= 2 and <= MaxVsrgKeyCount ? 1UL | (1UL << (keyCount - 1)) : 0UL;
 
         /// <summary>
-        /// A chart's own layout, from what its file says: the lanes, those it names as scratches, and whether it names two
-        /// halves. A file that names neither scratch nor halves leaves 8 and 16 lanes open, and they are taken as 7K+1
-        /// and 14K+2. This is the only place that assumes anything, so a better reading changes no stored chart.
-        /// </summary>
-        public static KeymodeKey Own(GameMode mode, int keyCount, ulong scratchMask, bool twoHalves)
-        {
-            var said = new KeymodeKey(mode, keyCount, scratchMask, twoHalves);
-            if (mode != GameMode.Vsrg || scratchMask != 0UL || twoHalves) return said;
-            return keyCount switch
-            {
-                8 => Vsrg(8, 1UL),
-                16 => Vsrg(16, EdgeScratches(16)),
-                _ => said
-            };
-        }
-
-        /// <summary>
-        /// The keymode a saved play was played in, from the lanes, scratches and halves it stores. Where it stores no
-        /// halves (<paramref name="halves"/> 0), its lanes and scratches are read as a chart file's are.
+        /// The keymode a saved play was played in, from the lanes, scratches and halves it stores (0 where it stores none).
         /// </summary>
         public static KeymodeKey OfPlay(GameMode mode, int keyCount, ulong scratchMask, int halves) =>
-            halves == 0 ? Own(mode, keyCount, scratchMask, false) : new KeymodeKey(mode, keyCount, scratchMask, halves == 2);
+            new(mode, keyCount, scratchMask, halves == 2);
 
         /// <summary>
-        /// The halves a play of this keymode has to store, 1 or 2, for <see cref="OfPlay"/> to give it back; 0 where the
+        /// The halves a play of this keymode has to store for <see cref="OfPlay"/> to give it back: 2, or 0 where the
         /// lanes and scratches say it.
         /// </summary>
-        public int StoredHalves => this == OfPlay(Mode, KeyCount, ScratchMask, 0) ? 0 : IsDouble ? 2 : 1;
+        public int StoredHalves => this == OfPlay(Mode, KeyCount, ScratchMask, 0) ? 0 : 2;
 
         /// <summary>The named VSRG layouts with <paramref name="keyCount"/> lanes, in the order they are listed.</summary>
         public static IReadOnlyList<KeymodeKey> LayoutsWith(int keyCount) => keyCount switch

@@ -227,6 +227,17 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public async Task APlayThatSaysItsLanesFormOneBlockCountsForThatLayout()
+        {
+            var eight = KeymodeKey.Vsrg(8);
+            await playStore.UpsertAsync(MakePlay("one.ortr", "h-one", eight, "One Block", 95.0, 14.0, null, "A") with { Halves = 1 });
+
+            var summary = new ProfileSummaryService(playStore).GetModeSummary(eight);
+
+            Assert.That(summary.TotalPlays, Is.EqualTo(1));
+        }
+
+        [Test]
         public void PropagatesInvalidKeymodeCancellationAndDatabaseErrors()
         {
             var service = new ProfileSummaryService(playStore, clock: () => FixedNow);

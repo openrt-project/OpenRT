@@ -181,12 +181,9 @@ namespace OpenRT.Beatmaps
         [JsonIgnore]
         public bool TwoHalves { get; set; }
 
-        /// <summary>
-        /// The chart's own layout (<see cref="KeymodeKey.Own"/>). Its scratches can differ from <see cref="ScratchMask"/>,
-        /// which is only what the file names.
-        /// </summary>
+        /// <summary>The chart's own layout, the one it was made for.</summary>
         [JsonIgnore]
-        public KeymodeKey Keymode => KeymodeKey.Own(Mode, KeyCount, ScratchMask, TwoHalves);
+        public KeymodeKey Keymode => new(Mode, KeyCount, ScratchMask, TwoHalves);
 
         /// <summary>Per-chart scroll-velocity changes (sorted by time), empty when none.</summary>
         [JsonIgnore]

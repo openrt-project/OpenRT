@@ -507,6 +507,11 @@ namespace OpenRT.Formats
                             throw new OrtmChartInvalidException($"chart[{chartIndex}].halves must be 2.");
                         chart.TwoHalves = true;
                         break;
+                    case 7:
+                        if (reader.PeekState() != CborReaderState.UnsignedInteger)
+                            throw new OrtmChartInvalidException($"chart[{chartIndex}].layoutScratches must be an unsigned integer.");
+                        chart.LayoutScratchMask = reader.ReadUInt64();
+                        break;
                     default:
                     {
                         ReadOnlyMemory<byte> rawVal = reader.ReadEncodedValue();
@@ -526,7 +531,9 @@ namespace OpenRT.Formats
                 throw new OrtmChartInvalidException($"chart[{chartIndex}] is missing required key 4 (play).");
 
             ParsePlayMap(playRaw.Value, chart, chartIndex, formatMajorVersion);
-            if (chart.TwoHalves && !(chart.Mode == GameMode.Vsrg && KeymodeKey.Double(chart.KeyCount, chart.ScratchMask).IsDouble))
+            if (chart.LayoutScratchMask != 0UL && !FitsAsLayoutScratches(chart))
+                throw new OrtmChartInvalidException($"chart[{chartIndex}].layoutScratches does not fit the lanes of the chart.");
+            if (chart.TwoHalves && !(chart.Mode == GameMode.Vsrg && chart.Keymode.IsDouble))
                 throw new OrtmChartInvalidException($"chart[{chartIndex}].halves does not fit the lanes of the chart.");
             if (hitsoundsRaw is { } hsRaw)
                 chart.Hitsounds = ParseHitsounds(hsRaw, chart.Notes.Count, chartIndex);
@@ -1258,9 +1265,17 @@ namespace OpenRT.Formats
 
                 if (chart.TwoHalves)
                 {
-                    if (chart.Mode != GameMode.Vsrg || !KeymodeKey.Double(chart.KeyCount, chart.ScratchMask).IsDouble)
+                    if (chart.Mode != GameMode.Vsrg || !KeymodeKey.Double(chart.KeyCount, chart.ScratchMask | chart.LayoutScratchMask).IsDouble)
                         throw new InvalidDataException($"ERR_ORTM_CHART_INVALID: chart[{i}] does not have two halves in its lanes.");
                     fields.Add((6, cw => cw.WriteUInt64(2)));
+                }
+
+                if (chart.LayoutScratchMask != 0UL)
+                {
+                    if (!FitsAsLayoutScratches(chart))
+                        throw new InvalidDataException($"ERR_ORTM_CHART_INVALID: chart[{i}].layoutScratches does not fit the lanes of the chart.");
+                    ulong scratches = chart.LayoutScratchMask;
+                    fields.Add((7, cw => cw.WriteUInt64(scratches)));
                 }
 
                 if (chart.Hitsounds is { Count: > 0 } hs && hs.Any(h => h != null && h.Kind != OrtmHitsoundValueKind.Null))
@@ -1280,6 +1295,10 @@ namespace OpenRT.Formats
             }
             writer.WriteEndArray();
         }
+
+        // Scratches beside the play map stand only for a lane chart whose play map names none.
+        private static bool FitsAsLayoutScratches(OrtmChart chart) =>
+            chart.Mode == GameMode.Vsrg && chart.ScratchMask == 0UL && chart.Keymode.IsValid;
 
         internal static byte[] EncodePlayMap(OrtmPlay play, int chartIndex = 0)
         {
@@ -1718,7 +1737,7 @@ namespace OpenRT.Formats
                 CustomKeysEnabled = false,
                 Mode = chart.Mode,
                 KeyCount = isVsrg ? chart.KeyCount : FormatKeys.KeyCount,
-                ScratchMask = isVsrg ? chart.ScratchMask : 0UL,
+                ScratchMask = isVsrg ? chart.ScratchMask | chart.LayoutScratchMask : 0UL,
                 TwoHalves = isVsrg && chart.TwoHalves,
                 ParentSet = parentSet,
                 EntryName = $"chart:{chartIndex}",
