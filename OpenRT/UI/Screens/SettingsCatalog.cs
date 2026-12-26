@@ -5,6 +5,7 @@ using OpenRT.Audio;
 using OpenRT.Beatmaps;
 using OpenRT.Configuration;
 using OpenRT.Formats;
+using OpenRT.Framework.Bindables;
 using OpenRT.Gameplay;
 using OpenRT.Gameplay.Mods;
 using OpenRT.Input;
@@ -32,6 +33,10 @@ namespace OpenRT.UI.Screens
     /// <param name="Toasts">Where a kept colour change posts its undo toast; no toast is posted when null.</param>
     /// <param name="AccentSkin">The UI skin whose ready accent colours the Accent color rows offer; the rows are left out when null.</param>
     /// <param name="ScreenRefreshHz">The refresh rate of the screen the window is on, for the Frame limit row's numbers; unknown when null or 0.</param>
+    /// <param name="SongSelectSkinDim">
+    /// The percent the menu skin in use dims a song's picture by, which the Song select dim row shows until the player sets
+    /// a number; taken from <paramref name="AccentSkin"/> when null.
+    /// </param>
     public sealed record SettingsEnvironment(
         SkinManager Skins,
         AudioManager Audio,
@@ -58,7 +63,8 @@ namespace OpenRT.UI.Screens
         Action<string>? RemoveExternalFolder = null,
         Action? OpenRulesets = null,
         Func<UiSkin>? AccentSkin = null,
-        Func<double>? ScreenRefreshHz = null);
+        Func<double>? ScreenRefreshHz = null,
+        Func<double>? SongSelectSkinDim = null);
 
     /// <summary>Which section is meant, whatever words name it.</summary>
     public enum SettingsSectionId
@@ -127,6 +133,14 @@ namespace OpenRT.UI.Screens
                 SearchWords = Texts.Settings.ForcedDifficultyValueSearch
             };
         }
+
+        // Without a number of the player's the row shows the skin's own dim; a step or a typed number then is the player's.
+        private static SliderPart SongSelectDimPart(SettingsEnvironment env, Bindable<double?> setting) => new(
+            0.0, 100.0, 1.0,
+            () => Math.Clamp(setting.Value
+                ?? env.SongSelectSkinDim?.Invoke()
+                ?? Math.Round((env.AccentSkin?.Invoke().Backdrop ?? new UiBackdrop()).Dim * 100.0, 4), 0.0, 100.0),
+            value => setting.Value = value, SettingsLabels.Percent, NumberEntry.Percent);
 
         /// <summary>
         /// The accent colour: the UI skin's ready colours or the player's own, and the own colour itself. Whichever row holds
@@ -608,7 +622,7 @@ namespace OpenRT.UI.Screens
                         SearchWords = Texts.Settings.PlayBackgroundDarkeningSearch
                     },
                     new SliderRow(Texts.Settings.SelectBackgroundDarkening, Texts.Settings.SelectBackgroundDarkeningDescription,
-                        SliderPart.Of(s.SongSelectDim, SettingsLabels.Percent, NumberEntry.Percent))
+                        SongSelectDimPart(env, s.SongSelectDim))
                     {
                         SearchWords = Texts.Settings.SelectBackgroundDarkeningSearch
                     },

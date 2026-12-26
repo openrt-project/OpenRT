@@ -43,7 +43,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
-- The Song select dim setting now changes how dark the song's picture is on song select; at 50% it looks as before.
+- The Song select dim setting now works: it says how dark the song's picture is on song select, and starts at the menu skin's own dim (55% in the built-in one).
 - Buttons such as Back, Save and Delete on the Rulesets screen, the compare screen and the ruleset editor now work with the mouse.
 - The filter box on the Rulesets screen takes typing, and the arrow keys keep the chosen ruleset in view.
 - The settings reopen at the same section, row and scroll position, also between panel and full page.

@@ -94,7 +94,7 @@ namespace OpenRT.UI.Screens
         IReadOnlyList<SongSelectKeymodeTab>? ModeTabs = null,
         MenuRailStyle RailStyle = MenuRailStyle.IconsAndLabels,
         RailDestination RailActive = RailDestination.Play,
-        double BackdropDim = BackgroundBlend.SongSelectDimStart);
+        double? BackdropDim = null);
 
     /// <summary>
     /// Song select drawn with the UI kit on a 1920×1080 canvas. The game keeps the list, search and selection (in

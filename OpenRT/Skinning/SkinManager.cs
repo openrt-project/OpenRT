@@ -7,7 +7,6 @@ using Newtonsoft.Json;
 using OpenRT.Formats;
 using OpenRT.Framework.Bindables;
 using OpenRT.Framework.Graphics;
-using OpenRT.Graphics;
 using OpenRT.Graphics.Textures;
 using OpenRT.Input;
 using OpenRT.Storage;
@@ -110,10 +109,10 @@ namespace OpenRT.Skinning
         public BindableDouble BackgroundDim { get; } = new(80.0, 0.0, 100.0, 1.0);
 
         /// <summary>
-        /// How far the song's picture is dimmed on the song select, 0 to 100 percent, with 50 as the skin dims it (see
-        /// <see cref="BackgroundBlend.SongSelectShade"/>).
+        /// How far the song's picture is dimmed on the song select, 0 to 100 percent; null, until the player sets a number,
+        /// is as far as the menu skin dims it.
         /// </summary>
-        public BindableDouble SongSelectDim { get; } = new(BackgroundBlend.SongSelectDimStart, 0.0, 100.0, 1.0);
+        public Bindable<double?> SongSelectDim { get; } = new(null);
 
         /// <summary>
         /// The opaque "#RRGGBB" colour behind the map background image: dimming fades the image toward it, and a map without

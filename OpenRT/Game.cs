@@ -749,6 +749,7 @@ namespace OpenRT
                 VsrgSkin: () => vsrgSettings.ActiveSkin.Value,
                 SelectVsrgSkin: name => skinManager.SelectVsrgSkin(name),
                 ScreenRefreshHz: () => drawPacing.RefreshHz,
+                SongSelectSkinDim: () => Math.Round(gallery.BackdropDim * 100.0, 4),
                 ExternalFolders: () => ChartLibrary.ExternalFolders(dataRoot),
                 AddExternalFolder: AddExternalFolderWithPicker,
                 RemoveExternalFolder: RemoveExternalFolderByPath,
@@ -8686,7 +8687,7 @@ namespace OpenRT
             }
             else if (wallpaper != null)
             {
-                float alpha = BackgroundBlend.ImageAlpha(currentScreen == ScreenState.SongSelect ? skinManager.SongSelectDim.Value : skinManager.BackgroundDim.Value);
+                float alpha = BackgroundBlend.ImageAlpha(skinManager.BackgroundDim.Value);
                 renderer.DrawTexturedQuad(wallpaper, wallpaperArea, Colour4.White.MultiplyAlpha(alpha));
             }
 
@@ -9513,7 +9514,7 @@ namespace OpenRT
             settings.Bind("gameplay.keyPressGlow", s.KeyPressGlowIntensity);
             settings.Bind("gameplay.hitGlow", s.HitGlowIntensity);
             settings.Bind("gameplay.backgroundDim", s.BackgroundDim);
-            settings.Bind("gameplay.songSelectDim", s.SongSelectDim);
+            settings.Bind("gameplay.songSelectPictureDim", s.SongSelectDim);
             settings.Bind("gameplay.backgroundColour", s.BackgroundColour);
             settings.Bind("gameplay.showMarvelous", s.ShowMarvelousJudgments);
             // gameplay.holdToActMs (one hold time for both keys, still read by older builds) is deliberately not migrated: the file

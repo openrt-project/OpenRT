@@ -200,22 +200,29 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void TheSongSelectDimDarkensTheSongsPicture()
+        public void TheSongSelectDimIsThePercentItSaysAndTheSkinsOwnUntilSet()
         {
             NewRig();
             Show(Library(2, Art())[0]);
 
-            long Light(double percent)
+            RgbaPixel[] Drawn(double? percent)
             {
                 rig!.Skins.SongSelectDim.Value = percent;
                 Frame();
-                return canvas!.Target.ReadPixels().Sum(pixel => (long)(pixel.R + pixel.G + pixel.B));
+                return canvas!.Target.ReadPixels();
             }
 
-            long bright = Light(0), start = Light(50), dark = Light(100);
+            static long Light(RgbaPixel[] pixels) => pixels.Sum(pixel => (long)(pixel.R + pixel.G + pixel.B));
 
-            Assert.That(start, Is.LessThan(bright));
-            Assert.That(dark, Is.LessThan(start));
+            var unset = Drawn(null);
+            // The shipped skin dims a picture by 55 percent.
+            var said = Drawn(55);
+            var bright = Drawn(0);
+            var dark = Drawn(100);
+
+            Assert.That(Difference(unset, said), Is.EqualTo((0, 0)));
+            Assert.That(Light(unset), Is.LessThan(Light(bright)));
+            Assert.That(Light(dark), Is.LessThan(Light(unset)));
         }
 
         [Test]
