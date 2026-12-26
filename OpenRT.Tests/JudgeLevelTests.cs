@@ -160,10 +160,11 @@ namespace OpenRT.Tests
         {
             var (playfield, scores, diff) = Playfield(9, 1.5, Tap(1000));
 
-            playfield.Update(1270.0, 1.0);
+            // A play settles what is overdue this far behind its clock.
+            playfield.Update(1270.0 + InputTiming.LateInputMs, 1.0);
             Assert.That(diff.Notes[0].Missed, Is.False);
 
-            playfield.Update(1270.01, 1.0);
+            playfield.Update(1270.01 + InputTiming.LateInputMs, 1.0);
             Assert.That(scores.Judgments.Single().Result, Is.EqualTo(HitResult.Miss));
         }
 

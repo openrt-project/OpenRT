@@ -85,7 +85,7 @@ namespace OpenRT.Tests
             Assert.That(glow!.Colour, Is.EqualTo(NoteColours.TapRing(skins.CurrentSkin.Value.Colors, "a", null, null)));
 
             playfield.Keyboard.ClearHitGlows();
-            playfield.Update(2000.0 + scores.WindowMiss + 1.0, 1.0);
+            playfield.Update(2000.0 + scores.WindowMiss + 1.0 + InputTiming.LateInputMs, 1.0);
             Assert.That(diff.Notes[1].Missed, Is.True);
             Assert.That(playfield.Keyboard.Keys["A"].HitGlow, Is.Null, "a miss starts no glow");
         }
@@ -106,7 +106,8 @@ namespace OpenRT.Tests
         public void TheMissCheckUsesTheAudioOffset()
         {
             var (playfield, scores, diff) = Playfield(1000);
-            double deadline = 1000.0 + scores.WindowMiss;
+            // A play settles what is overdue this far behind its clock.
+            double deadline = 1000.0 + scores.WindowMiss + InputTiming.LateInputMs;
             playfield.JudgementOffsetMs = 50.0;
 
             playfield.Update(deadline + 40.0, 1.0);

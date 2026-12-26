@@ -912,7 +912,7 @@ namespace OpenRT.Gameplay.Drawables
             if (!replayDriven && !scoreProcessor.HasReplayOverride)
             {
                 PrepareTickJudgeForStep();
-                double behindMs = scoreProcessor.ActiveRhythmJudgeLevel != null ? RhythmJudgeRules.LateInputMs * PlaybackRate : 0.0;
+                double behindMs = InputTiming.LateInputMs * PlaybackRate;
                 tickJudge.AdvanceTo(InputTiming.MillisecondsToTicks(currentTime - JudgementOffsetMs - behindMs));
             }
         }

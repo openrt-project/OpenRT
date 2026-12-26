@@ -41,6 +41,13 @@ namespace OpenRT.Timing
         public const int FreeTypingQuietMs = 500;
 
         /// <summary>
+        /// How far behind the clock a live play judges what is overdue, in real milliseconds. An input stamped before a frame can
+        /// still be handled after it. Every input first settles what was overdue at its own time, so this changes no result,
+        /// only when a miss shows.
+        /// </summary>
+        public const double LateInputMs = 50.0;
+
+        /// <summary>
         /// Press, typing, and pause offset in chart ticks: <c>audioOffsetMs * ratePermille * 10</c>.
         /// </summary>
         public static long PressOffsetTicks(int audioOffsetMs, int ratePermille)

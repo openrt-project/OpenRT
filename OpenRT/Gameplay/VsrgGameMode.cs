@@ -441,10 +441,9 @@ namespace OpenRT.Gameplay
             }
             else
             {
-                bool isRhythmJudge = activeRuleset?.RulesetId == OrtrReplay.RulesetRhythmJudgeLanes;
-                double behindMs = isRhythmJudge ? RhythmJudgeRules.LateInputMs * activeConfig!.RatePermille / 1000.0 : 0.0;
+                double behindMs = InputTiming.LateInputMs * activeConfig!.RatePermille / 1000.0;
                 judgeSession.AdvanceTo(rawTicks - InputTiming.MillisecondsToTicks(behindMs));
-                SettleHoldSounds();
+                SettleHoldSounds(rawTicks);
             }
 
             SyncNewEvents();
@@ -661,9 +660,9 @@ namespace OpenRT.Gameplay
         }
 
         // A release itself is silent; only the hold it completes can have an end to play.
-        private void SettleHoldSounds()
+        private void SettleHoldSounds(long clockTicks = long.MinValue)
         {
-            if (noteSounds != null && NoteSoundOutput is { } output) noteSounds.SettleHolds(judgeSession!, output);
+            if (noteSounds != null && NoteSoundOutput is { } output) noteSounds.SettleHolds(judgeSession!, output, clockTicks);
         }
 
         private void OnReplayColumnEvent(byte column, long rawChartTicks, bool isPress)
