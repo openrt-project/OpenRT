@@ -13,7 +13,8 @@ using OpenRT.UI.Screens;
 
 namespace OpenRT.Tests.Gameplay
 {
-    // The lane settings: where Mania's hit line stands in a play, a watched replay and a paused play.
+    // The lane settings: where Mania's hit line stands in a play, a watched replay and a paused play, and which rows
+    // each mode is offered.
     public partial class SettingsOverPlayTests
     {
         // The height of the play's window in which the hit line is read.
@@ -105,6 +106,15 @@ namespace OpenRT.Tests.Gameplay
                     () => true, () => { }, () => { }, Vsrg: Settings), mode)
             .SelectMany(section => section.Rows)
             .ToList();
+
+        [TestCase(GameMode.Typing, true)]
+        [TestCase(GameMode.Vsrg, false)]
+        public void StoryboardVisualsIsOfferedOnlyWhereAStoryboardIsShown(GameMode mode, bool offered)
+        {
+            bool found = RowsFor(mode).Any(row => row.Label == OpenRT.Texts.Settings.StoryboardEffects());
+
+            Assert.That(found, Is.EqualTo(offered));
+        }
 
         [Test]
         public void TheKeymodesOwnHitLineStartsWhereTheLineStands()

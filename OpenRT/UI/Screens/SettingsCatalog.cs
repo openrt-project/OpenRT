@@ -838,9 +838,11 @@ namespace OpenRT.UI.Screens
                         Scope = SettingModeScope.Typing,
                         SearchWords = Texts.Settings.FreeTypingKeySearch
                     },
-                    Heading(Texts.Settings.GroupStoryboards),
+                    // Only RhythmTyper plays load a storyboard.
+                    Heading(Texts.Settings.GroupStoryboards, SettingModeScope.Typing),
                     new ToggleRow(Texts.Settings.StoryboardEffects, Texts.Settings.StoryboardEffectsDescription, s.StoryboardVisuals)
                     {
+                        Scope = SettingModeScope.Typing,
                         SearchWords = Texts.Settings.StoryboardEffectsSearch
                     }
                 }.Concat(ReplayAndProfileRows(env)).ToArray()),
