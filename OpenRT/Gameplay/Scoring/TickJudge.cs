@@ -970,7 +970,7 @@ namespace OpenRT.Gameplay.Scoring
         /// <summary>
         /// Re-judges a complete replay under OpenRT ruleset 0, version 1 using exact integer tick judging
         /// and continuous millisecond accuracy (steps 1 through 6 of <c>docs/formats/ortr.md</c>), or under Rhythm Judge when
-        /// <paramref name="rhythmJudge"/> is given.
+        /// <paramref name="rhythmJudge"/> is given. <paramref name="onJudgment"/> is told each judgment as it is made.
         /// </summary>
         public static TickJudgeSummary Rejudge(
             IReadOnlyList<TickJudgeNote> notes,
@@ -981,7 +981,8 @@ namespace OpenRT.Gameplay.Scoring
             int releaseOffsetMs,
             IReadOnlyList<TickJudgeKeyEvent> keyEvents,
             IReadOnlyList<TickJudgeTypingEvent>? typingEvents = null,
-            RhythmJudgeTickRules? rhythmJudge = null)
+            RhythmJudgeTickRules? rhythmJudge = null,
+            Action<TickJudgeJudgment>? onJudgment = null)
         {
             ArgumentNullException.ThrowIfNull(notes);
             ArgumentNullException.ThrowIfNull(typingSections);
@@ -991,7 +992,7 @@ namespace OpenRT.Gameplay.Scoring
             long pressOffset = InputTiming.PressOffsetTicks(audioOffsetMs, ratePermille);
             long releaseOffsetTotal = InputTiming.ReleaseOffsetTotalTicks(audioOffsetMs, releaseOffsetMs, ratePermille);
 
-            var judge = new TickJudge(notes, typingSections, windows, ratePermille)
+            var judge = new TickJudge(notes, typingSections, windows, ratePermille, onJudgment)
             {
                 RhythmJudge = rhythmJudge,
                 ReleaseOffsetTicks = checked(releaseOffsetTotal - pressOffset)

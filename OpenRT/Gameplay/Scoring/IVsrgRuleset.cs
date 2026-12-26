@@ -195,6 +195,16 @@ namespace OpenRT.Gameplay.Scoring
         bool IsHeldToEnd(int noteIndex, long chartTicks) => false;
     }
 
+    /// <summary>A session that can tell each result and mine hit as it makes it.</summary>
+    internal interface IVsrgResultSource
+    {
+        /// <summary>
+        /// Null, as in play, unless a caller listens. The number is what the result or mine hit adds to the sum the accuracy
+        /// comes from; a mine hit takes away, so its number is negative or zero.
+        /// </summary>
+        Action<VsrgJudgeEvent, long>? OnResult { set; }
+    }
+
     /// <summary>Factory contract for a deterministic VSRG judging ruleset.</summary>
     public interface IVsrgRuleset
     {

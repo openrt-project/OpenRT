@@ -1709,8 +1709,21 @@ namespace OpenRT.Formats
             ArgumentNullException.ThrowIfNull(replay);
             ArgumentNullException.ThrowIfNull(chart);
 
-            if (replay.IsVsrgRuleset)
-                return RejudgeVsrg(replay, chart).RejudgeResult;
+            return replay.IsVsrgRuleset
+                ? RejudgeVsrg(replay, chart).RejudgeResult
+                : RejudgeTyping(replay, chart, onJudgment: null);
+        }
+
+        /// <summary>
+        /// Re-judges a Typing replay (ruleset 0 or 4) against <paramref name="chart"/> and tells
+        /// <paramref name="onJudgment"/> each judgment as it is made. Its <see cref="TickJudgeJudgment.TargetIndex"/> names a
+        /// note by its place in the chart, and a typing section by its place among
+        /// <see cref="TickJudge.PrepareTypingSections"/>.
+        /// </summary>
+        public static OrtrRejudgeResult RejudgeTyping(OrtrReplay replay, OrtmChart chart, Action<TickJudgeJudgment>? onJudgment)
+        {
+            ArgumentNullException.ThrowIfNull(replay);
+            ArgumentNullException.ThrowIfNull(chart);
 
             var notes = new TickJudgeNote[chart.Notes.Count];
             for (int i = 0; i < chart.Notes.Count; i++)
@@ -1726,7 +1739,7 @@ namespace OpenRT.Formats
                 typingSections[i] = new TickJudgeTypingSection(s.StartTicks, s.EndTicks, s.Text);
             }
 
-            return RejudgeCore(replay, notes, typingSections);
+            return RejudgeCore(replay, notes, typingSections, onJudgment);
         }
 
         /// <summary>
@@ -1760,11 +1773,17 @@ namespace OpenRT.Formats
             return RejudgeCore(replay, notes, typingSections);
         }
 
-        /// <summary>Re-judges a VSRG replay (ruleset 2, 3 or 5) against <paramref name="chart"/>, returning both the full VSRG summary and comparison result.</summary>
+        /// <summary>
+        /// Re-judges a VSRG replay (ruleset 2, 3 or 5) against <paramref name="chart"/>, returning both the full VSRG summary
+        /// and comparison result. <paramref name="onResult"/> is told each result and mine hit as it is made, with what it
+        /// adds to the sum the accuracy comes from; rulesets 3 and 5 can tell it.
+        /// </summary>
+        /// <exception cref="NotSupportedException"><paramref name="onResult"/> is given for a ruleset that cannot tell.</exception>
         public static (VsrgJudgeSummary Summary, OrtrRejudgeResult RejudgeResult) RejudgeVsrg(
             OrtrReplay replay,
             OrtmChart chart,
-            double? odOverride = null)
+            double? odOverride = null,
+            Action<VsrgJudgeEvent, long>? onResult = null)
         {
             ArgumentNullException.ThrowIfNull(replay);
             ArgumentNullException.ThrowIfNull(chart);
@@ -1775,7 +1794,7 @@ namespace OpenRT.Formats
                 var n = chart.Notes[i];
                 notes[i] = new VsrgNoteEntry(i, n.Key, MapOrtmNoteKind(n.Kind), n.StartTicks, n.EndTicks);
             }
-            return RejudgeVsrgCore(replay, notes, chart.OverallDifficulty, odOverride);
+            return RejudgeVsrgCore(replay, notes, chart.OverallDifficulty, odOverride, onResult: onResult);
         }
 
         /// <summary>Re-judges a VSRG replay (ruleset 2, 3 or 5) against <paramref name="difficulty"/>, returning both the full VSRG summary and comparison result.</summary>
@@ -1799,7 +1818,8 @@ namespace OpenRT.Formats
         private static OrtrRejudgeResult RejudgeCore(
             OrtrReplay replay,
             TickJudgeNote[] notes,
-            TickJudgeTypingSection[] typingSections)
+            TickJudgeTypingSection[] typingSections,
+            Action<TickJudgeJudgment>? onJudgment = null)
         {
             bool isRhythmJudge = replay.Ruleset == OrtrReplay.RulesetRhythmJudgeTyping && replay.RulesVersion == RhythmJudgeRulesVersion;
             if (!isRhythmJudge && (replay.Ruleset != OrtrReplay.RulesetOpenRt || replay.RulesVersion != SupportedOpenRtRulesVersion))
@@ -1840,7 +1860,8 @@ namespace OpenRT.Formats
                 long pressOffset = OpenRT.Timing.InputTiming.PressOffsetTicks(audioOffsetMs, ratePermille);
                 var keyEvents = BuildTickJudgeKeyEvents(replay, pressOffset);
                 var typingEvents = BuildTickJudgeTypingEvents(replay);
-                summary = TickJudge.Rejudge(notes, typingSections, windows, ratePermille, audioOffsetMs, releaseOffsetMs, keyEvents, typingEvents, rhythmJudge);
+                summary = TickJudge.Rejudge(
+                    notes, typingSections, windows, ratePermille, audioOffsetMs, releaseOffsetMs, keyEvents, typingEvents, rhythmJudge, onJudgment);
             }
             catch (OverflowException ex)
             {
@@ -1855,7 +1876,8 @@ namespace OpenRT.Formats
             IReadOnlyList<VsrgNoteEntry> notes,
             double chartOverallDifficulty,
             double? odOverride,
-            int? judgeLevelOverride = null)
+            int? judgeLevelOverride = null,
+            Action<VsrgJudgeEvent, long>? onResult = null)
         {
             if (!VsrgRulesetRegistry.TryGet(replay.Ruleset, out var ruleset) || replay.RulesVersion != ruleset.RulesVersion)
             {
@@ -1928,6 +1950,12 @@ namespace OpenRT.Formats
                 else
                 {
                     session = ruleset.CreateSession(effectiveNotes, config);
+                }
+                if (onResult != null)
+                {
+                    if (session is not IVsrgResultSource source)
+                        throw new NotSupportedException($"ERR_ORTR_RULESET_UNSUPPORTED: ruleset {replay.Ruleset} cannot tell single results.");
+                    source.OnResult = onResult;
                 }
                 vsrgSummary = DriveVsrgSession(session, events, pauses);
             }

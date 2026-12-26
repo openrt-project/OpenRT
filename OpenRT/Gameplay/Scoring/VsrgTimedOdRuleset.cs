@@ -202,7 +202,7 @@ namespace OpenRT.Gameplay.Scoring
             }
         }
 
-        private sealed class TimedOdSession : IVsrgJudgeSession
+        private sealed class TimedOdSession : IVsrgJudgeSession, IVsrgResultSource
         {
             private readonly record struct SuspendedHold(int Slot, long PausedAtJudgedTicks, bool WasRelit);
 
@@ -283,6 +283,8 @@ namespace OpenRT.Gameplay.Scoring
             private int timedEventCount;
             private double meanErrorMs;
             private double unstableRate;
+
+            public Action<VsrgJudgeEvent, long>? OnResult { private get; set; }
 
             public TimedOdSession(
                 IReadOnlyList<VsrgNoteEntry> sourceNotes,
@@ -832,15 +834,18 @@ namespace OpenRT.Gameplay.Scoring
                 noteJudged[slot] = true;
                 mineHits++;
                 combo = 0;
-                AddCredit(scoring.Mine);
-                events.Add(new VsrgJudgeEvent(
+                VsrgCredit credit = scoring.Mine;
+                AddCredit(credit);
+                var made = new VsrgJudgeEvent(
                     notes[slot].NoteIndex,
                     notes[slot].Column,
                     HitResult.Miss,
                     errorTicks,
                     IsRelease: false,
                     IsMineHit: true,
-                    judgedTicks));
+                    judgedTicks);
+                events.Add(made);
+                OnResult?.Invoke(made, credit.Accuracy);
             }
 
             private bool TryRelightDroppedHold(byte column, long judgedTicks)
@@ -1015,16 +1020,19 @@ namespace OpenRT.Gameplay.Scoring
                 }
 
                 if (combo > maxCombo) maxCombo = combo;
-                AddCredit(scoring.Judged(result, errorTicks, isRelease, isRescue));
+                VsrgCredit credit = scoring.Judged(result, errorTicks, isRelease, isRescue);
+                AddCredit(credit);
 
-                events.Add(new VsrgJudgeEvent(
+                var made = new VsrgJudgeEvent(
                     notes[slot].NoteIndex,
                     notes[slot].Column,
                     result,
                     errorTicks,
                     isRelease,
                     IsMineHit: false,
-                    judgedTicks));
+                    judgedTicks);
+                events.Add(made);
+                OnResult?.Invoke(made, credit.Accuracy);
             }
         }
     }

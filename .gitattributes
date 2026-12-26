@@ -16,6 +16,8 @@
 *.mp3 binary
 *.mp4 binary
 *.ogg binary
+*.ortm binary
+*.ortr binary
 *.otf binary
 *.pdf binary
 *.png binary
