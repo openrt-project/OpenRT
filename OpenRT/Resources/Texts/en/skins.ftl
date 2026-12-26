@@ -85,7 +85,7 @@ skins-sounds-page = Sounds
 skins-hitsounds-page = Hitsounds
 
 # Where: list at the left and heading, falling notes mode
-# Means: the field the notes travel over and the direction they move
+# Means: the field the notes travel over
 # Room: about 28 letters
 skins-playfield-page = Playfield & scroll
 
@@ -632,16 +632,6 @@ skins-hitsound-crash = hitfinish
 skins-hitsound-long-note = sliderslide
 
 ## Falling notes: field and scroll
-
-# Where: page skins-playfield-page, list with the choices common-scroll-down and common-scroll-up
-# Means: whether notes go up or down the screen
-# Room: name about 35 letters, description about 80
-# .description
-# Where: line under skins-scroll-direction
-# Means: says which way the notes go toward the hit targets
-# Room: about 80 letters, one line
-skins-scroll-direction = Scroll direction
-    .description = Default direction notes travel toward the receptors.
 
 # Where: same page, slider 5 to 95 percent
 # Means: how far along the field the judgment line sits

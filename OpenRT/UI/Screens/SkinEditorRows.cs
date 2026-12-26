@@ -443,12 +443,8 @@ namespace OpenRT.UI.Screens
                 case EditorPage.Sounds:
                     return SkinEditSession.SoundNames.Select(name => (SettingRow)new FileRow(name, SoundName(name), s, SkinFileKind.Sound, pick)).ToList();
                 case EditorPage.VsrgPlayfield:
-                    string[] scrollIds = { "down", "up" };
-                    string[] scrollNames = { Texts.Common.ScrollDown(), Texts.Common.ScrollUp() };
                     return new SettingRow[]
                     {
-                        new DropdownRow(Texts.Skins.ScrollDirection(), Texts.Skins.ScrollDirectionDescription(), () => scrollNames,
-                            () => Math.Max(0, Array.IndexOf(scrollIds, s.VsrgScrollDirection)), i => s.SetVsrgScrollDirection(scrollIds[i])),
                         new DescribedSliderRow(Texts.Skins.HitLinePosition(), new SliderPart(VsrgSkinData.MinReceptorPosition, VsrgSkinData.MaxReceptorPosition, 0.05,
                             () => s.VsrgReceptorPosition, v => s.SetVsrgReceptorPosition((float)v), Percent, NumberEntry.FractionPercent, fieldFormat: Percent),
                             describe: Texts.Skins.HitLinePositionDescription),
