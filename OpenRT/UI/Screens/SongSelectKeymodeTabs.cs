@@ -66,6 +66,9 @@ namespace OpenRT.UI.Screens
         /// <summary>Which charts each keymode lists; the tabs, their counts and the remembered choices go by it.</summary>
         public ModeLists Lists { get; set; } = ModeLists.Default;
 
+        /// <summary>The own layouts of the charts the tabs were last built from; a new list after each build.</summary>
+        public IReadOnlyList<KeymodeKey> LibraryLayouts { get; private set; } = Array.Empty<KeymodeKey>();
+
         /// <summary>All core and installed tab labels in display order, in the words in use; a new list each time.</summary>
         public IReadOnlyList<string> Labels => Array.ConvertAll(tabs, static tab => tab.Label);
 
@@ -87,7 +90,21 @@ namespace OpenRT.UI.Screens
         /// (<c>RhythmTyper | 4K | 7K | 7K+1</c>) even at 0 charts, plus any additional installed keymodes ordered by
         /// normal key count, scratch count, and scratch bitmask.
         /// </summary>
-        public static IReadOnlyList<SongSelectKeymodeTab> BuildTabs(IEnumerable<BeatmapSet> library, ModeLists? lists = null)
+        public static IReadOnlyList<SongSelectKeymodeTab> BuildTabs(IEnumerable<BeatmapSet> library, ModeLists? lists = null) =>
+            Build(library, lists).Tabs;
+
+        /// <summary>The tabs of a library with the own layouts of its charts.</summary>
+        internal readonly record struct Built(SongSelectKeymodeTab[] Tabs, KeymodeKey[] Layouts)
+        {
+            public bool Has(KeymodeKey keymode) => Array.Exists(Tabs, tab => tab.Keymode == keymode);
+
+            /// <summary>The first tab with a chart, else the first tab.</summary>
+            public KeymodeKey First =>
+                Array.Find(Tabs, static tab => tab.ChartCount > 0) is { ChartCount: > 0 } listed ? listed.Keymode : Tabs[0].Keymode;
+        }
+
+        /// <summary><see cref="BuildTabs"/>, on any thread: it passes over every chart of <paramref name="library"/>.</summary>
+        internal static Built Build(IEnumerable<BeatmapSet> library, ModeLists? lists)
         {
             ArgumentNullException.ThrowIfNull(library);
             lists ??= ModeLists.Default;
@@ -125,15 +142,22 @@ namespace OpenRT.UI.Screens
                 result[idx++] = new SongSelectKeymodeTab(kv.Key, kv.Value, songs.GetValueOrDefault(kv.Key));
 
             Array.Sort(result, static (a, b) => a.Keymode.CompareTo(b.Keymode));
-            return result;
+            var layouts = new KeymodeKey[modesOf.Count];
+            modesOf.Keys.CopyTo(layouts, 0);
+            Array.Sort(layouts);
+            return new Built(result, layouts);
         }
 
         /// <summary>Rebuilds the tab list from <paramref name="library"/> while keeping the active or preferred keymode.</summary>
-        public void Rebuild(IEnumerable<BeatmapSet> library, KeymodeKey? preferredKeymode = null)
+        public void Rebuild(IEnumerable<BeatmapSet> library, KeymodeKey? preferredKeymode = null) =>
+            Rebuild(Build(library, Lists), preferredKeymode);
+
+        /// <summary><see cref="Rebuild(IEnumerable{BeatmapSet}, KeymodeKey?)"/> with tabs built from the library by <see cref="Lists"/>.</summary>
+        internal void Rebuild(Built built, KeymodeKey? preferredKeymode = null)
         {
             KeymodeKey? previous = ActiveKeymode;
-            var built = BuildTabs(library, Lists);
-            tabs = built.Count == 0 ? Array.Empty<SongSelectKeymodeTab>() : (built is SongSelectKeymodeTab[] arr ? arr : CopyTabs(built));
+            tabs = built.Tabs;
+            LibraryLayouts = built.Layouts;
 
             if (tabs.Length == 0)
             {
@@ -299,13 +323,6 @@ namespace OpenRT.UI.Screens
             }
             index = -1;
             return false;
-        }
-
-        private static SongSelectKeymodeTab[] CopyTabs(IReadOnlyList<SongSelectKeymodeTab> source)
-        {
-            var copy = new SongSelectKeymodeTab[source.Count];
-            for (int i = 0; i < source.Count; i++) copy[i] = source[i];
-            return copy;
         }
     }
 }
