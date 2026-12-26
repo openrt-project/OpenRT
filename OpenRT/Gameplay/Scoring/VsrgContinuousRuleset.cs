@@ -9,7 +9,7 @@ namespace OpenRT.Gameplay.Scoring
     /// <summary>
     /// Deterministic 100 ns tick VSRG continuous-accuracy ruleset (ruleset 2, version 1).
     /// Uses rate-scaled <see cref="JudgeLevels"/> (J4..J9) windows with <see cref="TimingAccuracy"/>
-    /// continuous Gaussian accuracy, hold drop and visual relight without release timing windows,
+    /// continuous Gaussian accuracy, hold drop and take-up without release timing windows,
     /// and rate-scaled mine hit detection with continuous penalty.
     /// </summary>
     public sealed class VsrgContinuousRuleset : IVsrgRuleset

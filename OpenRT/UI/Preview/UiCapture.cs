@@ -580,7 +580,7 @@ namespace OpenRT.UI.Preview
             notes.Add(MakeHold(0, 1700, 2480));
             // 1: Dropped LN dimmed and scrolling past receptor (column 1)
             notes.Add(MakeHold(1, 1650, 2320));
-            // 2: DroppedRelit LN clamped cleanly at receptor without un-shrinking broken head (column 2)
+            // 2: LN let go and held again: gray and headless, from the receptor to its tail (column 2)
             notes.Add(MakeHold(2, 1600, 2540));
             // 3: Pending incoming LN (column 3)
             notes.Add(MakeHold(3, 2180, 2660));

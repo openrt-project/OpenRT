@@ -133,9 +133,9 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(up.VisibleBehindMs(1.0), Is.GreaterThan(0.0));
         }
 
-        [TestCase(false, TestName = "HoldGeometry_Downscroll_ClampingAndRelight")]
-        [TestCase(true, TestName = "HoldGeometry_Upscroll_ClampingAndRelight")]
-        public void Layout_HoldGeometry_ClampsActiveAndRelitWithoutUnshrinkingBrokenHead(bool upscroll)
+        [TestCase(false, TestName = "HoldGeometry_Downscroll_ClampingAndTakingUp")]
+        [TestCase(true, TestName = "HoldGeometry_Upscroll_ClampingAndTakingUp")]
+        public void Layout_HoldGeometry_ClampsHeldNotesAndNeverUnshrinksADroppedOne(bool upscroll)
         {
             var layout = VsrgPlayfieldLayout.Compute(1920, 1080, 4, 0UL, ScratchSide.Left, upscroll: upscroll, scrollPixelsPerSecond: 1000.0);
             float r = layout.ReceptorY;
@@ -145,14 +145,13 @@ namespace OpenRT.Tests.Gameplay
             float headY = r - dir * 200f;
             float tailY = r + dir * 400f;
 
-            // Active: clamped cleanly to receptor, head drawn, not dimmed/relit
+            // Active: clamped cleanly to receptor, head drawn, not dimmed
             var active = layout.ComputeHoldGeometry(headY, tailY, VsrgHoldVisualState.Active);
             Assert.That(active.IsClampedToReceptor, Is.True);
             Assert.That(active.HeadY, Is.EqualTo(r));
             Assert.That(active.DrawHead, Is.True);
             Assert.That(active.DrawBody, Is.True);
             Assert.That(active.IsDimmed, Is.False);
-            Assert.That(active.IsRelit, Is.False);
             Assert.That(active.BodyHeight, Is.EqualTo(400f).Within(0.1f));
 
             // Dropped after being consumed up to 100px past receptor: dimmed, NOT clamped, broken head does NOT un-shrink back to headY
@@ -164,14 +163,9 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(dropped.HeadY, Is.EqualTo(brokenHeadY));
             Assert.That(dropped.BodyHeight, Is.EqualTo(500f).Within(0.1f)); // 500px, NOT 600px!
 
-            // DroppedRelit: clamped cleanly to receptor, relit bright, DrawHead == false (broken head not restored)
-            var relit = layout.ComputeHoldGeometry(headY, tailY, VsrgHoldVisualState.DroppedRelit, brokenHeadY);
-            Assert.That(relit.IsClampedToReceptor, Is.True);
-            Assert.That(relit.IsRelit, Is.True);
-            Assert.That(relit.IsDimmed, Is.False);
-            Assert.That(relit.DrawHead, Is.False);
-            Assert.That(relit.HeadY, Is.EqualTo(r));
-            Assert.That(relit.BodyHeight, Is.EqualTo(400f).Within(0.1f));
+            // Taken again: gray and headless as a dropped one, its lower end at the receptor as a held one's.
+            var takenAgain = layout.ComputeHoldGeometry(headY, tailY, VsrgHoldVisualState.DroppedRelit, brokenHeadY);
+            Assert.That(takenAgain, Is.EqualTo(active with { DrawHead = false, IsDimmed = true }));
 
             // Completed: nothing drawn
             var done = layout.ComputeHoldGeometry(headY, tailY, VsrgHoldVisualState.Completed);

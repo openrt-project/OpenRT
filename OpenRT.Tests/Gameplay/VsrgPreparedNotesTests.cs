@@ -161,7 +161,7 @@ namespace OpenRT.Tests.Gameplay
                     float headY = layout.ComputeNoteY(curve, start, now, rate);
                     float tailY = layout.ComputeNoteY(curve, end, now, rate);
                     float? brokenHeadY = null;
-                    if (state is VsrgHoldVisualState.Dropped or VsrgHoldVisualState.DroppedRelit)
+                    if (state == VsrgHoldVisualState.Dropped)
                     {
                         long eaten = overrides.TryGetValue(i, out var other) && other.ConsumedTicks is long ticks ? ticks : consumed[i];
                         if (eaten > start)

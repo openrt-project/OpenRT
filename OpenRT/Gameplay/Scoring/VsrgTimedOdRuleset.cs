@@ -51,7 +51,7 @@ namespace OpenRT.Gameplay.Scoring
     /// <summary>
     /// Deterministic 100 ns tick VSRG timed-OD ruleset (ruleset 3, version 1).
     /// Uses OD 0..10 discrete hit windows with 1.5x hold release windows, dropped-hold
-    /// relight and capped rescue, weighted discrete accuracy (305/300/200/100/50/0),
+    /// take-up and capped rescue, weighted discrete accuracy (305/300/200/100/50/0),
     /// and rate-scaled mine penalties.
     /// </summary>
     public sealed class VsrgTimedOdRuleset : IVsrgRuleset

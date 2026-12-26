@@ -307,6 +307,54 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
+        public void ALongNoteTakenAgainStaysAsGrayAsADroppedOne(
+            [Values("bar", "circle", "diamond", "arrow")] string shape,
+            [Values] bool upscroll)
+        {
+            const double now = 200.0;
+            // Consumed up to now, so that the lower end of the dropped note is at the receptor, where a held one is.
+            RgbaPixel[] InState((double, double)? hold, VsrgHoldVisualState state = VsrgHoldVisualState.Pending)
+            {
+                var playfield = ColumnOne(shape, hold);
+                playfield.Upscroll = upscroll;
+                playfield.SetColumnPressed(1, true);
+                if (hold != null)
+                    playfield.SetVisualHoldState(0, state, TimeSpan.FromMilliseconds(now).Ticks);
+                return Picture(playfield, now);
+            }
+
+            var dropped = InState((100.0, 400.0), VsrgHoldVisualState.Dropped);
+            Assert.That(dropped, Is.Not.EqualTo(InState(null)), "the dropped note is on screen");
+            Assert.That(InState((100.0, 400.0), VsrgHoldVisualState.Active), Is.Not.EqualTo(dropped), "a held note is not gray");
+            Assert.That(
+                InState((100.0, 400.0), VsrgHoldVisualState.DroppedRelit), Is.EqualTo(dropped),
+                "the note taken again is drawn as the dropped one, under the receptor");
+        }
+
+        [Test]
+        public void ALetGoLongNoteIsOneGrayInEveryLaneColourAndUnderALitKey(
+            [Values("bar", "circle", "diamond", "arrow")] string shape)
+        {
+            const double now = 200.0;
+            // The colour of the middle of the body, well above the receptor.
+            RgbaPixel Body(string laneColour, VsrgHoldVisualState state, bool pressed)
+            {
+                skins.CurrentVsrgSkin.Value.Vsrg!.HoldBodyColor = laneColour;
+                var playfield = ColumnOne(shape, (100.0, 400.0));
+                playfield.SetColumnPressed(1, pressed);
+                playfield.SetVisualHoldState(0, state, TimeSpan.FromMilliseconds(now).Ticks);
+                var picture = Picture(playfield, now);
+                var column = playfield.Layout.GetColumnByLogicalIndex(1);
+                return picture[((int)playfield.Layout.ReceptorY - 60) * (int)Width + (int)column.CenterX];
+            }
+
+            var gray = Body("#EBF2FF", VsrgHoldVisualState.Dropped, pressed: false);
+            Assert.That(Body("#47C7FF", VsrgHoldVisualState.Active, pressed: false), Is.Not.EqualTo(gray), "the pixel lies on the body");
+            Assert.That(Body("#47C7FF", VsrgHoldVisualState.Dropped, pressed: false), Is.EqualTo(gray), "in a lane of another colour");
+            Assert.That(Body("#47C7FF", VsrgHoldVisualState.DroppedRelit, pressed: true), Is.EqualTo(gray), "taken again, the key lit");
+        }
+
+        [Test]
         public void AHeldDiamondNearItsEndDrawsNothingPastItsHead()
         {
             const double now = 200.0;

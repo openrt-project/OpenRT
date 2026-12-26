@@ -71,6 +71,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Replays of new plays now get the same judgments, combo and score as the play under every ruleset; with rules other than Rhythm Judge, a miss can show a moment later than before.
 - A like, a listen count or a queue place no longer moves to another song with the same title and artist when a song or folder cannot be read, or the game is closed during loading.
 - One song with unexpected contents no longer keeps all songs from appearing.
+- In Mania, a long note you let go of is now gray in every lane and stays gray when you take it again, without a white line down its middle.
 
 ## [0.1.0-alpha.1] - 2026-12-23
 

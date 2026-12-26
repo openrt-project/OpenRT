@@ -183,7 +183,7 @@ namespace OpenRT.Gameplay.Drawables
                 return false;
 
             float? brokenHeadY = null;
-            if (state is VsrgHoldVisualState.Dropped or VsrgHoldVisualState.DroppedRelit)
+            if (state == VsrgHoldVisualState.Dropped)
             {
                 long consumed = isForced && forced.ConsumedTicks is long forcedTicks
                     ? forcedTicks
