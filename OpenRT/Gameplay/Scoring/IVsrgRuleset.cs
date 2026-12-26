@@ -5,7 +5,7 @@ using OpenRT.Formats;
 
 namespace OpenRT.Gameplay.Scoring
 {
-    /// <summary>Visual lifecycle state of a VSRG hold note for playfield rendering and relight feedback.</summary>
+    /// <summary>Visual lifecycle state of a VSRG hold note for playfield rendering and note sounds.</summary>
     public enum VsrgHoldVisualState : byte
     {
         Pending = 0,

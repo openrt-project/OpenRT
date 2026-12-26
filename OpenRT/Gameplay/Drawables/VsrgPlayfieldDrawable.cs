@@ -36,8 +36,7 @@ namespace OpenRT.Gameplay.Drawables
         bool DrawBody,
         bool DrawTail,
         bool IsClampedToReceptor,
-        bool IsDimmed,
-        bool IsRelit)
+        bool IsDimmed)
     {
         public float BodyHeight => MathF.Max(0f, BodyBottomY - BodyTopY);
     }
@@ -314,7 +313,8 @@ namespace OpenRT.Gameplay.Drawables
         /// Computes vertical long-note body, head, and tail geometry for <paramref name="holdState"/>.
         /// While <see cref="VsrgHoldVisualState.Active"/> or <see cref="VsrgHoldVisualState.DroppedRelit"/>, the
         /// active end clamps cleanly to <see cref="ReceptorY"/>; when <paramref name="brokenHeadY"/> is supplied for a
-        /// dropped hold, the broken head never un-shrinks toward the original start.
+        /// dropped hold, the broken head never un-shrinks toward the original start. A hold that was let go stays dimmed
+        /// and headless, also while it is held again.
         /// </summary>
         public VsrgHoldBodyGeometry ComputeHoldGeometry(
             float headY,
@@ -323,7 +323,7 @@ namespace OpenRT.Gameplay.Drawables
             float? brokenHeadY = null)
         {
             if (holdState == VsrgHoldVisualState.Completed)
-                return new VsrgHoldBodyGeometry(ReceptorY, ReceptorY, headY, tailY, false, false, false, false, false, false);
+                return new VsrgHoldBodyGeometry(ReceptorY, ReceptorY, headY, tailY, false, false, false, false, false);
 
             // Prevent a broken/dropped hold from un-shrinking back past its last consumed head position.
             float effectiveStartY = headY;
@@ -336,9 +336,9 @@ namespace OpenRT.Gameplay.Drawables
 
             bool isActive = holdState == VsrgHoldVisualState.Active;
             bool isDropped = holdState == VsrgHoldVisualState.Dropped;
-            bool isRelit = holdState == VsrgHoldVisualState.DroppedRelit;
+            bool isTakenAgain = holdState == VsrgHoldVisualState.DroppedRelit;
 
-            if (isActive || isRelit)
+            if (isActive || isTakenAgain)
             {
                 bool tailPastReceptor = Upscroll ? tailY < ReceptorY : tailY > ReceptorY;
                 if (tailPastReceptor)
@@ -352,8 +352,7 @@ namespace OpenRT.Gameplay.Drawables
                         DrawBody: false,
                         DrawTail: false,
                         IsClampedToReceptor: true,
-                        IsDimmed: false,
-                        IsRelit: isRelit);
+                        IsDimmed: isTakenAgain);
                 }
 
                 float clampedHeadY = ReceptorY;
@@ -368,8 +367,7 @@ namespace OpenRT.Gameplay.Drawables
                     DrawBody: bottomY > topY + 0.5f,
                     DrawTail: true,
                     IsClampedToReceptor: true,
-                    IsDimmed: false,
-                    IsRelit: isRelit);
+                    IsDimmed: isTakenAgain);
             }
 
             float bodyTop = MathF.Min(effectiveStartY, tailY);
@@ -383,8 +381,7 @@ namespace OpenRT.Gameplay.Drawables
                 DrawBody: bodyBottom > bodyTop + 0.5f,
                 DrawTail: true,
                 IsClampedToReceptor: false,
-                IsDimmed: isDropped,
-                IsRelit: false);
+                IsDimmed: isDropped);
         }
     }
 
@@ -411,7 +408,7 @@ namespace OpenRT.Gameplay.Drawables
 
     /// <summary>
     /// Vertical-scrolling VSRG playfield drawable supporting 1K..18K layouts, distinct scratch lanes,
-    /// upscroll and downscroll, tap notes, long notes (pending, active, dropped, and relit), mines,
+    /// upscroll and downscroll, tap notes, long notes (pending, active, and dropped), mines,
     /// pressed lane illumination, receptor hit lighting, and OpenRT's HUD/UR bar children.
     /// </summary>
     public sealed class VsrgPlayfieldDrawable : CompositeDrawable, IPlayfield
@@ -431,6 +428,12 @@ namespace OpenRT.Gameplay.Drawables
         private sealed record CenterJudgment(HitResult Result, bool IsMineHit, double SpawnTimeMs);
 
         private static readonly VsrgSkinData FallbackVsrgSkin = VsrgSkinData.CreateDefault();
+
+        // A long note that was let go, as bars and as shapes. The same gray in every lane, and the body opaque: a held key
+        // lights the lane behind the note.
+        private static readonly Colour4 DroppedBody = new(0.11f, 0.12f, 0.15f);
+        private static readonly Colour4 DroppedEdge = new(0.30f, 0.32f, 0.38f);
+        private static readonly Colour4 DroppedBarCap = new(0.23f, 0.25f, 0.29f);
 
         private readonly SkinManager skinManager;
         private readonly ScoreProcessor scoreProcessor;
@@ -1173,7 +1176,8 @@ namespace OpenRT.Gameplay.Drawables
         // A long note is dropped at the earliest where its head is judged, at most this long before the note starts.
         private static readonly long DroppedBeforeStartTicks = TimeSpan.FromSeconds(2).Ticks;
 
-        // A dropped long note lies under the receptors, which still have to show where the next note lands.
+        // A long note that was let go lies under the receptors, held again or not: they still have to show where the next
+        // note lands and, with no head over them, which keys are held.
         private void DrawDroppedLongNotes(
             VeldridRenderer renderer,
             VsrgPlayfieldLayout layout,
@@ -1199,7 +1203,7 @@ namespace OpenRT.Gameplay.Drawables
                 VsrgHoldVisualState state = holdOverrides != null && holdOverrides.TryGetValue(hold.Index, out VsrgHoldOverride forced)
                     ? forced.State
                     : (session?.GetHoldState(hold.Index) ?? VsrgHoldVisualState.Pending);
-                if (state != VsrgHoldVisualState.Dropped
+                if (state is not (VsrgHoldVisualState.Dropped or VsrgHoldVisualState.DroppedRelit)
                     || !notes.TryPlace(
                         in hold, layout, currentVisualSeconds, renderTicks, rate, session, consumedTicks,
                         holdOverrides, hiddenNotes, out VsrgNotePlacement placement))
@@ -1325,13 +1329,8 @@ namespace OpenRT.Gameplay.Drawables
             Colour4 bodyEdge;
             if (geom.IsDimmed)
             {
-                bodyFill = new Colour4(bodySource.R * 0.30f, bodySource.G * 0.30f, bodySource.B * 0.34f, 0.36f * Alpha);
-                bodyEdge = new Colour4(0.38f, 0.40f, 0.46f, 0.45f * Alpha);
-            }
-            else if (geom.IsRelit)
-            {
-                bodyFill = BlendTowardWhite(bodySource, 0.32f).MultiplyAlpha(0.86f * Alpha);
-                bodyEdge = new Colour4(0.70f, 0.98f, 1.0f, 0.96f * Alpha);
+                bodyFill = DroppedBody.MultiplyAlpha(Alpha);
+                bodyEdge = DroppedEdge.MultiplyAlpha(Alpha);
             }
             else
             {
@@ -1344,17 +1343,9 @@ namespace OpenRT.Gameplay.Drawables
                 Quad bodyQuad = Quad.FromRectangle(bodyX, geom.BodyTopY, bodyW, geom.BodyHeight);
                 renderer.DrawQuad(bodyQuad, bodyFill);
 
-                float edgeW = geom.IsRelit ? 3.5f : 2.2f;
+                const float edgeW = 2.2f;
                 renderer.DrawQuad(Quad.FromRectangle(bodyX, geom.BodyTopY, edgeW, geom.BodyHeight), bodyEdge);
                 renderer.DrawQuad(Quad.FromRectangle(bodyX + bodyW - edgeW, geom.BodyTopY, edgeW, geom.BodyHeight), bodyEdge);
-
-                if (geom.IsRelit)
-                {
-                    float spineW = MathF.Max(3f, bodyW * 0.18f);
-                    renderer.DrawQuad(
-                        Quad.FromRectangle(col.CenterX - spineW * 0.5f, geom.BodyTopY, spineW, geom.BodyHeight),
-                        Colour4.White.MultiplyAlpha(0.55f * Alpha));
-                }
             }
 
             if (geom.DrawTail)
@@ -1362,8 +1353,8 @@ namespace OpenRT.Gameplay.Drawables
                 float capH = MathF.Max(8f, noteHeight * 0.48f);
                 Quad tailQuad = Quad.FromRectangle(bodyX - 1f, geom.TailY - capH * 0.5f, bodyW + 2f, capH);
                 Colour4 tailColor = geom.IsDimmed
-                    ? new Colour4(0.32f, 0.34f, 0.40f, 0.55f * Alpha)
-                    : (geom.IsRelit ? BlendTowardWhite(tailSource, 0.45f).MultiplyAlpha(0.95f * Alpha) : tailSource.MultiplyAlpha(0.92f * Alpha));
+                    ? DroppedBarCap.MultiplyAlpha(Alpha)
+                    : tailSource.MultiplyAlpha(0.92f * Alpha);
                 renderer.DrawRoundedRectangle(tailQuad, tailColor, cornerRadius: 4f);
                 renderer.DrawRoundedBorder(tailQuad, bodyEdge, cornerRadius: 4f, thickness: 1.4f);
             }
@@ -1372,12 +1363,6 @@ namespace OpenRT.Gameplay.Drawables
             {
                 Colour4 headColor = geom.IsClampedToReceptor ? BlendTowardWhite(baseColor, 0.25f) : baseColor;
                 DrawTapNote(renderer, col, geom.HeadY, noteHeight, 0f, form, headColor);
-            }
-            else if (geom.IsRelit && geom.IsClampedToReceptor)
-            {
-                float sparkH = MathF.Max(6f, noteHeight * 0.36f);
-                Quad sparkQuad = Quad.FromRectangle(bodyX - 2f, geom.HeadY - sparkH * 0.5f, bodyW + 4f, sparkH);
-                renderer.DrawRoundedRectangle(sparkQuad, new Colour4(0.75f, 0.98f, 1.0f, 0.92f * Alpha), cornerRadius: 3f);
             }
         }
 
@@ -1404,15 +1389,9 @@ namespace OpenRT.Gameplay.Drawables
                 Colour4 fill, edge, end;
                 if (geom.IsDimmed)
                 {
-                    fill = new Colour4(0.11f, 0.12f, 0.15f, Alpha);
-                    edge = new Colour4(0.30f, 0.32f, 0.38f, Alpha);
+                    fill = DroppedBody.MultiplyAlpha(Alpha);
+                    edge = DroppedEdge.MultiplyAlpha(Alpha);
                     end = fill;
-                }
-                else if (geom.IsRelit)
-                {
-                    fill = Quiet(BlendTowardWhite(bodySource, 0.25f), 0.80f);
-                    edge = new Colour4(0.70f, 0.98f, 1.0f, Alpha);
-                    end = Quiet(BlendTowardWhite(tailSource, 0.25f), 0.80f);
                 }
                 else
                 {
@@ -1426,27 +1405,12 @@ namespace OpenRT.Gameplay.Drawables
                 // A tail that is not to be drawn has its end past the receptor already.
                 float tailY = geom.DrawTail ? geom.TailY : geom.HeadY;
                 VsrgNoteShapes.LongNoteBody(renderer, form, col.CenterX, geom.HeadY, tailY, away, width, fill, edge, end);
-
-                if (geom.IsRelit && geom.DrawBody)
-                {
-                    float spine = MathF.Max(3f, width * 0.14f);
-                    renderer.DrawQuad(
-                        Quad.FromRectangle(col.CenterX - spine * 0.5f, geom.BodyTopY, spine, geom.BodyHeight),
-                        Colour4.White.MultiplyAlpha(0.55f * Alpha));
-                }
             }
 
             if (head && geom.DrawHead)
             {
                 Colour4 headColor = geom.IsClampedToReceptor ? BlendTowardWhite(baseColor, 0.25f) : baseColor;
                 DrawTapNote(renderer, col, geom.HeadY, noteHeight, shapeSize, form, headColor);
-            }
-            else if (head && geom.IsRelit && geom.IsClampedToReceptor)
-            {
-                var spark = new Vector2(col.CenterX, geom.HeadY);
-                VsrgNoteShapes.Outlined(
-                    renderer, form, spark, shapeSize, new Colour4(0.75f, 0.98f, 1.0f, 0.90f * Alpha),
-                    new Colour4(0.75f, 0.98f, 1.0f, 0.92f * Alpha), VsrgNoteShapes.RingWidth(shapeSize) * 1.6f);
             }
         }
 
