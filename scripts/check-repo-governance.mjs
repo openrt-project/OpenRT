@@ -85,9 +85,9 @@ const KEEP_A_CHANGELOG_SECTIONS = new Set(CHANGELOG_HEADINGS);
 export const CHANGELOG_FOLDER = "changelog.d";
 export const MAX_CHANGELOG_LINE_LENGTH = 300;
 
-// The issue number, or "+" and a plain name where there is none, then the kind: 12.fixed.md, +crash-on-start.added.md.
+// The number of the issue, then the kind: 12.fixed.md.
 const CHANGELOG_FILE_PATTERN = new RegExp(
-  String.raw`^([1-9]\d*|\+[a-z0-9]+(?:-[a-z0-9]+)*)\.(${CHANGELOG_HEADINGS.join("|").toLowerCase()})\.md$`,
+  String.raw`^([1-9]\d*)\.(${CHANGELOG_HEADINGS.join("|").toLowerCase()})\.md$`,
 );
 
 const RELEASE_HEADING_PATTERN = /^## \[([^\]]+)\] - (\d{4}-\d{2}-\d{2})$/;
@@ -626,39 +626,40 @@ export function changelogFileLines(text) {
 }
 
 /**
- * The files of the changelog folder, by issue number and then by name, so that a release always lists them alike. Its README
- * and hidden files are not among them. `text` is null for a folder.
+ * The files of the changelog folder, by issue number and then by kind, so that a release always lists them alike. Its README
+ * and hidden files are not among them. `text` is null for what is no plain file, such as a folder or a symbolic link.
  */
 export function readChangelogFiles(root) {
   const folder = path.join(root, CHANGELOG_FOLDER);
   if (!fs.existsSync(folder)) return [];
-  const number = (name) => Number(name.match(/^\d+/)?.[0] ?? Number.POSITIVE_INFINITY);
   return fs
     .readdirSync(folder, { withFileTypes: true })
     .filter((entry) => entry.name !== "README.md" && !entry.name.startsWith("."))
-    .map((entry) => ({ name: entry.name, text: entry.isDirectory() ? null : fs.readFileSync(path.join(folder, entry.name), "utf8") }))
-    .sort((a, b) => number(a.name) - number(b.name) || (a.name < b.name ? -1 : 1));
+    .map((entry) => ({ name: entry.name, text: entry.isFile() ? fs.readFileSync(path.join(folder, entry.name), "utf8") : null }))
+    .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
 }
 
 /** Returns findings for files of the changelog folder that a release could not list as they are. */
 export function validateChangelogFiles(files) {
   return files.flatMap(({ name, text }) => {
-    const filePath = `${CHANGELOG_FOLDER}/${name}`;
+    // Escaped, here and for the text of a line, so that a line break cannot start a workflow command in the log.
+    const filePath = `${CHANGELOG_FOLDER}/${JSON.stringify(name).slice(1, -1)}`;
     const broken = (message) => finding("ERR_GOV_CHANGELOG_FILE_INVALID", message);
-    if (text === null || !parseChangelogFileName(name)) {
+    if (!parseChangelogFileName(name)) {
       const kinds = CHANGELOG_HEADINGS.join(", ").toLowerCase();
       return [
         broken(
-          `${filePath} has a name a release cannot read. Name the file after the issue and the kind, such as ${CHANGELOG_FOLDER}/12.fixed.md, or ${CHANGELOG_FOLDER}/+crash-on-start.fixed.md without an issue. The kind is one of ${kinds}.`,
+          `${filePath} has a name a release cannot read. Name the file after the issue and the kind, such as ${CHANGELOG_FOLDER}/12.fixed.md. The kind is one of ${kinds}.`,
         ),
       ];
     }
+    if (text === null) return [broken(`${filePath} is no plain file. A folder or a link cannot hold the lines; write a file.`)];
     const lines = changelogFileLines(text);
     if (lines.length === 0) {
       return [broken(`${filePath} has no text. Write one sentence that says what players notice, or delete the file.`)];
     }
     return lines.flatMap((line) => {
-      const start = `"${line.trim().slice(0, 40)}"`;
+      const start = JSON.stringify(line.trim().slice(0, 40));
       if (/^\s/.test(line)) {
         return [broken(`${filePath}: the line ${start} starts with a space. Each line is one change, so keep its sentence on one line.`)];
       }

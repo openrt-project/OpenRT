@@ -1,7 +1,6 @@
 // Shows what the next release will say, and moves the lines a branch adds to CHANGELOG.md into changelog.d/.
 // usage: node scripts/changelog.mjs show                       the lines of CHANGELOG.md and changelog.d/ that are unreleased
-//        node scripts/changelog.mjs move [<issue>] [<base>]    base is the branch this one was cut from, origin/main by default
-// Without an issue number, "move" names the files after the branch.
+//        node scripts/changelog.mjs move <issue> [<base>]      base is the branch this one was cut from, origin/main by default
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -11,7 +10,6 @@ import {
   CHANGELOG_FOLDER,
   CHANGELOG_HEADINGS,
   changelogFileLines,
-  parseChangelogFileName,
   readChangelogFiles,
   validateChangelogFiles,
 } from "./check-repo-governance.mjs";
@@ -87,13 +85,13 @@ function addedBullets(before, now) {
   return { moved, reworded };
 }
 
-/** Drops the headings that have nothing under them and that `before` does not have. */
-function withoutNewEmptyHeadings(lines, before) {
+/** Drops the headings that have nothing under them. */
+function withoutEmptyHeadings(lines) {
   const result = [...lines];
   for (const level of [3, 2]) {
     const mark = `${"#".repeat(level)} `;
     for (let index = result.length - 1; index >= 0; index -= 1) {
-      if (!result[index].startsWith(mark) || before.includes(result[index])) continue;
+      if (!result[index].startsWith(mark)) continue;
       const next = result.slice(index + 1).findIndex((line) => line.trim() !== "");
       const following = next === -1 ? null : result[index + 1 + next];
       const isEmpty = following === null || (/^#{2,3} /.test(following) && following.indexOf(" ") <= level);
@@ -103,14 +101,13 @@ function withoutNewEmptyHeadings(lines, before) {
   return result;
 }
 
-const slugOf = (branch) => branch.slice(branch.lastIndexOf("/") + 1).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-
 /**
  * Writes the lines that the branch adds to CHANGELOG.md, committed or not, as files of the changelog folder, and takes them
- * out of CHANGELOG.md. A line that a file there already has is not written twice. It commits nothing.
+ * out of CHANGELOG.md. A line that a file there already has is not written twice. `moved` are the lines it takes out. It
+ * commits nothing.
  */
 export function move({ root, issue, base = "origin/main" }) {
-  if (issue !== undefined && !/^[1-9]\d*$/.test(issue)) refuse("ERR_CHANGELOG_MOVE_ISSUE", `"${issue}" is not an issue number such as 12`);
+  if (!/^[1-9]\d*$/.test(issue ?? "")) refuse("ERR_CHANGELOG_MOVE_ISSUE", `give the number of the issue that the branch closes, such as 12, not "${issue ?? ""}"`);
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   let before;
   try {
@@ -120,17 +117,15 @@ export function move({ root, issue, base = "origin/main" }) {
   }
   const lines = readText(path.join(root, CHANGELOG)).split("\n");
   const { moved, reworded } = addedBullets(bulletsOf(before.split("\n")), bulletsOf(lines));
-  if (moved.length === 0) return { written: [], reworded, findings: [] };
+  if (moved.length === 0) return { written: [], moved: [], reworded, findings: [] };
 
-  const id = issue ?? `+${slugOf(git("rev-parse", "--abbrev-ref", "HEAD").trim())}`;
-  if (!parseChangelogFileName(`${id}.fixed.md`)) refuse("ERR_CHANGELOG_MOVE_ISSUE", "this branch has no name to call a file after; give the issue number");
   const known = new Set(readChangelogFiles(root).flatMap(({ text }) => changelogFileLines(text ?? "")));
   const written = [];
   fs.mkdirSync(path.join(root, CHANGELOG_FOLDER), { recursive: true });
   for (const heading of CHANGELOG_HEADINGS) {
     const added = [...new Set(moved.filter((bullet) => bullet.heading === heading).map(({ text }) => text))].filter((text) => !known.has(text));
     if (added.length === 0) continue;
-    const name = `${id}.${heading.toLowerCase()}.md`;
+    const name = `${issue}.${heading.toLowerCase()}.md`;
     const file = path.join(root, CHANGELOG_FOLDER, name);
     const already = fs.existsSync(file) ? changelogFileLines(readText(file)) : [];
     fs.writeFileSync(file, `${[...already, ...added].join("\n")}\n`);
@@ -138,17 +133,17 @@ export function move({ root, issue, base = "origin/main" }) {
   }
 
   const taken = new Set(moved.flatMap(({ start, length }) => Array.from({ length }, (_, offset) => start + offset)));
-  const rest = withoutNewEmptyHeadings(lines.filter((_, index) => !taken.has(index)), before.split("\n")).join("\n");
+  const rest = withoutEmptyHeadings(lines.filter((_, index) => !taken.has(index))).join("\n");
   // With nothing else changed, the file is that of the base again, blank lines included.
   const squeezed = (text) => text.replace(/\n{2,}/g, "\n");
   fs.writeFileSync(path.join(root, CHANGELOG), squeezed(rest) === squeezed(before) ? before : rest);
-  return { written, reworded, findings: validateChangelogFiles(readChangelogFiles(root)) };
+  return { written, moved: moved.map(({ text }) => text), reworded, findings: validateChangelogFiles(readChangelogFiles(root)) };
 }
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
   const [what, issue, base, ...more] = process.argv.slice(2);
   if (!((what === "show" && issue === undefined) || (what === "move" && more.length === 0))) {
-    console.error("usage: node scripts/changelog.mjs show | move [<issue>] [<base>]");
+    console.error("usage: node scripts/changelog.mjs show | move <issue> [<base>]");
     process.exit(64);
   }
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -156,7 +151,8 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
     if (what === "show") {
       process.stdout.write(show(root));
     } else {
-      const { written, reworded, findings } = move({ root, issue, base });
+      const { written, moved, reworded, findings } = move({ root, issue, base });
+      for (const line of moved) console.log(`[INFO] moved: ${line}`);
       if (reworded > 0) console.log(`[INFO] ${reworded} line(s) stay in ${CHANGELOG}: the branch rewords lines that stand there.`);
       for (const { code, message } of findings) console.log(`[WARN] ${code}: ${message}`);
       if (written.length > 0) {

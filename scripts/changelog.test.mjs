@@ -13,7 +13,7 @@ for (const name of execFileSync("git", ["rev-parse", "--local-env-vars"], { enco
   delete process.env[name];
 }
 
-const RELEASE = "## [0.1.0-alpha.1] - 2026-12-23\n\n### Added\n\n- The first one.\n";
+const RELEASE = "## [0.1.0-alpha.1] - 2026-12-23\n\n### Added\n\n- The first one.\n\n### Fixed\n\n- An early bug.\n";
 const BASE = `# Changelog\n\n## [Unreleased]\n\n### Added\n\n- A rail.\n\n### Fixed\n\n- A note stays gray.\n\n${RELEASE}`;
 
 /** A repository with `base` on main and a branch that was cut from it. */
@@ -52,7 +52,9 @@ describe("moving a branch over to changelog.d", () => {
 
       const result = run({ issue: "12" });
 
-      assert.deepEqual(result, { written: ["changelog.d/12.added.md", "changelog.d/12.fixed.md"], reworded: 0, findings: [] });
+      assert.deepEqual(result, {
+        written: ["changelog.d/12.added.md", "changelog.d/12.fixed.md"], moved: ["A screen.", "A crash on start."], reworded: 0, findings: [],
+      });
       assert.equal(read("changelog.d/12.added.md"), "A screen.\n");
       assert.equal(read("changelog.d/12.fixed.md"), "A crash on start.\n");
       assert.equal(read("CHANGELOG.md"), BASE);
@@ -92,15 +94,6 @@ describe("moving a branch over to changelog.d", () => {
     });
   });
 
-  it("names the files after the branch without an issue number", () => {
-    inBranch(({ read, commit, run }) => {
-      commit(BASE.replace("- A rail.\n", "- A rail.\n- A screen.\n"));
-
-      assert.deepEqual(run({}).written, ["changelog.d/+more-songs.added.md"]);
-      assert.equal(read("changelog.d/+more-songs.added.md"), "A screen.\n");
-    });
-  });
-
   it("does not write a line twice that a file already has", () => {
     inBranch(({ read, commit, write, run }) => {
       write("changelog.d/11.added.md", "A screen.\n");
@@ -118,7 +111,7 @@ describe("moving a branch over to changelog.d", () => {
       const text = BASE.replace("- A rail.\n", "- A rail.\n- A screen.\n");
       commit(text);
 
-      assert.throws(() => run({ issue: "#12" }), /ERR_CHANGELOG_MOVE_ISSUE/);
+      for (const issue of ["#12", "012", "", undefined]) assert.throws(() => run({ issue }), /ERR_CHANGELOG_MOVE_ISSUE/, String(issue));
       assert.throws(() => run({ issue: "12", base: "origin/main" }), /ERR_CHANGELOG_MOVE_BASE.*git fetch origin/s);
       assert.equal(read("CHANGELOG.md"), text);
       assert.equal(fs.existsSync(path.join(root, "changelog.d")), false);

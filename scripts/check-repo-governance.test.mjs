@@ -885,14 +885,21 @@ describe("the files of changelog.d", () => {
   };
 
   it("are named after an issue or a plain name, and a kind", () => {
-    for (const name of ["1.added.md", "12.changed.md", "12.deprecated.md", "12.removed.md", "12.fixed.md", "12.security.md", "+crash-on-start.fixed.md"]) {
+    for (const name of ["1.added.md", "12.changed.md", "12.deprecated.md", "12.removed.md", "12.fixed.md", "12.security.md"]) {
       assert.deepEqual(check(name), [], name);
     }
     for (const name of [
       "12.fix.md", "12.Fixed.md", "12.fixed", "12.fixed.txt", "fixed.md", "012.fixed.md", "#12.fixed.md", "issue-12.fixed.md",
-      "crash.fixed.md", "+Crash.fixed.md", "12.fixed.1.md",
+      "crash.fixed.md", "+crash.fixed.md", "12.fixed.1.md", "12.fixed.md\n",
     ]) oneFinding(check(name), /such as changelog\.d\/12\.fixed\.md.*added, changed, deprecated, removed, fixed, security/);
-    oneFinding(check("12.fixed.md", null), /has a name a release cannot read/);
+    oneFinding(check("12.fixed.md", null), /is no plain file/);
+  });
+
+  it("cannot put a line break of a name or a line into the message", () => {
+    for (const findings of [check("12\n::error::.md"), check("12.fixed.md", "One\r::error::two, see scripts/a.mjs\n")]) {
+      oneFinding(findings, /::error::/);
+      assert.doesNotMatch(findings[0].message, /[\r\n]/);
+    }
   });
 
   it("need text", () => {
@@ -925,10 +932,15 @@ describe("the files of changelog.d", () => {
     }
   };
 
-  it("are read by issue number and then by name, without the README and hidden files", () => {
-    const names = ["100.fixed.md", "9.fixed.md", "+b.fixed.md", "+a.added.md", "9.added.md", "README.md", ".gitkeep"];
+  it("are read by issue number and then by kind, without the README and hidden files", () => {
+    const names = ["100.fixed.md", "9.fixed.md", "12.added.md", "9.added.md", "README.md", ".gitkeep"];
     inFolder(Object.fromEntries(names.map((name) => [`changelog.d/${name}`, "One.\n"])), (root) => {
-      assert.deepEqual(readChangelogFiles(root).map(({ name }) => name), ["9.added.md", "9.fixed.md", "100.fixed.md", "+a.added.md", "+b.fixed.md"]);
+      assert.deepEqual(readChangelogFiles(root).map(({ name }) => name), ["9.added.md", "9.fixed.md", "12.added.md", "100.fixed.md"]);
+    });
+    inFolder({ "elsewhere.md": "One.\n", "changelog.d/1.fixed.md/inner": "Two.\n" }, (root) => {
+      fs.symlinkSync(path.join(root, "elsewhere.md"), path.join(root, "changelog.d/2.fixed.md"), "file");
+      fs.symlinkSync(path.join(root, "nowhere"), path.join(root, "changelog.d/3.fixed.md"), "file");
+      assert.deepEqual(readChangelogFiles(root).map(({ text }) => text), [null, null, null]);
     });
     inFolder({}, (root) => assert.deepEqual(readChangelogFiles(root), []));
   });
