@@ -193,13 +193,16 @@ namespace OpenRT.Rating
         public const double HoldReleaseProximityMs = 80.0;
         public const double MineProximityMs = 150.0;
 
-        /// <summary>Builds a rate-independent <see cref="PreparedVsrgChart"/> from <paramref name="diff"/>.</summary>
-        public static PreparedVsrgChart Prepare(BeatmapDifficulty diff)
+        /// <summary>
+        /// Builds a <see cref="PreparedVsrgChart"/> from <paramref name="diff"/>. It serves every playback speed, unless the
+        /// chart has rolls: they are read as the presses <paramref name="rate"/> asks for (<see cref="RollPresses"/>).
+        /// </summary>
+        public static PreparedVsrgChart Prepare(BeatmapDifficulty diff, double rate = 1.0)
         {
             ArgumentNullException.ThrowIfNull(diff);
 
             var profile = HandFingerProfile.Create(diff.KeyCount, diff.Keymode.ScratchMask);
-            List<HitNote>? rawNotes = diff.Notes;
+            List<HitNote>? rawNotes = RollPresses.AsTaps(diff.Notes, rate);
             if (rawNotes == null || rawNotes.Count == 0)
             {
                 return new PreparedVsrgChart(

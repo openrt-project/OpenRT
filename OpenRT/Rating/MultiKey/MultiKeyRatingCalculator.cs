@@ -38,7 +38,7 @@ namespace OpenRT.Rating
             ArgumentNullException.ThrowIfNull(diff);
             VsrgStrainEngine.ValidateRate(rate);
 
-            PreparedVsrgChart prepared = VsrgPatternExtractor.Prepare(diff);
+            PreparedVsrgChart prepared = VsrgPatternExtractor.Prepare(diff, rate);
             return VsrgStrainEngine.Evaluate(prepared, rate);
         }
 
@@ -46,6 +46,15 @@ namespace OpenRT.Rating
         {
             ArgumentNullException.ThrowIfNull(diff);
             IReadOnlyList<double> effectiveRates = rates ?? DefaultSweepRates;
+
+            // A roll asks for more presses the slower it is played, so such a chart is prepared again for every speed.
+            if (RollPresses.In(diff.Notes))
+            {
+                var entries = new VsrgRateSweepEntry[effectiveRates.Count];
+                for (int i = 0; i < entries.Length; i++)
+                    entries[i] = new VsrgRateSweepEntry(effectiveRates[i], CalculateBreakdown(diff, effectiveRates[i]));
+                return new VsrgRateSweepResult(diff.Keymode, entries);
+            }
 
             PreparedVsrgChart prepared = VsrgPatternExtractor.Prepare(diff);
             return VsrgStrainEngine.EvaluateSweep(prepared, effectiveRates);
