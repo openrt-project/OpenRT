@@ -168,6 +168,7 @@ namespace OpenRT.Formats.Importers
                     ArtistRomanized = !string.IsNullOrWhiteSpace(primarySong.ArtistTranslit) && !string.Equals(primarySong.ArtistTranslit, primarySong.Artist, StringComparison.Ordinal) ? primarySong.ArtistTranslit : null,
                     Mapper = !string.IsNullOrWhiteSpace(primarySong.Credit) ? primarySong.Credit : "Unknown Mapper",
                     Audio = audioEntryName,
+                    AudioReader = AudioReader.StepMania,
                     Backgrounds = backgrounds,
                     PreviewTimeTicks = primarySong.SampleStartTicks,
                     TimingPoints = songTimeline.TimingPoints

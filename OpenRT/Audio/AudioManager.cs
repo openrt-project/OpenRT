@@ -4,6 +4,8 @@ using System.IO;
 using System.Threading;
 using ManagedBass;
 using ManagedBass.Fx;
+using OpenRT.Beatmaps;
+using OpenRT.Formats;
 using OpenRT.Framework.Bindables;
 using OpenRT.Library;
 
@@ -318,13 +320,20 @@ namespace OpenRT.Audio
             }
         }
 
-        public AudioTrack? LoadTrack(string filePath)
+        /// <summary>
+        /// The track of <paramref name="set"/>'s music, decoded as its chart times expect it; null when there is none to open.
+        /// The first call for a set may read the set's files.
+        /// </summary>
+        public AudioTrack? LoadMusic(BeatmapSet set) =>
+            !IsInitialized || string.IsNullOrEmpty(set.AudioFilePath) ? null : LoadTrack(set.AudioFilePath, AudioReaders.Of(set));
+
+        public AudioTrack? LoadTrack(string filePath, AudioReader reader = AudioReader.Default)
         {
             if (!IsInitialized || !File.Exists(filePath)) return null;
             UseDevice();
 
             // Decode parent stream for tempo/frequency manipulation
-            int decodeStream = OpenFileStream(filePath, BassFlags.Decode | BassFlags.Prescan);
+            int decodeStream = OpenFileStream(filePath, BassFlags.Decode | BassFlags.Prescan, reader);
             if (decodeStream == 0)
             {
                 Console.WriteLine($"[ERROR] Failed to load stream {filePath}: {Bass.LastError}");
@@ -338,7 +347,7 @@ namespace OpenRT.Audio
                 Console.WriteLine($"[WARN] BassFx.TempoCreate failed ({Bass.LastError}). Falling back to regular playback stream.");
                 // The decoding stream holds the file open until it is freed.
                 Bass.StreamFree(decodeStream);
-                int standardStream = OpenFileStream(filePath, BassFlags.Default);
+                int standardStream = OpenFileStream(filePath, BassFlags.Default, reader);
                 if (standardStream == 0) return null;
                 return Adopt(new AudioTrack(standardStream));
             }
@@ -356,7 +365,7 @@ namespace OpenRT.Audio
         // A stream that reads the file as it plays, through a handle that lets other programs write and delete it, which
         // a path given to BASS does not promise: a song can be another game's. Returns 0 when there is no stream, with the
         // reason in Bass.LastError, or logged when the file did not open.
-        private static int OpenFileStream(string path, BassFlags flags)
+        internal static int OpenFileStream(string path, BassFlags flags, AudioReader reader = AudioReader.Default)
         {
             FileStream file;
             try
@@ -369,7 +378,7 @@ namespace OpenRT.Audio
                 return 0;
             }
 
-            return OpenStream(file, flags);
+            return OpenStream(reader == AudioReader.StepMania ? StepManiaMp3.Read(file) : file, flags);
         }
 
         /// <summary>
@@ -452,7 +461,7 @@ namespace OpenRT.Audio
         {
             string name = "a file in memory";
             string message = failure.Message;
-            if (file is FileStream opened)
+            if ((file is StepManiaMp3.ChangedStream changed ? changed.Inner : file) is FileStream opened)
             {
                 name = Path.GetFileName(opened.Name);
                 message = message.Replace(opened.Name, name);

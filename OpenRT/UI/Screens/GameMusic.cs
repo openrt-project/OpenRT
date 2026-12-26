@@ -40,7 +40,7 @@ namespace OpenRT
                 Load = set =>
                 {
                     RtmParser.ExtractMedia(set, ChartLibrary.MediaDirectory(dataRoot));
-                    return string.IsNullOrEmpty(set.AudioFilePath) ? null : audioManager.LoadTrack(set.AudioFilePath);
+                    return audioManager.LoadMusic(set);
                 },
                 // A visual snapshot reads and writes nothing, so its shots do not depend on what was played before.
                 Store = snapshotDirectory == null ? new MusicStore(database, dbWriteQueue) : null,

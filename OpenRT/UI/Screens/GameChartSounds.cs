@@ -48,7 +48,7 @@ namespace OpenRT
             ChartSounds.Want(SoundRequest(set, diff, play));
             ChartSounds.Update();
             if (listening) return null;
-            if (!diff.PlaysNoMusic) return string.IsNullOrEmpty(set.AudioFilePath) ? null : audioManager.LoadTrack(set.AudioFilePath);
+            if (!diff.PlaysNoMusic) return audioManager.LoadMusic(set);
             return ChartSounds.IsReady ? OpenSoundMix() : null;
         }
 
