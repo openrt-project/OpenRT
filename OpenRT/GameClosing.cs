@@ -27,6 +27,9 @@ namespace OpenRT
         /// </summary>
         internal TimeSpan ClosingLimit { get; set; } = TimeSpan.FromMinutes(2);
 
+        /// <summary>How long the window system may take to hide the window.</summary>
+        internal TimeSpan HideLimit { get; set; } = TimeSpan.FromSeconds(10);
+
         /// <summary>How long the graphics device and the window may take to go.</summary>
         internal TimeSpan GraphicsLimit { get; set; } = TimeSpan.FromSeconds(10);
 
@@ -42,7 +45,24 @@ namespace OpenRT
         private void HideWindowOnceDrawn()
         {
             if (threadRunner.DrawThread.IsAbandoned || !window.Exists) return;
-            if (Task.Run(graphicsDevice.WaitForIdle).Wait(LastFrameLimit)) window.Visible = false;
+            if (!Task.Run(graphicsDevice.WaitForIdle).Wait(LastFrameLimit)) return;
+            HideWithin(() => window.Visible = false);
+        }
+
+        /// <summary>
+        /// Runs <paramref name="hide"/>, which asks the window system to take the window from view. That may never return, and
+        /// nothing is saved yet: past <see cref="HideLimit"/>, another thread saves what closing saves and ends the process.
+        /// </summary>
+        internal void HideWithin(Action hide)
+        {
+            using var hiding = EndStuckProcess is { } end
+                ? new ExitDeadline(HideLimit, "the window to go from view", () =>
+                {
+                    using (Deadline(ClosingLimit, "the game to save")) SaveForClosing();
+                    end();
+                })
+                : null;
+            hide();
         }
 
         // A draw thread that did not stop is inside a frame: any wait for the device can last as long as the frame does, and

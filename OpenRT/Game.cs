@@ -9909,6 +9909,25 @@ namespace OpenRT
             // Run may have failed part-way (no graphics device, no audio device), leaving later fields unset; a
             // failure here would replace the startup error in the log.
             using var closing = Deadline(ClosingLimit, "the game to close");
+            SaveForClosing();
+            // Everything is saved. What follows frees memory and devices, some of which a draw thread that never stopped still uses.
+            if (LeaveGraphicsToTheProcessEnd()) return;
+            skinGallery?.Dispose();
+            uiSkins?.Dispose();
+            TakeLoadedPreview()?.Track?.Dispose();
+            musicPlayer?.Dispose();
+            songMusic.Dispose();
+            currentTrack?.Dispose();
+            chartSoundLoader?.Dispose();
+            audioManager?.Dispose();
+            DisposeActiveStoryboard();
+            ReleaseGraphics();
+        }
+
+        // Everything closing writes, after the work that still writes is stopped. It also runs on its own, before the process
+        // ends, when the window system does not answer (HideWithin).
+        private void SaveForClosing()
+        {
             if (snapshotDirectory != null) UiBusy.Track(null);
             ClearReplayPlayback();
             profileScreen?.Dispose();
@@ -9936,18 +9955,6 @@ namespace OpenRT
             // Frame, rating, conversion, repair, and play-save work must finish before the write queue drains and the last SQLite handle closes.
             dbWriteQueue?.Dispose();
             database?.Dispose();
-            // Everything is saved. What follows frees memory and devices, some of which a draw thread that never stopped still uses.
-            if (LeaveGraphicsToTheProcessEnd()) return;
-            skinGallery?.Dispose();
-            uiSkins?.Dispose();
-            TakeLoadedPreview()?.Track?.Dispose();
-            musicPlayer?.Dispose();
-            songMusic.Dispose();
-            currentTrack?.Dispose();
-            chartSoundLoader?.Dispose();
-            audioManager?.Dispose();
-            DisposeActiveStoryboard();
-            ReleaseGraphics();
         }
     }
 }

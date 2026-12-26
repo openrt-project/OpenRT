@@ -9,6 +9,7 @@ using System.Threading;
 using Microsoft.Data.Sqlite;
 using NUnit.Framework;
 using OpenRT.Configuration;
+using OpenRT.Framework.Bindables;
 using OpenRT.Graphics;
 using OpenRT.Storage;
 using OpenRT.Threading;
@@ -231,6 +232,42 @@ namespace OpenRT.Tests
             SaveOnClose(game);
 
             AssertEndedWhileHeld(game, Get<object>(game, "storyboardLock"));
+        }
+
+        [Test]
+        public void AWindowSystemThatDoesNotAnswerEndsTheProcessAfterSaving()
+        {
+            using var release = new ManualResetEventSlim();
+            var game = new Game(new StorageLocation(dir, StorageKind.Temporary))
+            {
+                HideLimit = TimeSpan.FromMilliseconds(300)
+            };
+            // The store's own timer would not write this change for a long time, so only closing writes it.
+            using var settings = new SettingsStore(dir, _ => { });
+            var setting = new Bindable<string>("as loaded");
+            settings.Bind("test.closing", setting, saveDelayMs: 10 * 60 * 1000);
+            setting.Value = "changed just before closing";
+            Set(game, "settings", settings);
+            bool savedAtEnd = false;
+            game.EndStuckProcess = () =>
+            {
+                savedAtEnd = File.Exists(settings.FilePath) && File.ReadAllText(settings.FilePath).Contains(setting.Value);
+                release.Set();
+            };
+
+            // Waiting stands for a window system that does not answer.
+            var hiding = new Thread(() => game.HideWithin(release.Wait)) { IsBackground = true };
+            try
+            {
+                hiding.Start();
+                Assert.That(hiding.Join(TimeSpan.FromSeconds(60)), Is.True, "nothing ended a hide that did not return");
+                Assert.That(savedAtEnd, Is.True, "the process may only end once everything is saved");
+            }
+            finally
+            {
+                release.Set();
+                hiding.Join(TimeSpan.FromSeconds(30));
+            }
         }
 
         [Test]
