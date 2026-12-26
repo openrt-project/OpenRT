@@ -250,11 +250,7 @@ namespace OpenRT.Audio
                 // such as osu!'s, are timed to the file as it is (https://github.com/ppy/osu-framework sets the same option,
                 // BASS_CONFIG_MP3_OLDGAPS). A file with a LAME header starts the same either way.
                 Bass.Configure((ManagedBass.Configuration)68, true);
-                IsInitialized = Bass.Init(requested, 44100, DeviceInitFlags.Default, IntPtr.Zero);
-                if (!IsInitialized && Bass.LastError == Errors.Already)
-                {
-                    IsInitialized = true;
-                }
+                IsInitialized = AudioOutput.Open(requested);
 
                 if (IsInitialized)
                 {
