@@ -8,7 +8,7 @@ using Veldrid;
 
 namespace OpenRT
 {
-    // The game's side of song select's menu rail, of the header's More list, and of the settings panel and page beside them.
+    // The game's side of song select's menu rail, of the header's lists of modes, and of the settings panel and page beside them.
     public partial class Game
     {
         private Action? drawSettingsPanel;
@@ -111,13 +111,13 @@ namespace OpenRT
         {
             public bool HandleSongSelectModeMenuKey(Key key)
             {
-                if (!game.songSelectScreen.HandleModeMenuKey(key, out int chosen)) return false;
-                if (chosen >= 0)
+                if (!game.songSelectScreen.HandleModeMenuKey(key, out var pick)) return false;
+                if (pick is { } chosen)
                 {
                     // The list opens from the focused tabs, which keep the focus; opened by the mouse it leaves the focus
                     // wherever it was, and Enter must then play the new mode's chart.
                     if (game.songSelectScreen.FocusedStop != SongSelectFocus.Tabs) game.songSelectScreen.SetFocus(SongSelectFocus.List);
-                    game.SelectKeymodeTab(chosen);
+                    game.ChooseMode(chosen);
                 }
                 return true;
             }

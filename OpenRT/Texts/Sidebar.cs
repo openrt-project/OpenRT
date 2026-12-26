@@ -74,6 +74,14 @@ namespace OpenRT
             /// </summary>
             public static partial string ShowOtherModes();
 
+            /// <summary>
+            /// Where: header, a small heading in the list behind sidebar-show-other-modes, over the ways to play one number of lanes
+            /// Means: the modes under it have this many lanes and share their songs
+            /// Room: about 14 letters, one line; the number of songs stands to its right
+            /// </summary>
+            /// <param name="lanes">number of lanes, 5 or more, such as 8</param>
+            public static partial string LanesHeading(int lanes);
+
             // ---------------------------------------------------------------- header: music player
 
             /// <summary>

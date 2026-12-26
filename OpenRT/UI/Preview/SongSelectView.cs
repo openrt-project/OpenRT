@@ -242,7 +242,8 @@ namespace OpenRT.UI.Preview
     /// <param name="PlayerPointer">The pointer as the music player draws it (hover, and the position while the seek bar is dragged).</param>
     /// <param name="ShowPersistentHeader">The header bar with the menu rail at its left, as the game draws song select.</param>
     /// <param name="ModeTabs">The modes behind <paramref name="Tabs"/> with their song counts; without them every tab is shown.</param>
-    /// <param name="ModeMenuOpen">Whether the list behind the More tab is open; <paramref name="ModeMenuHighlight"/> is the row marked in it.</param>
+    /// <param name="ModeMenuOpen">Whether a list of modes is open; <paramref name="ModeMenuHighlight"/> is the row marked in it.
+    /// It is the list behind the More tab, or with <paramref name="ModeMenuWays"/> the ways to play the chosen tab's charts.</param>
     /// <param name="RailTooltip">The rail entry whose name shows beside it, or -1.</param>
     public sealed record SongSelectView(
         LibraryState State,
@@ -287,12 +288,14 @@ namespace OpenRT.UI.Preview
         MenuRailStyle RailStyle = MenuRailStyle.IconsAndLabels,
         RailDestination RailActive = RailDestination.Play,
         int RailTooltip = -1,
-        double? BackdropDim = null);
+        double? BackdropDim = null,
+        bool ModeMenuWays = false);
 
     /// <summary>A clickable part of the song select screen, in canvas units.</summary>
     /// <param name="Action">What it is: one of the constants below, or an empty-library button's action.</param>
     /// <param name="Index">The absolute row for <see cref="RowAction"/>, the score index for <see cref="ScoreAction"/>, the set position for <see cref="PillAction"/>, the tab position for <see cref="TabAction"/> and <see cref="ModeChoiceAction"/>, the entry for <see cref="RailAction"/>, or the choice index for <see cref="RulesetChoiceAction"/>; otherwise -1.</param>
-    public readonly record struct SongSelectHit(string Action, int Index, RectangleF Rect)
+    /// <param name="Way">The way to play that a <see cref="ModeChoiceAction"/> row names, or null for a row that names a tab only.</param>
+    public readonly record struct SongSelectHit(string Action, int Index, RectangleF Rect, KeymodeKey? Way = null)
     {
         public const string RowAction = "row";
         public const string PillAction = "pill";

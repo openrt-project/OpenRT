@@ -4500,6 +4500,13 @@ namespace OpenRT
             : chosen is { } own && tabs.Has(own) ? own
             : tabs.First;
 
+        // A row of a list of modes: where it names a way that one is chosen, and its tab is gone to.
+        private void ChooseMode(SongSelectHit pick)
+        {
+            if (pick.Way is KeymodeKey way) ChooseWay(way);
+            SelectKeymodeTab(pick.Index);
+        }
+
         private void AddExternalFolderWithPicker()
         {
             if (snapshotDirectory != null) return;
@@ -5865,7 +5872,7 @@ namespace OpenRT
                         game.OpenFromRail(MenuRail.IndexOf(entry));
                         return true;
                     case SongSelectFocus.Tabs:
-                        return game.CycleKeymodeTab(1);
+                        return game.songSelectScreen.OpenModeWays() || game.CycleKeymodeTab(1);
                     case SongSelectFocus.Ruleset:
                         return game.ToggleSongSelectRulesetMenu();
                     case SongSelectFocus.Mods:
@@ -5926,17 +5933,17 @@ namespace OpenRT
                     return;
                 }
                 bool modeMenuWasOpen = game.songSelectScreen.IsModeMenuOpen;
-                if (game.songSelectScreen.PressModeMenu(canvas, out int chosenMode))
+                if (game.songSelectScreen.PressModeMenu(canvas, out var pick))
                 {
-                    if (chosenMode >= 0)
+                    if (pick is { } chosenMode)
                     {
                         // As after a click on a tab, the arrow keys and Enter act on the list.
                         game.songSelectScreen.SetFocus(SongSelectFocus.List);
-                        game.SelectKeymodeTab(chosenMode);
+                        game.ChooseMode(chosenMode);
                     }
                     return;
                 }
-                // The press closed the More list from beside it.
+                // The press closed a list of modes from beside it.
                 if (modeMenuWasOpen) return;
                 if (game.songSelectScreen.PressSeek(canvas)) return;
                 if (game.songSelectScreen.PressList(canvas, timestampMs, doubleClicked)) return;

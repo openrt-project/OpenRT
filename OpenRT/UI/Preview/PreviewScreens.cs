@@ -768,11 +768,16 @@ namespace OpenRT.UI.Preview
         private const float ModeTabChevron = 14f;
         private const float ModeMenuWidth = 250f;
         private const float ModeMenuRowHeight = 36f;
+        private const float ModeMenuHeadingHeight = 28f;
         private const float ModeMenuPadding = 6f;
 
         // A mode's name is read from the mode as it is drawn; the view's labels are for tabs that stand for no mode.
         private static string TabName(SongSelectView view, int tab) =>
             view.ModeTabs is { } modes && tab < modes.Count ? modes[tab].Label : view.Tabs[tab];
+
+        // A tab with a way to choose carries a small arrow.
+        private static bool HasWays(SongSelectView view, int tab) =>
+            view.ModeTabs is { } modes && tab < modes.Count && modes[tab].HasWays;
 
         /// <summary>Draws the mode tabs from <paramref name="left"/>; returns where they end, or <paramref name="left"/> without tabs.</summary>
         private static float DrawModeTabs(
@@ -785,7 +790,8 @@ namespace OpenRT.UI.Preview
             int activeTab = Math.Clamp(view.ActiveTabIndex, 0, tabs.Count - 1);
             var widths = new float[tabs.Count];
             for (int i = 0; i < tabs.Count; i++)
-                widths[i] = p.Measure(TabName(view, i), 15f, FontFace.Text, FontWeight.SemiBold) + ModeTabTextPad;
+                widths[i] = p.Measure(TabName(view, i), 15f, FontFace.Text, FontWeight.SemiBold) + ModeTabTextPad
+                    + (HasWays(view, i) ? ModeTabChevron : 0f);
             string moreLabel = Texts.Sidebar.ShowOtherModes();
             float moreWidth = p.Measure(moreLabel, 15f, FontFace.Text, FontWeight.SemiBold) + ModeTabTextPad + ModeTabChevron;
             // Without the modes behind the labels there is nothing to say which tabs to keep, so all are shown.
@@ -805,7 +811,12 @@ namespace OpenRT.UI.Preview
                 bool active = i == activeTab;
                 var tabRect = new RectangleF(x, strip.Y + ModeTabPadding, widths[i], ModeTabHeight);
                 if (active) p.Fill(tabRect, c.Accent, 7f);
-                p.TextMiddle(TabName(view, i), tabRect.X + tabRect.Width / 2f, cy, 15f, active ? c.OnAccent : c.Muted, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+                var tabColour = active ? c.OnAccent : c.Muted;
+                bool ways = HasWays(view, i);
+                float nameMiddle = tabRect.X + (tabRect.Width - (ways ? ModeTabChevron : 0f)) / 2f;
+                p.TextMiddle(TabName(view, i), nameMiddle, cy, 15f, tabColour, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
+                if (ways)
+                    DrawSmallChevron(p, tabRect.Right - ModeTabTextPad / 2f - 4f, cy, active && view.ModeMenuOpen && view.ModeMenuWays, tabColour);
                 hits.Add(new SongSelectHit(SongSelectHit.TabAction, i, tabRect));
                 x += widths[i] + ModeTabGap;
             }
@@ -813,50 +824,102 @@ namespace OpenRT.UI.Preview
             if (overflow)
             {
                 var more = new RectangleF(x, strip.Y + ModeTabPadding, moreWidth, ModeTabHeight);
-                if (view.ModeMenuOpen) p.Fill(more, UiPainter.Over(c.Text.MultiplyAlpha(0.10f), pillBg), 7f);
+                bool moreOpen = view.ModeMenuOpen && !view.ModeMenuWays;
+                if (moreOpen) p.Fill(more, UiPainter.Over(c.Text.MultiplyAlpha(0.10f), pillBg), 7f);
                 // The wash of the open tab takes too much contrast from muted text.
-                var moreColour = view.ModeMenuOpen ? c.Text : c.Muted;
+                var moreColour = moreOpen ? c.Text : c.Muted;
                 p.TextMiddle(moreLabel, more.X + ModeTabTextPad / 2f, cy, 15f, moreColour, FontFace.Text, FontWeight.SemiBold);
-                DrawSmallChevron(p, more.Right - ModeTabTextPad / 2f - 4f, cy, view.ModeMenuOpen, moreColour);
+                DrawSmallChevron(p, more.Right - ModeTabTextPad / 2f - 4f, cy, moreOpen, moreColour);
                 hits.Add(new SongSelectHit(SongSelectHit.ModeMoreAction, -1, more));
             }
             return strip.Right;
         }
 
-        /// <summary>The list behind the More tab: every mode without a tab of its own, with how many songs it has.</summary>
+        // One line of a list of modes: a tab, one of the ways of a tab, or the heading over the ways of one.
+        private readonly record struct ModeLine(int Tab, KeymodeKey? Way, string Name, string Note, bool Chosen = false, bool Heading = false);
+
+        /// <summary>
+        /// The list open under the header. Behind the More tab it holds every mode without a tab of its own, with how many
+        /// songs it has; the ways of one with several stand under a heading. Under the chosen tab it holds that tab's ways.
+        /// </summary>
         private static void DrawModeMenu(UiPainter p, SongSelectView view, float height, List<SongSelectHit> hits)
         {
             var c = p.Skin.Colours;
             if (view.ModeTabs is not { } modes) return;
+            int active = Math.Clamp(view.ActiveTabIndex, 0, Math.Max(0, view.Tabs.Count - 1));
             RectangleF? anchor = null;
             var shown = new HashSet<int>();
             foreach (var hit in hits)
             {
-                if (hit.Action == SongSelectHit.ModeMoreAction) anchor = hit.Rect;
-                else if (hit.Action == SongSelectHit.TabAction) shown.Add(hit.Index);
+                if (hit.Action == SongSelectHit.TabAction)
+                {
+                    shown.Add(hit.Index);
+                    if (view.ModeMenuWays && hit.Index == active) anchor = hit.Rect;
+                }
+                else if (!view.ModeMenuWays && hit.Action == SongSelectHit.ModeMoreAction) anchor = hit.Rect;
             }
-            if (anchor is not { } more) return;
+            if (anchor is not { } from) return;
 
-            int count = modes.Count - shown.Count;
-            float top = more.Bottom + 10f;
-            // A very long list packs its rows closer, so it ends above the bottom of the screen.
-            float rowHeight = Math.Min(ModeMenuRowHeight, (height - top - p.Skin.Shape.Margin - ModeMenuPadding * 2f) / Math.Max(1, count));
-            var list = new RectangleF(more.X, top, ModeMenuWidth, count * rowHeight + ModeMenuPadding * 2f);
+            var lines = new List<ModeLine>();
+            void AddWays(int tab)
+            {
+                foreach (var way in modes[tab].Ways!)
+                    lines.Add(new ModeLine(tab, way, TextNames.Mode(way), "", Chosen: way == modes[tab].Keymode));
+            }
+            if (view.ModeMenuWays)
+            {
+                if (HasWays(view, active)) AddWays(active);
+            }
+            else
+            {
+                for (int i = 0; i < modes.Count && i < view.Tabs.Count; i++)
+                {
+                    if (shown.Contains(i)) continue;
+                    string songs = Texts.Common.SongCount(modes[i].SongCount);
+                    if (!modes[i].HasWays)
+                    {
+                        lines.Add(new ModeLine(i, null, TabName(view, i), songs));
+                        continue;
+                    }
+                    lines.Add(new ModeLine(i, null, Texts.Sidebar.LanesHeading(modes[i].Keymode.KeyCount), songs, Heading: true));
+                    AddWays(i);
+                }
+            }
+            if (lines.Count == 0) return;
+
+            static float HeightOf(ModeLine line) => line.Heading ? ModeMenuHeadingHeight : ModeMenuRowHeight;
+            float top = from.Bottom + 10f;
+            float natural = 0f;
+            foreach (var line in lines) natural += HeightOf(line);
+            // A very long list packs its lines closer, so it ends above the bottom of the screen.
+            float packed = Math.Min(1f, (height - top - p.Skin.Shape.Margin - ModeMenuPadding * 2f) / natural);
+            var list = new RectangleF(from.X, top, ModeMenuWidth, natural * packed + ModeMenuPadding * 2f);
             p.Shadow(list, 12f, 18f, 0.24f, 6f);
             p.Fill(list, c.Surface, 12f);
             p.Outline(list, 12f, 1f, c.Edge);
             hits.Add(new SongSelectHit(SongSelectHit.ModeMenuAreaAction, -1, list));
 
+            float y = list.Y + ModeMenuPadding;
             int row = 0;
-            for (int i = 0; i < modes.Count && i < view.Tabs.Count; i++)
+            foreach (var line in lines)
             {
-                if (shown.Contains(i)) continue;
-                var rect = new RectangleF(list.X + ModeMenuPadding, list.Y + ModeMenuPadding + row * rowHeight, list.Width - ModeMenuPadding * 2f, rowHeight);
-                if (row == view.ModeMenuHighlight) p.Fill(rect, UiPainter.Over(c.Text.MultiplyAlpha(0.10f), c.Surface), 8f);
+                var rect = new RectangleF(list.X + ModeMenuPadding, y, list.Width - ModeMenuPadding * 2f, HeightOf(line) * packed);
                 float middle = rect.Y + rect.Height / 2f;
-                p.TextMiddle(TabName(view, i), rect.X + 12f, middle, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
-                p.TextMiddle(Texts.Common.SongCount(modes[i].SongCount), rect.Right - 12f, middle, 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
-                hits.Add(new SongSelectHit(SongSelectHit.ModeChoiceAction, i, rect));
+                y += rect.Height;
+                if (line.Heading)
+                {
+                    p.TextMiddle(line.Name, rect.X + 12f, middle, 14f, c.Muted, FontFace.Text, FontWeight.SemiBold);
+                    p.TextMiddle(line.Note, rect.Right - 12f, middle, 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
+                    continue;
+                }
+                if (row == view.ModeMenuHighlight) p.Fill(rect, UiPainter.Over(c.Text.MultiplyAlpha(0.10f), c.Surface), 8f);
+                // Behind More the ways stand in from the modes, under their heading.
+                float indent = !view.ModeMenuWays && line.Way != null ? 24f : 12f;
+                p.TextMiddle(line.Name, rect.X + indent, middle, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                if (line.Chosen) p.Fill(new RectangleF(rect.Right - 20f, middle - 4f, 8f, 8f), c.Accent, 4f);
+                else if (line.Note.Length > 0)
+                    p.TextMiddle(line.Note, rect.Right - 12f, middle, 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
+                hits.Add(new SongSelectHit(SongSelectHit.ModeChoiceAction, line.Tab, rect, line.Way));
                 row++;
             }
         }

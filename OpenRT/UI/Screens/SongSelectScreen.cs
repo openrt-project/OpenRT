@@ -118,6 +118,9 @@ namespace OpenRT.UI.Screens
 
             /// <summary>The keymode-filtered difficulties shown as hero pills; null only for legacy reflection fixtures.</summary>
             public IReadOnlyList<BeatmapDifficulty>? FilteredDifficulties { get; init; }
+
+            /// <summary>The modes behind the tabs drawn.</summary>
+            public IReadOnlyList<SongSelectKeymodeTab>? Modes { get; init; }
         }
 
         /// <summary>
@@ -151,8 +154,10 @@ namespace OpenRT.UI.Screens
         private bool hasRail;
         private RailDestination railActive;
         private int railFocus;
-        // The list behind the header's More tab, and the row the keyboard or the pointer marks in it.
+        // A list of modes open under the header: that behind the More tab, or with modeMenuWays the ways to play the chosen
+        // tab's charts. The row the keyboard or the pointer marks in it.
         private bool modeMenuOpen;
+        private bool modeMenuWays;
         private int modeMenuHighlight;
         // Local score panel scroll, keyboard selection, and visibility conditions for Tab order.
         private float scoreScrollOffset;
@@ -484,59 +489,84 @@ namespace OpenRT.UI.Screens
             }
         }
 
-        // ---------------------------------------------------------------- the More list
+        // ---------------------------------------------------------------- the lists of modes
 
-        /// <summary>Whether the list behind the header's More tab is open.</summary>
+        /// <summary>Whether a list of modes is open under the header: that behind its More tab, or the ways of the chosen tab.</summary>
         public bool IsModeMenuOpen { get { lock (sync) return modeMenuOpen; } }
 
-        /// <summary>Closes the list behind the More tab.</summary>
+        /// <summary>Closes the list of modes.</summary>
         public void CloseModeMenu()
         {
             lock (sync) modeMenuOpen = false;
         }
 
         /// <summary>
-        /// The left button went down at <paramref name="canvasPoint"/>. Returns true when the press was for the More tab or
-        /// its list; <paramref name="chosenTab"/> is then the tab of a mode picked from the list, or -1. A press elsewhere
-        /// closes the list and returns false; what else becomes of that press is the caller's choice.
+        /// The left button went down at <paramref name="canvasPoint"/>. Returns true when the press was for the More tab, the
+        /// chosen tab where it has ways to play, or the list of either; <paramref name="chosen"/> is then the row picked from
+        /// the list, or null. A press elsewhere closes the list and returns false; what else becomes of that press is the
+        /// caller's choice.
         /// </summary>
-        public bool PressModeMenu(Vector2 canvasPoint, out int chosenTab)
+        public bool PressModeMenu(Vector2 canvasPoint, out SongSelectHit? chosen)
         {
-            chosenTab = -1;
+            chosen = null;
             var hit = HitAt(canvasPoint)?.Hit;
             lock (sync)
             {
                 if (hit?.Action == SongSelectHit.ModeMoreAction)
                 {
-                    modeMenuOpen = !modeMenuOpen;
+                    modeMenuOpen = !modeMenuOpen || modeMenuWays;
+                    modeMenuWays = false;
                     modeMenuHighlight = 0;
+                    return true;
+                }
+                if (hit is { Action: SongSelectHit.TabAction } tab && tab.Index == activeTab && ActiveWaysLocked() != null)
+                {
+                    if (modeMenuOpen && modeMenuWays) modeMenuOpen = false;
+                    else OpenWaysLocked();
                     return true;
                 }
                 if (!modeMenuOpen) return false;
                 if (hit?.Action == SongSelectHit.ModeMenuAreaAction) return true;
                 modeMenuOpen = false;
                 if (hit?.Action != SongSelectHit.ModeChoiceAction) return false;
-                chosenTab = hit.Value.Index;
+                chosen = hit;
+                return true;
+            }
+        }
+
+        /// <summary>Opens the ways of the chosen tab when the keyboard is on the mode tabs and that tab has ways to play.</summary>
+        public bool OpenModeWays()
+        {
+            lock (sync)
+            {
+                if (focusStop != SongSelectFocus.Tabs || ActiveWaysLocked() == null) return false;
+                OpenWaysLocked();
                 return true;
             }
         }
 
         /// <summary>
-        /// A key press as the More list takes it. Down on the focused mode tabs opens the list; in it Up and Down move, Enter
-        /// or Space picks (<paramref name="chosenTab"/>, otherwise -1) and Esc closes. Any other key closes it and returns
-        /// false, so the key acts as usual.
+        /// A key press as a list of modes takes it. Down on the focused mode tabs opens the ways of the chosen tab, or the
+        /// More list where that tab has none; in a list Up and Down move, Enter or Space picks (<paramref name="chosen"/>,
+        /// otherwise null) and Esc closes. Any other key closes it and returns false, so the key acts as usual.
         /// </summary>
-        public bool HandleModeMenuKey(Key key, out int chosenTab)
+        public bool HandleModeMenuKey(Key key, out SongSelectHit? chosen)
         {
-            chosenTab = -1;
+            chosen = null;
             var hits = drawn.Hits;
             lock (sync)
             {
                 if (!modeMenuOpen)
                 {
-                    if (key != Key.Down || focusStop != SongSelectFocus.Tabs || !hits.Any(h => h.Action == SongSelectHit.ModeMoreAction))
-                        return false;
+                    if (key != Key.Down || focusStop != SongSelectFocus.Tabs) return false;
+                    if (ActiveWaysLocked() != null)
+                    {
+                        OpenWaysLocked();
+                        return true;
+                    }
+                    if (!hits.Any(h => h.Action == SongSelectHit.ModeMoreAction)) return false;
                     modeMenuOpen = true;
+                    modeMenuWays = false;
                     modeMenuHighlight = 0;
                     return true;
                 }
@@ -552,7 +582,7 @@ namespace OpenRT.UI.Screens
                         return true;
                     case Key.Enter or Key.KeypadEnter or Key.Space:
                         modeMenuOpen = false;
-                        if (modeMenuHighlight < rows.Count) chosenTab = rows[modeMenuHighlight].Index;
+                        if (modeMenuHighlight < rows.Count) chosen = rows[modeMenuHighlight];
                         return true;
                     case Key.Escape:
                         modeMenuOpen = false;
@@ -561,6 +591,23 @@ namespace OpenRT.UI.Screens
                         modeMenuOpen = false;
                         return false;
                 }
+            }
+        }
+
+        // The chosen tab where there is a way to choose, else null.
+        private SongSelectKeymodeTab? ActiveWaysLocked() =>
+            drawn.Modes is { } modes && activeTab < modes.Count && modes[activeTab].HasWays ? modes[activeTab] : null;
+
+        // The row of the way in use is marked first.
+        private void OpenWaysLocked()
+        {
+            var tab = ActiveWaysLocked()!.Value;
+            modeMenuOpen = true;
+            modeMenuWays = true;
+            modeMenuHighlight = 0;
+            for (int i = 0; i < tab.Ways!.Count; i++)
+            {
+                if (tab.Ways[i] == tab.Keymode) modeMenuHighlight = i;
             }
         }
 
@@ -1114,7 +1161,7 @@ namespace OpenRT.UI.Screens
                     if (hover is { } over) tooltip = MenuRail.IndexAt(over, input.RailStyle, CanvasHeight);
                     if (tooltip < 0 && focusStop == SongSelectFocus.Rail && Visibility.Visible) tooltip = railFocus;
                 }
-                // The pointer over an open More list marks the row it is on.
+                // The pointer over an open list of modes marks the row it is on.
                 if (modeMenuOpen && hover is { } pointed)
                 {
                     int row = 0;
@@ -1139,7 +1186,8 @@ namespace OpenRT.UI.Screens
                     ShowPersistentHeader: input.ShowPersistentHeader, UserPill: input.UserPill,
                     ScoringPopover: input.ScoringPopover, EmptyHeading: input.EmptyHeading,
                     ModeTabs: input.ModeTabs, ModeMenuOpen: modeMenuOpen, ModeMenuHighlight: modeMenuHighlight,
-                    RailStyle: input.RailStyle, RailActive: input.RailActive, RailTooltip: tooltip, BackdropDim: input.BackdropDim);
+                    RailStyle: input.RailStyle, RailActive: input.RailActive, RailTooltip: tooltip, BackdropDim: input.BackdropDim,
+                    ModeMenuWays: modeMenuOpen && modeMenuWays);
             }
 
             if (SynchronousArt) Art.Drain();
@@ -1152,7 +1200,8 @@ namespace OpenRT.UI.Screens
             {
                 FirstRow = viewFirst,
                 RowCount = viewCount,
-                FilteredDifficulties = setDifficulties
+                FilteredDifficulties = setDifficulties,
+                Modes = input.ModeTabs
             };
 
             float? measuredListHeight = hits.FirstOrDefault(h => h.Action == SongSelectHit.ListAction) is { Action: not null } list ? list.Rect.Height : null;
@@ -1192,7 +1241,7 @@ namespace OpenRT.UI.Screens
                 pillCount = hits.Count(h => h.Action == SongSelectHit.PillAction);
                 activePill = selectedPill;
                 focusedScore = HasScoresLocked() ? selectedScoreIndex : -1;
-                // A list that is being dragged or glides is not being pointed at, nor is what an open More list covers.
+                // A list that is being dragged or glides is not being pointed at, nor is what an open list of modes covers.
                 pointer = drag.Phase is DragPhase.Dragging or DragPhase.Gliding ? null : hover;
                 if (modeMenuOpen && pointer is { } covering && hits.Any(h => h.Action == SongSelectHit.ModeMenuAreaAction && h.Rect.Contains(covering)))
                     pointer = null;

@@ -12,6 +12,7 @@ using OpenRT.Gameplay.Mods;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.Rating;
 using OpenRT.Skinning;
 using OpenRT.Storage;
@@ -26,8 +27,8 @@ namespace OpenRT.Tests
     /// <summary>
     /// The chosen song of song select, in the game itself: its own list, tabs, search, library and preview code, driven by
     /// the keys and pointer presses of the real input layers on the silent device. What the last frame drew is set by hand,
-    /// except where the list has to move, and a selection loads only when a test lets it, so nothing depends on how fast
-    /// the machine is.
+    /// except where the list has to move or a list of modes is open, and a selection loads only when a test lets it, so
+    /// nothing depends on how fast the machine is.
     /// </summary>
     [TestFixture]
     public class SongSelectChoiceTests
@@ -223,6 +224,300 @@ namespace OpenRT.Tests
             Call("UpdateSearch");
             HangGuard.Until(() => Get<Task?>("searchTask") is not { IsCompleted: false }, "the search to finish");
             Call("UpdateSearch");
+        }
+
+        // ---------------------------------------------------------------- the ways to play a number of lanes
+
+        private static readonly KeymodeKey FiveOne = KeymodeKey.Vsrg(6, 1UL);
+        private static readonly KeymodeKey SevenOne = KeymodeKey.Vsrg(8, 1UL);
+        private static readonly KeymodeKey EightK = KeymodeKey.Vsrg(8);
+        private static readonly KeymodeKey FourDouble = KeymodeKey.Double(8);
+
+        private static void Shape(BeatmapSet set, KeymodeKey layout)
+        {
+            var difficulty = set.Difficulties[0];
+            difficulty.KeyCount = layout.KeyCount;
+            difficulty.ScratchMask = layout.ScratchMask;
+            difficulty.TwoHalves = layout.IsDouble;
+        }
+
+        // Alpha and Bravo of four keys, Charlie of 5K+1, and three songs of 8 lanes made for two ways of playing them.
+        private List<BeatmapSet> WaysLibrary()
+        {
+            var read = ReadLibrary();
+            Shape(read[2], FiveOne);
+            Shape(read[3], SevenOne);
+            Shape(read[4], FourDouble);
+            Shape(read[5], SevenOne);
+            return read;
+        }
+
+        private SongSelectKeymodeTabs Tabs => Get<SongSelectKeymodeTabs>("keymodeTabs");
+
+        private VsrgSettings Settings => Get<VsrgSettings>("vsrgSettings");
+
+        // Draws the screen as it stands and returns the words drawn.
+        private List<string> Shown()
+        {
+            var theme = PreviewTheme.For(canvas!.Shipped, new UiPreferences { Mode = ThemeMode.Light });
+            return canvas.DrawAndRecord("song-ways", renderer => Screen.Draw(renderer, theme, canvas.Images, Input))
+                .Texts.Select(text => text.Text).ToList();
+        }
+
+        // What the last frame drew.
+        private IReadOnlyList<SongSelectHit> Hits
+        {
+            get
+            {
+                var drawn = typeof(SongSelectScreen).GetField("drawn", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(Screen)!;
+                return (IReadOnlyList<SongSelectHit>)drawn.GetType().GetProperty("Hits")!.GetValue(drawn)!;
+            }
+        }
+
+        private IEnumerable<SongSelectHit> Choices => Hits.Where(hit => hit.Action == SongSelectHit.ModeChoiceAction);
+
+        private RectangleF DrawnTab(int index) => Hits.Single(hit => hit.Action == SongSelectHit.TabAction && hit.Index == index).Rect;
+
+        private void FocusTabs()
+        {
+            for (int i = 0; i < 12 && Screen.FocusedStop != SongSelectFocus.Tabs; i++) Press(Key.Tab);
+            Assert.That(Screen.FocusedStop, Is.EqualTo(SongSelectFocus.Tabs));
+        }
+
+        // The ways library, on the tab of its 8 lanes with Echo chosen and playing.
+        private void ShowEightLanes()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            Call("ApplyLibrary", WaysLibrary(), true);
+            Assert.That(Tabs.SelectKeymode(SevenOne), Is.True);
+            Call("ApplyActiveKeymodeSwitch");
+            Choose("Echo", mouse: false);
+            Settle();
+            Shown();
+            Shown();
+        }
+
+        private void OpenWays(bool mouse)
+        {
+            Shown();
+            if (mouse)
+            {
+                Click(DrawnTab(Tabs.ActiveIndex));
+            }
+            else
+            {
+                FocusTabs();
+                Press(Key.Down);
+            }
+            Assert.That(Screen.IsModeMenuOpen, Is.True);
+            Shown();
+        }
+
+        // Picks a row of the open list, by a click or with the arrows from the top.
+        private void Pick(KeymodeKey way, bool mouse)
+        {
+            var rows = Choices.ToList();
+            int row = rows.FindIndex(hit => hit.Way == way);
+            Assert.That(row, Is.GreaterThanOrEqualTo(0), way.Label);
+            if (mouse)
+            {
+                Click(rows[row].Rect);
+            }
+            else
+            {
+                for (int i = 0; i < rows.Count; i++) Press(Key.Up);
+                for (int i = 0; i < row; i++) Press(Key.Down);
+                Press(Key.Enter);
+            }
+            Assert.That(Screen.IsModeMenuOpen, Is.False);
+        }
+
+        [Test]
+        public void ATabWithAWayToChooseHasRoomForItsArrowBesideItsName()
+        {
+            ShowEightLanes();
+            var theme = PreviewTheme.For(canvas!.Shipped, new UiPreferences { Mode = ThemeMode.Light });
+            var words = canvas.DrawAndRecord("song-ways", renderer => Screen.Draw(renderer, theme, canvas.Images, Input)).Texts;
+
+            // How much wider each tab is than its name.
+            var spare = Tabs.Tabs.Select((tab, i) =>
+            {
+                var rect = DrawnTab(i);
+                var name = words.Single(word => word.Text == tab.Label && rect.Contains(CentreOf(word.Box)));
+                return (tab.HasWays, Math.Round(rect.Width - name.Box.Width));
+            }).ToList();
+
+            var plain = spare.Where(tab => !tab.HasWays).Select(tab => tab.Item2).Distinct().Single();
+            var withWays = spare.Where(tab => tab.HasWays).Select(tab => tab.Item2).ToList();
+            Assert.That(withWays, Has.Count.EqualTo(2).And.All.GreaterThan(plain + 8));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AWayPickedOnTheChosenTabKeepsTheListTheChartAndTheMusic(bool mouse)
+        {
+            ShowEightLanes();
+            Assert.That(Listed, Is.EqualTo(new[] { "Delta", "Echo", "Foxtrot" }), "every chart of 8 lanes");
+            var rows = List.Items;
+            var track = Track;
+            int selections = Selections;
+            int searches = Get<int>("searchGeneration");
+            var row = Screen.RectOf(SongSelectHit.RowAction, Array.IndexOf(Listed, "Echo"));
+
+            OpenWays(mouse);
+            Assert.That(Choices.Select(hit => hit.Way), Is.EqualTo(new KeymodeKey?[] { SevenOne, EightK, FourDouble }));
+            Pick(FourDouble, mouse);
+            Tick();
+            Shown();
+
+            Assert.That((Tabs.ActiveKeymode, Input.Tabs![Input.ActiveTabIndex]), Is.EqualTo(((KeymodeKey?)FourDouble, TextNames.Mode(FourDouble))));
+            Assert.That(List.Items, Is.SameAs(rows), "neither searched nor sorted again");
+            Assert.That((Chosen, Selections, Track, Get<int>("searchGeneration")), Is.EqualTo(("Echo", selections, track, searches)));
+            Assert.That(Screen.RectOf(SongSelectHit.RowAction, Array.IndexOf(Listed, "Echo")), Is.EqualTo(row));
+            Assert.That(Settings.Ways.Choices, Is.EqualTo(new[] { FourDouble }));
+            Assert.That((KeymodeKey)Call("ActiveSettingsKeymode")!, Is.EqualTo(FourDouble), "the settings are those of the way");
+            var made = List.Items[0].Difficulty;
+            Assert.That((made.Keymode, (KeymodeKey)Call("PlayKeymodeOf", made)!), Is.EqualTo((SevenOne, FourDouble)), "a 7K+1 chart plays in it");
+        }
+
+        [TestCase(Key.Down)]
+        [TestCase(Key.Enter)]
+        [TestCase(Key.Space)]
+        public void TheFocusedTabOpensItsWaysWithTheOneInUseMarked(Key key)
+        {
+            ShowEightLanes();
+            Settings.ChooseWay(EightK);
+            Call("TakeModeWays");
+            Shown();
+            FocusTabs();
+
+            Press(key);
+            Assert.That(Screen.IsModeMenuOpen, Is.True);
+            Shown();
+            // Enter with the arrows left alone picks what is marked.
+            Press(Key.Enter);
+
+            Assert.That((Screen.IsModeMenuOpen, Tabs.ActiveKeymode), Is.EqualTo((false, (KeymodeKey?)EightK)));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void TheWaysCloseAgainWithoutAChoice(bool mouse)
+        {
+            ShowEightLanes();
+            OpenWays(mouse);
+
+            if (mouse) Click(DrawnTab(Tabs.ActiveIndex));
+            else Press(Key.Escape);
+
+            Assert.That((Screen.IsModeMenuOpen, Tabs.ActiveKeymode, State), Is.EqualTo((false, (KeymodeKey?)SevenOne, ScreenState.SongSelect)));
+        }
+
+        [Test]
+        public void ATabWithNoWayToChooseActsAsATab()
+        {
+            ShowEightLanes();
+            Assert.That(Tabs.SelectKeymode(KeymodeKey.Vsrg(4)), Is.True);
+            Call("ApplyActiveKeymodeSwitch");
+            Shown();
+
+            Click(DrawnTab(Tabs.ActiveIndex));
+            FocusTabs();
+            // Down acts on the list as always, and takes the focus there.
+            Press(Key.Down);
+            Assert.That(Screen.IsModeMenuOpen, Is.False);
+            FocusTabs();
+            Press(Key.Enter);
+
+            Assert.That((Screen.IsModeMenuOpen, Tabs.ActiveKeymode), Is.EqualTo((false, (KeymodeKey?)KeymodeKey.Vsrg(6))), "Enter goes on to the next tab");
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AnotherTabIsGoneToWithTheWayLastChosenForIt(bool mouse)
+        {
+            ShowEightLanes();
+            OpenWays(mouse);
+            Pick(FourDouble, mouse);
+            void Go(KeymodeKey to, int direction)
+            {
+                Shown();
+                for (int i = 0; i < 8 && Tabs.ActiveKeymode != to; i++)
+                {
+                    if (mouse) Click(DrawnTab(Tabs.Tabs.ToList().FindIndex(tab => tab.Keymode == to)));
+                    else Press(Key.Tab, direction > 0 ? ModifierKeys.Control : ModifierKeys.Control | ModifierKeys.Shift);
+                }
+                Assert.That(Tabs.ActiveKeymode, Is.EqualTo(to));
+            }
+
+            Go(KeymodeKey.Vsrg(4), -1);
+            Go(FourDouble, 1);
+
+            Assert.That(Screen.IsModeMenuOpen, Is.False);
+            Assert.That(Listed, Is.EqualTo(new[] { "Delta", "Echo", "Foxtrot" }));
+        }
+
+        [Test]
+        public void CtrlTabStepsFromTabToTabAndNotFromWayToWay()
+        {
+            Call("ApplyLibrary", WaysLibrary(), true);
+            var seen = new List<string>();
+
+            for (int i = 0; i < Tabs.Tabs.Count; i++)
+            {
+                Press(Key.Tab, ModifierKeys.Control);
+                seen.Add(Tabs.ActiveKeymode!.Value.Label);
+            }
+
+            Assert.That(seen, Is.EqualTo(new[] { "6K", "7K", "7K+1", "Typing", "4K" }));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AWayPickedInTheListBehindMoreBringsItsTab(bool mouse)
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            var read = WaysLibrary();
+            // Enough numbers of lanes that the header cannot hold every tab.
+            foreach (int lanes in new[] { 5, 9, 10, 12, 14, 16, 18 })
+            {
+                var set = library.Song($"Keys{lanes:00}");
+                set.ArchivePath = Path.Combine(data, $"Keys{lanes:00}.rtm");
+                set.Difficulties[0].IsLoaded = true;
+                Shape(set, ModeWays.DefaultWay(lanes));
+                read.Add(set);
+            }
+            Call("ApplyLibrary", read, true);
+            Shown();
+
+            if (mouse)
+            {
+                Click(Hits.Single(hit => hit.Action == SongSelectHit.ModeMoreAction).Rect);
+            }
+            else
+            {
+                FocusTabs();
+                Press(Key.Down);
+            }
+            var words = Shown();
+            Assert.That(words, Does.Contain(Texts.Sidebar.LanesHeading(6)));
+            var six = Tabs.Tabs.ToList().FindIndex(tab => tab.Keymode == KeymodeKey.Vsrg(6));
+            Assert.That(Choices.Where(hit => hit.Index == six).Select(hit => hit.Way), Is.EqualTo(new KeymodeKey?[] { FiveOne, KeymodeKey.Vsrg(6) }));
+            Pick(FiveOne, mouse);
+
+            Assert.That((Tabs.ActiveKeymode, Settings.Ways.Choices.Single()), Is.EqualTo(((KeymodeKey?)FiveOne, FiveOne)));
+            Assert.That(Listed, Is.EqualTo(new[] { "Charlie" }));
+        }
+
+        [Test]
+        public void TheKeymodeNamedOnTheProfileIsTheWayItsChartsAreFoundIn()
+        {
+            Call("ApplyLibrary", WaysLibrary(), true);
+
+            Call("FindChartFromProfile", FourDouble);
+
+            Assert.That((Tabs.ActiveKeymode, Settings.Ways.Choices.Single()), Is.EqualTo(((KeymodeKey?)FourDouble, FourDouble)));
+            Assert.That(Listed, Is.EqualTo(new[] { "Delta", "Echo", "Foxtrot" }));
         }
 
         [Test]
