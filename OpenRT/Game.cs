@@ -5434,6 +5434,7 @@ namespace OpenRT
                     VsrgScrollPixelsPerSecond = resolvedVsrg.ScrollSpeedPxPerSec,
                     VsrgUpscroll = resolvedVsrg.Upscroll,
                     VsrgScratchSide = resolvedVsrg.ScratchSide,
+                    VsrgReceptorPosition = resolvedVsrg.PlayerReceptorPosition,
                     KeybindMap = vsrgKeybinds,
                     ReplayRecorder = replayRecorder,
                     // Recorded even when it cannot be saved: the results judge the play again from its inputs.
@@ -6942,6 +6943,7 @@ namespace OpenRT
                     VsrgScrollPixelsPerSecond = resolvedReplayVsrg.ScrollSpeedPxPerSec,
                     VsrgUpscroll = resolvedReplayVsrg.Upscroll,
                     VsrgScratchSide = resolvedReplayVsrg.ScratchSide,
+                    VsrgReceptorPosition = resolvedReplayVsrg.PlayerReceptorPosition,
                     KeybindMap = replayKeybinds,
                     ReplayPlayer = player
                 };

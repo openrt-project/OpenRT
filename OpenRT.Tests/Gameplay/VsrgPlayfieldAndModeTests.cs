@@ -374,7 +374,7 @@ namespace OpenRT.Tests.Gameplay
 
             mode.HandleKeyDown(Key.A, repeat: false, InputTiming.MillisecondsToTicks(500), 500);
             mode.Pause(InputTiming.MillisecondsToTicks(600), 600, wallClockMs: 1000);
-            mode.ShowWith(1000.0, upscroll: false, ScratchSide.Right, 0, () => VsrgKeybindMap.CreateDefault(8, 1UL, ScratchSide.Right));
+            mode.ShowWith(1000.0, upscroll: false, ScratchSide.Right, receptorPosition: null, 0, () => VsrgKeybindMap.CreateDefault(8, 1UL, ScratchSide.Right));
             mode.HandleKeyUp(Key.A, InputTiming.MillisecondsToTicks(600), 600, 600);
             mode.Resume(wallClockMs: 2000);
             mode.HandleKeyDown(Key.A, repeat: false, InputTiming.MillisecondsToTicks(700), 700);

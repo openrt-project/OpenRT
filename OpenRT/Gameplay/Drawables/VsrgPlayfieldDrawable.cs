@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
 using OpenRT.Beatmaps;
+using OpenRT.Configuration;
 using OpenRT.Formats;
 using OpenRT.Framework.Graphics;
 using OpenRT.Gameplay.Scoring;
@@ -528,6 +529,8 @@ namespace OpenRT.Gameplay.Drawables
         public bool Upscroll { get; set; }
         public ScratchSide ScratchSide { get; set; } = ScratchSide.Left;
         public double ScrollPixelsPerSecond { get; set; } = VsrgPlayfieldLayout.DefaultScrollPixelsPerSecond;
+        /// <summary>The player's own hit line position, or null to draw it where the lane skin says (<see cref="VsrgHitLine"/>).</summary>
+        public double? PlayerReceptorPosition { get; set; }
         public bool ShowHud { get; set; } = true;
 
         /// <summary>Most recently computed playfield layout for the active viewport and chart keymode.</summary>
@@ -919,8 +922,7 @@ namespace OpenRT.Gameplay.Drawables
             || !vsrg.SafeScratchWidthMultiplier.Equals(lastSkinScratchMul)
             || vsrg.SafeNoteShape != lastSkinNoteShape;
 
-        private float ReceptorPositionFor(VsrgSkinData vsrg) =>
-            Upscroll != vsrg.IsUpscroll ? 1f - vsrg.SafeReceptorPosition : vsrg.SafeReceptorPosition;
+        private float ReceptorPositionFor(VsrgSkinData vsrg) => VsrgHitLine.FromTop(PlayerReceptorPosition, vsrg, Upscroll);
 
         private void RecomputeLayout(int viewportWidth, int viewportHeight)
         {

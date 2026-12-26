@@ -102,7 +102,11 @@ namespace OpenRT.Configuration
         ScratchSide ScratchSide,
         double ReceptorPosition,
         string ActiveSkin,
-        string ActiveRulesetId);
+        string ActiveRulesetId)
+    {
+        /// <summary>The player's own hit line position, or null to leave it to the lane skin (<see cref="VsrgHitLine"/>).</summary>
+        public double? PlayerReceptorPosition { get; init; }
+    }
 
     /// <summary>
     /// Hybrid VSRG settings cascade persisted under top-level <c>"modes"</c> in <c>settings.json</c>:
@@ -213,7 +217,10 @@ namespace OpenRT.Configuration
                     ? profile.ActiveRulesetId!.Trim()
                     : (!string.IsNullOrWhiteSpace(ActiveRulesetId.Value) ? ActiveRulesetId.Value.Trim() : DefaultActiveRulesetId);
 
-                return new ResolvedVsrgSettings(keymode, scroll, upscroll, scratchSide, receptor, skin, rulesetId);
+                return new ResolvedVsrgSettings(keymode, scroll, upscroll, scratchSide, receptor, skin, rulesetId)
+                {
+                    PlayerReceptorPosition = VsrgHitLine.PlayersPosition(profile?.ReceptorPosition, ReceptorPosition.Value)
+                };
             }
         }
 

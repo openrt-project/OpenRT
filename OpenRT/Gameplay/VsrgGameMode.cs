@@ -233,6 +233,7 @@ namespace OpenRT.Gameplay
             playfield.Upscroll = config.VsrgUpscroll;
             playfield.ScratchSide = config.VsrgScratchSide;
             playfield.ScrollPixelsPerSecond = config.VsrgScrollPixelsPerSecond;
+            playfield.PlayerReceptorPosition = config.VsrgReceptorPosition;
             playfield.PlaybackRate = effectiveRate;
             sessionAudioOffsetMs = effectiveAudioOffsetMs;
             playfield.JudgementOffsetMs = offsetsApply ? InputTiming.JudgementOffset(effectiveAudioOffsetMs, effectiveRate) : 0.0;
@@ -297,17 +298,18 @@ namespace OpenRT.Gameplay
 
         /// <summary>
         /// Draws the lanes as the player now wants them to look, for a paused play: how fast and which way the notes travel,
-        /// the side of the scratch lane and the visual offset. None of it is judged. The replay keeps the visual offset the
+        /// the side of the scratch lane, the hit line and the visual offset. None of it is judged. The replay keeps the visual offset the
         /// play started with, and a watched replay is drawn with its own. The default scratch key depends on the side, so
         /// <paramref name="keysForSide"/> gives the lane keys again when the side changes.
         /// </summary>
-        public void ShowWith(double scrollPixelsPerSecond, bool upscroll, ScratchSide scratchSide, int visualOffsetMs,
-            Func<VsrgKeybindMap> keysForSide)
+        public void ShowWith(double scrollPixelsPerSecond, bool upscroll, ScratchSide scratchSide, double? receptorPosition,
+            int visualOffsetMs, Func<VsrgKeybindMap> keysForSide)
         {
             if (activeConfig == null || keybindMap == null) return;
             playfield.ScrollPixelsPerSecond = scrollPixelsPerSecond;
             playfield.Upscroll = upscroll;
             playfield.ScratchSide = scratchSide;
+            playfield.PlayerReceptorPosition = receptorPosition;
             if (keybindMap.ScratchSide != scratchSide)
                 keybindMap = keysForSide();
             if (activeReplayPlayer == null && !isAutoplay)

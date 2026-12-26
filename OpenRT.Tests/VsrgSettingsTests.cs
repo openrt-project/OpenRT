@@ -20,6 +20,16 @@ namespace OpenRT.Tests
     [TestFixture]
     public class VsrgSettingsTests
     {
+        [Test]
+        public void AnUpscrollSkinsHitLineIsReadFromTheEndTheNotesComeFrom()
+        {
+            var skin = VsrgSkinData.CreateDefault();
+            skin.ScrollDirection = "up";
+            skin.ReceptorPosition = 0.3f;
+
+            Assert.That(VsrgHitLine.Position(null, skin), Is.EqualTo(0.7).Within(0.001));
+        }
+
         private string dir = "";
         private readonly List<string> reports = new();
 

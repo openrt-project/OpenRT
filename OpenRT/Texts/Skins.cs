@@ -909,6 +909,14 @@ namespace OpenRT
             public static partial string HitLinePosition();
 
             /// <summary>
+            /// Where: line under skins-hit-line-position
+            /// Means: the setting settings-hit-line-position, and a keymode's own, take the place of this value
+            /// Room: about 80 letters
+            /// </summary>
+            [TextPart(nameof(HitLinePosition), "description")]
+            public static partial string HitLinePositionDescription();
+
+            /// <summary>
             /// Where: same page, slider 20 to 300
             /// Means: how wide each lane is
             /// Room: about 35 letters

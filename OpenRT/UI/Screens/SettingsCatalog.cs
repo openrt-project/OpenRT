@@ -391,6 +391,8 @@ namespace OpenRT.UI.Screens
 
             bool HasSpeedOverride() => vsrg.GetProfile(km)?.ScrollSpeedPxPerSec.HasValue == true;
             bool HasReceptorOverride() => vsrg.GetProfile(km)?.ReceptorPosition.HasValue == true;
+            // Where the keymode's hit line stands now, the lane skin's place included.
+            double HitLine() => VsrgHitLine.Position(vsrg.Resolve(km).PlayerReceptorPosition, env.Skins.CurrentVsrgSkin.Value.Vsrg ?? VsrgSkinData.CreateDefault());
 
             var entries = new CatalogEntry[]
             {
@@ -461,14 +463,14 @@ namespace OpenRT.UI.Screens
                 },
                 new ToggleRow(Texts.Settings.OwnHitLine, Texts.Settings.OwnHitLineDescription,
                     HasReceptorOverride,
-                    () => vsrg.SetProfileReceptorPosition(km, HasReceptorOverride() ? null : vsrg.Resolve(km).ReceptorPosition))
+                    () => vsrg.SetProfileReceptorPosition(km, HasReceptorOverride() ? null : HitLine()))
                 {
                     Scope = SettingModeScope.Vsrg,
                     SearchWords = Texts.Settings.OwnHitLineSearch
                 },
                 new SliderRow(Texts.Settings.KeymodeHitLine, Texts.Settings.KeymodeHitLineDescription,
                     new SliderPart(VsrgSettings.MinReceptorPosition, VsrgSettings.MaxReceptorPosition, VsrgSettings.ReceptorPositionStep,
-                        () => vsrg.Resolve(km).ReceptorPosition,
+                        HitLine,
                         v => vsrg.SetProfileReceptorPosition(km, v),
                         v => SettingsLabels.Percent(v * 100.0), NumberEntry.FractionPercent),
                     enabled: HasReceptorOverride,

@@ -36,7 +36,7 @@ namespace OpenRT.Tests.Gameplay
     /// fills, its own update tick and its own frame.
     /// </summary>
     [TestFixture]
-    public class SettingsOverPlayTests
+    public partial class SettingsOverPlayTests
     {
         private const float Gap = 26f;
 

@@ -646,7 +646,12 @@ skins-scroll-direction = Scroll direction
 # Where: same page, slider 5 to 95 percent
 # Means: how far along the field the judgment line sits
 # Room: about 35 letters
+# .description
+# Where: line under skins-hit-line-position
+# Means: the setting settings-hit-line-position, and a keymode's own, take the place of this value
+# Room: about 80 letters
 skins-hit-line-position = Receptor position
+    .description = Used while Receptor position in Settings is at 85% and the keymode has none of its own.
 
 # Where: same page, slider 20 to 300
 # Means: how wide each lane is
