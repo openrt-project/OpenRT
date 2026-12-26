@@ -166,7 +166,7 @@ describe("the files of a release pull request", () => {
     const lines = readChangelogFiles(path.join(path.dirname(fileURLToPath(import.meta.url)), ".."));
     const project = read("OpenRT/OpenRT.csproj");
     const planned = project.match(/<Version>([^<]+)\.dev</)?.[1];
-    // The repository check says what is wrong with a file or the version. A failure here comes first and would hide it.
+    // No release can be made from a wrong file or version; the repository check says what is wrong with them.
     if (!planned || validateChangelogFiles(lines).length > 0 || !unreleasedSection(changelog, lines)) return;
     const version = planned.replace(/\d+$/, (number) => Number(number) + 1);
 

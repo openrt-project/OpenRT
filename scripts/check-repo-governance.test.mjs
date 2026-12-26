@@ -884,7 +884,7 @@ describe("the files of changelog.d", () => {
     assert.match(findings[0].message, expected);
   };
 
-  it("are named after an issue or a plain name, and a kind", () => {
+  it("are named after an issue and a kind", () => {
     for (const name of ["1.added.md", "12.changed.md", "12.deprecated.md", "12.removed.md", "12.fixed.md", "12.security.md"]) {
       assert.deepEqual(check(name), [], name);
     }

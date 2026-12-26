@@ -170,7 +170,7 @@ Before each commit:
 dotnet build OpenRT.slnx
 dotnet test OpenRT.slnx --no-build
 npm run lint:commits -- --from origin/main --to HEAD
-npm run test:governance && npm run check:governance
+npm run check:governance && npm run test:governance
 ```
 
 Before a push or a pull request, the full gate that CI runs:
@@ -179,7 +179,7 @@ Before a push or a pull request, the full gate that CI runs:
 dotnet build OpenRT.slnx --configuration Release
 dotnet test OpenRT.slnx --configuration Release --no-build
 npm run lint:commits -- --from origin/main --to HEAD
-npm run test:governance && npm run check:governance
+npm run check:governance && npm run test:governance
 ```
 
 If a change can alter any screen, compare visual snapshots with the current
@@ -313,9 +313,9 @@ A change does not edit that file. It adds a small one of its own in
    scripts/release-notes.mjs 0.1.0-alpha.1` shows the page players will see.
 4. Open the pull request `chore(release): 0.1.0-alpha.1`. It changes nothing
    else. If another change with a line reaches `main` first, make the release
-   branch again from `main`, so that the line is in the section. If it was
-   merged all the same, `Release` refuses to publish: move its line into the
-   section and delete the file. Run the full gate. GitHub then builds the
+   branch again from `main`, so that the line is in the section. If the release
+   was merged without that line, `Release` refuses to publish: move the line into
+   the section and delete the file. Run the full gate. GitHub then builds the
    downloads for Windows and Linux and opens them; merge when all is green. With
    the [Mac jobs](docs/testing.md#macs) on, it builds the two Mac ones too, and
    opens the Apple one only as described below.

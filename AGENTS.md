@@ -71,7 +71,7 @@ Run `npm ci` once per clone or worktree. Before every commit, from the repositor
 dotnet build OpenRT.slnx
 dotnet test OpenRT.slnx --no-build
 npm run lint:commits -- --from origin/main --to HEAD
-npm run test:governance && npm run check:governance
+npm run check:governance && npm run test:governance
 ```
 
 Tests that draw screens skip themselves without a Vulkan driver, and the run still
