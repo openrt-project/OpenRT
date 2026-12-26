@@ -4,13 +4,14 @@ using System.Linq;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
+using OpenRT.Gameplay.Autoplay;
 using OpenRT.Gameplay.Scoring;
 
 namespace OpenRT.Tests.Gameplay
 {
     /// <summary>
-    /// How rolls count under the rules that are not Rhythm Judge, whose cases are in OpenRT.Judge, and what the drawn life of
-    /// a roll does.
+    /// How rolls count under the rules that are not Rhythm Judge, whose cases are in OpenRT.Judge, and what autoplay and the
+    /// drawn life of a roll do.
     /// </summary>
     [TestFixture]
     public class RollJudgingTests
@@ -225,6 +226,71 @@ namespace OpenRT.Tests.Gameplay
             session.Press(0, Ms(1450));
 
             Assert.That(session.Finish().Miss, Is.EqualTo(0));
+        }
+
+        [TestCase(500)]
+        [TestCase(1000)]
+        [TestCase(2000)]
+        public void AutoplayKeepsEveryRollAliveAndLeavesTheNextNoteItsPress(int ratePermille)
+        {
+            // Rolls of several lengths, each followed closely in its lane, and one that ends where its lane ends.
+            var chart = new List<HitNote>();
+            var entries = new List<VsrgNoteEntry>();
+            void Add(NoteType type, double start, double end)
+            {
+                entries.Add(new VsrgNoteEntry(entries.Count, 0, type, Ms(start), Ms(end)));
+                chart.Add(new HitNote
+                {
+                    Column = 0,
+                    TypeString = type == NoteType.Roll ? "roll" : "tap",
+                    RawStartTime = TimeSpan.FromTicks(Ms(start)),
+                    EndTime = TimeSpan.FromTicks(Ms(end))
+                });
+            }
+
+            double at = 1000;
+            foreach (double length in new[] { 40.0, 390, 400, 410, 1000, 2345 })
+            {
+                foreach (double gap in new[] { 0.0, 20, 100, 200 })
+                {
+                    Add(NoteType.Roll, at, at + length);
+                    Add(NoteType.Tap, at + length + gap + 1, at + length + gap + 1);
+                    at += length + gap + 1500;
+                }
+            }
+            Add(NoteType.Roll, at, at + 3000);
+
+            VsrgRulesetRegistry.TryGet(OrtrReplay.RulesetRhythmJudgeLanes, out IVsrgRuleset rules);
+            IVsrgJudgeSession session = rules.CreateSession(entries, Config(ratePermille));
+            foreach (VsrgAutoplayAction action in VsrgAutoplayEngine.GenerateSchedule(chart, ratePermille: ratePermille))
+            {
+                if (action.IsPress) session.Press(action.Column, action.ChartTicks);
+                else session.Release(action.Column, action.ChartTicks);
+            }
+            VsrgJudgeSummary summary = session.Finish();
+
+            int rolls = entries.Count(e => e.Type == NoteType.Roll);
+            Assert.That(
+                (summary.Marvelous, summary.Miss, summary.HoldDrops),
+                Is.EqualTo((entries.Count + rolls, 0, 0)));
+        }
+
+        [Test]
+        public void AutoplayPressesARollFiveTimesASecond()
+        {
+            var roll = new HitNote
+            {
+                Column = 0,
+                TypeString = "roll",
+                RawStartTime = TimeSpan.FromMilliseconds(1000),
+                EndTime = TimeSpan.FromMilliseconds(2000)
+            };
+
+            var presses = VsrgAutoplayEngine.GenerateSchedule(new[] { roll })
+                .Where(a => a.IsPress)
+                .Select(a => a.ChartTicks);
+
+            Assert.That(presses, Is.EqualTo(new[] { Ms(1000), Ms(1200), Ms(1400), Ms(1600), Ms(1800) }));
         }
     }
 }

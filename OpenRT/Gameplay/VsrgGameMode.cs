@@ -282,7 +282,7 @@ namespace OpenRT.Gameplay
             }
             else if (isAutoplay)
             {
-                autoplayEngine = new VsrgAutoplayEngine(activeDifficulty.Notes);
+                autoplayEngine = new VsrgAutoplayEngine(activeDifficulty.Notes, ratePermille: ratePermille);
                 replayRecorder?.Discard();
             }
             else
