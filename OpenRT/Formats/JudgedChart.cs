@@ -11,7 +11,7 @@ namespace OpenRT.Formats
     /// <param name="StartTicks">When the note starts, in chart ticks.</param>
     /// <param name="Lane">The lane from 0, or the key number (0 to 40) on the keyboard. Any other number is a key the chart does not have.</param>
     /// <param name="Kind">What the player does.</param>
-    /// <param name="EndTicks">When a hold ends. It has no meaning on another kind.</param>
+    /// <param name="EndTicks">When a hold or a roll ends. It has no meaning on another kind.</param>
     /// <param name="HoldFlags">What a hold asks of its press and its release. It has no meaning on another kind.</param>
     public readonly record struct JudgedNote(
         long StartTicks,
@@ -80,7 +80,7 @@ namespace OpenRT.Formats
                     : NoLane;
                 var flags = (note.CatchStart ? OrtmHoldFlags.CatchStart : OrtmHoldFlags.None)
                     | (note.CatchEnd ? OrtmHoldFlags.CatchEnd : OrtmHoldFlags.None);
-                notes[i] = new JudgedNote(note.StartTime.Ticks, lane, KindOf(note.Type), note.Type == NoteType.Hold ? EndOf(note) : 0, flags);
+                notes[i] = new JudgedNote(note.StartTime.Ticks, lane, KindOf(note.Type), note.Type.HasLength() ? EndOf(note) : 0, flags);
             }
 
             var sections = new TickJudgeTypingSection[difficulty.TypingSections.Count];
@@ -100,9 +100,9 @@ namespace OpenRT.Formats
         // A stated end is taken as it is. An end that is worked out stops at the last chart time, as it does when the map is
         // converted to a package, so that both have one identity. It never moves up to the first chart time: that would make
         // a hold of no length out of one that ends before it starts.
-        private static long EndOf(HitNote hold) => hold.EndTime is { } end
+        private static long EndOf(HitNote longNote) => longNote.EndTime is { } end
             ? end.Ticks
-            : Math.Min(EndOf(hold.StartTime.Ticks, (hold.Duration ?? TimeSpan.Zero).Ticks), ChartTime.MaxMagnitudeTicks);
+            : Math.Min(EndOf(longNote.StartTime.Ticks, (longNote.Duration ?? TimeSpan.Zero).Ticks), ChartTime.MaxMagnitudeTicks);
 
         // A type without a kind of its own becomes one that has no identity: taken for a tap, it would keep a wrong one.
         internal static OrtmNoteKind KindOf(NoteType type) => type switch
@@ -112,6 +112,7 @@ namespace OpenRT.Formats
             NoteType.Catch => OrtmNoteKind.Catch,
             NoteType.Typing => OrtmNoteKind.Typing,
             NoteType.Mine => OrtmNoteKind.Mine,
+            NoteType.Roll => OrtmNoteKind.Roll,
             _ => (OrtmNoteKind)byte.MaxValue
         };
     }

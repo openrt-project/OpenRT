@@ -127,6 +127,7 @@ namespace OpenRT.Storage
                 hold_count INTEGER NOT NULL DEFAULT 0,
                 catch_count INTEGER NOT NULL DEFAULT 0,
                 mine_count INTEGER NOT NULL DEFAULT 0,
+                roll_count INTEGER NOT NULL DEFAULT 0,
                 typing_section_count INTEGER NOT NULL DEFAULT 0,
                 length_ticks INTEGER NOT NULL DEFAULT 0,
                 mode INTEGER NOT NULL DEFAULT 0,

@@ -92,7 +92,8 @@ namespace OpenRT.Storage
                 key_count,
                 scratch_mask,
                 earlier_chart_hash,
-                two_halves
+                two_halves,
+                roll_count
             FROM charts
             ORDER BY map_set_id, sort_order, id;
             """;
@@ -124,13 +125,13 @@ namespace OpenRT.Storage
                 map_set_id, chart_hash, sort_order, diff_id, entry_name, name, overall_difficulty,
                 star_rating, star_rating_nc, star_rating_ht, bg_file, background_entry_name,
                 custom_keys_enabled, number_row_enabled, spacebar_enabled,
-                note_count, tap_count, hold_count, catch_count, mine_count, typing_section_count, length_ticks,
+                note_count, tap_count, hold_count, catch_count, mine_count, roll_count, typing_section_count, length_ticks,
                 mode, key_count, scratch_mask, earlier_chart_hash, two_halves
             ) VALUES (
                 $map_set_id, $chart_hash, $sort_order, $diff_id, $entry_name, $name, $overall_difficulty,
                 $star_rating, $star_rating_nc, $star_rating_ht, $bg_file, $background_entry_name,
                 $custom_keys_enabled, $number_row_enabled, $spacebar_enabled,
-                $note_count, $tap_count, $hold_count, $catch_count, $mine_count, $typing_section_count, $length_ticks,
+                $note_count, $tap_count, $hold_count, $catch_count, $mine_count, $roll_count, $typing_section_count, $length_ticks,
                 $mode, $key_count, $scratch_mask, $earlier_chart_hash, $two_halves
             );
             """;
@@ -630,7 +631,8 @@ namespace OpenRT.Storage
                 KeyCount = keyCount,
                 ScratchMask = unchecked((ulong)reader.GetInt64(23)),
                 EarlierChartHash = reader.GetString(24),
-                TwoHalves = reader.GetInt64(25) != 0
+                TwoHalves = reader.GetInt64(25) != 0,
+                RollCount = reader.GetInt32(26)
             };
         }
 
@@ -748,7 +750,7 @@ namespace OpenRT.Storage
             SqliteParameter BgFile, SqliteParameter BackgroundEntryName, SqliteParameter CustomKeysEnabled,
             SqliteParameter NumberRowEnabled, SqliteParameter SpacebarEnabled, SqliteParameter NoteCount,
             SqliteParameter TapCount, SqliteParameter HoldCount, SqliteParameter CatchCount,
-            SqliteParameter MineCount, SqliteParameter TypingSectionCount, SqliteParameter LengthTicks,
+            SqliteParameter MineCount, SqliteParameter RollCount, SqliteParameter TypingSectionCount, SqliteParameter LengthTicks,
             SqliteParameter Mode, SqliteParameter KeyCount, SqliteParameter ScratchMask, SqliteParameter EarlierChartHash,
             SqliteParameter TwoHalves);
 
@@ -778,6 +780,7 @@ namespace OpenRT.Storage
                 cmd.Parameters.Add("$hold_count", SqliteType.Integer),
                 cmd.Parameters.Add("$catch_count", SqliteType.Integer),
                 cmd.Parameters.Add("$mine_count", SqliteType.Integer),
+                cmd.Parameters.Add("$roll_count", SqliteType.Integer),
                 cmd.Parameters.Add("$typing_section_count", SqliteType.Integer),
                 cmd.Parameters.Add("$length_ticks", SqliteType.Integer),
                 cmd.Parameters.Add("$mode", SqliteType.Integer),
@@ -810,6 +813,7 @@ namespace OpenRT.Storage
             p.HoldCount.Value = diff.HoldCount;
             p.CatchCount.Value = diff.CatchCount;
             p.MineCount.Value = diff.MineCount;
+            p.RollCount.Value = diff.RollCount;
             p.TypingSectionCount.Value = diff.TypingSectionCount;
             p.LengthTicks.Value = diff.Length.Ticks;
             p.Mode.Value = (int)diff.Mode;

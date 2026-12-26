@@ -2078,6 +2078,7 @@ namespace OpenRT.Formats
             OrtmNoteKind.Catch => NoteType.Catch,
             OrtmNoteKind.Typing => NoteType.Typing,
             OrtmNoteKind.Mine => NoteType.Mine,
+            OrtmNoteKind.Roll => NoteType.Roll,
             _ => NoteType.Tap
         };
 

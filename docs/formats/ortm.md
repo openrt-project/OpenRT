@@ -1,8 +1,8 @@
 # Map format (`.ortm`)
 
-An `.ortm` file is a map: one song, one or more charts, and the images that go with them. This page defines versions 1.0, 1.1, 2.0, 2.1 and 2.2 of the format.
+An `.ortm` file is a map: one song, one or more charts, and the images that go with them. This page defines versions 1.0, 1.1, 2.0, 2.1, 2.2 and 2.3 of the format.
 
-Pure Typing maps (no VSRG charts, no mines, no scroll velocities, no per-chart timing overrides and no scratch lanes) write version `[1, 0]` and omit play map keys 10 to 14, producing byte-identical files and identical chart identities. Maps using any of those features write version `[2, 0]`. A map with `audioReader` writes minor version `1`, and a map with a chart that states `halves` or `layoutScratches` writes `[2, 2]`. Readers accept major versions `1` and `2` and refuse any major version above `2`.
+Pure Typing maps (no VSRG charts, no mines or rolls, no scroll velocities, no per-chart timing overrides and no scratch lanes) write version `[1, 0]` and omit play map keys 10 to 14, producing byte-identical files and identical chart identities. Maps using any of those features write version `[2, 0]`. A map with `audioReader` writes minor version `1`, a map with a chart that states `halves` or `layoutScratches` writes `[2, 2]`, and a map with a roll writes `[2, 3]`. Of several, the highest counts. Readers accept major versions `1` and `2` and refuse any major version above `2`.
 
 The rules every OpenRT format shares (zip packages, CBOR encoding, integer keys, versions, ticks, delta-encoded time lists, key numbers, chart identity) are on the [formats overview](README.md). This page does not repeat them. It lists what is specific to maps.
 
@@ -61,7 +61,7 @@ A reader that meets a larger value refuses the map (`ERR_ORTM_LIMIT_EXCEEDED`). 
 
 ## `map.cbor`
 
-`map.cbor` is one CBOR map with integer keys. Key `0` is the version: `[1, 0]` for pure Typing maps and `[2, 0]` for maps that use VSRG features, mines, scroll velocities, per-chart timing overrides or scratch lanes. A map with `audioReader` writes minor version `1`, and one with a chart that states `halves` or `layoutScratches` minor version `2`. The [shared CBOR rules](README.md#data-is-cbor) apply, with one addition for numbers:
+`map.cbor` is one CBOR map with integer keys. Key `0` is the version: `[1, 0]` for pure Typing maps and `[2, 0]` for maps that use VSRG features, mines, rolls, scroll velocities, per-chart timing overrides or scratch lanes. A map with `audioReader` writes minor version `1`, one with a chart that states `halves` or `layoutScratches` minor version `2`, and one with a roll minor version `3`. The [shared CBOR rules](README.md#data-is-cbor) apply, with one addition for numbers:
 
 - **Floats.** The format uses floating-point numbers in four places: the tempo of a timing point (`bpm`), a chart's `overallDifficulty`, the `exactSeconds` of a timing point, and the multiplier of a scroll velocity point (`scrollVelocities`). A writer always writes these as CBOR floats, even when the value is whole (`120.0`, not `120`), so one value has exactly one encoding. Writers normalize `-0.0` to `+0.0` (`0xF90000`), and finite floats use the shortest lossless IEEE-754 width per [RFC 8949, section 4.2.1](https://www.rfc-editor.org/rfc/rfc8949.html#section-4.2.1). NaN and infinity are not allowed. The one other place is the copied [hitsounds](#hitsounds) column, which keeps whatever numbers Rhythm Typer wrote: a whole number is a CBOR integer, any other number is a CBOR float.
 
@@ -191,8 +191,8 @@ The play map is a CBOR map with its own integer keys, numbered from 1.
 | 2 | `noteStarts` | array of int | Yes | Start times of the notes, as differences. Empty when the chart has no notes. |
 | 3 | `noteKeys` | bytes | Yes | The key number of each note, one byte per note. |
 | 4 | `noteKinds` | bytes | No | The kind of each note, one byte per note. Left out when every note is a tap. |
-| 5 | `holdLengths` | array of uint | When the chart has holds | The length of each hold, in ticks. |
-| 6 | `holdFlags` | bytes | No | Flags of each hold, one byte per hold. Left out when every flag byte is 0. |
+| 5 | `holdLengths` | array of uint | When the chart has holds or rolls | The length of each hold and roll, in ticks. |
+| 6 | `holdFlags` | bytes | No | Flags of each hold and roll, one byte each. Left out when every flag byte is 0. |
 | 7 | `typingStarts` | array of int | When the chart has typing sections | Start times of the typing sections, as differences. |
 | 8 | `typingLengths` | array of uint | Same | The length of each typing section, in ticks. |
 | 9 | `typingTexts` | array of text | Same | The text of each typing section. |
@@ -202,7 +202,7 @@ The play map is a CBOR map with its own integer keys, numbered from 1.
 | 13 | `timingPoints` | array of maps | No (v2.0+) | Per-chart timing point override using the same map layout as `map[17]`. Omitted when the chart inherits `map[17]`. |
 | 14 | `laneRoles` | array of uint | No (v2.0+) | Per-lane roles for VSRG charts, length `keyCount`, each entry `0` (normal) or `1` (scratch). Omitted when no lane is a scratch lane (`scratchMask == 0`). |
 
-Keys 2 and 3 are always present, even for a chart with no notes (an empty array and an empty byte string). Keys 5 and 6 are left out when the chart has no holds, and keys 7 to 9 when it has no typing sections. In version `[1, 0]` files, keys 10 to 14 are undefined and treated as unknown keys. In version `[2, 0]` files, pure Typing charts omit keys 10 to 14.
+Keys 2 and 3 are always present, even for a chart with no notes (an empty array and an empty byte string). Keys 5 and 6 are left out when the chart has no holds and no rolls, and keys 7 to 9 when it has no typing sections. In version `[1, 0]` files, keys 10 to 14 are undefined and treated as unknown keys. In version `[2, 0]` files, pure Typing charts omit keys 10 to 14.
 
 A reader skips keys it does not know in the chart map and in the play map. Unknown keys in the play map are part of the identity; unknown keys in the chart map are not.
 
@@ -250,10 +250,11 @@ The notes are in order of start time. Notes with the same start time keep a fixe
 | 2 | Catch | A note at one time, like a tap, that keeps Rhythm Typer's note type `catch`. |
 | 3 | Typing note | A single-key note that is judged but not drawn as a note, and answered with the typing sound. |
 | 4 | Mine | (v2.0+) A hazard note that must not be hit. Has no hold length. |
+| 5 | Roll (`roll`) | (v2.3+, VSRG charts only) A long note that is kept alive by pressing its key again and again. Has an entry in `holdLengths`. |
 
-Any other byte (or kind `4` in a version `[1, 0]` map) makes the chart invalid.
+Any other byte (or kind `4` or `5` in a version `[1, 0]` map, or kind `5` in a Typing chart) makes the chart invalid. A version of OpenRT that does not know a kind leaves the chart out.
 
-`holdFlags`, one byte per hold. Each flag is one bit of the byte:
+`holdFlags`, one byte per hold and roll. A roll's byte is `0`. Each flag of a hold is one bit of the byte:
 
 | Bit | Value | Name | Meaning |
 |---|---|---|---|
@@ -276,7 +277,7 @@ for i = 0 to n - 1:
     note.key   = noteKeys[i]
     note.kind  = noteKinds[i], or 0 (tap) when noteKinds is absent
     note.start = time
-    if note.kind is hold:
+    if note.kind is hold or roll:
         note.end   = time + holdLengths[holdIndex]
         note.flags = holdFlags[holdIndex], or 0 when holdFlags is absent
         holdIndex  = holdIndex + 1
@@ -286,7 +287,7 @@ Rules that follow from this:
 
 - `noteStarts[0]` is a time and can be negative. Every later item is a difference and is 0 or more, so the start times never go back.
 - `noteStarts` and `noteKeys` have the same length. `noteKinds`, when present, has that length too.
-- `holdLengths` has exactly one item per note of kind 1, and `holdFlags`, when present, has the same length. The holds are matched to the lengths in note order, not by start time.
+- `holdLengths` has exactly one item per note of kind 1 or 5, and `holdFlags`, when present, has the same length. Holds and rolls are matched to the lengths in note order, not by start time.
 - **Notes with the same start time.** Item `i` comes before item `i + 1`. The list order is the order in which the notes are read, and it is part of the chart: the star rating reads the keys of a chord in that order, and a different order can give a different rating. A writer must therefore write notes with equal start times in the order they should be read; when it sorts, it uses a stable sort. A reader must not reorder them.
 
 ### Typing sections
@@ -437,7 +438,7 @@ A map is read by these rules when it is converted and when it is played from its
 | `hitsound` | 5 `hitsounds` | Copied value by value, one item per note; see [Hitsounds](#hitsounds). |
 | `layer` | none | Editor data. Not kept. |
 
-On export a tap, catch or typing note is written with `key`, `time` and `type`. A hold is written with `key`, `startTime`, `endTime` and `type: "hold"`, plus `catchStart` or `catchEnd` set to `true` when the flag is set. Each note also gets its `hitsound`: the copied value when the chart has a `hitsounds` column, else `null`, as Rhythm Typer writes for a note without one. The notes are written in the chart's order, so notes with equal start times keep it.
+On export a tap, catch or typing note is written with `key`, `time` and `type`. A hold is written with `key`, `startTime`, `endTime` and `type: "hold"`, plus `catchStart` or `catchEnd` set to `true` when the flag is set. `.rtm` has no rolls: a roll is written as a hold, and the exporter says how many (`ERR_ORTM_EXPORT_ROLL_AS_HOLD`). Each note also gets its `hitsound`: the copied value when the chart has a `hitsounds` column, else `null`, as Rhythm Typer writes for a note without one. The notes are written in the chart's order, so notes with equal start times keep it.
 
 ### Typing section fields
 
@@ -571,10 +572,10 @@ A reader checks a map in this order. A failure in the package or the map stops t
 | In `noteStarts`, every item after the first is 0 or more. | The chart is left out. |
 | `noteStarts` and `noteKeys` have the same length, and `noteKinds`, when present, has it too. | The chart is left out. |
 | Every key number is `0` to `40` for Typing (`mode` `0`), or `0` to `keyCount - 1` for VSRG (`mode` `1`). | The chart is left out. |
-| Every kind byte is `0` to `3` in version 1, or `0` to `4` in version 2. | The chart is left out. |
+| Every kind byte is `0` to `3` in version 1, or `0` to `5` in version 2 (kind `5` since 2.3). Kind `5` stands only in a VSRG chart. | The chart is left out. |
 | In version 2: `mode` (when present) is `0` or `1`; VSRG charts require `keyCount` in `1..18`; Typing charts omit `keyCount` and `laneRoles`; `scrollVelocities` (when present) is non-empty with non-decreasing tick deltas and finite multipliers; `timingPoints` (when present) follows the map timing point rules; `laneRoles` (when present) has length `keyCount` with values `0` or `1`. | The chart is left out. |
-| `holdLengths` has one item per hold. Every length is above 0. `holdFlags`, when present, has the same length, and uses bits 0 and 1 only. | The chart is left out. |
-| `holdLengths` is absent when the chart has no holds, and `holdFlags` is absent when there is no `holdLengths`. | The chart is left out. |
+| `holdLengths` has one item per hold and roll. Every length is above 0. `holdFlags`, when present, has the same length, and uses bits 0 and 1 only, none of them for a roll. | The chart is left out. |
+| `holdLengths` is absent when the chart has no holds and no rolls, and `holdFlags` is absent when there is no `holdLengths`. | The chart is left out. |
 | The three typing columns are either all present or all absent, have the same length, and have at least one item. Every item after the first of `typingStarts` is 0 or more. | The chart is left out. |
 | `halves`, when present, is `2`, on a VSRG chart with an even number of lanes whose two halves have mirrored lane roles. | The chart is left out. |
 | `layoutScratches`, when present, is an unsigned integer with no bit at or above `keyCount`, on a VSRG chart without `laneRoles`. | The chart is left out. |

@@ -13,6 +13,9 @@ namespace OpenRT.Tests.Formats
     {
         private const int Charts = 2_000;
 
+        // The first kinds are those of the keyboard; mines and rolls are for lanes only.
+        private const int KeyboardKinds = 4, LaneKinds = 6;
+
         // Few times, lanes and texts, so that chords, equal notes and equal starts are common.
         private static readonly string[] Texts = { "go", "g o", "go\u00e9", "\u3042", "", "3:a b", "0 typing end=1 text=1:a", "\t~\n", "12" };
 
@@ -24,7 +27,7 @@ namespace OpenRT.Tests.Formats
         {
             bool keyboard = random.Next(2) == 0;
             int keyCount = keyboard ? FormatKeys.KeyCount : random.Next(KeymodeKey.MinVsrgKeyCount, KeymodeKey.MaxVsrgKeyCount + 1);
-            int kinds = keyboard ? 4 : 5;
+            int kinds = keyboard ? KeyboardKinds : LaneKinds;
             int lanesUsed = Math.Min(random.Next(1, 5), keyCount);
             int shift = random.Next(-20, 20);
 
@@ -49,7 +52,7 @@ namespace OpenRT.Tests.Formats
                     start,
                     keyCount - 1 - random.Next(lanesUsed),
                     (OrtmNoteKind)random.Next(kinds),
-                    // An end and flags on a note that is no hold mean nothing.
+                    // An end on a note without a length and flags on one that is no hold mean nothing.
                     start + random.Next(12),
                     (OrtmHoldFlags)random.Next(4));
             }
@@ -71,15 +74,17 @@ namespace OpenRT.Tests.Formats
             foreach (JudgedNote note in chart.Notes)
             {
                 bool hold = note.Kind == OrtmNoteKind.Hold;
+                bool isLong = hold || note.Kind == OrtmNoteKind.Roll;
                 string kind = note.Kind switch
                 {
                     OrtmNoteKind.Hold => "hold",
                     OrtmNoteKind.Catch => "catch",
                     OrtmNoteKind.Typing => "typed-tap",
                     OrtmNoteKind.Mine => "mine",
+                    OrtmNoteKind.Roll => "roll",
                     _ => "tap"
                 };
-                content.Add(new Judged(note.StartTicks, hold ? note.EndTicks : note.StartTicks, note.Lane, kind,
+                content.Add(new Judged(note.StartTicks, isLong ? note.EndTicks : note.StartTicks, note.Lane, kind,
                     hold && ((int)note.HoldFlags & 1) != 0, hold && ((int)note.HoldFlags & 2) != 0, ""));
             }
 
@@ -136,7 +141,8 @@ namespace OpenRT.Tests.Formats
                 string[] words = Until('\n').Split(' ');
                 var values = words.Skip(2).Select(word => word.Split('=')).ToDictionary(pair => pair[0], pair => pair[1]);
                 Assert.That(values.Keys, Is.Ordered.Using((IComparer<string>)StringComparer.Ordinal), text);
-                Assert.That(values.ContainsKey("end"), Is.EqualTo(words[1] == "hold"), text);
+                Assert.That(values.ContainsKey("end"), Is.EqualTo(words[1] is "hold" or "roll"), text);
+                Assert.That(values, Has.Count.LessThanOrEqualTo(words[1] == "hold" ? 3 : 1), text);
                 Assert.That(values.Where(value => value.Key != "end").Select(value => value.Value), Is.All.EqualTo("true"), text);
                 content.Add(new Judged(start, values.TryGetValue("end", out string? tick) ? Number(tick) : start, (int)Number(words[0]), words[1],
                     values.Remove("catchStart"), values.Remove("catchEnd"), ""));
@@ -291,7 +297,7 @@ namespace OpenRT.Tests.Formats
         private static (string Change, JudgedChart Chart) Changed(Random random, JudgedChart chart)
         {
             int kind = random.Next(9);
-            int kinds = chart.Mode == GameMode.Typing ? 4 : 5;
+            int kinds = chart.Mode == GameMode.Typing ? KeyboardKinds : LaneKinds;
             if (kind == 8 || (chart.Notes.Count == 0 && kind != 7))
             {
                 bool keyboard = chart.Mode == GameMode.Typing;

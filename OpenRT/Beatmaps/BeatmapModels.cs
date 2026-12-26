@@ -295,6 +295,7 @@ namespace OpenRT.Beatmaps
         [JsonIgnore] public int HoldCount { get; set; }
         [JsonIgnore] public int CatchCount { get; set; }
         [JsonIgnore] public int MineCount { get; set; }
+        [JsonIgnore] public int RollCount { get; set; }
         [JsonIgnore] public int TypingSectionCount { get; set; }
 
         /// <summary>Time from the start of the audio to the end of the last note.</summary>
@@ -303,7 +304,7 @@ namespace OpenRT.Beatmaps
         /// <summary>Recomputes the counts and length from the loaded notes and typing sections.</summary>
         public void Summarize()
         {
-            int taps = 0, holds = 0, catches = 0, mines = 0;
+            int taps = 0, holds = 0, catches = 0, mines = 0, rolls = 0;
             var end = TimeSpan.Zero;
             foreach (var note in Notes)
             {
@@ -312,6 +313,7 @@ namespace OpenRT.Beatmaps
                     case NoteType.Hold: holds++; break;
                     case NoteType.Catch: catches++; break;
                     case NoteType.Mine: mines++; break;
+                    case NoteType.Roll: rolls++; break;
                     default: taps++; break;
                 }
                 if (note.EffectiveEndTime > end) end = note.EffectiveEndTime;
@@ -326,6 +328,7 @@ namespace OpenRT.Beatmaps
             HoldCount = holds;
             CatchCount = catches;
             MineCount = mines;
+            RollCount = rolls;
             TypingSectionCount = TypingSections.Count;
             Length = end;
         }
@@ -339,7 +342,16 @@ namespace OpenRT.Beatmaps
         Hold = 1,
         Catch = 2,
         Typing = 3,
-        Mine = 4
+        Mine = 4,
+
+        /// <summary>A long note that is kept alive by pressing its key again and again. Mania only.</summary>
+        Roll = 5
+    }
+
+    public static class NoteTypes
+    {
+        /// <summary>Whether notes of this type have a length: they start at one time and end at a later one.</summary>
+        public static bool HasLength(this NoteType type) => type is NoteType.Hold or NoteType.Roll;
     }
 
     public class HitNote
@@ -388,6 +400,7 @@ namespace OpenRT.Beatmaps
             "catch" => NoteType.Catch,
             "typing" => NoteType.Typing,
             "mine" => NoteType.Mine,
+            "roll" => NoteType.Roll,
             _ => NoteType.Tap
         };
 

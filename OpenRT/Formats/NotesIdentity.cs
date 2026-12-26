@@ -164,41 +164,46 @@ namespace OpenRT.Formats
         private static string TimeOutOfRange =>
             string.Create(CultureInfo.InvariantCulture, $"ERR_NOTES_IDENTITY_TIME_OUT_OF_RANGE: a time is beyond {ChartTime.MaxMagnitudeTicks} ticks");
 
-        // The end and the flags of a note that is no hold mean nothing, so they are not looked at. A hold of no length is
-        // judged like any other: a press and a release, both at one time.
+        // The end of a note without a length and the flags of a note that is no hold mean nothing, so they are not looked at.
+        // A hold or a roll of no length is judged like any other: its start and its end, both at one time.
         private static string? FaultOf(in JudgedNote note, JudgedChart chart)
         {
             if ((uint)note.Lane >= (uint)chart.KeyCount)
                 return $"ERR_NOTES_IDENTITY_KEY_INVALID: {new KeymodeKey(chart.Mode, chart.KeyCount).Label} has no such key";
-            // The keyboard has no mines, and its rulesets do not agree on one: some take it as a tap, others as a mine.
-            if (note.Kind > OrtmNoteKind.Mine || (note.Kind == OrtmNoteKind.Mine && chart.Mode == GameMode.Typing))
+            // The keyboard has no mines, and its rulesets do not agree on one: some take it as a tap, others as a mine. It has
+            // no rolls either.
+            if (note.Kind > OrtmNoteKind.Roll || (note.Kind is OrtmNoteKind.Mine or OrtmNoteKind.Roll && chart.Mode == GameMode.Typing))
                 return $"ERR_NOTES_IDENTITY_KIND_UNKNOWN: {new KeymodeKey(chart.Mode, chart.KeyCount).Label} has no note of kind {(byte)note.Kind}";
             if (!IsChartTime(note.StartTicks))
                 return TimeOutOfRange;
-            if (note.Kind != OrtmNoteKind.Hold)
+            if (!note.Kind.HasLength())
                 return null;
-            if ((note.HoldFlags & ~(OrtmHoldFlags.CatchStart | OrtmHoldFlags.CatchEnd)) != 0)
+            if (note.Kind == OrtmNoteKind.Hold && (note.HoldFlags & ~(OrtmHoldFlags.CatchStart | OrtmHoldFlags.CatchEnd)) != 0)
                 return $"ERR_NOTES_IDENTITY_KIND_UNKNOWN: {(byte)note.HoldFlags} is no kind of hold";
             if (!IsChartTime(note.EndTicks))
                 return TimeOutOfRange;
             // No text holds an end before its start.
             return note.EndTicks < note.StartTicks
-                ? "ERR_NOTES_IDENTITY_HOLD_ENDS_EARLY: a hold ends before it starts"
+                ? $"ERR_NOTES_IDENTITY_HOLD_ENDS_EARLY: a {NameOf(note.Kind)} ends before it starts"
                 : null;
         }
 
         private static bool IsChartTime(long ticks) => ticks is >= -ChartTime.MaxMagnitudeTicks and <= ChartTime.MaxMagnitudeTicks;
 
         // By start, lane, name of the kind and then property by property as they are written, by name and then by value: a
-        // hold without catchEnd has a later name in that place, so it comes after one with it. Notes other than holds can
-        // differ here in what is not written; their lines are equal, so any order of them gives one text.
+        // hold without catchEnd has a later name in that place, so it comes after one with it. The flags of a roll are not
+        // written, so they must not order it. Notes without a length can differ in their end, which is not written either; their
+        // lines are equal, so any order of them gives one text.
         private static int CompareLines(JudgedNote a, JudgedNote b)
         {
             int order = a.StartTicks.CompareTo(b.StartTicks);
             if (order == 0) order = a.Lane.CompareTo(b.Lane);
             if (order == 0) order = string.CompareOrdinal(NameOf(a.Kind), NameOf(b.Kind));
-            if (order == 0) order = b.HoldFlags.HasFlag(OrtmHoldFlags.CatchEnd).CompareTo(a.HoldFlags.HasFlag(OrtmHoldFlags.CatchEnd));
-            if (order == 0) order = b.HoldFlags.HasFlag(OrtmHoldFlags.CatchStart).CompareTo(a.HoldFlags.HasFlag(OrtmHoldFlags.CatchStart));
+            if (order == 0 && a.Kind == OrtmNoteKind.Hold)
+            {
+                order = b.HoldFlags.HasFlag(OrtmHoldFlags.CatchEnd).CompareTo(a.HoldFlags.HasFlag(OrtmHoldFlags.CatchEnd));
+                if (order == 0) order = b.HoldFlags.HasFlag(OrtmHoldFlags.CatchStart).CompareTo(a.HoldFlags.HasFlag(OrtmHoldFlags.CatchStart));
+            }
             if (order == 0) order = a.EndTicks.CompareTo(b.EndTicks);
             return order;
         }
@@ -210,6 +215,7 @@ namespace OpenRT.Formats
             OrtmNoteKind.Catch => "catch",
             OrtmNoteKind.Typing => "typed-tap",
             OrtmNoteKind.Mine => "mine",
+            OrtmNoteKind.Roll => "roll",
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "ERR_NOTES_IDENTITY_KIND_UNKNOWN: the kind has no name.")
         };
 
@@ -219,10 +225,11 @@ namespace OpenRT.Formats
             lines.Append(' ');
             AppendNumber(lines, note.Lane);
             lines.Append(' ').Append(NameOf(note.Kind));
-            if (note.Kind == OrtmNoteKind.Hold)
+            if (note.Kind.HasLength())
             {
-                if (note.HoldFlags.HasFlag(OrtmHoldFlags.CatchEnd)) lines.Append(" catchEnd=true");
-                if (note.HoldFlags.HasFlag(OrtmHoldFlags.CatchStart)) lines.Append(" catchStart=true");
+                bool hold = note.Kind == OrtmNoteKind.Hold;
+                if (hold && note.HoldFlags.HasFlag(OrtmHoldFlags.CatchEnd)) lines.Append(" catchEnd=true");
+                if (hold && note.HoldFlags.HasFlag(OrtmHoldFlags.CatchStart)) lines.Append(" catchStart=true");
                 lines.Append(" end=");
                 AppendNumber(lines, note.EndTicks - firstTicks);
             }

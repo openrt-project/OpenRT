@@ -135,7 +135,7 @@ namespace OpenRT.Gameplay.Mods
                     continue;
 
                 byte mappedColumn = entry.Column < columnMap.Length ? columnMap[entry.Column] : entry.Column;
-                bool flattenHold = options.NoLongNotes && entry.Type == NoteType.Hold;
+                bool flattenHold = options.NoLongNotes && entry.Type.HasLength();
                 NoteType newType = flattenHold ? NoteType.Tap : entry.Type;
                 long newEndTicks = flattenHold ? entry.StartTicks : entry.EndTicks;
 
@@ -280,7 +280,7 @@ namespace OpenRT.Gameplay.Mods
 
         private static HitNote CloneNote(HitNote note, byte mappedColumn, bool convertHoldToTap)
         {
-            bool flattenHold = convertHoldToTap && note.Type == NoteType.Hold;
+            bool flattenHold = convertHoldToTap && note.Type.HasLength();
             NoteSound? sound = note.Sound;
             if (flattenHold && sound is { EndSoundId: > 0 })
                 sound = sound.SoundId > 0 ? sound with { EndSoundId = 0, EndVolume = 0f } : null;

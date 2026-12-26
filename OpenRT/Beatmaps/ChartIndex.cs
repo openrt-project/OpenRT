@@ -26,6 +26,7 @@ namespace OpenRT.Beatmaps
         public int HoldCount { get; set; }
         public int CatchCount { get; set; }
         public int MineCount { get; set; }
+        public int RollCount { get; set; }
         public int TypingSectionCount { get; set; }
         public GameMode Mode { get; set; } = GameMode.Typing;
         public int KeyCount { get; set; } = FormatKeys.KeyCount;
@@ -132,6 +133,7 @@ namespace OpenRT.Beatmaps
                 HoldCount = d.HoldCount,
                 CatchCount = d.CatchCount,
                 MineCount = d.MineCount,
+                RollCount = d.RollCount,
                 TypingSectionCount = d.TypingSectionCount,
                 Mode = d.Mode,
                 KeyCount = d.KeyCount,
@@ -193,6 +195,7 @@ namespace OpenRT.Beatmaps
                     HoldCount = s.HoldCount,
                     CatchCount = s.CatchCount,
                     MineCount = s.MineCount,
+                    RollCount = s.RollCount,
                     TypingSectionCount = s.TypingSectionCount,
                     Mode = s.Mode,
                     KeyCount = s.Mode == GameMode.Typing && s.KeyCount <= 0 ? FormatKeys.KeyCount : s.KeyCount,

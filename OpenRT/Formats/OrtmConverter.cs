@@ -1028,6 +1028,16 @@ namespace OpenRT.Formats
                         "ERR_ORTM_EXPORT_HITSOUNDS_LEFT_OUT", $"{leftOut} hit sound files are too large or too many and are left out."));
                 }
 
+                foreach (var chart in map.Charts)
+                {
+                    int rolls = chart.Notes.Count(note => note.Kind == OrtmNoteKind.Roll);
+                    if (rolls > 0)
+                    {
+                        warnings.Add(new OrtmDiagnostic("ERR_ORTM_EXPORT_ROLL_AS_HOLD",
+                            $"{rolls} rolls are written as holds: .rtm has no rolls.", chart.Name));
+                    }
+                }
+
                 var diffFileNames = BuildExportDifficultyFilenames(map);
                 var starRatings = new double[map.Charts.Count];
                 var starRatingsNc = new double[map.Charts.Count];
@@ -1193,8 +1203,8 @@ namespace OpenRT.Formats
                 var n = chart.Notes[i];
                 w.WriteStartObject();
                 w.WriteString("key", FormatKeys.ToRtmKey(n.Key));
-                w.WriteString("type", OrtmPackage.NoteKindToRtmType(n.Kind));
-                if (n.Kind == OrtmNoteKind.Hold)
+                w.WriteString("type", OrtmPackage.NoteKindToRtmType(n.Kind == OrtmNoteKind.Roll ? OrtmNoteKind.Hold : n.Kind));
+                if (n.Kind.HasLength())
                 {
                     WriteRawMillisecondsProperty(w, "startTime", n.StartTicks);
                     WriteRawMillisecondsProperty(w, "endTime", n.EndTicks);

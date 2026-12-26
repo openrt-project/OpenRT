@@ -28,7 +28,8 @@ namespace OpenRT.Tests.Formats
             (OrtmNoteKind.Hold, "hold"),
             (OrtmNoteKind.Catch, "catch"),
             (OrtmNoteKind.Typing, "typed-tap"),
-            (OrtmNoteKind.Mine, "mine")
+            (OrtmNoteKind.Mine, "mine"),
+            (OrtmNoteKind.Roll, "roll")
         };
 
         public static readonly Example[] All =
@@ -86,6 +87,14 @@ namespace OpenRT.Tests.Formats
                 Keyboard(new[] { Tap(9 * Second, 0) }, Section(0, Second, "\u3042"), Section(Second, Second, "no time"))),
             new("typing-in-lanes", "There is nothing to type in lanes, so a section there is left out.",
                 new JudgedChart(GameMode.Vsrg, 4, new[] { Tap(Second, 0) }, new[] { Section(0, Second, "text") })),
+            new("roll", "A roll has an end as a hold has, and a kind of its own.", Lanes(4,
+                Tap(Second, 0), Roll(2 * Second, 1, 4 * Second))),
+            new("roll-as-hold", "The chart of 'roll' with a hold in its place: another text, so another identity.", Lanes(4,
+                Tap(Second, 0), Hold(2 * Second, 1, 4 * Second))),
+            new("rolls-at-one-time", "Rolls of one lane at one time come after a mine and before a tap, and go by their ends as numbers.", Lanes(1,
+                Tap(0, 0), Roll(0, 0, 10), Note(OrtmNoteKind.Mine, 0, 0), Roll(0, 0, 9), Hold(0, 0, 11))),
+            new("roll-of-no-length", "A roll may end where it starts, as a hold may.", Lanes(4,
+                Roll(Second, 0, Second))),
 
             new("no-such-lane", "Lane 4 of 4 lanes.", Lanes(4, Tap(0, 4))),
             new("no-such-key", "The keyboard has the keys 0 to 40.", Keyboard(Tap(0, 41))),
@@ -100,7 +109,10 @@ namespace OpenRT.Tests.Formats
                 Keyboard(new[] { Tap(0, 0) }, Section(0, Latest + 1, "\u3042"))),
             new("keyboard-mine", "The keyboard has no mines.", Keyboard(Tap(0, 0), Note(OrtmNoteKind.Mine, Second, 5))),
             new("no-lanes", "A chart has at least one lane.", Lanes(0)),
-            new("too-many-lanes", "A chart has at most 18 lanes.", Lanes(19))
+            new("too-many-lanes", "A chart has at most 18 lanes.", Lanes(19)),
+            new("keyboard-roll", "The keyboard has no rolls.", Keyboard(Tap(0, 0), Roll(Second, 5, 2 * Second))),
+            new("roll-ends-early", "A roll that ends before it starts.", Lanes(4, Roll(Second, 0, Second - 1))),
+            new("roll-too-late", "A roll that ends one tick after the last time.", Lanes(4, Roll(0, 0, Latest + 1)))
         };
 
         public static Outcome OutcomeOf(JudgedChart chart)
@@ -176,7 +188,7 @@ namespace OpenRT.Tests.Formats
                 line.WriteNumber("start", note.StartTicks);
                 line.WriteNumber("lane", note.Lane);
                 line.WriteString("kind", Kinds.Single(kind => kind.Kind == note.Kind).Name);
-                if (note.Kind == OrtmNoteKind.Hold) line.WriteNumber("end", note.EndTicks);
+                if (note.Kind.HasLength()) line.WriteNumber("end", note.EndTicks);
                 if (note.HoldFlags.HasFlag(OrtmHoldFlags.CatchStart)) line.WriteBoolean("catchStart", true);
                 if (note.HoldFlags.HasFlag(OrtmHoldFlags.CatchEnd)) line.WriteBoolean("catchEnd", true);
             });
@@ -243,6 +255,8 @@ namespace OpenRT.Tests.Formats
 
         internal static JudgedNote Hold(long start, int lane, long end, OrtmHoldFlags flags = OrtmHoldFlags.None) =>
             new(start, lane, OrtmNoteKind.Hold, end, flags);
+
+        internal static JudgedNote Roll(long start, int lane, long end) => new(start, lane, OrtmNoteKind.Roll, end);
 
         internal static TickJudgeTypingSection Section(long start, long end, string text) => new(start, end, text);
 

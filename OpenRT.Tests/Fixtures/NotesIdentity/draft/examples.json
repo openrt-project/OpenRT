@@ -392,6 +392,68 @@
       "identity": "fa9f45a105fc39fbf5e7048e0418986643bc5eea5f27c3bc485b77612059aaf4"
     },
     {
+      "name": "roll",
+      "shows": "A roll has an end as a hold has, and a kind of its own.",
+      "chart": {
+        "lanes": 4,
+        "notes": [
+          {"start":10000000,"lane":0,"kind":"tap"},
+          {"start":20000000,"lane":1,"kind":"roll","end":40000000}
+        ],
+        "typing": []
+      },
+      "text": "openrt notes draft\nlanes 4\n0 0 tap\n10000000 1 roll end=30000000\n",
+      "first": 10000000,
+      "identity": "01295e7d4a753e0cb6b072c82e91654d9e8412c651666af34297a2db7681d3cb"
+    },
+    {
+      "name": "roll-as-hold",
+      "shows": "The chart of 'roll' with a hold in its place: another text, so another identity.",
+      "chart": {
+        "lanes": 4,
+        "notes": [
+          {"start":10000000,"lane":0,"kind":"tap"},
+          {"start":20000000,"lane":1,"kind":"hold","end":40000000}
+        ],
+        "typing": []
+      },
+      "text": "openrt notes draft\nlanes 4\n0 0 tap\n10000000 1 hold end=30000000\n",
+      "first": 10000000,
+      "identity": "05b2bcd73c8270768c6652c38e32b20b1c0361db54e7efc11a18d3c85babb785"
+    },
+    {
+      "name": "rolls-at-one-time",
+      "shows": "Rolls of one lane at one time come after a mine and before a tap, and go by their ends as numbers.",
+      "chart": {
+        "lanes": 1,
+        "notes": [
+          {"start":0,"lane":0,"kind":"tap"},
+          {"start":0,"lane":0,"kind":"roll","end":10},
+          {"start":0,"lane":0,"kind":"mine"},
+          {"start":0,"lane":0,"kind":"roll","end":9},
+          {"start":0,"lane":0,"kind":"hold","end":11}
+        ],
+        "typing": []
+      },
+      "text": "openrt notes draft\nlanes 1\n0 0 hold end=11\n0 0 mine\n0 0 roll end=9\n0 0 roll end=10\n0 0 tap\n",
+      "first": 0,
+      "identity": "d5df0b4a0ab3c361689f40bf58a0654ec651b6b9f6305028c68fbb80a882ded9"
+    },
+    {
+      "name": "roll-of-no-length",
+      "shows": "A roll may end where it starts, as a hold may.",
+      "chart": {
+        "lanes": 4,
+        "notes": [
+          {"start":10000000,"lane":0,"kind":"roll","end":10000000}
+        ],
+        "typing": []
+      },
+      "text": "openrt notes draft\nlanes 4\n0 0 roll end=0\n",
+      "first": 10000000,
+      "identity": "6fd282b9494b2cc6d50b32f7244732c097592f1625589a9e5bd85da177eabf00"
+    },
+    {
       "name": "no-such-lane",
       "shows": "Lane 4 of 4 lanes.",
       "chart": {
@@ -517,6 +579,42 @@
         "typing": []
       },
       "refused": "ERR_NOTES_IDENTITY_KEYMODE_INVALID"
+    },
+    {
+      "name": "keyboard-roll",
+      "shows": "The keyboard has no rolls.",
+      "chart": {
+        "notes": [
+          {"start":0,"lane":0,"kind":"tap"},
+          {"start":10000000,"lane":5,"kind":"roll","end":20000000}
+        ],
+        "typing": []
+      },
+      "refused": "ERR_NOTES_IDENTITY_KIND_UNKNOWN"
+    },
+    {
+      "name": "roll-ends-early",
+      "shows": "A roll that ends before it starts.",
+      "chart": {
+        "lanes": 4,
+        "notes": [
+          {"start":10000000,"lane":0,"kind":"roll","end":9999999}
+        ],
+        "typing": []
+      },
+      "refused": "ERR_NOTES_IDENTITY_HOLD_ENDS_EARLY"
+    },
+    {
+      "name": "roll-too-late",
+      "shows": "A roll that ends one tick after the last time.",
+      "chart": {
+        "lanes": 4,
+        "notes": [
+          {"start":0,"lane":0,"kind":"roll","end":2305843009213693952}
+        ],
+        "typing": []
+      },
+      "refused": "ERR_NOTES_IDENTITY_TIME_OUT_OF_RANGE"
     }
   ]
 }

@@ -92,7 +92,7 @@ namespace OpenRT.Tests.Formats
             Assert.That(() => JudgedChart.From(summary), Throws.ArgumentException.With.Message.StartsWith("ERR_NOTES_IDENTITY_NOT_LOADED"));
         }
 
-        [TestCase(5, OrtmHoldFlags.None, "ERR_NOTES_IDENTITY_KIND_UNKNOWN", TestName = "a kind of note this version does not know")]
+        [TestCase(6, OrtmHoldFlags.None, "ERR_NOTES_IDENTITY_KIND_UNKNOWN", TestName = "a kind of note this version does not know")]
         [TestCase(1, (OrtmHoldFlags)4, "ERR_NOTES_IDENTITY_KIND_UNKNOWN", TestName = "a hold with a property this version does not know")]
         public void AChartWithSomethingUnknownHasNoIdentity(int kind, OrtmHoldFlags flags, string code)
         {
@@ -215,6 +215,32 @@ namespace OpenRT.Tests.Formats
 
             Assert.That(Of(JudgedChart.From(played)), Is.EqualTo(Of(Keyboard(Tap(Latest, 10)))));
             Assert.That(Of(JudgedChart.From(package)), Is.EqualTo(Of(Keyboard(Tap(Latest, 10)))));
+        }
+
+        // A roll and a hold of the same time and length ask for different things, so they must never share an identity.
+        [Test]
+        public void ARollIsALineThatNoHoldCanHave()
+        {
+            JudgedChart rolls = Lanes(4, Tap(0, 0), Roll(10, 2, 30), Roll(10, 2, 29), Roll(10, 2, 10));
+
+            Assert.That(NotesIdentity.TryWriteText(rolls, out string? text, out _, out string? fault), Is.True, fault);
+            Assert.That(text, Is.EqualTo(
+                "openrt notes " + NotesIdentity.Version + "\nlanes 4\n0 0 tap\n10 2 roll end=10\n10 2 roll end=29\n10 2 roll end=30\n"));
+            foreach (OrtmHoldFlags flags in new[] { OrtmHoldFlags.None, OrtmHoldFlags.CatchStart, OrtmHoldFlags.CatchEnd })
+                Assert.That(Of(Lanes(4, Hold(10, 2, 30, flags))), Is.Not.EqualTo(Of(Lanes(4, Roll(10, 2, 30)))), flags.ToString());
+        }
+
+        // No file can hold such flags, and no judge reads them, so they must not order the lines either.
+        [Test]
+        public void HoldPropertiesOfARollAreNotLookedAt()
+        {
+            JudgedChart With(OrtmHoldFlags first, OrtmHoldFlags second) =>
+                Lanes(4, Roll(0, 1, 9) with { HoldFlags = first }, Roll(0, 1, 8) with { HoldFlags = second });
+
+            NotesIdentity plain = Of(With(OrtmHoldFlags.None, OrtmHoldFlags.None));
+            Assert.That(Of(With(OrtmHoldFlags.CatchEnd, OrtmHoldFlags.None)), Is.EqualTo(plain));
+            Assert.That(Of(With(OrtmHoldFlags.CatchStart, OrtmHoldFlags.CatchEnd)), Is.EqualTo(plain));
+            Assert.That(Of(With(OrtmHoldFlags.None, (OrtmHoldFlags)4)), Is.EqualTo(plain));
         }
 
         [Test]

@@ -41,7 +41,16 @@ namespace OpenRT.Formats
         Hold = 1,
         Catch = 2,
         Typing = 3,
-        Mine = 4
+        Mine = 4,
+
+        /// <summary>A long note that is kept alive by pressing its key again and again. Mania only.</summary>
+        Roll = 5
+    }
+
+    public static class OrtmNoteKinds
+    {
+        /// <summary>Whether notes of this kind have a length, stored in the <c>holdLengths</c> column.</summary>
+        public static bool HasLength(this OrtmNoteKind kind) => kind is OrtmNoteKind.Hold or OrtmNoteKind.Roll;
     }
 
     /// <summary>Bit flags stored in the play map's <c>holdFlags</c> column.</summary>
@@ -65,8 +74,8 @@ namespace OpenRT.Formats
         OrtmHoldFlags HoldFlags = OrtmHoldFlags.None,
         NoteSound? Sound = null)
     {
-        /// <summary>Tick at which the note ends; equals <see cref="StartTicks"/> for non-hold notes.</summary>
-        public long EndTicks => Kind == OrtmNoteKind.Hold ? StartTicks + HoldLengthTicks : StartTicks;
+        /// <summary>Tick at which the note ends; equals <see cref="StartTicks"/> for a note without a length.</summary>
+        public long EndTicks => Kind.HasLength() ? StartTicks + HoldLengthTicks : StartTicks;
     }
 
     /// <summary>One decoded typing section from a chart's columnar play data.</summary>

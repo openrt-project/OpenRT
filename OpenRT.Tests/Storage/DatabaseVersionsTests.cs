@@ -92,6 +92,7 @@ namespace OpenRT.Tests.Storage
                     name = chart.Name,
                     stars = chart.StarRating,
                     notes = chart.NoteCount,
+                    rolls = chart.RollCount,
                     mode = (int)chart.Mode,
                     lanes = chart.KeyCount,
                     twoHalves = chart.TwoHalves

@@ -92,7 +92,7 @@ namespace OpenRT.Tests.Storage
                 "overall_difficulty", "star_rating", "star_rating_nc", "star_rating_ht",
                 "bg_file", "background_entry_name", "custom_keys_enabled",
                 "number_row_enabled", "spacebar_enabled", "note_count", "tap_count",
-                "hold_count", "catch_count", "mine_count", "typing_section_count", "length_ticks",
+                "hold_count", "catch_count", "mine_count", "roll_count", "typing_section_count", "length_ticks",
                 "mode", "key_count", "scratch_mask", "earlier_chart_hash", "two_halves"
             }));
             Assert.That(ReadColumns(conn, "chart_ratings"), Is.EquivalentTo(new[]

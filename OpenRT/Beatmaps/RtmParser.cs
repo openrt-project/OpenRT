@@ -598,10 +598,10 @@ namespace OpenRT.Beatmaps
             difficulty.TypingSections ??= new List<TypingSection>();
             difficulty.TypingSections.RemoveAll(section => section == null);
             // TODO(#24): the converter does not know mines and takes one for a tap. As long as it does, so does this, or
-            // a map would play one way before it is converted and another way after.
+            // a map would play one way before it is converted and another way after. The keyboard has no rolls at all.
             foreach (HitNote note in difficulty.Notes)
             {
-                if (note.Type == NoteType.Mine) note.TypeString = "tap";
+                if (note.Type is NoteType.Mine or NoteType.Roll) note.TypeString = "tap";
             }
             return difficulty;
         }
