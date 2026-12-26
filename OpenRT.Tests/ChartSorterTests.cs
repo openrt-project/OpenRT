@@ -136,6 +136,17 @@ namespace OpenRT.Tests
             Assert.That(Sorted(SortMode.DateAdded, new[] { old, recent, middle }, "", context), Is.EqualTo(new[] { "B Recent", "C Middle", "A Old" }));
         }
 
+        // For a song on disk the date is the file's, so asking for it reads the disk.
+        [Test]
+        public void AnOrderThatTitlesSettleAsksForNoAddDate()
+        {
+            int asked = 0;
+            var context = new SearchContext { DateAddedOf = _ => { asked++; return default; } };
+
+            Assert.That(Sorted(SortMode.Title, new[] { Simple("b"), Simple("a"), Simple("c") }, "", context), Is.EqualTo(new[] { "a", "b", "c" }));
+            Assert.That(asked, Is.Zero);
+        }
+
         [Test]
         public void WithoutAddDatesTheDateSortFallsBackToTitles()
         {

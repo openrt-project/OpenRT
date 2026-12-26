@@ -215,6 +215,62 @@ namespace OpenRT.Tests.Library
             UntilRows(speedChanged ? new[] { "view-2", "view-0", "view-1" } : new[] { "view-2", "view-1", "view-0" });
         }
 
+        // Songs of two modes, more charts than the update thread passes over itself.
+        private int ShowALargeLibrary()
+        {
+            const int songs = 2_000;
+            var sets = Enumerable.Range(0, songs).Select(number =>
+            {
+                var set = Song(number);
+                set.SetKey = $"both-{number}";
+                var seven = SearchTestData.Diff("Seven", od: 8, lengthMs: 60_000, id: $"s{number}");
+                seven.Mode = GameMode.Vsrg;
+                seven.KeyCount = 7;
+                seven.ChartHash = $"seven-{number}";
+                seven.ParentSet = set;
+                set.Difficulties.Add(seven);
+                return set;
+            }).ToList();
+            Portion(sets);
+            Assert.That(List.Items, Has.Count.EqualTo(songs));
+            return songs;
+        }
+
+        private string? ListMessage => ((SongSelectInput)rig.Call("SongSelectInputNow")!).ListMessage;
+
+        [Test]
+        public void ATabOfALargeLibraryIsListedWithoutTheUpdateThreadPassingOverItsCharts()
+        {
+            int songs = ShowALargeLibrary();
+            int shown = List.Items[0].Difficulty.KeyCount;
+
+            Assert.That(rig.Call("CycleKeymodeTab", 1), Is.True);
+
+            Assert.That(List.Items, Is.Empty, "nothing of the tab left can be chosen meanwhile");
+            var active = rig.Get<SongSelectKeymodeTabs>("keymodeTabs").ActiveKeymode;
+            Assert.That(ListMessage, Is.Not.EqualTo(SongSelectKeymodeTabs.EmptyLibraryMessage(active)), "the tab is not said to be empty");
+            HangGuard.Until(() =>
+            {
+                rig.Tick();
+                return List.Items.Count > 0;
+            }, "the rows of the tab");
+            Assert.That(List.Items, Has.Count.EqualTo(songs));
+            Assert.That(List.Items.Select(item => item.Difficulty.KeyCount), Has.None.EqualTo(shown));
+            Assert.That(List.Items.Select(item => item.Difficulty), Does.Contain(List.SelectedDifficulty));
+        }
+
+        [Test]
+        public void ATabWhoseRowsTakeLongSaysThatTheChartsAreRead()
+        {
+            ShowALargeLibrary();
+            Assert.That(rig.Call("CycleKeymodeTab", 1), Is.True);
+
+            // No update step runs, so the rows do not arrive; longer than a wait that stays silent.
+            Thread.Sleep(700);
+
+            Assert.That(ListMessage, Is.EqualTo(OpenRT.Texts.SongSelect.LibraryLoading()));
+        }
+
         [Test]
         public void ADroppedChartIsChosenByThePortionThatBringsItAndTheSearchIsCleared()
         {

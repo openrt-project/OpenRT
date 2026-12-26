@@ -206,6 +206,18 @@ namespace OpenRT.Tests
             Assert.That(scroll.Window(Pitch), Is.EqualTo((0, 0f)));
         }
 
+        [Test]
+        public void AListThatComesBackAfterAnEmptyOneIsJumpedTo()
+        {
+            var scroll = new SongListScroll();
+            scroll.Follow("before", 0, 20, 100, Pitch, ListHeight);
+
+            scroll.Follow(null, 1, -1, 0, Pitch, ListHeight);
+            scroll.Follow("after", 2, 40, 100, Pitch, ListHeight);
+
+            Assert.That(scroll.Position, Is.EqualTo(40 * Pitch - (ListHeight - Pitch) / 2f));
+        }
+
         // A list of thousands of songs is hundreds of thousands of pixels long, and drawing can run thousands of times a
         // second, so one frame moves it by a tiny part of its position.
         private const float LongPitch = 64f;

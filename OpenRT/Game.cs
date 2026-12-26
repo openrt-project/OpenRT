@@ -229,10 +229,16 @@ namespace OpenRT
         private double searchDueMs = double.NaN;
         private Task? searchTask;
 
-        /// <summary>What a search found, with the search and the order it was for, and <see cref="searchGeneration"/> as it began.</summary>
-        private sealed record SearchAnswer(string Query, SortMode Sort, int Generation, List<FilteredSet> Found);
+        /// <summary>The rows a search found, with the search and the order it was for, and <see cref="searchGeneration"/> as it began.</summary>
+        private sealed record SearchAnswer(string Query, SortMode Sort, int Generation, List<ChartListItem> Rows);
 
         private SearchAnswer? pendingSearchResult;
+        // The empty list of a tab whose rows are still being made, and since when.
+        private sealed record AwaitedRows(List<ChartListItem> Items, double SinceMs);
+        private volatile AwaitedRows? awaitedRows;
+        // Above this many charts the rows of a tab are made off the update thread: passing over them can take longer than a
+        // frame.
+        private const int ChartsSortedAtOnce = 3_000;
         // The rows of the last answer to the search and the order as they stand, or -1 until the list shows one.
         private int searchMatches = -1;
         // The search and the mode that last listed a song, or for which the player played or looked at the chosen chart. While
@@ -7507,13 +7513,31 @@ namespace OpenRT
 
             Interlocked.Increment(ref searchGeneration);
             searchDueMs = double.NaN;
+            // Until a large library's rows are there the list is empty, so that nothing of the tab left can be chosen.
+            // Visual snapshots make them here, so that no shot depends on how long that takes.
+            if (found == null && snapshotDirectory == null && library.Sum(s => s.Difficulties.Count) > ChartsSortedAtOnce)
+            {
+                var none = new List<ChartListItem>();
+                awaitedRows = new AwaitedRows(none, NowMs());
+                ListCharts(none, searchQuery, searchSort, keepView: false);
+                SearchChanged(immediately: true);
+                return;
+            }
             var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
             found ??= ChartSearch.Run(searchQuery, searchSort, library, context, activeKm, keymodeTabs.Lists);
             ListCharts(RowsOf(found), searchQuery, searchSort, keepView: false);
         }
 
-        private static List<ChartListItem> RowsOf(IEnumerable<FilteredSet> found) =>
-            found.SelectMany(song => song.Difficulties, (song, difficulty) => new ChartListItem(song.Set, difficulty)).ToList();
+        // The list's rows for what a search found, one for each chart.
+        private static List<ChartListItem> RowsOf(List<FilteredSet> found)
+        {
+            var rows = new List<ChartListItem>(found.Sum(song => song.Difficulties.Count));
+            foreach (var song in found)
+            {
+                foreach (var difficulty in song.Difficulties) rows.Add(new ChartListItem(song.Set, difficulty));
+            }
+            return rows;
+        }
 
         /// <summary>
         /// Whether the list may take new rows. New rows can choose a chart, and with it its music and clock. A play, a watched
@@ -8199,9 +8223,13 @@ namespace OpenRT
                 : (state == LibraryState.Loaded ? ReadingLine() : null) ?? Texts.SongSelect.LibraryCount(difficulties);
 
             var (scores, scoreState, scoreStatusText, r7Scores, scoreChartKey) = ResolveSongSelectScores(state, diff);
-            string? listMessage = query.Length > 0
-                ? Texts.SongSelect.SearchEmpty()
-                : (items.Count == 0 && state == LibraryState.Loaded ? SongSelectKeymodeTabs.EmptyLibraryMessage(activeKm) : null);
+            // A short wait for a tab's rows stays silent; a long one says that they are being read.
+            var awaited = awaitedRows;
+            string? listMessage = awaited != null && ReferenceEquals(items, awaited.Items)
+                ? (NowMs() - awaited.SinceMs < QuietScanMs ? null : Texts.SongSelect.LibraryLoading())
+                : query.Length > 0 ? Texts.SongSelect.SearchEmpty()
+                : items.Count == 0 && state == LibraryState.Loaded ? SongSelectKeymodeTabs.EmptyLibraryMessage(activeKm)
+                : null;
             var userPill = CurrentUserPill(activeKm);
             return new SongSelectInput(
                 items, selected, set != null && diff != null ? (set, diff) : null, state, status, mods,
@@ -9254,7 +9282,7 @@ namespace OpenRT
             if (Volatile.Read(ref pendingSearchResult) is { } result)
             {
                 if (result.Generation == Volatile.Read(ref searchGeneration))
-                    ListCharts(RowsOf(result.Found), result.Query, result.Sort, keepView: true);
+                    ListCharts(result.Rows, result.Query, result.Sort, keepView: true);
                 // Cleared once applied, so a visual snapshot counts the search as pending until the list shows it (ReportPendingWork).
                 Interlocked.CompareExchange(ref pendingSearchResult, null, result);
             }
@@ -9275,8 +9303,9 @@ namespace OpenRT
                 try
                 {
                     var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
-                    var found = ChartSearch.Run(query, sort, library, context, activeKeymode, lists);
-                    Interlocked.Exchange(ref pendingSearchResult, new SearchAnswer(query, sort, generation, found));
+                    // The rows too, which are as many as the charts found.
+                    var rows = RowsOf(ChartSearch.Run(query, sort, library, context, activeKeymode, lists));
+                    Interlocked.Exchange(ref pendingSearchResult, new SearchAnswer(query, sort, generation, rows));
                 }
                 catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException)
                 {
