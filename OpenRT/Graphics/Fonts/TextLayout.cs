@@ -80,6 +80,11 @@ namespace OpenRT.Graphics.Fonts
     /// </summary>
     public sealed class TextLayout
     {
+        [ThreadStatic] private static long widthPasses;
+
+        /// <summary>How many layout passes this thread has made to measure a width that was not cached.</summary>
+        internal static long WidthPassesOnThisThread => widthPasses;
+
         /// <summary>Margin, in pixels, on every side of a drawn line, so antialiased edges are not cut off.</summary>
         public const float LinePadding = 2f;
 
@@ -177,6 +182,7 @@ namespace OpenRT.Graphics.Fonts
 
             // The layout pass runs outside the lock: it takes milliseconds, and a draw thread that asks for a cached width, or
             // workers measuring other lines, must not wait for it. Two threads measuring the same text both store the same width.
+            widthPasses++;
             float width = TextMeasurer.MeasureAdvance(text, line.NewOptions(text)).Width;
             lock (sync)
             {

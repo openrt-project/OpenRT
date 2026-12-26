@@ -1,0 +1,796 @@
+using System;
+using System.Numerics;
+using OpenRT.Configuration;
+using OpenRT.Framework.Graphics;
+using OpenRT.Graphics;
+using OpenRT.Input;
+using OpenRT.MapDownloads;
+using OpenRT.UI.Kit;
+using Veldrid;
+
+namespace OpenRT.UI.Screens
+{
+    public sealed partial class GetMapsScreen
+    {
+        // A notch of the wheel moves the grid by about half a map, and the list by three rows.
+        private const float GridNotch = 0.5f, ListNotch = 3f;
+        private const int PageRows = 3;
+
+        private Vector2? hover;
+        // The slider handle a press holds: -1 the lower, 1 the upper, 0 none.
+        private int dragged;
+
+        // ---------------------------------------------------------------- keys
+
+        /// <summary>A pressed key; false leaves it to the layers below, and Esc then closes the page.</summary>
+        public bool HandleKey(Key key, ModifierKeys modifiers)
+        {
+            if (!IsOpen) return false;
+            bool control = modifiers.HasFlag(ModifierKeys.Control), shift = modifiers.HasFlag(ModifierKeys.Shift);
+            if (key == Key.Escape) return Back();
+            if (panel != GetMapsPanel.None && PanelKey(key, modifiers)) return true;
+
+            if (control && key is Key.Enter or Key.KeypadEnter)
+            {
+                DownloadChosen();
+                return true;
+            }
+            if (key == Key.BackSpace)
+            {
+                if (text.Length > 0 && !IsUnavailable)
+                {
+                    text = control ? "" : text[..(text.Length - (text.Length > 1 && char.IsSurrogatePair(text, text.Length - 2) ? 2 : 1))];
+                    focus = GetMapsFocus.Search;
+                    Requery(typing: true);
+                }
+                return true;
+            }
+            if (focus == GetMapsFocus.List && Current is { } card)
+            {
+                switch (key)
+                {
+                    case Key.Space:
+                        TogglePreview(card);
+                        return true;
+                    case Key.Enter or Key.KeypadEnter when shift:
+                        ToggleChoice(card);
+                        return true;
+                }
+            }
+            // In the search box a space is text, which arrives on its own.
+            if (key == Key.Space && focus == GetMapsFocus.Search) return true;
+
+            switch (FocusNavigator.Classify(key, modifiers))
+            {
+                case FocusCommand.NextStop:
+                    Step(1);
+                    return true;
+                case FocusCommand.PreviousStop:
+                    Step(-1);
+                    return true;
+                case FocusCommand.Activate:
+                    Activate();
+                    return true;
+            }
+
+            switch (key)
+            {
+                case Key.Left:
+                    Across(-1);
+                    return true;
+                case Key.Right:
+                    Across(1);
+                    return true;
+                case Key.Up:
+                    Along(-1);
+                    return true;
+                case Key.Down:
+                    Along(1);
+                    return true;
+                case Key.PageUp:
+                    MoveMark(-PageRows * GetMapsView.Columns(grid));
+                    return true;
+                case Key.PageDown:
+                    MoveMark(PageRows * GetMapsView.Columns(grid));
+                    return true;
+                case Key.Home when focus == GetMapsFocus.List:
+                    MoveMark(-cards.Count);
+                    return true;
+                case Key.End when focus == GetMapsFocus.List:
+                    MoveMark(cards.Count);
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>A typed character: it goes to the search box, from wherever the focus is.</summary>
+        public void HandleText(char character)
+        {
+            if (!IsOpen || char.IsControl(character) || IsUnavailable || text.Length >= MapQuery.MaxTextRunes) return;
+            // A space elsewhere plays a preview or presses the focused control.
+            if (character == ' ' && focus != GetMapsFocus.Search) return;
+            focus = GetMapsFocus.Search;
+            panel = GetMapsPanel.None;
+            text += character;
+            Requery(typing: true);
+        }
+
+        // Esc lets go of one thing at a time, the innermost first; with nothing left the page closes.
+        private bool Back()
+        {
+            if (dragged != 0) CancelPointer();
+            else if (panel != GetMapsPanel.None) ClosePanel();
+            else if (preview.Number != null) preview.Stop();
+            else if (chosen.Count > 0)
+            {
+                chosen.Clear();
+                ChoiceChanged();
+            }
+            else if (FiltersOn && !IsUnavailable) ClearFilters();
+            else return false;
+            changes++;
+            return true;
+        }
+
+        private bool IsUnavailable => page is GetMapsPage.Offline or GetMapsPage.Closed or GetMapsPage.Unreachable;
+
+        private bool HasList => page is GetMapsPage.Results or GetMapsPage.CloseMatches && cards.Count > 0;
+
+        private bool Offers(GetMapsFocus stop)
+        {
+            bool shop = !IsUnavailable;
+            return stop switch
+            {
+                GetMapsFocus.Rail => true,
+                GetMapsFocus.Player => environment.Player() != null,
+                GetMapsFocus.State => IsUnavailable || page is GetMapsPage.NothingFound or GetMapsPage.AllOwned or GetMapsPage.OwnedSoFar,
+                GetMapsFocus.Search or GetMapsFocus.Layout or GetMapsFocus.Sort or GetMapsFocus.Lowest or GetMapsFocus.Highest
+                    or GetMapsFocus.Filters => shop,
+                GetMapsFocus.Mode => shop && modes.Count > 0,
+                GetMapsFocus.Unowned => shop && modes.Count == 0,
+                GetMapsFocus.Clear => shop && FiltersOn,
+                // A wait the server asked for has nothing to press.
+                GetMapsFocus.Banner => shop && BannerOf(service.Search.State) is not (GetMapsBanner.None or GetMapsBanner.ServerBusy),
+                GetMapsFocus.List or GetMapsFocus.Preview or GetMapsFocus.Action => HasList,
+                GetMapsFocus.ChooseAll or GetMapsFocus.ClearChosen or GetMapsFocus.DownloadChosen => shop && chosen.Count > 0,
+                GetMapsFocus.QueueHeader => shop && queue.Count > 0,
+                GetMapsFocus.Queue => shop && queue.Count > 0,
+                _ => false
+            };
+        }
+
+        private void Step(int direction)
+        {
+            focus = FocusNavigator.Next(Array.FindAll(Stops, Offers), focus, direction);
+            focusIndex = focus switch
+            {
+                GetMapsFocus.Sort => (int)sort,
+                GetMapsFocus.Player => (int)MusicPlayerAction.PlayPause,
+                _ => 0
+            };
+            if (focus == GetMapsFocus.Rail) railEntry = Math.Max(0, MenuRail.IndexOf(RailDestination.GetMaps));
+            changes++;
+        }
+
+        private void Across(int direction)
+        {
+            switch (focus)
+            {
+                case GetMapsFocus.List:
+                    MoveMark(direction);
+                    return;
+                case GetMapsFocus.Layout:
+                    grid = direction < 0;
+                    scroller.Reset();
+                    Reveal();
+                    break;
+                case GetMapsFocus.Sort:
+                    focusIndex = Math.Clamp(focusIndex + direction, 0, 2);
+                    break;
+                case GetMapsFocus.Lowest:
+                    SetRange(lowest + direction * 2, highest);
+                    return;
+                case GetMapsFocus.Highest:
+                    SetRange(lowest, highest + direction * 2);
+                    return;
+                case GetMapsFocus.State when IsUnavailable:
+                case GetMapsFocus.QueueHeader:
+                    focusIndex = Math.Clamp(focusIndex + direction, 0, 1);
+                    break;
+                case GetMapsFocus.Banner when GetMapsView.OffersFolder(BannerOf(service.Search.State)):
+                    focusIndex = Math.Clamp(focusIndex + direction, 0, 1);
+                    break;
+                case GetMapsFocus.Queue:
+                    focusIndex = focusIndex / 2 * 2 + Math.Clamp(focusIndex % 2 + direction, 0, 1);
+                    break;
+                case GetMapsFocus.Player:
+                    focusIndex = Math.Clamp(focusIndex + direction, (int)MusicPlayerAction.Previous, (int)MusicPlayerAction.Next);
+                    break;
+                default:
+                    return;
+            }
+            changes++;
+        }
+
+        private void Along(int direction)
+        {
+            switch (focus)
+            {
+                case GetMapsFocus.Rail:
+                    railEntry = Math.Clamp(railEntry + direction, 0, MenuRail.Entries.Count - 1);
+                    break;
+                case GetMapsFocus.List:
+                    if (direction < 0 && IndexOfCurrent() < GetMapsView.Columns(grid)) focus = GetMapsFocus.Search;
+                    else
+                    {
+                        MoveMark(direction * GetMapsView.Columns(grid));
+                        return;
+                    }
+                    break;
+                case GetMapsFocus.Search when direction > 0 && HasList:
+                    focus = GetMapsFocus.List;
+                    break;
+                case GetMapsFocus.Queue:
+                    int row = Math.Clamp(focusIndex / 2 + direction, 0, Math.Max(0, queue.Count - 1));
+                    focusIndex = row * 2 + focusIndex % 2;
+                    RevealJob(row);
+                    break;
+                default:
+                    return;
+            }
+            changes++;
+        }
+
+        // Moves the mark by this many maps and brings it into view.
+        private void MoveMark(int by)
+        {
+            if (!HasList) return;
+            int at = Math.Max(0, IndexOfCurrent());
+            focus = GetMapsFocus.List;
+            autoPages = 0;
+            current = cards[(int)Math.Clamp((long)at + by, 0, cards.Count - 1)].Number;
+            Reveal();
+            changes++;
+        }
+
+        private void Reveal()
+        {
+            int at = IndexOfCurrent();
+            if (at < 0) return;
+            var area = GetMapsView.ResultsArea(grid, BannerOf(service.Search.State) != GetMapsBanner.None, page == GetMapsPage.CloseMatches, chosen.Count > 0);
+            float pitch = GetMapsView.Pitch(grid), height = area.Height - GetMapsView.ListPad;
+            float top = at / GetMapsView.Columns(grid) * pitch;
+            float wanted = scroller.Target;
+            if (top < wanted) wanted = top;
+            else if (top + pitch > wanted + height) wanted = top + pitch - height;
+            scroller.ScrollBy((wanted - scroller.Target) / pitch, GetMapsView.RowsOf(cards.Count, grid), pitch, height);
+        }
+
+        private void RevealJob(int row)
+        {
+            var list = GetMapsView.QueueList(queue.Count);
+            float top = row * GetMapsView.QueuePitch;
+            if (top < queueScroll) queueScroll = top;
+            else if (top + GetMapsView.QueuePitch > queueScroll + list.Height) queueScroll = top + GetMapsView.QueuePitch - list.Height;
+        }
+
+        private void Activate()
+        {
+            switch (focus)
+            {
+                case GetMapsFocus.Rail:
+                    environment.OpenRail(railEntry);
+                    break;
+                case GetMapsFocus.Search:
+                    Ask();
+                    if (HasList) focus = GetMapsFocus.List;
+                    break;
+                case GetMapsFocus.Layout:
+                    grid = !grid;
+                    scroller.Reset();
+                    Reveal();
+                    break;
+                case GetMapsFocus.Mode:
+                    OpenPanel(GetMapsPanel.Modes);
+                    break;
+                case GetMapsFocus.Sort:
+                    SortBy((MapSort)focusIndex);
+                    break;
+                case GetMapsFocus.Unowned:
+                    unownedOnly = !unownedOnly;
+                    autoPages = 0;
+                    break;
+                case GetMapsFocus.Filters:
+                    OpenPanel(GetMapsPanel.Filters);
+                    break;
+                case GetMapsFocus.Clear:
+                    ClearFilters();
+                    break;
+                case GetMapsFocus.Banner:
+                    Press(GetMapsView.OffersFolder(BannerOf(service.Search.State)) && focusIndex == 0
+                        ? GetMapsButton.OpenFolder : GetMapsButton.Retry);
+                    break;
+                case GetMapsFocus.State:
+                    Press(GetMapsView.StateButton(page, focusIndex));
+                    break;
+                case GetMapsFocus.ChooseAll:
+                    Press(GetMapsButton.ChooseAll);
+                    break;
+                case GetMapsFocus.ClearChosen:
+                    Press(GetMapsButton.ClearChosen);
+                    break;
+                case GetMapsFocus.DownloadChosen:
+                    DownloadChosen();
+                    break;
+                case GetMapsFocus.List or GetMapsFocus.Action when Current is { } card:
+                    Main(card);
+                    break;
+                case GetMapsFocus.Preview when Current is { } card:
+                    TogglePreview(card);
+                    break;
+                case GetMapsFocus.QueueHeader:
+                    Press(focusIndex == 0 ? GetMapsButton.PauseAll : GetMapsButton.ClearFinished);
+                    break;
+                case GetMapsFocus.Queue when focusIndex / 2 < queue.Count:
+                    var job = queue[focusIndex / 2];
+                    if (focusIndex % 2 == 1 && !job.Finished) downloads.Cancel(job.Item.Number);
+                    else Main(job);
+                    break;
+                case GetMapsFocus.Player:
+                    environment.PlayerAction((MusicPlayerAction)focusIndex, 0.0);
+                    break;
+            }
+            changes++;
+        }
+
+        // ---------------------------------------------------------------- the lists that lie open
+
+        private void OpenPanel(GetMapsPanel which)
+        {
+            panel = panel == which ? GetMapsPanel.None : which;
+            panelCursor = 0;
+            if (panel == GetMapsPanel.Modes)
+            {
+                for (int i = 0; i < modes.Count; i++)
+                {
+                    if (modes[i].Mode == mode) panelCursor = i;
+                }
+            }
+            changes++;
+        }
+
+        private void ClosePanel()
+        {
+            focus = panel == GetMapsPanel.Modes ? GetMapsFocus.Mode : GetMapsFocus.Filters;
+            panel = GetMapsPanel.None;
+            changes++;
+        }
+
+        private bool PanelKey(Key key, ModifierKeys modifiers)
+        {
+            var command = FocusNavigator.Classify(key, modifiers);
+            if (command is FocusCommand.NextStop or FocusCommand.PreviousStop)
+            {
+                ClosePanel();
+                return false;
+            }
+            if (panel == GetMapsPanel.Modes)
+            {
+                if (command == FocusCommand.Activate) ChooseMode(panelCursor);
+                else if (key is Key.Up or Key.Left) panelCursor = Math.Max(0, panelCursor - 1);
+                else if (key is Key.Down or Key.Right) panelCursor = Math.Min(modes.Count - 1, panelCursor + 1);
+                else return false;
+            }
+            else
+            {
+                var rows = GetMapsView.FilterRows(modes.Count > 0, games.Count > 1);
+                if (command == FocusCommand.Activate) StepFilter(rows[Math.Clamp(panelCursor, 0, rows.Count - 1)], 1);
+                else if (key == Key.Left) StepFilter(rows[Math.Clamp(panelCursor, 0, rows.Count - 1)], -1);
+                else if (key == Key.Right) StepFilter(rows[Math.Clamp(panelCursor, 0, rows.Count - 1)], 1);
+                else if (key == Key.Up) panelCursor = Math.Max(0, panelCursor - 1);
+                else if (key == Key.Down) panelCursor = Math.Min(rows.Count - 1, panelCursor + 1);
+                else return false;
+            }
+            changes++;
+            return true;
+        }
+
+        private void ChooseMode(int index)
+        {
+            if (index < 0 || index >= modes.Count) return;
+            mode = modes[index].Mode;
+            ClosePanel();
+            Requery();
+        }
+
+        // A filter with several values goes through them, a switch turns over.
+        private void StepFilter(GetMapsFilter filter, int direction)
+        {
+            static int Wrap(int value, int count) => ((value % count) + count) % count;
+            switch (filter)
+            {
+                case GetMapsFilter.Unowned:
+                    unownedOnly = !unownedOnly;
+                    autoPages = 0;
+                    changes++;
+                    return;
+                case GetMapsFilter.Length:
+                    length = Wrap(length + direction, 4);
+                    break;
+                case GetMapsFilter.Language:
+                    language = Wrap(language + direction, Languages.Length + 1);
+                    break;
+                case GetMapsFilter.Game:
+                    int at = 0;
+                    for (int i = 0; i < games.Count; i++)
+                    {
+                        if (games[i] == game) at = i + 1;
+                    }
+                    at = Wrap(at + direction, games.Count + 1);
+                    game = at == 0 ? null : games[at - 1];
+                    break;
+                case GetMapsFilter.Explicit:
+                    environment.ShowExplicit.Value = !environment.ShowExplicit.Value;
+                    // A map that is hidden is neither downloaded with the chosen ones nor left playing.
+                    if (!environment.ShowExplicit.Value)
+                    {
+                        if (chosen.RemoveAll(card => card.Explicit) > 0) ChoiceChanged();
+                        if (preview.Number is long playing && known.TryGetValue(playing, out var heard) && heard.Explicit) preview.Stop();
+                    }
+                    break;
+            }
+            Requery();
+        }
+
+        // A second press on an order turns it round; the newest always come first.
+        private void SortBy(MapSort next)
+        {
+            if (sort != next)
+            {
+                sort = next;
+                ascending = next != MapSort.Newest;
+            }
+            else if (next != MapSort.Newest)
+            {
+                ascending = !ascending;
+            }
+            Requery();
+        }
+
+        // The two ends stay a step apart, so that the range is never empty.
+        private void SetRange(int low, int high, bool ask = true)
+        {
+            int nextLow = Math.Clamp(low, 0, Math.Min(high, highest) - 2);
+            int nextHigh = Math.Clamp(high, nextLow + 2, GetMapsView.HighestRating);
+            if (nextLow == lowest && nextHigh == highest) return;
+            lowest = nextLow;
+            highest = nextHigh;
+            changes++;
+            if (ask) Requery(typing: true);
+        }
+
+        // ---------------------------------------------------------------- what the buttons do
+
+        // Download, pause, resume, try again or play: what one press does with a map.
+        private void Main(MapCard card)
+        {
+            if (owned.Contains(card.Number)) environment.PlayMap(card.Map);
+            else if (JobOf(card.Number) is { Finished: false } job) Main(job);
+            else
+            {
+                downloads.Add(card.Map);
+                if (chosen.RemoveAll(one => one.Number == card.Number) > 0) ChoiceChanged();
+            }
+            changes++;
+        }
+
+        private void Main(MapJob job)
+        {
+            long number = job.Item.Number;
+            if (job.Finished) environment.PlayMap(MapOf(job));
+            else if (job.Failed) downloads.Retry(number);
+            else if (job.Paused) downloads.Resume(number);
+            else downloads.Pause(number);
+        }
+
+        // The listed map of a download. One taken up from an earlier run has only its number, by which the file is found.
+        private ListedMap MapOf(MapJob job) => known.TryGetValue(job.Item.Number, out var card)
+            ? card.Map
+            : new ListedMap(job.Item.Number, job.Item.Version, "", Array.Empty<string>(), job.Item.Title, job.Item.Artist, "",
+                Array.Empty<MapCredit>(), "", "", false, null, null, null, 0, null, job.Item.TotalBytes, Array.Empty<ListedDifficulty>());
+
+        private void TogglePreview(MapCard card)
+        {
+            preview.Toggle(card.Map);
+            changes++;
+        }
+
+        private void ToggleChoice(MapCard card)
+        {
+            int at = chosen.FindIndex(one => one.Number == card.Number);
+            if (at >= 0) chosen.RemoveAt(at);
+            else if (Choosable(card)) chosen.Add(card);
+            else return;
+            ChoiceChanged();
+        }
+
+        private void DownloadChosen()
+        {
+            if (chosen.Count == 0) return;
+            if (free is long room && chosenBytes > room) return;
+            foreach (var card in chosen)
+            {
+                var map = card.Map;
+                pending.Enqueue(() => downloads.Add(map));
+            }
+            chosen.Clear();
+            ChoiceChanged();
+            DoPending();
+        }
+
+        private void Press(GetMapsButton button)
+        {
+            switch (button)
+            {
+                case GetMapsButton.Retry:
+                    Retry();
+                    break;
+                case GetMapsButton.OpenFolder:
+                    environment.OpenMapsFolder();
+                    break;
+                case GetMapsButton.ClearEverything:
+                    ClearFilters();
+                    break;
+                case GetMapsButton.ShowOwned:
+                    unownedOnly = false;
+                    break;
+                case GetMapsButton.LookFurther:
+                    autoPages = 0;
+                    break;
+                case GetMapsButton.PlayOwn:
+                    environment.PlayOwnMaps();
+                    break;
+                case GetMapsButton.PauseAll:
+                    PauseOrResumeAll();
+                    break;
+                case GetMapsButton.ClearFinished:
+                    downloads.ClearFinished();
+                    break;
+                case GetMapsButton.ChooseAll:
+                    foreach (var card in cards)
+                    {
+                        if (Choosable(card) && !chosenShown.Contains(card.Number)) chosen.Add(card);
+                    }
+                    ChoiceChanged();
+                    break;
+                case GetMapsButton.ClearChosen:
+                    chosen.Clear();
+                    ChoiceChanged();
+                    break;
+                case GetMapsButton.DownloadChosen:
+                    DownloadChosen();
+                    break;
+            }
+            changes++;
+        }
+
+        // Paused from the end of the queue, so that none behind takes the place of one that was just paused.
+        private void PauseOrResumeAll()
+        {
+            bool resume = active > 0 && paused == active;
+            for (int i = 0; i < queue.Count; i++)
+            {
+                var job = queue[resume ? i : queue.Count - 1 - i];
+                if (!job.Active) continue;
+                long number = job.Item.Number;
+                pending.Enqueue(resume ? () => downloads.Resume(number) : () => downloads.Pause(number));
+            }
+            DoPending();
+        }
+
+        // ---------------------------------------------------------------- pointer
+
+        private static GetMapsHit? HitAt(DrawnFrame frame, Vector2 at)
+        {
+            for (int i = frame.Hits.Count - 1; i >= 0; i--)
+            {
+                if (frame.Hits[i].Rect.Contains(at)) return frame.Hits[i];
+            }
+            return null;
+        }
+
+        private static RectangleF? RectOf(DrawnFrame frame, GetMapsHitKind kind)
+        {
+            foreach (var hit in frame.Hits)
+            {
+                if (hit.Kind == kind) return hit.Rect;
+            }
+            return null;
+        }
+
+        public void PointerDown(Vector2 at)
+        {
+            if (!IsOpen) return;
+            hover = at;
+            var frame = drawn;
+            var found = HitAt(frame, at);
+            // A press beside an open list closes it, and still does what it is aimed at.
+            if (panel != GetMapsPanel.None && found?.Kind is not (GetMapsHitKind.ModeChoice or GetMapsHitKind.FilterRow or GetMapsHitKind.PanelArea
+                or GetMapsHitKind.ModeButton or GetMapsHitKind.FiltersButton))
+            {
+                panel = GetMapsPanel.None;
+            }
+            changes++;
+            if (found is not { } hit || frame.Shot is not { } shot) return;
+            var model = shot.Model;
+            MapCard? card = hit.Index >= 0 && hit.Index < model.Cards.Count ? model.Cards[hit.Index] : null;
+            MapJob? job = hit.Index >= 0 && hit.Index < model.Queue.Count ? model.Queue[hit.Index] : null;
+
+            switch (hit.Kind)
+            {
+                case GetMapsHitKind.Rail:
+                    focus = GetMapsFocus.Rail;
+                    railEntry = hit.Index;
+                    environment.OpenRail(hit.Index);
+                    break;
+                case GetMapsHitKind.UserPill:
+                    environment.OpenProfile();
+                    break;
+                case GetMapsHitKind.Player:
+                    var action = (MusicPlayerAction)hit.Index;
+                    double seek = action == MusicPlayerAction.Seek ? MusicPlayerBar.SeekFraction(hit.Rect, at.X) : 0.0;
+                    environment.PlayerAction(action, seek);
+                    break;
+                case GetMapsHitKind.Search:
+                    focus = GetMapsFocus.Search;
+                    break;
+                case GetMapsHitKind.Layout:
+                    grid = hit.Index == 0;
+                    scroller.Reset();
+                    Reveal();
+                    break;
+                case GetMapsHitKind.ModeButton:
+                    OpenPanel(GetMapsPanel.Modes);
+                    break;
+                case GetMapsHitKind.ModeChoice:
+                    ChooseMode(hit.Index);
+                    break;
+                case GetMapsHitKind.Sort:
+                    SortBy((MapSort)hit.Index);
+                    break;
+                case GetMapsHitKind.Lowest or GetMapsHitKind.Highest or GetMapsHitKind.Range:
+                    if (RectOf(frame, GetMapsHitKind.Range) is not { } track) break;
+                    var line = TrackOf(track);
+                    int value = GetMapsView.RatingAt(line, at.X);
+                    dragged = hit.Kind == GetMapsHitKind.Lowest ? -1
+                        : hit.Kind == GetMapsHitKind.Highest ? 1
+                        : value - lowest < highest - value ? -1 : 1;
+                    focus = dragged < 0 ? GetMapsFocus.Lowest : GetMapsFocus.Highest;
+                    Drag(line, at.X);
+                    break;
+                case GetMapsHitKind.Unowned:
+                    unownedOnly = !unownedOnly;
+                    autoPages = 0;
+                    break;
+                case GetMapsHitKind.FiltersButton:
+                    OpenPanel(GetMapsPanel.Filters);
+                    break;
+                case GetMapsHitKind.FilterRow:
+                    StepFilter((GetMapsFilter)hit.Index, 1);
+                    break;
+                case GetMapsHitKind.Clear:
+                    ClearFilters();
+                    break;
+                case GetMapsHitKind.Button:
+                    Press((GetMapsButton)hit.Index);
+                    break;
+                case GetMapsHitKind.Card when card != null:
+                    Mark(card);
+                    break;
+                case GetMapsHitKind.Pick when card != null:
+                    Mark(card);
+                    ToggleChoice(card);
+                    break;
+                case GetMapsHitKind.CardPreview when card != null:
+                    Mark(card);
+                    TogglePreview(card);
+                    break;
+                case GetMapsHitKind.CardAction when card != null:
+                    Mark(card);
+                    Main(card);
+                    break;
+                case GetMapsHitKind.CardCancel when card != null:
+                    Mark(card);
+                    downloads.Cancel(card.Number);
+                    break;
+                case GetMapsHitKind.DetailPreview when model.Current is { } shown:
+                    TogglePreview(shown);
+                    break;
+                case GetMapsHitKind.DetailAction when model.Current is { } shown:
+                    Main(shown);
+                    break;
+                case GetMapsHitKind.DetailCancel when model.Current is { } shown:
+                    downloads.Cancel(shown.Number);
+                    break;
+                case GetMapsHitKind.QueuePause or GetMapsHitKind.QueuePlay or GetMapsHitKind.QueueRetry when job != null:
+                    Main(job);
+                    break;
+                case GetMapsHitKind.QueueCancel when job != null:
+                    downloads.Cancel(job.Item.Number);
+                    break;
+            }
+        }
+
+        private void Mark(MapCard card)
+        {
+            focus = GetMapsFocus.List;
+            current = card.Number;
+        }
+
+        // The slider's line inside what is pressed for it, which reaches a handle's width further at both ends.
+        private static RectangleF TrackOf(RectangleF pressed) => new(pressed.X + 10f, pressed.Y, pressed.Width - 20f, pressed.Height);
+
+        // The list is asked for when the handle is let go.
+        private void Drag(RectangleF track, float x)
+        {
+            int value = GetMapsView.RatingAt(track, x);
+            if (dragged < 0) SetRange(Math.Min(value, highest - 2), highest, ask: false);
+            else SetRange(lowest, Math.Max(value, lowest + 2), ask: false);
+        }
+
+        public void PointerMoved(Vector2 at)
+        {
+            if (!IsOpen) return;
+            hover = at;
+            changes++;
+            if (dragged != 0 && RectOf(drawn, GetMapsHitKind.Range) is { } track) Drag(TrackOf(track), at.X);
+        }
+
+        public void PointerUp(Vector2 at)
+        {
+            if (dragged == 0) return;
+            dragged = 0;
+            Requery();
+        }
+
+        public void CancelPointer()
+        {
+            if (dragged == 0) return;
+            dragged = 0;
+            Requery();
+        }
+
+        public void ClearHover()
+        {
+            hover = null;
+            changes++;
+        }
+
+        public void Wheel(float notches, Vector2 at)
+        {
+            if (!IsOpen || panel != GetMapsPanel.None) return;
+            if (RectOf(drawn, GetMapsHitKind.QueueArea) is { } list && list.Contains(at))
+            {
+                queueScroll = Math.Clamp(queueScroll - notches * GetMapsView.QueuePitch, 0f, GetMapsView.MaxQueueScroll(queue.Count));
+                return;
+            }
+            var area = GetMapsView.ResultsArea(grid, BannerOf(service.Search.State) != GetMapsBanner.None, page == GetMapsPage.CloseMatches,
+                chosen.Count > 0);
+            autoPages = 0;
+            scroller.ScrollBy(-notches * (grid ? GridNotch : ListNotch), GetMapsView.RowsOf(cards.Count, grid), GetMapsView.Pitch(grid),
+                area.Height - GetMapsView.ListPad);
+            // Scrolling towards the end asks for more, which the publishing of the next step sees.
+            changes++;
+        }
+
+        // The rail entry whose name shows beside its button: the one under the pointer, or the one the keyboard is on.
+        private int NamedRailEntry()
+        {
+            var style = environment.RailStyle();
+            if (style != MenuRailStyle.IconsOnly) return -1;
+            int under = hover is { } at ? MenuRail.IndexAt(at, style, GetMapsView.Height) : -1;
+            return under < 0 && focus == GetMapsFocus.Rail && Visibility.Visible ? railEntry : under;
+        }
+    }
+}
