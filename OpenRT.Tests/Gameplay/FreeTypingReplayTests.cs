@@ -2,55 +2,393 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Numerics;
+using System.Reflection;
 using NUnit.Framework;
 using OpenRT.Audio;
 using OpenRT.Beatmaps;
+using OpenRT.Configuration;
 using OpenRT.Formats;
 using OpenRT.Gameplay;
 using OpenRT.Gameplay.Autoplay;
 using OpenRT.Gameplay.Drawables;
+using OpenRT.Gameplay.Mods;
 using OpenRT.Gameplay.Recording;
 using OpenRT.Gameplay.Replay;
 using OpenRT.Gameplay.Scoring;
+using OpenRT.Gameplay.Typing;
+using OpenRT.Input;
+using OpenRT.Rating;
 using OpenRT.Skinning;
 using OpenRT.Storage;
 using OpenRT.Timing;
+using OpenRT.UI.Kit;
+using OpenRT.UI.Notifications;
+using OpenRT.UI.Preview;
 using Veldrid;
 
 namespace OpenRT.Tests.Gameplay
 {
-    /// <summary>What a replay keeps of the free typing box: that it opened and closed, and nothing typed or pressed in it.</summary>
+    /// <summary>
+    /// A replay shows the free typing box on purpose: what a player types there is a message to whoever watches. It is
+    /// saved, watched and exported as it was typed, and it plays no part in judging.
+    /// </summary>
     [TestFixture]
     public class FreeTypingReplayTests
     {
+        private const int AudioMs = 12;
+        // The moment of the window pump the inputs of a frame are stamped against.
+        private const double FrameStampMs = 1_000_000;
+        private const long SampleMs = 5;
+        private const long ResultsMs = 20_000;
+
         private const int Cases = 200;
         private const int StepsPerCase = 120;
         private const long EndMs = 120_000;
 
         private static readonly Key[] PlayKeys = { Key.A, Key.S, Key.D, Key.F, Key.Space };
 
-        private AudioManager audio = null!;
         private string root = "";
+        private AudioManager audio = null!;
+        private ModManager mods = null!;
+        private Game game = null!;
+        private OpenRtDatabase database = null!;
+        private DatabaseWriteQueue writes = null!;
+        private NotificationOverlay toasts = null!;
+        private readonly Clock clock = new();
 
-        [OneTimeSetUp]
-        public void OpenAudio() => audio = new AudioManager();
-
-        [OneTimeTearDown]
-        public void CloseAudio() => audio.Dispose();
+        // A play's time, moved by the test alone.
+        private sealed class Clock : IClock
+        {
+            public double CurrentTime { get; set; }
+            public double Rate { get; set; } = 1.0;
+            public bool IsRunning => false;
+        }
 
         [SetUp]
         public void SetUp()
         {
             root = Path.Combine(Path.GetTempPath(), "openrt-free-typing-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
+            audio = new AudioManager();
+            game = new Game(new StorageLocation(root, StorageKind.Temporary));
+            var skins = new SkinManager(Path.Combine(root, "Skins"));
+            skins.AudioOffset.Value = AudioMs;
+            skins.FreeTypingKey.Value = Key.Tab;
+            mods = new ModManager();
+            var scores = new ScoreProcessor();
+            var playfield = new PlayfieldDrawable(skins, audio, scores);
+            database = OpenRtDatabase.Open(root);
+            writes = new DatabaseWriteQueue(database);
+            toasts = new NotificationOverlay(_ => UiSkin.CreateDefault());
+            Set("audioManager", audio);
+            Set("skinManager", skins);
+            Set("scoreProcessor", scores);
+            Set("modManager", mods);
+            Set("playfield", playfield);
+            Set("autoplay", new AutoplayEngine(playfield, audio, scores) { IsEnabled = false });
+            Set("typingGameMode", new TypingGameMode(playfield, Get<AutoplayEngine>("autoplay"), scores, Get<ReplayRecorder>("replayRecorder")));
+            Set("notificationOverlay", toasts);
+            Set("rulesetLibrary", new RulesetLibrary(root));
+            Set("shownRatings", new ShownRatings(new RatingCache(Path.Combine(root, "ratings.json"), persist: false)));
+            // The background work a play pauses does not exist without a window.
+            Set("ratingsPausedForPlay", true);
+            Set("database", database);
+            Set("dbWriteQueue", writes);
+            Set("playStore", new PlayStore(database, writes));
+
+            var hostType = typeof(Game).GetNestedType("InputHost", BindingFlags.NonPublic)!;
+            var host = (IGameInputHost)Activator.CreateInstance(hostType, game)!;
+            var input = new InputStack(new RootShortcutsLayer(host));
+            input.Push(new GameplayInputLayer(host));
+            Set("inputStack", input);
         }
 
         [TearDown]
         public void TearDown()
         {
-            if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
+            game.Dispose();
+            toasts.Dispose();
+            writes.Dispose();
+            database.Dispose();
+            audio.Dispose();
+            // After a play the game reads the player's rating in the background, and Windows does not delete an open database.
+            HangGuard.Until(() =>
+            {
+                try
+                {
+                    if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+                    return true;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    return false;
+                }
+            }, "the game to let go of its files");
         }
+
+        private static FieldInfo Field(string name) => typeof(Game).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+        private void Set(string name, object? value) => Field(name).SetValue(game, value);
+
+        private T Get<T>(string name) => (T)Field(name).GetValue(game)!;
+
+        private object? Call(string method, params object?[] arguments) =>
+            typeof(Game).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(game, arguments);
+
+        private ScoreProcessor Scores => Get<ScoreProcessor>("scoreProcessor");
+        private PlayfieldDrawable Playfield => Get<PlayfieldDrawable>("playfield");
+
+        // What the free typing box shows, or null while it is closed.
+        private string? Box => Playfield.Typing.Free.State is { IsOpen: true } state ? state.Text : null;
+
+        // ---- Plays through the game. ----
+
+        // A key that went down Early chart ms before the clock's time of its frame, with the character it typed, if any.
+        private readonly record struct Stroke(Key Key, char Character, double Early, bool Released);
+
+        private static Stroke Tap(Key key, char character = '\0', double early = 0) => new(key, character, early, Released: true);
+
+        private static Stroke Hold(Key key, double early = 0) => new(key, '\0', early, Released: false);
+
+        // One tick of the game: what the keyboard delivered by the time the clock showed At, and what the box shows then.
+        private sealed record Frame(double At, string? Box, params Stroke[] Strokes);
+
+        private static BeatmapDifficulty Chart(params (string Key, int AtMs)[] notes)
+        {
+            var chart = new BeatmapDifficulty
+            {
+                Name = "Messages", IsLoaded = true, ChartHash = new string('8', 64),
+                Notes = notes.Select(note => new HitNote { Key = note.Key, TypeString = "tap", StartTime = ChartTime.FromMilliseconds(note.AtMs) }).ToList()
+            };
+            var set = new BeatmapSet { Meta = new BeatmapMeta { SongName = "Quiet Signal" } };
+            chart.ParentSet = set;
+            set.Difficulties.Add(chart);
+            return chart;
+        }
+
+        private static void AddSection(BeatmapDifficulty chart, string text, int startMs, int endMs) => chart.TypingSections.Add(new TypingSection
+        {
+            Text = text, StartTime = ChartTime.FromMilliseconds(startMs), EndTime = ChartTime.FromMilliseconds(endMs)
+        });
+
+        private static double RateOf(string mod) => mod == "half-time" ? 0.75 : mod == "double-time" ? 1.5 : 1.0;
+
+        // Without Rhythm Judge the chart is played by the official ratings' rules, which are replay ruleset 0.
+        private void ChooseRules(bool rhythmJudge)
+        {
+            Get<SkinManager>("skinManager").ShowOfficialRatings.Value = !rhythmJudge;
+            mods.OfficialMode = !rhythmJudge;
+        }
+
+        private void OnTestClock(double rate)
+        {
+            clock.Rate = rate;
+            clock.CurrentTime = -1000;
+            Get<InterpolatingFramedClock>("masterClock").ChangeSource(clock);
+            Call("ApplyPlayOffsets");
+        }
+
+        // The update steps of a running play or watched replay up to a moment.
+        private void RunTo(double to)
+        {
+            while (clock.CurrentTime < to)
+            {
+                double step = Math.Min(10, to - clock.CurrentTime);
+                clock.CurrentTime += step;
+                Get<InterpolatingFramedClock>("masterClock").ProcessFrame();
+                Call("UpdatePlay", clock.CurrentTime, step, new Vector2(1920f, 1080f));
+            }
+        }
+
+        // The window's queues as the game empties them: keys first, then the characters they typed.
+        private void Deliver(Frame frame)
+        {
+            InputEventQueue queue = Get<InputEventQueue>("inputQueue");
+            foreach (Stroke stroke in frame.Strokes)
+            {
+                double stamp = FrameStampMs - stroke.Early / clock.Rate;
+                queue.EnqueueKey(stroke.Key, true, ModifierKeys.None, stamp);
+                if (stroke.Released) queue.EnqueueKey(stroke.Key, false, ModifierKeys.None, stamp);
+                if (stroke.Character != '\0') queue.EnqueueText(stroke.Character, stamp);
+            }
+            Call("ProcessQueuedInput", FrameStampMs);
+        }
+
+        private List<string> Judgments() =>
+            Scores.Judgments.Select(j => $"{j.Result} {j.ExactErrorTicks} {j.IsRelease} {j.IsTyping} {j.Key}").ToList();
+
+        private PlayResult Results(double at)
+        {
+            clock.CurrentTime = at;
+            Get<InterpolatingFramedClock>("masterClock").ProcessFrame();
+            Call("ShowResults");
+            HangGuard.Until(
+                () => Get<PlayResult>("playResult") is { ReplayPath: not null } result && result.RatingText != ShownRating.PendingText,
+                "the replay to be saved and the play to be judged at R7");
+            return Get<PlayResult>("playResult");
+        }
+
+        private sealed record Played(List<string?> Boxes, List<string> Judged, string File, long Score, long MaxCombo);
+
+        private Played Play(BeatmapDifficulty chart, string mod, IReadOnlyList<Frame> frames)
+        {
+            mods.ActiveMode = chart.Mode;
+            if (mod.Length > 0 && !mods.IsModActive(mod)) mods.ToggleMod(mod);
+            game.StartGameplay(chart.ParentSet!, chart);
+            OnTestClock(RateOf(mod));
+
+            var boxes = new List<string?>();
+            foreach (Frame frame in frames)
+            {
+                RunTo(frame.At);
+                Deliver(frame);
+                RunTo(frame.At + SampleMs);
+                boxes.Add(Box);
+            }
+            PlayResult result = Results(ResultsMs);
+            return new Played(boxes, Judgments(), Path.Combine(root, result.ReplayPath!), result.Score, result.MaxCombo);
+        }
+
+        // "Watch replay" on the results of the last play: the box at the moments the play showed it, and what was judged.
+        private (List<string?> Boxes, List<string> Judged) Watch(string mod, IReadOnlyList<Frame> frames)
+        {
+            Call("PerformResultsAction", PlayResult.WatchReplayAction);
+            Assert.That(game.IsWatchingReplay, Is.True);
+            OnTestClock(RateOf(mod));
+            Assert.That(Box, Is.Null, "a replay starts with the box closed");
+
+            var boxes = new List<string?>();
+            foreach (Frame frame in frames)
+            {
+                RunTo(frame.At + SampleMs);
+                boxes.Add(Box);
+            }
+            Results(ResultsMs);
+            return (boxes, Judgments());
+        }
+
+        private static long Milliseconds(OrtrTypingInput input) => input.TimeTicks / InputTiming.TicksPerMillisecond;
+
+        // Two messages, a Backspace, a box the typing key closes, one a typing section closes and one still open at the end,
+        // with notes pressed while it is closed and while it is open.
+        private static List<Frame> Messages(bool withText)
+        {
+            Stroke Typed(Key key, char character) => Tap(key, withText ? character : '\0');
+            Stroke[] Erased() => withText ? new[] { Tap(Key.BackSpace) } : Array.Empty<Stroke>();
+            string? Shown(string text) => withText ? text : "";
+
+            return new List<Frame>
+            {
+                new(500, "", Tap(Key.Tab)),
+                new(600, Shown("y"), Typed(Key.Y, 'y')),
+                new(700, Shown("yo"), Typed(Key.O, 'o')),
+                new(800, Shown("y"), Erased()),
+                new(1010, Shown("y"), Tap(Key.A)),
+                new(1200, null, Tap(Key.Tab)),
+                new(1610, null, Tap(Key.S)),
+                new(2000, "", Tap(Key.Tab)),
+                new(2100, Shown("g"), Typed(Key.G, 'g')),
+                new(2510, Shown("g"), Tap(Key.D)),
+                // The section starts, and closes the box. A live Rhythm Judge play settles that a moment behind its clock.
+                new(4090, null),
+                new(4100, null, Tap(Key.H, 'h')),
+                new(4200, null, Tap(Key.I, 'i')),
+                new(5000, "", Tap(Key.Tab)),
+                new(5100, Shown("o"), Typed(Key.O, 'o')),
+                new(5200, Shown("ok"), Typed(Key.K, 'k')),
+                new(5250, null, Tap(Key.Tab)),
+                new(5400, "", Tap(Key.Tab)),
+                new(5500, Shown("u"), Typed(Key.U, 'u')),
+                new(6510, Shown("u"), Tap(Key.F))
+            };
+        }
+
+        private static BeatmapDifficulty MessageChart()
+        {
+            BeatmapDifficulty chart = Chart(("A", 1000), ("S", 1600), ("D", 2500), ("F", 6500), ("A", 12_000));
+            AddSection(chart, "hi", 4000, 4800);
+            return chart;
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AReplayShowsAndExportsTheBoxAsItWasTyped(bool rhythmJudge)
+        {
+            ChooseRules(rhythmJudge);
+            BeatmapDifficulty chart = MessageChart();
+            List<Frame> silentFrames = Messages(withText: false);
+            Played silent = Play(chart, "", silentFrames);
+            Assert.That(silent.Boxes, Is.EqualTo(silentFrames.Select(frame => frame.Box)), "live, with nothing typed");
+
+            List<Frame> frames = Messages(withText: true);
+            Played typed = Play(chart, "", frames);
+            Assert.That(typed.Boxes, Is.EqualTo(frames.Select(frame => frame.Box)), "live");
+            Assert.That(typed.Judged, Is.EqualTo(silent.Judged), "the text of the box changes no result");
+            Assert.That((typed.Score, typed.MaxCombo), Is.EqualTo((silent.Score, silent.MaxCombo)));
+            Assert.That(typed.Judged, Has.Count.EqualTo(6), "five notes and a section");
+
+            OrtrReplay replay = OrtrPackage.Read(typed.File).Replay;
+            Assert.That(replay.Ruleset, Is.EqualTo(rhythmJudge ? OrtrReplay.RulesetRhythmJudgeTyping : OrtrReplay.RulesetOpenRt));
+            const OrtrTypingKind Toggle = OrtrTypingKind.FreeToggle, Letter = OrtrTypingKind.Char, Erase = OrtrTypingKind.Backspace;
+            Assert.That(replay.Typing.Select(input => (Milliseconds(input), input.Kind, (char)input.CharScalar)), Is.EqualTo(new[]
+            {
+                (500L, Toggle, '\0'), (600L, Letter, 'y'), (700L, Letter, 'o'), (800L, Erase, '\0'), (1200L, Toggle, '\0'),
+                (2000L, Toggle, '\0'), (2100L, Letter, 'g'), (4100L, Letter, 'h'), (4200L, Letter, 'i'),
+                (5000L, Toggle, '\0'), (5100L, Letter, 'o'), (5200L, Letter, 'k'), (5250L, Toggle, '\0'),
+                (5400L, Toggle, '\0'), (5500L, Letter, 'u')
+            }));
+
+            Call("PerformResultsAction", PlayResult.ExportReplayAction);
+            string[] exported = Directory.GetFiles(ReplayExporter.ExportsDirectory(root));
+            Assert.That(exported, Has.Length.EqualTo(1));
+            Assert.That(File.ReadAllBytes(exported[0]), Is.EqualTo(File.ReadAllBytes(typed.File)));
+
+            var watched = Watch("", frames);
+            Assert.That(watched.Boxes, Is.EqualTo(typed.Boxes), "watched");
+            Assert.That(watched.Judged, Is.EqualTo(typed.Judged), "watched");
+
+            OrtrRejudgeResult again = OrtrPackage.Rejudge(replay, chart);
+            Assert.That(again.MatchesStoredResults, Is.True, again.MismatchDetail);
+            Assert.That((again.Summary.Score, again.Summary.MaxCombo), Is.EqualTo((typed.Score, typed.MaxCombo)));
+        }
+
+        // The last letter of a section is typed in one frame with a key that goes down after it, so the letter is stored behind
+        // that key and, read from the replay, the section ends a moment later than the play judged it. The box is opened as soon
+        // as the play allows. The quiet time after a section is 500 real ms, so it is longer in chart time at a higher speed.
+        // Rhythm Judge judges a live play at the stored times, so there the typing key still comes inside the quiet time.
+        [TestCase(false, "", 500)]
+        [TestCase(false, "double-time", 750)]
+        [TestCase(false, "half-time", 375)]
+        [TestCase(true, "", 500)]
+        public void ABoxOpenedAsSoonAsASectionAllowsIsWatchedAsItWasSeen(bool rhythmJudge, string mod, int quietMs)
+        {
+            ChooseRules(rhythmJudge);
+            BeatmapDifficulty chart = Chart(("S", 5510), ("A", 12_000));
+            AddSection(chart, "ok", 4000, 6000);
+            int opens = 4200 + quietMs + 1;
+            string? Shown(string text) => rhythmJudge ? null : text;
+            var frames = new List<Frame>
+            {
+                new(4100, null, Tap(Key.O, 'o')),
+                new(4210, null, Tap(Key.K, 'k', early: 10), Tap(Key.D, early: 7)),
+                new(opens + 9, Shown(""), Tap(Key.Tab, early: 9)),
+                new(5000, Shown("z"), Tap(Key.Z, 'z')),
+                new(5520, Shown("z"), Tap(Key.S))
+            };
+
+            Played played = Play(chart, mod, frames);
+            Assert.That(played.Boxes, Is.EqualTo(frames.Select(frame => frame.Box)), "live");
+            OrtrReplay replay = OrtrPackage.Read(played.File).Replay;
+
+            var watched = Watch(mod, frames);
+            Assert.That(watched.Boxes, Is.EqualTo(played.Boxes), "watched");
+            Assert.That(watched.Judged, Is.EqualTo(played.Judged), "watched");
+            OrtrRejudgeResult again = OrtrPackage.Rejudge(replay, chart);
+            Assert.That(again.MatchesStoredResults, Is.True, again.MismatchDetail);
+        }
+
+        // ---- Random plays through the typing game mode. ----
 
         private enum Act { Press, Release, Type, Backspace, Toggle, Pause, Resume }
 
@@ -60,19 +398,30 @@ namespace OpenRT.Tests.Gameplay
 
         private readonly record struct Judged(HitResult Result, long? ErrorTicks, bool IsRelease, bool IsTyping, string Key);
 
-        /// <summary>One play: its replay, what was judged live, and which steps the free typing box took.</summary>
-        private sealed record Play(OrtrReplay Replay, List<Judged> Live, (long Score, long AccuracyE5, long MaxCombo) Totals, HashSet<int> InBox);
+        /// <summary>
+        /// One play: its replay, what was judged live, what the box showed one state after the other, and which steps typed or
+        /// erased in the box.
+        /// </summary>
+        private sealed record RandomPlay(
+            OrtrReplay Replay, List<Judged> Live, (long Score, long AccuracyE5, long MaxCombo) Totals,
+            List<FreeTypingState> Boxes, HashSet<int> Text);
 
         private static List<Judged> JudgedBy(ScoreProcessor scores) =>
             scores.Judgments.Select(j => new Judged(j.Result, j.ExactErrorTicks, j.IsRelease, j.IsTyping, j.Key)).ToList();
 
         private static (long, long, long) TotalsOf(ScoreProcessor scores) => (scores.Score, scores.AccuracyE5, scores.MaxCombo);
 
+        private static void Note(List<FreeTypingState> boxes, PlayfieldDrawable playfield)
+        {
+            FreeTypingState state = playfield.Typing.Free.State;
+            if (boxes[^1] != state) boxes.Add(state);
+        }
+
         // Plays the steps as the typing game mode takes them live. A skipped step still takes its frame.
-        private Play PlayThrough(BeatmapDifficulty chart, IReadOnlyList<Step> steps, Rules rules, IReadOnlySet<int>? skipped = null)
+        private RandomPlay PlayThrough(BeatmapDifficulty chart, IReadOnlyList<Step> steps, Rules rules, IReadOnlySet<int>? skipped = null)
         {
             var scores = new ScoreProcessor();
-            using var playfield = new PlayfieldDrawable(new SkinManager("TestSkins"), new RecordingSamplePlayer(), scores);
+            using var playfield = new PlayfieldDrawable(new SkinManager(Path.Combine(root, "ModeSkins")), new RecordingSamplePlayer(), scores);
             var mode = new TypingGameMode(playfield, new AutoplayEngine(playfield, audio, scores) { IsEnabled = false }, scores, new ReplayRecorder());
 
             int permille = InputTiming.RateToPermille(rules.Rate);
@@ -91,12 +440,13 @@ namespace OpenRT.Tests.Gameplay
                 PlayedAtUtc = new DateTimeOffset(2026, 6, 15, 14, 30, 0, TimeSpan.Zero)
             });
 
-            var inBox = new HashSet<int>();
-            var pressedInBox = new Dictionary<Key, int>();
+            var boxes = new List<FreeTypingState> { FreeTypingState.Closed };
+            var text = new HashSet<int>();
             for (int i = 0; i < steps.Count; i++)
             {
                 Step step = steps[i];
                 mode.Update(step.AtMs, 16.0);
+                Note(boxes, playfield);
                 if (skipped?.Contains(i) == true) continue;
 
                 long raw = step.AtMs * InputTiming.TicksPerMillisecond;
@@ -106,23 +456,17 @@ namespace OpenRT.Tests.Gameplay
                 {
                     case Act.Press:
                         mode.HandleKeyDown(step.Key, false, raw, judged);
-                        if (playfield.Typing.Free.IsOpen)
-                        {
-                            inBox.Add(i);
-                            pressedInBox[step.Key] = i;
-                        }
                         break;
                     case Act.Release:
                         mode.HandleKeyUp(step.Key, raw, judged, released);
-                        if (pressedInBox.Remove(step.Key)) inBox.Add(i);
                         break;
                     case Act.Type:
                         mode.HandleText(step.Character, raw, judged);
-                        if (playfield.Typing.Free.IsOpen) inBox.Add(i);
+                        if (playfield.Typing.Free.IsOpen) text.Add(i);
                         break;
                     case Act.Backspace:
                         mode.HandleKeyDown(Key.BackSpace, false, raw, judged);
-                        if (playfield.Typing.Free.IsOpen) inBox.Add(i);
+                        if (playfield.Typing.Free.IsOpen) text.Add(i);
                         break;
                     case Act.Toggle:
                         mode.ToggleFreeTyping(raw, judged);
@@ -134,17 +478,21 @@ namespace OpenRT.Tests.Gameplay
                         mode.Resume(step.AtMs);
                         break;
                 }
+                Note(boxes, playfield);
             }
 
+            mode.Update(EndMs, 16.0);
+            Note(boxes, playfield);
             OrtrReplay replay = mode.Finish(EndMs, EndMs)!;
-            return new Play(replay, JudgedBy(scores), TotalsOf(scores), inBox);
+            return new RandomPlay(replay, JudgedBy(scores), TotalsOf(scores), boxes, text);
         }
 
-        // The judgments of watching the replay.
-        private (List<Judged> Judgments, (long, long, long) Totals) Watch(BeatmapDifficulty chart, OrtrReplay replay)
+        // Watching the replay, one stored input or section start after the other.
+        private (List<Judged> Judgments, (long, long, long) Totals, List<FreeTypingState> Boxes) WatchThrough(
+            BeatmapDifficulty chart, OrtrReplay replay)
         {
             var scores = new ScoreProcessor();
-            using var playfield = new PlayfieldDrawable(new SkinManager("TestSkins"), new RecordingSamplePlayer(), scores);
+            using var playfield = new PlayfieldDrawable(new SkinManager(Path.Combine(root, "ModeSkins")), new RecordingSamplePlayer(), scores);
             var mode = new TypingGameMode(playfield, new AutoplayEngine(playfield, audio, scores) { IsEnabled = false }, scores, new ReplayRecorder());
             mode.BeginSession(new GameModeSessionConfig
             {
@@ -152,19 +500,20 @@ namespace OpenRT.Tests.Gameplay
                 Difficulty = chart,
                 ReplayPlayer = new ReplayPlayer(replay)
             });
-            mode.Update(EndMs, 16.0);
-            mode.Finish(EndMs, EndMs);
-            return (JudgedBy(scores), TotalsOf(scores));
-        }
 
-        private static byte[] SavedReplayCbor(OrtrReplay replay)
-        {
-            using var saved = new MemoryStream();
-            OrtrPackage.Write(saved, replay);
-            saved.Position = 0;
-            using var package = PackageArchive.Open(saved);
-            Assert.That(package.EntryNames, Is.EquivalentTo(new[] { "replay.cbor", "replay.sha256" }));
-            return package.ReadAllBytes("replay.cbor", int.MaxValue);
+            long pressOffset = InputTiming.PressOffsetTicks((int)replay.AudioOffsetMs, (int)replay.RatePermille);
+            var times = replay.Typing.Select(input => input.TimeTicks)
+                .Concat(chart.TypingSections.Select(section => InputTiming.MillisecondsToTicks(section.StartTime.TotalMilliseconds) + pressOffset))
+                .Append(EndMs * InputTiming.TicksPerMillisecond)
+                .OrderBy(time => time);
+            var boxes = new List<FreeTypingState> { FreeTypingState.Closed };
+            foreach (long time in times)
+            {
+                mode.Update(InputTiming.TicksToMilliseconds(time), 16.0);
+                Note(boxes, playfield);
+            }
+            mode.Finish(EndMs, EndMs);
+            return (JudgedBy(scores), TotalsOf(scores), boxes);
         }
 
         private static BeatmapDifficulty RandomChart(Random random)
@@ -202,12 +551,7 @@ namespace OpenRT.Tests.Gameplay
             long sectionAt = random.Next(2000, 9000);
             for (int i = random.Next(3); i > 0; i--)
             {
-                chart.TypingSections.Add(new TypingSection
-                {
-                    Text = "asdf",
-                    StartTime = ChartTime.FromMilliseconds(sectionAt),
-                    EndTime = ChartTime.FromMilliseconds(sectionAt + 1500)
-                });
+                AddSection(chart, "asdf", (int)sectionAt, (int)sectionAt + 1500);
                 sectionAt += random.Next(4000, 9000);
             }
 
@@ -259,20 +603,15 @@ namespace OpenRT.Tests.Gameplay
 
         private const long LateSectionMs = 100_000;
 
-        // A section typed in full while two more keys go down in the same tick, and the box opened right after the wait. Keys
-        // are taken before characters within a tick, so the section's end is stored later than it was judged. The play ends with
-        // the box open. Returns the step that types into the box.
+        // A section typed in full while two more keys go down in the same frame, and the box opened right after the quiet time.
+        // Keys are taken before characters within a frame, so the section's end is stored later than it was judged. The play
+        // ends with the box open. Returns the step that types into the box.
         private static int AddBoxRightAfterASection(Random random, BeatmapDifficulty chart, List<Step> steps, Rules rules)
         {
             long typed = LateSectionMs + 200;
             long opened = typed + (long)(InputTiming.FreeTypingQuietMs * rules.Rate);
             int apart = random.Next(2, 30);
-            chart.TypingSections.Add(new TypingSection
-            {
-                Text = "ok",
-                StartTime = ChartTime.FromMilliseconds(LateSectionMs),
-                EndTime = ChartTime.FromMilliseconds(LateSectionMs + 2000)
-            });
+            AddSection(chart, "ok", (int)LateSectionMs, (int)LateSectionMs + 2000);
             chart.Notes.Add(new HitNote { Key = "S", StartTime = ChartTime.FromMilliseconds(opened + 200), TypeString = "tap" });
             chart.Summarize();
 
@@ -293,10 +632,10 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
-        public void ASavedReplayIsTheSameWhateverWasTypedInTheBoxAndIsJudgedAsThePlayWas()
+        public void RandomPlaysShowTheSameBoxWatchedAndAreJudgedTheSameWithOrWithoutItsText()
         {
             var random = new Random(20260615);
-            int boxSteps = 0, casesWithBoxText = 0;
+            int textSteps = 0, casesWithBoxText = 0;
             for (int c = 0; c < Cases; c++)
             {
                 BeatmapDifficulty chart = RandomChart(random);
@@ -305,236 +644,37 @@ namespace OpenRT.Tests.Gameplay
                 int lateBoxText = AddBoxRightAfterASection(random, chart, steps, rules);
                 string context = $"case {c}";
 
-                Play typed = PlayThrough(chart, steps, rules);
-                Play silent = PlayThrough(chart, steps, rules, skipped: typed.InBox);
-                // A Rhythm Judge play judges the section at the stored time, so there the key comes inside the wait and opens nothing.
-                Assert.That(typed.InBox.Contains(lateBoxText), Is.EqualTo(!rules.RhythmJudge), context + ": the box right after a section");
-                boxSteps += typed.InBox.Count;
-                if (typed.InBox.Any(i => steps[i].Act == Act.Type)) casesWithBoxText++;
+                RandomPlay typed = PlayThrough(chart, steps, rules);
+                RandomPlay silent = PlayThrough(chart, steps, rules, skipped: typed.Text);
+                // A Rhythm Judge play judges the section at the stored time, so there the key comes inside the quiet time and opens nothing.
+                Assert.That(typed.Text.Contains(lateBoxText), Is.EqualTo(!rules.RhythmJudge), context + ": the box right after a section");
+                textSteps += typed.Text.Count;
+                if (typed.Text.Any(i => steps[i].Act == Act.Type)) casesWithBoxText++;
 
-                Assert.That(silent.Live, Is.EqualTo(typed.Live), context + ": the box changes no result live");
-                Assert.That(SavedReplayCbor(typed.Replay), Is.EqualTo(SavedReplayCbor(silent.Replay)),
-                    context + ": the saved replay holds something of what was typed or pressed in the free typing box");
-                var boxTimes = typed.InBox.Where(i => steps[i].Act is Act.Type or Act.Backspace).Select(i => steps[i].AtMs).ToHashSet();
-                Assert.That(typed.Replay.Typing.Any(t => boxTimes.Contains(t.TimeTicks / InputTiming.TicksPerMillisecond)
-                    && t.Kind != OrtrTypingKind.FreeToggle), Is.False, context + ": an input of the box is stored");
+                Assert.That(silent.Live, Is.EqualTo(typed.Live), context + ": the text of the box changes no result");
+                Assert.That(silent.Totals, Is.EqualTo(typed.Totals), context);
+                foreach (int i in typed.Text)
+                {
+                    OrtrTypingKind kind = steps[i].Act == Act.Type ? OrtrTypingKind.Char : OrtrTypingKind.Backspace;
+                    Assert.That(typed.Replay.Typing.Any(t => Milliseconds(t) == steps[i].AtMs && t.Kind == kind && t.CharScalar == steps[i].Character),
+                        Is.True, $"{context}: step {i} of the box is not in the replay");
+                }
 
-                var (watched, totals) = Watch(chart, typed.Replay);
-                Assert.That(watched, Is.EqualTo(typed.Live), context + ": watching the replay");
-                Assert.That(totals, Is.EqualTo(typed.Totals), context + ": watching the replay");
+                var watched = WatchThrough(chart, typed.Replay);
+                Assert.That(watched.Boxes, Is.EqualTo(typed.Boxes), context + ": watching the replay");
+                Assert.That(watched.Judgments, Is.EqualTo(typed.Live), context + ": watching the replay");
+                Assert.That(watched.Totals, Is.EqualTo(typed.Totals), context + ": watching the replay");
 
-                OrtrRejudgeResult again = OrtrPackage.Rejudge(typed.Replay, chart);
-                Assert.That(again.MatchesStoredResults, Is.True, $"{context}: {again.MismatchDetail}");
-                Assert.That((again.Summary.Score, again.Summary.AccuracyE5, again.Summary.MaxCombo), Is.EqualTo(typed.Totals), context);
+                foreach (RandomPlay play in new[] { typed, silent })
+                {
+                    OrtrRejudgeResult again = OrtrPackage.Rejudge(play.Replay, chart);
+                    Assert.That(again.MatchesStoredResults, Is.True, $"{context}: {again.MismatchDetail}");
+                    Assert.That((again.Summary.Score, again.Summary.AccuracyE5, again.Summary.MaxCombo), Is.EqualTo(typed.Totals), context);
+                }
             }
 
-            Assert.That((boxSteps, casesWithBoxText), Is.GreaterThan((1000, 50)), "the random plays have to use the box");
-        }
-
-        [Test]
-        public void TheBoxStaysInTheReplayAsAnOpeningAndAClosingWithNothingBetween()
-        {
-            BeatmapDifficulty chart = RandomChart(new Random(1));
-            chart.TypingSections.Clear();
-            var steps = new List<Step>
-            {
-                new(600, Act.Press, Key.A),
-                new(700, Act.Toggle),
-                new(800, Act.Release, Key.A),
-                new(900, Act.Press, Key.S),
-                new(901, Act.Type, Character: 's'),
-                new(950, Act.Release, Key.S),
-                new(1000, Act.Press, Key.D),
-                new(1001, Act.Type, Character: 'd'),
-                new(1100, Act.Backspace),
-                new(1200, Act.Toggle),
-                new(1300, Act.Release, Key.D),
-                new(1400, Act.Press, Key.F),
-                new(1500, Act.Release, Key.F)
-            };
-
-            OrtrReplay replay = PlayThrough(chart, steps, new Rules(true, 1.0, 0, 0)).Replay;
-
-            Assert.That(replay.Typing.Select(t => t.Kind), Is.EqualTo(new[] { OrtrTypingKind.FreeToggle, OrtrTypingKind.FreeToggle }));
-            // A held before the box opened is judged at its release, so both of its events stay.
-            Assert.That(replay.Events.Select(e => (e.TimeTicks / InputTiming.TicksPerMillisecond, e.Kind)), Is.EqualTo(new[]
-            {
-                (600L, OrtrEventKind.Press),
-                (800L, OrtrEventKind.Release),
-                (1400L, OrtrEventKind.Press),
-                (1500L, OrtrEventKind.Release)
-            }));
-        }
-
-        [Test]
-        public void ABoxOpenedRightAfterTheWaitBehindASectionLeavesNothing()
-        {
-            var sections = new[] { new TickJudgeTypingSection(5000 * InputTiming.TicksPerMillisecond, 7000 * InputTiming.TicksPerMillisecond, "ok") };
-            static long At(long ms) => ms * InputTiming.TicksPerMillisecond;
-            var replay = new OrtrReplay
-            {
-                Ruleset = OrtrReplay.RulesetOpenRt,
-                RatePermille = 1000,
-                Events = new List<OrtrEvent>
-                {
-                    new(At(5200), 17, OrtrEventKind.Press),
-                    new(At(5201), 16, OrtrEventKind.Press),
-                    new(At(5800), 11, OrtrEventKind.Press),
-                    new(At(5850), 11, OrtrEventKind.Release)
-                },
-                Typing = new List<OrtrTypingInput>
-                {
-                    new(At(5100), OrtrTypingKind.Char, 'o'),
-                    // Judged at 5200 ms, and stored behind the key taken before it in the same tick.
-                    new(At(5201) + 1, OrtrTypingKind.Char, 'k'),
-                    new(At(5700), OrtrTypingKind.FreeToggle),
-                    new(At(5801), OrtrTypingKind.Char, 's')
-                }
-            };
-
-            Assert.That(FreeTypingRedaction.Remove(replay, sections), Is.True);
-
-            Assert.That(replay.Events.Select(e => e.TimeTicks), Is.EqualTo(new[] { At(5200), At(5201) }));
-            Assert.That(replay.Typing.Select(t => t.TimeTicks), Is.EqualTo(new[] { At(5100), At(5201) + 1, At(5700) }));
-        }
-
-        private const string OldReplayPath = "Replays/2026-06/old.ortr";
-
-        private static (BeatmapDifficulty Chart, OrtrReplay Replay) ReplayAsOnceSaved()
-        {
-            var set = new BeatmapSet
-            {
-                SetKey = "free-typing-export",
-                Meta = new BeatmapMeta { MapsetId = "free-typing-export", SongName = "Quiet Signal", AudioFile = "audio.mp3", Bpm = 120.0 },
-                TimingPoints = new List<TimingPoint> { new() { TimeSeconds = 0.0, Time = TimeSpan.Zero, Bpm = 120.0, TimeSignature = new[] { 4, 4 } } }
-            };
-            var chart = new BeatmapDifficulty
-            {
-                ParentSet = set,
-                DiffId = "free-typing",
-                Name = "Once",
-                OverallDifficulty = 6.0,
-                IsLoaded = true,
-                TimingPoints = new List<TimingPoint>(set.TimingPoints),
-                Notes = new List<HitNote>
-                {
-                    new() { Key = "A", StartTime = ChartTime.FromMilliseconds(1000), TypeString = "tap" },
-                    new() { Key = "F", StartTime = ChartTime.FromMilliseconds(8000), TypeString = "tap" }
-                },
-                TypingSections = new List<TypingSection>
-                {
-                    new() { Text = "ok", StartTime = ChartTime.FromMilliseconds(5000), EndTime = ChartTime.FromMilliseconds(7000) }
-                }
-            };
-            chart.Summarize();
-            set.Difficulties.Add(chart);
-
-            static long At(long ms) => ms * InputTiming.TicksPerMillisecond;
-            static OrtrEvent Down(long ms, string key) => new(At(ms), Number(key), OrtrEventKind.Press);
-            static OrtrEvent Up(long ms, string key) => new(At(ms), Number(key), OrtrEventKind.Release);
-            static byte Number(string key) => FormatKeys.TryFromPlayfield(key, out byte number) ? number : throw new ArgumentException(key);
-            static OrtrTypingInput Typed(long ms, char character) => new(At(ms), OrtrTypingKind.Char, character);
-            static OrtrTypingInput Toggle(long ms) => new(At(ms), OrtrTypingKind.FreeToggle);
-
-            var replay = new OrtrReplay
-            {
-                Origin = OrtrReplay.OriginOpenRt,
-                ChartHash = Convert.FromHexString(ChartHashResolver.Resolve(set, chart)!),
-                PlayedAtUnixSeconds = 1_781_533_800UL,
-                GameVersion = "0.1.0",
-                Ruleset = OrtrReplay.RulesetOpenRt,
-                RulesVersion = OrtrPackage.SupportedOpenRtRulesVersion,
-                RatePermille = 1000,
-                WindowsTicks = new long[] { 225_000, 450_000, 900_000, 1_350_000, 1_800_000, 1_800_000 },
-                Events = new List<OrtrEvent>
-                {
-                    Down(1000, "A"), Up(1050, "A"),
-                    Down(2100, "S"), Up(2150, "S"),
-                    Down(2200, "D"), Up(2250, "D"),
-                    Down(4100, "G"), Up(4150, "G"),
-                    Down(5100, "O"), Up(5150, "O"),
-                    Down(5200, "K"), Up(5250, "K"),
-                    Down(8000, "F"), Up(8050, "F")
-                },
-                Typing = new List<OrtrTypingInput>
-                {
-                    // Opened and closed with its key.
-                    Toggle(2000), Typed(2101, 's'), Typed(2201, (char)0x4E2D), new(At(2300), OrtrTypingKind.Backspace), Toggle(2600),
-                    // Opened and closed by the section that starts.
-                    Toggle(4000), Typed(4101, 'g'),
-                    Typed(5101, 'o'), Typed(5201, 'k')
-                },
-                Pauses = new List<OrtrPause> { new(At(2220), 500, 5, 6) }
-            };
-            return (chart, replay);
-        }
-
-        private string Store(OrtrReplay replay)
-        {
-            string path = Path.Combine(root, "Replays", "2026-06", "old.ortr");
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            using var beside = PackageArchive.Create();
-            beside.SetText("note.txt", "kept");
-            OrtrPackage.Write(path, replay, beside);
-            return path;
-        }
-
-        [Test]
-        public void ExportingAReplayOnceSavedWithTheBoxTextLeavesItOutAndKeepsTheFile()
-        {
-            var (chart, replay) = ReplayAsOnceSaved();
-            string stored = Store(replay);
-            byte[] before = File.ReadAllBytes(stored);
-
-            ReplayExportResult result = ReplayExporter.ExportOrtr(root, OldReplayPath, chart);
-
-            Assert.That(result.Succeeded, Is.True, result.ErrorMessage);
-            Assert.That(File.ReadAllBytes(stored), Is.EqualTo(before), "the player's own file is not rewritten");
-
-            OrtrReplay exported = OrtrPackage.Read(result.ExportedPath!).Replay;
-            Assert.That(exported.Typing.Where(t => t.Kind == OrtrTypingKind.Char).Select(t => (char)t.CharScalar), Is.EqualTo(new[] { 'o', 'k' }));
-            Assert.That(exported.Typing.Count(t => t.Kind == OrtrTypingKind.FreeToggle), Is.EqualTo(3));
-            Assert.That(exported.Typing.Any(t => t.Kind == OrtrTypingKind.Backspace), Is.False);
-            Assert.That(exported.Events.Where(e => e.Kind == OrtrEventKind.Press).Select(e => FormatKeys.ToPlayfieldKey(e.Key)),
-                Is.EqualTo(new[] { "A", "O", "K", "F" }));
-            Assert.That(exported.Events, Has.Count.EqualTo(8));
-            Assert.That(exported.Pauses, Is.EqualTo(new[] { replay.Pauses[0] with { StartEventIndex = 2, EndEventIndex = 2 } }));
-
-            using (var package = PackageArchive.Open(result.ExportedPath!))
-                Assert.That(package.ReadAllBytes("note.txt", 64), Is.EqualTo(System.Text.Encoding.UTF8.GetBytes("kept")));
-
-            TickJudgeSummary wholeSummary = OrtrPackage.Rejudge(replay, chart).Summary;
-            Assert.That(OrtrPackage.Rejudge(exported, chart).Summary, Is.EqualTo(wholeSummary));
-            Assert.That(Watch(chart, exported).Judgments, Is.EqualTo(Watch(chart, replay).Judgments));
-        }
-
-        [Test]
-        public void AReplayWithAnOpenedBoxIsNotExportedWithoutItsChart()
-        {
-            var (chart, replay) = ReplayAsOnceSaved();
-            Store(replay);
-
-            ReplayExportResult without = ReplayExporter.ExportOrtr(root, OldReplayPath);
-            chart.Notes.RemoveAt(1);
-            chart.ChartHash = "";
-            ReplayExportResult another = ReplayExporter.ExportOrtr(root, OldReplayPath, chart);
-
-            Assert.That((without.Succeeded, without.ErrorCode), Is.EqualTo((false, ReplayExporter.ErrReplayExportFailed)));
-            Assert.That((another.Succeeded, another.ErrorCode), Is.EqualTo((false, ReplayExporter.ErrReplayExportFailed)));
-            Assert.That(Directory.GetFiles(ReplayExporter.ExportsDirectory(root)), Is.Empty);
-        }
-
-        [Test]
-        public void AReplayWithNothingOfTheBoxIsExportedByteForByte()
-        {
-            var (chart, replay) = ReplayAsOnceSaved();
-            Assert.That(FreeTypingRedaction.Remove(replay, PlayEvaluator.ConvertTypingSections(chart)), Is.True);
-            string stored = Store(replay);
-
-            ReplayExportResult result = ReplayExporter.ExportOrtr(root, OldReplayPath, chart);
-
-            Assert.That(result.Succeeded, Is.True, result.ErrorMessage);
-            Assert.That(File.ReadAllBytes(result.ExportedPath!), Is.EqualTo(File.ReadAllBytes(stored)));
+            Assert.That(textSteps, Is.GreaterThan(500), "the random plays have to use the box");
+            Assert.That(casesWithBoxText, Is.GreaterThan(50), "the random plays have to use the box");
         }
     }
 }

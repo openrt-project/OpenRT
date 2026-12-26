@@ -223,9 +223,9 @@ namespace OpenRT.Gameplay
 
             judgedTimeMs = Times(rawChartTicks, judgedTimeMs, judgedTimeMs, typed: true).Judged;
             bool typingActive = playfield.Typing.Free.IsOpen || playfield.Typing.IsActive(judgedTimeMs);
-            playfield.HandleText(character, judgedTimeMs);
+            bool completesSection = playfield.HandleText(character, judgedTimeMs);
             if (typingActive)
-                replayRecorder?.RecordTypingChar(rawChartTicks, character);
+                replayRecorder?.RecordTypingChar(rawChartTicks, character, completesSection);
         }
 
         public void HandleReleaseAll(long rawChartTicks, double judgedTimeMs, double releaseTimeMs)
