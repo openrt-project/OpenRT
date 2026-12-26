@@ -163,6 +163,10 @@ namespace OpenRT.Gameplay.Drawables
                 LayeredOf(form), QuarterTurnsOf(form), centre, size, colour.MultiplyAlpha(opacity),
                 MathF.Max(1f, size * RimShare), MathF.Max(1f, size * EdgeShare), opacity);
 
+        /// <summary>The whole of a note's form in one colour, to lay over a note that is to be darkened.</summary>
+        public static void Cover(VeldridRenderer renderer, VsrgNoteForm form, Vector2 centre, float size, Colour4 colour) =>
+            renderer.DrawRingedShape(LayeredOf(form), QuarterTurnsOf(form), centre, size, colour, Colour4.Transparent, 0f);
+
         /// <summary>
         /// The receptor of a lane of shaped notes: an outline of the note's form and size, so that a note lands on it.
         /// Pressed, it fills with <paramref name="pressedColour"/> and its outline turns white.

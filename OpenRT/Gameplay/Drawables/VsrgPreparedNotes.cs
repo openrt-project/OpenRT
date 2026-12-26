@@ -8,7 +8,7 @@ namespace OpenRT.Gameplay.Drawables
 {
     /// <summary>
     /// What drawing needs of one lane note: its index in the chart, and its start and end in ticks and in the scroll
-    /// curve's visual seconds. A note that is not a hold ends where it starts, and no end is before its start.
+    /// curve's visual seconds. A note that is not a hold or a roll ends where it starts, and no end is before its start.
     /// </summary>
     public readonly record struct VsrgPreparedNote(
         int Index,
@@ -61,11 +61,11 @@ namespace OpenRT.Gameplay.Drawables
                     continue;
 
                 long start = note.StartTime.Ticks;
-                long end = type == NoteType.Hold ? Math.Max(start, note.EffectiveEndTime.Ticks) : start;
+                long end = type.HasLength() ? Math.Max(start, note.EffectiveEndTime.Ticks) : start;
                 var prepared = new VsrgPreparedNote(
                     i, type, note.Column, start, end, curve.GetVisualTimeSeconds(start), curve.GetVisualTimeSeconds(end));
                 lane.Add(prepared);
-                if (type == NoteType.Hold)
+                if (type.HasLength())
                     holds.Add(prepared);
             }
 
@@ -147,7 +147,7 @@ namespace OpenRT.Gameplay.Drawables
             float vpH = layout.ViewportHeight;
             float headY = layout.ProjectNoteY(note.StartVisualSeconds, currentVisualSeconds, rate);
 
-            if (note.Type != NoteType.Hold)
+            if (!note.Type.HasLength())
             {
                 if (headY + halfNoteH < -cullMargin || headY - halfNoteH > vpH + cullMargin)
                     return false;
