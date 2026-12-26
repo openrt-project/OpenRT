@@ -31,6 +31,7 @@ namespace OpenRT.Tests.Gameplay
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
 
+        [TestCase(OrtrReplay.RulesetVsrgContinuous)]
         [TestCase(OrtrReplay.RulesetVsrgTimedOd)]
         [TestCase(OrtrReplay.RulesetRhythmJudgeLanes)]
         public void TheHeadOfARollIsHeardAsAHitAndItsEndIsSilent(ulong ruleset)

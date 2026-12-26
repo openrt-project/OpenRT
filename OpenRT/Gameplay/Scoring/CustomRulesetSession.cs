@@ -9,7 +9,7 @@ using OpenRT.Timing;
 namespace OpenRT.Gameplay.Scoring
 {
     /// <summary>One chronological custom-ruleset judgment event including exact custom tier index.</summary>
-    /// <param name="HasTiming">Whether <paramref name="ErrorTicks"/> is how early or late a key was; a note that was not hit, a release that never came and a typing section have none.</param>
+    /// <param name="HasTiming">Whether <paramref name="ErrorTicks"/> is how early or late a key was; a note that was not hit, a release that never came, the end of a roll and a typing section have none.</param>
     public readonly record struct CustomJudgeEvent(
         int NoteIndex,
         byte Column,
@@ -93,6 +93,7 @@ namespace OpenRT.Gameplay.Scoring
         private readonly List<SuspendedHold> suspendedHolds = new();
         private readonly AppendOnlyLog<VsrgJudgeEvent> events = new();
         private readonly AppendOnlyLog<CustomJudgeEvent> customEvents = new();
+        private readonly LiveRolls rolls;
 
         private readonly int keyCount;
         private readonly int ratePermille;
@@ -229,7 +230,7 @@ namespace OpenRT.Gameplay.Scoring
             for (int i = 0; i < sourceNotes.Count; i++)
             {
                 var n = sourceNotes[i];
-                long endTicks = n.Type == NoteType.Hold ? Math.Max(n.StartTicks, n.EndTicks) : n.StartTicks;
+                long endTicks = n.Type.HasLength() ? Math.Max(n.StartTicks, n.EndTicks) : n.StartTicks;
                 notes[i] = new VsrgNoteEntry(n.NoteIndex, n.Column, n.Type, n.StartTicks, endTicks);
                 if (n.NoteIndex != i) contiguous = false;
 
@@ -243,7 +244,7 @@ namespace OpenRT.Gameplay.Scoring
                 {
                     nonMines.Add(i);
                     perColNotes[n.Column].Add(i);
-                    scorable += n.Type == NoteType.Hold && definition.HoldMechanics.Kind == CustomHoldKind.JudgeReleasesSeparately ? 2L : 1L;
+                    scorable += n.Type.HasLength() && definition.HoldMechanics.Kind == CustomHoldKind.JudgeReleasesSeparately ? 2L : 1L;
                 }
             }
 
@@ -253,6 +254,7 @@ namespace OpenRT.Gameplay.Scoring
                 scorable += typing.Count;
             }
             totalScorableObjects = scorable;
+            rolls = new LiveRolls(notes, ratePermille);
             if (!contiguous)
             {
                 noteIndexToSlot = new Dictionary<int, int>(notes.Length);
@@ -390,6 +392,9 @@ namespace OpenRT.Gameplay.Scoring
             if (column >= keyCount || keyDown[column]) return VsrgPress.Other;
             keyDown[column] = true;
 
+            // Every new press fills a live roll up again, whatever else it does.
+            bool fedRoll = rolls.Press(column, judgedTicks);
+
             // Resume a suspended hold before targeting a new note, mine, or ghost tap. The free typing box takes even that press.
             for (int i = 0; i < suspendedHolds.Count && typing?.BoxIsOpen != true; i++)
             {
@@ -434,7 +439,8 @@ namespace OpenRT.Gameplay.Scoring
                 return VsrgPress.Other;
             }
 
-            if (TryRelightDroppedHold(column, judgedTicks))
+            // A press that only keeps a roll alive is no empty press.
+            if (fedRoll || TryRelightDroppedHold(column, judgedTicks))
                 return VsrgPress.Other;
 
             if (definition.HitMechanics.GhostTapJudgement is int ghostTier)
@@ -524,6 +530,9 @@ namespace OpenRT.Gameplay.Scoring
             int slot = ResolveSlot(noteIndex);
             return slot >= 0 && noteJudged[slot];
         }
+
+        public double RollLifeLeft(int noteIndex, long chartTicks) =>
+            rolls.LifeLeft(ResolveSlot(noteIndex), chartTicks - pressOffsetTicks);
 
         /// <summary>
         /// A custom ruleset scores finished plays only, and one that counts empty presses would never be done with a play that
@@ -743,8 +752,9 @@ namespace OpenRT.Gameplay.Scoring
                     nextExpiringNotePos++;
 
                 // bestKind: 0 = note head miss, 1 = active hold complete/overhold, 2 = separate hold tail miss, 3 = suspended hold expiry,
-                // 4 = typing section out of time, which goes first on a tie as in the game
+                // 4 = typing section out of time, which goes first on a tie as in the game, 5 = roll, which goes last
                 int bestKind = -1;
+                bool bestRollKept = false;
                 Int128 bestRawExpiry = Int128.MaxValue;
                 Int128 bestJudgedExpiry = 0;
                 int bestPos = -1;
@@ -842,9 +852,28 @@ namespace OpenRT.Gameplay.Scoring
                     }
                 }
 
+                if (rolls.TryNextDue(rawChartTicks, pressOffsetTicks, drainAll, out int roll, out long rollTicks, out bool kept)
+                    && (bestKind < 0 || (Int128)rollTicks + pressOffsetTicks < bestRawExpiry))
+                {
+                    bestKind = 5;
+                    bestRawExpiry = (Int128)rollTicks + pressOffsetTicks;
+                    bestJudgedExpiry = rollTicks;
+                    bestPos = roll;
+                    bestRollKept = kept;
+                }
+
                 if (bestKind < 0) break;
 
-                ApplyExpiration(bestKind, bestPos, bestTailList, bestJudgedExpiry, judgedPressTicks, drainAll);
+                if (bestKind == 5)
+                {
+                    int slot = rolls.Remove(bestPos);
+                    if (!bestRollKept) holdDrops++;
+                    SettleRoll(slot, bestRollKept, VsrgRulesetRegistry.ClampInt128ToLong(bestJudgedExpiry));
+                }
+                else
+                {
+                    ApplyExpiration(bestKind, bestPos, bestTailList, bestJudgedExpiry, judgedPressTicks, drainAll);
+                }
             }
 
             // Closes the free typing box once a section has begun; every section that is due is judged by now.
@@ -859,6 +888,11 @@ namespace OpenRT.Gameplay.Scoring
                 int slot = pos;
                 noteJudged[slot] = true;
                 nextExpiringNotePos++;
+                if (notes[slot].Type == NoteType.Roll)
+                {
+                    MissRollHead(slot, missTierIndex, widestTapLateTicks, expLong, Standing.Missed);
+                    return;
+                }
                 if (notes[slot].Type == NoteType.Hold)
                 {
                     holdStates[slot] = VsrgHoldVisualState.Dropped;
@@ -1038,6 +1072,8 @@ namespace OpenRT.Gameplay.Scoring
                 Int128 diff = (Int128)judgedTicks - notes[slot].StartTicks;
                 if (diff < widestTapEarlyTicks) break;
                 if (diff > widestTapLateTicks) continue;
+                // While a roll of the lane is alive, a note farther than its reach leaves the press to the roll.
+                if (rolls.KeepsFrom(column, notes[slot].StartTicks, judgedTicks)) continue;
 
                 Int128 absDiff = diff < 0 ? -diff : diff;
                 long diffLong = VsrgRulesetRegistry.ClampInt128ToLong(diff);
@@ -1103,6 +1139,11 @@ namespace OpenRT.Gameplay.Scoring
         {
             noteJudged[slot] = true;
             int tier = JudgeSignedError(tapWindows, errorTicks, missTierIndex);
+            if (notes[slot].Type == NoteType.Roll)
+            {
+                HitRollHead(slot, tier, errorTicks, judgedTicks);
+                return;
+            }
             RecordTierJudgment(slot, tier, errorTicks, isRelease: false, judgedTicks);
 
             if (notes[slot].Type != NoteType.Hold) return;
@@ -1172,6 +1213,48 @@ namespace OpenRT.Gameplay.Scoring
 
             holdStates[slot] = VsrgHoldVisualState.DroppedRelit;
             relitHolds.Add(slot);
+        }
+
+        // Rules that time releases judge a roll's head and its end. The others add nothing for a kept roll.
+        private bool RollEndsAreResults => definition.HoldMechanics.Kind == CustomHoldKind.JudgeReleasesSeparately;
+
+        private void HitRollHead(int slot, int tier, long errorTicks, long judgedTicks)
+        {
+            if (tier == missTierIndex && definition.Judgements[tier].BreaksCombo)
+            {
+                MissRollHead(slot, tier, errorTicks, judgedTicks, Standing.Hit);
+                return;
+            }
+
+            RecordTierJudgment(slot, tier, errorTicks, isRelease: false, judgedTicks);
+            rolls.Start(slot, judgedTicks, tier, errorTicks);
+            holdStates[slot] = VsrgHoldVisualState.Active;
+        }
+
+        // A missed head ends the roll in a miss at once: such a roll is never alive.
+        private void MissRollHead(int slot, int tier, long errorTicks, long judgedTicks, Standing standing)
+        {
+            RecordTierJudgment(slot, tier, errorTicks, isRelease: false, judgedTicks, standing);
+            SettleRoll(slot, kept: false, judgedTicks);
+        }
+
+        // A kept roll is worth at its end what its head is worth. A dropped one counts as a dropped hold does under these rules.
+        private void SettleRoll(int slot, bool kept, long judgedTicks)
+        {
+            holdStates[slot] = kept ? VsrgHoldVisualState.Completed : VsrgHoldVisualState.Dropped;
+            if (kept)
+            {
+                if (RollEndsAreResults)
+                    RecordTierJudgment(slot, rolls.HeadGrade(slot), rolls.HeadErrorTicks(slot), isRelease: true, judgedTicks, isRollEnd: true);
+                return;
+            }
+
+            // As letting go of a hold does where releases are timed, whatever the tier of a dropped one says of the combo.
+            if (RollEndsAreResults) BreakComboByRelease(slot);
+            bool onlyHeld = definition.HoldMechanics.Kind == CustomHoldKind.OnlyRequireHold;
+            RecordTierJudgment(
+                slot, onlyHeld ? missTierIndex : definition.HoldMechanics.DroppedJudgement, 0L, isRelease: true, judgedTicks,
+                onlyHeld ? Standing.Missed : Standing.Penalty, isRollEnd: true);
         }
 
         private void HitMineSlot(int slot, long errorTicks, long judgedTicks)
@@ -1371,7 +1454,8 @@ namespace OpenRT.Gameplay.Scoring
 
         // Without timing for a judgment made because time ran out: no key came up, so its error only says when that was.
         private void RecordTierJudgment(
-            int slot, int tierIndex, long errorTicks, bool isRelease, long judgedTicks, Standing standing = Standing.Hit, bool hasTiming = true)
+            int slot, int tierIndex, long errorTicks, bool isRelease, long judgedTicks, Standing standing = Standing.Hit, bool hasTiming = true,
+            bool isRollEnd = false)
         {
             tierCounts[tierIndex]++;
             judgedCount++;
@@ -1394,6 +1478,9 @@ namespace OpenRT.Gameplay.Scoring
 
             earnedPoints += PointsOf(tierIndex, errorTicks, standing);
 
+            // The end of a roll has no distance of its own; its head's only gives it its worth.
+            if (isRollEnd) (errorTicks, hasTiming) = (0L, false);
+
             HitResult mapped = MapTierToHitResult(tierIndex, tierCount);
             events.Add(new VsrgJudgeEvent(
                 notes[slot].NoteIndex,
@@ -1402,7 +1489,8 @@ namespace OpenRT.Gameplay.Scoring
                 errorTicks,
                 isRelease,
                 IsMineHit: false,
-                judgedTicks));
+                judgedTicks,
+                isRollEnd));
 
             customEvents.Add(new CustomJudgeEvent(
                 notes[slot].NoteIndex,

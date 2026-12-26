@@ -106,6 +106,7 @@ namespace OpenRT.Gameplay.Scoring
             private readonly List<int> droppedHolds = new();
             private readonly List<SuspendedHold> suspendedHolds = new();
             private readonly AppendOnlyLog<VsrgJudgeEvent> events = new();
+            private readonly LiveRolls rolls;
 
             private readonly int keyCount;
             private readonly int ratePermille;
@@ -174,7 +175,7 @@ namespace OpenRT.Gameplay.Scoring
                 for (int i = 0; i < sourceNotes.Count; i++)
                 {
                     var n = sourceNotes[i];
-                    long endTicks = n.Type == NoteType.Hold ? Math.Max(n.StartTicks, n.EndTicks) : n.StartTicks;
+                    long endTicks = n.Type.HasLength() ? Math.Max(n.StartTicks, n.EndTicks) : n.StartTicks;
                     notes[i] = new VsrgNoteEntry(n.NoteIndex, n.Column, n.Type, n.StartTicks, endTicks);
                     if (n.NoteIndex != i) contiguous = false;
 
@@ -190,6 +191,7 @@ namespace OpenRT.Gameplay.Scoring
                     }
                 }
 
+                rolls = new LiveRolls(notes, ratePermille);
                 if (!contiguous)
                 {
                     noteIndexToSlot = new Dictionary<int, int>(notes.Length);
@@ -257,6 +259,9 @@ namespace OpenRT.Gameplay.Scoring
                 if (column >= keyCount || keyDown[column]) return VsrgPress.Other;
                 keyDown[column] = true;
 
+                // Every new press fills a live roll up again, whatever else it does.
+                bool fedRoll = rolls.Press(column, judgedTicks);
+
                 // Resume a suspended hold before targeting any new note or mine.
                 for (int i = 0; i < suspendedHolds.Count; i++)
                 {
@@ -294,6 +299,7 @@ namespace OpenRT.Gameplay.Scoring
                     return VsrgPress.Other;
                 }
 
+                if (fedRoll) return VsrgPress.Other;
                 return TryRelightDroppedHold(column, judgedTicks) ? VsrgPress.Other : VsrgPress.Nothing;
             }
 
@@ -439,6 +445,9 @@ namespace OpenRT.Gameplay.Scoring
                 return slot >= 0 && noteJudged[slot];
             }
 
+            public double RollLifeLeft(int noteIndex, long chartTicks) =>
+                rolls.LifeLeft(ResolveSlot(noteIndex), chartTicks - pressOffsetTicks);
+
             public bool EverythingJudged(long chartTicks)
             {
                 if (finished) return true;
@@ -470,8 +479,8 @@ namespace OpenRT.Gameplay.Scoring
                         || (pressTicks < notes[hold.Slot].EndTicks && LetGoBreaks(hold.Slot, earliestRelease)))
                         return false;
                 }
-                // A dropped hold is only drawn as taken up again.
-                return true;
+                // A dropped hold is only drawn as taken up again, and the end of a roll that is kept adds nothing.
+                return !rolls.AnyNeedsAPress;
             }
 
             private bool LetGoBreaks(int slot, long releaseTicks) => (Int128)releaseTicks < (Int128)notes[slot].EndTicks - windows.Miss;
@@ -512,7 +521,8 @@ namespace OpenRT.Gameplay.Scoring
                     while (nextExpiringNotePos < noteOrderByStart.Length && noteJudged[noteOrderByStart[nextExpiringNotePos]])
                         nextExpiringNotePos++;
 
-                    int bestKind = -1; // 0 = active hold completion, 1 = note head miss, 2 = suspended hold expiry
+                    int bestKind = -1; // 0 = active hold completion, 1 = note head miss, 2 = suspended hold expiry, 3 = roll
+                    bool bestRollKept = false;
                     Int128 bestExpiry = Int128.MaxValue;
                     int bestPos = -1;
 
@@ -554,6 +564,16 @@ namespace OpenRT.Gameplay.Scoring
                         }
                     }
 
+                    // On equal ticks a roll comes after everything else.
+                    if (rolls.TryNextDue(judgedTicks, 0L, drainAll, out int roll, out long rollTicks, out bool kept)
+                        && (bestKind < 0 || rollTicks < bestExpiry))
+                    {
+                        bestKind = 3;
+                        bestExpiry = rollTicks;
+                        bestPos = roll;
+                        bestRollKept = kept;
+                    }
+
                     if (bestKind < 0) break;
 
                     if (bestKind == 0)
@@ -575,6 +595,22 @@ namespace OpenRT.Gameplay.Scoring
                                 AddDroppedHold(slot);
                         }
                         RecordMiss(slot, expLong);
+                        if (notes[slot].Type == NoteType.Roll)
+                        {
+                            holdStates[slot] = VsrgHoldVisualState.Dropped;
+                            RecordHoldDrop(slot, expLong, isRollEnd: true);
+                        }
+                    }
+                    else if (bestKind == 3)
+                    {
+                        // As in Etterna, a kept roll adds nothing and a dropped one costs what a dropped hold does.
+                        int slot = rolls.Remove(bestPos);
+                        holdStates[slot] = bestRollKept ? VsrgHoldVisualState.Completed : VsrgHoldVisualState.Dropped;
+                        if (!bestRollKept)
+                        {
+                            holdDrops++;
+                            RecordHoldDrop(slot, VsrgRulesetRegistry.ClampInt128ToLong(bestExpiry), isRollEnd: true);
+                        }
                     }
                     else
                     {
@@ -615,6 +651,8 @@ namespace OpenRT.Gameplay.Scoring
 
                     Int128 diff = (Int128)judgedTicks - notes[slot].StartTicks;
                     if (diff < -(Int128)windows.Miss) break;
+                    // While a roll of the lane is alive, a note farther than its reach leaves the press to the roll.
+                    if (rolls.KeepsFrom(column, notes[slot].StartTicks, judgedTicks)) continue;
 
                     Int128 absDiff = diff < 0 ? -diff : diff;
                     if (absDiff <= windows.Miss)
@@ -668,6 +706,21 @@ namespace OpenRT.Gameplay.Scoring
                 noteJudged[slot] = true;
                 var result = windows.JudgeAbsoluteError(absErrorTicks);
                 RecordNoteHit(slot, result, errorTicks, judgedTicks);
+
+                if (notes[slot].Type == NoteType.Roll)
+                {
+                    // As in Etterna, a roll whose head is missed costs a drop on top of the head's miss.
+                    if (result == HitResult.Miss)
+                    {
+                        holdStates[slot] = VsrgHoldVisualState.Dropped;
+                        RecordHoldDrop(slot, judgedTicks, isRollEnd: true);
+                    }
+                    else
+                    {
+                        rolls.Start(slot, judgedTicks, (int)result, errorTicks);
+                        holdStates[slot] = VsrgHoldVisualState.Active;
+                    }
+                }
 
                 if (notes[slot].Type == NoteType.Hold)
                 {
@@ -833,7 +886,7 @@ namespace OpenRT.Gameplay.Scoring
                     judgedTicks));
             }
 
-            private void RecordHoldDrop(int slot, long judgedTicks)
+            private void RecordHoldDrop(int slot, long judgedTicks, bool isRollEnd = false)
             {
                 countMiss++;
                 combo = 0;
@@ -847,7 +900,8 @@ namespace OpenRT.Gameplay.Scoring
                     windows.Miss,
                     IsRelease: true,
                     IsMineHit: false,
-                    judgedTicks));
+                    judgedTicks,
+                    isRollEnd));
             }
         }
     }

@@ -9,8 +9,8 @@ using OpenRT.Gameplay.Scoring;
 namespace OpenRT.Tests.Gameplay
 {
     /// <summary>
-    /// How rolls count under osu!mania OD, and what the drawn life of a roll does. The cases of Rhythm Judge are in
-    /// OpenRT.Judge.
+    /// How rolls count under the rules that are not Rhythm Judge, whose cases are in OpenRT.Judge, and what the drawn life of
+    /// a roll does.
     /// </summary>
     [TestFixture]
     public class RollJudgingTests
@@ -46,6 +46,31 @@ namespace OpenRT.Tests.Gameplay
             summary.Events.Select(e => (e.Judgement, e.ChartTicks, e.IsRollEnd)).ToArray();
 
         [Test]
+        public void UnderEtternaJudgesAKeptRollAddsNothingToItsHead()
+        {
+            var session = Session(OrtrReplay.RulesetVsrgContinuous, Roll(0, 0, 1000, 2000));
+
+            VsrgJudgeSummary summary = Played(session, 0, 1000, 1400, 1800);
+
+            Assert.That(Results(summary), Is.EqualTo(new[] { (HitResult.Marvelous, Ms(1000), false) }));
+            Assert.That((summary.Combo, summary.Miss, summary.HoldDrops), Is.EqualTo((1, 0, 0)));
+            Assert.That(session.GetHoldState(0), Is.EqualTo(VsrgHoldVisualState.Completed));
+        }
+
+        [Test]
+        public void UnderEtternaJudgesADroppedRollCostsADropAndAMissedHeadOneMore()
+        {
+            VsrgJudgeSummary dropped = Played(Session(OrtrReplay.RulesetVsrgContinuous, Roll(0, 0, 1000, 3000)), 0, 1000);
+            VsrgJudgeSummary missed = Played(Session(OrtrReplay.RulesetVsrgContinuous, Roll(0, 0, 1000, 3000)), 0);
+
+            Assert.That(Results(dropped),
+                Is.EqualTo(new[] { (HitResult.Marvelous, Ms(1000), false), (HitResult.Miss, Ms(1500), true) }));
+            Assert.That((dropped.Combo, dropped.HoldDrops), Is.EqualTo((0, 1)));
+            Assert.That(missed.Events.Select(e => (e.Judgement, e.IsRollEnd)),
+                Is.EqualTo(new[] { (HitResult.Miss, false), (HitResult.Miss, true) }));
+        }
+
+        [Test]
         public void UnderOsuManiaAKeptRollIsAResultForItsHeadAndOneForItsEnd()
         {
             var session = Session(OrtrReplay.RulesetVsrgTimedOd, Roll(0, 0, 1000, 2000), Tap(1, 1, 5000));
@@ -79,6 +104,83 @@ namespace OpenRT.Tests.Gameplay
                 Is.EqualTo(new[] { (HitResult.Miss, false), (HitResult.Miss, true) }));
         }
 
+        private static IEnumerable<TestCaseData> Presets()
+        {
+            yield return new TestCaseData(OrtrReplay.RulesetVsrgContinuous, CustomRulesetPresets.VsrgContinuous())
+                .SetArgDisplayNames("Etterna J4");
+            yield return new TestCaseData(OrtrReplay.RulesetVsrgTimedOd, CustomRulesetPresets.VsrgTimedOd(8))
+                .SetArgDisplayNames("osu!mania OD 8");
+        }
+
+        // The result screen judges a replay again under the shipped presets, which have to count rolls as the rules do.
+        [TestCaseSource(nameof(Presets))]
+        public void TheShippedRulesetsCountRollsAsTheirRulesDo(ulong ruleset, CustomRulesetDefinition preset)
+        {
+            var notes = new[] { Roll(0, 0, 1000, 2000), Roll(1, 0, 3000, 5000), Roll(2, 0, 6000, 7000), Tap(3, 0, 8000) };
+            double[] presses = { 1000, 1400, 1800, 3000, 8000 };
+
+            VsrgJudgeSummary built = Played(Session(ruleset, notes), 0, presses);
+            VsrgJudgeSummary shipped = Played(new CustomRulesetSession(notes, preset, Config()), 0, presses);
+
+            Assert.That(
+                (shipped.Marvelous, shipped.Miss, shipped.MaxCombo, shipped.TotalJudged),
+                Is.EqualTo((built.Marvelous, built.Miss, built.MaxCombo, built.TotalJudged)));
+            Assert.That(shipped.Events.Select(e => (e.Judgement, e.ChartTicks, e.IsRollEnd)), Is.EqualTo(Results(built)));
+        }
+
+        // A ruleset of the player's own names the tier of a dropped hold, here one that ends no combo and is worth something.
+        [Test]
+        public void AnOwnRulesetCountsADroppedRollOnTheTierOfADroppedHoldAndAsAPenalty([Values(0, 1)] int presses)
+        {
+            var own = CustomRulesetPresets.VsrgTimedOd(8.0).Clone("Own");
+            own.HoldMechanics.DroppedJudgement = 4;
+            var notes = new[] { Tap(0, 1, 500), Roll(1, 0, 1000, 3000) };
+            var session = new CustomRulesetSession(notes, own, Config());
+
+            session.Press(1, Ms(500));
+            if (presses > 0) session.Press(0, Ms(1000));
+            CustomRulesetSummary summary = session.FinishCustom();
+
+            // The end of the roll is on the tier it names; a missed head is a miss before that.
+            Assert.That((summary.TierCounts[0], summary.TierCounts[4], summary.TierCounts[5]), Is.EqualTo((1 + presses, 1, 1 - presses)));
+            Assert.That((summary.BaseSummary.Combo, summary.BaseSummary.MaxCombo), Is.EqualTo((0, 1 + presses)), "a dropped roll ends the combo");
+            Assert.That(summary.CustomEvents.Where(e => e.TierIndex == 4).Select(e => e.HasTiming), Is.EqualTo(new[] { false }));
+        }
+
+        private static IEnumerable<TestCaseData> RulesAtOtherSpeeds()
+        {
+            foreach (int rate in new[] { 500, 2000 })
+            {
+                yield return new TestCaseData((Func<VsrgNoteEntry[], VsrgJudgeConfig, IVsrgJudgeSession>)(
+                    (notes, config) => new VsrgContinuousRuleset().CreateSession(notes, config)), rate)
+                    .SetArgDisplayNames("Etterna judges", rate.ToString());
+                yield return new TestCaseData((Func<VsrgNoteEntry[], VsrgJudgeConfig, IVsrgJudgeSession>)(
+                    (notes, config) => new CustomRulesetSession(notes, CustomRulesetPresets.VsrgContinuous(), config)), rate)
+                    .SetArgDisplayNames("Etterna J4 file", rate.ToString());
+                yield return new TestCaseData((Func<VsrgNoteEntry[], VsrgJudgeConfig, IVsrgJudgeSession>)(
+                    (notes, config) => new CustomRulesetSession(notes, CustomRulesetPresets.VsrgTimedOd(8), config)), rate)
+                    .SetArgDisplayNames("osu!mania file", rate.ToString());
+            }
+        }
+
+        // Half a second of real time is 250 ms of the chart at half speed and a second at double speed.
+        [TestCaseSource(nameof(RulesAtOtherSpeeds))]
+        public void APressKeepsARollAliveForHalfARealSecondAtEverySpeed(
+            Func<VsrgNoteEntry[], VsrgJudgeConfig, IVsrgJudgeSession> create, int ratePermille)
+        {
+            double life = 0.5 * ratePermille;
+            var notes = new[] { Roll(0, 0, 1000, 1000 + 3 * life) };
+
+            VsrgJudgeSummary inTime = Played(
+                create(notes, Config(ratePermille)), 0, 1000, 1000 + 0.9 * life, 1000 + 1.8 * life, 1000 + 2.7 * life);
+            VsrgJudgeSummary tooLate = Played(create(notes, Config(ratePermille)), 0, 1000, 1000 + 1.2 * life);
+
+            Assert.That((inTime.Miss, inTime.HoldDrops), Is.EqualTo((0, 0)));
+            Assert.That(tooLate.Events.Where(e => e.IsRollEnd).Select(e => (e.Judgement, e.ChartTicks)),
+                Is.EqualTo(new[] { (HitResult.Miss, Ms(1000 + life)) }));
+        }
+
+        [TestCase(OrtrReplay.RulesetVsrgContinuous)]
         [TestCase(OrtrReplay.RulesetVsrgTimedOd)]
         [TestCase(OrtrReplay.RulesetRhythmJudgeLanes)]
         public void TheEndOfARollEntersNoMeanError(ulong ruleset)

@@ -197,7 +197,7 @@ A hold gets one judgment, at its press, plus a Miss if it is released early. Hol
 
 ## Rolls
 
-A roll (kind `5` of the [map format](ortm.md#notes)) is a long note of a Mania chart that is kept alive by pressing its key again and again. The VSRG rulesets `3` and `5` judge it by the rules below, which are part of their rules version 1: a roll gives its chart another [identity](ortm.md#chart-identity), so no replay made before rolls were judged names a chart with one. A Typing chart holds none.
+A roll (kind `5` of the [map format](ortm.md#notes)) is a long note of a Mania chart that is kept alive by pressing its key again and again. The VSRG rulesets, `2`, `3` and `5`, judge it by the rules below, which are part of their rules version 1: a roll gives its chart another [identity](ortm.md#chart-identity), so no replay made before rolls were judged names a chart with one. A Typing chart holds none.
 
 The times below are ticks on the press clock: a press or a pause at raw tick `t` is judged at `s = t - pressOffset`. `L = 5000 × ratePermille` ticks is 0.5 s of real time, and `G = 1350 × ratePermille` ticks is 135 ms of real time.
 
@@ -205,7 +205,7 @@ The times below are ticks on the press clock: a press or a pause at raw tick `t`
 - **Life.** A head hit at `s` makes the roll alive, with the deadline `max(start, s) + L`. Every later press of its lane at `s` makes the deadline `max(deadline, s + L)`, whatever else the press does, such as judging a note or hitting a mine. A press is one that is not ignored: the key was up. A press in a pause's slice only marks the key down. A release does nothing to a roll, and neither does holding the key.
 - **End.** With `deadline >= end` the roll is kept, and is settled at the tick `end` once `end < s`. With `deadline < end` it is dropped, and is settled at the tick `deadline` once `deadline < s`, so a press judged at the deadline itself still counts. A dropped roll cannot be pressed up again. The release offset plays no part, as nothing the player does judges a roll's end. Nothing expires during a pause, so the time in a pause does not count against a roll.
 - **Order.** Of everything overdue on one raw tick, rolls are settled last, and among themselves in chart order.
-- **The note a press counts for.** While a roll of a lane is alive, a note of that lane is a candidate of a press only when `|s - note.start| <= G`. Among the candidates the choice is made as always. A press with no candidate only keeps the roll alive: it is no result, adds nothing to the combo and takes up no dropped hold.
+- **The note a press counts for.** While a roll of a lane is alive, a note of that lane is a candidate of a press only when `|s - note.start| <= G`. Among the candidates the choice is made as always. A press with no candidate only keeps the roll alive: it is no result, adds nothing to the combo, takes up no dropped hold and, under the rules of a ruleset file, is no empty press.
 - **Dropped holds.** A roll's head is a hit like any other for [a dropped hold that a later note passes](#a-dropped-hold-that-a-later-note-passes). A roll's end passes none.
 
 What a roll counts for depends on the ruleset. The end of a roll has no distance from anything, so it enters no mean error and no unstable rate.
@@ -214,6 +214,7 @@ What a roll counts for depends on the ruleset. The end of a roll has no distance
 |---|---|---|---|---|
 | `5`, Rhythm Judge | a result | a result with the head's judgment and worth | a miss | two misses, the head's first |
 | `3`, osu!mania OD | a result | a result with the head's judgment | a miss | two misses, the head's first |
+| `2`, Etterna judges | a result | nothing | a miss, as for a dropped hold | the head's miss, then a drop |
 
 The combo ends where the miss is made: at the drop, not at the end of the roll.
 
