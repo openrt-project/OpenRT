@@ -87,8 +87,11 @@ drawing changes need benchmarks ([docs/testing.md](docs/testing.md)).
 Full details in [CONTRIBUTING.md](CONTRIBUTING.md#code-rules) ("Code rules", "Privacy"):
 
 - Gameplay timing is frame-rate independent; replays and live rescoring stay bit-exact.
-- RhythmTyper and each Mania Keymode (`1K`-`18K`) never share charts, scores, ratings,
-  or settings.
+- RhythmTyper and each number of lanes in Mania, scratch lanes included, never share
+  charts, scores, ratings, or settings. Keymodes with the same number of lanes (`7K+1`,
+  `8K`, 4K Double) are layouts of one mode: they share charts, difficulty, and judging.
+  Scores and ratings count together; players can split their own, but not online. A layout
+  has its own controls and look, and which charts it shows first. A play keeps its layout.
 - Saved data the game cannot read must not crash it, and no file of a player is deleted
   without telling them. Alpha and beta versions may stop reading saved data and native
   packages of earlier versions; say in the pull request what stops working. Full versions
