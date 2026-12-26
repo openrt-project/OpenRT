@@ -673,7 +673,8 @@ namespace OpenRT.Tests.Gameplay
                 }
             }
 
-            Assert.That((textSteps, casesWithBoxText), Is.GreaterThan((500, 50)), "the random plays have to use the box");
+            Assert.That(textSteps, Is.GreaterThan(500), "the random plays have to use the box");
+            Assert.That(casesWithBoxText, Is.GreaterThan(50), "the random plays have to use the box");
         }
     }
 }
