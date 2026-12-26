@@ -1483,7 +1483,6 @@ namespace OpenRT.Gameplay.Drawables
                     string label = shown.IsMineHit ? Texts.Play.MinePopup() : JudgmentIndicator.Text(shown.Result);
                     if (label.Length > 0 && opacity > 0.01f)
                     {
-                        // The pinned lookup draws the same texture as GetOrCreateText and builds no key string per frame.
                         var glyph = renderer.FontAtlas.GetPinnedText(label, 30f, true);
                         float w = glyph.Width * popScale;
                         float h = glyph.Height * popScale;
