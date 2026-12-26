@@ -93,9 +93,6 @@ namespace OpenRT.Beatmaps.Filtering
         /// </summary>
         public KeymodeKey? ActiveKeymode { get; set; }
 
-        /// <summary>Which charts <see cref="ActiveKeymode"/> lists.</summary>
-        public ModeLists Lists { get; set; } = ModeLists.Default;
-
         /// <summary>Whether only layouts of two halves match, as shorthand such as <c>4k double</c> asks.</summary>
         public bool RequiresHalves { get; set; }
 

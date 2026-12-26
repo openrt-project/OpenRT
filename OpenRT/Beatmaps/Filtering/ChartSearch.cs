@@ -21,25 +21,23 @@ namespace OpenRT.Beatmaps.Filtering
             SortMode sort,
             IEnumerable<BeatmapSet> library,
             SearchContext? context = null,
-            KeymodeKey? activeKeymode = null,
-            ModeLists? lists = null) =>
-            Run(FilterQueryParser.Parse(query), sort, library, context, activeKeymode, lists);
+            KeymodeKey? activeKeymode = null) =>
+            Run(FilterQueryParser.Parse(query), sort, library, context, activeKeymode);
 
         /// <summary>
         /// Runs already parsed criteria, for callers that keep the parsed query while the sort mode or the
         /// library changes. When <paramref name="activeKeymode"/> (or <see cref="FilterCriteria.ActiveKeymode"/>) is
-        /// supplied, difficulties are filtered to that keymode before <see cref="ChartSorter"/> orders them.
+        /// supplied, difficulties are filtered to the charts with its number of lanes before <see cref="ChartSorter"/> orders
+        /// them.
         /// </summary>
         public static List<FilteredSet> Run(
             FilterCriteria criteria,
             SortMode sort,
             IEnumerable<BeatmapSet> library,
             SearchContext? context = null,
-            KeymodeKey? activeKeymode = null,
-            ModeLists? lists = null)
+            KeymodeKey? activeKeymode = null)
         {
             context ??= SearchContext.Empty;
-            lists ??= criteria.Lists;
             var results = new List<FilteredSet>();
 
             foreach (var set in library)
@@ -49,7 +47,7 @@ namespace OpenRT.Beatmaps.Filtering
 
                 foreach (var difficulty in set.Difficulties)
                 {
-                    if (activeKeymode is KeymodeKey km && !Listed(lists, km, difficulty))
+                    if (activeKeymode is KeymodeKey km && !Listed(km, difficulty))
                         continue;
 
                     if (!FilterMatcher.Matches(criteria, set, difficulty, context))
@@ -68,30 +66,29 @@ namespace OpenRT.Beatmaps.Filtering
         }
 
         /// <summary>
-        /// Returns only the difficulties of <paramref name="set"/> that <paramref name="activeKeymode"/> lists
+        /// Returns only the difficulties of <paramref name="set"/> with the number of lanes of <paramref name="activeKeymode"/>
         /// (or all difficulties when <paramref name="activeKeymode"/> is null), preserving set order.
         /// Used by Song Select hero difficulty pills so mixed-keycount sets never leak other modes.
         /// </summary>
-        public static List<BeatmapDifficulty> FilterDifficulties(BeatmapSet? set, KeymodeKey? activeKeymode, ModeLists? lists = null)
+        public static List<BeatmapDifficulty> FilterDifficulties(BeatmapSet? set, KeymodeKey? activeKeymode)
         {
-            lists ??= ModeLists.Default;
             var result = new List<BeatmapDifficulty>();
             if (set?.Difficulties == null) return result;
 
             for (int i = 0; i < set.Difficulties.Count; i++)
             {
                 var diff = set.Difficulties[i];
-                if (activeKeymode is KeymodeKey km && !Listed(lists, km, diff))
+                if (activeKeymode is KeymodeKey km && !Listed(km, diff))
                     continue;
                 result.Add(diff);
             }
             return result;
         }
 
-        private static bool Listed(ModeLists lists, KeymodeKey mode, BeatmapDifficulty difficulty)
+        private static bool Listed(KeymodeKey mode, BeatmapDifficulty difficulty)
         {
             var own = difficulty.Keymode;
-            return own.IsValid && lists.Lists(mode, own);
+            return own.IsValid && mode.IsInterchangeableWith(own);
         }
     }
 }

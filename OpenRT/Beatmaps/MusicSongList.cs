@@ -109,11 +109,9 @@ namespace OpenRT.Beatmaps
         public static MusicSongList Build(
             IReadOnlyList<BeatmapSet> sets,
             Func<BeatmapSet, DateTime>? dateAddedOf = null,
-            CancellationToken cancellationToken = default,
-            ModeLists? lists = null)
+            CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(sets);
-            lists ??= ModeLists.Default;
             var rows = new List<MusicSong>(sets.Count);
             var byKey = new Dictionary<string, MusicSong>(sets.Count, StringComparer.Ordinal);
             var modes = new List<KeymodeKey>();
@@ -134,7 +132,7 @@ namespace OpenRT.Beatmaps
                 foreach (var difficulty in set.Difficulties)
                 {
                     if (difficulty.Length > length) length = difficulty.Length;
-                    var mode = lists.ModeOf(difficulty.Keymode);
+                    var mode = difficulty.Keymode.Home;
                     if (!modes.Contains(mode)) modes.Add(mode);
                 }
                 modes.Sort(static (left, right) => left.CompareTo(right));

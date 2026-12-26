@@ -31,7 +31,7 @@ namespace OpenRT
             {
                 LoadSummary = service.GetModeSummaryAsync,
                 LoadHistory = service.GetHistoryAsync,
-                LoadModeTabs = token => Task.Run(() => service.GetModeTabs(LibraryLayouts().SelectMany(vsrgSettings.Lists.ModesOf)), token),
+                LoadModeTabs = token => Task.Run(() => service.GetModeTabs(LibraryLayouts().Select(own => own.Home)), token),
                 Identity = GetProfilePlayerIdentity,
                 Player = () => PlayerNow(chartList.Items, highlighted?.Set ?? currentBeatmapSet),
                 PlayerAction = ProfilePlayerAction,
@@ -133,6 +133,8 @@ namespace OpenRT
         private void FindChartFromProfile(KeymodeKey keymode)
         {
             CloseProfile();
+            // The page names a keymode, so its charts are played in that one.
+            if (keymode.Mode == GameMode.Vsrg) ChooseWay(keymode);
             if (keymodeTabs.SelectKeymode(keymode)) ApplyActiveKeymodeSwitch();
             songSelectScreen.SetFocus(SongSelectFocus.List);
         }

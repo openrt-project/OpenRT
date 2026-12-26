@@ -152,7 +152,7 @@ namespace OpenRT.Configuration
         private readonly Dictionary<string, VsrgKeymodeProfile> profiles = new(StringComparer.Ordinal);
         private readonly HashSet<string> reportedFallbackKeymodes = new(StringComparer.Ordinal);
         private JObject? preservedModes;
-        private ModeLists lists = ModeLists.Default;
+        private ModeWays ways = ModeWays.Default;
         private Action? notifyStore;
         private bool loading;
 
@@ -174,22 +174,21 @@ namespace OpenRT.Configuration
 
         public event Action? Changed;
 
-        /// <summary>Which charts each keymode lists, by their own layouts; a new object after every change.</summary>
-        public ModeLists Lists
+        /// <summary>The way each number of lanes is played in; a new object after every change.</summary>
+        public ModeWays Ways
         {
-            get { lock (sync) return lists; }
+            get { lock (sync) return ways; }
         }
 
-        /// <summary>Has <paramref name="mode"/> list, or leave out, charts whose own layout is <paramref name="own"/>.</summary>
-        public void SetListed(KeymodeKey mode, KeymodeKey own, bool listed)
+        /// <summary>Has charts with as many lanes as <paramref name="way"/> played in it.</summary>
+        public void ChooseWay(KeymodeKey way)
         {
-            ValidateVsrgKeymode(mode);
-            ValidateVsrgKeymode(own);
+            ValidateVsrgKeymode(way);
             lock (sync)
             {
-                var next = lists.With(mode, own, listed);
-                if (ReferenceEquals(next, lists)) return;
-                lists = next;
+                var next = ways.With(way);
+                if (ReferenceEquals(next, ways)) return;
+                ways = next;
             }
             NotifyChanged();
         }
@@ -551,11 +550,11 @@ namespace OpenRT.Configuration
             else if (vsrgObj["defaults"] != null && vsrgObj["defaults"]!.Type != JTokenType.Null)
                 report("[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.defaults' expected JSON object; keeping defaults");
 
-            lists = ModeLists.Default;
-            if (vsrgObj["lists"] is JObject listsObj)
-                LoadLists(listsObj);
-            else if (vsrgObj["lists"] != null && vsrgObj["lists"]!.Type != JTokenType.Null)
-                report("[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.lists' expected JSON object; keeping defaults");
+            ways = ModeWays.Default;
+            if (vsrgObj["ways"] is JObject waysObj)
+                LoadWays(waysObj);
+            else if (vsrgObj["ways"] != null && vsrgObj["ways"]!.Type != JTokenType.Null)
+                report("[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.ways' expected JSON object; keeping defaults");
 
             profiles.Clear();
             if (vsrgObj["profiles"] is JObject profilesObj)
@@ -579,27 +578,18 @@ namespace OpenRT.Configuration
             }
         }
 
-        // { "<keymode>": { "<own layout>": true or false } }; what does not name two layouts of one lane count is left out.
-        private void LoadLists(JObject listsObj)
+        // { "<number of lanes>": "<keymode>" }; what does not name a keymode with that many lanes is left out.
+        private void LoadWays(JObject waysObj)
         {
-            foreach (var mode in listsObj.Properties())
+            foreach (var entry in waysObj.Properties())
             {
-                if (mode.Value is not JObject owns || !KeymodeKey.TryParse(mode.Name, out var modeKey))
+                if (entry.Value.Type != JTokenType.String || !KeymodeKey.TryParse(entry.Value.Value<string>(), out var way)
+                    || entry.Name != way.KeyCount.ToString(CultureInfo.InvariantCulture))
                 {
-                    report($"[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.lists.{mode.Name}' is no keymode's list; keeping its default");
+                    report($"[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.ways.{entry.Name}' names no way to play; keeping its default");
                     continue;
                 }
-
-                foreach (var own in owns.Properties())
-                {
-                    if (own.Value.Type != JTokenType.Boolean || !KeymodeKey.TryParse(own.Name, out var ownKey)
-                        || !modeKey.IsInterchangeableWith(ownKey))
-                    {
-                        report($"[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.lists.{mode.Name}.{own.Name}' is no choice; keeping its default");
-                        continue;
-                    }
-                    lists = lists.With(modeKey, ownKey, own.Value.Value<bool>());
-                }
+                ways = ways.With(way);
             }
         }
 
@@ -711,14 +701,9 @@ namespace OpenRT.Configuration
                 }
                 vsrgObj["profiles"] = profilesObj;
 
-                var listsObj = new JObject();
-                foreach (var (mode, own, listed) in lists.Choices)
-                {
-                    if (listsObj[mode.Label] is not JObject owns)
-                        listsObj[mode.Label] = owns = new JObject();
-                    owns[own.Label] = listed;
-                }
-                vsrgObj["lists"] = listsObj;
+                var waysObj = new JObject();
+                foreach (var way in ways.Choices) waysObj[way.KeyCount.ToString(CultureInfo.InvariantCulture)] = way.Label;
+                vsrgObj["ways"] = waysObj;
                 root["vsrg"] = vsrgObj;
                 return root;
             }

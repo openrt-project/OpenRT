@@ -148,9 +148,6 @@ namespace OpenRT
             /// <summary>The modes behind <see cref="VisibleTabs"/>, with their song counts.</summary>
             public IReadOnlyList<SongSelectKeymodeTab>? ModeTabs { get; init; }
 
-            /// <summary>The mode lists those tabs were built by.</summary>
-            public ModeLists Lists { get; init; } = ModeLists.Default;
-
             public static readonly KeymodeTabSnapshot Empty = new(Array.Empty<string>(), 0, null);
         }
         private volatile KeymodeTabSnapshot keymodeTabSnapshot = new(
@@ -1093,7 +1090,7 @@ namespace OpenRT
             updateWatch?.Step("input");
             if (Interlocked.Exchange(ref maximizedPending, 0) == 1) skinManager.WindowMode.Value = WindowMode.Fullscreen;
             TakeSavedBatches(frameStampMs);
-            TakeModeLists();
+            TakeModeWays();
             RefreshHeaderWords();
             TakeLostInput(frameStampMs);
             ProcessQueuedInput(frameStampMs);
@@ -3632,11 +3629,11 @@ namespace OpenRT
                 if (keymodeTabs.ActiveKeymode is KeymodeKey restoredKm)
                 {
                     var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
-                    var found = ChartSearch.Run("", searchSort, loadedBeatmaps, context, restoredKm, vsrgSettings.Lists);
+                    var found = ChartSearch.Run("", searchSort, loadedBeatmaps, context, restoredKm);
                     chartList.PopulateFiltered(found.Select(f => (f.Set, f.Difficulties)), chooses: true);
                     searchMatches = found.Sum(f => f.Difficulties.Count);
                     listedBySearch = true;
-                    if (stage3SavedSet != null && stage3SavedDiff != null && vsrgSettings.Lists.Lists(restoredKm, stage3SavedDiff.Keymode))
+                    if (stage3SavedSet != null && stage3SavedDiff != null && restoredKm.IsInterchangeableWith(stage3SavedDiff.Keymode))
                         chartList.Select(stage3SavedSet, stage3SavedDiff);
                 }
                 else
@@ -4140,7 +4137,7 @@ namespace OpenRT
         /// </summary>
         private void SelectInSongSelect(BeatmapSet set, BeatmapDifficulty target)
         {
-            var shownIn = keymodeTabs.Lists.PlayIn(target.Keymode, keymodeTabs.ActiveKeymode);
+            var shownIn = PlayKeymodeOf(target);
             bool tabChanged = keymodeTabs.SelectKeymode(shownIn);
             bool chosenBefore = ReferenceEquals(chartList.SelectedDifficulty, target);
             if (tabChanged || searchQuery.Length > 0)
@@ -4153,11 +4150,11 @@ namespace OpenRT
                 Interlocked.Increment(ref searchGeneration);
                 searchDueMs = double.NaN;
                 var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
-                var found = ChartSearch.Run(searchQuery, searchSort, loadedBeatmaps, context, shownIn, keymodeTabs.Lists);
+                var found = ChartSearch.Run(searchQuery, searchSort, loadedBeatmaps, context, shownIn);
                 if (searchQuery.Length > 0 && !found.Any(f => ReferenceEquals(f.Set, set)))
                 {
                     searchQuery = "";
-                    found = ChartSearch.Run(searchQuery, searchSort, loadedBeatmaps, context, shownIn, keymodeTabs.Lists);
+                    found = ChartSearch.Run(searchQuery, searchSort, loadedBeatmaps, context, shownIn);
                 }
                 ListCharts(RowsOf(found), searchQuery, searchSort, keepView: false, wanted: new ChartListItem(set, target));
                 // New rows tell of a choice only when it is another chart, and the music of this one is wanted in any case.
@@ -4459,9 +4456,9 @@ namespace OpenRT
         // The keymode of the play on screen or behind its results, for "Try again"; null in song select.
         private KeymodeKey? playKeymode;
 
-        // The keymode a chart is played in from where the player stands: the chosen tab when it lists the chart.
+        // The keymode a chart is played in: the way chosen for its number of lanes.
         private KeymodeKey PlayKeymodeOf(BeatmapDifficulty difficulty) =>
-            vsrgSettings.Lists.PlayIn(difficulty.Keymode, keymodeTabs.ActiveKeymode);
+            vsrgSettings.Ways.PlayIn(difficulty.Keymode, keymodeTabs.LibraryLayouts);
 
         private KeymodeKey ActiveSettingsKeymode()
         {
@@ -4475,87 +4472,33 @@ namespace OpenRT
             return chart != null ? PlayKeymodeOf(chart) : keymodeTabs.ActiveKeymode ?? KeymodeKey.Typing;
         }
 
-        // What changed mode lists show, worked out off the update thread since it passes over every chart of the library.
-        private sealed record ListedModes(ModeLists Lists, List<BeatmapSet> Library, SongSelectKeymodeTabs.Built Tabs,
-            KeymodeKey? Shown, KeymodeKey Target, string Query, SortMode Sort, int Generation, List<FilteredSet> Found);
-
-        private Task? modeListsTask;
-        private ListedModes? pendingModeLists;
-        private ModeLists? failedModeLists;
-
-        // On the update thread: the tabs, their lists and the music list follow what each keymode is now told to list.
-        private void TakeModeLists()
+        // The tabs are named by the ways chosen. A choice reaches them here, as do the ones that arrive with a settings file.
+        // Every way of a tab lists the same charts, so the list, the chosen chart and the music stay as they are.
+        private void TakeModeWays()
         {
-            if (Interlocked.Exchange(ref pendingModeLists, null) is { } ready) ShowModeLists(ready);
-
-            var lists = vsrgSettings.Lists;
-            // Before the first songs there is nothing to show: they are made ready by the lists as they then stand.
-            if (ReferenceEquals(lists, keymodeTabs.Lists) || ReferenceEquals(lists, failedModeLists)
-                || (!libraryApplied && loadedBeatmaps.Count == 0)
-                || !ListFollows || modeListsTask is { IsCompleted: false }
-                || Volatile.Read(ref pendingModeLists) != null)
-                return;
-
-            var library = loadedBeatmaps;
-            var shown = keymodeTabs.ActiveKeymode;
-            KeymodeKey? chosen = highlighted?.Difficulty.Keymode;
-            string query = searchQuery;
-            var sort = searchSort;
-            int generation = Volatile.Read(ref searchGeneration);
-            modeListsTask = Task.Run(() =>
-            {
-                try
-                {
-                    var tabs = SongSelectKeymodeTabs.Build(library, lists);
-                    var target = TabFor(shown, chosen, tabs, lists);
-                    var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
-                    var found = ChartSearch.Run(query, sort, library, context, target, lists);
-                    Interlocked.Exchange(ref pendingModeLists,
-                        new ListedModes(lists, library, tabs, shown, target, query, sort, generation, found));
-                }
-                // Any failure but a lack of memory is kept, or the pass would start again on every update.
-                catch (Exception ex) when (ex is not OutOfMemoryException)
-                {
-                    Console.WriteLine($"[WARN] ERR_MODE_LISTS_FAILED: {ex.Message}");
-                    failedModeLists = lists;
-                }
-            });
-        }
-
-        // The tab wanted, while there is one. One that lists nothing any more can be gone: the chosen chart's keymode takes its
-        // place, else the first tab with songs.
-        private static KeymodeKey TabFor(KeymodeKey? wanted, KeymodeKey? chosen, SongSelectKeymodeTabs.Built tabs, ModeLists lists) =>
-            wanted is { } tab && tabs.Has(tab) ? tab
-            : chosen is { } own && tabs.Has(lists.ModeOf(own)) ? lists.ModeOf(own)
-            : tabs.First;
-
-        // What goes by the mode lists besides song select's tabs and rows.
-        private void FollowModeLists()
-        {
-            // A mod or a rating changed while the lists were worked out: the search it asked for is run now.
-            RefreshSearch();
-            // The keymodes the settings offer and their switches.
+            var ways = vsrgSettings.Ways;
+            if (ReferenceEquals(ways, keymodeTabs.Ways)) return;
+            keymodeTabs.Ways = ways;
+            PublishKeymodeTabSnapshot();
+            RefreshSongSelectRulesetSnapshot();
+            // The rows of a keymode's own settings.
             settingsScreen?.RefreshCatalog();
             settingsSidebar?.RefreshCatalog();
-            profileScreen?.Refresh();
         }
 
-        private void ShowModeLists(ListedModes ready)
+        private void ChooseWay(KeymodeKey way)
         {
-            // Anything changed since the work began: it is done again from what stands now.
-            if (!ReferenceEquals(ready.Lists, vsrgSettings.Lists) || !ReferenceEquals(ready.Library, loadedBeatmaps)
-                || !ListFollows || ready.Shown != keymodeTabs.ActiveKeymode
-                || ready.Query != searchQuery || ready.Sort != searchSort
-                || ready.Generation != Volatile.Read(ref searchGeneration))
-                return;
-
-            keymodeTabs.Lists = ready.Lists;
-            keymodeTabs.Rebuild(ready.Tabs, ready.Target);
-            ShowActiveKeymode(ready.Found);
-            FollowModeLists();
-            // The music list of a first read is made once it is whole.
-            if (libraryApplied) musicPlayer?.LibraryLoaded(ready.Library, everyFolderPresent: false);
+            CloseSongSelectRulesetMenu();
+            vsrgSettings.ChooseWay(way);
+            TakeModeWays();
         }
+
+        // The tab wanted, while there is one. One whose songs are gone can be gone too: the tab of the chosen chart takes its
+        // place, else the first with songs.
+        private static KeymodeKey TabFor(KeymodeKey? wanted, KeymodeKey? chosen, SongSelectKeymodeTabs.Built tabs) =>
+            wanted is { } tab && tabs.Has(tab) ? tab
+            : chosen is { } own && tabs.Has(own) ? own
+            : tabs.First;
 
         private void AddExternalFolderWithPicker()
         {
@@ -5313,7 +5256,7 @@ namespace OpenRT
                 difficulty = item.Difficulty;
                 break;
             }
-            difficulty ??= ChartSearch.FilterDifficulties(set, keymodeTabs.ActiveKeymode, keymodeTabs.Lists).FirstOrDefault();
+            difficulty ??= ChartSearch.FilterDifficulties(set, keymodeTabs.ActiveKeymode).FirstOrDefault();
             if (difficulty == null) return;
 
             songSelectScreen.StopGlide();
@@ -5362,7 +5305,7 @@ namespace OpenRT
             }
             var library = loadedBeatmaps;
             // A song without a chart in the mode in use is not in the list, so its details would stay empty.
-            bool CanReturnTo(BeatmapSet set) => library.Contains(set) && ChartSearch.FilterDifficulties(set, keymodeTabs.ActiveKeymode, keymodeTabs.Lists).Count > 0;
+            bool CanReturnTo(BeatmapSet set) => library.Contains(set) && ChartSearch.FilterDifficulties(set, keymodeTabs.ActiveKeymode).Count > 0;
             if (shuffle.Back(CanReturnTo) is { } previous) SelectSong(previous);
             else RestartSong();
         }
@@ -7340,8 +7283,7 @@ namespace OpenRT
                 keymodeTabs.ActiveIndex,
                 activeKm)
             {
-                ModeTabs = keymodeTabs.Tabs,
-                Lists = keymodeTabs.Lists
+                ModeTabs = keymodeTabs.Tabs
             };
             songSelectScreen?.SyncTopControls(
                 keymodeTabs.VisibleLabels.Count,
@@ -7503,10 +7445,7 @@ namespace OpenRT
             return true;
         }
 
-        private void ApplyActiveKeymodeSwitch() => ShowActiveKeymode(found: null);
-
-        // Shows the tab now active; found is its list, or null to search for it here.
-        private void ShowActiveKeymode(List<FilteredSet>? found)
+        private void ApplyActiveKeymodeSwitch()
         {
             CloseSongSelectRulesetMenu();
             PublishKeymodeTabSnapshot();
@@ -7522,7 +7461,7 @@ namespace OpenRT
             searchDueMs = double.NaN;
             // Until a large library's rows are there the list is empty, so that nothing of the tab left can be chosen.
             // Visual snapshots make them here, so that no shot depends on how long that takes.
-            if (found == null && snapshotDirectory == null && library.Sum(s => s.Difficulties.Count) > ChartsSortedAtOnce)
+            if (snapshotDirectory == null && keymodeTabs.Tabs.Sum(tab => tab.ChartCount) > ChartsSortedAtOnce)
             {
                 var none = new List<ChartListItem>();
                 awaitedRows = new AwaitedRows(none, NowMs());
@@ -7531,7 +7470,7 @@ namespace OpenRT
                 return;
             }
             var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
-            found ??= ChartSearch.Run(searchQuery, searchSort, library, context, activeKm, keymodeTabs.Lists);
+            var found = ChartSearch.Run(searchQuery, searchSort, library, context, activeKm);
             ListCharts(RowsOf(found), searchQuery, searchSort, keepView: false);
         }
 
@@ -7548,8 +7487,8 @@ namespace OpenRT
 
         /// <summary>
         /// Whether the list may take new rows. New rows can choose a chart, and with it its music and clock. A play, a watched
-        /// replay and the results keep theirs, so whatever a search, an order, a rating, a reading of the library or the mode
-        /// lists bring waits until song select is back.
+        /// replay and the results keep theirs, so whatever a search, an order, a rating or a reading of the library
+        /// brings waits until song select is back.
         /// </summary>
         private bool ListFollows => currentScreen == ScreenState.SongSelect;
 
@@ -7586,7 +7525,7 @@ namespace OpenRT
             ReadAgain(loadedBeatmaps, set, difficulty) is { } chart && IsListedNow(chart.Difficulty) ? chart : null;
 
         private bool IsListedNow(BeatmapDifficulty chart) =>
-            keymodeTabs.ActiveKeymode is not { } mode || keymodeTabs.Lists.Lists(mode, chart.Keymode);
+            keymodeTabs.ActiveKeymode is not { } mode || mode.IsInterchangeableWith(chart.Keymode);
 
         private IReadOnlyList<RulesetEntry> RulesetsForMode(GameMode mode)
         {
@@ -8198,8 +8137,7 @@ namespace OpenRT
             var tabSnap = keymodeTabSnapshot;
             var rulesetSnap = songSelectRulesetSnapshot;
             KeymodeKey? activeKm = tabSnap.ActiveKeymode;
-            var lists = tabSnap.Lists;
-            if (activeKm is KeymodeKey requiredKm && diff != null && !lists.Lists(requiredKm, diff.Keymode))
+            if (activeKm is KeymodeKey requiredKm && diff != null && !requiredKm.IsInterchangeableWith(diff.Keymode))
             {
                 set = null;
                 diff = null;
@@ -8252,7 +8190,7 @@ namespace OpenRT
                 ActiveKeymode: activeKm, ShowPersistentHeader: true, UserPill: userPill,
                 ScoringPopover: rulesetSnap.Popover, EmptyHeading: SongSelectKeymodeTabs.EmptyLibraryHeading(activeKm),
                 ModeTabs: tabSnap.ModeTabs, RailStyle: skinManager.MenuRail.Value, RailActive: ActiveRailEntry(),
-                BackdropDim: skinManager.SongSelectDim.Value, Lists: lists);
+                BackdropDim: skinManager.SongSelectDim.Value);
         }
 
         // The name of the order the list is in, as the search box shows it.
@@ -9311,7 +9249,6 @@ namespace OpenRT
             var sort = searchSort;
             var library = loadedBeatmaps;
             KeymodeKey? activeKeymode = keymodeTabs.ActiveKeymode;
-            ModeLists lists = keymodeTabs.Lists;
             int generation = Volatile.Read(ref searchGeneration);
             searchTask = Task.Run(() =>
             {
@@ -9319,7 +9256,7 @@ namespace OpenRT
                 {
                     var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
                     // The rows too, which are as many as the charts found.
-                    var rows = RowsOf(ChartSearch.Run(query, sort, library, context, activeKeymode, lists));
+                    var rows = RowsOf(ChartSearch.Run(query, sort, library, context, activeKeymode));
                     Interlocked.Exchange(ref pendingSearchResult, new SearchAnswer(query, sort, generation, rows));
                 }
                 catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException)

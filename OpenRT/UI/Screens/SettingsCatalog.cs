@@ -291,54 +291,18 @@ namespace OpenRT.UI.Screens
             }
             Ensure(selected);
             if (env.ActiveKeymode != null) Ensure(env.ActiveKeymode());
-            // A keymode the library gives charts, such as 4K Double, has its settings too.
+            // A keymode the library gives charts, such as 4K Double, has its settings too, as has the way its charts are played in.
             if (env.LibraryLayouts != null && env.Vsrg is { } vsrg)
             {
-                foreach (var keymode in env.LibraryLayouts().SelectMany(vsrg.Lists.ModesOf)) Ensure(keymode);
+                var layouts = env.LibraryLayouts();
+                foreach (var own in layouts)
+                {
+                    Ensure(own.Home);
+                    Ensure(vsrg.Ways.PlayIn(own, layouts));
+                }
             }
             list.Sort();
             return list;
-        }
-
-        // For each lane count of the library with more than one keymode: a switch for every keymode and every own layout of
-        // the library's charts with that many lanes.
-        private static IEnumerable<CatalogEntry> ModeListRows(SettingsEnvironment env)
-        {
-            if (env.Vsrg is not { } vsrg || env.LibraryLayouts is not { } library) yield break;
-            var counts = library().Where(own => own.Mode == GameMode.Vsrg && own.IsValid)
-                .GroupBy(own => own.KeyCount).OrderBy(group => group.Key);
-            foreach (var group in counts)
-            {
-                // Choices are saved by name, so a layout its name does not give back (a hand-made scratch) gets no switch.
-                var owns = group.Distinct().Where(own => KeymodeKey.TryParse(own.Label, out var named) && named == own).Order().ToList();
-                if (owns.Count == 0) continue;
-                var modes = KeymodeKey.LayoutsWith(group.Key).Union(owns).Order().ToList();
-                if (modes.Count < 2) continue;
-
-                int lanes = group.Key;
-                yield return new HeadingEntry(() => Texts.Settings.GroupModeLists(lanes), SettingModeScope.Vsrg);
-                foreach (var mode in modes)
-                {
-                    foreach (var own in owns)
-                    {
-                        KeymodeKey shownMode = mode, shownOwn = own;
-                        Func<string> description = () => Texts.Settings.ModeListsDescription(TextNames.Mode(shownMode), TextNames.Mode(shownOwn));
-                        yield return new ToggleRow(
-                            () => Texts.Settings.ModeLists(TextNames.Mode(shownMode), TextNames.Mode(shownOwn)),
-                            description,
-                            () => vsrg.Lists.Lists(shownMode, shownOwn),
-                            () => vsrg.SetListed(shownMode, shownOwn, !vsrg.Lists.Lists(shownMode, shownOwn)),
-                            enabled: () => !vsrg.Lists.IsOnlyPlace(shownMode, shownOwn),
-                            describe: () => vsrg.Lists.IsOnlyPlace(shownMode, shownOwn)
-                                ? Texts.Settings.ModeListsOnlyPlace(TextNames.Mode(shownOwn))
-                                : description())
-                        {
-                            Scope = SettingModeScope.Vsrg,
-                            SearchWords = Texts.Settings.ModeListsSearch
-                        };
-                    }
-                }
-            }
         }
 
         private static IEnumerable<CatalogEntry> VsrgSkinRows(SkinManager skins, SettingsEnvironment env)
@@ -542,7 +506,7 @@ namespace OpenRT.UI.Screens
                 }
             }).ToArray();
             return new SettingsSection(SettingsSectionId.LaneModes, Texts.Settings.SectionLaneModes, Texts.Settings.SectionLaneModesDescription,
-                entries.Concat(ModeListRows(env)).ToArray(), SettingModeScope.Vsrg);
+                entries, SettingModeScope.Vsrg);
         }
 
         private static SettingsSection BuildKeybindsSection(SettingsEnvironment env, KeymodeKey selectedKeymode, Action<KeymodeKey>? onSelectKeymode)

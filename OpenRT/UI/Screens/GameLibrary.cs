@@ -23,11 +23,11 @@ namespace OpenRT
 
         /// <summary>All that decides the tab and the rows of a library besides its songs: what the player looks at and has asked for.</summary>
         private sealed record LibraryQuestion(
-            KeymodeKey? Tab, bool TabStays, KeymodeKey? Chosen, ModeLists Lists, string Query, SortMode Sort, DroppedFile? DropRequest);
+            KeymodeKey? Tab, bool TabStays, KeymodeKey? Chosen, ModeWays Ways, string Query, SortMode Sort, DroppedFile? DropRequest);
 
         // Any thread: what a worker reads while it changes no longer fits when the update thread compares.
         private LibraryQuestion QuestionNow() =>
-            new(keymodeTabSnapshot.ActiveKeymode, keymodeTabs.Pinned, highlighted?.Difficulty.Keymode, vsrgSettings.Lists,
+            new(keymodeTabSnapshot.ActiveKeymode, keymodeTabs.Pinned, highlighted?.Difficulty.Keymode, vsrgSettings.Ways,
                 searchQuery, searchSort, dropSelection);
 
         /// <summary>
@@ -189,19 +189,17 @@ namespace OpenRT
             long order = Interlocked.Increment(ref libraryOrder);
             // Read once: the tab, the rows and the takeover go by the same question.
             var asked = QuestionNow();
-            var lists = asked.Lists;
-            var tabs = SongSelectKeymodeTabs.Build(sets, lists);
+            var tabs = SongSelectKeymodeTabs.Build(sets);
             // A chart dropped onto the window is selected as soon as it is there: by a portion only when the scan brought
             // it, and not the copy shown before.
             var dropped = asked.DropRequest == null ? null : FindDroppedSet(sets, asked.DropRequest);
             if (dropped != null && !final && Volatile.Read(ref loadedBeatmaps).Contains(dropped)) dropped = null;
-            KeymodeKey? wanted = dropped?.Difficulties.FirstOrDefault() is { } first ? lists.PlayIn(first.Keymode, asked.Tab)
-                : asked.TabStays ? asked.Tab : null;
-            var tab = TabFor(wanted, asked.Chosen, tabs, lists);
+            var wanted = dropped?.Difficulties.FirstOrDefault()?.Keymode ?? (asked.TabStays ? asked.Tab : null);
+            var tab = TabFor(wanted, asked.Chosen, tabs);
             // Read before the rows are sorted, so that a rating which arrives meanwhile counts as after them.
             int ratingsSeen = Volatile.Read(ref ratingChanges);
             var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
-            var found = ChartSearch.Run(dropped != null ? "" : asked.Query, asked.Sort, sets, context, tab, lists);
+            var found = ChartSearch.Run(dropped != null ? "" : asked.Query, asked.Sort, sets, context, tab);
             return new PreparedLibrary(scan, order, sets, final, everyFolderPresent, asked, tabs, tab, ratingsSeen, RowsOf(found), dropped);
         }
 
@@ -225,7 +223,6 @@ namespace OpenRT
             }
             shownOrder = library.Order;
             var sets = library.Sets;
-            var lists = library.Asked.Lists;
             bool final = library.Final;
             bool firstLoad = final && !libraryApplied;
 
@@ -246,8 +243,6 @@ namespace OpenRT
             double? resumeAt = dropped == null && playing != currentBeatmapSet ? currentTrack?.CurrentTime : null;
             // Reopening the track clears the pause, so it is read first.
             bool resumePaused = PausedByPlayer;
-            // Songs already shown move to other tabs when this library was made by other mode lists than theirs.
-            bool listsChanged = loadedBeatmaps.Count > 0 && !ReferenceEquals(lists, keymodeTabs.Lists);
 
             Volatile.Write(ref loadedBeatmaps, sets);
             if (final)
@@ -262,7 +257,7 @@ namespace OpenRT
 
             updateWatch?.Step("library tabs");
             var shownBefore = keymodeTabs.ActiveKeymode;
-            keymodeTabs.Lists = lists;
+            TakeModeWays();
             keymodeTabs.Rebuild(library.Tabs, library.Tab);
             PublishKeymodeTabSnapshot();
             modManager.ActiveMode = keymodeTabs.ActiveMode;
@@ -273,13 +268,11 @@ namespace OpenRT
                 leftScoringChoices.Clear();
                 RefreshSongSelectRulesetSnapshot();
             }
-            // Stops a glide, and drops a row held over from a list that is gone.
-            if (listsChanged) songSelectScreen.CancelPointer();
 
             updateWatch?.Step("library rows");
             Interlocked.Increment(ref searchGeneration);
             if (asAsked) searchDueMs = double.NaN;
-            ListCharts(library.Rows, dropped != null ? "" : library.Asked.Query, library.Asked.Sort, keepView: kept && !listsChanged,
+            ListCharts(library.Rows, dropped != null ? "" : library.Asked.Query, library.Asked.Sort, keepView: kept,
                 wanted: dropped?.Difficulties.FirstOrDefault(IsListedNow) is { } added ? new ChartListItem(dropped, added) : null);
             // Shown as it was made though the question has changed, or ratings or mods changed since the rows were made: their
             // re-sort ran on the rows before these or is dropped with them.
@@ -300,12 +293,6 @@ namespace OpenRT
             if (final) RetryFailedLoads(kept);
             // Only once the list holds the new library: a frame drawn earlier would cache the old library's rows again.
             if (!kept) songSelectScreen.Reset();
-            if (listsChanged)
-            {
-                FollowModeLists();
-                // The music list of a first read is made once it is whole, and that of a whole library below.
-                if (!final && libraryApplied) musicPlayer.LibraryLoaded(sets, everyFolderPresent: false);
-            }
             if (!final) return;
 
             updateWatch?.Step("library music list");

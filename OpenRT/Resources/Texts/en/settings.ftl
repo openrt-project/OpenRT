@@ -145,37 +145,6 @@ settings-group-lane-defaults = Defaults
 # Room: about 50 letters, one line; some looks show it in capitals
 settings-group-per-keymode = Per-keymode overrides
 
-# Where: Settings, section settings-section-lane-modes, a small heading over a group of rows
-# Means: heads the switches that say which charts stand in the list of each mode with this many lanes
-# Room: about 50 letters, one line; some looks show it in capitals
-# $lanes: number of lanes, such as 8
-settings-group-mode-lists = Charts in each { $lanes }-lane mode
-
-# Where: Settings, section settings-section-lane-modes, one setting row
-# Means: whether the list of one mode holds the charts made for one lane layout
-# Room: about 40 letters, one line
-# $mode: the mode whose list it is, such as common-mode-keys
-# $layout: the lane layout the charts are made for, such as common-mode-keys-scratch
-# .description
-# Where: Settings, under the name settings-mode-lists
-# Means: says what the setting does
-# Room: about 50 letters a line, 3 lines at most
-# $mode: the mode whose list it is, such as common-mode-keys
-# $layout: the lane layout the charts are made for, such as common-mode-keys-scratch
-# .only-place
-# Where: Settings, under the name settings-mode-lists, in place of its description while the switch is locked
-# Means: these charts stand in this mode alone, so it cannot leave them out
-# Room: about 50 letters a line, 3 lines at most
-# $layout: the lane layout the charts are made for, such as common-mode-keys-scratch
-# .search
-# Where: not shown; typed into the search box of Settings
-# Means: words that find settings-mode-lists, single words separated by commas
-# Room: 6 words at most
-settings-mode-lists = { $mode }: { $layout } charts
-    .description = Shows { $layout } charts in the { $mode } list, to play with its keys.
-    .only-place = { $layout } charts have to stay in at least one mode.
-    .search = also, show, list, charts, double, scratch
-
 # Where: Settings, section settings-section-lane-keys, a small heading over a group of rows
 # Means: heads the rows that assign a keyboard key to each lane
 # Room: about 50 letters, one line; some looks show it in capitals

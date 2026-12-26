@@ -28,7 +28,7 @@ namespace OpenRT.Beatmaps
     /// Two VSRG layouts with the same number of lanes are interchangeable: lane <c>i</c> of one is lane <c>i</c> of the
     /// other, so a chart made for one plays in the other with the same notes, judgments, score and combo. They differ in
     /// keys, look and settings. A chart's own layout is the one <see cref="Own"/> reads from its file, and each own
-    /// layout has a <see cref="Home"/>, the keymode that lists its charts unless the player chooses otherwise.
+    /// layout has a <see cref="Home"/>, the keymode its charts are named by where no way of playing them is chosen.
     /// </remarks>
     public readonly record struct KeymodeKey : IComparable<KeymodeKey>
     {
@@ -123,8 +123,8 @@ namespace OpenRT.Beatmaps
         public bool IsInterchangeableWith(KeymodeKey other) => Mode == other.Mode && KeyCount == other.KeyCount;
 
         /// <summary>
-        /// The keymode that lists charts of this own layout at first: 6K for 5K+1, 12K for 10K+2, 18K for 9K Double, and
-        /// for every other layout itself.
+        /// The keymode the Music screen and the profile name charts of this own layout by: 6K for 5K+1, 12K for 10K+2, 18K
+        /// for 9K Double, and for every other layout itself.
         /// </summary>
         public KeymodeKey Home => (Mode, KeyCount, ScratchCount, IsDouble) switch
         {

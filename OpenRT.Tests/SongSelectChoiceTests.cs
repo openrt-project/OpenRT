@@ -226,37 +226,6 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void ATabThatEmptiesHandsOverToTheChosenChartsNewKeymode()
-        {
-            var six = KeymodeKey.Vsrg(6);
-            var fiveAndScratch = KeymodeKey.Vsrg(6, 1UL);
-            var read = ReadLibrary();
-            read[3].Difficulties[0].KeyCount = 6;
-            read[3].Difficulties[0].ScratchMask = 1UL;
-            Call("ApplyLibrary", read, true);
-            var tabs = Get<SongSelectKeymodeTabs>("keymodeTabs");
-            Assert.That(tabs.SelectKeymode(six), Is.True);
-            Call("ApplyActiveKeymodeSwitch");
-            WaitFor(() => Chosen == "Delta", "the one chart of the tab to be chosen");
-            Settle();
-            int selections = Selections;
-            var settings = Get<VsrgSettings>("vsrgSettings");
-
-            settings.SetListed(fiveAndScratch, fiveAndScratch, true);
-            settings.SetListed(six, fiveAndScratch, false);
-            WaitFor(() =>
-            {
-                Call("TakeModeLists");
-                return ReferenceEquals(tabs.Lists, settings.Lists);
-            }, "the lists to be shown");
-
-            Assert.That((tabs.ActiveKeymode, Chosen, Selections, State),
-                Is.EqualTo(((KeymodeKey?)fiveAndScratch, "Delta", selections, ScreenState.SongSelect)));
-            Assert.That(tabs.Tabs.Select(tab => tab.Keymode), Does.Not.Contain(six));
-            Assert.That(Listed, Is.EqualTo(new[] { "Delta" }));
-        }
-
-        [Test]
         public void ADrawnFrameReadsNoChartOfTheLibrary()
         {
             var read = ReadLibrary();
@@ -901,39 +870,6 @@ namespace OpenRT.Tests
             PressPill(1, mouse);
 
             Assert.That((State, List.SelectedDifficulty), Is.EqualTo((ScreenState.SongSelect, chosen)));
-        }
-
-        // The tab is told to leave the layout of the second difficulty out after its button was drawn.
-        [Test]
-        public void ADifficultyButtonOfALayoutTheTabLeavesOutChoosesNothing()
-        {
-            var six = KeymodeKey.Vsrg(6);
-            var fiveAndScratch = KeymodeKey.Vsrg(6, 1UL);
-            var settings = Get<VsrgSettings>("vsrgSettings");
-            settings.SetListed(six, fiveAndScratch, true);
-            var read = ReadLibrary();
-            read[0].Difficulties[0].KeyCount = 6;
-            var other = AddHard(read[0]);
-            other.KeyCount = 6;
-            other.ScratchMask = 1UL;
-            Call("ApplyLibrary", read, true);
-            var tabs = Get<SongSelectKeymodeTabs>("keymodeTabs");
-            Assert.That(tabs.SelectKeymode(six), Is.True);
-            Call("ApplyActiveKeymodeSwitch");
-            Assert.That(List.Items.Select(item => item.Difficulty), Is.EquivalentTo(read[0].Difficulties));
-            List.Select(read[0], read[0].Difficulties[0]);
-            Draw();
-            settings.SetListed(fiveAndScratch, fiveAndScratch, true);
-            settings.SetListed(six, fiveAndScratch, false);
-            WaitFor(() =>
-            {
-                Call("TakeModeLists");
-                return ReferenceEquals(tabs.Lists, settings.Lists);
-            }, "the lists to be shown");
-
-            PressPill(1, mouse: true);
-
-            Assert.That((tabs.ActiveKeymode, List.SelectedDifficulty), Is.EqualTo(((KeymodeKey?)six, read[0].Difficulties[0])));
         }
 
         // The search matches nothing, and the player comes back from a mode that lists nothing either: no chart is chosen, and
