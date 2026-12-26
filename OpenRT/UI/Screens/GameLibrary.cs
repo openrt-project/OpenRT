@@ -33,10 +33,11 @@ namespace OpenRT
         /// <summary>
         /// A library ready to be shown: the sets with their mode tabs, the tab to show and its rows, all as
         /// <paramref name="Asked"/>. <paramref name="Layouts"/> are the choices the tab and the rows go by: those asked with, and
-        /// what a dropped chart adds to them. <paramref name="Final"/> is false for a portion of a scan that still runs.
-        /// <paramref name="Order"/> is higher for what was read later. <paramref name="RatingChanges"/> is how often the shown
-        /// ratings had changed when the rows were made. <paramref name="Dropped"/> is the set of the chart dropped onto the
-        /// window, when this library brings it; the tab and the rows are then those of that chart, without a search.
+        /// what a dropped chart adds to them, by the layouts of <paramref name="NamedBy"/>. <paramref name="Final"/> is false
+        /// for a portion of a scan that still runs. <paramref name="Order"/> is higher for what was read later.
+        /// <paramref name="RatingChanges"/> is how often the shown ratings had changed when the rows were made.
+        /// <paramref name="Dropped"/> is the set of the chart dropped onto the window, when this library brings it; the tab and
+        /// the rows are then those of that chart, without a search.
         /// </summary>
         private sealed record PreparedLibrary(
             int Scan,
@@ -48,6 +49,7 @@ namespace OpenRT
             SongSelectKeymodeTabs.Built Tabs,
             KeymodeKey Tab,
             LaneLayouts Layouts,
+            IReadOnlyList<KeymodeKey> NamedBy,
             int RatingChanges,
             List<ChartListItem> Rows,
             BeatmapSet? Dropped)
@@ -199,16 +201,22 @@ namespace OpenRT
             if (dropped != null && !final && Volatile.Read(ref loadedBeatmaps).Contains(dropped)) dropped = null;
             var wanted = dropped?.Difficulties.FirstOrDefault()?.Keymode ?? (asked.TabStays ? asked.Tab : null);
             var layouts = asked.Layouts;
-            // A dropped chart the layout in use does not list is shown in its own, which is then the chosen one.
-            if (dropped?.Difficulties.FirstOrDefault() is { } first && layouts.LayoutFor(first.Keymode, tabs.Layouts) is { Mode: GameMode.Vsrg } reached
-                && reached != layouts.Chosen(reached.KeyCount, tabs.Layouts))
-                layouts = layouts.With(reached);
+            // The layout is the player's: a dropped chart of a kind it does not list is added to what it shows. The charts held
+            // until now name the layout in use where there are any with those lanes, else the ones now arriving.
+            IReadOnlyList<KeymodeKey> namedBy = tabs.Layouts;
+            if (wanted is { Mode: GameMode.Vsrg, IsValid: true } made && dropped != null)
+            {
+                var held = LibraryLayouts();
+                if (held.Any(made.IsInterchangeableWith)) namedBy = held;
+                layouts = layouts.Opening(made, namedBy);
+            }
             var tab = TabFor(wanted, asked.Chosen, tabs, layouts);
             // Read before the rows are sorted, so that a rating which arrives meanwhile counts as after them.
             int ratingsSeen = Volatile.Read(ref ratingChanges);
             var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
             var found = ChartSearch.Run(dropped != null ? "" : asked.Query, asked.Sort, sets, context, tab, layouts);
-            return new PreparedLibrary(scan, order, sets, final, everyFolderPresent, asked, tabs, tab, layouts, ratingsSeen, RowsOf(found), dropped);
+            return new PreparedLibrary(scan, order, sets, final, everyFolderPresent, asked, tabs, tab, layouts, namedBy,
+                ratingsSeen, RowsOf(found), dropped);
         }
 
         /// <summary>Shows a whole library that was read elsewhere (update thread).</summary>
@@ -265,7 +273,8 @@ namespace OpenRT
 
             updateWatch?.Step("library tabs");
             var shownBefore = keymodeTabs.ActiveKeymode;
-            if (dropped != null && !ReferenceEquals(library.Layouts, library.Asked.Layouts)) vsrgSettings.ChooseLayout(library.Tab);
+            if (dropped?.Difficulties.FirstOrDefault()?.Keymode is { Mode: GameMode.Vsrg, IsValid: true } made)
+                vsrgSettings.ShowOpened(made, library.NamedBy);
             GoByLayouts(library.Layouts);
             // The rows are made by them.
             bool relisted = listDue;

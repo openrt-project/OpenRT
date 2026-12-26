@@ -95,7 +95,7 @@ namespace OpenRT.Tests
 
             Assert.That(hits.Where(h => h.Action == SongSelectHit.TabAction).Select(h => h.Index), Is.EqualTo(new[] { 0, 1, 4 }));
             Assert.That(hits.Count(h => h.Action == SongSelectHit.ModeMoreAction), Is.EqualTo(1));
-            // A row for each mode behind More, and one for each way of a mode with several.
+            // A row for each mode behind More, and one for each layout of a mode with several.
             Assert.That(hits.Where(h => h.Action == SongSelectHit.ModeChoiceAction).Select(h => h.Index),
                 Is.EqualTo(new[] { 2, 3, 3, 5, 5, 5, 6, 7, 7, 8, 8, 9, 10, 10, 11, 11 }));
             var lines = texts.Select(t => t.Text).ToList();

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Configuration;
@@ -259,9 +260,16 @@ namespace OpenRT.Tests.Library
 
             Play(rig, EightK);
             Show(rig, prepared);
-            TickUntil(rig, () => Loaded(rig).Count == 4, "the portion");
+            // The rows of 7K+1 are as many as those of 8K, so it is every row shown that is looked at, not their number.
+            TickUntil(rig, () =>
+            {
+                Assert.That(List(rig).Items.Select(item => item.Difficulty.Keymode), Has.All.EqualTo(EightK),
+                    "rows prepared for the layout left are never shown");
+                return Loaded(rig).Count == 4 && Settled(rig);
+            }, "the rows of 8K");
 
             Assert.That(Tabs(rig).ActiveKeymode, Is.EqualTo(EightK));
+            Assert.That(List(rig).Items.Select(item => item.Difficulty), Is.EqualTo(new[] { songs[3].Difficulties[0] }));
             AssertAgrees(rig, "after the portion");
         }
 
@@ -307,12 +315,17 @@ namespace OpenRT.Tests.Library
             AssertAgrees(rig, "after the reload");
         }
 
-        [TestCase(false, "4K Double")]
-        [TestCase(true, "7K+1")]
-        public void ADroppedChartIsChosenInALayoutThatListsIt(bool shown, string layout)
+        // The layout of the tab of 8 lanes holds charts of its own kind before the drop. A new library would give a tab with
+        // no choice 7K+1 or 8K ahead of 4K Double, so the layout in use has to be that of the charts held.
+        [TestCase("7K+1", "4K Double", false)]
+        [TestCase("7K+1", "4K Double", true)]
+        [TestCase("4K Double", "8K", false)]
+        public void ADroppedChartIsListedByTheLayoutInUse(string inUse, string droppedKind, bool shown)
         {
-            var songs = new List<BeatmapSet> { Song(0, FourK), Song(1, SevenOne), Song(2, FourDouble) };
-            Settings(rig).SetShown(SevenOne, FourDouble, shown);
+            Assert.That(KeymodeKey.TryParse(inUse, out var held), Is.True);
+            Assert.That(KeymodeKey.TryParse(droppedKind, out var kind), Is.True);
+            var songs = new List<BeatmapSet> { Song(0, FourK), Song(1, held), Song(2, kind) };
+            Settings(rig).SetShown(held, kind, shown);
             Portion(rig, songs.Take(2).ToList(), final: true);
             Choose(rig, FourK);
             var added = songs[2];
@@ -320,10 +333,43 @@ namespace OpenRT.Tests.Library
 
             Portion(rig, songs);
 
-            Assert.That((Tabs(rig).ActiveKeymode!.Value.Label, List(rig).SelectedDifficulty),
-                Is.EqualTo((layout, added.Difficulties[0])));
+            Assert.That((Tabs(rig).ActiveKeymode, List(rig).SelectedDifficulty),
+                Is.EqualTo(((KeymodeKey?)held, added.Difficulties[0])));
+            Assert.That(Settings(rig).Layouts.AlsoShown, Is.EqualTo(new[] { (held, kind) }));
             Assert.That(List(rig).Items.Select(item => item.Difficulty), Does.Contain(added.Difficulties[0]));
+            Assert.That(rig.Get<double>("searchDueMs"), Is.NaN, "the rows were prepared for that layout");
             AssertAgrees(rig, "after the portion that brings the dropped chart");
+        }
+
+        // ---------------------------------------------------------------- a layout that stays
+
+        [Test]
+        public void ALayoutPlayedInStaysWhenSongsOfAnotherArrive()
+        {
+            var songs = new List<BeatmapSet> { Song(0, EightK), Song(1, SevenOne) };
+            Portion(rig, songs.Take(1).ToList(), final: true);
+            Choose(rig, EightK);
+            rig.Game.StartGameplay(songs[0], songs[0].Difficulties[0]);
+            rig.Game.ReturnToSongSelect();
+
+            Portion(rig, songs, final: true);
+
+            Assert.That(Tabs(rig).ActiveKeymode, Is.EqualTo(EightK));
+            Assert.That(List(rig).Items.Select(item => item.Difficulty), Is.EqualTo(new[] { songs[0].Difficulties[0] }));
+        }
+
+        // The chart is one the chosen layout does not list, so it is played in its own.
+        [Test]
+        public void APlayInAnotherLayoutLeavesTheChosenOne()
+        {
+            var songs = new List<BeatmapSet> { Song(0, EightK), Song(1, SevenOne) };
+            Play(rig, SevenOne);
+            Portion(rig, songs, final: true);
+
+            rig.Game.StartGameplay(songs[0], songs[0].Difficulties[0]);
+
+            Assert.That(rig.Get<VsrgGameMode>("vsrgGameMode").Keymode, Is.EqualTo(EightK));
+            Assert.That(Settings(rig).Layouts.Choices, Is.EqualTo(new[] { SevenOne }));
         }
 
         [Test]
@@ -377,6 +423,11 @@ namespace OpenRT.Tests.Library
 
         // ---------------------------------------------------------------- a tab whose rows are still being made
 
+        // No search is due, running or waiting to be shown, so the rows are those that stay.
+        private static bool Settled(LibraryGameRig game) =>
+            double.IsNaN(game.Get<double>("searchDueMs")) && game.Get<Task?>("searchTask") is not { IsCompleted: false }
+            && game.Get<object?>("pendingSearchResult") == null;
+
         // Enough charts of 6 and of 8 lanes that the rows of a tab are made off the update thread.
         private static List<BeatmapSet> Many() => Enumerable.Range(0, 1_700)
             .Select(i => i < 100 ? Song(i, FourK) : i % 2 == 0 ? Song(i, SevenOne, FourDouble) : Song(i, SixK, FiveOne))
@@ -389,10 +440,18 @@ namespace OpenRT.Tests.Library
             Choose(rig, SevenOne);
             Assert.That(List(rig).Items, Is.Empty, "the rows are on their way");
 
+            // The search for the rows of 7K+1 has run and is not yet taken when the other layout is chosen.
+            rig.Tick();
+            HangGuard.Until(() => rig.Get<Task?>("searchTask") is { IsCompleted: true }, "the search for 7K+1");
+
             Play(rig, FourDouble);
 
-            TickUntil(rig, () => List(rig).Items.Count > 0, "the rows");
-            for (int i = 0; i < 5; i++) rig.Tick();
+            TickUntil(rig, () =>
+            {
+                Assert.That(List(rig).Items.Select(item => item.Difficulty.Keymode), Has.All.EqualTo(FourDouble),
+                    "no row of the layout left is ever shown");
+                return Settled(rig) && List(rig).Items.Count > 0;
+            }, "the rows");
             Assert.That(Tabs(rig).ActiveKeymode, Is.EqualTo(FourDouble));
             Assert.That(List(rig).Items.Select(item => item.Difficulty.Keymode).Distinct(), Is.EqualTo(new[] { FourDouble }));
             AssertAgrees(rig, "when the rows are there");
@@ -411,6 +470,45 @@ namespace OpenRT.Tests.Library
             TickUntil(rig, () => List(rig).Items.Count > 0, "the rows");
             Assert.That(rig.Get<int>("searchGeneration"), Is.EqualTo(searches + 1), "one search for the tab gone to");
             AssertAgrees(rig, "when the rows are there");
+        }
+
+        // Opening a chart from a result or a dropped file searches its own song alone and leaves the list to the tab.
+        [TestCase("Invented 101", "Invented 101")]
+        [TestCase("Invented 05", "")]
+        public void AChartOpenedInALargeLibraryIsListedOffTheUpdateThread(string query, string kept)
+        {
+            Portion(rig, Many(), final: true);
+            Choose(rig, FourK);
+            TickUntil(rig, () => Settled(rig) && List(rig).Items.Count > 0, "the rows of 4K");
+            var song = Loaded(rig)[101];
+            var chart = song.Difficulties[0];
+            rig.Set("searchQuery", query);
+
+            rig.Call("SelectInSongSelect", song, chart);
+
+            Assert.That(List(rig).Items, Is.Empty, "the rows are on their way");
+            Assert.That((rig.Get<string>("searchQuery"), List(rig).SelectedDifficulty), Is.EqualTo((kept, chart)));
+            TickUntil(rig, () => Settled(rig) && List(rig).Items.Count > 0, "the rows of 6K");
+            Assert.That((Tabs(rig).ActiveKeymode, List(rig).SelectedDifficulty), Is.EqualTo(((KeymodeKey?)SixK, chart)));
+            Assert.That(List(rig).Items.Select(item => item.Difficulty), Does.Contain(chart));
+        }
+
+        // The search finds the song by its other difficulty, so it stays, and the list has no row of the chart opened.
+        [Test]
+        public void AChartOpenedInALargeLibraryStaysChosenBesideASearchThatFindsItsSong()
+        {
+            Settings(rig).SetShown(SixK, FiveOne, true);
+            Portion(rig, Many(), final: true);
+            Choose(rig, FourK);
+            TickUntil(rig, () => Settled(rig) && List(rig).Items.Count > 0, "the rows of 4K");
+            var song = Loaded(rig)[101];
+            rig.Set("searchQuery", "5k+1");
+
+            rig.Call("SelectInSongSelect", song, song.Difficulties[0]);
+            TickUntil(rig, () => Settled(rig) && List(rig).Items.Count > 0, "the rows of 5K+1");
+
+            Assert.That(List(rig).Items.Select(item => item.Difficulty.Keymode), Has.All.EqualTo(FiveOne));
+            Assert.That((rig.Get<string>("searchQuery"), List(rig).SelectedDifficulty), Is.EqualTo(("5k+1", song.Difficulties[0])));
         }
 
         // ---------------------------------------------------------------- the end of a read

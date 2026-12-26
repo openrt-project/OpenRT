@@ -100,6 +100,25 @@ namespace OpenRT.Beatmaps
         }
 
         /// <summary>
+        /// These choices with <paramref name="layout"/> chosen where nothing is chosen for its number of lanes; a choice
+        /// already made stays, also while it is not offered.
+        /// </summary>
+        public LaneLayouts Keeping(KeymodeKey layout) => chosen.ContainsKey(layout.KeyCount) ? this : With(layout);
+
+        /// <summary>
+        /// These choices once a chart made for <paramref name="own"/> has been opened, with a library whose charts are made
+        /// for <paramref name="library"/>: the layout in use for its lanes stays the one in use, and lists charts of the
+        /// chart's kind as well where it did not.
+        /// </summary>
+        public LaneLayouts Opening(KeymodeKey own, IReadOnlyList<KeymodeKey> library)
+        {
+            if (own.Mode != GameMode.Vsrg) return this;
+            var inUse = Chosen(own.KeyCount, library);
+            // WithShown leaves a layout's own charts as they are.
+            return Keeping(inUse).WithShown(inUse, own, listed: true);
+        }
+
+        /// <summary>
         /// These choices with <paramref name="layout"/> told to list, or no longer to list, the charts made for
         /// <paramref name="other"/>; unchanged unless the two are different layouts with the same number of lanes.
         /// </summary>

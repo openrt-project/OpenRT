@@ -315,11 +315,11 @@ namespace OpenRT.Tests
         }
 
         // Picks a row of the open list, by a click or with the arrows from the top.
-        private void Pick(KeymodeKey way, bool mouse)
+        private void Pick(KeymodeKey layout, bool mouse)
         {
             var rows = Choices.ToList();
-            int row = rows.FindIndex(hit => hit.Layout == way);
-            Assert.That(row, Is.GreaterThanOrEqualTo(0), way.Label);
+            int row = rows.FindIndex(hit => hit.Layout == layout);
+            Assert.That(row, Is.GreaterThanOrEqualTo(0), layout.Label);
             if (mouse)
             {
                 Click(rows[row].Rect);
@@ -349,8 +349,8 @@ namespace OpenRT.Tests
             }).ToList();
 
             var plain = spare.Where(tab => !tab.HasLayouts).Select(tab => tab.Item2).Distinct().Single();
-            var withWays = spare.Where(tab => tab.HasLayouts).Select(tab => tab.Item2).ToList();
-            Assert.That(withWays, Has.Count.EqualTo(2).And.All.GreaterThan(plain + 8));
+            var withLayouts = spare.Where(tab => tab.HasLayouts).Select(tab => tab.Item2).ToList();
+            Assert.That(withLayouts, Has.Count.EqualTo(2).And.All.GreaterThan(plain + 8));
         }
 
         [TestCase(true)]
@@ -588,7 +588,7 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void AChartTheChosenLayoutDoesNotListIsReachedInItsOwn()
+        public void AChartOfAKindTheChosenLayoutDoesNotListJoinsWhatItShows()
         {
             Settings.ChooseLayout(EightK);
             Call("ApplyLibrary", LayoutsLibrary(), true);
@@ -597,8 +597,97 @@ namespace OpenRT.Tests
             Call("PlayChartFromProfile", "hash-Echo", EightK);
 
             Assert.That((Chosen, Tabs.ActiveKeymode, Settings.Layouts.Choices.Single()),
-                Is.EqualTo(("Echo", (KeymodeKey?)FourDouble, FourDouble)));
+                Is.EqualTo(("Echo", (KeymodeKey?)EightK, EightK)), "the layout stays the one chosen");
+            Assert.That(Settings.Layouts.AlsoShown, Is.EqualTo(new[] { (EightK, FourDouble) }));
             Assert.That(Listed, Is.EqualTo(new[] { "Echo" }));
+            Assert.That((KeymodeKey)Call("PlayKeymodeOf", List.SelectedDifficulty!)!, Is.EqualTo(EightK));
+        }
+
+        // Two songs of 8K with a second chart for one, and with `withUsual` one of 7K+1, the usual layout of 8 lanes.
+        private List<BeatmapSet> EightLanes(bool withUsual)
+        {
+            var read = ReadLibrary();
+            Shape(read[3], EightK);
+            Shape(read[4], EightK);
+            Shape(read[5], SevenOne);
+            var harder = SearchTestData.Diff("Harder", od: 9);
+            harder.Mode = GameMode.Vsrg;
+            harder.KeyCount = EightK.KeyCount;
+            harder.ChartHash = "harder-" + read[3].SetKey;
+            harder.IsLoaded = true;
+            SearchTestData.With(read[3], harder);
+            return withUsual ? read : read.Take(5).ToList();
+        }
+
+        [TestCase("nothing", false)]
+        [TestCase("arrow key", true)]
+        [TestCase("row", true)]
+        [TestCase("difficulty", true)]
+        public void ALayoutAChartWasChosenInByHandStaysWhenSongsOfAnotherArrive(string how, bool stays)
+        {
+            Call("ApplyLibrary", EightLanes(withUsual: false), true);
+            Assert.That(Tabs.SelectKeymode(EightK), Is.True);
+            Call("ApplyActiveKeymodeSwitch");
+            switch (how)
+            {
+                case "arrow key":
+                    Press(Key.Down);
+                    break;
+                case "row":
+                    Draw();
+                    Click(RowRect(List.Items.Count - 1));
+                    break;
+                case "difficulty":
+                    Call("ChooseDifficulty", List.Items[1]);
+                    break;
+            }
+
+            Call("ApplyLibrary", EightLanes(withUsual: true), true);
+
+            Assert.That(Tabs.ActiveKeymode, Is.EqualTo((KeymodeKey?)(stays ? EightK : SevenOne)));
+        }
+
+        // A play of a chart of 8 lanes, judged and rated.
+        private static PlayRecord Rated(char chart, KeymodeKey playedIn, double rhythmScore) => new()
+        {
+            ReplayPath = $"Replays/{chart}.ortr",
+            ReplaySha256 = new string(chart, 64),
+            ChartHash = new string(chart, 64),
+            Mode = GameMode.Vsrg,
+            KeyCount = playedIn.KeyCount,
+            ScratchMask = playedIn.ScratchMask,
+            PlayedAtUtc = "2026-12-21T10:00:00Z",
+            PlaybackRate = 1.0,
+            RatePermille = 1000,
+            RhythmScore = rhythmScore,
+            R7Version = R7Evaluator.Version,
+            R7Grade = "S"
+        };
+
+        private double? HeaderRating()
+        {
+            HangGuard.Wait("the rating reads to end", Get<List<Task>>("ratingReads").ToArray());
+            object? read = Field("cachedModeRating").GetValue(game);
+            return (double?)read?.GetType().GetProperty("Rating")!.GetValue(read);
+        }
+
+        [Test]
+        public void TheHeaderRatingIsReadAnewWhenRatingsAreSplitByLayout()
+        {
+            var plays = Get<PlayStore>("playStore");
+            plays.UpsertAsync(Rated('a', SevenOne, 10.0)).GetAwaiter().GetResult();
+            plays.UpsertAsync(Rated('b', EightK, 20.0)).GetAwaiter().GetResult();
+            Call("ApplyLibrary", LayoutsLibrary(), true);
+            Assert.That(Tabs.SelectKeymode(SevenOne), Is.True);
+            Call("ApplyActiveKeymodeSwitch");
+            Call("RefreshModeRatingAsync", SevenOne);
+            Assert.That(HeaderRating(), Is.EqualTo(15.0), "both layouts of 8 lanes counted together");
+
+            Settings.SplitRatings.Value = true;
+            Assert.That(HeaderRating(), Is.EqualTo(10.0), "the plays of 7K+1 alone");
+
+            Settings.SplitRatings.Value = false;
+            Assert.That(HeaderRating(), Is.EqualTo(15.0));
         }
 
         // Songs that arrive can put a tab before those of a list already drawn, whose rows then point at the tab beside theirs.

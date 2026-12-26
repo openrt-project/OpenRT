@@ -4138,35 +4138,32 @@ namespace OpenRT
         }
 
         /// <summary>
-        /// Selects <paramref name="target"/> in song select even when the list does not show it: its keymode tab is chosen,
-        /// and the search is cleared if it hides the song.
+        /// Selects <paramref name="target"/> in song select even when the list does not show it: its mode tab is gone to, the
+        /// layout in use there lists charts of its kind as well where it did not, and the search is cleared if it hides the
+        /// song.
         /// </summary>
         private void SelectInSongSelect(BeatmapSet set, BeatmapDifficulty target)
         {
-            var shownIn = PlayKeymodeOf(target);
             var before = keymodeTabs.ActiveKeymode;
-            // A chart the chosen layout does not list is reached in its own, which is then the chosen one.
-            if (shownIn.Mode == GameMode.Vsrg && shownIn != vsrgSettings.Layouts.Chosen(shownIn.KeyCount, LibraryLayouts()))
-                ChooseLayout(shownIn);
+            // The layout is the player's: a chart of a kind it does not list is added to what it shows.
+            if (target.Keymode is { Mode: GameMode.Vsrg, IsValid: true } made)
+            {
+                vsrgSettings.ShowOpened(made, LibraryLayouts());
+                TakeLaneLayouts();
+            }
+            var shownIn = PlayKeymodeOf(target);
             keymodeTabs.SelectKeymode(shownIn);
             bool chosenBefore = ReferenceEquals(chartList.SelectedDifficulty, target);
             if (before != keymodeTabs.ActiveKeymode || listDue || searchQuery.Length > 0)
             {
-                CloseSongSelectRulesetMenu();
-                PublishKeymodeTabSnapshot();
-                modManager.ActiveMode = keymodeTabs.ActiveMode;
-                RefreshSongSelectRulesetSnapshot();
-                songSelectScreen.StopGlide();
-                Interlocked.Increment(ref searchGeneration);
-                searchDueMs = double.NaN;
-                var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
-                var found = ChartSearch.Run(searchQuery, searchSort, loadedBeatmaps, context, shownIn, keymodeTabs.Choices);
-                if (searchQuery.Length > 0 && !found.Any(f => ReferenceEquals(f.Set, set)))
+                // Only this song is searched here; the list is made by the tab switch, which takes a large one off this thread.
+                if (searchQuery.Length > 0)
                 {
-                    searchQuery = "";
-                    found = ChartSearch.Run(searchQuery, searchSort, loadedBeatmaps, context, shownIn, keymodeTabs.Choices);
+                    var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
+                    if (ChartSearch.Run(searchQuery, searchSort, new[] { set }, context, shownIn, keymodeTabs.Choices).Count == 0)
+                        searchQuery = "";
                 }
-                ListCharts(RowsOf(found), searchQuery, searchSort, keepView: false, wanted: new ChartListItem(set, target));
+                ShowActiveKeymode(new ChartListItem(set, target));
                 // New rows tell of a choice only when it is another chart, and the music of this one is wanted in any case.
                 if (!chosenBefore) return;
             }
@@ -5417,6 +5414,8 @@ namespace OpenRT
                 ? before
                 : PlayKeymodeOf(diff);
             playKeymode = playedIn;
+            // A layout played in stays in use: songs that arrive later do not move its tab.
+            if (start == PlayStart.First && playedIn.Mode == GameMode.Vsrg) vsrgSettings.KeepLayout(playedIn);
             int? rhythmJudgeLevel = RhythmJudgeLevelFor(diff.Mode, playedIn);
             bool official = skinManager.ShowOfficialRatings.Value;
             playOdOverride = official && rhythmJudgeLevel == null ? modManager.OdOverride : null;
@@ -5902,6 +5901,7 @@ namespace OpenRT
                 game.songSelectScreen.NoteSelectionMoved();
                 if (direction < 0) game.chartList.SelectPrevious();
                 else game.chartList.SelectNext();
+                game.KeepLayoutOfChoice();
             }
 
             public void ConfirmSelection() => game.chartList.ConfirmSelection();
@@ -7272,6 +7272,7 @@ namespace OpenRT
                     else
                     {
                         chartList.Select(item.Set, item.Difficulty);
+                        KeepLayoutOfChoice();
                         // The list scrolls to the choice, so the second press of a double click may find another row there.
                         songSelectScreen.AwaitDoubleClick(item);
                     }
@@ -7483,8 +7484,16 @@ namespace OpenRT
         // already chosen would load its music a second time.
         private void ChooseDifficulty(ChartListItem item)
         {
-            if (item.Set != (chartList.SelectedSet ?? currentBeatmapSet) || item.Difficulty == chartList.SelectedDifficulty) return;
-            if (ReadForThisMode(item.Set, item.Difficulty) is { } chart) chartList.Select(chart.Set, chart.Difficulty);
+            if (item.Set != (chartList.SelectedSet ?? currentBeatmapSet) || ReadForThisMode(item.Set, item.Difficulty) is not { } chart) return;
+            if (item.Difficulty != chartList.SelectedDifficulty) chartList.Select(chart.Set, chart.Difficulty);
+            KeepLayoutOfChoice();
+        }
+
+        // A chart chosen by hand keeps its tab on the layout it was chosen in: songs that arrive later do not move it.
+        private void KeepLayoutOfChoice()
+        {
+            if (chartList.Items.Count > 0 && keymodeTabs.ActiveKeymode is { Mode: GameMode.Vsrg } inUse)
+                vsrgSettings.KeepLayout(inUse);
         }
 
         private bool SelectKeymodeTab(int index)
@@ -7501,7 +7510,10 @@ namespace OpenRT
             return true;
         }
 
-        private void ApplyActiveKeymodeSwitch()
+        private void ApplyActiveKeymodeSwitch() => ShowActiveKeymode(wanted: null);
+
+        // Shows the tab now active, with a chart to choose in it whatever its rows are, or without one.
+        private void ShowActiveKeymode(ChartListItem? wanted)
         {
             listDue = false;
             CloseSongSelectRulesetMenu();
@@ -7522,13 +7534,13 @@ namespace OpenRT
             {
                 var none = new List<ChartListItem>();
                 awaitedRows = new AwaitedRows(none, NowMs());
-                ListCharts(none, searchQuery, searchSort, keepView: false);
+                ListCharts(none, searchQuery, searchSort, keepView: false, wanted);
                 SearchChanged(immediately: true);
                 return;
             }
             var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
             var found = ChartSearch.Run(searchQuery, searchSort, library, context, activeKm, keymodeTabs.Choices);
-            ListCharts(RowsOf(found), searchQuery, searchSort, keepView: false);
+            ListCharts(RowsOf(found), searchQuery, searchSort, keepView: false, wanted);
         }
 
         // The list's rows for what a search found, one for each chart.
@@ -7570,7 +7582,8 @@ namespace OpenRT
             // One of a mode that the tab does not list is not gone. The tabs know what was chosen in each mode.
             if (chosen == null && before != null && IsListedNow(before.Difficulty)) chosen = ReadForThisMode(currentBeatmapSet, currentDifficulty);
             chartList.PopulatePrepared(rows, chosen, chooses: wanted == null && answers && answered != (query, mode), keepView && searchMatches >= 0);
-            if (answers && rows.Count > 0) answered = (query, mode);
+            // A chart that is wanted answers too: the rows still to come leave it chosen.
+            if (answers && (rows.Count > 0 || wanted != null)) answered = (query, mode);
             // Counts as answered only once the rows are there, because the draw thread reads the two one after the other.
             if (answers && sort == searchSort) searchMatches = rows.Count;
             listedBySearch = true;

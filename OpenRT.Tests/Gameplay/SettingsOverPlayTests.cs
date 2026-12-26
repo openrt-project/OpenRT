@@ -1313,7 +1313,7 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(Installed(), Is.EqualTo(before + 1));
         }
 
-        // ---- The way a number of lanes is played in ----
+        // ---- The layout a number of lanes is played in ----
 
         private static readonly KeymodeKey SixKeys = KeymodeKey.Vsrg(6);
         private static readonly KeymodeKey FiveAndScratch = KeymodeKey.Vsrg(6, 1UL);

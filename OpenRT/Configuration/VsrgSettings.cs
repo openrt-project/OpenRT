@@ -196,6 +196,26 @@ namespace OpenRT.Configuration
             ChangeLayouts(chosen => chosen.With(layout));
         }
 
+        /// <summary>
+        /// Chooses <paramref name="layout"/> where nothing is chosen for its number of lanes, so that songs which arrive
+        /// later do not move that tab to another layout.
+        /// </summary>
+        public void KeepLayout(KeymodeKey layout)
+        {
+            ValidateVsrgKeymode(layout);
+            ChangeLayouts(chosen => chosen.Keeping(layout));
+        }
+
+        /// <summary>
+        /// Keeps the layout in use for the lanes of <paramref name="own"/> and has it list charts of that kind, as
+        /// <see cref="LaneLayouts.Opening"/> says.
+        /// </summary>
+        public void ShowOpened(KeymodeKey own, IReadOnlyList<KeymodeKey> library)
+        {
+            ValidateVsrgKeymode(own);
+            ChangeLayouts(chosen => chosen.Opening(own, library));
+        }
+
         /// <summary>Has <paramref name="layout"/> list, or no longer list, the charts made for <paramref name="other"/>.</summary>
         public void SetShown(KeymodeKey layout, KeymodeKey other, bool listed)
         {
