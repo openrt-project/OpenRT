@@ -23,16 +23,17 @@ namespace OpenRT
 
         /// <summary>All that decides the tab and the rows of a library besides its songs: what the player looks at and has asked for.</summary>
         private sealed record LibraryQuestion(
-            KeymodeKey? Tab, bool TabStays, KeymodeKey? Chosen, ModeWays Ways, string Query, SortMode Sort, DroppedFile? DropRequest);
+            KeymodeKey? Tab, bool TabStays, KeymodeKey? Chosen, LaneLayouts Layouts, string Query, SortMode Sort, DroppedFile? DropRequest);
 
         // Any thread: what a worker reads while it changes no longer fits when the update thread compares.
         private LibraryQuestion QuestionNow() =>
-            new(keymodeTabSnapshot.ActiveKeymode, keymodeTabs.Pinned, highlighted?.Difficulty.Keymode, vsrgSettings.Ways,
+            new(keymodeTabSnapshot.ActiveKeymode, keymodeTabs.Pinned, highlighted?.Difficulty.Keymode, vsrgSettings.Layouts,
                 searchQuery, searchSort, dropSelection);
 
         /// <summary>
         /// A library ready to be shown: the sets with their mode tabs, the tab to show and its rows, all as
-        /// <paramref name="Asked"/>. <paramref name="Final"/> is false for a portion of a scan that still runs.
+        /// <paramref name="Asked"/>. <paramref name="Layouts"/> are the choices the tab and the rows go by: those asked with, and
+        /// what a dropped chart adds to them. <paramref name="Final"/> is false for a portion of a scan that still runs.
         /// <paramref name="Order"/> is higher for what was read later. <paramref name="RatingChanges"/> is how often the shown
         /// ratings had changed when the rows were made. <paramref name="Dropped"/> is the set of the chart dropped onto the
         /// window, when this library brings it; the tab and the rows are then those of that chart, without a search.
@@ -46,6 +47,7 @@ namespace OpenRT
             LibraryQuestion Asked,
             SongSelectKeymodeTabs.Built Tabs,
             KeymodeKey Tab,
+            LaneLayouts Layouts,
             int RatingChanges,
             List<ChartListItem> Rows,
             BeatmapSet? Dropped)
@@ -196,12 +198,17 @@ namespace OpenRT
             var dropped = asked.DropRequest == null ? null : FindDroppedSet(sets, asked.DropRequest);
             if (dropped != null && !final && Volatile.Read(ref loadedBeatmaps).Contains(dropped)) dropped = null;
             var wanted = dropped?.Difficulties.FirstOrDefault()?.Keymode ?? (asked.TabStays ? asked.Tab : null);
-            var tab = TabFor(wanted, asked.Chosen, tabs);
+            var layouts = asked.Layouts;
+            // A dropped chart the layout in use does not list is shown in its own, which is then the chosen one.
+            if (dropped?.Difficulties.FirstOrDefault() is { } first && layouts.LayoutFor(first.Keymode, tabs.Layouts) is { Mode: GameMode.Vsrg } reached
+                && reached != layouts.Chosen(reached.KeyCount, tabs.Layouts))
+                layouts = layouts.With(reached);
+            var tab = TabFor(wanted, asked.Chosen, tabs, layouts);
             // Read before the rows are sorted, so that a rating which arrives meanwhile counts as after them.
             int ratingsSeen = Volatile.Read(ref ratingChanges);
             var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
-            var found = ChartSearch.Run(dropped != null ? "" : asked.Query, asked.Sort, sets, context, tab);
-            return new PreparedLibrary(scan, order, sets, final, everyFolderPresent, asked, tabs, tab, ratingsSeen, RowsOf(found), dropped);
+            var found = ChartSearch.Run(dropped != null ? "" : asked.Query, asked.Sort, sets, context, tab, layouts);
+            return new PreparedLibrary(scan, order, sets, final, everyFolderPresent, asked, tabs, tab, layouts, ratingsSeen, RowsOf(found), dropped);
         }
 
         /// <summary>Shows a whole library that was read elsewhere (update thread).</summary>
@@ -258,7 +265,11 @@ namespace OpenRT
 
             updateWatch?.Step("library tabs");
             var shownBefore = keymodeTabs.ActiveKeymode;
-            TakeModeWays();
+            if (dropped != null && !ReferenceEquals(library.Layouts, library.Asked.Layouts)) vsrgSettings.ChooseLayout(library.Tab);
+            GoByLayouts(library.Layouts);
+            // The rows are made by them.
+            bool relisted = listDue;
+            listDue = false;
             keymodeTabs.Rebuild(library.Tabs, library.Tab);
             PublishKeymodeTabSnapshot();
             modManager.ActiveMode = keymodeTabs.ActiveMode;
@@ -270,10 +281,13 @@ namespace OpenRT
                 RefreshSongSelectRulesetSnapshot();
             }
 
+            // Stops a glide, and drops a row held over from a list that is gone.
+            if (relisted) songSelectScreen.CancelPointer();
+
             updateWatch?.Step("library rows");
             Interlocked.Increment(ref searchGeneration);
             if (asAsked) searchDueMs = double.NaN;
-            ListCharts(library.Rows, dropped != null ? "" : library.Asked.Query, library.Asked.Sort, keepView: kept,
+            ListCharts(library.Rows, dropped != null ? "" : library.Asked.Query, library.Asked.Sort, keepView: kept && !relisted,
                 wanted: dropped?.Difficulties.FirstOrDefault(IsListedNow) is { } added ? new ChartListItem(dropped, added) : null);
             // Shown as it was made though the question has changed, or ratings or mods changed since the rows were made: their
             // re-sort ran on the rows before these or is dropped with them.

@@ -14,11 +14,11 @@ using OpenRT.UI.Screens;
 namespace OpenRT.Tests.Library
 {
     /// <summary>
-    /// The mode tabs while a library is read: a way to play is chosen between, before and after the portions of a scan, and
-    /// the tabs, their names, their counts, the rows and the chosen chart agree at every step.
+    /// The mode tabs while a library is read: a layout is chosen between, before and after the portions of a scan, and the
+    /// tabs, their names, their counts, the rows and the chosen chart agree at every step.
     /// </summary>
     [TestFixture]
-    public class LibraryModeWaysTests
+    public class LibraryLaneLayoutsTests
     {
         private static readonly KeymodeKey FourK = KeymodeKey.Vsrg(4);
         private static readonly KeymodeKey SixK = KeymodeKey.Vsrg(6);
@@ -59,7 +59,7 @@ namespace OpenRT.Tests.Library
 
         private LibraryGameRig NewRig()
         {
-            string root = Path.Combine(Path.GetTempPath(), "openrt-read-ways-" + Guid.NewGuid().ToString("N"));
+            string root = Path.Combine(Path.GetTempPath(), "openrt-read-layouts-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             var game = new LibraryGameRig(root);
             rigs.Add((root, game));
@@ -144,8 +144,12 @@ namespace OpenRT.Tests.Library
 
         private static void Choose(LibraryGameRig game, BeatmapDifficulty chart) => List(game).Select(chart.ParentSet!, chart);
 
-        // A way as the header chooses it.
-        private static void Play(LibraryGameRig game, KeymodeKey way) => game.Call("ChooseWay", way);
+        // A layout as the header chooses it; its list is made at the next update.
+        private static void Play(LibraryGameRig game, KeymodeKey layout)
+        {
+            game.Call("ChooseLayout", layout);
+            game.Call("RelistIfDue");
+        }
 
         private static void TickUntil(LibraryGameRig game, Func<bool> condition, string what) =>
             HangGuard.Until(() =>
@@ -154,7 +158,7 @@ namespace OpenRT.Tests.Library
                 return condition();
             }, what);
 
-        // Every tab counts the charts of its lanes and is named by the way chosen; the rows are those of the tab shown.
+        // Every tab counts the charts of its lanes and is named by the layout in use; the rows are those that layout lists.
         private static void AssertAgrees(LibraryGameRig game, string when)
         {
             var tabs = Tabs(game);
@@ -165,13 +169,13 @@ namespace OpenRT.Tests.Library
             var input = (SongSelectInput)game.Call("SongSelectInputNow")!;
 
             Assert.That(tabs.Tabs.Select(tab => (tab.Keymode.Label, tab.ChartCount)),
-                Is.EqualTo(tabs.Tabs.Select(tab => (Settings(game).Ways.PlayIn(tab.Keymode, layouts).Label,
+                Is.EqualTo(tabs.Tabs.Select(tab => (InUse(game, tab.Keymode, layouts).Label,
                     charts.Count(chart => tab.Keymode.IsInterchangeableWith(chart.Keymode))))),
                 $"the names and counts of the tabs, {when}");
             Assert.That(charts, Has.All.Matches<BeatmapDifficulty>(chart => tabs.Tabs.Count(tab => tab.Keymode.IsInterchangeableWith(chart.Keymode)) == 1),
                 $"one tab for each chart, {when}");
             Assert.That(rows.Select(chart => chart.ChartHash),
-                Is.EquivalentTo(charts.Where(chart => active.IsInterchangeableWith(chart.Keymode)).Select(chart => chart.ChartHash)),
+                Is.EquivalentTo(charts.Where(chart => Settings(game).Layouts.Shows(active, chart.Keymode)).Select(chart => chart.ChartHash)),
                 $"the rows of {active.Label}, {when}");
             Assert.That((input.ModeTabs, input.ActiveKeymode),
                 Is.EqualTo(((IReadOnlyList<SongSelectKeymodeTab>?)tabs.Tabs, (KeymodeKey?)active)), $"the frame, {when}");
@@ -182,35 +186,36 @@ namespace OpenRT.Tests.Library
             }
         }
 
-        // ---------------------------------------------------------------- a way chosen during a read
+        private static KeymodeKey InUse(LibraryGameRig game, KeymodeKey tab, IReadOnlyList<KeymodeKey> library) =>
+            tab.Mode == GameMode.Vsrg ? Settings(game).Layouts.Chosen(tab.KeyCount, library) : tab;
+
+        // ---------------------------------------------------------------- a layout chosen during a read
 
         [Test]
-        public void AWayChosenDuringAFirstReadNamesTheTabAndKeepsTheRows()
+        public void ALayoutChosenDuringAFirstReadNamesTheTabAndListsItsCharts()
         {
             var songs = Mixed();
             Portion(rig, songs.Take(4).ToList());
             Choose(rig, SevenOne);
-            var rows = List(rig).Items;
-            var chosen = List(rig).SelectedDifficulty;
 
-            Play(rig, FourDouble);
+            Play(rig, EightK);
 
             Assert.That(rig.Get<bool>("libraryApplied"), Is.False);
-            Assert.That((Tabs(rig).ActiveKeymode, List(rig).SelectedDifficulty), Is.EqualTo(((KeymodeKey?)FourDouble, chosen)));
-            Assert.That(List(rig).Items, Is.SameAs(rows), "neither searched nor sorted again");
+            Assert.That((Tabs(rig).ActiveKeymode, List(rig).Items.Single().Difficulty),
+                Is.EqualTo(((KeymodeKey?)EightK, songs[3].Difficulties[0])));
             AssertAgrees(rig, "after the choice");
 
             Portion(rig, songs);
-            Assert.That(Tabs(rig).ActiveKeymode, Is.EqualTo(FourDouble));
+            Assert.That(Tabs(rig).ActiveKeymode, Is.EqualTo(EightK));
             AssertAgrees(rig, "after the next portion");
         }
 
         [Test]
-        public void AWayFromASettingsFileNamesTheTabsAtTheNextUpdate()
+        public void ALayoutFromASettingsFileIsTakenAtTheNextUpdate()
         {
             Portion(rig, Mixed(), final: true);
 
-            Settings(rig).ChooseWay(FiveOne);
+            Settings(rig).ChooseLayout(FiveOne);
             rig.Tick();
 
             Assert.That(Tabs(rig).Tabs.Single(tab => tab.Keymode.KeyCount == 6).Keymode, Is.EqualTo(FiveOne));
@@ -218,7 +223,7 @@ namespace OpenRT.Tests.Library
         }
 
         [Test]
-        public void AWayChosenBeforeTheFirstPortionNamesItsTab()
+        public void ALayoutChosenBeforeTheFirstPortionNamesItsTab()
         {
             Play(rig, FiveOne);
 
@@ -229,23 +234,39 @@ namespace OpenRT.Tests.Library
         }
 
         [Test]
-        public void AWayChosenWhileAPortionIsPreparedNamesTheTabWithItsSongs()
+        public void ALayoutOfOtherLanesChosenWhileAPortionIsPreparedKeepsTheListWhole()
+        {
+            var songs = Mixed();
+            Portion(rig, songs.Take(3).ToList());
+            var prepared = Prepare(rig, songs.Take(4).ToList());
+
+            // It is made ready again by the choices as they are now.
+            Play(rig, FiveOne);
+            Show(rig, prepared);
+            TickUntil(rig, () => Loaded(rig).Count == 4, "the portion");
+
+            Assert.That(rig.Get<double>("searchDueMs"), Is.NaN, "the rows are those of the portion");
+            AssertAgrees(rig, "after the portion");
+        }
+
+        [Test]
+        public void ALayoutChosenWhileAPortionIsPreparedShowsItsOwnRows()
         {
             var songs = Mixed();
             Portion(rig, songs.Take(3).ToList());
             Choose(rig, SevenOne);
             var prepared = Prepare(rig, songs.Take(4).ToList());
 
-            Play(rig, FourDouble);
+            Play(rig, EightK);
             Show(rig, prepared);
             TickUntil(rig, () => Loaded(rig).Count == 4, "the portion");
 
-            Assert.That(Tabs(rig).ActiveKeymode, Is.EqualTo(FourDouble));
+            Assert.That(Tabs(rig).ActiveKeymode, Is.EqualTo(EightK));
             AssertAgrees(rig, "after the portion");
         }
 
         [Test]
-        public void APortionWithTheFirstChartOfAnotherLayoutJoinsTheTabShown()
+        public void APortionWithTheFirstChartOfAnotherLayoutLeavesTheListUntilItIsSwitchedOn()
         {
             var songs = new List<BeatmapSet> { Song(0, FourK), Song(1, SevenOne), Song(2, FourDouble) };
             Portion(rig, songs.Take(2).ToList());
@@ -254,9 +275,15 @@ namespace OpenRT.Tests.Library
 
             Portion(rig, songs);
 
+            Assert.That(List(rig).Items.Select(item => item.Difficulty), Is.EqualTo(new[] { chosen }));
+            AssertAgrees(rig, "after the portion");
+
+            Settings(rig).SetShown(SevenOne, FourDouble, true);
+            rig.Tick();
+
             Assert.That(List(rig).Items.Select(item => item.Difficulty), Is.EqualTo(new[] { chosen, songs[2].Difficulties[0] }));
             Assert.That((Tabs(rig).ActiveKeymode, List(rig).SelectedDifficulty), Is.EqualTo(((KeymodeKey?)SevenOne, chosen)));
-            AssertAgrees(rig, "after the portion");
+            AssertAgrees(rig, "after the switch");
         }
 
         // The only chart of the tab is deleted, and the player goes to a chart of other lanes while the songs are made ready.
@@ -276,14 +303,16 @@ namespace OpenRT.Tests.Library
             rig.Call("Hand", ready);
             TickUntil(rig, () => ReferenceEquals(Loaded(rig), songs), "the songs to be shown");
 
-            Assert.That((Tabs(rig).ActiveKeymode, List(rig).SelectedSet), Is.EqualTo(((KeymodeKey?)SevenOne, eight)));
+            Assert.That((Tabs(rig).ActiveKeymode, List(rig).SelectedSet), Is.EqualTo(((KeymodeKey?)EightK, eight)));
             AssertAgrees(rig, "after the reload");
         }
 
-        [Test]
-        public void ADroppedChartIsChosenInTheTabOfItsLanes()
+        [TestCase(false, "4K Double")]
+        [TestCase(true, "7K+1")]
+        public void ADroppedChartIsChosenInALayoutThatListsIt(bool shown, string layout)
         {
             var songs = new List<BeatmapSet> { Song(0, FourK), Song(1, SevenOne), Song(2, FourDouble) };
+            Settings(rig).SetShown(SevenOne, FourDouble, shown);
             Portion(rig, songs.Take(2).ToList(), final: true);
             Choose(rig, FourK);
             var added = songs[2];
@@ -291,8 +320,9 @@ namespace OpenRT.Tests.Library
 
             Portion(rig, songs);
 
-            Assert.That((Tabs(rig).ActiveKeymode, List(rig).SelectedDifficulty),
-                Is.EqualTo(((KeymodeKey?)SevenOne, added.Difficulties[0])));
+            Assert.That((Tabs(rig).ActiveKeymode!.Value.Label, List(rig).SelectedDifficulty),
+                Is.EqualTo((layout, added.Difficulties[0])));
+            Assert.That(List(rig).Items.Select(item => item.Difficulty), Does.Contain(added.Difficulties[0]));
             AssertAgrees(rig, "after the portion that brings the dropped chart");
         }
 
@@ -300,6 +330,7 @@ namespace OpenRT.Tests.Library
         public void AChartTheSearchLeavesOutStaysChosenWhenReadAnew()
         {
             static List<BeatmapSet> Read() => new() { Song(0, SevenOne), Song(1, FourDouble) };
+            Settings(rig).SetShown(SevenOne, FourDouble, true);
             Portion(rig, Read(), final: true);
             Choose(rig, SevenOne);
             rig.Set("searchQuery", "Invented 00");
@@ -318,6 +349,7 @@ namespace OpenRT.Tests.Library
         {
             var songs = new List<BeatmapSet> { Song(0, SevenOne), Song(1, FourK) };
             var chart = songs[0].Difficulties[0];
+            Settings(rig).SetShown(EightK, SevenOne, true);
             Play(rig, EightK);
             Portion(rig, songs.Take(1).ToList());
             Choose(rig, SevenOne);
@@ -325,8 +357,8 @@ namespace OpenRT.Tests.Library
             Assert.That(rig.Get<VsrgGameMode>("vsrgGameMode").Keymode, Is.EqualTo(EightK));
             var shown = Loaded(rig);
 
-            // The read ends during the play, after another way was chosen by a settings file taken over.
-            Settings(rig).ChooseWay(FourDouble);
+            // The read ends during the play, after another layout was chosen by a settings file taken over.
+            Settings(rig).ChooseLayout(SevenOne);
             rig.Call("Hand", Prepare(rig, songs, final: true));
             for (int i = 0; i < 5; i++) rig.Tick();
 
@@ -336,9 +368,10 @@ namespace OpenRT.Tests.Library
 
             rig.Game.ReturnToSongSelect();
             TickUntil(rig, () => !rig.Get<bool>("libraryLoading"), "the read library");
+            rig.Tick();
 
             Assert.That((Loaded(rig).Count, Tabs(rig).ActiveKeymode, List(rig).SelectedDifficulty),
-                Is.EqualTo((songs.Count, (KeymodeKey?)FourDouble, chart)));
+                Is.EqualTo((songs.Count, (KeymodeKey?)SevenOne, chart)));
             AssertAgrees(rig, "back on song select");
         }
 
@@ -350,25 +383,23 @@ namespace OpenRT.Tests.Library
             .ToList();
 
         [Test]
-        public void AWayChosenWhileATabWaitsForItsRowsNeitherSearchesAgainNorDropsThem()
+        public void ALayoutChosenWhileATabWaitsForItsRowsGetsItsOwn()
         {
             Portion(rig, Many());
             Choose(rig, SevenOne);
-            var awaited = List(rig).Items;
-            Assert.That(awaited, Is.Empty, "the rows are on their way");
-            int searches = rig.Get<int>("searchGeneration");
+            Assert.That(List(rig).Items, Is.Empty, "the rows are on their way");
 
             Play(rig, FourDouble);
 
-            Assert.That((List(rig).Items, rig.Get<int>("searchGeneration")), Is.EqualTo((awaited, searches)));
             TickUntil(rig, () => List(rig).Items.Count > 0, "the rows");
-            Assert.That(rig.Get<int>("searchGeneration"), Is.EqualTo(searches));
+            for (int i = 0; i < 5; i++) rig.Tick();
             Assert.That(Tabs(rig).ActiveKeymode, Is.EqualTo(FourDouble));
+            Assert.That(List(rig).Items.Select(item => item.Difficulty.Keymode).Distinct(), Is.EqualTo(new[] { FourDouble }));
             AssertAgrees(rig, "when the rows are there");
         }
 
         [Test]
-        public void AWayPickedBehindMoreNamesItsTabWhileItsRowsAreMade()
+        public void ALayoutPickedBehindMoreNamesItsTabWhileItsRowsAreMade()
         {
             Portion(rig, Many());
             Choose(rig, FourK);
@@ -404,14 +435,20 @@ namespace OpenRT.Tests.Library
 
         [TestCase(false)]
         [TestCase(true)]
-        public void TheEndOfAReadInPortionsIsThatOfAReadAtOnce(bool chosenWays)
+        public void TheEndOfAReadInPortionsIsThatOfAReadAtOnce(bool chosenLayouts)
         {
             var whole = NewRig();
             var songs = Mixed();
+            // The 8K chart chosen below is listed by both layouts the tab has here.
+            foreach (var game in new[] { rig, whole })
+            {
+                Settings(game).SetShown(SevenOne, EightK, true);
+                Settings(game).SetShown(FourDouble, EightK, true);
+            }
 
             Portion(rig, songs.Take(2).ToList());
             AssertAgrees(rig, "at the first portion");
-            if (chosenWays)
+            if (chosenLayouts)
             {
                 Play(rig, FiveOne);
                 Play(rig, FourDouble);
@@ -425,7 +462,7 @@ namespace OpenRT.Tests.Library
             Portion(rig, songs, final: true);
             AssertAgrees(rig, "at the end");
 
-            if (chosenWays)
+            if (chosenLayouts)
             {
                 Play(whole, FiveOne);
                 Play(whole, FourDouble);

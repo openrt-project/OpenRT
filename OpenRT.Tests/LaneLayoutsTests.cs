@@ -23,9 +23,9 @@ using Veldrid;
 
 namespace OpenRT.Tests
 {
-    /// <summary>The way each number of lanes is played in, and a chart played in more than one keymode.</summary>
+    /// <summary>The layouts of each number of lanes, what each lists, and a chart played in more than one of them.</summary>
     [TestFixture]
-    public class ModeWaysTests
+    public class LaneLayoutsTests
     {
         private sealed class SilentSamples : ISamplePlayer
         {
@@ -44,7 +44,7 @@ namespace OpenRT.Tests
         [SetUp]
         public void SetUp()
         {
-            root = Path.Combine(Path.GetTempPath(), "openrt-mode-ways-" + Guid.NewGuid().ToString("N"));
+            root = Path.Combine(Path.GetTempPath(), "openrt-lane-layouts-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             skins = new SkinManager(Path.Combine(root, "Skins"));
         }
@@ -65,54 +65,93 @@ namespace OpenRT.Tests
 
         [TestCase("4K", "4K")]
         [TestCase("6K", "6K")]
-        [TestCase("5K+1", "6K")]
+        [TestCase("5K+1", "5K+1")]
         [TestCase("7K+1", "7K+1")]
-        [TestCase("8K", "7K+1")]
-        [TestCase("4K Double", "7K+1")]
-        [TestCase("10K", "10K")]
-        [TestCase("5K Double", "10K")]
-        [TestCase("12K", "12K")]
-        [TestCase("10K+2", "12K")]
-        [TestCase("14K+2", "14K+2")]
-        [TestCase("16K", "14K+2")]
-        [TestCase("18K", "18K")]
-        [TestCase("9K Double", "18K")]
-        public void AtFirstEachNumberOfLanesIsPlayedInItsUsualWay(string own, string way)
+        [TestCase("8K", "8K")]
+        [TestCase("4K Double", "4K Double")]
+        [TestCase("10K+2", "10K+2")]
+        [TestCase("16K", "16K")]
+        [TestCase("9K Double", "9K Double")]
+        public void WithoutAChoiceTheLayoutIsOneTheLibraryHasChartsOf(string own, string layout)
         {
-            var layout = Named(own);
+            var made = Named(own);
 
-            Assert.That(ModeWays.Default.PlayIn(layout, new[] { layout }).Label, Is.EqualTo(way));
+            Assert.That(LaneLayouts.Default.Chosen(made.KeyCount, new[] { made }).Label, Is.EqualTo(layout));
+        }
+
+        [TestCase("6K", "6K")]
+        [TestCase("8K", "7K+1")]
+        [TestCase("16K", "14K+2")]
+        [TestCase("12K", "12K")]
+        public void TheUsualLayoutComesFirstWhereItHasChartsOrNoneHave(string any, string usual)
+        {
+            int lanes = Named(any).KeyCount;
+
+            Assert.That(LaneLayouts.UsualLayout(lanes).Label, Is.EqualTo(usual));
+            Assert.That(LaneLayouts.Default.Chosen(lanes, Array.Empty<KeymodeKey>()).Label, Is.EqualTo(usual));
+            Assert.That(LaneLayouts.Default.Chosen(lanes, KeymodeKey.LayoutsWith(lanes)).Label, Is.EqualTo(usual));
         }
 
         [Test]
-        public void TheWaysOfANumberOfLanesAreItsKeymodes()
+        public void TheLayoutsOfANumberOfLanesAreTheNamedOnesAndAnyOtherTheLibraryHas()
         {
             var fourScratch = Named("4K+1");
             var five = Named("5K");
+            var oddEight = KeymodeKey.Vsrg(8, 1UL << 7);
 
-            Assert.That(ModeWays.WaysOf(8, Array.Empty<KeymodeKey>()), Is.EqualTo(new[] { SevenOne, EightK, FourDouble }));
-            Assert.That(ModeWays.WaysOf(7, Array.Empty<KeymodeKey>()), Is.EqualTo(new[] { Named("7K") }));
-            // Where the game names one keymode with that many lanes, the layouts the library holds are the ways.
-            Assert.That(ModeWays.WaysOf(5, new[] { fourScratch }), Is.EqualTo(new[] { fourScratch }));
-            Assert.That(ModeWays.WaysOf(5, new[] { fourScratch, five, five }), Is.EqualTo(new[] { fourScratch, five }));
-            Assert.That(ModeWays.Default.PlayIn(fourScratch, new[] { fourScratch }), Is.EqualTo(fourScratch));
-            Assert.That(ModeWays.Default.PlayIn(fourScratch, new[] { fourScratch, five }), Is.EqualTo(five));
-            Assert.That(ModeWays.Default.With(fourScratch).PlayIn(fourScratch, new[] { fourScratch, five }), Is.EqualTo(fourScratch));
-            Assert.That(ModeWays.Default.PlayIn(fourScratch, new[] { five }), Is.EqualTo(fourScratch), "a chart the library does not hold");
+            Assert.That(LaneLayouts.Offered(8, Array.Empty<KeymodeKey>()), Is.EqualTo(new[] { SevenOne, EightK, FourDouble }));
+            Assert.That(LaneLayouts.Offered(8, new[] { oddEight, SevenOne }), Does.Contain(oddEight).And.Count.EqualTo(4));
+            Assert.That(LaneLayouts.Offered(7, Array.Empty<KeymodeKey>()), Is.EqualTo(new[] { Named("7K") }));
+            // Where the game names one keymode with that many lanes, the layouts the library holds are the choice.
+            Assert.That(LaneLayouts.Offered(5, new[] { fourScratch }), Is.EqualTo(new[] { fourScratch }));
+            Assert.That(LaneLayouts.Offered(5, new[] { fourScratch, five, five }), Is.EqualTo(new[] { fourScratch, five }));
         }
 
         [Test]
-        public void AChosenWayHoldsForItsNumberOfLanesAlone()
+        public void AChoiceHoldsForItsNumberOfLanesAlone()
         {
-            var ways = ModeWays.Default.With(EightK).With(FourDouble);
+            var chosen = LaneLayouts.Default.With(SevenOne).With(FourDouble);
+            var library = new[] { SevenOne, FiveOne, SixK };
+
+            Assert.That(chosen.Chosen(8, library), Is.EqualTo(FourDouble), "though no chart is made for it");
+            Assert.That(chosen.Chosen(6, library), Is.EqualTo(SixK));
+            Assert.That(chosen.Choices, Is.EqualTo(new[] { FourDouble }));
+            Assert.That(chosen.With(FourDouble), Is.SameAs(chosen));
+            Assert.That(chosen.With(KeymodeKey.Typing), Is.SameAs(chosen));
+            Assert.That(LaneLayouts.Default.With(Named("4K+1")).Chosen(5, new[] { Named("5K") }), Is.EqualTo(Named("5K")),
+                "a choice that is no longer offered");
+        }
+
+        [Test]
+        public void ALayoutListsItsOwnChartsAndThoseSwitchedOn()
+        {
+            var shown = LaneLayouts.Default.WithShown(SevenOne, EightK, true);
 
             foreach (var own in new[] { SevenOne, EightK, FourDouble })
-                Assert.That(ways.PlayIn(own, new[] { own }), Is.EqualTo(FourDouble), own.Label);
-            Assert.That(ways.PlayIn(FiveOne, new[] { FiveOne }), Is.EqualTo(SixK));
-            Assert.That(ways.PlayIn(KeymodeKey.Typing, Array.Empty<KeymodeKey>()), Is.EqualTo(KeymodeKey.Typing));
-            Assert.That(ways.Choices, Is.EqualTo(new[] { FourDouble }));
-            Assert.That(ways.With(SevenOne).Choices, Is.Empty, "the usual way is no choice");
-            Assert.That(ways.With(KeymodeKey.Typing), Is.SameAs(ways));
+                Assert.That(LaneLayouts.Default.Shows(own, own), Is.True, own.Label);
+            Assert.That(LaneLayouts.Default.Shows(SevenOne, EightK), Is.False);
+            Assert.That(shown.Shows(SevenOne, EightK), Is.True);
+            Assert.That(shown.Shows(EightK, SevenOne), Is.False, "a switch is for the layout it stands at");
+            Assert.That(shown.Shows(SevenOne, FourDouble), Is.False);
+            Assert.That(shown.AlsoShown, Is.EqualTo(new[] { (SevenOne, EightK) }));
+            Assert.That(shown.WithShown(SevenOne, EightK, false).Shows(SevenOne, EightK), Is.False);
+            Assert.That(shown.WithShown(SevenOne, EightK, true), Is.SameAs(shown));
+            Assert.That(shown.WithShown(SevenOne, SevenOne, false), Is.SameAs(shown), "its own charts stay");
+            Assert.That(shown.WithShown(SevenOne, FiveOne, true), Is.SameAs(shown), "another number of lanes");
+            Assert.That(shown.Shows(KeymodeKey.Typing, KeymodeKey.Typing), Is.True);
+        }
+
+        [Test]
+        public void AChartIsReachedInTheLayoutInUseWhereThatListsItAndElseInItsOwn()
+        {
+            var library = new[] { SevenOne, EightK, FourDouble };
+            var eight = LaneLayouts.Default.With(EightK);
+
+            Assert.That(eight.LayoutFor(EightK, library), Is.EqualTo(EightK));
+            Assert.That(eight.LayoutFor(SevenOne, library), Is.EqualTo(SevenOne));
+            Assert.That(eight.WithShown(EightK, SevenOne, true).LayoutFor(SevenOne, library), Is.EqualTo(EightK));
+            Assert.That(eight.LayoutFor(Named("4K+1"), library), Is.EqualTo(Named("4K+1")), "a chart the library does not hold");
+            Assert.That(eight.LayoutFor(KeymodeKey.Typing, library), Is.EqualTo(KeymodeKey.Typing));
         }
 
         private static BeatmapSet Library(params string[] layouts)
@@ -135,42 +174,53 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void ATabCountsEveryChartOfItsLanesAndIsNamedByTheWayChosen()
+        public void ATabCountsEveryChartOfItsLanesAndIsNamedByTheLayoutInUse()
         {
             var library = new[] { Library("6K", "5K+1", "7K+1", "4K Double") };
             var tabs = new SongSelectKeymodeTabs();
             tabs.Rebuild(library);
 
             Assert.That(Counts(), Is.EqualTo("Typing 0/0, 4K 0/0, 6K 2/1, 7K 0/0, 7K+1 2/1"));
-            Assert.That(tabs.Tabs.Select(tab => tab.HasWays), Is.EqualTo(new[] { false, false, true, false, true }));
-            Assert.That(tabs.Tabs[2].Ways, Is.EqualTo(new[] { FiveOne, SixK }));
+            Assert.That(tabs.Tabs.Select(tab => tab.HasLayouts), Is.EqualTo(new[] { false, false, true, false, true }));
+            Assert.That(tabs.Tabs[2].Layouts, Is.EqualTo(new[] { FiveOne, SixK }));
+            Assert.That(Switches(4), Is.EqualTo("4K Double off"), "one for each other layout the library has charts of");
 
-            tabs.Ways = ModeWays.Default.With(FiveOne).With(FourDouble);
+            tabs.Choices = LaneLayouts.Default.With(FiveOne).With(FourDouble).WithShown(FourDouble, EightK, true);
 
             Assert.That(Counts(), Is.EqualTo("Typing 0/0, 4K 0/0, 5K+1 2/1, 7K 0/0, 4K Double 2/1"));
+            Assert.That(Switches(4), Is.EqualTo("7K+1 off, 8K on"), "one switched on can still be switched off");
+            Assert.That(tabs.Tabs.Select(tab => tab.ListedCount), Is.EqualTo(new[] { 0, 0, 1, 0, 1 }), "what each layout lists");
             tabs.Rebuild(library);
             Assert.That(Counts(), Is.EqualTo("Typing 0/0, 4K 0/0, 5K+1 2/1, 7K 0/0, 4K Double 2/1"), "read anew");
+            tabs.Choices = tabs.Choices.WithShown(FourDouble, SevenOne, true);
+            Assert.That(tabs.Tabs[4].ListedCount, Is.EqualTo(2));
 
             string Counts() => string.Join(", ", tabs.Tabs.Select(tab => $"{tab.Keymode.Label} {tab.ChartCount}/{tab.SongCount}"));
+            string Switches(int tab) => string.Join(", ",
+                tabs.Tabs[tab].AlsoShow!.Select(other => $"{other.Layout.Label} {(other.On ? "on" : "off")}"));
         }
 
         [Test]
-        public void ASearchListsEveryChartOfTheLanesAndItsWordsNarrowByOwnLayout()
+        public void ASearchListsWhatTheLayoutListsAndItsWordsNarrowByOwnLayout()
         {
             var library = new[] { Library("6K", "5K+1", "7K+1", "4K Double") };
+            var all = LaneLayouts.Default.WithShown(EightK, SevenOne, true).WithShown(EightK, FourDouble, true);
 
-            Assert.That(Found("", SixK), Is.EqualTo(new[] { "5K+1 chart", "6K chart" }));
-            Assert.That(Found("", FiveOne), Is.EqualTo(Found("", SixK)), "either way lists the same");
-            Assert.That(Found("5k+1", SixK), Is.EqualTo(new[] { "5K+1 chart" }));
-            Assert.That(Found("6k", SixK), Is.EqualTo(new[] { "5K+1 chart", "6K chart" }), "by lanes");
-            Assert.That(Found("double", EightK), Is.EqualTo(new[] { "4K Double chart" }));
-            Assert.That(Found("4k double", EightK), Is.EqualTo(new[] { "4K Double chart" }));
-            Assert.That(Found("7K+1", EightK), Is.EqualTo(new[] { "7K+1 chart" }));
-            Assert.That(Found("7k+1", SixK), Is.Empty);
-            Assert.That(Found("4k double", null), Is.EqualTo(new[] { "4K Double chart" }));
+            Assert.That(Found("", SixK, null), Is.EqualTo(new[] { "6K chart" }));
+            Assert.That(Found("", FiveOne, null), Is.EqualTo(new[] { "5K+1 chart" }));
+            Assert.That(Found("", SixK, LaneLayouts.Default.WithShown(SixK, FiveOne, true)), Is.EqualTo(new[] { "5K+1 chart", "6K chart" }));
+            Assert.That(Found("", EightK, null), Is.Empty);
+            Assert.That(Found("", EightK, all), Is.EqualTo(new[] { "4K Double chart", "7K+1 chart" }));
+            Assert.That(Found("double", EightK, all), Is.EqualTo(new[] { "4K Double chart" }));
+            Assert.That(Found("4k double", EightK, all), Is.EqualTo(new[] { "4K Double chart" }));
+            Assert.That(Found("7K+1", EightK, all), Is.EqualTo(new[] { "7K+1 chart" }));
+            Assert.That(Found("7k+1", SixK, all), Is.Empty);
+            Assert.That(Found("4k double", null, null), Is.EqualTo(new[] { "4K Double chart" }));
+            Assert.That(ChartSearch.FilterDifficulties(library[0], EightK, all).Select(d => d.Name),
+                Is.EqualTo(new[] { "7K+1 chart", "4K Double chart" }));
 
-            string[] Found(string query, KeymodeKey? mode) =>
-                ChartSearch.Run(query, SortMode.Title, library, activeKeymode: mode)
+            string[] Found(string query, KeymodeKey? mode, LaneLayouts? layouts) =>
+                ChartSearch.Run(query, SortMode.Title, library, activeKeymode: mode, layouts: layouts)
                     .SelectMany(found => found.Difficulties).Select(d => d.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
         }
 
@@ -196,43 +246,49 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void TheWaysChosenAreKeptWithTheSettings()
+        public void TheLayoutsChosenAndTheirSwitchesAreKeptWithTheSettings()
         {
             using (var store = new SettingsStore(root, _ => { }))
             {
                 var settings = new VsrgSettings(_ => { });
                 settings.BindTo(store);
-                settings.ChooseWay(FiveOne);
-                settings.ChooseWay(EightK);
-                settings.ChooseWay(SevenOne);
-                settings.ChooseWay(FourDouble);
+                settings.ChooseLayout(FiveOne);
+                settings.ChooseLayout(EightK);
+                settings.ChooseLayout(SevenOne);
+                settings.SetShown(SevenOne, EightK, true);
+                settings.SetShown(SevenOne, FourDouble, true);
+                settings.SetShown(SevenOne, FourDouble, false);
+                settings.SetShown(FourDouble, SevenOne, true);
             }
 
             using var again = new SettingsStore(root, _ => { });
             var restarted = new VsrgSettings(_ => { });
             restarted.BindTo(again);
-            Assert.That(restarted.Ways.Choices, Is.EqualTo(new[] { FiveOne, FourDouble }));
+            Assert.That(restarted.Layouts.Choices, Is.EqualTo(new[] { FiveOne, SevenOne }), "the usual layout is a choice too");
+            Assert.That(restarted.Layouts.AlsoShown, Is.EqualTo(new[] { (SevenOne, EightK), (FourDouble, SevenOne) }));
         }
 
         [Test]
-        public void UnknownOrDamagedWaysKeepTheUsualOnesAndAnOldKeyIsIgnored()
+        public void UnknownOrDamagedChoicesFallBackAndAnOldKeyIsIgnored()
         {
             File.WriteAllText(Path.Combine(root, SettingsStore.FileName),
-                """{"modes":{"vsrg":{"lists":{"6K":{"5K+1":false}},"ways":{"6":"99K","8":"6K","10":5,"Nine":"9K","12":"10K+2","16":"16K"}}}}""");
+                """{"modes":{"vsrg":{"ways":{"6":"5K+1"},"layouts":{"6":"99K","8":"6K","10":5,"Nine":"9K","12":"10K+2","16":"16K"},"""
+                + """ "alsoShow":{"7K+1":["8K","5K+1",7,"7K+1"],"99K":["8K"],"8K":"7K+1"}}}}""");
             var warnings = new List<string>();
             using var store = new SettingsStore(root, _ => { });
             var settings = new VsrgSettings(warnings.Add);
 
             settings.BindTo(store);
 
-            Assert.That(settings.Ways.Choices, Is.EqualTo(new[] { Named("10K+2"), Named("16K") }));
-            Assert.That(warnings, Has.Count.EqualTo(4), "one for each value that names no way");
+            Assert.That(settings.Layouts.Choices, Is.EqualTo(new[] { Named("10K+2"), Named("16K") }));
+            Assert.That(settings.Layouts.AlsoShown, Is.EqualTo(new[] { (SevenOne, EightK) }));
+            Assert.That(warnings, Has.Count.EqualTo(9), "one for each value left out");
             Assert.That(warnings, Has.All.Contains("ERR_SETTINGS_VALUE_INVALID"));
         }
 
-        [TestCase("""{"modes":{"vsrg":{"ways":7}}}""")]
-        [TestCase("""{"modes":{"vsrg":{"ways":["5K+1"]}}}""")]
-        public void WaysThatAreNoObjectKeepTheUsualOnes(string file)
+        [TestCase("""{"modes":{"vsrg":{"layouts":7}}}""")]
+        [TestCase("""{"modes":{"vsrg":{"alsoShow":["5K+1"]}}}""")]
+        public void ChoicesThatAreNoObjectFallBack(string file)
         {
             File.WriteAllText(Path.Combine(root, SettingsStore.FileName), file);
             var warnings = new List<string>();
@@ -241,7 +297,7 @@ namespace OpenRT.Tests
 
             settings.BindTo(store);
 
-            Assert.That(settings.Ways.Choices, Is.Empty);
+            Assert.That((settings.Layouts.Choices.Count(), settings.Layouts.AlsoShown.Count()), Is.EqualTo((0, 0)));
             Assert.That(warnings, Has.Count.EqualTo(1));
         }
 

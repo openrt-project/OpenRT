@@ -152,7 +152,7 @@ namespace OpenRT.Configuration
         private readonly Dictionary<string, VsrgKeymodeProfile> profiles = new(StringComparer.Ordinal);
         private readonly HashSet<string> reportedFallbackKeymodes = new(StringComparer.Ordinal);
         private JObject? preservedModes;
-        private ModeWays ways = ModeWays.Default;
+        private LaneLayouts layouts = LaneLayouts.Default;
         private Action? notifyStore;
         private bool loading;
 
@@ -174,21 +174,37 @@ namespace OpenRT.Configuration
 
         public event Action? Changed;
 
-        /// <summary>The way each number of lanes is played in; a new object after every change.</summary>
-        public ModeWays Ways
+        /// <summary>
+        /// The layout chosen for each number of lanes and what each lists besides its own charts; a new object after every
+        /// change.
+        /// </summary>
+        public LaneLayouts Layouts
         {
-            get { lock (sync) return ways; }
+            get { lock (sync) return layouts; }
         }
 
-        /// <summary>Has charts with as many lanes as <paramref name="way"/> played in it.</summary>
-        public void ChooseWay(KeymodeKey way)
+        /// <summary>Chooses <paramref name="layout"/> for its number of lanes.</summary>
+        public void ChooseLayout(KeymodeKey layout)
         {
-            ValidateVsrgKeymode(way);
+            ValidateVsrgKeymode(layout);
+            ChangeLayouts(chosen => chosen.With(layout));
+        }
+
+        /// <summary>Has <paramref name="layout"/> list, or no longer list, the charts made for <paramref name="other"/>.</summary>
+        public void SetShown(KeymodeKey layout, KeymodeKey other, bool listed)
+        {
+            ValidateVsrgKeymode(layout);
+            ValidateVsrgKeymode(other);
+            ChangeLayouts(chosen => chosen.WithShown(layout, other, listed));
+        }
+
+        private void ChangeLayouts(Func<LaneLayouts, LaneLayouts> change)
+        {
             lock (sync)
             {
-                var next = ways.With(way);
-                if (ReferenceEquals(next, ways)) return;
-                ways = next;
+                var next = change(layouts);
+                if (ReferenceEquals(next, layouts)) return;
+                layouts = next;
             }
             NotifyChanged();
         }
@@ -550,11 +566,9 @@ namespace OpenRT.Configuration
             else if (vsrgObj["defaults"] != null && vsrgObj["defaults"]!.Type != JTokenType.Null)
                 report("[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.defaults' expected JSON object; keeping defaults");
 
-            ways = ModeWays.Default;
-            if (vsrgObj["ways"] is JObject waysObj)
-                LoadWays(waysObj);
-            else if (vsrgObj["ways"] != null && vsrgObj["ways"]!.Type != JTokenType.Null)
-                report("[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.ways' expected JSON object; keeping defaults");
+            layouts = LaneLayouts.Default;
+            LoadObject(vsrgObj, "layouts", LoadLayouts);
+            LoadObject(vsrgObj, "alsoShow", LoadAlsoShown);
 
             profiles.Clear();
             if (vsrgObj["profiles"] is JObject profilesObj)
@@ -578,18 +592,50 @@ namespace OpenRT.Configuration
             }
         }
 
-        // { "<number of lanes>": "<keymode>" }; what does not name a keymode with that many lanes is left out.
-        private void LoadWays(JObject waysObj)
+        private void LoadObject(JObject vsrgObj, string name, Action<JObject> load)
         {
-            foreach (var entry in waysObj.Properties())
+            if (vsrgObj[name] is JObject found)
+                load(found);
+            else if (vsrgObj[name] != null && vsrgObj[name]!.Type != JTokenType.Null)
+                report($"[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.{name}' expected JSON object; keeping defaults");
+        }
+
+        // { "<number of lanes>": "<layout>" }; what does not name a layout with that many lanes is left out.
+        private void LoadLayouts(JObject chosenObj)
+        {
+            foreach (var entry in chosenObj.Properties())
             {
-                if (entry.Value.Type != JTokenType.String || !KeymodeKey.TryParse(entry.Value.Value<string>(), out var way)
-                    || entry.Name != way.KeyCount.ToString(CultureInfo.InvariantCulture))
+                if (entry.Value.Type != JTokenType.String || !KeymodeKey.TryParse(entry.Value.Value<string>(), out var layout)
+                    || entry.Name != layout.KeyCount.ToString(CultureInfo.InvariantCulture))
                 {
-                    report($"[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.ways.{entry.Name}' names no way to play; keeping its default");
+                    report($"[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.layouts.{entry.Name}' names no layout; keeping its default");
                     continue;
                 }
-                ways = ways.With(way);
+                layouts = layouts.With(layout);
+            }
+        }
+
+        // { "<layout>": [ "<layout>", ... ] }; what does not name two layouts of one lane count is left out.
+        private void LoadAlsoShown(JObject shownObj)
+        {
+            foreach (var entry in shownObj.Properties())
+            {
+                if (entry.Value is not JArray others || !KeymodeKey.TryParse(entry.Name, out var layout))
+                {
+                    report($"[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.alsoShow.{entry.Name}' is no layout's list; showing its own charts");
+                    continue;
+                }
+
+                foreach (var named in others)
+                {
+                    if (named.Type != JTokenType.String || !KeymodeKey.TryParse(named.Value<string>(), out var other)
+                        || other == layout || !layout.IsInterchangeableWith(other))
+                    {
+                        report($"[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.alsoShow.{entry.Name}' names a layout it cannot show; left out");
+                        continue;
+                    }
+                    layouts = layouts.WithShown(layout, other, listed: true);
+                }
             }
         }
 
@@ -701,9 +747,18 @@ namespace OpenRT.Configuration
                 }
                 vsrgObj["profiles"] = profilesObj;
 
-                var waysObj = new JObject();
-                foreach (var way in ways.Choices) waysObj[way.KeyCount.ToString(CultureInfo.InvariantCulture)] = way.Label;
-                vsrgObj["ways"] = waysObj;
+                var layoutsObj = new JObject();
+                foreach (var layout in layouts.Choices) layoutsObj[layout.KeyCount.ToString(CultureInfo.InvariantCulture)] = layout.Label;
+                vsrgObj["layouts"] = layoutsObj;
+
+                var shownObj = new JObject();
+                foreach (var (layout, other) in layouts.AlsoShown)
+                {
+                    if (shownObj[layout.Label] is not JArray others)
+                        shownObj[layout.Label] = others = new JArray();
+                    others.Add(other.Label);
+                }
+                vsrgObj["alsoShow"] = shownObj;
                 root["vsrg"] = vsrgObj;
                 return root;
             }

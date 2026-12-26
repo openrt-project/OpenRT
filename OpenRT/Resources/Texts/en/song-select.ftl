@@ -199,6 +199,11 @@ song-select-mode-empty = No { $mode } charts yet
 # $format: a file ending, .osz for the key modes and .rtm for the typing mode
 song-select-mode-empty-help = Drop { $format } or .ortm files here, or add a song folder.
 
+# Where: Song Select, in place of song-select-mode-empty-help when the mode has songs and the layout in use shows none
+# Means: another layout on the mode tab, or a switch there, brings the songs into the list
+# Room: about 70 letters, one line; cut with an ellipsis when longer
+song-select-layout-empty-help = Pick another layout on the mode tab, or turn on Also show there.
+
 # Where: first or second button of an empty Song Select list
 # Means: asks for a folder of songs on this computer, which then joins the collection; the settings row for the same is settings-new-song-folder
 # Room: about 20 letters, one line

@@ -16,8 +16,8 @@ using OpenRT.UI.Screens;
 namespace OpenRT.Tests.Library
 {
     /// <summary>
-    /// What song select shows after any order of typing, answers, libraries, dropped charts, orders, modes, ways to
-    /// play and keys: the songs, the tab, the rows and the chosen chart always belong together, and the choice is compared with the
+    /// What song select shows after any order of typing, answers, libraries, dropped charts, orders, modes, layouts
+    /// and keys: the songs, the tab, the rows and the chosen chart always belong together, and the choice is compared with the
     /// rules written down a second time and as plainly as possible.
     /// </summary>
     [TestFixture]
@@ -41,7 +41,7 @@ namespace OpenRT.Tests.Library
         private object? made;
         private List<BeatmapSet> madeOf = null!;
         private bool madeWhole;
-        private (string Query, SortMode Sort, KeymodeKey Mode, bool Settled, KeymodeKey? Chosen, ModeWays Ways, DroppedFile? Drop) madeFor;
+        private (string Query, SortMode Sort, KeymodeKey Mode, bool Settled, KeymodeKey? Chosen, LaneLayouts Layouts, DroppedFile? Drop) madeFor;
         private BeatmapSet? brought;
 
         // The rows and the difficulty buttons of the last frame drawn.
@@ -104,14 +104,14 @@ namespace OpenRT.Tests.Library
         private string Typed => rig.Get<string>("searchQuery");
         private SortMode Sort => rig.Get<SortMode>("searchSort");
         private VsrgSettings Settings => rig.Get<VsrgSettings>("vsrgSettings");
-        private (string, SortMode, KeymodeKey, bool, KeymodeKey?, ModeWays, DroppedFile?) Asked =>
-            (Typed, Sort, Mode, settled, chosen?.Difficulty.Keymode, Settings.Ways, rig.Get<DroppedFile?>("dropSelection"));
+        private (string, SortMode, KeymodeKey, bool, KeymodeKey?, LaneLayouts, DroppedFile?) Asked =>
+            (Typed, Sort, Mode, settled, chosen?.Difficulty.Keymode, Settings.Layouts, rig.Get<DroppedFile?>("dropSelection"));
 
-        // The keymode that stands for every keymode with its number of lanes, and the one those lanes are played in.
+        // The keymode that stands for every keymode with its number of lanes, and the layout in use for those lanes.
         private static KeymodeKey TabOf(KeymodeKey mode) => mode.Mode == GameMode.Vsrg ? KeymodeKey.Vsrg(mode.KeyCount) : mode;
 
-        private KeymodeKey InUse(KeymodeKey mode) =>
-            Settings.Ways.PlayIn(mode, Loaded.SelectMany(song => song.Difficulties).Select(chart => chart.Keymode).Distinct().ToList());
+        private KeymodeKey InUse(KeymodeKey mode) => mode.Mode != GameMode.Vsrg ? mode
+            : Settings.Layouts.Chosen(mode.KeyCount, Loaded.SelectMany(song => song.Difficulties).Select(chart => chart.Keymode).Distinct().ToList());
 
         private T Pick<T>(IReadOnlyList<T> from) => from[random.Next(from.Count)];
 
@@ -235,7 +235,7 @@ namespace OpenRT.Tests.Library
             return left.Count == 0 ? null : new ChartListItem(song, left[0]);
         }
 
-        private bool IsOfThisMode(ChartListItem? chart) => chart != null && Mode.IsInterchangeableWith(chart.Difficulty.Keymode);
+        private bool IsOfThisMode(ChartListItem? chart) => chart != null && Tabs.Choices.Shows(Mode, chart.Difficulty.Keymode);
 
         private void Choose(ChartListItem? chart)
         {
@@ -308,11 +308,11 @@ namespace OpenRT.Tests.Library
         {
             if (made == null) MakeReady();
             bool asAsked = madeFor == Asked;
-            var before = (Loaded, List.Items, Mode, Tabs.Ways, Typed);
+            var before = (Loaded, List.Items, Mode, Tabs.Choices, Typed);
             rig.Call("ShowLibrary", made!);
             if (!asAsked)
             {
-                Assert.That((Loaded, List.Items, Mode, Tabs.Ways, Typed) == before, Is.True, () => "nothing of the library is shown\n  " + Story());
+                Assert.That((Loaded, List.Items, Mode, Tabs.Choices, Typed) == before, Is.True, () => "nothing of the library is shown\n  " + Story());
                 HangGuard.Until(() => rig.Get<object?>("pendingLibrary") != null, "the library to be made ready again");
                 made = rig.Get<object?>("pendingLibrary");
                 rig.Set("pendingLibrary", null);
@@ -327,7 +327,7 @@ namespace OpenRT.Tests.Library
             Assert.That(Mode, Is.EqualTo(TabToShow(wanted, chosen?.Difficulty.Keymode)), Story);
             SettleTheTab(before.Mode);
             if (brought != null) Assert.That(Typed, Is.Empty, "a dropped chart ends the search");
-            Shown(Typed, brought == null ? null : new ChartListItem(brought, brought.Difficulties.First(chart => Mode.IsInterchangeableWith(chart.Keymode))));
+            Shown(Typed, brought == null ? null : new ChartListItem(brought, brought.Difficulties.First(chart => Tabs.Choices.Shows(Mode, chart.Keymode))));
         }
 
         // A tab without songs that only takes the place of one that is gone is not settled.
@@ -344,19 +344,24 @@ namespace OpenRT.Tests.Library
             story.Add($"{file} is dropped");
         }
 
-        private void ChooseAWay()
+        // The layout in use for 6 lanes, or whether one of the two lists the charts of the other as well.
+        private void TellTheLayouts()
         {
-            Settings.ChooseWay(random.Next(2) == 0 ? FiveOne : SixK);
-            story.Add($"6 lanes are to be played in {Settings.Ways.PlayIn(SixK, new[] { SixK, FiveOne }).Label}");
+            var layout = random.Next(2) == 0 ? FiveOne : SixK;
+            if (random.Next(2) == 0) Settings.ChooseLayout(layout);
+            else Settings.SetShown(layout, layout == SixK ? FiveOne : SixK, random.Next(2) == 0);
+            story.Add($"{InUse(SixK).Label} is to be used, and {layout.Label} is told what it lists");
         }
 
-        // Every way lists the same charts, so only the name of the tab changes.
-        private void TakeTheWays()
+        private void TakeTheLayouts()
         {
-            var rows = List.Items;
-            rig.Call("TakeModeWays");
-            Assert.That((List.Items, Tabs.Ways), Is.EqualTo((rows, Settings.Ways)), Story);
-            story.Add($"the tabs are named, {Mode.Label} is shown");
+            var before = List.Items;
+            rig.Call("TakeLaneLayouts");
+            rig.Call("RelistIfDue");
+            story.Add($"the layouts are taken, {Mode.Label} is shown");
+            if (ReferenceEquals(before, List.Items)) return;
+            if (running is { } old) running = (old.Query, false);
+            Shown(Typed);
         }
 
         // From the profile or the music page: the tab and the search give way to the chart.
@@ -365,12 +370,15 @@ namespace OpenRT.Tests.Library
             if (Loaded.Count == 0) return;
             var song = Pick(Loaded);
             var target = new ChartListItem(song, Pick(song.Difficulties));
-            var before = (Mode, Typed);
+            var before = List.Items;
             story.Add($"goes to {Say(target)}");
             rig.Call("SelectInSongSelect", song, target.Difficulty);
             settled = true;
-            if (before != (Mode, "") && running is { } old) running = (old.Query, false);
-            if (before != (Mode, "")) Shown(Typed, target);
+            if (!ReferenceEquals(before, List.Items))
+            {
+                if (running is { } old) running = (old.Query, false);
+                Shown(Typed, target);
+            }
             Choose(target);
         }
 
@@ -414,7 +422,7 @@ namespace OpenRT.Tests.Library
 
         private void Draw() => drawn = (List.Items, SongShown is not { } song
             ? Array.Empty<ChartListItem>()
-            : ChartSearch.FilterDifficulties(song, Mode).Select(chart => new ChartListItem(song, chart)).ToArray());
+            : ChartSearch.FilterDifficulties(song, Mode, Tabs.Choices).Select(chart => new ChartListItem(song, chart)).ToArray());
 
         // A row, or the button of another difficulty of the song, whether the search lists it or not. What the last frame
         // showed can be gone: a row that is not listed any more, and a button of another song or of a chart of another mode.
@@ -484,11 +492,11 @@ namespace OpenRT.Tests.Library
                     DropAChart();
                     break;
                 case 13:
-                    ChooseAWay();
+                    TellTheLayouts();
                     break;
                 case 14:
                 case 15:
-                    TakeTheWays();
+                    TakeTheLayouts();
                     break;
                 case 16:
                     GoToAChart();
@@ -518,7 +526,7 @@ namespace OpenRT.Tests.Library
             Assert.That(((SongSelectInput)rig.Call("SongSelectInputNow")!).SelectedIndex, Is.EqualTo(RowOf(chosen?.Difficulty)), () => "the marked row\n  " + Story());
 
             if (!double.IsNaN(rig.Get<double>("searchDueMs")) || running != null || Loaded.Count == 0) return;
-            var expected = ChartSearch.Run(Typed, Sort, Loaded, SearchContext.Empty, Mode).SelectMany(found => found.Difficulties);
+            var expected = ChartSearch.Run(Typed, Sort, Loaded, SearchContext.Empty, Mode, Tabs.Choices).SelectMany(found => found.Difficulties);
             Assert.That(List.Items.Select(row => row.Difficulty), Is.EquivalentTo(expected), Story);
         }
 

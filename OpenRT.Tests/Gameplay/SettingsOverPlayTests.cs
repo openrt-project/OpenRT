@@ -1325,24 +1325,26 @@ namespace OpenRT.Tests.Gameplay
         {
             var sets = new List<BeatmapSet> { chart.ParentSet! };
             Set("loadedBeatmaps", sets);
-            Tabs.Ways = Settings.Ways;
+            Tabs.Choices = Settings.Layouts;
             Tabs.Rebuild(sets, tab);
         }
 
-        // A settings file taken over while the play is paused is the one thing that can choose another way then.
+        // A settings file taken over while the play is paused is the one thing that can choose another layout then.
         [Test]
-        public void AWayChosenOverAPlayLeavesItItsKeymodeAndItsResultsAndTryAgainToo()
+        public void ALayoutChosenOverAPlayLeavesItsKeymodeToItItsResultsAndTryAgain()
         {
             var chart = ChartOf(GameMode.Vsrg, keys: 6);
             chart.ScratchMask = 1UL;
+            Settings.ChooseLayout(SixKeys);
+            Settings.SetShown(SixKeys, FiveAndScratch, true);
             Library(chart, SixKeys);
             Start(chart);
             RunTo(800);
             Assert.That(Lanes.Keymode, Is.EqualTo(SixKeys));
             CtrlO();
 
-            Settings.ChooseWay(FiveAndScratch);
-            Call("TakeModeWays");
+            Settings.ChooseLayout(FiveAndScratch);
+            Call("TakeLaneLayouts");
 
             Assert.That((Tabs.ActiveKeymode, Get<BeatmapDifficulty?>("currentDifficulty"), Lanes.Keymode),
                 Is.EqualTo(((KeymodeKey?)FiveAndScratch, chart, SixKeys)), "the tab is named anew, the play stays as it was started");
@@ -1363,8 +1365,10 @@ namespace OpenRT.Tests.Gameplay
             var eight = KeymodeKey.Vsrg(8);
             var sevenAndScratch = KeymodeKey.Vsrg(8, 1UL);
             var chart = ChartOf(GameMode.Vsrg, keys: 8);
+            chart.ScratchMask = 1UL;
             Assert.That(chart.Keymode, Is.EqualTo(sevenAndScratch));
-            Settings.ChooseWay(eight);
+            Settings.ChooseLayout(eight);
+            Settings.SetShown(eight, sevenAndScratch, true);
             Library(chart, eight);
             mods.ActiveMode = GameMode.Vsrg;
             mods.ToggleMod("mirror");
@@ -1396,13 +1400,14 @@ namespace OpenRT.Tests.Gameplay
         {
             var fourDouble = ChartOf(GameMode.Vsrg, keys: 8);
             fourDouble.TwoHalves = true;
-            Settings.ChooseWay(KeymodeKey.Double(8));
+            Settings.ChooseLayout(KeymodeKey.Double(8));
             Start(fourDouble);
             Assert.That(Lanes.Keymode, Is.EqualTo(KeymodeKey.Double(8)));
             Call("ReturnToSongSelect");
-            Settings.ChooseWay(KeymodeKey.Vsrg(8, 1UL));
+            Settings.ChooseLayout(KeymodeKey.Vsrg(8, 1UL));
             // The results of a saved play of another chart, and R there.
             var sevenAndScratch = ChartOf(GameMode.Vsrg, keys: 8);
+            sevenAndScratch.ScratchMask = 1UL;
             Set("currentBeatmapSet", sevenAndScratch.ParentSet);
             Set("currentDifficulty", sevenAndScratch);
             Set("currentScreen", ScreenState.Results);

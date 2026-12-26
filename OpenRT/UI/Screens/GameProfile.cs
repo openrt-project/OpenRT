@@ -133,9 +133,11 @@ namespace OpenRT
         private void FindChartFromProfile(KeymodeKey keymode)
         {
             CloseProfile();
-            // The page names a keymode, so its charts are played in that one.
-            if (keymode.Mode == GameMode.Vsrg) ChooseWay(keymode);
+            // The page names a layout, so its charts are played in that one, where it lists any.
+            if (keymode.Mode == GameMode.Vsrg && LibraryLayouts().Any(own => vsrgSettings.Layouts.Shows(keymode, own)))
+                ChooseLayout(keymode);
             if (keymodeTabs.SelectKeymode(keymode)) ApplyActiveKeymodeSwitch();
+            else RelistIfDue();
             songSelectScreen.SetFocus(SongSelectFocus.List);
         }
 
@@ -193,8 +195,8 @@ namespace OpenRT
                 return;
             }
             CloseProfile();
-            // The plays on the page are of one keymode, so the chart is played in that one.
-            if (keymode.Mode == GameMode.Vsrg) ChooseWay(keymode);
+            // The page's layout where it lists the chart; else song select finds one that does.
+            if (keymode.Mode == GameMode.Vsrg && vsrgSettings.Layouts.Shows(keymode, chart.Difficulty.Keymode)) ChooseLayout(keymode);
             SelectInSongSelect(chart.Set, chart.Difficulty);
             songSelectScreen.SetFocus(SongSelectFocus.List);
         }

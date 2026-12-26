@@ -333,7 +333,7 @@ namespace OpenRT.Tests.Library
 
         // ---------------------------------------------------------------- a library made ready for something else
 
-        public enum Change { Typing, Order, Tab, Way, DroppedChart }
+        public enum Change { Typing, Order, Tab, Layout, DroppedChart }
 
         // The reload has new objects of every song and leaves out the chosen one. Before it is taken, the player asks for
         // something else.
@@ -356,8 +356,8 @@ namespace OpenRT.Tests.Library
                 case Change.Tab:
                     rig.Call("CycleKeymodeTab", 1);
                     break;
-                case Change.Way:
-                    rig.Get<VsrgSettings>("vsrgSettings").ChooseWay(KeymodeKey.Vsrg(8));
+                case Change.Layout:
+                    rig.Get<VsrgSettings>("vsrgSettings").ChooseLayout(KeymodeKey.Vsrg(8));
                     break;
                 default:
                     rig.Set("dropSelection", new DroppedFile(after[7].ArchivePath!, DropKind.Chart, DropOutcome.Added, after[7].ArchivePath));

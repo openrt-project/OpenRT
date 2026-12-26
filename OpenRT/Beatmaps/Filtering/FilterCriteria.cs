@@ -93,6 +93,9 @@ namespace OpenRT.Beatmaps.Filtering
         /// </summary>
         public KeymodeKey? ActiveKeymode { get; set; }
 
+        /// <summary>What <see cref="ActiveKeymode"/> lists besides the charts made for it.</summary>
+        public LaneLayouts Layouts { get; set; } = LaneLayouts.Default;
+
         /// <summary>Whether only layouts of two halves match, as shorthand such as <c>4k double</c> asks.</summary>
         public bool RequiresHalves { get; set; }
 

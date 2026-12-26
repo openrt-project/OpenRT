@@ -1,24 +1,36 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using OpenRT.Beatmaps;
 using OpenRT.Localization;
 
 namespace OpenRT.UI.Screens
 {
     /// <summary>
-    /// One mode tab of the Song Select top bar: RhythmTyper, or a number of lanes, with its difficulty and song counts.
-    /// <paramref name="Keymode"/> is the way its charts are played in.
+    /// A switch under a tab's chosen layout: whether it lists the charts made for <paramref name="Layout"/> as well.
+    /// </summary>
+    public readonly record struct LayoutSwitch(KeymodeKey Layout, bool On);
+
+    /// <summary>
+    /// One mode tab of the Song Select top bar: RhythmTyper, or a number of lanes, with the difficulty and song counts of
+    /// all its charts. <paramref name="Keymode"/> is the layout in use.
     /// </summary>
     public readonly record struct SongSelectKeymodeTab(KeymodeKey Keymode, int ChartCount, int SongCount = 0)
     {
         /// <summary>Player-facing tab label such as <c>"RhythmTyper"</c>, <c>"4K"</c>, <c>"7K"</c>, or <c>"7K+1"</c>.</summary>
         public string Label => TextNames.Mode(Keymode);
 
-        /// <summary>The ways the tab's charts can be played in, <see cref="Keymode"/> among them; null for RhythmTyper.</summary>
-        public IReadOnlyList<KeymodeKey>? Ways { get; init; }
+        /// <summary>The layouts the tab can be switched to, <see cref="Keymode"/> among them; null for RhythmTyper.</summary>
+        public IReadOnlyList<KeymodeKey>? Layouts { get; init; }
 
-        /// <summary>Whether there is a way to choose.</summary>
-        public bool HasWays => Ways is { Count: > 1 };
+        /// <summary>Whether there is a layout to choose.</summary>
+        public bool HasLayouts => Layouts is { Count: > 1 };
+
+        /// <summary>The other layouts whose charts <see cref="Keymode"/> can list as well, in order; null for RhythmTyper.</summary>
+        public IReadOnlyList<LayoutSwitch>? AlsoShow { get; init; }
+
+        /// <summary>How many of the tab's charts <see cref="Keymode"/> lists.</summary>
+        public int ListedCount { get; init; }
 
         /// <summary>Whether the header keeps this tab in view when the tabs do not all fit: a core mode that has songs.</summary>
         public bool StaysInView => SongCount > 0 && SongSelectKeymodeTabs.IsCore(Keymode);
@@ -67,18 +79,21 @@ namespace OpenRT.UI.Screens
 
         public IReadOnlyList<SongSelectKeymodeTab> Tabs => tabs;
 
-        private ModeWays ways = ModeWays.Default;
+        private LaneLayouts choices = LaneLayouts.Default;
 
-        /// <summary>The way each number of lanes is played in; the tabs are named by it. Setting it names them anew.</summary>
-        public ModeWays Ways
+        /// <summary>The layouts chosen and what each lists; the tabs are named by it. Setting it names them anew.</summary>
+        public LaneLayouts Choices
         {
-            get => ways;
+            get => choices;
             set
             {
-                ways = value;
-                tabs = Named(tabs, LibraryLayouts, value);
+                choices = value;
+                tabs = Named(tabs, LibraryLayouts, charted, value);
             }
         }
+
+        // How many charts were made for each own layout, as last built.
+        private IReadOnlyDictionary<KeymodeKey, int> charted = new Dictionary<KeymodeKey, int>();
 
         /// <summary>The own layouts of the charts the tabs were last built from; a new list after each build.</summary>
         public IReadOnlyList<KeymodeKey> LibraryLayouts { get; private set; } = Array.Empty<KeymodeKey>();
@@ -105,12 +120,12 @@ namespace OpenRT.UI.Screens
 
         /// <summary>
         /// Builds deterministic mode tabs from <paramref name="library"/>: RhythmTyper, then one for each number of lanes in
-        /// their order. The core modes are there even at 0 charts, and each tab is named by its usual way.
+        /// their order. The core modes are there even at 0 charts, and each tab is named by the layout it starts with.
         /// </summary>
         public static IReadOnlyList<SongSelectKeymodeTab> BuildTabs(IEnumerable<BeatmapSet> library) => Build(library).Tabs;
 
         /// <summary>The tabs of a library with the own layouts of its charts.</summary>
-        internal readonly record struct Built(SongSelectKeymodeTab[] Tabs, KeymodeKey[] Layouts)
+        internal readonly record struct Built(SongSelectKeymodeTab[] Tabs, KeymodeKey[] Layouts, IReadOnlyDictionary<KeymodeKey, int> Charts)
         {
             /// <summary>Whether there is a tab for the lanes of <paramref name="keymode"/>.</summary>
             public bool Has(KeymodeKey keymode) => Array.Exists(Tabs, tab => tab.Keymode.IsInterchangeableWith(keymode));
@@ -124,8 +139,10 @@ namespace OpenRT.UI.Screens
         private static KeymodeKey TabOf(KeymodeKey keymode) =>
             keymode.Mode == GameMode.Vsrg ? KeymodeKey.Vsrg(keymode.KeyCount) : keymode;
 
-        // The tabs named by the ways chosen: the counts stay, since a tab lists every chart of its lanes.
-        private static SongSelectKeymodeTab[] Named(SongSelectKeymodeTab[] tabs, IReadOnlyList<KeymodeKey> layouts, ModeWays chosen)
+        // The tabs named by the layouts chosen: the counts stay, since a tab counts every chart of its lanes. It passes
+        // over the library's layouts, never its charts.
+        private static SongSelectKeymodeTab[] Named(SongSelectKeymodeTab[] tabs, IReadOnlyList<KeymodeKey> library,
+            IReadOnlyDictionary<KeymodeKey, int> charted, LaneLayouts chosen)
         {
             var named = new SongSelectKeymodeTab[tabs.Length];
             for (int i = 0; i < tabs.Length; i++)
@@ -134,9 +151,16 @@ namespace OpenRT.UI.Screens
                 if (tab.Keymode.Mode == GameMode.Vsrg)
                 {
                     int lanes = tab.Keymode.KeyCount;
-                    var offered = ModeWays.WaysOf(lanes, layouts);
-                    tab = tab with { Keymode = chosen.Among(lanes, offered), Ways = offered };
+                    var layout = chosen.Chosen(lanes, library);
+                    var others = library.Where(own => own.Mode == GameMode.Vsrg && own.KeyCount == lanes)
+                        // One switched on whose charts have gone can still be switched off.
+                        .Concat(chosen.AlsoShown.Where(pair => pair.Layout == layout).Select(pair => pair.Other))
+                        .Where(other => other != layout).Distinct().Order()
+                        .Select(other => new LayoutSwitch(other, chosen.Shows(layout, other))).ToList();
+                    int listed = charted.Where(made => chosen.Shows(layout, made.Key)).Sum(made => made.Value);
+                    tab = tab with { Keymode = layout, Layouts = LaneLayouts.Offered(lanes, library), AlsoShow = others, ListedCount = listed };
                 }
+                else tab = tab with { ListedCount = tab.ChartCount };
                 named[i] = tab;
             }
             return named;
@@ -146,7 +170,7 @@ namespace OpenRT.UI.Screens
         internal static Built Build(IEnumerable<BeatmapSet> library)
         {
             ArgumentNullException.ThrowIfNull(library);
-            var owns = new HashSet<KeymodeKey>();
+            var owns = new Dictionary<KeymodeKey, int>();
             var counts = new Dictionary<KeymodeKey, int>(CoreKeymodes.Count);
             for (int i = 0; i < CoreKeymodes.Count; i++)
                 counts[TabOf(CoreKeymodes[i])] = 0;
@@ -161,7 +185,7 @@ namespace OpenRT.UI.Screens
                 {
                     var own = set.Difficulties[i].Keymode;
                     if (!own.IsValid) continue;
-                    owns.Add(own);
+                    owns[own] = owns.GetValueOrDefault(own) + 1;
                     var tab = TabOf(own);
                     counts.TryGetValue(tab, out int current);
                     counts[tab] = current + 1;
@@ -176,12 +200,12 @@ namespace OpenRT.UI.Screens
             foreach (var kv in counts)
                 result[idx++] = new SongSelectKeymodeTab(kv.Key, kv.Value, songs.GetValueOrDefault(kv.Key));
 
-            // RhythmTyper first, then by the number of lanes, so that no tab moves when a way is chosen.
+            // RhythmTyper first, then by the number of lanes, so that no tab moves when a layout is chosen.
             Array.Sort(result, static (a, b) => a.Keymode.CompareTo(b.Keymode));
             var layouts = new KeymodeKey[owns.Count];
-            owns.CopyTo(layouts);
+            owns.Keys.CopyTo(layouts, 0);
             Array.Sort(layouts);
-            return new Built(Named(result, layouts, ModeWays.Default), layouts);
+            return new Built(Named(result, layouts, owns, LaneLayouts.Default), layouts, owns);
         }
 
         /// <summary>Rebuilds the tab list from <paramref name="library"/> while keeping the active or preferred tab.</summary>
@@ -192,8 +216,9 @@ namespace OpenRT.UI.Screens
         internal void Rebuild(Built built, KeymodeKey? preferredKeymode = null)
         {
             KeymodeKey? previous = ActiveKeymode;
-            tabs = Named(built.Tabs, built.Layouts, ways);
+            tabs = Named(built.Tabs, built.Layouts, built.Charts, choices);
             LibraryLayouts = built.Layouts;
+            charted = built.Charts;
 
             if (tabs.Length == 0)
             {

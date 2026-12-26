@@ -775,9 +775,9 @@ namespace OpenRT.UI.Preview
         private static string TabName(SongSelectView view, int tab) =>
             view.ModeTabs is { } modes && tab < modes.Count ? modes[tab].Label : view.Tabs[tab];
 
-        // A tab with a way to choose carries a small arrow.
-        private static bool HasWays(SongSelectView view, int tab) =>
-            view.ModeTabs is { } modes && tab < modes.Count && modes[tab].HasWays;
+        // A tab with a layout to choose carries a small arrow.
+        private static bool HasLayouts(SongSelectView view, int tab) =>
+            view.ModeTabs is { } modes && tab < modes.Count && modes[tab].HasLayouts;
 
         /// <summary>Draws the mode tabs from <paramref name="left"/>; returns where they end, or <paramref name="left"/> without tabs.</summary>
         private static float DrawModeTabs(
@@ -791,7 +791,7 @@ namespace OpenRT.UI.Preview
             var widths = new float[tabs.Count];
             for (int i = 0; i < tabs.Count; i++)
                 widths[i] = p.Measure(TabName(view, i), 15f, FontFace.Text, FontWeight.SemiBold) + ModeTabTextPad
-                    + (HasWays(view, i) ? ModeTabChevron : 0f);
+                    + (HasLayouts(view, i) ? ModeTabChevron : 0f);
             string moreLabel = Texts.Sidebar.ShowOtherModes();
             float moreWidth = p.Measure(moreLabel, 15f, FontFace.Text, FontWeight.SemiBold) + ModeTabTextPad + ModeTabChevron;
             // Without the modes behind the labels there is nothing to say which tabs to keep, so all are shown.
@@ -812,11 +812,11 @@ namespace OpenRT.UI.Preview
                 var tabRect = new RectangleF(x, strip.Y + ModeTabPadding, widths[i], ModeTabHeight);
                 if (active) p.Fill(tabRect, c.Accent, 7f);
                 var tabColour = active ? c.OnAccent : c.Muted;
-                bool ways = HasWays(view, i);
-                float nameMiddle = tabRect.X + (tabRect.Width - (ways ? ModeTabChevron : 0f)) / 2f;
+                bool layouts = HasLayouts(view, i);
+                float nameMiddle = tabRect.X + (tabRect.Width - (layouts ? ModeTabChevron : 0f)) / 2f;
                 p.TextMiddle(TabName(view, i), nameMiddle, cy, 15f, tabColour, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
-                if (ways)
-                    DrawSmallChevron(p, tabRect.Right - ModeTabTextPad / 2f - 4f, cy, active && view.ModeMenuOpen && view.ModeMenuWays, tabColour);
+                if (layouts)
+                    DrawSmallChevron(p, tabRect.Right - ModeTabTextPad / 2f - 4f, cy, active && view.ModeMenuOpen && view.ModeMenuLayouts, tabColour);
                 hits.Add(new SongSelectHit(SongSelectHit.TabAction, i, tabRect));
                 x += widths[i] + ModeTabGap;
             }
@@ -824,7 +824,7 @@ namespace OpenRT.UI.Preview
             if (overflow)
             {
                 var more = new RectangleF(x, strip.Y + ModeTabPadding, moreWidth, ModeTabHeight);
-                bool moreOpen = view.ModeMenuOpen && !view.ModeMenuWays;
+                bool moreOpen = view.ModeMenuOpen && !view.ModeMenuLayouts;
                 if (moreOpen) p.Fill(more, UiPainter.Over(c.Text.MultiplyAlpha(0.10f), pillBg), 7f);
                 // The wash of the open tab takes too much contrast from muted text.
                 var moreColour = moreOpen ? c.Text : c.Muted;
@@ -835,12 +835,15 @@ namespace OpenRT.UI.Preview
             return strip.Right;
         }
 
-        // One line of a list of modes: a tab, one of the ways of a tab, or the heading over the ways of one.
-        private readonly record struct ModeLine(int Tab, KeymodeKey? Way, string Name, string Note, bool Chosen = false, bool Heading = false);
+        // One line of a list of modes: a tab, one of the layouts of a tab, a switch of what the layout in use shows, or a
+        // heading over such lines.
+        private readonly record struct ModeLine(int Tab, KeymodeKey? Layout, string Name, string Note,
+            bool Chosen = false, bool Heading = false, bool? On = null);
 
         /// <summary>
         /// The list open under the header. Behind the More tab it holds every mode without a tab of its own, with how many
-        /// songs it has; the ways of one with several stand under a heading. Under the chosen tab it holds that tab's ways.
+        /// songs it has; the layouts of one with several stand under a heading. Under the chosen tab it holds that tab's
+        /// layouts, then the switches of the other layouts whose charts the one in use can show.
         /// </summary>
         private static void DrawModeMenu(UiPainter p, SongSelectView view, float height, List<SongSelectHit> hits)
         {
@@ -854,21 +857,30 @@ namespace OpenRT.UI.Preview
                 if (hit.Action == SongSelectHit.TabAction)
                 {
                     shown.Add(hit.Index);
-                    if (view.ModeMenuWays && hit.Index == active) anchor = hit.Rect;
+                    if (view.ModeMenuLayouts && hit.Index == active) anchor = hit.Rect;
                 }
-                else if (!view.ModeMenuWays && hit.Action == SongSelectHit.ModeMoreAction) anchor = hit.Rect;
+                else if (!view.ModeMenuLayouts && hit.Action == SongSelectHit.ModeMoreAction) anchor = hit.Rect;
             }
             if (anchor is not { } from) return;
 
             var lines = new List<ModeLine>();
-            void AddWays(int tab)
+            void AddLayouts(int tab)
             {
-                foreach (var way in modes[tab].Ways!)
-                    lines.Add(new ModeLine(tab, way, TextNames.Mode(way), "", Chosen: way == modes[tab].Keymode));
+                foreach (var layout in modes[tab].Layouts!)
+                    lines.Add(new ModeLine(tab, layout, TextNames.Mode(layout), "", Chosen: layout == modes[tab].Keymode));
             }
-            if (view.ModeMenuWays)
+            if (view.ModeMenuLayouts)
             {
-                if (HasWays(view, active)) AddWays(active);
+                if (HasLayouts(view, active))
+                {
+                    AddLayouts(active);
+                    if (modes[active].AlsoShow is { Count: > 0 } others)
+                    {
+                        lines.Add(new ModeLine(active, null, Texts.Sidebar.AlsoShow(), "", Heading: true));
+                        foreach (var other in others)
+                            lines.Add(new ModeLine(active, other.Layout, TextNames.Mode(other.Layout), "", On: other.On));
+                    }
+                }
             }
             else
             {
@@ -876,13 +888,13 @@ namespace OpenRT.UI.Preview
                 {
                     if (shown.Contains(i)) continue;
                     string songs = Texts.Common.SongCount(modes[i].SongCount);
-                    if (!modes[i].HasWays)
+                    if (!modes[i].HasLayouts)
                     {
                         lines.Add(new ModeLine(i, null, TabName(view, i), songs));
                         continue;
                     }
                     lines.Add(new ModeLine(i, null, Texts.Sidebar.LanesHeading(modes[i].Keymode.KeyCount), songs, Heading: true));
-                    AddWays(i);
+                    AddLayouts(i);
                 }
             }
             if (lines.Count == 0) return;
@@ -913,15 +925,35 @@ namespace OpenRT.UI.Preview
                     continue;
                 }
                 if (row == view.ModeMenuHighlight) p.Fill(rect, UiPainter.Over(c.Text.MultiplyAlpha(0.10f), c.Surface), 8f);
-                // Behind More the ways stand in from the modes, under their heading.
-                float indent = !view.ModeMenuWays && line.Way != null ? 24f : 12f;
+                // Behind More the layouts stand in from the modes, under their heading.
+                float indent = !view.ModeMenuLayouts && line.Layout != null ? 24f : 12f;
                 p.TextMiddle(line.Name, rect.X + indent, middle, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
-                if (line.Chosen) p.Fill(new RectangleF(rect.Right - 20f, middle - 4f, 8f, 8f), c.Accent, 4f);
+                if (line.On is bool on) DrawSwitchBox(p, new RectangleF(rect.Right - 26f, middle - 8f, 16f, 16f), on);
+                else if (line.Chosen) p.Fill(new RectangleF(rect.Right - 20f, middle - 4f, 8f, 8f), c.Accent, 4f);
                 else if (line.Note.Length > 0)
                     p.TextMiddle(line.Note, rect.Right - 12f, middle, 14f, c.Muted, FontFace.Text, FontWeight.Medium, TextAlign.Right);
-                hits.Add(new SongSelectHit(SongSelectHit.ModeChoiceAction, line.Tab, rect, line.Way ?? modes[line.Tab].Keymode));
+                hits.Add(line.On == null
+                    ? new SongSelectHit(SongSelectHit.ModeChoiceAction, line.Tab, rect, line.Layout ?? modes[line.Tab].Keymode)
+                    : new SongSelectHit(SongSelectHit.ModeToggleAction, line.Tab, rect, line.Layout));
                 row++;
             }
+        }
+
+        // A box that is filled and ticked while its switch is on, unlike the dot that marks the one layout in use.
+        private static void DrawSwitchBox(UiPainter p, RectangleF box, bool on)
+        {
+            var c = p.Skin.Colours;
+            if (!on)
+            {
+                p.Outline(box, 4f, 1.5f, c.Muted);
+                return;
+            }
+            p.Fill(box, c.Accent, 4f);
+            var low = new Vector2(box.X + box.Width * 0.42f, box.Y + box.Height * 0.72f);
+            p.Triangle(new Vector2(box.X + box.Width * 0.18f, box.Y + box.Height * 0.48f), low,
+                new Vector2(box.X + box.Width * 0.42f, box.Y + box.Height * 0.52f), c.OnAccent);
+            p.Triangle(low, new Vector2(box.X + box.Width * 0.84f, box.Y + box.Height * 0.3f),
+                new Vector2(box.X + box.Width * 0.42f, box.Y + box.Height * 0.52f), c.OnAccent);
         }
 
         private static void DrawSmallChevron(UiPainter p, float cx, float cy, bool up, Colour4 colour)

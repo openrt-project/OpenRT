@@ -28,7 +28,7 @@ namespace OpenRT.UI.Preview
 
         private static SongSelectKeymodeTab Mode(KeymodeKey keymode, int songs) => new(keymode, songs * 2, songs)
         {
-            Ways = keymode.Mode == GameMode.Vsrg ? KeymodeKey.LayoutsWith(keymode.KeyCount) : null
+            Layouts = keymode.Mode == GameMode.Vsrg ? KeymodeKey.LayoutsWith(keymode.KeyCount) : null
         };
 
         /// <summary>

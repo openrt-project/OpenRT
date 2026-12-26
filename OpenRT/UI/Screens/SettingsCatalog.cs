@@ -291,14 +291,14 @@ namespace OpenRT.UI.Screens
             }
             Ensure(selected);
             if (env.ActiveKeymode != null) Ensure(env.ActiveKeymode());
-            // A keymode the library gives charts, such as 4K Double, has its settings too, as has the way its charts are played in.
+            // A layout the library has charts of, such as 4K Double, has its settings too, as has the one in use for its lanes.
             if (env.LibraryLayouts != null && env.Vsrg is { } vsrg)
             {
-                var layouts = env.LibraryLayouts();
-                foreach (var own in layouts)
+                var library = env.LibraryLayouts();
+                foreach (var own in library)
                 {
-                    Ensure(own.Home);
-                    Ensure(vsrg.Ways.PlayIn(own, layouts));
+                    Ensure(own);
+                    if (own.Mode == GameMode.Vsrg) Ensure(vsrg.Layouts.Chosen(own.KeyCount, library));
                 }
             }
             list.Sort();

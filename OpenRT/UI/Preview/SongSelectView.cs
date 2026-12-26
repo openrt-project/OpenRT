@@ -243,7 +243,8 @@ namespace OpenRT.UI.Preview
     /// <param name="ShowPersistentHeader">The header bar with the menu rail at its left, as the game draws song select.</param>
     /// <param name="ModeTabs">The modes behind <paramref name="Tabs"/> with their song counts; without them every tab is shown.</param>
     /// <param name="ModeMenuOpen">Whether a list of modes is open; <paramref name="ModeMenuHighlight"/> is the row marked in it.
-    /// It is the list behind the More tab, or with <paramref name="ModeMenuWays"/> the ways to play the chosen tab's charts.</param>
+    /// It is the list behind the More tab, or with <paramref name="ModeMenuLayouts"/> the layouts of the chosen tab and the
+    /// switches of what the one in use shows.</param>
     /// <param name="RailTooltip">The rail entry whose name shows beside it, or -1.</param>
     public sealed record SongSelectView(
         LibraryState State,
@@ -289,13 +290,16 @@ namespace OpenRT.UI.Preview
         RailDestination RailActive = RailDestination.Play,
         int RailTooltip = -1,
         double? BackdropDim = null,
-        bool ModeMenuWays = false);
+        bool ModeMenuLayouts = false);
 
     /// <summary>A clickable part of the song select screen, in canvas units.</summary>
     /// <param name="Action">What it is: one of the constants below, or an empty-library button's action.</param>
-    /// <param name="Index">The absolute row for <see cref="RowAction"/>, the score index for <see cref="ScoreAction"/>, the set position for <see cref="PillAction"/>, the tab position for <see cref="TabAction"/> and <see cref="ModeChoiceAction"/>, the entry for <see cref="RailAction"/>, or the choice index for <see cref="RulesetChoiceAction"/>; otherwise -1.</param>
-    /// <param name="Way">The keymode a <see cref="ModeChoiceAction"/> row stands for, or null where the row names a tab only.</param>
-    public readonly record struct SongSelectHit(string Action, int Index, RectangleF Rect, KeymodeKey? Way = null)
+    /// <param name="Index">The absolute row for <see cref="RowAction"/>, the score index for <see cref="ScoreAction"/>, the set position for <see cref="PillAction"/>, the tab position for <see cref="TabAction"/>, <see cref="ModeChoiceAction"/> and <see cref="ModeToggleAction"/>, the entry for <see cref="RailAction"/>, or the choice index for <see cref="RulesetChoiceAction"/>; otherwise -1.</param>
+    /// <param name="Layout">
+    /// The layout a <see cref="ModeChoiceAction"/> row stands for, or null where the row names a tab only; for
+    /// <see cref="ModeToggleAction"/> the layout whose charts it switches.
+    /// </param>
+    public readonly record struct SongSelectHit(string Action, int Index, RectangleF Rect, KeymodeKey? Layout = null)
     {
         public const string RowAction = "row";
         public const string PillAction = "pill";
@@ -328,7 +332,11 @@ namespace OpenRT.UI.Preview
         public const string RailAction = "rail";
         public const string ModeMoreAction = "mode-more";
         public const string ModeChoiceAction = "mode-choice";
+        public const string ModeToggleAction = "mode-toggle";
         public const string ModeMenuAreaAction = "mode-menu-area";
+
+        /// <summary>Whether <paramref name="action"/> is a row of a list of modes that can be picked.</summary>
+        public static bool IsModeRow(string action) => action is ModeChoiceAction or ModeToggleAction;
 
         /// <summary>Whether <paramref name="action"/> belongs to the compact Scoring System popover.</summary>
         public static bool IsScoringPopoverAction(string action) => action is

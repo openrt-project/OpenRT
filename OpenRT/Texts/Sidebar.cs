@@ -82,6 +82,13 @@ namespace OpenRT
             /// <param name="lanes">number of lanes, 2 or more, such as 8</param>
             public static partial string LanesHeading(int lanes);
 
+            /// <summary>
+            /// Where: header, a small heading in the list under the chosen mode tab, over one switch for each other layout
+            /// Means: a switch that is on adds the songs made for that layout to the list of the layout in use
+            /// Room: about 14 letters, one line
+            /// </summary>
+            public static partial string AlsoShow();
+
             // ---------------------------------------------------------------- header: music player
 
             /// <summary>

@@ -210,7 +210,7 @@ namespace OpenRT
             CloseMusic();
             var listed = loadedBeatmaps.FirstOrDefault(s => s.SetKey == set.SetKey) ?? set;
             if (listed.Difficulties.Count == 0) return;
-            var target = ChartSearch.FilterDifficulties(listed, keymodeTabs.ActiveKeymode).FirstOrDefault()
+            var target = ChartSearch.FilterDifficulties(listed, keymodeTabs.ActiveKeymode, keymodeTabs.Choices).FirstOrDefault()
                 ?? listed.Difficulties[0];
             SelectInSongSelect(listed, target);
             songSelectScreen.SetFocus(SongSelectFocus.List);
