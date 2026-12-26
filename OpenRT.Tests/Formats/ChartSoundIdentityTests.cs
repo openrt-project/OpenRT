@@ -67,7 +67,7 @@ namespace OpenRT.Tests.Formats
             + "192,192,1500,128,0,2250:1:2:0:0:snare.wav\n"
             + "320,192,1500,1,8,0:0:0:0:\n"
             + "448,192,3000,1,0,0:0:0:40:\n"
-            // A hold that ends where it starts, one without extras and a slider are all taps.
+            // A hold that ends where it starts and one without extras are taps, and a slider is a hold.
             + "64,192,4000,128,0,4000:0:0:0:0:kick.wav\n"
             + "192,192,4100,128,0\n"
             + "320,192,4200,2,0,L|1:1,1,10\n";
@@ -102,9 +102,10 @@ namespace OpenRT.Tests.Formats
             var steps = new StepChartImporter().ImportDirectory(Folder("steps", ("chart.sm", Steps)));
 
             AssertIdentities(
-                mania.Map!.Charts.Concat(steps.Map!.Charts).Select(c => c.ChartHash),
+                mania.Map!.Charts.Concat(steps.Map!.Charts).Select(c => c.ChartHash).Concat(mania.EarlierChartHashes),
                 "osu!mania",
-                "StepMania");
+                "StepMania",
+                "osu!mania, as an earlier build saw it");
         }
 
         [Test]
@@ -154,7 +155,8 @@ namespace OpenRT.Tests.Formats
                 ["BMS at another tempo"] = "222660894b288cec942d2504d8fa582ca16506284a765093c8de4ea79c4fffa0",
                 ["BMS at another tempo, as an earlier build saw it"] = "1b002f3b74ecaab20c605ab74a6a2423549275e2e67b320168a2f88a96c14a4e",
                 ["PMS"] = "426b5b761c33737d443cb7f49a7fe36025131b78eeb746e81d40f53cd8f16e0e",
-                ["osu!mania"] = "d72ec6bbfc33c9ceadd023ee48f4b0ffb3a10ef6e3fa4d208fadc7d35089ee29",
+                ["osu!mania"] = "e05c89e65d4fe315d64f719876a17975a835eb540b14c4a85ea8dd9a06753ac2",
+                ["osu!mania, as an earlier build saw it"] = "d72ec6bbfc33c9ceadd023ee48f4b0ffb3a10ef6e3fa4d208fadc7d35089ee29",
                 ["StepMania"] = "73c35ee7523f870e5cfe11371e12aed0a51d6b599051cc7551ee1100f0828362",
                 ["read from the .rtm"] = "535687f47e40e0bb8f93df4be4526cb42dc7a32074c6ef4ffa6758628e8fe45e",
                 ["read from the .ortm"] = "535687f47e40e0bb8f93df4be4526cb42dc7a32074c6ef4ffa6758628e8fe45e"

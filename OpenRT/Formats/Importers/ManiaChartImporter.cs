@@ -40,6 +40,9 @@ namespace OpenRT.Formats.Importers
         private const int EarlyVersionOffsetMs = 24;
         private const int FirstVersionOnTime = 5;
 
+        // The version osu! takes for a file whose first line names none.
+        private const int LatestVersion = 14;
+
         public string FormatId => "mania";
 
         public IReadOnlyCollection<string> SupportedExtensions => Extensions;
@@ -477,7 +480,7 @@ namespace OpenRT.Formats.Importers
         }
 
         // A chart as builds up to 0.1.0-alpha.1 read it, which gives the identity its saved plays are filed under: no
-        // time offset for an old file version.
+        // time offset for an old file version, and a slider or spinner as a single note where the file writes it.
         private sealed class EarlierReading
         {
             public List<OrtmTimingPoint> TimingPoints { get; set; } = new();
@@ -557,7 +560,10 @@ namespace OpenRT.Formats.Importers
             string section = "";
             var rawHitObjects = new List<string>();
             var sounds = new ManiaSounds(soundFolder);
-            int offsetMs = TimeOffsetMs(content);
+            int version = FormatVersion(content);
+            int offsetMs = version < FirstVersionOnTime ? EarlyVersionOffsetMs : 0;
+            var controlPoints = new ManiaControlPoints(offsetMs);
+            var difficulty = new ManiaLongObjects.Difficulty();
 
             using var reader = new StringReader(content);
             string? line;
@@ -616,6 +622,7 @@ namespace OpenRT.Formats.Importers
                     case "Difficulty":
                         if (TrySplitKeyValue(trimmed, out string dk, out string dv))
                         {
+                            difficulty.Read(dk, dv);
                             if (dk.Equals("CircleSize", StringComparison.OrdinalIgnoreCase)
                                 && double.TryParse(dv, NumberStyles.Float, CultureInfo.InvariantCulture, out double cs)
                                 && double.IsFinite(cs))
@@ -642,6 +649,7 @@ namespace OpenRT.Formats.Importers
                         ParseTimingPointLine(trimmed, offsetMs, chart.TimingPoints, chart.ScrollVelocities);
                         ParseTimingPointLine(trimmed, 0, chart.Earlier.TimingPoints, chart.Earlier.ScrollVelocities);
                         ParseSampleSection(trimmed, offsetMs, sounds);
+                        controlPoints.Read(trimmed);
                         break;
 
                     case "HitObjects":
@@ -665,11 +673,24 @@ namespace OpenRT.Formats.Importers
             chart.KeyCount = keyCount;
 
             sounds.SortSections();
+            controlPoints.Complete();
+            Dictionary<int, ManiaLongObjects.LongObject> longObjects;
+            try
+            {
+                longObjects = ManiaLongObjects.Read(rawHitObjects, version, offsetMs, keyCount, difficulty, controlPoints);
+            }
+            catch (InvalidDataException ex)
+            {
+                // Left out as a chart of another mode is, so that the song keeps its other charts, packed or not.
+                warnings.Add(new OrtmDiagnostic("ERR_IMPORT_CHART_TOO_LARGE", $"Skipped chart '{chart.Version}': {ex.Message}", chart.Version));
+                return null;
+            }
             for (int i = 0; i < rawHitObjects.Count; i++)
             {
-                ParseHitObjectLine(rawHitObjects[i], keyCount, offsetMs, chart.Notes, sounds);
+                ManiaLongObjects.LongObject? longObject = longObjects.TryGetValue(i, out var found) ? found : null;
+                ParseHitObjectLine(rawHitObjects[i], keyCount, offsetMs, longObject, chart.Notes, sounds);
                 // The sample volume sections stand at moved times, so the earlier note looks its volume up moved too.
-                ParseHitObjectLine(rawHitObjects[i], keyCount, 0, chart.Earlier.Notes, sounds, soundShiftMs: offsetMs);
+                ParseHitObjectLine(rawHitObjects[i], keyCount, 0, longObject: null, chart.Earlier.Notes, sounds, soundShiftMs: offsetMs);
             }
             chart.Sounds = sounds.All;
             chart.BackgroundSounds = sounds.Background.OrderBy(sound => sound.TimeTicks).ToArray();
@@ -684,7 +705,7 @@ namespace OpenRT.Formats.Importers
             return chart;
         }
 
-        private static int TimeOffsetMs(string content)
+        private static int FormatVersion(string content)
         {
             using var reader = new StringReader(content);
             string? line;
@@ -693,9 +714,8 @@ namespace OpenRT.Formats.Importers
 
             return line != null && line.StartsWith(VersionMagic, StringComparison.Ordinal)
                 && int.TryParse(line[(line.LastIndexOf('v') + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out int version)
-                && version < FirstVersionOnTime
-                    ? EarlyVersionOffsetMs
-                    : 0;
+                    ? version
+                    : LatestVersion;
         }
 
         // A map holds at least one timing point.
@@ -828,10 +848,12 @@ namespace OpenRT.Formats.Importers
             }
         }
 
+        // longObject is the slider or spinner the line holds, or null to read it as a note or a hold.
         private static void ParseHitObjectLine(
             string line,
             int keyCount,
             int offsetMs,
+            ManiaLongObjects.LongObject? longObject,
             List<OrtmNote> notes,
             ManiaSounds sounds,
             int soundShiftMs = 0)
@@ -849,6 +871,14 @@ namespace OpenRT.Formats.Importers
             double startMs = timeMs + offsetMs;
             long startTicks = ChartTime.FromMilliseconds(startMs).Ticks;
 
+            if (longObject is { } shaped)
+            {
+                if (shaped.EndMs is not { } shapedEndMs) return;
+                NoteSound? heard = ReadNoteSound(shaped.Extras, volumeAt: 3, shaped.SoundMs, sounds);
+                AddNote(notes, startTicks, shaped.Column, ChartTime.FromMilliseconds(shapedEndMs).Ticks, heard);
+                return;
+            }
+
             bool hold = (typeFlags & 128) != 0;
             // Only circles and holds have their extras here; a slider's sixth value is its path.
             string[] extras = parts.Length >= 6 && (hold || (typeFlags & 1) != 0) ? parts[5].Trim().Split(':') : Array.Empty<string>();
@@ -859,15 +889,18 @@ namespace OpenRT.Formats.Importers
                 // osu! takes the later of the end as written and the moved start, and moves that.
                 if (offsetMs != 0) endMs = Math.Max(startMs, endMs) + offsetMs;
                 NoteSound? held = ReadNoteSound(extras, volumeAt: 4, Math.Max(startMs, endMs) + soundShiftMs, sounds);
-                long holdLength = ChartTime.FromMilliseconds(endMs).Ticks - startTicks;
-                notes.Add(holdLength > 0
-                    ? new OrtmNote(startTicks, (byte)column, OrtmNoteKind.Hold, holdLength, Sound: held)
-                    : new OrtmNote(startTicks, (byte)column, OrtmNoteKind.Tap, Sound: held));
+                AddNote(notes, startTicks, column, ChartTime.FromMilliseconds(endMs).Ticks, held);
                 return;
             }
 
             NoteSound? sound = hold ? null : ReadNoteSound(extras, volumeAt: 3, startMs + soundShiftMs, sounds);
             notes.Add(new OrtmNote(startTicks, (byte)column, OrtmNoteKind.Tap, Sound: sound));
         }
+
+        // A hold of no length, which a package cannot keep, is a single note.
+        private static void AddNote(List<OrtmNote> notes, long startTicks, int column, long endTicks, NoteSound? sound) =>
+            notes.Add(endTicks > startTicks
+                ? new OrtmNote(startTicks, (byte)column, OrtmNoteKind.Hold, endTicks - startTicks, Sound: sound)
+                : new OrtmNote(startTicks, (byte)column, OrtmNoteKind.Tap, Sound: sound));
     }
 }
