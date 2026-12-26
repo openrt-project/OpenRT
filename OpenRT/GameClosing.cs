@@ -1,13 +1,20 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using OpenRT.Graphics;
 using OpenRT.Threading;
+using Veldrid;
 
 namespace OpenRT
 {
-    // The end of the graphics: drawing stops, then the device goes, and the window goes last. No step of it, and nothing else
-    // in closing, may keep a game that was closed running.
+    // The end of the graphics: drawing stops, the window goes from view, then the device goes, and the window goes last. No step
+    // of it, and nothing else in closing, may keep a game that was closed running.
     public partial class Game
     {
+        // How long the last frame handed over may take to reach the screen, and the thread of an OpenGL context to end.
+        private static readonly TimeSpan LastFrameLimit = TimeSpan.FromSeconds(2);
+        private static readonly TimeSpan ContextEndLimit = TimeSpan.FromSeconds(2);
+
         /// <summary>
         /// Ends the process, from any thread, after whatever has to follow the game. Closing calls it when a wait in it does
         /// not come back. Null where the process outlives the game, and closing then waits.
@@ -23,11 +30,20 @@ namespace OpenRT
         /// <summary>How long the graphics device and the window may take to go.</summary>
         internal TimeSpan GraphicsLimit { get; set; } = TimeSpan.FromSeconds(10);
 
-        /// <summary>Whether closing left the graphics device and the window as they were, because the draw thread still ran.</summary>
+        /// <summary>Whether closing left the window, and perhaps the graphics device, to the end of the process: a thread still used them.</summary>
         internal bool GraphicsLeftBehind { get; private set; }
 
         private ExitDeadline? Deadline(TimeSpan limit, string waitingFor) =>
             EndStuckProcess is { } end ? new ExitDeadline(limit, waitingFor, end) : null;
+
+        // The window goes from view as soon as nothing more is drawn into it, before the game saves. A frame the draw thread has
+        // handed over may still be on its way to the screen, and a swap to a hidden window can wait for ever on Wayland, so the
+        // device finishes first. A device that does not answer leaves the window in view, and Dispose deals with it.
+        private void HideWindowOnceDrawn()
+        {
+            if (threadRunner.DrawThread.IsAbandoned || !window.Exists) return;
+            if (Task.Run(graphicsDevice.WaitForIdle).Wait(LastFrameLimit)) window.Visible = false;
+        }
 
         // A draw thread that did not stop is inside a frame: any wait for the device can last as long as the frame does, and
         // releasing what it draws with can crash the driver. The end of the process takes all of it.
@@ -44,8 +60,25 @@ namespace OpenRT
         {
             using var releasing = Deadline(GraphicsLimit, "the graphics device and the window");
             renderer?.Dispose();
+            // An OpenGL device only queues the end of its context: its own thread lets go of the window after Dispose returns.
+            Thread? contextThread = graphicsDevice is null ? null : ContextThread(graphicsDevice);
             graphicsDevice?.Dispose();
+            if (contextThread?.Join(ContextEndLimit) == false)
+            {
+                GraphicsLeftBehind = true;
+                Console.WriteLine("[WARN] ERR_GRAPHICS_CONTEXT_LEFT: the OpenGL context did not end; the window is left to the end of the process");
+                return;
+            }
             DesktopWindow.Destroy(window);
+        }
+
+        // The thread that holds the context of an OpenGL device; null for a device of another kind.
+        private static Thread? ContextThread(GraphicsDevice device)
+        {
+            if (!device.GetOpenGLInfo(out var gl)) return null;
+            Thread? holder = null;
+            gl.ExecuteOnGLThread(() => holder = Thread.CurrentThread);
+            return holder;
         }
     }
 }

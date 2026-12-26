@@ -90,6 +90,12 @@ namespace OpenRT
             bool crashed = false;
             Game? game = null;
 
+            void Crashed(Exception ex)
+            {
+                crashed = true;
+                Console.WriteLine($"[ERROR] Unhandled exception in OpenRT: {ex}");
+            }
+
             // What follows the game. A closing that does not come back runs it too, from the thread that noticed, and ends there.
             void Leave(bool stuck)
             {
@@ -128,21 +134,37 @@ namespace OpenRT
 
             try
             {
-                using (game = new Game(storage, run?.OutputFolder, run?.Filter, verifySettled, perfRuns: run?.Mode == SnapshotMode.PerfRuns)
+                game = new Game(storage, run?.OutputFolder, run?.Filter, verifySettled, perfRuns: run?.Mode == SnapshotMode.PerfRuns)
                 {
                     EndStuckProcess = () => Leave(stuck: true)
-                })
-                {
-                    game.Run();
-                }
+                };
+                RunThenClose(game, game.Run, Crashed);
             }
             catch (Exception ex)
             {
-                crashed = true;
-                Console.WriteLine($"[ERROR] Unhandled exception in OpenRT: {ex}");
+                Crashed(ex);
             }
 
             Leave(stuck: game?.GraphicsLeftBehind == true);
+        }
+
+        /// <summary>
+        /// Runs <paramref name="run"/> and then closes <paramref name="game"/>. A crash of the run is reported before closing
+        /// begins: a closing that hangs ends the process from another thread, and the reason would go unsaid.
+        /// </summary>
+        internal static void RunThenClose(IDisposable game, Action run, Action<Exception> crashed)
+        {
+            using (game)
+            {
+                try
+                {
+                    run();
+                }
+                catch (Exception ex)
+                {
+                    crashed(ex);
+                }
+            }
         }
 
         private static void EndWithoutUnloading(int status)

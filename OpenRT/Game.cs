@@ -54,6 +54,8 @@ namespace OpenRT
     public partial class Game : IDisposable
     {
         private Sdl2Window window = null!;
+        /// <summary>The graphics system to draw with; null for the one the system suggests. Set it before <see cref="Run"/>.</summary>
+        internal GraphicsBackend? Backend { get; set; }
         // Stands in for the window's size where pointer positions are mapped onto a canvas, for a game without a window.
         private Func<(int Width, int Height)>? canvasWindowSize = null;
 
@@ -557,7 +559,8 @@ namespace OpenRT
 
             if (OperatingSystem.IsWindows()) DesktopWindow.ShareTheScreen();
             WindowIcon.Open(
-                () => VeldridStartup.CreateWindowAndGraphicsDevice(windowCI, gdOptions, out window, out graphicsDevice),
+                () => VeldridStartup.CreateWindowAndGraphicsDevice(
+                    windowCI, gdOptions, Backend ?? VeldridStartup.GetPlatformDefaultBackend(), out window, out graphicsDevice),
                 () =>
                 {
                     WindowIcon.Set(window.SdlWindowHandle);
@@ -830,6 +833,7 @@ namespace OpenRT
 
             // Drawing ends first. Dispose releases the graphics device after it, and destroys the window last.
             threadRunner.DrawThread.Stop();
+            HideWindowOnceDrawn();
         }
 
         /// <summary>

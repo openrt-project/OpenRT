@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
@@ -58,23 +59,30 @@ namespace OpenRT.Tests
         }
 
         // The whole game, with its window, device and draw thread.
-        [TestCase(CloseRequest.CloseButton)]
-        [TestCase(CloseRequest.SystemQuit)]
-        public void AWindowAskedToCloseDuringAFrameIsDestroyedAfterDrawingAndTheDevice(CloseRequest request)
+        [Test]
+        public void AWindowAskedToCloseDuringAFrameIsDestroyedAfterDrawingAndTheDevice(
+            [Values(GraphicsBackend.OpenGL, GraphicsBackend.Vulkan)] GraphicsBackend backend,
+            [Values] CloseRequest request)
         {
             if (!OperatingSystem.IsLinux() || Environment.GetEnvironmentVariable("OPENRT_TESTS_DRAW") != "1"
                 || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")))
                 Assert.Ignore("Needs a Linux display and OPENRT_TESTS_DRAW=1.");
 
-            var game = new Game(new StorageLocation(dir, StorageKind.Temporary));
+            var game = new Game(new StorageLocation(dir, StorageKind.Temporary)) { Backend = backend };
             bool ended = false;
             game.EndStuckProcess = () => Volatile.Write(ref ended, true);
             Exception? failure = null;
+            bool visibleWhenSaving = true;
             var thread = new Thread(() =>
             {
                 try
                 {
-                    using (game) game.Run();
+                    using (game)
+                    {
+                        game.Run();
+                        // Closing saves what is left in Dispose, which follows.
+                        visibleWhenSaving = Get<Sdl2Window>(game, "window").Visible;
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -92,14 +100,19 @@ namespace OpenRT.Tests
             var runner = Get<ThreadRunner>(game, "threadRunner");
             var renderer = Get<VeldridRenderer>(game, "renderer");
             var device = Get<GraphicsDevice>(game, "graphicsDevice");
+            Assert.That(device.BackendType, Is.EqualTo(backend));
+            Thread? contextThread = null;
+            if (device.GetOpenGLInfo(out var gl)) gl.ExecuteOnGLThread(() => contextThread = Thread.CurrentThread);
+            Assert.That(contextThread == null, Is.EqualTo(backend != GraphicsBackend.OpenGL));
             int destroyed = 0;
-            bool drawingAtDestroy = true, rendererLeft = true, deviceLeft = true;
+            bool drawingAtDestroy = true, rendererLeft = true, deviceLeft = true, contextHeld = true;
             window.Closing += () =>
             {
                 destroyed++;
                 drawingAtDestroy = runner.DrawThread.IsActive || runner.DrawThread.IsAbandoned;
                 rendererLeft = !Get<bool>(renderer, "disposed");
                 deviceLeft = !device.PointSampler.IsDisposed;
+                contextHeld = contextThread?.IsAlive == true;
             };
 
             // A frame takes this lock once it has begun, so holding it keeps the draw thread inside a frame.
@@ -126,6 +139,7 @@ namespace OpenRT.Tests
                 {
                     Assert.That(Get<bool>(game, "isRunning"), Is.False, "the request did not reach the game");
                     Assert.That(window.Exists, Is.True, "the window was destroyed while a frame was drawn into it");
+                    Assert.That(window.Visible, Is.True, "the window went from view while a frame was drawn into it");
                 });
             }
             finally
@@ -141,6 +155,8 @@ namespace OpenRT.Tests
                 Assert.That(failure, Is.Null);
                 Assert.That(destroyed, Is.EqualTo(1), "the window goes once");
                 Assert.That(window.Exists, Is.False);
+                Assert.That(visibleWhenSaving, Is.False, "the window stayed in view while the game saved");
+                Assert.That(contextHeld, Is.False, "the OpenGL context still had its thread when the window went");
                 Assert.That(drawingAtDestroy, Is.False, "drawing had not ended when the window went");
                 Assert.That(rendererLeft, Is.False, "the renderer was left when the window went");
                 Assert.That(deviceLeft, Is.False, "the graphics device was left when the window went");
@@ -210,11 +226,28 @@ namespace OpenRT.Tests
         {
             var game = new Game(new StorageLocation(dir, StorageKind.Temporary))
             {
-                ClosingLimit = TimeSpan.FromSeconds(2)
+                ClosingLimit = TimeSpan.FromSeconds(10)
             };
             SaveOnClose(game);
 
             AssertEndedWhileHeld(game, Get<object>(game, "storyboardLock"));
+        }
+
+        [Test]
+        public void ACrashIsReportedBeforeClosingBegins()
+        {
+            var happened = new List<string>();
+
+            Program.RunThenClose(new Closes(() => happened.Add("closing")),
+                () => throw new InvalidOperationException("the run failed"),
+                ex => happened.Add(ex.Message));
+
+            Assert.That(happened, Is.EqualTo(new[] { "the run failed", "closing" }));
+        }
+
+        private sealed class Closes(Action close) : IDisposable
+        {
+            public void Dispose() => close();
         }
 
         // Closes the game while another thread holds a lock closing needs. Ending the process stands for letting the lock go.
