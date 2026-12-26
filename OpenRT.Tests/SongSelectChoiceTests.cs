@@ -575,6 +575,8 @@ namespace OpenRT.Tests
         [TestCase(false, "7K+1")]
         public void AChartPlayedFromAProfilePageIsPlayedInThePagesLayoutWhereThatListsIt(bool shown, string playedIn)
         {
+            // Only a page of its own for each layout names one the player asked for.
+            Settings.SplitRatings.Value = true;
             Settings.SetShown(FourDouble, SevenOne, shown);
             Call("ApplyLibrary", LayoutsLibrary(), true);
             Call("OpenProfile");
@@ -705,12 +707,29 @@ namespace OpenRT.Tests
         [Test]
         public void TheLayoutNamedOnTheProfileIsTheOneItsChartsAreFoundIn()
         {
+            Settings.SplitRatings.Value = true;
             Call("ApplyLibrary", LayoutsLibrary(), true);
 
             Call("FindChartFromProfile", FourDouble);
 
             Assert.That((Tabs.ActiveKeymode, Settings.Layouts.Choices.Single()), Is.EqualTo(((KeymodeKey?)FourDouble, FourDouble)));
             Assert.That(Listed, Is.EqualTo(new[] { "Echo" }));
+        }
+
+        // A page that counts all layouts of its lanes together stands for none of them, whatever it is named: the built-in
+        // 7K+1 tab shows while the tabs load, and stays when they cannot be read.
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AProfilePageOfAllLayoutsLeavesTheChosenOne(bool find)
+        {
+            Settings.ChooseLayout(EightK);
+            Call("ApplyLibrary", LayoutsLibrary(), true);
+            Call("OpenProfile");
+
+            if (find) Call("FindChartFromProfile", SevenOne);
+            else Call("PlayChartFromProfile", "hash-Delta", SevenOne);
+
+            Assert.That((Tabs.ActiveKeymode, Settings.Layouts.Choices.Single()), Is.EqualTo(((KeymodeKey?)EightK, EightK)));
         }
 
         [Test]
