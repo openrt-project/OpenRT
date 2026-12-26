@@ -250,7 +250,7 @@ The notes are in order of start time. Notes with the same start time keep a fixe
 | 2 | Catch | A note at one time, like a tap, that keeps Rhythm Typer's note type `catch`. |
 | 3 | Typing note | A single-key note that is judged but not drawn as a note, and answered with the typing sound. |
 | 4 | Mine | (v2.0+) A hazard note that must not be hit. Has no hold length. |
-| 5 | Roll (`roll`) | (v2.3+, VSRG charts only) A long note that is kept alive by pressing its key again and again. Has an entry in `holdLengths`. |
+| 5 | Roll (`roll`) | (v2.3+, VSRG charts only) A long note that is kept alive by pressing its key again and again; the [replay format](ortr.md#rolls) says how it is judged. Has an entry in `holdLengths`. |
 
 Any other byte (or kind `4` or `5` in a version `[1, 0]` map, or kind `5` in a Typing chart) makes the chart invalid. A version of OpenRT that does not know a kind leaves the chart out.
 

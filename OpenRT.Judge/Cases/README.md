@@ -165,6 +165,31 @@ The rules are those of [the replay format](../../docs/formats/ortr.md), under it
 | Re-judging a VSRG replay | The events of a pause happen at the pause's tick, whatever their own stored ticks say. | `mania-pause-clock` |
 | Re-judging a VSRG replay | Of equal deadlines the order is: the note not yet pressed, the holds, the holds set aside. | `mania-equal-deadline` |
 | Re-judging a VSRG replay | Each window is inclusive, at every level. | `mania-edges-r01` to `mania-edges-r13` |
+| Re-judging a VSRG replay | no-ln turns every hold and roll into a tap at its start. | `mania-roll-no-ln` |
+| Rolls | Every later press of its lane at s makes the deadline max(deadline, s + L). | `mania-roll-kept` |
+| Rolls | With deadline >= end the roll is kept, and is settled at the tick end once end < s. | `mania-roll-kept` |
+| Rolls | A kept roll's end has the judgment and the worth of its head. | `mania-roll-worth` |
+| Rolls | The head is judged by its press as a tap is. | `mania-roll-worth` |
+| Rolls | With deadline < end it is dropped, and is settled at the tick deadline once deadline < s. | `mania-roll-dropped` |
+| Rolls | A dropped roll cannot be pressed up again. | `mania-roll-dropped` |
+| Rolls | The combo ends at the drop, not at the end of the roll. | `mania-roll-dropped` |
+| Rolls | A press judged at the deadline itself still counts. | `mania-roll-deadline` |
+| Rolls | A head hit at s makes the roll alive, with the deadline max(start, s) + L. | `mania-roll-start` |
+| Rolls | A press before the roll's start does not shorten its life. | `mania-roll-start` |
+| Rolls | A release does nothing to a roll, and neither does holding the key. | `mania-roll-held` |
+| Rolls | A press while the key is down is ignored. | `mania-roll-held` |
+| Rolls | A head that is missed ends the roll in a miss at that moment, and the roll is never alive. | `mania-roll-missed-head` |
+| Rolls | While a roll of a lane is alive, a note of that lane is a candidate of a press only when |s - note.start| <= G. | `mania-roll-reach` |
+| Rolls | A press with no candidate only keeps the roll alive: it is no result. | `mania-roll-reach` |
+| Rolls | A press that takes a note fills the roll up as well. | `mania-roll-reach` |
+| Rolls | L = 5000 x ratePermille ticks and G = 1350 x ratePermille ticks: both are real time. | `mania-roll-speed` |
+| Rolls | A press fills a roll up whatever else it does, such as hitting a mine. | `mania-roll-mine` |
+| Rolls | A press in a pause's slice only marks the key down. | `mania-roll-pause` |
+| Rolls | The release offset plays no part, as nothing the player does judges a roll's end. | `mania-roll-offsets` |
+| Rolls | Of everything overdue on one raw tick, rolls are settled last, and among themselves in chart order. | `mania-roll-order` |
+| Rolls | A press that only keeps a roll alive takes up no dropped hold. | `mania-roll-dropped-hold` |
+| Rolls | A roll's head is a hit like any other for a dropped hold that a later note passes. | `mania-roll-passes` |
+| Rolls | A roll's end passes no dropped hold. | `mania-roll-end-passes` |
 
 ## Rules no file can reach
 

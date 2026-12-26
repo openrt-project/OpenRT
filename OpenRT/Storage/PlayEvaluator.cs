@@ -547,7 +547,7 @@ namespace OpenRT.Storage
             for (int i = 0; i < summary.Events.Count; i++)
             {
                 var ev = summary.Events[i];
-                if (!ev.IsMineHit && ev.Judgement != HitResult.Miss && ev.Judgement != HitResult.None
+                if (!ev.IsMineHit && !ev.IsRollEnd && ev.Judgement != HitResult.Miss && ev.Judgement != HitResult.None
                     && !(ev.IsRelease && replay.IsRhythmJudgeRuleset))
                     hitErrorsMs.Add(InputTiming.TicksToMilliseconds(ev.ErrorTicks) / playbackRate);
             }

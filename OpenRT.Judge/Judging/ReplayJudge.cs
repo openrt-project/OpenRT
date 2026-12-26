@@ -149,9 +149,9 @@ namespace OpenRT.Judge.Judging
                     ? new JudgedResult(note, ResultKind.Mine, null, made.ErrorTicks, null, made.ChartTicks)
                     : new JudgedResult(
                         note,
-                        made.IsRelease ? ResultKind.Release : ResultKind.Press,
+                        made.IsRollEnd ? ResultKind.End : made.IsRelease ? ResultKind.Release : ResultKind.Press,
                         made.Judgement,
-                        made.Judgement == HitResult.Miss ? null : made.ErrorTicks,
+                        made.IsRollEnd || made.Judgement == HitResult.Miss ? null : made.ErrorTicks,
                         worth,
                         made.ChartTicks));
             });

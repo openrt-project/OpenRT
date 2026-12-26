@@ -63,6 +63,9 @@ namespace OpenRT.Judge.CaseMaking
         public void Hold(int column, long start, long end) =>
             notes.Add(new OrtmNote(start, keys[column], OrtmNoteKind.Hold, end - start));
 
+        public void Roll(int column, long start, long end) =>
+            notes.Add(new OrtmNote(start, keys[column], OrtmNoteKind.Roll, end - start));
+
         public void Section(long start, long end, string text) =>
             sections.Add(new OrtmTypingSection(start, end - start, text));
 

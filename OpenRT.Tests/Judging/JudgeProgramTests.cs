@@ -70,6 +70,7 @@ namespace OpenRT.Tests.Judging
                 ResultKind.Press => "+",
                 ResultKind.Release => "-",
                 ResultKind.Section => "=",
+                ResultKind.End => ">",
                 _ => "*"
             };
             string token = $"{result.Note}{symbol}{result.Judgment?.ToString().ToLowerInvariant()}";

@@ -120,7 +120,9 @@ namespace OpenRT.Gameplay.Scoring
         long ErrorTicks,
         bool IsRelease,
         bool IsMineHit,
-        long ChartTicks);
+        long ChartTicks,
+        // The result of a roll's end, which no press or release timed: it enters no mean error or unstable rate.
+        bool IsRollEnd = false);
 
     /// <summary>
     /// Snapshot of score (<c>0..1_000_000</c>), accuracy in hundred-thousandths of a percent
@@ -159,7 +161,9 @@ namespace OpenRT.Gameplay.Scoring
         /// <summary>It judged a note, whatever the judgment.</summary>
         Note = 1,
 
-        /// <summary>It did something else, or the session takes no presses: a mine, a hold taken up again, a pause.</summary>
+        /// <summary>
+        /// It did something else, or the session takes no presses: a mine, a hold taken up again, a roll kept alive, a pause.
+        /// </summary>
         Other = 2
     }
 
@@ -200,6 +204,12 @@ namespace OpenRT.Gameplay.Scoring
         /// without a release, although the session may not have judged that far yet.
         /// </summary>
         bool IsHeldToEnd(int noteIndex, long chartTicks) => false;
+
+        /// <summary>
+        /// The share of its life a live roll has left at <paramref name="chartTicks"/>, from 1 just after a press to 0 where
+        /// it is dropped. It may be asked from the thread that draws.
+        /// </summary>
+        double RollLifeLeft(int noteIndex, long chartTicks) => 1.0;
     }
 
     /// <summary>A session that can tell each result and mine hit as it makes it.</summary>
@@ -279,7 +289,7 @@ namespace OpenRT.Gameplay.Scoring
             for (int i = 0; i < events.Length; i++)
             {
                 var ev = events[i];
-                if (ev.IsMineHit || ev.Judgement == HitResult.Miss || ev.Judgement == HitResult.None
+                if (ev.IsMineHit || ev.IsRollEnd || ev.Judgement == HitResult.Miss || ev.Judgement == HitResult.None
                     || (ev.IsRelease && !includeReleases))
                     continue;
                 double errMs = ev.ErrorTicks / divisor;
@@ -295,7 +305,7 @@ namespace OpenRT.Gameplay.Scoring
             for (int i = 0; i < events.Length; i++)
             {
                 var ev = events[i];
-                if (ev.IsMineHit || ev.Judgement == HitResult.Miss || ev.Judgement == HitResult.None
+                if (ev.IsMineHit || ev.IsRollEnd || ev.Judgement == HitResult.Miss || ev.Judgement == HitResult.None
                     || (ev.IsRelease && !includeReleases))
                     continue;
                 double delta = (ev.ErrorTicks / divisor) - mean;

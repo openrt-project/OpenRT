@@ -247,6 +247,7 @@ namespace OpenRT.Gameplay.Scoring
             private readonly List<int> droppedHolds = new();
             private readonly List<SuspendedHold> suspendedHolds = new();
             private readonly AppendOnlyLog<VsrgJudgeEvent> events = new();
+            private readonly LiveRolls rolls;
 
             private readonly int keyCount;
             private readonly int ratePermille;
@@ -329,7 +330,7 @@ namespace OpenRT.Gameplay.Scoring
                 for (int i = 0; i < sourceNotes.Count; i++)
                 {
                     var n = sourceNotes[i];
-                    long endTicks = n.Type == NoteType.Hold ? Math.Max(n.StartTicks, n.EndTicks) : n.StartTicks;
+                    long endTicks = n.Type.HasLength() ? Math.Max(n.StartTicks, n.EndTicks) : n.StartTicks;
                     notes[i] = new VsrgNoteEntry(n.NoteIndex, n.Column, n.Type, n.StartTicks, endTicks);
                     if (n.NoteIndex != i) contiguous = false;
 
@@ -342,11 +343,12 @@ namespace OpenRT.Gameplay.Scoring
                     {
                         nonMines.Add(i);
                         perColNotes[n.Column].Add(i);
-                        scorable += n.Type == NoteType.Hold ? 2L : 1L;
+                        scorable += n.Type.HasLength() ? 2L : 1L;
                     }
                 }
 
                 totalScorableObjects = scorable;
+                rolls = new LiveRolls(notes, ratePermille);
                 if (!contiguous)
                 {
                     noteIndexToSlot = new Dictionary<int, int>(notes.Length);
@@ -420,6 +422,9 @@ namespace OpenRT.Gameplay.Scoring
                 if (column >= keyCount || keyDown[column]) return VsrgPress.Other;
                 keyDown[column] = true;
 
+                // Every new press fills a live roll up again, whatever else it does.
+                bool fedRoll = rolls.Press(column, judgedTicks);
+
                 // Resume a suspended hold before targeting any new note or mine.
                 for (int i = 0; i < suspendedHolds.Count; i++)
                 {
@@ -460,6 +465,7 @@ namespace OpenRT.Gameplay.Scoring
                     return VsrgPress.Other;
                 }
 
+                if (fedRoll) return VsrgPress.Other;
                 return TryRelightDroppedHold(column, judgedTicks) ? VsrgPress.Other : VsrgPress.Nothing;
             }
 
@@ -566,6 +572,9 @@ namespace OpenRT.Gameplay.Scoring
                 return slot >= 0 && noteJudged[slot];
             }
 
+            public double RollLifeLeft(int noteIndex, long chartTicks) =>
+                rolls.LifeLeft(ResolveSlot(noteIndex), chartTicks - pressOffsetTicks);
+
             public bool EverythingJudged(long chartTicks)
             {
                 if (finished) return true;
@@ -605,7 +614,13 @@ namespace OpenRT.Gameplay.Scoring
                 {
                     if (ReleaseCounts(slot, releaseTicks) && CanBeTakenUp(slot, pressTicks)) return false;
                 }
-                return true;
+
+                if (!rolls.AnyIsAlive) return true;
+                if (rolls.AnyNeedsAPress) return false;
+                // Whatever else is left is a miss, now or later. While a roll that is kept has not ended, a miss now can end a combo
+                // that the end of the roll would still make longer.
+                return activeHolds.Count + relitHolds.Count + suspendedHolds.Count + droppedHolds.Count == 0
+                    && Array.TrueForAll(noteOrderByStart, slot => noteJudged[slot]);
             }
 
             // A release from here on can be more than a miss. Later than that it is one, as the hold becomes without a release.
@@ -629,7 +644,8 @@ namespace OpenRT.Gameplay.Scoring
                     while (nextExpiringNotePos < noteOrderByStart.Length && noteJudged[noteOrderByStart[nextExpiringNotePos]])
                         nextExpiringNotePos++;
 
-                    int bestKind = -1; // 0 = note head miss, 1 = hold tail miss, 2 = suspended hold expiry
+                    int bestKind = -1; // 0 = note head miss, 1 = hold tail miss, 2 = suspended hold expiry, 3 = roll
+                    bool bestRollKept = false;
                     Int128 bestRawExpiry = Int128.MaxValue;
                     Int128 bestJudgedExpiry = 0;
                     int bestPos = -1;
@@ -676,6 +692,17 @@ namespace OpenRT.Gameplay.Scoring
                         }
                     }
 
+                    // On equal ticks a roll comes after everything else.
+                    if (rolls.TryNextDue(rawChartTicks, pressOffsetTicks, drainAll, out int roll, out long rollTicks, out bool kept)
+                        && (bestKind < 0 || (Int128)rollTicks + pressOffsetTicks < bestRawExpiry))
+                    {
+                        bestKind = 3;
+                        bestRawExpiry = (Int128)rollTicks + pressOffsetTicks;
+                        bestJudgedExpiry = rollTicks;
+                        bestPos = roll;
+                        bestRollKept = kept;
+                    }
+
                     if (bestKind < 0) break;
 
                     if (bestKind == 0)
@@ -690,7 +717,10 @@ namespace OpenRT.Gameplay.Scoring
                             holdWasDropped[slot] = true;
                             AddDroppedHold(slot);
                         }
-                        RecordJudgment(slot, HitResult.Miss, tapWindows.Miss, isRelease: false, expLong);
+                        if (notes[slot].Type == NoteType.Roll)
+                            RecordMissedRollHead(slot, expLong);
+                        else
+                            RecordJudgment(slot, HitResult.Miss, tapWindows.Miss, isRelease: false, expLong);
                         // A later note may have been hit while this one was still open.
                         MissPassedHolds(notes[slot].Column, expLong);
                     }
@@ -708,6 +738,12 @@ namespace OpenRT.Gameplay.Scoring
                         holdTailJudged[slot] = true;
                         long expLong = VsrgRulesetRegistry.ClampInt128ToLong(bestJudgedExpiry);
                         RecordJudgment(slot, HitResult.Miss, releaseWindows.Miss, isRelease: true, expLong);
+                    }
+                    else if (bestKind == 3)
+                    {
+                        int slot = rolls.Remove(bestPos);
+                        if (!bestRollKept) holdDrops++;
+                        SettleRoll(slot, bestRollKept, VsrgRulesetRegistry.ClampInt128ToLong(bestJudgedExpiry));
                     }
                     else
                     {
@@ -799,6 +835,8 @@ namespace OpenRT.Gameplay.Scoring
 
                     Int128 diff = (Int128)judgedTicks - notes[slot].StartTicks;
                     if (diff < -(Int128)tapWindows.Miss) break;
+                    // While a roll of the lane is alive, a note farther than its reach leaves the press to the roll.
+                    if (rolls.KeepsFrom(column, notes[slot].StartTicks, judgedTicks)) continue;
                     if (diff <= tapWindows.Miss && !choice.Offer(slot, notes[slot].StartTicks)) break;
                 }
 
@@ -850,6 +888,11 @@ namespace OpenRT.Gameplay.Scoring
             {
                 noteJudged[slot] = true;
                 var result = tapWindows.JudgeAbsoluteError(absErrorTicks);
+                if (notes[slot].Type == NoteType.Roll)
+                {
+                    HitRollHead(slot, result, errorTicks, judgedTicks);
+                    return;
+                }
                 RecordJudgment(slot, result, errorTicks, isRelease: false, judgedTicks);
 
                 if (notes[slot].Type == NoteType.Hold)
@@ -876,6 +919,37 @@ namespace OpenRT.Gameplay.Scoring
                 }
 
                 if (result != HitResult.Miss) RememberHit(notes[slot].Column, notes[slot].StartTicks, judgedTicks);
+            }
+
+            private void HitRollHead(int slot, HitResult result, long errorTicks, long judgedTicks)
+            {
+                if (result == HitResult.Miss)
+                {
+                    RecordMissedRollHead(slot, judgedTicks);
+                    return;
+                }
+
+                RecordJudgment(slot, result, errorTicks, isRelease: false, judgedTicks);
+                rolls.Start(slot, judgedTicks, (int)result, errorTicks);
+                holdStates[slot] = VsrgHoldVisualState.Active;
+                RememberHit(notes[slot].Column, notes[slot].StartTicks, judgedTicks);
+            }
+
+            // A missed head ends the roll in a miss at once: such a roll is never alive.
+            private void RecordMissedRollHead(int slot, long judgedTicks)
+            {
+                RecordJudgment(slot, HitResult.Miss, tapWindows.Miss, isRelease: false, judgedTicks);
+                SettleRoll(slot, kept: false, judgedTicks);
+            }
+
+            // Nothing the player does judges the end of a roll: a kept one has its head's judgment, a dropped one a miss.
+            // A dropped roll is settled where it is dropped, so that the combo ends there.
+            private void SettleRoll(int slot, bool kept, long judgedTicks)
+            {
+                holdStates[slot] = kept ? VsrgHoldVisualState.Completed : VsrgHoldVisualState.Dropped;
+                HitResult result = kept ? (HitResult)rolls.HeadGrade(slot) : HitResult.Miss;
+                long headErrorTicks = kept ? rolls.HeadErrorTicks(slot) : 0L;
+                RecordJudgment(slot, result, headErrorTicks, isRelease: true, judgedTicks, isRollEnd: true);
             }
 
             private void HitMineSlot(int slot, long errorTicks, long judgedTicks)
@@ -1056,7 +1130,8 @@ namespace OpenRT.Gameplay.Scoring
                 long errorTicks,
                 bool isRelease,
                 long judgedTicks,
-                bool isRescue = false)
+                bool isRescue = false,
+                bool isRollEnd = false)
             {
                 switch (result)
                 {
@@ -1069,17 +1144,19 @@ namespace OpenRT.Gameplay.Scoring
                 }
 
                 if (combo > maxCombo) maxCombo = combo;
-                VsrgCredit credit = scoring.Judged(result, errorTicks, isRelease, isRescue);
+                // The end of a roll is worth what its head is worth, and has no distance of its own.
+                VsrgCredit credit = scoring.Judged(result, errorTicks, isRelease && !isRollEnd, isRescue);
                 AddCredit(credit);
 
                 var made = new VsrgJudgeEvent(
                     notes[slot].NoteIndex,
                     notes[slot].Column,
                     result,
-                    errorTicks,
+                    isRollEnd ? 0L : errorTicks,
                     isRelease,
                     IsMineHit: false,
-                    judgedTicks);
+                    judgedTicks,
+                    isRollEnd);
                 events.Add(made);
                 OnResult?.Invoke(made, credit.Accuracy);
             }

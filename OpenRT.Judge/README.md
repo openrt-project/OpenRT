@@ -32,9 +32,10 @@ rule) and `r7` (judged at R7, with the `version` of that evaluation; `null` for 
 sections). Both hold:
 
 - `results`, in the order made, each `[note, on, judgment, ticks, worth, at]`. `note` is the place in the chart of the note, or of
-  the typing section when `on` is `"section"`. `on` is `"press"`, `"release"`, `"section"` or `"mine"` (a mine hit, which is no
+  the typing section when `on` is `"section"`. `on` is `"press"`, `"release"`, `"end"` (the end of a
+  [roll](../docs/formats/ortr.md#rolls)), `"section"` or `"mine"` (a mine hit, which is no
   result but stands where it ends the combo). `judgment` is `"marvelous"` to `"miss"`, `null` for a mine. `ticks` is the signed
-  distance, negative when early, `null` for a miss and a section. `worth` is `null` for a mine. `at` is
+  distance, negative when early, `null` for a miss, a section and the end of a roll. `worth` is `null` for a mine. `at` is
   [the tick of the result](../docs/formats/ortr.md#the-tick-of-a-result).
 - `counts` (Marvelous to Miss), `score`, `maxCombo`, `accuracy` (hundred-thousandths of a percent), `mineHits` and `grade`.
 
