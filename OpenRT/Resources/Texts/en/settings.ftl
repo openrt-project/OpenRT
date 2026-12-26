@@ -146,9 +146,9 @@ settings-section-creator-tools = Developer
 # Where: not shown; typed into the search box of Settings
 # Means: words that find settings-split-ratings, single words separated by commas
 # Room: 6 words at most
-settings-split-ratings = Rate each layout on its own
-    .description = Keeps the rating and profile of 7K+1, 8K and other layouts apart.
-    .search = rating, profile, layout, split, separate, lanes
+settings-split-ratings = Separate ratings per layout
+    .description = Track your rating and profile separately for each layout instead of grouping layouts with the same number of lanes.
+    .search = layout, rating, profile, split, separate, lanes
 
 # Where: Settings, section settings-section-lane-modes, a small heading over a group of rows
 # Means: heads the settings that apply to every key count

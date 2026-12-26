@@ -14,6 +14,7 @@ using OpenRT.Gameplay.Recording;
 using OpenRT.Gameplay.Replay;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Input;
+using OpenRT.Localization;
 using OpenRT.Rating;
 using OpenRT.Skinning;
 using OpenRT.Storage;
@@ -213,6 +214,8 @@ namespace OpenRT.Tests
             Assert.That(Found("", EightK, all), Is.EqualTo(new[] { "4K Double chart", "7K+1 chart" }));
             Assert.That(Found("double", EightK, all), Is.EqualTo(new[] { "4K Double chart" }));
             Assert.That(Found("4k double", EightK, all), Is.EqualTo(new[] { "4K Double chart" }));
+            Assert.That(Found("4K+4K", EightK, all), Is.EqualTo(new[] { "4K Double chart" }), "as the game writes it");
+            Assert.That(Found("5k+5k", EightK, all), Is.Empty, "another number of lanes");
             Assert.That(Found("7K+1", EightK, all), Is.EqualTo(new[] { "7K+1 chart" }));
             Assert.That(Found("7k+1", SixK, all), Is.Empty);
             Assert.That(Found("4k double", null, null), Is.EqualTo(new[] { "4K Double chart" }));
@@ -364,11 +367,11 @@ namespace OpenRT.Tests
             Assert.That(cache.TryGet(chart, out _), Is.EqualTo(kept));
         }
 
-        [TestCase(1UL, 0, "", "")]
-        [TestCase(0UL, 1, "", "8K")]
-        [TestCase(0UL, 2, "", "4K Double")]
-        [TestCase(0UL, 1, "mirror", "8K MIRROR")]
-        public void AScoreRowNamesTheKeymodeOfAPlayMadeAnotherWay(ulong scratches, int halves, string mods, string said)
+        [TestCase(1UL, 0, "", "", "")]
+        [TestCase(0UL, 1, "", "8K", "")]
+        [TestCase(0UL, 2, "", "4K Double", "")]
+        [TestCase(0UL, 1, "mirror", "8K", " MIRROR")]
+        public void AScoreRowNamesTheKeymodeOfAPlayMadeAnotherWay(ulong scratches, int halves, string mods, string layout, string then)
         {
             var record = new PlayRecord
             {
@@ -383,7 +386,7 @@ namespace OpenRT.Tests
 
             var row = Game.ProjectScoreRow(record, isR7: false, new DateTimeOffset(2026, 12, 2, 0, 0, 0, TimeSpan.Zero), chartLayout: SevenOne);
 
-            Assert.That(row.Words!.Mods, Is.EqualTo(said));
+            Assert.That(row.Words!.Mods, Is.EqualTo(layout.Length == 0 ? "" : TextNames.Mode(Named(layout)) + then));
         }
 
         // Every own layout a file can give, with a keymode other than its own that has as many lanes.

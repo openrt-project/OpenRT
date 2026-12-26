@@ -186,7 +186,7 @@ common-mode-keys-scratch = { $keys }K+{ $scratch }
 # Means: a mode whose lanes form two halves without a turntable, named by the keys of one half
 # Room: about 9 characters
 # $keys: number of keys of one half, such as 4
-common-mode-keys-double = { $keys }K Double
+common-mode-keys-double = { $keys }K+{ $keys }K
 
 ## The player and the names of screens
 
