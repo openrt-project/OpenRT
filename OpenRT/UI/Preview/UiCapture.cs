@@ -195,6 +195,9 @@ namespace OpenRT.UI.Preview
                 yield return scene;
             foreach (var scene in MusicCaptures(shipped, data.Charts[first], images))
                 yield return scene;
+            foreach (var scene in GetMapsCaptures(shipped, data.Charts[first]))
+                yield return scene;
+
             foreach (var scene in WindowShapeScenes.All(shipped, audio, storageRoot))
                 yield return scene;
         }
@@ -253,6 +256,48 @@ namespace OpenRT.UI.Preview
                 foreach (var (state, model) in MusicScenes.All())
                     yield return Scene($"{m}-{state}", mode, model);
                 yield return Scene($"{m}-playing-1280x720", mode, MusicScenes.Playing(), 1280, 720);
+            }
+        }
+
+        // The page of maps in every state, once in each window shape and once in a window of twice the pixels. The maps are
+        // invented and have no pictures, so the scenes need no image cache.
+        private static IEnumerable<PreviewScene> GetMapsCaptures(UiSkin shipped, PreviewChart backdrop)
+        {
+            var black = new RgbaFloat(0f, 0f, 0f, 1f);
+
+            PreviewScene Scene(string name, ThemeMode mode, GetMapsViewModel model, uint width = Width, uint height = Height)
+            {
+                var theme = PreviewTheme.For(shipped, new UiPreferences { Mode = mode });
+                return new PreviewScene(name, black, renderer =>
+                {
+                    // The rail has the entry of the maps only in a game with a map server, which these scenes stand for.
+                    bool offered = MenuRail.OffersMaps;
+                    MenuRail.OffersMaps = true;
+                    MenuRail.MapsWaiting = model.Queue.Count(job => job.Active);
+                    try
+                    {
+                        renderer.SetVirtualViewport(GetMapsView.Width, GetMapsView.Height);
+                        new GetMapsView().Draw(new UiPainter(renderer, theme(backdrop)), model, null, preview: 0.4);
+                        renderer.ResetViewport();
+                    }
+                    finally
+                    {
+                        MenuRail.OffersMaps = offered;
+                        MenuRail.MapsWaiting = 0;
+                    }
+                })
+                { Width = width, Height = height };
+            }
+
+            foreach (var mode in new[] { ThemeMode.Light, ThemeMode.Dark })
+            {
+                string m = $"get-maps-{mode.ToString().ToLowerInvariant()}";
+                foreach (var (state, model) in GetMapsScenes.All())
+                    yield return Scene($"{m}-{state}", mode, model);
+                yield return Scene($"{m}-results-1280x720", mode, GetMapsScenes.Results(), 1280, 720);
+                yield return Scene($"{m}-results-4x3", mode, GetMapsScenes.Results(), 1440, 1080);
+                yield return Scene($"{m}-results-21x9", mode, GetMapsScenes.Results(), 2560, 1080);
+                yield return Scene($"{m}-results-4k", mode, GetMapsScenes.Results(), 3840, 2160);
             }
         }
 
