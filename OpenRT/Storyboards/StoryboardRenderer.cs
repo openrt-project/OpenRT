@@ -34,7 +34,7 @@ namespace OpenRT.Storyboards
         public const float CanvasHeight = 1080f;
         public const int LayerCount = 4;
 
-        // Inner radius ratio passed to ShaderSources.FragmentShader for shape 8 (donut) annular cutout mode.
+        // Inner radius ratio passed to the shader of FragmentShaderKind.Single for shape 8 (donut) annular cutout mode.
         public const float DonutInnerCutout = 0.5f;
 
         private const float DegreesToRadians = MathF.PI / 180f;

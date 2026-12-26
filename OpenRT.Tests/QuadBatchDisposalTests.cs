@@ -26,7 +26,7 @@ namespace OpenRT.Tests
             using var to = factory.CreateBuffer(new BufferDescription(BufferBytes, BufferUsage.VertexBuffer));
             using var commands = factory.CreateCommandList();
             using var done = factory.CreateFence(signaled: false);
-            var batch = new QuadBatch(device, (_, _, _) => { });
+            var batch = new QuadBatch(device, (_, _, _, _) => { });
             // The batch's own uploads are finished, so that a batch that does not wait fails here and does not crash the driver.
             device.WaitForIdle();
             commands.Begin();

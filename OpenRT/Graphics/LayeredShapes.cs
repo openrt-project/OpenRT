@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using OpenRT.Graphics.Batches;
+using OpenRT.Graphics.Shaders;
 
 namespace OpenRT.Graphics
 {
@@ -21,13 +22,54 @@ namespace OpenRT.Graphics
     }
 
     /// <summary>
+    /// The four vertices of a layered shape, in the order top left, top right, bottom right, bottom left of its quad. Only
+    /// <see cref="FragmentShaderKind.Layered"/> reads them as they are meant, so they are no span of vertices that could be
+    /// added like those of any other quad: <see cref="QuadBatch.AddLayered"/> takes them whole and draws them with that
+    /// shader.
+    /// </summary>
+    public readonly struct LayeredQuad
+    {
+        private readonly Vertex2D first;
+        private readonly Vertex2D second;
+        private readonly Vertex2D third;
+        private readonly Vertex2D fourth;
+
+        internal LayeredQuad(in Vertex2D first, in Vertex2D second, in Vertex2D third, in Vertex2D fourth)
+        {
+            this.first = first;
+            this.second = second;
+            this.third = third;
+            this.fourth = fourth;
+        }
+
+        /// <summary>The vertex of <paramref name="corner"/>, 0 to 3.</summary>
+        public Vertex2D this[int corner] => corner switch
+        {
+            0 => first,
+            1 => second,
+            2 => third,
+            3 => fourth,
+            _ => throw new ArgumentOutOfRangeException(nameof(corner), corner, "A quad has four corners.")
+        };
+
+        internal void CopyTo(Span<Vertex2D> target)
+        {
+            target[0] = first;
+            target[1] = second;
+            target[2] = third;
+            target[3] = fourth;
+        }
+    }
+
+    /// <summary>
     /// Vertex data for shapes of several layers that lie on each other, such as a note's fill, rim and edge: one quad holds
     /// them all, and the fragment shader measures the shape once and blends the layers itself, so no pixel is shaded once
-    /// for each layer. The shapes reuse the vertex format of every other quad (the texture is the one white pixel).
+    /// for each layer. The shapes reuse the vertex format of every other quad (the texture is the one white pixel), and
+    /// have a fragment shader of their own, <see cref="FragmentShaderKind.Layered"/>.
     /// <para>
-    /// <see cref="Vertex2D.ShapeType"/> is <see cref="FirstShape"/> plus the kind of the shape, plus
-    /// <see cref="KindCount"/> times one measure in whole steps. <see cref="Vertex2D.TexCoords"/> is the place in the shape's
-    /// texture square, whose side is the shape's diameter divided by <see cref="DiameterShare"/>.
+    /// <see cref="Vertex2D.ShapeType"/> is the kind of the shape plus <see cref="KindCount"/> times one measure in whole
+    /// steps. <see cref="Vertex2D.TexCoords"/> is the place in the shape's texture square, whose side is the shape's
+    /// diameter divided by <see cref="DiameterShare"/>.
     /// <see cref="Vertex2D.Color"/> is the fill. A second colour takes eight bits a channel: red and green in
     /// <see cref="Vertex2D.ExtraParam"/>, blue and alpha in <see cref="Vertex2D.Stroke"/>.
     /// </para>
@@ -44,15 +86,12 @@ namespace OpenRT.Graphics
     /// width.</item>
     /// </list>
     /// Thicknesses and stroke widths are in units of the texture square. Sizes and widths given to the methods are in the
-    /// canvas's units. All methods fill four vertices, clockwise on screen, for <see cref="QuadBatch"/>, and return false,
-    /// leaving the vertices untouched, for input that draws nothing. A note's and a ringed shape's quad holds only the shape
-    /// and <see cref="SdfShapes.EdgeMargin"/> around it.
+    /// canvas's units. All methods give a <see cref="LayeredQuad"/>, clockwise on screen, and return false, with a quad that
+    /// covers nothing, for input that draws nothing. A note's and a ringed shape's quad holds only the shape and
+    /// <see cref="SdfShapes.EdgeMargin"/> around it.
     /// </summary>
     public static class LayeredShapes
     {
-        /// <summary>The first shape type of the fragment shader that draws layers.</summary>
-        public const float FirstShape = 15f;
-
         public const int RingedKind = 5;
         public const int MineKind = 10;
         public const int BorderedKind = 11;
@@ -88,15 +127,16 @@ namespace OpenRT.Graphics
         /// <param name="rimWidth">The white rim's width inside the outline.</param>
         /// <param name="edgeWidth">The black edge's width inside the outline.</param>
         /// <param name="opacity">The opacity of rim and edge.</param>
-        /// <param name="vertices">Room for the quad.</param>
+        /// <param name="quad">The shape's quad.</param>
         public static bool TryNote(
             Vector2 centre, float size, LayeredForm form, int quarterTurns, Vector4 fill,
-            float rimWidth, float edgeWidth, float opacity, Span<Vertex2D> vertices)
+            float rimWidth, float edgeWidth, float opacity, out LayeredQuad quad)
         {
-            if (!IsDrawn(centre, size, vertices)) return false;
+            quad = default;
+            if (!IsDrawn(centre, size)) return false;
 
             float shapeType = ShapeType((int)form, Thickness(form, size, edgeWidth) * ThicknessSteps);
-            Write(centre, size, ReachOf(form), quarterTurns, fill, shapeType, Thickness(form, size, rimWidth), opacity, vertices);
+            quad = QuadAround(centre, size, ReachOf(form), quarterTurns, fill, shapeType, Thickness(form, size, rimWidth), opacity);
             return true;
         }
 
@@ -108,16 +148,17 @@ namespace OpenRT.Graphics
         /// <param name="fill">The fill's colour.</param>
         /// <param name="outline">The outline's colour.</param>
         /// <param name="width">The outline's width inside the form's edge.</param>
-        /// <param name="vertices">Room for the quad.</param>
+        /// <param name="quad">The shape's quad.</param>
         public static bool TryRinged(
             Vector2 centre, float size, LayeredForm form, int quarterTurns, Vector4 fill, Vector4 outline, float width,
-            Span<Vertex2D> vertices)
+            out LayeredQuad quad)
         {
-            if (!IsDrawn(centre, size, vertices)) return false;
+            quad = default;
+            if (!IsDrawn(centre, size)) return false;
 
             float shapeType = ShapeType(RingedKind + (int)form, Thickness(form, size, width) * ThicknessSteps);
             var (redGreen, blueAlpha) = Pack(outline);
-            Write(centre, size, ReachOf(form), quarterTurns, fill, shapeType, redGreen, blueAlpha, vertices);
+            quad = QuadAround(centre, size, ReachOf(form), quarterTurns, fill, shapeType, redGreen, blueAlpha);
             return true;
         }
 
@@ -127,13 +168,14 @@ namespace OpenRT.Graphics
         /// <param name="colour">The star's colour; the middle is a dark shade of it.</param>
         /// <param name="strokeWidth">The width of the cross's strokes.</param>
         /// <param name="opacity">The opacity of the middle and the cross.</param>
-        /// <param name="vertices">Room for the quad.</param>
-        public static bool TryMine(Vector2 centre, float size, Vector4 colour, float strokeWidth, float opacity, Span<Vertex2D> vertices)
+        /// <param name="quad">The mine's quad.</param>
+        public static bool TryMine(Vector2 centre, float size, Vector4 colour, float strokeWidth, float opacity, out LayeredQuad quad)
         {
-            if (!IsDrawn(centre, size, vertices)) return false;
+            quad = default;
+            if (!IsDrawn(centre, size)) return false;
 
             float halfStroke = strokeWidth * 0.5f * DiameterShare / size;
-            Write(centre, size, 0f, 0, colour, ShapeType(MineKind, 0f), halfStroke, opacity, vertices);
+            quad = QuadAround(centre, size, 0f, 0, colour, ShapeType(MineKind, 0f), halfStroke, opacity);
             return true;
         }
 
@@ -141,19 +183,20 @@ namespace OpenRT.Graphics
         /// An upright rectangle with a border along its left and right sides, such as the straight part of a long note's
         /// body. The fill lies over the border's colour, which shows through a translucent fill.
         /// </summary>
-        public static bool TryBordered(RectangleF area, Vector4 fill, Vector4 edge, float border, Span<Vertex2D> vertices)
+        public static bool TryBordered(RectangleF area, Vector4 fill, Vector4 edge, float border, out LayeredQuad quad)
         {
-            RequireFour(vertices);
+            quad = default;
             if (!float.IsFinite(area.X) || !float.IsFinite(area.Y) || !float.IsFinite(area.Right) || !float.IsFinite(area.Bottom)
                 || !(area.Width > 0f) || !(area.Height > 0f))
                 return false;
 
             float shapeType = ShapeType(BorderedKind, Math.Clamp(border / area.Width, 0f, 0.5f) * BorderSteps);
             var (redGreen, blueAlpha) = Pack(edge);
-            vertices[0] = new Vertex2D(new Vector2(area.X, area.Y), new Vector2(0f, 0f), fill, shapeType, redGreen, blueAlpha);
-            vertices[1] = new Vertex2D(new Vector2(area.Right, area.Y), new Vector2(1f, 0f), fill, shapeType, redGreen, blueAlpha);
-            vertices[2] = new Vertex2D(new Vector2(area.Right, area.Bottom), new Vector2(1f, 1f), fill, shapeType, redGreen, blueAlpha);
-            vertices[3] = new Vertex2D(new Vector2(area.X, area.Bottom), new Vector2(0f, 1f), fill, shapeType, redGreen, blueAlpha);
+            quad = new LayeredQuad(
+                new Vertex2D(new Vector2(area.X, area.Y), new Vector2(0f, 0f), fill, shapeType, redGreen, blueAlpha),
+                new Vertex2D(new Vector2(area.Right, area.Y), new Vector2(1f, 0f), fill, shapeType, redGreen, blueAlpha),
+                new Vertex2D(new Vector2(area.Right, area.Bottom), new Vector2(1f, 1f), fill, shapeType, redGreen, blueAlpha),
+                new Vertex2D(new Vector2(area.X, area.Bottom), new Vector2(0f, 1f), fill, shapeType, redGreen, blueAlpha));
             return true;
         }
 
@@ -176,7 +219,7 @@ namespace OpenRT.Graphics
             return (Byte(colour.X) * 256f + Byte(colour.Y), Byte(colour.Z) * 256f + Byte(colour.W));
         }
 
-        private static float ShapeType(int kind, float measure) => FirstShape + kind + KindCount * MathF.Round(measure);
+        private static float ShapeType(int kind, float measure) => kind + KindCount * MathF.Round(measure);
 
         // A form on its corner reaches this far; 0 for a form that fills its box.
         private static float ReachOf(LayeredForm form) => form switch
@@ -189,9 +232,9 @@ namespace OpenRT.Graphics
 
         // The quad holds the shape and the room its antialiased edge fades out in, no more: a diamond standing on a
         // corner for a form that reaches that way, about half the square's pixels, and otherwise a square.
-        private static void Write(
+        private static LayeredQuad QuadAround(
             Vector2 centre, float size, float reach, int quarterTurns, Vector4 colour, float shapeType, float extraParam,
-            float stroke, Span<Vertex2D> vertices)
+            float stroke)
         {
             float perUnit = DiameterShare / size;
 
@@ -213,30 +256,15 @@ namespace OpenRT.Graphics
             {
                 // A margin across a side that runs at 45 degrees is the square root of two times as long along an axis.
                 float tip = size * reach + SdfShapes.EdgeMargin * MathF.Sqrt(2f);
-                vertices[0] = Corner(0f, -tip);
-                vertices[1] = Corner(tip, 0f);
-                vertices[2] = Corner(0f, tip);
-                vertices[3] = Corner(-tip, 0f);
-                return;
+                return new LayeredQuad(Corner(0f, -tip), Corner(tip, 0f), Corner(0f, tip), Corner(-tip, 0f));
             }
 
             // Never past the texture square.
             float half = MathF.Min(size * 0.5f + SdfShapes.EdgeMargin, size / DiameterShare * 0.5f);
-            vertices[0] = Corner(-half, -half);
-            vertices[1] = Corner(half, -half);
-            vertices[2] = Corner(half, half);
-            vertices[3] = Corner(-half, half);
+            return new LayeredQuad(Corner(-half, -half), Corner(half, -half), Corner(half, half), Corner(-half, half));
         }
 
-        private static bool IsDrawn(Vector2 centre, float size, Span<Vertex2D> vertices)
-        {
-            RequireFour(vertices);
-            return float.IsFinite(centre.X) && float.IsFinite(centre.Y) && float.IsFinite(size) && size >= SdfShapes.MinimumExtent;
-        }
-
-        private static void RequireFour(Span<Vertex2D> vertices)
-        {
-            if (vertices.Length < 4) throw new ArgumentException("A shape needs room for four vertices.", nameof(vertices));
-        }
+        private static bool IsDrawn(Vector2 centre, float size) =>
+            float.IsFinite(centre.X) && float.IsFinite(centre.Y) && float.IsFinite(size) && size >= SdfShapes.MinimumExtent;
     }
 }

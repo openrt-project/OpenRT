@@ -50,13 +50,15 @@ The fast check still runs what these tests check apart from the time: that a sav
 
 ## Translated shaders
 
-The game does not translate its shaders while it runs: it loads the files in `OpenRT/Graphics/Shaders/Translated`, one vertex and one fragment shader for each graphics backend. They are made from `OpenRT/Graphics/Shaders/ShaderSources.cs`, and `TranslatedShaderTests` fails when the two no longer agree. After a change to the sources, renew the files and commit them with it:
+The game does not translate its shaders while it runs: it loads the files in `OpenRT/Graphics/Shaders/Translated`, for each graphics backend one vertex shader and the fragment shaders: `SingleFragment` for textures and single shapes, `LayeredFragment` for the shapes of several layers. They are made from `OpenRT/Graphics/Shaders/ShaderSources.cs`, and `TranslatedShaderTests` fails when the two no longer agree. After a change to the sources, renew the files and commit them with it:
 
 ```sh
 dotnet test OpenRT.slnx --filter Name=RenewTheTranslatedShaders
 ```
 
 The translator does not run on Windows or Linux on ARM: the check is skipped there, and the files are renewed on another computer.
+
+Where the processor draws the picture, as in these checks and on a computer without a working graphics driver, every pixel pays for the size of the fragment shader that draws it, not only for the branch it takes. So a kind of shape that needs much code of its own gets a fragment shader of its own and leaves the others as they are. A graphics chip hardly shows that cost, so do not expect frames to get faster on one. To add one, give `FragmentShaderKind` a value and `ShaderSources.Fragment` its source (the shared start, the functions that other shaders call too, and its own text), then renew the files. The game makes a pipeline for every value, and `TranslatedShaderTests` covers it. What draws with it adds its quads to `QuadBatch` through a method and a vertex type of their own, as `AddLayered` and `LayeredQuad` do, so that no caller can pair them with another shader. A run of quads ends where the texture or the shader changes, so count the draw calls of the screen that mixes them.
 
 ## The downloads
 

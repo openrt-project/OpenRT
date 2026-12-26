@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using OpenRT.Framework.Graphics;
+using OpenRT.Graphics.Shaders;
 using OpenRT.Graphics.Textures;
 using Veldrid;
 
@@ -20,7 +21,7 @@ namespace OpenRT.Graphics.Batches
         /// Outline width in pixels of a pixel rounded rectangle (shape 2 with a pixel radius), inside its edge; 0 fills it.
         /// For the sweeping band (shape 11) it is instead how far the band has crossed the quad, 0 to 1.
         /// Shapes 12 to 14 carry their own data in TexCoords, ExtraParam and Stroke (see <see cref="SdfShapes"/>), and so do
-        /// the shapes from 15 up (see <see cref="LayeredShapes"/>).
+        /// the layered shapes, which have a numbering and a fragment shader of their own (see <see cref="LayeredShapes"/>).
         /// </summary>
         public float Stroke;
 
@@ -45,8 +46,9 @@ namespace OpenRT.Graphics.Batches
     }
 
     /// <summary>
-    /// Collects a frame's quads and draws them in runs that share a texture. The quads are gathered in memory and uploaded
-    /// once, by <see cref="Upload"/>, just before the frame is submitted.
+    /// Collects a frame's quads and draws them, in the order they were added, in runs that share a texture and a fragment
+    /// shader. The quads are gathered in memory and uploaded once, by <see cref="Upload"/>, just before the frame is
+    /// submitted.
     /// <para>
     /// The graphics card reads the vertices after the frame was submitted, while the next frame is already being built, and a
     /// dynamic buffer is written in place on some backends. Each frame in flight therefore has a buffer of its own, which is
@@ -88,9 +90,12 @@ namespace OpenRT.Graphics.Batches
         private bool hasTransform;
 
         private Texture2D? currentTexture;
-        private readonly Action<Texture2D, uint, uint> onFlush;
+        private FragmentShaderKind currentShader;
+        private readonly Action<FragmentShaderKind, Texture2D, uint, uint> onFlush;
 
-        public QuadBatch(GraphicsDevice graphicsDevice, Action<Texture2D, uint, uint> onFlush)
+        /// <param name="graphicsDevice">The device that holds the buffers.</param>
+        /// <param name="onFlush">Draws a run: its shader, its texture, the number of its indices and the first of them.</param>
+        public QuadBatch(GraphicsDevice graphicsDevice, Action<FragmentShaderKind, Texture2D, uint, uint> onFlush)
         {
             this.graphicsDevice = graphicsDevice;
             this.onFlush = onFlush;
@@ -154,14 +159,31 @@ namespace OpenRT.Graphics.Batches
 
         /// <summary>
         /// Four ready-made vertices as one quad (top left, top right, bottom right, bottom left), for shapes whose vertices
-        /// carry their own data (see <see cref="SdfShapes"/>). They batch with every other quad of the texture.
+        /// carry their own data (see <see cref="SdfShapes"/>). They are drawn with <see cref="FragmentShaderKind.Single"/>,
+        /// as every quad of <see cref="AddQuad(Texture2D, Quad, Colour4, float, float, float)"/> is.
         /// </summary>
         public void AddVertices(Texture2D texture, ReadOnlySpan<Vertex2D> quadVertices)
         {
             if (quadVertices.Length != 4) throw new ArgumentException("A quad has four vertices.", nameof(quadVertices));
 
-            uint v = Reserve(texture);
+            uint v = Reserve(texture, FragmentShaderKind.Single);
             quadVertices.CopyTo(vertices.AsSpan((int)v, 4));
+            Place(v);
+        }
+
+        /// <summary>A shape of several layers, drawn with <see cref="FragmentShaderKind.Layered"/>.</summary>
+        /// <param name="texture">Bound for the run. That shader samples none, so this is the one white pixel.</param>
+        /// <param name="quad">The shape, from <see cref="LayeredShapes"/>.</param>
+        public void AddLayered(Texture2D texture, in LayeredQuad quad)
+        {
+            uint v = Reserve(texture, FragmentShaderKind.Layered);
+            quad.CopyTo(vertices.AsSpan((int)v, 4));
+            Place(v);
+        }
+
+        // Takes the four ready-made vertices at v into the running batch, moved and faded as every quad is.
+        private void Place(uint v)
+        {
             if (hasTransform)
             {
                 for (uint i = v; i < v + 4; i++)
@@ -176,13 +198,15 @@ namespace OpenRT.Graphics.Batches
         }
 
         /// <summary>
-        /// The first vertex of the next quad of <paramref name="texture"/>; flushes first when the running batch holds another
-        /// texture. A frame holds at most <see cref="MaxQuads"/> quads: flushing does not free room in the frame's buffer, so
-        /// the quad after that throws.
+        /// The first vertex of the next quad of <paramref name="texture"/> and <paramref name="shader"/>; flushes first when
+        /// the running batch holds another texture or is drawn with another shader, so quads are drawn in the order they
+        /// were added. A frame holds at most <see cref="MaxQuads"/> quads: flushing does not free room in the frame's buffer,
+        /// so the quad after that throws.
         /// </summary>
-        private uint Reserve(Texture2D texture)
+        private uint Reserve(Texture2D texture, FragmentShaderKind shader)
         {
-            if (currentTexture != null && currentTexture != texture || totalVerticesThisFrame + 4 > MaxVertices)
+            if (currentTexture != null && (currentTexture != texture || currentShader != shader)
+                || totalVerticesThisFrame + 4 > MaxVertices)
             {
                 Flush();
             }
@@ -191,6 +215,7 @@ namespace OpenRT.Graphics.Batches
                 throw new InvalidOperationException($"ERR_QUADBATCH_CAPACITY: frame exceeded MaxQuads ({MaxQuads}).");
 
             currentTexture = texture;
+            currentShader = shader;
             return totalVerticesThisFrame;
         }
 
@@ -204,7 +229,7 @@ namespace OpenRT.Graphics.Batches
         /// <summary>A quad with a colour per corner; the shader blends them across the quad (gradients).</summary>
         public void AddQuad(Texture2D texture, Quad quad, Colour4 topLeft, Colour4 topRight, Colour4 bottomLeft, Colour4 bottomRight, float shapeType = 0f, float extraParam = 0f, float stroke = 0f)
         {
-            uint v = Reserve(texture);
+            uint v = Reserve(texture, FragmentShaderKind.Single);
             if (hasTransform)
                 quad = quad.Transform(transform);
 
@@ -225,7 +250,7 @@ namespace OpenRT.Graphics.Batches
             uint startIndex = (startVertex / 4) * 6;
             uint indexCount = (currentBatchVertexCount / 4) * 6;
 
-            onFlush(currentTexture, indexCount, startIndex);
+            onFlush(currentShader, currentTexture, indexCount, startIndex);
 
             currentBatchVertexCount = 0;
             currentTexture = null;
