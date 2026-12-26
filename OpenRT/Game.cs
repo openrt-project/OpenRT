@@ -674,6 +674,7 @@ namespace OpenRT
             // Saved settings apply after the handlers above, so a saved window mode or frame limit takes effect.
             BindSettings();
             CreateUpdateChecker();
+            CreateMapDownloads();
 
             // Load default hitsounds & beatmaps
             LoadDefaultSounds();
@@ -1043,6 +1044,7 @@ namespace OpenRT
                 ApplyLibrary(library.Sets, library.EveryFolderPresent);
             }
             UpdateDroppedFiles();
+            UpdateMapDownloads();
 
             if (Interlocked.Exchange(ref maximizedPending, 0) == 1) skinManager.WindowMode.Value = WindowMode.Fullscreen;
             TakeSavedBatches(frameStampMs);
@@ -9878,6 +9880,7 @@ namespace OpenRT
             ClearReplayPlayback();
             profileScreen?.Dispose();
             updateChecker?.Dispose();
+            mapDownloads?.Dispose();
             settings?.Dispose();
             songLibrary?.Dispose();
             ratingCache?.Dispose();
