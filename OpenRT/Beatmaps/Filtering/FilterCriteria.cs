@@ -93,6 +93,12 @@ namespace OpenRT.Beatmaps.Filtering
         /// </summary>
         public KeymodeKey? ActiveKeymode { get; set; }
 
+        /// <summary>Which charts <see cref="ActiveKeymode"/> lists.</summary>
+        public ModeLists Lists { get; set; } = ModeLists.Default;
+
+        /// <summary>Whether only layouts of two halves match, as shorthand such as <c>4k double</c> asks.</summary>
+        public bool RequiresHalves { get; set; }
+
         /// <summary>True when conflicting mode or scratch conditions make no difficulty able to match.</summary>
         public bool IsUnsatisfiable { get; internal set; }
 
@@ -105,6 +111,7 @@ namespace OpenRT.Beatmaps.Filtering
             && ModeFilter == null
             && ScratchOnly == null
             && RequiredScratchCount == null
+            && !RequiresHalves
             && ActiveKeymode == null
             && numeric.Count == 0
             && text.Count == 0

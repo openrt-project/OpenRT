@@ -458,6 +458,7 @@ namespace OpenRT.Gameplay.Drawables
         private VsrgPreparedNotes? preparedNotes;
         private IVsrgJudgeSession? judgeSession;
         private VsrgJudgeSummary? latestSummary;
+        private KeymodeKey shownKeymode;
         private bool[] columnPressed = new bool[KeymodeKey.MaxVsrgKeyCount];
         private ReceptorFlash?[] receptorFlashes = new ReceptorFlash?[KeymodeKey.MaxVsrgKeyCount];
         private long[] holdConsumedTicks = Array.Empty<long>();
@@ -585,12 +586,17 @@ namespace OpenRT.Gameplay.Drawables
         }
 
         /// <summary>Loads <paramref name="difficulty"/> and rebuilds the scroll curve and per-note tracking buffers.</summary>
-        public void LoadDifficulty(BeatmapDifficulty difficulty)
+        public void LoadDifficulty(BeatmapDifficulty difficulty) => LoadDifficulty(difficulty, null);
+
+        /// <summary>Loads <paramref name="difficulty"/> as <see cref="LoadDifficulty(BeatmapDifficulty)"/> does.</summary>
+        /// <param name="keymode">The keymode the chart is shown in; null for its own layout.</param>
+        public void LoadDifficulty(BeatmapDifficulty difficulty, KeymodeKey? keymode)
         {
             ArgumentNullException.ThrowIfNull(difficulty);
             lock (stateLock)
             {
                 currentDifficulty = difficulty;
+                shownKeymode = keymode ?? difficulty.Keymode;
                 preparedNotes = VsrgPreparedNotes.From(difficulty.Notes, VsrgScrollCurve.FromDifficulty(difficulty));
                 holdConsumedTicks = new long[difficulty.Notes.Count];
                 for (int i = 0; i < difficulty.Notes.Count; i++)
@@ -984,7 +990,7 @@ namespace OpenRT.Gameplay.Drawables
                 {
                     keyCount = currentDifficulty.KeyCount;
                     ulong validMask = (1UL << keyCount) - 1UL;
-                    scratchMask = currentDifficulty.Keymode.ScratchMask & validMask;
+                    scratchMask = shownKeymode.ScratchMask & validMask;
                 }
 
                 var vsrg = skinManager.CurrentVsrgSkin.Value.Vsrg ?? FallbackVsrgSkin;
@@ -1014,7 +1020,7 @@ namespace OpenRT.Gameplay.Drawables
                     lastSkinReceptorPos,
                     lastSkinScratchMul,
                     lastSkinNoteShape,
-                    currentDifficulty?.Keymode.IsDouble == true);
+                    currentDifficulty != null && shownKeymode.IsDouble);
             }
         }
 

@@ -79,6 +79,23 @@ namespace OpenRT.Gameplay
         public VsrgPlayfieldDrawable VsrgPlayfield => playfield;
         public BeatmapDifficulty? SourceDifficulty => sourceDifficulty;
         public BeatmapDifficulty? ActiveDifficulty => activeDifficulty;
+
+        /// <summary>The keymode the session is played or watched in.</summary>
+        public KeymodeKey Keymode { get; private set; } = KeymodeKey.Vsrg(4);
+
+        /// <summary>The keymode a lane replay was played in; null for a replay without lanes.</summary>
+        public static KeymodeKey? KeymodeOf(OrtrReplay replay) =>
+            replay.IsVsrgRuleset && replay.KeyCount is int lanes && FormatKeys.IsValidVsrgKeyCount(lanes)
+                ? KeymodeKey.OfPlay(GameMode.Vsrg, lanes, replay.ScratchMask ?? 0UL, replay.Halves ?? 0)
+                : null;
+
+        // A watched replay is shown as it was played; a play, in the keymode asked for when the chart can be played in it.
+        private KeymodeKey LayoutOfSession(GameModeSessionConfig config, bool watchingReplay)
+        {
+            var own = sourceDifficulty!.Keymode;
+            var asked = watchingReplay ? KeymodeOf(activeReplayPlayer!.Replay) : config.Keymode;
+            return asked is KeymodeKey keymode && keymode.IsInterchangeableWith(own) ? keymode : own;
+        }
         public IVsrgRuleset? ActiveRuleset => activeRuleset;
         public IVsrgJudgeSession? JudgeSession => judgeSession;
         public VsrgJudgeConfig? ActiveConfig => activeConfig;
@@ -127,12 +144,14 @@ namespace OpenRT.Gameplay
                 transformOptions = replayTransform;
             }
 
+            var layout = LayoutOfSession(config, watchingReplay);
             activeDifficulty = transformOptions != null
-                ? VsrgChartTransforms.Apply(sourceDifficulty, transformOptions)
+                ? VsrgChartTransforms.Apply(sourceDifficulty, transformOptions, layout.ScratchMask)
                 : sourceDifficulty;
+            Keymode = layout;
 
             int keyCount = activeDifficulty.KeyCount;
-            ulong scratchMask = activeDifficulty.Keymode.ScratchMask;
+            ulong scratchMask = layout.ScratchMask;
             if (!FormatKeys.IsValidVsrgKeyCount(keyCount))
             {
                 throw new ArgumentOutOfRangeException(
@@ -240,7 +259,7 @@ namespace OpenRT.Gameplay
             playfield.RenderOffsetMs = offsetsApply ? InputTiming.RenderOffset(effectiveAudioOffsetMs, effectiveVisualOffsetMs, effectiveRate) : 0.0;
             playfield.ScoreHUD.IsAutoplay = isAutoplay;
             playfield.ScoreHUD.ReplayBadge = activeReplayPlayer is { } replaying ? new TextBuilt<string>(() => replaying.BadgeText) : null;
-            playfield.LoadDifficulty(activeDifficulty);
+            playfield.LoadDifficulty(activeDifficulty, layout);
             playfield.AttachSession(judgeSession);
 
             syncedEventCount = 0;
@@ -288,7 +307,7 @@ namespace OpenRT.Gameplay
                         playedAtUtc: config.PlayedAtUtc ?? DateTimeOffset.UtcNow,
                         randomSeed: recordedRandomSeed,
                         rhythmJudgeLevel: activeConfig.RhythmJudgeLevel,
-                        twoHalves: activeDifficulty.Keymode.IsDouble);
+                        twoHalves: layout.IsDouble);
                 }
                 else
                 {

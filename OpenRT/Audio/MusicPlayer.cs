@@ -55,6 +55,9 @@ namespace OpenRT.Audio
 
         public Func<BeatmapSet, DateTime>? DateAddedOf { get; init; }
 
+        /// <summary>Which charts each keymode lists, asked each time the song list is made.</summary>
+        public Func<ModeLists>? ModeLists { get; init; }
+
         /// <summary>Runs work off the update thread; tests run it in place.</summary>
         public Action<Action> Background { get; init; } = work => Task.Run(work);
 
@@ -234,9 +237,10 @@ namespace OpenRT.Audio
             var source = Source;
             var activity = Activity();
             var copy = sets.ToArray();
+            var modeLists = environment.ModeLists?.Invoke();
             environment.Background(() =>
             {
-                var list = MusicSongList.Build(copy, environment.DateAddedOf);
+                var list = MusicSongList.Build(copy, environment.DateAddedOf, lists: modeLists);
                 var order = list.Show(source.Set, source.Sort, source.Query, activity).Select(s => s.Key).ToArray();
                 lock (sync)
                 {

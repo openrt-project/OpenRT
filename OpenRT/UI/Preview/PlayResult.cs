@@ -463,7 +463,8 @@ namespace OpenRT.UI.Preview
         /// applying replay VSRG mod transforms (mirror, random, no-ln, no-mines) when present. A typing note is a tap, as the
         /// game judges it.
         /// </summary>
-        public static IReadOnlyList<VsrgNoteEntry> BuildNoteEntries(BeatmapDifficulty difficulty, IReadOnlyList<string>? replayMods = null)
+        public static IReadOnlyList<VsrgNoteEntry> BuildNoteEntries(BeatmapDifficulty difficulty, IReadOnlyList<string>? replayMods = null,
+            ulong? playedScratchMask = null)
         {
             ArgumentNullException.ThrowIfNull(difficulty);
             if (difficulty.Mode == GameMode.Vsrg)
@@ -475,7 +476,7 @@ namespace OpenRT.UI.Preview
                     raw[i] = new VsrgNoteEntry(i, n.Column, n.Type, n.StartTime.Ticks, n.EffectiveEndTime.Ticks);
                 }
                 return replayMods != null && VsrgChartTransforms.TryParseFromMods(replayMods, out var transformOptions)
-                    ? VsrgChartTransforms.ApplyToNoteEntries(raw, difficulty.KeyCount, difficulty.Keymode.ScratchMask, transformOptions)
+                    ? VsrgChartTransforms.ApplyToNoteEntries(raw, difficulty.KeyCount, playedScratchMask ?? difficulty.Keymode.ScratchMask, transformOptions)
                     : raw;
             }
 

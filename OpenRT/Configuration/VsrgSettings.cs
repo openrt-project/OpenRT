@@ -143,7 +143,6 @@ namespace OpenRT.Configuration
             KeymodeKey.Vsrg(6),
             KeymodeKey.Vsrg(7),
             KeymodeKey.Vsrg(8, 1UL),
-            KeymodeKey.Vsrg(8),
             KeymodeKey.Vsrg(9),
             KeymodeKey.Vsrg(10)
         };
@@ -153,6 +152,7 @@ namespace OpenRT.Configuration
         private readonly Dictionary<string, VsrgKeymodeProfile> profiles = new(StringComparer.Ordinal);
         private readonly HashSet<string> reportedFallbackKeymodes = new(StringComparer.Ordinal);
         private JObject? preservedModes;
+        private ModeLists lists = ModeLists.Default;
         private Action? notifyStore;
         private bool loading;
 
@@ -173,6 +173,26 @@ namespace OpenRT.Configuration
         public Bindable<string> TypingActiveRulesetId { get; } = new(DefaultTypingActiveRulesetId);
 
         public event Action? Changed;
+
+        /// <summary>Which charts each keymode lists, by their own layouts; a new object after every change.</summary>
+        public ModeLists Lists
+        {
+            get { lock (sync) return lists; }
+        }
+
+        /// <summary>Has <paramref name="mode"/> list, or leave out, charts whose own layout is <paramref name="own"/>.</summary>
+        public void SetListed(KeymodeKey mode, KeymodeKey own, bool listed)
+        {
+            ValidateVsrgKeymode(mode);
+            ValidateVsrgKeymode(own);
+            lock (sync)
+            {
+                var next = lists.With(mode, own, listed);
+                if (ReferenceEquals(next, lists)) return;
+                lists = next;
+            }
+            NotifyChanged();
+        }
 
         public VsrgSettings(Action<string>? report = null)
         {
@@ -531,6 +551,12 @@ namespace OpenRT.Configuration
             else if (vsrgObj["defaults"] != null && vsrgObj["defaults"]!.Type != JTokenType.Null)
                 report("[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.defaults' expected JSON object; keeping defaults");
 
+            lists = ModeLists.Default;
+            if (vsrgObj["lists"] is JObject listsObj)
+                LoadLists(listsObj);
+            else if (vsrgObj["lists"] != null && vsrgObj["lists"]!.Type != JTokenType.Null)
+                report("[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.lists' expected JSON object; keeping defaults");
+
             profiles.Clear();
             if (vsrgObj["profiles"] is JObject profilesObj)
             {
@@ -550,6 +576,30 @@ namespace OpenRT.Configuration
             else if (vsrgObj["profiles"] != null && vsrgObj["profiles"]!.Type != JTokenType.Null)
             {
                 report("[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.profiles' expected JSON object; keeping defaults");
+            }
+        }
+
+        // { "<keymode>": { "<own layout>": true or false } }; what does not name two layouts of one lane count is left out.
+        private void LoadLists(JObject listsObj)
+        {
+            foreach (var mode in listsObj.Properties())
+            {
+                if (mode.Value is not JObject owns || !KeymodeKey.TryParse(mode.Name, out var modeKey))
+                {
+                    report($"[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.lists.{mode.Name}' is no keymode's list; keeping its default");
+                    continue;
+                }
+
+                foreach (var own in owns.Properties())
+                {
+                    if (own.Value.Type != JTokenType.Boolean || !KeymodeKey.TryParse(own.Name, out var ownKey)
+                        || !modeKey.IsInterchangeableWith(ownKey))
+                    {
+                        report($"[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.lists.{mode.Name}.{own.Name}' is no choice; keeping its default");
+                        continue;
+                    }
+                    lists = lists.With(modeKey, ownKey, own.Value.Value<bool>());
+                }
             }
         }
 
@@ -660,6 +710,15 @@ namespace OpenRT.Configuration
                     profilesObj[label] = SerializeProfile(profile);
                 }
                 vsrgObj["profiles"] = profilesObj;
+
+                var listsObj = new JObject();
+                foreach (var (mode, own, listed) in lists.Choices)
+                {
+                    if (listsObj[mode.Label] is not JObject owns)
+                        listsObj[mode.Label] = owns = new JObject();
+                    owns[own.Label] = listed;
+                }
+                vsrgObj["lists"] = listsObj;
                 root["vsrg"] = vsrgObj;
                 return root;
             }

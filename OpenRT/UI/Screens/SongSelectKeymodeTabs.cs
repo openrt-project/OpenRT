@@ -63,6 +63,9 @@ namespace OpenRT.UI.Screens
 
         public IReadOnlyList<SongSelectKeymodeTab> Tabs => tabs;
 
+        /// <summary>Which charts each keymode lists; the tabs, their counts and the remembered choices go by it.</summary>
+        public ModeLists Lists { get; set; } = ModeLists.Default;
+
         /// <summary>All core and installed tab labels in display order, in the words in use; a new list each time.</summary>
         public IReadOnlyList<string> Labels => Array.ConvertAll(tabs, static tab => tab.Label);
 
@@ -84,9 +87,11 @@ namespace OpenRT.UI.Screens
         /// (<c>RhythmTyper | 4K | 7K | 7K+1</c>) even at 0 charts, plus any additional installed keymodes ordered by
         /// normal key count, scratch count, and scratch bitmask.
         /// </summary>
-        public static IReadOnlyList<SongSelectKeymodeTab> BuildTabs(IEnumerable<BeatmapSet> library)
+        public static IReadOnlyList<SongSelectKeymodeTab> BuildTabs(IEnumerable<BeatmapSet> library, ModeLists? lists = null)
         {
             ArgumentNullException.ThrowIfNull(library);
+            lists ??= ModeLists.Default;
+            var modesOf = new Dictionary<KeymodeKey, IReadOnlyList<KeymodeKey>>();
             var counts = new Dictionary<KeymodeKey, int>(CoreKeymodes.Count);
             for (int i = 0; i < CoreKeymodes.Count; i++)
                 counts[CoreKeymodes[i]] = 0;
@@ -99,13 +104,18 @@ namespace OpenRT.UI.Screens
                 inSet.Clear();
                 for (int i = 0; i < set.Difficulties.Count; i++)
                 {
-                    var keymode = set.Difficulties[i].Keymode;
-                    if (!keymode.IsValid) continue;
-                    counts.TryGetValue(keymode, out int current);
-                    counts[keymode] = current + 1;
-                    if (!inSet.Add(keymode)) continue;
-                    songs.TryGetValue(keymode, out int songCount);
-                    songs[keymode] = songCount + 1;
+                    var own = set.Difficulties[i].Keymode;
+                    if (!own.IsValid) continue;
+                    if (!modesOf.TryGetValue(own, out var modes))
+                        modesOf[own] = modes = lists.ModesOf(own);
+                    foreach (var keymode in modes)
+                    {
+                        counts.TryGetValue(keymode, out int current);
+                        counts[keymode] = current + 1;
+                        if (!inSet.Add(keymode)) continue;
+                        songs.TryGetValue(keymode, out int songCount);
+                        songs[keymode] = songCount + 1;
+                    }
                 }
             }
 
@@ -122,7 +132,7 @@ namespace OpenRT.UI.Screens
         public void Rebuild(IEnumerable<BeatmapSet> library, KeymodeKey? preferredKeymode = null)
         {
             KeymodeKey? previous = ActiveKeymode;
-            var built = BuildTabs(library);
+            var built = BuildTabs(library, Lists);
             tabs = built.Count == 0 ? Array.Empty<SongSelectKeymodeTab>() : (built is SongSelectKeymodeTab[] arr ? arr : CopyTabs(built));
 
             if (tabs.Length == 0)
@@ -190,12 +200,12 @@ namespace OpenRT.UI.Screens
             return true;
         }
 
-        /// <summary>Remembers the selected chart under its keymode so switching tabs restores it later.</summary>
+        /// <summary>Remembers the selected chart under the keymode it is chosen in, so switching tabs restores it later.</summary>
         public void RememberSelection(BeatmapSet? set, BeatmapDifficulty? difficulty)
         {
             if (difficulty == null || !difficulty.Keymode.IsValid)
                 return;
-            rememberedByKeymode[difficulty.Keymode] = new SelectionBookmark(
+            rememberedByKeymode[Lists.PlayIn(difficulty.Keymode, ActiveKeymode)] = new SelectionBookmark(
                 difficulty,
                 string.IsNullOrEmpty(difficulty.ChartHash) ? null : difficulty.ChartHash,
                 string.IsNullOrEmpty(set?.ArchivePath) ? null : set.ArchivePath,

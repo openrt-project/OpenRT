@@ -757,6 +757,7 @@ namespace OpenRT
                 SelectVsrgSkin: name => skinManager.SelectVsrgSkin(name),
                 ScreenRefreshHz: () => drawPacing.RefreshHz,
                 SongSelectSkinDim: () => Math.Round(gallery.BackdropDim * 100.0, 4),
+                LibraryLayouts: LibraryLayouts,
                 ExternalFolders: () => ChartLibrary.ExternalFolders(dataRoot),
                 AddExternalFolder: AddExternalFolderWithPicker,
                 RemoveExternalFolder: RemoveExternalFolderByPath,
@@ -1074,6 +1075,7 @@ namespace OpenRT
 
             if (Interlocked.Exchange(ref maximizedPending, 0) == 1) skinManager.WindowMode.Value = WindowMode.Fullscreen;
             TakeSavedBatches(frameStampMs);
+            TakeModeLists();
             RefreshHeaderWords();
             TakeLostInput(frameStampMs);
             ProcessQueuedInput(frameStampMs);
@@ -3603,18 +3605,18 @@ namespace OpenRT
                 if (stage3SavedLibrary == null) return;
                 loadedBeatmaps = stage3SavedLibrary;
                 stage3SavedLibrary = null;
-                keymodeTabs.Rebuild(loadedBeatmaps, stage3SavedDiff?.Keymode);
+                keymodeTabs.Rebuild(loadedBeatmaps, stage3SavedDiff == null ? null : PlayKeymodeOf(stage3SavedDiff));
                 PublishKeymodeTabSnapshot();
                 modManager.ActiveMode = keymodeTabs.ActiveMode;
                 RefreshSongSelectRulesetSnapshot();
                 if (keymodeTabs.ActiveKeymode is KeymodeKey restoredKm)
                 {
                     var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
-                    var found = ChartSearch.Run("", searchSort, loadedBeatmaps, context, restoredKm);
+                    var found = ChartSearch.Run("", searchSort, loadedBeatmaps, context, restoredKm, vsrgSettings.Lists);
                     chartList.PopulateFiltered(found.Select(f => (f.Set, f.Difficulties)), keepView: false);
                     searchMatches = found.Sum(f => f.Difficulties.Count);
                     listedBySearch = true;
-                    if (stage3SavedSet != null && stage3SavedDiff != null && stage3SavedDiff.Keymode == restoredKm)
+                    if (stage3SavedSet != null && stage3SavedDiff != null && vsrgSettings.Lists.Lists(restoredKm, stage3SavedDiff.Keymode))
                         chartList.Select(stage3SavedSet, stage3SavedDiff);
                 }
                 else
@@ -3970,7 +3972,7 @@ namespace OpenRT
         private void CreateChartList()
         {
             // The tabs remember the chart chosen in each mode, and know it again in a library read afresh.
-            chartList = new ChartList { Remembered = rows => keymodeTabs.ResolveSelection(rows[0].Difficulty.Keymode, rows) };
+            chartList = new ChartList { Remembered = rows => keymodeTabs.ResolveSelection(PlayKeymodeOf(rows[0].Difficulty), rows) };
             chartList.OnDifficultySelected += (set, diff) =>
             {
                 highlighted = new ChartListItem(set, diff);
@@ -4052,7 +4054,8 @@ namespace OpenRT
             double? resumeAt = dropped == null && current != null ? currentTrack?.CurrentTime : null;
             // Reopening the track clears the pause, so it is read first.
             bool resumePaused = PausedByPlayer;
-            KeymodeKey? preferredKeymode = dropped?.Difficulties.FirstOrDefault()?.Keymode;
+            keymodeTabs.Lists = vsrgSettings.Lists;
+            KeymodeKey? preferredKeymode = dropped?.Difficulties.FirstOrDefault() is { } first ? PlayKeymodeOf(first) : null;
             keymodeTabs.Rebuild(sets, preferredKeymode);
             PublishKeymodeTabSnapshot();
             modManager.ActiveMode = keymodeTabs.ActiveMode;
@@ -4065,16 +4068,16 @@ namespace OpenRT
             {
                 Interlocked.Increment(ref searchGeneration);
                 var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
-                var found = ChartSearch.Run(searchQuery, searchSort, sets, context, activeKm);
+                var found = ChartSearch.Run(searchQuery, searchSort, sets, context, activeKm, keymodeTabs.Lists);
                 chartList.PopulateFiltered(found.Select(f => (f.Set, f.Difficulties)), keepView: false);
                 searchMatches = found.Sum(f => f.Difficulties.Count);
                 listedBySearch = true;
-                var preferred = dropped?.Difficulties.FirstOrDefault(d => d.Keymode == activeKm) is { } added
+                var preferred = dropped?.Difficulties.FirstOrDefault(d => keymodeTabs.Lists.Lists(activeKm, d.Keymode)) is { } added
                     ? new ChartListItem(dropped, added)
                     : chosen ?? playing;
                 // Selected even when the list leaves it out, so that no search loses it to a reload. A search only now
                 // answered chooses from what it lists, as it would have without the reload.
-                if (preferred != null && preferred.Difficulty.Keymode == activeKm
+                if (preferred != null && keymodeTabs.Lists.Lists(activeKm, preferred.Difficulty.Keymode)
                     && (!searchUnanswered || chartList.Items.Count == 0 || chartList.Items.Any(i => ReferenceEquals(i.Difficulty, preferred.Difficulty))))
                     chartList.Select(preferred.Set, preferred.Difficulty);
                 ForgetSelectionOfAnotherMode(activeKm);
@@ -4216,7 +4219,8 @@ namespace OpenRT
         /// </summary>
         private void SelectInSongSelect(BeatmapSet set, BeatmapDifficulty target)
         {
-            bool tabChanged = keymodeTabs.SelectKeymode(target.Keymode);
+            var shownIn = PlayKeymodeOf(target);
+            bool tabChanged = keymodeTabs.SelectKeymode(shownIn);
             if (tabChanged || searchQuery.Length > 0)
             {
                 CloseSongSelectRulesetMenu();
@@ -4227,11 +4231,11 @@ namespace OpenRT
                 Interlocked.Increment(ref searchGeneration);
                 searchDueMs = double.NaN;
                 var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
-                var found = ChartSearch.Run(searchQuery, searchSort, loadedBeatmaps, context, target.Keymode);
+                var found = ChartSearch.Run(searchQuery, searchSort, loadedBeatmaps, context, shownIn, keymodeTabs.Lists);
                 if (searchQuery.Length > 0 && !found.Any(f => ReferenceEquals(f.Set, set)))
                 {
                     searchQuery = "";
-                    found = ChartSearch.Run(searchQuery, searchSort, loadedBeatmaps, context, target.Keymode);
+                    found = ChartSearch.Run(searchQuery, searchSort, loadedBeatmaps, context, shownIn, keymodeTabs.Lists);
                 }
                 chartList.PopulateFiltered(found.Select(f => (f.Set, f.Difficulties)), keepView: false);
                 searchMatches = found.Sum(f => f.Difficulties.Count);
@@ -4446,7 +4450,8 @@ namespace OpenRT
             return new ProfilePlayerIdentity(name, avatar?.FullPath, avatar?.WriteTicks ?? 0L);
         }
 
-        private IReadOnlyList<KeymodeKey> GetInstalledKeymodesForProfile()
+        // The own layouts the library holds charts of.
+        private IReadOnlyList<KeymodeKey> LibraryLayouts()
         {
             var sets = loadedBeatmaps;
             if (sets == null || sets.Count == 0)
@@ -4545,10 +4550,33 @@ namespace OpenRT
                 ? keymodeTabs.ActiveMode
                 : (currentDifficulty?.Mode ?? highlighted?.Difficulty.Mode ?? keymodeTabs.ActiveMode);
 
-        private KeymodeKey ActiveSettingsKeymode() =>
-            currentScreen == ScreenState.SongSelect
-                ? (keymodeTabs.ActiveKeymode ?? KeymodeKey.Typing)
-                : (currentDifficulty?.Keymode ?? highlighted?.Difficulty.Keymode ?? keymodeTabs.ActiveKeymode ?? KeymodeKey.Typing);
+        // The keymode a chart is played in from where the player stands: the chosen tab when it lists the chart.
+        private KeymodeKey PlayKeymodeOf(BeatmapDifficulty difficulty) =>
+            vsrgSettings.Lists.PlayIn(difficulty.Keymode, keymodeTabs.ActiveKeymode);
+
+        private KeymodeKey ActiveSettingsKeymode()
+        {
+            if (currentScreen == ScreenState.SongSelect)
+                return keymodeTabs.ActiveKeymode ?? KeymodeKey.Typing;
+            var chart = currentDifficulty ?? highlighted?.Difficulty;
+            // During a play, the keymode it was started in, whatever the lists have been told since.
+            if (currentScreen == ScreenState.Gameplay && vsrgGameMode != null && ReferenceEquals(activeGameMode, vsrgGameMode)
+                && chart != null && vsrgGameMode.Keymode.IsInterchangeableWith(chart.Keymode))
+                return vsrgGameMode.Keymode;
+            return chart != null ? PlayKeymodeOf(chart) : keymodeTabs.ActiveKeymode ?? KeymodeKey.Typing;
+        }
+
+        // On the update thread: the tabs, their lists and the music list follow what each keymode is now told to list.
+        private void TakeModeLists()
+        {
+            var lists = vsrgSettings.Lists;
+            if (ReferenceEquals(lists, keymodeTabs.Lists) || !libraryApplied || currentScreen == ScreenState.Gameplay) return;
+            keymodeTabs.Lists = lists;
+            keymodeTabs.Rebuild(loadedBeatmaps);
+            ApplyActiveKeymodeSwitch();
+            musicPlayer?.LibraryLoaded(loadedBeatmaps, everyFolderPresent: false);
+            profileScreen?.Refresh();
+        }
 
         private void AddExternalFolderWithPicker()
         {
@@ -5290,7 +5318,7 @@ namespace OpenRT
                 difficulty = item.Difficulty;
                 break;
             }
-            difficulty ??= ChartSearch.FilterDifficulties(set, keymodeTabs.ActiveKeymode).FirstOrDefault();
+            difficulty ??= ChartSearch.FilterDifficulties(set, keymodeTabs.ActiveKeymode, keymodeTabs.Lists).FirstOrDefault();
             if (difficulty == null) return;
 
             songSelectScreen.StopGlide();
@@ -5339,7 +5367,7 @@ namespace OpenRT
             }
             var library = loadedBeatmaps;
             // A song without a chart in the mode in use is not in the list, so its details would stay empty.
-            bool CanReturnTo(BeatmapSet set) => library.Contains(set) && ChartSearch.FilterDifficulties(set, keymodeTabs.ActiveKeymode).Count > 0;
+            bool CanReturnTo(BeatmapSet set) => library.Contains(set) && ChartSearch.FilterDifficulties(set, keymodeTabs.ActiveKeymode, keymodeTabs.Lists).Count > 0;
             if (shuffle.Back(CanReturnTo) is { } previous) SelectSong(previous);
             else RestartSong();
         }
@@ -5394,7 +5422,8 @@ namespace OpenRT
 
             // Typing: Rhythm Rating mode judges by the player's Rhythm Judge level; official mode keeps the chart's own windows, or the OD
             // override's. The lane modes are judged by the ruleset chosen in the header menu, which alone sets their OD.
-            int? rhythmJudgeLevel = RhythmJudgeLevelFor(diff.Mode, diff.Keymode);
+            KeymodeKey playedIn = PlayKeymodeOf(diff);
+            int? rhythmJudgeLevel = RhythmJudgeLevelFor(diff.Mode, playedIn);
             bool official = skinManager.ShowOfficialRatings.Value;
             playOdOverride = official && rhythmJudgeLevel == null ? modManager.OdOverride : null;
             playAudioOffsetMs = skinManager.AudioOffset.Value;
@@ -5412,9 +5441,9 @@ namespace OpenRT
 
                 VsrgModFlags vsrgFlags = modManager.GetActiveVsrgModFlags();
                 int randomSeed = (vsrgFlags & VsrgModFlags.Random) != 0 ? Random.Shared.Next(1, int.MaxValue) : 0;
-                ResolvedVsrgSettings resolvedVsrg = vsrgSettings.Resolve(diff.Keymode);
+                ResolvedVsrgSettings resolvedVsrg = vsrgSettings.Resolve(playedIn);
                 ApplyKeymodeVsrgSkin(resolvedVsrg.ActiveSkin);
-                VsrgKeybindMap vsrgKeybinds = vsrgSettings.GetKeybindMap(diff.Keymode);
+                VsrgKeybindMap vsrgKeybinds = vsrgSettings.GetKeybindMap(playedIn);
                 VsrgRulesetChoice rules = VsrgRulesetChoice.Parse(resolvedVsrg.ActiveRulesetId);
                 // Null for the chart's own OD, and for Etterna and Rhythm Judge rules, which judge by their level.
                 playOdOverride = rules.OverallDifficulty;
@@ -5422,6 +5451,7 @@ namespace OpenRT
                 {
                     Set = set,
                     Difficulty = diff,
+                    Keymode = playedIn,
                     PlaybackRate = modManager.GetPlaybackRate(),
                     AudioOffsetMs = playAudioOffsetMs,
                     VisualOffsetMs = skinManager.VisualOffset.Value,
@@ -5449,7 +5479,7 @@ namespace OpenRT
                 };
                 vsrgGameMode.NoteSoundOutput = ChartSounds;
                 vsrgGameMode.BeginSession(vsrgConfig);
-                vsrgGameMode.VsrgPlayfield.URBar.SetActiveRuleset(ResolveLiveUrBarRuleset(diff.Keymode, diff.OverallDifficulty));
+                vsrgGameMode.VsrgPlayfield.URBar.SetActiveRuleset(ResolveLiveUrBarRuleset(playedIn, diff.OverallDifficulty));
                 ResetPlayEnd(vsrgGameMode.ActiveDifficulty ?? diff);
                 return;
             }
@@ -6692,7 +6722,7 @@ namespace OpenRT
                 return (null, null);
             }
 
-            var notes = ResultsLiveRescoreSession.BuildNoteEntries(diff, replay.Mods);
+            var notes = ResultsLiveRescoreSession.BuildNoteEntries(diff, replay.Mods, replay.ScratchMask ?? 0UL);
             if (Volatile.Read(ref resultsGeneration) != generation)
                 return (null, null);
 
@@ -6903,9 +6933,10 @@ namespace OpenRT
                 if (LeaveUnreadable(diff)) return;
 
                 VsrgChartTransforms.TryParseFromMods(player.Replay.Mods, out var replayTransform);
-                ResolvedVsrgSettings resolvedReplayVsrg = vsrgSettings.Resolve(diff.Keymode);
+                KeymodeKey replayedIn = VsrgGameMode.KeymodeOf(player.Replay) ?? PlayKeymodeOf(diff);
+                ResolvedVsrgSettings resolvedReplayVsrg = vsrgSettings.Resolve(replayedIn);
                 ApplyKeymodeVsrgSkin(resolvedReplayVsrg.ActiveSkin);
-                VsrgKeybindMap replayKeybinds = vsrgSettings.GetKeybindMap(diff.Keymode);
+                VsrgKeybindMap replayKeybinds = vsrgSettings.GetKeybindMap(replayedIn);
                 var replayConfig = new GameModeSessionConfig
                 {
                     Set = set,
@@ -7441,7 +7472,7 @@ namespace OpenRT
             Interlocked.Increment(ref searchGeneration);
             searchDueMs = double.NaN;
             var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
-            var found = ChartSearch.Run(searchQuery, searchSort, library, context, activeKm);
+            var found = ChartSearch.Run(searchQuery, searchSort, library, context, activeKm, keymodeTabs.Lists);
             chartList.PopulateFiltered(found.Select(f => (f.Set, f.Difficulties)), keepView: false);
             searchMatches = found.Sum(f => f.Difficulties.Count);
             listedBySearch = true;
@@ -7451,7 +7482,7 @@ namespace OpenRT
         // A tab with nothing to list has nothing chosen. The tabs still hold the chart of the mode left behind.
         private void ForgetSelectionOfAnotherMode(KeymodeKey shown)
         {
-            if (chartList.Items.Count > 0 || highlighted == null || highlighted.Difficulty.Keymode == shown) return;
+            if (chartList.Items.Count > 0 || highlighted == null || keymodeTabs.Lists.Lists(shown, highlighted.Difficulty.Keymode)) return;
             chartList.Deselect();
             highlighted = null;
         }
@@ -7482,7 +7513,7 @@ namespace OpenRT
         // The details tile shows the OD the play will use.
         private double PlayOdOf(BeatmapDifficulty difficulty) =>
             (difficulty.Mode == GameMode.Vsrg
-                ? VsrgRulesetChoice.Parse(ActiveRulesetIdFor(GameMode.Vsrg, difficulty.Keymode)).OverallDifficulty
+                ? VsrgRulesetChoice.Parse(ActiveRulesetIdFor(GameMode.Vsrg, PlayKeymodeOf(difficulty))).OverallDifficulty
                 : shownRatings.OdOverride)
             ?? difficulty.OverallDifficulty;
 
@@ -8070,14 +8101,15 @@ namespace OpenRT
             var tabSnap = keymodeTabSnapshot;
             var rulesetSnap = songSelectRulesetSnapshot;
             KeymodeKey? activeKm = tabSnap.ActiveKeymode;
-            if (activeKm is KeymodeKey requiredKm && diff != null && diff.Keymode != requiredKm)
+            var lists = keymodeTabs.Lists;
+            if (activeKm is KeymodeKey requiredKm && diff != null && !lists.Lists(requiredKm, diff.Keymode))
             {
                 set = null;
                 diff = null;
                 selected = -1;
             }
             int difficulties = activeKm is KeymodeKey kmCount
-                ? library.Sum(s => s.Difficulties.Count(d => d.Keymode == kmCount))
+                ? library.Sum(s => s.Difficulties.Count(d => lists.Lists(kmCount, d.Keymode)))
                 : library.Sum(s => s.Difficulties.Count);
             if (!loading && difficulties == 0)
                 state = LibraryState.Empty;
@@ -8114,7 +8146,7 @@ namespace OpenRT
                 ActiveKeymode: activeKm, ShowPersistentHeader: true, UserPill: userPill,
                 ScoringPopover: rulesetSnap.Popover, EmptyHeading: SongSelectKeymodeTabs.EmptyLibraryHeading(activeKm),
                 ModeTabs: tabSnap.ModeTabs, RailStyle: skinManager.MenuRail.Value, RailActive: ActiveRailEntry(),
-                BackdropDim: skinManager.SongSelectDim.Value);
+                BackdropDim: skinManager.SongSelectDim.Value, Lists: lists);
         }
 
         // The name of the order the list is in, as the search box shows it.
@@ -8177,7 +8209,7 @@ namespace OpenRT
                 AvatarEntry? activeAvatar = !string.IsNullOrWhiteSpace(selectedAvatar) ? avatarStore.ResolveAvatar(selectedAvatar) : null;
                 var rows = new ScoreRow[records.Count];
                 for (int i = 0; i < records.Count; i++)
-                    rows[i] = ProjectScoreRow(records[i], r7, nowUtc, currentPlayer, activeAvatar);
+                    rows[i] = ProjectScoreRow(records[i], r7, nowUtc, currentPlayer, activeAvatar, diff.Keymode);
                 var listState = rows.Length > 0 ? ScoreListState.Ready : ScoreListState.Empty;
                 cachedSongSelectScores = new CachedChartScores(chartHash, diff.EarlierChartHash, r7, saveGen, convGen, avatarGen, repairRep, listState, null, records, rows);
                 return (rows, listState, null, r7, chartKey);
@@ -8238,12 +8270,13 @@ namespace OpenRT
             DateTimeOffset nowUtc,
             string? currentPlayerName = null,
             AvatarStore? avatarStore = null,
-            string? selectedAvatarFile = null)
+            string? selectedAvatarFile = null,
+            KeymodeKey? chartLayout = null)
         {
             AvatarEntry? active = avatarStore != null && !string.IsNullOrWhiteSpace(selectedAvatarFile)
                 ? avatarStore.ResolveAvatar(selectedAvatarFile)
                 : null;
-            return ProjectScoreRow(record, isR7, nowUtc, currentPlayerName, active);
+            return ProjectScoreRow(record, isR7, nowUtc, currentPlayerName, active, chartLayout);
         }
 
         // The result a saved play shows in a list: as it was played, or at R7 when that is asked for or is the only one it
@@ -8259,7 +8292,8 @@ namespace OpenRT
             return (grade, record.Score, accuracy, record.Miss);
         }
 
-        private static ScoreRow ProjectScoreRow(PlayRecord record, bool isR7, DateTimeOffset nowUtc, string? currentPlayerName, AvatarEntry? activeAvatar)
+        private static ScoreRow ProjectScoreRow(PlayRecord record, bool isR7, DateTimeOffset nowUtc, string? currentPlayerName,
+            AvatarEntry? activeAvatar, KeymodeKey? chartLayout)
         {
             ArgumentNullException.ThrowIfNull(record);
             var (grade, score, accuracy, _) = ShownResult(record, isR7);
@@ -8268,7 +8302,7 @@ namespace OpenRT
                 grade, score, accuracy, double.IsNaN(accuracy) ? -1 : ShownCombo(record), "", "", record.ReplayPath,
                 IsOwnPlay: identity.IsOwnPlay, AvatarPath: identity.AvatarPath, AvatarWriteTicks: identity.AvatarWriteTicks)
             {
-                Words = new SavedScoreWords(record, nowUtc, currentPlayerName)
+                Words = new SavedScoreWords(record, nowUtc, currentPlayerName, chartLayout)
             };
         }
 
@@ -8279,12 +8313,14 @@ namespace OpenRT
             private readonly PlayRecord record;
             private readonly DateTimeOffset listedAtUtc;
             private readonly string? currentPlayerName;
+            private readonly KeymodeKey? chartLayout;
             private TextSet? from;
             private string mods = "", when = "", playerName = "";
             private string? judgeLabel;
 
-            public SavedScoreWords(PlayRecord record, DateTimeOffset listedAtUtc, string? currentPlayerName)
+            public SavedScoreWords(PlayRecord record, DateTimeOffset listedAtUtc, string? currentPlayerName, KeymodeKey? chartLayout)
             {
+                this.chartLayout = chartLayout;
                 this.record = record;
                 this.listedAtUtc = listedAtUtc;
                 this.currentPlayerName = currentPlayerName;
@@ -8303,6 +8339,8 @@ namespace OpenRT
                 var words = TextStore.Current;
                 if (ReferenceEquals(words, from)) return this;
                 mods = FormatStoredMods(record, includeRateSuffix: false) ?? "";
+                if (record.Mode == GameMode.Vsrg && chartLayout is KeymodeKey own && record.PlayedIn != own)
+                    mods = mods.Length > 0 ? $"{TextNames.Mode(record.PlayedIn)} {mods}" : TextNames.Mode(record.PlayedIn);
                 when = RelativeTime.Format(record.PlayedAtUtc, listedAtUtc);
                 judgeLabel = StoredLabel(record);
                 playerName = ResolvePlayIdentity(record.Player, currentPlayerName).PlayerName;
@@ -9163,13 +9201,14 @@ namespace OpenRT
             bool refresh = refreshOnly;
             refreshOnly = false;
             KeymodeKey? activeKeymode = keymodeTabs.ActiveKeymode;
+            ModeLists lists = keymodeTabs.Lists;
             int generation = Volatile.Read(ref searchGeneration);
             searchTask = Task.Run(() =>
             {
                 try
                 {
                     var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
-                    var found = ChartSearch.Run(query, sort, library, context, activeKeymode);
+                    var found = ChartSearch.Run(query, sort, library, context, activeKeymode, lists);
                     pendingSearchRefreshOnly = refresh;
                     pendingSearchGeneration = generation;
                     Interlocked.Exchange(ref pendingSearchResult, found);

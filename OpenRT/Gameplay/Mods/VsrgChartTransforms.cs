@@ -210,12 +210,16 @@ namespace OpenRT.Gameplay.Mods
         /// Returns a new <see cref="BeatmapDifficulty"/> with <paramref name="options"/> applied and counts/length
         /// recomputed via <see cref="BeatmapDifficulty.Summarize"/>. The <paramref name="source"/> chart is untouched.
         /// </summary>
-        public static BeatmapDifficulty Apply(BeatmapDifficulty source, VsrgTransformOptions options)
+        /// <param name="playedScratchMask">
+        /// The scratches of the keymode the chart is played in, which mirror and random leave in place; null for those of
+        /// its own layout.
+        /// </param>
+        public static BeatmapDifficulty Apply(BeatmapDifficulty source, VsrgTransformOptions options, ulong? playedScratchMask = null)
         {
             ArgumentNullException.ThrowIfNull(source);
             ArgumentNullException.ThrowIfNull(options);
 
-            byte[] columnMap = BuildColumnMap(source.KeyCount, source.Keymode.ScratchMask, options);
+            byte[] columnMap = BuildColumnMap(source.KeyCount, playedScratchMask ?? source.Keymode.ScratchMask, options);
             var transformedNotes = new List<HitNote>(source.Notes.Count);
             var endsWithoutRelease = new List<BackgroundSound>();
 

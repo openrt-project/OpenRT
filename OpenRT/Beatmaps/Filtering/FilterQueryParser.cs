@@ -185,7 +185,9 @@ namespace OpenRT.Beatmaps.Filtering
                     continue;
 
                 string token = text.Substring(tokenStart, tokenEnd - tokenStart);
-                if (!TryApplyShorthandToken(criteria, token))
+                if (TryApplyDoubleName(criteria, token, text, excludedSpans, ref tokenEnd))
+                    i = tokenEnd;
+                else if (!TryApplyShorthandToken(criteria, token))
                     continue;
 
                 remaining.Append(text, copiedUpTo, tokenStart - copiedUpTo).Append(' ');
@@ -208,6 +210,28 @@ namespace OpenRT.Beatmaps.Filtering
                     return true;
             }
             return false;
+        }
+
+        // The two words of a name such as "4k double", the lanes of one half and the word for two of them.
+        private static bool TryApplyDoubleName(FilterCriteria criteria, string token, string text,
+            List<(int Start, int End)> excludedSpans, ref int tokenEnd)
+        {
+            int start = tokenEnd;
+            while (start < text.Length && char.IsWhiteSpace(text[start]))
+                start++;
+            int end = start;
+            while (end < text.Length && !char.IsWhiteSpace(text[end]))
+                end++;
+            if (end == start || OverlapsAny(excludedSpans, start, end)
+                || !KeymodeKey.TryParse($"{token} {text.AsSpan(start, end - start)}", out var layout) || !layout.IsDouble
+                || !token.EndsWith("k", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            criteria.RequireMode(GameMode.Vsrg);
+            criteria.Add(new NumericCriterion(NumericField.Keys, BuildRange(Operator.Equal, layout.KeyCount, 0)));
+            criteria.RequiresHalves = true;
+            tokenEnd = end;
+            return true;
         }
 
         private static bool TryApplyShorthandToken(FilterCriteria criteria, string token)

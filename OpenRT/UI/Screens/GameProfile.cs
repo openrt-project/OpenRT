@@ -31,7 +31,7 @@ namespace OpenRT
             {
                 LoadSummary = service.GetModeSummaryAsync,
                 LoadHistory = service.GetHistoryAsync,
-                LoadModeTabs = token => Task.Run(() => service.GetModeTabs(GetInstalledKeymodesForProfile()), token),
+                LoadModeTabs = token => Task.Run(() => service.GetModeTabs(LibraryLayouts().SelectMany(vsrgSettings.Lists.ModesOf)), token),
                 Identity = GetProfilePlayerIdentity,
                 Player = () => PlayerNow(chartList.Items, highlighted?.Set ?? currentBeatmapSet),
                 PlayerAction = ProfilePlayerAction,

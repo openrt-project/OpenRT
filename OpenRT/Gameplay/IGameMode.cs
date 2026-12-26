@@ -37,6 +37,12 @@ namespace OpenRT.Gameplay
     {
         public BeatmapSet? Set { get; init; }
         public required BeatmapDifficulty Difficulty { get; init; }
+
+        /// <summary>
+        /// The keymode a lane play is played in, one with as many lanes as the chart; null for the chart's own layout. A
+        /// watched replay is shown in the keymode it stores.
+        /// </summary>
+        public KeymodeKey? Keymode { get; init; }
         public double PlaybackRate { get; init; } = 1.0;
         public int AudioOffsetMs { get; init; }
         public int VisualOffsetMs { get; init; }

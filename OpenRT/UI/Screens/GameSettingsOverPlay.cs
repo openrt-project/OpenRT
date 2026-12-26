@@ -63,10 +63,11 @@ namespace OpenRT
         /// </summary>
         private void ShowLaneSettings(VsrgGameMode lanes)
         {
-            if (currentDifficulty is not { } chart) return;
-            var chosen = vsrgSettings.Resolve(chart.Keymode);
+            if (currentDifficulty == null) return;
+            var keymode = lanes.Keymode;
+            var chosen = vsrgSettings.Resolve(keymode);
             lanes.ShowWith(chosen.ScrollSpeedPxPerSec, chosen.Upscroll, chosen.ScratchSide, chosen.PlayerReceptorPosition,
-                skinManager.VisualOffset.Value, () => vsrgSettings.GetKeybindMap(chart.Keymode));
+                skinManager.VisualOffset.Value, () => vsrgSettings.GetKeybindMap(keymode));
         }
 
         /// <summary>

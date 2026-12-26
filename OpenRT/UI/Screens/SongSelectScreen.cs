@@ -94,7 +94,8 @@ namespace OpenRT.UI.Screens
         IReadOnlyList<SongSelectKeymodeTab>? ModeTabs = null,
         MenuRailStyle RailStyle = MenuRailStyle.IconsAndLabels,
         RailDestination RailActive = RailDestination.Play,
-        double? BackdropDim = null);
+        double? BackdropDim = null,
+        ModeLists? Lists = null);
 
     /// <summary>
     /// Song select drawn with the UI kit on a 1920×1080 canvas. The game keeps the list, search and selection (in
@@ -124,8 +125,9 @@ namespace OpenRT.UI.Screens
         /// Filters <paramref name="set"/>'s difficulties to <paramref name="activeKeymode"/> so hero difficulty pills
         /// never display charts from other modes or keycounts in mixed-keycount song sets.
         /// </summary>
-        public static IReadOnlyList<BeatmapDifficulty> FilterHeroDifficulties(BeatmapSet? set, KeymodeKey? activeKeymode) =>
-            ChartSearch.FilterDifficulties(set, activeKeymode);
+        public static IReadOnlyList<BeatmapDifficulty> FilterHeroDifficulties(BeatmapSet? set, KeymodeKey? activeKeymode,
+            ModeLists? lists = null) =>
+            ChartSearch.FilterDifficulties(set, activeKeymode, lists);
 
         private static readonly PreviewChart Placeholder = new("", "", "", "", ShownRating.Pending(RatingKind.Rhythm), 0, 0, 0, 0, "", 0, null, Colour4.FromHex("#3A3833"), Colour4.FromHex("#FF6A3D"));
 
@@ -1044,11 +1046,12 @@ namespace OpenRT.UI.Screens
             Art.BeginFrame();
 
             var effectiveSelected = input.Selected is { } rawSel
-                && (input.ActiveKeymode is not KeymodeKey filterKm || rawSel.Difficulty.Keymode == filterKm)
+                && (input.ActiveKeymode is not KeymodeKey filterKm
+                    || (input.Lists ?? ModeLists.Default).Lists(filterKm, rawSel.Difficulty.Keymode))
                 ? rawSel
                 : ((BeatmapSet Set, BeatmapDifficulty Difficulty)?)null;
             var setDifficulties = effectiveSelected is { } selForCount
-                ? FilterHeroDifficulties(selForCount.Set, input.ActiveKeymode)
+                ? FilterHeroDifficulties(selForCount.Set, input.ActiveKeymode, input.Lists)
                 : Array.Empty<BeatmapDifficulty>();
             var selected = effectiveSelected is { } s ? SelectedChart(s.Set, s.Difficulty, images) with { DifficultiesInSet = Math.Max(1, setDifficulties.Count) } : null;
             var skin = theme(selected ?? Placeholder);

@@ -46,6 +46,7 @@ namespace OpenRT
                 Store = snapshotDirectory == null ? new MusicStore(database, dbWriteQueue) : null,
                 LoadPlays = playStore.LoadChartPlays,
                 DateAddedOf = dateAdded.Get,
+                ModeLists = () => vsrgSettings.Lists,
                 TakingOver = MakeWayForMusicPlayer,
                 NotSaved = message => notificationOverlay.Post(Texts.Common.MusicScreen(), message, ToastType.Warning)
             });
@@ -208,8 +209,8 @@ namespace OpenRT
             CloseMusic();
             var listed = loadedBeatmaps.FirstOrDefault(s => s.SetKey == set.SetKey) ?? set;
             if (listed.Difficulties.Count == 0) return;
-            var active = keymodeTabs.ActiveKeymode;
-            var target = listed.Difficulties.FirstOrDefault(d => d.Keymode == active) ?? listed.Difficulties[0];
+            var target = ChartSearch.FilterDifficulties(listed, keymodeTabs.ActiveKeymode, vsrgSettings.Lists).FirstOrDefault()
+                ?? listed.Difficulties[0];
             SelectInSongSelect(listed, target);
             songSelectScreen.SetFocus(SongSelectFocus.List);
         }
