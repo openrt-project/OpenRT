@@ -146,7 +146,9 @@ namespace OpenRT.Gameplay
 
             var layout = LayoutOfSession(config, watchingReplay);
             activeDifficulty = transformOptions != null
-                ? VsrgChartTransforms.Apply(sourceDifficulty, transformOptions, layout.ScratchMask)
+                ? VsrgChartTransforms.Apply(sourceDifficulty, transformOptions,
+                    // A replay's lanes were moved around the scratches it stores, as judging it again moves them.
+                    watchingReplay ? activeReplayPlayer!.Replay.ScratchMask ?? 0UL : layout.ScratchMask)
                 : sourceDifficulty;
             Keymode = layout;
 
