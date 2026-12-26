@@ -313,8 +313,8 @@ namespace OpenRT.Gameplay.Drawables
         /// Computes vertical long-note body, head, and tail geometry for <paramref name="holdState"/>.
         /// While <see cref="VsrgHoldVisualState.Active"/> or <see cref="VsrgHoldVisualState.DroppedRelit"/>, the
         /// active end clamps cleanly to <see cref="ReceptorY"/>; when <paramref name="brokenHeadY"/> is supplied for a
-        /// dropped hold, the broken head never un-shrinks toward the original start. A hold that was let go stays dimmed
-        /// and headless, also while it is held again.
+        /// dropped hold, the broken head never un-shrinks toward the original start. <see cref="VsrgHoldVisualState.DroppedRelit"/>
+        /// is dimmed and headless; where a hold held again lights up, it is placed as <see cref="VsrgHoldVisualState.Active"/>.
         /// </summary>
         public VsrgHoldBodyGeometry ComputeHoldGeometry(
             float headY,
@@ -429,11 +429,11 @@ namespace OpenRT.Gameplay.Drawables
 
         private static readonly VsrgSkinData FallbackVsrgSkin = VsrgSkinData.CreateDefault();
 
-        // A long note that was let go, as bars and as shapes. The same gray in every lane, and the body opaque: a held key
-        // lights the lane behind the note.
-        private static readonly Colour4 DroppedBody = new(0.11f, 0.12f, 0.15f);
-        private static readonly Colour4 DroppedEdge = new(0.30f, 0.32f, 0.38f);
-        private static readonly Colour4 DroppedBarCap = new(0.23f, 0.25f, 0.29f);
+        // The player's looks for a long note that was let go, as one frame reads them.
+        private readonly record struct HoldLooks(ManiaHeldAgainLook HeldAgain, VsrgLetGoColours LetGo, VsrgLetGoColours Own)
+        {
+            public bool LightsTakenAgain => HeldAgain is not (ManiaHeldAgainLook.AsLetGo or ManiaHeldAgainLook.OwnColour);
+        }
 
         private readonly SkinManager skinManager;
         private readonly ScoreProcessor scoreProcessor;
@@ -831,6 +831,10 @@ namespace OpenRT.Gameplay.Drawables
 
             var layout = Layout;
             var style = styleCache.Resolve(skin, KeymodeKey.Vsrg(layout.KeyCount, layout.ScratchMask));
+            var looks = new HoldLooks(
+                skinManager.ManiaHeldAgain.Value,
+                VsrgLetGoColours.From(skinManager.ManiaLetGoColourValue),
+                VsrgLetGoColours.From(skinManager.ManiaHeldAgainColourValue));
             double renderTimeMs = CurrentTrackTime - RenderOffsetMs;
             // A play is on screen before its clock has given a first time; until then the time is infinite and the lanes stay empty.
             bool clockStarted = double.IsFinite(renderTimeMs);
@@ -841,7 +845,7 @@ namespace OpenRT.Gameplay.Drawables
             if (notes != null && clockStarted)
             {
                 DrawDroppedLongNotes(
-                    renderer, layout, notes, session, colouring, consumed, holdOverrides, hiddenNotes, renderTicks, rate, style);
+                    renderer, layout, notes, session, colouring, consumed, holdOverrides, hiddenNotes, renderTicks, rate, style, looks);
             }
             DrawReceptors(renderer, layout, style, colouring.ByBeat, drawPressed, drawFlashes, renderTimeMs, rate);
 
@@ -858,7 +862,8 @@ namespace OpenRT.Gameplay.Drawables
                     hiddenNotes,
                     renderTicks,
                     rate,
-                    style);
+                    style,
+                    looks);
             }
 
             DrawCenterFeedback(renderer, layout, skin, summary, renderTimeMs, rate);
@@ -1176,7 +1181,7 @@ namespace OpenRT.Gameplay.Drawables
         // A long note is dropped at the earliest where its head is judged, at most this long before the note starts.
         private static readonly long DroppedBeforeStartTicks = TimeSpan.FromSeconds(2).Ticks;
 
-        // A long note that was let go lies under the receptors, held again or not: they still have to show where the next
+        // A long note drawn as let go lies under the receptors, held again or not: they still have to show where the next
         // note lands and, with no head over them, which keys are held.
         private void DrawDroppedLongNotes(
             VeldridRenderer renderer,
@@ -1189,10 +1194,12 @@ namespace OpenRT.Gameplay.Drawables
             HashSet<int>? hiddenNotes,
             long renderTicks,
             double rate,
-            in VsrgResolvedSkinStyle style)
+            in VsrgResolvedSkinStyle style,
+            in HoldLooks looks)
         {
             float noteH = layout.NoteHeight;
             bool shaped = VsrgNoteShapes.IsShape(style.NoteShape);
+            bool lightTakenAgain = looks.LightsTakenAgain;
             double currentVisualSeconds = notes.VisualSecondsAt(renderTicks);
 
             foreach (ref readonly VsrgPreparedNote hold in notes.HoldsByStart)
@@ -1203,16 +1210,18 @@ namespace OpenRT.Gameplay.Drawables
                 VsrgHoldVisualState state = holdOverrides != null && holdOverrides.TryGetValue(hold.Index, out VsrgHoldOverride forced)
                     ? forced.State
                     : (session?.GetHoldState(hold.Index) ?? VsrgHoldVisualState.Pending);
-                if (state is not (VsrgHoldVisualState.Dropped or VsrgHoldVisualState.DroppedRelit)
+                bool takenAgain = state == VsrgHoldVisualState.DroppedRelit;
+                if ((state != VsrgHoldVisualState.Dropped && (!takenAgain || lightTakenAgain))
                     || !notes.TryPlace(
                         in hold, layout, currentVisualSeconds, renderTicks, rate, session, consumedTicks,
-                        holdOverrides, hiddenNotes, out VsrgNotePlacement placement))
+                        holdOverrides, hiddenNotes, lightTakenAgain, out VsrgNotePlacement placement))
                     continue;
 
                 VsrgColumnRect col = layout.GetColumnByLogicalIndex(hold.Column);
                 DrawLongNote(
                     renderer, col, placement.Hold, ResolveNoteColor(col, style, hold.Index, colouring), noteH,
-                    shaped ? ShapeSize(style.NoteShape, col, layout, style) : 0f, layout.FormOf(col), layout.Upscroll, style);
+                    shaped ? ShapeSize(style.NoteShape, col, layout, style) : 0f, layout.FormOf(col), layout.Upscroll, style,
+                    takenAgain && looks.HeldAgain == ManiaHeldAgainLook.OwnColour ? looks.Own : looks.LetGo);
             }
         }
 
@@ -1227,10 +1236,12 @@ namespace OpenRT.Gameplay.Drawables
             HashSet<int>? hiddenNotes,
             long renderTicks,
             double rate,
-            in VsrgResolvedSkinStyle style)
+            in VsrgResolvedSkinStyle style,
+            in HoldLooks looks)
         {
             float noteH = layout.NoteHeight;
             bool shaped = VsrgNoteShapes.IsShape(style.NoteShape);
+            bool lightTakenAgain = looks.LightsTakenAgain;
             double currentVisualSeconds = notes.VisualSecondsAt(renderTicks);
 
             // Shapes overlap in a fast lane, so the note that arrives first is drawn last, on top, and every long note's
@@ -1242,7 +1253,7 @@ namespace OpenRT.Gameplay.Drawables
                 ref readonly VsrgPreparedNote note = ref all[shaped ? all.Length - 1 - i : i];
                 if (!notes.TryPlace(
                         in note, layout, currentVisualSeconds, renderTicks, rate, session, consumedTicks,
-                        holdOverrides, hiddenNotes, out VsrgNotePlacement placement))
+                        holdOverrides, hiddenNotes, lightTakenAgain, out VsrgNotePlacement placement))
                     continue;
 
                 // Drawn before the receptors.
@@ -1258,11 +1269,11 @@ namespace OpenRT.Gameplay.Drawables
                 if (shaped)
                 {
                     if (note.Type == NoteType.Hold)
-                        DrawShapedLongNote(renderer, col, placement.Hold, baseColor, noteH, shapeSize, form, layout.Upscroll, style, body: true, head: false);
+                        DrawShapedLongNote(renderer, col, placement.Hold, baseColor, noteH, shapeSize, form, layout.Upscroll, style, looks.LetGo, body: true, head: false);
                     shapedHeads.Add(new ShapedHead(note.Type, col, placement, baseColor, shapeSize, form));
                 }
                 else if (note.Type == NoteType.Hold)
-                    DrawLongNote(renderer, col, placement.Hold, baseColor, noteH, shapeSize, form, layout.Upscroll, style);
+                    DrawLongNote(renderer, col, placement.Hold, baseColor, noteH, shapeSize, form, layout.Upscroll, style, looks.LetGo);
                 else if (note.Type == NoteType.Mine)
                     DrawMine(renderer, col, placement.NoteY, noteH, shapeSize, style.MineColor);
                 else
@@ -1272,7 +1283,7 @@ namespace OpenRT.Gameplay.Drawables
             foreach (ShapedHead note in shapedHeads)
             {
                 if (note.Type == NoteType.Hold)
-                    DrawShapedLongNote(renderer, note.Column, note.Placement.Hold, note.Colour, noteH, note.Size, note.Form, layout.Upscroll, style, body: false, head: true);
+                    DrawShapedLongNote(renderer, note.Column, note.Placement.Hold, note.Colour, noteH, note.Size, note.Form, layout.Upscroll, style, looks.LetGo, body: false, head: true);
                 else if (note.Type == NoteType.Mine)
                     DrawMine(renderer, note.Column, note.Placement.NoteY, noteH, note.Size, style.MineColor);
                 else
@@ -1311,11 +1322,12 @@ namespace OpenRT.Gameplay.Drawables
             float shapeSize,
             VsrgNoteForm form,
             bool upscroll,
-            in VsrgResolvedSkinStyle style)
+            in VsrgResolvedSkinStyle style,
+            in VsrgLetGoColours dimmed)
         {
             if (shapeSize > 0f)
             {
-                DrawShapedLongNote(renderer, col, geom, baseColor, noteHeight, shapeSize, form, upscroll, style, body: true, head: true);
+                DrawShapedLongNote(renderer, col, geom, baseColor, noteHeight, shapeSize, form, upscroll, style, dimmed, body: true, head: true);
                 return;
             }
 
@@ -1329,8 +1341,8 @@ namespace OpenRT.Gameplay.Drawables
             Colour4 bodyEdge;
             if (geom.IsDimmed)
             {
-                bodyFill = DroppedBody.MultiplyAlpha(Alpha);
-                bodyEdge = DroppedEdge.MultiplyAlpha(Alpha);
+                bodyFill = dimmed.Body.MultiplyAlpha(Alpha);
+                bodyEdge = dimmed.Edge.MultiplyAlpha(Alpha);
             }
             else
             {
@@ -1353,7 +1365,7 @@ namespace OpenRT.Gameplay.Drawables
                 float capH = MathF.Max(8f, noteHeight * 0.48f);
                 Quad tailQuad = Quad.FromRectangle(bodyX - 1f, geom.TailY - capH * 0.5f, bodyW + 2f, capH);
                 Colour4 tailColor = geom.IsDimmed
-                    ? DroppedBarCap.MultiplyAlpha(Alpha)
+                    ? dimmed.BarEnd.MultiplyAlpha(Alpha)
                     : tailSource.MultiplyAlpha(0.92f * Alpha);
                 renderer.DrawRoundedRectangle(tailQuad, tailColor, cornerRadius: 4f);
                 renderer.DrawRoundedBorder(tailQuad, bodyEdge, cornerRadius: 4f, thickness: 1.4f);
@@ -1377,6 +1389,7 @@ namespace OpenRT.Gameplay.Drawables
             VsrgNoteForm form,
             bool upscroll,
             in VsrgResolvedSkinStyle style,
+            in VsrgLetGoColours dimmed,
             bool body,
             bool head)
         {
@@ -1389,8 +1402,8 @@ namespace OpenRT.Gameplay.Drawables
                 Colour4 fill, edge, end;
                 if (geom.IsDimmed)
                 {
-                    fill = DroppedBody.MultiplyAlpha(Alpha);
-                    edge = DroppedEdge.MultiplyAlpha(Alpha);
+                    fill = dimmed.Body.MultiplyAlpha(Alpha);
+                    edge = dimmed.Edge.MultiplyAlpha(Alpha);
                     end = fill;
                 }
                 else

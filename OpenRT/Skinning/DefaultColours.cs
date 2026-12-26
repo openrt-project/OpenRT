@@ -22,6 +22,12 @@ namespace OpenRT.Skinning
         /// </summary>
         public const string ScratchLane = "#FF4040";
 
+        /// <summary>A Mania long note that was let go.</summary>
+        public const string LetGoHold = "#1C1F26";
+
+        /// <summary>A Mania long note held again, where the player gives it a color of its own.</summary>
+        public const string HeldAgainHold = "#5B4A8A";
+
         /// <summary>The receptors of a Mania lane, scratch lanes apart, while notes are colored by beat.</summary>
         public const string BeatReceptor = "#9A9AA2";
 

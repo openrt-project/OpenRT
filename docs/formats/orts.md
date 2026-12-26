@@ -340,7 +340,7 @@ The direction of an arrow belongs to the lane's place on screen among the lanes 
 
 A scratch lane of an `arrow` skin has a disc with a hole.
 
-A note of every shape is on time when its center is on the receptor line. A long note that was let go is the same gray in every lane, whatever its colors, and is drawn under the receptors, also while it is held again.
+A note of every shape is on time when its center is on the receptor line. A long note that was let go takes one color of the player's setting in every lane, gray unless changed, and is drawn under the receptors. Held again, it looks like any held note, unless the player chooses otherwise. A skin has no say in either.
 
 ### Values kept for Rhythm Typer
 

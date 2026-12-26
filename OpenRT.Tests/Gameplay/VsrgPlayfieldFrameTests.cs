@@ -4,6 +4,7 @@ using System.Numerics;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Framework.Graphics;
+using OpenRT.Gameplay;
 using OpenRT.Gameplay.Drawables;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
@@ -307,10 +308,11 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
-        public void ALongNoteTakenAgainStaysAsGrayAsADroppedOne(
+        public void KeptAsLetGoALongNoteHeldAgainIsDrawnAsTheDroppedOne(
             [Values("bar", "circle", "diamond", "arrow")] string shape,
             [Values] bool upscroll)
         {
+            skins.ManiaHeldAgain.Value = ManiaHeldAgainLook.AsLetGo;
             const double now = 200.0;
             // Consumed up to now, so that the lower end of the dropped note is at the receptor, where a held one is.
             RgbaPixel[] InState((double, double)? hold, VsrgHoldVisualState state = VsrgHoldVisualState.Pending)
@@ -335,6 +337,7 @@ namespace OpenRT.Tests.Gameplay
         public void ALetGoLongNoteIsOneGrayInEveryLaneColourAndUnderALitKey(
             [Values("bar", "circle", "diamond", "arrow")] string shape)
         {
+            skins.ManiaHeldAgain.Value = ManiaHeldAgainLook.AsLetGo;
             const double now = 200.0;
             // The colour of the middle of the body, well above the receptor.
             RgbaPixel Body(string laneColour, VsrgHoldVisualState state, bool pressed)
@@ -352,6 +355,7 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(Body("#47C7FF", VsrgHoldVisualState.Active, pressed: false), Is.Not.EqualTo(gray), "the pixel lies on the body");
             Assert.That(Body("#47C7FF", VsrgHoldVisualState.Dropped, pressed: false), Is.EqualTo(gray), "in a lane of another colour");
             Assert.That(Body("#47C7FF", VsrgHoldVisualState.DroppedRelit, pressed: true), Is.EqualTo(gray), "taken again, the key lit");
+            Assert.That((gray.R, gray.G, gray.B), Is.EqualTo(((byte)28, (byte)31, (byte)38)), "the default gray");
         }
 
         [Test]

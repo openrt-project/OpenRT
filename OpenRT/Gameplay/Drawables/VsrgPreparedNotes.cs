@@ -123,6 +123,7 @@ namespace OpenRT.Gameplay.Drawables
         /// <param name="consumedTicks">Consumed lengths by chart note index, as <see cref="AdvanceConsumed"/> keeps them.</param>
         /// <param name="holdOverrides">Forced hold states by chart note index, or null.</param>
         /// <param name="hidden">Chart note indices not to draw, or null.</param>
+        /// <param name="lightTakenAgain">Whether a long note held again is placed as one held from the start.</param>
         /// <param name="placement">Where the note goes, when the result is true.</param>
         public bool TryPlace(
             in VsrgPreparedNote note,
@@ -134,6 +135,7 @@ namespace OpenRT.Gameplay.Drawables
             long[] consumedTicks,
             Dictionary<int, VsrgHoldOverride>? holdOverrides,
             HashSet<int>? hidden,
+            bool lightTakenAgain,
             out VsrgNotePlacement placement)
         {
             placement = default;
@@ -174,6 +176,8 @@ namespace OpenRT.Gameplay.Drawables
             VsrgHoldVisualState state = isForced
                 ? forced.State
                 : (session?.GetHoldState(note.Index) ?? VsrgHoldVisualState.Pending);
+            if (lightTakenAgain && state == VsrgHoldVisualState.DroppedRelit)
+                state = VsrgHoldVisualState.Active;
             if (state == VsrgHoldVisualState.Completed)
                 return false;
 

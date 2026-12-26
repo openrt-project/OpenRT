@@ -9526,6 +9526,9 @@ namespace OpenRT
             settings.Bind("gameplay.judgmentOffsetY", s.JudgmentOffsetY);
             settings.Bind("gameplay.hidePerfect", s.HidePerfectJudgments);
             settings.Bind("gameplay.maniaNoteColours", s.ManiaNoteColours);
+            settings.Bind("gameplay.maniaHeldAgain", s.ManiaHeldAgain);
+            settings.Bind("gameplay.maniaLetGoColour", s.ManiaLetGoColour);
+            settings.Bind("gameplay.maniaHeldAgainColour", s.ManiaHeldAgainColour);
             settings.Bind("gameplay.snapColouring", s.SnapColoringEnabled);
             settings.Bind("gameplay.snapMode", s.SnapMode);
             settings.Bind("gameplay.holdSnapColouring", s.HoldSnapColoring);

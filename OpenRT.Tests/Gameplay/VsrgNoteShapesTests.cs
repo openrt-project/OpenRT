@@ -183,7 +183,7 @@ namespace OpenRT.Tests.Gameplay
 
             bool placed = prepared.TryPlace(
                 in prepared.Notes[0], layout, prepared.VisualSecondsAt(now), now, 1.0, null, new long[1], null, null,
-                out VsrgNotePlacement placement);
+                lightTakenAgain: false, out VsrgNotePlacement placement);
 
             Assert.That(placed, Is.True);
             Assert.That(placement.NoteY, Is.EqualTo(centre).Within(1f));
