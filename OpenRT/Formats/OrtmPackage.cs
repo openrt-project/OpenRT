@@ -1704,18 +1704,47 @@ namespace OpenRT.Formats
             bool loadNotes)
         {
             bool isVsrg = chart.Mode == GameMode.Vsrg;
-            bool numberRow = false;
-            bool spacebar = false;
+            string? chartBg = !string.IsNullOrEmpty(chart.Background) && !missingAssets.Contains(chart.Background)
+                ? chart.Background
+                : fallbackBg;
+
+            var diff = new BeatmapDifficulty
+            {
+                DiffId = chart.OnlineId ?? "",
+                ChartHash = chart.ChartHash ?? "",
+                Name = chart.Name,
+                OverallDifficulty = chart.OverallDifficulty,
+                BgFile = chart.Background,
+                CustomKeysEnabled = false,
+                Mode = chart.Mode,
+                KeyCount = isVsrg ? chart.KeyCount : FormatKeys.KeyCount,
+                ScratchMask = isVsrg ? chart.ScratchMask : 0UL,
+                TwoHalves = isVsrg && chart.TwoHalves,
+                ParentSet = parentSet,
+                EntryName = $"chart:{chartIndex}",
+                BackgroundEntryName = chartBg
+            };
+            if (!isVsrg)
+            {
+                foreach (var n in chart.Notes)
+                {
+                    if (n.Key >= 30 && n.Key <= 39) diff.NumberRowEnabled = true;
+                    else if (n.Key == FormatKeys.SpaceKey) diff.SpacebarEnabled = true;
+                }
+            }
+
+            if (loadNotes) LoadNotes(diff, chart, timingPoints);
+            else SummarizeListed(diff, chart);
+            return diff;
+        }
+
+        private static void LoadNotes(BeatmapDifficulty diff, OrtmChart chart, List<TimingPoint> timingPoints)
+        {
+            bool isVsrg = chart.Mode == GameMode.Vsrg;
             var notes = new List<HitNote>(chart.Notes.Count);
             for (int i = 0; i < chart.Notes.Count; i++)
             {
                 var n = chart.Notes[i];
-                if (!isVsrg)
-                {
-                    if (n.Key >= 30 && n.Key <= 39) numberRow = true;
-                    else if (n.Key == FormatKeys.SpaceKey) spacebar = true;
-                }
-
                 var hit = new HitNote
                 {
                     Column = n.Key,
@@ -1757,64 +1786,51 @@ namespace OpenRT.Formats
                 scrollVelocities.Add(new ScrollVelocityPoint(sv.TimeTicks, sv.Multiplier));
             }
 
-            List<TimingPoint>? chartTimingOverride = chart.TimingPoints != null
-                ? BuildBeatmapTimingPoints(chart.TimingPoints)
-                : null;
-            var effectiveTiming = chartTimingOverride != null
-                ? new List<TimingPoint>(chartTimingOverride)
-                : new List<TimingPoint>(timingPoints);
-
-            string? chartBg = !string.IsNullOrEmpty(chart.Background) && !missingAssets.Contains(chart.Background)
-                ? chart.Background
-                : fallbackBg;
-
-            var diff = new BeatmapDifficulty
-            {
-                DiffId = chart.OnlineId ?? "",
-                ChartHash = chart.ChartHash ?? "",
-                Name = chart.Name,
-                OverallDifficulty = chart.OverallDifficulty,
-                BgFile = chart.Background,
-                CustomKeysEnabled = false,
-                NumberRowEnabled = numberRow,
-                SpacebarEnabled = spacebar,
-                Mode = chart.Mode,
-                KeyCount = isVsrg ? chart.KeyCount : FormatKeys.KeyCount,
-                ScratchMask = isVsrg ? chart.ScratchMask : 0UL,
-                TwoHalves = isVsrg && chart.TwoHalves,
-                ScrollVelocities = scrollVelocities,
-                ChartTimingPoints = chartTimingOverride,
-                ParentSet = parentSet,
-                BeatAnchors = chart.BeatAnchors,
-                EntryName = $"chart:{chartIndex}",
-                BackgroundEntryName = chartBg,
-                TimingPoints = effectiveTiming,
-                Notes = notes,
-                TypingSections = sections,
-                Sounds = chart.Sounds,
-                BackgroundSounds = chart.BackgroundSounds,
-                PlaysNoMusic = chart.PlaysNoMusic
-            };
-
+            diff.ChartTimingPoints = chart.TimingPoints != null ? BuildBeatmapTimingPoints(chart.TimingPoints) : null;
+            diff.TimingPoints = new List<TimingPoint>(diff.ChartTimingPoints ?? timingPoints);
+            diff.ScrollVelocities = scrollVelocities;
+            diff.BeatAnchors = chart.BeatAnchors;
+            diff.Notes = notes;
+            diff.TypingSections = sections;
+            diff.Sounds = chart.Sounds;
+            diff.BackgroundSounds = chart.BackgroundSounds;
+            diff.PlaysNoMusic = chart.PlaysNoMusic;
             diff.Summarize();
-            if (!loadNotes)
+            diff.IsLoaded = true;
+        }
+
+        /// <summary>
+        /// The counts and length of a chart that is only listed, the same as <see cref="BeatmapDifficulty.Summarize"/> gives
+        /// its loaded notes, without making them: a library lists every chart, and keeps nothing of its notes.
+        /// </summary>
+        private static void SummarizeListed(BeatmapDifficulty diff, OrtmChart chart)
+        {
+            bool isVsrg = chart.Mode == GameMode.Vsrg;
+            int taps = 0, holds = 0, catches = 0, mines = 0;
+            long end = 0;
+            foreach (var n in chart.Notes)
             {
-                diff.Notes.Clear();
-                diff.TypingSections.Clear();
-                diff.Sounds = Array.Empty<ChartSound>();
-                diff.BackgroundSounds = Array.Empty<BackgroundSound>();
-                diff.PlaysNoMusic = false;
-                diff.TimingPoints.Clear();
-                diff.ChartTimingPoints = null;
-                diff.ScrollVelocities.Clear();
-                diff.BeatAnchors = null;
-                diff.IsLoaded = false;
+                // A key no chart can have is refused here as when the notes are loaded.
+                if (!isVsrg) FormatKeys.ToRtmKey(n.Key);
+                switch (n.Kind)
+                {
+                    case OrtmNoteKind.Hold: holds++; break;
+                    case OrtmNoteKind.Catch: catches++; break;
+                    case OrtmNoteKind.Mine: mines++; break;
+                    default: taps++; break;
+                }
+                end = Math.Max(end, n.EndTicks);
             }
-            else
-            {
-                diff.IsLoaded = true;
-            }
-            return diff;
+            foreach (var section in chart.TypingSections) end = Math.Max(end, section.EndTicks);
+
+            diff.NoteCount = chart.Notes.Count;
+            diff.TapCount = taps;
+            diff.HoldCount = holds;
+            diff.CatchCount = catches;
+            diff.MineCount = mines;
+            diff.TypingSectionCount = chart.TypingSections.Count;
+            diff.Length = TimeSpan.FromTicks(end);
+            diff.IsLoaded = false;
         }
 
         internal static string NoteKindToRtmType(OrtmNoteKind kind) => kind switch

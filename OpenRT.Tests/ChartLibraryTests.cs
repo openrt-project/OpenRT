@@ -66,6 +66,7 @@ namespace OpenRT.Tests
             Assert.That(set.BackgroundEntryName, Is.EqualTo("bg.jpg"));
             Assert.That(diff.IsLoaded, Is.False);
             Assert.That(diff.Notes, Is.Empty);
+            Assert.That((diff.Notes.Capacity, diff.TypingSections.Capacity), Is.EqualTo((0, 0)), "no room is kept for them");
             Assert.That((diff.NoteCount, diff.TapCount, diff.HoldCount, diff.CatchCount, diff.TypingSectionCount), Is.EqualTo((3, 1, 1, 1, 1)));
             Assert.That(diff.Length, Is.EqualTo(ChartTime.FromMilliseconds(4200)), "the typing section ends last");
         }
