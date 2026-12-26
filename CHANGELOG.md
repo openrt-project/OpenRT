@@ -27,6 +27,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Your profile is now a full page with graphs of your rating, accuracy, timing and days played, and a list of all your plays that you can search, sort and filter.
 - A song that goes missing keeps its difficulty ratings, so they are there as soon as it comes back.
 - Large numbers look the same on every computer, such as 1,807.
+- The score, accuracy, combo and judgment counts take less time to draw when they change during play.
 - 9K Mania lanes now use PMS colors by default, with a white-and-cyan option in the skin editor; existing custom skins keep their own colors.
 - RhythmTyper's "Snap coloring" setting now applies only to RhythmTyper and no longer affects Mania notes or Mania skins; to color Mania notes by beat, choose "By beat" under Mania's Note colors setting.
 - The results of a Mania play call its rating Rhythm Score, also right after the play.

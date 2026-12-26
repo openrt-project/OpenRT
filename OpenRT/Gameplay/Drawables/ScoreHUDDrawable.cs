@@ -16,12 +16,17 @@ namespace OpenRT.Gameplay.Drawables
         private readonly Func<SkinData> colourSkin;
         private volatile VsrgJudgeSummary? vsrgOverride;
 
-        // The last values shown, so a readout is laid out again only when its number changes. A value no score can have makes the
-        // first frame lay every readout out.
-        private readonly NumberText scoreText = new(28f, true);
-        private readonly NumberText accuracyText = new(18f, true);
-        private readonly NumberText comboText = new(38f, true);
-        private readonly NumberText countsText = new(13f, false);
+        private const float ScoreSize = 28f;
+        private const float SmallScoreSize = 20f;
+        private const float AccuracySize = 18f;
+        private const float ComboSize = 38f;
+        private const float SmallComboSize = 28f;
+        private const float CountsSize = 13f;
+
+        private readonly NumberText scoreText = new(ScoreSize, true);
+        private readonly NumberText accuracyText = new(AccuracySize, true);
+        private readonly NumberText comboText = new(ComboSize, true);
+        private readonly NumberText countsText = new(CountsSize, false);
         private readonly CountLine countLine = new();
         // The words the count line was last built from.
         private TextSet? countWords;
@@ -29,6 +34,8 @@ namespace OpenRT.Gameplay.Drawables
         private TextSet? comboWords;
         // The words the accuracy was last built from.
         private TextSet? accuracyWords;
+        // The last values shown, so a readout is laid out again only when its number changes. A value no score can have makes the
+        // first frame lay every readout out.
         private long shownScore = -1;
         private double shownAccuracy = double.NaN;
         private int shownCombo = -1;
@@ -44,13 +51,13 @@ namespace OpenRT.Gameplay.Drawables
         private const float CountLineHeight = 18f;
         private const float CountGap = 12f;
 
-        private readonly NumberText smallScoreText = new(20f, true);
-        private readonly NumberText smallComboText = new(28f, true);
+        private readonly NumberText smallScoreText = new(SmallScoreSize, true);
+        private readonly NumberText smallComboText = new(SmallComboSize, true);
         private readonly NumberText[] countItems =
         {
-            new(13f, false), new(13f, false), new(13f, false), new(13f, false), new(13f, false), new(13f, false)
+            new(CountsSize, false), new(CountsSize, false), new(CountsSize, false),
+            new(CountsSize, false), new(CountsSize, false), new(CountsSize, false)
         };
-        private readonly string[] countParts = new string[6];
         // What the six parts were last built from.
         private (JudgmentCounts Counts, TextSet? Words) partsFrom;
         // What the header was last fitted from, and what came of it.
@@ -115,6 +122,23 @@ namespace OpenRT.Gameplay.Drawables
         {
             this.scoreProcessor = scoreProcessor;
             this.colourSkin = colourSkin ?? (() => skinManager.CurrentSkin.Value);
+        }
+
+        /// <summary>
+        /// Measures the digits and words of the HUD's numbers at every size it draws them, so that no frame of a play lays one
+        /// out. Call it while a play loads, on any thread; after the first time with the same font and words it only looks up.
+        /// </summary>
+        public static void PrepareNumbers(IGlyphSource glyphs)
+        {
+            var words = new CountLine();
+            NumberText.Prepare(glyphs, ScoreSize, true, "0");
+            NumberText.Prepare(glyphs, SmallScoreSize, true, "0");
+            NumberText.Prepare(glyphs, AccuracySize, true, words.Accuracy(0.0));
+            NumberText.Prepare(glyphs, ComboSize, true, words.Combo(1));
+            NumberText.Prepare(glyphs, SmallComboSize, true, words.Combo(1));
+            NumberText.Prepare(glyphs, CountsSize, false, words.Of(0, 0, 0, 0, 0, 0));
+            for (int tier = 0; tier < 6; tier++)
+                NumberText.Prepare(glyphs, CountsSize, false, words.Item(tier, 0));
         }
 
         /// <summary>The accent the HUD draws with now.</summary>
@@ -189,7 +213,8 @@ namespace OpenRT.Gameplay.Drawables
             }
 
             // The numbers below change with every judged note, so each is composed from cached digit textures (NumberText) and its
-            // string is built only when its value changes: rasterising a new score or count inside the frame costs milliseconds.
+            // characters are written into a buffer only when its value changes: rasterising a new score or count inside the frame
+            // costs milliseconds, and a string or a layout per hit is garbage the frames after it pay for.
             var atlas = renderer.FontAtlas;
             VsrgJudgeSummary? vsrg = vsrgOverride;
 
@@ -198,12 +223,14 @@ namespace OpenRT.Gameplay.Drawables
             if (score != shownScore)
             {
                 shownScore = score;
-                scoreText.Set(atlas, score.ToString("D8"));
+                Span<char> digits = stackalloc char[24];
+                score.TryFormat(digits, out int length, "D8");
+                scoreText.Set(atlas, digits[..length]);
             }
             NumberText shownScoreText = scoreText;
             if (scoreText.Width > room)
             {
-                smallScoreText.Set(atlas, scoreText.Text);
+                smallScoreText.Set(atlas, scoreText.Characters);
                 shownScoreText = smallScoreText;
             }
             shownScoreText.Draw(renderer, renderer.ViewportWidth - shownScoreText.Width - RightEdge, 56, Colour4.White);
@@ -242,9 +269,14 @@ namespace OpenRT.Gameplay.Drawables
                 if (partsFrom != (counts, countWords))
                 {
                     partsFrom = (counts, countWords);
-                    countLine.Each(countParts, counts.Marvelous, counts.Perfect, counts.Great, counts.Good, counts.Bad, counts.Miss);
+                    ReadOnlySpan<int> tiers = stackalloc int[]
+                    {
+                        counts.Marvelous, counts.Perfect, counts.Great, counts.Good, counts.Bad, counts.Miss
+                    };
+                    for (int i = 0; i < countItems.Length; i++)
+                        countItems[i].Set(atlas, countLine.Item(i, tiers[i]));
                 }
-                countLines = DrawCountsOverLines(renderer, atlas, hudBottomY, countRoom, countColour);
+                countLines = DrawCountsOverLines(renderer, hudBottomY, countRoom, countColour);
             }
 
             // 4. Combo, above the counts
@@ -260,7 +292,7 @@ namespace OpenRT.Gameplay.Drawables
                 NumberText shownComboText = comboText;
                 if (comboText.Width > countRoom)
                 {
-                    smallComboText.Set(atlas, comboText.Text);
+                    smallComboText.Set(atlas, comboText.Characters);
                     shownComboText = smallComboText;
                 }
                 float comboY = renderer.ViewportHeight - 110 - (countLines - 1) * CountLineHeight;
@@ -273,11 +305,8 @@ namespace OpenRT.Gameplay.Drawables
             SideRoom is float side ? MathF.Max(NarrowestRoom, side - edge - ClearOfLanes) : float.PositiveInfinity;
 
         // The six counts in lines of as many as all fit, the last line where the single line would be. Returns the lines.
-        private int DrawCountsOverLines(VeldridRenderer renderer, IGlyphSource atlas, float bottom, float room, Colour4 colour)
+        private int DrawCountsOverLines(VeldridRenderer renderer, float bottom, float room, Colour4 colour)
         {
-            for (int i = 0; i < countItems.Length; i++)
-                countItems[i].Set(atlas, countParts[i]);
-
             int perLine = 3;
             while (perLine > 1 && !LinesFit(perLine, room))
                 perLine--;

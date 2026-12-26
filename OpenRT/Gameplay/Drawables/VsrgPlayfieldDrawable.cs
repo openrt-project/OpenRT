@@ -477,7 +477,8 @@ namespace OpenRT.Gameplay.Drawables
         private readonly VsrgSkinStyleCache styleCache = new();
         // The heads, taps and mines of shaped lanes, placed by the pass over the notes and drawn after it.
         private readonly List<ShapedHead> shapedHeads = new(256);
-        private readonly NumberText comboText = new(36f, true);
+        private const float CentreComboSize = 36f;
+        private readonly NumberText comboText = new(CentreComboSize, true);
         private IGlyphSource? comboGlyphs;
         private int comboShown;
         private string? judgmentColourHex;
@@ -1507,6 +1508,15 @@ namespace OpenRT.Gameplay.Drawables
         }
 
         /// <summary>
+        /// <see cref="ScoreHUDDrawable.PrepareNumbers"/> for every number of a Mania play, the centre combo's digits included.
+        /// </summary>
+        public static void PrepareNumbers(IGlyphSource glyphs)
+        {
+            ScoreHUDDrawable.PrepareNumbers(glyphs);
+            NumberText.Prepare(glyphs, CentreComboSize, true, "1");
+        }
+
+        /// <summary>
         /// The centre combo readout for <paramref name="combo"/>, laid out again only when the value or
         /// <paramref name="glyphs"/> differs from the last call's. Draw thread only.
         /// </summary>
@@ -1515,7 +1525,9 @@ namespace OpenRT.Gameplay.Drawables
             ArgumentNullException.ThrowIfNull(glyphs);
             if (combo != comboShown || !ReferenceEquals(glyphs, comboGlyphs))
             {
-                comboText.Set(glyphs, combo.ToString());
+                Span<char> digits = stackalloc char[11];
+                combo.TryFormat(digits, out int length);
+                comboText.Set(glyphs, digits[..length]);
                 comboShown = combo;
                 comboGlyphs = glyphs;
             }
