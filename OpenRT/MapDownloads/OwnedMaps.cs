@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using OpenRT.Beatmaps;
 
 namespace OpenRT.MapDownloads
@@ -19,7 +20,8 @@ namespace OpenRT.MapDownloads
 
     /// <summary>
     /// Which listed maps the player has, worked out from the library and the list of downloads on this computer; the server is
-    /// told nothing. Use it on the update thread. A question costs a few look-ups, so a page may ask for every map it draws.
+    /// told nothing. Use it on the update thread. The charts of the library are indexed on a worker, so a question costs a few
+    /// look-ups whatever the library holds, and <see cref="Look"/> says when the answers may have changed.
     /// </summary>
     internal sealed class OwnedMaps
     {
@@ -29,11 +31,15 @@ namespace OpenRT.MapDownloads
         private readonly DownloadStore store;
         private readonly Func<DateTimeOffset> clock;
         private readonly Action lookAgain;
-        private readonly Dictionary<string, BeatmapSet> byHash = new(StringComparer.Ordinal);
 
+        // Never changed once it is here: a new index takes its place.
+        private Dictionary<string, BeatmapSet> byHash = new(StringComparer.Ordinal);
+        private Task<(Dictionary<string, BeatmapSet> Index, bool Changed)>? indexing;
         private IReadOnlyList<BeatmapSet> library = Array.Empty<BeatmapSet>();
         private IReadOnlyList<BeatmapSet>? indexed;
         private DateTimeOffset indexedAt;
+        private object? records;
+        private int version;
 
         /// <param name="lookAgain">Has the files of the installed maps looked for again, on another thread.</param>
         public OwnedMaps(DownloadStore store, Func<DateTimeOffset> clock, Action lookAgain)
@@ -45,19 +51,55 @@ namespace OpenRT.MapDownloads
 
         public void SetLibrary(IReadOnlyList<BeatmapSet> sets) => library = sets;
 
+        /// <summary>
+        /// Takes a finished index, has a new one made when it is due, and returns a number that rises whenever the charts of the
+        /// library or the installed maps have changed.
+        /// </summary>
+        public int Look()
+        {
+            if (!ReferenceEquals(records, store.PresentRecords))
+            {
+                records = store.PresentRecords;
+                version++;
+            }
+            if (indexing is { IsCompleted: true } made)
+            {
+                indexing = null;
+                // A library that changed while it was read leaves the index as it was, until the next one.
+                if (made.IsCompletedSuccessfully)
+                {
+                    byHash = made.Result.Index;
+                    if (made.Result.Changed) version++;
+                }
+            }
+
+            var now = clock();
+            if (indexing != null || (ReferenceEquals(indexed, library) && now - indexedAt < Age)) return version;
+            indexed = library;
+            indexedAt = now;
+            // A map the player has since removed counts until this has run.
+            lookAgain();
+            var sets = library;
+            var before = byHash;
+            indexing = Task.Run(() => Index(sets, before));
+            return version;
+        }
+
         public MapPresence Presence(ListedMap map)
         {
-            Refresh();
+            Look();
             if (HasCharts(map)) return MapPresence.Present;
             if (store.Present(map.Number) is not { } record) return MapPresence.Absent;
             return record.Version >= map.Version ? MapPresence.Present : MapPresence.Outdated;
         }
 
-        /// <summary>The library set that is the map; null when the library has not read it, or has it not.</summary>
+        /// <summary>
+        /// The library set that is the map; null when the library has not read it, or has it not. It searches the library as it is
+        /// now, which the index may not have caught up with: for a map the player chose, not for a list.
+        /// </summary>
         public BeatmapSet? SetOf(ListedMap map)
         {
-            Refresh();
-            if (HasCharts(map)) return byHash[map.Difficulties[0].Hash];
+            if (SetWithCharts(map) is { } found) return found;
             if (FileOf(map.Number) is not { } path) return null;
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             return library.FirstOrDefault(s => s.Difficulties.Count > 0 && string.Equals(s.ArchivePath, path, comparison));
@@ -66,8 +108,26 @@ namespace OpenRT.MapDownloads
         /// <summary>The file a download of the map left; null when there is none.</summary>
         public string? FileOf(long number)
         {
-            Refresh();
+            Look();
             return store.Present(number) is { } record ? store.PathOf(record) : null;
+        }
+
+        // The set of the first listed chart, when the library has every listed chart.
+        private BeatmapSet? SetWithCharts(ListedMap map)
+        {
+            if (map.Difficulties.Count == 0) return null;
+            string first = map.Difficulties[0].Hash;
+            var missing = map.Difficulties.Select(d => d.Hash).ToHashSet(StringComparer.Ordinal);
+            BeatmapSet? found = null;
+            foreach (var set in library)
+            {
+                foreach (var difficulty in set.Difficulties)
+                {
+                    if (missing.Remove(difficulty.ChartHash) && difficulty.ChartHash == first) found = set;
+                    if (missing.Count == 0) return found;
+                }
+            }
+            return null;
         }
 
         // Whether every listed chart is in the library. A loop, so that asking for each drawn map builds no object.
@@ -80,22 +140,20 @@ namespace OpenRT.MapDownloads
             return map.Difficulties.Count > 0;
         }
 
-        private void Refresh()
+        private static (Dictionary<string, BeatmapSet> Index, bool Changed) Index(IReadOnlyList<BeatmapSet> sets,
+            Dictionary<string, BeatmapSet> before)
         {
-            var now = clock();
-            if (ReferenceEquals(indexed, library) && now - indexedAt < Age) return;
-            indexed = library;
-            indexedAt = now;
-            // A map the player has since removed counts until this has run.
-            lookAgain();
-            byHash.Clear();
-            foreach (var set in library)
+            var index = new Dictionary<string, BeatmapSet>(before.Count, StringComparer.Ordinal);
+            bool added = false;
+            foreach (var set in sets)
             {
                 foreach (var difficulty in set.Difficulties)
                 {
-                    if (!string.IsNullOrEmpty(difficulty.ChartHash)) byHash.TryAdd(difficulty.ChartHash, set);
+                    if (string.IsNullOrEmpty(difficulty.ChartHash) || !index.TryAdd(difficulty.ChartHash, set)) continue;
+                    added |= !before.ContainsKey(difficulty.ChartHash);
                 }
             }
+            return (index, added || index.Count != before.Count);
         }
     }
 }

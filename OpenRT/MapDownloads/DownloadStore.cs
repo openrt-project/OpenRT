@@ -232,13 +232,22 @@ namespace OpenRT.MapDownloads
             }
         }
 
+        /// <summary>
+        /// The installed maps whose files were there at the last look. Another object stands for them only once they have
+        /// changed. Safe on any thread.
+        /// </summary>
+        public object PresentRecords => present;
+
         /// <summary>Looks again which of the installed maps still have their file.</summary>
         public void CheckFiles()
         {
             lock (writing)
             {
                 disk.Accessing(chartsDirectory);
-                present = installed.Values.Where(m => File.Exists(PathOf(m))).ToDictionary(m => m.Map);
+                var found = installed.Values.Where(m => File.Exists(PathOf(m))).ToDictionary(m => m.Map);
+                var known = present;
+                if (found.Count != known.Count || found.Values.Any(m => !known.TryGetValue(m.Map, out var one) || one != m))
+                    present = found;
             }
         }
 

@@ -93,6 +93,12 @@ namespace OpenRT.MapDownloads
 
         public MapPresence Presence(ListedMap map) => owned.Presence(map);
 
+        /// <summary>
+        /// A number that rises whenever the maps the player has may have changed, so that a page asks <see cref="Presence"/> again
+        /// only then. It also keeps what that is answered from up to date, on workers.
+        /// </summary>
+        public int PresenceVersion() => owned.Look();
+
         /// <summary>The library set that is the map; null until the library has read it.</summary>
         public BeatmapSet? SetOf(ListedMap map) => owned.SetOf(map);
 
