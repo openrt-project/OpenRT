@@ -1,12 +1,16 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
+using OpenRT.Formats;
 using OpenRT.Gameplay;
 using OpenRT.Gameplay.Drawables;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
+using OpenRT.Input;
 using OpenRT.Skinning;
+using OpenRT.Timing;
 using OpenRT.UI.Preview;
 using Veldrid;
 
@@ -142,6 +146,69 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(Picture(Playfield(shape, VsrgHoldVisualState.DroppedRelit)), Is.EqualTo(letGoInOrange));
             Assert.That(letGoInOrange, Is.Not.EqualTo(letGoInGray));
             Assert.That(Picture(Playfield(shape, VsrgHoldVisualState.Dropped)), Is.EqualTo(letGoInGray), "a note nobody holds keeps its own");
+        }
+
+        [TestCase(OrtrReplay.RulesetRhythmJudgeLanes)]
+        [TestCase(OrtrReplay.RulesetVsrgContinuous)]
+        public void ByKeyANoteLetGoTurnsGrayAndLightsUpWhenPressedAgain(ulong rulesetId)
+        {
+            var keys = VsrgKeybindMap.CreateDefault(4, 0UL, ScratchSide.Left);
+            var key = keys.GetBinding(1).PrimaryKey;
+            VsrgGameMode Play()
+            {
+                var chart = new BeatmapDifficulty { Name = "Keys", KeyCount = 4, Mode = GameMode.Vsrg };
+                chart.Notes.Add(new HitNote
+                {
+                    Column = 1,
+                    TypeString = "hold",
+                    RawStartTime = TimeSpan.FromMilliseconds(500),
+                    EndTime = TimeSpan.FromMilliseconds(2500)
+                });
+                var set = new BeatmapSet { Difficulties = new List<BeatmapDifficulty> { chart } };
+                chart.ParentSet = set;
+                var mode = new VsrgGameMode(skins, new RecordingSamplePlayer(), new ScoreProcessor());
+                mode.BeginSession(new GameModeSessionConfig
+                {
+                    Set = set,
+                    Difficulty = chart,
+                    PlaybackRate = 1.0,
+                    VsrgRulesetId = rulesetId,
+                    KeybindMap = keys
+                });
+                mode.VsrgPlayfield.ShowHud = false;
+                return mode;
+            }
+            void Down(VsrgGameMode mode, double at) =>
+                mode.HandleKeyDown(key, repeat: false, InputTiming.MillisecondsToTicks(at), at);
+            // The body well above the receptor, and the middle of the receptor, where a held note has its head.
+            (RgbaPixel Body, RgbaPixel Head) Look(VsrgGameMode mode, double at)
+            {
+                mode.Update(at, 16.0);
+                renderer!.Begin(target!.Framebuffer);
+                mode.VsrgPlayfield.Draw(renderer, at);
+                renderer.End(present: false);
+                device!.WaitForIdle();
+                var picture = target.ReadPixels();
+                var layout = mode.VsrgPlayfield.Layout;
+                int x = (int)layout.GetColumnByLogicalIndex(1).CenterX;
+                return (picture[((int)layout.ReceptorY - 60) * (int)Width + x], picture[(int)layout.ReceptorY * (int)Width + x]);
+            }
+
+            var whole = Play();
+            Down(whole, 500);
+            var held = Look(whole, 1400);
+
+            var broken = Play();
+            Down(broken, 500);
+            broken.Update(700, 16.0);
+            broken.HandleKeyUp(key, InputTiming.MillisecondsToTicks(800), 800, 800);
+            var letGo = Look(broken, 1000);
+            Down(broken, 1100);
+            var again = Look(broken, 1400);
+
+            Assert.That((letGo.Body.R, letGo.Body.G, letGo.Body.B), Is.EqualTo(((byte)28, (byte)31, (byte)38)), "gray while not held");
+            Assert.That(held.Body, Is.Not.EqualTo(letGo.Body));
+            Assert.That(again, Is.EqualTo(held), "pressed again, it looks as one never let go");
         }
 
         // A paused play draws the same time again and again, from a chart prepared before the change.

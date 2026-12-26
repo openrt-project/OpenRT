@@ -1069,8 +1069,7 @@ namespace OpenRT.Gameplay.Scoring
             {
                 if (headMissed)
                 {
-                    holdStates[slot] = VsrgHoldVisualState.Dropped;
-                    if (judgedTicks < notes[slot].EndTicks) AddDroppedHold(slot);
+                    ShowHeldAfterMissedHead(slot, judgedTicks);
                 }
                 else
                 {
@@ -1082,8 +1081,7 @@ namespace OpenRT.Gameplay.Scoring
             {
                 if (headMissed)
                 {
-                    holdStates[slot] = VsrgHoldVisualState.Dropped;
-                    if (judgedTicks < notes[slot].EndTicks) AddDroppedHold(slot);
+                    ShowHeldAfterMissedHead(slot, judgedTicks);
                 }
                 else if (judgedTicks >= notes[slot].EndTicks)
                 {
@@ -1095,6 +1093,20 @@ namespace OpenRT.Gameplay.Scoring
                     activeHolds.Add(slot);
                 }
             }
+        }
+
+        // The press counted the head as missed and the key is down. The hold is judged no further, so it is shown as one
+        // taken up again until the key is let go.
+        private void ShowHeldAfterMissedHead(int slot, long judgedTicks)
+        {
+            if (judgedTicks >= notes[slot].EndTicks)
+            {
+                holdStates[slot] = VsrgHoldVisualState.Dropped;
+                return;
+            }
+
+            holdStates[slot] = VsrgHoldVisualState.DroppedRelit;
+            relitHolds.Add(slot);
         }
 
         private void HitMineSlot(int slot, long errorTicks, long judgedTicks)
