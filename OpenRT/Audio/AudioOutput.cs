@@ -48,24 +48,29 @@ namespace OpenRT.Audio
 
         /// <summary>
         /// Opens <paramref name="device"/> with a short buffer, or with BASS's own when the device refuses that, and writes
-        /// one line about what it got to the log. A device that was open already is left as it is. Returns false with the
-        /// reason in Bass.LastError.
+        /// one line to the log about what it asked for and the delay BASS reports. A device that was open already is left as
+        /// it is. Returns false with the reason in Bass.LastError.
         /// </summary>
         /// <param name="open">Makes the attempt; BASS's own initialization when null.</param>
-        public static bool Open(int device, Func<bool>? open = null)
+        /// <param name="configure">Sets one of BASS's options before an attempt; BASS's own setting when null.</param>
+        public static bool Open(int device, Func<bool>? open = null, Action<BassOption, int>? configure = null)
         {
             open ??= () => Bass.Init(device, 44100, DeviceInitFlags.Default, IntPtr.Zero);
+            configure ??= (option, value) => Bass.Configure(option, value);
             int standard = standardBufferMs ??= Bass.GetConfig(BassOption.DeviceBufferLength);
             int asked = RequestedBuffer(Environment.GetEnvironmentVariable(BufferVariable));
 
+            // Device -1 is then the entry that follows the system's default, not the device that is the default now. On Linux
+            // BASS always has that entry.
+            configure(BassOption.IncludeDefaultDevice, 1);
             // The device stays running in silence and after a timeout, so that a sound never waits for it to start again and
             // every sound is heard after the same delay.
-            Bass.Configure(BassOption.DevNonStop, true);
-            Bass.Configure(DeviceTimeout, false);
+            configure(BassOption.DevNonStop, 1);
+            configure(DeviceTimeout, 0);
 
             foreach (int buffer in new[] { asked, standard })
             {
-                Bass.Configure(BassOption.DeviceBufferLength, buffer);
+                configure(BassOption.DeviceBufferLength, buffer);
                 if (open())
                 {
                     Console.WriteLine(Describe(buffer));
@@ -100,8 +105,8 @@ namespace OpenRT.Audio
                 ? info.InitFlags.HasFlag(DeviceInitFlags.DirectSound) ? "DirectSound" : "WASAPI"
                 : OperatingSystem.IsMacOS() ? "Core Audio" : "ALSA";
 
-            return $"[INFO] audio output: {kind}, {driver}, {info.SampleRate} Hz, period {Bass.GetConfig(BassOption.DevicePeriod)} ms, " +
-                $"buffer {bufferMs} ms, delay {info.Latency} ms, smallest buffer {info.MinBufferLength} ms";
+            return $"[INFO] audio output: {kind}, {driver}, {info.SampleRate} Hz, asked for a {Bass.GetConfig(BassOption.DevicePeriod)} ms period " +
+                $"and a {bufferMs} ms buffer, delay {info.Latency} ms, smallest buffer {info.MinBufferLength} ms";
         }
     }
 }

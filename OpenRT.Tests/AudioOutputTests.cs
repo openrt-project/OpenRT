@@ -74,6 +74,21 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void TheDeviceThatFollowsTheSystemsDefaultIsAskedForBeforeOpening()
+        {
+            var set = new List<(BassOption, int)>();
+            var setBeforeOpening = new List<(BassOption, int)>();
+
+            AudioOutput.Open(audio.Device, () =>
+            {
+                setBeforeOpening.AddRange(set);
+                return true;
+            }, (option, value) => set.Add((option, value)));
+
+            Assert.That(setBeforeOpening, Does.Contain((BassOption.IncludeDefaultDevice, 1)));
+        }
+
+        [Test]
         public void TheLogTellsTheDelayAndNeverTheDevicesName()
         {
             var written = new StringWriter();
@@ -89,7 +104,7 @@ namespace OpenRT.Tests
             }
 
             Assert.That(written.ToString(), Does.Match(
-                @"^\[INFO\] audio output: no sound, \w[\w ]*, \d+ Hz, period 10 ms, buffer 20 ms, delay \d+ ms, smallest buffer \d+ ms\r?\n$"));
+                @"^\[INFO\] audio output: no sound, \w[\w ]*, \d+ Hz, asked for a 10 ms period and a 20 ms buffer, delay \d+ ms, smallest buffer \d+ ms\r?\n$"));
         }
 
         [Test]
