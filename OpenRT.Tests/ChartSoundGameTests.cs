@@ -511,24 +511,40 @@ namespace OpenRT.Tests
             Assert.That(OnsetTimes(Sounds.Music!), Is.EqualTo(BmsTestSong.BackgroundTimes));
         }
 
-        [Test]
-        public void AReplayMadeBeforeAChartWasReadAnotherWayPlaysOnWhatItWasPlayedOn()
+        // A background sound and two notes under a tempo in two cases, which 0.1.0-alpha.1 read as one: it read this file
+        // without its last line.
+        private const string TwoTempoSounds =
+            "#BPM 120\n#BPMaa 60\n#BPMAA 240\n#WAV01 a.wav\n#WAV02 b.wav\n#00008:aa\n#00001:0002\n#00111:01\n#00211:01\n";
+
+        // The same in an osu! file. 0.1.0-alpha.1 read one of format version 4 as it reads one of version 14: 24 ms early.
+        private static string OsuSounds(int version) =>
+            $"osu file format v{version}\n\n[General]\nAudioFilename: virtual\nMode: 3\n\n[Metadata]\nTitle:Made Up\nVersion:4K\n\n"
+            + "[Difficulty]\nCircleSize:4\nOverallDifficulty:8\n\n[Events]\nSample,500,0,\"a.wav\",100\n\n"
+            + "[TimingPoints]\n0,500,4,1,0,100,1,0\n\n[HitObjects]\n64,192,1000,1,0,0:0:0:0:b.wav\n64,192,2000,1,0,0:0:0:0:b.wav\n";
+
+        private static IEnumerable<TestCaseData> ReadAnotherWay()
         {
-            // A background sound and two notes under a tempo in two cases, which 0.1.0-alpha.1 read as one: it read this file
-            // without its last line.
-            const string asReadThen =
-                "#BPM 120\n#BPMaa 60\n#BPMAA 240\n#WAV01 a.wav\n#WAV02 b.wav\n#00008:aa\n#00001:0002\n#00111:01\n#00211:01\n";
+            yield return new TestCaseData("chart.bms", TwoTempoSounds, TwoTempoSounds + "#BASE 62\n", new[] { 4000.0, 8000.0 })
+                .SetName("a watched replay of a base 62 chart plays on what it was played on");
+            yield return new TestCaseData("chart.osu", OsuSounds(14), OsuSounds(4), new[] { 1024.0, 2024.0 })
+                .SetName("a watched replay of an old osu map plays on what it was played on");
+        }
+
+        [TestCaseSource(nameof(ReadAnotherWay))]
+        public void AReplayMadeBeforeAChartWasReadAnotherWayPlaysOnWhatItWasPlayedOn(
+            string chart, string asReadThen, string asReadNow, double[] noteTimesNow)
+        {
             string songs = Path.Combine(library.Root, "reread");
             string folder = Path.Combine(songs, "set");
             Directory.CreateDirectory(folder);
             foreach (string sound in new[] { "a.wav", "b.wav" })
                 File.WriteAllBytes(Path.Combine(folder, sound), KeySoundTestKit.Wave(KeySoundTestKit.Click(0, BmsTestSong.SoundFrames)));
-            File.WriteAllText(Path.Combine(folder, "chart.bms"), asReadThen);
+            File.WriteAllText(Path.Combine(folder, chart), asReadThen);
             BeatmapSet then = BmsTestSong.Read(songs);
             string dataRoot = Path.Combine(library.Root, "data");
             var written = ReplayPath.WriteAtomic(dataRoot, LaneReplays.Late(then, dataRoot, lateMs: 55), "Play");
 
-            File.WriteAllText(Path.Combine(folder, "chart.bms"), asReadThen + "#BASE 62\n");
+            File.WriteAllText(Path.Combine(folder, chart), asReadNow);
             BeatmapSet now = new ExternalFolderChartSource(songs).ScanSets().Single();
             BeatmapDifficulty listed = now.Difficulties[0];
             Set("loadedBeatmaps", new List<BeatmapSet> { now });
@@ -549,7 +565,7 @@ namespace OpenRT.Tests
             Call("ReturnToSongSelect");
             Assert.That(Field("currentDifficulty").GetValue(game), Is.SameAs(listed));
             Call("StartGameplay", now, listed, PlayStart.First);
-            Assert.That(NoteTimesNow(), Is.EqualTo(new[] { 4000.0, 8000.0 }));
+            Assert.That(NoteTimesNow(), Is.EqualTo(noteTimesNow));
 
             // The results of the old play are worked out on its own notes: every press is as late as it was.
             string path = ReplayPath.ResolveFullPath(dataRoot, written.RelativePath);

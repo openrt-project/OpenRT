@@ -126,13 +126,41 @@ namespace OpenRT.Tests.Storage
         private const string TwoTempos =
             "#BPM 120\n#BPMaa 100\n#BPMAA 200\n#00008:aa\n#00011:01010101\n#00111:01010101\n";
 
+        // A file of format version 4 is played 24 ms later than 0.1.0-alpha.1 played it, which read it as one of version 14.
+        private static string OldOsu(int version) =>
+            $"osu file format v{version}\n\n[General]\nAudioFilename: virtual\nMode: 3\n\n[Metadata]\nTitle:Made Up\nVersion:Hard\n\n"
+            + "[Difficulty]\nCircleSize:4\nOverallDifficulty:8\n\n[TimingPoints]\n0,500,4,1,0,100,1,0\n\n[HitObjects]\n"
+            + "64,192,1000,1,0\n192,192,1500,1,0\n320,192,2000,1,0\n448,192,2500,1,0\n";
+
+        private static void WriteChart(string folder, string chart) =>
+            File.WriteAllText(Path.Combine(folder, chart.StartsWith("osu file", StringComparison.Ordinal) ? "chart.osu" : "chart.bms"), chart);
+
+        private static BeatmapSet Archive(string folder, string chart)
+        {
+            string path = Path.Combine(folder, "set.osz");
+            using (ZipArchive zip = ZipFile.Open(path, ZipArchiveMode.Create))
+            {
+                using var writer = new StreamWriter(zip.CreateEntry("chart.osu").Open());
+                writer.Write(chart);
+            }
+            return RtmParser.ReadArchive(path)!;
+        }
+
         [TestCase(TwoTempos, TwoTempos + "#BASE 62\n", TestName = "a replay on a base 62 chart keeps its numbers")]
         [TestCase("#BPM 120\n#RANK 2\n#00011:01010101\n", "#BPM 120\n#RANK 4\n#00011:01010101\n", TestName = "a replay on a very easy chart keeps its numbers")]
-        public void AnOldReplayIsJudgedOnTheChartItWasPlayedOn(string asReadThen, string file)
+        public void AnOldReplayIsJudgedOnTheChartItWasPlayedOn(string asReadThen, string file) =>
+            KeepsItsNumbers(asReadThen, file, packed: false);
+
+        [TestCase(false, TestName = "a replay on moved osu notes keeps its numbers")]
+        [TestCase(true, TestName = "a replay on moved notes of an osz archive keeps its numbers")]
+        public void AnOldReplayOfAnOsuMapIsJudgedOnItsOwnNotes(bool packed) =>
+            KeepsItsNumbers(OldOsu(version: 14), OldOsu(version: 4), packed);
+
+        private void KeepsItsNumbers(string asReadThen, string file, bool packed)
         {
             string folder = Path.Combine(root, "song");
             Directory.CreateDirectory(folder);
-            File.WriteAllText(Path.Combine(folder, "chart.bms"), asReadThen);
+            WriteChart(folder, asReadThen);
             BeatmapSet then = ExternalFolderChartSource.LoadFolder(folder, loadNotes: true)!;
             var written = ReplayPath.WriteAtomic(root, LaneReplays.Late(then, root, lateMs: 55), "Play");
             string path = ReplayPath.ResolveFullPath(root, written.RelativePath);
@@ -146,8 +174,8 @@ namespace OpenRT.Tests.Storage
             var store = new PlayStore(database);
             store.UpsertBatchAsync(new[] { made with { R7Version = 0, R7Grade = "", R7Score = 0 } }).GetAwaiter().GetResult();
 
-            File.WriteAllText(Path.Combine(folder, "chart.bms"), file);
-            BeatmapSet now = ExternalFolderChartSource.LoadFolder(folder)!;
+            WriteChart(folder, file);
+            BeatmapSet now = packed ? Archive(folder, file) : ExternalFolderChartSource.LoadFolder(folder)!;
             Set("loadedBeatmaps", new List<BeatmapSet> { now });
             PlayRecord onTheCorrectedChart = Judged(now, RtmParser.ReadDetached(now.Difficulties[0])!);
             Assert.That((onTheCorrectedChart.Score, onTheCorrectedChart.OverallDifficulty),
