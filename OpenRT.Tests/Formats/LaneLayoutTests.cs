@@ -6,6 +6,7 @@ using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
 using OpenRT.Formats.Importers;
+using OpenRT.Gameplay.Drawables;
 using OpenRT.Input;
 using OpenRT.Skinning;
 using Veldrid;
@@ -265,6 +266,42 @@ namespace OpenRT.Tests.Formats
             var fifteen = VsrgSkinData.DefaultPaletteForKeymode(KeymodeKey.Vsrg(8, 1UL));
             Assert.That(VsrgSkinData.DefaultPaletteForKeymode(KeymodeKey.Vsrg(16, KeymodeKey.EdgeScratches(16))),
                 Is.EqualTo(fifteen.Concat(Enumerable.Reverse(fifteen))));
+        }
+
+        [TestCase("4K Double")]
+        [TestCase("5K Double")]
+        [TestCase("10K+2")]
+        [TestCase("14K+2")]
+        [TestCase("9K Double")]
+        public void TwoHalvesStandApartInsideTheScreen(string name)
+        {
+            Assert.That(KeymodeKey.TryParse(name, out var layout), Is.True);
+            foreach (var (width, height) in new[] { (1920, 1080), (1280, 720) })
+            {
+                var lanes = VsrgPlayfieldLayout.Compute(width, height, layout.KeyCount, layout.ScratchMask,
+                    twoHalves: true).VisualColumns;
+                float spacing = lanes[1].X - lanes[0].Right;
+                for (int i = 1; i < lanes.Count; i++)
+                {
+                    float space = lanes[i].X - lanes[i - 1].Right;
+                    if (i == layout.KeyCount / 2) Assert.That(space, Is.GreaterThan(spacing + 8f), "between the halves");
+                    else Assert.That(space, Is.EqualTo(spacing).Within(0.01f), $"lane {i}");
+                }
+                Assert.That(lanes[0].X, Is.GreaterThanOrEqualTo(0f));
+                Assert.That(lanes[^1].Right, Is.LessThanOrEqualTo(width));
+            }
+        }
+
+        [Test]
+        public void TheArrowsOfFourKeyDoublePointTheSameWayInBothHalves()
+        {
+            var layout = VsrgPlayfieldLayout.Compute(1920, 1080, 8, noteShape: "arrow", twoHalves: true);
+            var forms = layout.VisualColumns.Select(column => layout.FormOf(column)).ToList();
+
+            Assert.That(forms.Take(4), Is.EqualTo(new[] { VsrgNoteForm.ArrowLeft, VsrgNoteForm.ArrowDown, VsrgNoteForm.ArrowUp, VsrgNoteForm.ArrowRight }));
+            Assert.That(forms.Skip(4), Is.EqualTo(forms.Take(4)));
+            Assert.That(VsrgNoteShapes.FormOf("arrow", scratch: false, 3, 6, twoHalves: true),
+                Is.EqualTo(VsrgNoteShapes.FormOf("arrow", scratch: false, 0, 3)), "each half counts for itself");
         }
 
         private string Write(string name, string text)

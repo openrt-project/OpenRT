@@ -54,6 +54,9 @@ namespace OpenRT.Gameplay.Drawables
         public const float UpscrollReceptorRatio = 0.14f;
         public const float DownscrollReceptorRatio = 0.86f;
 
+        // Between the two halves of a keymode, on the 1080p canvas, besides the lane spacing.
+        private const float HalfGap = 24f;
+
         private readonly VsrgColumnRect[] visualColumns;
         private readonly VsrgColumnRect[] logicalColumns;
         private readonly VsrgNoteForm[] forms;
@@ -218,7 +221,9 @@ namespace OpenRT.Gameplay.Drawables
             float noteHeight = MathF.Max(8f, MathF.Round(shapeNoteHeight * growth * scale));
             float receptorHeight = MathF.Max(12f, MathF.Round((shapeNoteHeight + 4f) * growth * scale));
 
-            float totalGaps = Math.Max(0, keyCount - 1) * laneGap;
+            bool halved = new KeymodeKey(GameMode.Vsrg, keyCount, scratchMask, twoHalves).IsDouble;
+            float halfGap = halved ? MathF.Round(HalfGap * scale) : 0f;
+            float totalGaps = Math.Max(0, keyCount - 1) * laneGap + halfGap;
             float rawWidth = normalCount * normalWidth + scratchCount * scratchWidth + totalGaps;
             float maxPlayfieldWidth = safeW * 0.72f;
             if (rawWidth > maxPlayfieldWidth && rawWidth > totalGaps)
@@ -247,7 +252,9 @@ namespace OpenRT.Gameplay.Drawables
             {
                 int logicalCol = visualOrder[v];
                 bool isScratch = ((scratchMask >> logicalCol) & 1UL) != 0UL;
-                forms[v] = VsrgNoteShapes.FormOf(noteShape, isScratch, isScratch ? 0 : position++, normalCount);
+                forms[v] = VsrgNoteShapes.FormOf(noteShape, isScratch, isScratch ? 0 : position++, normalCount, halved);
+                if (halved && v == keyCount / 2)
+                    cursorX += halfGap;
                 float colWidth = isScratch ? scratchWidth : normalWidth;
                 var rect = new VsrgColumnRect(logicalCol, v, cursorX, colWidth, isScratch);
                 visual[v] = rect;

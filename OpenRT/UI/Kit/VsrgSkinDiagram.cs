@@ -39,6 +39,8 @@ namespace OpenRT.UI.Kit
         // What a lane keeps free for its number, at the receptors' end.
         private const float LabelSpace = 30f;
 
+        private const float DiagramHalfGap = 16f;
+
         // The beats of the sample notes, in lane order: the coarse grids a player meets most often come first.
         private static readonly int[] SampleDivisions = { 1, 2, 3, 4, 6, 8, 12, 16 };
 
@@ -75,20 +77,21 @@ namespace OpenRT.UI.Kit
 
             float totalUnits = normalCount + scratchCount * scratchMul;
             float gap = km.KeyCount > 1 ? MathF.Min(baseGap, innerW * 0.08f / (km.KeyCount - 1)) : 0f;
-            float availLaneW = MathF.Max(40f, innerW - gap * Math.Max(0, km.KeyCount - 1));
+            float halfGap = km.IsDouble ? DiagramHalfGap : 0f;
+            float availLaneW = MathF.Max(40f, innerW - gap * Math.Max(0, km.KeyCount - 1) - halfGap);
             bool shaped = VsrgNoteShapes.IsShape(data.SafeNoteShape);
             float maxNormalW = MathF.Min(shaped ? WidestShapedLane : 96f, availLaneW / MathF.Max(1f, totalUnits));
             float normalW = MathF.Max(22f, MathF.Min(data.ColumnWidthFor(km), maxNormalW));
             float scratchW = MathF.Round(normalW * scratchMul);
             normalW = MathF.Round(normalW);
 
-            float totalW = normalCount * normalW + scratchCount * scratchW + Math.Max(0, km.KeyCount - 1) * gap;
+            float totalW = normalCount * normalW + scratchCount * scratchW + Math.Max(0, km.KeyCount - 1) * gap + halfGap;
             if (totalW > innerW && totalW > 0f)
             {
-                float shrink = (innerW - Math.Max(0, km.KeyCount - 1) * gap) / (normalCount * normalW + scratchCount * scratchW);
+                float shrink = (innerW - Math.Max(0, km.KeyCount - 1) * gap - halfGap) / (normalCount * normalW + scratchCount * scratchW);
                 normalW = MathF.Max(16f, MathF.Floor(normalW * shrink));
                 scratchW = MathF.Max(20f, MathF.Round(normalW * scratchMul));
-                totalW = normalCount * normalW + scratchCount * scratchW + Math.Max(0, km.KeyCount - 1) * gap;
+                totalW = normalCount * normalW + scratchCount * scratchW + Math.Max(0, km.KeyCount - 1) * gap + halfGap;
             }
 
             float startX = MathF.Round(stageArea.X + (stageArea.Width - totalW) * 0.5f);
@@ -115,6 +118,8 @@ namespace OpenRT.UI.Kit
             {
                 int logical = visualOrder[v];
                 bool isScratch = km.RoleOf(logical) == LaneRole.Scratch;
+                if (km.IsDouble && v == km.KeyCount / 2)
+                    cursorX += halfGap;
                 float colW = isScratch ? scratchW : normalW;
                 string label = isScratch
                     ? (scratchCount > 1 ? Texts.Skins.ScratchMarkNumbered(++scratchIdx) : Texts.Skins.ScratchMark())
@@ -150,7 +155,7 @@ namespace OpenRT.UI.Kit
                     receptor = Colour4.FromHex(DefaultColours.BeatReceptor);
                 }
 
-                var form = VsrgNoteShapes.FormOf(data.SafeNoteShape, isScratch, isScratch ? 0 : position++, normalCount);
+                var form = VsrgNoteShapes.FormOf(data.SafeNoteShape, isScratch, isScratch ? 0 : position++, normalCount, km.IsDouble);
 
                 lanes.Add(new VsrgDiagramLane(logical, v, isScratch, label, laneRect, noteRect, receptorRect, color, receptor, form));
                 cursorX += colW + gap;

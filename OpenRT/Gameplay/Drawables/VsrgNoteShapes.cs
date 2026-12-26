@@ -72,6 +72,15 @@ namespace OpenRT.Gameplay.Drawables
         };
 
         /// <summary>
+        /// The form of a lane as <see cref="FormOf"/> gives it, counted within its half where the lanes form two halves, so
+        /// that 4K Double points left, down, up, right twice.
+        /// </summary>
+        public static VsrgNoteForm FormOf(string noteShape, bool scratch, int position, int lanes, bool twoHalves) =>
+            twoHalves && lanes >= 2
+                ? FormOf(noteShape, scratch, position % (lanes / 2), lanes / 2)
+                : FormOf(noteShape, scratch, position, lanes);
+
+        /// <summary>
         /// Which way the arrow of a lane points. The direction belongs to the lane's place, whatever the scroll direction
         /// and wherever a chart's notes are moved. Up to seven lanes have a set of their own; more repeat the set of half
         /// of them, around a middle lane when their number is odd.
