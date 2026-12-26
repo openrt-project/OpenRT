@@ -56,6 +56,11 @@ Updating
 Moving or backing up
   Close the game first, then copy the whole folder. Everything the game needs travels with it.
 
+Sound that breaks up
+  The game keeps little sound waiting for your sound device, so that a key press is heard soon. If
+  the sound crackles or drops out, set the environment variable OPENRT_AUDIO_BUFFER_MS to the number
+  of milliseconds to keep waiting, such as 40, and start the game again.
+
 Reporting a problem
   Report bugs in the bug reports forum on Discord: https://discord.gg/B6KPx22cFG
   Attach Logs/openrt.log, or Logs/openrt.previous.log if the game crashed and you started it again.
