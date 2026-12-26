@@ -224,6 +224,27 @@ namespace OpenRT.Tests
             }
         }
 
+        [Test, NonParallelizable]
+        public void ARetryFallingBlackIsNotPausedByAStoppedOutput()
+        {
+            Start();
+            WaitFor(() => !Waiting, "the sounds to load");
+            Set("retryPending", true);
+
+            Bass.CurrentDevice = library.Audio.Device;
+            Assert.That(Bass.Pause(), Is.True);
+            try
+            {
+                Call("WatchSoundOutput", 1000.0);
+
+                Assert.That(Get<bool>("paused"), Is.False);
+            }
+            finally
+            {
+                Bass.Start();
+            }
+        }
+
         [Test]
         public void LaneKeysAreNotJudgedWhileThePlayWaits()
         {
