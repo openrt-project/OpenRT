@@ -110,11 +110,9 @@ namespace OpenRT.Audio
             Length = lengthBytes > 0 ? Bass.ChannelBytes2Seconds(handle, lengthBytes) * 1000.0 : 0.0;
         }
 
-        public void Play(bool restart = false)
-        {
-            if (playbackStream != 0)
-                Bass.ChannelPlay(playbackStream, restart);
-        }
+        /// <summary>Starts or resumes the track. False when BASS refuses, as it does while the output is stopped.</summary>
+        public bool Play(bool restart = false) =>
+            playbackStream != 0 && Bass.ChannelPlay(playbackStream, restart);
 
         public void Pause()
         {
@@ -250,11 +248,7 @@ namespace OpenRT.Audio
                 // such as osu!'s, are timed to the file as it is (https://github.com/ppy/osu-framework sets the same option,
                 // BASS_CONFIG_MP3_OLDGAPS). A file with a LAME header starts the same either way.
                 Bass.Configure((ManagedBass.Configuration)68, true);
-                IsInitialized = Bass.Init(requested, 44100, DeviceInitFlags.Default, IntPtr.Zero);
-                if (!IsInitialized && Bass.LastError == Errors.Already)
-                {
-                    IsInitialized = true;
-                }
+                IsInitialized = AudioOutput.Open(requested);
 
                 if (IsInitialized)
                 {
@@ -273,6 +267,38 @@ namespace OpenRT.Audio
             {
                 Console.WriteLine($"[WARN] ERR_AUDIO_INIT_EXCEPTION: exception initializing BASS audio: {ex.Message}");
             }
+        }
+
+        // How often the device is asked whether it still takes sound.
+        private const double OutputCheckMs = 500.0;
+        private double outputAskedMs = double.NegativeInfinity;
+        private bool outputLost;
+
+        /// <summary>
+        /// Looks whether the device still takes sound and, when it has stopped, as BASS stops one that goes away, starts it
+        /// again; the streams and samples are kept. Returns true when it was found stopped, started again or not. Call it
+        /// regularly from one thread.
+        /// </summary>
+        /// <param name="nowMs">Wall-clock time in milliseconds; the device is asked twice a second.</param>
+        public bool RestoreOutput(double nowMs)
+        {
+            if (!IsInitialized || nowMs - outputAskedMs < OutputCheckMs) return false;
+            outputAskedMs = nowMs;
+            UseDevice();
+            if (AudioOutput.IsStarted)
+            {
+                outputLost = false;
+                return false;
+            }
+
+            bool restarted = AudioOutput.Restart(Device);
+            // A device that stays away is asked again and again, and logged once.
+            if (restarted)
+                Console.WriteLine("[INFO] audio output stopped and was started again");
+            else if (!outputLost)
+                Console.WriteLine($"[WARN] ERR_AUDIO_OUTPUT_LOST: the audio output stopped and does not start: {Bass.LastError}");
+            outputLost = !restarted;
+            return true;
         }
 
         /// <summary>

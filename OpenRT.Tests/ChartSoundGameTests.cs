@@ -199,6 +199,52 @@ namespace OpenRT.Tests
             Assert.That(Bass.SampleGetChannels(sample), Is.Null.Or.Empty, "a pause silences it");
         }
 
+        [Test, NonParallelizable]
+        public void APlayIsPausedWhenTheSoundOutputStops()
+        {
+            Start();
+            WaitFor(() => !Waiting, "the sounds to load");
+            Call("WatchSoundOutput", 1000.0);
+            Assert.That(Get<bool>("paused"), Is.False);
+
+            Bass.CurrentDevice = library.Audio.Device;
+            // What BASS does to a device that goes away.
+            Assert.That(Bass.Pause(), Is.True);
+            try
+            {
+                Call("WatchSoundOutput", 2000.0);
+
+                Assert.That((Get<bool>("paused"), LeadIn!.Paused), Is.EqualTo((true, true)));
+                Call("ResumePlay");
+                Assert.That(LeadIn!.Paused, Is.False, "the output is back, and the play goes on when the player says so");
+            }
+            finally
+            {
+                Bass.Start();
+            }
+        }
+
+        [Test, NonParallelizable]
+        public void ARetryFallingBlackIsNotPausedByAStoppedOutput()
+        {
+            Start();
+            WaitFor(() => !Waiting, "the sounds to load");
+            Set("retryPending", true);
+
+            Bass.CurrentDevice = library.Audio.Device;
+            Assert.That(Bass.Pause(), Is.True);
+            try
+            {
+                Call("WatchSoundOutput", 1000.0);
+
+                Assert.That(Get<bool>("paused"), Is.False);
+            }
+            finally
+            {
+                Bass.Start();
+            }
+        }
+
         [Test]
         public void LaneKeysAreNotJudgedWhileThePlayWaits()
         {
