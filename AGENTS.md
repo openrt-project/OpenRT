@@ -89,8 +89,11 @@ Full details in [CONTRIBUTING.md](CONTRIBUTING.md#code-rules) ("Code rules", "Pr
 - Gameplay timing is frame-rate independent; replays and live rescoring stay bit-exact.
 - RhythmTyper and each Mania Keymode (`1K`-`18K`) never share charts, scores, ratings,
   or settings.
-- Saved data and native packages stay readable or migrate cleanly; document format
-  changes under `docs/formats/`.
+- Saved data the game cannot read must not crash it, and no file of a player is deleted
+  without telling them. Alpha and beta versions may stop reading saved data and native
+  packages of earlier versions; say in the pull request what stops working. Full versions
+  keep reading those of earlier full versions, or migrate them. Document format changes
+  under `docs/formats/`.
 - Windows and Linux both work (macOS support is planned for the future, not currently
   shipping); every UI control works by mouse and keyboard, with tests covering both.
 - Write code, issues, and PRs as public (no internal server/storage internals or
