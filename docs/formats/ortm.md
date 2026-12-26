@@ -31,11 +31,13 @@ An `.ortm` file is a zip package with the rules in the [overview](README.md#ever
 | Image files | No | Backgrounds. `map.cbor` names them. |
 | A video file | No | A background video. `map.cbor` names it. |
 | `storyboard/` | No | A folder that holds what an `.ortb` package holds. |
+| `hitsounds/` | No | The map's own [hit sound files](#hit-sound-files). |
 | Any other entry | No | Ignored by readers. A program that re-saves the package keeps it. |
 
 How the map points to its entries:
 
 - **Audio, backgrounds, video.** `map.cbor` stores the entry's full name, for example `audio.ogg` or `images/bg.png`. A reader matches the name exactly, with the same upper and lower case. It does not search by file name or by extension.
+- **Hit sounds.** `map.cbor` has no key for them. A map brings its own when an entry under `hitsounds/` has the name of a hit sound; see [Hit sound files](#hit-sound-files).
 - **Storyboard.** `map.cbor` has no key for it. A map has a storyboard when the entry `storyboard/storyboard.cbor` exists. This version of the map format defines nothing else about it; the [storyboard format](ortb.md) does.
 - **Video.** The format can name a video and where it starts (keys 14 and 15 of `map.cbor`). OpenRT does not play videos yet. The reference is kept so that a map converted from Rhythm Typer converts back unchanged.
 
@@ -210,6 +212,23 @@ Rhythm Typer stores a hitsound with every note. A hitsound does not change how a
 - The key is left out when no note has a hitsound. Export then writes the default hitsound for every note (see [what is not kept](#what-is-not-kept)).
 - The hitsounds are outside the play map, so they are not part of the chart's identity.
 
+### Hit sound files
+
+A map can bring the sounds its hitsounds name, as entries under `hitsounds/`. All charts of the map share them. They are not listed in `map.cbor`, are not part of any chart's identity, and a reader that does not know them ignores them, as it does [any other entry](#the-package).
+
+An entry is `hitsounds/<set>-<sound><number><extension>`:
+
+| Part | Values |
+|---|---|
+| `<set>` | `normal`, `soft` or `drum`. |
+| `<sound>` | `hitnormal`, `hitclap`, `hitwhistle`, `hitfinish`, or `sliderslide`, the sound that goes round while a hold is down. |
+| `<number>` | Left out, or 1 to 999,999,999 without leading zeros, for a note whose hitsound has that `index`. Not used with `sliderslide`. |
+| `<extension>` | `.wav`, `.ogg` or `.mp3`. |
+
+Names are matched exactly, in lower case as shown. When one name has files in several formats, a reader takes the first of `.wav`, `.ogg`, `.mp3`. An entry of any other name is no hit sound.
+
+Limits: a reader uses at most 2,000 of these files, none larger than 16 MiB, and at most 200 MiB of them together, and leaves out the rest. A file it leaves out, or cannot decode, counts as missing. A file under 100 bytes is silence on purpose.
+
 ### Why columns
 
 A chart can hold thousands of notes. Writing each note as its own CBOR map would repeat a key for every field of every note. Instead, the play map stores one list per field, and the list position ties the lists together: item `i` of `noteStarts`, `noteKeys` and `noteKinds` all describe note `i`. Differences between sorted start times are small numbers, which CBOR writes in one byte, and a byte string of key numbers is one byte per note. The result is small before compression, and compresses well inside the zip.
@@ -326,6 +345,8 @@ For each chart the importer:
 5. Checks the chart (below).
 6. Writes the play map and the hitsounds.
 
+When `meta.json` says `hasCustomHitsounds`, the importer also copies the files of the `.rtm` under `hitsounds/` (beside `meta.json`, in that folder or one below it) that have a [hit sound name](#hit-sound-files), each to `hitsounds/<file name>` in the package.
+
 A chart that fails a check is **not converted**, like a chart with keys outside the 41. The importer lists the reason, and other charts of the same map still convert. When no chart of a map converts, the map is not converted.
 
 Key text is lowercased and then matched to a position: `qwertyuiop` are 0 to 9, `asdfghjkl;` are 10 to 19, `zxcvbnm,./` are 20 to 29, `1234567890` are 30 to 39, and `" "` or `"space"` (case-insensitively) is 40.
@@ -362,7 +383,7 @@ If `meta.json` has no timing points, the importer writes one point from the map'
 | `timingPoints` | 17 `timingPoints` | See the next table. |
 | `difficulties` | 18 `charts` | One chart per entry that can be read, in the listed order. When `meta.json` lists none, every `*.rtm.json` file in the archive, sorted by name. |
 | `bpm`, `offset` (top level) | none | Used only to make a timing point when there are none (above). On export they are written from the first timing point. |
-| `hasCustomHitsounds` | none | Not kept. Export writes `false`. |
+| `hasCustomHitsounds` | entries under `hitsounds/` | When `true`, the [hit sound files](#hit-sound-files) are kept. Export writes `true` when the package has any, and copies them. |
 | `difficulties[].name`, `.diffId` | chart keys 1 and 2 | The difficulty file's own `name` and `diffId` are used. |
 | `difficulties[].filename` | none | Used to find the difficulty file. Export makes new file names. |
 | `difficulties[].starRating` | none | Not stored; export computes it. See [what is not kept](#what-is-not-kept). |
@@ -432,7 +453,7 @@ Everything that decides what the player does and what the star rating reads is k
 | `starRating`, `starRatingNC`, `starRatingHT` | Ratings follow from the chart. A stored copy could disagree with the chart it sits in. | The ratings that OpenRT's implementation of Rhythm Typer's star rating gives the chart, at normal speed, with the speed-up and slow-down variants. |
 | Timing point `id` | An editor's id. | A new number for each point. |
 | `customKeysEnabled`, `numberRowEnabled`, `spacebarEnabled` | Derived from the notes' keys (a chart with custom keys outside the 41 is not converted). | `numberRowEnabled` is `true` when any note uses keys 30 to 39, `spacebarEnabled` is `true` when any note uses key 40, and `customKeysEnabled` is `false`. |
-| `hasCustomHitsounds` | The map format has no place for a flag about custom hitsound files. | `false`. |
+| Files under `hitsounds/` with other names, or past the [limits](#hit-sound-files) | No note can name them. | None of them. |
 
 Converting a map that came from Rhythm Typer to `.rtm` and back to `.ortm` gives the same timing points and play maps, and so the same identities. A timing point written without `time`, and the point made from `bpm` and `offset` when a map has none, come back with a `time` that equals their ticks divided by 10,000,000, so the writer leaves `exactSeconds` out again. `titleRomanized`, `artistRomanized` and `source` have no Rhythm Typer field and do not survive a trip through `.rtm`.
 

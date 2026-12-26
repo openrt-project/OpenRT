@@ -223,6 +223,10 @@ namespace OpenRT.Formats
             if (errors.Count > 0)
                 return null;
 
+            // As in Rhythm Typer, a map's hit sound files count only when its meta.json says it brings them.
+            if (GetBool(metaRoot, "hasCustomHitsounds"))
+                AddHitSounds(files, assetsToCopy, warnings);
+
             var map = new OrtmMap
             {
                 Title = title,
@@ -278,6 +282,34 @@ namespace OpenRT.Formats
             return new ParsedRtm(map, assetsToCopy, chartEntries, refused);
         }
 
+        // The files go in under their plain names in one folder, whatever folders the .rtm keeps them in.
+        private static void AddHitSounds(ISongFiles files, Dictionary<string, SongFile> assetsToCopy, List<OrtmDiagnostic> warnings)
+        {
+            string meta = FindEntry(files, "meta.json")?.Name ?? "meta.json";
+            var sounds = HitSoundFiles.Find(files, meta[..^"meta.json".Length] + HitSoundFiles.Folder, out int leftOut);
+            foreach (var sound in sounds)
+                assetsToCopy.TryAdd(HitSoundFiles.Folder + sound.Name + sound.Extension, sound.File);
+            if (leftOut > 0)
+            {
+                warnings.Add(new OrtmDiagnostic(
+                    "ERR_ORTM_IMPORT_HITSOUNDS_LEFT_OUT", $"{leftOut} hit sound files are too large or too many and are left out."));
+            }
+        }
+
+        // A map converts, and exports, without a hit sound that cannot be read: the game plays without that one too.
+        private static byte[]? ReadHitSound(string entryName, SongFile file, List<OrtmDiagnostic> warnings)
+        {
+            try
+            {
+                return file.ReadAll(HitSoundFiles.MaxFileBytes);
+            }
+            catch (InvalidDataException ex)
+            {
+                warnings.Add(new OrtmDiagnostic("ERR_ORTM_HITSOUND_DAMAGED", $"{entryName} is damaged and left out: {ex.Message}"));
+                return null;
+            }
+        }
+
         private static OrtmConvertResult WriteConvertedOrtm(
             string outputOrtmPath,
             OrtmMap map,
@@ -290,6 +322,13 @@ namespace OpenRT.Formats
                 using var package = PackageArchive.Create();
                 foreach (var (entryName, zipEntry) in assetsToCopy)
                 {
+                    // The song or video of a map can be kept in that folder too, and is no hit sound.
+                    if (entryName != map.Audio && entryName != map.Video && entryName.StartsWith(HitSoundFiles.Folder, StringComparison.Ordinal))
+                    {
+                        // Hit sounds are short and mostly uncompressed WAV files, which deflate well.
+                        if (ReadHitSound(entryName, zipEntry, warnings) is { } sound) package.SetEntry(entryName, sound);
+                        continue;
+                    }
                     using var stream = zipEntry.OpenRead(PackageArchive.MaxUnpackedBytes);
                     // Compressed audio/image formats gain little from re-deflating; keep Store for media or Optimal otherwise.
                     var level = HasAnyExtension(entryName, AudioExtensions) || HasAnyExtension(entryName, ImageExtensions)
@@ -968,6 +1007,25 @@ namespace OpenRT.Formats
                 var map = readResult.Map;
                 var beatmapSet = OrtmPackage.ToBeatmapSet(readResult, ortmArchivePath, loadNotes: true);
 
+                ISongFiles hitSoundFiles;
+                IReadOnlyList<HitSoundFile> hitSounds;
+                try
+                {
+                    hitSoundFiles = SongFiles.OpenPackage(ortmArchivePath);
+                    hitSounds = HitSoundFiles.Find(hitSoundFiles, HitSoundFiles.Folder, out int leftOut);
+                    if (leftOut > 0)
+                    {
+                        warnings.Add(new OrtmDiagnostic(
+                            "ERR_ORTM_EXPORT_HITSOUNDS_LEFT_OUT", $"{leftOut} hit sound files are too large or too many and are left out."));
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+                {
+                    errors.Add(new OrtmDiagnostic(ExtractOrtmCode(ex.Message, "ERR_ORTM_PACKAGE_INVALID"), ex.Message));
+                    return new OrtmConvertResult(null, warnings, errors);
+                }
+                using var openHitSounds = hitSoundFiles;
+
                 var diffFileNames = BuildExportDifficultyFilenames(map);
                 var starRatings = new double[map.Charts.Count];
                 var starRatingsNc = new double[map.Charts.Count];
@@ -992,7 +1050,7 @@ namespace OpenRT.Formats
                     {
                         using (var zip = new ZipArchive(fs, ZipArchiveMode.Create, leaveOpen: true, entryNameEncoding: Encoding.UTF8))
                         {
-                            WriteJsonEntry(zip, "meta.json", w => WriteMetaJson(w, map, diffFileNames, starRatings));
+                            WriteJsonEntry(zip, "meta.json", w => WriteMetaJson(w, map, diffFileNames, starRatings, hitSounds.Count > 0));
                             for (int i = 0; i < map.Charts.Count; i++)
                             {
                                 int idx = i;
@@ -1000,6 +1058,13 @@ namespace OpenRT.Formats
                                     WriteDifficultyJson(w, map, map.Charts[idx], starRatings[idx], starRatingsNc[idx], starRatingsHt[idx]));
                             }
                             CopyExportAssets(package, zip, map);
+                            foreach (var sound in hitSounds)
+                            {
+                                string name = HitSoundFiles.Folder + sound.Name + sound.Extension;
+                                if (ReadHitSound(name, sound.File, warnings) is not { } bytes) continue;
+                                using var target = zip.CreateEntry(name, CompressionLevel.Optimal).Open();
+                                target.Write(bytes);
+                            }
                         }
                         fs.Flush(flushToDisk: true);
                     }
@@ -1016,7 +1081,7 @@ namespace OpenRT.Formats
             }
         }
 
-        private static void WriteMetaJson(Utf8JsonWriter w, OrtmMap map, string[] diffFileNames, double[] starRatings)
+        private static void WriteMetaJson(Utf8JsonWriter w, OrtmMap map, string[] diffFileNames, double[] starRatings, bool hasHitSounds)
         {
             var firstTp = map.TimingPoints[0];
             w.WriteStartObject();
@@ -1052,7 +1117,7 @@ namespace OpenRT.Formats
             else
                 w.WriteNumber("previewTime", -1);
 
-            w.WriteBoolean("hasCustomHitsounds", false);
+            w.WriteBoolean("hasCustomHitsounds", hasHitSounds);
 
             w.WriteStartArray("timingPoints");
             for (int i = 0; i < map.TimingPoints.Count; i++)
