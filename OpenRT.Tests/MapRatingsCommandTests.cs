@@ -108,7 +108,7 @@ namespace OpenRT.Tests
             Assert.That(bytes, Does.Not.Contain((byte)'\r'));
 
             var line = Lines().Single();
-            string formula = MapRatingsCommand.FormulaOf(File.ReadAllBytes(RhythmRatingModel.DefaultPath));
+            string formula = RhythmRating.FormulaOf(File.ReadAllBytes(RhythmRatingModel.DefaultPath));
             Assert.That(line.Properties().Select(p => p.Name), Is.EqualTo(new[] { "chart", "formula", "rating" }));
             Assert.That((string?)line["chart"], Is.EqualTo(ConvertedIdentities(map).Single()).And.Match("^[0-9a-f]{64}$"));
             Assert.That((string?)line["formula"], Is.EqualTo(formula).And.Match("^rr[0-9]+-[0-9a-f]{16}$"));

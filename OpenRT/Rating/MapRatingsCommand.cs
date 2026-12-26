@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -95,7 +94,7 @@ namespace OpenRT.Rating
                 byte[] bytes = File.ReadAllBytes(Path.Combine(programDirectory, "Resources", "Rating", "rr-model.json"));
                 using var reader = new StreamReader(new MemoryStream(bytes));
                 model = RhythmRatingModel.Parse(reader.ReadToEnd());
-                formula = FormulaOf(bytes);
+                formula = RhythmRating.FormulaOf(bytes);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or RatingException)
             {
@@ -139,10 +138,6 @@ namespace OpenRT.Rating
             log($"[INFO] {output}: {rated} charts with a number, {charts.Count - rated} without one, {run.LeftOut} maps or difficulties left out");
             return run.LeftOut == 0 ? 0 : ExitLeftOut;
         }
-
-        /// <summary>Names the calculator and the model: <see cref="RhythmRating.FormulaVersion"/> and a hash of the model file.</summary>
-        internal static string FormulaOf(byte[] model) =>
-            $"rr{RhythmRating.FormulaVersion}-{Convert.ToHexStringLower(SHA256.HashData(model))[..16]}";
 
         /// <summary>One line of the file. The identity and the formula hold no character that JSON escapes.</summary>
         internal static string Line(string chart, string formula, double? rating)

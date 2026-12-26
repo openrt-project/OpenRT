@@ -3,6 +3,7 @@
 // for every chart; keep the two in step when either side's formulas change.
 using System;
 using System.Collections.Generic;
+using System.Security.Cryptography;
 using OpenRT.Beatmaps;
 
 namespace OpenRT.Rating
@@ -70,10 +71,18 @@ namespace OpenRT.Rating
     {
         /// <summary>
         /// The version of the calculator's code. Raise it with every change here, in the calculator or in how a chart is
-        /// handed to it that can change a number: a list of ratings written by <see cref="MapRatingsCommand"/> is told apart
-        /// by it. A change of the model file alone needs no new version, because the list also names the file's content.
+        /// handed to it that can change a number: the game then rates its library again, and a list of ratings written by
+        /// <see cref="MapRatingsCommand"/> is told apart by it. A change of the model file alone needs no new version,
+        /// because <see cref="FormulaOf"/> also names the file's content.
         /// </summary>
         public const int FormulaVersion = 1;
+
+        /// <summary>
+        /// Names the numbers the calculator gives with a model: <see cref="FormulaVersion"/> and a hash of the model file.
+        /// Ratings under one name are comparable.
+        /// </summary>
+        internal static string FormulaOf(byte[] model) =>
+            $"rr{FormulaVersion}-{Convert.ToHexStringLower(SHA256.HashData(model))[..16]}";
 
         /// <summary>Playback rate of the DoubleTime mod.</summary>
         public const double DoubleTimeRate = 1.5;
