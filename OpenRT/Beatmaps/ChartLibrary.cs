@@ -44,16 +44,22 @@ namespace OpenRT.Beatmaps
         public static string RatingsPath(string dataRoot) => Path.Combine(dataRoot, "Cache", "ratings.json");
 
         /// <summary>The folders searched for archives: <c>Beatmaps/</c>, then those in library.json (relative paths are from the data root).</summary>
-        public static List<string> ChartFolders(string dataRoot)
+        public static List<string> ChartFolders(string dataRoot) => ChartFolders(dataRoot, unread: null);
+
+        /// <summary><see cref="ChartFolders(string)"/>; <paramref name="unread"/> is called when library.json cannot be read.</summary>
+        internal static List<string> ChartFolders(string dataRoot, Action? unread)
         {
             var folders = new List<string> { Path.GetFullPath(ImportDirectory(dataRoot)) };
-            folders.AddRange(ReadConfiguredFolders(dataRoot, "chartFolders"));
+            folders.AddRange(ReadConfiguredFolders(dataRoot, "chartFolders", unread));
             return folders.Distinct(StringComparer.Ordinal).ToList();
         }
 
         /// <summary>Mounted read-only external chart folders configured under <c>"externalFolders"</c> in <c>library.json</c>.</summary>
-        public static List<string> ExternalFolders(string dataRoot) =>
-            ReadConfiguredFolders(dataRoot, "externalFolders").Distinct(PathComparer).ToList();
+        public static List<string> ExternalFolders(string dataRoot) => ExternalFolders(dataRoot, unread: null);
+
+        /// <summary><see cref="ExternalFolders(string)"/>; <paramref name="unread"/> is called when library.json cannot be read.</summary>
+        internal static List<string> ExternalFolders(string dataRoot, Action? unread) =>
+            ReadConfiguredFolders(dataRoot, "externalFolders", unread).Distinct(PathComparer).ToList();
 
         /// <summary>
         /// Adds an existing directory <paramref name="folderPath"/> to <c>"externalFolders"</c> in <c>library.json</c>
@@ -171,7 +177,7 @@ namespace OpenRT.Beatmaps
             return full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         }
 
-        private static List<string> ReadConfiguredFolders(string dataRoot, string propertyName)
+        private static List<string> ReadConfiguredFolders(string dataRoot, string propertyName, Action? unread)
         {
             var folders = new List<string>();
             string settingsPath = Path.Combine(dataRoot, SettingsFileName);
@@ -189,6 +195,7 @@ namespace OpenRT.Beatmaps
             catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or InvalidCastException)
             {
                 Console.WriteLine($"[WARN] ERR_LIBRARY_SETTINGS_INVALID: {settingsPath}: {ex.Message}");
+                unread?.Invoke();
             }
             return folders;
         }

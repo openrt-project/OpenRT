@@ -87,12 +87,12 @@ Rules for events:
 - **Times are raw chart-clock times.** The chart's clock starts at the start of the song's audio, so a time can be negative during the lead-in. Offsets are not subtracted; they are in the header, and a reader applies them when judging. For a replay played at another speed, the chart clock still counts chart time, not real time.
 - **One rounding, at recording.** A recorder works out an event's time in milliseconds as a fraction, and converts it to ticks once, to the nearest tick with halves away from zero. Nothing after that rounds.
 - **Order.** Events are stored in non-decreasing time. Events at the same tick keep the order in which the recorder processed them, and a reader applies them in the stored order. There is no other tie rule, such as a key-number order.
-- **Stored times never go back.** An input that reaches the recorder stamped earlier than the one stored before it is stored at that one's time. A typing input that is not later than the last key event is stored one tick after it, because on equal ticks typing is judged first. OpenRT judges a Rhythm Judge play at the stored times, so the file judges as the play did.
+- **Stored times never go back.** An input that reaches the recorder stamped earlier than an input already judged (stored or not), or than the start of the last pause, is stored at the later of those times. A typing input that is not later than the last key event is stored one tick after it, because on equal ticks typing is judged first. OpenRT judges every play it records at the stored times, under every ruleset. What time alone decides it judges 50 real milliseconds behind the clock, so an input that arrives up to that late is still judged first and the file judges as the play did.
 - **Only real changes are recorded.** A writer stores a press only when the key goes down and a release only when it comes up. Key repeat from the operating system is not stored. A reader ignores a press of a key that is already down and a release of a key that is already up.
 - **At the start** every key counts as up.
 - **At the end** the last event ends the play. A key still down after the last event stays down; no release is added. Every note still waiting after the last event is judged as a miss (see [Re-judging](#re-judging)).
 - **Focus loss.** When the game window loses focus, a recorder stores a release for every key that is down. Those releases are ordinary release events at that time.
-- **Pauses.** See [Pauses](#pauses). Events whose indices lie inside a pause's `[startEvents, endEvents)` range happened while paused; releases during a pause clamp their raw tick to at least the previous event's tick (`>= lastEventTick`) so `events.times` stays non-decreasing.
+- **Pauses.** See [Pauses](#pauses). Events whose indices lie inside a pause's `[startEvents, endEvents)` range happened while paused.
 - **Typing.** Events cover the 41 chart keys (`0` to `40`). Characters typed, backspaces and free-typing toggles are recorded separately in [Typing](#typing).
 
 ### Typing
@@ -107,8 +107,6 @@ Key `20` is omitted when no typing inputs were recorded. When present, it is a m
 
 Writers record only successful `freeToggle` inputs (when opening or closing the free-typing box succeeded) and `char` / `backspace` inputs that arrived while a typing section was active or the free-typing box was open. Key `20` is omitted when empty.
 
-The character that completes a typing section can be stored later than the play judged it (see [Events](#events)), and a reader counts the quiet time after the section from the stored time. A writer therefore stores a `freeToggle` that follows no earlier than that quiet time (`freeTypingQuietTicks`, step 1 of [Re-judging](#re-judging)) after the stored time of that character.
-
 A replay shows the free typing box on purpose: what a player types there is a message to whoever watches, as in Rhythm Typer, so these inputs are part of the replay and of every `.ortr` copy of it.
 
 ### Pauses
@@ -122,7 +120,7 @@ Key `21` is omitted when the play had no pauses. When present, it is a map with 
 | 2 | `startEvents` | array of unsigned integers | Inclusive start index into `events` of the events recorded during this pause. |
 | 3 | `endEvents` | array of unsigned integers | Exclusive end index into `events` of the events recorded during this pause. |
 
-Each pause `i` covers the half-open slice `[startEvents[i], endEvents[i])` of `events`, with `0 <= startEvents[i] <= endEvents[i] <= events.length` and `endEvents[i] <= startEvents[i + 1]` (`startEvents[i] == endEvents[i]` when no event was recorded during pause `i`). Releases recorded during a pause clamp their raw tick in `events.times` to `>= lastEventTick` so `events.times` stays non-decreasing; key `21` is omitted when empty.
+Each pause `i` covers the half-open slice `[startEvents[i], endEvents[i])` of `events`, with `0 <= startEvents[i] <= endEvents[i] <= events.length` and `endEvents[i] <= startEvents[i + 1]` (`startEvents[i] == endEvents[i]` when no event was recorded during pause `i`). Releases recorded during a pause are stored no earlier than the pause's time and the event before them, so `events.times` stays non-decreasing; key `21` is omitted when empty.
 
 ### Results
 

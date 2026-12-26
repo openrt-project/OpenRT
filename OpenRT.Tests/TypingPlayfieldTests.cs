@@ -5,6 +5,7 @@ using OpenRT.Gameplay;
 using OpenRT.Gameplay.Drawables;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Skinning;
+using OpenRT.Timing;
 
 namespace OpenRT.Tests
 {
@@ -96,7 +97,7 @@ namespace OpenRT.Tests
         [Test]
         public void TheClockPassingTheEndTimesTheSectionOut()
         {
-            playfield.Update(4000, 16);
+            playfield.Update(4000 + InputTiming.LateInputMs, 16);
 
             Assert.That(scores.Judgments.Single(j => j.IsTyping).Result, Is.EqualTo(HitResult.Miss));
         }
@@ -107,10 +108,10 @@ namespace OpenRT.Tests
             playfield.JudgementOffsetMs = 100;
             playfield.RenderOffsetMs = 130;
 
-            playfield.Update(4099, 16);
+            playfield.Update(4099 + InputTiming.LateInputMs, 16);
             Assert.That(scores.Judgments.Where(j => j.IsTyping), Is.Empty);
 
-            playfield.Update(4100, 16);
+            playfield.Update(4100 + InputTiming.LateInputMs, 16);
             Assert.That(scores.Judgments.Count(j => j.IsTyping), Is.EqualTo(1));
         }
 
@@ -165,7 +166,7 @@ namespace OpenRT.Tests
             for (int i = 0; i < 25; i++) scores.ApplyJudgment(HitResult.Perfect, 5.0, 100 + i, "A");
             samples.Played.Clear();
 
-            playfield.Update(4000, 16);
+            playfield.Update(4000 + InputTiming.LateInputMs, 16);
             Assert.That(scores.Combo, Is.EqualTo(0));
             Assert.That(samples.Played, Is.Empty, "the typing miss broke a combo of 25 silently");
 

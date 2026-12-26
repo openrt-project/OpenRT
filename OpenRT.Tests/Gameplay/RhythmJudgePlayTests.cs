@@ -308,14 +308,16 @@ namespace OpenRT.Tests.Gameplay
             return moves.OrderBy(m => m.At).ToList();
         }
 
-        // Recorded from the game before Rhythm Judge could be chosen: the replay's bytes, without when, by which build and for how
-        // long on the wall clock the play was paused. The rules without a Rhythm Judge level are the chart's OD in the typing mode's
-        // official ratings, and Etterna J4 in the lane modes.
-        [TestCase(GameMode.Typing, "", "f1a1560890bbe2c5d5e3def1aed407c463fadbcdc14b340870db0bf21fb69f64")]
-        [TestCase(GameMode.Typing, "double-time", "a90cacde61be72a3a9d63843394d2ab1c87b3619057d2bd08d87a9aa32fac8f1")]
-        [TestCase(GameMode.Vsrg, "", "a48456e62543091d82ceb70c8cc83bc2ff6f38859391d7a9c56eb607d5a4a1c0")]
-        [TestCase(GameMode.Vsrg, "double-time", "c13fbe6439eb0931a0534f2c5e4ad442b54566cee7714e654fd94b2d9644777f")]
-        public void APlayWithoutALevelIsRecordedByteForByteAsBefore(GameMode mode, string mod, string expected)
+        // The stored inputs are as the game recorded them before Rhythm Judge could be chosen: the hash is of the replay's bytes
+        // without its results and without when, by which build and for how long on the wall clock the play was paused. The results
+        // are what judging that recording gives. The rules without a Rhythm Judge level are the chart's OD in the typing mode's
+        // official ratings, and Etterna J4 in the lane modes. Shown is grade, score, accuracy, max combo, and the counts from
+        // Marvelous to Miss.
+        [TestCase(GameMode.Typing, "", "918801d9610616a5ab9565cf3d8b0bbcbffc8e660453dc1764e3b3c8113fc123", "F 2163 34.66426 5: 6 0 0 1 0 1")]
+        [TestCase(GameMode.Typing, "double-time", "a7fac4f6c6c104d05e65188e6089e78d98ffcc7d981624d544af323a4d1a5c28", "F 2278 42.90427 5: 6 0 1 0 0 1")]
+        [TestCase(GameMode.Vsrg, "", "0e74711834f8a9715658dae080b38b7566460a5350471dcfb849b283d2bcbe71", "F 779078 22.90397 4: 5 0 0 1 0 1")]
+        [TestCase(GameMode.Vsrg, "double-time", "6f57753d82806796b9c477775dbb9ab43b3871e0448335fce2a20293832674c4", "F 804096 32.01682 4: 5 0 1 0 0 1")]
+        public void APlayWithoutALevelStoresItsInputsAsBeforeAndItsFileJudgesAsItPlayed(GameMode mode, string mod, string inputs, string results)
         {
             if (mode == GameMode.Typing)
             {
@@ -326,25 +328,225 @@ namespace OpenRT.Tests.Gameplay
             {
                 Get<VsrgSettings>("vsrgSettings").ActiveRulesetId.Value = VsrgRulesetChoice.IdOfJudge(4);
             }
-            string file = Play(ChartOf(mode), mod, PlainPlay(mode));
+            BeatmapDifficulty chart = ChartOf(mode);
+            string file = Play(chart, mod, PlainPlay(mode));
 
+            PlayResult result = Get<PlayResult>("playResult");
             OrtrReplay replay = OrtrPackage.Read(file).Replay;
-            replay.PlayedAtUnixSeconds = 0;
-            replay.GameVersion = "any";
-            replay.Pauses = replay.Pauses.Select(pause => pause with { DurationMs = 0 }).ToList();
-            var text = new StringBuilder(Convert.ToHexString(OrtrPackage.EncodeReplayCbor(replay)));
-            var result = Get<PlayResult>("playResult");
-            text.Append('|').Append(result.Grade).Append('|').Append(result.Score).Append('|').Append(result.MaxCombo);
+            OrtrRejudgeResult rejudged = mode == GameMode.Vsrg
+                ? OrtrPackage.RejudgeVsrg(replay, chart).RejudgeResult
+                : OrtrPackage.Rejudge(replay, chart);
+            TickJudgeSummary again = rejudged.Summary;
 
             string dump = string.Join(" ", replay.Events.Select(e => $"{e.TimeTicks}:{e.Key}:{(int)e.Kind}"))
                 + " | " + string.Join(" ", replay.Pauses.Select(p => $"{p.TimeTicks}:{p.StartEventIndex}-{p.EndEventIndex}"))
                 + " | " + string.Join(" ", replay.Typing.Select(t => $"{t.TimeTicks}:{(int)t.Kind}:{t.CharScalar}"))
                 + $" | {string.Join(",", replay.WindowsTicks!)} | {string.Join(",", replay.Mods)} | {replay.Player} | {replay.StoryboardVisuals}"
                 + $" | {replay.Results!.Score} {replay.Results.Accuracy} {replay.Results.MaxCombo} {string.Join(",", replay.Results.Counts)} {result.Grade}";
-            Assert.That(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()))), Is.EqualTo(expected), dump);
+
+            replay.Results = null;
+            replay.PlayedAtUnixSeconds = 0;
+            replay.GameVersion = "any";
+            replay.Pauses = replay.Pauses.Select(pause => pause with { DurationMs = 0 }).ToList();
+            string stored = Convert.ToHexStringLower(SHA256.HashData(OrtrPackage.EncodeReplayCbor(replay)));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(stored, Is.EqualTo(inputs), "the stored inputs: " + dump);
+                Assert.That(Shown(result), Is.EqualTo(results), "the results of the play: " + dump);
+                // The file judged again gives what the play gave.
+                Assert.That(rejudged.MatchesStoredResults, Is.True, rejudged.MismatchDetail);
+                Assert.That(
+                    FormattableString.Invariant($"{again.Score} {again.AccuracyE5 / 100_000.0:F5} {again.MaxCombo}: {again.Marvelous} {again.Perfect} {again.Great} {again.Good} {again.Bad} {again.Miss}"),
+                    Is.EqualTo(Shown(result)[(result.Grade.Length + 1)..]), "the file judged again");
+            });
             // The plays press and release, and reach the recorder's rule that stored times never go back.
             Assert.That(replay.Events, Has.Count.EqualTo(16));
             Assert.That(replay.Events.Zip(replay.Events.Skip(1)).Count(pair => pair.First.TimeTicks == pair.Second.TimeTicks), Is.GreaterThanOrEqualTo(2));
+        }
+
+        // ---- The rules before Rhythm Judge, with inputs that come late. ----
+
+        // The chart's OD in the typing mode's official ratings, or the named rules in the lane mode.
+        private void ChooseOlderRules(GameMode mode, string lanes = "")
+        {
+            if (mode == GameMode.Typing)
+            {
+                Get<SkinManager>("skinManager").ShowOfficialRatings.Value = true;
+                mods.OfficialMode = true;
+                return;
+            }
+
+            Get<VsrgSettings>("vsrgSettings").ActiveRulesetId.Value = lanes == "od8" ? VsrgRulesetChoice.IdOfOd(8) : VsrgRulesetChoice.IdOfJudge(4);
+        }
+
+        // A note long after the ones a test is about, so that the play does not end while the test is still playing it.
+        private static HitNote LaterNote() => Tap("F", 3, 9000);
+
+        // Saves the play that is running, judges its file again and watches it: each has to give what the play gave.
+        private void AssertTheReplayAgrees(GameMode mode, BeatmapDifficulty chart, double rate)
+        {
+            string file = Finish(20_000);
+            PlayResult live = Get<PlayResult>("playResult");
+            List<string> judged = Judgments(mode);
+
+            OrtrReplay replay = OrtrPackage.Read(file).Replay;
+            Assert.That(replay.RhythmJudgeLevel, Is.Null, "the play was judged by the older rules");
+            OrtrRejudgeResult rejudged = mode == GameMode.Vsrg
+                ? OrtrPackage.RejudgeVsrg(replay, chart).RejudgeResult
+                : OrtrPackage.Rejudge(replay, chart);
+            Assert.That(rejudged.MatchesStoredResults, Is.True, rejudged.MismatchDetail);
+
+            Call("StartReplayPlayback", live.ReplayPath);
+            Assert.That(game.IsWatchingReplay, Is.True);
+            OnTestClock(rate);
+            RunTo(20_000);
+            Call("ShowResults");
+            Assert.That(Judgments(mode), Is.EqualTo(judged), "watched");
+            Assert.That(Shown(Get<PlayResult>("playResult")), Is.EqualTo(Shown(live)), "watched");
+        }
+
+        private int MissesNow(GameMode mode) => mode == GameMode.Vsrg ? Lanes.GetCurrentSummary()!.Miss : Scores.CountMiss;
+
+        // The press is 5 ms inside the miss window. The frame on screen by the time it is handled is 20 ms past the window.
+        // Under these rules a press that late in the window can still count as a miss; either way it is the press that is judged.
+        [TestCase(GameMode.Typing, "", "")]
+        [TestCase(GameMode.Typing, "", "double-time")]
+        [TestCase(GameMode.Vsrg, "j4", "")]
+        [TestCase(GameMode.Vsrg, "j4", "half-time")]
+        [TestCase(GameMode.Vsrg, "od8", "")]
+        [TestCase(GameMode.Vsrg, "od8", "double-time")]
+        public void APressHandledAfterTheFrameThatPassedItsNoteHits(GameMode mode, string lanes, string mod)
+        {
+            double rate = RateOf(mod);
+            ChooseOlderRules(mode, lanes);
+            BeatmapDifficulty chart = ChartOf(mode);
+            chart.Notes = new List<HitNote> { Tap("S", 1, 3000), LaterNote() };
+            chart.TypingSections.Clear();
+
+            Start(chart, mod);
+            long miss = mode == GameMode.Vsrg ? Get<VsrgGameMode>("vsrgGameMode").ActiveWindows.Miss : Scores.TickWindows.Miss;
+            double closes = 3000 + InputTiming.TicksToMilliseconds(miss) + AudioMs * rate;
+            RunTo(closes + 20 * rate);
+            Assert.That(MissesNow(mode), Is.Zero, "a miss shows only once nothing late can still hit");
+            Apply(new Move(clock.CurrentTime, Do.Down, "S", Early: 25), chart);
+
+            long? error = mode == GameMode.Vsrg
+                ? Lanes.GetCurrentSummary()!.Events.Single().ErrorTicks
+                : Scores.Judgments.Single().ExactErrorTicks;
+            Assert.That(error, Is.LessThan(miss), "the note was judged by the press, not as one nobody pressed");
+            AssertTheReplayAgrees(mode, chart, rate);
+        }
+
+        // A hold is let go just before a section runs out, and the release arrives after a frame past the section's end.
+        [Test]
+        public void AReleaseBeforeASectionRunsOutIsJudgedBeforeTheSection()
+        {
+            ChooseOlderRules(GameMode.Typing);
+            BeatmapDifficulty chart = ChartOf(GameMode.Typing);
+            chart.Notes = new List<HitNote> { Hold("A", 0, 3000, 8000) };
+            chart.TypingSections.Clear();
+            chart.TypingSections.Add(new TypingSection
+            {
+                Text = "abcd", StartTime = ChartTime.FromMilliseconds(4000), EndTime = ChartTime.FromMilliseconds(4500)
+            });
+
+            Start(chart, "");
+            double Clock(double judged) => judged + AudioMs;
+            RunTo(Clock(3000));
+            Apply(new Move(clock.CurrentTime, Do.Down, "A"), chart);
+            foreach (string letter in new[] { "a", "b", "c" })
+            {
+                RunTo(clock.CurrentTime < Clock(4100) ? Clock(4100) : clock.CurrentTime + 100);
+                Apply(new Move(clock.CurrentTime, Do.Type, letter), chart);
+            }
+            RunTo(Clock(4500.3));
+            Apply(new Move(clock.CurrentTime, Do.Up, "A", Early: 0.4), chart);
+
+            AssertTheReplayAgrees(GameMode.Typing, chart, 1.0);
+        }
+
+        // The last letter of a section is typed in the update step of a later key, so the section ends at that key's time. The
+        // free typing key, a note's key and the release of a hold follow, all around the quiet time after the section.
+        [Test]
+        public void AReleaseAfterTheTypingKeyNearTheQuietTimeIsJudgedWhereItHappened()
+        {
+            ChooseOlderRules(GameMode.Typing);
+            Get<SkinManager>("skinManager").ReleaseOffsetMs.Value = 0;
+            double miss = new ScoreProcessor { OverallDifficulty = 8.0 }.WindowMiss;
+            BeatmapDifficulty chart = ChartOf(GameMode.Typing);
+            chart.OverallDifficulty = 8.0;
+            chart.Notes = new List<HitNote> { Hold("A", 0, 3000, (int)(4720 + miss)), Tap("D", 2, 8000) };
+            chart.TypingSections.Clear();
+            chart.TypingSections.Add(new TypingSection
+            {
+                Text = "ok", StartTime = ChartTime.FromMilliseconds(4000), EndTime = ChartTime.FromMilliseconds(6000)
+            });
+
+            Start(chart, "");
+            double Clock(double judged) => judged + AudioMs;
+            RunTo(Clock(3000));
+            Apply(new Move(clock.CurrentTime, Do.Down, "A"), chart);
+            RunTo(Clock(4100));
+            Apply(new Move(clock.CurrentTime, Do.Type, "o"), chart);
+            RunTo(Clock(4230));
+            Apply(new Move(clock.CurrentTime, Do.Down, "K", Early: 30), chart);
+            Apply(new Move(clock.CurrentTime, Do.Down, "D"), chart);
+            // A character carries the time of its key, and the game takes it after the keys of its update step.
+            MoveClock(Clock(4200));
+            Apply(new Move(clock.CurrentTime, Do.Type, "k"), chart);
+
+            MoveClock(Clock(4701));
+            input.ToggleFreeTyping(new TimestampedKeyEvent(Key.Tab, true, ModifierKeys.None, 0));
+            MoveClock(Clock(4705));
+            Apply(new Move(clock.CurrentTime, Do.Down, "S"), chart);
+            MoveClock(Clock(4710));
+            Apply(new Move(clock.CurrentTime, Do.Up, "A"), chart);
+
+            Assert.That(Scores.CountMiss, Is.EqualTo(1), "the hold was let go too early");
+            AssertTheReplayAgrees(GameMode.Typing, chart, 1.0);
+        }
+
+        // A key pressed right after the resume key is handled in the same update step, and its time lies before the pause.
+        [TestCase("j4")]
+        [TestCase("od8")]
+        public void APressHandledWithTheResumeIsJudgedAfterThePause(string lanes)
+        {
+            ChooseOlderRules(GameMode.Vsrg, lanes);
+            BeatmapDifficulty chart = LaneChart();
+            chart.Notes = new List<HitNote> { Tap("S", 1, 3000), LaterNote() };
+
+            Start(chart, "");
+            double closes = 3000 + InputTiming.TicksToMilliseconds(Get<VsrgGameMode>("vsrgGameMode").ActiveWindows.Miss) + AudioMs;
+            RunTo(closes + 3);
+            Apply(new Move(clock.CurrentTime, Do.Pause), chart);
+            Apply(new Move(clock.CurrentTime, Do.Resume), chart);
+            Apply(new Move(clock.CurrentTime, Do.Down, "S", Early: 8), chart);
+
+            AssertTheReplayAgrees(GameMode.Vsrg, chart, 1.0);
+        }
+
+        // A hold is let go by a key stamped before a press that was already taken, so the replay stores the release at that
+        // press's time. The stamped time lies just before the earliest release that keeps the hold, the stored time just after.
+        [TestCase("j4")]
+        [TestCase("od8")]
+        public void AReleaseStampedBeforeThePressAheadOfItIsJudgedAtThatPress(string lanes)
+        {
+            ChooseOlderRules(GameMode.Vsrg, lanes);
+            BeatmapDifficulty chart = LaneChart();
+            chart.Notes = new List<HitNote> { Hold("A", 0, 3000, 5000), Tap("S", 1, 4850), LaterNote() };
+
+            Start(chart, "");
+            double miss = InputTiming.TicksToMilliseconds(Get<VsrgGameMode>("vsrgGameMode").ActiveWindows.Miss);
+            // The clock time at which a release is judged one miss window before the hold's end.
+            double earliest = 5000 - miss + AudioMs + ReleaseMs;
+            RunTo(3000 + AudioMs);
+            Apply(new Move(clock.CurrentTime, Do.Down, "A"), chart);
+            RunTo(earliest + 10);
+            Apply(new Move(clock.CurrentTime, Do.Down, "S"), chart);
+            Apply(new Move(clock.CurrentTime, Do.Up, "A", Early: 20), chart);
+
+            AssertTheReplayAgrees(GameMode.Vsrg, chart, 1.0);
         }
 
         // ---- Rhythm Judge. ----

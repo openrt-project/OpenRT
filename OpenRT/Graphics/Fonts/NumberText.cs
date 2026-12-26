@@ -14,6 +14,9 @@ namespace OpenRT.Graphics.Fonts
     /// fixed words between them, so a new value rasterises nothing: the pieces come from <see cref="IGlyphSource.GetPinnedText"/>,
     /// a few small textures that every value shares. Each piece is placed where <see cref="TextRasteriser.CharacterAdvances"/>
     /// puts its characters in the whole text, so the readout is as wide as the text drawn in one piece would be, kerning included.
+    /// Those places come from <see cref="RememberedAdvances"/>, so a new value lays out and allocates nothing once its digits
+    /// and words have been shown. A text that cannot be placed that way (<see cref="RememberedAdvances.TryScriptOf"/>) is laid
+    /// out whole at every change.
     /// Each piece is drawn a whole number of pixels from the left edge given to <see cref="Draw"/>, at most half a pixel from its
     /// sub-pixel place in the whole text, so the pieces keep their spacing when that edge moves.
     /// Draw thread only.
@@ -26,7 +29,11 @@ namespace OpenRT.Graphics.Fonts
         private readonly float fontSize;
         private readonly bool isBold;
         private IGlyphSource? source;
-        private string text = "";
+        private RememberedAdvances? remembered;
+        private char[] characters = Array.Empty<char>();
+        private int length;
+        // The characters as a string, made when asked for.
+        private string? text = "";
         private NumberPiece[] pieces = Array.Empty<NumberPiece>();
         private int pieceCount;
         private int generation = -1;
@@ -39,7 +46,10 @@ namespace OpenRT.Graphics.Fonts
         }
 
         /// <summary>The text last given to <see cref="Set"/>.</summary>
-        public string Text => text;
+        public string Text => text ??= new string(characters, 0, length);
+
+        /// <summary>The characters of <see cref="Text"/>, without making a string of them.</summary>
+        public ReadOnlySpan<char> Characters => characters.AsSpan(0, length);
 
         /// <summary>The pieces the text is drawn from, in order.</summary>
         public ReadOnlySpan<NumberPiece> Pieces => pieces.AsSpan(0, pieceCount);
@@ -51,39 +61,69 @@ namespace OpenRT.Graphics.Fonts
         public float Width { get; private set; }
 
         /// <summary>
-        /// Sets the text; a text equal to the current one costs nothing, so a caller may pass its value every frame as long as
-        /// building the string is not what it does every frame. A new text is laid out in one measurement and its pieces are
-        /// taken from <paramref name="glyphs"/>, which draws the ones it has not drawn before.
+        /// Sets the text; a text equal to the current one costs nothing, so a caller may pass its value every frame. A new text
+        /// is copied, so the caller may reuse its buffer, and its pieces are taken from <paramref name="glyphs"/>, which draws the
+        /// ones it has not drawn before.
         /// </summary>
-        public void Set(IGlyphSource glyphs, string value)
+        public void Set(IGlyphSource glyphs, ReadOnlySpan<char> value)
         {
-            if (ReferenceEquals(source, glyphs) && string.Equals(text, value, StringComparison.Ordinal)) return;
+            if (ReferenceEquals(source, glyphs) && value.SequenceEqual(Characters)) return;
 
-            source = glyphs;
-            text = value;
+            Place(glyphs, value);
+            // An empty text has no ink to measure, and keeps a width of zero.
+            if (length > 0) Resolve();
+        }
+
+        /// <summary>
+        /// Measures what placing <paramref name="value"/> needs, so that no later <see cref="Set"/> of a number among the same
+        /// words lays text out. It asks for no glyph, so any thread may call it.
+        /// </summary>
+        public static void Prepare(IGlyphSource glyphs, float fontSize, bool isBold, ReadOnlySpan<char> value) =>
+            new NumberText(fontSize, isBold).Place(glyphs, value);
+
+        // Copies the text and finds where each of its pieces starts.
+        private void Place(IGlyphSource glyphs, ReadOnlySpan<char> value)
+        {
+            if (!ReferenceEquals(source, glyphs))
+            {
+                source = glyphs;
+                remembered = RememberedAdvances.For(glyphs);
+            }
+            if (value.Length > characters.Length) characters = new char[Math.Max(16, value.Length * 2)];
+            value.CopyTo(characters);
+            length = value.Length;
+            text = null;
             pieceCount = 0;
             Width = 0f;
-            if (value.Length == 0) return;
+            if (length == 0) return;
 
-            float[] advances = glyphs.CharacterAdvances(value, fontSize, isBold);
+            ReadOnlySpan<char> shown = Characters;
+            float[]? whole = RememberedAdvances.TryScriptOf(shown, out char script) ? null : glyphs.CharacterAdvances(Text, fontSize, isBold);
             float pen = 0f;
             int start = 0;
-            while (start < value.Length)
+            while (start < length)
             {
                 int end = start + 1;
-                if (!IsDigit(value[start]))
+                if (!char.IsAsciiDigit(shown[start]))
                 {
-                    while (end < value.Length && !IsDigit(value[end])) end++;
+                    while (end < length && !char.IsAsciiDigit(shown[end])) end++;
                 }
 
-                string piece = end - start == 1 ? SingleCharacter(value[start]) : value.Substring(start, end - start);
                 if (pieceCount == pieces.Length) Array.Resize(ref pieces, Math.Max(8, pieces.Length * 2));
-                pieces[pieceCount++] = new NumberPiece(piece, pen, null);
-                for (int i = start; i < end; i++) pen += advances[i];
+                if (whole == null)
+                {
+                    var piece = remembered!.Of(glyphs, shown[start..Math.Min(length, end + 1)], script, fontSize, isBold);
+                    pieces[pieceCount++] = new NumberPiece(piece.Text, pen, null);
+                    foreach (float advance in piece.Advances) pen += advance;
+                }
+                else
+                {
+                    string piece = end - start == 1 ? SingleCharacter(shown[start]) : new string(shown[start..end]);
+                    pieces[pieceCount++] = new NumberPiece(piece, pen, null);
+                    for (int i = start; i < end; i++) pen += whole[i];
+                }
                 start = end;
             }
-
-            Resolve();
         }
 
         /// <summary>Draws the text with its top left at (<paramref name="left"/>, <paramref name="top"/>), as the one-piece texture would be.</summary>
@@ -138,9 +178,8 @@ namespace OpenRT.Graphics.Fonts
             generation = seen;
         }
 
-        private static bool IsDigit(char c) => c is >= '0' and <= '9';
-
-        private static string SingleCharacter(char c) => c < SingleCharacters.Length ? SingleCharacters[c] : c.ToString();
+        /// <summary>The string of <paramref name="c"/> alone, without allocating one for an ASCII character.</summary>
+        internal static string SingleCharacter(char c) => c < SingleCharacters.Length ? SingleCharacters[c] : c.ToString();
 
         private static string[] BuildSingleCharacters()
         {

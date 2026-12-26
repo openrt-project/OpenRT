@@ -19,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - Menus draw faster, most of all at high resolutions, because what is hidden behind something else is no longer drawn.
 - The Window mode setting has two choices, Windowed and Fullscreen, and F11 or Alt+Enter switches between them.
+- After the update, the difficulties of RhythmTyper charts are calculated once more in the background.
 - The game now starts in fullscreen on Windows and Linux, even if it opened in a window before; choose Windowed in Settings to get the window back.
 - On Windows and Linux, maximizing the window switches to fullscreen, and leaving fullscreen puts a normal window back on the same screen.
 - Plays are now judged by Rhythm Judge, OpenRT's own timing levels R1 to R13, with R7 as the default in place of Judge 4; Etterna J4 to J9 and osu!mania OD remain available in Mania.
@@ -28,6 +29,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Your profile is now a full page with graphs of your rating, accuracy, timing and days played, and a list of all your plays that you can search, sort and filter.
 - A song that goes missing keeps its difficulty ratings, so they are there as soon as it comes back.
 - Large numbers look the same on every computer, such as 1,807.
+- The score, accuracy, combo and judgment counts take less time to draw when they change during play.
 - 9K Mania lanes now use PMS colors by default, with a white-and-cyan option in the skin editor; existing custom skins keep their own colors.
 - RhythmTyper's "Snap coloring" setting now applies only to RhythmTyper and no longer affects Mania notes or Mania skins; to color Mania notes by beat, choose "By beat" under Mania's Note colors setting.
 - The results of a Mania play call its rating Rhythm Score, also right after the play.
@@ -66,6 +68,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The song count no longer drops to 0 while you type a search.
 - "Add song folder" now opens the folder window on Windows instead of freezing the game.
 - Replays of new plays now show the free typing box when you opened it right after a typing section.
+- Replays of new plays now get the same judgments, combo and score as the play under every ruleset; with rules other than Rhythm Judge, a miss can show a moment later than before.
+- A like, a listen count or a queue place no longer moves to another song with the same title and artist when a song or folder cannot be read, or the game is closed during loading.
+- One song with unexpected contents no longer keeps all songs from appearing.
 
 ## [0.1.0-alpha.1] - 2026-12-23
 

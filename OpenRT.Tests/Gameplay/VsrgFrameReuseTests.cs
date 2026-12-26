@@ -109,20 +109,35 @@ namespace OpenRT.Tests.Gameplay
 
             var text = playfield.ComposeCombo(glyphs, 128);
             Assert.That(text.Text, Is.EqualTo("128"));
-            Assert.That(glyphs.CharacterAdvanceCalls, Is.EqualTo(1));
+            int laidOut = glyphs.CharacterAdvanceCalls;
+            Assert.That(laidOut, Is.Positive);
 
             long before = GC.GetAllocatedBytesForCurrentThread();
             for (int i = 0; i < 100; i++)
                 playfield.ComposeCombo(glyphs, 128);
             Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
-            Assert.That(glyphs.CharacterAdvanceCalls, Is.EqualTo(1));
+            Assert.That(glyphs.CharacterAdvanceCalls, Is.EqualTo(laidOut));
 
+            // Every digit once, then any combo: no layout and, the pieces' glyphs being kept, no memory.
+            playfield.ComposeCombo(glyphs, 3456790);
+            laidOut = glyphs.CharacterAdvanceCalls;
+            long least = long.MaxValue;
+            // The runtime allocates once or twice while it is still compiling the calls, so the leanest round counts.
+            for (int round = 0; round < 40 && least > 0; round++)
+            {
+                if (round > 0) Thread.Sleep(50);
+                before = GC.GetAllocatedBytesForCurrentThread();
+                for (int combo = 1000; combo < 2000; combo++)
+                    playfield.ComposeCombo(glyphs, combo);
+                least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+            }
+            Assert.That(least, Is.Zero);
+            Assert.That(glyphs.CharacterAdvanceCalls, Is.EqualTo(laidOut));
             Assert.That(playfield.ComposeCombo(glyphs, 129).Text, Is.EqualTo("129"));
-            Assert.That(glyphs.CharacterAdvanceCalls, Is.EqualTo(2));
 
             var other = new RecordingGlyphSource();
             playfield.ComposeCombo(other, 129);
-            Assert.That(other.CharacterAdvanceCalls, Is.EqualTo(1));
+            Assert.That(other.CharacterAdvanceCalls, Is.Positive);
             Assert.That(glyphs.TextRequests, Is.Empty, "no texture is drawn for a whole combo value");
         }
 

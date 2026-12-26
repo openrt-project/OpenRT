@@ -30,10 +30,13 @@ namespace OpenRT.Library
         /// <summary>Whether a song of this source is a folder rather than an archive.</summary>
         public abstract bool HoldsFolders { get; }
 
-        /// <summary>The full paths of the songs, in the order they enter the library; none when the directory is not there.</summary>
+        /// <summary>
+        /// The full paths of the songs, in the order they enter the library; none when the directory is not there.
+        /// <paramref name="unreadable"/> is told of each folder below it that cannot be listed.
+        /// </summary>
         /// <exception cref="IOException">The directory cannot be listed.</exception>
         /// <exception cref="UnauthorizedAccessException">The directory may not be listed.</exception>
-        public abstract IEnumerable<string> List();
+        public abstract IEnumerable<string> List(Action<string>? unreadable = null);
 
         /// <summary>The song at <paramref name="path"/> without reading it, or null when it is gone.</summary>
         public abstract FoundSong? Look(string path);
@@ -91,7 +94,8 @@ namespace OpenRT.Library
 
         public override bool HoldsFolders => false;
 
-        public override IEnumerable<string> List() => ChartLibrary.ArchivesIn(Root).Select(Path.GetFullPath);
+        public override IEnumerable<string> List(Action<string>? unreadable = null) =>
+            ChartLibrary.ArchivesIn(Root).Select(Path.GetFullPath);
 
         public override FoundSong? Look(string path)
         {
@@ -113,7 +117,7 @@ namespace OpenRT.Library
 
         public override bool HoldsFolders => true;
 
-        public override IEnumerable<string> List() => Directory.Exists(Root)
+        public override IEnumerable<string> List(Action<string>? unreadable = null) => Directory.Exists(Root)
             ? Directory.GetDirectories(Root).Select(Path.GetFullPath).OrderBy(p => p, StringComparer.Ordinal)
             : Enumerable.Empty<string>();
 
@@ -134,13 +138,15 @@ namespace OpenRT.Library
     internal sealed class ExternalSource : SongSource
     {
         private readonly ChartImporterRegistry registry = ChartImporterRegistry.Default;
+        private readonly Func<DirectoryInfo, IEnumerable<DirectoryInfo>>? listSubfolders;
 
-        public ExternalSource(string root) : base(root) { }
+        public ExternalSource(string root, Func<DirectoryInfo, IEnumerable<DirectoryInfo>>? listSubfolders = null) : base(root) =>
+            this.listSubfolders = listSubfolders;
 
         public override bool HoldsFolders => true;
 
-        public override IEnumerable<string> List() => Directory.Exists(Root)
-            ? ExternalFolderChartSource.DiscoverChartFolders(Root, registry)
+        public override IEnumerable<string> List(Action<string>? unreadable = null) => Directory.Exists(Root)
+            ? ExternalFolderChartSource.DiscoverChartFolders(Root, registry, unreadable, listSubfolders)
             : Enumerable.Empty<string>();
 
         public override FoundSong? Look(string path)

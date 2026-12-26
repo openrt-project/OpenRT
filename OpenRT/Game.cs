@@ -1010,13 +1010,13 @@ namespace OpenRT
             }
         }
 
-        // The tick a live typing input is recorded at and the times it is judged at. A Rhythm Judge play is judged in whole ticks at
+        // The tick a live typing input is recorded at and the times it is judged at. A recorded play is judged in whole ticks at
         // the tick the replay stores, which is never before the input stored ahead of it, so the saved file judges every input
-        // as the play did. Any other play is judged at the input's own time.
+        // as the play did. A play without a recording is judged at the input's own time.
         private (long RawTicks, double JudgedMs, double ReleasedMs) TypingInputTimes(double rawChartMs, bool typed = false)
         {
             long rawTicks = InputTiming.MillisecondsToTicks(rawChartMs);
-            if (!replayRecorder.IsRhythmJudgeRecording)
+            if (!replayRecorder.IsRecording)
                 return (rawTicks, JudgedEventTime(rawChartMs), ReleasedEventTime(rawChartMs));
 
             long stored = typed ? replayRecorder.JudgedTypingTicks(rawTicks) : replayRecorder.JudgedEventTicks(rawTicks);
@@ -3978,8 +3978,11 @@ namespace OpenRT
                 try
                 {
                     var sets = songLibrary.Load(progress);
+                    // A list cut short by closing is not the library: taken for it, songs not yet read would look renamed.
+                    if (songLibrary.Stopped) return;
                     Console.WriteLine($"[INFO] chart library: {sets.Count} sets, {sets.Sum(s => s.Difficulties.Count)} difficulties in {watch.Elapsed.TotalSeconds:F1} s");
-                    Interlocked.Exchange(ref pendingLibrary, new DiscoveredLibrary(sets, SongFoldersPresent()));
+                    // Likes follow renamed songs only when the list holds every song there is.
+                    Interlocked.Exchange(ref pendingLibrary, new DiscoveredLibrary(sets, songLibrary.LastScanWhole && SongFoldersPresent()));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or Microsoft.Data.Sqlite.SqliteException)
                 {
@@ -4913,6 +4916,13 @@ namespace OpenRT
             ReleaseTrack();
 
             LoadChartData(set, diff);
+            // Here, before the chart's music starts, rather than in the frames of the play: the first play of a session
+            // lays out a few hundred short texts, which would take those frames several times their budget.
+            if (startImmediately && renderer != null)
+            {
+                if (diff.Mode == GameMode.Vsrg) VsrgPlayfieldDrawable.PrepareNumbers(renderer.FontAtlas);
+                else ScoreHUDDrawable.PrepareNumbers(renderer.FontAtlas);
+            }
             var track = OpenChartMusic(set, diff, listening, startImmediately);
             ApplyChart(set, diff, track, startImmediately, start: start);
         }
@@ -5496,9 +5506,9 @@ namespace OpenRT
                 }
                 else
                 {
-                    // The clock does not go back into a pause, so its tick is stored as it is; Rhythm Judge judges it in whole ticks.
+                    // The clock does not go back into a pause, so its tick is stored as it is; a recorded play judges it in whole ticks.
                     long pauseTicks = InputTiming.MillisecondsToTicks(rawChartMs);
-                    playfield.PauseHolds(replayRecorder.IsRhythmJudgeRecording
+                    playfield.PauseHolds(replayRecorder.IsRecording
                         ? InputTiming.TicksToMilliseconds(pauseTicks - InputTiming.PressOffsetTicks(playAudioOffsetMs, scoreProcessor.RatePermille))
                         : JudgedEventTime(rawChartMs));
                     replayRecorder.BeginPause(pauseTicks, pausedAtWallMs);
@@ -6009,9 +6019,9 @@ namespace OpenRT
                 double rawMs = game.RawEventTime(game.routedText.TimestampMs, game.inputFrameStampMs);
                 double time = game.TypingInputTimes(rawMs, typed: true).JudgedMs;
                 bool typingActive = game.playfield.Typing.Free.IsOpen || game.playfield.Typing.IsActive(time);
-                bool completesSection = game.playfield.HandleText(character, time);
+                game.playfield.HandleText(character, time);
                 if (typingActive)
-                    game.replayRecorder.RecordTypingChar(InputTiming.MillisecondsToTicks(rawMs), character, completesSection);
+                    game.replayRecorder.RecordTypingChar(InputTiming.MillisecondsToTicks(rawMs), character);
             }
 
             public void PlayfieldKeyDown(in TimestampedKeyEvent e)

@@ -43,6 +43,20 @@ namespace OpenRT.Library
         /// </summary>
         internal string ReadBy { get; init; } = typeof(SongLibrary).Module.ModuleVersionId.ToString("N");
 
+        /// <summary>Lists the folders directly in a folder of an added song folder; null reads the disk.</summary>
+        internal Func<DirectoryInfo, IEnumerable<DirectoryInfo>>? ListSubfolders { get; init; }
+
+        /// <summary>Whether <see cref="Dispose"/> has been called; what a scan returns from then on is cut short.</summary>
+        internal bool Stopped => stop.IsCancellationRequested;
+
+        /// <summary>
+        /// Whether the last <see cref="Load"/> saw every song there is. False when a song that may still be there is not in
+        /// its list: the scan was stopped, a folder was missing or could not be read, library.json could not be read, another
+        /// program held a file, or a song listed once could not be read. Such a list says nothing about which songs have
+        /// gone or were renamed.
+        /// </summary>
+        internal bool LastScanWhole { get; private set; }
+
         /// <summary>Called with the path of a song before its charts are read.</summary>
         internal Action<string>? Reading { get; init; }
 
@@ -68,7 +82,14 @@ namespace OpenRT.Library
                 var changes = new Changes();
                 var found = new HashSet<string>(StringComparer.Ordinal);
                 var unlisted = new List<string>();
-                var songs = List(unlisted);
+                // A library.json that cannot be read names no folders, and their songs are then missing from the list.
+                bool settingsRead = true;
+                void Unread() => settingsRead = false;
+                bool foldersThere = SongFoldersThere(Unread);
+                var songs = List(unlisted, Unread);
+                // Before and after the listing: a drive can go away, and come back, while the folders are listed.
+                foldersThere &= SongFoldersThere(Unread);
+                bool missed = false;
                 int archives = songs.Count(song => !song.Source.HoldsFolders);
                 int archivesDone = 0;
 
@@ -78,8 +99,10 @@ namespace OpenRT.Library
                 foreach (var (source, path) in songs)
                 {
                     if (!WaitForTurn()) break;
-                    var (set, written, there) = Take(source, path, known, changes);
+                    var (set, written, there, held) = Take(source, path, known, changes);
                     if (there) found.Add(path);
+                    // A song listed once, which has a key, may still be there while it cannot be read.
+                    missed |= !there || held || (set == null && known.TryGetValue(path, out var was) && was.SetKey.Length > 0);
 
                     if (set != null && set.Difficulties.Count > 0)
                     {
@@ -97,6 +120,7 @@ namespace OpenRT.Library
                         progress?.Report((archivesDone, archives));
                 }
 
+                LastScanWhole = !stop.IsCancellationRequested && settingsRead && foldersThere && unlisted.Count == 0 && !missed;
                 if (!stop.IsCancellationRequested) MarkMissing(known, found, unlisted, changes);
                 Save(changes);
                 if (duplicates > 0) Console.WriteLine($"[INFO] {duplicates} duplicate set(s) found in more than one place; kept the newest copy of each");
@@ -119,13 +143,21 @@ namespace OpenRT.Library
                 Console.WriteLine($"[WARN] ERR_LIBRARY_STOP_TIMEOUT: the library was still being read after {StopTimeout.TotalSeconds:F0} s");
         }
 
+        // The folders the player named, whose songs the game cannot bring back itself. The first chart folder is the
+        // game's own, which may not exist yet, unless the player made it a link to another place.
+        private bool SongFoldersThere(Action unread) =>
+            ChartLibrary.ChartFolders(dataRoot, unread)
+                .Where((folder, index) => index > 0 || new DirectoryInfo(folder).LinkTarget != null)
+                .Concat(ChartLibrary.ExternalFolders(dataRoot, unread))
+                .All(Directory.Exists);
+
         // Extracted sets first, then the archives of each chart folder, then the added folders: of two copies written at
         // the same time the first stays.
-        private List<(SongSource Source, string Path)> List(List<string> unlisted)
+        private List<(SongSource Source, string Path)> List(List<string> unlisted, Action unread)
         {
             var sources = new List<SongSource> { new ExtractedSource(Path.GetFullPath(ChartLibrary.SongsDirectory(dataRoot))) };
-            sources.AddRange(ChartLibrary.ChartFolders(dataRoot).Select(folder => new ArchiveSource(folder)));
-            sources.AddRange(ChartLibrary.ExternalFolders(dataRoot).Select(folder => new ExternalSource(folder)));
+            sources.AddRange(ChartLibrary.ChartFolders(dataRoot, unread).Select(folder => new ArchiveSource(folder)));
+            sources.AddRange(ChartLibrary.ExternalFolders(dataRoot, unread).Select(folder => new ExternalSource(folder, ListSubfolders)));
 
             var songs = new List<(SongSource, string)>();
             var listed = new HashSet<string>(StringComparer.Ordinal);
@@ -133,7 +165,7 @@ namespace OpenRT.Library
             {
                 try
                 {
-                    foreach (string path in source.List().ToList())
+                    foreach (string path in source.List(unlisted.Add).ToList())
                     {
                         if (listed.Add(path)) songs.Add((source, path));
                     }
@@ -161,8 +193,8 @@ namespace OpenRT.Library
         }
 
         // One song: from the database while its files are what they were, else read and put among the changes. "There" is
-        // false when the song is gone since it was listed.
-        private (BeatmapSet? Set, DateTime Written, bool There) Take(
+        // false when the song is gone since it was listed, "Held" true when it is there and could not be read for now.
+        private (BeatmapSet? Set, DateTime Written, bool There, bool Held) Take(
             SongSource source,
             string path,
             Dictionary<string, ChartIndexEntry> known,
@@ -170,12 +202,12 @@ namespace OpenRT.Library
         {
             try
             {
-                if (source.Look(path) is not { } now) return (null, default, false);
+                if (source.Look(path) is not { } now) return (null, default, false, false);
 
                 if (known.TryGetValue(path, out var entry) && IsCurrent(entry, source, now))
                 {
                     if (entry.State == StoredSongState.Missing) changes.States[path] = StoredSongState.Here;
-                    return (entry.State == StoredSongState.Unreadable ? null : entry.ToSet(path), now.Written, true);
+                    return (entry.State == StoredSongState.Unreadable ? null : entry.ToSet(path), now.Written, true, false);
                 }
 
                 Reading?.Invoke(path);
@@ -186,9 +218,11 @@ namespace OpenRT.Library
                 bool readable = set != null && set.Difficulties.Count > 0;
                 // A file another program holds, or one the player may not open, is no property of the song: nothing is
                 // remembered about this read, and the next scan tries again. The check runs on both sides of the read.
-                if (free && CanOpen(source, path))
+                bool recorded = free && CanOpen(source, path);
+                if (recorded)
                 {
-                    var read = !readable ? new ChartIndexEntry { State = StoredSongState.Unreadable }
+                    // The key stays, so that a song listed once is not taken for one that has gone.
+                    var read = !readable ? new ChartIndexEntry { State = StoredSongState.Unreadable, SetKey = entry?.SetKey ?? "" }
                         : source.HoldsFolders ? ChartIndexEntry.FromFolder(set!)
                         : ChartIndexEntry.From(set!, new FileInfo(path));
                     read.IsFolder = source.HoldsFolders;
@@ -199,21 +233,31 @@ namespace OpenRT.Library
                     read.ReadBy = ReadBy;
                     changes.Upserts[path] = read;
                 }
-                return (readable ? set : null, now.Written, true);
+                return (readable ? set : null, now.Written, true, !readable && !recorded);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException
                 || ex is OverflowException || ex is FormatException)
             {
                 Console.WriteLine($"[WARN] ERR_LIBRARY_SONG_SKIPPED: {path}: {ex.Message}");
-                return (null, default, true);
+                return (null, default, true, true);
             }
         }
 
         private BeatmapSet? ReadSong(SongSource source, string path)
         {
-            var set = source.Read(path);
-            ReadDone?.Invoke(path);
-            return set;
+            try
+            {
+                var set = source.Read(path);
+                ReadDone?.Invoke(path);
+                return set;
+            }
+            catch (Exception ex) when (ex is not (OutOfMemoryException or IOException or UnauthorizedAccessException
+                or InvalidDataException or OverflowException or FormatException))
+            {
+                // A file its reader did not expect costs its own song, never the songs after it.
+                Console.WriteLine($"[WARN] ERR_LIBRARY_SONG_UNREADABLE: {path}: {ex.GetType().Name}: {ex.Message}");
+                return null;
+            }
         }
 
         private bool IsCurrent(ChartIndexEntry entry, SongSource source, FoundSong now)
@@ -244,7 +288,7 @@ namespace OpenRT.Library
         }
 
         // A remembered song that was not found keeps its row, so that it comes back with everything it had. A row of
-        // unreadable files holds nothing to keep.
+        // unreadable files holds nothing to keep, unless the song was listed once and the row holds its key.
         private static void MarkMissing(
             Dictionary<string, ChartIndexEntry> known,
             HashSet<string> found,
@@ -253,8 +297,8 @@ namespace OpenRT.Library
         {
             foreach (var (path, entry) in known)
             {
-                if (found.Contains(path) || unlisted.Any(root => IsUnder(path, root))) continue;
-                if (entry.State == StoredSongState.Unreadable) changes.Removed.Add(path);
+                if (found.Contains(path) || unlisted.Any(root => path == root || IsUnder(path, root))) continue;
+                if (entry.State == StoredSongState.Unreadable && entry.SetKey.Length == 0) changes.Removed.Add(path);
                 else if (entry.State == StoredSongState.Here) changes.States[path] = StoredSongState.Missing;
             }
         }

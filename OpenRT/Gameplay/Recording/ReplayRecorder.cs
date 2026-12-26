@@ -54,9 +54,6 @@ namespace OpenRT.Gameplay.Recording
         private long lastEventTicks;
         private bool hasLastTypingTicks;
         private long lastTypingTicks;
-        // The earliest tick a stored free typing toggle takes: the quiet time after the last section typed in full, counted
-        // from its stored end, which can lie later than the end the play judged.
-        private long freeTypingFromTicks = long.MinValue;
         private bool hasLastPauseTicks;
         private long lastPauseTicks;
 
@@ -75,19 +72,16 @@ namespace OpenRT.Gameplay.Recording
         /// <summary>Active ruleset identifier of the current recording session.</summary>
         public ulong ActiveRuleset => activeRuleset;
 
-        /// <summary>Whether a Rhythm Judge play is being recorded, in a typing or a lane mode.</summary>
-        public bool IsRhythmJudgeRecording => isRecording && activeRhythmJudgeLevel != null;
-
         /// <summary>
-        /// The chart tick the live judge takes a key input at. A stored time never goes back before the input stored ahead
-        /// of it, so an input that arrives stamped earlier is moved up. A Rhythm Judge play is judged at the moved time, and its file
-        /// therefore judges as the play did; other plays are judged at <paramref name="rawChartTicks"/> itself, as they
-        /// always have been.
+        /// Takes a key input the live play is about to judge and returns the chart tick to judge it at: the one the replay
+        /// stores it at, so that the saved file judges every input as the play did. A stored time never goes back before the
+        /// last pause or before an input already taken, whether that one is stored or not, so an input that arrives stamped
+        /// earlier is moved up. Without a recording it returns <paramref name="rawChartTicks"/>.
         /// </summary>
-        public long JudgedEventTicks(long rawChartTicks) => IsRhythmJudgeRecording ? StoredEventTicks(rawChartTicks) : rawChartTicks;
+        public long JudgedEventTicks(long rawChartTicks) => isRecording ? ClampMonotonicEventTicks(rawChartTicks) : rawChartTicks;
 
         /// <summary><see cref="JudgedEventTicks"/> for a typed character, a Backspace or a free typing toggle.</summary>
-        public long JudgedTypingTicks(long rawChartTicks) => IsRhythmJudgeRecording ? StoredTypingTicks(rawChartTicks) : rawChartTicks;
+        public long JudgedTypingTicks(long rawChartTicks) => isRecording ? ClampMonotonicTypingTicks(rawChartTicks) : rawChartTicks;
 
         /// <summary>Whether the active recording session is currently inside an open pause.</summary>
         public bool IsPaused => isRecording && pauseActive;
@@ -394,17 +388,14 @@ namespace OpenRT.Gameplay.Recording
         /// <summary>
         /// Records a typed Unicode character in raw chart-clock ticks; lone UTF-16 surrogates are ignored. What is typed in the
         /// free typing box is recorded too, on purpose: a replay shows the box to whoever watches.
-        /// <paramref name="completesSection"/> says that the character typed the last letter of a typing section.
         /// </summary>
-        public void RecordTypingChar(long rawChartTicks, char ch, bool completesSection = false)
+        public void RecordTypingChar(long rawChartTicks, char ch)
         {
             if (!isRecording || char.IsSurrogate(ch) || typing.Count >= OrtrPackage.MaxTypingInputs)
                 return;
 
             long ticks = ClampMonotonicTypingTicks(rawChartTicks);
             typing.Add(new OrtrTypingInput(ticks, OrtrTypingKind.Char, ch));
-            if (completesSection)
-                freeTypingFromTicks = ticks + InputTiming.FreeTypingQuietTicks(checked((int)ratePermille));
         }
 
         /// <summary>Records a typing Backspace/Delete input in raw chart-clock ticks.</summary>
@@ -423,9 +414,7 @@ namespace OpenRT.Gameplay.Recording
             if (!isRecording || typing.Count >= OrtrPackage.MaxTypingInputs)
                 return;
 
-            // The play let the box open at its own time. A reader counts the quiet time from the stored end of the section, so a
-            // toggle stored before that time would open nothing when watched or judged again.
-            long ticks = ClampMonotonicTypingTicks(Math.Max(rawChartTicks, freeTypingFromTicks));
+            long ticks = ClampMonotonicTypingTicks(rawChartTicks);
             typing.Add(new OrtrTypingInput(ticks, OrtrTypingKind.FreeToggle, 0));
         }
 
@@ -503,7 +492,6 @@ namespace OpenRT.Gameplay.Recording
             lastEventTicks = 0;
             hasLastTypingTicks = false;
             lastTypingTicks = 0;
-            freeTypingFromTicks = long.MinValue;
             hasLastPauseTicks = false;
             lastPauseTicks = 0;
 
@@ -618,10 +606,10 @@ namespace OpenRT.Gameplay.Recording
             return replay;
         }
 
-        // Where a key event at rawChartTicks goes among what has been recorded.
+        // Where a key event at rawChartTicks goes among the inputs taken so far, recorded or not.
         private long StoredEventTicks(long rawChartTicks)
         {
-            long ticks = ClampTickRange(rawChartTicks);
+            long ticks = NotBeforePause(ClampTickRange(rawChartTicks));
             if (hasLastEventTicks && ticks < lastEventTicks)
                 ticks = lastEventTicks;
             // Re-judging merges typing before key events on equal raw ticks (docs/formats/ortr.md),
@@ -633,7 +621,7 @@ namespace OpenRT.Gameplay.Recording
 
         private long StoredTypingTicks(long rawChartTicks)
         {
-            long ticks = ClampTickRange(rawChartTicks);
+            long ticks = NotBeforePause(ClampTickRange(rawChartTicks));
             if (hasLastTypingTicks && ticks < lastTypingTicks)
                 ticks = lastTypingTicks;
             // Re-judging merges typing before key events on equal raw ticks (docs/formats/ortr.md),
@@ -642,6 +630,11 @@ namespace OpenRT.Gameplay.Recording
                 ticks = lastEventTicks < OrtrPackage.MaxTimeMagnitudeTicks ? lastEventTicks + 1 : OrtrPackage.MaxTimeMagnitudeTicks;
             return ticks;
         }
+
+        // A pause can settle what was overdue when the clock stopped, and a key handled along with the resume is stamped from
+        // before that. pauseStartTicks keeps the last pause's time after the pause is closed.
+        private long NotBeforePause(long ticks) =>
+            (pauseActive || hasLastPauseTicks) && ticks < pauseStartTicks ? pauseStartTicks : ticks;
 
         private long ClampMonotonicEventTicks(long rawChartTicks)
         {

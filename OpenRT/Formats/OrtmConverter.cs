@@ -38,6 +38,99 @@ namespace OpenRT.Formats
             var warnings = new List<OrtmDiagnostic>();
             var errors = new List<OrtmDiagnostic>();
 
+            return WithOpenedRtm(rtmArchivePath, long.MaxValue, errors, (metaRoot, files) =>
+                    ParseOpenedRtm(metaRoot, files, warnings, errors) is { } parsed
+                        ? WriteConvertedOrtm(outputOrtmPath, parsed.Map, parsed.Assets, warnings, errors)
+                        : null)
+                ?? new OrtmConvertResult(null, warnings, errors);
+        }
+
+        /// <summary>
+        /// The identity each chart of a Rhythm Typer <c>.rtm</c> archive gets when it is converted, without writing a package
+        /// or reading the song and its pictures, so a damaged one of those is not noticed here. A map that cannot be converted
+        /// has no charts and its reasons are in <see cref="RtmIdentities.Errors"/>; a chart that cannot be is in
+        /// <see cref="RtmIdentities.Refused"/>.
+        /// </summary>
+        /// <param name="rtmArchivePath">The <c>.rtm</c> archive.</param>
+        /// <param name="maxJsonBytes">
+        /// The most bytes the archive may state for what a reader of the map takes as JSON; a map that states more is refused
+        /// before its charts are read.
+        /// </param>
+        internal static RtmIdentities ReadRtmIdentities(string rtmArchivePath, long maxJsonBytes)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(rtmArchivePath);
+
+            var errors = new List<OrtmDiagnostic>();
+            var none = Array.Empty<(string, string)>();
+            var noneRefused = Array.Empty<(string, OrtmDiagnostic)>();
+
+            return WithOpenedRtm(rtmArchivePath, maxJsonBytes, errors, (metaRoot, files) =>
+                {
+                    if (StatedJsonBytes(metaRoot, files) is var stated && stated > maxJsonBytes)
+                    {
+                        errors.Add(TooMuchJson(stated, maxJsonBytes));
+                        return null;
+                    }
+                    if (ParseOpenedRtm(metaRoot, files, new List<OrtmDiagnostic>(), errors) is not { } parsed) return null;
+                    try
+                    {
+                        // Encoding the map sets each chart's identity and refuses what writing the package would refuse.
+                        OrtmPackage.EncodeMapCbor(parsed.Map);
+                    }
+                    catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException)
+                    {
+                        errors.Add(new OrtmDiagnostic(ExtractOrtmCode(ex.Message, "ERR_ORTM_PACKAGE_INVALID"), ex.Message));
+                        return null;
+                    }
+                    var charts = parsed.Map.Charts.Select((chart, i) => (parsed.ChartEntries[i], chart.ChartHash!)).ToList();
+                    return new RtmIdentities(charts, parsed.Refused, errors);
+                })
+                ?? new RtmIdentities(none, noneRefused, errors);
+        }
+
+        /// <summary>Charts by the archive entry they were read from, in the order the package would list them.</summary>
+        internal sealed record RtmIdentities(
+            IReadOnlyList<(string Entry, string ChartHash)> Charts,
+            IReadOnlyList<(string Entry, OrtmDiagnostic Reason)> Refused,
+            IReadOnlyList<OrtmDiagnostic> Errors);
+
+        /// <summary>A read <c>.rtm</c> archive; <see cref="Assets"/> can be read only while the archive is open.</summary>
+        private sealed record ParsedRtm(
+            OrtmMap Map,
+            Dictionary<string, SongFile> Assets,
+            List<string> ChartEntries,
+            List<(string Entry, OrtmDiagnostic Reason)> Refused);
+
+        private static OrtmDiagnostic TooMuchJson(long stated, long limit) =>
+            new("ERR_ORTM_LIMIT_EXCEEDED", $"The map's JSON files are {stated} bytes, over the limit of {limit}.");
+
+        // The stated size of every entry a reader of the archive can take as JSON: the *.json entries and whatever meta.json
+        // lists as a difficulty. The library matches the names of those members without regard to case, so this does too.
+        private static long StatedJsonBytes(JsonElement? metaRoot, ISongFiles files)
+        {
+            var names = files.Names.Where(n => n.EndsWith(".json", StringComparison.OrdinalIgnoreCase)).ToHashSet(StringComparer.Ordinal);
+            var listed = MembersNamed(metaRoot, "difficulties")
+                .Where(list => list.ValueKind == JsonValueKind.Array)
+                .SelectMany(list => list.EnumerateArray())
+                .SelectMany(item => MembersNamed(item, "filename"));
+            foreach (var name in listed)
+            {
+                if (FindEntry(files, name.ToString()) is { } entry) names.Add(entry.Name);
+            }
+            return names.Sum(n => files.Find(n)!.Length);
+        }
+
+        private static IEnumerable<JsonElement> MembersNamed(JsonElement? parent, string name) =>
+            parent is { ValueKind: JsonValueKind.Object } obj
+                ? obj.EnumerateObject().Where(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Select(p => p.Value)
+                : Enumerable.Empty<JsonElement>();
+
+        // Opens the archive and its meta.json, and hands both to read while they are open. Null when the archive or its
+        // metadata cannot be read or meta.json states more than maxJsonBytes (errors says why), or when read gives nothing.
+        private static T? WithOpenedRtm<T>(
+            string rtmArchivePath, long maxJsonBytes, List<OrtmDiagnostic> errors, Func<JsonElement?, ISongFiles, T?> read)
+            where T : class
+        {
             ISongFiles files;
             try
             {
@@ -46,7 +139,7 @@ namespace OpenRT.Formats
             catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
             {
                 errors.Add(new OrtmDiagnostic("ERR_ORTM_PACKAGE_INVALID", $"Failed to open .rtm archive: {ex.Message}"));
-                return new OrtmConvertResult(null, warnings, errors);
+                return null;
             }
 
             using (files)
@@ -54,30 +147,34 @@ namespace OpenRT.Formats
                 JsonDocument? metaDoc = null;
                 if (FindEntry(files, "meta.json") is { } metaEntry)
                 {
+                    if (metaEntry.Length > maxJsonBytes)
+                    {
+                        errors.Add(TooMuchJson(metaEntry.Length, maxJsonBytes));
+                        return null;
+                    }
                     if (!TryParseZipJson(metaEntry, out metaDoc, out string? parseError) || metaDoc == null)
                     {
                         errors.Add(new OrtmDiagnostic("ERR_ORTM_FIELD_INVALID", $"Failed to parse meta.json: {parseError}"));
-                        return new OrtmConvertResult(null, warnings, errors);
+                        return null;
                     }
                     if (metaDoc.RootElement.ValueKind != JsonValueKind.Object)
                     {
                         metaDoc.Dispose();
                         errors.Add(new OrtmDiagnostic("ERR_ORTM_FIELD_INVALID", "meta.json root must be a JSON object."));
-                        return new OrtmConvertResult(null, warnings, errors);
+                        return null;
                     }
                 }
 
                 using (metaDoc)
                 {
-                    return ConvertOpenedRtm(metaDoc?.RootElement, files, outputOrtmPath, warnings, errors);
+                    return read(metaDoc?.RootElement, files);
                 }
             }
         }
 
-        private static OrtmConvertResult ConvertOpenedRtm(
+        private static ParsedRtm? ParseOpenedRtm(
             JsonElement? metaRoot,
             ISongFiles files,
-            string outputOrtmPath,
             List<OrtmDiagnostic> warnings,
             List<OrtmDiagnostic> errors)
         {
@@ -91,7 +188,7 @@ namespace OpenRT.Formats
             if (audioEntry == null)
             {
                 errors.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_AUDIO_MISSING", "No audio entry found in .rtm archive."));
-                return new OrtmConvertResult(null, warnings, errors);
+                return null;
             }
 
             var assetsToCopy = new Dictionary<string, SongFile>(StringComparer.Ordinal);
@@ -106,7 +203,7 @@ namespace OpenRT.Formats
                 if (!TryReadMsTicks(videoStartEl, out long vsTicks))
                 {
                     errors.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_TIME_INVALID", "meta.json videoStartTime is not a finite number."));
-                    return new OrtmConvertResult(null, warnings, errors);
+                    return null;
                 }
                 videoStartTicks = vsTicks;
             }
@@ -117,14 +214,14 @@ namespace OpenRT.Formats
                 if (!TryReadMsTicks(previewEl, out long ptTicks))
                 {
                     errors.Add(new OrtmDiagnostic("ERR_ORTM_IMPORT_TIME_INVALID", "meta.json previewTime is not a finite number."));
-                    return new OrtmConvertResult(null, warnings, errors);
+                    return null;
                 }
                 if (ptTicks > 0) previewTimeTicks = ptTicks;
             }
 
             var timingPoints = ParseMetaTimingPoints(metaRoot, warnings, errors);
             if (errors.Count > 0)
-                return new OrtmConvertResult(null, warnings, errors);
+                return null;
 
             var map = new OrtmMap
             {
@@ -146,15 +243,26 @@ namespace OpenRT.Formats
 
             var diffEntries = ResolveDifficultyEntries(metaRoot, files);
             var chartFailures = new List<OrtmDiagnostic>();
+            var chartEntries = new List<string>();
+            var refused = new List<(string Entry, OrtmDiagnostic Reason)>();
             foreach (var diffEntry in diffEntries)
             {
                 if (map.Charts.Count >= OrtmPackage.MaxCharts)
                 {
                     chartFailures.Add(new OrtmDiagnostic("ERR_ORTM_LIMIT_EXCEEDED", $"Chart limit {OrtmPackage.MaxCharts} exceeded.", diffEntry.Name));
+                    // One reason stands for this chart and all after it.
+                    refused.Add((diffEntry.Name, chartFailures[^1]));
                     break;
                 }
                 if (TryImportDifficulty(diffEntry, files, assetsToCopy, warnings, chartFailures, out var chart))
+                {
                     map.Charts.Add(chart!);
+                    chartEntries.Add(diffEntry.Name);
+                }
+                else
+                {
+                    refused.Add((diffEntry.Name, chartFailures[^1]));
+                }
             }
 
             if (map.Charts.Count == 0)
@@ -163,11 +271,11 @@ namespace OpenRT.Formats
                     errors.Add(new OrtmDiagnostic("ERR_ORTM_CHART_INVALID", "No difficulty files found in .rtm archive."));
                 else
                     errors.AddRange(chartFailures);
-                return new OrtmConvertResult(null, warnings, errors);
+                return null;
             }
             warnings.AddRange(chartFailures);
 
-            return WriteConvertedOrtm(outputOrtmPath, map, assetsToCopy, warnings, errors);
+            return new ParsedRtm(map, assetsToCopy, chartEntries, refused);
         }
 
         private static OrtmConvertResult WriteConvertedOrtm(

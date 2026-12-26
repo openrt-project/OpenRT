@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using Microsoft.Data.Sqlite;
@@ -414,7 +413,7 @@ namespace OpenRT.Tests.Rating
 
             string modelPath = Path.Combine(tempRoot, "typing-model.json");
             File.WriteAllText(modelPath, "{\"intercept\":1.0,\"weights\":{\"stream\":2.0}}");
-            string modelFp = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(modelPath)))[..16];
+            string modelFp = RhythmRating.FormulaOf(File.ReadAllBytes(modelPath));
             string officialVer = OfficialFormulas.FormulaVersion;
 
             string typingArchive = Path.Combine(tempRoot, "typing-song.rtm");

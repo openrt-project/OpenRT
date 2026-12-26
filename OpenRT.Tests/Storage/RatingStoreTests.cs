@@ -397,6 +397,24 @@ namespace OpenRT.Tests.Storage
         }
 
         [Test]
+        public void RatingsKeptUnderTheModelFileAloneAreNotTakenForThisCalculators()
+        {
+            using var db = OpenRtDatabase.Open(Path.Combine(root, "model-alone"));
+            var store = new RatingStore(db);
+            var difficulty = SetOf("kept", 1).Difficulties[0];
+            var sample = new Dictionary<string, ChartRatings>(StringComparer.Ordinal) { [RatingCache.KeyOf(difficulty)] = RatingsFor(difficulty) };
+            string modelAlone = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(defaultModelPath)))[..16];
+
+            store.SaveChanges(sample, Array.Empty<string>(), modelAlone, OfficialFormulas.FormulaVersion);
+            using (var cache = new RatingCache(store, modelPath: defaultModelPath, persist: false))
+                Assert.That(cache.TryGet(difficulty, out _), Is.False);
+
+            store.SaveChanges(sample, Array.Empty<string>(), FingerprintOf(defaultModelPath), OfficialFormulas.FormulaVersion);
+            using (var cache = new RatingCache(store, modelPath: defaultModelPath, persist: false))
+                Assert.That(cache.TryGet(difficulty, out _), Is.True);
+        }
+
+        [Test]
         public void FormulaAndModelVersionGuardIgnoresStaleRowsWithoutDeletingOtherVersions()
         {
             string modelV2Path = WriteModelFile("rr-model-v2.json", "{\"intercept\":2.5,\"weights\":{\"stream\":3.0}}");
@@ -735,8 +753,7 @@ namespace OpenRT.Tests.Storage
             return path;
         }
 
-        private static string FingerprintOf(string modelPath) =>
-            Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(modelPath)))[..16];
+        private static string FingerprintOf(string modelPath) => RhythmRating.FormulaOf(File.ReadAllBytes(modelPath));
 
         private static void WriteLegacyV5RatingsJson(
             string path,
