@@ -45,7 +45,7 @@ Talk to us first, so you don't work on something we can't merge.
   `good first issue` or `help wanted` are free to take.
 
 We probably won't merge big changes nobody agreed on, cleanups nobody asked for,
-or anything that breaks old scores, replays, skins or settings.
+or anything that deletes files of a player without telling them.
 
 **AI tools are fine.** You're responsible for what you send in, so make sure you
 understand it and have tried it out.
@@ -201,9 +201,13 @@ Tests play no sound (`SilentAudioFixture`, audio device 0).
 - **Modes stay apart.** Charts, difficulty pills, search results, scores,
   ratings, settings and replays of `RhythmTyper` and of each
   Mania key count (`4K`, `7K`, `7K+1`, others) do not mix.
-- **Player data survives.** Databases, settings, scores, replays and `.ortm`,
-  `.ortr`, `.orts`, `.ortb` packages stay readable, or are migrated. Describe any
-  format change under `docs/formats/`; keep importers working (`REFERENCES.md`).
+- **No player loses files silently.** Saved data the game cannot read must not crash
+  it, and no file of a player is deleted without telling them. Alpha and beta versions
+  may stop reading databases, settings, scores, replays and `.ortm`, `.ortr`, `.orts`,
+  `.ortb` packages of earlier versions, without a migration. Full versions keep reading
+  the saved data of earlier full versions, or migrate it. Say in the pull request what
+  stops working, describe any format change under `docs/formats/`, and keep importers
+  working (`REFERENCES.md`).
 - **Errors.** Catch specific errors and recover. `ERR_[SUBSYSTEM]_[DETAIL]` codes
   go to `Logs/openrt.log` and tests; players never see them.
 - **Words on screen.** Short, everyday rhythm-game English. Well-known names
@@ -248,8 +252,8 @@ OpenRT follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html)
 in the `0.Y.Z` series and
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) in `CHANGELOG.md`.
 
-- Large gameplay, storage or UI work ships in `0.Y.0` stages that each build,
-  pass all checks and keep player data. `0.Y.Z` is for fixes and polish.
+- Large gameplay, storage or UI work ships in `0.Y.0` stages that each build
+  and pass all checks. `0.Y.Z` is for fixes and polish.
 - One sentence per change players can notice, under `Added`, `Changed`,
   `Deprecated`, `Removed`, `Fixed` or `Security` (no empty headings). No file
   paths, commit hashes, refactors or test-only changes.

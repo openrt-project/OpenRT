@@ -21,7 +21,7 @@ export const REQUIRED_PR_HEADINGS = [
 // The boxes of .github/PULL_REQUEST_TEMPLATE.md; a test keeps the two the same.
 export const REQUIRED_CHECKLIST_ITEMS = [
   "Builds, tests pass, and new behavior has a test",
-  "Old scores, replays, skins and settings still work, or are migrated",
+  "Saved data of earlier versions does not crash the game, and no file of a player is deleted without telling them",
   "`CHANGELOG.md` has a line if players can notice it",
   "No private files, paths, keys or copyrighted songs",
 ];

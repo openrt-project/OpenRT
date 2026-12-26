@@ -57,7 +57,7 @@ npm run test:governance
 ## Checklist
 
 - [x] Builds, tests pass, and new behavior has a test
-- [x] Old scores, replays, skins and settings still work, or are migrated
+- [x] Saved data of earlier versions does not crash the game, and no file of a player is deleted without telling them
 - [x] \`CHANGELOG.md\` has a line if players can notice it (not applicable: nothing to notice)
 - [x] No private files, paths, keys or copyrighted songs
 `;
@@ -263,8 +263,8 @@ describe("validatePrBody", () => {
     const checked = VALID_PR_BODY.replace(/(## How it was checked)[\s\S]*(## Checklist)/, `$1\n\n${inline}\n\n$2`);
     assert.deepEqual(validatePrBody(checked), []);
 
-    const hidden = VALID_PR_BODY.replace("- [x] Old scores", `${inline}\n- [ ] Old scores`);
-    assert.match(validatePrBody(hidden)[0].message, /not ticked: "Old scores/);
+    const hidden = VALID_PR_BODY.replace("- [x] Saved data", `${inline}\n- [ ] Saved data`);
+    assert.match(validatePrBody(hidden)[0].message, /not ticked: "Saved data/);
   });
 
   it("closes a code block only with a bare marker", () => {
