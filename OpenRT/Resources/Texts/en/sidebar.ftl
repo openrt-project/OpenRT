@@ -10,6 +10,11 @@ sidebar-choose-song = Play
 # Room: about 8 letters, one line; may need to match the title of the screen it opens
 sidebar-open-music = Music
 
+# Where: left edge of the screen, button under the one of common-music-screen; name under the icon or on hover; only in a game with a map server
+# Means: opens the screen that searches and downloads maps
+# Room: about 8 letters, one line; may need to match the title of the screen it opens
+sidebar-open-maps = Get Maps
+
 # Where: left edge of the screen, third button; name under the icon or on hover
 # Means: opens the player's own page with rating and history
 # Room: about 8 letters, one line; may need to match the title of the page it opens

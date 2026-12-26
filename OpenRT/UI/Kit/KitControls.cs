@@ -737,7 +737,7 @@ namespace OpenRT.UI.Kit
             Chevron(p, r.Right - 26f, cy, open, p.PanelMuted(open));
         }
 
-        private static void Chevron(UiPainter p, float cx, float cy, bool up, Colour4 colour)
+        internal static void Chevron(UiPainter p, float cx, float cy, bool up, Colour4 colour)
         {
             float dy = up ? -3.5f : 3.5f;
             p.Line(new Vector2(cx - 7f, cy - dy), new Vector2(cx, cy + dy), 2.4f, colour);
