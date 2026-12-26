@@ -207,7 +207,7 @@ namespace OpenRT.Tests.Storage
             Assert.That(store.LoadValid(scope8k, RatingCache.Rates)[sharedKey].RatingAt(1.0)!.Rr, Is.EqualTo(15.8).Within(1e-9));
 
             // Bumping calc_version invalidates VSRG queries for v2 while keeping Typing valid.
-            var scope7kV2 = scope7k with { CalcVersion = "2" };
+            var scope7kV2 = scope7k with { CalcVersion = "next" };
             Assert.That(store.LoadValid(scope7kV2, RatingCache.Rates), Is.Empty);
             Assert.That(store.LoadValid(modelFp, officialVer, RatingCache.Rates), Contains.Key(sharedKey));
 
@@ -249,7 +249,7 @@ namespace OpenRT.Tests.Storage
 
                 using var conn = db.CreateConnection();
                 Assert.That(
-                    ScalarLong(conn, "SELECT COUNT(*) FROM chart_ratings WHERE mode = 1 AND key_count = 4 AND calc_id = 'vsrg-multikey' AND calc_version = '1';"),
+                    ScalarLong(conn, "SELECT COUNT(*) FROM chart_ratings WHERE mode = 1 AND key_count = 4 AND calc_id = 'vsrg-multikey' AND calc_version = '2';"),
                     Is.EqualTo(RatingCache.Rates.Count));
             }
 
@@ -339,7 +339,7 @@ namespace OpenRT.Tests.Storage
         {
             var calc = VsrgBaselineRatingCalculator.Instance;
             Assert.That(calc.CalcId, Is.EqualTo("vsrg-baseline"));
-            Assert.That(calc.CalcVersion, Is.EqualTo("1"));
+            Assert.That(calc.CalcVersion, Is.EqualTo("2"));
             Assert.That(calc.Supports(GameMode.Vsrg, 4), Is.True);
             Assert.That(calc.Supports(GameMode.Vsrg, 18), Is.True);
             Assert.That(calc.Supports(GameMode.Typing, 41), Is.False);
