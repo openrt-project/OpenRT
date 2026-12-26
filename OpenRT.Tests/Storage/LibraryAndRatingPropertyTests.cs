@@ -5,7 +5,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -63,8 +62,7 @@ namespace OpenRT.Tests.Storage
             return new Random(unchecked((int)(mixed ^ (mixed >> 32))));
         }
 
-        private static string FingerprintOf(string modelPath) =>
-            Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(modelPath)))[..16];
+        private static string FingerprintOf(string modelPath) => RhythmRating.FormulaOf(File.ReadAllBytes(modelPath));
 
         private static void ForAll<T>(
             string propertyName,

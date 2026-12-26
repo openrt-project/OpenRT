@@ -4,6 +4,7 @@ using OpenRT.Audio;
 using OpenRT.Configuration;
 using OpenRT.Formats;
 using OpenRT.Localization;
+using OpenRT.Rating;
 using OpenRT.Snapshots;
 using OpenRT.UI.Preview;
 
@@ -36,6 +37,13 @@ namespace OpenRT
             if (TextCommand.IsCommand(args))
             {
                 Environment.ExitCode = TextCommand.Run(args, AppContext.BaseDirectory, Console.WriteLine);
+                return;
+            }
+
+            // The difficulty of a folder's maps, written for a program that lists maps.
+            if (MapRatingsCommand.IsCommand(args))
+            {
+                Environment.ExitCode = MapRatingsCommand.Run(args, AppContext.BaseDirectory, Console.WriteLine, Console.Error.WriteLine);
                 return;
             }
 

@@ -215,6 +215,28 @@ namespace OpenRT.Tests
             Assert.That(nm.Limits, Is.EqualTo(expected.Limits), $"{name} limits");
         }
 
+        /// <summary>A model that never changes and weighs every skill, so that only a change of code moves a rating made with it.</summary>
+        internal const string FixedModel =
+            "{\"intercept\":0,\"weights\":{\"stream\":1,\"jack\":1,\"chord\":1,\"prec\":1,\"ergo\":1,\"disp\":1,\"stam\":1,\"type\":1}," +
+            "\"unrated\":{\"maxNotesPerSecond\":90,\"minSameKeyGapMs\":10,\"maxChordNotes\":10,\"maxTypingCps\":25}}";
+
+        // Ratings written to a file or kept by the game are told apart by RhythmRating.FormulaVersion, so new numbers from the
+        // same model need a new version: raise it and record the new version and numbers here.
+        [Test]
+        public void ChangedRatingsOfOneModelNeedANewFormulaVersion()
+        {
+            var model = RhythmRatingModel.Parse(FixedModel);
+
+            string ratings = string.Join(";", Reference.Keys.OrderBy(name => name, StringComparer.Ordinal).Select(name =>
+            {
+                var (set, difficulty) = Build(name);
+                return FormattableString.Invariant($"{name}={RhythmRating.Rate(set, difficulty, 1.0, model).Rr:F5}");
+            }));
+
+            Assert.That((RhythmRating.FormulaVersion, ratings), Is.EqualTo((1,
+                "chords=10.79813;empty=0.00000;mixed=7.81211;offlayout=0.96940;stream=7.82740;typing=3.28224;unrated=")));
+        }
+
         [TestCaseSource(nameof(ChartNames))]
         public void RateAtAStandardRateEqualsRateAll(string name)
         {

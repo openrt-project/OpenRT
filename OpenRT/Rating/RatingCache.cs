@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using Microsoft.Data.Sqlite;
@@ -20,10 +19,11 @@ namespace OpenRT.Rating
     /// Ratings for the chart library, worked out in the background and kept in a cache file: Rhythm Rating and the
     /// official star rating at each rate in <see cref="Rates"/> for each difficulty. Ratings belong to a chart's notes
     /// (see <see cref="KeyOf"/>) and stay while its song is away; a difficulty without a chart identity is rated again when
-    /// its archive or folder changes. The whole file is discarded when the RR model, the official formula version or the
-    /// rate list changes. Rating one chart takes a fraction of a second on the one <see cref="DefaultWorkers"/> thread, so a
-    /// first pass over a large library can take hours; the difficulties in view jump the queue, and <see cref="Pause"/>
-    /// holds it during play. Every read is one dictionary lookup and safe on any thread, so the frame threads never wait.
+    /// its archive or folder changes. The whole file is discarded when the RR model, the calculator
+    /// (<see cref="RhythmRating.FormulaVersion"/>), the official formula version or the rate list changes. Rating one chart
+    /// takes a fraction of a second on the one <see cref="DefaultWorkers"/> thread, so a first pass over a large library can
+    /// take hours; the difficulties in view jump the queue, and <see cref="Pause"/> holds it during play. Every read is one
+    /// dictionary lookup and safe on any thread, so the frame threads never wait.
     /// </summary>
     public sealed class RatingCache : IDisposable
     {
@@ -748,7 +748,7 @@ namespace OpenRT.Rating
         {
             try
             {
-                return Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(modelPath)))[..16];
+                return RhythmRating.FormulaOf(File.ReadAllBytes(modelPath));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

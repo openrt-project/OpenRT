@@ -89,6 +89,26 @@ VSRG charts (format version 2.0) number vertical lanes from `0` to `keyCount - 1
 - A chart's **identity** is the SHA-256 hash of its play data as the [map format](ortm.md#chart-identity) stores it: the exact stored bytes of the map's timing points, followed by the exact stored bytes of the chart's play map (overall difficulty, notes and typing sections). Replays, scores and storyboards use it to name the chart they belong to. Changing a note, a typing section, the overall difficulty or a timing point gives a new identity, so a changed chart never matches an old replay. Renaming a chart, or changing its online id, background or hitsounds, does not. A package hashes every chart against its one shared timing list, so a mounted measure chart (BMS or PMS), which is hashed with its own timing, can have another identity there.
 - A replay package stores the SHA-256 hash of its `replay.cbor` entry in a second entry, `replay.sha256`, so damage is detected on opening.
 
+## Ratings of a folder of maps
+
+A program that lists maps gets the difficulty song select shows from the game itself, so that it needs no copy of the formula:
+
+```sh
+OpenRT --write-map-ratings <folder> <file>
+```
+
+It opens no window and reads every `.rtm` file in the folder and below, without writing there and without touching the library, settings or database. The file is UTF-8 with LF line ends, one JSON object per chart, sorted by chart identity:
+
+```json
+{"chart": "<64 hex characters>", "formula": "<name of the calculator and its model>", "rating": 4.25}
+```
+
+- `chart` is the chart's [identity](ortm.md#chart-identity) after conversion. A chart in several files is written once.
+- `formula` changes whenever a number could change. Numbers with different formulas do not compare.
+- `rating` is the Rhythm Rating at normal speed, unrounded, and `null` where the formula gives no number. Song select cuts it to two decimals.
+
+A map or difficulty that cannot be read or converted is named on standard error and left out. A whole map is left out when its JSON files are stated at more than 64 MiB, when one of its charts is over a limit of the [map format](ortm.md), or when it changes during the run. The exit code is `0` when nothing was left out, `1` when something was, `4` when the folder, the rating model or the file cannot be used, and `64` for a wrong command line.
+
 ## Converting to and from Rhythm Typer
 
 - **Import.** Every value of a Rhythm Typer map, skin or replay that matters for play is kept. A value that OpenRT's own fields cannot hold exactly, such as a timing point time in fractional seconds, is kept beside it, so that converting back gives the original value. Note and typing section times are rounded once to the nearest tick; that is the only loss.
