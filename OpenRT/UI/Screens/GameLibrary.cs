@@ -110,6 +110,8 @@ namespace OpenRT
                     // would look renamed or gone.
                     if (stop.IsCancellationRequested || songLibrary.Stopped) return;
                     Console.WriteLine($"[INFO] chart library: {sets.Count} sets, {sets.Sum(s => s.Difficulties.Count)} difficulties in {watch.Elapsed.TotalSeconds:F1} s");
+                    // Preparing the rows costs time too, so it waits for a play as well.
+                    if (!songLibrary.WaitForTurn(stop.Token)) return;
                     // Before the rows are made, which can be in the order of these dates.
                     dateAdded.Clear();
                     // Likes follow renamed songs only when the list holds every song there is.

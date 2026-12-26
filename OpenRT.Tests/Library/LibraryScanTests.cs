@@ -167,6 +167,33 @@ namespace OpenRT.Tests.Library
         }
 
         [Test]
+        public void APlayThatStartsAsTheLastSongIsReadHoldsTheEndOfTheScan()
+        {
+            using var database = OpenRtDatabase.Open(folder.Root);
+            SongLibrary library = null!;
+            using var read = new ManualResetEventSlim();
+            int songs = 0;
+            using var owned = library = new SongLibrary(folder.Root, new LibraryStore(database))
+            {
+                Sources = () => new SongSource[] { new InventedSource(songs: 20, charts: 1) },
+                ReadDone = _ =>
+                {
+                    if (++songs < 20) return;
+                    library.Pause();
+                    read.Set();
+                }
+            };
+
+            var load = Task.Run(() => library.Load());
+            HangGuard.Wait(read, "the last song to be read");
+            Assert.That(load.Wait(TimeSpan.FromMilliseconds(500)), Is.False, "saving and sorting wait for the play to end");
+
+            library.Resume();
+            HangGuard.Wait("the resumed scan", load);
+            Assert.That(load.Result, Has.Count.EqualTo(20));
+        }
+
+        [Test]
         public void ASongFolderThatIsNotThereIsReportedAndTheLibraryIsNotWhole()
         {
             folder.OsuFolder("near", "Near");

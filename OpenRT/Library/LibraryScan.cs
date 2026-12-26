@@ -133,6 +133,9 @@ namespace OpenRT.Library
                 TellOfFolders();
             }
 
+            // Marking, saving and sorting cost time and memory that grow with the library, so they wait for a play that
+            // began as the last songs were read. A stopped scan does not wait.
+            library.WaitForTurn(stop);
             Whole = !stop.IsCancellationRequested && !folderAway && !missed && unlisted.IsEmpty;
             if (!stop.IsCancellationRequested)
             {
