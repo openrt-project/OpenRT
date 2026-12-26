@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -54,39 +55,71 @@ namespace OpenRT.Tests
             Assert.That(mostInside, Is.EqualTo(1), "reads overlapped");
         }
 
+        // How often the next test collects memory. Each collection stops every thread that runs .NET code while the whole heap
+        // is walked, so collecting until the loading ends takes as long as the loading happens to get between the collections:
+        // seconds or many minutes, more with a larger heap. This many, with room for the threads between them, catch a
+        // callback that is collected too early.
+        private const int Collections = 200;
+
         // BASS calls the free callbacks of a stream newest first, and the newest is ManagedBass's own, which lets go of the
         // others: a collection at that moment takes a callback BASS is about to call. So the game must give no stream one.
         [Test, NonParallelizable] // Collects the whole process's memory in a loop.
         public void SoundsLoadAndFreeOnManyThreadsWhileMemoryIsCollected()
         {
             byte[] file = Wave(Sine(440, 441));
+            // A low rate keeps the silence that stretching adds short, so stretched streams are freed often too.
+            var sound = new Pcm(new short[80], 1, 8000);
             var sources = Enumerable.Range(1, 400).Select(id => Source(id, file)).ToList();
-            using var done = new CancellationTokenSource();
             var collector = new Thread(() =>
             {
-                while (!done.IsCancellationRequested)
+                for (int i = 0; i < Collections; i++)
                 {
                     GC.Collect();
-                    // Lets the workers run between two collections.
-                    Thread.Sleep(0);
+                    // Long enough for the other threads to make and free streams before the next one.
+                    Thread.Sleep(1);
                 }
-            });
+            })
+            { IsBackground = true };
+            var failures = new ConcurrentQueue<string>();
+            // Every way the game opens a file in memory, on two threads each, for as long as memory is collected.
+            var freeing = Enumerable.Range(0, 6).Select(index => new Thread(() =>
+            {
+                // An exception that leaves a thread ends the whole test run.
+                try
+                {
+                    do
+                    {
+                        bool made;
+                        switch (index % 3)
+                        {
+                            case 0: made = PcmAudio.TryDecode(file, 1.0, CancellationToken.None) != null; break;
+                            case 1: made = PcmAudio.TryStretch(sound, 1.5, CancellationToken.None) != null; break;
+                            default:
+                                using (var track = AudioManager.OpenMemoryTrack(file, BassFlags.Decode, out _)) made = track != null;
+                                break;
+                        }
+                        if (!made) throw new InvalidOperationException("BASS made no stream.");
+                    } while (collector.IsAlive);
+                }
+                catch (Exception ex)
+                {
+                    failures.Enqueue($"thread {index}: {ex}");
+                }
+            })
+            { IsBackground = true }).ToList();
             collector.Start();
+            foreach (var thread in freeing) thread.Start();
             try
             {
                 // With the pitch kept at another speed, each sound has a stream that decodes it and one that stretches it.
-                var load = KeySoundBank.LoadAsync(audio, sources, rate: 1.5, preservePitch: true, workers: 8);
-                // A chart's music is a stream over memory as well, freed while the sounds of the next chart load.
-                for (int i = 0; i < 100; i++) audio.LoadTrack(file)!.Dispose();
-
-                using var bank = load.GetAwaiter().GetResult()!;
+                using var bank = KeySoundBank.LoadAsync(audio, sources, rate: 1.5, preservePitch: true, workers: 8).GetAwaiter().GetResult()!;
                 Assert.That(bank.LoadedCount, Is.EqualTo(sources.Count));
             }
             finally
             {
-                done.Cancel();
-                collector.Join();
+                HangGuard.Until(() => !collector.IsAlive && freeing.All(thread => !thread.IsAlive), "the threads to end");
             }
+            Assert.That(failures, Is.Empty);
         }
 
         [Test]
