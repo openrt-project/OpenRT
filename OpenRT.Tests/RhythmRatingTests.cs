@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Security.Cryptography;
-using System.Text;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Rating;
@@ -217,16 +215,26 @@ namespace OpenRT.Tests
             Assert.That(nm.Limits, Is.EqualTo(expected.Limits), $"{name} limits");
         }
 
-        // Ratings written to a file are told apart by RhythmRating.FormulaVersion, so a change to a number above needs a
-        // new version: raise it and record the new version and hash here.
-        [Test]
-        public void ChangedReferenceRatingsNeedANewFormulaVersion()
-        {
-            string ratings = string.Join(";", Reference.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-                .Select(pair => FormattableString.Invariant($"{pair.Key}={pair.Value.Nm.Rr:R}")));
-            string hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(ratings)))[..16];
+        /// <summary>A model that never changes and weighs every skill, so that only a change of code moves a rating made with it.</summary>
+        internal const string FixedModel =
+            "{\"intercept\":0,\"weights\":{\"stream\":1,\"jack\":1,\"chord\":1,\"prec\":1,\"ergo\":1,\"disp\":1,\"stam\":1,\"type\":1}," +
+            "\"unrated\":{\"maxNotesPerSecond\":90,\"minSameKeyGapMs\":10,\"maxChordNotes\":10,\"maxTypingCps\":25}}";
 
-            Assert.That((RhythmRating.FormulaVersion, hash), Is.EqualTo((1, "7bd83e8bf11a58d0")), ratings);
+        // Ratings written to a file or kept by the game are told apart by RhythmRating.FormulaVersion, so new numbers from the
+        // same model need a new version: raise it and record the new version and numbers here.
+        [Test]
+        public void ChangedRatingsOfOneModelNeedANewFormulaVersion()
+        {
+            var model = RhythmRatingModel.Parse(FixedModel);
+
+            string ratings = string.Join(";", Reference.Keys.OrderBy(name => name, StringComparer.Ordinal).Select(name =>
+            {
+                var (set, difficulty) = Build(name);
+                return FormattableString.Invariant($"{name}={RhythmRating.Rate(set, difficulty, 1.0, model).Rr:F5}");
+            }));
+
+            Assert.That((RhythmRating.FormulaVersion, ratings), Is.EqualTo((1,
+                "chords=10.79813;empty=0.00000;mixed=7.81211;offlayout=0.96940;stream=7.82740;typing=3.28224;unrated=")));
         }
 
         [TestCaseSource(nameof(ChartNames))]

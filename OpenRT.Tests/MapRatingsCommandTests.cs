@@ -42,6 +42,19 @@ namespace OpenRT.Tests
 
         private int Write() => Run(MapRatingsCommand.Flag, maps, output);
 
+        private int Run(Func<string, IEnumerable<FileSystemInfo>> listFolder) => MapRatingsCommand.Run(
+            new[] { MapRatingsCommand.Flag, maps, output }, AppContext.BaseDirectory, log.Add, complaints.Add, listFolder);
+
+        private void WriteArchive(string file, params (string Name, string Content)[] entries)
+        {
+            using var zip = ZipFile.Open(Path.Combine(maps, file), ZipArchiveMode.Create);
+            foreach (var (name, content) in entries)
+            {
+                using var writer = new StreamWriter(zip.CreateEntry(name).Open(), new UTF8Encoding(false));
+                writer.Write(content);
+            }
+        }
+
         // Taps that walk over the home row, a tap every `gap` milliseconds.
         private static string Stream(int count, int gap) => string.Join(",", Enumerable.Range(0, count)
             .Select(i => $"{{\"key\":\"{"asdfjkl;"[i % 8]}\",\"time\":{1000 + i * gap},\"type\":\"tap\"}}"));
@@ -151,6 +164,139 @@ namespace OpenRT.Tests
             Assert.That(complaints, Has.Some.Contains("silent.rtm").And.Some.Contains("audio"));
             Assert.That(complaints, Has.Some.Contains("good.rtm (Odd key.rtm.json)"));
             Assert.That(log.Last(), Does.Contain("1 charts with a number, 0 without one, 3 maps or difficulties left out"));
+        }
+
+        [Test]
+        public void EachChartKeepsItsOwnRatingWhenAnEarlierOneIsRefused()
+        {
+            string map = WriteMap("three.rtm",
+                ("Refused", "{\"key\":\"escape\",\"time\":10,\"type\":\"tap\"}"),
+                ("Slow", Stream(40, 400)),
+                ("Fast", Stream(200, 90)));
+
+            Assert.That(Write(), Is.EqualTo(MapRatingsCommand.ExitLeftOut), string.Join("\n", complaints));
+
+            var converted = OrtmConverter.ConvertRtmToOrtm(map, Path.Combine(root, "three.ortm")).Map!.Charts;
+            var listed = RtmParser.ReadArchive(map)!.Difficulties;
+            var expected = converted.ToDictionary(
+                chart => chart.ChartHash!,
+                chart => RatingCache.Rate(listed.Single(d => d.Name == chart.Name)).RatingAt(1.0)!.Rr);
+            Assert.That(expected.Values.Distinct().Count(), Is.EqualTo(2), "the two charts are told apart by their ratings");
+            var written = Lines().ToDictionary(line => (string)line["chart"]!, line => (double?)line["rating"]);
+            Assert.That(written, Is.EquivalentTo(expected));
+        }
+
+        // The model is fixed, so this number changes only when the code that reads an .rtm or rates a chart does. Such a change
+        // needs a new RhythmRating.FormulaVersion: raise it and record the new version and number here.
+        [Test]
+        public void AChangedRatingOfOneMapNeedsANewFormulaVersion()
+        {
+            string program = Path.Combine(root, "program");
+            Directory.CreateDirectory(Path.Combine(program, "Resources", "Rating"));
+            File.WriteAllText(Path.Combine(program, "Resources", "Rating", "rr-model.json"), RhythmRatingTests.FixedModel);
+            const string meta = "{\"songName\":\"Invented\",\"audioFile\":\"audio.ogg\",\"timingPoints\":[" +
+                "{\"offset\":325,\"bpm\":174,\"timeSignature\":[4,4]},{\"offset\":9000,\"bpm\":87,\"timeSignature\":[3,8]}]}";
+            string notes = string.Join(",", Enumerable.Range(0, 48).Select(i =>
+                $"{{\"key\":\"{"qazwsxedcrfv"[(i * 5) % 12]}\",\"time\":{12000 - i * 230},\"type\":\"tap\"}}")) +
+                ",{\"key\":\"j\",\"startTime\":1360,\"endTime\":1900.5,\"type\":\"hold\"}" +
+                ",{\"key\":\"k\",\"startTime\":1360,\"time\":1360,\"endTime\":1705,\"type\":\"hold\"}";
+            string chart = "{\"name\":\"Pinned\",\"overallDifficulty\":8,\"notes\":[" + notes + "]," +
+                "\"typingSections\":[{\"startTime\":13000,\"endTime\":15500,\"text\":\"an invented line of words\"}]}";
+            WriteArchive("pinned.rtm", ("meta.json", meta), ("audio.ogg", "no sound"), ("pinned.rtm.json", chart));
+
+            int exit = MapRatingsCommand.Run(new[] { MapRatingsCommand.Flag, maps, output }, program, log.Add, complaints.Add);
+
+            Assert.That(exit, Is.EqualTo(0), string.Join("\n", complaints));
+            Assert.That(RhythmRating.FormulaVersion, Is.EqualTo(1));
+            Assert.That((double?)Lines().Single()["rating"], Is.EqualTo(7.186488951852801).Within(1e-9).Percent);
+        }
+
+        [Test]
+        public void AFolderThatCannotBeListedLeavesTheEarlierFile()
+        {
+            WriteMap("one.rtm", ("Easy", Stream(40, 300)));
+            File.WriteAllText(output, "earlier\n");
+
+            int exit = Run((folder) => throw new UnauthorizedAccessException("denied"));
+
+            Assert.That(exit, Is.EqualTo(MapRatingsCommand.ExitUnusable));
+            Assert.That(File.ReadAllText(output), Is.EqualTo("earlier\n"));
+            Assert.That(complaints.Single(), Does.Contain("ERR_RATINGS_NO_FOLDER"));
+        }
+
+        [Test]
+        public void AFolderBelowOrALinkThatCannotBeReadLeavesOnlyItselfOut()
+        {
+            WriteMap("good.rtm", ("Easy", Stream(40, 300)));
+            WriteMap(Path.Combine("closed", "hidden.rtm"), ("Hidden", Stream(20, 300)));
+            WriteMap(Path.Combine("open", "other.rtm"), ("Other", Stream(30, 200)));
+            // A link to itself, which no one can follow.
+            string loop = Path.Combine(root, "loop");
+            try
+            {
+                Directory.CreateSymbolicLink(loop, loop);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+            {
+                Assert.Ignore($"links cannot be made here: {ex.Message}");
+            }
+
+            int exit = Run(folder =>
+            {
+                if (Path.GetFileName(folder) == "closed") throw new UnauthorizedAccessException("denied");
+                var entries = new DirectoryInfo(folder).EnumerateFileSystemInfos().ToList();
+                // Before the entries beside it, so that they show whether the walk goes on.
+                if (folder == maps) entries.Insert(0, new DirectoryInfo(loop));
+                return entries;
+            });
+
+            Assert.That(exit, Is.EqualTo(MapRatingsCommand.ExitLeftOut), string.Join("\n", complaints));
+            Assert.That(Lines(), Has.Count.EqualTo(2));
+            Assert.That(complaints, Has.Count.EqualTo(2), string.Join("\n", complaints));
+            Assert.That(complaints, Has.All.Contains("ERR_RATINGS_FOLDER_UNREADABLE"));
+            Assert.That(complaints, Has.Some.Contains("loop").And.Some.Contains("closed"));
+        }
+
+        [TestCase("meta.json")]
+        [TestCase("large.rtm.json")]
+        [TestCase("listed.txt")]
+        public void AMapStatingTooMuchJsonIsLeftOut(string large)
+        {
+            WriteMap("good.rtm", ("Easy", Stream(40, 300)));
+            string difficulty = large == "meta.json" ? "large.rtm.json" : large;
+            // Spaces pack to almost nothing and unpack to more than a map may state.
+            string padding = new(' ', 65 * 1024 * 1024);
+            // The name is spelled as the library also reads it.
+            string meta = "{\"audioFile\":\"audio.ogg\",\"Difficulties\":[{\"FileName\":\"" + difficulty + "\"}]}";
+            string chart = "{\"name\":\"Large\",\"notes\":[]}";
+            WriteArchive("large.rtm",
+                ("meta.json", large == "meta.json" ? meta + padding : meta),
+                ("audio.ogg", "no sound"),
+                (difficulty, large == "meta.json" ? chart : chart + padding));
+
+            Assert.That(Write(), Is.EqualTo(MapRatingsCommand.ExitLeftOut), string.Join("\n", complaints));
+
+            Assert.That(Lines(), Has.Count.EqualTo(1));
+            Assert.That(complaints.Single(), Does.Contain("large.rtm").And.Contains("over the limit"));
+        }
+
+        [Test]
+        public void AMapThatChangesWhileItIsReadIsLeftOut()
+        {
+            string map = WriteMap("moving.rtm",
+                ("Refused", "{\"key\":\"escape\",\"time\":10,\"type\":\"tap\"}"),
+                ("Read", Stream(40, 300)));
+
+            // The refused chart is named between the read of the identities and the read of the notes.
+            int exit = MapRatingsCommand.Run(new[] { MapRatingsCommand.Flag, maps, output }, AppContext.BaseDirectory, log.Add, message =>
+            {
+                complaints.Add(message);
+                if (message.Contains("Refused")) File.SetLastWriteTimeUtc(map, File.GetLastWriteTimeUtc(map).AddSeconds(5));
+            });
+
+            Assert.That(exit, Is.EqualTo(MapRatingsCommand.ExitLeftOut));
+            Assert.That(Lines(), Is.Empty);
+            Assert.That(complaints, Has.Some.Contains("moving.rtm").And.Some.Contains("changed while it was read"));
         }
 
         [Test]

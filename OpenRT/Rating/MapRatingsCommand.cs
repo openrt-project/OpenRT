@@ -38,8 +38,11 @@ namespace OpenRT.Rating
 
         private const int ProgressEvery = 100;
 
-        // Each worker holds one map at a time, so this also bounds the memory of the run.
+        // Each worker holds one map at a time, so memory grows with this number and the largest map.
         private const int MaxWorkers = 8;
+
+        // The most JSON a map may state, so that one map cannot take the memory of the whole run.
+        private const long MaxJsonBytesPerMap = 64 * 1024 * 1024;
 
         private const int MaxReasonLength = 300;
 
@@ -55,7 +58,9 @@ namespace OpenRT.Rating
         /// <paramref name="log"/> takes progress and the final count, <paramref name="complain"/> what is wrong or left out.
         /// Returns the process exit code.
         /// </summary>
-        public static int Run(string[] args, string programDirectory, Action<string> log, Action<string> complain)
+        /// <param name="listFolder">Lists the entries of one folder; null reads the disk.</param>
+        public static int Run(string[] args, string programDirectory, Action<string> log, Action<string> complain,
+            Func<string, IEnumerable<FileSystemInfo>>? listFolder = null)
         {
             if (args.Length != 3 || string.IsNullOrWhiteSpace(args[1]) || string.IsNullOrWhiteSpace(args[2]))
             {
@@ -98,8 +103,17 @@ namespace OpenRT.Rating
                 return ExitUnusable;
             }
 
-            var run = new Rater(folder, model, complain);
-            var maps = run.FindMaps();
+            var run = new Rater(folder, model, complain, listFolder ?? (path => new DirectoryInfo(path).EnumerateFileSystemInfos()));
+            List<string> maps;
+            try
+            {
+                maps = run.FindMaps();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                complain($"[ERROR] ERR_RATINGS_NO_FOLDER: {folder} cannot be listed: {ex.Message}");
+                return ExitUnusable;
+            }
             log($"[INFO] {maps.Count} maps in {folder}");
             int done = 0;
             var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, MaxWorkers) };
@@ -178,14 +192,16 @@ namespace OpenRT.Rating
             private readonly string folder;
             private readonly RhythmRatingModel model;
             private readonly Action<string> complain;
+            private readonly Func<string, IEnumerable<FileSystemInfo>> listFolder;
             private readonly object gate = new();
             private int leftOut;
 
-            public Rater(string folder, RhythmRatingModel model, Action<string> complain)
+            public Rater(string folder, RhythmRatingModel model, Action<string> complain, Func<string, IEnumerable<FileSystemInfo>> listFolder)
             {
                 this.folder = folder;
                 this.model = model;
                 this.complain = complain;
+                this.listFolder = listFolder;
             }
 
             /// <summary>Each chart's rating, and the place in the list of maps it was taken from.</summary>
@@ -193,7 +209,11 @@ namespace OpenRT.Rating
 
             public int LeftOut => leftOut;
 
-            /// <summary>Every .rtm file in the folder and below, by path. A folder that cannot be listed is left out.</summary>
+            /// <summary>
+            /// Every .rtm file in the folder and below, by path. A folder below that cannot be listed, or a link that cannot be
+            /// followed, is left out. The folder itself must be listed: its failure is thrown as <see cref="IOException"/> or
+            /// <see cref="UnauthorizedAccessException"/>, so that an empty list never stands for an unreadable folder.
+            /// </summary>
             public List<string> FindMaps()
             {
                 var maps = new List<string>();
@@ -203,19 +223,33 @@ namespace OpenRT.Rating
                 var seen = new HashSet<string>(StringComparer.Ordinal) { folder };
                 while (pending.TryPop(out string? current))
                 {
+                    List<FileSystemInfo> entries;
                     try
                     {
-                        maps.AddRange(Directory.EnumerateFiles(current)
-                            .Where(file => Path.GetExtension(file).Equals(RtmParser.ArchiveExtension, StringComparison.OrdinalIgnoreCase)));
-                        foreach (string below in Directory.EnumerateDirectories(current))
-                        {
-                            if (seen.Add(new DirectoryInfo(below).ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? below))
-                                pending.Push(below);
-                        }
+                        entries = listFolder(current).ToList();
                     }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    catch (Exception ex) when (current != folder && ex is IOException or UnauthorizedAccessException)
                     {
                         LeaveOut(current, "ERR_RATINGS_FOLDER_UNREADABLE", ex.Message);
+                        continue;
+                    }
+
+                    foreach (var entry in entries)
+                    {
+                        if (entry is not DirectoryInfo below)
+                        {
+                            if (entry.Extension.Equals(RtmParser.ArchiveExtension, StringComparison.OrdinalIgnoreCase)) maps.Add(entry.FullName);
+                            continue;
+                        }
+                        try
+                        {
+                            if (seen.Add(below.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? below.FullName))
+                                pending.Push(below.FullName);
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            LeaveOut(below.FullName, "ERR_RATINGS_FOLDER_UNREADABLE", ex.Message);
+                        }
                     }
                 }
                 // Of one chart in several maps the first by path is kept, so two runs on one folder agree.
@@ -239,7 +273,8 @@ namespace OpenRT.Rating
 
             private void RateMap(int index, string path)
             {
-                var identities = OrtmConverter.ReadRtmIdentities(path);
+                var before = StampOf(path);
+                var identities = OrtmConverter.ReadRtmIdentities(path, MaxJsonBytesPerMap);
                 if (identities.Charts.Count == 0)
                 {
                     var reasons = identities.Errors.Count > 0 ? identities.Errors : identities.Refused.Select(r => r.Reason).ToList();
@@ -258,6 +293,7 @@ namespace OpenRT.Rating
 
                 foreach (var (entry, reason) in identities.Refused) LeaveOut($"{path} ({entry})", reason.Code, reason.Message);
 
+                var rated = new List<(string Chart, double? Rating)>();
                 foreach (var (entry, chart) in identities.Charts)
                 {
                     lock (gate)
@@ -273,12 +309,29 @@ namespace OpenRT.Rating
                         continue;
                     }
 
-                    double? rating = RatingOf(set, full, model);
-                    lock (gate)
+                    rated.Add((chart, RatingOf(set, full, model)));
+                }
+
+                // The identities and the notes are read one after the other, so they belong together only in an unchanged file.
+                if (StampOf(path) != before)
+                {
+                    LeaveOut(path, "ERR_RATINGS_MAP_CHANGED", "the map changed while it was read");
+                    return;
+                }
+                lock (gate)
+                {
+                    foreach (var (chart, rating) in rated)
                     {
                         if (!Ratings.TryGetValue(chart, out var earlier) || index < earlier.Map) Ratings[chart] = (index, rating);
                     }
                 }
+            }
+
+            // A file's size and time of writing; (-1, 0) when it is gone.
+            private static (long Length, long Ticks) StampOf(string path)
+            {
+                var file = new FileInfo(path);
+                return file.Exists ? (file.Length, file.LastWriteTimeUtc.Ticks) : (-1, 0);
             }
 
             private void LeaveOut(string what, string code, string reason)

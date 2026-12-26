@@ -38,7 +38,7 @@ namespace OpenRT.Formats
             var warnings = new List<OrtmDiagnostic>();
             var errors = new List<OrtmDiagnostic>();
 
-            return WithOpenedRtm(rtmArchivePath, errors, (metaRoot, files) =>
+            return WithOpenedRtm(rtmArchivePath, long.MaxValue, errors, (metaRoot, files) =>
                     ParseOpenedRtm(metaRoot, files, warnings, errors) is { } parsed
                         ? WriteConvertedOrtm(outputOrtmPath, parsed.Map, parsed.Assets, warnings, errors)
                         : null)
@@ -51,7 +51,12 @@ namespace OpenRT.Formats
         /// has no charts and its reasons are in <see cref="RtmIdentities.Errors"/>; a chart that cannot be is in
         /// <see cref="RtmIdentities.Refused"/>.
         /// </summary>
-        internal static RtmIdentities ReadRtmIdentities(string rtmArchivePath)
+        /// <param name="rtmArchivePath">The <c>.rtm</c> archive.</param>
+        /// <param name="maxJsonBytes">
+        /// The most bytes the archive may state for what a reader of the map takes as JSON; a map that states more is refused
+        /// before its charts are read.
+        /// </param>
+        internal static RtmIdentities ReadRtmIdentities(string rtmArchivePath, long maxJsonBytes)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(rtmArchivePath);
 
@@ -59,8 +64,13 @@ namespace OpenRT.Formats
             var none = Array.Empty<(string, string)>();
             var noneRefused = Array.Empty<(string, OrtmDiagnostic)>();
 
-            return WithOpenedRtm(rtmArchivePath, errors, (metaRoot, files) =>
+            return WithOpenedRtm(rtmArchivePath, maxJsonBytes, errors, (metaRoot, files) =>
                 {
+                    if (StatedJsonBytes(metaRoot, files) is var stated && stated > maxJsonBytes)
+                    {
+                        errors.Add(TooMuchJson(stated, maxJsonBytes));
+                        return null;
+                    }
                     if (ParseOpenedRtm(metaRoot, files, new List<OrtmDiagnostic>(), errors) is not { } parsed) return null;
                     try
                     {
@@ -91,9 +101,34 @@ namespace OpenRT.Formats
             List<string> ChartEntries,
             List<(string Entry, OrtmDiagnostic Reason)> Refused);
 
+        private static OrtmDiagnostic TooMuchJson(long stated, long limit) =>
+            new("ERR_ORTM_LIMIT_EXCEEDED", $"The map's JSON files are {stated} bytes, over the limit of {limit}.");
+
+        // The stated size of every entry a reader of the archive can take as JSON: the *.json entries and whatever meta.json
+        // lists as a difficulty. The library matches the names of those members without regard to case, so this does too.
+        private static long StatedJsonBytes(JsonElement? metaRoot, ISongFiles files)
+        {
+            var names = files.Names.Where(n => n.EndsWith(".json", StringComparison.OrdinalIgnoreCase)).ToHashSet(StringComparer.Ordinal);
+            var listed = MembersNamed(metaRoot, "difficulties")
+                .Where(list => list.ValueKind == JsonValueKind.Array)
+                .SelectMany(list => list.EnumerateArray())
+                .SelectMany(item => MembersNamed(item, "filename"));
+            foreach (var name in listed)
+            {
+                if (FindEntry(files, name.ToString()) is { } entry) names.Add(entry.Name);
+            }
+            return names.Sum(n => files.Find(n)!.Length);
+        }
+
+        private static IEnumerable<JsonElement> MembersNamed(JsonElement? parent, string name) =>
+            parent is { ValueKind: JsonValueKind.Object } obj
+                ? obj.EnumerateObject().Where(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Select(p => p.Value)
+                : Enumerable.Empty<JsonElement>();
+
         // Opens the archive and its meta.json, and hands both to read while they are open. Null when the archive or its
-        // metadata cannot be read (errors says why) or when read gives nothing.
-        private static T? WithOpenedRtm<T>(string rtmArchivePath, List<OrtmDiagnostic> errors, Func<JsonElement?, ISongFiles, T?> read)
+        // metadata cannot be read or meta.json states more than maxJsonBytes (errors says why), or when read gives nothing.
+        private static T? WithOpenedRtm<T>(
+            string rtmArchivePath, long maxJsonBytes, List<OrtmDiagnostic> errors, Func<JsonElement?, ISongFiles, T?> read)
             where T : class
         {
             ISongFiles files;
@@ -112,6 +147,11 @@ namespace OpenRT.Formats
                 JsonDocument? metaDoc = null;
                 if (FindEntry(files, "meta.json") is { } metaEntry)
                 {
+                    if (metaEntry.Length > maxJsonBytes)
+                    {
+                        errors.Add(TooMuchJson(metaEntry.Length, maxJsonBytes));
+                        return null;
+                    }
                     if (!TryParseZipJson(metaEntry, out metaDoc, out string? parseError) || metaDoc == null)
                     {
                         errors.Add(new OrtmDiagnostic("ERR_ORTM_FIELD_INVALID", $"Failed to parse meta.json: {parseError}"));
