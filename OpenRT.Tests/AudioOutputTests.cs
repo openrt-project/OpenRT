@@ -9,7 +9,7 @@ using OpenRT.Audio;
 namespace OpenRT.Tests
 {
     /// <summary>
-    /// How the output device is opened. The "No sound" device has no buffer, so what is heard is not measured
+    /// How the output device is opened and started again. The "No sound" device has no buffer, so what is heard is not measured
     /// here, only what BASS is told and what it reports.
     /// </summary>
     [TestFixture, NonParallelizable]
@@ -91,5 +91,49 @@ namespace OpenRT.Tests
             Assert.That(written.ToString(), Does.Match(
                 @"^\[INFO\] audio output: no sound, \w[\w ]*, \d+ Hz, period 10 ms, buffer 20 ms, delay \d+ ms, smallest buffer \d+ ms\r?\n$"));
         }
+
+        [Test]
+        public void AStoppedOutputIsStartedAgainAndTheMusicGoesOn()
+        {
+            using var track = audio.LoadTrack(Silence())!;
+            track.Play();
+            HangGuard.Until(() => track.CurrentTime > 50, "the track to play");
+            // What BASS does to a device that goes away.
+            Assert.That(Bass.Pause(), Is.True);
+            try
+            {
+                Assert.That(track.IsPlaying, Is.False);
+
+                Assert.That(audio.RestoreOutput(1000), Is.True, "the output was found stopped");
+
+                Assert.That(track.IsPlaying, Is.True);
+                double from = track.CurrentTime;
+                HangGuard.Until(() => track.CurrentTime > from + 50, "the track to go on");
+                Assert.That(audio.RestoreOutput(2000), Is.False, "nothing is stopped any more");
+            }
+            finally
+            {
+                Bass.Start();
+            }
+        }
+
+        [Test]
+        public void TheOutputIsAskedAboutTwiceASecond()
+        {
+            Assert.That(audio.RestoreOutput(1000), Is.False);
+            Assert.That(Bass.Pause(), Is.True);
+            try
+            {
+                Assert.That(audio.RestoreOutput(1499), Is.False);
+                Assert.That(audio.RestoreOutput(1500), Is.True);
+            }
+            finally
+            {
+                Bass.Start();
+            }
+        }
+
+        // Ten seconds of silence, as a WAV file in memory.
+        private static byte[] Silence() => PcmAudio.NewWave(441000, 1, 44100);
     }
 }

@@ -271,6 +271,38 @@ namespace OpenRT.Audio
             }
         }
 
+        // How often the device is asked whether it still takes sound.
+        private const double OutputCheckMs = 500.0;
+        private double outputAskedMs = double.NegativeInfinity;
+        private bool outputLost;
+
+        /// <summary>
+        /// Looks whether the device still takes sound and, when it has stopped, as BASS stops one that goes away, starts it
+        /// again; the streams and samples are kept. Returns true when it was found stopped, started again or not. Call it
+        /// regularly from one thread.
+        /// </summary>
+        /// <param name="nowMs">Wall-clock time in milliseconds; the device is asked twice a second.</param>
+        public bool RestoreOutput(double nowMs)
+        {
+            if (!IsInitialized || nowMs - outputAskedMs < OutputCheckMs) return false;
+            outputAskedMs = nowMs;
+            UseDevice();
+            if (AudioOutput.IsStarted)
+            {
+                outputLost = false;
+                return false;
+            }
+
+            bool restarted = AudioOutput.Restart(Device);
+            // A device that stays away is asked again and again, and logged once.
+            if (restarted)
+                Console.WriteLine("[INFO] audio output stopped and was started again");
+            else if (!outputLost)
+                Console.WriteLine($"[WARN] ERR_AUDIO_OUTPUT_LOST: the audio output stopped and does not start: {Bass.LastError}");
+            outputLost = !restarted;
+            return true;
+        }
+
         /// <summary>
         /// Makes the calling thread create its next stream or sample on this manager's device. Tracks load on worker threads,
         /// whose current device is whatever BASS gave them, not necessarily the device this manager opened. When BASS refuses

@@ -1,12 +1,14 @@
 using System;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using ManagedBass;
 using BassOption = ManagedBass.Configuration;
 
 namespace OpenRT.Audio
 {
     /// <summary>
-    /// How an output device is opened: how much sound is buffered ahead of it, and what the log says about it.
+    /// How an output device is opened and kept running: how much sound is buffered ahead of it, what the log says about it,
+    /// and how it is started again after it stopped by itself.
     /// </summary>
     /// <remarks>
     /// The delay of a sound is set by the device's own settings. A sample, which every hit sound and key sound is, is mixed
@@ -27,11 +29,18 @@ namespace OpenRT.Audio
         /// <summary>The environment variable that asks for another device buffer, in milliseconds, for a device that breaks up.</summary>
         public const string BufferVariable = "OPENRT_AUDIO_BUFFER_MS";
 
-        // BASS_CONFIG_DEV_TIMEOUT of bass.h, which ManagedBass does not name.
+        // BASS_CONFIG_DEV_TIMEOUT and BASS_DEVICE_REINIT of bass.h, which ManagedBass does not name.
         private const BassOption DeviceTimeout = (BassOption)70;
+        private const DeviceInitFlags Reinitialize = (DeviceInitFlags)128;
 
         // BASS's own buffer, read before the first change: the settings are process-wide.
         private static int? standardBufferMs;
+
+        [DllImport("bass")]
+        private static extern int BASS_IsStarted();
+
+        /// <summary>Whether the current thread's device takes sound; false once it has stopped or was paused.</summary>
+        public static bool IsStarted => BASS_IsStarted() != 0;
 
         /// <summary>The buffer <paramref name="value"/> asks for, or <see cref="BufferMs"/> when it is not a positive number.</summary>
         public static int RequestedBuffer(string? value) =>
@@ -69,6 +78,13 @@ namespace OpenRT.Audio
 
             return false;
         }
+
+        /// <summary>
+        /// Starts the current thread's device, <paramref name="device"/>, again after it stopped: as it is when the same
+        /// output is back, otherwise by opening it anew, which keeps its streams and samples.
+        /// </summary>
+        public static bool Restart(int device) =>
+            Bass.Start() || (Bass.Init(device, 44100, Reinitialize, IntPtr.Zero) && (IsStarted || Bass.Start()));
 
         // Players share their logs, so the device is told by its kind: its name can hold a person's name and its driver an ID.
         private static string Describe(int bufferMs)

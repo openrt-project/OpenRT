@@ -74,6 +74,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A like, a listen count or a queue place no longer moves to another song with the same title and artist when a song or folder cannot be read, or the game is closed during loading.
 - One song with unexpected contents no longer keeps all songs from appearing.
 - In Mania, a long note you let go of is now gray in every lane and stays gray when you take it again, without a white line down its middle.
+- When the sound output stops, for example when a sound device is unplugged, the game starts it again and pauses a play instead of leaving it standing.
 
 ## [0.1.0-alpha.1] - 2026-12-23
 
