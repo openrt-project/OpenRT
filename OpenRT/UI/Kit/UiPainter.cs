@@ -273,9 +273,13 @@ namespace OpenRT.UI.Kit
 
         /// <summary>
         /// Fills everything the window shows, the margins beside the canvas included: a screen's background, or what dims it
-        /// under an overlay.
+        /// under an overlay. An opaque fill hides what the frame drew before it, which is then not painted.
         /// </summary>
-        public void FillScreen(Colour4 colour) => Fill(Renderer.VisibleArea, colour);
+        public void FillScreen(Colour4 colour)
+        {
+            Audit?.NoteFill(Renderer.VisibleArea, colour.MultiplyAlpha(Renderer.Opacity));
+            Renderer.FillWindow(colour);
+        }
 
         /// <summary>
         /// <paramref name="r"/> with each side that lies on an edge of the canvas moved out to that edge of the window, for a

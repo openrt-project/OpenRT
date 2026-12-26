@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- Menus draw faster, most of all at high resolutions, because what is hidden behind something else is no longer drawn.
 - The Window mode setting has two choices, Windowed and Fullscreen, and F11 or Alt+Enter switches between them.
 - The game now starts in fullscreen on Windows and Linux, even if it opened in a window before; choose Windowed in Settings to get the window back.
 - On Windows and Linux, maximizing the window switches to fullscreen, and leaving fullscreen puts a normal window back on the same screen.

@@ -8676,7 +8676,7 @@ namespace OpenRT
             // The player's background colour fills the area first: it is all a map without an image shows, and the image
             // fades toward it as the dim rises.
             var wallpaperArea = Quad.FromRectangle(0, 0, renderer.ViewportWidth, renderer.ViewportHeight);
-            renderer.DrawQuad(wallpaperArea, skinManager.BackgroundColourValue);
+            renderer.FillWindow(skinManager.BackgroundColourValue);
             // Browsing waits for the selection to settle before loading it; a play that is starting loads at once.
             var wallpaper = art?.Wallpaper(wallpaperPath, (int)MathF.Ceiling(renderer.ViewportWidth), (int)MathF.Ceiling(renderer.ViewportHeight), settle: currentScreen == ScreenState.SongSelect);
             if (sbState != null)

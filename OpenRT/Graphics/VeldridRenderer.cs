@@ -44,6 +44,11 @@ namespace OpenRT.Graphics
         private float scissorScale = 1f;
         private float scissorOffsetX;
         private float scissorOffsetY;
+        // The clip now in force, in framebuffer pixels: the whole framebuffer where none is.
+        private PixelArea clip;
+        private readonly record struct PixelArea(uint X, uint Y, uint Width, uint Height);
+
+        private PixelArea FullClip => new(0, 0, (uint)framebufferWidth, (uint)framebufferHeight);
         // Where SetPlacement puts the picture: its size against the window, and how far it is moved in window units.
         private float placementScale = 1f;
         private Vector2 placementOffset;
@@ -144,8 +149,15 @@ namespace OpenRT.Graphics
                 CommandList.SetPipeline(pipelines[(int)shader]);
                 CommandList.SetGraphicsResourceSet(0, projResourceSet);
                 CommandList.SetGraphicsResourceSet(1, tex.ResourceSet);
-                CommandList.DrawIndexed(indexCount, 1, indexOffset, 0, 0);
+                Draw(indexCount, indexOffset, clip);
             });
+        }
+
+        private void Draw(uint indexCount, uint indexOffset, in PixelArea area)
+        {
+            CommandList.DrawIndexed(indexCount, 1, indexOffset, 0, 0);
+            RunDrawn?.Invoke(indexOffset / 6, indexCount / 6, new RectangleF(area.X, area.Y, area.Width, area.Height),
+                scissorScale, new Vector2(scissorOffsetX, scissorOffsetY));
         }
 
         internal static GraphicsPipelineDescription DescribePipeline(ResourceLayout[] layouts, Shader[] shaders, OutputDescription outputs) => new()
@@ -283,6 +295,7 @@ namespace OpenRT.Graphics
             CommandList.ClearColorTarget(0, clearColor ?? new RgbaFloat(0.08f, 0.08f, 0.12f, 1f));
             CommandList.SetFullViewports();
             CommandList.SetFullScissorRects();
+            clip = FullClip;
 
             CommandList.SetPipeline(pipelines[(int)FragmentShaderKind.Single]);
             CommandList.SetGraphicsResourceSet(0, projResourceSet);
@@ -304,18 +317,10 @@ namespace OpenRT.Graphics
             float maxX = Math.Min(framebufferWidth, (effective.Right + scissorOffsetX) * scissorScale);
             float maxY = Math.Min(framebufferHeight, (effective.Bottom + scissorOffsetY) * scissorScale);
 
-            if (maxX <= minX || maxY <= minY)
-            {
-                CommandList.SetScissorRect(0, 0, 0, 0, 0);
-            }
-            else
-            {
-                uint x = (uint)minX;
-                uint y = (uint)minY;
-                uint w = (uint)(maxX - minX);
-                uint h = (uint)(maxY - minY);
-                CommandList.SetScissorRect(0, x, y, Math.Max(1, w), Math.Max(1, h));
-            }
+            clip = maxX <= minX || maxY <= minY
+                ? default
+                : new PixelArea((uint)minX, (uint)minY, Math.Max(1, (uint)(maxX - minX)), Math.Max(1, (uint)(maxY - minY)));
+            CommandList.SetScissorRect(0, clip.X, clip.Y, clip.Width, clip.Height);
         }
 
         /// <summary>The active scissor clip rectangle in virtual canvas coordinates, or null when unclipped.</summary>
@@ -343,6 +348,7 @@ namespace OpenRT.Graphics
             else
             {
                 CommandList.SetFullScissorRects();
+                clip = FullClip;
             }
         }
 
@@ -381,6 +387,35 @@ namespace OpenRT.Graphics
         }
 
         public void DrawRectangle(Quad quad, Colour4 color) => DrawQuad(quad, color);
+
+        /// <summary>
+        /// Fills everything the window shows. An opaque colour hides all the frame has drawn so far, so none of that is painted
+        /// and the window is cleared to the colour, which costs less than painting it. A translucent colour or a fade paints a
+        /// quad over what is there, and so does a fill inside a placed picture, a clip or a transform, which covers only a part.
+        /// </summary>
+        public void FillWindow(Colour4 colour)
+        {
+            if (colour.A * Opacity < 1f || IsPlaced || scissorStack.Count > 0 || transformStack.Count > 0)
+            {
+                var area = VisibleArea;
+                DrawQuad(Quad.FromRectangle(area.X, area.Y, area.Width, area.Height), colour);
+                return;
+            }
+            quadBatch.EmptyQuads();
+            CommandList.ClearColorTarget(0, new RgbaFloat(colour.R, colour.G, colour.B, 1f));
+            // Vulkan and Metal carry a clear out with the draw that follows it, and lose it where none does and the frame
+            // has drawn before. A quad of no area is that draw, and paints nothing.
+            quadBatch.AddQuad(TextureManager.WhitePixel, default, colour);
+        }
+
+        /// <summary>The frame's quads as added so far, four vertices each, in the units each was drawn in.</summary>
+        internal ReadOnlySpan<Vertex2D> FrameVertices => quadBatch.FrameVertices;
+
+        /// <summary>
+        /// Told of every run of quads as it is drawn, for counting what a frame paints: its first quad, how many, the clip in
+        /// framebuffer pixels, and the scale and shift that take the quads' units to those pixels. Null in the game.
+        /// </summary>
+        internal Action<uint, uint, RectangleF, float, Vector2>? RunDrawn { get; set; }
 
         public void DrawRoundedRectangle(Quad quad, Colour4 color, float cornerRadius = 6f)
         {
