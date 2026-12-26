@@ -245,7 +245,7 @@ namespace OpenRT.Tests
 
             var song = MusicSongList.Build(new[] { set }).Songs.Single();
 
-            Assert.That(song.Modes.Select(m => m.Label), Is.EqualTo(new[] { "6K", "18K" }));
+            Assert.That(song.Modes.Select(m => m.Label), Is.EqualTo(new[] { "5K+1", "9K Double" }));
         }
 
         [Test]
@@ -272,10 +272,10 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void UnknownOrDamagedChoicesFallBackAndAnOldKeyIsIgnored()
+        public void UnknownOrDamagedChoicesFallBack()
         {
             File.WriteAllText(Path.Combine(root, SettingsStore.FileName),
-                """{"modes":{"vsrg":{"ways":{"6":"5K+1"},"layouts":{"6":"99K","8":"6K","10":5,"Nine":"9K","12":"10K+2","16":"16K"},"""
+                """{"modes":{"vsrg":{"layouts":{"6":"99K","8":"6K","10":5,"Nine":"9K","12":"10K+2","16":"16K"},"""
                 + """ "alsoShow":{"7K+1":["8K","5K+1",7,"7K+1"],"99K":["8K"],"8K":"7K+1"}}}}""");
             var warnings = new List<string>();
             using var store = new SettingsStore(root, _ => { });
@@ -420,7 +420,7 @@ namespace OpenRT.Tests
         [TestCase(0UL, 1, "", "8K", "")]
         [TestCase(0UL, 2, "", "4K Double", "")]
         [TestCase(0UL, 1, "mirror", "8K", " MIRROR")]
-        public void AScoreRowNamesTheKeymodeOfAPlayMadeAnotherWay(ulong scratches, int halves, string mods, string layout, string then)
+        public void AScoreRowNamesTheKeymodeOfAPlayInAnotherLayout(ulong scratches, int halves, string mods, string layout, string then)
         {
             var record = new PlayRecord
             {

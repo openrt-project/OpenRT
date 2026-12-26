@@ -105,18 +105,6 @@ namespace OpenRT.Beatmaps
         public bool IsInterchangeableWith(KeymodeKey other) => Mode == other.Mode && KeyCount == other.KeyCount;
 
         /// <summary>
-        /// The keymode the Music screen names charts of this own layout by: 6K for 5K+1, 12K for 10K+2, 18K for 9K Double,
-        /// and for every other layout itself.
-        /// </summary>
-        public KeymodeKey Home => (Mode, KeyCount, ScratchCount, IsDouble) switch
-        {
-            (GameMode.Vsrg, 6, 1, _) => Vsrg(6),
-            (GameMode.Vsrg, 12, 2, true) => Vsrg(12),
-            (GameMode.Vsrg, 18, 0, true) => Vsrg(18),
-            _ => this
-        };
-
-        /// <summary>
         /// Reads a lane layout's <see cref="Label"/>, such as <c>7K</c>, <c>7K+1</c>, <c>4K Double</c> or <c>10K+2</c>, in
         /// any case. One scratch is the first lane, and two are the first and the last.
         /// </summary>

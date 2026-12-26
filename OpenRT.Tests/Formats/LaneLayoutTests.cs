@@ -145,24 +145,6 @@ namespace OpenRT.Tests.Formats
                 Assert.That(KeymodeKey.LayoutsWith(lanes), Is.EqualTo(new[] { KeymodeKey.Vsrg(lanes) }), $"{lanes}");
         }
 
-        [TestCase("5K+1", "6K")]
-        [TestCase("10K+2", "12K")]
-        [TestCase("9K Double", "18K")]
-        [TestCase("6K", "6K")]
-        [TestCase("7K+1", "7K+1")]
-        [TestCase("4K Double", "4K Double")]
-        [TestCase("8K", "8K")]
-        [TestCase("14K+2", "14K+2")]
-        [TestCase("5K Double", "5K Double")]
-        [TestCase("4K+1", "4K+1")]
-        public void EveryLayoutHasAHome(string own, string home)
-        {
-            Assert.That(KeymodeKey.TryParse(own, out var layout), Is.True);
-
-            Assert.That(layout.Home.Label, Is.EqualTo(home));
-            Assert.That(layout.Home.IsInterchangeableWith(layout), Is.True);
-        }
-
         [Test]
         public void AFileThatNamesNeitherScratchNorHalvesIsOneBlock()
         {

@@ -132,7 +132,7 @@ namespace OpenRT.Beatmaps
                 foreach (var difficulty in set.Difficulties)
                 {
                     if (difficulty.Length > length) length = difficulty.Length;
-                    var mode = difficulty.Keymode.Home;
+                    var mode = difficulty.Keymode;
                     if (!modes.Contains(mode)) modes.Add(mode);
                 }
                 modes.Sort(static (left, right) => left.CompareTo(right));
