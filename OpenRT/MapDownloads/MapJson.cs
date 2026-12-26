@@ -23,6 +23,7 @@ namespace OpenRT.MapDownloads
         private const int MaxWordChars = 64;
         private const int MaxLinkChars = 2048;
         private const int MaxCursorChars = 4096;
+        private const int MaxCodeChars = 64;
 
         // No map is near it; a larger figure would run sums over.
         public const long MaxListedBytes = 1L << 40;
@@ -56,12 +57,18 @@ namespace OpenRT.MapDownloads
                 answered is { } at ? expires - at : null, files, packs);
         }
 
-        /// <summary>The <c>code</c> of a problem document (RFC 9457); null when the body is none.</summary>
+        /// <summary>
+        /// The <c>code</c> of a problem document (RFC 9457); null when the body is none. Only what has the form of a code is
+        /// taken, because it is written to the log and an answer can repeat what was sent.
+        /// </summary>
         public static string? ProblemCode(byte[] body)
         {
             try
             {
-                return OptionalText(Root(body), "code");
+                return OptionalText(Root(body), "code") is { Length: > 0 and <= MaxCodeChars } code
+                    && code.All(c => char.IsAsciiLetterUpper(c) || char.IsAsciiDigit(c) || c == '_')
+                        ? code
+                        : null;
             }
             catch (Exception ex) when (ex is JsonException or InvalidDataException)
             {
