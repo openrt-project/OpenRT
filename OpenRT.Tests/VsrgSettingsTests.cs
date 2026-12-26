@@ -236,6 +236,53 @@ namespace OpenRT.Tests
             Assert.That(Scratch(), Is.EqualTo(new VsrgLaneBinding(Key.Semicolon, Key.ShiftRight)));
         }
 
+        [TestCase(6)]
+        [TestCase(8)]
+        [TestCase(16)]
+        public void EveryLayoutOfANumberOfLanesGoesByOneRulesetAndKeepsItsOwnControlsAndLook(int lanes)
+        {
+            var vsrg = new VsrgSettings(_ => { });
+            var layouts = KeymodeKey.LayoutsWith(lanes);
+            var other = layouts.First(layout => layout != LaneLayouts.UsualLayout(lanes));
+            string judge = VsrgRulesetChoice.IdOfJudge(4);
+
+            vsrg.SetProfileActiveRulesetId(other, judge);
+            vsrg.SetProfileScrollSpeed(other, 1500);
+
+            foreach (var layout in layouts)
+            {
+                Assert.That(vsrg.Resolve(layout).ActiveRulesetId, Is.EqualTo(judge), layout.Label);
+                Assert.That(vsrg.GetProfile(layout)?.ActiveRulesetId, Is.EqualTo(judge), layout.Label);
+                Assert.That(vsrg.HasOverrides(layout), Is.True, layout.Label);
+                Assert.That(vsrg.Resolve(layout).ScrollSpeedPxPerSec,
+                    Is.EqualTo(layout == other ? 1500 : VsrgSettings.DefaultScrollSpeedPxPerSec), layout.Label);
+            }
+            Assert.That(vsrg.Resolve(KeymodeKey.Vsrg(4)).ActiveRulesetId, Is.EqualTo(VsrgSettings.DefaultActiveRulesetId));
+
+            vsrg.ResetProfileOverrides(layouts[^1]);
+
+            foreach (var layout in layouts)
+                Assert.That(vsrg.Resolve(layout).ActiveRulesetId, Is.EqualTo(VsrgSettings.DefaultActiveRulesetId), layout.Label);
+            Assert.That(vsrg.Resolve(other).ScrollSpeedPxPerSec, Is.EqualTo(other == layouts[^1] ? VsrgSettings.DefaultScrollSpeedPxPerSec : 1500));
+        }
+
+        [Test]
+        public void TakingBackAResetGivesTheRulesetBackToEveryLayoutOfTheLanes()
+        {
+            var vsrg = new VsrgSettings(_ => { });
+            var eight = KeymodeKey.Vsrg(8);
+            string judge = VsrgRulesetChoice.IdOfJudge(4);
+            vsrg.SetProfileActiveRulesetId(eight, judge);
+            vsrg.SetProfileScrollSpeed(eight, 1500);
+            var before = vsrg.GetProfile(eight)!;
+            vsrg.ResetProfileOverrides(eight);
+
+            vsrg.RestoreProfileOverrides(eight, before);
+
+            Assert.That(vsrg.Resolve(eight).ScrollSpeedPxPerSec, Is.EqualTo(1500));
+            Assert.That(KeymodeKey.LayoutsWith(8).Select(layout => vsrg.Resolve(layout).ActiveRulesetId), Is.All.EqualTo(judge));
+        }
+
         [Test]
         public void ResetProfileOverridesKeepsCustomKeybinds()
         {

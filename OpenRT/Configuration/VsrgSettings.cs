@@ -229,9 +229,18 @@ namespace OpenRT.Configuration
             lock (sync) notifyStore = notify;
         }
 
+        // Difficulty and judging belong to the chart, so every layout with a number of lanes goes by one ruleset; it is kept
+        // with the profile of the usual layout.
+        private static KeymodeKey RulesLayout(KeymodeKey keymode) => LaneLayouts.UsualLayout(keymode.KeyCount);
+
+        private string? RulesetOverrideLocked(KeymodeKey keymode) =>
+            profiles.TryGetValue(RulesLayout(keymode).Label, out var profile) && !string.IsNullOrWhiteSpace(profile.ActiveRulesetId)
+                ? profile.ActiveRulesetId!.Trim()
+                : null;
+
         /// <summary>
-        /// Resolves effective VSRG settings for <paramref name="keymode"/> by merging its profile overrides
-        /// over the VSRG defaults.
+        /// Resolves effective VSRG settings for <paramref name="keymode"/> by merging its profile overrides over the VSRG
+        /// defaults. The ruleset is that of the layout's number of lanes, the same in each of them.
         /// </summary>
         public ResolvedVsrgSettings Resolve(KeymodeKey keymode)
         {
@@ -248,9 +257,8 @@ namespace OpenRT.Configuration
                 string skin = !string.IsNullOrWhiteSpace(profile?.ActiveSkin)
                     ? profile.ActiveSkin!.Trim()
                     : (!string.IsNullOrWhiteSpace(ActiveSkin.Value) ? ActiveSkin.Value.Trim() : DefaultActiveSkin);
-                string rulesetId = !string.IsNullOrWhiteSpace(profile?.ActiveRulesetId)
-                    ? profile.ActiveRulesetId!.Trim()
-                    : (!string.IsNullOrWhiteSpace(ActiveRulesetId.Value) ? ActiveRulesetId.Value.Trim() : DefaultActiveRulesetId);
+                string rulesetId = RulesetOverrideLocked(keymode)
+                    ?? (!string.IsNullOrWhiteSpace(ActiveRulesetId.Value) ? ActiveRulesetId.Value.Trim() : DefaultActiveRulesetId);
 
                 return new ResolvedVsrgSettings(keymode, scroll, upscroll, scratchSide, receptor, skin, rulesetId)
                 {
@@ -292,11 +300,22 @@ namespace OpenRT.Configuration
             return VsrgKeybindMap.CreateDefault(keymode, scratchSide);
         }
 
-        /// <summary>Returns a copy of the profile for <paramref name="keymode"/>, or null if none is stored.</summary>
+        /// <summary>
+        /// Returns a copy of the overrides that hold for <paramref name="keymode"/>, its ruleset that of its number of
+        /// lanes, or null if none is stored.
+        /// </summary>
         public VsrgKeymodeProfile? GetProfile(KeymodeKey keymode)
         {
             ValidateVsrgKeymode(keymode);
-            return GetProfile(keymode.Label);
+            lock (sync)
+            {
+                var copy = GetProfile(keymode.Label);
+                string? rulesetId = RulesetOverrideLocked(keymode);
+                if (copy == null && rulesetId == null) return null;
+                copy ??= new VsrgKeymodeProfile();
+                copy.ActiveRulesetId = rulesetId;
+                return copy;
+            }
         }
 
         /// <summary>Returns a copy of the profile for <paramref name="keymodeLabel"/>, or null if none is stored.</summary>
@@ -306,11 +325,7 @@ namespace OpenRT.Configuration
             lock (sync) return profiles.TryGetValue(keymodeLabel, out var p) ? p.Clone() : null;
         }
 
-        public bool HasOverrides(KeymodeKey keymode)
-        {
-            ValidateVsrgKeymode(keymode);
-            lock (sync) return profiles.TryGetValue(keymode.Label, out var p) && p.HasOverrides;
-        }
+        public bool HasOverrides(KeymodeKey keymode) => GetProfile(keymode)?.HasOverrides == true;
 
         public IReadOnlyList<string> ProfileKeys
         {
@@ -349,8 +364,9 @@ namespace OpenRT.Configuration
 
         public void SetProfileActiveRulesetId(KeymodeKey keymode, string? rulesetId)
         {
+            ValidateVsrgKeymode(keymode);
             string? normalized = string.IsNullOrWhiteSpace(rulesetId) ? null : rulesetId.Trim();
-            MutateProfile(keymode, p => p.ActiveRulesetId = normalized);
+            MutateProfile(RulesLayout(keymode), p => p.ActiveRulesetId = normalized);
         }
 
         /// <summary>
@@ -407,8 +423,8 @@ namespace OpenRT.Configuration
                 p.ScratchSide = null;
                 p.ReceptorPosition = null;
                 p.ActiveSkin = null;
-                p.ActiveRulesetId = null;
             });
+            MutateProfile(RulesLayout(keymode), p => p.ActiveRulesetId = null);
         }
 
         /// <summary>Persists validated <paramref name="map"/> for <paramref name="keymode"/>.</summary>
@@ -464,15 +480,18 @@ namespace OpenRT.Configuration
         /// <summary>
         /// Undoes <see cref="ResetProfileOverrides"/> with the profile <paramref name="before"/> it. An override set since stays.
         /// </summary>
-        public void RestoreProfileOverrides(KeymodeKey keymode, VsrgKeymodeProfile before) => MutateProfile(keymode, p =>
+        public void RestoreProfileOverrides(KeymodeKey keymode, VsrgKeymodeProfile before)
         {
-            p.ScrollSpeedPxPerSec ??= before.ScrollSpeedPxPerSec;
-            p.Upscroll ??= before.Upscroll;
-            p.ScratchSide ??= before.ScratchSide;
-            p.ReceptorPosition ??= before.ReceptorPosition;
-            p.ActiveSkin ??= before.ActiveSkin;
-            p.ActiveRulesetId ??= before.ActiveRulesetId;
-        });
+            MutateProfile(keymode, p =>
+            {
+                p.ScrollSpeedPxPerSec ??= before.ScrollSpeedPxPerSec;
+                p.Upscroll ??= before.Upscroll;
+                p.ScratchSide ??= before.ScratchSide;
+                p.ReceptorPosition ??= before.ReceptorPosition;
+                p.ActiveSkin ??= before.ActiveSkin;
+            });
+            MutateProfile(RulesLayout(keymode), p => p.ActiveRulesetId ??= before.ActiveRulesetId);
+        }
 
         /// <summary>Undoes <see cref="ResetKeybinds"/> with the profile <paramref name="before"/> it. Keys set since stay.</summary>
         public void RestoreKeybinds(KeymodeKey keymode, VsrgKeymodeProfile before) =>
