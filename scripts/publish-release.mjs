@@ -15,10 +15,21 @@ import { DOWNLOADS, downloadsFor, releasePage } from "./release-notes.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 /**
+ * The names of the files whose lines no release has in CHANGELOG.md yet. It reads changelog.d/ itself, because a release
+ * branch can have older forms of the other scripts.
+ */
+export function waitingChangelogFiles(root = ROOT) {
+  const folder = path.join(root, "changelog.d");
+  if (!fs.existsSync(folder)) return [];
+  return fs.readdirSync(folder).filter((name) => name !== "README.md" && !name.startsWith(".")).sort();
+}
+
+/**
  * What to do for a commit with this version. `releases` are those on GitHub; drafts are among them only when the token may write.
  * `tagCommit` is the commit that the tag of the version already points to, or null. `written` is the newest release in the changelog.
+ * `waiting` are the files of changelog.d/ in this commit.
  */
-export function plan({ version, commit, releases, tagCommit, written }) {
+export function plan({ version, commit, releases, tagCommit, written, waiting = [] }) {
   const parsed = parseVersion(version);
   if (!parsed) throw new Error(`ERR_RELEASE_VERSION: "${version}" is no version of this repository`);
   const isPublished = (other) => releases.some((release) => release.tag_name === `v${other}` && !release.draft);
@@ -26,6 +37,12 @@ export function plan({ version, commit, releases, tagCommit, written }) {
     return { publish: false, reason: `${version} is a build between two releases`, forgotten: written && !isPublished(written) ? written : null };
   }
   if (isPublished(version)) return { publish: false, reason: `${version} is already published` };
+  // A change that was merged beside the release request has its line in a file, and the page would not have it.
+  if (waiting.length > 0) {
+    // A name is escaped, so that a line break in it cannot start a workflow command in the log.
+    const names = waiting.map((name) => JSON.stringify(name).slice(1, -1)).join(", ");
+    throw new Error(`ERR_RELEASE_LINES_WAITING: the page of ${version} would lack ${names} of changelog.d/; move the lines into its section of CHANGELOG.md and delete the files`);
+  }
   // A tag is never moved. Without this check the release would quietly be about the older commit.
   const tag = `v${version}`;
   if (tagCommit && tagCommit !== commit) throw new Error(`ERR_RELEASE_TAG_TAKEN: the tag ${tag} belongs to the commit ${tagCommit}`);
@@ -123,6 +140,7 @@ function currentPlan(github, commit) {
     // An annotated tag is listed twice; the second line names its commit.
     tagCommit: tagged.at(-1)?.split(/\s/)[0] ?? null,
     written: releasedVersions(readChangelog())[0],
+    waiting: waitingChangelogFiles(),
   });
 }
 
