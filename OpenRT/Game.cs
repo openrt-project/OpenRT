@@ -4932,7 +4932,9 @@ namespace OpenRT
             // unpacks its audio again), so it is released first.
             ReleaseTrack();
 
+            updateWatch?.Step("read the chart");
             LoadChartData(set, diff);
+            updateWatch?.Step("prepare the play");
             // Here, before the chart's music starts, rather than in the frames of the play: the first play of a session
             // lays out a few hundred short texts, which would take those frames several times their budget.
             if (startImmediately && renderer != null)
@@ -4940,7 +4942,9 @@ namespace OpenRT
                 if (diff.Mode == GameMode.Vsrg) VsrgPlayfieldDrawable.PrepareNumbers(renderer.FontAtlas);
                 else ScoreHUDDrawable.PrepareNumbers(renderer.FontAtlas);
             }
+            updateWatch?.Step("open the music");
             var track = OpenChartMusic(set, diff, listening, startImmediately);
+            updateWatch?.Step("set the chart");
             ApplyChart(set, diff, track, startImmediately, start: start);
         }
 
@@ -8716,8 +8720,10 @@ namespace OpenRT
 
         private void Draw()
         {
+            drawWatch?.Step("wait for the window");
             lock (graphicsLock)
             {
+                drawWatch?.Step("frame start");
                 ApplyDrawPace();
 
                 // Time since the previous drawn frame; the UI clock ticks with the update thread, not here.
@@ -8768,7 +8774,9 @@ namespace OpenRT
 
         private void DrawFrameContent(Framebuffer? target)
         {
+            drawWatch?.Step("frame start");
             renderer.Begin(target);
+            drawWatch?.Step("uploads");
             UpdateReadout();
             BeginRetryFrame();
 
@@ -8789,6 +8797,7 @@ namespace OpenRT
                 art.ClockSeconds = double.IsNaN(heldSeconds) ? uiClock.CurrentTime / 1000.0 : heldSeconds;
                 art.BeginFrame();
             }
+            drawWatch?.Step("record");
 
             if (labelSheet != null)
             {
@@ -8887,7 +8896,10 @@ namespace OpenRT
                 songSelectScreen.UnderOverlay = modSelect.IsOpen;
                 songSelectScreen.BesidePanel = settingsSidebarOpen;
                 songSelectScreen.RailBesidePanel = IsRailBesidePanel;
-                songSelectScreen.Draw(renderer, skinGallery.Theme(), skinGallery.Images(renderer), SongSelectInputNow(),
+                drawWatch?.Step("song select state");
+                var input = SongSelectInputNow();
+                drawWatch?.Step("record");
+                songSelectScreen.Draw(renderer, skinGallery.Theme(), skinGallery.Images(renderer), input,
                     settingsSidebarOpen ? drawSettingsPanel ??= DrawSettingsPanel : null);
                 renderer.ResetViewport();
             }

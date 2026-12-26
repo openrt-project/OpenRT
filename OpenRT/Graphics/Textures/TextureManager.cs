@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Threading;
+using OpenRT.Threading;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using Veldrid;
@@ -51,6 +53,13 @@ namespace OpenRT.Graphics.Textures
         private const int FramesInFlight = 3;
         private readonly Queue<(Texture2D Texture, long Frame)> released = new();
         private long frame;
+        private long created, createdBytes;
+
+        /// <summary>How many textures have been made of pixels, and of how many bytes. Readable from any thread.</summary>
+        internal long Created => Interlocked.Read(ref created);
+
+        /// <inheritdoc cref="Created"/>
+        internal long CreatedBytes => Interlocked.Read(ref createdBytes);
 
         public TextureManager(GraphicsDevice graphicsDevice)
         {
@@ -99,6 +108,10 @@ namespace OpenRT.Graphics.Textures
 
         private Texture2D CreateFromBytes(ReadOnlySpan<byte> pixelData, uint width, uint height)
         {
+            // The wait for another thread's upload is part of it.
+            using var part = TickWatch.Within("upload a texture");
+            Interlocked.Increment(ref created);
+            Interlocked.Add(ref createdBytes, pixelData.Length);
             lock (syncRoot)
             {
                 Texture texture = factory.CreateTexture(TextureDescription.Texture2D(
@@ -142,6 +155,8 @@ namespace OpenRT.Graphics.Textures
             lock (syncRoot)
             {
                 frame++;
+                if (released.Count == 0 || frame - released.Peek().Frame <= FramesInFlight) return;
+                using var part = TickWatch.Within("free old textures");
                 while (released.Count > 0 && frame - released.Peek().Frame > FramesInFlight)
                     released.Dequeue().Texture.Dispose();
             }

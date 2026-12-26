@@ -260,6 +260,7 @@ namespace OpenRT
                 if (!kept) shuffle.Clear();
             }
 
+            updateWatch?.Step("library tabs");
             var shownBefore = keymodeTabs.ActiveKeymode;
             keymodeTabs.Lists = lists;
             keymodeTabs.Rebuild(library.Tabs, library.Tab);
@@ -275,6 +276,7 @@ namespace OpenRT
             // Stops a glide, and drops a row held over from a list that is gone.
             if (listsChanged) songSelectScreen.CancelPointer();
 
+            updateWatch?.Step("library rows");
             Interlocked.Increment(ref searchGeneration);
             if (asAsked) searchDueMs = double.NaN;
             ListCharts(library.Rows, dropped != null ? "" : library.Asked.Query, library.Asked.Sort, keepView: kept && !listsChanged,
@@ -306,6 +308,7 @@ namespace OpenRT
             }
             if (!final) return;
 
+            updateWatch?.Step("library music list");
             musicPlayer.LibraryLoaded(sets, library.EveryFolderPresent && UnlistedSongsAreGone);
             if (!library.Failed && (firstLoad || libraryRefreshRequested))
             {

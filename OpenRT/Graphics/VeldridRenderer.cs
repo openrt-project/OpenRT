@@ -6,6 +6,7 @@ using OpenRT.Graphics.Batches;
 using OpenRT.Graphics.Fonts;
 using OpenRT.Graphics.Shaders;
 using OpenRT.Graphics.Textures;
+using OpenRT.Threading;
 using Veldrid;
 
 namespace OpenRT.Graphics
@@ -26,6 +27,9 @@ namespace OpenRT.Graphics
         private readonly List<Shader> shaders = new();
         // A bit for each fragment shader that has drawn a run since Begin.
         private int shadersDrawn;
+        // A bit for each that has drawn a run at all, and how many that are.
+        private int shadersEver;
+        private long shadersFirstDrawn;
         private DeviceBuffer projBuffer = null!;
         private ResourceSet projResourceSet = null!;
         private ResourceLayout projLayout = null!;
@@ -631,14 +635,30 @@ namespace OpenRT.Graphics
                 quadBatch.AddVertices(TextureManager.WhitePixel, vertices);
         }
 
+        /// <summary>The watch of the drawing thread, told of the steps that end a frame; null watches nothing.</summary>
+        internal TickWatch? Watch { get; set; }
+
+        /// <summary>What the graphics driver has been given to make so far (<see cref="DriverWork"/>).</summary>
+        internal DriverWork Work => new(TextureManager.Created, TextureManager.CreatedBytes, shadersFirstDrawn);
+
         /// <summary>Submits the frame; <paramref name="present"/> shows it in the window (false for offscreen targets).</summary>
         public void End(bool present = true)
         {
             quadBatch.Flush();
+            int first = shadersDrawn & ~shadersEver;
+            if (first != 0)
+            {
+                shadersEver |= first;
+                shadersFirstDrawn += BitOperations.PopCount((uint)first);
+            }
+            Watch?.Step("submit");
             CommandList.End();
             GraphicsDevice.SubmitCommands(CommandList, quadBatch.Upload());
             if (present)
             {
+                // Waits for the screen under vertical sync. Under OpenGL it also waits for the driver to do all it was given,
+                // textures and shaders included, and for the swap of the frame before.
+                Watch?.Step("present: the driver's work and the display");
                 GraphicsDevice.SwapBuffers();
             }
         }

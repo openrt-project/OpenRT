@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using OpenRT.Framework.Graphics;
 using OpenRT.Graphics.Shaders;
 using OpenRT.Graphics.Textures;
+using OpenRT.Threading;
 using Veldrid;
 
 namespace OpenRT.Graphics.Batches
@@ -138,7 +139,8 @@ namespace OpenRT.Graphics.Batches
         public void ResetFrame()
         {
             frameSlot = (frameSlot + 1) % FramesInFlight;
-            graphicsDevice.WaitForFence(frameFences[frameSlot]);
+            using (TickWatch.Within("wait for the graphics card"))
+                graphicsDevice.WaitForFence(frameFences[frameSlot]);
             totalVerticesThisFrame = 0;
             currentBatchVertexCount = 0;
             currentTexture = null;
