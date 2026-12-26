@@ -7,12 +7,16 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  changelogFileLines,
   compareVersions,
+  MAX_CHANGELOG_LINE_LENGTH,
+  readChangelogFiles,
   REQUIRED_CHECKLIST_ITEMS,
   runGovernanceChecks,
   TEMPLATE_PLACEHOLDERS,
   validateBranchName,
   validateChangelogContent,
+  validateChangelogFiles,
   validateCommitMessage,
   validateCommitTrailers,
   validateLineEnds,
@@ -58,7 +62,7 @@ npm run test:governance
 
 - [x] Builds, tests pass, and new behavior has a test
 - [x] Saved data of earlier versions does not crash the game, and no file of a player is deleted without telling them
-- [x] \`CHANGELOG.md\` has a line if players can notice it (not applicable: nothing to notice)
+- [x] \`changelog.d/\` has a line if players can notice it (not applicable: nothing to notice)
 - [x] No private files, paths, keys or copyrighted songs
 `;
 
@@ -276,7 +280,7 @@ describe("validatePrBody", () => {
     for (const box of ["- [ ]", "- []", "* [ ]"]) {
       assertOneFinding("- [x] No private", `${box} No private`, /not ticked: "No private/);
     }
-    assertOneFinding("- [x] `CHANGELOG.md`", "- [ ] `CHANGELOG.md`", /not ticked/);
+    assertOneFinding("- [x] `changelog.d/`", "- [ ] `changelog.d/`", /not ticked/);
     assertOneFinding("## Checklist\n", "## Checklist\n\n1. [ ] One more\n", /not ticked: "One more/);
   });
 
@@ -291,6 +295,12 @@ describe("validatePrBody", () => {
       validatePrBody(replaced).map((finding) => finding.rule),
       REQUIRED_CHECKLIST_ITEMS.map(() => "missing-box"),
     );
+  });
+
+  it("still accepts the changelog box of the older template, ticked", () => {
+    const older = VALID_PR_BODY.replace("`changelog.d/` has", "`CHANGELOG.md` has");
+    assert.deepEqual(validatePrBody(older), []);
+    assert.match(validatePrBody(older.replace("- [x] `CHANGELOG.md`", "- [ ] `CHANGELOG.md`"))[0].message, /not ticked/);
   });
 
   it("rejects an issue line without a number", () => {
@@ -864,6 +874,78 @@ describe("validateChangelogContent and validateProjectVersionAgreement", () => {
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the files of changelog.d", () => {
+  const check = (name, text = "One thing is better.\n") => validateChangelogFiles([{ name, text }]);
+  const oneFinding = (findings, expected) => {
+    assert.deepEqual(codes(findings), ["ERR_GOV_CHANGELOG_FILE_INVALID"], JSON.stringify(findings));
+    assert.match(findings[0].message, expected);
+  };
+
+  it("are named after an issue or a plain name, and a kind", () => {
+    for (const name of ["1.added.md", "12.changed.md", "12.deprecated.md", "12.removed.md", "12.fixed.md", "12.security.md", "+crash-on-start.fixed.md"]) {
+      assert.deepEqual(check(name), [], name);
+    }
+    for (const name of [
+      "12.fix.md", "12.Fixed.md", "12.fixed", "12.fixed.txt", "fixed.md", "012.fixed.md", "#12.fixed.md", "issue-12.fixed.md",
+      "crash.fixed.md", "+Crash.fixed.md", "12.fixed.1.md",
+    ]) oneFinding(check(name), /such as changelog\.d\/12\.fixed\.md.*added, changed, deprecated, removed, fixed, security/);
+    oneFinding(check("12.fixed.md", null), /has a name a release cannot read/);
+  });
+
+  it("need text", () => {
+    for (const text of ["", "\n\n", "  \n", "- \n", "\uFEFF"]) oneFinding(check("12.fixed.md", text), /has no text/);
+  });
+
+  it("have one change on each line", () => {
+    assert.deepEqual(check("12.fixed.md", "\uFEFFOne.\r\n- Two.\r\n\r\n* Three.\r\n"), []);
+    assert.deepEqual(changelogFileLines("\uFEFFOne.\r\n- Two.  \r\n\r\n* Three."), ["One.", "Two.", "Three."]);
+    oneFinding(check("12.fixed.md", "A sentence that\n  goes on.\n"), /starts with a space/);
+    oneFinding(check("12.fixed.md", "### Fixed\nOne.\n"), /is a heading/);
+    oneFinding(check("12.fixed.md", "Fixed in scripts/release-notes.mjs.\n"), /names a commit or a source file/);
+  });
+
+  it("have lines that are not too long", () => {
+    assert.deepEqual(check("12.fixed.md", "a".repeat(MAX_CHANGELOG_LINE_LENGTH)), []);
+    oneFinding(check("12.fixed.md", "a".repeat(MAX_CHANGELOG_LINE_LENGTH + 1)), /has 301 characters, and 300 is the most/);
+  });
+
+  const inFolder = (files, run) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "openrt-gov-lines-"));
+    try {
+      for (const [name, text] of Object.entries(files)) {
+        fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+        fs.writeFileSync(path.join(root, name), text);
+      }
+      return run(root);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  };
+
+  it("are read by issue number and then by name, without the README and hidden files", () => {
+    const names = ["100.fixed.md", "9.fixed.md", "+b.fixed.md", "+a.added.md", "9.added.md", "README.md", ".gitkeep"];
+    inFolder(Object.fromEntries(names.map((name) => [`changelog.d/${name}`, "One.\n"])), (root) => {
+      assert.deepEqual(readChangelogFiles(root).map(({ name }) => name), ["9.added.md", "9.fixed.md", "100.fixed.md", "+a.added.md", "+b.fixed.md"]);
+    });
+    inFolder({}, (root) => assert.deepEqual(readChangelogFiles(root), []));
+  });
+
+  it("count as unreleased, and a broken one is reported by the check of the repository", () => {
+    const released = "# Changelog\n\n## [0.1.0-alpha.1] - 2026-12-21\n\n### Added\n\n- The first one.\n";
+    const found = (version, files) =>
+      inFolder(
+        { "CHANGELOG.md": released, "OpenRT/OpenRT.csproj": `<Project><Version>${version}</Version></Project>`, ...files },
+        (root) => codes(runGovernanceChecks({ cwd: root, env: { PR_HEAD_REF: "feat/icon-rail" } })),
+      );
+    const line = { "changelog.d/12.added.md": "An icon rail.\n" };
+
+    assert.deepEqual(found("0.1.0-alpha.1.dev", line), []);
+    assert.deepEqual(found("0.1.0-alpha.1", line), ["ERR_GOV_VERSION_CHANGELOG_MISMATCH"]);
+    assert.deepEqual(found("0.1.0-alpha.1", { "changelog.d/README.md": "About this folder.\n" }), []);
+    assert.deepEqual(found("0.1.0-alpha.1.dev", { "changelog.d/12.add.md": "A rail.\n" }), ["ERR_GOV_CHANGELOG_FILE_INVALID"]);
   });
 });
 
