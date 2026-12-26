@@ -5007,7 +5007,7 @@ namespace OpenRT
             if (startImmediately)
             {
                 StartLeadIn(song, start);
-                if (NoteSounds.PlaysNoteSounds(diff) && !ChartSounds.IsReady) AwaitSounds(start);
+                if ((NoteSounds.PlaysNoteSounds(diff) || HitSoundsOf(set, diff) != null) && !ChartSounds.IsReady) AwaitSounds(start);
                 gameplayMarks = new GameplayMarks(
                     GameplayTimeline.SkipTarget(diff.Notes, diff.TypingSections),
                     GameplayTimeline.Breaks(diff.Notes, diff.TypingSections, rate));
@@ -5032,6 +5032,7 @@ namespace OpenRT
             if (diff.Mode != GameMode.Vsrg)
             {
                 playfield.LoadDifficulty(diff);
+                playfield.HitSounds = HitSoundsOf(set, diff) is { } hitSounds ? new HitSoundPlay(hitSounds, ChartSounds) : null;
                 autoplay.SetDifficulty(diff);
             }
 
@@ -5504,6 +5505,7 @@ namespace OpenRT
             if (paused || currentScreen != ScreenState.Gameplay || leadIn == null) return;
             pausedAtWallMs = NowMs();
             leadIn.Pause();
+            playfield.HitSounds?.Pause();
             chartSoundLoader?.StopAll();
             if (!IsWatchingReplay)
             {
@@ -5537,6 +5539,7 @@ namespace OpenRT
         {
             if (!paused) return;
             paused = false;
+            playfield.HitSounds?.Continue();
             double now = NowMs();
             // A play still waiting for its sounds stays held; it starts when they are there.
             if (!awaitingSounds)
@@ -6041,10 +6044,12 @@ namespace OpenRT
                 double judgedTime = game.JudgedEventTime(rawMs);
                 long rawTicks = InputTiming.MillisecondsToTicks(rawMs);
 
+                // Nothing is judged while the clock waits for the chart's sounds.
+                if (game.awaitingSounds) return;
+
                 if (game.activeGameMode is VsrgGameMode vsrg)
                 {
-                    // Nothing is judged while the clock waits for the chart's sounds.
-                    if (!game.awaitingSounds) vsrg.HandleKeyDown(e.Key, e.Repeat, rawTicks, judgedTime);
+                    vsrg.HandleKeyDown(e.Key, e.Repeat, rawTicks, judgedTime);
                     return;
                 }
 

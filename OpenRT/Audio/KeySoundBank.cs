@@ -290,6 +290,26 @@ namespace OpenRT.Audio
             return Bass.ChannelPlay(channel, false) ? channel : 0;
         }
 
+        /// <summary>Whether sound <paramref name="id"/> is loaded.</summary>
+        public bool Contains(int id) => !disposed && indexById.ContainsKey(id);
+
+        /// <summary>
+        /// Starts sound <paramref name="id"/> as <see cref="Play"/> does, going round until <see cref="Stop"/>. A sound played
+        /// this way must not be played once as well, since a voice keeps going round until it is stopped.
+        /// </summary>
+        public int PlayLoop(int id, float volume = 1f)
+        {
+            int channel = Play(id, volume);
+            if (channel != 0) Bass.ChannelFlags(channel, BassFlags.Loop, BassFlags.Loop);
+            return channel;
+        }
+
+        /// <summary>Silences one sound, by the channel <see cref="Play"/> or <see cref="PlayLoop"/> returned.</summary>
+        public void Stop(int channel)
+        {
+            if (!disposed && channel != 0) Bass.ChannelStop(channel);
+        }
+
         /// <summary>Silences every ringing sound, for a pause or a retry.</summary>
         public void StopAll()
         {

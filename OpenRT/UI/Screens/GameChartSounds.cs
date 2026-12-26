@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Threading;
 using OpenRT.Audio;
 using OpenRT.Beatmaps;
@@ -9,7 +10,8 @@ using OpenRT.Timing;
 
 namespace OpenRT
 {
-    // The game's side of charts that are made of their own sounds: which music such a chart gets, and the wait for it.
+    // The game's side of charts with sounds of their own, those made of them and those with hit sounds: which sounds and
+    // music such a chart gets, and the wait for them.
     public partial class Game
     {
         private ChartSoundLoader? chartSoundLoader;
@@ -24,9 +26,25 @@ namespace OpenRT
 
         private bool PlaysSoundMix => currentTrack != null && ReferenceEquals(currentTrack, soundsTrack);
 
+        // What the last chart asked for says of its hit sounds, so that asking again each tick reads no note and gives the
+        // same plan, which the loader and the playfield must share.
+        private (List<HitNote>? Notes, int Count, bool HasMapFiles, HitSoundPlan? Plan) hitSoundPlan;
+
+        private HitSoundPlan? HitSoundsOf(BeatmapSet set, BeatmapDifficulty diff)
+        {
+            if (diff.Mode != GameMode.Typing) return null;
+            bool hasMapFiles = set.Meta.HasCustomHitsounds;
+            if (ReferenceEquals(hitSoundPlan.Notes, diff.Notes) && hitSoundPlan.Count == diff.Notes.Count && hitSoundPlan.HasMapFiles == hasMapFiles)
+                return hitSoundPlan.Plan;
+            var plan = HitSoundPlan.Of(diff, hasMapFiles);
+            hitSoundPlan = (diff.Notes, diff.Notes.Count, hasMapFiles, plan);
+            return plan;
+        }
+
         /// <summary>The sounds a chart needs, for a play of it or for its preview in song select; null for none.</summary>
         private ChartSoundRequest? SoundRequest(BeatmapSet set, BeatmapDifficulty diff, bool forPlay)
         {
+            if (HitSoundsOf(set, diff) is { } hitSounds) return ChartSoundRequest.OfHitSounds(set, diff, hitSounds);
             if (!NoteSounds.PlaysNoteSounds(diff)) return null;
             // A watched replay is played with its own speed and mods, not with the ones selected now.
             var replay = activeReplayPlayer;
@@ -74,6 +92,12 @@ namespace OpenRT
             // The light waits for an open pause menu to close.
             if (!paused) retry.Ready();
             if (currentBeatmapSet is not { } set) return;
+            // A chart with hit sounds has its music already, and only its clock was held.
+            if (currentDifficulty is { PlaysNoMusic: false })
+            {
+                if (!paused) leadIn?.Resume();
+                return;
+            }
             double rate = activeReplayPlayer?.PlaybackRate ?? modManager.GetPlaybackRate();
             currentTrack = OpenSoundMix();
             currentTrackSetKey = currentTrack != null ? set.SetKey : null;
