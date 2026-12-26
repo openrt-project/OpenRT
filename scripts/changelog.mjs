@@ -107,7 +107,10 @@ function withoutEmptyHeadings(lines) {
  * commits nothing.
  */
 export function move({ root, issue, base = "origin/main" }) {
-  if (!/^[1-9]\d*$/.test(issue ?? "")) refuse("ERR_CHANGELOG_MOVE_ISSUE", `give the number of the issue that the branch closes, such as 12, not "${issue ?? ""}"`);
+  if (!/^[1-9]\d*$/.test(issue ?? "")) {
+    const given = issue === undefined ? "" : `, not "${issue}"`;
+    refuse("ERR_CHANGELOG_MOVE_ISSUE", `give the number of the issue that the branch closes, such as 12${given}`);
+  }
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   let before;
   try {
