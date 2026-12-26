@@ -1845,9 +1845,9 @@ settings-mania-note-colours = Note colors
 # Where: not shown; typed into the search box of Settings
 # Means: words that find settings-mania-let-go-colour, single words separated by commas
 # Room: 6 words at most
-settings-mania-let-go-colour = Long notes let go
-    .description = The color of a long note after you let go of it.
-    .search = colour, gray, hold, release, drop, mania
+settings-mania-let-go-colour = Released long note color
+    .description = Color of a Mania long note after you release it early.
+    .search = long, note, release, dropped, color, colour
 
 # Where: Settings, section settings-section-lane-modes, one setting row
 # Means: how a long note looks while the player holds it again after letting go, in Mania .search holds words that find this setting in the search box.
@@ -1860,9 +1860,9 @@ settings-mania-let-go-colour = Long notes let go
 # Where: not shown; typed into the search box of Settings
 # Means: words that find settings-mania-held-again, single words separated by commas
 # Room: 6 words at most
-settings-mania-held-again = Long notes held again
-    .description = How a long note looks when you hold it again after letting go.
-    .search = colour, hold, again, light, release, mania
+settings-mania-held-again = When holding a long note again
+    .description = How a Mania long note looks if you press the key again after releasing it.
+    .search = long, note, rehold, release, gray, grey
 
 # Where: Settings, section settings-section-lane-modes, one setting row
 # Means: the color of a long note held again; listed while settings-held-again-own-colour is chosen .search holds words that find this setting in the search box.
@@ -1875,24 +1875,24 @@ settings-mania-held-again = Long notes held again
 # Where: not shown; typed into the search box of Settings
 # Means: words that find settings-mania-held-again-colour, single words separated by commas
 # Room: 6 words at most
-settings-mania-held-again-colour = Color when held again
-    .description = The color of a long note you hold again.
-    .search = colour, hold, again, release, own, mania
+settings-mania-held-again-colour = Re-held long note color
+    .description = Color of a Mania long note while you hold it again after releasing it.
+    .search = long, note, rehold, custom, color, colour
 
 # Where: Settings, one choice of settings-mania-held-again
 # Means: the long note looks like one held from the start
 # Room: about 24 letters, one line
-settings-held-again-lights-up = Light up
+settings-held-again-lights-up = Light up normally
 
 # Where: Settings, one choice of settings-mania-held-again
 # Means: the long note keeps the color it has after being let go
 # Room: about 24 letters, one line
-settings-held-again-as-let-go = Keep let-go color
+settings-held-again-as-let-go = Keep released color
 
 # Where: Settings, one choice of settings-mania-held-again
 # Means: the long note gets a color the player picks in settings-mania-held-again-colour
 # Room: about 24 letters, one line
-settings-held-again-own-colour = Own color
+settings-held-again-own-colour = Use custom color
 
 ## Lane modes: settings for one key count
 
