@@ -31,6 +31,8 @@ namespace OpenRT.Tests.MapDownloads
         public void TheListIsAskedAndTheFirstMapIsMarked()
         {
             maps.OpenWith(Map(1), Map(2));
+            // The counts are a question of their own, and they decide which choices there are.
+            maps.Until(() => maps.World.Service.Search.Counts != null, "the counts");
 
             Assert.Multiple(() =>
             {
@@ -113,6 +115,8 @@ namespace OpenRT.Tests.MapDownloads
             foreach (char letter in "song") maps.Screen.HandleText(letter);
             maps.Step(50.0);
             Assert.That(maps.Queries.Count, Is.EqualTo(asked), "no question while the player types");
+            // A question reaches the server from a worker; the search knows of it at once.
+            Assert.That(maps.World.Service.Search.State.Query?.Text, Is.Null, "no question while the player types");
             Assert.That(maps.Model.Query, Is.EqualTo("song"));
 
             maps.Step(400.0);
@@ -166,6 +170,8 @@ namespace OpenRT.Tests.MapDownloads
             maps.Focus(GetMapsFocus.Lowest);
             maps.Press(Key.Right);
             maps.Step(400.0);
+            // A question still on its way when the next is asked can reach the server after it.
+            maps.Until(() => maps.Queries[^1].Contains("min_rating=2", StringComparison.Ordinal), "the lowest rating");
             maps.Focus(GetMapsFocus.Highest);
             maps.Press(Key.Left);
             maps.Step(400.0);
@@ -215,7 +221,9 @@ namespace OpenRT.Tests.MapDownloads
 
             maps.Press(Key.Enter);
             maps.Until(() => maps.Model.JobOf(1) != null, "the download to be listed");
-            maps.Until(() => maps.Model.Owned.Contains(1), "the download to finish");
+            // The map is the player's once its file is in the library; its download is finished only a little later.
+            maps.Until(() => maps.Model.JobOf(1) is { Finished: true }, "the download to finish");
+            Assert.That(maps.Model.Owned, Does.Contain(1L));
             maps.Press(Key.Enter);
 
             Assert.That(maps.Played.Select(m => m.Number), Is.EqualTo(new[] { 1L }));
@@ -309,6 +317,8 @@ namespace OpenRT.Tests.MapDownloads
         public void ClosedDownloadsAreSaidOnceAboveTheListAndCanBeTriedAgain()
         {
             bool closed = true;
+            // Only the key ends the wait: a try the queue makes by itself would find the server open.
+            maps.World.Delay = (_, cancel) => new TaskCompletionSource().Task.WaitAsync(cancel);
             maps.Intercept = request => closed && request.RequestUri!.AbsolutePath.EndsWith("/files", StringComparison.Ordinal)
                 ? FakeMapServer.Status(HttpStatusCode.ServiceUnavailable) : null;
             maps.OpenWith(Map(1));
@@ -344,7 +354,10 @@ namespace OpenRT.Tests.MapDownloads
         [Test]
         public void ATickWithNothingNewBuildsNothing()
         {
+            maps.World.Disk.Free = 1L << 40;
             maps.OpenWith(Map(1), Map(2));
+            // Measured after the downloads of an earlier run are taken up, which makes a new list of them.
+            maps.Until(() => maps.Model.Free != null, "the free space");
             for (int i = 0; i < 100; i++) maps.Screen.Update();
             var model = maps.Model;
 
@@ -360,10 +373,17 @@ namespace OpenRT.Tests.MapDownloads
         public void APreviewSoundsHoldsTheMusicAndGivesItBack()
         {
             maps.MusicBytes = PreviewMusicFiles.SilentMp3(60);
+            var answering = new TaskCompletionSource();
+            maps.Intercept = request =>
+            {
+                if (request.RequestUri!.AbsolutePath == "/api/v1/files/" + PreviewMusicFiles.Hash) answering.Task.Wait();
+                return null;
+            };
             maps.OpenWith(Map(1), Map(2));
 
             maps.Press(Key.Space);
             Assert.That(maps.Music.Held, Is.Zero, "the music plays on until there is something to hear");
+            answering.SetResult();
             maps.Until(() => maps.Preview.Sounding, "the preview to sound");
             Assert.That(maps.Music.Held, Is.EqualTo(1));
 
@@ -390,11 +410,18 @@ namespace OpenRT.Tests.MapDownloads
             maps.Press(Key.Space);
             maps.Until(() => maps.Preview.Sounding, "the preview to sound");
 
+            // Held, so that the download cannot be over before the page is left.
+            var arriving = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            maps.World.Server.Hold = (0, arriving.Task);
             maps.World.Server.Maps[1] = Map(1);
             maps.Press(Key.Enter);
             maps.Screen.Close();
 
             Assert.That((maps.Preview.Number, maps.Music.Returned), Is.EqualTo(((long?)null, 1)));
+            // Still waiting its turn or already on its way, and neither paused nor gone.
+            Assert.That(maps.World.Service.Downloads.Items.Single().State,
+                Is.InstanceOf<DownloadState.Queued>().Or.InstanceOf<DownloadState.Downloading>());
+            arriving.SetResult();
             maps.Until(() => maps.World.Service.Downloads.Items is [{ State: DownloadState.Done }], "the download to finish without the page");
         }
 
@@ -479,7 +506,11 @@ namespace OpenRT.Tests.MapDownloads
 
         private int FurtherPages => maps.Queries.Count(q => q.Contains("cursor=", StringComparison.Ordinal));
 
-        // Long enough for any further page that was going to be asked for.
+        // A further page is asked for in the step that takes the one before, so a list at rest after a step asks for no more.
+        private void UntilAtRest(int pages) => maps.Until(
+            () => FurtherPages >= pages && maps.World.Service.Search.State.Phase == SearchPhase.Ready, $"{pages} further pages");
+
+        // Steps past the last answer, for a question that would come late.
         private void LetItRun()
         {
             for (int i = 0; i < 50; i++)
@@ -648,12 +679,12 @@ namespace OpenRT.Tests.MapDownloads
 
             maps.Focus(GetMapsFocus.Unowned);
             maps.Press(Key.Enter);
-            maps.Until(() => FurtherPages == 10, "ten further pages");
+            UntilAtRest(10);
             LetItRun();
             Assert.That((FurtherPages, maps.Model.Cards.Count), Is.EqualTo((10, 1)), "one map in view asks for no more by itself");
 
             maps.Screen.Wheel(-1f, default);
-            maps.Until(() => FurtherPages == 20, "ten more once the player scrolls");
+            UntilAtRest(20);
             LetItRun();
             Assert.That(FurtherPages, Is.EqualTo(20));
         }

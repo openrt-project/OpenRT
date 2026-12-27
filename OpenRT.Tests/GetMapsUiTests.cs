@@ -51,7 +51,10 @@ namespace OpenRT.Tests
             public Drawn(params FakeMap[] maps)
             {
                 Maps = new GetMapsWorld();
+                // Measured after the downloads of an earlier run are taken up. Each makes a new frame, so a test starts after both.
+                Maps.World.Disk.Free = 1L << 40;
                 Maps.OpenWith(maps);
+                Maps.Until(() => Maps.Model.Free != null, "the free space");
                 Draw();
             }
 
@@ -141,8 +144,12 @@ namespace OpenRT.Tests
             page.Screen.PointerDown(low);
             page.Screen.PointerMoved(new Vector2(track.X + track.Width / 2f, low.Y));
             int asked = page.Maps.Queries.Count;
+            // Past the pause that typed words wait for.
+            page.Maps.Step(400.0);
             page.Draw();
             Assert.That(page.Maps.Queries.Count, Is.EqualTo(asked), "nothing is asked while the handle is held");
+            // A question reaches the server from a worker; the search knows of it at once.
+            Assert.That(page.Maps.World.Service.Search.State.Query!.MinRating, Is.Null, "nothing is asked while the handle is held");
             page.Screen.PointerUp(new Vector2(track.X + track.Width / 2f, low.Y));
             page.Until(() => page.Maps.Queries[^1].Contains("min_rating=30", StringComparison.Ordinal), "the range");
 
@@ -172,6 +179,8 @@ namespace OpenRT.Tests
             page.Screen.HandleText('a');
             page.Maps.Step(400.0);
             page.Until(() => page.Maps.Model.Cards.Count >= 50 && page.Shows(GetMapsHitKind.Card), "the list");
+            // The counts and the free space come on their own, and each makes a new frame when it does.
+            page.Until(() => page.Maps.World.Service.Search.Counts != null && page.Maps.Model.Free != null, "the counts and the free space");
 
             var parts = page.Screen.Hits;
             page.Draw();
