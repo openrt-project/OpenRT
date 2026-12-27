@@ -460,7 +460,8 @@ namespace OpenRT.UI.Preview
 
         /// <summary>
         /// Converts a loaded <see cref="BeatmapDifficulty"/> (VSRG or Typing) into <see cref="VsrgNoteEntry"/> items,
-        /// applying replay VSRG mod transforms (mirror, random, no-ln, no-mines) when present.
+        /// applying replay VSRG mod transforms (mirror, random, no-ln, no-mines) when present. A typing note is a tap, as the
+        /// game judges it.
         /// </summary>
         public static IReadOnlyList<VsrgNoteEntry> BuildNoteEntries(BeatmapDifficulty difficulty, IReadOnlyList<string>? replayMods = null)
         {
@@ -482,21 +483,20 @@ namespace OpenRT.UI.Preview
             for (int i = 0; i < difficulty.Notes.Count; i++)
             {
                 var n = difficulty.Notes[i];
-                if (n.Type == NoteType.Typing) continue;
                 byte column = FormatKeys.TryParse(n.Key, out byte parsed) ? parsed : n.Column;
                 if (!FormatKeys.IsValidKey(column)) continue;
-                typing.Add(new VsrgNoteEntry(typing.Count, column, n.Type, n.StartTime.Ticks, n.EffectiveEndTime.Ticks));
+                typing.Add(new VsrgNoteEntry(typing.Count, column, n.Type == NoteType.Typing ? NoteType.Tap : n.Type, n.StartTime.Ticks, n.EffectiveEndTime.Ticks));
             }
             return typing;
         }
 
-        // The entries this replay can be shown under. A Rhythm Judge entry stands at the level of a Rhythm Judge play, so that the play
-        // itself is found in the list, and at R7 for any other.
+        // The entries this replay can be shown under: none when it lacks what was typed in the sections of its chart. A Rhythm Judge
+        // entry stands at the level of a Rhythm Judge play, so that the play itself is found in the list, and at R7 for any other.
         private static IReadOnlyList<RulesetEntry>? OfferedFor(
             OrtrReplay source, BeatmapDifficulty? chart, IReadOnlyList<RulesetEntry>? candidates)
         {
-            if (candidates == null) return null;
-            bool rhythmJudgeJudgeable = chart is { IsLoaded: true } && R7Evaluator.CanJudge(source, chart);
+            if (candidates == null || (chart != null && !R7Evaluator.CanJudge(source, chart))) return null;
+            bool rhythmJudgeJudgeable = chart is { IsLoaded: true };
             int level = source.IsRhythmJudgeRuleset && source.RhythmJudgeLevel is int played && RhythmJudgeRules.IsValidLevel(played)
                 ? played
                 : RhythmJudgeRules.DefaultLevel;
@@ -527,7 +527,8 @@ namespace OpenRT.UI.Preview
 
             CustomRulesetDefinition def = entry.Definition;
             if (def.RhythmJudgeLevel is int level) return RescoreAtRhythmJudge(replay, difficulty, entry, level);
-            CustomRulesetSummary summary = CustomRulesetSession.RescoreReplay(replay, notes, def);
+            CustomRulesetSummary summary = CustomRulesetSession.RescoreReplay(
+                replay, notes, def, difficulty == null ? null : PlayEvaluator.ConvertTypingSections(difficulty));
             VsrgJudgeSummary baseSummary = summary.BaseSummary;
 
             int ratePermille = replay.RatePermille > 0 && replay.RatePermille <= int.MaxValue
