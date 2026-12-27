@@ -42,6 +42,27 @@ namespace OpenRT
             /// </summary>
             public static partial string AlreadyOpen();
 
+            /// <summary>
+            /// Where: title of a warning toast about the player's settings, at the start or while playing
+            /// Means: what the toast is about
+            /// Room: about 45 letters, one line
+            /// </summary>
+            public static partial string SettingsNoticeTitle();
+
+            /// <summary>
+            /// Where: body under messages-settings-notice-title, once, right after the start
+            /// Means: the saved settings could not be opened, mostly because another program held them, so this run uses the default ones; the saved ones are untouched, and the next start tries to open them again; what the player changes until then is not saved
+            /// Room: wraps, about 45 letters a line, up to six lines
+            /// </summary>
+            public static partial string SettingsUnreadable();
+
+            /// <summary>
+            /// Where: body under messages-settings-notice-title, while the game runs
+            /// Means: the last changes could not be stored anywhere, most often because the disk is full; the game tries again by itself, but leaving it now would lose them
+            /// Room: wraps, about 45 letters a line, up to six lines
+            /// </summary>
+            public static partial string SettingsUnsaved();
+
             // ---------------------------------------------------------------- window and song library
 
             /// <summary>
