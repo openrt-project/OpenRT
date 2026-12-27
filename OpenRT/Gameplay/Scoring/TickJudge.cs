@@ -526,25 +526,67 @@ namespace OpenRT.Gameplay.Scoring
         }
 
         /// <summary>
-        /// Whether every note and typing section is judged and no hold is held or can be taken up again, so that no input
-        /// changes the result any more.
+        /// Whether no input at <paramref name="judgedTicks"/> on the press clock or later can change the result any more, so that
+        /// <see cref="DrainRemaining"/> gives the same whatever the player still does. Ask it after <see cref="AdvanceTo"/> the
+        /// same time.
         /// </summary>
-        public bool EverythingJudged
+        public bool EverythingJudged(long judgedTicks)
         {
-            get
+            for (int i = 0; i < typingSections.Length; i++)
             {
-                if (activeHeldNotes.Count > 0 || suspendedHolds.Count > 0 || brokenHolds.Count > 0) return false;
-                for (int i = 0; i < notes.Length; i++)
+                if (!typingSections[i].IsJudged) return false;
+            }
+
+            long releaseTicks = checked(judgedTicks - ReleaseOffsetTicks);
+            // Where releases are not judged, a key let go breaks its hold until shortly before the end. A pause tells the time
+            // by the press clock.
+            long earliestRelease = Math.Min(judgedTicks, releaseTicks);
+            for (int i = 0; i < notes.Length; i++)
+            {
+                if (noteHit[i] || noteMissed[i]) continue;
+                // A later press only misses the note, as no press does, but what follows in a hold can still count.
+                if ((Int128)judgedTicks <= (Int128)notes[i].StartTicks + windows.Bad) return false;
+                if (!notes[i].IsHold) continue;
+                if (rhythmJudge is { } held ? ReleaseCounts(i, releaseTicks, held.ReleaseWindows.Bad) : LetGoBreaks(i, earliestRelease)) return false;
+            }
+
+            if (rhythmJudge is not { } rules)
+            {
+                foreach (int index in activeHeldNotes)
                 {
-                    if (!noteHit[i] && !noteMissed[i]) return false;
+                    if (LetGoBreaks(index, earliestRelease)) return false;
                 }
-                for (int i = 0; i < typingSections.Length; i++)
+                foreach (SuspendedHold hold in suspendedHolds)
                 {
-                    if (!typingSections[i].IsJudged) return false;
+                    if (LetGoBreaks(hold.NoteIndex, Math.Min(hold.PausedAtJudgedTicks, earliestRelease))) return false;
                 }
                 return true;
             }
+
+            long bad = rules.ReleaseWindows.Bad;
+            foreach (int index in activeHeldNotes)
+            {
+                if (ReleaseCounts(index, releaseTicks, bad)) return false;
+            }
+            foreach (SuspendedHold hold in suspendedHolds)
+            {
+                if (ReleaseCounts(hold.NoteIndex, checked(hold.PausedAtJudgedTicks - ReleaseOffsetTicks), bad)) return false;
+            }
+            foreach (int index in brokenHolds)
+            {
+                if (ReleaseCounts(index, releaseTicks, bad)
+                    && RhythmJudgeRules.TakesUpHold(judgedTicks, notes[index].EndTicks, nextStartByNote[index], bad))
+                    return false;
+            }
+            return true;
         }
+
+        private bool LetGoBreaks(int noteIndex, long releaseTicks) => (Int128)releaseTicks < (Int128)notes[noteIndex].EndTicks - windows.Miss;
+
+        // Under Rhythm Judge, a release from here on can be more than a miss. Later than that it is one, as the hold becomes
+        // without a release.
+        private bool ReleaseCounts(int noteIndex, long releaseTicks, long badTicks) =>
+            (Int128)releaseTicks <= (Int128)notes[noteIndex].EndTicks + badTicks;
 
         /// <summary>Applies all chronological expirations up to <paramref name="judgedTicks"/>.</summary>
         public void AdvanceTo(long judgedTicks) => ExpireUpTo(judgedTicks, drainAll: false);

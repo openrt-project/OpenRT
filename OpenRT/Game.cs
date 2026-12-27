@@ -831,6 +831,7 @@ namespace OpenRT
                 appliedCursorVisible = 1;
             }
 
+            isRunning = false;
             stopListening();
 
             // Drawing ends first. Dispose releases the graphics device after it, and destroys the window last.
@@ -1041,6 +1042,10 @@ namespace OpenRT
 
         private void UpdateStep(double elapsedMs)
         {
+            // Closing takes a while before this thread stops. The play stands still meanwhile, so that no note passes that
+            // nobody can press any more.
+            if (!isRunning) return;
+
             // Clock first, then input, then the miss check: a press stamped before a note's deadline
             // must be judged before the same frame's miss check passes that deadline.
             uiClock.ProcessFrame();
@@ -6233,13 +6238,13 @@ namespace OpenRT
             resultsButtons = null;
         }
 
-        // How far past the chart's last object the clock runs before nothing is left to judge: the miss window, and under Rhythm Judge,
+        // How far past the chart's last object the clock runs before the results are due: the miss window, and under Rhythm Judge,
         // which judges a hold at its release too, the release window with the offsets of the release clock.
         private double WaitAfterLastObjectMs()
         {
-            double extraOffsetMs = activeReplayPlayer != null
-                ? Math.Max(0.0, InputTiming.JudgementOffset(playAudioOffsetMs, activeReplayPlayer.PlaybackRate))
-                : 0.0;
+            // A play is judged behind the song by its audio offset.
+            double extraOffsetMs = Math.Max(0.0, InputTiming.JudgementOffset(
+                playAudioOffsetMs, activeReplayPlayer?.PlaybackRate ?? scoreProcessor.RatePermille / (double)InputTiming.RatePermilleScale));
             double wait = scoreProcessor.WindowMiss + extraOffsetMs;
             if (scoreProcessor.RhythmJudgeTickRules is not { } rhythmJudge)
                 return wait;
@@ -9924,7 +9929,7 @@ namespace OpenRT
         private void SaveForClosing()
         {
             if (snapshotDirectory != null) UiBusy.Track(null);
-            ClearReplayPlayback();
+            isRunning = false;
             profileScreen?.Dispose();
             updateChecker?.Dispose();
             settings?.Dispose();
@@ -9940,6 +9945,7 @@ namespace OpenRT
             mapDownloads?.Dispose();
             // A game that never finished starting has no play to keep.
             if (currentScreen == ScreenState.Gameplay) EndRecording();
+            ClearReplayPlayback();
             WaitForPendingReplaySaves();
             // After the saves, which each end with a rating read.
             WaitForRatingReads();

@@ -566,6 +566,55 @@ namespace OpenRT.Gameplay.Scoring
                 return slot >= 0 && noteJudged[slot];
             }
 
+            public bool EverythingJudged(long chartTicks)
+            {
+                if (finished) return true;
+                long pressTicks = checked(chartTicks - pressOffsetTicks);
+                long releaseTicks = checked(chartTicks - releaseOffsetTotalTicks);
+                foreach (int slot in noteOrderByStart)
+                {
+                    // A later press only misses the note, as no press does, but the end of a hold can still count.
+                    if (!noteJudged[slot]
+                        && ((Int128)pressTicks <= (Int128)notes[slot].StartTicks + tapWindows.Bad
+                            || (notes[slot].Type == NoteType.Hold && ReleaseCounts(slot, releaseTicks)
+                                && (pressTicks < notes[slot].EndTicks || CanBeTakenUp(slot, pressTicks)))))
+                        return false;
+                }
+
+                foreach (int[] mines in minesByColumn)
+                {
+                    foreach (int slot in mines)
+                    {
+                        if (!noteJudged[slot] && (Int128)notes[slot].StartTicks + mineWindowTicks >= pressTicks) return false;
+                    }
+                }
+
+                foreach (int slot in activeHolds)
+                {
+                    if (ReleaseCounts(slot, releaseTicks)) return false;
+                }
+                foreach (int slot in relitHolds)
+                {
+                    if (ReleaseCounts(slot, releaseTicks)) return false;
+                }
+                foreach (SuspendedHold hold in suspendedHolds)
+                {
+                    if (ReleaseCounts(hold.Slot, checked(hold.PausedAtJudgedTicks - releaseOffsetTicks))) return false;
+                }
+                foreach (int slot in droppedHolds)
+                {
+                    if (ReleaseCounts(slot, releaseTicks) && CanBeTakenUp(slot, pressTicks)) return false;
+                }
+                return true;
+            }
+
+            // A release from here on can be more than a miss. Later than that it is one, as the hold becomes without a release.
+            private bool ReleaseCounts(int slot, long releaseTicks) =>
+                (Int128)releaseTicks <= (Int128)notes[slot].EndTicks + releaseWindows.Bad;
+
+            private bool CanBeTakenUp(int slot, long pressTicks) =>
+                scoring.TakesUp(pressTicks, notes[slot].EndTicks, nextNoteStarts[slot], releaseWindows.Bad);
+
             private int ResolveSlot(int noteIndex)
             {
                 if (noteIndexToSlot is null)
@@ -856,7 +905,7 @@ namespace OpenRT.Gameplay.Scoring
                 {
                     int slot = droppedHolds[i];
                     if (notes[slot].Column != column || holdTailJudged[slot]) continue;
-                    if (!scoring.TakesUp(judgedTicks, notes[slot].EndTicks, nextNoteStarts[slot], releaseWindows.Bad)) continue;
+                    if (!CanBeTakenUp(slot, judgedTicks)) continue;
                     if (notes[slot].StartTicks < bestStart)
                     {
                         bestStart = notes[slot].StartTicks;

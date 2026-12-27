@@ -477,21 +477,15 @@ namespace OpenRT.Gameplay
         }
 
         /// <summary>
-        /// Whether no input can change the play any more: every note that did not end before <paramref name="closedBeforeMs"/>,
-        /// the chart time whose windows have all closed, is judged, and a hold is also held to its end. A hold let go early
-        /// stays open until then, because some rules let it be taken up again.
+        /// Judges the play up to <paramref name="chartTimeMs"/> and says whether no input from there on can change it
+        /// (<see cref="IVsrgJudgeSession.EverythingJudged"/>).
         /// </summary>
-        public bool EverythingJudged(double closedBeforeMs)
+        public bool EverythingJudgedBy(double chartTimeMs)
         {
-            if (judgeSession == null || activeDifficulty == null) return false;
-            for (int i = 0; i < activeDifficulty.Notes.Count; i++)
-            {
-                HitNote note = activeDifficulty.Notes[i];
-                if (note.EffectiveEndTime.TotalMilliseconds < closedBeforeMs) continue;
-                if (!judgeSession.IsNoteJudged(i)) return false;
-                if (note.Type == NoteType.Hold && judgeSession.GetHoldState(i) != VsrgHoldVisualState.Completed) return false;
-            }
-            return true;
+            if (judgeSession == null) return false;
+            long rawTicks = InputTiming.MillisecondsToTicks(chartTimeMs);
+            judgeSession.AdvanceTo(rawTicks);
+            return judgeSession.EverythingJudged(rawTicks);
         }
 
         public OrtrReplay? Finish(double chartTimeMs, double wallClockMs)

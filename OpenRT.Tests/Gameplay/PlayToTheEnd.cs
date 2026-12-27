@@ -141,9 +141,10 @@ namespace OpenRT.Tests.Gameplay
 
         /// <summary>
         /// Starts the chart and gives every input of it on time, except the last <paramref name="without"/>, through the input
-        /// queue, the input layers and the play's own tick. The clock then stands at the last input given.
+        /// queue, the input layers and the play's own tick. The clock then stands at the last input given. With an audio offset
+        /// a note is on time that much later, which <paramref name="lateMs"/> says.
         /// </summary>
-        public void Play(BeatmapSet set, int without = 0)
+        public void Play(BeatmapSet set, int without = 0, double lateMs = 0)
         {
             Rig.Start(set);
             HangGuard.Until(() => { Rig.Tick(); return !Rig.Waiting; }, "the play to start");
@@ -152,12 +153,10 @@ namespace OpenRT.Tests.Gameplay
             Rig.Get<InterpolatingFramedClock>("masterClock").ChangeSource(clock);
 
             var chart = set.Difficulties[0];
-            bool lanes = chart.Mode == GameMode.Vsrg;
             var inputs = new List<(double Time, Key? Key, bool Down, char Typed)>();
             foreach (var note in chart.Notes)
             {
-                if (!lanes && !Enum.TryParse<Key>(note.Key, ignoreCase: true, out _)) continue;
-                var key = lanes ? Rig.Lanes.KeybindMap!.GetBinding(note.Column).PrimaryKey : Enum.Parse<Key>(note.Key, ignoreCase: true);
+                if (note.Type == NoteType.Mine || KeyOf(set, note) is not { } key) continue;
                 double start = note.StartTime.TotalMilliseconds;
                 inputs.Add((start, key, true, default));
                 inputs.Add((note.Type == NoteType.Hold ? note.EffectiveEndTime.TotalMilliseconds : start + 40, key, false, default));
@@ -168,17 +167,32 @@ namespace OpenRT.Tests.Gameplay
                     inputs.Add((section.StartTime.TotalMilliseconds + 50 * (i + 1), null, true, section.Text[i]));
             }
 
-            var queue = Rig.Get<InputEventQueue>("inputQueue");
             foreach (var (time, key, down, typed) in inputs.OrderBy(input => input.Time).SkipLast(without))
-            {
-                MoveTo(time);
-                // Stamped long after anything held back for a new play, so that it is handled at once.
-                if (key is { } pressed) queue.EnqueueKey(pressed, down, ModifierKeys.None, 1e12);
-                else queue.EnqueueText(typed, 1e12);
-                Rig.Call("ProcessQueuedInput", 1e12);
-                Rig.Call("UpdatePlay", clock.CurrentTime, 16.0, Window);
-            }
+                Input(time + lateMs, key, down, typed);
         }
+
+        /// <summary>The key a note is played with, or null for a note no key plays.</summary>
+        public Key? KeyOf(BeatmapSet set, HitNote note) => set.Difficulties[0].Mode == GameMode.Vsrg
+            ? Rig.Lanes.KeybindMap!.GetBinding(note.Column).PrimaryKey
+            : Enum.TryParse<Key>(note.Key, ignoreCase: true, out var key) ? key : null;
+
+        /// <summary>Moves the song to <paramref name="chartMs"/> and lets go of the key of the chart's last note there.</summary>
+        public void LetGoOfTheLast(BeatmapSet set, double chartMs) =>
+            Input(chartMs, KeyOf(set, set.Difficulties[0].Notes[^1]), down: false, typed: default);
+
+        private void Input(double chartMs, Key? key, bool down, char typed)
+        {
+            MoveTo(chartMs);
+            var queue = Rig.Get<InputEventQueue>("inputQueue");
+            // Stamped long after anything held back for a new play, so that it is handled at once.
+            if (key is { } pressed) queue.EnqueueKey(pressed, down, ModifierKeys.None, 1e12);
+            else queue.EnqueueText(typed, 1e12);
+            Rig.Call("ProcessQueuedInput", 1e12);
+            Rig.Call("UpdatePlay", clock.CurrentTime, 16.0, Window);
+        }
+
+        /// <summary>Lets the song go on to <paramref name="chartMs"/>, of which the play hears at its next tick only.</summary>
+        public void SongAt(double chartMs) => clock.CurrentTime = chartMs;
 
         /// <summary>Moves the song to <paramref name="chartMs"/> and lets the play judge what that brings.</summary>
         public void MoveTo(double chartMs)

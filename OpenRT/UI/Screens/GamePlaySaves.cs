@@ -57,14 +57,10 @@ namespace OpenRT
             replayRecorder.Discard();
         }
 
-        private bool NothingLeftToJudge()
-        {
-            // The wait before the results begins once the last window has closed.
-            if (!double.IsNaN(resultsDueMs)) return true;
-            return activeGameMode is VsrgGameMode lanes
-                ? lanes.EverythingJudged(masterClock.CurrentTime - WaitAfterLastObjectMs())
-                : playfield.EverythingJudged;
-        }
+        // The judge alone says so: the wait before the results only times when those come up.
+        private bool NothingLeftToJudge() => activeGameMode is VsrgGameMode lanes
+            ? lanes.EverythingJudgedBy(masterClock.CurrentTime)
+            : playfield.EverythingJudgedBy(masterClock.CurrentTime);
 
         // The replay of the play that just ended, with its results; null when it was not recorded.
         private OrtrReplay? FinishRecording()
