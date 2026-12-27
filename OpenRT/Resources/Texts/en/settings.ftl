@@ -1816,7 +1816,7 @@ settings-scratch-side-right = Right
 # Means: words that find settings-hit-line-position, single words separated by commas
 # Room: 6 words at most
 settings-hit-line-position = Receptor position
-    .description = Where the hit line sits along the playfield.
+    .description = Where the hit line sits. At 85%, the lane skin decides.
     .search = receptor, hitline, line, position, height, vsrg
 
 # Where: Settings, section settings-section-lane-modes, one setting row

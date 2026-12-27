@@ -374,12 +374,12 @@ namespace OpenRT.Tests
         {
             var skinManager = new SkinManager("TestSkins");
 
-            // Marvelouses are invisible / false by default
-            Assert.That(skinManager.ShowMarvelousJudgments.Value, Is.False);
+            // Marvelouses are shown by default
+            Assert.That(skinManager.ShowMarvelousJudgments.Value, Is.True);
             Assert.That(skinManager.ShowFps.Value, Is.True);
 
-            skinManager.ShowMarvelousJudgments.Value = true;
-            Assert.That(skinManager.ShowMarvelousJudgments.Value, Is.True);
+            skinManager.ShowMarvelousJudgments.Value = false;
+            Assert.That(skinManager.ShowMarvelousJudgments.Value, Is.False);
 
             skinManager.ShowFps.Value = false;
             Assert.That(skinManager.ShowFps.Value, Is.False);

@@ -127,7 +127,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: list at the left and heading, falling notes mode
-            /// Means: the field the notes travel over and the direction they move
+            /// Means: the field the notes travel over
             /// Room: about 28 letters
             /// </summary>
             public static partial string PlayfieldPage();
@@ -887,26 +887,19 @@ namespace OpenRT
             // ---------------------------------------------------------------- falling notes: field and scroll
 
             /// <summary>
-            /// Where: page skins-playfield-page, list with the choices common-scroll-down and common-scroll-up
-            /// Means: whether notes go up or down the screen
-            /// Room: name about 35 letters, description about 80
-            /// </summary>
-            public static partial string ScrollDirection();
-
-            /// <summary>
-            /// Where: line under skins-scroll-direction
-            /// Means: says which way the notes go toward the hit targets
-            /// Room: about 80 letters, one line
-            /// </summary>
-            [TextPart(nameof(ScrollDirection), "description")]
-            public static partial string ScrollDirectionDescription();
-
-            /// <summary>
             /// Where: same page, slider 5 to 95 percent
             /// Means: how far along the field the judgment line sits
             /// Room: about 35 letters
             /// </summary>
             public static partial string HitLinePosition();
+
+            /// <summary>
+            /// Where: line under skins-hit-line-position
+            /// Means: the setting settings-hit-line-position, and a keymode's own, take the place of this value
+            /// Room: about 80 letters
+            /// </summary>
+            [TextPart(nameof(HitLinePosition), "description")]
+            public static partial string HitLinePositionDescription();
 
             /// <summary>
             /// Where: same page, slider 20 to 300

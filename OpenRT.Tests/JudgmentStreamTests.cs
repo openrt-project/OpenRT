@@ -208,7 +208,7 @@ namespace OpenRT.Tests
             TypeSectionAt(1500);
 
             var parts = TypingFade.PopupParts(playfield.Typing.Sections.Single().Progress, showMarvelous: false, hidePerfect: false);
-            Assert.That(parts.Word, Is.False, "a Marvelous word is hidden by default");
+            Assert.That(parts.Word, Is.False, "a Marvelous word is hidden with Show marvelous off");
             Assert.That(playfield.TopJudgmentShowsAt(1550), Is.False);
         }
 

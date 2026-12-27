@@ -256,7 +256,7 @@ namespace OpenRT.Tests
         public void TheChosenRowIsInViewAfterTheModeFilterWasChanged(bool onThePage)
         {
             // RhythmTyper has many more rows above this one than the lane modes, so its place for it is far lower.
-            const string row = "Storyboard visuals";
+            const string row = "Player name";
             PlayLaneModes(Typing);
             OpenPanel();
             if (onThePage) ToPage(byMouse: true);

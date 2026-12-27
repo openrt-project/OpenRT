@@ -58,6 +58,8 @@ namespace OpenRT.Gameplay
         public double VsrgScrollPixelsPerSecond { get; init; } = 900.0;
         public bool VsrgUpscroll { get; init; }
         public ScratchSide VsrgScratchSide { get; init; } = ScratchSide.Left;
+        /// <summary>The player's own hit line position, or null for the lane skin's.</summary>
+        public double? VsrgReceptorPosition { get; init; }
         public VsrgKeybindMap? KeybindMap { get; init; }
         public ReplayPlayer? ReplayPlayer { get; init; }
         public ReplayRecorder? ReplayRecorder { get; init; }

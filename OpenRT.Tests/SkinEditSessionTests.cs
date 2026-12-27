@@ -761,6 +761,19 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void TheLanePlayfieldPageOffersNoDirectionOfItsOwn()
+        {
+            var session = Track(SkinEditSession.OpenVsrg(skins)!);
+
+            // Settings decide which way notes travel, so no control of the page changes the skin's direction.
+            foreach (var row in OpenRT.UI.Screens.SkinEditorCatalog.Rows(OpenRT.UI.Kit.EditorPage.VsrgPlayfield, session, skins))
+            {
+                row.Step(1, 0);
+                Assert.That(session.Skin.Vsrg!.SafeScrollDirection, Is.EqualTo("down"), row.Label);
+            }
+        }
+
+        [Test]
         public void ExportOrtsEmitsV10ForTypingSkinsAndALaterVersionForVsrgSkins()
         {
             var typingSession = OpenFolderSkin("Typing Orts Test");
@@ -772,12 +785,10 @@ namespace OpenRT.Tests
             Assert.That(typingRead.Skin.Vsrg, Is.Null);
 
             var vsrgSession = Track(SkinEditSession.OpenVsrg(skins)!);
-            vsrgSession.SetVsrgScrollDirection("up");
             vsrgSession.SetVsrgNoteHeight(34f);
             var reloaded = Reload(vsrgSession);
             Assert.That(reloaded.Vsrg, Is.Not.Null);
-            Assert.That(reloaded.Vsrg!.ScrollDirection, Is.EqualTo("up"));
-            Assert.That(reloaded.Vsrg.NoteHeight, Is.EqualTo(34f));
+            Assert.That(reloaded.Vsrg!.NoteHeight, Is.EqualTo(34f));
 
             var vsrgExport = vsrgSession.ExportOrts(exports);
             Assert.That(vsrgExport.Error, Is.Null);
@@ -785,8 +796,7 @@ namespace OpenRT.Tests
             // The built-in look's copy leaves its lane width to the keymode, which 1.3 says.
             Assert.That((vsrgRead.Skin.FormatMajorVersion, vsrgRead.Skin.FormatMinorVersion), Is.EqualTo((1, 3)));
             Assert.That(vsrgRead.Skin.Vsrg, Is.Not.Null);
-            Assert.That(vsrgRead.Skin.Vsrg!.ScrollDirection, Is.EqualTo("up"));
-            Assert.That(vsrgRead.Skin.Vsrg.NoteHeight, Is.EqualTo(34.0));
+            Assert.That(vsrgRead.Skin.Vsrg!.NoteHeight, Is.EqualTo(34.0));
         }
     }
 }

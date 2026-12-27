@@ -5436,6 +5436,7 @@ namespace OpenRT
                     VsrgScrollPixelsPerSecond = resolvedVsrg.ScrollSpeedPxPerSec,
                     VsrgUpscroll = resolvedVsrg.Upscroll,
                     VsrgScratchSide = resolvedVsrg.ScratchSide,
+                    VsrgReceptorPosition = resolvedVsrg.PlayerReceptorPosition,
                     KeybindMap = vsrgKeybinds,
                     ReplayRecorder = replayRecorder,
                     // Recorded even when it cannot be saved: the results judge the play again from its inputs.
@@ -6959,6 +6960,7 @@ namespace OpenRT
                     VsrgScrollPixelsPerSecond = resolvedReplayVsrg.ScrollSpeedPxPerSec,
                     VsrgUpscroll = resolvedReplayVsrg.Upscroll,
                     VsrgScratchSide = resolvedReplayVsrg.ScratchSide,
+                    VsrgReceptorPosition = resolvedReplayVsrg.PlayerReceptorPosition,
                     KeybindMap = replayKeybinds,
                     ReplayPlayer = player
                 };
@@ -9584,7 +9586,9 @@ namespace OpenRT
             settings.Bind("gameplay.backgroundDim", s.BackgroundDim);
             settings.Bind("gameplay.songSelectPictureDim", s.SongSelectDim);
             settings.Bind("gameplay.backgroundColour", s.BackgroundColour);
-            settings.Bind("gameplay.showMarvelous", s.ShowMarvelousJudgments);
+            // Not gameplay.showMarvelous: that setting was off by default and every setting is saved on any change, so a saved
+            // "off" under that name is mostly no one's choice.
+            settings.Bind("gameplay.marvelousShown", s.ShowMarvelousJudgments);
             // gameplay.holdToActMs (one hold time for both keys, still read by older builds) is deliberately not migrated: the file
             // saves every setting on any change, so a stored value is mostly that build's 3 s default rather than a choice.
             settings.Bind("gameplay.instantPause", s.InstantPause);

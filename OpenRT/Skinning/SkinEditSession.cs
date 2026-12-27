@@ -1101,7 +1101,6 @@ namespace OpenRT.Skinning
         private VsrgSkinData EnsureVsrg() => skin.Vsrg ??= VsrgSkinData.CreateDefault();
         private VsrgSkinData ReadVsrg() => skin.Vsrg ?? VsrgSkinData.CreateDefault();
 
-        public string VsrgScrollDirection => ReadVsrg().SafeScrollDirection;
         public float VsrgReceptorPosition => ReadVsrg().SafeReceptorPosition;
         public float VsrgColumnWidth => ReadVsrg().ColumnWidthFor(VsrgActiveKeymodeKey);
         public float VsrgColumnSpacing => ReadVsrg().SafeColumnSpacing;
@@ -1130,17 +1129,6 @@ namespace OpenRT.Skinning
             var km = VsrgSkinData.ParseKeymodeLabel(keymodeLabel);
             return ReadVsrg().ResolveColumnColor(km, Math.Clamp(logicalColumn, 0, km.KeyCount - 1));
         }
-
-        public void SetVsrgScrollDirection(string direction) => Edit(() =>
-        {
-            var v = EnsureVsrg();
-            string next = string.Equals(direction, "up", StringComparison.OrdinalIgnoreCase) ? "up" : OrtsDefaults.VsrgScrollDirection;
-            if (!string.Equals(v.SafeScrollDirection, next, StringComparison.Ordinal))
-            {
-                v.ScrollDirection = next;
-                v.ReceptorPosition = (float)Math.Round(Math.Clamp(1f - v.SafeReceptorPosition, VsrgSkinData.MinReceptorPosition, VsrgSkinData.MaxReceptorPosition), 2);
-            }
-        });
 
         public void SetVsrgReceptorPosition(float fraction) => Edit(() =>
             EnsureVsrg().ReceptorPosition = (float)Math.Round(Math.Clamp(fraction, VsrgSkinData.MinReceptorPosition, VsrgSkinData.MaxReceptorPosition), 2), "vsrg:receptor-position");

@@ -161,13 +161,13 @@ namespace OpenRT.Tests
             int Shown() => position == JudgmentPosition.TopOfPlayfield ? (playfield.TopJudgmentResult.HasValue ? 1 : 0) : playfield.PopupCount;
 
             scores.ApplyJudgment(HitResult.Marvelous, 0.0, 1000.0, "A", chart.Notes[0]);
-            Assert.That(Shown(), Is.EqualTo(0), "marvelous is hidden until Show marvelous is on");
-
-            skins.ShowMarvelousJudgments.Value = true;
-            scores.ApplyJudgment(HitResult.Marvelous, 0.0, 1100.0, "S", chart.Notes[1]);
-            Assert.That(Shown(), Is.EqualTo(1));
+            Assert.That(Shown(), Is.EqualTo(1), "marvelous is shown by default");
 
             playfield.Flush();
+            skins.ShowMarvelousJudgments.Value = false;
+            scores.ApplyJudgment(HitResult.Marvelous, 0.0, 1100.0, "S", chart.Notes[1]);
+            Assert.That(Shown(), Is.EqualTo(0), "marvelous is hidden with Show marvelous off");
+
             scores.ApplyJudgment(HitResult.Perfect, 10.0, 1200.0, "D", chart.Notes[2]);
             Assert.That(Shown(), Is.EqualTo(1));
         }
@@ -205,7 +205,8 @@ namespace OpenRT.Tests
         [Test]
         public void AHiddenMarvelousAlsoReplacesTheIndicator()
         {
-            var (playfield, scores, _, chart) = Playfield();
+            var (playfield, scores, skins, chart) = Playfield();
+            skins.ShowMarvelousJudgments.Value = false;
 
             scores.ApplyJudgment(HitResult.Good, 40.0, 1000.0, "A", chart.Notes[0]);
             scores.ApplyJudgment(HitResult.Marvelous, 0.0, 1100.0, "S", chart.Notes[1]);
