@@ -17,5 +17,5 @@ Part of #<plan>
 
 - [ ] Builds, tests pass, and new behavior has a test
 - [ ] Saved data of earlier versions does not crash the game, and no file of a player is deleted without telling them
-- [ ] `CHANGELOG.md` has a line if players can notice it
+- [ ] `changelog.d/` has a line if players can notice it
 - [ ] No private files, paths, keys or copyrighted songs

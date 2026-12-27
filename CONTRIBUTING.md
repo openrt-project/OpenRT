@@ -141,7 +141,7 @@ asks for:
 For anything on screen, add before and after pictures or a clip.
 
 **Before opening it.** Rebase onto `main`, run the
-[checks](#checks), and add the `CHANGELOG.md` line if players can notice the
+[checks](#checks), and add a file in `changelog.d/` if players can notice the
 change ([versions](#versions-and-changelog)).
 
 **Depending on another one.** If yours needs a pull request that is not merged
@@ -170,7 +170,7 @@ Before each commit:
 dotnet build OpenRT.slnx
 dotnet test OpenRT.slnx --no-build
 npm run lint:commits -- --from origin/main --to HEAD
-npm run test:governance && npm run check:governance
+npm run check:governance && npm run test:governance
 ```
 
 Before a push or a pull request, the full gate that CI runs:
@@ -179,7 +179,7 @@ Before a push or a pull request, the full gate that CI runs:
 dotnet build OpenRT.slnx --configuration Release
 dotnet test OpenRT.slnx --configuration Release --no-build
 npm run lint:commits -- --from origin/main --to HEAD
-npm run test:governance && npm run check:governance
+npm run check:governance && npm run test:governance
 ```
 
 If a change can alter any screen, compare visual snapshots with the current
@@ -255,12 +255,25 @@ reserved domains such as `example.com` or `.test`.
 OpenRT follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html)
 in the `0.Y.Z` series and
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) in `CHANGELOG.md`.
+A change does not edit that file. It adds a small one of its own in
+`changelog.d/`, so two branches never conflict over it.
 
 - Large gameplay, storage or UI work ships in `0.Y.0` stages that each build
   and pass all checks. `0.Y.Z` is for fixes and polish.
-- One sentence per change players can notice, under `Added`, `Changed`,
-  `Deprecated`, `Removed`, `Fixed` or `Security` (no empty headings). No file
-  paths, commit hashes, refactors or test-only changes.
+- One sentence per change players can notice, in a file named after the issue
+  and the kind, such as `changelog.d/12.fixed.md`. The kinds are `added`,
+  `changed`, `deprecated`, `removed`, `fixed` and `security`. Write plain text,
+  one change per line, at most 300 characters. No file paths, commit hashes,
+  refactors or test-only changes. `npm run check:governance` says what is wrong
+  with a file.
+- `node scripts/changelog.mjs show` prints what the next release will say.
+- **A branch that still adds to `CHANGELOG.md`** keeps working. To move its
+  lines into files, rebase it onto `main`, run
+  `node scripts/changelog.mjs move <issue>` and commit what it changed. If the
+  rebase stops at `CHANGELOG.md`, keep the lines of both sides. It compares
+  with `origin/main`. Where `origin` is your fork, name the repository's `main`
+  as you have it, such as `move <issue> upstream/main`: an old base takes other
+  people's lines along.
 
 | Stage | `<Version>` | For players |
 | :--- | :--- | :--- |
@@ -273,32 +286,39 @@ in the `0.Y.Z` series and
   beta release raises the last number, whatever it holds. `X.Y.Z` changes only
   for the next planned version: `0.2.0`, or `0.1.1` when only fixes are planned
   after `0.1.0`. A `feat` turns a planned `0.1.1` into `0.2.0`.
-- **Between releases.** The first player-visible change adds `## [Unreleased]`
-  and sets `<Version>` in `OpenRT/OpenRT.csproj` to the last release plus
-  `.dev`. Before the first release it is `0.1.0-alpha.0.dev`; after a full
-  release, the next planned version with `-alpha.0.dev`.
+- **Between releases.** The first player-visible change sets `<Version>` in
+  `OpenRT/OpenRT.csproj` to the last release plus `.dev`. Before the first
+  release it is `0.1.0-alpha.0.dev`; after a full release, the next planned
+  version with `-alpha.0.dev`.
 - **Version test.** Update `GameVersionTests` in
   `OpenRT.Tests/Formats/FormatKeysTests.cs` whenever `<Version>` changes.
-- **Open pull requests at a release.** After rebasing, move your entry to a new
-  `## [Unreleased]`. Git can leave it under the released heading without a
-  conflict, and the check does not notice.
-- **Nothing players notice.** Leave the changelog and the version alone.
+- **Open pull requests at a release.** Rebase them after it: the first one
+  that players notice also sets `.dev`. A file in `changelog.d/` waits for the
+  next release. A line that a branch added to `CHANGELOG.md` can end up under
+  the released heading after a rebase, without a conflict, and the check does
+  not notice: move it into a file.
+- **Nothing players notice.** Add no file and leave the version alone.
 
-`npm run check:governance` checks that the two files agree.
+`npm run check:governance` checks that the files and `<Version>` agree.
 
 ### Releasing
 
 1. Open a `[TASK]` issue for the release, and a branch such as
    `chore/release-0-1-0-alpha-1`.
 2. Run `node scripts/prepare-release.mjs 0.1.0-alpha.1`. It sets `<Version>` and
-   the version test, and turns `## [Unreleased]` into the section of the release.
+   the version test, and writes the section of the release: the lines under
+   `## [Unreleased]`, if there is such a heading, and then those of the files in
+   `changelog.d/`, which it removes.
 3. Read that section once and make its lines fit together. `node
    scripts/release-notes.mjs 0.1.0-alpha.1` shows the page players will see.
 4. Open the pull request `chore(release): 0.1.0-alpha.1`. It changes nothing
-   else. Run the full gate. GitHub then builds the downloads for Windows and
-   Linux and opens them; merge when all is green. With the
-   [Mac jobs](docs/testing.md#macs) on, it builds the two Mac ones too, and opens
-   the Apple one only as described below.
+   else. If another change with a line reaches `main` first, make the release
+   branch again from `main`, so that the line is in the section. If the release
+   was merged without that line, `Release` refuses to publish: move the line into
+   the section and delete the file. Run the full gate. GitHub then builds the
+   downloads for Windows and Linux and opens them; merge when all is green. With
+   the [Mac jobs](docs/testing.md#macs) on, it builds the two Mac ones too, and
+   opens the Apple one only as described below.
 
 The rest happens by itself: once `Linux` and `Windows` have passed on `main`, the
 workflow `Release` builds every download, opens them on their own systems (the
@@ -320,7 +340,7 @@ If a step fails, nothing is published. When the cause is outside the
 repository, such as a lost connection, choose "Re-run failed jobs". A re-run
 uses the same commit, so a fault in the code needs a pull request: keep
 `<Version>` as it is, and add the line to the section of the release instead of
-a new `## [Unreleased]`. Merging it publishes the release. A tag is never moved
+a file in `changelog.d/`. Merging it publishes the release. A tag is never moved
 or reused.
 
 A full release tells the whole story: the script joins the lines of its alphas
@@ -339,7 +359,8 @@ An urgent fix is the next release: `alpha.2` after `alpha.1`, `0.1.1` after
    `downloads.yml`, `release.yml`, `check-apple-download.mjs`,
    `publish-release.mjs` and `release-notes.mjs`. Without them the downloads
    fail, a release without Mac downloads is refused, or the page does not say
-   that the Apple one was not opened.
+   that the Apple one was not opened. A branch from that tag has no
+   `changelog.d/`, so a line for it goes into `CHANGELOG.md`.
 2. Branch `fix/<slug>`, then the release pull request's branch (such as
    `chore/release-0-1-0-alpha-2`), from `release/X.Y`, and squash-merge both into
    it. Wherever this guide says `main` for checks and pull requests, use
@@ -349,7 +370,7 @@ An urgent fix is the next release: `alpha.2` after `alpha.1`, `0.1.1` after
    Releases page before you go on, then close the release's issue.
 4. Bring the fix to `main` in a second `fix/<slug>` pull request cut from `main`.
    That one closes the issue of the fix.
-   Instead of a new entry under `## [Unreleased]`, it adds the dated release
+   Instead of a file in `changelog.d/`, it adds the dated release
    section, keeping releases newest first. It raises `<Version>` if the check
    asks for it.
 5. Delete `release/X.Y`.

@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 
-import { appleWasOpened, checkFolder, checkUploads, macIsIncluded, main, plan, publish } from "./publish-release.mjs";
+import { appleWasOpened, checkFolder, checkUploads, macIsIncluded, main, plan, publish, waitingChangelogFiles } from "./publish-release.mjs";
 import { DOWNLOADS, downloadsFor } from "./release-notes.mjs";
 
 const COMMIT = "a".repeat(40);
@@ -23,6 +23,28 @@ describe("whether a commit has a release to publish", () => {
   it("has none between two releases, or when it is published already", () => {
     assert.equal(check({ version: "0.1.0-alpha.1.dev" }).publish, false);
     assert.equal(check({ releases: [{ tag_name: "v0.1.0-alpha.1", draft: false }], tagCommit: OTHER }).publish, false);
+  });
+
+  it("stops while a line waits in changelog.d, until the version is published", () => {
+    const waiting = ["13.fixed.md", "14\n::error::.md"];
+
+    assert.throws(() => check({ waiting }), {
+      message: "ERR_RELEASE_LINES_WAITING: the page of 0.1.0-alpha.1 would lack 13.fixed.md, 14\\n::error::.md of changelog.d/; move the lines into its section of CHANGELOG.md and delete the files",
+    });
+    assert.equal(check({ waiting, releases: [{ tag_name: "v0.1.0-alpha.1", draft: false }] }).publish, false);
+    assert.equal(check({ waiting, version: "0.1.0-alpha.1.dev" }).publish, false, "between releases the lines wait for the next one");
+  });
+
+  it("finds the files that wait, without the README and hidden files", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "openrt-publish-lines-"));
+    try {
+      assert.deepEqual(waitingChangelogFiles(root), []);
+      fs.mkdirSync(path.join(root, "changelog.d"));
+      for (const name of ["README.md", ".gitkeep", "13.fixed.md", "9.added.md"]) fs.writeFileSync(path.join(root, "changelog.d", name), "One.\n");
+      assert.deepEqual(waitingChangelogFiles(root), ["13.fixed.md", "9.added.md"]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("tells of a release that is in the changelog but was never published", () => {

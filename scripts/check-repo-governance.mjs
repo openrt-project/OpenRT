@@ -22,9 +22,14 @@ export const REQUIRED_PR_HEADINGS = [
 export const REQUIRED_CHECKLIST_ITEMS = [
   "Builds, tests pass, and new behavior has a test",
   "Saved data of earlier versions does not crash the game, and no file of a player is deleted without telling them",
-  "`CHANGELOG.md` has a line if players can notice it",
+  "`changelog.d/` has a line if players can notice it",
   "No private files, paths, keys or copyrighted songs",
 ];
+
+// A pull request that was opened from an older template still passes with the wording it has.
+const OLDER_CHECKLIST_WORDINGS = new Map([
+  ["`changelog.d/` has a line if players can notice it", "`CHANGELOG.md` has a line if players can notice it"],
+]);
 
 // The placeholders of the same template; a test keeps them the same.
 export const TEMPLATE_PLACEHOLDERS = [
@@ -72,14 +77,18 @@ const FORBIDDEN_TRAILER_PATTERNS = [
   /\b(?:generated|created|authored)\s+(?:by|with)\s+\[?(?:(?:ai|llm)\b|anthropic|openai|chatgpt|copilot|gemini|claude(?:[ \t]+(?:code|ai|opus|sonnet|haiku|fable|\d)|\]|[ \t\r]*(?:[.!][ \t\r]*)?$))/im,
 ];
 
-const KEEP_A_CHANGELOG_SECTIONS = new Set([
-  "Added",
-  "Changed",
-  "Deprecated",
-  "Removed",
-  "Fixed",
-  "Security",
-]);
+/** The headings of Keep a Changelog, in the order in which a release lists them. */
+export const CHANGELOG_HEADINGS = ["Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"];
+const KEEP_A_CHANGELOG_SECTIONS = new Set(CHANGELOG_HEADINGS);
+
+/** Where a change puts its lines for players until the next release gathers them. */
+export const CHANGELOG_FOLDER = "changelog.d";
+export const MAX_CHANGELOG_LINE_LENGTH = 300;
+
+// The number of the issue, then the kind: 12.fixed.md.
+const CHANGELOG_FILE_PATTERN = new RegExp(
+  String.raw`^([1-9]\d*)\.(${CHANGELOG_HEADINGS.join("|").toLowerCase()})\.md$`,
+);
 
 const RELEASE_HEADING_PATTERN = /^## \[([^\]]+)\] - (\d{4}-\d{2}-\d{2})$/;
 
@@ -333,7 +342,8 @@ export function validatePrBody(body, { mustClose = true } = {}) {
       .filter(Boolean)
       .map(([, mark, text]) => ({ isTicked: mark.toLowerCase() === "x", text: text.trim() }));
     for (const item of REQUIRED_CHECKLIST_ITEMS) {
-      if (!boxes.some((box) => box.text.startsWith(item))) {
+      const wordings = [item, OLDER_CHECKLIST_WORDINGS.get(item)].filter(Boolean);
+      if (!boxes.some((box) => wordings.some((wording) => box.text.startsWith(wording)))) {
         reject("missing-box", `"## Checklist" is missing the box "${item}". Add it back as the template has it.`);
       }
     }
@@ -599,6 +609,78 @@ export function validateChangelogContent(filePath, content) {
   return { findings, latestReleaseVersion, hasUnreleasedEntries };
 }
 
+/** What the name of a file in the changelog folder says, or null when it has another form. */
+export function parseChangelogFileName(name) {
+  const [, id, kind] = name.match(CHANGELOG_FILE_PATTERN) ?? [];
+  if (id === undefined) return null;
+  return { id, heading: CHANGELOG_HEADINGS.find((heading) => heading.toLowerCase() === kind) };
+}
+
+/** The changes a file of the changelog folder names, one per line. A bullet in front of a line is allowed. */
+export function changelogFileLines(text) {
+  return text
+    .replace(/^\uFEFF/, "")
+    .split(/\r?\n/)
+    .map((line) => line.trimEnd().replace(/^[-*+](?:[ \t]+|$)/, ""))
+    .filter((line) => line !== "");
+}
+
+/**
+ * The files of the changelog folder, by issue number and then by kind, so that a release always lists them alike. Its README
+ * and hidden files are not among them. `text` is null for what is no plain file, such as a folder or a symbolic link.
+ */
+export function readChangelogFiles(root) {
+  const folder = path.join(root, CHANGELOG_FOLDER);
+  if (!fs.existsSync(folder)) return [];
+  return fs
+    .readdirSync(folder, { withFileTypes: true })
+    .filter((entry) => entry.name !== "README.md" && !entry.name.startsWith("."))
+    .map((entry) => ({ name: entry.name, text: entry.isFile() ? fs.readFileSync(path.join(folder, entry.name), "utf8") : null }))
+    .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
+}
+
+/** Returns findings for files of the changelog folder that a release could not list as they are. */
+export function validateChangelogFiles(files) {
+  return files.flatMap(({ name, text }) => {
+    // Escaped, here and for the text of a line, so that a line break cannot start a workflow command in the log.
+    const filePath = `${CHANGELOG_FOLDER}/${JSON.stringify(name).slice(1, -1)}`;
+    const broken = (message) => finding("ERR_GOV_CHANGELOG_FILE_INVALID", message);
+    if (!parseChangelogFileName(name)) {
+      const kinds = CHANGELOG_HEADINGS.join(", ").toLowerCase();
+      return [
+        broken(
+          `${filePath} has a name a release cannot read. Name the file after the issue and the kind, such as ${CHANGELOG_FOLDER}/12.fixed.md. The kind is one of ${kinds}.`,
+        ),
+      ];
+    }
+    if (text === null) return [broken(`${filePath} is no plain file. A folder or a link cannot hold the lines; write a file.`)];
+    const lines = changelogFileLines(text);
+    if (lines.length === 0) {
+      return [broken(`${filePath} has no text. Write one sentence that says what players notice, or delete the file.`)];
+    }
+    return lines.flatMap((line) => {
+      const start = JSON.stringify(line.trim().slice(0, 40));
+      if (/^\s/.test(line)) {
+        return [broken(`${filePath}: the line ${start} starts with a space. Each line is one change, so keep its sentence on one line.`)];
+      }
+      if (line.startsWith("#")) {
+        return [broken(`${filePath}: ${start} is a heading. The name of the file says the kind, so write only the sentences.`)];
+      }
+      if (line.length > MAX_CHANGELOG_LINE_LENGTH) {
+        return [
+          broken(
+            `${filePath}: the line ${start} has ${line.length} characters, and ${MAX_CHANGELOG_LINE_LENGTH} is the most. Say it shorter, or write a second line for a second change.`,
+          ),
+        ];
+      }
+      if (hasCommitShaOrSourcePath(line)) {
+        return [broken(`${filePath}: the line ${start} names a commit or a source file. Say what players notice instead.`)];
+      }
+      return [];
+    });
+  });
+}
+
 // The development version a message offers as an example after `release`.
 function developmentVersionExample(release) {
   if (release.includes("-")) return `${release}.dev`;
@@ -607,8 +689,8 @@ function developmentVersionExample(release) {
 }
 
 /**
- * Verifies that OpenRT.csproj <Version> agrees with CHANGELOG.md: X.Y.Z-alpha.0.dev while there is no
- * release, a newer ".dev" version while the Unreleased section has entries, and the latest release
+ * Verifies that OpenRT.csproj <Version> agrees with CHANGELOG.md and the changelog folder: X.Y.Z-alpha.0.dev
+ * while there is no release, a newer ".dev" version while something is unreleased, and the latest release
  * otherwise.
  */
 export function validateProjectVersionAgreement(csprojText, latestReleaseVersion, hasUnreleasedEntries = false) {
@@ -636,12 +718,12 @@ export function validateProjectVersionAgreement(csprojText, latestReleaseVersion
   if (hasUnreleasedEntries) {
     if (parsed?.isDevelopment && compareVersions(projectVersion, latestReleaseVersion) > 0) return [];
     return mismatch(
-      `CHANGELOG.md has unreleased entries, so set <Version> in OpenRT/OpenRT.csproj to a ".dev" version newer than ${latestReleaseVersion}, for example ${developmentVersionExample(latestReleaseVersion)}; it is "${projectVersion}".`,
+      `CHANGELOG.md or ${CHANGELOG_FOLDER}/ has unreleased entries, so set <Version> in OpenRT/OpenRT.csproj to a ".dev" version newer than ${latestReleaseVersion}, for example ${developmentVersionExample(latestReleaseVersion)}; it is "${projectVersion}".`,
     );
   }
   if (latestReleaseVersion !== projectVersion) {
     return mismatch(
-      `CHANGELOG.md has nothing unreleased, so set <Version> in OpenRT/OpenRT.csproj to its latest release, <Version>${latestReleaseVersion}</Version>; it is "${projectVersion}".`,
+      `Nothing is unreleased in CHANGELOG.md or ${CHANGELOG_FOLDER}/, so set <Version> in OpenRT/OpenRT.csproj to its latest release, <Version>${latestReleaseVersion}</Version>; it is "${projectVersion}".`,
     );
   }
   return [];
@@ -781,6 +863,9 @@ export function runGovernanceChecks({ cwd = process.cwd(), env = process.env } =
     }
   }
 
+  const changelogFiles = readChangelogFiles(cwd);
+  findings.push(...validateChangelogFiles(changelogFiles));
+
   const changelogPath = path.join(cwd, "CHANGELOG.md");
   if (fs.existsSync(changelogPath)) {
     const result = validateChangelogContent("CHANGELOG.md", fs.readFileSync(changelogPath, "utf8"));
@@ -792,7 +877,7 @@ export function runGovernanceChecks({ cwd = process.cwd(), env = process.env } =
         ...validateProjectVersionAgreement(
           fs.readFileSync(csprojPath, "utf8"),
           result.latestReleaseVersion,
-          result.hasUnreleasedEntries,
+          result.hasUnreleasedEntries || changelogFiles.length > 0,
         ),
       );
     }

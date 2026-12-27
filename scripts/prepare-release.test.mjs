@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { checkNextVersion, combine, prepare } from "./prepare-release.mjs";
+import { readChangelogFiles, validateChangelogFiles } from "./check-repo-governance.mjs";
+import { checkNextVersion, combine, prepare, unreleasedSection } from "./prepare-release.mjs";
 
 const files = (changelog, version) => ({
   changelog: `# Changelog\n\nAll changes.\n\n${changelog}`,
@@ -87,6 +90,64 @@ describe("the files of a release pull request", () => {
     assert.match(changelog, /## \[0\.1\.0\] - 2027-03-01\n\nThe first full version\.\n\n### Added\n\nSongs come from many games\.\n- A Music screen\nwith a queue\.\n\n### Fixed\n\n- A late fix\.\n/);
   });
 
+  it("get the lines of changelog.d under their headings, after the ones in CHANGELOG.md", () => {
+    const older = "## [0.1.0-alpha.1] - 2026-12-24\n\n### Added\n\n- The first one.\n";
+    const result = prepare({
+      ...files(`## [Unreleased]\n\n### Fixed\n\n- An old line.\n\n### Added\n\n- A line in both.\n\n${older}`, "0.1.0-alpha.1.dev"),
+      files: [
+        { name: "7.fixed.md", text: "A crash.\nA freeze.\n" },
+        { name: "8.added.md", text: "- A line in both.\n- A screen.\n" },
+        { name: "9.removed.md", text: "A button.\n" },
+      ],
+      version: "0.1.0-alpha.2", date: "2026-12-30",
+    });
+
+    assert.equal(result.changelog, `# Changelog\n\nAll changes.\n\n## [0.1.0-alpha.2] - 2026-12-30\n\n### Added\n\n- A line in both.\n- A screen.\n\n### Removed\n\n- A button.\n\n### Fixed\n\n- An old line.\n- A crash.\n- A freeze.\n\n${older}`);
+  });
+
+  it("are made from changelog.d alone, after a release has left no Unreleased heading", () => {
+    const released = files("## [0.1.0-alpha.1] - 2026-12-24\n\n### Added\n\n- The first one.\n", "0.1.0-alpha.1.dev");
+    const line = [{ name: "7.fixed.md", text: "A crash.\n" }];
+
+    assert.match(
+      prepare({ ...released, files: line, version: "0.1.0-alpha.2", date: "2026-12-30" }).changelog,
+      /All changes\.\n\n## \[0\.1\.0-alpha\.2\] - 2026-12-30\n\n### Fixed\n\n- A crash\.\n\n## \[0\.1\.0-alpha\.1\]/,
+    );
+    const full = prepare({ ...released, files: line, version: "0.1.0", date: "2027-03-01" }).changelog;
+    assert.match(full, /## \[0\.1\.0\] - 2027-03-01\n\n### Added\n\n- The first one\.\n\n### Fixed\n\n- A crash\.\n\n/);
+  });
+
+  it("are not made while a file or a heading would be left out", () => {
+    const alpha = { ...files("## [Unreleased]\n\n### Added\n\n- One.\n", "0.1.0-alpha.0.dev"), version: "0.1.0-alpha.1", date: "2026-12-24" };
+
+    assert.throws(() => prepare({ ...alpha, files: [{ name: "7.fix.md", text: "Two.\n" }] }), /ERR_GOV_CHANGELOG_FILE_INVALID/);
+    const typo = { ...alpha, changelog: alpha.changelog.replace("- One.", "- One.\n\n### Fix\n\n- Two."), files: [{ name: "7.fixed.md", text: "Three.\n" }] };
+    assert.throws(() => prepare(typo), /"### Fix" is not a standard/);
+  });
+
+  it("remove the files they took lines from, and keep the README", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "openrt-release-lines-"));
+    try {
+      for (const folder of ["scripts", "changelog.d", "OpenRT", "OpenRT.Tests/Formats"]) fs.mkdirSync(path.join(root, folder), { recursive: true });
+      for (const script of ["prepare-release.mjs", "check-repo-governance.mjs", "release-notes.mjs"]) {
+        fs.copyFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), script), path.join(root, "scripts", script));
+      }
+      const made = files("", "0.1.0-alpha.0.dev");
+      fs.writeFileSync(path.join(root, "CHANGELOG.md"), `${made.changelog}## [Unreleased]\n`);
+      fs.writeFileSync(path.join(root, "OpenRT/OpenRT.csproj"), made.project);
+      fs.writeFileSync(path.join(root, "OpenRT.Tests/Formats/FormatKeysTests.cs"), made.versionTest);
+      fs.writeFileSync(path.join(root, "changelog.d/README.md"), "About this folder.\n");
+      fs.writeFileSync(path.join(root, "changelog.d/7.added.md"), "A screen.\n");
+
+      execFileSync(process.execPath, [path.join(root, "scripts/prepare-release.mjs"), "0.1.0-alpha.1"], { stdio: "pipe" });
+
+      assert.match(fs.readFileSync(path.join(root, "CHANGELOG.md"), "utf8"), /### Added\n\n- A screen\.\n/);
+      assert.deepEqual(fs.readdirSync(path.join(root, "changelog.d")), ["README.md"]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("are not made for another version than the project plans", () => {
     const alpha = files("## [Unreleased]\n\n### Fixed\n\n- One.\n\n## [0.1.0-alpha.3] - 2026-12-30\n\n### Added\n\n- Two.\n", "0.1.0-alpha.3.dev");
 
@@ -102,12 +163,15 @@ describe("the files of a release pull request", () => {
   it("can be made from the ones in this repository", () => {
     const read = (name) => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", name), "utf8");
     const changelog = read("CHANGELOG.md");
-    if (!/^## \[Unreleased\]/m.test(changelog)) return;
+    const lines = readChangelogFiles(path.join(path.dirname(fileURLToPath(import.meta.url)), ".."));
     const project = read("OpenRT/OpenRT.csproj");
-    const version = project.match(/<Version>([^<]+)\.dev</)[1].replace(/\d+$/, (number) => Number(number) + 1);
+    const planned = project.match(/<Version>([^<]+)\.dev</)?.[1];
+    // No release can be made from a wrong file or version; the repository check says what is wrong with them.
+    if (!planned || validateChangelogFiles(lines).length > 0 || !unreleasedSection(changelog, lines)) return;
+    const version = planned.replace(/\d+$/, (number) => Number(number) + 1);
 
     assert.doesNotThrow(() => prepare({
-      changelog, project, versionTest: read("OpenRT.Tests/Formats/FormatKeysTests.cs"), version, date: "2099-01-01",
+      changelog, project, versionTest: read("OpenRT.Tests/Formats/FormatKeysTests.cs"), files: lines, version, date: "2099-01-01",
     }));
   });
 });
