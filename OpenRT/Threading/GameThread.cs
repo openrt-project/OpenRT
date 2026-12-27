@@ -14,7 +14,7 @@ namespace OpenRT.Threading
         public double CurrentHz { get; private set; }
         public double FrameTimeMs { get; private set; }
 
-        private const int StopTimeoutMs = 2000;
+        internal const int StopTimeoutMs = 2000;
 
         private Thread? thread;
         // The last thread Stop gave up waiting for.

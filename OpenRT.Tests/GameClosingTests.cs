@@ -11,6 +11,7 @@ using NUnit.Framework;
 using OpenRT.Configuration;
 using OpenRT.Framework.Bindables;
 using OpenRT.Graphics;
+using OpenRT.Startup;
 using OpenRT.Storage;
 using OpenRT.Threading;
 using OpenRT.UI.Preview;
@@ -69,7 +70,16 @@ namespace OpenRT.Tests
                 || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")))
                 Assert.Ignore("Needs a Linux display and OPENRT_TESTS_DRAW=1.");
 
-            var game = new Game(new StorageLocation(dir, StorageKind.Temporary)) { Backend = backend };
+            var shownOn = new List<Thread>();
+            var game = new Game(new StorageLocation(dir, StorageKind.Temporary))
+            {
+                Backend = backend,
+                ShowWindow = shown =>
+                {
+                    shownOn.Add(Thread.CurrentThread);
+                    DesktopWindow.BringToFront(shown);
+                }
+            };
             bool ended = false;
             game.EndStuckProcess = () => Volatile.Write(ref ended, true);
             Exception? failure = null;
@@ -96,6 +106,12 @@ namespace OpenRT.Tests
             Assert.That(failure, Is.Null);
             // The window's first events, a resize among them, are read by then; a resize would wait for the held frame.
             Thread.Sleep(1000);
+
+            // Another start of the game asks from a thread of its own; only the thread that made the window may touch it.
+            var asked = game.ShowRequests.Ask();
+            HangGuard.Wait("the window to be shown", asked);
+            Assert.That(asked.Result, Is.EqualTo(ShowAnswer.Shown));
+            Assert.That(shownOn, Is.EqualTo(new[] { thread }));
 
             var window = Get<Sdl2Window>(game, "window");
             var runner = Get<ThreadRunner>(game, "threadRunner");
@@ -162,6 +178,7 @@ namespace OpenRT.Tests
                 Assert.That(rendererLeft, Is.False, "the renderer was left when the window went");
                 Assert.That(deviceLeft, Is.False, "the graphics device was left when the window went");
                 Assert.That(ended, Is.False, "a normal close must not end the process by force");
+                Assert.That(game.ShowRequests.Ask().Result, Is.EqualTo(ShowAnswer.Closing), "a start that comes now has to wait for the end");
             });
         }
 

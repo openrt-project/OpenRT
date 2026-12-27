@@ -2,8 +2,10 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using OpenRT.Graphics;
+using OpenRT.Startup;
 using OpenRT.Threading;
 using Veldrid;
+using Veldrid.Sdl2;
 
 namespace OpenRT
 {
@@ -15,6 +17,25 @@ namespace OpenRT
         private static readonly TimeSpan LastFrameLimit = TimeSpan.FromSeconds(2);
         private static readonly TimeSpan ContextEndLimit = TimeSpan.FromSeconds(2);
 
+        private static readonly TimeSpan UsualHideLimit = TimeSpan.FromSeconds(10);
+        private static readonly TimeSpan UsualClosingLimit = TimeSpan.FromMinutes(2);
+
+        /// <summary>
+        /// How long a game that begins to close can still run, by the limits of its steps: drawing stops, the last frame arrives, the
+        /// window goes from view, and then all the rest, whether the window went or not (<see cref="HideWithin"/>).
+        /// </summary>
+        internal static readonly TimeSpan LongestClosing =
+            TimeSpan.FromMilliseconds(GameThread.StopTimeoutMs) + LastFrameLimit + UsualHideLimit + UsualClosingLimit;
+
+        /// <summary>
+        /// The wishes of other starts to see this game's window. The thread that owns the window grants them, and closing answers
+        /// that the game is about to end.
+        /// </summary>
+        internal ShowRequests ShowRequests { get; init; } = new();
+
+        /// <summary>Brings the window to the front, on the thread that owns it.</summary>
+        internal Action<Sdl2Window> ShowWindow { get; init; } = DesktopWindow.BringToFront;
+
         /// <summary>
         /// Ends the process, from any thread, after whatever has to follow the game. Closing calls it when a wait in it does
         /// not come back. Null where the process outlives the game, and closing then waits.
@@ -25,10 +46,10 @@ namespace OpenRT
         /// How long all of closing may take. It is longer than the limited waits inside closing add up to, so it ends only a
         /// wait that has no limit of its own, such as the one for the last database writes.
         /// </summary>
-        internal TimeSpan ClosingLimit { get; set; } = TimeSpan.FromMinutes(2);
+        internal TimeSpan ClosingLimit { get; set; } = UsualClosingLimit;
 
         /// <summary>How long the window system may take to hide the window.</summary>
-        internal TimeSpan HideLimit { get; set; } = TimeSpan.FromSeconds(10);
+        internal TimeSpan HideLimit { get; set; } = UsualHideLimit;
 
         /// <summary>How long the graphics device and the window may take to go.</summary>
         internal TimeSpan GraphicsLimit { get; set; } = TimeSpan.FromSeconds(10);
