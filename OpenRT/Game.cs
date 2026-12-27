@@ -5185,16 +5185,12 @@ namespace OpenRT
                 if (!diff.PlaysNoMusic && (!keepsMusic || keepsMix) && !string.IsNullOrEmpty(set.AudioFilePath))
                     track = audioManager.LoadMusic(set);
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
-            {
-                // The chart is still selected without music, as when its audio file is missing.
-                Console.WriteLine($"[ERROR] ERR_PREVIEW_LOAD_FAILED: {set.ArchivePath}: {ex.Message}");
-            }
             catch (Exception ex)
             {
-                // Any other fault in a decoder or the audio backend must still publish a result: an exception that left the
-                // task would fail it unobserved and the selection would never apply.
-                Console.WriteLine($"[ERROR] ERR_PREVIEW_LOAD_FAILED: {set.ArchivePath}: {ex.GetType().Name}: {ex.Message}");
+                // The chart is still selected without music, as when its audio file is missing. Any fault, one in a decoder or
+                // the audio backend too, must publish a result: an exception that left the task would fail it unobserved and
+                // the selection would never apply.
+                Console.WriteLine($"[ERROR] ERR_PREVIEW_LOAD_FAILED: {ChartSoundLoader.SongName(set)}: {ChartSoundLoader.Describe(ex, set)}");
             }
             PreviewLoad? replaced;
             lock (previewSync)

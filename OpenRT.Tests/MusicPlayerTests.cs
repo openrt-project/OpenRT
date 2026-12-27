@@ -95,6 +95,32 @@ namespace OpenRT.Tests
             Assert.That((player.CurrentKey, player.Deck), Is.EqualTo(("Bravo", MusicDeck.Playing)));
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        [NonParallelizable] // The line is read from the console.
+        public void ASongWhoseMusicFailsToLoadIsLoggedWithoutThePlayersFolders(bool packed)
+        {
+            BeatmapSet set = library.Song("Alpha");
+            if (packed) set.ArchivePath = Path.Combine(library.Root, "Alpha.osz");
+            else set.FolderPath = Path.Combine(library.Root, "Alpha");
+            // The music of an archive is unpacked into the game's data folder, away from the archive.
+            set.AudioFilePath = Path.Combine(library.Root, packed ? "media" : "Alpha", "song.mp3");
+            using var player = new MusicPlayer(new MusicPlayerEnvironment
+            {
+                Load = song => throw new InvalidOperationException($"no decoder for '{song.AudioFilePath}'"),
+                Background = work => work()
+            });
+            player.LibraryLoaded(new[] { set }, everyFolderPresent: true);
+            player.Update(0);
+
+            string[] lines = ConsoleLog.LinesWith("ERR_MUSIC_LOAD_FAILED", () => player.Play("Alpha", new[] { "Alpha" }, MusicSource.All));
+
+            Assert.That(lines, Has.Length.EqualTo(1));
+            Assert.That(lines[0], Does.StartWith(
+                $"[ERROR] ERR_MUSIC_LOAD_FAILED: {(packed ? "Alpha.osz" : "Alpha")}: InvalidOperationException: no decoder for 'song.mp3'"));
+            Assert.That(lines[0], Does.Not.Contain(Path.GetFileName(library.Root)));
+        }
+
         [Test]
         public void ASongWhoseFileHasNoSoundIsSkippedToo()
         {

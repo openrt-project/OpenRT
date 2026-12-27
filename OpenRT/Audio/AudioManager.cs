@@ -336,7 +336,7 @@ namespace OpenRT.Audio
             int decodeStream = OpenFileStream(filePath, BassFlags.Decode | BassFlags.Prescan, reader);
             if (decodeStream == 0)
             {
-                Console.WriteLine($"[ERROR] Failed to load stream {filePath}: {Bass.LastError}");
+                Console.WriteLine($"[ERROR] Failed to load stream {Path.GetFileName(filePath)}: {Bass.LastError}");
                 return null;
             }
 
@@ -374,7 +374,7 @@ namespace OpenRT.Audio
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                Console.WriteLine($"[ERROR] ERR_AUDIO_FILE_UNREADABLE: {path}: {ex.Message}");
+                Console.WriteLine($"[ERROR] ERR_AUDIO_FILE_UNREADABLE: {Path.GetFileName(path)}: {WithoutFolders(ex.Message, path)}");
                 return 0;
             }
 
@@ -456,7 +456,14 @@ namespace OpenRT.Audio
             };
         }
 
-        // Players share their logs, and .NET puts a file's whole path into its messages, so only the name is written.
+        // Players share their logs, and .NET puts a file's whole path into its messages, so only the name is written. The
+        // message has the path as the system spells it, which can differ from the one the file was opened by.
+        private static string WithoutFolders(string message, string path)
+        {
+            string name = Path.GetFileName(path);
+            return message.Replace(Path.GetFullPath(path), name).Replace(path, name);
+        }
+
         private static void LogReadFailure(Stream file, Exception failure)
         {
             string name = "a file in memory";
@@ -464,7 +471,7 @@ namespace OpenRT.Audio
             if ((file is StepManiaMp3.ChangedStream changed ? changed.Inner : file) is FileStream opened)
             {
                 name = Path.GetFileName(opened.Name);
-                message = message.Replace(opened.Name, name);
+                message = WithoutFolders(message, opened.Name);
             }
 
             Console.WriteLine($"[ERROR] ERR_AUDIO_READ_FAILED: {name}: {message}");
@@ -558,7 +565,7 @@ namespace OpenRT.Audio
             int sample = Bass.SampleLoad(filePath, 0, 0, 16, BassFlags.Default);
             if (sample == 0)
             {
-                Console.WriteLine($"[WARN] Bass.SampleLoad failed for '{key}' ({filePath}): {Bass.LastError}");
+                Console.WriteLine($"[WARN] Bass.SampleLoad failed for '{key}' ({Path.GetFileName(filePath)}): {Bass.LastError}");
                 return null;
             }
 
