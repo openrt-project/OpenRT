@@ -247,7 +247,7 @@ namespace OpenRT.UI.Preview
 
     /// <summary>
     /// Manages temporary, strictly in-memory replay rescoring on the Results screen, using
-    /// <see cref="CustomRulesetSession.RescoreReplay(OrtrReplay, IReadOnlyList{VsrgNoteEntry}, CustomRulesetDefinition)"/>
+    /// <see cref="CustomRulesetSession.RescoreReplay(OrtrReplay, IReadOnlyList{VsrgNoteEntry}, CustomRulesetDefinition, IReadOnlyList{TickJudgeTypingSection})"/>
     /// and, for Rhythm Judge, the judges the library evaluates saved plays with.
     /// Never writes to the play database or replay files; <see cref="Clear"/> reverts all state on exit.
     /// </summary>

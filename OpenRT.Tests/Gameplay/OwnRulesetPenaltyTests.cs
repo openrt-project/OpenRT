@@ -113,6 +113,50 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
+        public void AHoldHeldTooLongWithTimedReleaseEarnsNothingForItsRelease(
+            [ValueSource(nameof(Kinds))] CustomAccuracyKind kind, [Range(0, 5)] int tier)
+        {
+            var rules = OwnRules(kind);
+            rules.HoldMechanics = CustomRulesetPresets.VsrgTimedOd(8.0).HoldMechanics.Clone();
+            rules.HoldMechanics.OverheldJudgement = tier;
+            var notes = new List<VsrgNoteEntry> { new(0, 0, NoteType.Hold, Ms(1000), Ms(2000)) };
+            var session = new CustomRulesetSession(notes, rules, FourKeys());
+            session.Press(0, Ms(1000));
+            var before = session.GetCustomSummary();
+            var after = session.FinishCustom();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(before.BaseSummary.Score, Is.EqualTo(500_000), "the press is half of the hold");
+                Assert.That(after.TierCounts[tier], Is.EqualTo(tier == 0 ? 2 : 1), "it counts on the tier the ruleset names");
+                Assert.That(after.BaseSummary.HoldDrops, Is.EqualTo(1));
+                Assert.That(after.BaseSummary.Score, Is.LessThanOrEqualTo(500_000));
+                Assert.That(after.BaseSummary.AccuracyE5, Is.LessThan(before.BaseSummary.AccuracyE5));
+                Assert.That(after.BaseSummary.MaxCombo, Is.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public void AReleaseThatNeverCameHasNoTimingError()
+        {
+            // Nobody presses the first hold, and the second is held to the end of time; neither result is on the last tier.
+            var rules = OwnRules(CustomAccuracyKind.DiscretePoints);
+            rules.HoldMechanics.DroppedJudgement = 4;
+            rules.HoldMechanics.OverheldJudgement = 3;
+            var notes = new List<VsrgNoteEntry>
+            {
+                new(0, 0, NoteType.Hold, Ms(1000), Ms(2000)),
+                new(1, 1, NoteType.Hold, Ms(5000), Ms(6000))
+            };
+            var session = new CustomRulesetSession(notes, rules, FourKeys());
+            session.Press(1, Ms(5010));
+
+            var summary = session.FinishCustom();
+            Assert.That((summary.TierCounts[3], summary.TierCounts[4]), Is.EqualTo((1, 1)));
+            Assert.That((summary.BaseSummary.MeanErrorMs, summary.BaseSummary.UnstableRate), Is.EqualTo((10.0, 0.0)), "only the press has one");
+        }
+
+        [Test]
         public void APenaltyWorthLessThanNothingStillLowersTheScore()
         {
             var rules = OwnRules(CustomAccuracyKind.DiscretePoints);

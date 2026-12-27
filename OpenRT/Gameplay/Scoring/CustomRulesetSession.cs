@@ -9,7 +9,7 @@ using OpenRT.Timing;
 namespace OpenRT.Gameplay.Scoring
 {
     /// <summary>One chronological custom-ruleset judgment event including exact custom tier index.</summary>
-    /// <param name="HasTiming">Whether <paramref name="ErrorTicks"/> is how early or late a key was; a note that was not hit and a typing section have none.</param>
+    /// <param name="HasTiming">Whether <paramref name="ErrorTicks"/> is how early or late a key was; a note that was not hit, a release that never came and a typing section have none.</param>
     public readonly record struct CustomJudgeEvent(
         int NoteIndex,
         byte Column,
@@ -883,7 +883,7 @@ namespace OpenRT.Gameplay.Scoring
                     // HeadOrDropPenalty: active hold was held past EndTicks + ReleaseGraceMs.
                     holdStates[slot] = VsrgHoldVisualState.Dropped;
                     holdDrops++;
-                    RecordTierJudgment(slot, definition.HoldMechanics.OverheldJudgement, holdGraceTicks, isRelease: true, expLong, Standing.Penalty);
+                    RecordTierJudgment(slot, definition.HoldMechanics.OverheldJudgement, holdGraceTicks, isRelease: true, expLong, Standing.Penalty, hasTiming: false);
                 }
             }
             else if (kind == 2)
@@ -900,11 +900,11 @@ namespace OpenRT.Gameplay.Scoring
                         holdWasDropped[slot] = true;
                         holdDrops++;
                     }
-                    RecordTierJudgment(slot, definition.HoldMechanics.OverheldJudgement, widestRelLateTicks, isRelease: true, expLong);
+                    RecordTierJudgment(slot, definition.HoldMechanics.OverheldJudgement, widestRelLateTicks, isRelease: true, expLong, Standing.Penalty, hasTiming: false);
                 }
                 else
                 {
-                    RecordTierJudgment(slot, definition.HoldMechanics.DroppedJudgement, widestRelEarlyTicks, isRelease: true, expLong, Standing.Penalty);
+                    RecordTierJudgment(slot, definition.HoldMechanics.DroppedJudgement, widestRelEarlyTicks, isRelease: true, expLong, Standing.Penalty, hasTiming: false);
                 }
             }
             else if (kind == 4)
@@ -978,7 +978,7 @@ namespace OpenRT.Gameplay.Scoring
                     if (!holdWasDropped[slot]) { holdWasDropped[slot] = true; holdDrops++; }
                     holdStates[slot] = VsrgHoldVisualState.Dropped;
                     holdTailJudged[slot] = true;
-                    RecordTierJudgment(slot, definition.HoldMechanics.OverheldJudgement, widestRelLateTicks, isRelease: true, pausedRel);
+                    RecordTierJudgment(slot, definition.HoldMechanics.OverheldJudgement, widestRelLateTicks, isRelease: true, pausedRel, Standing.Penalty);
                 }
             }
         }
@@ -1369,7 +1369,9 @@ namespace OpenRT.Gameplay.Scoring
                 droppedHolds.Add(slot);
         }
 
-        private void RecordTierJudgment(int slot, int tierIndex, long errorTicks, bool isRelease, long judgedTicks, Standing standing = Standing.Hit)
+        // Without timing for a judgment made because time ran out: no key came up, so its error only says when that was.
+        private void RecordTierJudgment(
+            int slot, int tierIndex, long errorTicks, bool isRelease, long judgedTicks, Standing standing = Standing.Hit, bool hasTiming = true)
         {
             tierCounts[tierIndex]++;
             judgedCount++;
@@ -1411,7 +1413,7 @@ namespace OpenRT.Gameplay.Scoring
                 IsMineHit: false,
                 IsGhostTap: false,
                 judgedTicks,
-                HasTiming: standing != Standing.Missed));
+                HasTiming: hasTiming && standing != Standing.Missed));
         }
 
         private void RecordTypingSection(HitResult result, long judgedTicks)
