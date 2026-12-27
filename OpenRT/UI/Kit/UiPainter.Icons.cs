@@ -97,6 +97,36 @@ namespace OpenRT.UI.Kit
             Capsule(from, to, thickness, colour);
         }
 
+        /// <summary>A head over shoulders: a player or an account.</summary>
+        public void PersonIcon(float cx, float cy, float size, Colour4 colour)
+        {
+            float thickness = Math.Max(1.6f, size * 0.1f);
+            Ring(cx, cy - size * 0.2f, size * 0.22f, thickness, colour);
+            Arc(cx, cy + size * 0.5f, size * 0.36f, thickness, -90f, 180f, colour);
+        }
+
+        /// <summary>A closed padlock: what is kept secret.</summary>
+        public void LockIcon(float cx, float cy, float size, Colour4 colour)
+        {
+            float thickness = Math.Max(1.6f, size * 0.1f);
+            Arc(cx, cy - size * 0.1f, size * 0.22f, thickness, -90f, 180f, colour);
+            Fill(new RectangleF(cx - size * 0.36f, cy - size * 0.1f, size * 0.72f, size * 0.54f), colour, size * 0.1f);
+        }
+
+        /// <summary>An arrow leaving a corner: what opens outside the game.</summary>
+        public void OutsideIcon(float cx, float cy, float size, Colour4 colour)
+        {
+            float thickness = Math.Max(1.6f, size * 0.1f), half = size * 0.38f;
+            var tip = new Vector2(cx + half, cy - half);
+            Capsule(new Vector2(cx - size * 0.04f, cy + size * 0.04f), tip, thickness, colour);
+            Capsule(tip, new Vector2(cx + size * 0.04f, cy - half), thickness, colour);
+            Capsule(tip, new Vector2(cx + half, cy - size * 0.04f), thickness, colour);
+            Capsule(new Vector2(cx - half, cy - size * 0.24f), new Vector2(cx - half, cy + half), thickness, colour);
+            Capsule(new Vector2(cx - half, cy + half), new Vector2(cx + size * 0.24f, cy + half), thickness, colour);
+            Capsule(new Vector2(cx - half, cy - size * 0.24f), new Vector2(cx - size * 0.2f, cy - size * 0.24f), thickness, colour);
+            Capsule(new Vector2(cx + size * 0.24f, cy + size * 0.2f), new Vector2(cx + size * 0.24f, cy + half), thickness, colour);
+        }
+
         // The x of the cone's wide end, in units of the icon size from its center.
         private const float SpeakerConeBase = -0.04f;
 
