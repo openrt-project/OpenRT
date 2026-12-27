@@ -181,6 +181,21 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
+        public void TheRoomTheLanesTakeHoldsAnEnlargedPopupOfAnOuterLane()
+        {
+            var playfield = Lanes(18);
+            skins.JudgmentPosition.Value = JudgmentPosition.OnEachNote;
+            skins.JudgmentSize.Value = 200f;
+
+            var room = playfield.ExtentFor(1920, 1080);
+
+            // At 200 % a popup may be twice as wide as its lane, half a lane past it on each side.
+            var columns = playfield.Layout.VisualColumns;
+            Assert.That(room.Left, Is.LessThanOrEqualTo(columns[0].CenterX - columns[0].Width));
+            Assert.That(room.Right, Is.GreaterThanOrEqualTo(columns[^1].CenterX + columns[^1].Width));
+        }
+
+        [Test]
         public void AShownJudgmentIsDrawnWithoutAllocating([Values] JudgmentPosition position)
         {
             skins.JudgmentPosition.Value = position;

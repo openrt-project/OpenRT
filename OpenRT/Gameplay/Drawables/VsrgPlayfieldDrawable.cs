@@ -445,6 +445,7 @@ namespace OpenRT.Gameplay.Drawables
         private readonly SkinManager skinManager;
         private readonly ScoreProcessor scoreProcessor;
         private readonly object stateLock = new();
+        private double? playerReceptorPosition;
 
         private BeatmapDifficulty? currentDifficulty;
         private VsrgPreparedNotes? preparedNotes;
@@ -540,7 +541,12 @@ namespace OpenRT.Gameplay.Drawables
         public ScratchSide ScratchSide { get; set; } = ScratchSide.Left;
         public double ScrollPixelsPerSecond { get; set; } = VsrgPlayfieldLayout.DefaultScrollPixelsPerSecond;
         /// <summary>The player's own hit line position, or null to draw it where the lane skin says (<see cref="VsrgHitLine"/>).</summary>
-        public double? PlayerReceptorPosition { get; set; }
+        public double? PlayerReceptorPosition
+        {
+            // Two words wide, so a read during a write could mix an old and a new half.
+            get { lock (stateLock) return playerReceptorPosition; }
+            set { lock (stateLock) playerReceptorPosition = value; }
+        }
         public bool ShowHud { get; set; } = true;
 
         /// <summary>Most recently computed playfield layout for the active viewport and chart keymode.</summary>
@@ -916,6 +922,15 @@ namespace OpenRT.Gameplay.Drawables
                 float word = middle + skinManager.JudgmentOffsetX.Value * CanvasScale(layout);
                 float half = FeedbackHalfWidth * MathF.Max(1f, JudgmentIndicator.SizeFactor(skinManager.JudgmentSize.Value));
                 lanes = lanes.Including(word - half, word + half);
+            }
+            else
+            {
+                // An enlarged popup may be wider than its lane, so in the outer lanes it reaches past them.
+                float past = (MathF.Max(1f, JudgmentIndicator.SizeFactor(skinManager.JudgmentSize.Value)) - 1f) * 0.5f;
+                var columns = layout.VisualColumns;
+                lanes = lanes.Including(
+                    layout.PlayfieldX - columns[0].Width * past,
+                    layout.PlayfieldRight + columns[columns.Count - 1].Width * past);
             }
             return URBar.Including(lanes);
         }

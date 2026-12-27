@@ -206,16 +206,16 @@ namespace OpenRT.Skinning
         /// <summary>Marvelous and perfect judgments show no text in either judgment position, so only the judgments that need attention do.</summary>
         public BindableBool HidePerfectJudgments { get; } = new(false);
 
-        /// <summary>Whether a judgment shows once at the top of the playfield or over each note.</summary>
+        /// <summary>Whether a judgment shows once, above the keyboard or in the middle of Mania's lanes, or over each note.</summary>
         public Bindable<OpenRT.Gameplay.JudgmentPosition> JudgmentPosition { get; } = new(OpenRT.Gameplay.JudgmentPosition.TopOfPlayfield);
 
         /// <summary>Size of the judgment text as a percentage of its normal size, in either position.</summary>
         public BindableFloat JudgmentSize { get; } = new(100f, 50f, 200f, 5f);
 
-        /// <summary>Moves the top-of-playfield judgment sideways from the keyboard's top centre, in 1080p pixels.</summary>
+        /// <summary>Moves the single judgment sideways from its usual place in either mode, in 1080p pixels.</summary>
         public BindableFloat JudgmentOffsetX { get; } = new(0f, -500f, 500f, 1f);
 
-        /// <summary>Moves the top-of-playfield judgment up (negative) or down from the keyboard's top centre, in 1080p pixels.</summary>
+        /// <summary>Moves the single judgment up (negative) or down from its usual place in either mode, in 1080p pixels.</summary>
         public BindableFloat JudgmentOffsetY { get; } = new(0f, -500f, 500f, 1f);
 
         public BindableInt AudioOffset { get; } = new(0, -1000, 1000, 1);
