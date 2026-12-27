@@ -326,20 +326,12 @@ namespace OpenRT.Formats
 
                 var diff = OrtmPackage.BuildBeatmapDifficulty(chart, i, set, timingPoints, fallbackBg: null, missing, loadNotes);
                 diff.BackgroundEntryName = null;
-                if (i < imported.EarlierChartHashes.Count)
-                    diff.EarlierChartHash = imported.EarlierChartHashes[i] ?? "";
                 diff.BackgroundFilePath = !string.IsNullOrEmpty(chart.Background)
                     && imported.AssetPaths.TryGetValue(chart.Background, out string? chartBgPath)
                     && File.Exists(chartBgPath)
                     ? chartBgPath
                     : bgDiskPath;
-                if (loadNotes && i < imported.EarlierCharts.Count && imported.EarlierCharts[i] is { } was)
-                {
-                    var earlier = OrtmPackage.BuildBeatmapDifficulty(was, i, set, timingPoints, fallbackBg: null, missing, loadNotes: true);
-                    earlier.BackgroundEntryName = null;
-                    earlier.BackgroundFilePath = diff.BackgroundFilePath;
-                    diff.EarlierReading = earlier;
-                }
+                KeepEarlierIdentity(diff, imported, i, timingPoints, missing, loadNotes);
                 set.Difficulties.Add(diff);
             }
 
@@ -392,10 +384,31 @@ namespace OpenRT.Formats
                     && imported.AssetPaths.TryGetValue(chart.Background, out string? chartBgEntry)
                     ? chartBgEntry
                     : bgEntryName;
+                KeepEarlierIdentity(diff, imported, i, timingPoints, missing, loadNotes);
                 set.Difficulties.Add(diff);
             }
 
             return set;
+        }
+
+        // The identity an earlier build gave the chart and, with its notes read, the chart as that build read it where it
+        // differs. Call once the chart's own background is set, which the earlier reading shows too.
+        private static void KeepEarlierIdentity(
+            BeatmapDifficulty diff,
+            ChartImportResult imported,
+            int chart,
+            List<TimingPoint> timingPoints,
+            HashSet<string> missing,
+            bool loadNotes)
+        {
+            if (chart < imported.EarlierChartHashes.Count)
+                diff.EarlierChartHash = imported.EarlierChartHashes[chart] ?? "";
+            if (!loadNotes || chart >= imported.EarlierCharts.Count || imported.EarlierCharts[chart] is not { } was) return;
+
+            var earlier = OrtmPackage.BuildBeatmapDifficulty(was, chart, diff.ParentSet, timingPoints, fallbackBg: null, missing, loadNotes: true);
+            earlier.BackgroundEntryName = diff.BackgroundEntryName;
+            earlier.BackgroundFilePath = diff.BackgroundFilePath;
+            diff.EarlierReading = earlier;
         }
 
         private static BeatmapMeta BuildBeatmapMeta(OrtmMap map, List<TimingPoint> timingPoints) => new()

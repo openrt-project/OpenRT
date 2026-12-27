@@ -40,8 +40,8 @@ namespace OpenRT.Library
         }
 
         /// <summary>
-        /// Names the build that reads songs. A song folder, and a song that could not be read, is read again by another
-        /// build, because what a build makes of the same files can differ.
+        /// Names the build that reads songs. A song folder, an <c>.osz</c> archive and a song that could not be read are read
+        /// again by another build, because what a build makes of the same files can differ.
         /// </summary>
         internal string ReadBy { get; init; } = typeof(SongLibrary).Module.ModuleVersionId.ToString("N");
 
@@ -233,7 +233,7 @@ namespace OpenRT.Library
             {
                 if (source.Look(path) is not { } now) return (null, default, false, false);
 
-                if (known.TryGetValue(path, out var entry) && IsCurrent(entry, source, now))
+                if (known.TryGetValue(path, out var entry) && IsCurrent(entry, path, source, now))
                 {
                     if (entry.State == StoredSongState.Missing) changes.States[path] = StoredSongState.Here;
                     return (entry.State == StoredSongState.Unreadable ? null : entry.ToSet(path), now.Written, true, false);
@@ -289,12 +289,13 @@ namespace OpenRT.Library
             }
         }
 
-        private bool IsCurrent(ChartIndexEntry entry, SongSource source, FoundSong now)
+        private bool IsCurrent(ChartIndexEntry entry, string path, SongSource source, FoundSong now)
         {
             if (entry.IsFolder != source.HoldsFolders) return false;
             if (!entry.IsFolder && (entry.Length != now.Length || entry.WriteTicks != now.WriteTicks)) return false;
             if (!string.Equals(entry.Stamp, now.Stamp, StringComparison.Ordinal)) return false;
-            bool readAgainByAnotherBuild = entry.IsFolder || entry.State == StoredSongState.Unreadable;
+            // An .osz archive is converted as it is read, as a folder's charts are; the game's own archives are not.
+            bool readAgainByAnotherBuild = entry.IsFolder || entry.State == StoredSongState.Unreadable || RtmParser.IsOszArchive(path);
             return !readAgainByAnotherBuild || string.Equals(entry.ReadBy, ReadBy, StringComparison.Ordinal);
         }
 

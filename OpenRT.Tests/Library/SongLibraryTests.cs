@@ -243,14 +243,14 @@ namespace OpenRT.Tests.Library
         }
 
         [Test]
-        public void SongFoldersAreReadAgainByAnotherBuildAndArchivesAreNot()
+        public void SongFoldersAndOszArchivesAreReadAgainByAnotherBuild()
         {
             folder.OneOfEveryKind();
             folder.Load(out _, "build-1");
 
             folder.Load(out var read, "build-2");
 
-            Assert.That(read.Select(Path.GetFileName), Is.EquivalentTo(new[] { "unpacked", "mania", "measures" }));
+            Assert.That(read.Select(Path.GetFileName), Is.EquivalentTo(new[] { "unpacked", "mania", "measures", "zipped.osz" }));
         }
 
         private sealed class Killed : Exception { }

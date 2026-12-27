@@ -444,6 +444,7 @@ namespace OpenRT.Beatmaps
 
             var full = loadedSet.Difficulties[chartIndex];
             full.ParentSet = set;
+            if (full.EarlierReading is { } earlier) earlier.ParentSet = set;
             full.EntryName = difficulty.EntryName ?? $"chart:{chartIndex}";
             full.IsLoaded = true;
             return full;

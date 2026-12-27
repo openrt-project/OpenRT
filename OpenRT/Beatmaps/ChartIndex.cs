@@ -35,7 +35,7 @@ namespace OpenRT.Beatmaps
         /// <summary>Written in .NET's constant time span format, which keeps every tick.</summary>
         [JsonProperty("length")] public TimeSpan Length { get; set; }
         [JsonProperty("chartHash")] public string ChartHash { get; set; } = "";
-        /// <summary>See <see cref="BeatmapDifficulty.EarlierChartHash"/>; only charts of song folders have one.</summary>
+        /// <summary>See <see cref="BeatmapDifficulty.EarlierChartHash"/>; charts of song folders and .osz archives can have one.</summary>
         [JsonIgnore] public string EarlierChartHash { get; set; } = "";
     }
 

@@ -34,6 +34,12 @@ namespace OpenRT.Formats.Importers
         // osu! looks a note's sample volume up this long after the note, so that a section starting on it applies.
         private const double SampleLeniencyMs = 5.0;
 
+        private const string VersionMagic = "osu file format v";
+
+        // osu! adds this to the times of a file older than this version, because the game of that time played them late.
+        private const int EarlyVersionOffsetMs = 24;
+        private const int FirstVersionOnTime = 5;
+
         public string FormatId => "mania";
 
         public IReadOnlyCollection<string> SupportedExtensions => Extensions;
@@ -241,14 +247,18 @@ namespace OpenRT.Formats.Importers
                 if (string.IsNullOrWhiteSpace(fallbackTitle))
                     fallbackTitle = Path.GetFileNameWithoutExtension(charts[0]);
 
-                var (map, assetMap) = BuildMapFromParsedCharts(
+                var (map, assetMap, earlierHashes, earlierCharts) = BuildMapFromParsedCharts(
                     parsedCharts,
                     fallbackTitle,
                     resolveAsset: name => ResolveAsset(files, name),
                     findFallbackAudio: () => files.FirstWithExtensions(ChartImportUtilities.AudioExtensions),
                     findFallbackBg: () => files.FirstWithExtensions(ChartImportUtilities.ImageExtensions));
 
-                return new ChartImportResult(map, assetMap, warnings, Array.Empty<OrtmDiagnostic>(), FormatId);
+                return new ChartImportResult(map, assetMap, warnings, Array.Empty<OrtmDiagnostic>(), FormatId)
+                {
+                    EarlierChartHashes = earlierHashes,
+                    EarlierCharts = earlierCharts
+                };
             }
             catch (Exception ex) when (ex is InvalidDataException || ex is OverflowException)
             {
@@ -284,7 +294,8 @@ namespace OpenRT.Formats.Importers
             return fallback;
         }
 
-        private static (OrtmMap Map, Dictionary<string, string> AssetPaths) BuildMapFromParsedCharts(
+        private static (OrtmMap Map, Dictionary<string, string> AssetPaths, string?[] EarlierHashes, OrtmChart?[] EarlierCharts)
+            BuildMapFromParsedCharts(
             List<ParsedOsuChart> parsedCharts,
             string fallbackTitle,
             Func<string?, string?> resolveAsset,
@@ -380,8 +391,65 @@ namespace OpenRT.Formats.Importers
             }
 
             ChartImportUtilities.FinalizeMapIdentities(map, perChartTimings);
-            return (map, assetPaths);
+            var (earlierHashes, earlierCharts) = EarlierIdentities(map, parsedCharts);
+            return (map, assetPaths, earlierHashes, earlierCharts);
         }
+
+        // The identities the charts of this map have when read as EarlierReading says, for the plays saved under them, and
+        // the charts read that way where their notes differ, which is what such a play is judged and watched on. Both are
+        // empty when the map reads the same either way.
+        private static (string?[] Hashes, OrtmChart?[] Charts) EarlierIdentities(OrtmMap map, List<ParsedOsuChart> parsedCharts)
+        {
+            bool anyDiffers = parsedCharts.Any(now => !SamePlayedNotes(now.Notes, now.Earlier.Notes)
+                || !ChartImportUtilities.TimingPointsEqual(now.TimingPoints, now.Earlier.TimingPoints)
+                || !now.ScrollVelocities.SequenceEqual(now.Earlier.ScrollVelocities));
+            if (!anyDiffers)
+                return (Array.Empty<string?>(), Array.Empty<OrtmChart?>());
+
+            // One chart with other times can change the identity of every chart, because the first one's timing is the map's.
+            var earlierMap = new OrtmMap();
+            for (int i = 0; i < parsedCharts.Count; i++)
+            {
+                var chart = map.Charts[i];
+                earlierMap.Charts.Add(new OrtmChart
+                {
+                    Name = chart.Name,
+                    OnlineId = chart.OnlineId,
+                    Background = chart.Background,
+                    OverallDifficulty = chart.OverallDifficulty,
+                    Mode = chart.Mode,
+                    KeyCount = chart.KeyCount,
+                    ScratchMask = chart.ScratchMask,
+                    Notes = parsedCharts[i].Earlier.Notes,
+                    ScrollVelocities = parsedCharts[i].Earlier.ScrollVelocities
+                });
+            }
+            ChartImportUtilities.FinalizeMapIdentities(earlierMap, parsedCharts.Select(parsed => parsed.Earlier.TimingPoints).ToList());
+
+            var hashes = new string?[parsedCharts.Count];
+            var charts = new OrtmChart?[parsedCharts.Count];
+            for (int i = 0; i < parsedCharts.Count; i++)
+            {
+                var (chart, was, parsed) = (map.Charts[i], earlierMap.Charts[i], parsedCharts[i]);
+                hashes[i] = string.Equals(was.ChartHash, chart.ChartHash, StringComparison.Ordinal) ? null : was.ChartHash;
+                if (SamePlayedNotes(parsed.Notes, parsed.Earlier.Notes)) continue;
+
+                // Set after the identity, as for the map's own charts: a chart is played by its own timing where the map's
+                // differs.
+                was.Play.TimingPoints = ChartImportUtilities.TimingPointsEqual(map.TimingPoints, parsed.Earlier.TimingPoints)
+                    ? null
+                    : parsed.Earlier.TimingPoints;
+                was.Sounds = chart.Sounds;
+                was.BackgroundSounds = chart.BackgroundSounds;
+                was.PlaysNoMusic = chart.PlaysNoMusic;
+                charts[i] = was;
+            }
+            return (hashes, charts);
+        }
+
+        // Whether a replay sees the same notes: a note's sound is heard and not judged.
+        private static bool SamePlayedNotes(List<OrtmNote> a, List<OrtmNote> b) =>
+            a.Count == b.Count && a.Zip(b).All(pair => pair.First with { Sound = null } == pair.Second with { Sound = null });
 
         private sealed class ParsedOsuChart
         {
@@ -405,6 +473,16 @@ namespace OpenRT.Formats.Importers
             public List<OrtmNote> Notes { get; set; } = new();
             public IReadOnlyList<ChartSound> Sounds { get; set; } = Array.Empty<ChartSound>();
             public IReadOnlyList<BackgroundSound> BackgroundSounds { get; set; } = Array.Empty<BackgroundSound>();
+            public EarlierReading Earlier { get; } = new();
+        }
+
+        // A chart as builds up to 0.1.0-alpha.1 read it, which gives the identity its saved plays are filed under: no
+        // time offset for an old file version.
+        private sealed class EarlierReading
+        {
+            public List<OrtmTimingPoint> TimingPoints { get; set; } = new();
+            public List<OrtmScrollVelocity> ScrollVelocities { get; set; } = new();
+            public List<OrtmNote> Notes { get; set; } = new();
         }
 
         // The sounds of one chart, numbered as its lines name them, and the sample volume of its timing sections.
@@ -479,6 +557,7 @@ namespace OpenRT.Formats.Importers
             string section = "";
             var rawHitObjects = new List<string>();
             var sounds = new ManiaSounds(soundFolder);
+            int offsetMs = TimeOffsetMs(content);
 
             using var reader = new StringReader(content);
             string? line;
@@ -501,10 +580,11 @@ namespace OpenRT.Formats.Importers
                         {
                             if (gk.Equals("AudioFilename", StringComparison.OrdinalIgnoreCase))
                                 chart.AudioFilename = gv;
+                            // -1 says that there is none, so it is not moved.
                             else if (gk.Equals("PreviewTime", StringComparison.OrdinalIgnoreCase)
                                 && double.TryParse(gv, NumberStyles.Float, CultureInfo.InvariantCulture, out double previewMs)
-                                && double.IsFinite(previewMs) && previewMs > 0)
-                                chart.PreviewTimeTicks = ChartTime.FromMilliseconds(previewMs).Ticks;
+                                && double.IsFinite(previewMs) && previewMs != -1 && previewMs + offsetMs > 0)
+                                chart.PreviewTimeTicks = ChartTime.FromMilliseconds(previewMs + offsetMs).Ticks;
                             else if (gk.Equals("Mode", StringComparison.OrdinalIgnoreCase)
                                 && int.TryParse(gv, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedMode))
                                 mode = parsedMode;
@@ -559,8 +639,9 @@ namespace OpenRT.Formats.Importers
                         break;
 
                     case "TimingPoints":
-                        ParseTimingPointLine(trimmed, chart.TimingPoints, chart.ScrollVelocities);
-                        ParseSampleSection(trimmed, sounds);
+                        ParseTimingPointLine(trimmed, offsetMs, chart.TimingPoints, chart.ScrollVelocities);
+                        ParseTimingPointLine(trimmed, 0, chart.Earlier.TimingPoints, chart.Earlier.ScrollVelocities);
+                        ParseSampleSection(trimmed, offsetMs, sounds);
                         break;
 
                     case "HitObjects":
@@ -585,23 +666,49 @@ namespace OpenRT.Formats.Importers
 
             sounds.SortSections();
             for (int i = 0; i < rawHitObjects.Count; i++)
-                ParseHitObjectLine(rawHitObjects[i], keyCount, chart.Notes, sounds);
+            {
+                ParseHitObjectLine(rawHitObjects[i], keyCount, offsetMs, chart.Notes, sounds);
+                // The sample volume sections stand at moved times, so the earlier note looks its volume up moved too.
+                ParseHitObjectLine(rawHitObjects[i], keyCount, 0, chart.Earlier.Notes, sounds, soundShiftMs: offsetMs);
+            }
             chart.Sounds = sounds.All;
             chart.BackgroundSounds = sounds.Background.OrderBy(sound => sound.TimeTicks).ToArray();
 
-            if (chart.TimingPoints.Count == 0)
-                chart.TimingPoints.Add(new OrtmTimingPoint { TimeTicks = 0L, Bpm = 120.0 });
-            else
-                chart.TimingPoints = chart.TimingPoints.OrderBy(tp => tp.TimeTicks).ToList();
-
-            if (chart.ScrollVelocities.Count > 1)
-                chart.ScrollVelocities = chart.ScrollVelocities.OrderBy(sv => sv.TimeTicks).ToList();
-
-            if (chart.Notes.Count > 1)
-                chart.Notes = chart.Notes.OrderBy(n => n.StartTicks).ToList();
+            chart.TimingPoints = InTimeOrder(chart.TimingPoints);
+            chart.Earlier.TimingPoints = InTimeOrder(chart.Earlier.TimingPoints);
+            chart.ScrollVelocities = InTimeOrder(chart.ScrollVelocities);
+            chart.Earlier.ScrollVelocities = InTimeOrder(chart.Earlier.ScrollVelocities);
+            chart.Notes = InTimeOrder(chart.Notes);
+            chart.Earlier.Notes = InTimeOrder(chart.Earlier.Notes);
 
             return chart;
         }
+
+        private static int TimeOffsetMs(string content)
+        {
+            using var reader = new StringReader(content);
+            string? line;
+            do line = reader.ReadLine()?.Trim();
+            while (line is { Length: 0 });
+
+            return line != null && line.StartsWith(VersionMagic, StringComparison.Ordinal)
+                && int.TryParse(line[(line.LastIndexOf('v') + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out int version)
+                && version < FirstVersionOnTime
+                    ? EarlyVersionOffsetMs
+                    : 0;
+        }
+
+        // A map holds at least one timing point.
+        private static List<OrtmTimingPoint> InTimeOrder(List<OrtmTimingPoint> points) => points.Count == 0
+            ? new List<OrtmTimingPoint> { new() { TimeTicks = 0L, Bpm = 120.0 } }
+            : points.OrderBy(point => point.TimeTicks).ToList();
+
+        private static List<OrtmScrollVelocity> InTimeOrder(List<OrtmScrollVelocity> points) =>
+            points.Count > 1 ? points.OrderBy(point => point.TimeTicks).ToList() : points;
+
+        // A stable order: notes at one time keep their file order.
+        private static List<OrtmNote> InTimeOrder(List<OrtmNote> notes) =>
+            notes.Count > 1 ? notes.OrderBy(note => note.StartTicks).ToList() : notes;
 
         private static bool TrySplitKeyValue(string line, out string key, out string value)
         {
@@ -631,6 +738,7 @@ namespace OpenRT.Formats.Importers
         }
 
         // Sample,time,layer,"file",volume, or 5 for the word. The layer of a failed play is left out: there is no failing.
+        // These times are not moved for an old file version, as osu! does not move them.
         private static void ParseEventSample(string line, ManiaSounds sounds)
         {
             string[] parts = line.Split(',');
@@ -658,7 +766,7 @@ namespace OpenRT.Formats.Importers
         }
 
         // Every timing line, red or green, sets the sample volume from its time on: its sixth value.
-        private static void ParseSampleSection(string line, ManiaSounds sounds)
+        private static void ParseSampleSection(string line, int offsetMs, ManiaSounds sounds)
         {
             string[] parts = line.Split(',');
             if (parts.Length < 2) return;
@@ -667,7 +775,7 @@ namespace OpenRT.Formats.Importers
             int volume = parts.Length >= 6 && int.TryParse(parts[5].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int written)
                 ? Math.Clamp(written, 0, FullVolume)
                 : sounds.DefaultSectionVolume;
-            sounds.SectionLines.Add((timeMs, volume));
+            sounds.SectionLines.Add((timeMs + offsetMs, volume));
         }
 
         // A note's extras end in volume:file; a hold's have its end time ahead of them. A volume of 0 takes the volume of
@@ -684,7 +792,11 @@ namespace OpenRT.Formats.Importers
             return sounds.Note(name, volume / (float)FullVolume);
         }
 
-        private static void ParseTimingPointLine(string line, List<OrtmTimingPoint> timingPoints, List<OrtmScrollVelocity> scrollVelocities)
+        private static void ParseTimingPointLine(
+            string line,
+            int offsetMs,
+            List<OrtmTimingPoint> timingPoints,
+            List<OrtmScrollVelocity> scrollVelocities)
         {
             string[] parts = line.Split(',');
             if (parts.Length < 2) return;
@@ -693,7 +805,7 @@ namespace OpenRT.Formats.Importers
             if (!double.TryParse(parts[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double beatLength) || !double.IsFinite(beatLength))
                 return;
 
-            long ticks = ChartTime.FromMilliseconds(timeMs).Ticks;
+            long ticks = ChartTime.FromMilliseconds(timeMs + offsetMs).Ticks;
             int meter = 4;
             if (parts.Length >= 3 && int.TryParse(parts[2].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedMeter) && parsedMeter >= 1)
                 meter = parsedMeter;
@@ -716,7 +828,13 @@ namespace OpenRT.Formats.Importers
             }
         }
 
-        private static void ParseHitObjectLine(string line, int keyCount, List<OrtmNote> notes, ManiaSounds sounds)
+        private static void ParseHitObjectLine(
+            string line,
+            int keyCount,
+            int offsetMs,
+            List<OrtmNote> notes,
+            ManiaSounds sounds,
+            int soundShiftMs = 0)
         {
             string[] parts = line.Split(',');
             if (parts.Length < 4) return;
@@ -728,7 +846,8 @@ namespace OpenRT.Formats.Importers
                 return;
 
             int column = Math.Clamp((int)Math.Floor(x * keyCount / 512.0), 0, keyCount - 1);
-            long startTicks = ChartTime.FromMilliseconds(timeMs).Ticks;
+            double startMs = timeMs + offsetMs;
+            long startTicks = ChartTime.FromMilliseconds(startMs).Ticks;
 
             bool hold = (typeFlags & 128) != 0;
             // Only circles and holds have their extras here; a slider's sixth value is its path.
@@ -737,7 +856,9 @@ namespace OpenRT.Formats.Importers
             if (hold && extras.Length > 0
                 && double.TryParse(extras[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double endMs) && double.IsFinite(endMs))
             {
-                NoteSound? held = ReadNoteSound(extras, volumeAt: 4, Math.Max(timeMs, endMs), sounds);
+                // osu! takes the later of the end as written and the moved start, and moves that.
+                if (offsetMs != 0) endMs = Math.Max(startMs, endMs) + offsetMs;
+                NoteSound? held = ReadNoteSound(extras, volumeAt: 4, Math.Max(startMs, endMs) + soundShiftMs, sounds);
                 long holdLength = ChartTime.FromMilliseconds(endMs).Ticks - startTicks;
                 notes.Add(holdLength > 0
                     ? new OrtmNote(startTicks, (byte)column, OrtmNoteKind.Hold, holdLength, Sound: held)
@@ -745,7 +866,7 @@ namespace OpenRT.Formats.Importers
                 return;
             }
 
-            NoteSound? sound = hold ? null : ReadNoteSound(extras, volumeAt: 3, timeMs, sounds);
+            NoteSound? sound = hold ? null : ReadNoteSound(extras, volumeAt: 3, startMs + soundShiftMs, sounds);
             notes.Add(new OrtmNote(startTicks, (byte)column, OrtmNoteKind.Tap, Sound: sound));
         }
     }
