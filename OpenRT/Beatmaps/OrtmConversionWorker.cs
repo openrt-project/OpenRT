@@ -239,7 +239,7 @@ namespace OpenRT.Beatmaps
             if (Monitor.TryEnter(startLock, StartTimeout))
                 Monitor.Exit(startLock);
             else
-                Console.WriteLine($"[WARN] ERR_ORTM_STOP_TIMEOUT: the conversion states were still being read after {StartTimeout.TotalSeconds:F0} s");
+                Console.WriteLine($"[WARN] ERR_ORTM_STOP_TIMEOUT: the songs to convert were still being looked through after {StartTimeout.TotalSeconds:F0} s");
         }
 
         private void EnsureWorkerLocked()

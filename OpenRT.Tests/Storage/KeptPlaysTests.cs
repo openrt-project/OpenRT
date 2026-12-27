@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
@@ -448,6 +449,28 @@ namespace OpenRT.Tests.Storage
             Assert.That(Results(), Is.EquivalentTo(before));
             string kept = store.GetTopPlaysForChart(chart.ChartHash!, limit: 10).Single(r => r.ReplaySha256 == row.ReplaySha256).ReplayPath;
             Assert.That(File.Exists(ReplayPath.ResolveFullPath(root, kept)), Is.True, "the row names a file that is there");
+        }
+
+        [Test]
+        public async Task AScanStoppedWhileItRemovesRepeatedRowsDoesNotReadTheDatabaseAgain()
+        {
+            var written = Saved(1);
+            PlayRecord row = store.GetByReplayPath(written[0].RelativePath)!;
+            await store.UpsertAsync(row with { ReplayPath = Relative(Path.Combine(Replays, "backup", "play.ortr")) });
+            using var closing = new CancellationTokenSource();
+            using var scanner = Scanner();
+            bool closed = false;
+            scanner.BatchSaved += () =>
+            {
+                closing.Cancel();
+                database.Dispose();
+                closed = true;
+            };
+
+            scanner.ScanOnce(closing.Token);
+
+            Assert.That(closed, Is.True, "the repeated row was removed");
+            Assert.That(log, Has.None.Contains("ERR_REPLAY_REPAIR_DB_READ_FAILED"));
         }
 
         // A converted replay says nothing of when it was played, so the time its file was written stands in.

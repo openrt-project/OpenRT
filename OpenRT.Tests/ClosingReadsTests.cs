@@ -108,6 +108,29 @@ namespace OpenRT.Tests
             Assert.That(reads, Is.Zero);
         }
 
+        [Test]
+        public void ARatingReadThatHasNotBegunWhenTheGameClosesIsLeftOut()
+        {
+            int reads = 0;
+            rig.Set("ratingReader", (Func<PlayStore, KeymodeKey, double?>)((_, _) =>
+            {
+                Interlocked.Increment(ref reads);
+                return null;
+            }));
+            Task? waiting = null;
+            rig.Set("startRatingRead", (Func<Action, Task>)(read => waiting = new Task(read)));
+            rig.Call("PlaysChanged");
+            Task closing = Task.Run(rig.Game.Dispose);
+            HangGuard.Until(() => rig.Get<bool>("ratingReadsEnded") || closing.IsCompleted, "closing to reach the rating reads");
+
+            // As a busy thread pool does, which gets to the read only now.
+            waiting!.Start(TaskScheduler.Default);
+
+            HangGuard.Wait("the read to be over", waiting);
+            HangGuard.Wait("the game to close", closing);
+            Assert.That(reads, Is.Zero);
+        }
+
         private void AssertClosingWaitsFor(HeldRead read)
         {
             HangGuard.Wait(read.Begun, "the read to begin");
@@ -150,6 +173,8 @@ namespace OpenRT.Tests
 
             public void Dispose()
             {
+                // Also when the test ended early: a read left waiting would shorten the limits of the tests after it.
+                GoOn.Set();
                 Begun.Dispose();
                 GoOn.Dispose();
                 Over.Dispose();

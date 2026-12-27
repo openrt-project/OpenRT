@@ -308,6 +308,10 @@ namespace OpenRT.Storage
             if (!cancellationToken.IsCancellationRequested)
                 RemoveRepeatedRows(cancellationToken);
 
+            // The write above can outlast the wait of Dispose, and the database may be closed after it.
+            if (cancellationToken.IsCancellationRequested)
+                return new ReplayRepairReport(0, 0, 0, 0, 0);
+
             Dictionary<string, PlayFileStamp> existingStamps;
             try
             {

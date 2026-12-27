@@ -7407,6 +7407,9 @@ namespace OpenRT
         // What a rating read asks of the library; a test puts its own in.
         private Func<PlayStore, KeymodeKey, double?>? ratingReader;
 
+        // Starts a rating read on a worker; a test puts its own in, to hold a read that has not begun.
+        private Func<Action, Task> startRatingRead = Task.Run;
+
         // The rating reads still under way, which the database stays open for.
         private readonly object ratingReadsLock = new();
         private readonly List<Task> ratingReads = new();
@@ -7439,7 +7442,7 @@ namespace OpenRT
             {
                 if (ratingReadsEnded) return;
                 ratingReads.RemoveAll(t => t.IsCompleted);
-                ratingReads.Add(Task.Run(Read));
+                ratingReads.Add(startRatingRead(Read));
             }
         }
 
