@@ -56,7 +56,10 @@ namespace OpenRT.MapDownloads
         UnsupportedGame,
 
         /// <summary>The files arrived whole but the game cannot read them as a map.</summary>
-        NotImportable
+        NotImportable,
+
+        /// <summary>The downloads of the day are used up; another try works after midnight (UTC).</summary>
+        DailyLimit
     }
 
     /// <summary>How a finished download left the library.</summary>

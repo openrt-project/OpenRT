@@ -169,6 +169,23 @@ namespace OpenRT.Tests.MapDownloads
             if ((int)status >= 400) Assert.That(failure.Detail, Does.Contain("ERR_PARAMETER_INVALID"));
         }
 
+        [TestCase("ERR_PARAMETER_INVALID", 0, true)]
+        [TestCase("", 64, true)]
+        [TestCase("", 65, false)]
+        [TestCase("an invented passphrase", 0, false)]
+        [TestCase("err_parameter", 0, false)]
+        [TestCase("ERR_ONE\nERR_TWO", 0, false)]
+        public async Task OnlyWhatHasTheFormOfACodeIsTakenFromARefusal(string code, int length, bool taken)
+        {
+            if (length > 0) code = new string('A', length);
+            handler.Answer = (_, _) => Task.FromResult(FakeMapServer.Status(HttpStatusCode.BadRequest, code: code));
+            using var client = Client();
+
+            var failure = Failure(await client.CountsAsync(default));
+
+            Assert.That(failure.Detail, Is.EqualTo(taken ? "status 400, " + code : "status 400"));
+        }
+
         [Test]
         public async Task ARequestTheServerGaveUpOnIsWaitedOutLikeOneTooMany()
         {

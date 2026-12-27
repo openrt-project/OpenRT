@@ -7,9 +7,11 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using OpenRT.Accounts;
 using OpenRT.Beatmaps;
 using OpenRT.Gameplay.Recording;
 using OpenRT.MapDownloads;
+using OpenRT.Tests.Accounts;
 
 namespace OpenRT.Tests.MapDownloads
 {
@@ -93,6 +95,7 @@ namespace OpenRT.Tests.MapDownloads
         public string Root { get; }
         public FakeMapServer Server { get; } = new();
         public TestDisk Disk { get; } = new();
+        public TestKeyring Keyring { get; } = new();
         public List<BeatmapSet> Library { get; set; } = new();
         public ConcurrentQueue<TimeSpan> Delays { get; } = new();
         public ConcurrentQueue<string> Log { get; } = new();
@@ -103,13 +106,19 @@ namespace OpenRT.Tests.MapDownloads
         public bool Windows { get; set; }
         public MapDownloadService Service { get; private set; }
 
+        public AccountService Account => Service.Account!;
+
         public string Charts => Path.Combine(Root, "Beatmaps");
         public string Staging => Path.Combine(Charts, ".downloads");
 
         public MapDownloadService Open()
         {
-            var server = new MapServerClient(new Uri(FakeMapServer.Address), "1.2.3", allowHttp: false,
-                () => Server, networkAvailable: () => Network);
+            var address = new Uri(FakeMapServer.Address);
+            var session = new ServerSession();
+            var server = new MapServerClient(address, "1.2.3", allowHttp: false, () => Server, networkAvailable: () => Network)
+            {
+                Session = session
+            };
             var environment = new DownloadEnvironment(
                 () => DateTimeOffset.UtcNow + Ahead,
                 (time, cancel) =>
@@ -120,7 +129,13 @@ namespace OpenRT.Tests.MapDownloads
                 Stall,
                 () => Network,
                 Windows);
-            return new MapDownloadService(server, Root, Disk, environment, Log.Enqueue);
+            var account = new AccountService(
+                new AccountClient(address, "1.2.3", session, () => Server, networkAvailable: () => Network),
+                session, Keyring, FakeMapServer.Address, "OpenRT on Linux", environment.Clock, Log.Enqueue)
+            {
+                CloseLimit = HangGuard.Limit
+            };
+            return new MapDownloadService(server, Root, Disk, environment, Log.Enqueue, account);
         }
 
         /// <summary>Ends the game in the middle of whatever it does, and starts it again.</summary>

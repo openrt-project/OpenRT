@@ -10,6 +10,7 @@ using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
+using OpenRT.Accounts;
 
 namespace OpenRT.MapDownloads
 {
@@ -57,6 +58,9 @@ namespace OpenRT.MapDownloads
     /// </summary>
     public interface IMapServer : IDisposable
     {
+        /// <summary>Rises with each sign-in to the server, after which what it refused may be had.</summary>
+        long SignIns => 0;
+
         /// <summary>One page of the list; <paramref name="cursor"/> is <see cref="MapPage.Next"/> of the page before.</summary>
         Task<MapAnswer<MapPage>> ListAsync(MapQuery query, string? cursor, CancellationToken cancel);
 
@@ -83,8 +87,8 @@ namespace OpenRT.MapDownloads
     }
 
     /// <summary>
-    /// The map server over HTTP. A question names the game and its version and nothing else: no account, no cookie, nothing
-    /// about the computer, the player or the maps they have.
+    /// The map server over HTTP. A question names the game and its version and, once the player has signed in, carries the token
+    /// of that session, which goes to the server's own address only: no cookie, nothing about the computer or the maps they have.
     /// </summary>
     public sealed class MapServerClient : IMapServer
     {
@@ -99,9 +103,12 @@ namespace OpenRT.MapDownloads
         private static readonly TimeSpan PictureTimeLimit = TimeSpan.FromSeconds(30);
         private static readonly TimeSpan DefaultRetryAfter = TimeSpan.FromSeconds(5);
         private static readonly TimeSpan LongestRetryAfter = TimeSpan.FromHours(1);
+        // A limit of the day ends at midnight, and a wait for wrong passwords is shorter than that.
+        private static readonly TimeSpan LongestLimit = TimeSpan.FromHours(25);
+        private static readonly TimeSpan DefaultTriesAfter = TimeSpan.FromMinutes(1);
 
         private readonly Uri address;
-        private readonly string version;
+        private readonly MapServerRequests requests;
         private readonly bool allowHttp;
         private readonly TimeSpan? timeLimit;
         private readonly Func<bool> networkAvailable;
@@ -120,13 +127,18 @@ namespace OpenRT.MapDownloads
             TimeSpan? timeLimit = null, Func<bool>? networkAvailable = null)
         {
             this.address = address;
-            this.version = version;
+            requests = new MapServerRequests(address, version);
             this.allowHttp = allowHttp;
             this.timeLimit = timeLimit;
             this.networkAvailable = networkAvailable ?? SystemHasNetwork;
             var make = newHandler ?? (() => CreateHandler(allowPrivate: allowHttp));
             client = new Lazy<HttpClient>(() => new HttpClient(make(), disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan });
         }
+
+        /// <summary>The session whose token goes with each question to the server; null asks without one.</summary>
+        internal ServerSession? Session { get; init; }
+
+        public long SignIns => Session?.SignIns ?? 0;
 
         /// <summary>
         /// A handler that follows no redirect, keeps no cookie, adds no tracing header, and connects to no private address,
@@ -255,9 +267,10 @@ namespace OpenRT.MapDownloads
             deadline.CancelAfter(timeLimit ?? DefaultTimeLimit);
             try
             {
-                using var response = await SendAsync(new Uri(address, "api/v1/files/" + sha256), deadline.Token).ConfigureAwait(false);
+                var (answered, sent) = await AskServerAsync("api/v1/files/" + sha256, deadline.Token).ConfigureAwait(false);
+                using var response = answered;
                 if ((int)response.StatusCode is not (>= 300 and < 400))
-                    return new MapAnswer<Uri>.Failed(await FailureOf(response, deadline.Token).ConfigureAwait(false));
+                    return new MapAnswer<Uri>.Failed(await ServerFailureAsync(response, sent, deadline.Token).ConfigureAwait(false));
 
                 // The server answers with a redirect to where the file lies for a short time.
                 var target = response.Headers.Location is { } location ? new Uri(address, location) : null;
@@ -284,9 +297,10 @@ namespace OpenRT.MapDownloads
             deadline.CancelAfter(timeLimit ?? PictureTimeLimit);
             try
             {
-                using var response = await SendAsync(((MapAnswer<Uri>.Ok)found).Value, deadline.Token).ConfigureAwait(false);
+                using var request = requests.ToFile(((MapAnswer<Uri>.Ok)found).Value);
+                using var response = await client.Value.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
                 if (response.StatusCode != HttpStatusCode.OK)
-                    return new MapAnswer<byte[]>.Failed(await FailureOf(response, deadline.Token).ConfigureAwait(false));
+                    return new MapAnswer<byte[]>.Failed(await FailureOf(response, fromServer: false, deadline.Token).ConfigureAwait(false));
 
                 byte[]? body = await ReadWithinLimit(response.Content, MaxPictureBytes, deadline.Token).ConfigureAwait(false);
                 if (body == null) return TooLarge<byte[]>(MaxPictureBytes);
@@ -314,7 +328,7 @@ namespace OpenRT.MapDownloads
             HttpResponseMessage? response = null;
             try
             {
-                using var request = Request(file);
+                using var request = requests.ToFile(file);
                 if (from > 0)
                 {
                     request.Headers.Range = new RangeHeaderValue(from, null);
@@ -327,7 +341,7 @@ namespace OpenRT.MapDownloads
                 else if (response.StatusCode == HttpStatusCode.PartialContent && response.Content.Headers.ContentRange?.From is long sent) start = sent;
                 else if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
                     return Fail<MapContent>(MapFault.Unreadable, "ERR_MAPS_RANGE", "the file is shorter than the part that is here");
-                else return new MapAnswer<MapContent>.Failed(await FailureOf(response, deadline.Token).ConfigureAwait(false));
+                else return new MapAnswer<MapContent>.Failed(await FailureOf(response, fromServer: false, deadline.Token).ConfigureAwait(false));
 
                 // Read without the deadline: how long a file may take depends on its size, so the reader watches for a stall.
                 var stream = await response.Content.ReadAsStreamAsync(cancel).ConfigureAwait(false);
@@ -394,9 +408,10 @@ namespace OpenRT.MapDownloads
             deadline.CancelAfter(timeLimit ?? DefaultTimeLimit);
             try
             {
-                using var response = await SendAsync(new Uri(address, relative), deadline.Token).ConfigureAwait(false);
+                var (answered, sent) = await AskServerAsync(relative, deadline.Token).ConfigureAwait(false);
+                using var response = answered;
                 if (response.StatusCode != HttpStatusCode.OK)
-                    return new MapAnswer<T>.Failed(await FailureOf(response, deadline.Token).ConfigureAwait(false));
+                    return new MapAnswer<T>.Failed(await ServerFailureAsync(response, sent, deadline.Token).ConfigureAwait(false));
 
                 byte[]? body = await ReadWithinLimit(response.Content, MaxListBytes, deadline.Token).ConfigureAwait(false);
                 return body == null ? TooLarge<T>(MaxListBytes) : new MapAnswer<T>.Ok(read(body, response.Headers.Date));
@@ -415,53 +430,72 @@ namespace OpenRT.MapDownloads
             }
         }
 
-        private HttpRequestMessage Request(Uri target)
+        // A question to the server itself, with the token of the session when there is one, which the answer is heeded for.
+        private async Task<(HttpResponseMessage Response, SessionToken? Sent)> AskServerAsync(string path, CancellationToken cancel)
         {
-            var request = new HttpRequestMessage(HttpMethod.Get, target);
-            request.Headers.UserAgent.Add(new ProductInfoHeaderValue("OpenRT", version));
-            return request;
+            var sent = Session?.Token;
+            using var request = requests.ToServer(HttpMethod.Get, path, sent);
+            return (await client.Value.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false), sent);
         }
 
-        private async Task<HttpResponseMessage> SendAsync(Uri target, CancellationToken cancel)
+        private async Task<MapFailure> ServerFailureAsync(HttpResponseMessage response, SessionToken? sent, CancellationToken cancel)
         {
-            using var request = Request(target);
-            return await client.Value.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false);
+            var failure = await FailureOf(response, fromServer: true, cancel).ConfigureAwait(false);
+            Session?.Heed(sent, failure);
+            return failure;
         }
 
-        // Every status that is not the one hoped for.
-        private static async Task<MapFailure> FailureOf(HttpResponseMessage response, CancellationToken cancel)
+        // Every status that is not the one hoped for. Only the server's own answers speak of accounts: what the place of a file
+        // answers never ends a session.
+        internal static async Task<MapFailure> FailureOf(HttpResponseMessage response, bool fromServer, CancellationToken cancel)
         {
             int status = (int)response.StatusCode;
-            var (fault, code) = status switch
-            {
-                403 => (MapFault.Refused, "ERR_MAPS_FORBIDDEN"),
-                429 => (MapFault.TooManyRequests, "ERR_MAPS_LIMITED"),
-                503 => (MapFault.Closed, "ERR_MAPS_CLOSED"),
-                404 => (MapFault.NotFound, "ERR_MAPS_NOT_FOUND"),
-                410 => (MapFault.Gone, "ERR_MAPS_GONE"),
-                >= 400 and < 500 => (MapFault.Refused, "ERR_MAPS_REFUSED"),
-                >= 500 => (MapFault.Unreachable, "ERR_MAPS_SERVER_ERROR"),
-                _ => (MapFault.Unreadable, "ERR_MAPS_STATUS")
-            };
             byte[]? body = status >= 400 ? await ReadWithinLimit(response.Content, MaxProblemBytes, cancel).ConfigureAwait(false) : null;
             string? problem = body == null ? null : MapJson.ProblemCode(body);
+            var (fault, code) = (status, fromServer ? problem : null) switch
+            {
+                (401, "ERR_SESSION_ENDED") => (MapFault.SessionEnded, "ERR_MAPS_SESSION_ENDED"),
+                (401, "ERR_SIGN_IN_REFUSED") => (MapFault.SignInRefused, "ERR_MAPS_SIGN_IN_REFUSED"),
+                (401, _) when fromServer => (MapFault.SignInNeeded, "ERR_MAPS_SIGN_IN_NEEDED"),
+                (403, "ERR_ACCOUNT_SUSPENDED") => (MapFault.Suspended, "ERR_MAPS_ACCOUNT_SUSPENDED"),
+                (403, "ERR_ACCOUNT_CLOSING") => (MapFault.Closing, "ERR_MAPS_ACCOUNT_CLOSING"),
+                (429, "ERR_TOO_MANY_TRIES") => (MapFault.TooManyTries, "ERR_MAPS_TOO_MANY_TRIES"),
+                (429, "ERR_DAILY_LIMIT") => (MapFault.DailyLimit, "ERR_MAPS_DAILY_LIMIT"),
+                (403, _) => (MapFault.Refused, "ERR_MAPS_FORBIDDEN"),
+                (429, _) => (MapFault.TooManyRequests, "ERR_MAPS_LIMITED"),
+                (503, _) => (MapFault.Closed, "ERR_MAPS_CLOSED"),
+                (404, _) => (MapFault.NotFound, "ERR_MAPS_NOT_FOUND"),
+                (410, _) => (MapFault.Gone, "ERR_MAPS_GONE"),
+                (>= 400 and < 500, _) => (MapFault.Refused, "ERR_MAPS_REFUSED"),
+                (>= 500, _) => (MapFault.Unreachable, "ERR_MAPS_SERVER_ERROR"),
+                _ => (MapFault.Unreadable, "ERR_MAPS_STATUS")
+            };
             // A request the server gave up on for taking too long is waited out like one too many.
             if (fault == MapFault.Closed && problem == "ERR_REQUEST_TIMEOUT") (fault, code) = (MapFault.TooManyRequests, "ERR_MAPS_LIMITED");
-            TimeSpan? wait = fault is MapFault.TooManyRequests or MapFault.Closed ? RetryAfter(response, fault) : null;
-            return new MapFailure(fault, code, problem == null ? $"status {status}" : $"status {status}, {problem}", wait);
+            return new MapFailure(fault, code, problem == null ? $"status {status}" : $"status {status}, {problem}", RetryAfter(response, fault));
         }
 
+        // Null for a failure that no wait mends.
         private static TimeSpan? RetryAfter(HttpResponseMessage response, MapFault fault)
         {
+            (TimeSpan? unnamed, TimeSpan longest) = fault switch
+            {
+                MapFault.TooManyRequests => (DefaultRetryAfter, LongestRetryAfter),
+                MapFault.Closed => (default(TimeSpan?), LongestRetryAfter),
+                MapFault.TooManyTries => (DefaultTriesAfter, LongestLimit),
+                MapFault.DailyLimit => (default(TimeSpan?), LongestLimit),
+                _ => (default(TimeSpan?), TimeSpan.Zero)
+            };
+            if (longest == TimeSpan.Zero) return null;
             var header = response.Headers.RetryAfter;
             TimeSpan? asked = header?.Delta ?? (header?.Date - (response.Headers.Date ?? DateTimeOffset.UtcNow));
-            if (asked == null) return fault == MapFault.TooManyRequests ? DefaultRetryAfter : null;
+            if (asked == null) return unnamed;
             if (asked < TimeSpan.FromSeconds(1)) return TimeSpan.FromSeconds(1);
-            return asked > LongestRetryAfter ? LongestRetryAfter : asked;
+            return asked > longest ? longest : asked;
         }
 
         // Null when the content is longer than the limit, whatever length it claims to have.
-        private static async Task<byte[]?> ReadWithinLimit(HttpContent content, int limit, CancellationToken cancel)
+        internal static async Task<byte[]?> ReadWithinLimit(HttpContent content, int limit, CancellationToken cancel)
         {
             if (content.Headers.ContentLength > limit) return null;
             using var stream = await content.ReadAsStreamAsync(cancel).ConfigureAwait(false);

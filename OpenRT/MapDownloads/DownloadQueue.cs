@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using OpenRT.Accounts;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
 
@@ -29,6 +30,7 @@ namespace OpenRT.MapDownloads
         private readonly DiskWorker worker;
         private readonly DownloadEnvironment environment;
         private readonly Action<string> log;
+        private readonly ServerSession? session;
 
         // Held for changes in memory only, never while a file is read, written or removed.
         private readonly object gate = new();
@@ -45,14 +47,19 @@ namespace OpenRT.MapDownloads
         private int awaitingPlayEnd;
         private long order;
         private DateTimeOffset closedUntil;
+        // Set while the server gives files to a signed-in player only; nothing is started until the next sign-in.
+        private volatile bool awaitingSignIn;
+        // How many sign-ins there had been when the download that was refused began.
+        private long refusedAt;
         private int installed;
         private volatile bool starting;
         private bool started;
         private bool disposed;
 
         internal DownloadQueue(IMapServer server, DownloadStore store, MapInstaller installer, IDownloadDisk disk,
-            DiskWorker worker, DownloadEnvironment environment, Action<string> log)
+            DiskWorker worker, DownloadEnvironment environment, Action<string> log, ServerSession? session = null)
         {
+            this.session = session;
             this.server = server;
             this.store = store;
             this.installer = installer;
@@ -77,6 +84,19 @@ namespace OpenRT.MapDownloads
                 }
             }
         }
+
+        /// <summary>
+        /// Whether downloads wait because the server wants a sign-in. They go on by themselves after one.
+        /// </summary>
+        public bool NeedsSignIn
+        {
+            get
+            {
+                lock (gate) return awaitingSignIn && jobs.Any(j => j.State is DownloadState.Queued);
+            }
+        }
+
+        private long SignIns => session?.SignIns ?? 0;
 
         /// <summary>How often <see cref="Items"/> has made a new list.</summary>
         internal int SnapshotsBuilt { get; private set; }
@@ -185,12 +205,15 @@ namespace OpenRT.MapDownloads
             }
         }
 
-        /// <summary>Starts a failed download again, or ends the wait of one that waits for the connection or the server.</summary>
+        /// <summary>
+        /// Starts a failed download again, or ends the wait of one that waits for the connection, the server or a sign-in.
+        /// </summary>
         public void Retry(long number)
         {
             lock (gate)
             {
                 var job = Find(number);
+                if (job != null) awaitingSignIn = false;
                 // The player asks for the server to be tried again now, which also ends the others' wait for it; they hold
                 // the places a download tried again needs.
                 if (job != null && closedUntil > environment.Clock())
@@ -207,7 +230,11 @@ namespace OpenRT.MapDownloads
                     Changed();
                     Pump();
                 }
-                else job?.Wake?.TrySetResult();
+                else
+                {
+                    job?.Wake?.TrySetResult();
+                    Pump();
+                }
             }
         }
 
@@ -276,6 +303,19 @@ namespace OpenRT.MapDownloads
             }
         }
 
+        /// <summary>Starts what waits for a sign-in once there has been one (each step of the game).</summary>
+        internal void TakeSignIn()
+        {
+            if (!awaitingSignIn) return;
+            lock (gate)
+            {
+                if (!awaitingSignIn || SignIns == refusedAt) return;
+                awaitingSignIn = false;
+                Changed();
+                Pump();
+            }
+        }
+
         /// <summary>Gives the queue the sets of the library as they are now.</summary>
         internal void SetLibrary(IReadOnlyList<BeatmapSet> sets) => library = sets;
 
@@ -331,7 +371,7 @@ namespace OpenRT.MapDownloads
         // Starts waiting downloads while a place is free. Called with the gate held.
         private void Pump()
         {
-            if (!started || disposed) return;
+            if (!started || disposed || awaitingSignIn) return;
             int places = AtOnce - jobs.Count(j => j.Run != null) - retiring.Count;
             foreach (var job in jobs)
             {
@@ -340,13 +380,14 @@ namespace OpenRT.MapDownloads
                 var cancel = new CancellationTokenSource();
                 job.Cancel = cancel;
                 job.State = new DownloadState.Downloading();
-                job.Run = Task.Run(() => RunAsync(job, cancel.Token));
+                long signIns = SignIns;
+                job.Run = Task.Run(() => RunAsync(job, signIns, cancel.Token));
                 places--;
                 Changed();
             }
         }
 
-        private async Task RunAsync(Job job, CancellationToken cancel)
+        private async Task RunAsync(Job job, long signIns, CancellationToken cancel)
         {
             try
             {
@@ -370,6 +411,10 @@ namespace OpenRT.MapDownloads
             catch (OperationCanceledException) when (cancel.IsCancellationRequested)
             {
                 // Paused, cancelled or closing: whoever cancelled has set the state.
+            }
+            catch (SignInNeededException ex)
+            {
+                AwaitSignIn(job, signIns, cancel, ex.Message);
             }
             catch (DownloadFailedException ex)
             {
@@ -404,6 +449,21 @@ namespace OpenRT.MapDownloads
                     if (retiring.Remove(job) && Find(number) == null) worker.Post(() => store.Delete(number));
                     Pump();
                 }
+            }
+        }
+
+        // Back to its place in the line, with what it has brought. Nothing of its record changes, so a later start takes it up too.
+        private void AwaitSignIn(Job job, long signIns, CancellationToken cancel, string detail)
+        {
+            lock (gate)
+            {
+                if (cancel.IsCancellationRequested) return;
+                log($"[INFO] ERR_MAPS_SIGN_IN_NEEDED: map {job.Record.Number} waits for a sign-in: {detail.ReplaceLineEndings(" ")}");
+                job.State = new DownloadState.Queued();
+                refusedAt = signIns;
+                // A sign-in since the download began has not been tried yet.
+                awaitingSignIn = SignIns == signIns;
+                Changed();
             }
         }
 
@@ -455,7 +515,7 @@ namespace OpenRT.MapDownloads
 
         // Whether another try can go on with the files that are here.
         private static bool CanMend(DownloadFailure reason) => reason is DownloadFailure.Connection or DownloadFailure.Closed
-            or DownloadFailure.NoSpace or DownloadFailure.Unwritable;
+            or DownloadFailure.NoSpace or DownloadFailure.Unwritable or DownloadFailure.DailyLimit;
 
         // What can be told before anything is downloaded.
         private DownloadOutcome? AlreadyThere(JobRecord record)

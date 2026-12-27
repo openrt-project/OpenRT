@@ -17,6 +17,8 @@ GitHub runs them on Linux and Windows, as `Linux` and `Windows`. The job `Mac` i
 
 Several hundred tests draw screens and need a Vulkan driver. Without one they skip themselves, and the run still passes. The `Linux` check installs a driver that draws on the processor and sets `OPENRT_TESTS_DRAW=1`, which fails the run when drawing is not possible; `Windows` and `Mac` skip these tests. On your own computer, look at the number of skipped tests after a change to a screen. On Ubuntu, the package `mesa-vulkan-drivers` brings the same driver.
 
+One test keeps and removes an invented entry in the system's keyring. It always runs on Windows. Elsewhere set `OPENRT_TESTS_KEYRING=1` to run it, because a desktop's keyring can ask you to unlock it.
+
 ## Time in the tests
 
 A test fails when the code is wrong, never because the machine is slow. The build machines that run the tests can be several times slower than a developer's, with uneven disks.

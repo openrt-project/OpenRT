@@ -1,0 +1,123 @@
+using System;
+using System.Linq;
+using System.Threading;
+using OpenRT.MapDownloads;
+
+namespace OpenRT.Accounts
+{
+    /// <summary>
+    /// The secret that stands for a signed-in player. It has no text of its own, so that no line of a log and no report holds it
+    /// by accident.
+    /// </summary>
+    internal sealed class SessionToken
+    {
+        // Far longer than any token; what an answer or a keyring holds beyond it is something else.
+        private const int MaxChars = 512;
+
+        private SessionToken(string value) => Value = value;
+
+        /// <summary>For the <c>Authorization</c> header and for the keyring, and nothing else.</summary>
+        public string Value { get; }
+
+        /// <summary>The token of <paramref name="text"/>; null when it holds what no header may carry (RFC 6750, b64token).</summary>
+        public static SessionToken? From(string? text) =>
+            text is { Length: > 0 and <= MaxChars } && text.All(c => char.IsAsciiLetterOrDigit(c) || "-._~+/=".Contains(c))
+                ? new SessionToken(text)
+                : null;
+
+        public override string ToString() => "(session token)";
+    }
+
+    /// <summary>Why the server no longer takes the token of a session.</summary>
+    internal enum SessionEnd
+    {
+        Ended,
+        Suspended,
+        Closing
+    }
+
+    /// <summary>
+    /// The session with one server: the token that goes with each question to it. Safe to use from any thread.
+    /// </summary>
+    internal sealed class ServerSession
+    {
+        private readonly object gate = new();
+        private volatile SessionToken? token;
+        private long signIns;
+        private volatile bool endPending;
+        private (SessionToken Token, SessionEnd Why) ended;
+
+        /// <summary>Null while nobody is signed in.</summary>
+        public SessionToken? Token => token;
+
+        /// <summary>Rises with each token taken up, so that what waited for a sign-in notices one.</summary>
+        public long SignIns => Interlocked.Read(ref signIns);
+
+        public void Begin(SessionToken next)
+        {
+            lock (gate)
+            {
+                token = next;
+                endPending = false;
+                Interlocked.Increment(ref signIns);
+            }
+        }
+
+        /// <summary>Forgets the token and returns it; null when there was none.</summary>
+        public SessionToken? Clear()
+        {
+            lock (gate)
+            {
+                var held = token;
+                token = null;
+                endPending = false;
+                return held;
+            }
+        }
+
+        /// <summary>
+        /// The server does not take <paramref name="sent"/> any more. A late answer about an earlier token changes nothing.
+        /// </summary>
+        public void End(SessionToken sent, SessionEnd why)
+        {
+            lock (gate)
+            {
+                if (!ReferenceEquals(token, sent)) return;
+                token = null;
+                ended = (sent, why);
+                endPending = true;
+            }
+        }
+
+        /// <summary>Forgets the token when the answer to a question that carried it says that it is of no use.</summary>
+        public void Heed(SessionToken? sent, MapFailure failure)
+        {
+            if (sent == null) return;
+            switch (failure.Fault)
+            {
+                case MapFault.SessionEnded:
+                    End(sent, SessionEnd.Ended);
+                    break;
+                case MapFault.Suspended:
+                    End(sent, SessionEnd.Suspended);
+                    break;
+                case MapFault.Closing:
+                    End(sent, SessionEnd.Closing);
+                    break;
+            }
+        }
+
+        /// <summary>The token the server ended and why, once; null when it has ended none since the last look.</summary>
+        public (SessionToken Token, SessionEnd Why)? TakeEnd()
+        {
+            // Asked at every step of the game, so nothing is locked while nothing has happened.
+            if (!endPending) return null;
+            lock (gate)
+            {
+                if (!endPending) return null;
+                endPending = false;
+                return ended;
+            }
+        }
+    }
+}

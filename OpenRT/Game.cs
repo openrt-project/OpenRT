@@ -9913,7 +9913,7 @@ namespace OpenRT
             replayRepairScanner?.Dispose();
             skinEditor?.Dispose();
             threadRunner?.Dispose();
-            // After the update thread, which steps the page, its search and a sounding preview.
+            // After the update thread, which steps the page, its search, the sign-in and a sounding preview.
             DisposeGetMaps();
             mapDownloads?.Dispose();
             WaitForPendingReplaySaves();

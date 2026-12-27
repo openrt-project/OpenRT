@@ -27,7 +27,28 @@ namespace OpenRT.MapDownloads
         Refused,
 
         /// <summary>The answer is damaged, too long, or not what was asked for.</summary>
-        Unreadable
+        Unreadable,
+
+        /// <summary>The server answers this only to a signed-in player (401).</summary>
+        SignInNeeded,
+
+        /// <summary>The session of the token that was sent is over (401).</summary>
+        SessionEnded,
+
+        /// <summary>The name or the password of a sign-in is wrong (401).</summary>
+        SignInRefused,
+
+        /// <summary>The account is suspended (403).</summary>
+        Suspended,
+
+        /// <summary>The account waits to be deleted (403).</summary>
+        Closing,
+
+        /// <summary>Too many wrong passwords were tried (429).</summary>
+        TooManyTries,
+
+        /// <summary>The downloads or previews of the day are used up (429).</summary>
+        DailyLimit
     }
 
     /// <param name="Fault">What kind of failure it is.</param>

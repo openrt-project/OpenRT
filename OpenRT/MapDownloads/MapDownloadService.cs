@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net.Http;
 using System.Threading;
+using OpenRT.Accounts;
 using OpenRT.Beatmaps;
 
 namespace OpenRT.MapDownloads
@@ -33,6 +35,8 @@ namespace OpenRT.MapDownloads
         private int taken;
         private DateTimeOffset? waitingSince;
         private bool newMaps;
+        // How many sign-ins there had been when a list was last answered or asked again.
+        private long searchedAt;
 
         /// <summary>The downloads of the game at <paramref name="address"/>.</summary>
         /// <param name="dataRoot">The folder of the player's files.</param>
@@ -40,13 +44,18 @@ namespace OpenRT.MapDownloads
         public static MapDownloadService Create(Uri address, string dataRoot, string version, Action<string> log)
         {
             var playersServer = MapServerAddress.SetByPlayer ? address : null;
-            var server = new MapServerClient(address, version, MapServerAddress.AllowsHttp,
-                () => MapServerClient.CreateHandler(MapServerAddress.AllowsHttp, playersServer));
-            return new(server, dataRoot, new DownloadDisk(), DownloadEnvironment.System, log);
+            Func<HttpMessageHandler> newHandler = () => MapServerClient.CreateHandler(MapServerAddress.AllowsHttp, playersServer);
+            var session = new ServerSession();
+            var server = new MapServerClient(address, version, MapServerAddress.AllowsHttp, newHandler) { Session = session };
+            var account = new AccountService(new AccountClient(address, version, session, newHandler), session, TokenKeyring.ForThisSystem(log),
+                address.AbsoluteUri, AccountService.DeviceName, DownloadEnvironment.System.Clock, log);
+            return new(server, dataRoot, new DownloadDisk(), DownloadEnvironment.System, log, account);
         }
 
-        internal MapDownloadService(IMapServer server, string dataRoot, IDownloadDisk disk, DownloadEnvironment environment, Action<string> log)
+        internal MapDownloadService(IMapServer server, string dataRoot, IDownloadDisk disk, DownloadEnvironment environment,
+            Action<string> log, AccountService? account = null)
         {
+            Account = account;
             this.disk = disk;
             this.environment = environment;
             Server = server;
@@ -61,7 +70,7 @@ namespace OpenRT.MapDownloads
                 string text = DownloadStore.Text(job);
                 worker.Run(() => store.Save(number, text)).GetAwaiter().GetResult();
             });
-            Downloads = new DownloadQueue(server, store, installer, disk, worker, environment, log);
+            Downloads = new DownloadQueue(server, store, installer, disk, worker, environment, log, account?.Session);
             Search = new MapSearch(server, environment.Clock, log);
         }
 
@@ -71,6 +80,12 @@ namespace OpenRT.MapDownloads
         public MapSearch Search { get; }
 
         public DownloadQueue Downloads { get; }
+
+        /// <summary>
+        /// The player's sign-in to the server, which <see cref="Update"/> keeps current; null only where the service was made
+        /// without one.
+        /// </summary>
+        public AccountService? Account { get; }
 
         /// <summary>
         /// The free bytes of the drive the maps go to, as last measured in the background; null before the first measure and
@@ -110,6 +125,8 @@ namespace OpenRT.MapDownloads
         /// <param name="playing">A play or a replay is on: no map is put together or imported.</param>
         public void Update(IReadOnlyList<BeatmapSet>? library, bool playing)
         {
+            Account?.Update();
+            Downloads.TakeSignIn();
             Downloads.HoldInstalls(playing);
             if (library != null)
             {
@@ -118,6 +135,7 @@ namespace OpenRT.MapDownloads
                 Downloads.Start(library);
             }
             Search.Update();
+            AskAgainAfterSignIn();
 
             int installed = Downloads.Installed;
             if (installed == taken) return;
@@ -127,6 +145,19 @@ namespace OpenRT.MapDownloads
             taken = installed;
             waitingSince = null;
             newMaps = true;
+        }
+
+        // A list the server refused for want of a session, or to a limited account, is asked for once after the next sign-in.
+        private void AskAgainAfterSignIn()
+        {
+            if (Account == null) return;
+            long signIns = Account.Session.SignIns;
+            // What has been answered since the last sign-in needs no other question, so a later refusal waits for the next one.
+            if (Search.State.Phase == SearchPhase.Ready) searchedAt = signIns;
+            if (signIns == searchedAt || Search.State.Failure?.Fault
+                is not (MapFault.SignInNeeded or MapFault.SessionEnded or MapFault.Suspended or MapFault.Closing)) return;
+            searchedAt = signIns;
+            Search.Retry();
         }
 
         /// <summary>Whether downloads have put maps into the library that it has yet to read; true once for them.</summary>
@@ -143,6 +174,7 @@ namespace OpenRT.MapDownloads
             Downloads.Dispose();
             store.Dispose();
             Server.Dispose();
+            Account?.Dispose();
         }
     }
 }

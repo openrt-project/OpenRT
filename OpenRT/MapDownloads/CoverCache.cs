@@ -43,6 +43,8 @@ namespace OpenRT.MapDownloads
         private readonly List<string> again = new();
         private long againAt;
         private long quietUntil;
+        // How many sign-ins there had been when the failures were last forgotten.
+        private long signIns;
         // The pictures in view, for the workers, which remove none of them. Never changed once it is here.
         private volatile IReadOnlySet<string> inView = new HashSet<string>();
 
@@ -99,6 +101,13 @@ namespace OpenRT.MapDownloads
         public void Update()
         {
             long now = clock();
+            // What was refused for want of a sign-in may come after one.
+            if (server.SignIns != signIns)
+            {
+                signIns = server.SignIns;
+                ForgetFailures();
+                Version++;
+            }
             while (done.TryDequeue(out var result))
             {
                 fetching.Remove(result.Hash);

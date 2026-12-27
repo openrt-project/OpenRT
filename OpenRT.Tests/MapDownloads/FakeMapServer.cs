@@ -33,6 +33,17 @@ namespace OpenRT.Tests.MapDownloads
     /// <summary>What the stand-in server was asked.</summary>
     internal sealed record Asked(Uri Address, long? From, string? IfRange, string UserAgent)
     {
+        public HttpMethod Method { get; init; } = HttpMethod.Get;
+
+        /// <summary>The <c>Authorization</c> header as it was sent; null without one.</summary>
+        public string? Authorization { get; init; }
+
+        public string? Origin { get; init; }
+
+        public string? ContentType { get; init; }
+
+        public string? Body { get; init; }
+
         public bool ForFile => Address.Host == FakeMapServer.FilesHost;
     }
 
@@ -47,8 +58,31 @@ namespace OpenRT.Tests.MapDownloads
 
         private readonly ConcurrentQueue<Asked> asked = new();
         private int generation;
+        private int sessions;
 
         public ConcurrentDictionary<long, FakeMap> Maps { get; } = new();
+
+        /// <summary>Whether lists and files are answered to a session only.</summary>
+        public bool RequiresSession { get; set; }
+
+        /// <summary>The password of each account.</summary>
+        public ConcurrentDictionary<string, string> Accounts { get; } = new() { ["Invented_Player"] = "an invented passphrase" };
+
+        /// <summary>What <c>GET /me</c> says of every account.</summary>
+        public string Standing { get; set; } = "active";
+
+        /// <summary>The account of each live token.</summary>
+        public ConcurrentDictionary<string, string> Sessions { get; } = new();
+
+        /// <summary>A live session, as an earlier sign-in would have left it; returns its token.</summary>
+        public string OpenSession(string name = "Invented_Player")
+        {
+            string token = "ortg_" + Interlocked.Increment(ref sessions).ToString("D43", CultureInfo.InvariantCulture);
+            Sessions[token] = name;
+            return token;
+        }
+
+        public void EndSessions() => Sessions.Clear();
 
         /// <summary>Answers a request in the server's place; null lets the server answer.</summary>
         public Func<HttpRequestMessage, HttpResponseMessage?>? Intercept { get; set; }
@@ -134,11 +168,63 @@ namespace OpenRT.Tests.MapDownloads
         {
             cancel.ThrowIfCancellationRequested();
             var address = request.RequestUri!;
+            string? body = request.Content?.ReadAsStringAsync(cancel).GetAwaiter().GetResult();
             asked.Enqueue(new Asked(address, request.Headers.Range?.Ranges.First().From, request.Headers.IfRange?.EntityTag?.Tag,
-                request.Headers.UserAgent.ToString()));
+                request.Headers.UserAgent.ToString())
+            {
+                Method = request.Method,
+                Authorization = request.Headers.Authorization?.ToString(),
+                Origin = request.Headers.TryGetValues("Origin", out var origins) ? origins.First() : null,
+                ContentType = request.Content?.Headers.ContentType?.ToString(),
+                Body = body
+            });
             var response = Intercept?.Invoke(request)
-                ?? (address.Host == FilesHost ? File(request) : Api(address));
+                ?? (address.Host == FilesHost ? File(request) : Server(request, body));
             return Task.FromResult(response);
+        }
+
+        // The account routes, and in front of every other one the question whether a session is needed.
+        private HttpResponseMessage Server(HttpRequestMessage request, string? body)
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            if (request.Method == HttpMethod.Post && path == "/api/v1/game/sessions")
+            {
+                var sent = JObject.Parse(body!);
+                string name = (string)sent["name"]!;
+                if (!Accounts.TryGetValue(name, out var password) || password != (string)sent["password"]!)
+                    return Status(HttpStatusCode.Unauthorized, code: "ERR_SIGN_IN_REFUSED");
+                var made = Json(new JObject
+                {
+                    ["token"] = OpenSession(name),
+                    ["expires"] = "2027-03-26T12:00:00Z",
+                    ["account"] = new JObject { ["number"] = 27, ["name"] = name }
+                });
+                made.StatusCode = HttpStatusCode.Created;
+                return made;
+            }
+
+            string? token = request.Headers.Authorization is { Scheme: "Bearer" } bearer ? bearer.Parameter : null;
+            string? account = null;
+            if (token != null && !Sessions.TryGetValue(token, out account))
+                return Status(HttpStatusCode.Unauthorized, code: "ERR_SESSION_ENDED");
+            bool ofAccount = path is "/api/v1/me" or "/api/v1/session" or "/api/v1/me/sessions";
+            if (token == null && (RequiresSession || ofAccount))
+                return Status(HttpStatusCode.Unauthorized, code: "ERR_SIGN_IN_REQUIRED");
+
+            if (path == "/api/v1/me")
+                return Json(new JObject { ["number"] = 27, ["name"] = account, ["state"] = Standing });
+            if (request.Method == HttpMethod.Delete && path == "/api/v1/session")
+            {
+                Sessions.TryRemove(token!, out _);
+                return Status(HttpStatusCode.NoContent);
+            }
+            if (request.Method == HttpMethod.Delete && path == "/api/v1/me/sessions")
+            {
+                foreach (var (other, holder) in Sessions)
+                    if (holder == account) Sessions.TryRemove(other, out _);
+                return Status(HttpStatusCode.NoContent);
+            }
+            return Api(request.RequestUri!);
         }
 
         private HttpResponseMessage Api(Uri address)
