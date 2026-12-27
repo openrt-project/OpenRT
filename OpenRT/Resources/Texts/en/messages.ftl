@@ -15,6 +15,16 @@ messages-database-unreadable = Your saved songs and plays could not be opened. C
 # Room: free, the system wraps it
 messages-database-newer = Your songs and plays were last used with a newer version of OpenRT. Please update the game. Nothing was deleted.
 
+# Where: title of the system's own message box, shown when the player opens the game a second time and the first one does not react
+# Means: the game is running already
+# Room: about 40 letters, one line
+messages-already-open-title = OpenRT is already open
+
+# Where: body of the message box under messages-already-open-title
+# Means: the running game did not come to the front and did not end; the player has to close it before the game can be opened again
+# Room: free, the system wraps it
+messages-already-open = The OpenRT that is open does not respond. Close it first, then start OpenRT again.
+
 ## Window and song library
 
 # Where: title of a toast after the player switched how the window is shown
