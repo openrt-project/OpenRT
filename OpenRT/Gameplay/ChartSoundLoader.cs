@@ -345,13 +345,11 @@ namespace OpenRT.Gameplay
         }
 
         /// <summary>
-        /// How the sounds of <paramref name="chart"/> are read: the one place the game reaches a chart's sound files.
+        /// How the sounds of <paramref name="chart"/> are read from <paramref name="files"/>, which must stay open until the
+        /// last of them is: the one place the game reaches a chart's sound files.
         /// </summary>
-        private static KeySoundSource[] Sources(BeatmapSet set, BeatmapDifficulty chart)
-        {
-            var files = new ChartSoundFiles(set);
-            return chart.Sounds.Select(sound => new KeySoundSource(sound.Id, () => files.Read(sound))).ToArray();
-        }
+        private static KeySoundSource[] Sources(ChartSoundFiles files, BeatmapDifficulty chart) =>
+            chart.Sounds.Select(sound => new KeySoundSource(sound.Id, () => files.Read(sound))).ToArray();
 
         private Job<BankKey, KeySoundBank?> StartBank(ChartSoundRequest request, BankKey key)
         {
@@ -365,11 +363,14 @@ namespace OpenRT.Gameplay
                 var watch = Stopwatch.StartNew();
                 try
                 {
+                    // An archive is open from the first read until here is left. The load is awaited, and ends only when none of
+                    // its workers reads any more, also when it is stopped or fails.
+                    using var files = new ChartSoundFiles(request.Set);
                     using HitSoundSources? hitSounds = request.HitSounds is { } plan ? HitSoundSources.Open(request.Set, plan) : null;
                     if (hitSounds is { LeftOut: > 0 })
                         Console.WriteLine($"[WARN] ERR_AUDIO_HITSOUND_LEFT_OUT: {SongName(request.Set)}: {hitSounds.LeftOut} hit sound files are too large or too many.");
                     KeySoundBank? loaded = await KeySoundBank.LoadWithinAsync(
-                        limit, manager, hitSounds?.Sources ?? Sources(request.Set, request.Chart), request.Rate, request.PreservePitch,
+                        limit, manager, hitSounds?.Sources ?? Sources(files, request.Chart), request.Rate, request.PreservePitch,
                         cancellationToken: token);
                     if (loaded != null)
                     {
