@@ -145,9 +145,10 @@ namespace OpenRT
 
                 // On Linux, libbass tears down ALSA from its own unload code at process exit and crashes in
                 // dlclose (SIGSEGV after the game has shut down). The game has disposed everything above, so
-                // end the process without running native unload code. A game that a driver held up ends the same way on
-                // any system: a thread left inside the driver can hold what its unload code waits for.
-                if (stuck || OperatingSystem.IsLinux())
+                // end the process without running native unload code. Windows ends the same way: a driver whose unload code
+                // waits for ever would leave a game without a window that keeps the next one from starting. So does a game on a
+                // Mac that a driver held up, where a thread left inside can hold what the unload code waits for.
+                if (stuck || !OperatingSystem.IsMacOS())
                 {
                     Console.Out.Flush();
                     EndWithoutUnloading(Environment.ExitCode);

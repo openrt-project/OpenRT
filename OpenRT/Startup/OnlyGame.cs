@@ -28,17 +28,18 @@ namespace OpenRT.Startup
         internal static readonly TimeSpan LookEvery = TimeSpan.FromMilliseconds(50);
 
         /// <summary>
-        /// How long a running game may leave the wish for its window unanswered. A game that is starting or closing says so at once,
-        /// so silence means that its window hangs, and the player, who sees nothing meanwhile, is told soon. It is as long as closing
-        /// gives the window system.
+        /// How long a second start hears nothing before it tells the player, who sees nothing meanwhile. A game that is starting or
+        /// closing says so at once and until its process ends, so silence means that its window hangs, or that it cannot be asked from
+        /// here: it runs on another computer, in another desktop session or as administrator. It is as long as closing gives the window
+        /// system.
         /// </summary>
         internal static readonly TimeSpan AnswerLimit = TimeSpan.FromSeconds(10);
 
         /// <summary>
-        /// How long a second start waits in all, for a game that is closing or starting, or that cannot be asked. By then a closing
-        /// game has ended: it ends itself when its own limits have passed.
+        /// How long a second start waits in all for a game that says it is closing or starting. By then a closing game has ended: it
+        /// ends itself when its own limits have passed, and a few seconds more are for the end of its process.
         /// </summary>
-        internal static readonly TimeSpan WaitLimit = Game.LongestClosing;
+        internal static readonly TimeSpan WaitLimit = Game.LongestClosing + TimeSpan.FromSeconds(5);
 
         private readonly DataFolderLock folderLock;
         private readonly ShowChannel? channel;
@@ -63,8 +64,10 @@ namespace OpenRT.Startup
         {
             var folderLock = new DataFolderLock(dataFolder);
             var clock = Stopwatch.StartNew();
+            bool waited = false;
             StartResult result = Decide(folderLock.TryTake, cancel =>
             {
+                waited = true;
                 LetTheRunningGameTakeTheFocus();
                 return ShowChannel.Ask(dataFolder, cancel);
             }, () => clock.Elapsed, Thread.Sleep);
@@ -75,8 +78,8 @@ namespace OpenRT.Startup
                 report($"[WARN] ERR_GAME_LOCK_UNAVAILABLE: nothing keeps a second game from opening: {problem}");
                 return new OnlyGame(result, folderLock, null);
             }
-            if (clock.Elapsed > LookEvery) report($"[INFO] waited {clock.Elapsed.TotalSeconds:F1} s for another OpenRT to close");
-            return new OnlyGame(result, folderLock, ShowChannel.Open(dataFolder, requests, report));
+            if (waited) report($"[INFO] waited {clock.Elapsed.TotalSeconds:F1} s for another OpenRT to close");
+            return new OnlyGame(result, folderLock, new ShowChannel(dataFolder, requests, report));
         }
 
         /// <param name="tryTake">Tries to take the folder.</param>
@@ -90,21 +93,22 @@ namespace OpenRT.Startup
             using var leaving = new CancellationTokenSource();
             try
             {
+                Task<ShowAnswer> asking = ask(leaving.Token);
+                TimeSpan heardAt = elapsed();
                 while (true)
                 {
-                    Task<ShowAnswer> asking = ask(leaving.Token);
-                    TimeSpan askedAt = elapsed();
-                    do
+                    pause(LookEvery);
+                    if (asking.IsCompleted)
                     {
-                        pause(LookEvery);
-                        if (asking.IsCompleted && asking.Result == ShowAnswer.Shown) return StartResult.ShownInstead;
-                        if (tryTake() != LockResult.Held) return StartResult.Open;
-                        TimeSpan now = elapsed();
-                        if (now >= WaitLimit || (!asking.IsCompleted && now - askedAt >= AnswerLimit)) return StartResult.NotAnswering;
+                        if (asking.Result == ShowAnswer.Shown) return StartResult.ShownInstead;
+                        if (asking.Result != ShowAnswer.NotReached) heardAt = elapsed();
+                        // Asked again: a game that was starting has its window by now, and a folder that was given back may have gone
+                        // to another start, whose window is then the one to show.
+                        asking = ask(leaving.Token);
                     }
-                    while (!asking.IsCompleted);
-                    // Asked again: a game that was starting has its window by now, and a folder that was given back may have gone to
-                    // another start, whose window is then the one to show.
+                    if (tryTake() != LockResult.Held) return StartResult.Open;
+                    TimeSpan now = elapsed();
+                    if (now - heardAt >= AnswerLimit || now >= WaitLimit) return StartResult.NotAnswering;
                 }
             }
             finally

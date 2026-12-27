@@ -86,7 +86,13 @@ namespace OpenRT.Startup
 
         // The file stays when the game ends: a start that opened it just before it was deleted would hold a file that no later start
         // can find.
-        private static FileStream OpenAlone(string path) => new(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        private static FileStream OpenAlone(string path)
+        {
+            var options = new FileStreamOptions { Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, Share = FileShare.None };
+            // On Linux and Macs whoever may read a file may also lock it, so other users of the computer may not.
+            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            return new FileStream(path, options);
+        }
 
         public void Dispose()
         {

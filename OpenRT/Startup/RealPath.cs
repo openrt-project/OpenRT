@@ -5,7 +5,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace OpenRT.Startup
 {
-    /// <summary>One spelling for all the ways that lead to a folder.</summary>
+    /// <summary>What the system knows about a folder and .NET does not say.</summary>
     internal static class RealPath
     {
         /// <summary>
@@ -16,6 +16,27 @@ namespace OpenRT.Startup
         {
             string? real = OperatingSystem.IsWindows() ? OnWindows(folder) : OnUnix(folder);
             return real ?? Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        }
+
+        /// <summary>
+        /// Whether only this user can do anything in <paramref name="folder"/>. False where it is missing or not given, and on a system
+        /// other than Linux.
+        /// </summary>
+        public static bool IsOursAlone(string? folder)
+        {
+            const int WriteAndEnter = 3;
+            const UnixFileMode Others = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute
+                | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
+            if (!OperatingSystem.IsLinux() || !Path.IsPathRooted(folder)) return false;
+            try
+            {
+                // Closed to all but its owner and open to this user: then this user is the owner.
+                return (File.GetUnixFileMode(folder) & Others) == 0 && Access(folder, WriteAndEnter) == 0;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
         }
 
         private static string? OnUnix(string folder)
@@ -49,6 +70,9 @@ namespace OpenRT.Startup
 
         [DllImport("libc", EntryPoint = "free")]
         private static extern void Free(IntPtr memory);
+
+        [DllImport("libc", EntryPoint = "access")]
+        private static extern int Access([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int mode);
 
         [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
         private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);

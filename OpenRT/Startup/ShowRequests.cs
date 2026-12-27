@@ -30,6 +30,9 @@ namespace OpenRT.Startup
         private volatile bool started;
         private bool closing;
 
+        /// <summary>Whether somebody waits for the window's thread.</summary>
+        internal bool IsAsked => waiting != null;
+
         /// <summary>
         /// Asks for the window. The task ends when the window's thread has acted, or when the game closes instead; at once in a game
         /// whose window's thread takes no wishes yet or no longer.

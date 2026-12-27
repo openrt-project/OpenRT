@@ -187,6 +187,21 @@ namespace OpenRT.Tests.Startup
             }
         }
 
+        // On Linux and Macs a lock needs only the right to read, so a file that others may read lets them keep the game from starting.
+        [Test]
+        public void OtherUsersCannotOpenTheLockFile()
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                Assert.Ignore("Windows takes the rights from the folder.");
+                return;
+            }
+            using var game = new DataFolderLock(folder);
+            game.TryTake();
+
+            Assert.That(File.GetUnixFileMode(Path.Combine(folder, DataFolderLock.FileName)), Is.EqualTo(UnixFileMode.UserRead | UnixFileMode.UserWrite));
+        }
+
         [Test]
         public void AFileSystemWithoutLocksIsNoticed()
         {
@@ -244,11 +259,10 @@ namespace OpenRT.Tests.Startup
             Assert.That(script.Pauses, Is.EqualTo(1));
         }
 
-        [TestCase(nameof(ShowAnswer.Closing))]
-        [TestCase(nameof(ShowAnswer.NotReached))]
-        public void AGameThatClosesIsWaitedForAndTheNextOneOpens(string answer)
+        [Test]
+        public void AGameThatClosesIsWaitedForAndTheNextOneOpens()
         {
-            var script = new Script { Answer = Always(Enum.Parse<ShowAnswer>(answer)) };
+            var script = new Script { Answer = Always(ShowAnswer.Closing) };
             // Longer than a game may leave the wish unanswered.
             int last = (int)(TimeSpan.FromMinutes(1) / OnlyGame.LookEvery);
             script.At(last, () => script.Folder = LockResult.Taken);
@@ -287,8 +301,27 @@ namespace OpenRT.Tests.Startup
             Assert.That(script.Now, Is.EqualTo(OnlyGame.AnswerLimit));
         }
 
+        // It runs in another desktop session or on another computer, or its channel is blocked.
+        [Test]
+        public void AGameThatCannotBeReachedIsReportedAsSoon()
+        {
+            var script = new Script { Answer = Always(ShowAnswer.NotReached) };
+
+            Assert.That(script.Run(), Is.EqualTo(StartResult.NotAnswering));
+            Assert.That(script.Now, Is.EqualTo(OnlyGame.AnswerLimit));
+        }
+
+        [Test]
+        public void AClosingGameThatIsNotReachedForAMomentIsStillWaitedFor()
+        {
+            int asked = 0;
+            var script = new Script { Answer = () => Task.FromResult(++asked % 100 == 0 ? ShowAnswer.Closing : ShowAnswer.NotReached) };
+            script.At((int)(TimeSpan.FromMinutes(1) / OnlyGame.LookEvery), () => script.Folder = LockResult.Taken);
+
+            Assert.That(script.Run(), Is.EqualTo(StartResult.Open));
+        }
+
         [TestCase(nameof(ShowAnswer.Closing))]
-        [TestCase(nameof(ShowAnswer.NotReached))]
         [TestCase(nameof(ShowAnswer.Starting))]
         public void AGameThatNeverEndsIsReportedOnceAClosingGameWouldHaveEnded(string answer)
         {
@@ -313,7 +346,7 @@ namespace OpenRT.Tests.Startup
         {
             var requests = new ShowRequests();
             requests.Take(() => Assert.Fail("nobody has asked"));
-            using var channel = ShowChannel.Open(folder, requests, log.Add);
+            using var channel = new ShowChannel(folder, requests, log.Add);
             var first = ShowChannel.Ask(folder, CancellationToken.None);
             var second = ShowChannel.Ask(folder, CancellationToken.None);
 
@@ -335,7 +368,7 @@ namespace OpenRT.Tests.Startup
         {
             var requests = new ShowRequests();
             requests.Take(() => { });
-            using var channel = ShowChannel.Open(folder, requests, log.Add);
+            using var channel = new ShowChannel(folder, requests, log.Add);
             var waiting = requests.Ask();
             Assert.That(waiting.IsCompleted, Is.False);
 
@@ -352,7 +385,7 @@ namespace OpenRT.Tests.Startup
         {
             var requests = new ShowRequests();
             requests.Take(() => { });
-            using var channel = ShowChannel.Open(folder, requests, log.Add);
+            using var channel = new ShowChannel(folder, requests, log.Add);
             using (var leaving = new CancellationTokenSource())
             {
                 var gone = ShowChannel.Ask(folder, leaving.Token);
@@ -372,12 +405,71 @@ namespace OpenRT.Tests.Startup
         }
 
         [Test]
+        public void MoreStartsThanTheGameAnswersAtOnceDoNotCloseTheChannel()
+        {
+            var requests = new ShowRequests();
+            requests.Take(() => { });
+            using var channel = new ShowChannel(folder, requests, log.Add);
+            using (var leaving = new CancellationTokenSource())
+            {
+                // The window's thread hangs meanwhile, so none is answered.
+                var gone = Enumerable.Range(0, 5 * ShowChannel.AnswersAtOnce).Select(_ => ShowChannel.Ask(folder, leaving.Token)).ToArray();
+                HangGuard.Wait("the game to be asked", Task.Run(async () =>
+                {
+                    while (!requests.IsAsked) await Task.Delay(5);
+                }));
+                leaving.Cancel();
+                HangGuard.Wait("the starts to give up", gone);
+            }
+
+            Task<ShowAnswer> next = AskUntilReached();
+            HangGuard.Until(() =>
+            {
+                requests.Take(() => { });
+                return next.IsCompleted;
+            }, "the next start to be answered");
+            Assert.That(next.Result, Is.EqualTo(ShowAnswer.Shown));
+        }
+
+        // As a second start does: every pipe of the game can be taken for a moment.
+        private async Task<ShowAnswer> AskUntilReached()
+        {
+            ShowAnswer answer;
+            while ((answer = await ShowChannel.Ask(folder, CancellationToken.None)) == ShowAnswer.NotReached) await Task.Delay(5);
+            return answer;
+        }
+
+        [Test]
+        public void TheSocketLiesInTheRuntimeFolderOnlyWhereThatIsThePlayersAlone()
+        {
+            if (!OperatingSystem.IsLinux())
+            {
+                Assert.Ignore("Only a Linux desktop has the folder.");
+                return;
+            }
+            const UnixFileMode Mine = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            string runtime = Directory.CreateDirectory(Path.Combine(root, "run")).FullName;
+            string deep = Directory.CreateDirectory(Path.Combine(root, new string('d', 80))).FullName;
+            string usual = ShowChannel.NameOf(folder, null);
+
+            File.SetUnixFileMode(runtime, Mine);
+            Assert.That(ShowChannel.NameOf(folder, runtime), Is.EqualTo(Path.Combine(runtime, usual)));
+            File.SetUnixFileMode(runtime, Mine | UnixFileMode.OtherExecute);
+            Assert.That(ShowChannel.NameOf(folder, runtime), Is.EqualTo(usual), "others can enter it");
+            File.SetUnixFileMode(deep, Mine);
+            Assert.That(ShowChannel.NameOf(folder, deep), Is.EqualTo(usual), "too long for a socket");
+            Assert.That(ShowChannel.NameOf(folder, Path.Combine(root, "missing")), Is.EqualTo(usual));
+            Assert.That(ShowChannel.NameOf(folder, "relative"), Is.EqualTo(usual));
+        }
+
+        [Test]
         public void WhereNoGameListensNoneIsReached()
         {
             var before = ShowChannel.Ask(folder, CancellationToken.None);
-            ShowChannel.Open(folder, new ShowRequests(), log.Add)!.Dispose();
+            HangGuard.Wait("the first answer", before);
+            new ShowChannel(folder, new ShowRequests(), log.Add).Dispose();
             var after = ShowChannel.Ask(folder, CancellationToken.None);
-            HangGuard.Wait("the answers", before, after);
+            HangGuard.Wait("the second answer", after);
 
             Assert.That(before.Result, Is.EqualTo(ShowAnswer.NotReached));
             Assert.That(after.Result, Is.EqualTo(ShowAnswer.NotReached));
