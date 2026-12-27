@@ -22,27 +22,31 @@ namespace OpenRT.Storage
         {
             public Action<SqliteConnection, SqliteTransaction>? Work { get; }
             public TaskCompletionSource? Completion { get; }
+            public Action<bool>? Settled { get; }
             public CancellationToken CancellationToken { get; }
             public bool IsFlush => Work == null;
 
             private QueueItem(
                 Action<SqliteConnection, SqliteTransaction>? work,
                 TaskCompletionSource? completion,
+                Action<bool>? settled,
                 CancellationToken cancellationToken)
             {
                 Work = work;
                 Completion = completion;
+                Settled = settled;
                 CancellationToken = cancellationToken;
             }
 
             public static QueueItem Write(
                 Action<SqliteConnection, SqliteTransaction> work,
                 TaskCompletionSource? completion,
-                CancellationToken cancellationToken = default) =>
-                new(work, completion, cancellationToken);
+                CancellationToken cancellationToken = default,
+                Action<bool>? settled = null) =>
+                new(work, completion, settled, cancellationToken);
 
             public static QueueItem Flush(TaskCompletionSource completion) =>
-                new(null, completion, CancellationToken.None);
+                new(null, completion, null, CancellationToken.None);
         }
 
         private readonly OpenRtDatabase database;
@@ -79,13 +83,17 @@ namespace OpenRT.Storage
         /// Enqueues a fire-and-forget write without blocking. Returns false when the queue is full,
         /// disposed, or backed by a read-only database.
         /// </summary>
-        public bool TryEnqueue(Action<SqliteConnection, SqliteTransaction> work)
+        /// <param name="settled">
+        /// Called once for an accepted write, on the writer thread and in the order of the writes: true when it is committed,
+        /// false when it failed on its own too and nothing of it is stored.
+        /// </param>
+        public bool TryEnqueue(Action<SqliteConnection, SqliteTransaction> work, Action<bool>? settled = null)
         {
             ArgumentNullException.ThrowIfNull(work);
             if (Volatile.Read(ref disposed) != 0 || !database.IsWritable)
                 return false;
 
-            return channel.Writer.TryWrite(QueueItem.Write(work, completion: null));
+            return channel.Writer.TryWrite(QueueItem.Write(work, completion: null, settled: settled));
         }
 
         /// <summary>
@@ -174,12 +182,12 @@ namespace OpenRT.Storage
                 foreach (var pending in batch)
                 {
                     if (pending.IsFlush) pending.Completion?.TrySetResult();
-                    else pending.Completion?.TrySetException(ex);
+                    else Failed(pending, ex);
                 }
                 while (reader.TryRead(out var leftover))
                 {
                     if (leftover.IsFlush) leftover.Completion?.TrySetResult();
-                    else leftover.Completion?.TrySetException(ex);
+                    else Failed(leftover, ex);
                 }
             }
             finally
@@ -213,7 +221,7 @@ namespace OpenRT.Storage
                     });
 
                     foreach (var write in activeWrites)
-                        write.Completion?.TrySetResult();
+                        Committed(write);
                 }
                 catch (Exception batchEx)
                 {
@@ -245,7 +253,7 @@ namespace OpenRT.Storage
                 try
                 {
                     database.ExecuteWriteTransaction((connection, transaction) => write.Work!(connection, transaction));
-                    write.Completion?.TrySetResult();
+                    Committed(write);
                 }
                 catch (Exception ex)
                 {
@@ -256,12 +264,33 @@ namespace OpenRT.Storage
 
         private void ReportItemFailure(QueueItem write, Exception ex)
         {
-            if (write.Completion != null)
+            Failed(write, ex);
+            if (write.Completion == null) SafeReport($"[ERROR] ERR_DB_WRITE_FAILED: {ex.Message}");
+        }
+
+        private void Committed(QueueItem write)
+        {
+            write.Completion?.TrySetResult();
+            Settle(write, committed: true);
+        }
+
+        private void Failed(QueueItem write, Exception ex)
+        {
+            write.Completion?.TrySetException(ex);
+            Settle(write, committed: false);
+        }
+
+        private void Settle(QueueItem write, bool committed)
+        {
+            try
             {
-                write.Completion.TrySetException(ex);
-                return;
+                write.Settled?.Invoke(committed);
             }
-            SafeReport($"[ERROR] ERR_DB_WRITE_FAILED: {ex.Message}");
+            catch (Exception ex)
+            {
+                // The writes behind this one must still run, whatever its caller does with the news.
+                SafeReport($"[ERROR] ERR_DB_WRITE_LISTENER_FAILED: {ex.Message}");
+            }
         }
 
         private void SafeReport(string message)

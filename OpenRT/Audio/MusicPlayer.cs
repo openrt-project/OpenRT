@@ -102,6 +102,7 @@ namespace OpenRT.Audio
         private readonly ListenCounter listens = new();
         private readonly object sync = new();
         private Dictionary<string, SongState> songs = new(StringComparer.Ordinal);
+        private readonly LikeWrites likeWrites = new();
         private IReadOnlyDictionary<string, ChartPlays> plays = new Dictionary<string, ChartPlays>(StringComparer.OrdinalIgnoreCase);
         private AudioTrack? track;
         private Loaded? loaded;
@@ -736,6 +737,7 @@ namespace OpenRT.Audio
             lastTickMs = now;
             TakeBuiltLibrary();
             TakeLoadedTrack();
+            TakeSettledLikes();
             deck.Update(track, 0.0, loop: false, now);
 
             if (IsListening && Deck == MusicDeck.Playing && track != null)
@@ -832,10 +834,27 @@ namespace OpenRT.Audio
             bool like = !IsLiked(key);
             var now = environment.UtcNow();
             var song = RefOf(key);
-            if (environment.Store is { } store && !store.TrySetLiked(song, like, now))
-                environment.NotSaved?.Invoke(Texts.Messages.FavouriteUnsaved());
-            songs[key] = StateOf(song) with { LikedAtUtc = like ? now : null };
+            var before = StateOf(song).LikedAtUtc;
+            DateTime? after = like ? now : null;
+            songs[key] = StateOf(song) with { LikedAtUtc = after };
             Touch(activity: true);
+            if (environment.Store is not { } store) return;
+
+            var settled = likeWrites.Begin(key, before, after);
+            if (!store.TrySetLiked(song, like, now, settled)) settled(false);
+            TakeSettledLikes();
+        }
+
+        // A like that could not be stored would be gone after a restart, so the heart goes back to what is stored.
+        private void TakeSettledLikes()
+        {
+            foreach (var (key, stored) in likeWrites.TakeFailed())
+            {
+                // A song renamed meanwhile is no longer known by this key.
+                if (songs.TryGetValue(key, out var state)) songs[key] = state with { LikedAtUtc = stored };
+                Touch(activity: true);
+                environment.NotSaved?.Invoke(Texts.Messages.FavouriteUnsaved());
+            }
         }
 
         private void CountListen(string key)

@@ -126,7 +126,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: warning toast under common-music-screen, after the heart button of the Music screen or the header player
-            /// Means: marking or unmarking a song with the heart was not stored
+            /// Means: marking or unmarking a song with the heart was not stored, so the heart shows again what it showed before; pressing it again tries again
             /// Room: wraps, about 45 letters a line
             /// </summary>
             public static partial string FavouriteUnsaved();

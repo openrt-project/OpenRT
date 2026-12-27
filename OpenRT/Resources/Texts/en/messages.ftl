@@ -91,9 +91,9 @@ messages-song-unreadable = This song's file can't be read. Check that it is stil
 ## Music screen
 
 # Where: warning toast under common-music-screen, after the heart button of the Music screen or the header player
-# Means: marking or unmarking a song with the heart was not stored
+# Means: marking or unmarking a song with the heart was not stored, so the heart shows again what it showed before; pressing it again tries again
 # Room: wraps, about 45 letters a line
-messages-favourite-unsaved = Your like could not be saved.
+messages-favourite-unsaved = Your like could not be saved. Make sure your disk has free space, then press the heart again.
 
 ## Colour changes
 
