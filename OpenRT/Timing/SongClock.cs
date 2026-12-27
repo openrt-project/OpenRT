@@ -31,6 +31,8 @@ namespace OpenRT.Timing
         private bool paused;
         // BASS refused to start the music, as it does while the output is stopped; it still stands where it was sent.
         private bool startOwed;
+        // The file could not be read through when it was opened, so the track ends early and looks whole.
+        private readonly bool incomplete;
 
         /// <param name="track">The song's music, or null when it has none. The caller keeps and disposes it.</param>
         /// <param name="rateWithoutTrack">The speed of a clock without a track; a track brings its own.</param>
@@ -44,6 +46,7 @@ namespace OpenRT.Timing
             this.hasDevice = hasDevice ?? (() => track?.HasDevice != false);
             lastWallMs = this.wallMs();
             onWall = track == null;
+            incomplete = track?.ReadFailed == true;
         }
 
         public double Rate => track?.Rate ?? rateWithoutTrack;
@@ -63,6 +66,22 @@ namespace OpenRT.Timing
 
         /// <summary>Whether a track has played to its end (or was sought past it), as of the last reading.</summary>
         public bool MusicEnded => track != null && onWall;
+
+        /// <summary>
+        /// Whether the music does not reach its end because its file could not be read: once it has stopped short, or from the
+        /// start when the file could not be read through as it was opened. Whole music that has played to its end is never
+        /// lost, whatever became of the file since.
+        /// </summary>
+        public bool MusicLost
+        {
+            get
+            {
+                // Asked before the reading, which then knows whether the stop was the end of the music.
+                bool stopped = track is { ReadFailed: true, IsStopped: true };
+                Read();
+                return !paused && (incomplete || (stopped && !onWall));
+            }
+        }
 
         /// <summary>Moves to <paramref name="timeMs"/> and runs from there, ending any pause.</summary>
         public void Seek(double timeMs)

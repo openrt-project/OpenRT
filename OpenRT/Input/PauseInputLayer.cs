@@ -8,7 +8,9 @@ namespace OpenRT.Input
     /// The pause menu over a play. While the play is paused it takes every key, character and pointer event, so none reaches
     /// the play under it; it must be answered, so a press outside the card does nothing. Up, Down and Tab move the focus
     /// (wrapping), Enter or Space press the focused button, Esc resumes, and Ctrl+O opens the settings panel over it. Auto-repeats
-    /// are swallowed: the Esc that opened the menu is usually still down and must not close it again.
+    /// are swallowed: the Esc that opened the menu is usually still down and must not close it again. A menu for lost music
+    /// (<see cref="PauseMenu.MusicLost"/>) has nothing to resume: Esc leaves, and it and Enter answer only after
+    /// <see cref="PauseMenu.KeyDelayMs"/>.
     /// </summary>
     public sealed class PauseInputLayer : InputLayer
     {
@@ -37,7 +39,8 @@ namespace OpenRT.Input
             var menu = host.PauseMenu;
             if (e.Key == Key.Escape)
             {
-                host.ResumePlay();
+                if (!menu.MusicLost) host.ResumePlay();
+                else if (menu.AnswersKeysAt(e.TimestampMs)) host.ReturnToSongSelect();
                 return true;
             }
             if (e.Key == Key.Up)
@@ -59,7 +62,7 @@ namespace OpenRT.Input
                     menu.MoveFocus(-1);
                     break;
                 case FocusCommand.Activate:
-                    Activate(menu.FocusedAction);
+                    if (menu.AnswersKeysAt(e.TimestampMs)) Activate(menu.FocusedAction);
                     break;
             }
             return true;

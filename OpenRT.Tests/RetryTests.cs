@@ -354,7 +354,7 @@ namespace OpenRT.Tests
         }
 
         // Watches a replay of the chart in which nothing was pressed.
-        private static void Watch(Rig rig, BeatmapSet set)
+        internal static void Watch(Rig rig, BeatmapSet set)
         {
             var recorder = new ReplayRecorder();
             var live = new VsrgGameMode(rig.Skins, new RecordingSamplePlayer(), new ScoreProcessor());

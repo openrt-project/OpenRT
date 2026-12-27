@@ -1,0 +1,527 @@
+using System.Numerics;
+using NUnit.Framework;
+using OpenRT.Audio;
+using OpenRT.Beatmaps;
+using OpenRT.Gameplay.Recording;
+using OpenRT.Input;
+using OpenRT.Tests.Gameplay;
+using OpenRT.Timing;
+using OpenRT.UI.Kit;
+using OpenRT.UI.Preview;
+using OpenRT.UI.Screens;
+using Veldrid;
+
+namespace OpenRT.Tests
+{
+    /// <summary>
+    /// A song whose file can no longer be read while it plays, as on a drive that is unplugged, beside one whose music only
+    /// ends early. The files fail on demand; the "No sound" device plays them in real time.
+    /// </summary>
+    [TestFixture, NonParallelizable]
+    public class UnreadableMusicTests
+    {
+        /// <summary>A song's file in memory whose reads can be made to fail.</summary>
+        private sealed class DyingFile : MemoryStream
+        {
+            private int failures;
+            private long shrunkTo = long.MaxValue;
+
+            public DyingFile(byte[] content) : base(content, 0, content.Length, writable: false) { }
+
+            /// <summary>Every read fails from now on, as after the drive has gone.</summary>
+            public volatile bool Gone;
+
+            /// <summary>Reads fail from this position on.</summary>
+            public long GoneFrom { get; init; } = long.MaxValue;
+
+            /// <summary>The next reads fail, and the ones after them work again.</summary>
+            public void Fail(int times) => Volatile.Write(ref failures, times);
+
+            /// <summary>The file ends here from now on, as one that is being written again.</summary>
+            public void Shrink() => Volatile.Write(ref shrunkTo, Position);
+
+            public bool ReadToItsEnd => Position == Length;
+
+            public int FailuresLeft => Math.Max(0, Volatile.Read(ref failures));
+
+            public override int Read(Span<byte> buffer)
+            {
+                if (Gone || Position >= GoneFrom) throw new IOException("the drive is gone");
+                if (Volatile.Read(ref failures) > 0 && Interlocked.Decrement(ref failures) >= 0)
+                    throw new IOException("the drive did not answer");
+                long left = Math.Min(GoneFrom, Volatile.Read(ref shrunkTo)) - Position;
+                return left <= 0 ? 0 : base.Read(buffer[..(int)Math.Min(buffer.Length, left)]);
+            }
+        }
+
+        private static Stage3UiAuditTests.HeadlessCanvas? canvas;
+
+        private string root = "";
+        private AudioManager audio = null!;
+        private double wall;
+        private DyingFile? song;
+        private bool driveGone;
+        private PlayToTheEnd? game;
+
+        [OneTimeSetUp]
+        public void OneTimeSetUp()
+        {
+            UiCapture.EnsureVulkanLoader();
+            canvas = Stage3UiAuditTests.HeadlessCanvas.TryCreate();
+        }
+
+        [OneTimeTearDown]
+        public void OneTimeTearDown()
+        {
+            canvas?.Dispose();
+            canvas = null;
+        }
+
+        [SetUp]
+        public void SetUp()
+        {
+            root = Path.Combine(Path.GetTempPath(), "openrt-unreadable-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            audio = new AudioManager();
+            if (!audio.IsInitialized) Assert.Ignore("BASS audio device not available in this test environment");
+            wall = 50_000.0;
+            song = null;
+            driveGone = false;
+            game = null;
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            game?.Dispose();
+            audio.Dispose();
+            Directory.Delete(root, recursive: true);
+        }
+
+        // ---------------------------------------------------------------- the track and the clock
+
+        private static byte[] Wave(double seconds, double claimed = 0)
+        {
+            byte[] wave = PcmAudio.NewWave((int)(44100 * Math.Max(seconds, claimed)), 1, 44100);
+            Array.Resize(ref wave, PcmAudio.WaveHeaderBytes + (int)(44100 * seconds) * 2);
+            return wave;
+        }
+
+        // Silent MPEG-1 layer III frames of 128 kbit/s at 44.1 kHz.
+        private static byte[] SilentMp3(int seconds)
+        {
+            const int frameBytes = 417;
+            var file = new byte[seconds * 44100 / 1152 * frameBytes];
+            for (int at = 0; at < file.Length; at += frameBytes)
+                ((ReadOnlySpan<byte>)[0xFF, 0xFB, 0x90, 0xC0]).CopyTo(file.AsSpan(at));
+            return file;
+        }
+
+        private AudioTrack Open(DyingFile file, string extension = ".wav")
+        {
+            // The game looks for the file before it opens it.
+            string path = Path.Combine(root, Guid.NewGuid().ToString("N") + extension);
+            File.WriteAllBytes(path, []);
+            audio.OpenSong = _ => file;
+            return audio.LoadTrack(path)!;
+        }
+
+        private (AudioTrack Track, DyingFile File, SongClock Clock) Playing(byte[] content, double rate = 1.0)
+        {
+            var file = new DyingFile(content);
+            var track = Open(file);
+            track.SetRate(rate);
+            var clock = new SongClock(track, 1.0, () => wall);
+            clock.Seek(0.0);
+            HangGuard.Until(() => clock.CurrentTime > 100.0, "the song to play");
+            Assert.That(clock.MusicLost, Is.False);
+            return (track, file, clock);
+        }
+
+        // Follows the clock until the song is over, which must not count as lost at any time.
+        private static double PlayOut(SongClock clock)
+        {
+            HangGuard.Until(() =>
+            {
+                Assert.That(clock.MusicLost, Is.False);
+                return clock.MusicEnded;
+            }, "the song to play out");
+            return clock.CurrentTime;
+        }
+
+        private void AssertRunsOnFrom(double end, SongClock clock)
+        {
+            wall += 5000.0;
+            Assert.That((clock.MusicLost, clock.IsRunning), Is.EqualTo((false, true)));
+            Assert.That(clock.CurrentTime, Is.EqualTo(end + 5000.0).Within(1e-6));
+        }
+
+        [TestCase(0.5)]
+        [TestCase(1.0)]
+        [TestCase(2.0)]
+        public void AFileThatGoesAwayLosesTheMusicAndHoldsTheClock(double rate)
+        {
+            var (track, file, clock) = Playing(Wave(20), rate);
+
+            file.Gone = true;
+            HangGuard.Until(() => clock.MusicLost, "the music to be lost");
+
+            double held = clock.CurrentTime;
+            wall += 60_000.0;
+            Assert.That(clock.CurrentTime, Is.EqualTo(held));
+            Assert.That(held, Is.LessThan(track.Length - MusicTiming.EndToleranceMs));
+            Assert.That((clock.IsRunning, clock.MusicEnded), Is.EqualTo((false, false)));
+        }
+
+        [TestCase(0.0)]
+        [TestCase(9000.0)]
+        public void AFileThatIsGoneBeforeTheMusicStartsLosesIt(double from)
+        {
+            var file = new DyingFile(Wave(20));
+            var clock = new SongClock(Open(file), 1.0, () => wall);
+
+            file.Gone = true;
+            clock.Seek(from);
+
+            HangGuard.Until(() => clock.MusicLost, "the music to be lost");
+        }
+
+        [Test]
+        public void AFileThatGoesAwayDuringAPauseLosesTheMusicOnceItGoesOn()
+        {
+            var (_, file, clock) = Playing(Wave(20));
+            clock.Pause();
+            file.Gone = true;
+            Assert.That(clock.MusicLost, Is.False);
+
+            clock.Resume();
+
+            HangGuard.Until(() => clock.MusicLost, "the music to be lost");
+        }
+
+        [Test]
+        public void AFileThatBecomesShorterWhileItPlaysLosesTheMusic()
+        {
+            var (_, file, clock) = Playing(Wave(20));
+
+            file.Shrink();
+
+            HangGuard.Until(() => clock.MusicLost, "the music to be lost");
+        }
+
+        [Test]
+        public void ReadsThatFailAndWorkAgainAreReadPast([Values] bool atTheStart)
+        {
+            var file = new DyingFile(Wave(3));
+            var track = Open(file);
+            var clock = new SongClock(track, 1.0, () => wall);
+            if (atTheStart) file.Fail(4);
+            clock.Seek(0.0);
+            if (!atTheStart)
+            {
+                HangGuard.Until(() => clock.CurrentTime > 100.0, "the song to play");
+                file.Fail(4);
+            }
+
+            double end = PlayOut(clock);
+
+            Assert.That((file.FailuresLeft, track.ReadFailed), Is.EqualTo((0, false)), "every failing read was asked again");
+            Assert.That(end, Is.GreaterThanOrEqualTo(track.Length - MusicTiming.EndToleranceMs));
+        }
+
+        [Test]
+        public void AFileThatCannotBeReadThroughWhenItIsOpenedCountsAsLost()
+        {
+            byte[] content = SilentMp3(20);
+            var track = Open(new DyingFile(content) { GoneFrom = content.Length / 2 }, ".mp3");
+            Assert.That(track.Length, Is.LessThan(11_000), "it looks like a whole song of half the length");
+
+            Assert.That(new SongClock(track, 1.0, () => wall).MusicLost, Is.True);
+        }
+
+        [Test]
+        public void ASongShorterThanItsHeaderSaysPlaysOnPastItsEnd()
+        {
+            var (_, _, clock) = Playing(Wave(2, claimed: 8));
+
+            AssertRunsOnFrom(PlayOut(clock), clock);
+        }
+
+        [Test]
+        public void ADriveThatGoesAwayOnceTheSongIsReadChangesNothing([Values] bool afterItsEnd)
+        {
+            var (_, file, clock) = Playing(Wave(2));
+            if (afterItsEnd) PlayOut(clock);
+            else HangGuard.Until(() => file.ReadToItsEnd, "the file to be read to its end");
+
+            file.Gone = true;
+
+            AssertRunsOnFrom(PlayOut(clock), clock);
+        }
+
+        // ---------------------------------------------------------------- a play
+
+        // Long after the menu opened, on the clock of the key presses.
+        private const double Later = 1e12;
+
+        private RetryTests.Rig Rig => game!.Rig;
+        private PauseMenu Menu => Rig.Get<PauseMenu>("pauseMenu");
+        private bool Paused => Rig.Get<bool>("paused");
+
+        /// <summary>A game with a chart of eight notes over eight seconds of music, on a drive the test takes away.</summary>
+        private BeatmapSet NewGame(GameMode mode = GameMode.Vsrg)
+        {
+            if (canvas == null) Assert.Ignore("no Vulkan device to draw with");
+            game = new PlayToTheEnd(root, audio, canvas);
+            Rig.Skins.InitialDelayMs.Value = 0;
+            Rig.Skins.RetryDelayMs.Value = 0;
+            audio.OpenSong = path =>
+            {
+                if (driveGone) throw new IOException("the drive is gone");
+                return song = new DyingFile(File.ReadAllBytes(path));
+            };
+            return game.Chart(mode);
+        }
+
+        private void TickUntil(Func<bool> condition, string what) => HangGuard.Until(() =>
+        {
+            Rig.Tick();
+            return condition();
+        }, what);
+
+        private void TickUntilTheMusicPlays() => TickUntil(() => Rig.Track?.CurrentTime > 100.0, "the song to play");
+
+        private void StartPlaying(BeatmapSet set)
+        {
+            Rig.Start(set);
+            TickUntilTheMusicPlays();
+        }
+
+        private void TakeTheDriveAway()
+        {
+            song!.Gone = true;
+            driveGone = true;
+        }
+
+        private void LoseTheMusic()
+        {
+            TakeTheDriveAway();
+            TickUntil(() => Paused, "the play to be stopped");
+        }
+
+        private void Press(Key key, double atMs = Later)
+        {
+            Rig.Get<InputEventQueue>("inputQueue").EnqueueKey(key, true, ModifierKeys.None, atMs);
+            Rig.Get<InputEventQueue>("inputQueue").EnqueueKey(key, false, ModifierKeys.None, atMs);
+            Rig.Tick();
+        }
+
+        private void Click(PauseAction action)
+        {
+            var at = Enumerable.Range(0, 1080).Select(y => new Vector2(960, y)).First(point => PauseMenu.ActionAt(point) == action);
+            Rig.Get<InputEventQueue>("inputQueue").EnqueueMouse(MouseButton.Left, true, at, Later);
+            Rig.Get<InputEventQueue>("inputQueue").EnqueueMouse(MouseButton.Left, false, at, Later);
+            Rig.Tick();
+        }
+
+        private void AssertNothingSaved(BeatmapSet set)
+        {
+            game!.Saved();
+            Assert.That((game.ReplayFiles.Count, game.Plays(set).Count), Is.EqualTo((0, 0)));
+        }
+
+        [TestCase(GameMode.Vsrg)]
+        [TestCase(GameMode.Typing)]
+        public void APlayThatLosesItsMusicSaysSoAndIsLeftUnsaved(GameMode mode)
+        {
+            var set = NewGame(mode);
+            StartPlaying(set);
+            Assert.That(Paused, Is.False);
+
+            LoseTheMusic();
+
+            Assert.That((Rig.Screen, Menu.MusicLost, Menu.FocusedAction), Is.EqualTo((ScreenState.Gameplay, true, PauseAction.Retry)));
+            Assert.That(Rig.Get<double>("resultsDueMs"), Is.NaN);
+            Click(PauseAction.Resume);
+            Press(Key.Down);
+            Press(Key.Down);
+            Assert.That((Paused, Menu.FocusedAction), Is.EqualTo((true, PauseAction.Retry)), "nothing resumes it");
+
+            driveGone = false;
+            Press(Key.Escape);
+
+            Assert.That((Rig.Screen, Paused, Menu.MusicLost), Is.EqualTo((ScreenState.SongSelect, false, false)));
+            Assert.That(Rig.Track?.ReadFailed, Is.False, "song select opened the song afresh");
+            AssertNothingSaved(set);
+        }
+
+        [Test]
+        public void AKeyMeantForTheSongDoesNotAnswerTheMenu([Values(Key.Escape, Key.Enter, Key.Space)] Key key)
+        {
+            StartPlaying(NewGame());
+            LoseTheMusic();
+
+            Press(key, atMs: 0);
+
+            Assert.That((Rig.Screen, Paused, Rig.Get<bool>("retryPending")), Is.EqualTo((ScreenState.Gameplay, true, false)));
+        }
+
+        [Test]
+        public void TryingAgainStartsTheMapAfresh([Values] bool byMouse)
+        {
+            var set = NewGame();
+            StartPlaying(set);
+            LoseTheMusic();
+            var old = Rig.LeadIn;
+
+            driveGone = false;
+            if (byMouse) Click(PauseAction.Retry);
+            else Press(Key.Enter);
+            HangGuard.Until(() =>
+            {
+                Rig.Advance(10);
+                return !ReferenceEquals(Rig.LeadIn, old);
+            }, "the play to start again");
+
+            Assert.That((Paused, Menu.MusicLost, Rig.Recorder.IsRecording), Is.EqualTo((false, false, true)));
+            Assert.That(Rig.Scores.MaxCombo + Rig.Scores.CountMiss, Is.Zero);
+            Assert.That(Rig.Track!.CurrentTime, Is.LessThan(old.CurrentTime));
+            TickUntilTheMusicPlays();
+            Assert.That(Paused, Is.False);
+            AssertNothingSaved(set);
+        }
+
+        [Test]
+        public void TryingAgainWhileTheDriveIsStillAwaySaysSoAgain()
+        {
+            StartPlaying(NewGame());
+            LoseTheMusic();
+
+            for (int i = 0; i < 2; i++)
+            {
+                var old = Rig.LeadIn;
+                Press(Key.Enter);
+                HangGuard.Until(() =>
+                {
+                    Rig.Advance(10);
+                    return !ReferenceEquals(Rig.LeadIn, old);
+                }, "the play to start again");
+
+                Assert.That((Rig.Track, Paused, Menu.MusicLost), Is.EqualTo(((AudioTrack?)null, true, true)));
+            }
+        }
+
+        [Test]
+        public void ADriveThatGoesAwayBeforeTheFirstSoundIsNoticedToo()
+        {
+            var set = NewGame();
+            Rig.Start(set);
+
+            LoseTheMusic();
+
+            Assert.That(Menu.MusicLost, Is.True);
+        }
+
+        [Test]
+        public void ADriveThatGoesAwayDuringAPauseIsNoticedAfterIt()
+        {
+            StartPlaying(NewGame());
+            Rig.Call("PausePlay");
+            TakeTheDriveAway();
+            Rig.Tick();
+            Assert.That(Menu.MusicLost, Is.False);
+
+            Press(Key.Escape);
+            Assert.That(Paused, Is.False);
+            TickUntil(() => Paused, "the play to be stopped");
+
+            Assert.That(Menu.MusicLost, Is.True);
+        }
+
+        [Test]
+        public void AWatchedReplayThatLosesItsMusicSaysSoAndStartsAgain()
+        {
+            var set = NewGame();
+            RetryTests.Watch(Rig, set);
+            TickUntilTheMusicPlays();
+
+            LoseTheMusic();
+            Assert.That(Menu.MusicLost, Is.True);
+            driveGone = false;
+            Rig.Call("RetryPlay");
+
+            Assert.That((Paused, Rig.Get<object?>("activeReplayPlayer") != null), Is.EqualTo((false, true)));
+            TickUntilTheMusicPlays();
+        }
+
+        [TestCase(GameMode.Vsrg)]
+        [TestCase(GameMode.Typing)]
+        public void APlayWithNothingLeftToJudgeGoesOnToItsResults(GameMode mode)
+        {
+            var set = NewGame(mode);
+            game!.Play(set);
+            Assert.That(Rig.Get<double>("resultsDueMs"), Is.NaN, "the end of the play is still to come");
+
+            TakeTheDriveAway();
+            TickUntil(() => !double.IsNaN(Rig.Get<double>("resultsDueMs")), "the results to be on their way");
+
+            Assert.That(Paused, Is.False);
+        }
+
+        [Test]
+        public void ASongThatEndsBeforeItsLastNotePlaysOnToTheResults()
+        {
+            var set = NewGame();
+            // The last note ends at 3250 ms.
+            audio.OpenSong = _ => song = new DyingFile(Wave(1));
+            Rig.Start(set);
+
+            TickUntil(() =>
+            {
+                Assert.That(Paused, Is.False);
+                return Rig.Screen == ScreenState.Results;
+            }, "the results");
+        }
+
+        [Test]
+        public void InSongSelectTheMusicOnlyStops()
+        {
+            var set = NewGame();
+            Rig.Call("SwitchBeatmap", set, set.Difficulties[0], false, OpenRT.Gameplay.PlayStart.First);
+            TickUntilTheMusicPlays();
+            Assert.That(Rig.Call("KeepsMusic", set), Is.True);
+
+            TakeTheDriveAway();
+            TickUntil(() => Rig.Track is { ReadFailed: true, IsStopped: true }, "the music to stop");
+            for (int i = 0; i < 5; i++) Rig.Tick();
+
+            Assert.That((Rig.Screen, Paused, game!.Notices().Count), Is.EqualTo((ScreenState.SongSelect, false, 0)));
+            Assert.That(Rig.Call("KeepsMusic", set), Is.False, "the next selection of the song opens it afresh");
+        }
+
+        // ---------------------------------------------------------------- the menu
+
+        [Test]
+        public void TheMenuNamesTheCauseInPlaceOfResume()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            var menu = new PauseMenu();
+            menu.Reset(lost: true);
+            var (audit, texts) = canvas.DrawAndRecord("play-music-lost", r =>
+            {
+                r.SetVirtualViewport(PauseMenu.CanvasWidth, PauseMenu.CanvasHeight);
+                var theme = PreviewTheme.For(canvas.Shipped, new UiPreferences { Mode = ThemeMode.Dark });
+                menu.Paint(new UiPainter(r, theme(UiCapture.BuildVsrgSampleCharts()[0]), canvas.Images), ringVisible: true);
+            });
+
+            Assert.That(texts.Select(text => text.Text), Is.EquivalentTo(new[]
+            {
+                Texts.Pause.MusicLostHeading(), Texts.Pause.MusicLostCause(), Texts.Common.PlayAgain(), Texts.Pause.LeaveSong(),
+                "Esc", Texts.Pause.LeaveSong(), "Enter", Texts.Common.PickHighlighted()
+            }));
+            // The card is 460 wide with 44 of padding, in the middle of the canvas.
+            Assert.That(texts, Has.All.Matches<OpenRT.UI.Audit.UiTextRecord>(text => text.Box.X >= 774 && text.Box.Right <= 1146));
+            Stage3UiAuditTests.AssertAuditClean(audit);
+        }
+    }
+}

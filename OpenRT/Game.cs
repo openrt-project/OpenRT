@@ -5172,7 +5172,8 @@ namespace OpenRT
         /// library reload is pending or running, since a replaced archive unpacks its audio again over the file the track holds
         /// open. A reload clears <c>libraryReloadDue</c> as it starts, so the two flags together cover the whole reload.
         /// </summary>
-        private bool KeepsMusic(BeatmapSet set) => PlaysSong(set) && !libraryReloadDue && !libraryLoading;
+        private bool KeepsMusic(BeatmapSet set) =>
+            PlaysSong(set) && currentTrack?.ReadFailed != true && !libraryReloadDue && !libraryLoading;
 
         private PreviewLoad? TakeLoadedPreview()
         {
@@ -5578,7 +5579,9 @@ namespace OpenRT
         /// pressed again within the miss window after the resume (<see cref="PlayfieldDrawable.PauseHolds"/>). A key that stays
         /// down cannot hit a note, because its auto-repeats are not presses.
         /// </summary>
-        private void PausePlay()
+        private void PausePlay() => HoldPlay(musicLost: false);
+
+        private void HoldPlay(bool musicLost)
         {
             if (paused || currentScreen != ScreenState.Gameplay || leadIn == null) return;
             pausedAtWallMs = NowMs();
@@ -5606,7 +5609,7 @@ namespace OpenRT
                 }
             }
             playHolds.Reset();
-            pauseMenu.Reset();
+            pauseMenu.Reset(musicLost, NowMs());
             // Pausing is a keyboard action, so the menu opens with its focus marked; a left-button press hides the mark as elsewhere.
             focusVisibility.NoteKey(Key.Down);
             paused = true;
@@ -5615,7 +5618,8 @@ namespace OpenRT
         /// <summary>Closes the pause menu and lets the clock and the music run on at once from where they stopped (update thread).</summary>
         private void ResumePlay()
         {
-            if (!paused) return;
+            // Without its music the play cannot go on: it is played again or left.
+            if (!paused || pauseMenu.MusicLost) return;
             paused = false;
             playfield.HitSounds?.Continue();
             double now = NowMs();
@@ -5692,6 +5696,8 @@ namespace OpenRT
             ClearReplayPlayback();
             resultsRescoreSession.Clear();
             playResult = null;
+            // Song select opens the song afresh.
+            if (currentTrack?.ReadFailed == true) ReleaseTrack();
             // Leaving during the lead-in must not keep the clock below zero: song select follows the track itself.
             if (leadIn != null && currentTrack != null) masterClock.ChangeSource(currentTrack);
             leadIn = null;
@@ -6242,8 +6248,23 @@ namespace OpenRT
                     return;
                 }
 
+                if (StopForLostMusic()) return;
                 UpdatePlay(currentTime, elapsedFrameTime, viewport);
             }
+        }
+
+        // A play whose music can no longer be read stands where the music stopped, with a menu that says so, and is not
+        // finished. One with nothing left to judge is: it only waits for its results, which a standing clock would not bring.
+        private bool StopForLostMusic()
+        {
+            if (!double.IsNaN(resultsDueMs) || songClock?.MusicLost != true) return false;
+            if (!double.IsNaN(playEndMs) && NothingLeftToJudge())
+            {
+                resultsDueMs = NowMs() + ResultsDelayMs;
+                return false;
+            }
+            HoldPlay(musicLost: true);
+            return true;
         }
 
         // A play whose sound output stopped, as when headphones are pulled out, is paused, so that nothing is judged while
@@ -6687,12 +6708,13 @@ namespace OpenRT
         {
             EndRecording();
             if (currentBeatmapSet == null || currentDifficulty == null) return;
+            bool musicLost = pauseMenu.MusicLost;
             if (activeReplayPlayer is { } player)
-            {
                 BeginReplayGameplay(player, activeReplayPath, currentBeatmapSet, currentDifficulty, PlayStart.Retry);
-                return;
-            }
-            StartGameplay(currentBeatmapSet, currentDifficulty, PlayStart.Retry);
+            else
+                StartGameplay(currentBeatmapSet, currentDifficulty, PlayStart.Retry);
+            // Still not to be had. The play would otherwise start as one of a chart without music.
+            if (musicLost && currentTrack == null) HoldPlay(musicLost: true);
         }
 
         /// <summary>A click on the results screen, in window units: its buttons are on the 1920×1080 canvas (update thread).</summary>
