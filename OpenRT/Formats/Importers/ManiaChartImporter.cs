@@ -34,6 +34,8 @@ namespace OpenRT.Formats.Importers
         // osu! looks a note's sample volume up this long after the note, so that a section starting on it applies.
         private const double SampleLeniencyMs = 5.0;
 
+        private const string ChartTooLarge = "ERR_IMPORT_CHART_TOO_LARGE";
+
         private const string VersionMagic = "osu file format v";
 
         // osu! adds this to the times of a file older than this version, because the game of that time played them late.
@@ -42,6 +44,30 @@ namespace OpenRT.Formats.Importers
 
         // The version osu! takes for a file whose first line names none.
         private const int LatestVersion = 14;
+
+        // The longest line of a chart that is read: splitting a longer one would take many times its size. Real maps stay
+        // under 8,000 characters.
+        internal const int MaxLineLength = 64 * 1024;
+
+        /// <summary>
+        /// The most notes, timing points, scroll speed changes and background sounds the charts of one song may hold
+        /// together. A song can hold any number of charts, each within its own limits; the fullest real sets hold under
+        /// 300,000.
+        /// </summary>
+        internal long MaxSongParts { get; init; } = 2_000_000;
+
+        /// <summary>
+        /// The most characters the chart files of one song may have together, those of charts left out included. It bounds
+        /// what is read of a song, and with it whatever is held of its charts, which grows with their text. The largest real
+        /// set has under 40 million and nearly every other one under 4 million.
+        /// </summary>
+        internal long MaxSongText { get; init; } = 128L * 1024 * 1024;
+
+        /// <summary>
+        /// The most steps that measuring the slider paths of all charts of one song may take together, those of charts left
+        /// out included.
+        /// </summary>
+        internal long MaxSongSteps { get; init; } = 4 * ManiaSliderPath.MaxSteps;
 
         public string FormatId => "mania";
 
@@ -220,6 +246,7 @@ namespace OpenRT.Formats.Importers
 
             var warnings = new List<OrtmDiagnostic>();
             var parsedCharts = new List<ParsedOsuChart>();
+            long songText = 0, songParts = 0, songSteps = 0;
             try
             {
                 foreach (string name in charts)
@@ -228,15 +255,38 @@ namespace OpenRT.Formats.Importers
                     try
                     {
                         var file = files.Find(name) ?? throw new FileNotFoundException($"'{name}' is not a file of the song.");
-                        var parsed = ParseOsuText(ChartImportUtilities.ReadChartText(file), Path.GetFileNameWithoutExtension(name), warnings, FolderOf(name));
+                        string text = ChartImportUtilities.ReadChartText(file);
+                        songText += text.Length;
+                        var parsed = songText > MaxSongText
+                            ? null
+                            : ParseOsuText(text, Path.GetFileNameWithoutExtension(name), warnings, ref songSteps, FolderOf(name));
                         if (parsed != null)
+                        {
                             parsedCharts.Add(parsed);
+                            songParts += parsed.Notes.Count + parsed.TimingPoints.Count + parsed.ScrollVelocities.Count
+                                + parsed.BackgroundSounds.Count;
+                        }
                     }
                     catch (Exception ex) when (!files.IsPacked
                         && (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException || ex is OverflowException))
                     {
                         warnings.Add(new OrtmDiagnostic("ERR_IMPORT_FILE_UNREADABLE", $"Skipped unreadable chart '{name}': {ex.Message}"));
                     }
+
+                    // Asked after every chart, so that the rest of a song too large to hold is not read.
+                    if (songText > MaxSongText || songParts > MaxSongParts || songSteps > MaxSongSteps)
+                    {
+                        var tooLarge = ChartImportResult.Failure(
+                            "ERR_IMPORT_SONG_TOO_LARGE", $"'{songName}' holds more text, notes, timing or longer slider paths than a song may.", FormatId, warnings);
+                        return files.IsPacked ? tooLarge.Because(ImportFaultKind.Unreadable, songName) : tooLarge;
+                    }
+                }
+
+                if (parsedCharts.Count == 0 && warnings.Any(warning => warning.Code == ChartTooLarge))
+                {
+                    var tooLarge = ChartImportResult.Failure(
+                        ChartTooLarge, $"'{songName}' has no chart left beside those that are too large.", FormatId, warnings);
+                    return files.IsPacked ? tooLarge.Because(ImportFaultKind.Unreadable, songName) : tooLarge;
                 }
 
                 if (parsedCharts.Count == 0)
@@ -333,7 +383,7 @@ namespace OpenRT.Formats.Importers
                 ArtistRomanized = !string.IsNullOrWhiteSpace(primary.ArtistUnicode) && !string.IsNullOrWhiteSpace(primary.Artist) && !string.Equals(primary.ArtistUnicode, primary.Artist, StringComparison.Ordinal) ? primary.Artist : null,
                 Mapper = !string.IsNullOrWhiteSpace(primary.Creator) ? primary.Creator : "Unknown Mapper",
                 Source = string.IsNullOrWhiteSpace(primary.Source) ? null : primary.Source,
-                Tags = primary.Tags,
+                Tags = primary.Tags.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).ToList(),
                 OnlineId = primary.BeatmapSetId,
                 Audio = audioEntryName,
                 PreviewTimeTicks = primary.PreviewTimeTicks
@@ -465,7 +515,8 @@ namespace OpenRT.Formats.Importers
             public string Creator { get; set; } = "";
             public string Version { get; set; } = "Normal";
             public string Source { get; set; } = "";
-            public List<string> Tags { get; set; } = new();
+            // As written: a list of every tag would take many times its text, and only the first chart's are used.
+            public string Tags { get; set; } = "";
             public string? BeatmapSetId { get; set; }
             public string? BeatmapId { get; set; }
             public int KeyCount { get; set; } = 4;
@@ -552,7 +603,13 @@ namespace OpenRT.Formats.Importers
             }
         }
 
-        private static ParsedOsuChart? ParseOsuText(string content, string fallbackVersion, List<OrtmDiagnostic> warnings, string soundFolder = "")
+        // songSteps grows by the steps the chart's slider paths took, or asked for when they are too large.
+        private static ParsedOsuChart? ParseOsuText(
+            string content,
+            string fallbackVersion,
+            List<OrtmDiagnostic> warnings,
+            ref long songSteps,
+            string soundFolder = "")
         {
             var chart = new ParsedOsuChart { Version = string.IsNullOrWhiteSpace(fallbackVersion) ? "Normal" : fallbackVersion };
             int mode = 0;
@@ -568,11 +625,14 @@ namespace OpenRT.Formats.Importers
 
             using var reader = new StringReader(content);
             string? line;
+            int timingLines = 0;
             while ((line = reader.ReadLine()) != null)
             {
                 string trimmed = line.Trim();
                 if (trimmed.Length == 0 || trimmed.StartsWith("//", StringComparison.Ordinal))
                     continue;
+                if (trimmed.Length > MaxLineLength)
+                    return TooLarge($"a line has more than {MaxLineLength} characters.");
 
                 if (trimmed.Length >= 2 && trimmed[0] == '[' && trimmed[^1] == ']')
                 {
@@ -611,8 +671,7 @@ namespace OpenRT.Formats.Importers
                             else if (mk.Equals("Creator", StringComparison.OrdinalIgnoreCase)) chart.Creator = mv;
                             else if (mk.Equals("Version", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(mv)) chart.Version = mv;
                             else if (mk.Equals("Source", StringComparison.OrdinalIgnoreCase)) chart.Source = mv;
-                            else if (mk.Equals("Tags", StringComparison.OrdinalIgnoreCase))
-                                chart.Tags = mv.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).ToList();
+                            else if (mk.Equals("Tags", StringComparison.OrdinalIgnoreCase)) chart.Tags = mv;
                             else if (mk.Equals("BeatmapSetID", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(mv) && mv != "-1" && mv != "0")
                                 chart.BeatmapSetId = mv;
                             else if (mk.Equals("BeatmapID", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(mv) && mv != "0")
@@ -644,16 +703,27 @@ namespace OpenRT.Formats.Importers
                         if (chart.BackgroundFilename == null)
                             chart.BackgroundFilename = TryParseEventBackground(trimmed);
                         ParseEventSample(trimmed, sounds);
+                        if (sounds.Background.Count > ChartImportUtilities.MaxBackgroundSounds)
+                            return TooLarge("it has too many background sounds.");
                         break;
 
                     case "TimingPoints":
+                        // Counted before anything is made of them, those that give neither kind included: what a package
+                        // may hold of both kinds together.
+                        if (++timingLines > OrtmPackage.MaxTimingPoints + OrtmPackage.MaxScrollVelocitiesPerChart)
+                            return TooLarge("it has too many timing lines.");
                         ParseTimingPointLine(trimmed, offsetMs, chart.TimingPoints, chart.ScrollVelocities);
+                        // The earlier reading has as many of each.
+                        if (chart.TimingPoints.Count > OrtmPackage.MaxTimingPoints || chart.ScrollVelocities.Count > OrtmPackage.MaxScrollVelocitiesPerChart)
+                            return TooLarge("it has too many timing points or scroll speeds.");
                         ParseTimingPointLine(trimmed, 0, chart.Earlier.TimingPoints, chart.Earlier.ScrollVelocities);
                         ParseSampleSection(trimmed, offsetMs, sounds);
                         controlPoints.Read(trimmed);
                         break;
 
                     case "HitObjects":
+                        if (rawHitObjects.Count >= OrtmPackage.MaxNotesPerChart)
+                            return TooLarge("it has too many notes.");
                         rawHitObjects.Add(trimmed);
                         break;
                 }
@@ -675,16 +745,19 @@ namespace OpenRT.Formats.Importers
 
             sounds.SortSections();
             controlPoints.Complete();
+            long stepsLeft = ManiaSliderPath.MaxSteps;
             Dictionary<int, ManiaLongObjects.LongObject> longObjects;
             try
             {
-                longObjects = ManiaLongObjects.Read(rawHitObjects, version, offsetMs, keyCount, difficulty, controlPoints);
+                longObjects = ManiaLongObjects.Read(rawHitObjects, version, offsetMs, keyCount, difficulty, controlPoints, ref stepsLeft);
             }
             catch (InvalidDataException ex)
             {
-                // Left out as a chart of another mode is, so that the song keeps its other charts, packed or not.
-                warnings.Add(new OrtmDiagnostic("ERR_IMPORT_CHART_TOO_LARGE", $"Skipped chart '{chart.Version}': {ex.Message}", chart.Version));
-                return null;
+                return TooLarge(ex.Message);
+            }
+            finally
+            {
+                songSteps += Math.Min(ManiaSliderPath.MaxSteps, ManiaSliderPath.MaxSteps - stepsLeft);
             }
             for (int i = 0; i < rawHitObjects.Count; i++)
             {
@@ -703,8 +776,18 @@ namespace OpenRT.Formats.Importers
             chart.Notes = InTimeOrder(chart.Notes);
             chart.Earlier.Notes = InTimeOrder(chart.Earlier.Notes);
             chart.ScrollVelocities = ManiaScrollSpeed.Points(controlPoints, chart.ScrollVelocities, chart.Notes);
+            // Tempo and green lines each within their limit can change the speed more often than a package holds.
+            if (chart.ScrollVelocities.Count > OrtmPackage.MaxScrollVelocitiesPerChart)
+                return TooLarge("its scroll speed changes too often.");
 
             return chart;
+
+            // Left out as a chart of another mode is, so that the song keeps its other charts, packed or not.
+            ParsedOsuChart? TooLarge(string why)
+            {
+                warnings.Add(new OrtmDiagnostic(ChartTooLarge, $"Skipped chart '{chart.Version}': {why}", chart.Version));
+                return null;
+            }
         }
 
         private static int FormatVersion(string content)
@@ -781,8 +864,6 @@ namespace OpenRT.Formats.Importers
                 volume = Math.Clamp(written, 0.0, FullVolume);
             if (volume <= 0.0) return;
 
-            if (sounds.Background.Count >= ChartImportUtilities.MaxBackgroundSounds)
-                throw new InvalidDataException($"ERR_IMPORT_CHART_TOO_LARGE: more than {ChartImportUtilities.MaxBackgroundSounds} background sounds.");
             sounds.Background.Add(new BackgroundSound(
                 ChartTime.FromMilliseconds(timeMs).Ticks, sounds.Number(name), (float)(volume / FullVolume)));
         }

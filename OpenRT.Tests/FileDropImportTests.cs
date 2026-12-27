@@ -160,6 +160,39 @@ namespace OpenRT.Tests
 
         private const string ManiaTail = "[Difficulty]\nCircleSize:4\n[TimingPoints]\n0,500,4,2,0,100,1,0\n[HitObjects]\n64,192,1000,1,0,0:0:0:0:\n";
 
+        [TestCase("large.osz", DropFault.OszUnreadable)]
+        [TestCase("large.rtm", DropFault.ChartUnreadable)]
+        [TestCase("large.rts", DropFault.RtsUnreadable)]
+        [TestCase("large.orts", DropFault.OrtsUnreadable)]
+        [TestCase("large.ortb", DropFault.StoryboardUnreadable)]
+        public void ADroppedFileThatRunsOutOfMemoryLeavesTheOthersToArrive(string name, DropFault fault)
+        {
+            string large = Path.Combine(drops, name);
+            switch (Path.GetExtension(name))
+            {
+                case ".osz": WriteZip(large, ("a.osu", ManiaHead + "Mode: 3\n" + ManiaTail), ("song.mp3", "not really audio")); break;
+                case ".rtm": WriteChart(large, mapsetId: "large"); break;
+                case ".rts": WriteSkin(large); break;
+                case ".orts": OrtsPackage.Write(new OrtsSkin { Name = "Large", Author = "Tester" }, large); break;
+                default: OrtbPackage.Write(large, new OrtbStoryboard { Name = "Large" }); break;
+            }
+            string small = WriteChart(Path.Combine(drops, "small.rtm"));
+            string storyboards = Path.Combine(root, "Storyboards");
+            var temporaries = new System.Collections.Generic.List<string>();
+
+            var results = FileDropImport.Import(new[] { large, small }, charts, skins, storyboards, null, written: temporary =>
+            {
+                Assert.That(File.Exists(temporary), Is.True);
+                temporaries.Add(temporary);
+                if (temporaries.Count == 1) throw new OutOfMemoryException();
+            });
+
+            Assert.That(results.Select(result => result.Outcome), Is.EqualTo(new[] { DropOutcome.Unreadable, DropOutcome.Added }));
+            Assert.That(results[0].Error!.Fault, Is.EqualTo(fault));
+            Assert.That(temporaries, Has.Count.EqualTo(2));
+            Assert.That(temporaries.Where(File.Exists), Is.Empty);
+        }
+
         [Test]
         public void ARefusedOsuPackageSaysWhyAfterTheImportersCode()
         {

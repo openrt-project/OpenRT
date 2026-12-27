@@ -194,7 +194,7 @@ namespace OpenRT.Formats
         // have to hold and mix. Real charts place under a tenth of this.
         internal const int MaxBackgroundSounds = 1_000_000;
 
-        // A chart is text, read whole into memory. Real ones stay under a tenth of this.
+        // A chart is text, read whole into memory. Real ones stay under 40 MB, nearly all of them under 4 MB.
         internal const long MaxChartFileBytes = 64 * 1024 * 1024;
 
         // A Rhythm Typer chart is JSON that spells out every note, and real ones reach tens of megabytes.

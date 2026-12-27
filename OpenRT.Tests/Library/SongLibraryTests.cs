@@ -158,6 +158,46 @@ namespace OpenRT.Tests.Library
         }
 
         [Test]
+        public void ASongThatRunsOutOfMemoryIsLeftOutForNowAndTheOthersAreListed()
+        {
+            string large = folder.Rtm("large", "Large");
+            folder.Rtm("small", "Small");
+            int reads = 0;
+            using (var database = OpenRtDatabase.Open(folder.Root))
+            {
+                using var library = new SongLibrary(folder.Root, new LibraryStore(database))
+                {
+                    ReadDone = path =>
+                    {
+                        if (path != large) return;
+                        reads++;
+                        throw new OutOfMemoryException();
+                    }
+                };
+
+                Assert.That(Titles(library.Load()), Is.EqualTo(new[] { "Small" }));
+            }
+
+            Assert.That(reads, Is.EqualTo(1), "read again it would take as much");
+            Assert.That(folder.Query<long>("SELECT COUNT(*) FROM map_sets"), Is.EqualTo(1), "another program can have taken the memory");
+            Assert.That(Titles(folder.Load(out _)), Is.EqualTo(new[] { "Large", "Small" }));
+        }
+
+        [Test]
+        public void RunningOutOfMemoryAroundASongDoesNotEndTheScan()
+        {
+            string large = folder.Rtm("large", "Large");
+            folder.Rtm("small", "Small");
+            using var database = OpenRtDatabase.Open(folder.Root);
+            using var library = new SongLibrary(folder.Root, new LibraryStore(database))
+            {
+                Reading = path => { if (path == large) throw new OutOfMemoryException(); }
+            };
+
+            Assert.That(Titles(library.Load()), Is.EqualTo(new[] { "Small" }));
+        }
+
+        [Test]
         public void ASongAnotherProgramHoldsIsTriedAgainAtTheNextScan()
         {
             string held = folder.Rtm("held", "Held");

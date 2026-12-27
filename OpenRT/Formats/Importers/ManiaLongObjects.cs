@@ -67,7 +67,10 @@ namespace OpenRT.Formats.Importers
             public static LongObject Unread => new(null, 0, 0, Array.Empty<string>());
         }
 
-        /// <summary>The sliders and spinners among <paramref name="lines"/> of <c>[HitObjects]</c>, by their place.</summary>
+        /// <summary>
+        /// The sliders and spinners among <paramref name="lines"/> of <c>[HitObjects]</c>, by their place. The steps of
+        /// measuring the paths are taken from <paramref name="stepsLeft"/>.
+        /// </summary>
         /// <exception cref="System.IO.InvalidDataException">
         /// The slider paths are larger than <see cref="ManiaSliderPath"/> measures.
         /// </exception>
@@ -77,11 +80,11 @@ namespace OpenRT.Formats.Importers
             double offsetMs,
             int keyCount,
             Difficulty difficulty,
-            ManiaControlPoints points)
+            ManiaControlPoints points,
+            ref long stepsLeft)
         {
             var objects = new Dictionary<int, LongObject>();
             var spinners = new List<(int Line, double StartMs, double EndMs, bool Finishes, string[] Extras)>();
-            long stepsLeft = ManiaSliderPath.MaxSteps;
             // Beyond 10 keys osu! plays two halves of the same width.
             int columns = keyCount > 10 ? keyCount / 2 * 2 : keyCount;
 
