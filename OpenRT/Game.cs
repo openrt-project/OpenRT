@@ -6417,6 +6417,8 @@ namespace OpenRT
 
                 if (!wasWatchingReplay && vsrgReplay != null)
                     SaveFinishedPlay(new FinishedPlay(vsrgReplay, set, diff, vsrgOdOverride, vsrgJudging), vsrgResultGen);
+                else if (!wasWatchingReplay && !vsrgAutoplay)
+                    TellUnfitChart(diff, vsrgResultGen);
                 return;
             }
 
@@ -6542,6 +6544,8 @@ namespace OpenRT
 
             if (!wasWatchingReplay && completedReplay != null)
                 SaveFinishedPlay(new FinishedPlay(completedReplay, set, diff, odOverride, judging), resultGen);
+            else if (!wasWatchingReplay && !isAutoplay)
+                TellUnfitChart(diff, resultGen);
         }
 
         // The mods chip of a play just ended. It keeps the mods and the numbers, and asks for their marks when it is read.
@@ -8141,6 +8145,8 @@ namespace OpenRT
             string chartHash = diff.ChartHash ?? "";
             if (string.IsNullOrEmpty(chartHash))
             {
+                if (diff.HasNoIdentity)
+                    return (Array.Empty<ScoreRow>(), ScoreListState.Empty, Texts.SongSelect.PlaysUnsavable(), r7, chartKey);
                 // Keep ScoreStatusText null in snapshot mode so empty-DB visual snapshots show the panel without plays.
                 string? statusText = !diff.IsLoaded && ortmConversionWorker != null && snapshotDirectory == null ? Texts.SongSelect.ChartPreparing() : null;
                 return (Array.Empty<ScoreRow>(), ScoreListState.Empty, statusText, r7, chartKey);

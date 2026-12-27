@@ -71,6 +71,11 @@ results-replay-unsaved = Your score is saved, but not the replay. Free some disk
 # Room: about 200 letters, one line
 results-play-saving = Saving this play…
 
+# Where: the same strip, after a play on a chart whose file has a mistake
+# Means: neither score nor replay of any play on this chart can be saved, because something in the chart's file is not allowed. song-select-plays-unsavable says so before the play
+# Room: about 200 letters, cut off with dots, one line
+results-chart-unfit = Plays on this chart can't be saved, because its file has a mistake. If there is a newer version of the chart, try that one.
+
 # Where: results screen, bottom left row, button, shown with results-play-unsaved and results-replay-unsaved
 # Means: tries once more to save the play
 # Room: about 25 letters, one line; the button grows with the text

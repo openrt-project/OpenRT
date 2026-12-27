@@ -185,6 +185,11 @@ song-select-scores-local = Offline
 # Room: about 60 letters, one line
 song-select-scores-empty = No plays yet
 
+# Where: Song Select, centre of the results panel, in place of song-select-scores-empty
+# Means: the chosen chart can be played, but neither score nor replay of a play on it can be saved, because its file has a mistake
+# Room: about 60 letters, one line
+song-select-plays-unsavable = Plays on this chart can't be saved
+
 # Where: Song Select, centre of the results panel
 # Means: the saved results could not be loaded from disk
 # Room: about 60 letters, one line

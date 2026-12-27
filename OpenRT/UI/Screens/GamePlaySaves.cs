@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using OpenRT.Beatmaps;
 using OpenRT.Formats;
 using OpenRT.Gameplay;
 using OpenRT.Storage;
@@ -96,6 +97,12 @@ namespace OpenRT
             });
             // The button to save again is gone, and the focus must not stay on it.
             if (shown && resultsControls.FocusedAction == PlayResult.SaveAgainAction) resultsControls.SetFocus(PlayResult.DoneAction);
+        }
+
+        // The play was not recorded, because nothing of it could be saved on this chart. Song select says it before the play.
+        private void TellUnfitChart(BeatmapDifficulty diff, int resultGeneration)
+        {
+            if (diff.HasNoIdentity) TryUpdatePlayResult(resultGeneration, cur => cur with { SaveNotice = PlaySaveNotice.ChartUnfit });
         }
 
         private void TellUnsaved(FinishedPlay play, PlaySaveOutcome outcome, int resultGeneration)

@@ -103,6 +103,13 @@ namespace OpenRT
             public static partial string PlaySaving();
 
             /// <summary>
+            /// Where: the same strip, after a play on a chart whose file has a mistake
+            /// Means: neither score nor replay of any play on this chart can be saved, because something in the chart's file is not allowed. song-select-plays-unsavable says so before the play
+            /// Room: about 200 letters, cut off with dots, one line
+            /// </summary>
+            public static partial string ChartUnfit();
+
+            /// <summary>
             /// Where: results screen, bottom left row, button, shown with results-play-unsaved and results-replay-unsaved
             /// Means: tries once more to save the play
             /// Room: about 25 letters, one line; the button grows with the text

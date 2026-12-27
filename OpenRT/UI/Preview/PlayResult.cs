@@ -62,7 +62,10 @@ namespace OpenRT.UI.Preview
         ReplayUnsaved,
 
         /// <summary>The play is being saved again.</summary>
-        SavingAgain
+        SavingAgain,
+
+        /// <summary>No play on this chart can be saved, because the chart has no identity.</summary>
+        ChartUnfit
     }
 
     /// <summary>A finished play judged again at Rhythm Judge R7, when it was not played at R7.</summary>
@@ -171,6 +174,7 @@ namespace OpenRT.UI.Preview
             PlaySaveNotice.PlayUnsaved => Texts.Results.PlayUnsaved(),
             PlaySaveNotice.ReplayUnsaved => Texts.Results.ReplayUnsaved(),
             PlaySaveNotice.SavingAgain => Texts.Results.PlaySaving(),
+            PlaySaveNotice.ChartUnfit => Texts.Results.ChartUnfit(),
             _ => null
         };
 
