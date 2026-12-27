@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Reflection;
 using NUnit.Framework;
 using OpenRT.Audio;
 using OpenRT.Beatmaps;
@@ -64,6 +65,11 @@ namespace OpenRT.Tests
             track = new FakeTrack(() => wall);
             leadIn = new LeadInClock(track, track.Play, 1500.0, () => wall, track.Pause, track.Resume);
             master = new InterpolatingFramedClock();
+            // It smooths the frames by a stopwatch of its own. On the test's wall time, a frame takes as long as Frames says.
+            var frameTime = new FakeTrack(() => wall);
+            frameTime.Play(0.0);
+            typeof(InterpolatingFramedClock).GetField("realtimeClock", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .SetValue(master, new FramedClock(frameTime));
             master.ChangeSource(leadIn);
         }
 
