@@ -26,6 +26,7 @@ namespace OpenRT.UI.Screens
         public bool HandleKey(Key key, ModifierKeys modifiers)
         {
             if (!IsOpen) return false;
+            if (SignInShows) return CardKey(key, modifiers);
             bool control = modifiers.HasFlag(ModifierKeys.Control), shift = modifiers.HasFlag(ModifierKeys.Shift);
             if (key == Key.Escape) return Back();
             if (panel != GetMapsPanel.None && PanelKey(key, modifiers)) return true;
@@ -104,10 +105,19 @@ namespace OpenRT.UI.Screens
             }
         }
 
-        /// <summary>A typed character: it goes to the search box, from wherever the focus is.</summary>
+        /// <summary>
+        /// A typed character: it goes to the search box, from wherever the focus is, and on the sign-in card to the field that
+        /// has it.
+        /// </summary>
         public void HandleText(char character)
         {
-            if (!IsOpen || char.IsControl(character) || IsUnavailable || text.Length >= MapQuery.MaxTextRunes) return;
+            if (!IsOpen) return;
+            if (SignInShows)
+            {
+                CardText(character);
+                return;
+            }
+            if (char.IsControl(character) || IsUnavailable || text.Length >= MapQuery.MaxTextRunes) return;
             // A space elsewhere plays a preview or presses the focused control.
             if (character == ' ' && focus != GetMapsFocus.Search) return;
             focus = GetMapsFocus.Search;
@@ -120,6 +130,7 @@ namespace OpenRT.UI.Screens
         private bool Back()
         {
             if (dragged != 0) CancelPointer();
+            else if (panel == GetMapsPanel.Account && askingSignOut) TakeBackQuestion();
             else if (panel != GetMapsPanel.None) ClosePanel();
             else if (preview.Number != null) preview.Stop();
             else if (chosen.Count > 0)
@@ -133,17 +144,19 @@ namespace OpenRT.UI.Screens
             return true;
         }
 
-        private bool IsUnavailable => page is GetMapsPage.Offline or GetMapsPage.Closed or GetMapsPage.Unreachable;
+        private bool IsUnavailable => !SignInShows && page is GetMapsPage.Offline or GetMapsPage.Closed or GetMapsPage.Unreachable;
 
-        private bool HasList => page is GetMapsPage.Results or GetMapsPage.CloseMatches && cards.Count > 0;
+        private bool HasList => !SignInShows && page is GetMapsPage.Results or GetMapsPage.CloseMatches && cards.Count > 0;
 
         private bool Offers(GetMapsFocus stop)
         {
+            if (SignInShows) return CardOffers(stop);
             bool shop = !IsUnavailable;
             return stop switch
             {
                 GetMapsFocus.Rail => true,
                 GetMapsFocus.Player => environment.Player() != null,
+                GetMapsFocus.Account => HasAccount,
                 GetMapsFocus.State => IsUnavailable || page is GetMapsPage.NothingFound or GetMapsPage.AllOwned or GetMapsPage.OwnedSoFar,
                 GetMapsFocus.Search or GetMapsFocus.Layout or GetMapsFocus.Sort or GetMapsFocus.Lowest or GetMapsFocus.Highest
                     or GetMapsFocus.Filters => shop,
@@ -304,6 +317,9 @@ namespace OpenRT.UI.Screens
                 case GetMapsFocus.Filters:
                     OpenPanel(GetMapsPanel.Filters);
                     break;
+                case GetMapsFocus.Account:
+                    OpenPanel(GetMapsPanel.Account);
+                    break;
                 case GetMapsFocus.Clear:
                     ClearFilters();
                     break;
@@ -350,6 +366,7 @@ namespace OpenRT.UI.Screens
         {
             panel = panel == which ? GetMapsPanel.None : which;
             panelCursor = 0;
+            askingSignOut = false;
             if (panel == GetMapsPanel.Modes)
             {
                 for (int i = 0; i < modes.Count; i++)
@@ -362,8 +379,14 @@ namespace OpenRT.UI.Screens
 
         private void ClosePanel()
         {
-            focus = panel == GetMapsPanel.Modes ? GetMapsFocus.Mode : GetMapsFocus.Filters;
+            focus = panel switch
+            {
+                GetMapsPanel.Modes => GetMapsFocus.Mode,
+                GetMapsPanel.Account => GetMapsFocus.Account,
+                _ => GetMapsFocus.Filters
+            };
             panel = GetMapsPanel.None;
+            askingSignOut = false;
             changes++;
         }
 
@@ -375,7 +398,15 @@ namespace OpenRT.UI.Screens
                 ClosePanel();
                 return false;
             }
-            if (panel == GetMapsPanel.Modes)
+            if (panel == GetMapsPanel.Account)
+            {
+                if (PanelOfAccount() is not { } account) return false;
+                if (command == FocusCommand.Activate) PressAccount(account.Rows[Math.Clamp(panelCursor, 0, account.Rows.Count - 1)]);
+                else if (key == Key.Up) panelCursor = Math.Max(0, panelCursor - 1);
+                else if (key == Key.Down) panelCursor = Math.Min(account.Rows.Count - 1, panelCursor + 1);
+                else return false;
+            }
+            else if (panel == GetMapsPanel.Modes)
             {
                 if (command == FocusCommand.Activate) ChooseMode(panelCursor);
                 else if (key is Key.Up or Key.Left) panelCursor = Math.Max(0, panelCursor - 1);
@@ -617,9 +648,11 @@ namespace OpenRT.UI.Screens
             var found = HitAt(frame, at);
             // A press beside an open list closes it, and still does what it is aimed at.
             if (panel != GetMapsPanel.None && found?.Kind is not (GetMapsHitKind.ModeChoice or GetMapsHitKind.FilterRow or GetMapsHitKind.PanelArea
-                or GetMapsHitKind.ModeButton or GetMapsHitKind.FiltersButton))
+                or GetMapsHitKind.ModeButton or GetMapsHitKind.FiltersButton or GetMapsHitKind.AccountRow)
+                && !(panel == GetMapsPanel.Account && found?.Kind == GetMapsHitKind.UserPill))
             {
                 panel = GetMapsPanel.None;
+                askingSignOut = false;
             }
             changes++;
             if (found is not { } hit || frame.Shot is not { } shot) return;
@@ -635,7 +668,14 @@ namespace OpenRT.UI.Screens
                     environment.OpenRail(hit.Index);
                     break;
                 case GetMapsHitKind.UserPill:
-                    environment.OpenProfile();
+                    if (HasAccount) OpenPanel(GetMapsPanel.Account);
+                    else environment.OpenProfile();
+                    break;
+                case GetMapsHitKind.AccountRow:
+                    PressAccount((GetMapsAccountRow)hit.Index);
+                    break;
+                case GetMapsHitKind.SignIn:
+                    PressCard((GetMapsSignInPart)hit.Index);
                     break;
                 case GetMapsHitKind.Player:
                     var action = (MusicPlayerAction)hit.Index;
@@ -769,7 +809,7 @@ namespace OpenRT.UI.Screens
 
         public void Wheel(float notches, Vector2 at)
         {
-            if (!IsOpen || panel != GetMapsPanel.None) return;
+            if (!IsOpen || panel != GetMapsPanel.None || SignInShows) return;
             if (RectOf(drawn, GetMapsHitKind.QueueArea) is { } list && list.Contains(at))
             {
                 queueScroll = Math.Clamp(queueScroll - notches * GetMapsView.QueuePitch, 0f, GetMapsView.MaxQueueScroll(queue.Count));

@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using OpenRT.Audio;
 using OpenRT.Beatmaps;
+using OpenRT.Input;
 using OpenRT.MapDownloads;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Notifications;
@@ -18,6 +19,8 @@ namespace OpenRT
         private GetMapsScreen? getMapsScreen;
         // The downloads the number on the menu rail was last counted from.
         private IReadOnlyList<MapDownload>? countedDownloads;
+        // Served by the message pump, on the window's thread.
+        private readonly ClipboardText clipboard = ClipboardText.OfSystem(Console.WriteLine);
 
         private bool IsGetMapsOpen => getMapsScreen?.IsOpen == true;
 
@@ -46,7 +49,10 @@ namespace OpenRT
                 OpenProfile = OpenProfile,
                 PlayMap = ShowMapInSongSelect,
                 PlayOwnMaps = () => OpenFromRail(MenuRail.IndexOf(RailDestination.Play)),
-                OpenMapsFolder = () => OpenFolder(ChartLibrary.ImportDirectory(dataRoot))
+                OpenMapsFolder = () => OpenFolder(ChartLibrary.ImportDirectory(dataRoot)),
+                OpenPage = OpenPage,
+                Notify = (message, type) => notificationOverlay.Post(Texts.GetMaps.ScreenName(), message, type),
+                Clipboard = clipboard
             })
             {
                 Visibility = focusVisibility
@@ -116,8 +122,13 @@ namespace OpenRT
             songSelectScreen.SetFocus(SongSelectFocus.List);
         }
 
-        private void PreviewFailed(MapFault? fault) => notificationOverlay.Post(Texts.GetMaps.ScreenName(),
-            fault is MapFault.Offline ? Texts.GetMaps.PreviewOffline() : Texts.GetMaps.PreviewFailed(), ToastType.Warning);
+        private void PreviewFailed(MapFault? fault)
+        {
+            // The sign-in card says that itself.
+            if (fault is MapFault.SignInNeeded or MapFault.SessionEnded or MapFault.Suspended or MapFault.Closing) return;
+            notificationOverlay.Post(Texts.GetMaps.ScreenName(),
+                fault is MapFault.Offline ? Texts.GetMaps.PreviewOffline() : Texts.GetMaps.PreviewFailed(), ToastType.Warning);
+        }
 
         /// <summary>
         /// The music of the menus, whoever plays it: the music player while it listens, else song select's track. A preview

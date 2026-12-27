@@ -1,5 +1,7 @@
 using OpenRT.Configuration;
 using OpenRT.Graphics;
+using OpenRT.Localization;
+using OpenRT.Tests.Localization;
 using OpenRT.UI.Audit;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Preview;
@@ -116,6 +118,74 @@ namespace OpenRT.Tests
                 }
                 var texts = recorder.End();
                 AssertReadable(UiAudits.Run($"get-maps-{state}-{width}x{height}", texts, UiAuditRules.Default, recorder.Unattributed));
+            }
+        }
+
+        // Where each control of the sign-in card lies in a state of its capture.
+        private static Dictionary<GetMapsSignInPart, RectangleF> CardOf(string state)
+        {
+            var theme = PreviewTheme.For(canvas!.Shipped, new UiPreferences { Mode = ThemeMode.Dark });
+            var model = GetMapsScenes.All().Single(s => s.Name == state).Model;
+            var hits = new List<GetMapsHit>();
+            var view = new GetMapsView();
+            canvas.DrawAndRecord($"get-maps-place-{state}", r =>
+            {
+                r.SetVirtualViewport(GetMapsView.Width, GetMapsView.Height);
+                view.Draw(new UiPainter(r, theme(Chart), canvas.Images), model, hits);
+            });
+            return hits.Where(h => h.Kind == GetMapsHitKind.SignIn).ToDictionary(h => (GetMapsSignInPart)h.Index, h => h.Rect);
+        }
+
+        [Test]
+        public void TheSignInCardKeepsItsPlaceAndItsButtonsShareARow()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            var empty = CardOf("sign-in");
+            var checking = CardOf("sign-in-checking");
+            var wrong = CardOf("sign-in-wrong");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(empty[GetMapsSignInPart.Submit].Y, Is.EqualTo(empty[GetMapsSignInPart.Register].Y), "two buttons, one row");
+                Assert.That(empty[GetMapsSignInPart.Stay].Y, Is.EqualTo(empty[GetMapsSignInPart.Forgot].Y), "switch and link, one row");
+                Assert.That(empty[GetMapsSignInPart.Stay].Right, Is.LessThan(empty[GetMapsSignInPart.Forgot].X));
+                // While it checks, the button that gives up stands where "No account yet?" stood.
+                Assert.That(checking[GetMapsSignInPart.Submit], Is.EqualTo(empty[GetMapsSignInPart.Register]));
+                // A message pushes down what is under it by its own height, and moves nothing else.
+                float message = wrong[GetMapsSignInPart.Name].Y - empty[GetMapsSignInPart.Name].Y;
+                Assert.That(message, Is.GreaterThan(0f));
+                Assert.That(wrong[GetMapsSignInPart.Submit].Y - empty[GetMapsSignInPart.Submit].Y, Is.EqualTo(message));
+                Assert.That(wrong[GetMapsSignInPart.Submit].X, Is.EqualTo(empty[GetMapsSignInPart.Submit].X));
+            });
+        }
+
+        [Test]
+        public void TheAccountsPanelKeepsLongWordsInside()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            const string Long = "a sentence far too long for the narrow panel under the card of a player";
+            using var folder = new TextFolder();
+            folder.Write(TextSet.English, "account", string.Join("\n", new[]
+            {
+                "local-profile", "signed-in", "sign-out", "sign-out-all", "sign-out-all-question", "keep-signed-in"
+            }.Select(key => $"account-{key} = {key} {Long}")) + "\n");
+            using var words = TextStore.Use(TextSet.Read(folder.Path, TextSet.English, _ => { }, FluentFiles.ReadBuiltIn()));
+            var theme = PreviewTheme.For(canvas.Shipped, new UiPreferences { Mode = ThemeMode.Dark });
+            var view = new GetMapsView();
+
+            foreach (bool asking in new[] { false, true })
+            {
+                var hits = new List<GetMapsHit>();
+                var (_, texts) = canvas.DrawAndRecord($"get-maps-account-long-{asking}", r =>
+                {
+                    r.SetVirtualViewport(GetMapsView.Width, GetMapsView.Height);
+                    view.Draw(new UiPainter(r, theme(Chart), canvas.Images), GetMapsScenes.AccountOpen(asking), hits);
+                });
+                var panel = hits.First(h => h.Kind == GetMapsHitKind.PanelArea).Rect;
+                var inside = texts.Where(t => panel.Contains(new System.Numerics.Vector2(t.Box.X, t.Box.Y + t.Box.Height / 2f))).ToList();
+
+                Assert.That(inside, Is.Not.Empty);
+                Assert.That(inside.Where(t => t.Box.Right > panel.Right).Select(t => t.Text), Is.Empty, "words run out of the panel");
             }
         }
 

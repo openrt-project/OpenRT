@@ -4,6 +4,7 @@ using System.Linq;
 using OpenRT.Configuration;
 using OpenRT.Localization;
 using OpenRT.MapDownloads;
+using OpenRT.UI.Kit;
 using OpenRT.UI.Screens;
 
 namespace OpenRT.UI.Preview
@@ -188,6 +189,74 @@ namespace OpenRT.UI.Preview
             return WithDownloads(model, Job(model.Cards[0], new DownloadState.Waiting(WaitReason.Closed, DateTimeOffset.UnixEpoch), 0.2));
         }
 
+        private static LineEntry Line(string text)
+        {
+            var entry = new LineEntry(64);
+            entry.Paste(text);
+            return entry;
+        }
+
+        /// <summary>The sign-in card with nothing typed, as a player who is not signed in meets it.</summary>
+        public static GetMapsViewModel SignIn() => new()
+        {
+            Page = GetMapsPage.SignIn,
+            SignIn = new SignInCard { Password = Line("") },
+            Focus = GetMapsFocus.SignInName,
+            UserPill = SongSelectUserPill.Build(StandInWords.Say("Player"), Beatmaps.KeymodeKey.Typing, 24.10)
+        };
+
+        // The card with a name and a password typed into it.
+        private static SignInCard Typed() => new()
+        {
+            Name = StandInWords.Say("fennel_42"),
+            Password = Line(StandInWords.Say("seven paper comets"))
+        };
+
+        private static GetMapsViewModel Card(SignInCard card, GetMapsFocus focus = GetMapsFocus.SignInPassword) =>
+            SignIn() with { SignIn = card, Focus = focus };
+
+        /// <summary>The sign-in card in each of its states, by the name of its capture.</summary>
+        public static IReadOnlyList<(string Name, GetMapsViewModel Model)> SignInStates()
+        {
+            var typed = Typed();
+            // After a try the password is gone; the name stays.
+            var again = typed with { Password = Line("") };
+            return new[]
+            {
+                ("sign-in", SignIn()),
+                ("sign-in-typing", Card(typed)),
+                ("sign-in-shown", Card(typed with { ShowPassword = true })),
+                ("sign-in-wrong", Card(again with { Notice = SignInNotice.NameOrPassword })),
+                ("sign-in-too-many", Card(again with
+                {
+                    Notice = SignInNotice.TooManyTries, Wait = new TextBuilt<string>(() => Texts.Signin.TooManyWait("4:32"))
+                }, GetMapsFocus.SignInForgot)),
+                ("sign-in-checking", Card(again with { Stage = SignInStage.Checking }, GetMapsFocus.SignInSubmit)),
+                ("sign-in-server-away", Card(again with { Notice = SignInNotice.ServerAway })),
+                ("sign-in-signed-out", Card(SignIn().SignIn! with { Notice = SignInNotice.SignedOutByServer }, GetMapsFocus.SignInName)),
+                ("sign-in-suspended", Card(again with { Notice = SignInNotice.Suspended })),
+                ("sign-in-closing", Card(again with { Notice = SignInNotice.Closing })),
+                ("sign-in-refused", Card(again with { Notice = SignInNotice.Refused })),
+                ("sign-in-no-keyring", Card(SignIn().SignIn! with { Notice = SignInNotice.NoKeyring, CanStay = false },
+                    GetMapsFocus.SignInName)),
+                ("sign-in-waiting", Card(SignIn().SignIn! with
+                {
+                    Downloads = new TextBuilt<string>(() => Texts.Maps.DownloadsAfterSignin(3))
+                }, GetMapsFocus.SignInName)),
+                ("sign-in-done", Card(again with
+                {
+                    Stage = SignInStage.Done, DoneAs = new TextBuilt<string>(() => Texts.Signin.DoneAs(StandInWords.Say("fennel_42")))
+                }))
+            };
+        }
+
+        /// <summary>The account's panel under the player card, over the maps.</summary>
+        public static GetMapsViewModel AccountOpen(bool asking = false) => Results() with
+        {
+            Panel = GetMapsPanel.Account,
+            Account = new AccountPanel(StandInWords.Say("fennel_42"), asking, false)
+        };
+
         private static GetMapsViewModel OfOneMode(GetMapsViewModel model, string mode)
         {
             var cards = model.Cards.Where(c => c.Sets.Any(s => s.Mode == mode)).ToList();
@@ -240,8 +309,10 @@ namespace OpenRT.UI.Preview
                 ("another-window", results with { Banner = GetMapsBanner.AnotherWindow }),
                 ("offline", empty with { Page = GetMapsPage.Offline }),
                 ("closed", empty with { Page = GetMapsPage.Closed }),
-                ("unreachable", empty with { Page = GetMapsPage.Unreachable })
-            };
+                ("unreachable", empty with { Page = GetMapsPage.Unreachable }),
+                ("account", AccountOpen()),
+                ("account-sign-out", AccountOpen(asking: true))
+            }.Concat(SignInStates()).ToArray();
         }
     }
 }

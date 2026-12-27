@@ -69,6 +69,9 @@ namespace OpenRT.Accounts
         /// </summary>
         public bool CanStaySignedIn { get; private set; }
 
+        /// <summary>Whether the keyring has had its say, before which <see cref="CanStaySignedIn"/> says nothing yet.</summary>
+        internal bool KeyringAnswered => started && loading == null;
+
         /// <summary>Whether the session is kept for the next start of the game.</summary>
         public bool StaysSignedIn => session.Token is { } held && ReferenceEquals(held, kept);
 

@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using OpenRT.UI.Screens;
+using Veldrid;
 
 namespace OpenRT.Input
 {
@@ -31,6 +32,8 @@ namespace OpenRT.Input
 
         public override bool HandleKeyDown(in TimestampedKeyEvent e)
         {
+            // Windows reports AltGr, which types letters such as ó, as Control and Alt together: in a field that is no shortcut.
+            if (screen.TypesInACardField && e.Modifiers.HasFlag(ModifierKeys.Control) && e.Modifiers.HasFlag(ModifierKeys.Alt)) return true;
             if (InputShortcuts.IsMusicToggle(e))
             {
                 if (!e.Repeat) host.OpenMusic();
