@@ -363,8 +363,8 @@ namespace OpenRT.Gameplay
                 var watch = Stopwatch.StartNew();
                 try
                 {
-                    // An archive is open from the first read until here is left. The load is awaited, and ends only when none of
-                    // its workers reads any more, also when it is stopped or fails.
+                    // The archive opens with the first read and closes when this block is left: after a full load, a failure or
+                    // a stop. The await returns only once no worker reads any more.
                     using var files = new ChartSoundFiles(request.Set);
                     using HitSoundSources? hitSounds = request.HitSounds is { } plan ? HitSoundSources.Open(request.Set, plan) : null;
                     if (hitSounds is { LeftOut: > 0 })
