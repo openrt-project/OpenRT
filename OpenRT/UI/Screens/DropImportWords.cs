@@ -46,6 +46,7 @@ namespace OpenRT.UI.Screens
             string words = reason.Fault switch
             {
                 DropFault.Reported => detail,
+                DropFault.TooLarge => Texts.Import.DroppedTooLarge(),
                 DropFault.ChartUnreadable => Texts.Import.DroppedChartUnreadable(),
                 DropFault.OrtsUnreadable => Texts.Import.DroppedOrtsUnreadable(detail),
                 DropFault.SkinFileMisplaced => Texts.Import.DroppedSkinFileMisplaced(),

@@ -160,12 +160,39 @@ namespace OpenRT.Tests
 
         private const string ManiaTail = "[Difficulty]\nCircleSize:4\n[TimingPoints]\n0,500,4,2,0,100,1,0\n[HitObjects]\n64,192,1000,1,0,0:0:0:0:\n";
 
-        [TestCase("large.osz", DropFault.OszUnreadable)]
-        [TestCase("large.rtm", DropFault.ChartUnreadable)]
-        [TestCase("large.rts", DropFault.RtsUnreadable)]
-        [TestCase("large.orts", DropFault.OrtsUnreadable)]
-        [TestCase("large.ortb", DropFault.StoryboardUnreadable)]
-        public void ADroppedFileThatRunsOutOfMemoryLeavesTheOthersToArrive(string name, DropFault fault)
+        [Test]
+        public void AnOsuPackageThatIsTooLargeSaysSo()
+        {
+            string tempos = string.Concat(Enumerable.Repeat("0,9\n", OrtmPackage.MaxTimingPoints + 1));
+            string large = WriteZip(Path.Combine(drops, "large.osz"),
+                ("a.osu", ManiaHead + "Mode: 3\n" + ManiaTail + "[TimingPoints]\n" + tempos), ("song.mp3", "not really audio"));
+
+            var result = FileDropImport.Import(new[] { large }, charts, skins).Single();
+
+            Assert.That(result.Error, Is.EqualTo(new DropReason(DropFault.TooLarge, "large.osz", "ERR_IMPORT_CHART_TOO_LARGE")));
+            Assert.That(DropImportWords.Reason(result.Error!), Is.EqualTo("ERR_IMPORT_CHART_TOO_LARGE: " + Texts.Import.DroppedTooLarge()));
+        }
+
+        [Test]
+        public void ADifficultyNameTooLongForAPackageLeavesTheOtherCharts()
+        {
+            // 22,000 characters of three bytes each, over the 65,536 bytes of a text.
+            string named = ManiaHead + "Mode: 3\n[Metadata]\nVersion:" + new string('\u6b4c', 22_000) + "\n" + ManiaTail;
+            string source = WriteZip(Path.Combine(drops, "named.osz"),
+                ("a.osu", named), ("b.osu", ManiaHead + "Mode: 3\n" + ManiaTail), ("song.mp3", "not really audio"));
+
+            var result = FileDropImport.Import(new[] { source }, charts, skins).Single();
+
+            Assert.That(result.Outcome, Is.EqualTo(DropOutcome.Added), result.Error?.Detail);
+            Assert.That(RtmParser.ReadArchive(result.Destination!)!.Difficulties, Has.Count.EqualTo(1));
+        }
+
+        [TestCase("large.osz")]
+        [TestCase("large.rtm")]
+        [TestCase("large.rts")]
+        [TestCase("large.orts")]
+        [TestCase("large.ortb")]
+        public void ADroppedFileThatRunsOutOfMemoryLeavesTheOthersToArrive(string name)
         {
             string large = Path.Combine(drops, name);
             switch (Path.GetExtension(name))
@@ -188,7 +215,7 @@ namespace OpenRT.Tests
             });
 
             Assert.That(results.Select(result => result.Outcome), Is.EqualTo(new[] { DropOutcome.Unreadable, DropOutcome.Added }));
-            Assert.That(results[0].Error!.Fault, Is.EqualTo(fault));
+            Assert.That(results[0].Error, Is.EqualTo(new DropReason(DropFault.TooLarge)));
             Assert.That(temporaries, Has.Count.EqualTo(2));
             Assert.That(temporaries.Where(File.Exists), Is.Empty);
         }

@@ -45,14 +45,14 @@ namespace OpenRT.Formats.Importers
         // The version osu! takes for a file whose first line names none.
         private const int LatestVersion = 14;
 
-        // The longest line of a chart that is read: splitting a longer one would take many times its size. Real maps stay
-        // under 8,000 characters.
-        internal const int MaxLineLength = 64 * 1024;
+        // The longest line of a chart that is read, in UTF-8: splitting a longer one would take many times its size, and no
+        // text in it is then too long for a package. Real osu!mania charts stay under 8,000 bytes.
+        internal const int MaxLineBytes = OrtmPackage.MaxTextBytes;
 
         /// <summary>
         /// The most notes, timing points, scroll speed changes and background sounds the charts of one song may hold
         /// together. A song can hold any number of charts, each within its own limits; the fullest real sets hold under
-        /// 300,000.
+        /// 400,000.
         /// </summary>
         internal long MaxSongParts { get; init; } = 2_000_000;
 
@@ -233,7 +233,7 @@ namespace OpenRT.Formats.Importers
         }
 
         // A chart of a song folder that cannot be read is left out. An archive is one download, so a broken chart in it
-        // refuses the whole of it.
+        // refuses the whole of it. A chart that is too large is left out of both.
         private ChartImportResult Read(ISongFiles files, IReadOnlyList<string> charts, CancellationToken stop)
         {
             string songName = files.Name;
@@ -255,6 +255,12 @@ namespace OpenRT.Formats.Importers
                     try
                     {
                         var file = files.Find(name) ?? throw new FileNotFoundException($"'{name}' is not a file of the song.");
+                        if (file.Length > ChartImportUtilities.MaxChartFileBytes)
+                        {
+                            warnings.Add(new OrtmDiagnostic(
+                                ChartTooLarge, $"Skipped chart '{name}': it has more than {ChartImportUtilities.MaxChartFileBytes} bytes."));
+                            continue;
+                        }
                         string text = ChartImportUtilities.ReadChartText(file);
                         songText += text.Length;
                         var parsed = songText > MaxSongText
@@ -263,7 +269,10 @@ namespace OpenRT.Formats.Importers
                         if (parsed != null)
                         {
                             parsedCharts.Add(parsed);
-                            songParts += parsed.Notes.Count + parsed.TimingPoints.Count + parsed.ScrollVelocities.Count
+                            // A chart is held as it reads now and as an earlier build read it, and loading the song makes
+                            // notes of both.
+                            songParts += Math.Max(parsed.Notes.Count, parsed.Earlier.Notes.Count) + parsed.TimingPoints.Count
+                                + Math.Max(parsed.ScrollVelocities.Count, parsed.Earlier.ScrollVelocities.Count)
                                 + parsed.BackgroundSounds.Count;
                         }
                     }
@@ -278,7 +287,7 @@ namespace OpenRT.Formats.Importers
                     {
                         var tooLarge = ChartImportResult.Failure(
                             "ERR_IMPORT_SONG_TOO_LARGE", $"'{songName}' holds more text, notes, timing or longer slider paths than a song may.", FormatId, warnings);
-                        return files.IsPacked ? tooLarge.Because(ImportFaultKind.Unreadable, songName) : tooLarge;
+                        return files.IsPacked ? tooLarge.Because(ImportFaultKind.TooLarge, songName) : tooLarge;
                     }
                 }
 
@@ -286,7 +295,7 @@ namespace OpenRT.Formats.Importers
                 {
                     var tooLarge = ChartImportResult.Failure(
                         ChartTooLarge, $"'{songName}' has no chart left beside those that are too large.", FormatId, warnings);
-                    return files.IsPacked ? tooLarge.Because(ImportFaultKind.Unreadable, songName) : tooLarge;
+                    return files.IsPacked ? tooLarge.Because(ImportFaultKind.TooLarge, songName) : tooLarge;
                 }
 
                 if (parsedCharts.Count == 0)
@@ -631,8 +640,8 @@ namespace OpenRT.Formats.Importers
                 string trimmed = line.Trim();
                 if (trimmed.Length == 0 || trimmed.StartsWith("//", StringComparison.Ordinal))
                     continue;
-                if (trimmed.Length > MaxLineLength)
-                    return TooLarge($"a line has more than {MaxLineLength} characters.");
+                if (Encoding.UTF8.GetByteCount(trimmed) > MaxLineBytes)
+                    return TooLarge($"a line has more than {MaxLineBytes} bytes.");
 
                 if (trimmed.Length >= 2 && trimmed[0] == '[' && trimmed[^1] == ']')
                 {

@@ -21,6 +21,11 @@ namespace OpenRT.Formats.Importers
         private const int MinSpinnerHoldMs = 100;
         private const int FinishColumnBelowMs = 1000;
         private const int MaxRepeats = 9000;
+
+        // The parts of a sound up to its file name. What a line has beyond them stays in one piece, because all lines of a
+        // chart are held together and one can have tens of thousands of parts.
+        private const int ExtrasRead = 5;
+
         private const double BaseScoringDistance = 100;
 
         /// <summary>The difficulty values of a file that sliders and spinners depend on, with osu!'s defaults and limits.</summary>
@@ -112,7 +117,7 @@ namespace OpenRT.Formats.Importers
                         objects[i] = LongObject.Unread;
                     else
                         spinners.Add((i, startMs, startMs + Math.Max(0, end + offsetMs - startMs), (hitSound & Finish) != 0,
-                            split.Length > 6 ? split[6].Trim().Split(':') : Array.Empty<string>()));
+                            split.Length > 6 ? split[6].Trim().Split(':', ExtrasRead + 1) : Array.Empty<string>()));
                     continue;
                 }
 

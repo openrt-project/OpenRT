@@ -45,6 +45,7 @@ namespace OpenRT.Beatmaps
     {
         /// <summary>A message of the system or of a reader, passed on as it is.</summary>
         Reported,
+        TooLarge,
         ChartUnreadable,
         OrtsUnreadable,
         SkinFileMisplaced,
@@ -148,22 +149,12 @@ namespace OpenRT.Beatmaps
                 }
                 catch (OutOfMemoryException ex)
                 {
-                    // A file too large for the memory counts as unreadable, and the other files of the drop still arrive.
+                    // The other files of the drop still arrive.
                     Console.WriteLine($"[WARN] ERR_DROP_IMPORT_TOO_LARGE: {file}: {ex.Message}");
-                    return new DroppedFile(file, KindOf(file), DropOutcome.Unreadable, Error: Unreadable(file, ex.Message));
+                    return new DroppedFile(file, KindOf(file), DropOutcome.Unreadable, Error: new DropReason(DropFault.TooLarge));
                 }
             }
         }
-
-        private static DropReason Unreadable(string file, string detail) => Path.GetExtension(file).ToLowerInvariant() switch
-        {
-            OszChartExtension => new DropReason(DropFault.OszUnreadable),
-            OrtsSkinExtension => new DropReason(DropFault.OrtsUnreadable, detail),
-            SkinExtension => new DropReason(DropFault.RtsUnreadable, detail),
-            StoryboardExtension => new DropReason(DropFault.StoryboardUnreadable, detail),
-            RulesetExtension => new DropReason(DropFault.RulesetUnreadable),
-            _ => new DropReason(DropFault.ChartUnreadable)
-        };
 
         private static List<string> FilesIn(string folder)
         {
@@ -513,6 +504,7 @@ namespace OpenRT.Beatmaps
                 ImportFaultKind.NoCharts => DropFault.OszEmpty,
                 ImportFaultKind.NoPlayableCharts => DropFault.OszOtherModes,
                 ImportFaultKind.AudioMissing => DropFault.OszAudioMissing,
+                ImportFaultKind.TooLarge => DropFault.TooLarge,
                 ImportFaultKind.Unreadable => DropFault.OszDamaged,
                 _ => DropFault.OszUnwritten
             };
