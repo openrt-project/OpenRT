@@ -688,12 +688,7 @@ namespace OpenRT.Gameplay
             playfield.UpdateSummary(summary);
 
             var events = summary.Events;
-            // A hold let go early ends the combo without an event, so the combo is taken over even when there is none.
             int combo = lastKnownCombo;
-            lastKnownCombo = summary.Combo;
-            if (events.Count <= syncedEventCount)
-                return;
-
             var notes = activeDifficulty?.Notes;
             for (int i = syncedEventCount; i < events.Count; i++)
             {
@@ -737,7 +732,12 @@ namespace OpenRT.Gameplay
                 }
             }
 
+            // A hold let go early ends the combo without an event of its own. It sounds like a miss, as in RhythmTyper.
+            if (summary.Combo < combo && comboBreakSound.Judged(HitResult.Miss, summary.Combo))
+                audioManager.PlaySample("combobreak");
+
             syncedEventCount = events.Count;
+            lastKnownCombo = summary.Combo;
         }
     }
 }

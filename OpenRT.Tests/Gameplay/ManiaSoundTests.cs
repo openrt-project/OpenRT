@@ -118,12 +118,13 @@ namespace OpenRT.Tests.Gameplay
             BeatmapDifficulty chart,
             bool autoplay = false,
             ReplayPlayer? replay = null,
-            ReplayRecorder? recorder = null) =>
+            ReplayRecorder? recorder = null,
+            ulong ruleset = OrtrReplay.RulesetRhythmJudgeLanes) =>
             mode.BeginSession(new GameModeSessionConfig
             {
                 Set = chart.ParentSet,
                 Difficulty = chart,
-                VsrgRulesetId = OrtrReplay.RulesetRhythmJudgeLanes,
+                VsrgRulesetId = ruleset,
                 IsAutoplay = autoplay,
                 ReplayPlayer = replay,
                 ReplayRecorder = recorder,
@@ -234,6 +235,47 @@ namespace OpenRT.Tests.Gameplay
 
             Assert.That(scores.CountMiss, Is.EqualTo(3));
             Assert.That(Sounds, Is.EqualTo((hits, 1)));
+        }
+
+        [TestCase(OrtrReplay.RulesetRhythmJudgeLanes)]
+        [TestCase(OrtrReplay.RulesetVsrgTimedOd)]
+        public void AHoldLetGoEarlySoundsAtOnceWhenItEndsTheCombo(ulong ruleset)
+        {
+            Begin(mania, Chart(Hold(0, 1000, 3000), Tap(1, 1700)), ruleset: ruleset);
+            mania.HandleColumnPress(0, Ticks(1000));
+            mania.HandleColumnRelease(0, Ticks(1500));
+            Assert.That(mania.GetCurrentSummary()!.Combo, Is.Zero);
+            Assert.That(Sounds, Is.EqualTo((1, 1)));
+
+            mania.HandleColumnPress(1, Ticks(1700));
+            mania.Finish(4500, 4500);
+            Assert.That(scores.CountMiss, Is.EqualTo(1));
+            Assert.That(Sounds, Is.EqualTo((2, 1)), "the missed release ends no large combo");
+        }
+
+        [Test]
+        public void AHoldLetGoAndAHitInOneUpdateOfAWatchedReplaySoundLikeThePlay()
+        {
+            // Twenty-two hits, a hold let go early, one more hit and a miss: only the hold ends a combo that sounds.
+            BeatmapDifficulty chart = Chart(Enumerable.Range(0, 22).Select(i => Tap(1, 1000 + 200 * i))
+                .Concat(new[] { Hold(0, 5400, 9000), Tap(1, 6200), Tap(2, 7000) }).ToArray());
+            Input[] inputs = Exactly(chart).Take(22)
+                .Concat(new[] { new Input(0, 5400, 6050), new Input(1, 6200, 6230) }).ToArray();
+            Begin(mania, chart, recorder: new ReplayRecorder());
+            OrtrReplay replay = Run(mania, chart, inputs)!;
+            Assert.That(Sounds, Is.EqualTo((24, 1)), "live");
+            samples.Played.Clear();
+
+            Begin(mania, chart, replay: new ReplayPlayer(replay));
+            for (double t = 0; t <= 6000; t += 10) mania.Update(t, 10);
+            Assert.That(Sounds, Is.EqualTo((23, 0)), "watched, before the hold is let go");
+            mania.Update(6500, 500);
+            Assert.That(Sounds, Is.EqualTo((24, 1)), "watched, with the let-go and the hit in one update");
+            Assert.That(mania.GetCurrentSummary()!.Combo, Is.EqualTo(1));
+
+            mania.Finish(10_000, 10_000);
+            Assert.That(scores.CountMiss, Is.EqualTo(2));
+            Assert.That(Sounds, Is.EqualTo((24, 1)), "watched, to its end");
         }
 
         [Test]
