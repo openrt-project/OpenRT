@@ -435,6 +435,11 @@ namespace OpenRT.UI.Screens
                     Scope = SettingModeScope.Vsrg,
                     SearchWords = Texts.Settings.HitLinePositionSearch
                 },
+                new ToggleRow(Texts.Settings.SplitPlayfield, Texts.Settings.SplitPlayfieldDescription, vsrg.SplitPlayfield)
+                {
+                    Scope = SettingModeScope.Vsrg,
+                    SearchWords = Texts.Settings.SplitPlayfieldSearch
+                },
                 DropdownRow.ForEnum(Texts.Settings.ManiaNoteColours, Texts.Settings.ManiaNoteColoursDescription, env.Skins.ManiaNoteColours,
                     SettingsLabels.ManiaNoteColouring, Texts.Settings.ManiaNoteColoursSearch, SettingModeScope.Vsrg),
             }.Concat(LetGoHoldRows(env)).Concat(new CatalogEntry[]
@@ -485,6 +490,18 @@ namespace OpenRT.UI.Screens
                     Scope = SettingModeScope.Vsrg,
                     SearchWords = Texts.Settings.KeymodeScratchSideSearch
                 },
+            }).Concat(ShowsHalves(km) ? new CatalogEntry[]
+            {
+                new DropdownRow(Texts.Settings.KeymodeSplitPlayfield, Texts.Settings.KeymodeSplitPlayfieldDescription,
+                    () => SettingsLabels.SplitPlayfieldOverrideOptions,
+                    () => vsrg.GetProfile(km)?.SplitPlayfield switch { true => 1, false => 2, _ => 0 },
+                    i => vsrg.SetProfileSplitPlayfield(km, i switch { 1 => true, 2 => false, _ => null }))
+                {
+                    Scope = SettingModeScope.Vsrg,
+                    SearchWords = Texts.Settings.KeymodeSplitPlayfieldSearch
+                }
+            } : Array.Empty<CatalogEntry>()).Concat(new CatalogEntry[]
+            {
                 new ToggleRow(Texts.Settings.OwnHitLine, Texts.Settings.OwnHitLineDescription,
                     HasReceptorOverride,
                     () => vsrg.SetProfileReceptorPosition(km, HasReceptorOverride() ? null : HitLine()))
@@ -513,6 +530,11 @@ namespace OpenRT.UI.Screens
             return new SettingsSection(SettingsSectionId.LaneModes, Texts.Settings.SectionLaneModes, Texts.Settings.SectionLaneModesDescription,
                 entries, SettingModeScope.Vsrg);
         }
+
+        // Whether charts made for two halves can be drawn as such in the keymode: some with as many lanes are, and a lone
+        // scratch does not stand in the way.
+        private static bool ShowsHalves(KeymodeKey keymode) =>
+            (keymode.IsDouble || !keymode.HasScratch) && KeymodeKey.LayoutsWith(keymode.KeyCount).Any(layout => layout.IsDouble);
 
         private static SettingsSection BuildKeybindsSection(SettingsEnvironment env, KeymodeKey selectedKeymode, Action<KeymodeKey>? onSelectKeymode)
         {

@@ -54,7 +54,7 @@ namespace OpenRT.Gameplay.Drawables
         public const float UpscrollReceptorRatio = 0.14f;
         public const float DownscrollReceptorRatio = 0.86f;
 
-        // Between the two halves of a keymode, on the 1080p canvas, besides the lane spacing.
+        // Between two halves, on the 1080p canvas, besides the lane spacing.
         private const float HalfGap = 24f;
 
         private readonly VsrgColumnRect[] visualColumns;
@@ -152,6 +152,8 @@ namespace OpenRT.Gameplay.Drawables
         }
 
         /// <summary>Computes a centered VSRG playfield layout for the given viewport and keymode parameters.</summary>
+        /// <param name="twoHalves">Whether the keymode has two halves.</param>
+        /// <param name="split">Whether the lanes stand as two halves with a gap; null where the keymode has them.</param>
         public static VsrgPlayfieldLayout Compute(
             int viewportWidth,
             int viewportHeight,
@@ -166,7 +168,8 @@ namespace OpenRT.Gameplay.Drawables
             float? receptorPosition = null,
             float scratchWidthMultiplier = ScratchWidthMultiplier,
             string noteShape = OrtsDefaults.VsrgNoteShape,
-            bool twoHalves = false)
+            bool twoHalves = false,
+            bool? split = null)
         {
             if (!FormatKeys.IsValidVsrgKeyCount(keyCount))
             {
@@ -221,7 +224,7 @@ namespace OpenRT.Gameplay.Drawables
             float noteHeight = MathF.Max(8f, MathF.Round(shapeNoteHeight * growth * scale));
             float receptorHeight = MathF.Max(12f, MathF.Round((shapeNoteHeight + 4f) * growth * scale));
 
-            bool halved = new KeymodeKey(GameMode.Vsrg, keyCount, scratchMask, twoHalves).IsDouble;
+            bool halved = split ?? new KeymodeKey(GameMode.Vsrg, keyCount, scratchMask, twoHalves).IsDouble;
             float halfGap = halved ? MathF.Round(HalfGap * scale) : 0f;
             float totalGaps = Math.Max(0, keyCount - 1) * laneGap + halfGap;
             float rawWidth = normalCount * normalWidth + scratchCount * scratchWidth + totalGaps;
@@ -488,6 +491,7 @@ namespace OpenRT.Gameplay.Drawables
         private int lastViewportHeight;
         private bool lastUpscroll;
         private ScratchSide lastScratchSide;
+        private bool lastSplitPlayfield;
         private double lastScrollPixelsPerSecond;
         private float? lastSkinColumnWidth;
         private float lastSkinColumnSpacing;
@@ -562,6 +566,8 @@ namespace OpenRT.Gameplay.Drawables
             get { lock (stateLock) return playerReceptorPosition; }
             set { lock (stateLock) playerReceptorPosition = value; }
         }
+        /// <summary>Whether two halves stand apart; false draws every chart as one block.</summary>
+        public bool SplitPlayfield { get; set; } = true;
         public bool ShowHud { get; set; } = true;
 
         /// <summary>Most recently computed playfield layout for the active viewport and chart keymode.</summary>
@@ -978,6 +984,7 @@ namespace OpenRT.Gameplay.Drawables
             || viewportHeight != lastViewportHeight
             || Upscroll != lastUpscroll
             || ScratchSide != lastScratchSide
+            || SplitPlayfield != lastSplitPlayfield
             || !ScrollPixelsPerSecond.Equals(lastScrollPixelsPerSecond)
             || !Nullable.Equals(vsrg.SafeColumnWidth, lastSkinColumnWidth)
             || !vsrg.SafeColumnSpacing.Equals(lastSkinColumnSpacing)
@@ -1006,6 +1013,7 @@ namespace OpenRT.Gameplay.Drawables
                 lastViewportHeight = viewportHeight;
                 lastUpscroll = Upscroll;
                 lastScratchSide = ScratchSide;
+                lastSplitPlayfield = SplitPlayfield;
                 lastScrollPixelsPerSecond = ScrollPixelsPerSecond;
                 lastSkinColumnWidth = vsrg.SafeColumnWidth;
                 lastSkinColumnSpacing = vsrg.SafeColumnSpacing;
@@ -1028,7 +1036,11 @@ namespace OpenRT.Gameplay.Drawables
                     lastSkinReceptorPos,
                     lastSkinScratchMul,
                     lastSkinNoteShape,
-                    currentDifficulty != null && shownKeymode.IsDouble);
+                    twoHalves: currentDifficulty != null && shownKeymode.IsDouble,
+                    // A chart made for two halves shows them in a keymode of one block too. One scratch at the edge of all
+                    // lanes leaves no middle between the hands.
+                    split: lastSplitPlayfield && new KeymodeKey(GameMode.Vsrg, keyCount, scratchMask,
+                        halves: currentDifficulty != null && (shownKeymode.IsDouble || currentDifficulty.Keymode.IsDouble)).IsDouble);
             }
         }
 

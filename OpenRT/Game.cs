@@ -722,7 +722,8 @@ namespace OpenRT
             ApplyAccent();
             skinManager.Accent.Changed += ApplyAccent;
             skinEditor = new SkinEditorScreen(new SkinEditorEnvironment(
-                skinManager, Path.Combine(dataRoot, "Exports"), () => FilePicker.IsAvailable, PickForSkinEditor, notificationOverlay), CloseSkinEditor);
+                skinManager, Path.Combine(dataRoot, "Exports"), () => FilePicker.IsAvailable, PickForSkinEditor, notificationOverlay,
+                keymode => vsrgSettings.Resolve(keymode).SplitPlayfield), CloseSkinEditor);
             rulesetCompare = new RulesetCompareScreen(rulesetLibrary, CloseRulesetCompare) { Visibility = focusVisibility };
             rulesetEditor = new RulesetEditorScreen(new RulesetEditorEnvironment(
                 rulesetLibrary, skinManager.ColourPickerMode, notificationOverlay, OnRulesetSaved), CloseRulesetEditor)
@@ -5462,6 +5463,7 @@ namespace OpenRT
                     VsrgUpscroll = resolvedVsrg.Upscroll,
                     VsrgScratchSide = resolvedVsrg.ScratchSide,
                     VsrgReceptorPosition = resolvedVsrg.PlayerReceptorPosition,
+                    VsrgSplitPlayfield = resolvedVsrg.SplitPlayfield,
                     KeybindMap = vsrgKeybinds,
                     ReplayRecorder = replayRecorder,
                     // Recorded even when it cannot be saved: the results judge the play again from its inputs.
@@ -6983,6 +6985,7 @@ namespace OpenRT
                     VsrgUpscroll = resolvedReplayVsrg.Upscroll,
                     VsrgScratchSide = resolvedReplayVsrg.ScratchSide,
                     VsrgReceptorPosition = resolvedReplayVsrg.PlayerReceptorPosition,
+                    VsrgSplitPlayfield = resolvedReplayVsrg.SplitPlayfield,
                     KeybindMap = replayKeybinds,
                     ReplayPlayer = player
                 };

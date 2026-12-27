@@ -80,6 +80,8 @@ namespace OpenRT.Tests
                 vsrg.SetProfileUpscroll(km4, false);
                 vsrg.SetProfileScratchSide(km7s, ScratchSide.Right);
                 vsrg.SetProfileReceptorPosition(km7s, 0.78);
+                vsrg.SplitPlayfield.Value = false;
+                vsrg.SetProfileSplitPlayfield(km7s, true);
                 vsrg.TypingActiveRulesetId.Value = "custom-typing";
                 store.Flush();
             }
@@ -104,6 +106,7 @@ namespace OpenRT.Tests
             Assert.That(r7s.Upscroll, Is.True, "inherits default upscroll");
             Assert.That(r7s.ScratchSide, Is.EqualTo(ScratchSide.Right));
             Assert.That(r7s.ReceptorPosition, Is.EqualTo(0.78));
+            Assert.That((r4.SplitPlayfield, r7s.SplitPlayfield), Is.EqualTo((false, true)));
             Assert.That(restored.TypingActiveRulesetId.Value, Is.EqualTo("custom-typing"));
             Assert.That(reports, Is.Empty);
         }

@@ -2778,6 +2778,29 @@ namespace OpenRT
 
             /// <summary>
             /// Where: Settings, section settings-section-lane-modes, one setting row
+            /// Means: charts made for two halves, one for each hand, are drawn with a gap in the middle of the lanes; off draws them as one block
+            /// Room: name about 55 letters, one line; description about 65 letters a line, 3 lines at most
+            /// </summary>
+            public static partial string SplitPlayfield();
+
+            /// <summary>
+            /// Where: Settings, under the name settings-split-playfield
+            /// Means: says what the setting does
+            /// Room: about 65 letters a line, 3 lines at most
+            /// </summary>
+            [TextPart(nameof(SplitPlayfield), "description")]
+            public static partial string SplitPlayfieldDescription();
+
+            /// <summary>
+            /// Where: not shown; typed into the search box of Settings
+            /// Means: words that find settings-split-playfield, single words separated by commas
+            /// Room: 6 words at most
+            /// </summary>
+            [TextPart(nameof(SplitPlayfield), "search")]
+            public static partial string SplitPlayfieldSearch();
+
+            /// <summary>
+            /// Where: Settings, section settings-section-lane-modes, one setting row
             /// Means: what the colors of Mania notes show: the lane a note falls in, or where in the musical beat it lies .search holds words that find this setting in the search box.
             /// Room: name about 40 letters, one line; description about 50 letters a line, 3 lines at most
             /// </summary>
@@ -3041,6 +3064,50 @@ namespace OpenRT
             /// Room: about 20 letters, one line (dropdown list and closed box)
             /// </summary>
             public static partial string KeymodeScratchSideRight();
+
+            /// <summary>
+            /// Where: Settings, section settings-section-lane-modes, one setting row
+            /// Means: whether this key count draws charts made for two halves with a gap in the middle; the general setting is settings-split-playfield
+            /// Room: name about 40 letters, one line; description about 50 letters a line, 3 lines at most
+            /// </summary>
+            public static partial string KeymodeSplitPlayfield();
+
+            /// <summary>
+            /// Where: Settings, under the name settings-keymode-split-playfield
+            /// Means: says what the setting does
+            /// Room: about 50 letters a line, 3 lines at most
+            /// </summary>
+            [TextPart(nameof(KeymodeSplitPlayfield), "description")]
+            public static partial string KeymodeSplitPlayfieldDescription();
+
+            /// <summary>
+            /// Where: not shown; typed into the search box of Settings
+            /// Means: words that find settings-keymode-split-playfield, single words separated by commas
+            /// Room: 6 words at most
+            /// </summary>
+            [TextPart(nameof(KeymodeSplitPlayfield), "search")]
+            public static partial string KeymodeSplitPlayfieldSearch();
+
+            /// <summary>
+            /// Where: Settings, section settings-section-lane-modes, a choice in the list of settings-keymode-split-playfield
+            /// Means: follow the general setting settings-split-playfield
+            /// Room: about 20 letters, one line (dropdown list and closed box)
+            /// </summary>
+            public static partial string KeymodeSplitPlayfieldInherited();
+
+            /// <summary>
+            /// Where: Settings, section settings-section-lane-modes, a choice in the list of settings-keymode-split-playfield
+            /// Means: with a gap between the two halves
+            /// Room: about 20 letters, one line (dropdown list and closed box)
+            /// </summary>
+            public static partial string KeymodeSplitPlayfieldHalves();
+
+            /// <summary>
+            /// Where: Settings, section settings-section-lane-modes, a choice in the list of settings-keymode-split-playfield
+            /// Means: all lanes side by side without a gap
+            /// Room: about 20 letters, one line (dropdown list and closed box)
+            /// </summary>
+            public static partial string KeymodeSplitPlayfieldBlock();
 
             /// <summary>
             /// Where: Settings, section settings-section-lane-modes, one setting row

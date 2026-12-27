@@ -49,12 +49,14 @@ namespace OpenRT.UI.Kit
         /// or as play colors them by beat when <paramref name="colouring"/> says so: each sample note then stands for
         /// another division of the beat.
         /// </summary>
+        /// <param name="split">Whether the lanes stand as two halves with a gap; null where the keymode has them.</param>
         public static IReadOnlyList<VsrgDiagramLane> ComputeInteractiveLanes(
             VsrgSkinData? vsrg,
             KeymodeKey keymode,
             RectangleF stageArea,
             ScratchSide scratchSide = ScratchSide.Left,
-            ManiaNoteColouringOptions? colouring = null)
+            ManiaNoteColouringOptions? colouring = null,
+            bool? split = null)
         {
             var data = vsrg ?? VsrgSkinData.CreateDefault();
             var km = keymode.Mode == GameMode.Vsrg && keymode.IsValid ? keymode : KeymodeKey.Vsrg(4);
@@ -77,7 +79,8 @@ namespace OpenRT.UI.Kit
 
             float totalUnits = normalCount + scratchCount * scratchMul;
             float gap = km.KeyCount > 1 ? MathF.Min(baseGap, innerW * 0.08f / (km.KeyCount - 1)) : 0f;
-            float halfGap = km.IsDouble ? DiagramHalfGap : 0f;
+            bool halved = split ?? km.IsDouble;
+            float halfGap = halved ? DiagramHalfGap : 0f;
             float availLaneW = MathF.Max(40f, innerW - gap * Math.Max(0, km.KeyCount - 1) - halfGap);
             bool shaped = VsrgNoteShapes.IsShape(data.SafeNoteShape);
             float maxNormalW = MathF.Min(shaped ? WidestShapedLane : 96f, availLaneW / MathF.Max(1f, totalUnits));
@@ -118,7 +121,7 @@ namespace OpenRT.UI.Kit
             {
                 int logical = visualOrder[v];
                 bool isScratch = km.RoleOf(logical) == LaneRole.Scratch;
-                if (km.IsDouble && v == km.KeyCount / 2)
+                if (halved && v == km.KeyCount / 2)
                     cursorX += halfGap;
                 float colW = isScratch ? scratchW : normalW;
                 string label = isScratch
@@ -155,7 +158,7 @@ namespace OpenRT.UI.Kit
                     receptor = Colour4.FromHex(DefaultColours.BeatReceptor);
                 }
 
-                var form = VsrgNoteShapes.FormOf(data.SafeNoteShape, isScratch, isScratch ? 0 : position++, normalCount, km.IsDouble);
+                var form = VsrgNoteShapes.FormOf(data.SafeNoteShape, isScratch, isScratch ? 0 : position++, normalCount, halved);
 
                 lanes.Add(new VsrgDiagramLane(logical, v, isScratch, label, laneRect, noteRect, receptorRect, color, receptor, form));
                 cursorX += colW + gap;
@@ -170,7 +173,7 @@ namespace OpenRT.UI.Kit
             var stageRect = new RectangleF(x, y, MathF.Max(240f, width), stageHeight);
             var vsrg = session.Skin.Vsrg ?? VsrgSkinData.CreateDefault();
             var km = session.VsrgActiveKeymodeKey;
-            var lanes = ComputeInteractiveLanes(vsrg, km, stageRect);
+            var lanes = ComputeInteractiveLanes(vsrg, km, stageRect, split: session.PreviewsHalves);
             var accent = p.Skin.Colours.Accent;
 
             p.Panel(stageRect, raised: true);
@@ -193,7 +196,7 @@ namespace OpenRT.UI.Kit
             var vsrg = session.Skin.Vsrg ?? VsrgSkinData.CreateDefault();
             var km = session.VsrgActiveKeymodeKey;
             var inner = new RectangleF(card.X + 12f, card.Y + 12f, MathF.Max(80f, card.Width - 24f), MathF.Max(80f, card.Height - 46f));
-            var lanes = ComputeInteractiveLanes(vsrg, km, inner, colouring: session.ManiaColouring);
+            var lanes = ComputeInteractiveLanes(vsrg, km, inner, colouring: session.ManiaColouring, split: session.PreviewsHalves);
             DrawStageLanes(p, vsrg, lanes, selectedColumn: -1, pressedColumn: lanes.Count > 1 ? lanes[1].LogicalColumn : 0, p.Skin.Colours.Accent, showMine: true, showHold: true);
 
             string caption = $"{TextNames.Mode(km)} · {(vsrg.IsUpscroll ? Texts.Common.ScrollUp() : Texts.Common.ScrollDown())}";

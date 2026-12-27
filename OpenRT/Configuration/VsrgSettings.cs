@@ -39,6 +39,9 @@ namespace OpenRT.Configuration
         [JsonProperty("receptorPosition")]
         public double ReceptorPosition { get; set; } = VsrgSettings.DefaultReceptorPosition;
 
+        [JsonProperty("splitPlayfield")]
+        public bool SplitPlayfield { get; set; } = VsrgSettings.DefaultSplitPlayfield;
+
         [JsonProperty("activeSkin")]
         public string ActiveSkin { get; set; } = VsrgSettings.DefaultActiveSkin;
 
@@ -61,6 +64,9 @@ namespace OpenRT.Configuration
         [JsonProperty("receptorPosition", NullValueHandling = NullValueHandling.Ignore)]
         public double? ReceptorPosition { get; set; }
 
+        [JsonProperty("splitPlayfield", NullValueHandling = NullValueHandling.Ignore)]
+        public bool? SplitPlayfield { get; set; }
+
         [JsonProperty("activeSkin", NullValueHandling = NullValueHandling.Ignore)]
         public string? ActiveSkin { get; set; }
 
@@ -76,6 +82,7 @@ namespace OpenRT.Configuration
             || Upscroll.HasValue
             || ScratchSide.HasValue
             || ReceptorPosition.HasValue
+            || SplitPlayfield.HasValue
             || !string.IsNullOrWhiteSpace(ActiveSkin)
             || !string.IsNullOrWhiteSpace(ActiveRulesetId);
 
@@ -88,6 +95,7 @@ namespace OpenRT.Configuration
             Upscroll = Upscroll,
             ScratchSide = ScratchSide,
             ReceptorPosition = ReceptorPosition,
+            SplitPlayfield = SplitPlayfield,
             ActiveSkin = ActiveSkin,
             ActiveRulesetId = ActiveRulesetId,
             Keybinds = Keybinds?.Select(k => k.Clone()).ToList()
@@ -106,6 +114,9 @@ namespace OpenRT.Configuration
     {
         /// <summary>The player's own hit line position, or null to leave it to the lane skin (<see cref="VsrgHitLine"/>).</summary>
         public double? PlayerReceptorPosition { get; init; }
+
+        /// <summary>Whether a chart made for two halves is drawn with a gap between them, or as one block.</summary>
+        public bool SplitPlayfield { get; init; } = VsrgSettings.DefaultSplitPlayfield;
     }
 
     /// <summary>
@@ -130,6 +141,8 @@ namespace OpenRT.Configuration
         public const double MinReceptorPosition = 0.05;
         public const double MaxReceptorPosition = 0.95;
         public const double ReceptorPositionStep = 0.01;
+
+        public const bool DefaultSplitPlayfield = true;
 
         public const string DefaultActiveSkin = "OpenRT VSRG";
         public const string DefaultActiveRulesetId = RulesetLibrary.IdVsrgRhythmJudge;
@@ -165,6 +178,9 @@ namespace OpenRT.Configuration
 
         public BindableDouble ReceptorPosition { get; } =
             new(DefaultReceptorPosition, MinReceptorPosition, MaxReceptorPosition, ReceptorPositionStep);
+
+        /// <summary>Whether a chart made for two halves is drawn with a gap between them.</summary>
+        public BindableBool SplitPlayfield { get; } = new(DefaultSplitPlayfield);
 
         public Bindable<string> ActiveSkin { get; } = new(DefaultActiveSkin);
 
@@ -242,6 +258,7 @@ namespace OpenRT.Configuration
             Upscroll.ValueChanged += _ => NotifyChanged();
             ScratchSide.ValueChanged += _ => NotifyChanged();
             ReceptorPosition.ValueChanged += _ => NotifyChanged();
+            SplitPlayfield.ValueChanged += _ => NotifyChanged();
             ActiveSkin.ValueChanged += _ => NotifyChanged();
             ActiveRulesetId.ValueChanged += _ => NotifyChanged();
             TypingActiveRulesetId.ValueChanged += _ => NotifyChanged();
@@ -289,7 +306,8 @@ namespace OpenRT.Configuration
 
                 return new ResolvedVsrgSettings(keymode, scroll, upscroll, scratchSide, receptor, skin, rulesetId)
                 {
-                    PlayerReceptorPosition = VsrgHitLine.PlayersPosition(profile?.ReceptorPosition, ReceptorPosition.Value)
+                    PlayerReceptorPosition = VsrgHitLine.PlayersPosition(profile?.ReceptorPosition, ReceptorPosition.Value),
+                    SplitPlayfield = profile?.SplitPlayfield ?? SplitPlayfield.Value
                 };
             }
         }
@@ -383,6 +401,9 @@ namespace OpenRT.Configuration
             MutateProfile(keymode, p => p.ReceptorPosition = normalized);
         }
 
+        public void SetProfileSplitPlayfield(KeymodeKey keymode, bool? split) =>
+            MutateProfile(keymode, p => p.SplitPlayfield = split);
+
         public void SetProfileActiveSkin(KeymodeKey keymode, string? skinName)
         {
             string? normalized = string.IsNullOrWhiteSpace(skinName) ? null : skinName.Trim();
@@ -449,6 +470,7 @@ namespace OpenRT.Configuration
                 p.Upscroll = null;
                 p.ScratchSide = null;
                 p.ReceptorPosition = null;
+                p.SplitPlayfield = null;
                 p.ActiveSkin = null;
             });
             MutateProfile(RulesLayout(keymode), p => p.ActiveRulesetId = null);
@@ -515,6 +537,7 @@ namespace OpenRT.Configuration
                 p.Upscroll ??= before.Upscroll;
                 p.ScratchSide ??= before.ScratchSide;
                 p.ReceptorPosition ??= before.ReceptorPosition;
+                p.SplitPlayfield ??= before.SplitPlayfield;
                 p.ActiveSkin ??= before.ActiveSkin;
             });
             MutateProfile(RulesLayout(keymode), p => p.ActiveRulesetId ??= before.ActiveRulesetId);
@@ -703,6 +726,8 @@ namespace OpenRT.Configuration
                 ScratchSide.Value = side;
             if (TryReadDouble(obj, "receptorPosition", "modes.vsrg.defaults.receptorPosition", out double receptor))
                 ReceptorPosition.Value = ClampReceptorPosition(receptor);
+            if (TryReadBool(obj, "splitPlayfield", "modes.vsrg.defaults.splitPlayfield", out bool split))
+                SplitPlayfield.Value = split;
             if (TryReadNonEmptyString(obj, "activeSkin", "modes.vsrg.defaults.activeSkin", out string? skin))
                 ActiveSkin.Value = skin!;
             if (TryReadNonEmptyString(obj, "activeRulesetId", "modes.vsrg.defaults.activeRulesetId", out string? ruleset))
@@ -731,6 +756,8 @@ namespace OpenRT.Configuration
                 profile.ScratchSide = side;
             if (TryReadDouble(obj, "receptorPosition", $"{prefix}.receptorPosition", out double receptor))
                 profile.ReceptorPosition = ClampReceptorPosition(receptor);
+            if (TryReadBool(obj, "splitPlayfield", $"{prefix}.splitPlayfield", out bool split))
+                profile.SplitPlayfield = split;
             if (TryReadNonEmptyString(obj, "activeSkin", $"{prefix}.activeSkin", out string? skin))
                 profile.ActiveSkin = skin;
             if (TryReadNonEmptyString(obj, "activeRulesetId", $"{prefix}.activeRulesetId", out string? ruleset))
@@ -789,6 +816,7 @@ namespace OpenRT.Configuration
                 defaultsObj["upscroll"] = Upscroll.Value;
                 defaultsObj["scratchSide"] = (Enum.IsDefined(ScratchSide.Value) ? ScratchSide.Value : DefaultScratchSide).ToString();
                 defaultsObj["receptorPosition"] = ClampReceptorPosition(ReceptorPosition.Value);
+                defaultsObj["splitPlayfield"] = SplitPlayfield.Value;
                 defaultsObj["activeSkin"] = string.IsNullOrWhiteSpace(ActiveSkin.Value) ? DefaultActiveSkin : ActiveSkin.Value.Trim();
                 defaultsObj["activeRulesetId"] = string.IsNullOrWhiteSpace(ActiveRulesetId.Value) ? DefaultActiveRulesetId : ActiveRulesetId.Value.Trim();
                 vsrgObj["defaults"] = defaultsObj;
@@ -832,6 +860,7 @@ namespace OpenRT.Configuration
             if (profile.Upscroll is bool upscroll) obj["upscroll"] = upscroll;
             if (profile.ScratchSide is { } side && Enum.IsDefined(side)) obj["scratchSide"] = side.ToString();
             if (profile.ReceptorPosition is double receptor) obj["receptorPosition"] = ClampReceptorPosition(receptor);
+            if (profile.SplitPlayfield is bool split) obj["splitPlayfield"] = split;
             if (!string.IsNullOrWhiteSpace(profile.ActiveSkin)) obj["activeSkin"] = profile.ActiveSkin!.Trim();
             if (!string.IsNullOrWhiteSpace(profile.ActiveRulesetId)) obj["activeRulesetId"] = profile.ActiveRulesetId!.Trim();
             if (profile.Keybinds != null)

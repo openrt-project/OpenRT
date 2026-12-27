@@ -56,6 +56,7 @@ namespace OpenRT.Tests.Gameplay
             static TestCaseData Change(string name, Action<VsrgPlayfieldDrawable, VsrgSkinData> change) =>
                 new TestCaseData(change).SetName($"{{m}}({name})");
 
+            yield return Change("split playfield", (playfield, _) => playfield.SplitPlayfield = false);
             yield return Change("note height", (_, skin) => skin.NoteHeight += 4f);
             yield return Change("note height, barely", (_, skin) => skin.NoteHeight += 0.005f);
             yield return Change("column width", (_, skin) => skin.ColumnWidth = 100f);

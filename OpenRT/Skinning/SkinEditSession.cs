@@ -1035,6 +1035,12 @@ namespace OpenRT.Skinning
             VsrgSelectedColumn = Math.Clamp(logicalColumn, 0, count - 1);
         }
 
+        /// <summary>Whether the player has two halves drawn apart in a keymode; null where that is not known, which draws them so.</summary>
+        internal Func<KeymodeKey, bool>? SplitsPlayfield { get; set; }
+
+        /// <summary>Whether the lanes of <see cref="VsrgActiveKeymodeKey"/> are previewed as two halves.</summary>
+        internal bool PreviewsHalves => VsrgActiveKeymodeKey is { IsDouble: true } keymode && SplitsPlayfield?.Invoke(keymode) != false;
+
         /// <summary>Mania's note coloring in effect: the skin's choice when it sets one, else the player's setting.</summary>
         public ManiaNoteColouringOptions ManiaColouring =>
             ManiaNoteColouringOptions.Resolve(skin, player?.ManiaNoteColours.Value ?? ManiaNoteColouring.ByLane);

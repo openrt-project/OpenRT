@@ -232,6 +232,27 @@ namespace OpenRT.Tests
             });
         }
 
+        [Test]
+        public void TheEditorsPictureIsSplitAsThePlayerHasIt()
+        {
+            using var session = SkinEditSession.OpenVsrg(skins)!;
+            session.SelectVsrgKeymode("4K Double");
+            Assert.That(session.PreviewsHalves, Is.True);
+            Assert.That(Gap(), Is.Positive);
+
+            session.SplitsPlayfield = keymode => keymode != KeymodeKey.Double(8);
+
+            Assert.That(session.PreviewsHalves, Is.False);
+            Assert.That(Gap(), Is.Zero.Within(0.01f));
+
+            float Gap()
+            {
+                var lanes = VsrgSkinDiagram.ComputeInteractiveLanes(session.Skin.Vsrg, session.VsrgActiveKeymodeKey,
+                    new RectangleF(0f, 0f, 1200f, 280f), split: session.PreviewsHalves);
+                return lanes[4].LaneRect.X - lanes[3].LaneRect.Right - (lanes[1].LaneRect.X - lanes[0].LaneRect.Right);
+            }
+        }
+
         // ---------------------------------------------------------------- 9K lane colors
 
         [Test]
