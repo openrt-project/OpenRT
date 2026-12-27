@@ -296,6 +296,11 @@ get-maps-download-progress = { $done } of { $total }
 get-maps-download-failed = Download failed
 
 # Where: Get Maps screen, second line of a download in the list
+# Means: the account has had as many downloads as a day allows; it can be tried again after midnight (UTC)
+# Room: about 26 letters, one line
+get-maps-download-daily-limit = Daily limit reached
+
+# Where: Get Maps screen, second line of a download in the list
 # Means: the download failed because the drive is full
 # Room: about 26 letters, one line
 get-maps-download-no-space = Drive is full
@@ -512,6 +517,11 @@ get-maps-another-window = Another OpenRT window is downloading. Close it and try
 # Room: about 60 letters, one line
 get-maps-downloads-closed = Downloads are closed right now. Searching may still work.
 
+# Where: Get Maps screen, warning line above the list, with a button at its right
+# Means: the account has had as many downloads as a day allows; more work after midnight (UTC)
+# Room: about 60 letters, one line
+get-maps-daily-limit = Today's downloads are used up. Try again after 00:00 UTC.
+
 ## Notices and key hints
 
 # Where: notice after a press to hear part of a song
@@ -523,6 +533,11 @@ get-maps-preview-offline = No connection for song previews.
 # Means: the part of the song could not be fetched or played
 # Room: about 40 letters, one line
 get-maps-preview-failed = Could not play preview.
+
+# Where: notice after a press to hear part of a song
+# Means: the account has heard as many parts of songs as a day allows
+# Room: about 40 letters, one line
+get-maps-preview-daily-limit = No more previews today.
 
 # Where: notice after a press to play a map
 # Means: the map is not in the song library after all

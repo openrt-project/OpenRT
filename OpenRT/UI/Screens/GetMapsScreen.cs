@@ -95,6 +95,8 @@ namespace OpenRT.UI.Screens
         private const int LowestPitchRowsBeforeMore = 2;
         // A shorter wait that the server asks for is not worth a warning that moves the list down and back.
         private const double WaitShownAfterMs = 3000.0;
+        // How long after a lost connection the server is asked again by itself.
+        private const double AskAgainMs = 15_000.0;
 
         private static readonly string[] Languages = { "English", "Japanese", "Instrumental", "Other" };
         private static readonly GetMapsFocus[] Stops = Enum.GetValues<GetMapsFocus>();
@@ -155,6 +157,9 @@ namespace OpenRT.UI.Screens
         // Since when the list has waited because the server asked to, and whether that has lasted long enough to be said.
         private double? waitingSinceMs;
         private bool waitShown;
+        // When a lost connection is asked about again, and the warning that stays while that asks.
+        private double? retryDueMs, checkDueMs;
+        private GetMapsBanner heldBanner;
         // What a press asked of many downloads and is still to be done.
         private readonly Queue<Action> pending = new();
 
@@ -274,6 +279,7 @@ namespace OpenRT.UI.Screens
             if (!IsOpen) return;
             TakeCard();
             UpdateCard();
+            AskAgain(now);
             if (now >= askAtMs) Ask();
             if (now >= lookDueMs)
             {
@@ -314,6 +320,42 @@ namespace OpenRT.UI.Screens
             if (waitShown || waitingSinceMs is not { } since || now - since < WaitShownAfterMs) return;
             waitShown = true;
             changes++;
+        }
+
+        // A further page and a sign-in that the lost connection left open are asked for again, not only at a press.
+        private void AskAgain(double now)
+        {
+            if (Account is { State: AccountState.ServerAway { StillSignedIn: true } } account)
+            {
+                checkDueMs ??= now + AskAgainMs;
+                if (now >= checkDueMs)
+                {
+                    checkDueMs = null;
+                    account.Check();
+                    AccountChanged();
+                }
+            }
+            else
+            {
+                checkDueMs = null;
+            }
+
+            var state = service.Search.State;
+            if (!cardUp && state is { Phase: SearchPhase.Failed, Maps.Count: > 0, Failure.Fault: MapFault.Offline or MapFault.Unreachable })
+            {
+                retryDueMs ??= now + AskAgainMs;
+                if (now < retryDueMs) return;
+                retryDueMs = null;
+                // The warning stays while it asks, so that the list does not move down and back.
+                heldBanner = BannerOf(state);
+                service.Search.Retry();
+                changes++;
+            }
+            else
+            {
+                retryDueMs = null;
+                if (state.Phase != SearchPhase.LoadingMore) heldBanner = GetMapsBanner.None;
+            }
         }
 
         private void DoPending()
@@ -371,7 +413,7 @@ namespace OpenRT.UI.Screens
                     or DownloadState.Failed
                     {
                         Reason: DownloadFailure.NoSpace or DownloadFailure.Unwritable or DownloadFailure.Closed
-                            or DownloadFailure.UsedByAnotherWindow
+                            or DownloadFailure.UsedByAnotherWindow or DownloadFailure.DailyLimit
                     })
                 {
                     long number = job.Item.Number;
@@ -594,7 +636,7 @@ namespace OpenRT.UI.Screens
             var next = new List<MapJob>(items.Count);
             bool moved = items.Count != queue.Count;
             int done = 0, left = 0, held = 0;
-            bool full = false, unwritable = false, closed = false, elsewhere = false, offline = false;
+            bool full = false, unwritable = false, closed = false, elsewhere = false, offline = false, limited = false;
             for (int i = 0; i < items.Count; i++)
             {
                 var item = items[i];
@@ -613,6 +655,7 @@ namespace OpenRT.UI.Screens
                         unwritable |= reason == DownloadFailure.Unwritable;
                         closed |= reason == DownloadFailure.Closed;
                         elsewhere |= reason == DownloadFailure.UsedByAnotherWindow;
+                        limited |= reason == DownloadFailure.DailyLimit;
                         break;
                     case DownloadState.Waiting { Reason: var wait }:
                         closed |= wait == WaitReason.Closed;
@@ -629,6 +672,7 @@ namespace OpenRT.UI.Screens
                 : unwritable ? GetMapsBanner.CannotSave
                 : elsewhere ? GetMapsBanner.AnotherWindow
                 : closed ? GetMapsBanner.DownloadsClosed
+                : limited ? GetMapsBanner.DailyLimit
                 : GetMapsBanner.None;
             if (focus == GetMapsFocus.Queue && queue.Count > 0) focusIndex = Math.Min(focusIndex, queue.Count * 2 - 2 + focusIndex % 2);
             if (!moved) return;
@@ -690,6 +734,7 @@ namespace OpenRT.UI.Screens
         private GetMapsBanner BannerOf(MapSearchState state)
         {
             if (jobBanner != GetMapsBanner.None) return jobBanner;
+            if (heldBanner != GetMapsBanner.None && state.Phase == SearchPhase.LoadingMore) return heldBanner;
             if (state.Phase == SearchPhase.Failed && state.Maps.Count > 0
                 && state.Failure?.Fault is not (MapFault.SignInNeeded or MapFault.SessionEnded or MapFault.Suspended or MapFault.Closing))
             {

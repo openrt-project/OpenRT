@@ -126,8 +126,12 @@ namespace OpenRT
         {
             // The sign-in card says that itself.
             if (fault is MapFault.SignInNeeded or MapFault.SessionEnded or MapFault.Suspended or MapFault.Closing) return;
-            notificationOverlay.Post(Texts.GetMaps.ScreenName(),
-                fault is MapFault.Offline ? Texts.GetMaps.PreviewOffline() : Texts.GetMaps.PreviewFailed(), ToastType.Warning);
+            notificationOverlay.Post(Texts.GetMaps.ScreenName(), fault switch
+            {
+                MapFault.Offline => Texts.GetMaps.PreviewOffline(),
+                MapFault.DailyLimit => Texts.GetMaps.PreviewDailyLimit(),
+                _ => Texts.GetMaps.PreviewFailed()
+            }, ToastType.Warning);
         }
 
         /// <summary>

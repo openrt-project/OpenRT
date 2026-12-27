@@ -49,7 +49,10 @@ namespace OpenRT.UI.Screens
         ServerBusy,
 
         /// <summary>Another window of the game holds the downloads.</summary>
-        AnotherWindow
+        AnotherWindow,
+
+        /// <summary>The downloads of the day are used up.</summary>
+        DailyLimit
     }
 
     /// <summary>The list that lies open over the page.</summary>
@@ -415,6 +418,7 @@ namespace OpenRT.UI.Screens
                 DownloadFailure.NameUnusableHere => Texts.GetMaps.DownloadBadName(),
                 DownloadFailure.NeedsNewerVersion or DownloadFailure.UnsupportedGame => Texts.GetMaps.DownloadTooNew(),
                 DownloadFailure.Gone or DownloadFailure.NotFound => Texts.GetMaps.DownloadWithdrawn(),
+                DownloadFailure.DailyLimit => Texts.GetMaps.DownloadDailyLimit(),
                 _ => Texts.GetMaps.DownloadFailed()
             },
             DownloadState.Downloading => Texts.GetMaps.DownloadProgress(MapCard.SizeOf(received), MapCard.SizeOf(total)),
