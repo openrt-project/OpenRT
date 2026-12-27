@@ -18,12 +18,12 @@ messages-database-newer = Your songs and plays were last used with a newer versi
 # Where: title of the system's own message box, shown when the player opens the game a second time and the first one does not react
 # Means: the game is running already
 # Room: about 40 letters, one line
-messages-already-open-title = OpenRT is already open
+messages-already-open-title = OpenRT is already running
 
 # Where: body of the message box under messages-already-open-title
 # Means: the running game did not come to the front and did not end; the player has to close it before the game can be opened again
 # Room: free, the system wraps it
-messages-already-open = The OpenRT that is open does not respond. Close it first, then start OpenRT again.
+messages-already-open = Another copy of OpenRT is already running and not responding. Close it first, or end it in Task Manager (Windows) or the system monitor (Linux) if you do not see its window. Then start OpenRT again.
 
 ## Window and song library
 
