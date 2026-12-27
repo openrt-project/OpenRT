@@ -1,3 +1,4 @@
+using System.Reflection;
 using ManagedBass;
 using OpenRT.Audio;
 using OpenRT.Beatmaps;
@@ -543,6 +544,33 @@ namespace OpenRT.Tests
             player.RefreshPlays();
             player.FinishReading();
             Assert.That(reads, Is.EqualTo(1));
+            player.Dispose();
+        }
+
+        [Test]
+        public void AReadOfThePlaysThatHasNotBegunWhenTheGameClosesIsLeftOut()
+        {
+            Action? waiting = null;
+            int reads = 0;
+            var player = new MusicPlayer(new MusicPlayerEnvironment
+            {
+                Load = _ => null,
+                LoadPlays = () =>
+                {
+                    reads++;
+                    return new Dictionary<string, ChartPlays>();
+                },
+                Background = work => waiting = work
+            });
+            player.RefreshPlays();
+            var closing = Task.Run(player.FinishReading);
+            var ended = typeof(MusicPlayer).GetField("readingEnded", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            HangGuard.Until(() => (bool)ended.GetValue(player)!, "closing to begin");
+
+            waiting!();
+
+            HangGuard.Wait("closing to go on", closing);
+            Assert.That(reads, Is.Zero);
             player.Dispose();
         }
 

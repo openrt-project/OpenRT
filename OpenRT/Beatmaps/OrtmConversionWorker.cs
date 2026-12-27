@@ -19,6 +19,7 @@ namespace OpenRT.Beatmaps
     {
         private const int MaxSlugLength = 48;
         private static readonly TimeSpan JoinTimeout = TimeSpan.FromSeconds(2);
+        private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(5);
         private static readonly StringComparer PathComparer =
             OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
@@ -130,6 +131,7 @@ namespace OpenRT.Beatmaps
 
                 foreach (var set in sets)
                 {
+                    if (stop.IsCancellationRequested) return;
                     if (set?.ArchivePath == null || set.SourceKind != 0) continue;
                     if (!string.Equals(Path.GetExtension(set.ArchivePath), RtmParser.ArchiveExtension, StringComparison.OrdinalIgnoreCase))
                         continue;
@@ -219,6 +221,10 @@ namespace OpenRT.Beatmaps
             }
         }
 
+        /// <summary>
+        /// Stops the worker and a <see cref="Start"/> on its way, and waits for both to leave the database alone. An archive or
+        /// a read that takes too long is left behind.
+        /// </summary>
         public void Dispose()
         {
             stop.Cancel();
@@ -230,6 +236,10 @@ namespace OpenRT.Beatmaps
             }
             // The cancellation source stays undisposed: a worker finishing a slow archive reads it after the join gives up.
             running?.Join(JoinTimeout);
+            if (Monitor.TryEnter(startLock, StartTimeout))
+                Monitor.Exit(startLock);
+            else
+                Console.WriteLine($"[WARN] ERR_ORTM_STOP_TIMEOUT: the conversion states were still being read after {StartTimeout.TotalSeconds:F0} s");
         }
 
         private void EnsureWorkerLocked()
@@ -462,6 +472,8 @@ namespace OpenRT.Beatmaps
             var keptFromLiveDbRows = new HashSet<string>(PathComparer);
             foreach (var state in conversionStates.Values)
             {
+                // Each forgotten copy is a write of its own, and with a drive away there can be thousands.
+                if (stop.IsCancellationRequested) return;
                 if (string.IsNullOrEmpty(state.ConvertedOrtmPath)) continue;
                 if (File.Exists(state.SourcePath))
                     keptFromLiveDbRows.Add(Path.GetFullPath(state.ConvertedOrtmPath));

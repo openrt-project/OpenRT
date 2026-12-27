@@ -7410,6 +7410,7 @@ namespace OpenRT
         // The rating reads still under way, which the database stays open for.
         private readonly object ratingReadsLock = new();
         private readonly List<Task> ratingReads = new();
+        private volatile bool ratingReadsEnded;
 
         private void RefreshModeRatingAsync(KeymodeKey keymode)
         {
@@ -7420,8 +7421,9 @@ namespace OpenRT
             }
             int gen = Interlocked.Increment(ref modeRatingGeneration);
             var store = playStore;
-            Task reading = Task.Run(() =>
+            void Read()
             {
+                if (ratingReadsEnded) return;
                 double? avg = null;
                 try
                 {
@@ -7432,18 +7434,24 @@ namespace OpenRT
                 }
                 if (Volatile.Read(ref modeRatingGeneration) == gen)
                     cachedModeRating = new ModeRatingCache(keymode, avg);
-            });
+            }
             lock (ratingReadsLock)
             {
+                if (ratingReadsEnded) return;
                 ratingReads.RemoveAll(t => t.IsCompleted);
-                ratingReads.Add(reading);
+                ratingReads.Add(Task.Run(Read));
             }
         }
 
-        private void WaitForRatingReads()
+        // Waits for the rating reads under way and starts no other, so that the database can be closed.
+        private void FinishRatingReads()
         {
             Task[] inFlight;
-            lock (ratingReadsLock) inFlight = ratingReads.ToArray();
+            lock (ratingReadsLock)
+            {
+                ratingReadsEnded = true;
+                inFlight = ratingReads.ToArray();
+            }
             try
             {
                 if (!Task.WaitAll(inFlight, ReplaySaveDrainTimeout))
@@ -10043,7 +10051,7 @@ namespace OpenRT
             ClearReplayPlayback();
             WaitForPendingReplaySaves();
             // After the saves, which each end with a rating read.
-            WaitForRatingReads();
+            FinishRatingReads();
             // The queue and its position are saved while the write queue still takes work.
             musicPlayer?.SaveNow();
             musicPlayer?.FinishReading();

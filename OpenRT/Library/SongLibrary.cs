@@ -89,6 +89,12 @@ namespace OpenRT.Library
         {
             lock (loadLock)
             {
+                // Dispose waits only for a scan that has this lock, and the database may be closed after it.
+                if (stop.IsCancellationRequested)
+                {
+                    LastScanWhole = false;
+                    return new List<BeatmapSet>();
+                }
                 var known = store.LoadEntries(ChartLibrary.IndexPath(dataRoot));
                 var changes = new Changes();
                 var found = new HashSet<string>(StringComparer.Ordinal);

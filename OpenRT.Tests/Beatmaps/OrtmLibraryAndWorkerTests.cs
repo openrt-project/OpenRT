@@ -367,6 +367,38 @@ namespace OpenRT.Tests.Beatmaps
             Assert.That(QuerySingleChartHash(db, rtmPath), Is.EqualTo(hash));
         }
 
+        [TestCase(3, 1)]
+        [TestCase(0, 0)]
+        public void AStoppedWorkerGoesThroughNoMoreSongsAndForgetsNoCopy(int songsLeft, int songsTaken)
+        {
+            string rtmPath = Path.GetFullPath(WriteRtm(Path.Combine(ChartLibrary.ImportDirectory(root), "stopped.rtm"), title: "Stopped"));
+            using var db = OpenRtDatabase.Open(root);
+            var store = new LibraryStore(db);
+            var sets = ChartLibrary.LoadAll(root, store);
+            using (var first = new OrtmConversionWorker(root, store))
+            {
+                first.Start(sets);
+                WaitUntil(() => !first.Busy && first.Converted == 1, "the conversion");
+            }
+            File.Move(rtmPath, rtmPath + ".away");
+
+            var worker = new OrtmConversionWorker(root, store);
+            int taken = 0;
+            IEnumerable<BeatmapSet> StoppedOnTheWay()
+            {
+                worker.Dispose();
+                for (int i = 0; i < songsLeft; i++)
+                {
+                    taken++;
+                    yield return sets[0];
+                }
+            }
+            worker.Start(StoppedOnTheWay());
+
+            Assert.That(taken, Is.EqualTo(songsTaken));
+            Assert.That(store.GetConversionStates()[rtmPath].ConvertedOrtmPath, Is.Not.Null);
+        }
+
         [Test]
         public void WorkerRespectsPauseAndResumeBetweenArchives()
         {

@@ -263,7 +263,9 @@ namespace OpenRT.Audio
             {
                 try
                 {
-                    ReadPlays(load);
+                    bool ended;
+                    lock (sync) ended = readingEnded;
+                    if (!ended) ReadPlays(load);
                 }
                 finally
                 {
