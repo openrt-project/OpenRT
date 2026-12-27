@@ -251,8 +251,6 @@ namespace OpenRT
         private List<BeatmapSet> loadedBeatmaps = new();
         // The player's data folder (charts, caches, screenshots, skins); see UserStorage for how it is chosen.
         private readonly string dataRoot;
-        private sealed record DiscoveredLibrary(List<BeatmapSet> Sets, bool EveryFolderPresent);
-        private DiscoveredLibrary? pendingLibrary;
         private volatile bool libraryLoading;
         private bool libraryApplied;
         private bool libraryRefreshRequested;
@@ -266,8 +264,6 @@ namespace OpenRT
         private bool libraryReloadDue;
         private string? pendingScreenshot;
         private OffscreenTarget? screenshotTarget;
-        private int libraryDone;
-        private int libraryTotal;
         private UiSkinLibrary? uiSkins;
         private SkinGallery? skinGallery;
         // Drawn instead of every screen while the label-shapes snapshot is taken; null otherwise.
@@ -765,6 +761,7 @@ namespace OpenRT
                 AddExternalFolder: AddExternalFolderWithPicker,
                 RemoveExternalFolder: RemoveExternalFolderByPath,
                 IsExternalFolderAway: folder => songLibrary.IsAway(folder),
+                FolderNote: SongFolderNote,
                 OpenRulesets: OpenRulesetManager);
             settingsScreen = new SettingsScreen(settingsEnvironment, CloseSettings, OpenSettingsPanelFromPage)
             {
@@ -1066,11 +1063,13 @@ namespace OpenRT
 
             ApplyPlayOffsets();
 
-            // A reloaded library replaces the chart list and switches the music, so it waits for song select.
-            if ((currentScreen == ScreenState.SongSelect || !libraryApplied) && Interlocked.Exchange(ref pendingLibrary, null) is { } library)
+            // A reloaded library replaces the chart list and switches the music, so it waits for song select. Before there
+            // are songs there is nothing to disturb.
+            if ((currentScreen == ScreenState.SongSelect || (!libraryApplied && loadedBeatmaps.Count == 0))
+                && Interlocked.Exchange(ref pendingLibrary, null) is { } library)
             {
-                ApplyLibrary(library.Sets, library.EveryFolderPresent && UnlistedSongsAreGone);
-                TellOfUnreadSongFolders();
+                ShowLibrary(library);
+                if (library.Final) TellOfUnreadSongFolders();
             }
             UpdateDroppedFiles();
             AnswerCloseRequest();
@@ -3996,124 +3995,6 @@ namespace OpenRT
         }
 
         /// <summary>
-        /// Loads the chart library in the background (the first run over a large collection reads every
-        /// archive once); the update thread takes the result in <see cref="ApplyLibrary"/>.
-        /// </summary>
-        private void DiscoverBeatmaps()
-        {
-            libraryLoading = true;
-            var progress = new Progress<(int Done, int Total)>(p =>
-            {
-                Volatile.Write(ref libraryDone, p.Done);
-                Volatile.Write(ref libraryTotal, p.Total);
-            });
-            Task.Run(() =>
-            {
-                var watch = Stopwatch.StartNew();
-                try
-                {
-                    var sets = songLibrary.Load(progress);
-                    // A list cut short by closing is not the library: taken for it, songs not yet read would look renamed.
-                    if (songLibrary.Stopped) return;
-                    Console.WriteLine($"[INFO] chart library: {sets.Count} sets, {sets.Sum(s => s.Difficulties.Count)} difficulties in {watch.Elapsed.TotalSeconds:F1} s");
-                    // Likes follow renamed songs only when the list holds every song there is.
-                    Interlocked.Exchange(ref pendingLibrary, new DiscoveredLibrary(sets, songLibrary.LastScanWhole && SongFoldersPresent()));
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or Microsoft.Data.Sqlite.SqliteException)
-                {
-                    Console.WriteLine($"[ERROR] ERR_LIBRARY_LOAD_FAILED: {ex.Message}");
-                    Interlocked.Exchange(ref pendingLibrary, new DiscoveredLibrary(new List<BeatmapSet>(), EveryFolderPresent: false));
-                }
-            });
-        }
-
-        private void ApplyLibrary(List<BeatmapSet> sets, bool everyFolderPresent)
-        {
-            bool firstLoad = !libraryApplied;
-            Volatile.Write(ref loadedBeatmaps, sets);
-            libraryLoading = false;
-            libraryApplied = true;
-            StartRating(sets);
-            if (CanSavePlays) replayRepairScanner.Start();
-            // Every set of the new library is a new object, so the songs remembered by reference are all gone.
-            shuffle.Clear();
-            dateAdded.Clear();
-            // A search typed and not yet answered: the rows shown until now are not what it finds.
-            bool searchUnanswered = searchMatches < 0;
-            searchMatches = -1;
-
-            // A chart dropped onto the window is selected, and shown even when the current search would hide it.
-            var dropped = dropSelection == null ? null : FindDroppedSet(sets, dropSelection);
-            // A load that began before the copy landed does not list the chart; the reload that is due selects it.
-            if (dropped != null || !libraryReloadDue) dropSelection = null;
-            if (dropped != null) searchQuery = "";
-
-            // Selecting a chart in the list switches to it (music, background, info); a reload keeps the current chart.
-            var playing = ReadAgain(sets, currentBeatmapSet, currentDifficulty);
-            var current = playing?.Difficulty;
-            // The chart chosen a moment ago may not have loaded yet, so it is not always the one playing.
-            var chosen = ReadAgain(sets, chartList.SelectedSet, chartList.SelectedDifficulty);
-            // Selecting the playing chart again reopens its track; a refresh resumes the music where it was.
-            double? resumeAt = dropped == null && current != null ? currentTrack?.CurrentTime : null;
-            // Reopening the track clears the pause, so it is read first.
-            bool resumePaused = PausedByPlayer;
-            keymodeTabs.Lists = vsrgSettings.Lists;
-            KeymodeKey? preferredKeymode = dropped?.Difficulties.FirstOrDefault() is { } first ? PlayKeymodeOf(first) : null;
-            keymodeTabs.Rebuild(sets, preferredKeymode);
-            PublishKeymodeTabSnapshot();
-            modManager.ActiveMode = keymodeTabs.ActiveMode;
-            rulesetMenuOpen = false;
-            rulesetMenuHighlight = -1;
-            leftScoringChoices.Clear();
-            RefreshSongSelectRulesetSnapshot();
-
-            if (keymodeTabs.ActiveKeymode is KeymodeKey activeKm)
-            {
-                Interlocked.Increment(ref searchGeneration);
-                var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
-                var found = ChartSearch.Run(searchQuery, searchSort, sets, context, activeKm, keymodeTabs.Lists);
-                chartList.PopulateFiltered(found.Select(f => (f.Set, f.Difficulties)), keepView: false);
-                searchMatches = found.Sum(f => f.Difficulties.Count);
-                listedBySearch = true;
-                var preferred = dropped?.Difficulties.FirstOrDefault(d => keymodeTabs.Lists.Lists(activeKm, d.Keymode)) is { } added
-                    ? new ChartListItem(dropped, added)
-                    : chosen ?? playing;
-                // Selected even when the list leaves it out, so that no search loses it to a reload. A search only now
-                // answered chooses from what it lists, as it would have without the reload.
-                if (preferred != null && keymodeTabs.Lists.Lists(activeKm, preferred.Difficulty.Keymode)
-                    && (!searchUnanswered || chartList.Items.Count == 0 || chartList.Items.Any(i => ReferenceEquals(i.Difficulty, preferred.Difficulty))))
-                    chartList.Select(preferred.Set, preferred.Difficulty);
-                ForgetSelectionOfAnotherMode(activeKm);
-            }
-            else
-            {
-                chartList.PopulateBeatmaps(sets, dropped?.Difficulties[0] ?? current);
-                listedBySearch = false;
-            }
-            if (resumeAt is double position && current != null && previewWanted is { } wanted && ReferenceEquals(wanted.Difficulty, current))
-            {
-                // The refreshed chart reopens its music without waiting for the selection delay, then seeks to where it was.
-                previewResume = (current, position, resumePaused);
-                previewDebounce.Cancel();
-                previewWanted = null;
-                int generation = Volatile.Read(ref previewGeneration);
-                Task.Run(() => LoadPreview(generation, wanted.Set, wanted.Difficulty, keepsMusic: false, keepsMix: false));
-            }
-            else if (resumeAt is double switchedAt && currentDifficulty == current && currentTrack != null)
-            {
-                currentTrack.CurrentTime = switchedAt;
-            }
-            if (!keymodeTabs.HasMultipleTabs && (searchQuery.Length > 0 || searchSort != SortMode.Title)) SearchChanged(immediately: true);
-            // Only once the list holds the new library: a frame drawn earlier would cache the old library's rows again.
-            songSelectScreen.Reset();
-            musicPlayer.LibraryLoaded(sets, everyFolderPresent);
-            int difficulties = sets.Sum(s => s.Difficulties.Count);
-            if (firstLoad) notificationOverlay.Post(Texts.Messages.LibraryTitle(), Texts.Messages.LibrarySize(sets.Count, difficulties));
-            else if (libraryRefreshRequested) notificationOverlay.Post(Texts.Messages.LibraryReloadedTitle(), Texts.Messages.LibrarySize(sets.Count, difficulties), ToastType.Success);
-            libraryRefreshRequested = false;
-        }
-
-        /// <summary>
         /// A chart of the library before, as <paramref name="sets"/> has it: the same archive or song folder and difficulty
         /// name, or null.
         /// </summary>
@@ -4148,7 +4029,9 @@ namespace OpenRT
                 else Console.WriteLine($"[ERROR] ERR_DROP_IMPORT_FAILED: {done.Exception?.GetBaseException().Message}");
             }
 
-            if (libraryReloadDue && !libraryLoading && currentScreen == ScreenState.SongSelect)
+            // A scan that still runs is stopped for the new one, so that a folder added or removed meanwhile counts at once.
+            // What it has read is kept.
+            if (libraryReloadDue && currentScreen == ScreenState.SongSelect)
             {
                 libraryReloadDue = false;
                 DiscoverBeatmaps();
@@ -4570,8 +4453,10 @@ namespace OpenRT
             if (Interlocked.Exchange(ref pendingModeLists, null) is { } ready) ShowModeLists(ready);
 
             var lists = vsrgSettings.Lists;
-            // A play and its results keep their chart and keymode; the lists follow on the way back to song select.
-            if (ReferenceEquals(lists, keymodeTabs.Lists) || ReferenceEquals(lists, failedModeLists) || !libraryApplied
+            // A play and its results keep their chart and keymode; the lists follow on the way back to song select. Before
+            // the first songs there is nothing to show: they are made ready by the lists as they then stand.
+            if (ReferenceEquals(lists, keymodeTabs.Lists) || ReferenceEquals(lists, failedModeLists)
+                || (!libraryApplied && loadedBeatmaps.Count == 0)
                 || currentScreen != ScreenState.SongSelect || modeListsTask is { IsCompleted: false }
                 || Volatile.Read(ref pendingModeLists) != null)
                 return;
@@ -4587,10 +4472,7 @@ namespace OpenRT
                 try
                 {
                     var tabs = SongSelectKeymodeTabs.Build(library, lists);
-                    // A tab shown that lists nothing any more is gone: the chosen chart's keymode takes its place.
-                    var target = shown is { } tab && tabs.Has(tab) ? tab
-                        : chosen is { } own && tabs.Has(lists.ModeOf(own)) ? lists.ModeOf(own)
-                        : tabs.First;
+                    var target = shown is { } tab && tabs.Has(tab) ? tab : HeirOf(shown, chosen, tabs, lists) ?? tabs.First;
                     var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
                     var found = ChartSearch.Run(query, sort, library, context, target, lists);
                     Interlocked.Exchange(ref pendingModeLists,
@@ -4605,6 +4487,22 @@ namespace OpenRT
             });
         }
 
+        // A tab shown that lists nothing any more is gone: the chosen chart's keymode takes its place. Null when the tab
+        // stays, or when no keymode can take it.
+        private static KeymodeKey? HeirOf(KeymodeKey? shown, KeymodeKey? chosen, SongSelectKeymodeTabs.Built tabs, ModeLists lists) =>
+            shown is { } tab && !tabs.Has(tab) && chosen is { } own && tabs.Has(lists.ModeOf(own)) ? lists.ModeOf(own) : null;
+
+        // What goes by the mode lists besides song select's tabs and rows.
+        private void FollowModeLists()
+        {
+            // A mod or a rating changed while the lists were worked out: the search it asked for is run now.
+            RefreshSearch();
+            // The keymodes the settings offer and their switches.
+            settingsScreen?.RefreshCatalog();
+            settingsSidebar?.RefreshCatalog();
+            profileScreen?.Refresh();
+        }
+
         private void ShowModeLists(ListedModes ready)
         {
             // Anything changed since the work began: it is done again from what stands now.
@@ -4617,13 +4515,9 @@ namespace OpenRT
             keymodeTabs.Lists = ready.Lists;
             keymodeTabs.Rebuild(ready.Tabs, ready.Target);
             ShowActiveKeymode(ready.Found);
-            // A mod or a rating changed while the lists were worked out: the search it asked for is run now.
-            RefreshSearch();
-            // The keymodes the settings offer and their switches.
-            settingsScreen?.RefreshCatalog();
-            settingsSidebar?.RefreshCatalog();
-            musicPlayer?.LibraryLoaded(ready.Library, everyFolderPresent: false);
-            profileScreen?.Refresh();
+            FollowModeLists();
+            // The music list of a first read is made once it is whole.
+            if (libraryApplied) musicPlayer?.LibraryLoaded(ready.Library, everyFolderPresent: false);
         }
 
         private void AddExternalFolderWithPicker()
@@ -5170,10 +5064,11 @@ namespace OpenRT
         /// <summary>
         /// Whether a selection of <paramref name="set"/> leaves the music playing: it is the song the current track plays, its
         /// file can still be read, and no library reload is pending or running, since a replaced archive unpacks its audio again
-        /// over the file the track holds open. A reload clears <c>libraryReloadDue</c> as it starts, so the two flags together cover the whole reload.
+        /// over the file the track holds open. A reload clears <c>libraryReloadDue</c> as it starts, so the two flags together
+        /// cover the whole reload. The first scan only adds songs, so it changes nothing that is playing.
         /// </summary>
         private bool KeepsMusic(BeatmapSet set) =>
-            PlaysSong(set) && currentTrack?.ReadFailed != true && !libraryReloadDue && !libraryLoading;
+            PlaysSong(set) && currentTrack?.ReadFailed != true && !libraryReloadDue && (!libraryLoading || !libraryApplied);
 
         private PreviewLoad? TakeLoadedPreview()
         {
@@ -8187,10 +8082,6 @@ namespace OpenRT
             var library = loadedBeatmaps;
             bool loading = libraryLoading || !libraryApplied;
             var state = library.Count == 0 ? (loading ? LibraryState.Loading : LibraryState.Empty) : LibraryState.Loaded;
-            int done = Volatile.Read(ref libraryDone), total = Volatile.Read(ref libraryTotal);
-            (string, string, float)? status = state == LibraryState.Loading
-                ? (Texts.SongSelect.LibraryLoading(), total > 0 ? Texts.SongSelect.LibraryProgress(done, total) : "", total > 0 ? (float)done / total : 0f)
-                : null;
 
             var mods = modLabels;
 
@@ -8208,8 +8099,12 @@ namespace OpenRT
             int difficulties = tabSnap.ModeTabs is { } modeTabs && tabSnap.ActiveIndex < modeTabs.Count
                 ? modeTabs[tabSnap.ActiveIndex].ChartCount
                 : library.Sum(s => s.Difficulties.Count);
-            if (!loading && difficulties == 0)
+            // A mode whose first songs are still to be read is loading, not empty.
+            if (difficulties == 0 && !loading)
                 state = LibraryState.Empty;
+            else if (difficulties == 0 && !libraryApplied)
+                state = LibraryState.Loading;
+            (string, string, float)? status = state == LibraryState.Loading ? ReadingStatus() : null;
             string query = searchQuery;
             var hints = new List<(string, string)>
             {
@@ -8222,7 +8117,7 @@ namespace OpenRT
             // one is due, how many it finds is not known yet.
             string count = query.Length > 0 && (items.Count > 0 || !searchDue)
                 ? Texts.SongSelect.SearchCount(items.Count, difficulties)
-                : Texts.SongSelect.LibraryCount(difficulties);
+                : (state == LibraryState.Loaded ? ReadingLine() : null) ?? Texts.SongSelect.LibraryCount(difficulties);
 
             var (scores, scoreState, scoreStatusText, r7Scores, scoreChartKey) = ResolveSongSelectScores(state, diff);
             string? listMessage = query.Length > 0
@@ -9216,8 +9111,9 @@ namespace OpenRT
                     ratedViewCount = count;
                     ratedViewSet = selected;
                     var order = RatingPriority.Order(items, first, count, selected);
-                    ratingCache.Prioritize(order);
-                    odRatings.Prioritize(order);
+                    // A queue that is being rebuilt is asked again at the next tick instead of being waited for.
+                    bool taken = ratingCache.TryPrioritize(order);
+                    if (!odRatings.TryPrioritize(order) || !taken) ratedViewItems = null;
                 }
             }
 
@@ -9288,7 +9184,8 @@ namespace OpenRT
                 Interlocked.CompareExchange(ref pendingSearchResult, null, result);
             }
 
-            if (double.IsNaN(searchDueMs) || NowMs() < searchDueMs || libraryLoading) return;
+            // A library that is still being read is searched like any other; only before its first songs is there nothing to do.
+            if (double.IsNaN(searchDueMs) || NowMs() < searchDueMs || (libraryLoading && loadedBeatmaps.Count == 0)) return;
             if (searchTask != null && !searchTask.IsCompleted) return;
 
             searchDueMs = double.NaN;
@@ -10071,6 +9968,8 @@ namespace OpenRT
             profileScreen?.Dispose();
             updateChecker?.Dispose();
             settings?.Dispose();
+            // Stopped first: a list cut short by closing must not be shown as the whole library.
+            libraryStop?.Cancel();
             songLibrary?.Dispose();
             ratingCache?.Dispose();
             odRatings?.Dispose();

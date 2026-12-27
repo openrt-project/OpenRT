@@ -22,8 +22,9 @@ namespace OpenRT
         {
             if (mapDownloads == null) return;
             mapDownloads.Update(libraryApplied ? loadedBeatmaps : null, currentScreen == ScreenState.Gameplay);
-            // Read again the way dropped files are: once song select is in view.
-            if (mapDownloads.TakeNewMaps()) libraryReloadDue = true;
+            // Read again the way dropped files are: once song select is in view. Not before a scan that runs has ended, or
+            // maps that land one after the other would start it anew each time.
+            if (!libraryLoading && mapDownloads.TakeNewMaps()) libraryReloadDue = true;
         }
 
         /// <summary>

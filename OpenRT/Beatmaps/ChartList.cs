@@ -77,6 +77,12 @@ namespace OpenRT.Beatmaps
             Replace(list, preferred: null, keepView);
         }
 
+        /// <summary>
+        /// Takes over <paramref name="rows"/>, which the caller no longer changes, as <see cref="PopulateFiltered"/> takes
+        /// its rows; for rows made off the update thread.
+        /// </summary>
+        public void PopulatePrepared(List<ChartListItem> rows, bool keepView) => Replace(rows, preferred: null, keepView);
+
         private void Replace(List<ChartListItem> list, BeatmapDifficulty? preferred, bool keepView)
         {
             int row = RowOf(list, preferred);

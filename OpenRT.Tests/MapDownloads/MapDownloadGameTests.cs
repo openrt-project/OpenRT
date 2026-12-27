@@ -52,6 +52,25 @@ namespace OpenRT.Tests.MapDownloads
         }
 
         [Test]
+        public void AMapThatLandsWhileTheLibraryIsReadWaitsForTheEndOfTheRead()
+        {
+            rig.Set("libraryLoading", true);
+            world.Service.Downloads.Add(world.Listed(DownloadWorld.RhythmTyper()));
+            HangGuard.Until(() =>
+            {
+                Step();
+                return world.State() is DownloadState.Done;
+            }, "the map to be downloaded");
+            Step();
+
+            Assert.That(ReloadDue, Is.False, "the read goes on");
+
+            rig.Set("libraryLoading", false);
+            Step();
+            Assert.That(ReloadDue, Is.True);
+        }
+
+        [Test]
         public void AMapThePlayerLacksCannotBeSelected()
         {
             var listed = world.Listed(DownloadWorld.RhythmTyper());

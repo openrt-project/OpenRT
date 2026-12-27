@@ -27,6 +27,9 @@ namespace OpenRT.Library
         /// <summary>The directory the songs lie under.</summary>
         public string Root { get; }
 
+        /// <summary>Whether songs are missing when the directory is not there, as for one the player named.</summary>
+        public bool MustBeThere { get; init; }
+
         /// <summary>Whether a song of this source is a folder rather than an archive.</summary>
         public abstract bool HoldsFolders { get; }
 

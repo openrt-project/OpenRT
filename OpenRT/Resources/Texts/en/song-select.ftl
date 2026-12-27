@@ -139,6 +139,47 @@ song-select-library-loading = Reading charts
 # $total: a number, such as 1,830
 song-select-library-progress = { $done } of { $total }
 
+# Where: Song Select, left of the strip of song-select-library-loading, in its place
+# Means: the game is reading the song in the named folder
+# Room: about 40 letters, one line
+# $folder: the folder's or file's name, at most 40 letters
+song-select-library-reading-folder = Reading { $folder }
+
+# Where: Song Select, right end of the strip of song-select-library-loading
+# Means: the folders are still searched; how many songs were found so far
+# Room: about 24 letters
+# $count: a number, such as 1,200
+song-select-library-found = { $count } found
+
+# Where: Song Select, right end of the strip of song-select-library-loading
+# Means: how many songs are read, out of all, and about how long the rest takes
+# Room: about 36 letters
+# $done: a number, such as 250
+# $total: a number, such as 1,830
+# $minutes: a whole number of minutes, such as 3
+song-select-library-progress-left = { $done } of { $total }, about { $minutes } min left
+
+# Where: Song Select with songs, bottom right, in place of song-select-library-count
+# Means: folders are still searched for more songs; how many were found so far
+# Room: about 40 letters, one line
+# $count: a number, such as 1,200
+song-select-library-reading-found = Searching: { $count } found
+
+# Where: Song Select with songs, bottom right, in place of song-select-library-count
+# Means: more songs are still being read; how many are done, out of all
+# Room: about 40 letters, one line
+# $done: a number, such as 250
+# $total: a number, such as 1,830
+song-select-library-reading = Reading { $done } of { $total }
+
+# Where: Song Select with songs, bottom right, in place of song-select-library-count
+# Means: as song-select-library-reading, with about how long the rest takes
+# Room: about 50 letters, one line
+# $done: a number, such as 250
+# $total: a number, such as 1,830
+# $minutes: a whole number of minutes, such as 3
+song-select-library-reading-left = Reading { $done } of { $total }, about { $minutes } min left
+
 # Where: Song Select, button at the right of the card that says the charts could not be loaded
 # Means: shows more about what went wrong
 # Room: about 10 letters, one line

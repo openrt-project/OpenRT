@@ -1,0 +1,230 @@
+using System;
+using System.Collections.Generic;
+using OpenRT.Graphics;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+using System.Threading;
+using NUnit.Framework;
+using OpenRT.Beatmaps;
+using OpenRT.Beatmaps.Filtering;
+using OpenRT.Library;
+using OpenRT.Rating;
+using OpenRT.UI.Kit;
+using OpenRT.UI.Preview;
+using OpenRT.UI.Screens;
+
+namespace OpenRT.Tests.Library
+{
+    /// <summary>What the player looks at while a library is read: the list, the choice and what a scan started anew shows.</summary>
+    [TestFixture]
+    public class LibraryViewTests
+    {
+        private static Stage3UiAuditTests.HeadlessCanvas? canvas;
+
+        private string root = null!;
+        private LibraryGameRig rig = null!;
+
+        [OneTimeSetUp]
+        public void OneTimeSetUp()
+        {
+            UiCapture.EnsureVulkanLoader();
+            canvas = Stage3UiAuditTests.HeadlessCanvas.TryCreate();
+        }
+
+        [OneTimeTearDown]
+        public void OneTimeTearDown()
+        {
+            canvas?.Dispose();
+            canvas = null;
+        }
+
+        [SetUp]
+        public void SetUp()
+        {
+            root = Path.Combine(Path.GetTempPath(), "openrt-view-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            rig = new LibraryGameRig(root);
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            rig.Dispose();
+            HangGuard.Until(() =>
+            {
+                try
+                {
+                    Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+                    if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+                    return true;
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    return false;
+                }
+            }, "the game to let go of its files");
+        }
+
+        // Titles, artists, makers, tempos and lengths that each order the songs their own way.
+        private static BeatmapSet Song(int number)
+        {
+            var difficulty = SearchTestData.Diff("Normal", od: 8, lengthMs: 60_000 + number * 37 % 101 * 1000, id: $"d{number}");
+            difficulty.Mode = GameMode.Vsrg;
+            difficulty.KeyCount = 4;
+            difficulty.ChartHash = $"view-{number}";
+            var set = SearchTestData.Set($"Invented {number * 7 % 101:000}", $"Artist {number * 11 % 101:000}", $"Maker {number * 13 % 101:000}",
+                bpm: 100 + number * 17 % 101, difficulties: new[] { difficulty });
+            set.ArchivePath = $"charts/view-{number}.rtm";
+            return set;
+        }
+
+        private ChartList List => rig.Get<ChartList>("chartList");
+
+        private void Portion(List<BeatmapSet> sets)
+        {
+            var prepared = rig.Call("PrepareLibrary", rig.Get<int>("libraryScan"), sets, false, false);
+            rig.Call("ShowLibrary", prepared);
+        }
+
+        private void Frame()
+        {
+            var screen = rig.Get<SongSelectScreen>("songSelectScreen");
+            var theme = PreviewTheme.For(canvas!.Shipped, new UiPreferences { Mode = ThemeMode.Light });
+            canvas.DrawAndRecord("library-view", renderer =>
+                screen.Draw(renderer, theme, canvas.Images, (SongSelectInput)rig.Call("SongSelectInputNow")!));
+        }
+
+        private RectangleF? RowOf(BeatmapDifficulty difficulty)
+        {
+            int row = List.Items.Select(item => item.Difficulty).ToList().IndexOf(difficulty);
+            return rig.Get<SongSelectScreen>("songSelectScreen").RectOf(SongSelectHit.RowAction, row);
+        }
+
+        // The row the list keeps in place: the chosen one while it is in view, else the first in view.
+        private BeatmapDifficulty Anchor(BeatmapDifficulty chosen) =>
+            RowOf(chosen) != null ? chosen : List.Items.Select(item => item.Difficulty).First(difficulty => RowOf(difficulty) != null);
+
+        [TestCase(SortMode.Title, "")]
+        [TestCase(SortMode.Artist, "")]
+        [TestCase(SortMode.Mapper, "")]
+        [TestCase(SortMode.Bpm, "")]
+        [TestCase(SortMode.Length, "")]
+        [TestCase(SortMode.Rating, "")]
+        [TestCase(SortMode.DateAdded, "")]
+        [TestCase(SortMode.Title, "invented")]
+        [TestCase(SortMode.Title, "od>7")]
+        public void APortionLeavesTheChoiceAndTheRowsInViewWhereTheyAre(SortMode sort, string query)
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            var shown = Enumerable.Range(0, 40).Select(Song).OrderBy(s => s.Meta.SongName, StringComparer.Ordinal).ToList();
+            rig.Set("searchSort", sort);
+            rig.Set("searchQuery", query);
+            rig.Call("ApplyLibrary", shown, true);
+            var screen = rig.Get<SongSelectScreen>("songSelectScreen");
+            screen.SynchronousArt = true;
+            var chosen = List.Items[20];
+            List.Select(chosen.Set, chosen.Difficulty);
+            Frame();
+            Frame();
+
+            // Scrolled a little past the chosen song, so that it is still in view, and then far from it.
+            foreach (float rows in new[] { 2f, 14f })
+            {
+                screen.Scroll(rows, List.Items.Count);
+                Frame();
+                Frame();
+                var anchor = Anchor(chosen.Difficulty);
+                var before = RowOf(anchor)!.Value;
+
+                var more = shown.Concat(Enumerable.Range(shown.Count, 15).Select(Song)).OrderBy(s => s.Meta.SongName, StringComparer.Ordinal).ToList();
+                Portion(more);
+                shown = more;
+                Frame();
+                Frame();
+
+                var after = RowOf(anchor);
+                Assert.That(after, Is.Not.Null, $"the row stays in view after scrolling {rows} rows");
+                Assert.That(after!.Value.Y, Is.EqualTo(before.Y).Within(1f), $"after scrolling {rows} rows");
+                Assert.That(List.SelectedDifficulty, Is.SameAs(chosen.Difficulty));
+                Assert.That(List.Items, Has.Count.EqualTo(shown.Count));
+            }
+        }
+
+        [Test]
+        public void ADroppedChartIsChosenByThePortionThatBringsItAndTheSearchIsCleared()
+        {
+            var shown = Enumerable.Range(0, 5).Select(Song).OrderBy(s => s.Meta.SongName, StringComparer.Ordinal).ToList();
+            rig.Call("ApplyLibrary", shown, true);
+            rig.Set("searchQuery", "000");
+            var added = Song(50);
+            rig.Set("dropSelection", new DroppedFile(added.ArchivePath!, DropKind.Chart, DropOutcome.Added, added.ArchivePath));
+
+            Portion(shown.Append(added).OrderBy(s => s.Meta.SongName, StringComparer.Ordinal).ToList());
+
+            Assert.That(List.SelectedDifficulty, Is.SameAs(added.Difficulties[0]));
+            Assert.That(rig.Get<string>("searchQuery"), Is.Empty);
+            Assert.That(rig.Get<DroppedFile?>("dropSelection"), Is.Null);
+        }
+
+        [Test]
+        public void AScanStartedAnewMidwayListsTheSongsOfBothAndKeepsTheChoice()
+        {
+            using var go = new ManualResetEventSlim();
+            var first = new InventedSource(songs: 200, charts: 1, name: "first-pack")
+            {
+                // The second half waits until the other folder has been added.
+                Reading = number =>
+                {
+                    if (number >= 100) go.Wait(HangGuard.Limit);
+                }
+            };
+            var second = new InventedSource(songs: 50, charts: 1, name: "second-pack")
+            {
+                Copy = number => ($"second-{number}", new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc))
+            };
+            IReadOnlyList<SongSource> sources = new SongSource[] { first };
+            var library = new SongLibrary(root, rig.Store) { Sources = () => sources, Readers = 2 };
+            rig.Set("songLibrary", library);
+            rig.Call("DiscoverBeatmaps");
+            HangGuard.Until(() =>
+            {
+                rig.Tick();
+                return rig.Get<List<BeatmapSet>>("loadedBeatmaps").Count >= 50;
+            }, "the first songs");
+            var chosen = List.Items[10];
+            List.Select(chosen.Set, chosen.Difficulty);
+
+            sources = new SongSource[] { first, second };
+            rig.Call("DiscoverBeatmaps");
+            go.Set();
+            HangGuard.Until(() =>
+            {
+                rig.Tick();
+                return !rig.Get<bool>("libraryLoading");
+            }, "both folders to be read");
+
+            Assert.That(rig.Get<List<BeatmapSet>>("loadedBeatmaps"), Has.Count.EqualTo(250));
+            Assert.That(List.SelectedDifficulty, Is.SameAs(chosen.Difficulty));
+        }
+
+        [Test]
+        public void ASongNewSinceTheRatingsBeganIsRatedAndKeptWhenItIsInView()
+        {
+            var cache = new RatingCache(Path.Combine(root, "view-ratings.json"), persist: false, rater: _ => new ChartRatings());
+            try
+            {
+                cache.Start(new[] { Song(1) });
+                var added = Song(2);
+
+                cache.Prioritize(added.Difficulties);
+
+                HangGuard.Until(() => cache.TryGet(added.Difficulties[0], out _), "the new song's rating");
+            }
+            finally
+            {
+                cache.Dispose();
+            }
+        }
+    }
+}

@@ -114,5 +114,28 @@ namespace OpenRT.Tests.Library
         {
             Assert.That(StartTheGame(out _), Is.EqualTo(folder.External));
         }
+
+        [TestCase(true, "a note", "away")]
+        [TestCase(false, "a note", "a note")]
+        [TestCase(false, null, "the path")]
+        public void TheRowSaysThatAFolderIsAwayBeforeAnythingElse(bool away, string? note, string said)
+        {
+            using var rig = new LibraryGameRig(folder.Root);
+            var screen = new SettingsScreen(rig.Settings with
+            {
+                ExternalFolders = () => new[] { folder.External },
+                IsExternalFolderAway = _ => away,
+                FolderNote = _ => note
+            }, () => { });
+
+            string description = screen.Settings.Single(setting => setting.Label == Texts.Settings.SongFolder("external")).Description;
+
+            Assert.That(description, Is.EqualTo(said switch
+            {
+                "away" => Texts.Settings.SongFolderAway(folder.External),
+                "the path" => folder.External,
+                _ => said
+            }));
+        }
     }
 }

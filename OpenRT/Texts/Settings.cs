@@ -2632,6 +2632,32 @@ namespace OpenRT
             public static partial string SongFolderRepeated(string folder, int number);
 
             /// <summary>
+            /// Where: Settings, under the name settings-song-folder, in place of the path
+            /// Means: the folder is being searched; how many songs were found so far
+            /// Room: description about 48 letters a line, 3 lines at most
+            /// </summary>
+            /// <param name="count">a number, such as 1,200</param>
+            public static partial string SongFolderSearching(int count);
+
+            /// <summary>
+            /// Where: Settings, under the name settings-song-folder, in place of the path
+            /// Means: the folder's songs are being read; how many are done, out of all
+            /// Room: description about 48 letters a line, 3 lines at most
+            /// </summary>
+            /// <param name="done">a number, such as 250</param>
+            /// <param name="total">a number, such as 1,830</param>
+            public static partial string SongFolderReading(int done, int total);
+
+            /// <summary>
+            /// Where: Settings, under the name settings-song-folder, in place of the path
+            /// Means: some folders inside were not searched: too deep down, or the game may not open them
+            /// Room: description about 48 letters a line, 3 lines at most
+            /// </summary>
+            /// <param name="count">how many folders were left out</param>
+            /// <param name="folder">the full path of the added folder</param>
+            public static partial string SongFolderSkipped(int count, string folder);
+
+            /// <summary>
             /// Where: Settings, section settings-section-bring-over, one setting row
             /// Means: stands in for a folder name when the path is blank; not expected to show in normal use
             /// Room: about 20 letters
