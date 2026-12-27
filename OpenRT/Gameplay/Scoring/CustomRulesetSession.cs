@@ -76,6 +76,9 @@ namespace OpenRT.Gameplay.Scoring
         private readonly bool[] noteJudged;
         private readonly bool[] holdTailJudged;
         private readonly bool[] holdWasDropped;
+        // Holds whose release side has ended the combo once. Letting go early ends it at once and the release is judged later,
+        // and both together are one combo break.
+        private readonly bool[] releaseBreakCounted;
         private readonly VsrgHoldVisualState[] holdStates;
         private readonly int[] noteOrderByStart;
         private readonly int[][] notesByColumn;
@@ -202,6 +205,7 @@ namespace OpenRT.Gameplay.Scoring
             noteJudged = new bool[sourceNotes.Count];
             holdTailJudged = new bool[sourceNotes.Count];
             holdWasDropped = new bool[sourceNotes.Count];
+            releaseBreakCounted = new bool[sourceNotes.Count];
             holdStates = new VsrgHoldVisualState[sourceNotes.Count];
             keyDown = new bool[keyCount];
             firstPendingByColumn = new int[keyCount];
@@ -924,8 +928,7 @@ namespace OpenRT.Gameplay.Scoring
                 {
                     holdStates[slot] = VsrgHoldVisualState.Dropped;
                     if (!holdWasDropped[slot]) { holdWasDropped[slot] = true; holdDrops++; }
-                    combo = 0;
-                    comboBreaks++;
+                    BreakComboByRelease(slot);
                     AddDroppedHold(slot);
                 }
                 else if (diff <= widestRelLateTicks)
@@ -1278,8 +1281,7 @@ namespace OpenRT.Gameplay.Scoring
                         holdWasDropped[slot] = true;
                         holdDrops++;
                     }
-                    combo = 0;
-                    comboBreaks++;
+                    BreakComboByRelease(slot);
                     AddDroppedHold(slot);
                 }
                 else
@@ -1315,6 +1317,14 @@ namespace OpenRT.Gameplay.Scoring
             RecordTierJudgment(slot, finalTier, diffLong, isRelease: true, judgedReleaseTicks);
         }
 
+        private void BreakComboByRelease(int slot)
+        {
+            combo = 0;
+            if (releaseBreakCounted[slot]) return;
+            releaseBreakCounted[slot] = true;
+            comboBreaks++;
+        }
+
         private void AddDroppedHold(int slot)
         {
             if (!droppedHolds.Contains(slot))
@@ -1326,7 +1336,12 @@ namespace OpenRT.Gameplay.Scoring
             tierCounts[tierIndex]++;
             judgedCount++;
 
-            if (standing == Standing.Missed || definition.Judgements[tierIndex].BreaksCombo)
+            bool breaksCombo = standing == Standing.Missed || definition.Judgements[tierIndex].BreaksCombo;
+            if (breaksCombo && isRelease)
+            {
+                BreakComboByRelease(slot);
+            }
+            else if (breaksCombo)
             {
                 combo = 0;
                 comboBreaks++;
