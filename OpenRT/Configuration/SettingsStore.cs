@@ -15,6 +15,11 @@ namespace OpenRT.Configuration
     /// (a value that is missing or cannot be read keeps the default) and is written back shortly after it changes,
     /// through a temporary file, so a crash never leaves a half-written file. Keys this build does not know are kept,
     /// so a newer build's settings survive a run of an older one.
+    /// <para>
+    /// A file that is there and cannot be read is not written over: the settings then keep their defaults and nothing is
+    /// saved until the next start (<see cref="StartedUnread"/>). The temporary file of a save that could not be finished
+    /// stays, and the next start finishes it.
+    /// </para>
     /// </summary>
     public sealed class SettingsStore : IDisposable
     {
@@ -32,12 +37,19 @@ namespace OpenRT.Configuration
         /// </summary>
         public const int QuickSaveDelayMs = 100;
 
+        /// <summary>A save that failed is tried again after this long, then after twice as long each time, up to a minute.</summary>
+        public const int SaveAgainDelayMs = 5000;
+
+        private const int LongestSaveAgainDelayMs = 60_000;
+
         private static readonly JsonSerializer Serializer = JsonSerializer.Create(new JsonSerializerSettings
         {
             Converters = { new StringEnumConverter() }
         });
 
         private readonly string path;
+        // One fixed name, so that the next start finds what an unfinished save left.
+        private readonly string temporary;
         private readonly Action<string> report;
         private readonly object sync = new();
         // Held for a whole write and taken before sync, so writes never overlap and a flush waits for the one in progress.
@@ -45,23 +57,56 @@ namespace OpenRT.Configuration
         private readonly JObject saved;
         private readonly Dictionary<string, Func<JToken>> values = new(StringComparer.Ordinal);
         private readonly Timer saveTimer;
+        private readonly FilePatience patience;
+        private readonly int saveAgainDelayMs;
         private readonly bool writable;
         private bool savePending;
+        private bool closed;
         private int saveCount;
+        private int failedSaves;
+        private int lostSaves;
 
         public string FilePath => path;
 
         /// <summary>How many times the file has been written (or attempted) since the store was made.</summary>
         public int SaveCount => Volatile.Read(ref saveCount);
 
-        /// <param name="writable">False reads the saved settings but never writes them (visual snapshot runs change settings on purpose).</param>
-        public SettingsStore(string dataRoot, Action<string>? report = null, bool writable = true)
+        /// <summary>
+        /// Whether the file was there and could not be read, or was damaged and could not be copied. The settings keep their
+        /// defaults, and this store writes nothing.
+        /// </summary>
+        public bool StartedUnread { get; }
+
+        /// <summary>
+        /// Raised when changes are at risk: two saves in a row could not even write the temporary file, which the next start
+        /// would take. Raised again only after that has worked. On the thread that saves, never while closing.
+        /// </summary>
+        public event Action? ChangesAtRisk;
+
+        /// <param name="writable">False reads the saved settings but never writes a file (visual snapshot runs change settings on purpose).</param>
+        /// <param name="patience">How long a held file is waited for at the start, and as long again while closing.</param>
+        /// <param name="saveAgainDelayMs">See <see cref="SaveAgainDelayMs"/>; tests give a shorter one.</param>
+        public SettingsStore(string dataRoot, Action<string>? report = null, bool writable = true, FilePatience? patience = null,
+            int saveAgainDelayMs = SaveAgainDelayMs)
         {
             path = Path.Combine(dataRoot, FileName);
+            temporary = path + ".tmp";
             this.writable = writable;
             this.report = report ?? Console.WriteLine;
-            saved = Load();
+            this.patience = patience ?? new FilePatience();
+            this.saveAgainDelayMs = saveAgainDelayMs;
             saveTimer = new Timer(_ => Save(), null, Timeout.Infinite, Timeout.Infinite);
+            try
+            {
+                saved = Load();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                this.report($"[WARN] ERR_SETTINGS_HELD: {path}: {ex.Message}; the file is left as it is, and nothing is saved in this run");
+                saved = new JObject();
+                StartedUnread = true;
+                this.writable = false;
+            }
         }
 
         /// <summary>
@@ -217,79 +262,143 @@ namespace OpenRT.Configuration
         }
 
         /// <summary>Writes the settings now if a change is waiting (called on exit).</summary>
-        public void Flush()
-        {
-            lock (writing)
-            {
-                bool pending;
-                lock (sync) pending = savePending;
-                if (pending) Save();
-            }
-        }
+        public void Flush() => Save();
 
         private void ScheduleSave(int delayMs)
         {
             if (!writable) return;
-            lock (sync) savePending = true;
-            saveTimer.Change(delayMs, Timeout.Infinite);
+            lock (sync)
+            {
+                // The game still changes settings while it closes, after they were saved for the last time.
+                if (closed) return;
+                savePending = true;
+                saveTimer.Change(delayMs, Timeout.Infinite);
+            }
         }
 
-        private void Save()
+        // Writes the file if a change is waiting. False when that failed; the change then waits on.
+        private bool Save(bool closing = false)
         {
             lock (writing)
             {
-                Interlocked.Increment(ref saveCount);
                 string json;
                 lock (sync)
                 {
+                    if (!savePending || closed) return true;
                     savePending = false;
+                    saveTimer.Change(Timeout.Infinite, Timeout.Infinite);
                     var output = (JObject)saved.DeepClone();
                     foreach (var (key, read) in values) output[key] = read();
                     json = output.ToString(Formatting.Indented);
                 }
+                Interlocked.Increment(ref saveCount);
+                bool kept = false;
                 try
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-                    string temporary = path + ".tmp";
                     File.WriteAllText(temporary, json);
-                    FileReplacement.Move(temporary, path, overwrite: true);
+                    kept = true;
+                    // Closing repeats the whole save instead, within a time of its own.
+                    if (closing) File.Move(temporary, path, overwrite: true);
+                    else FileReplacement.Move(temporary, path, overwrite: true);
+                    failedSaves = lostSaves = 0;
+                    return true;
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                // Keep "||": an "or" pattern here can leave the lock held (docs/testing.md).
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
-                    // The change stays pending, so the next one or leaving the game writes it.
-                    lock (sync) savePending = true;
                     report($"[WARN] ERR_SETTINGS_SAVE_FAILED: {path}: {ex.Message}");
+                    ScheduleSave((int)Math.Min((long)saveAgainDelayMs << Math.Min(failedSaves++, 10), LongestSaveAgainDelayMs));
+                    if (kept) lostSaves = 0;
+                    // Not at the first failure, because another program can hold the file for a moment.
+                    else if (!closing && ++lostSaves == 2) ChangesAtRisk?.Invoke();
+                    return false;
                 }
             }
         }
 
+        // Throws when a file is there that must not be written over.
         private JObject Load()
         {
-            if (!File.Exists(path)) return new JObject();
+            if (Unfinished() is { } unfinished) return unfinished;
+            string? text = patience.ReadText(path);
+            if (text == null) return new JObject();
             try
             {
-                return JObject.Parse(File.ReadAllText(path));
+                return JObject.Parse(text);
             }
-            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+            catch (JsonException ex)
             {
-                // The unreadable file is kept beside the new one, so hand-edited settings are not lost silently.
-                report($"[WARN] ERR_SETTINGS_UNREADABLE: {path}: {ex.Message}; starting from defaults (the file is kept as {FileName}.bad)");
-                try
-                {
-                    File.Copy(path, path + ".bad", overwrite: true);
-                }
-                catch (Exception copyError) when (copyError is IOException or UnauthorizedAccessException)
-                {
-                    report($"[WARN] ERR_SETTINGS_BACKUP_FAILED: {copyError.Message}");
-                }
+                report($"[WARN] ERR_SETTINGS_UNREADABLE: {path}: {ex.Message}; starting from defaults");
+                if (writable) KeepDamaged();
                 return new JObject();
             }
         }
 
+        // The settings of a save that was not finished, and finishes it. Null when there are none that count: half a file, or
+        // one older than the settings.
+        private JObject? Unfinished()
+        {
+            string? text = patience.ReadText(temporary);
+            if (text == null) return null;
+            JObject? newest = null;
+            // The same time counts as newer: a disk may keep times only to two seconds.
+            if (File.GetLastWriteTimeUtc(temporary) >= File.GetLastWriteTimeUtc(path))
+            {
+                try
+                {
+                    newest = JObject.Parse(text);
+                }
+                catch (JsonException ex)
+                {
+                    report($"[WARN] ERR_SETTINGS_SAVE_INCOMPLETE: {temporary}: {ex.Message}; the file is not used");
+                }
+            }
+            if (!writable) return newest;
+            try
+            {
+                if (newest == null) File.Delete(temporary);
+                else FileReplacement.Move(temporary, path, overwrite: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                report($"[WARN] ERR_SETTINGS_SAVE_FAILED: {temporary}: {ex.Message}");
+                // These settings are the newest all the same, so this run uses them and saves them later.
+                if (newest != null) ScheduleSave(saveAgainDelayMs);
+            }
+            return newest;
+        }
+
+        // Copied beside its place first, so that a full disk leaves no half copy over an earlier one.
+        private void KeepDamaged()
+        {
+            string copy = path + ".bad", part = copy + ".tmp";
+            try
+            {
+                File.Copy(path, part, overwrite: true);
+                FileReplacement.Move(part, copy, overwrite: true);
+            }
+            catch
+            {
+                File.Delete(part);
+                throw;
+            }
+            report($"[INFO] the damaged file is kept as {copy}");
+        }
+
+        /// <summary>
+        /// Saves a change that is waiting, for a short time again and again when that fails, once a save under way has ended.
+        /// Nothing is written afterwards.
+        /// </summary>
         public void Dispose()
         {
-            Flush();
-            saveTimer.Dispose();
+            lock (writing)
+            {
+                var closing = patience.Renewed();
+                while (!Save(closing: true) && closing.Wait()) { }
+                lock (sync) closed = true;
+                saveTimer.Dispose();
+            }
         }
     }
 }

@@ -1,4 +1,5 @@
 using OpenRT.Framework.Bindables;
+using OpenRT.Storage;
 
 namespace OpenRT.Configuration
 {
@@ -25,10 +26,11 @@ namespace OpenRT.Configuration
         /// The mode the game's window opens in: the one saved in <paramref name="dataRoot"/>, or <see cref="Default"/>. It is
         /// read ahead of the other settings, before there is a window, so a fullscreen start never shows the small window.
         /// </summary>
-        public static WindowMode AtStartup(string dataRoot, bool macOs)
+        /// <param name="patience">Shared with the later read of all settings, so that a held file is waited for once.</param>
+        public static WindowMode AtStartup(string dataRoot, bool macOs, FilePatience? patience = null)
         {
             // Binding the settings later reports whatever is wrong with the file.
-            using var settings = new SettingsStore(dataRoot, _ => { }, writable: false);
+            using var settings = new SettingsStore(dataRoot, _ => { }, writable: false, patience);
             SettingsMigrations.Apply(settings, macOs);
             var mode = new Bindable<WindowMode>(Default(macOs));
             settings.Bind("display.windowMode", mode);
