@@ -11,6 +11,7 @@ using OpenRT.Beatmaps;
 using OpenRT.Library;
 using OpenRT.Storage;
 using OpenRT.UI.Notifications;
+using OpenRT.UI.Screens;
 
 namespace OpenRT.Tests.Library
 {
@@ -313,6 +314,24 @@ namespace OpenRT.Tests.Library
             }
 
             Assert.That(Liked(), Is.EqualTo("a-namesake"));
+        }
+
+        [Test]
+        public void LikesStayWhileTheFoldersOfADamagedListAreAddedAgain()
+        {
+            LikeASongOfTheFolderWithANamesake();
+            File.WriteAllText(Path.Combine(folder.Root, ChartLibrary.SettingsFileName), "{ not a list of folders");
+            string other = Directory.CreateDirectory(Path.Combine(folder.Root, "other-songs")).FullName;
+            using (var rig = new LibraryGameRig(folder.Root))
+            {
+                Read(rig);
+                ((SongFolderChanges)rig.Call("get_SongFolders")!).Add(other);
+                Assert.That(rig.Get<bool>("libraryReloadDue"), Is.True, "the folder is added");
+                TickUntil(rig, () => Settled(rig), "the library with the first folder");
+                Assert.That(Songs(rig), Is.EqualTo(new[] { "a-namesake" }), "the folder of the liked song is still missing");
+            }
+
+            Assert.That(Liked(), Is.EqualTo("b-liked"));
         }
 
         [Test]
