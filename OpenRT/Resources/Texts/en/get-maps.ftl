@@ -356,6 +356,18 @@ get-maps-clear-finished = Clear done
 # Room: about 18 letters, one line
 get-maps-free-space = Free space
 
+# Where: Get Maps screen, bottom right, under get-maps-free-space, with get-maps-left-of-allowance at its right
+# Means: how many more maps the account can download before the day ends (UTC)
+# Room: about 22 letters, one line
+get-maps-left-today = Downloads left today
+
+# Where: Get Maps screen, bottom right, right of get-maps-left-today
+# Means: the downloads left today, of all that a day allows
+# Room: about 30 characters, equal-width letters
+# $left: such as 1,850
+# $allowance: such as 2,000
+get-maps-left-of-allowance = { $left } of { $allowance }
+
 ## Choosing several
 
 # Where: Get Maps screen, bar under the list while maps are chosen

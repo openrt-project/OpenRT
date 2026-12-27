@@ -531,6 +531,13 @@ namespace OpenRT.UI.Screens
         public TextBuilt<string>? DownloadChosenLine { get; init; }
         public TextBuilt<string>? LeftLine { get; init; }
         public TextBuilt<string>? FreeLine { get; init; }
+
+        /// <summary>How many downloads the account has left today; null while that is not known or a warning says that none are.</summary>
+        public TextBuilt<string>? TodayLine { get; init; }
+
+        /// <summary>Whether so few are left that <see cref="TodayLine"/> stands out.</summary>
+        public bool FewLeftToday { get; init; }
+
         public bool AllPaused { get; init; }
         public bool AnyFinished { get; init; }
         public bool AnyActive { get; init; }

@@ -159,6 +159,63 @@ namespace OpenRT.Tests
             });
         }
 
+        // The texts of a page and where they stand.
+        private static List<(string Text, RectangleF Box)> TextsOf(string name, GetMapsViewModel model)
+        {
+            var theme = PreviewTheme.For(canvas!.Shipped, new UiPreferences { Mode = ThemeMode.Dark });
+            var view = new GetMapsView();
+            var (_, texts) = canvas.DrawAndRecord(name, r =>
+            {
+                r.SetVirtualViewport(GetMapsView.Width, GetMapsView.Height);
+                view.Draw(new UiPainter(r, theme(Chart), canvas.Images), model, null);
+            });
+            return texts.Select(t => (t.Text, t.Box)).ToList();
+        }
+
+        [TestCase("results")]
+        [TestCase("queue")]
+        [TestCase("no-free-space-yet")]
+        public void TheDownloadsLeftTodayMoveNothingWhenTheyAreKnown(string state)
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            var known = GetMapsScenes.All().Single(s => s.Name == state).Model;
+            // With more difficulties than fit, the facts about the map say how much room the box leaves them.
+            var map = known.Current!.Map;
+            var many = Enumerable.Range(0, 40).Select(i => map.Difficulties[0] with { Name = "Hard " + i }).ToArray();
+            known = known with { Current = MapCard.Of(map with { Difficulties = many }) };
+            var before = TextsOf($"get-maps-{state}-left-unknown", known with { TodayLine = null });
+
+            var after = TextsOf($"get-maps-{state}-left-known", known);
+
+            Assert.That(after.Where(t => !before.Contains(t)).Select(t => t.Text),
+                Is.EquivalentTo(new[] { Texts.GetMaps.LeftToday(), known.TodayLine!.Value }));
+            Assert.That(before.Where(t => !after.Contains(t)).Select(t => t.Text), Is.Empty);
+        }
+
+        [TestCase("results")]
+        [TestCase("queue")]
+        [TestCase("many-left-today")]
+        public void TheDownloadsLeftTodayStandWholeInTheirBox(string state)
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            var model = GetMapsScenes.All().Single(s => s.Name == state).Model;
+            var box = GetMapsView.QueuePanel(model.Queue.Count);
+
+            var texts = TextsOf($"get-maps-{state}-left", model);
+
+            var label = texts.Single(t => t.Text == Texts.GetMaps.LeftToday()).Box;
+            var value = texts.Single(t => t.Text == model.TodayLine!.Value).Box;
+            var space = texts.Single(t => t.Text == Texts.GetMaps.FreeSpace()).Box;
+            Assert.Multiple(() =>
+            {
+                Assert.That(label.X, Is.EqualTo(space.X), "under the free space");
+                Assert.That(label.Y, Is.GreaterThanOrEqualTo(space.Bottom), "not over it");
+                Assert.That(value.X, Is.GreaterThan(label.Right + 8f), "beside each other");
+                Assert.That(value.Right, Is.LessThan(box.Right));
+                Assert.That(Math.Max(label.Bottom, value.Bottom), Is.LessThan(box.Bottom));
+            });
+        }
+
         [Test]
         public void TheAccountsPanelKeepsLongWordsInside()
         {

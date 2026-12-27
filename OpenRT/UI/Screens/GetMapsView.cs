@@ -110,6 +110,9 @@ namespace OpenRT.UI.Screens
         private const float BulkHeight = 72f;
         private const float CardGap = 14f;
         private const float CoverHeight = 138f;
+        // The lines at the foot of the downloads: the free space, and the downloads left today.
+        private const float FootRow = 28f;
+        private const float QueueFoot = 14f + 2 * FootRow;
 
         // Placeholder maps drawn while the first maps are on their way, and at the end of the list while the next are.
         private const int LoadingCards = 12, MoreCards = 6, MoreRows = 4;
@@ -152,17 +155,20 @@ namespace OpenRT.UI.Screens
                 width, CardHeight);
         }
 
-        /// <summary>The box of the downloads at the bottom right, which grows with them.</summary>
+        /// <summary>
+        /// The box of the downloads at the bottom right, which grows with them. The line of the downloads left today has its room
+        /// also while that is not known, so that nothing moves when it is.
+        /// </summary>
         public static RectangleF QueuePanel(int downloads)
         {
-            float height = downloads == 0 ? 52f : Math.Min(290f, 92f + downloads * QueuePitch);
+            float height = downloads == 0 ? 24f + 2 * FootRow : Math.Min(248f, 50f + downloads * QueuePitch) + QueueFoot;
             return new RectangleF(SideLeft, Bottom - height, SideWidth, height);
         }
 
         public static RectangleF QueueList(int downloads)
         {
             var panel = QueuePanel(downloads);
-            return new RectangleF(panel.X + 14f, panel.Y + 48f, panel.Width - 28f, Math.Max(0f, panel.Height - 90f));
+            return new RectangleF(panel.X + 14f, panel.Y + 48f, panel.Width - 28f, Math.Max(0f, panel.Height - 48f - QueueFoot));
         }
 
         public static float MaxQueueScroll(int downloads) => Math.Max(0f, downloads * QueuePitch - QueueList(downloads).Height);

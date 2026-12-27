@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using OpenRT.Accounts;
 using OpenRT.Configuration;
 using OpenRT.Localization;
 using OpenRT.MapDownloads;
@@ -78,6 +79,8 @@ namespace OpenRT.UI.Preview
                 Modes = AllModes(),
                 Free = 212L * 1024 * Megabyte,
                 FreeLine = new TextBuilt<string>(() => MapCard.SizeOf(212L * 1024 * Megabyte)),
+                TodayLine = GetMapsScreen.LineOfToday(DailyDownloads.Of(150, 2_000)!.Value),
+                Account = new AccountPanel(StandInWords.Say("fennel_42"), false, false),
                 UserPill = SongSelectUserPill.Build(StandInWords.Say("Player"), Beatmaps.KeymodeKey.Typing, 24.10)
             };
         }
@@ -191,8 +194,14 @@ namespace OpenRT.UI.Preview
 
         public static GetMapsViewModel DailyLimit()
         {
-            var model = Results() with { Banner = GetMapsBanner.DailyLimit };
+            var model = Results() with { Banner = GetMapsBanner.DailyLimit, TodayLine = null };
             return WithDownloads(model, Job(model.Cards[0], new DownloadState.Failed(DownloadFailure.DailyLimit), 0.0));
+        }
+
+        private static GetMapsViewModel LeftToday(GetMapsViewModel model, long used, long allowance)
+        {
+            var day = DailyDownloads.Of(used, allowance)!.Value;
+            return model with { TodayLine = GetMapsScreen.LineOfToday(day), FewLeftToday = day.AreFew };
         }
 
         private static LineEntry Line(string text)
@@ -317,6 +326,9 @@ namespace OpenRT.UI.Preview
                 ("closed", empty with { Page = GetMapsPage.Closed }),
                 ("unreachable", empty with { Page = GetMapsPage.Unreachable }),
                 ("daily-limit", DailyLimit()),
+                ("few-left-today", LeftToday(Downloading(), 1_916, 2_000)),
+                ("many-left-today", LeftToday(Downloading(), 0, uint.MaxValue)),
+                ("left-today-unknown", results with { TodayLine = null }),
                 ("account", AccountOpen()),
                 ("account-sign-out", AccountOpen(asking: true))
             }.Concat(SignInStates()).ToArray();

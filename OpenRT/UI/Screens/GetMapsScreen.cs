@@ -111,7 +111,7 @@ namespace OpenRT.UI.Screens
 
         /// <summary>Everything a snapshot is made from, compared without building one.</summary>
         private readonly record struct Stamp(
-            (long Changes, MapSearchState Search, MapCounts? Counts, object? Library, object Downloads, long? Free, object? Account) Data,
+            (long Changes, MapSearchState Search, MapCounts? Counts, object? Library, object Downloads, long? Free, object? Account, DailyDownloads? Today) Data,
             (int Covers, float Scroll, float QueueScroll, object? Pill, object? Player, MenuRailStyle Rail, object Words) View,
             (long? Number, bool Sounding) Preview);
 
@@ -247,6 +247,7 @@ namespace OpenRT.UI.Screens
             cardUp = false;
             TakeAccount(updatedAtMs);
             TakeCard();
+            Account?.AskDownloads();
             // A list already there stays; one that failed is asked for again.
             Ask();
             changes++;
@@ -280,6 +281,7 @@ namespace OpenRT.UI.Screens
             TakeCard();
             UpdateCard();
             AskAgain(now);
+            Account?.KeepDownloadsCurrent();
             if (now >= askAtMs) Ask();
             if (now >= lookDueMs)
             {
@@ -451,7 +453,7 @@ namespace OpenRT.UI.Screens
             var library = environment.Library();
             var items = downloads.Items;
             var stamp = new Stamp(
-                (changes, state, search.Counts, library, items, free, Account?.State),
+                (changes, state, search.Counts, library, items, free, Account?.State, Account?.DownloadsToday),
                 (covers.Version, scroller.Position, queueScroll, environment.PillStamp(), environment.PlayerStamp(), environment.RailStyle(),
                     TextStore.Current),
                 (preview.Number, preview.Sounding));
@@ -733,7 +735,9 @@ namespace OpenRT.UI.Screens
         // What holds for every download is said once, above the list, and not on each map.
         private GetMapsBanner BannerOf(MapSearchState state)
         {
-            if (jobBanner != GetMapsBanner.None) return jobBanner;
+            // A used up day is over once the server allows downloads again, although the refused ones still wait for a press.
+            bool dayIsOver = jobBanner == GetMapsBanner.DailyLimit && Account?.DownloadsToday is { Left: > 0 };
+            if (jobBanner != GetMapsBanner.None && !dayIsOver) return jobBanner;
             if (heldBanner != GetMapsBanner.None && state.Phase == SearchPhase.LoadingMore) return heldBanner;
             if (state.Phase == SearchPhase.Failed && state.Maps.Count > 0
                 && state.Failure?.Fault is not (MapFault.SignInNeeded or MapFault.SessionEnded or MapFault.Suspended or MapFault.Closing))
@@ -775,6 +779,8 @@ namespace OpenRT.UI.Screens
                 + (explicitShown ? 0 : 1) + (modes.Count > 0 && unownedOnly ? 1 : 0);
             string query = closeQuery;
             long? total = totalMaps;
+            // The warning of the used up day says it already.
+            var today = Account?.DownloadsToday is { } day && (day.Left > 0 || banner != GetMapsBanner.DailyLimit) ? day : (DailyDownloads?)null;
 
             return new GetMapsViewModel
             {
@@ -822,6 +828,8 @@ namespace OpenRT.UI.Screens
                 DownloadChosenLine = chosenCount > 0 ? new TextBuilt<string>(() => Texts.GetMaps.DownloadChosen(chosenCount)) : null,
                 LeftLine = left > 0 ? new TextBuilt<string>(() => Texts.GetMaps.DownloadsLeft(left)) : null,
                 FreeLine = known is long spare ? new TextBuilt<string>(() => MapCard.SizeOf(spare)) : null,
+                TodayLine = today is { } counted ? LineOfToday(counted) : null,
+                FewLeftToday = today is { AreFew: true },
                 AllPaused = left > 0 && paused == left,
                 AnyActive = left > 0,
                 AnyFinished = finished > 0,
@@ -835,6 +843,9 @@ namespace OpenRT.UI.Screens
                 RailTooltip = NamedRailEntry()
             };
         }
+
+        internal static TextBuilt<string> LineOfToday(DailyDownloads day) =>
+            new(() => Texts.GetMaps.LeftOfAllowance(day.Left, day.Allowance));
 
         private static TextBuilt<string>? RangeOf(int low, int high)
         {

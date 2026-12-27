@@ -520,8 +520,9 @@ namespace OpenRT.UI.Screens
 
         // ---------------------------------------------------------------- downloads
 
-        // Without a download and without a measured free space there is nothing to show at the bottom right.
-        private static bool ShowsDownloads(GetMapsViewModel m) => m.Queue.Count > 0 || m.FreeLine != null;
+        // Without an account, a download and a measured free space there is nothing to show at the bottom right. With an account
+        // the box is there before the downloads left today are known.
+        private static bool ShowsDownloads(GetMapsViewModel m) => m.Queue.Count > 0 || m.FreeLine != null || m.Account != null;
 
         private void DrawDownloads(UiPainter p, GetMapsViewModel m)
         {
@@ -530,16 +531,15 @@ namespace OpenRT.UI.Screens
             var panel = QueuePanel(m.Queue.Count);
             p.Panel(panel);
             float left = panel.X + 18f, right = panel.Right - 18f;
-            var space = new RectangleF(left, panel.Bottom - 40f, right - left, 30f);
-            if (m.Queue.Count == 0) space = new RectangleF(left, panel.Y + 11f, right - left, 30f);
-            else p.Divider(left, space.Y - 2f, right - left);
-            bool low = m.ShortLine != null || m.Free < LittleFreeBytes;
-            if (m.FreeLine is { } free)
+            if (m.Queue.Count > 0) p.Divider(left, panel.Bottom - QueueFoot, right - left);
+            void FootLine(int row, string label, string value, bool low)
             {
-                p.TextMiddle(Texts.GetMaps.FreeSpace(), left, space.Y + 17f, 15f, low ? Warning(p, c.Surface) : c.Muted);
-                p.TextMiddle(free.Value, right, space.Y + 17f, 15f, low ? Warning(p, c.Surface) : c.Text, FontFace.Mono, FontWeight.Medium,
-                    TextAlign.Right);
+                float middle = panel.Bottom - 24f - (1 - row) * FootRow;
+                p.TextMiddle(label, left, middle, 15f, low ? Warning(p, c.Surface) : c.Muted);
+                p.TextMiddle(value, right, middle, 15f, low ? Warning(p, c.Surface) : c.Text, FontFace.Mono, FontWeight.Medium, TextAlign.Right);
             }
+            if (m.FreeLine is { } free) FootLine(0, Texts.GetMaps.FreeSpace(), free.Value, m.ShortLine != null || m.Free < LittleFreeBytes);
+            if (m.TodayLine is { } today) FootLine(1, Texts.GetMaps.LeftToday(), today.Value, m.FewLeftToday);
             if (m.Queue.Count == 0) return;
 
             using var priority = p.WithTextPriority(TextPriority.Budgeted);
