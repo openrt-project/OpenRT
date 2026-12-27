@@ -732,7 +732,8 @@ namespace OpenRT.Gameplay
                         note,
                         ev.ErrorTicks,
                         // Rhythm Judge releases have windows of their own, so they stay off the timing bar.
-                        isRelease: ev.IsRelease && activeRuleset?.RulesetId == OrtrReplay.RulesetRhythmJudgeLanes);
+                        isRelease: ev.IsRelease && activeRuleset?.RulesetId == OrtrReplay.RulesetRhythmJudgeLanes,
+                        mode: GameMode.Vsrg);
                 }
             }
 

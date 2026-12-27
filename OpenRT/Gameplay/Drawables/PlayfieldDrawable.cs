@@ -169,7 +169,7 @@ namespace OpenRT.Gameplay.Drawables
             tickJudge = CreateTickJudge(Array.Empty<TickJudgeNote>(), Array.Empty<TickJudgeTypingSection>());
             Typing.AttachJudge(tickJudge, Array.Empty<TypingSection>(), Array.Empty<TickJudgePreparedTypingSection>(), PrepareTickJudgeForStep);
 
-            scoreProcessor.OnJudged += HandleJudgment;
+            scoreProcessor.Listen(GameMode.Typing, HandleJudgment);
 
             skinManager.SnapColoringEnabled.ValueChanged += _ => colouringChanged = true;
             skinManager.SnapMode.ValueChanged += _ => colouringChanged = true;

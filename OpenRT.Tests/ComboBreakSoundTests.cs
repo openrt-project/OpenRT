@@ -24,7 +24,7 @@ namespace OpenRT.Tests
             scores = new ScoreProcessor();
             sound = new ComboBreakSound();
             played = new List<bool>();
-            scores.OnJudged += evt => played.Add(sound.Judged(evt.Result, scores.Combo));
+            scores.Listen(GameMode.Typing, evt => played.Add(sound.Judged(evt.Result, scores.Combo)));
         }
 
         private void Hits(int count)
