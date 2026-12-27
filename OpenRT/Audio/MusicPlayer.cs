@@ -848,12 +848,12 @@ namespace OpenRT.Audio
         // A like that could not be stored would be gone after a restart, so the heart goes back to what is stored.
         private void TakeSettledLikes()
         {
-            foreach (var (key, stored) in likeWrites.TakeFailed())
+            foreach (var (key, stored, lost) in likeWrites.TakeFailed())
             {
                 // A song renamed meanwhile is no longer known by this key.
                 if (songs.TryGetValue(key, out var state)) songs[key] = state with { LikedAtUtc = stored };
                 Touch(activity: true);
-                environment.NotSaved?.Invoke(Texts.Messages.FavouriteUnsaved());
+                if (lost) environment.NotSaved?.Invoke(stored.HasValue ? Texts.Messages.UnfavouriteUnsaved() : Texts.Messages.FavouriteUnsaved());
             }
         }
 

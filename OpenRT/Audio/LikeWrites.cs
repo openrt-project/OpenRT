@@ -4,21 +4,23 @@ using System.Collections.Generic;
 namespace OpenRT.Audio
 {
     /// <summary>
-    /// Follows the writes of likes until each is stored or has failed, and says what the store holds for a song whose last
-    /// change failed. The update thread begins and takes; the writes settle on the thread that makes them, in their order.
+    /// Follows the writes of likes until the player hears how they ended, and says what the store holds for a song whose last
+    /// change failed. The update thread begins and takes; a write settles on the thread that makes it, and one the queue
+    /// refuses settles at once, before those still waiting there.
     /// </summary>
     internal sealed class LikeWrites
     {
         private sealed class Song
         {
-            // When the song was liked as the store has it, null for no like.
-            public DateTime? Stored;
-            public int Latest;
+            // When the song was liked, as the store has it and as the last change wants it; null for no like.
+            public DateTime? Stored, Wanted;
+            public int UnderWay, Latest;
+            public bool LatestFailed;
         }
 
         private readonly object sync = new();
-        private readonly Dictionary<string, Song> unsettled = new(StringComparer.Ordinal);
-        private readonly List<(string Key, DateTime? Stored)> failed = new();
+        // A song stays here until its end is taken, so that what it shows meanwhile is never mistaken for what is stored.
+        private readonly Dictionary<string, Song> songs = new(StringComparer.Ordinal);
         private int changes;
 
         /// <summary>
@@ -27,38 +29,45 @@ namespace OpenRT.Audio
         /// </summary>
         public Action<bool> Begin(string key, DateTime? before, DateTime? after)
         {
-            int change = ++changes;
             lock (sync)
             {
-                // A song with an earlier write under way shows what that one asked for, which may not be stored yet.
-                if (!unsettled.TryGetValue(key, out var song)) unsettled[key] = song = new Song { Stored = before };
+                if (!songs.TryGetValue(key, out var song)) songs[key] = song = new Song { Stored = before };
+                int change = ++changes;
                 song.Latest = change;
+                song.Wanted = after;
+                song.UnderWay++;
+                return stored => Settle(song, change, after, stored);
             }
-            return stored => Settle(key, change, after, stored);
         }
 
-        private void Settle(string key, int change, DateTime? after, bool stored)
+        private void Settle(Song song, int change, DateTime? after, bool stored)
         {
             lock (sync)
             {
-                var song = unsettled[key];
                 if (stored) song.Stored = after;
-                // A later change of the same song says how it ends.
-                if (song.Latest != change) return;
-                unsettled.Remove(key);
-                if (!stored) failed.Add((key, song.Stored));
+                if (song.Latest == change) song.LatestFailed = !stored;
+                song.UnderWay--;
             }
         }
 
-        /// <summary>The songs whose last change failed since the last call, with the like the store holds for each.</summary>
-        public IReadOnlyList<(string Key, DateTime? Stored)> TakeFailed()
+        /// <summary>
+        /// The songs that have no write under way any more and whose last change failed, with the like the store holds for each
+        /// and whether that is another state than the player asked for.
+        /// </summary>
+        public IReadOnlyList<(string Key, DateTime? Stored, bool Lost)> TakeFailed()
         {
             lock (sync)
             {
-                if (failed.Count == 0) return Array.Empty<(string, DateTime?)>();
-                var taken = failed.ToArray();
-                failed.Clear();
-                return taken;
+                if (songs.Count == 0) return Array.Empty<(string, DateTime?, bool)>();
+                var failed = new List<(string, DateTime?, bool)>();
+                foreach (var (key, song) in songs)
+                {
+                    if (song.UnderWay > 0) continue;
+                    // Removing an entry does not disturb the enumeration of a dictionary.
+                    songs.Remove(key);
+                    if (song.LatestFailed) failed.Add((key, song.Stored, song.Stored.HasValue != song.Wanted.HasValue));
+                }
+                return failed;
             }
         }
     }

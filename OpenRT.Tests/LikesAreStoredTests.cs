@@ -107,7 +107,8 @@ namespace OpenRT.Tests
             player.ToggleLike("Alpha");
             Settle(player);
 
-            Assert.That((player.Activity().Songs["Alpha"].LikedAtUtc, said.Count), Is.EqualTo((since, 1)), "three presses, one notice");
+            Assert.That(player.Activity().Songs["Alpha"].LikedAtUtc, Is.EqualTo(since));
+            Assert.That(said, Is.EqualTo(new[] { Texts.Messages.UnfavouriteUnsaved() }), "three presses, one notice");
         }
 
         [Test]
@@ -135,6 +136,53 @@ namespace OpenRT.Tests
             Settle(player);
 
             Assert.That((player.IsLiked("Alpha"), Stored("Alpha"), said.Count), Is.EqualTo((true, true, 0)));
+        }
+
+        [Test]
+        public void AFailureNotHeardOfYetDoesNotCountAsALikeAtTheNextPress()
+        {
+            var player = NewPlayer();
+            NoLikeIsStored();
+
+            player.ToggleLike("Alpha");
+            // The write has failed, and the next press comes before the player's next update.
+            HangGuard.Wait("the like to fail", writes.FlushAsync());
+            player.ToggleLike("Alpha");
+            Settle(player);
+
+            Assert.That((player.IsLiked("Alpha"), Stored("Alpha"), said.Count), Is.EqualTo((false, false, 0)),
+                "the second press asked for what is stored");
+        }
+
+        [Test]
+        public void APressTheFullQueueRefusesLeavesTheLikeBeforeItAsItEnds()
+        {
+            using var small = new DatabaseWriteQueue(database, capacity: 1, report: _ => { });
+            var player = library.Player(new MusicStore(database, small), notSaved: said.Add);
+            player.Restore();
+            using var writing = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            try
+            {
+                Assert.That(small.TryEnqueue((_, _) =>
+                {
+                    writing.Set();
+                    release.Wait();
+                }), Is.True);
+                HangGuard.Wait(writing, "the writer to start");
+                // The like waits as the one write the queue takes, and taking it back is refused.
+                player.ToggleLike("Alpha");
+                player.ToggleLike("Alpha");
+            }
+            finally
+            {
+                release.Set();
+            }
+            HangGuard.Wait("the like to be written", small.FlushAsync());
+            player.Update(0);
+
+            Assert.That((player.IsLiked("Alpha"), Stored("Alpha")), Is.EqualTo((true, true)));
+            Assert.That(said, Is.EqualTo(new[] { Texts.Messages.UnfavouriteUnsaved() }));
         }
 
         [Test]
