@@ -15,6 +15,7 @@ using OpenRT.Startup;
 using OpenRT.Storage;
 using OpenRT.Threading;
 using OpenRT.UI.Preview;
+using OpenRT.UI.Screens;
 using Veldrid;
 using Veldrid.Sdl2;
 
@@ -180,6 +181,55 @@ namespace OpenRT.Tests
                 Assert.That(ended, Is.False, "a normal close must not end the process by force");
                 Assert.That(game.ShowRequests.Ask().Result, Is.EqualTo(ShowAnswer.Closing), "a start that comes now has to wait for the end");
             });
+        }
+
+        // The whole game again, with a ruleset that is being edited when the window is asked to close.
+        [Test]
+        public void AWindowAskedToCloseWhileARulesetHasUnsavedEditsAsksFirst([Values] CloseRequest request)
+        {
+            if (!OperatingSystem.IsLinux() || Environment.GetEnvironmentVariable("OPENRT_TESTS_DRAW") != "1"
+                || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")))
+                Assert.Ignore("Needs a Linux display and OPENRT_TESTS_DRAW=1.");
+
+            var game = new Game(new StorageLocation(dir, StorageKind.Temporary)) { Backend = GraphicsBackend.Vulkan };
+            Exception? failure = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    using (game) game.Run();
+                }
+                catch (Exception ex)
+                {
+                    failure = ex;
+                }
+            })
+            { IsBackground = true, Name = "game under test" };
+            thread.Start();
+            try
+            {
+                HangGuard.Until(() => failure != null || Get<bool>(game, "firstFrameLogged"), "the first frame");
+                Assert.That(failure, Is.Null);
+                var editor = Get<RulesetEditorScreen>(game, "rulesetEditor");
+                editor.OpenCloneOf(RulesetLibrary.IdVsrgContinuousJ4, "Own");
+                editor.SetDescription("not saved yet");
+
+                Push(request, Get<Sdl2Window>(game, "window"));
+                HangGuard.Until(() => editor.HasDialog || !Get<bool>(game, "isRunning"), "the game to take the request");
+
+                Assert.That(Get<bool>(game, "isRunning"), Is.True, "the game closed without a question");
+                Assert.That((editor.IsOpen, editor.IsDirty), Is.EqualTo((true, true)));
+
+                editor.HandleKey(Key.Right, ModifierKeys.None);
+                editor.HandleKey(Key.Enter, ModifierKeys.None);
+                HangGuard.Until(() => !thread.IsAlive, "the game to end once the edits were given up");
+                Assert.That(failure, Is.Null);
+            }
+            finally
+            {
+                Set(game, "isRunning", false);
+                HangGuard.Until(() => !thread.IsAlive, "the game to end");
+            }
         }
 
         [Test]
