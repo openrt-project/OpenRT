@@ -102,10 +102,10 @@ namespace OpenRT.Tests.Gameplay
         };
 
         // Plays the inputs as the game does: each step hands over what has happened since the one before, then updates, then draws.
-        private Run Play(int stepsPerSecond, Action<Input> input, Action<double, double> update, Action<double> draw, ScoreProcessor scores)
+        private Run Play(int stepsPerSecond, Action<Input> input, Action<double, double> update, Action<double> draw, ScoreProcessor scores, GameMode mode)
         {
             var judgments = new List<(HitResult, double, double)>();
-            scores.OnJudged += e => judgments.Add((e.Result, e.TimeOffset, e.Time));
+            scores.Listen(mode, e => judgments.Add((e.Result, e.TimeOffset, e.Time)));
             var pictures = new List<RgbaPixel[]>();
             int next = 0;
             int steps = PlayMs * stepsPerSecond / 1000;
@@ -199,7 +199,8 @@ namespace OpenRT.Tests.Gameplay
                     mode.VsrgPlayfield.UpdateLayout((int)Width, (int)Height);
                 },
                 now => mode.Draw(renderer!, now),
-                scores);
+                scores,
+                GameMode.Vsrg);
         }
 
         private Run PlayTyping(int stepsPerSecond)
@@ -232,7 +233,8 @@ namespace OpenRT.Tests.Gameplay
                     playfield.UpdateLayout(new System.Numerics.Vector2(Width, Height), System.Numerics.Vector2.Zero);
                 },
                 _ => playfield.Draw(renderer!),
-                scores);
+                scores,
+                GameMode.Typing);
         }
 
         [Test]

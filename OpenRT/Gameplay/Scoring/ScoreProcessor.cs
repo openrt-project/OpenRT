@@ -174,7 +174,16 @@ namespace OpenRT.Gameplay.Scoring
         }
 
         public readonly List<JudgmentEvent> Judgments = new();
-        public event Action<JudgmentEvent>? OnJudged;
+
+        // One list of listeners for each GameMode, by its value.
+        private readonly Action<JudgmentEvent>?[] listeners = new Action<JudgmentEvent>?[Enum.GetValues<GameMode>().Length];
+
+        /// <summary>
+        /// Announces every judgment of the plays of <paramref name="mode"/> to <paramref name="listener"/>. The modes share this
+        /// score processor and their playfields listen for as long as the game runs, so a listener names its mode here and hears
+        /// nothing of the other's plays.
+        /// </summary>
+        public void Listen(GameMode mode, Action<JudgmentEvent> listener) => listeners[(int)mode] += listener;
 
         /// <summary>
         /// The overall difficulty path's dynamic hit windows (OD 0 -> OD 5 -> OD 10), used when no judge level is set:
@@ -254,6 +263,7 @@ namespace OpenRT.Gameplay.Scoring
         /// Under Rhythm Judge, what the judge found the result to be worth; null works it out from the offset, which cannot know of a
         /// broken hold. Ignored by all other rules.
         /// </param>
+        /// <param name="mode">The mode of the play, whose listeners alone hear of the result (<see cref="Listen"/>).</param>
         public void ApplyJudgment(
             HitResult result,
             double offsetMs,
@@ -262,7 +272,8 @@ namespace OpenRT.Gameplay.Scoring
             object? note = null,
             long? exactErrorTicks = null,
             bool isRelease = false,
-            long? points = null)
+            long? points = null,
+            GameMode mode = GameMode.Typing)
         {
             var evt = new JudgmentEvent
             {
@@ -352,7 +363,7 @@ namespace OpenRT.Gameplay.Scoring
             }
 
             RecalculateAccuracy();
-            OnJudged?.Invoke(evt);
+            listeners[(int)mode]?.Invoke(evt);
         }
 
         /// <summary>Ends the combo without a result: a Rhythm Judge hold was let go too early for the first time.</summary>

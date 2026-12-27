@@ -1,7 +1,12 @@
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
+using OpenRT.Beatmaps;
+using OpenRT.Formats;
 using OpenRT.Gameplay;
 using OpenRT.Gameplay.Scoring;
+using OpenRT.Skinning;
+using OpenRT.Timing;
 
 namespace OpenRT.Tests
 {
@@ -19,7 +24,7 @@ namespace OpenRT.Tests
             scores = new ScoreProcessor();
             sound = new ComboBreakSound();
             played = new List<bool>();
-            scores.OnJudged += evt => played.Add(sound.Judged(evt.Result, scores.Combo));
+            scores.Listen(GameMode.Typing, evt => played.Add(sound.Judged(evt.Result, scores.Combo)));
         }
 
         private void Hits(int count)
@@ -91,6 +96,58 @@ namespace OpenRT.Tests
             sound.Reset();
             Hits(3);
             Assert.That(Miss(), Is.True);
+        }
+
+        // A lane play of one tap every 200 ms, of which the first ones are hit and all others are missed.
+        private static List<int> SoundsAfterEachMiss(VsrgGameMode lanes, RecordingSamplePlayer samples, int hits, int misses)
+        {
+            var chart = new BeatmapDifficulty
+            {
+                Mode = GameMode.Vsrg,
+                KeyCount = 4,
+                IsLoaded = true,
+                Notes = Enumerable.Range(0, hits + misses)
+                    .Select(i => new HitNote { StartTime = ChartTime.FromMilliseconds(1000 + 200 * i), TypeString = "tap" })
+                    .ToList()
+            };
+            lanes.BeginSession(new GameModeSessionConfig { Difficulty = chart, VsrgRulesetId = OrtrReplay.RulesetVsrgContinuous });
+            samples.Played.Clear();
+
+            for (int i = 0; i < hits; i++)
+            {
+                long at = InputTiming.MillisecondsToTicks(1000 + 200 * i);
+                lanes.HandleColumnPress(0, at);
+                lanes.HandleColumnRelease(0, at + 1);
+            }
+
+            var sounds = new List<int>();
+            for (int missed = 1; missed <= misses; missed++)
+            {
+                double t = 1000 + 200 * (hits + missed - 1);
+                while (lanes.GetCurrentSummary()!.Miss < missed) lanes.Update(t += 10, 10);
+                sounds.Add(samples.Count("combobreak"));
+            }
+            return sounds;
+        }
+
+        [TestCase(1)]
+        [TestCase(30)]
+        public void ALanePlaySoundsAtTheMissThatEndsTheCombo(int hits)
+        {
+            var samples = new RecordingSamplePlayer();
+            var lanes = new VsrgGameMode(new SkinManager("TestSkins"), samples, new ScoreProcessor());
+
+            Assert.That(SoundsAfterEachMiss(lanes, samples, hits, misses: 3), Is.EqualTo(new[] { 1, 1, 1 }));
+        }
+
+        [Test]
+        public void EachLanePlayHasAFirstBreak()
+        {
+            var samples = new RecordingSamplePlayer();
+            var lanes = new VsrgGameMode(new SkinManager("TestSkins"), samples, new ScoreProcessor());
+
+            Assert.That(SoundsAfterEachMiss(lanes, samples, hits: 3, misses: 1), Is.EqualTo(new[] { 1 }));
+            Assert.That(SoundsAfterEachMiss(lanes, samples, hits: 3, misses: 1), Is.EqualTo(new[] { 1 }));
         }
     }
 }

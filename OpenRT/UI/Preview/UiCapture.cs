@@ -617,7 +617,8 @@ namespace OpenRT.UI.Preview
                     sampleResults[i],
                     sampleOffsets[i],
                     chartTimeMs - 400.0 + i * 38.0,
-                    $"C{i % keyCount}");
+                    $"C{i % keyCount}",
+                    mode: GameMode.Vsrg);
             }
 
             var notes = new List<HitNote>();

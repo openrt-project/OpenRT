@@ -562,7 +562,7 @@ namespace OpenRT.Gameplay.Drawables
             RelativeSizeAxes = Axes.Both;
             Size = Vector2.One;
 
-            URBar = new URBarDrawable(scoreProcessor, skinManager, () => skinManager.CurrentVsrgSkin.Value)
+            URBar = new URBarDrawable(scoreProcessor, skinManager, GameMode.Vsrg, () => skinManager.CurrentVsrgSkin.Value)
             {
                 Anchor = Anchor.BottomCentre,
                 Origin = Anchor.BottomCentre,

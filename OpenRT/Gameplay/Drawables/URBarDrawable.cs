@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using OpenRT.Beatmaps;
 using OpenRT.Framework.Graphics;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
@@ -38,13 +39,14 @@ namespace OpenRT.Gameplay.Drawables
             DefaultColours.Good, DefaultColours.Bad, DefaultColours.Miss
         };
 
+        /// <param name="mode">The mode whose plays the bar shows.</param>
         /// <param name="colourSkin">The skin whose judgment colours the bar draws with; the current typing skin when null.</param>
-        public URBarDrawable(ScoreProcessor scoreProcessor, SkinManager skinManager, Func<SkinData>? colourSkin = null)
+        public URBarDrawable(ScoreProcessor scoreProcessor, SkinManager skinManager, GameMode mode = GameMode.Typing, Func<SkinData>? colourSkin = null)
         {
             this.scoreProcessor = scoreProcessor;
             this.skinManager = skinManager;
             this.colourSkin = colourSkin ?? (() => skinManager.CurrentSkin.Value);
-            scoreProcessor.OnJudged += HandleJudgment;
+            scoreProcessor.Listen(mode, HandleJudgment);
 
             Size = BaseSize;
         }

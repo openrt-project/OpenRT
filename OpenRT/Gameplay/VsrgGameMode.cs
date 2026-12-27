@@ -529,6 +529,7 @@ namespace OpenRT.Gameplay
             isAutoplay = false;
             syncedEventCount = 0;
             lastKnownCombo = 0;
+            comboBreakSound.Reset();
             lastSummary = null;
             playsNoteSounds = false;
             noteSounds = null;
@@ -689,16 +690,17 @@ namespace OpenRT.Gameplay
             playfield.UpdateSummary(summary);
 
             var events = summary.Events;
-            if (events.Count <= syncedEventCount)
-                return;
-
+            int combo = lastKnownCombo;
             var notes = activeDifficulty?.Notes;
             for (int i = syncedEventCount; i < events.Count; i++)
             {
                 VsrgJudgeEvent ev = events[i];
                 double errorMs = InputTiming.TicksToMilliseconds(ev.ErrorTicks);
                 double eventTimeMs = InputTiming.TicksToMilliseconds(ev.ChartTicks);
-                bool brokeCombo = comboBreakSound.Judged(ev.IsMineHit ? HitResult.Miss : ev.Judgement, lastKnownCombo);
+                HitResult result = ev.IsMineHit ? HitResult.Miss : ev.Judgement;
+                if (result == HitResult.Miss) combo = 0;
+                else if (result != HitResult.None) combo++;
+                bool brokeCombo = comboBreakSound.Judged(result, combo);
 
                 if (ev.IsMineHit)
                 {
@@ -727,9 +729,14 @@ namespace OpenRT.Gameplay
                         note,
                         ev.ErrorTicks,
                         // Rhythm Judge releases have windows of their own, so they stay off the timing bar.
-                        isRelease: ev.IsRelease && activeRuleset?.RulesetId == OrtrReplay.RulesetRhythmJudgeLanes);
+                        isRelease: ev.IsRelease && activeRuleset?.RulesetId == OrtrReplay.RulesetRhythmJudgeLanes,
+                        mode: GameMode.Vsrg);
                 }
             }
+
+            // A hold let go early ends the combo without an event of its own. It sounds like a miss, as in RhythmTyper.
+            if (summary.Combo < combo && comboBreakSound.Judged(HitResult.Miss, summary.Combo))
+                audioManager.PlaySample("combobreak");
 
             syncedEventCount = events.Count;
             lastKnownCombo = summary.Combo;
