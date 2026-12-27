@@ -834,6 +834,7 @@ namespace OpenRT
                 appliedCursorVisible = 1;
             }
 
+            isRunning = false;
             stopListening();
 
             // Drawing ends first. Dispose releases the graphics device after it, and destroys the window last.
@@ -1044,6 +1045,10 @@ namespace OpenRT
 
         private void UpdateStep(double elapsedMs)
         {
+            // Closing takes a while before this thread stops. The play stands still meanwhile, so that no note passes that
+            // nobody can press any more.
+            if (!isRunning) return;
+
             // Clock first, then input, then the miss check: a press stamped before a note's deadline
             // must be judged before the same frame's miss check passes that deadline.
             uiClock.ProcessFrame();
@@ -5595,11 +5600,11 @@ namespace OpenRT
 
         public void ReturnToSongSelect()
         {
+            EndRecording();
             returnToProfile = false;
             ClearReplayPlayback();
             resultsRescoreSession.Clear();
             playResult = null;
-            replayRecorder.Discard();
             // Leaving during the lead-in must not keep the clock below zero: song select follows the track itself.
             if (leadIn != null && currentTrack != null) masterClock.ChangeSource(currentTrack);
             leadIn = null;
@@ -6217,13 +6222,13 @@ namespace OpenRT
             resultsButtons = null;
         }
 
-        // How far past the chart's last object the clock runs before nothing is left to judge: the miss window, and under Rhythm Judge,
+        // How far past the chart's last object the clock runs before the results are due: the miss window, and under Rhythm Judge,
         // which judges a hold at its release too, the release window with the offsets of the release clock.
         private double WaitAfterLastObjectMs()
         {
-            double extraOffsetMs = activeReplayPlayer != null
-                ? Math.Max(0.0, InputTiming.JudgementOffset(playAudioOffsetMs, activeReplayPlayer.PlaybackRate))
-                : 0.0;
+            // A play is judged behind the song by its audio offset.
+            double extraOffsetMs = Math.Max(0.0, InputTiming.JudgementOffset(
+                playAudioOffsetMs, activeReplayPlayer?.PlaybackRate ?? scoreProcessor.RatePermille / (double)InputTiming.RatePermilleScale));
             double wait = scoreProcessor.WindowMiss + extraOffsetMs;
             if (scoreProcessor.RhythmJudgeTickRules is not { } rhythmJudge)
                 return wait;
@@ -6400,7 +6405,9 @@ namespace OpenRT
                 });
 
                 if (!wasWatchingReplay && vsrgReplay != null)
-                    EnqueueReplaySave(vsrgReplay, set, diff, vsrgOdOverride, vsrgResultGen, vsrgJudging);
+                    SaveFinishedPlay(new FinishedPlay(vsrgReplay, set, diff, vsrgOdOverride, vsrgJudging), vsrgResultGen);
+                else if (!wasWatchingReplay && !vsrgAutoplay)
+                    TellUnfitChart(diff, vsrgResultGen);
                 return;
             }
 
@@ -6525,7 +6532,9 @@ namespace OpenRT
             });
 
             if (!wasWatchingReplay && completedReplay != null)
-                EnqueueReplaySave(completedReplay, set, diff, odOverride, resultGen, judging);
+                SaveFinishedPlay(new FinishedPlay(completedReplay, set, diff, odOverride, judging), resultGen);
+            else if (!wasWatchingReplay && !isAutoplay)
+                TellUnfitChart(diff, resultGen);
         }
 
         // The mods chip of a play just ended. It keeps the mods and the numbers, and asks for their marks when it is read.
@@ -6560,56 +6569,6 @@ namespace OpenRT
         private static TextBuilt<string> PlayedWhen(string? playedAtUtc, DateTimeOffset openedAt) =>
             new(() => RelativeTime.PlayedSentence(playedAtUtc, openedAt));
 
-        private void EnqueueReplaySave(
-            OrtrReplay replay, BeatmapSet set, BeatmapDifficulty diff, double? odOverride, int resultGeneration,
-            Task<R7Judgement?> judging)
-        {
-            // With nothing judged, as on a chart without notes, the accuracy reads as 100 %, so such a play is not kept.
-            if (replay.Results is { } results && results.Counts.All(count => count == 0)) return;
-
-            string? chartTitle = string.IsNullOrWhiteSpace(set.Meta.SongName) ? diff.Name : set.Meta.SongName;
-            var saveTask = Task.Run(async () =>
-            {
-                try
-                {
-                    var written = ReplayPath.WriteAtomic(dataRoot, replay, chartTitle);
-                    var record = PlayEvaluator.Evaluate(
-                        replay,
-                        written.RelativePath,
-                        written.ReplaySha256,
-                        written.FileLength,
-                        written.WriteTicks,
-                        set,
-                        diff,
-                        odOverride: odOverride,
-                        fallbackPlayedAtUtc: new DateTimeOffset(written.WriteTicks, TimeSpan.Zero),
-                        judged: await judging.ConfigureAwait(false));
-                    TryUpdatePlayResult(resultGeneration, cur => cur with
-                    {
-                        ReplayPath = record.ReplayPath,
-                        CanExport = true,
-                        CanWatchReplay = true
-                    });
-                    if (!playStore.TryEnqueueUpsert(record))
-                        Console.WriteLine($"[WARN] ERR_REPLAY_SAVE_INDEX_SKIPPED: {written.RelativePath}: play store queue rejected upsert");
-                    else if (dbWriteQueue != null)
-                        await dbWriteQueue.FlushAsync().ConfigureAwait(false);
-                    PlaysChanged();
-                }
-                catch (Exception ex) when (ex is not OutOfMemoryException)
-                {
-                    Console.WriteLine($"[ERROR] ERR_REPLAY_SAVE_FAILED: {ex.GetType().Name}: {ex.Message}");
-                }
-            });
-
-            lock (pendingReplaySavesLock)
-            {
-                pendingReplaySaves.RemoveAll(t => t.IsCompleted);
-                if (!saveTask.IsCompleted)
-                    pendingReplaySaves.Add(saveTask);
-            }
-        }
-
         private void WaitForPendingReplaySaves()
         {
             Task[] inFlight;
@@ -6618,7 +6577,6 @@ namespace OpenRT
                 pendingReplaySaves.RemoveAll(t => t.IsCompleted);
                 if (pendingReplaySaves.Count == 0) return;
                 inFlight = pendingReplaySaves.ToArray();
-                pendingReplaySaves.Clear();
             }
 
             try
@@ -6638,7 +6596,7 @@ namespace OpenRT
         /// </summary>
         private void RetryPlay()
         {
-            replayRecorder.Discard();
+            EndRecording();
             if (currentBeatmapSet == null || currentDifficulty == null) return;
             if (activeReplayPlayer is { } player)
             {
@@ -6691,6 +6649,9 @@ namespace OpenRT
                     break;
                 case PlayResult.RescoreResetAction:
                     ResetResultsRuleset();
+                    break;
+                case PlayResult.SaveAgainAction:
+                    SavePlayAgain();
                     break;
                 case PlayResult.ExportReplayAction:
                     ExportCurrentReplay();
@@ -7005,9 +6966,10 @@ namespace OpenRT
         }
 
         /// <summary>
-        /// Validates that <paramref name="replayRelativePath"/> stays strictly inside <paramref name="dataRoot"/> without
-        /// traversal or symlink escapes, reads it via <see cref="OrtrPackage.Read(string)"/>, verifies OpenRT ruleset
-        /// parameters and optional <paramref name="expectedChartHash"/>, and compiles a <see cref="ReplayPlayer"/>.
+        /// Validates that <paramref name="replayRelativePath"/> stays inside the <c>Replays</c> folder of
+        /// <paramref name="dataRoot"/> without traversal or symlink escapes, reads it via
+        /// <see cref="OrtrPackage.Read(string)"/>, verifies OpenRT ruleset parameters and optional
+        /// <paramref name="expectedChartHash"/>, and compiles a <see cref="ReplayPlayer"/>.
         /// A replay carrying <paramref name="earlierChartHash"/>, an identity an earlier build gave the same chart,
         /// is accepted too.
         /// </summary>
@@ -7019,7 +6981,7 @@ namespace OpenRT
         {
             try
             {
-                if (!TryResolveReplayFileInsideDataRoot(
+                if (!TryResolveReplayFile(
                         dataRoot,
                         replayRelativePath,
                         out string fullDataRoot,
@@ -7079,7 +7041,7 @@ namespace OpenRT
             }
         }
 
-        private static bool TryResolveReplayFileInsideDataRoot(
+        private static bool TryResolveReplayFile(
             string dataRoot,
             string? replayRelativePath,
             out string fullDataRoot,
@@ -7110,11 +7072,10 @@ namespace OpenRT
 
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             fullDataRoot = Path.GetFullPath(dataRoot);
-            string dataPrefix = Path.EndsInDirectorySeparator(fullDataRoot)
-                ? fullDataRoot
-                : fullDataRoot + Path.DirectorySeparatorChar;
+            string replaysRoot = Path.GetFullPath(ChartLibrary.ReplaysDirectory(fullDataRoot));
+            string replaysPrefix = replaysRoot + Path.DirectorySeparatorChar;
             string candidate = Path.GetFullPath(Path.Combine(fullDataRoot, osInput));
-            if (!candidate.StartsWith(dataPrefix, comparison)
+            if (!candidate.StartsWith(replaysPrefix, comparison)
                 || !candidate.EndsWith(OrtrPackage.Extension, StringComparison.OrdinalIgnoreCase))
             {
                 failure = ReplayPlaybackLoadResult.Fail("ERR_REPLAY_PATH_ESCAPE", Texts.Results.ReplayPathOutside());
@@ -7126,12 +7087,13 @@ namespace OpenRT
                 return false;
             }
 
-            string realDataRoot = ResolveReplayRealPath(fullDataRoot);
-            string realDataPrefix = Path.EndsInDirectorySeparator(realDataRoot)
-                ? realDataRoot
-                : realDataRoot + Path.DirectorySeparatorChar;
+            // The folder itself may be a link to another drive, so the file is held against where it really is.
+            string realReplaysRoot = ResolveReplayRealPath(replaysRoot);
+            string realReplaysPrefix = Path.EndsInDirectorySeparator(realReplaysRoot)
+                ? realReplaysRoot
+                : realReplaysRoot + Path.DirectorySeparatorChar;
             string realCandidate = ResolveReplayRealPath(candidate);
-            if (!realCandidate.StartsWith(realDataPrefix, comparison)
+            if (!realCandidate.StartsWith(realReplaysPrefix, comparison)
                 || !realCandidate.EndsWith(OrtrPackage.Extension, StringComparison.OrdinalIgnoreCase))
             {
                 failure = ReplayPlaybackLoadResult.Fail("ERR_REPLAY_PATH_ESCAPE", Texts.Results.ReplayLinkOutside());
@@ -8174,6 +8136,8 @@ namespace OpenRT
             string chartHash = diff.ChartHash ?? "";
             if (string.IsNullOrEmpty(chartHash))
             {
+                if (diff.HasNoIdentity)
+                    return (Array.Empty<ScoreRow>(), ScoreListState.Empty, Texts.SongSelect.PlaysUnsavable(), r7, chartKey);
                 // Keep ScoreStatusText null in snapshot mode so empty-DB visual snapshots show the panel without plays.
                 string? statusText = !diff.IsLoaded && ortmConversionWorker != null && snapshotDirectory == null ? Texts.SongSelect.ChartPreparing() : null;
                 return (Array.Empty<ScoreRow>(), ScoreListState.Empty, statusText, r7, chartKey);
@@ -9956,7 +9920,7 @@ namespace OpenRT
         private void SaveForClosing()
         {
             if (snapshotDirectory != null) UiBusy.Track(null);
-            ClearReplayPlayback();
+            isRunning = false;
             profileScreen?.Dispose();
             updateChecker?.Dispose();
             settings?.Dispose();
@@ -9970,6 +9934,9 @@ namespace OpenRT
             // After the update thread, which steps the page, its search, the sign-in and a sounding preview.
             DisposeGetMaps();
             mapDownloads?.Dispose();
+            // A game that never finished starting has no play to keep.
+            if (currentScreen == ScreenState.Gameplay) EndRecording();
+            ClearReplayPlayback();
             WaitForPendingReplaySaves();
             // After the saves, which each end with a rating read.
             WaitForRatingReads();

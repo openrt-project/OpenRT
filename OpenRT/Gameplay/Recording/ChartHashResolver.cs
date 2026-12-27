@@ -35,7 +35,8 @@ namespace OpenRT.Gameplay.Recording
         /// Returns <paramref name="diff"/>'s valid 64-character lowercase hex <c>ChartHash</c>. When not already
         /// cached, encodes the chart's timing points and play map canonically via <see cref="OrtmPackage.EncodeMapCbor"/>,
         /// caches the computed hash on <see cref="BeatmapDifficulty.ChartHash"/>, and returns it. Returns <c>null</c>
-        /// cleanly when the chart is unloaded, uses keys outside the 41-key layout, or fails canonical map validation.
+        /// cleanly when the chart is unloaded, uses keys outside the 41-key layout, or fails canonical map validation; for a
+        /// loaded chart <see cref="BeatmapDifficulty.HasNoIdentity"/> then says so.
         /// </summary>
         public static string? Resolve(BeatmapSet? set, BeatmapDifficulty diff)
         {
@@ -47,6 +48,15 @@ namespace OpenRT.Gameplay.Recording
             if (!diff.IsLoaded)
                 return null;
 
+            string? hash = ComputeLoaded(set, diff);
+            diff.HasNoIdentity = hash == null;
+            if (hash != null)
+                diff.ChartHash = hash;
+            return hash;
+        }
+
+        private static string? ComputeLoaded(BeatmapSet? set, BeatmapDifficulty diff)
+        {
             BeatmapSet? effectiveSet = set ?? diff.ParentSet;
             var timingPoints = BuildTimingPoints(effectiveSet, diff);
             if (timingPoints is null)
@@ -77,11 +87,7 @@ namespace OpenRT.Gameplay.Recording
                 return null;
             }
 
-            if (!IsValidHex(chart.ChartHash))
-                return null;
-
-            diff.ChartHash = chart.ChartHash;
-            return chart.ChartHash;
+            return IsValidHex(chart.ChartHash) ? chart.ChartHash : null;
         }
 
         private static List<OrtmTimingPoint>? BuildTimingPoints(BeatmapSet? set, BeatmapDifficulty diff)

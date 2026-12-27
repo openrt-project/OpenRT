@@ -264,8 +264,9 @@ namespace OpenRT.Tests.Formats
             Directory.CreateDirectory(root);
             try
             {
-                OrtrPackage.Write(Path.Combine(root, "rhythm-judge.ortr"), RhythmJudgeReplay(OrtrReplay.RulesetRhythmJudgeTyping));
-                var result = Game.TryLoadReplayForPlayback(root, "rhythm-judge.ortr", expectedChartHash: null);
+                Directory.CreateDirectory(Path.Combine(root, "Replays"));
+                OrtrPackage.Write(Path.Combine(root, "Replays", "rhythm-judge.ortr"), RhythmJudgeReplay(OrtrReplay.RulesetRhythmJudgeTyping));
+                var result = Game.TryLoadReplayForPlayback(root, "Replays/rhythm-judge.ortr", expectedChartHash: null);
 
                 Assert.That(result.Succeeded, Is.True, result.UserMessage);
                 Assert.That(result.Player!.Replay.RhythmJudgeLevel, Is.EqualTo(7));

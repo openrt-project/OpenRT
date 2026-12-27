@@ -480,6 +480,12 @@ namespace OpenRT.Gameplay.Scoring
             return slot >= 0 && noteJudged[slot];
         }
 
+        /// <summary>
+        /// A custom ruleset scores finished plays only, and one that counts empty presses would never be done with a play that
+        /// goes on.
+        /// </summary>
+        public bool EverythingJudged(long chartTicks) => finished;
+
         public CustomRulesetSummary GetCustomSummary()
         {
             var baseSummary = GetCurrentSummary();

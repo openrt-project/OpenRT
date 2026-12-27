@@ -79,6 +79,78 @@ namespace OpenRT
             /// </summary>
             public static partial string RestoreOwnRules();
 
+            // ---------------------------------------------------------------- a play that is not saved
+
+            /// <summary>
+            /// Where: results screen, a coloured strip across the top. The button results-save-play-again is at the bottom of the screen
+            /// Means: neither the score nor the replay of the play on screen could be saved, because the disk is full or the folder Replays is on a drive that is away. It can still be saved while this screen is open, and leaving the screen loses it. Replays is the folder's real name
+            /// Room: about 200 letters, cut off with dots, one line
+            /// </summary>
+            public static partial string PlayUnsaved();
+
+            /// <summary>
+            /// Where: the same strip as results-play-unsaved
+            /// Means: the score is saved, but the replay is not, for the same reasons. It can still be saved while this screen is open
+            /// Room: about 200 letters, cut off with dots, one line
+            /// </summary>
+            public static partial string ReplayUnsaved();
+
+            /// <summary>
+            /// Where: the same strip as results-play-unsaved
+            /// Means: the replay is saved, but the score is not in the lists yet, because the game could not write its own data. Nothing is lost: it can be saved while this screen is open, and otherwise the next start of the game reads it from the replay
+            /// Room: about 200 letters, cut off with dots, one line
+            /// </summary>
+            public static partial string ScoreUnsaved();
+
+            /// <summary>
+            /// Where: the same strip, after the button results-save-play-again was pressed
+            /// Means: the play is being saved once more; the strip then goes away or says again what failed
+            /// Room: about 200 letters, one line
+            /// </summary>
+            public static partial string PlaySaving();
+
+            /// <summary>
+            /// Where: the same strip, after a play on a chart whose file has a mistake
+            /// Means: neither score nor replay of any play on this chart can be saved, because something in the chart's file is not allowed. song-select-plays-unsavable says so before the play
+            /// Room: about 200 letters, cut off with dots, one line
+            /// </summary>
+            public static partial string ChartUnfit();
+
+            /// <summary>
+            /// Where: results screen, bottom left row, button, shown with results-play-unsaved, results-replay-unsaved and results-score-unsaved
+            /// Means: tries once more to save the play
+            /// Room: about 25 letters, one line; the button grows with the text
+            /// </summary>
+            public static partial string SavePlayAgain();
+
+            /// <summary>
+            /// Where: title of a notice in the corner, after the player left a finished play before it was saved
+            /// Means: the notice is about the play just finished; the body says what went wrong
+            /// Room: about 45 letters, one line
+            /// </summary>
+            public static partial string LastPlayTitle();
+
+            /// <summary>
+            /// Where: body under results-last-play-title
+            /// Means: neither the score nor the replay of that play could be saved, and it is lost; the player can keep the next ones from being lost. Replays is the folder's real name
+            /// Room: wraps, about 45 letters a line
+            /// </summary>
+            public static partial string LastPlayLost();
+
+            /// <summary>
+            /// Where: body under results-last-play-title
+            /// Means: the score of that play is saved, but its replay could not be. Replays is the folder's real name
+            /// Room: wraps, about 45 letters a line
+            /// </summary>
+            public static partial string LastReplayLost();
+
+            /// <summary>
+            /// Where: body under results-last-play-title
+            /// Means: the replay of that play is saved, but the score could not be put into the lists. The next start of the game reads it from the replay, so nothing is lost
+            /// Room: wraps, about 45 letters a line
+            /// </summary>
+            public static partial string LastScoreLater();
+
             // ---------------------------------------------------------------- numbers
 
             /// <summary>
@@ -295,14 +367,14 @@ namespace OpenRT
 
             /// <summary>
             /// Where: body of the same notice
-            /// Means: the saved location of the replay points outside the game's data folder, so it is refused
+            /// Means: the saved location of the replay points outside the folder named Replays, where the game keeps them, so it is refused. Replays is the folder's real name
             /// Room: free, wraps
             /// </summary>
             public static partial string ReplayPathOutside();
 
             /// <summary>
             /// Where: body of the same notice
-            /// Means: the replay file is a link that leads outside the game's data folder, so it is refused
+            /// Means: the replay file is a link that leads outside the folder named Replays, so it is refused. Replays is the folder's real name
             /// Room: free, wraps
             /// </summary>
             public static partial string ReplayLinkOutside();

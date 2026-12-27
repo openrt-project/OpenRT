@@ -49,6 +49,28 @@ namespace OpenRT.UI.Preview
         public string BannerText => Texts.Results.TemporaryViewNotice(RulesetName);
     }
 
+    /// <summary>What the results say about keeping the play, when there is something to say.</summary>
+    public enum PlaySaveNotice
+    {
+        /// <summary>The play is saved, or nothing is known against it yet.</summary>
+        None = 0,
+
+        /// <summary>Neither the score nor the replay could be saved; the play can be saved again.</summary>
+        PlayUnsaved,
+
+        /// <summary>The score is saved and the replay is not; it can be saved again.</summary>
+        ReplayUnsaved,
+
+        /// <summary>The replay is saved and the score is not; it can be saved again, or comes with the next start.</summary>
+        ScoreUnsaved,
+
+        /// <summary>The play is being saved again.</summary>
+        SavingAgain,
+
+        /// <summary>No play on this chart can be saved, because the chart has no identity.</summary>
+        ChartUnfit
+    }
+
     /// <summary>A finished play judged again at Rhythm Judge R7, when it was not played at R7.</summary>
     public sealed record PlayResultR7View(
         string Grade,
@@ -80,6 +102,8 @@ namespace OpenRT.UI.Preview
     /// The short name of the rules the play was judged by (see <see cref="PlayLabel"/>), or null when a chip already names
     /// them or they are unknown.
     /// </param>
+    /// <param name="SaveNotice">Shown as a strip under the title, with a button where the play can be saved again.</param>
+    /// <param name="Unsaved">The play itself while it is not saved in full, for that button; null while it is being saved.</param>
     public sealed record PlayResult(
         string Grade, long Score, double Accuracy, int MaxCombo,
         int? Marvelous, int Perfect, int Great, int Good, int Bad, int Miss,
@@ -102,7 +126,9 @@ namespace OpenRT.UI.Preview
         long AvatarWriteTicks = 0,
         PlayResultRescoreView? TemporaryRescore = null,
         TextBuilt<string>? ActiveRulesetWords = null,
-        IReadOnlyList<string>? AvailableRulesetNames = null)
+        IReadOnlyList<string>? AvailableRulesetNames = null,
+        PlaySaveNotice SaveNotice = PlaySaveNotice.None,
+        FinishedPlay? Unsaved = null)
     {
         // A play result holds how to ask for its lines, never the words, so that it follows the words in use.
         public string RatingLabel => RatingLabelWords.Value;
@@ -119,6 +145,7 @@ namespace OpenRT.UI.Preview
         public const string PlayAction = "Play";
         public const string WatchReplayAction = "Watch replay";
         public const string ExportReplayAction = "Export replay";
+        public const string SaveAgainAction = "saveAgain";
         public const string PlayedModeAction = "Played";
         public const string R7ModeAction = "scoreAtR7";
 
@@ -136,8 +163,23 @@ namespace OpenRT.UI.Preview
             PlayAction => Texts.Common.PlaySong(),
             WatchReplayAction => Texts.Results.ViewReplay(),
             ExportReplayAction => Texts.Results.SaveReplay(),
+            SaveAgainAction => Texts.Results.SavePlayAgain(),
             DoneAction => Texts.Common.FinishViewing(),
             _ => action
+        };
+
+        /// <summary>Whether the play can be saved again from the results.</summary>
+        public bool CanSaveAgain => SaveNotice is PlaySaveNotice.PlayUnsaved or PlaySaveNotice.ReplayUnsaved or PlaySaveNotice.ScoreUnsaved;
+
+        /// <summary>What the strip under the title says about keeping the play, or null when there is nothing to say.</summary>
+        public string? SaveNoticeText => SaveNotice switch
+        {
+            PlaySaveNotice.PlayUnsaved => Texts.Results.PlayUnsaved(),
+            PlaySaveNotice.ReplayUnsaved => Texts.Results.ReplayUnsaved(),
+            PlaySaveNotice.ScoreUnsaved => Texts.Results.ScoreUnsaved(),
+            PlaySaveNotice.SavingAgain => Texts.Results.PlaySaving(),
+            PlaySaveNotice.ChartUnfit => Texts.Results.ChartUnfit(),
+            _ => null
         };
 
         /// <summary>Whether the replay package is present on disk and can be exported.</summary>

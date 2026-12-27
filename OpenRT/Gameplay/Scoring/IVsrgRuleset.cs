@@ -189,6 +189,13 @@ namespace OpenRT.Gameplay.Scoring
         bool IsNoteJudged(int noteIndex);
 
         /// <summary>
+        /// Whether no press, release or pause at <paramref name="chartTicks"/> or later can change the result any more, so that
+        /// <see cref="Finish"/> gives the same whatever the player still does. Ask it after <see cref="AdvanceTo"/> the same
+        /// time.
+        /// </summary>
+        bool EverythingJudged(long chartTicks);
+
+        /// <summary>
         /// Whether the hold is still held at its end by <paramref name="chartTicks"/>, under rules that complete it there
         /// without a release, although the session may not have judged that far yet.
         /// </summary>

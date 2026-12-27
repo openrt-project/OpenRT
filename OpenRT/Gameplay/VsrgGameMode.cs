@@ -476,6 +476,18 @@ namespace OpenRT.Gameplay
             }
         }
 
+        /// <summary>
+        /// Judges the play up to <paramref name="chartTimeMs"/> and says whether no input from there on can change it
+        /// (<see cref="IVsrgJudgeSession.EverythingJudged"/>).
+        /// </summary>
+        public bool EverythingJudgedBy(double chartTimeMs)
+        {
+            if (judgeSession == null) return false;
+            long rawTicks = InputTiming.MillisecondsToTicks(chartTimeMs);
+            judgeSession.AdvanceTo(rawTicks);
+            return judgeSession.EverythingJudged(rawTicks);
+        }
+
         public OrtrReplay? Finish(double chartTimeMs, double wallClockMs)
         {
             if (judgeSession == null)

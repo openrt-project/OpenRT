@@ -458,6 +458,7 @@ namespace OpenRT.Tests.Gameplay
             public VsrgJudgeSummary Finish() => throw new NotSupportedException();
             public VsrgJudgeSummary GetCurrentSummary() => throw new NotSupportedException();
             public VsrgHoldVisualState GetHoldState(int noteIndex) => VsrgHoldVisualState.Completed;
+            public bool EverythingJudged(long chartTicks) => false;
             public bool IsNoteJudged(int noteIndex) => false;
         }
 

@@ -457,7 +457,7 @@ namespace OpenRT.Gameplay.Recording
             pauseActive = false;
         }
 
-        /// <summary>Aborts and clears the active recording session so retries and quits never produce a replay.</summary>
+        /// <summary>Ends and clears the active recording session; nothing of it is kept.</summary>
         public void Discard()
         {
             isRecording = false;

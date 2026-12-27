@@ -918,6 +918,19 @@ namespace OpenRT.Gameplay.Drawables
         }
 
         /// <summary>
+        /// Judges the play up to <paramref name="currentTime"/> and says whether no input from there on can change it
+        /// (<see cref="TickJudge.EverythingJudged"/>).
+        /// </summary>
+        public bool EverythingJudgedBy(double currentTime)
+        {
+            if (currentDifficulty == null) return false;
+            PrepareTickJudgeForStep();
+            long judgedTicks = InputTiming.MillisecondsToTicks(currentTime - JudgementOffsetMs);
+            tickJudge.AdvanceTo(judgedTicks);
+            return tickJudge.EverythingJudged(judgedTicks);
+        }
+
+        /// <summary>
         /// Judges every object still unhit as a miss at <paramref name="time"/>, so that a finished play leaves no object
         /// without a judgment.
         /// </summary>

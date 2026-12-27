@@ -55,7 +55,8 @@ namespace OpenRT.Storage
     /// Likes, listen counts and the saved queue (<c>song_state</c>, <c>music_queue</c>, <c>music_state</c>). Writes route
     /// through <see cref="DatabaseWriteQueue"/> when supplied, so a read just after a write may not see it yet: the caller
     /// keeps what it wrote in memory. Every write returns false, having written nothing, when the database is read-only or the
-    /// queue takes no more work, so that the caller can say the change was not saved.
+    /// queue takes no more work, so that the caller can say the change was not saved. A write the queue took can still fail
+    /// later, which a caller hears of through the <c>settled</c> call of the write.
     /// </summary>
     public sealed class MusicStore
     {
@@ -116,12 +117,13 @@ namespace OpenRT.Storage
         }
 
         /// <summary>Likes or unlikes a song. Liking a liked song keeps the time it was first liked.</summary>
-        public bool TrySetLiked(SongRef song, bool liked, DateTime nowUtc)
+        /// <param name="settled">Told whether a write that was taken is stored; see <see cref="DatabaseWriteQueue.TryEnqueue"/>.</param>
+        public bool TrySetLiked(SongRef song, bool liked, DateTime nowUtc, Action<bool>? settled = null)
         {
             ArgumentNullException.ThrowIfNull(song);
             ArgumentException.ThrowIfNullOrEmpty(song.Key);
             string? now = liked ? Timestamp(nowUtc) : null;
-            return TryWrite((conn, tx) => ExecuteSong(conn, tx, liked ? LikeSql : UnlikeSql, song, now));
+            return TryWrite((conn, tx) => ExecuteSong(conn, tx, liked ? LikeSql : UnlikeSql, song, now), settled);
         }
 
         /// <summary>Counts one listen of a song (see <see cref="ListenCounter"/> for when a playthrough counts).</summary>
@@ -340,15 +342,16 @@ namespace OpenRT.Storage
             return renames;
         }
 
-        private bool TryWrite(Action<SqliteConnection, SqliteTransaction> work)
+        private bool TryWrite(Action<SqliteConnection, SqliteTransaction> work, Action<bool>? settled = null)
         {
             if (!Database.IsWritable)
                 return false;
 
             if (WriteQueue != null)
-                return WriteQueue.TryEnqueue(work);
+                return WriteQueue.TryEnqueue(work, settled);
 
             Database.ExecuteWriteTransaction(work);
+            settled?.Invoke(true);
             return true;
         }
 

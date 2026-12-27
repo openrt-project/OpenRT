@@ -239,6 +239,13 @@ namespace OpenRT
             public static partial string ScoresEmpty();
 
             /// <summary>
+            /// Where: Song Select, centre of the results panel, in place of song-select-scores-empty
+            /// Means: the chosen chart can be played, but neither score nor replay of a play on it can be saved, because its file has a mistake
+            /// Room: about 60 letters, one line
+            /// </summary>
+            public static partial string PlaysUnsavable();
+
+            /// <summary>
             /// Where: Song Select, centre of the results panel
             /// Means: the saved results could not be loaded from disk
             /// Room: about 60 letters, one line

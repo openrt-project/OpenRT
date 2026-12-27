@@ -439,6 +439,43 @@ namespace OpenRT.Gameplay.Scoring
                 return slot >= 0 && noteJudged[slot];
             }
 
+            public bool EverythingJudged(long chartTicks)
+            {
+                if (finished) return true;
+                long pressTicks = checked(chartTicks - pressOffsetTicks);
+                foreach (int slot in noteOrderByStart)
+                {
+                    // A later press only misses the note, as no press does.
+                    if (!noteJudged[slot] && (Int128)pressTicks <= (Int128)notes[slot].StartTicks + windows.Bad) return false;
+                }
+
+                foreach (int[] mines in minesByColumn)
+                {
+                    foreach (int slot in mines)
+                    {
+                        if (!noteJudged[slot] && (Int128)notes[slot].StartTicks + mineWindowTicks >= pressTicks) return false;
+                    }
+                }
+
+                // A key let go breaks its hold until shortly before the end. A pause tells the time by the press clock.
+                long earliestRelease = Math.Min(pressTicks, checked(chartTicks - releaseOffsetTotalTicks));
+                foreach (int slot in activeHolds)
+                {
+                    if (LetGoBreaks(slot, earliestRelease)) return false;
+                }
+                foreach (SuspendedHold hold in suspendedHolds)
+                {
+                    // Pressed again after its end, it is complete.
+                    if (LetGoBreaks(hold.Slot, hold.PausedAtJudgedTicks)
+                        || (pressTicks < notes[hold.Slot].EndTicks && LetGoBreaks(hold.Slot, earliestRelease)))
+                        return false;
+                }
+                // A dropped hold is only drawn as taken up again.
+                return true;
+            }
+
+            private bool LetGoBreaks(int slot, long releaseTicks) => (Int128)releaseTicks < (Int128)notes[slot].EndTicks - windows.Miss;
+
             public bool IsHeldToEnd(int noteIndex, long chartTicks)
             {
                 int slot = ResolveSlot(noteIndex);

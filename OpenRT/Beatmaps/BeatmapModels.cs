@@ -238,6 +238,13 @@ namespace OpenRT.Beatmaps
         public string ChartHash { get; set; } = "";
 
         /// <summary>
+        /// Whether the chart was read and no identity can be made for it, because something in its file has no place in the
+        /// map format: no play on it can be saved. Set by <c>ChartHashResolver</c>.
+        /// </summary>
+        [JsonIgnore]
+        public bool HasNoIdentity { get; set; }
+
+        /// <summary>
         /// The identity an earlier build gave this chart, when it differs from <see cref="ChartHash"/>, else empty.
         /// Plays and replays saved under it belong to this chart.
         /// </summary>
