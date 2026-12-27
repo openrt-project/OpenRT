@@ -19,8 +19,9 @@ using Veldrid;
 namespace OpenRT.Tests.Gameplay
 {
     /// <summary>
-    /// A play screen stepped and drawn 5,000 times a second of game time shows and judges what it does at 240: nothing on
-    /// it may count steps. The drawing needs a graphics device, so these are skipped where none can be created.
+    /// A play screen stepped and drawn 2,400 times a second of game time shows and judges what it does at 240: nothing on
+    /// it may count steps. Ten times the steps, each well under a millisecond, set the two plays apart as soon as one does.
+    /// The drawing needs a graphics device, so these are skipped where none can be created.
     /// </summary>
     [TestFixture]
     public class PlayScreenPacingTests
@@ -28,7 +29,7 @@ namespace OpenRT.Tests.Gameplay
         private const uint Width = 480;
         private const uint Height = 270;
         private const int SlowRate = 240;
-        private const int FastRate = 5000;
+        private const int FastRate = 2400;
         private const int PlayMs = 3000;
         // Both rates step on every 25 ms, so a picture taken here is taken at the same game time. Each is well after the
         // keys pressed before it, whose own short animations start at the step before the press.
@@ -48,6 +49,9 @@ namespace OpenRT.Tests.Gameplay
         private string folder = "";
         private GraphicsDevice? device;
         private OffscreenTarget? target;
+        // Where the frames between the pictures go. Each is drawn in full by the play screen, but nobody reads its pixels,
+        // and painting them would be most of the work of the fast play.
+        private OffscreenTarget? unread;
         private VeldridRenderer? renderer;
 
         [OneTimeSetUp]
@@ -62,6 +66,7 @@ namespace OpenRT.Tests.Gameplay
                 PreferDepthRangeZeroToOne = true
             });
             target = new OffscreenTarget(device, Width, Height);
+            unread = new OffscreenTarget(device, Width / 30, Height / 30);
             renderer = new VeldridRenderer(device, (int)Width, (int)Height, target.Framebuffer.OutputDescription);
         }
 
@@ -69,6 +74,7 @@ namespace OpenRT.Tests.Gameplay
         public void DisposeDevice()
         {
             renderer?.Dispose();
+            unread?.Dispose();
             target?.Dispose();
             device?.Dispose();
         }
@@ -109,14 +115,15 @@ namespace OpenRT.Tests.Gameplay
                 while (next < Inputs.Length && Inputs[next].TimeMs <= now) input(Inputs[next++]);
                 update(now, 1000.0 / stepsPerSecond);
 
-                renderer!.Begin(target!.Framebuffer);
+                bool pictured = Array.IndexOf(PictureTimesMs, (int)now) >= 0 && now == (int)now;
+                renderer!.Begin((pictured ? target : unread)!.Framebuffer);
                 draw(now);
                 renderer.End(present: false);
 
-                if (Array.IndexOf(PictureTimesMs, (int)now) >= 0 && now == (int)now)
+                if (pictured)
                 {
                     device!.WaitForIdle();
-                    pictures.Add(target.ReadPixels());
+                    pictures.Add(target!.ReadPixels());
                 }
             }
             device!.WaitForIdle();

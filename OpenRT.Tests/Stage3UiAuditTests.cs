@@ -62,10 +62,12 @@ namespace OpenRT.Tests
             public UiImageCache Images { get; }
             public UiSkin Shipped { get; }
 
-            private HeadlessCanvas(GraphicsDevice device)
+            private HeadlessCanvas(GraphicsDevice device, bool fullPicture)
             {
                 Device = device;
-                Target = new OffscreenTarget(device, UiCapture.Width, UiCapture.Height);
+                Target = fullPicture
+                    ? new OffscreenTarget(device, UiCapture.Width, UiCapture.Height)
+                    : ReducedTarget(device, UiCapture.Width, UiCapture.Height);
                 Renderer = new VeldridRenderer(device, UiCapture.Width, UiCapture.Height, Target.Framebuffer.OutputDescription);
                 Images = new UiImageCache(Renderer.TextureManager);
                 var skins = UiSkinLoader.LoadAll(UiSkinLoader.DefaultDirectory);
@@ -76,7 +78,25 @@ namespace OpenRT.Tests
             public IEnumerable<(string Accent, Func<PreviewChart, UiSkin> Theme)> ThemesFor(ThemeMode mode) =>
                 AuditAccents.In(Shipped, mode).Select(a => (a.Name, PreviewTheme.For(Shipped, a.Preferences)));
 
-            public static HeadlessCanvas? TryCreate()
+            /// <summary>
+            /// A target for a window of <paramref name="width"/> by <paramref name="height"/> pixels whose picture nobody reads:
+            /// up to eight times smaller each way. The renderer is made for the size of the window, so a screen lays itself out
+            /// and draws the same texts and shapes at the same places, and only the painting of the pixels, which is most of the
+            /// work where the processor paints them, gets less. The factor is a power of two that divides both sides, so no
+            /// position is rounded another way.
+            /// </summary>
+            public static OffscreenTarget ReducedTarget(GraphicsDevice device, uint width, uint height)
+            {
+                uint factor = 8;
+                while (width % factor != 0 || height % factor != 0) factor /= 2;
+                return new OffscreenTarget(device, width / factor, height / factor);
+            }
+
+            /// <param name="fullPicture">
+            /// Paints every pixel of the window. A test that reads the pixels of <see cref="Target"/> needs it; for one that
+            /// asks which texts are drawn and where, a <see cref="ReducedTarget"/> says the same.
+            /// </param>
+            public static HeadlessCanvas? TryCreate(bool fullPicture = false)
             {
                 if (!HeadlessVulkanGuard.CanCreateDevice())
                     return null;
@@ -87,7 +107,7 @@ namespace OpenRT.Tests
                         PreferStandardClipSpaceYDirection = true,
                         PreferDepthRangeZeroToOne = true
                     });
-                    return new HeadlessCanvas(device);
+                    return new HeadlessCanvas(device, fullPicture);
                 }
                 catch (Exception ex) when (ex is VeldridException or DllNotFoundException or TypeInitializationException)
                 {
@@ -95,14 +115,15 @@ namespace OpenRT.Tests
                 }
             }
 
-            public (UiShotAudit Audit, IReadOnlyList<UiTextRecord> Texts) DrawAndRecord(string shotName, Action<VeldridRenderer> draw)
+            public (UiShotAudit Audit, IReadOnlyList<UiTextRecord> Texts) DrawAndRecord(
+                string shotName, Action<VeldridRenderer> draw, OffscreenTarget? into = null)
             {
                 var recorder = new UiTextRecorder();
                 recorder.Begin();
                 UiPainter.Audit = recorder;
                 try
                 {
-                    Renderer.Begin(Target.Framebuffer, new RgbaFloat(0f, 0f, 0f, 1f));
+                    Renderer.Begin((into ?? Target).Framebuffer, new RgbaFloat(0f, 0f, 0f, 1f));
                     draw(Renderer);
                     Renderer.End(present: false);
                 }
@@ -168,6 +189,44 @@ namespace OpenRT.Tests
                 // Pre-existing difficulty-band rating numbers share Typing's RatingTint palette; every persistent header control,
                 // User Pill, Scoring System popover tab/chip/row, badge, and card label must pass all contrast, size, and truncation audits cleanly.
                 AssertAuditClean(audit, ignoreContrast: f => ratingChips.Contains(f.Text));
+            }
+        }
+
+        // The classes that share this canvas rest on it: what they ask of the texts holds for the window's own size.
+        [Test]
+        public void AReducedTargetRecordsTheTextsOfTheWholePicture()
+        {
+            if (sharedCanvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            using var audio = new OpenRT.Audio.AudioManager(OpenRT.Audio.AudioManager.NoSoundDevice);
+            var names = new HashSet<string>(StringComparer.Ordinal)
+            {
+                "default-light-songselect-loaded", "default-dark-results", "shape-settings-panel-tall", "shape-profile-wide"
+            };
+            var scenes = UiCapture.Scenes(PreviewData.Samples(), sharedCanvas.Images, audio, tempRoot).Where(s => names.Contains(s.Name)).ToList();
+            Assert.That(scenes, Has.Count.EqualTo(names.Count));
+
+            foreach (var scene in scenes)
+            {
+                using var whole = new OffscreenTarget(sharedCanvas.Device, scene.Width, scene.Height);
+                using var reduced = HeadlessCanvas.ReducedTarget(sharedCanvas.Device, scene.Width, scene.Height);
+                Assert.That(reduced.Width * (ulong)scene.Height, Is.EqualTo(reduced.Height * (ulong)scene.Width), $"{scene.Name}: the window's shape");
+                Assert.That(reduced.Width, Is.LessThan(whole.Width), scene.Name);
+                sharedCanvas.Renderer.Resize(scene.Width, scene.Height);
+                try
+                {
+                    var expected = sharedCanvas.DrawAndRecord(scene.Name, scene.Draw, whole).Texts;
+                    var recorded = sharedCanvas.DrawAndRecord(scene.Name, scene.Draw, reduced).Texts;
+
+                    Assert.That(expected, Is.Not.Empty, scene.Name);
+                    // Records compare every value exactly: the text, its boxes, size, color and background.
+                    Assert.That(recorded, Is.EqualTo(expected), scene.Name);
+                }
+                finally
+                {
+                    sharedCanvas.Renderer.Resize(UiCapture.Width, UiCapture.Height);
+                    // The driver may still paint the last frame, and its target is freed next.
+                    sharedCanvas.Device.WaitForIdle();
+                }
             }
         }
 

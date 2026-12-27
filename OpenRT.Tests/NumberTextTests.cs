@@ -64,15 +64,17 @@ namespace OpenRT.Tests
             Assert.That(at, Is.EqualTo(text.Length), "the pieces cover the whole text");
         }
 
+        // Loads the bundled fonts and the system's, which takes longer than a readout's whole check.
+        private static readonly TextLayout Fonts = new();
+
         [TestCaseSource(nameof(Readouts))]
         public void EveryPieceInksWhereTheWholeTextInksTheSameCharacter(float size, bool bold, string text)
         {
-            var layout = new TextLayout();
             var style = bold ? FontStyle.Bold : FontStyle.Regular;
-            RichTextOptions Options(string s) => new(layout.PrimaryFont(size, style))
+            RichTextOptions Options(string s) => new(Fonts.PrimaryFont(size, style))
             {
                 Origin = new PointF(2, 2), Dpi = 96, KerningMode = KerningMode.Standard,
-                FallbackFontFamilies = layout.PrimaryFallbacksFor(size, style, s)
+                FallbackFontFamilies = Fonts.PrimaryFallbacksFor(size, style, s)
             };
             var number = new NumberText(size, bold);
             number.Set(new RecordingGlyphSource(), text);

@@ -90,7 +90,7 @@ namespace OpenRT.Tests
         public void ASmallWindowDrawsTheSameReadableScreen(ThemeMode mode)
         {
             if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
-            using var target = new OffscreenTarget(canvas.Device, 1280, 720);
+            using var target = Stage3UiAuditTests.HeadlessCanvas.ReducedTarget(canvas.Device, 1280, 720);
             using var renderer = new VeldridRenderer(canvas.Device, 1280, 720, target.Framebuffer.OutputDescription);
             using var images = new UiImageCache(renderer.TextureManager);
             var theme = PreviewTheme.For(canvas.Shipped, new UiPreferences { Mode = mode });

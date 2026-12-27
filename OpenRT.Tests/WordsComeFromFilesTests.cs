@@ -204,12 +204,11 @@ namespace OpenRT.Tests
         private static List<(string Text, string Place)> TextsOf(PreviewScene scene)
         {
             bool sized = scene.Width != UiCapture.Width || scene.Height != UiCapture.Height;
-            using var ownTarget = sized ? new OffscreenTarget(canvas!.Device, scene.Width, scene.Height) : null;
-            using var ownRenderer = sized
-                ? new VeldridRenderer(canvas!.Device, scene.Width, scene.Height, ownTarget!.Framebuffer.OutputDescription)
-                : null;
-            var renderer = ownRenderer ?? canvas!.Renderer;
+            using var ownTarget = sized ? Stage3UiAuditTests.HeadlessCanvas.ReducedTarget(canvas!.Device, scene.Width, scene.Height) : null;
             var target = ownTarget ?? canvas!.Target;
+            // One renderer for the windows of every size: a renderer of its own would make every glyph of the scene again.
+            var renderer = canvas!.Renderer;
+            renderer.Resize(scene.Width, scene.Height);
 
             var recorder = new UiTextRecorder();
             var fromGameplay = new List<string>();
@@ -226,6 +225,9 @@ namespace OpenRT.Tests
             {
                 UiPainter.Audit = null;
                 renderer.FontAtlas.TextAsked = null;
+                renderer.Resize(UiCapture.Width, UiCapture.Height);
+                // The driver may still paint the frame, and the target of another window's size is freed on return.
+                if (sized) canvas.Device.WaitForIdle();
             }
             var records = recorder.End();
             Assert.That(recorder.Unattributed, Is.Zero, $"{scene.Name}: a line was drawn that the recorder could not name");

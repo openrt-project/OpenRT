@@ -85,7 +85,7 @@ namespace OpenRT.Tests
             private HeadlessCanvas(GraphicsDevice device)
             {
                 Device = device;
-                Target = new OffscreenTarget(device, 1920, 1080);
+                Target = Stage3UiAuditTests.HeadlessCanvas.ReducedTarget(device, 1920, 1080);
                 Renderer = new VeldridRenderer(device, 1920, 1080, Target.Framebuffer.OutputDescription);
                 Images = new UiImageCache(Renderer.TextureManager);
                 Theme = _ => Skin;
