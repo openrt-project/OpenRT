@@ -111,6 +111,18 @@ import-song-folder-missing = That folder could not be found.
 import-song-folder-duplicate = That folder is already added.
 
 # Where: warning toast under settings-group-song-folders
+# Means: the folder is not connected, because the list of folders could not be saved: the disk is full or takes no changes
+# Room: wraps, about 45 letters a line, 3 lines at most
+# $folder: the last part of the folder's path, such as Songs
+import-song-folder-add-failed = { $folder } could not be added. Make sure the disk is not full or read-only, then try again.
+
+# Where: warning toast under settings-group-song-folders
+# Means: the folder is still connected, because the list of folders could not be saved: the disk is full or takes no changes
+# Room: wraps, about 45 letters a line, 3 lines at most
+# $folder: the last part of the folder's path, such as Songs
+import-song-folder-remove-failed = { $folder } could not be removed. Make sure the disk is not full or read-only, then try again.
+
+# Where: warning toast under settings-group-song-folders
 # Means: the system's folder window did not open
 # Room: wraps, about 45 letters a line
 import-folder-window-failed = The folder picker could not be shown.

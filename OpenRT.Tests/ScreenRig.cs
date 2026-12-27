@@ -17,6 +17,7 @@ using OpenRT.Gameplay.Mods;
 using OpenRT.Gameplay.Scoring;
 using OpenRT.Graphics;
 using OpenRT.Input;
+using OpenRT.Library;
 using OpenRT.MapDownloads;
 using OpenRT.Rating;
 using OpenRT.Skinning;
@@ -61,7 +62,8 @@ namespace OpenRT.Tests
         /// Gives the settings the rows of the lane modes, so that they follow the mode tab of song select as in the game.
         /// </param>
         /// <param name="maps">A map server's side of the game, which gives the rail its entry and the game its page of maps.</param>
-        public ScreenRig(bool laneModes = false, MapDownloadService? maps = null)
+        /// <param name="songFolders">Gives the settings the rows of the song folders, with the game's own way to add and remove one.</param>
+        public ScreenRig(bool laneModes = false, MapDownloadService? maps = null, bool songFolders = false)
         {
             Sets = library.Songs("Alpha", "Bravo");
             Root = Path.Combine(library.Root, "data");
@@ -91,8 +93,18 @@ namespace OpenRT.Tests
                     ActiveKeymode = () => (KeymodeKey)Call("ActiveSettingsKeymode")!
                 };
             }
+            if (songFolders)
+            {
+                Set("songLibrary", new SongLibrary(Root, new LibraryStore(database, writes)));
+                environment = environment with
+                {
+                    ExternalFolders = () => ChartLibrary.ExternalFolders(Root),
+                    AddExternalFolder = () => Call("AddExternalFolderWithPicker"),
+                    RemoveExternalFolder = folder => Call("RemoveExternalFolderByPath", folder)
+                };
+            }
 
-            Page = new SettingsScreen(environment, () => Call("CloseSettings"),
+            Page =new SettingsScreen(environment, () => Call("CloseSettings"),
                 (query, bySpace) => Call("OpenSettingsPanelFromPage", query, bySpace)) { Visibility = visibility };
             Panel = new SettingsSidebar(environment, () => Call("CloseSettingsSidebar"),
                 (query, bySpace) => Call("OpenSettingsPageFromSidebar", query, bySpace)) { Visibility = visibility };

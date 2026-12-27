@@ -435,6 +435,31 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void AStarThatCannotBeSavedIsToldAndStaysAsItWas()
+        {
+            bool diskFull = true;
+            library = new RulesetLibrary(root)
+            {
+                MovePinned = (from, to, overwrite) =>
+                {
+                    if (diskFull) throw new IOException("no space left");
+                    File.Move(from, to, overwrite);
+                }
+            };
+            screen = new RulesetManagerScreen(new RulesetManagerEnvironment(library, () => activeMode, _ => activeVsrgId, (_, _) => { },
+                () => false, (_, _) => { }, _ => { }, _ => { }, (_, _) => { }), () => { });
+            screen.Open();
+            string id = screen.SelectedEntry!.Id;
+
+            screen.HandleKey(Key.P, ModifierKeys.None);
+            Assert.That((library.IsPinned(id), screen.NoticeText, screen.NoticeIsError), Is.EqualTo((false, Texts.Rulesets.StarFailed(), true)));
+
+            diskFull = false;
+            screen.HandleKey(Key.P, ModifierKeys.None);
+            Assert.That((library.IsPinned(id), screen.NoticeText, screen.NoticeIsError), Is.EqualTo((true, (string?)null, false)));
+        }
+
+        [Test]
         public void SupportsPinnedBuiltInCustomFiltersLiveSearchAndInspectorLevelPreview()
         {
             var custom = CustomRulesetPresets.VsrgContinuous(4);

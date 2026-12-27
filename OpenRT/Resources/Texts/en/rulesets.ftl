@@ -321,6 +321,11 @@ rulesets-ruleset-removed = Deleted "{ $name }".
 rulesets-remove-failed = Could not delete that ruleset file.
 
 # Where: rulesets screen, card above the list, failure
+# Means: the star of a ruleset could not be set or taken away, because nothing can be written to the disk
+# Room: about 58 letters, one line
+rulesets-star-failed = Could not save the star. Is the disk full?
+
+# Where: rulesets screen, card above the list, failure
 # Means: no file window exists on this system; the player can still drag a file with the ending .ruleset into the game, or put it in the folder that common-open-folder opens
 # Room: about 58 letters, one line, longer text is cut today
 rulesets-file-window-missing = File picker is unavailable here. Drop a .ruleset file onto the window or open the Rulesets folder.

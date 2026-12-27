@@ -157,6 +157,22 @@ namespace OpenRT
 
             /// <summary>
             /// Where: warning toast under settings-group-song-folders
+            /// Means: the folder is not connected, because the list of folders could not be saved: the disk is full or takes no changes
+            /// Room: wraps, about 45 letters a line, 3 lines at most
+            /// </summary>
+            /// <param name="folder">the last part of the folder's path, such as Songs</param>
+            public static partial string SongFolderAddFailed(string folder);
+
+            /// <summary>
+            /// Where: warning toast under settings-group-song-folders
+            /// Means: the folder is still connected, because the list of folders could not be saved: the disk is full or takes no changes
+            /// Room: wraps, about 45 letters a line, 3 lines at most
+            /// </summary>
+            /// <param name="folder">the last part of the folder's path, such as Songs</param>
+            public static partial string SongFolderRemoveFailed(string folder);
+
+            /// <summary>
+            /// Where: warning toast under settings-group-song-folders
             /// Means: the system's folder window did not open
             /// Room: wraps, about 45 letters a line
             /// </summary>

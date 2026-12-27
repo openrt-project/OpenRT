@@ -65,7 +65,13 @@ namespace OpenRT.Beatmaps
         /// Adds an existing directory <paramref name="folderPath"/> to <c>"externalFolders"</c> in <c>library.json</c>
         /// without disturbing <c>"chartFolders"</c> or unknown keys. Returns false if missing or already mounted.
         /// </summary>
-        public static bool AddExternalFolder(string dataRoot, string folderPath)
+        /// <exception cref="IOException">library.json cannot be written, and is as it was.</exception>
+        /// <exception cref="UnauthorizedAccessException">library.json may not be written, and is as it was.</exception>
+        public static bool AddExternalFolder(string dataRoot, string folderPath) =>
+            AddExternalFolder(dataRoot, folderPath, FileReplacement.Move);
+
+        /// <summary><see cref="AddExternalFolder(string, string)"/> with the step that replaces library.json given, for tests.</summary>
+        internal static bool AddExternalFolder(string dataRoot, string folderPath, Action<string, string, bool> move)
         {
             if (string.IsNullOrWhiteSpace(dataRoot) || string.IsNullOrWhiteSpace(folderPath))
                 return false;
@@ -81,7 +87,7 @@ namespace OpenRT.Beatmaps
                     return false;
 
                 current.Add(normalized);
-                SaveExternalFoldersUnlocked(dataRoot, current);
+                SaveExternalFoldersUnlocked(dataRoot, current, move);
                 return true;
             }
         }
@@ -90,7 +96,13 @@ namespace OpenRT.Beatmaps
         /// Removes <paramref name="folderPath"/> from <c>"externalFolders"</c> in <c>library.json</c> without
         /// disturbing <c>"chartFolders"</c> or unknown keys. Returns false if the folder was not mounted.
         /// </summary>
-        public static bool RemoveExternalFolder(string dataRoot, string folderPath)
+        /// <exception cref="IOException">library.json cannot be written, and is as it was.</exception>
+        /// <exception cref="UnauthorizedAccessException">library.json may not be written, and is as it was.</exception>
+        public static bool RemoveExternalFolder(string dataRoot, string folderPath) =>
+            RemoveExternalFolder(dataRoot, folderPath, FileReplacement.Move);
+
+        /// <summary><see cref="RemoveExternalFolder(string, string)"/> with the step that replaces library.json given, for tests.</summary>
+        internal static bool RemoveExternalFolder(string dataRoot, string folderPath, Action<string, string, bool> move)
         {
             if (string.IsNullOrWhiteSpace(dataRoot) || string.IsNullOrWhiteSpace(folderPath))
                 return false;
@@ -103,7 +115,7 @@ namespace OpenRT.Beatmaps
                 if (removed == 0)
                     return false;
 
-                SaveExternalFoldersUnlocked(dataRoot, current);
+                SaveExternalFoldersUnlocked(dataRoot, current, move);
                 return true;
             }
         }
@@ -118,11 +130,11 @@ namespace OpenRT.Beatmaps
             ArgumentNullException.ThrowIfNull(folders);
             lock (LibrarySettingsLock)
             {
-                SaveExternalFoldersUnlocked(dataRoot, folders);
+                SaveExternalFoldersUnlocked(dataRoot, folders, FileReplacement.Move);
             }
         }
 
-        private static void SaveExternalFoldersUnlocked(string dataRoot, IReadOnlyList<string> folders)
+        private static void SaveExternalFoldersUnlocked(string dataRoot, IReadOnlyList<string> folders, Action<string, string, bool> move)
         {
             string settingsPath = Path.Combine(dataRoot, SettingsFileName);
             JObject root = ReadOrCreateLibrarySettings(settingsPath);
@@ -142,7 +154,7 @@ namespace OpenRT.Beatmaps
             try
             {
                 File.WriteAllText(tempPath, root.ToString(Formatting.Indented), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-                FileReplacement.Move(tempPath, settingsPath, overwrite: true);
+                move(tempPath, settingsPath, true);
             }
             catch
             {

@@ -4552,11 +4552,7 @@ namespace OpenRT
         private void RemoveExternalFolderByPath(string folderPath)
         {
             if (snapshotDirectory != null) return;
-            if (!ChartLibrary.RemoveExternalFolder(dataRoot, folderPath)) return;
-            settingsScreen?.RefreshCatalog();
-            settingsSidebar?.RefreshCatalog();
-            notificationOverlay.Post(Texts.Settings.GroupSongFolders(), Texts.Import.SongFolderRemoved(SettingsLabels.FolderDisplayName(folderPath)), ToastType.Info);
-            libraryReloadDue = true;
+            SongFolders.Remove(folderPath);
         }
 
         private void OpenAvatarsFolder()
@@ -4653,23 +4649,7 @@ namespace OpenRT
                 if (folderPicked.IsFaulted)
                     Console.WriteLine($"[ERROR] ERR_FILE_PICKER_FAILED: {folderPicked.Exception?.GetBaseException().Message}");
                 else if (folderPicked.Result.Path is { } folderPath)
-                {
-                    if (ChartLibrary.AddExternalFolder(dataRoot, folderPath))
-                    {
-                        settingsScreen?.RefreshCatalog();
-                        settingsSidebar?.RefreshCatalog();
-                        notificationOverlay.Post(Texts.Settings.GroupSongFolders(), Texts.Import.SongFolderAdded(SettingsLabels.FolderDisplayName(folderPath)), ToastType.Success);
-                        libraryReloadDue = true;
-                    }
-                    else if (!Directory.Exists(folderPath))
-                    {
-                        notificationOverlay.Post(Texts.Settings.GroupSongFolders(), Texts.Import.SongFolderMissing(), ToastType.Warning);
-                    }
-                    else
-                    {
-                        notificationOverlay.Post(Texts.Settings.GroupSongFolders(), Texts.Import.SongFolderDuplicate(), ToastType.Info);
-                    }
-                }
+                    SongFolders.Add(folderPath);
                 else if (folderPicked.Result.Failed)
                     notificationOverlay.Post(Texts.Settings.GroupSongFolders(), Texts.Import.FolderWindowFailed(), ToastType.Warning);
             }
