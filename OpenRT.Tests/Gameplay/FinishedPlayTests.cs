@@ -146,9 +146,10 @@ namespace OpenRT.Tests.Gameplay
             game.Play(game.Chart(mode));
 
             game.Close();
+            // Closing waits for the save for a while only, so on a slow machine it can end a little later.
+            game.Saved();
 
-            // Closing waits for the save for a while only, so on a slow machine the file can come a little later.
-            HangGuard.Until(() => game.ReplayFiles.Count == 1, "the replay to be written");
+            Assert.That(game.ReplayFiles, Has.Count.EqualTo(1));
         }
 
         [Test]

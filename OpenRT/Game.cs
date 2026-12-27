@@ -6588,7 +6588,6 @@ namespace OpenRT
                 pendingReplaySaves.RemoveAll(t => t.IsCompleted);
                 if (pendingReplaySaves.Count == 0) return;
                 inFlight = pendingReplaySaves.ToArray();
-                pendingReplaySaves.Clear();
             }
 
             try
