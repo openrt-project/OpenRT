@@ -282,13 +282,14 @@ namespace OpenRT.Gameplay
         {
             var report = new StringBuilder();
             Append(failure, 0);
-            string line = report.ToString().ReplaceLineEndings(" ");
+            string line = report.ToString();
             // The music comes first, while its path is still whole: in a song folder it begins with the folder's.
             if (set?.AudioFilePath is { Length: > 0 } music) line = line.Replace(music, Path.GetFileName(music));
             if (set?.ArchivePath is { Length: > 0 } archive) line = line.Replace(archive, SongName(set));
             if (set?.FolderPath is { Length: > 0 } folder) line = line.Replace(folder, SongName(set));
             string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            return home.Length > 1 ? line.Replace(home, "~") : line;
+            // Flattened last: a folder can have a line break in its name, and is only found while that is whole.
+            return (home.Length > 1 ? line.Replace(home, "~") : line).ReplaceLineEndings(" ");
 
             void Append(Exception current, int depth)
             {

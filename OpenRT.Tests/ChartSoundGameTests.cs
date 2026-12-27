@@ -592,6 +592,7 @@ namespace OpenRT.Tests
 
             Assert.That(lines, Has.Length.EqualTo(1));
             Assert.That(lines[0], Does.StartWith("[ERROR] ERR_PREVIEW_LOAD_FAILED: Alpha.osz: ArgumentNullException: "));
+            Assert.That(lines[0], Does.Contain(" [at "), "the report that leaves the folders out");
             Assert.That(lines[0], Does.Not.Contain(Path.GetFileName(library.Root)));
         }
 
