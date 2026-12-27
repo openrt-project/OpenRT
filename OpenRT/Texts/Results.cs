@@ -117,7 +117,7 @@ namespace OpenRT
             public static partial string ChartUnfit();
 
             /// <summary>
-            /// Where: results screen, bottom left row, button, shown with results-play-unsaved and results-replay-unsaved
+            /// Where: results screen, bottom left row, button, shown with results-play-unsaved, results-replay-unsaved and results-score-unsaved
             /// Means: tries once more to save the play
             /// Room: about 25 letters, one line; the button grows with the text
             /// </summary>

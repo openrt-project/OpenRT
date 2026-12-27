@@ -59,7 +59,7 @@ results-restore-own-rules = Reset
 # Where: results screen, a coloured strip across the top. The button results-save-play-again is at the bottom of the screen
 # Means: neither the score nor the replay of the play on screen could be saved, because the disk is full or the folder Replays is on a drive that is away. It can still be saved while this screen is open, and leaving the screen loses it. Replays is the folder's real name
 # Room: about 200 letters, cut off with dots, one line
-results-play-unsaved = This play could not be saved, and leaving this screen loses it. Check that your disk has free space and the drive with your Replays folder is connected, then press Save again.
+results-play-unsaved = This play could not be saved and will be lost if you leave this screen. Check that your disk has free space and the drive with your Replays folder is connected, then press Save again.
 
 # Where: the same strip as results-play-unsaved
 # Means: the score is saved, but the replay is not, for the same reasons. It can still be saved while this screen is open
@@ -69,7 +69,7 @@ results-replay-unsaved = Your score is saved, but not the replay. Check that you
 # Where: the same strip as results-play-unsaved
 # Means: the replay is saved, but the score is not in the lists yet, because the game could not write its own data. Nothing is lost: it can be saved while this screen is open, and otherwise the next start of the game reads it from the replay
 # Room: about 200 letters, cut off with dots, one line
-results-score-unsaved = Your replay is saved, but your score is not listed yet. Check that your disk has free space, then press Save again. Otherwise it is added when you next start OpenRT.
+results-score-unsaved = Your replay is saved, but your score is not listed yet. Check that your disk has free space, then press Save again. Otherwise, it will be added the next time you start OpenRT.
 
 # Where: the same strip, after the button results-save-play-again was pressed
 # Means: the play is being saved once more; the strip then goes away or says again what failed
@@ -81,7 +81,7 @@ results-play-saving = Saving this play…
 # Room: about 200 letters, cut off with dots, one line
 results-chart-unfit = Plays on this chart can't be saved because the chart file has a problem. If a newer version is available, try that one.
 
-# Where: results screen, bottom left row, button, shown with results-play-unsaved and results-replay-unsaved
+# Where: results screen, bottom left row, button, shown with results-play-unsaved, results-replay-unsaved and results-score-unsaved
 # Means: tries once more to save the play
 # Room: about 25 letters, one line; the button grows with the text
 results-save-play-again = Save again
@@ -104,7 +104,7 @@ results-last-replay-lost = Your score is saved, but not the replay. Check that y
 # Where: body under results-last-play-title
 # Means: the replay of that play is saved, but the score could not be put into the lists. The next start of the game reads it from the replay, so nothing is lost
 # Room: wraps, about 45 letters a line
-results-last-score-later = Your replay is saved, but your score is not listed yet. It is added when you next start OpenRT. Check that your disk has free space.
+results-last-score-later = Your replay is saved, but your score is not listed yet. It will be added the next time you start OpenRT. Check that your disk has free space.
 
 ## Numbers
 
