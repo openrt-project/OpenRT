@@ -97,6 +97,8 @@ namespace OpenRT
         private bool playOffsetsLocked;
         private ReplayPlayer? activeReplayPlayer;
         private string? activeReplayPath;
+        // The library's chart while the current one is its earlier reading, for a watched replay made on that.
+        private BeatmapDifficulty? chartReadEarlierForReplay;
         private string activeReplayPrimaryActionLabel = PlayResult.PlayAction;
 
         /// <summary>Whether gameplay is currently driven by a recorded <c>.ortr</c> replay rather than live input or autoplay.</summary>
@@ -6848,6 +6850,12 @@ namespace OpenRT
         {
             activeReplayPlayer = null;
             activeReplayPath = null;
+            if (chartReadEarlierForReplay is { } library)
+            {
+                // Unless a library read again has put a chart of its own there meanwhile.
+                if (ReferenceEquals(currentDifficulty, library.EarlierReading)) currentDifficulty = library;
+                chartReadEarlierForReplay = null;
+            }
             playOffsetsLocked = false;
             scoreProcessor?.ClearReplayOverride();
             if (playfield != null)
@@ -6906,6 +6914,15 @@ namespace OpenRT
             player.Reset();
             activeReplayPlayer = player;
             activeReplayPath = replayRelativePath;
+
+            // A replay made before the chart was read another way plays on the chart as it was read then, until it ends.
+            lock (diff) RtmParser.LoadDifficulty(diff);
+            BeatmapDifficulty played = diff.ReadingOf(player.Replay.ChartHashHex);
+            if (!ReferenceEquals(played, diff))
+            {
+                chartReadEarlierForReplay = diff;
+                diff = played;
+            }
 
             playAudioOffsetMs = (int)player.Replay.AudioOffsetMs;
             playReleaseOffsetMs = (int)player.Replay.ReleaseOffsetMs;
@@ -8009,6 +8026,7 @@ namespace OpenRT
                 var readResult = OrtrPackage.Read(fullPath);
                 if (Volatile.Read(ref resultsGeneration) != generation) return;
                 BeatmapDifficulty? evalDiff = diff.IsLoaded ? diff : RtmParser.ReadDetached(diff);
+                evalDiff = evalDiff?.ReadingOf(readResult.Replay.ChartHashHex);
                 var info = new FileInfo(fullPath);
                 var eval = PlayEvaluator.EvaluateDetailed(
                     readResult.Replay,
@@ -8959,17 +8977,26 @@ namespace OpenRT
             }
         }
 
-        // Charts of the library that an earlier build identified differently, from that identity to the current one.
+        // Charts of the library that an earlier build identified differently, from that identity to the current one. An
+        // identity that a chart still has stays: its plays cannot be told from those of a chart that had it too.
         private IReadOnlyDictionary<string, string> EarlierChartHashes()
         {
             var current = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var set in Volatile.Read(ref loadedBeatmaps))
+            var library = Volatile.Read(ref loadedBeatmaps);
+            foreach (var set in library)
             {
                 foreach (var diff in set.Difficulties)
                 {
                     if (diff.EarlierChartHash.Length > 0)
                         current[diff.EarlierChartHash] = diff.ChartHash;
                 }
+            }
+            if (current.Count == 0) return current;
+
+            foreach (var set in library)
+            {
+                foreach (var diff in set.Difficulties)
+                    current.Remove(diff.ChartHash);
             }
             return current;
         }
@@ -8982,8 +9009,9 @@ namespace OpenRT
         // The scanner opens no chart while one is played; false once it has been stopped.
         private bool WaitToOpenCharts() => replayRepairScanner?.WaitWhilePaused() != false;
 
-        // A chart is taken only for the notes it holds now. A file edited while the game runs keeps its place in the library,
-        // and a play judged on its new notes would be stored that way.
+        // A chart is taken only for the notes it holds now, or those an earlier build read under its earlier identity. A file
+        // edited while the game runs keeps its place in the library, and a play judged on its new notes would be stored that
+        // way.
         private static bool IsChart(BeatmapSet set, BeatmapDifficulty loaded, string chartHash) =>
             string.Equals(ChartHashResolver.Resolve(set, loaded), chartHash, StringComparison.OrdinalIgnoreCase)
             || string.Equals(loaded.EarlierChartHash, chartHash, StringComparison.OrdinalIgnoreCase);
@@ -8999,26 +9027,30 @@ namespace OpenRT
                 unidentifiedCharts.Clear();
                 unidentifiedChartsLibrary = library;
             }
-            // Pass 1: match charts that already have a cached or in-memory ChartHash without reading archives from disk.
-            for (int s = 0; s < library.Count; s++)
+            // Pass 1: match charts that already have a cached or in-memory ChartHash without reading archives from disk. A
+            // chart that has the identity now comes before one that had it in an earlier build.
+            foreach (bool earlierBuild in new[] { false, true })
             {
-                var set = library[s];
-                var diffs = set.Difficulties;
-                for (int d = 0; d < diffs.Count; d++)
+                for (int s = 0; s < library.Count; s++)
                 {
-                    var diff = diffs[d];
-                    string? candidateHash = diff.ChartHash;
-                    if (string.IsNullOrEmpty(candidateHash) && diff.IsLoaded)
-                        candidateHash = ChartHashResolver.Resolve(set, diff);
+                    var set = library[s];
+                    var diffs = set.Difficulties;
+                    for (int d = 0; d < diffs.Count; d++)
+                    {
+                        var diff = diffs[d];
+                        string? candidateHash = earlierBuild ? diff.EarlierChartHash : diff.ChartHash;
+                        if (!earlierBuild && string.IsNullOrEmpty(candidateHash) && diff.IsLoaded)
+                            candidateHash = ChartHashResolver.Resolve(set, diff);
 
-                    if (!string.Equals(candidateHash, chartHash, StringComparison.OrdinalIgnoreCase)
-                        && !string.Equals(diff.EarlierChartHash, chartHash, StringComparison.OrdinalIgnoreCase))
-                        continue;
+                        if (!string.Equals(candidateHash, chartHash, StringComparison.OrdinalIgnoreCase))
+                            continue;
 
-                    if (!WaitToOpenCharts()) return default;
-                    var loaded = RtmParser.ReadDetached(diff);
-                    if (loaded != null && loaded.IsLoaded && IsChart(set, loaded, chartHash))
-                        return new ResolvedReplayChart(set, loaded);
+                        if (!WaitToOpenCharts()) return default;
+                        var loaded = RtmParser.ReadDetached(diff);
+                        // A play judged again must meet the notes and OD it was made on.
+                        if (loaded != null && loaded.IsLoaded && IsChart(set, loaded, chartHash))
+                            return new ResolvedReplayChart(set, loaded.ReadingOf(chartHash));
+                    }
                 }
             }
 

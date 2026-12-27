@@ -512,6 +512,56 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void AReplayMadeBeforeAChartWasReadAnotherWayPlaysOnWhatItWasPlayedOn()
+        {
+            // A background sound and two notes under a tempo in two cases, which 0.1.0-alpha.1 read as one: it read this file
+            // without its last line.
+            const string asReadThen =
+                "#BPM 120\n#BPMaa 60\n#BPMAA 240\n#WAV01 a.wav\n#WAV02 b.wav\n#00008:aa\n#00001:0002\n#00111:01\n#00211:01\n";
+            string songs = Path.Combine(library.Root, "reread");
+            string folder = Path.Combine(songs, "set");
+            Directory.CreateDirectory(folder);
+            foreach (string sound in new[] { "a.wav", "b.wav" })
+                File.WriteAllBytes(Path.Combine(folder, sound), KeySoundTestKit.Wave(KeySoundTestKit.Click(0, BmsTestSong.SoundFrames)));
+            File.WriteAllText(Path.Combine(folder, "chart.bms"), asReadThen);
+            BeatmapSet then = BmsTestSong.Read(songs);
+            string dataRoot = Path.Combine(library.Root, "data");
+            var written = ReplayPath.WriteAtomic(dataRoot, LaneReplays.Late(then, dataRoot, lateMs: 55), "Play");
+
+            File.WriteAllText(Path.Combine(folder, "chart.bms"), asReadThen + "#BASE 62\n");
+            BeatmapSet now = new ExternalFolderChartSource(songs).ScanSets().Single();
+            BeatmapDifficulty listed = now.Difficulties[0];
+            Set("loadedBeatmaps", new List<BeatmapSet> { now });
+            Set("currentBeatmapSet", now);
+            Set("currentDifficulty", listed);
+            Set("rulesetLibrary", new RulesetLibrary(dataRoot));
+            double[] NoteTimesNow() => Mode.ActiveDifficulty!.Notes.Select(note => note.StartTime.TotalMilliseconds).ToArray();
+
+            Call("StartReplayPlayback", written.RelativePath);
+            WaitFor(() => !Waiting, "the sounds to load");
+
+            Assert.That(NoteTimesNow(), Is.EqualTo(new[] { 1000.0, 2000.0 }));
+            Assert.That(OnsetTimes(Sounds.Music!), Is.EqualTo(new[] { 500.0, 1000.0, 2000.0 }), "the sounds follow those notes");
+            Call("RetryPlay");
+            Assert.That(NoteTimesNow(), Is.EqualTo(new[] { 1000.0, 2000.0 }), "the replay from its start again");
+
+            // A new play is of the chart as it is read now.
+            Call("ReturnToSongSelect");
+            Assert.That(Field("currentDifficulty").GetValue(game), Is.SameAs(listed));
+            Call("StartGameplay", now, listed, PlayStart.First);
+            Assert.That(NoteTimesNow(), Is.EqualTo(new[] { 4000.0, 8000.0 }));
+
+            // The results of the old play are worked out on its own notes: every press is as late as it was.
+            string path = ReplayPath.ResolveFullPath(dataRoot, written.RelativePath);
+            var read = OrtrPackage.Read(path);
+            PlayRecord record = PlayEvaluator.Evaluate(read.Replay, written.RelativePath, read.ReplaySha256,
+                new FileInfo(path).Length, File.GetLastWriteTimeUtc(path).Ticks, then, then.Difficulties[0]);
+            Set("playResult", Game.BuildPastPlayResult(record, preferR7: false, canExport: true, DateTimeOffset.UtcNow));
+            Call("HydratePastPlayTiming", Get<int>("resultsGeneration"), record, now, listed);
+            Assert.That(Get<PlayResult>("playResult").HitErrors, Has.Count.EqualTo(2).And.All.EqualTo(55.0).Within(1.0));
+        }
+
+        [Test]
         public void AWatchedReplayHasTheNoteSoundsInItsMusic()
         {
             var recorder = new ReplayRecorder();

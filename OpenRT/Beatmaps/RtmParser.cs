@@ -313,6 +313,7 @@ namespace OpenRT.Beatmaps
             difficulty.Sounds = full.Sounds;
             difficulty.BackgroundSounds = full.BackgroundSounds;
             difficulty.PlaysNoMusic = full.PlaysNoMusic;
+            difficulty.EarlierReading = full.EarlierReading;
             if (!string.IsNullOrEmpty(full.ChartHash))
                 difficulty.ChartHash = full.ChartHash;
             difficulty.Summarize();

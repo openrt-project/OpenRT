@@ -91,6 +91,75 @@ namespace OpenRT.Tests.Storage
             Assert.That(Resolve(hash).Difficulty, Is.Null, "the chart in that place has other notes now");
         }
 
+        // Two charts of a folder that earlier builds read as one and the same, and so gave one identity.
+        private const string ReadApart =
+            "#TITLE Two\n#BPM 150\n#BPMaa 100\n#BPMAA 200\n#00008:aa\n#00011:0101\n";
+
+        [TestCase(ReadApart + "#BASE 62\n", ReadApart, TestName = "a base 62 chart and one without the line")]
+        public void PlaysUnderAnIdentityTwoChartsSharedStayWithTheOneThatStillHasIt(string changed, string unchanged)
+        {
+            string folder = Path.Combine(root, "two");
+            Directory.CreateDirectory(folder);
+            // The chart that is read another way comes first, so that nothing is right by its place.
+            File.WriteAllText(Path.Combine(folder, "a-changed.bms"), changed);
+            BeatmapSet alone = ExternalFolderChartSource.LoadFolder(folder)!;
+            string shared = alone.Difficulties.Single().EarlierChartHash;
+            Set("loadedBeatmaps", new List<BeatmapSet> { alone });
+            Assert.That(Resolve(shared).Difficulty?.Name, Is.EqualTo("a-changed"));
+            Assert.That(Renamed()[shared], Is.EqualTo(alone.Difficulties[0].ChartHash));
+
+            File.WriteAllText(Path.Combine(folder, "b-unchanged.bms"), unchanged);
+            BeatmapSet set = ExternalFolderChartSource.LoadFolder(folder)!;
+            Set("loadedBeatmaps", new List<BeatmapSet> { set });
+
+            Assert.That(set.Difficulties[1].ChartHash, Is.EqualTo(shared));
+            Assert.That(set.Difficulties[0].EarlierChartHash, Is.EqualTo(shared), "its own list still shows the plays");
+            Assert.That(Resolve(shared).Difficulty?.Name, Is.EqualTo("b-unchanged"));
+            Assert.That(Resolve(set.Difficulties[0].ChartHash).Difficulty?.Name, Is.EqualTo("a-changed"));
+            Assert.That(Renamed(), Does.Not.ContainKey(shared));
+        }
+
+        private IReadOnlyDictionary<string, string> Renamed() => (IReadOnlyDictionary<string, string>)Call("EarlierChartHashes")!;
+
+        // A tempo in two cases, which 0.1.0-alpha.1 read as one: it read this file without its last line.
+        private const string TwoTempos =
+            "#BPM 120\n#BPMaa 100\n#BPMAA 200\n#00008:aa\n#00011:01010101\n#00111:01010101\n";
+
+        [TestCase(TwoTempos, TwoTempos + "#BASE 62\n", TestName = "a replay on a base 62 chart keeps its numbers")]
+        public void AnOldReplayIsJudgedOnTheChartItWasPlayedOn(string asReadThen, string file)
+        {
+            string folder = Path.Combine(root, "song");
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "chart.bms"), asReadThen);
+            BeatmapSet then = ExternalFolderChartSource.LoadFolder(folder, loadNotes: true)!;
+            var written = ReplayPath.WriteAtomic(root, LaneReplays.Late(then, root, lateMs: 55), "Play");
+            string path = ReplayPath.ResolveFullPath(root, written.RelativePath);
+            var read = OrtrPackage.Read(path);
+            PlayRecord Judged(BeatmapSet set, BeatmapDifficulty chart) => PlayEvaluator.Evaluate(read.Replay, written.RelativePath,
+                read.ReplaySha256, new FileInfo(path).Length, File.GetLastWriteTimeUtc(path).Ticks, set, chart);
+            PlayRecord made = Judged(then, then.Difficulties[0]);
+
+            // The row as it comes out of an update: its numbers are there, its result at R7 is still to be worked out.
+            database = OpenRtDatabase.Open(root, writable: true);
+            var store = new PlayStore(database);
+            store.UpsertBatchAsync(new[] { made with { R7Version = 0, R7Grade = "", R7Score = 0 } }).GetAwaiter().GetResult();
+
+            File.WriteAllText(Path.Combine(folder, "chart.bms"), file);
+            BeatmapSet now = ExternalFolderChartSource.LoadFolder(folder)!;
+            Set("loadedBeatmaps", new List<BeatmapSet> { now });
+            PlayRecord onTheCorrectedChart = Judged(now, RtmParser.ReadDetached(now.Difficulties[0])!);
+            Assert.That((onTheCorrectedChart.Score, onTheCorrectedChart.OverallDifficulty),
+                Is.Not.EqualTo((made.Score, made.OverallDifficulty)), "the two readings tell this play apart");
+
+            using var scanner = new ReplayRepairScanner(root, store, Resolve);
+            scanner.ScanOnce();
+
+            PlayRecord kept = store.GetByReplayPath(written.RelativePath)!;
+            Assert.That((kept.Score, kept.Grade, kept.Accuracy, kept.Miss, kept.OverallDifficulty, kept.ChartHash),
+                Is.EqualTo((made.Score, made.Grade, made.Accuracy, made.Miss, made.OverallDifficulty, made.ChartHash)));
+            Assert.That((kept.R7Version, kept.R7Score, kept.R7Grade), Is.EqualTo((R7Evaluator.Version, made.R7Score, made.R7Grade)));
+        }
+
         private static void WriteRtm(string path)
         {
             using ZipArchive zip = ZipFile.Open(path, ZipArchiveMode.Create);
