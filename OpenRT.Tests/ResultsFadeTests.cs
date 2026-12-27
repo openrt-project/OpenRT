@@ -4,6 +4,8 @@ using OpenRT.Audio;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
 using OpenRT.Gameplay;
+using OpenRT.Gameplay.Autoplay;
+using OpenRT.Gameplay.Drawables;
 using OpenRT.Gameplay.Recording;
 using OpenRT.Gameplay.Replay;
 using OpenRT.Gameplay.Scoring;
@@ -197,6 +199,40 @@ namespace OpenRT.Tests
             RgbaPixel[] last = Picture();
 
             Assert.That(Differing(FadeBegins(), last), Is.Zero);
+        }
+
+        [Test]
+        public void TheFadeAfterAWatchedRhythmTyperReplayShowsItsKeyboard()
+        {
+            BeatmapSet set = Song(GameMode.Typing);
+            var scores = new ScoreProcessor();
+            using var keyboard = new PlayfieldDrawable(rig.Skins, new RecordingSamplePlayer(), scores);
+            var recorded = new TypingGameMode(keyboard, new AutoplayEngine(keyboard, null!, scores), scores, new ReplayRecorder());
+            // A level other than the player's own, whose windows the timing bar would show without the replay's.
+            Assert.That(rig.Skins.RhythmJudgeLevel.Value, Is.Not.EqualTo(2));
+            recorded.BeginSession(new GameModeSessionConfig
+            {
+                Set = set,
+                Difficulty = set.Difficulties[0],
+                RecordReplay = true,
+                TypingRulesetId = OrtrReplay.RulesetRhythmJudgeTyping,
+                RhythmJudgeLevel = 2
+            });
+            recorded.HandleKeyDown(Veldrid.Key.D, repeat: false, InputTiming.MillisecondsToTicks(1010), 1010);
+            recorded.HandleKeyUp(Veldrid.Key.D, InputTiming.MillisecondsToTicks(1030), 1030, 1030);
+            recorded.Update(EndMs, 10);
+            var player = new ReplayPlayer(recorded.Finish(EndMs, EndMs)!);
+            rig.Call("BeginReplayGameplay", player, null, set, set.Difficulties[0], PlayStart.First);
+            for (double t = 1000; t <= EndMs; t += 100) Update(t);
+            RgbaPixel[] last = Picture();
+            Assert.That(rig.Typing.ScoreHUD.ReplayBadgeText, Is.Not.Empty);
+
+            Assert.That(Differing(FadeBegins(), last), Is.Zero);
+
+            rig.Call("ReturnToSongSelect");
+            Assert.That(rig.Typing.ScoreHUD.ReplayBadgeText, Is.Null, "the next play has no badge");
+            Assert.That(rig.Scores.HasReplayOverride, Is.False, "nor the windows of the replay");
+            Assert.That(rig.Typing.ReplayHiddenOverride, Is.Null, "nor its Hidden setting");
         }
 
         [Test]

@@ -6344,9 +6344,8 @@ namespace OpenRT
                     ? null
                     : PlayerWords(wasWatchingReplay ? watchedPlayer!.Replay.Player : skinManager.PlayerName.Value, skinManager.PlayerName.Value);
 
-                // The lanes stay on screen while it darkens, and their timing bar shows the windows the replay was judged by.
                 if (wasWatchingReplay)
-                    ClearReplayPlayback(keepWindows: true);
+                    ClearReplayPlayback(keepLook: true);
 
                 int vsrgResultGen = Interlocked.Increment(ref resultsGeneration);
                 OrtrReplay? vsrgRescoreReplay = wasWatchingReplay ? watchedPlayer?.Replay : vsrgReplay;
@@ -6482,7 +6481,7 @@ namespace OpenRT
                 ? null
                 : PlayerWords(wasWatchingReplay ? watchedPlayer!.Replay.Player : skinManager.PlayerName.Value, skinManager.PlayerName.Value);
             if (wasWatchingReplay)
-                ClearReplayPlayback();
+                ClearReplayPlayback(keepLook: true);
 
             int resultGen = Interlocked.Increment(ref resultsGeneration);
             OrtrReplay? typingRescoreReplay = wasWatchingReplay ? watchedPlayer?.Replay : completedReplay;
@@ -6855,7 +6854,9 @@ namespace OpenRT
                 ToastType.Warning);
         }
 
-        private void ClearReplayPlayback(bool keepWindows = false)
+        // The playfield stays on screen while it darkens for the results. With keepLook, the windows on its timing bar, its badge
+        // and its Hidden setting stay the replay's; leaving the results calls this again without it.
+        private void ClearReplayPlayback(bool keepLook = false)
         {
             activeReplayPlayer = null;
             activeReplayPath = null;
@@ -6866,7 +6867,8 @@ namespace OpenRT
                 chartReadEarlierForReplay = null;
             }
             playOffsetsLocked = false;
-            if (!keepWindows) scoreProcessor?.ClearReplayOverride();
+            if (keepLook) return;
+            scoreProcessor?.ClearReplayOverride();
             if (playfield != null)
             {
                 playfield.ReplayHiddenOverride = null;
