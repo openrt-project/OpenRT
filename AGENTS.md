@@ -16,6 +16,7 @@ contributors must not miss; full policy and procedures live in:
 - [docs/commits.md](docs/commits.md): Conventional Commits format and local hooks
 - [docs/testing.md](docs/testing.md): unit tests, visual snapshots, and benchmarks
 - [docs/formats/README.md](docs/formats/README.md): native package specs and conversion
+- [docs/versions/README.md](docs/versions/README.md): dated versions of formats and rules
 - [docs/texts.md](docs/texts.md): the game's words, how to add one and how they are checked
 
 ## 1. Repository Layout
@@ -96,7 +97,8 @@ Full details in [CONTRIBUTING.md](CONTRIBUTING.md#code-rules) ("Code rules", "Pr
   without telling them. Alpha and beta versions may stop reading saved data and native
   packages of earlier versions; say in the pull request what stops working. Full versions
   keep reading those of earlier full versions, or migrate them. Document format changes
-  under `docs/formats/`.
+  under `docs/formats/`, and add an entry in `docs/versions/` whenever a dated format or
+  rule changes.
 - Windows and Linux both work (macOS support is planned for the future, not currently
   shipping); every UI control works by mouse and keyboard, with tests covering both.
 - Write code, issues, and PRs as public (no internal server/storage internals or
@@ -110,7 +112,7 @@ Full details in [CONTRIBUTING.md](CONTRIBUTING.md#code-rules) ("Code rules", "Pr
 `scripts/check-repo-governance.mjs` (`Rules` job in `rules.yml`) checks branch names,
 commit subjects, attribution lines, the pull request title and text, line ends (LF),
 pinned actions, the files in `changelog.d/`, and that they, `CHANGELOG.md` and `<Version>`
-agree; reviewers check the rest.
+agree. `scripts/check-version-pages.mjs` checks `docs/versions/`; reviewers check the rest.
 Full procedure in [CONTRIBUTING.md](CONTRIBUTING.md#branches):
 
 - Branch from `main` as `<type>/<plain-slug>` (`feat|fix|refactor|perf|docs|test|chore|ci|spike`,

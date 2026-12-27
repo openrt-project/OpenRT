@@ -212,6 +212,11 @@ Tests play no sound (`SilentAudioFixture`, audio device 0).
   the saved data of earlier full versions, or migrate it. Say in the pull request what
   stops working, describe any format change under `docs/formats/`, and keep importers
   working (`REFERENCES.md`).
+- **Formats and rules get dated versions.** Any change to a dated format, or to a
+  dated rule such as judging or a rating, adds an entry to its page in
+  [docs/versions](docs/versions/README.md). Use `draft` on your branch and replace it
+  with today's UTC date right before merging. Never edit entries or examples already on
+  `main`.
 - **Errors.** Catch specific errors and recover. `ERR_[SUBSYSTEM]_[DETAIL]` codes
   go to `Logs/openrt.log` and tests; players never see them.
 - **Words on screen.** Short, everyday rhythm-game English. Well-known names
@@ -365,7 +370,8 @@ An urgent fix is the next release: `alpha.2` after `alpha.1`, `0.1.1` after
    `chore/release-0-1-0-alpha-2`), from `release/X.Y`, and squash-merge both into
    it. Wherever this guide says `main` for checks and pull requests, use
    `release/X.Y`. Write `Part of #N` in both, because GitHub closes issues only
-   from `main`.
+   from `main`. A fix that needs a new [dated version](docs/versions/README.md)
+   goes to `main` first.
 3. The workflow publishes it from there as well. Wait until it is on the
    Releases page before you go on, then close the release's issue.
 4. Bring the fix to `main` in a second `fix/<slug>` pull request cut from `main`.
