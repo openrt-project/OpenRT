@@ -55,6 +55,7 @@ namespace OpenRT.Tests.Formats
         {
             string page = File.ReadAllText(Path.Combine(SourceCheckout.FindRoot(AppContext.BaseDirectory)!, "docs", "formats", "notes-identity.md"));
 
+            Assert.That(page, Does.Contain($"It is version `{NotesIdentity.Version}`"));
             Assert.That(page, Does.Contain($"openrt notes {NotesIdentity.Version}\n"));
             Assert.That(page, Does.Contain($"(../../OpenRT.Tests/Fixtures/NotesIdentity/{NotesIdentity.Version}/examples.json)"));
         }
@@ -62,10 +63,13 @@ namespace OpenRT.Tests.Formats
         [Test, Explicit("Writes the examples of this version into the source tree")]
         public void RenewTheNotesIdentityExamples()
         {
+            string file = NotesIdentityExamples.FileOf(NotesIdentity.Version);
+            Assert.That(NotesIdentity.Version != Draft && File.Exists(file), Is.False,
+                $"The examples of {NotesIdentity.Version} never change. Set a new version.");
+
             string draft = NotesIdentityExamples.FolderOf(Draft);
             if (NotesIdentity.Version != Draft && Directory.Exists(draft)) Directory.Delete(draft, recursive: true);
 
-            string file = NotesIdentityExamples.FileOf(NotesIdentity.Version);
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             File.WriteAllText(file, NotesIdentityExamples.ToJson(NotesIdentityExamples.All), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         }

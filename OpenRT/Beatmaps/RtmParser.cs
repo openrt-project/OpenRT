@@ -599,6 +599,11 @@ namespace OpenRT.Beatmaps
         {
             difficulty?.Notes.RemoveAll(note => note == null);
             difficulty?.TypingSections.RemoveAll(section => section == null);
+            // Rhythm Typer has no mines, so the word is an unknown type, and those are taps, here as in the converter.
+            foreach (HitNote note in difficulty?.Notes ?? new List<HitNote>())
+            {
+                if (note.Type == NoteType.Mine) note.TypeString = "tap";
+            }
             return difficulty;
         }
 

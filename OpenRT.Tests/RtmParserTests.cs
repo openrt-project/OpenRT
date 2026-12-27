@@ -53,6 +53,22 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void AMineIsAnUnknownTypeAndReadAsATap()
+        {
+            string difficulty = Difficulty("Normal", "{ 'key': 'a', 'time': 1000, 'type': 'Mine' }, { 'key': 's', 'time': 2000, 'type': 'hold', 'endTime': 3000 }");
+            string folder = WriteSet("mine", "{ 'difficulties': [ { 'filename': 'a.rtm.json' } ] }", ("a.rtm.json", difficulty));
+            string archive = Path.Combine(root, "mine.rtm");
+            WriteArchive(archive, ("meta.json", "{ 'difficulties': [ { 'filename': 'a.rtm.json' } ] }"), ("a.rtm.json", difficulty));
+
+            BeatmapDifficulty listed = RtmParser.ReadArchive(archive)!.Difficulties.Single();
+            BeatmapDifficulty[] read = { RtmParser.LoadFromDirectory(folder)!.Difficulties.Single(), RtmParser.ReadDetached(listed)! };
+
+            Assert.That((listed.TapCount, listed.MineCount), Is.EqualTo((1, 0)));
+            foreach (BeatmapDifficulty chart in read)
+                Assert.That(chart.Notes.Select(note => note.Type), Is.EqualTo(new[] { NoteType.Tap, NoteType.Hold }));
+        }
+
+        [Test]
         public void ADifficultyOfAFolderSetListedWithoutNotesIsReadFromItsFolder()
         {
             string dir = WriteSet("listed", "{ 'difficulties': [ { 'filename': 'a.rtm.json' }, { 'filename': 'b.rtm.json' } ] }",

@@ -23,9 +23,9 @@ namespace OpenRT.Tests.Formats
         private static JudgedChart RandomChart(Random random)
         {
             bool keyboard = random.Next(2) == 0;
-            int laneCount = random.Next(KeymodeKey.MinVsrgKeyCount, KeymodeKey.MaxVsrgKeyCount + 1);
-            KeymodeKey keymode = keyboard ? KeymodeKey.Typing : KeymodeKey.Vsrg(laneCount, (ulong)random.NextInt64(1L << laneCount) & (ulong)random.NextInt64(1L << laneCount));
-            int lanesUsed = Math.Min(random.Next(1, 5), keymode.KeyCount);
+            int keyCount = keyboard ? FormatKeys.KeyCount : random.Next(KeymodeKey.MinVsrgKeyCount, KeymodeKey.MaxVsrgKeyCount + 1);
+            int kinds = keyboard ? 4 : 5;
+            int lanesUsed = Math.Min(random.Next(1, 5), keyCount);
             int shift = random.Next(-20, 20);
 
             var notes = new JudgedNote[random.Next(12)];
@@ -39,7 +39,7 @@ namespace OpenRT.Tests.Formats
                     {
                         0 => like with { EndTicks = like.StartTicks + random.Next(12) },
                         1 => like with { HoldFlags = (OrtmHoldFlags)random.Next(4) },
-                        _ => like with { Kind = (OrtmNoteKind)random.Next(5) }
+                        _ => like with { Kind = (OrtmNoteKind)random.Next(kinds) }
                     };
                     continue;
                 }
@@ -47,8 +47,8 @@ namespace OpenRT.Tests.Formats
                 long start = shift + random.Next(15);
                 notes[i] = new JudgedNote(
                     start,
-                    keymode.KeyCount - 1 - random.Next(lanesUsed),
-                    (OrtmNoteKind)random.Next(5),
+                    keyCount - 1 - random.Next(lanesUsed),
+                    (OrtmNoteKind)random.Next(kinds),
                     // An end and flags on a note that is no hold mean nothing.
                     start + random.Next(12),
                     (OrtmHoldFlags)random.Next(4));
@@ -60,13 +60,13 @@ namespace OpenRT.Tests.Formats
                 long start = shift + random.Next(15);
                 sections[i] = new TickJudgeTypingSection(start, start + random.Next(-2, 10), Texts[random.Next(Texts.Length)]);
             }
-            return new JudgedChart(keymode, notes, sections);
+            return new JudgedChart(keyboard ? GameMode.Typing : GameMode.Vsrg, keyCount, notes, sections);
         }
 
         private static (string Lanes, List<Judged> Content) JudgedOf(JudgedChart chart)
         {
-            bool keyboard = chart.Keymode.Mode == GameMode.Typing;
-            string lanes = keyboard ? "keyboard" : string.Concat(KeymodeKey.RolesFromMask(chart.Keymode.KeyCount, chart.Keymode.ScratchMask).Select(role => (int)role));
+            bool keyboard = chart.Mode == GameMode.Typing;
+            string lanes = keyboard ? "keyboard" : "lanes " + chart.KeyCount;
             var content = new List<Judged>();
             foreach (JudgedNote note in chart.Notes)
             {
@@ -76,7 +76,7 @@ namespace OpenRT.Tests.Formats
                     OrtmNoteKind.Hold => "hold",
                     OrtmNoteKind.Catch => "catch",
                     OrtmNoteKind.Typing => "typed-tap",
-                    OrtmNoteKind.Mine when !keyboard => "mine",
+                    OrtmNoteKind.Mine => "mine",
                     _ => "tap"
                 };
                 content.Add(new Judged(note.StartTicks, hold ? note.EndTicks : note.StartTicks, note.Lane, kind,
@@ -113,21 +113,20 @@ namespace OpenRT.Tests.Formats
             string lanes = Until('\n');
             if (lanes != "keyboard")
             {
-                string[] words = lanes.Split(' ');
-                Assert.That(words[0], Is.EqualTo("lanes"));
-                lanes = string.Concat(words.Skip(1).Select(role => role switch { "key" => "0", "scratch" => "1", _ => throw new FormatException(role) }));
+                Assert.That(lanes, Does.StartWith("lanes "));
+                Number(lanes["lanes ".Length..]);
             }
 
             var content = new List<Judged>();
             while (at < text.Length)
             {
-                long start = long.Parse(Until(' '));
+                long start = Number(Until(' '));
                 if (text[at..].StartsWith("typing ", StringComparison.Ordinal))
                 {
                     Skip("typing end=");
-                    long end = long.Parse(Until(' '));
+                    long end = Number(Until(' '));
                     Skip("text=");
-                    int length = int.Parse(Until(':'));
+                    int length = (int)Number(Until(':'));
                     content.Add(new Judged(start, end, -1, "typing", false, false, text.Substring(at, length)));
                     at += length;
                     Skip("\n");
@@ -139,11 +138,25 @@ namespace OpenRT.Tests.Formats
                 Assert.That(values.Keys, Is.Ordered.Using((IComparer<string>)StringComparer.Ordinal), text);
                 Assert.That(values.ContainsKey("end"), Is.EqualTo(words[1] == "hold"), text);
                 Assert.That(values.Where(value => value.Key != "end").Select(value => value.Value), Is.All.EqualTo("true"), text);
-                content.Add(new Judged(start, values.TryGetValue("end", out string? tick) ? long.Parse(tick) : start, int.Parse(words[0]), words[1],
+                content.Add(new Judged(start, values.TryGetValue("end", out string? tick) ? Number(tick) : start, (int)Number(words[0]), words[1],
                     values.Remove("catchStart"), values.Remove("catchEnd"), ""));
                 Assert.That(values.Keys.Where(name => name != "end"), Is.Empty, text);
             }
+            Assert.That(content, Is.EqualTo(content
+                .OrderBy(item => item.Start)
+                .ThenBy(item => item.Kind == "typing")
+                .ThenBy(item => item.Lane)
+                .ThenBy(item => item.Kind, StringComparer.Ordinal)
+                .ThenBy(item => !item.CatchEnd)
+                .ThenBy(item => !item.CatchStart)
+                .ThenBy(item => item.End)), "the order of the lines\n" + text);
             return (lanes, InOneOrder(content));
+
+            long Number(string digits)
+            {
+                Assert.That(digits, Does.Match(@"\A(0|[1-9][0-9]*)\z"), text);
+                return long.Parse(digits);
+            }
 
             string Until(char end)
             {
@@ -198,9 +211,9 @@ namespace OpenRT.Tests.Formats
                 long shift = random.NextInt64(-1_000_000_000_000, 1_000_000_000_000);
                 var play = new OrtmPlay
                 {
-                    Mode = chart.Keymode.Mode,
-                    KeyCount = chart.Keymode.KeyCount,
-                    ScratchMask = chart.Keymode.ScratchMask,
+                    Mode = chart.Mode,
+                    KeyCount = chart.KeyCount,
+                    ScratchMask = chart.Mode == GameMode.Vsrg ? (ulong)random.NextInt64(1L << chart.KeyCount) : 0,
                     OverallDifficulty = random.NextDouble() * 10,
                     TimingPoints = new List<OrtmTimingPoint> { new() { TimeTicks = random.Next(), Bpm = random.Next(1, 400), MeterNumerator = random.Next(1, 9) } },
                     ScrollVelocities = { new OrtmScrollVelocity(random.Next(), random.NextDouble()) },
@@ -254,9 +267,9 @@ namespace OpenRT.Tests.Formats
                 JudgedChart chart = RandomChart(random);
                 var package = new OrtmChart
                 {
-                    Mode = chart.Keymode.Mode,
-                    KeyCount = chart.Keymode.KeyCount,
-                    ScratchMask = chart.Keymode.ScratchMask,
+                    Mode = chart.Mode,
+                    KeyCount = chart.KeyCount,
+                    ScratchMask = chart.Mode == GameMode.Vsrg ? (ulong)random.NextInt64(1L << chart.KeyCount) : 0,
                     Notes = chart.Notes.Select(note => new OrtmNote(note.StartTicks, (byte)note.Lane, note.Kind, note.EndTicks - note.StartTicks, note.HoldFlags)).ToList(),
                     TypingSections = chart.TypingSections.Select(section => new OrtmTypingSection(section.StartTicks, section.EndTicks - section.StartTicks, section.Text)).ToList()
                 };
@@ -278,11 +291,17 @@ namespace OpenRT.Tests.Formats
         private static (string Change, JudgedChart Chart) Changed(Random random, JudgedChart chart)
         {
             int kind = random.Next(9);
+            int kinds = chart.Mode == GameMode.Typing ? 4 : 5;
             if (kind == 8 || (chart.Notes.Count == 0 && kind != 7))
             {
-                KeymodeKey other = chart.Keymode.Mode == GameMode.Typing ? KeymodeKey.Vsrg(18)
-                    : chart.Keymode with { ScratchMask = chart.Keymode.ScratchMask ^ (1UL << random.Next(chart.Keymode.KeyCount)) };
-                return ("lanes", chart with { Keymode = other, Notes = chart.Notes.Select(note => note with { Lane = Math.Min(note.Lane, other.KeyCount - 1) }).ToArray() });
+                bool keyboard = chart.Mode == GameMode.Typing;
+                int keyCount = keyboard ? KeymodeKey.MaxVsrgKeyCount : chart.KeyCount % KeymodeKey.MaxVsrgKeyCount + 1;
+                return ("lanes", chart with
+                {
+                    Mode = GameMode.Vsrg,
+                    KeyCount = keyCount,
+                    Notes = chart.Notes.Select(note => note with { Lane = Math.Min(note.Lane, keyCount - 1) }).ToArray()
+                });
             }
             if (kind == 7)
             {
@@ -309,10 +328,10 @@ namespace OpenRT.Tests.Formats
                     notes[at] = note with { EndTicks = note.EndTicks + 1 };
                     return ("end", chart with { Notes = notes });
                 case 2:
-                    notes[at] = note with { Lane = (note.Lane + 1) % chart.Keymode.KeyCount };
+                    notes[at] = note with { Lane = (note.Lane + 1) % chart.KeyCount };
                     return ("lane", chart with { Notes = notes });
                 case 3:
-                    notes[at] = note with { Kind = (OrtmNoteKind)(((int)note.Kind + 1 + random.Next(4)) % 5) };
+                    notes[at] = note with { Kind = (OrtmNoteKind)(((int)note.Kind + 1 + random.Next(kinds - 1)) % kinds) };
                     return ("kind", chart with { Notes = notes });
                 case 4:
                     notes[at] = note with { HoldFlags = note.HoldFlags ^ (random.Next(2) == 0 ? OrtmHoldFlags.CatchStart : OrtmHoldFlags.CatchEnd) };

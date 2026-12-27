@@ -5,7 +5,7 @@
       "name": "chord",
       "shows": "Notes at one time go by lane, whatever their order in the file.",
       "chart": {
-        "lanes": ["key","key","key","key"],
+        "lanes": 4,
         "notes": [
           {"start":10000000,"lane":2,"kind":"tap"},
           {"start":10000000,"lane":0,"kind":"tap"},
@@ -14,15 +14,15 @@
         ],
         "typing": []
       },
-      "text": "openrt notes draft\nlanes key key key key\n0 0 tap\n0 2 tap\n10000000 1 tap\n10000000 3 tap\n",
+      "text": "openrt notes draft\nlanes 4\n0 0 tap\n0 2 tap\n10000000 1 tap\n10000000 3 tap\n",
       "first": 10000000,
-      "identity": "29be3ff7070e118f7a7454ded9aa66fcf3178917b9a996f9ba460c9710807a81"
+      "identity": "9c1981f5087bb3ac085e3731e15461e3a847f03ae9332a19ede58584a2a4248a"
     },
     {
       "name": "chord-later",
       "shows": "The notes of 'chord', half a second later and in another order: the same text.",
       "chart": {
-        "lanes": ["key","key","key","key"],
+        "lanes": 4,
         "notes": [
           {"start":25000000,"lane":1,"kind":"tap"},
           {"start":15000000,"lane":0,"kind":"tap"},
@@ -31,15 +31,15 @@
         ],
         "typing": []
       },
-      "text": "openrt notes draft\nlanes key key key key\n0 0 tap\n0 2 tap\n10000000 1 tap\n10000000 3 tap\n",
+      "text": "openrt notes draft\nlanes 4\n0 0 tap\n0 2 tap\n10000000 1 tap\n10000000 3 tap\n",
       "first": 15000000,
-      "identity": "29be3ff7070e118f7a7454ded9aa66fcf3178917b9a996f9ba460c9710807a81"
+      "identity": "9c1981f5087bb3ac085e3731e15461e3a847f03ae9332a19ede58584a2a4248a"
     },
     {
       "name": "equal-notes",
       "shows": "Two equal notes are two equal lines.",
       "chart": {
-        "lanes": ["key","key","key","key"],
+        "lanes": 4,
         "notes": [
           {"start":0,"lane":1,"kind":"tap"},
           {"start":0,"lane":1,"kind":"tap"},
@@ -48,15 +48,15 @@
         ],
         "typing": []
       },
-      "text": "openrt notes draft\nlanes key key key key\n0 1 tap\n0 1 tap\n10000000 2 hold end=20000000\n10000000 2 hold end=20000000\n",
+      "text": "openrt notes draft\nlanes 4\n0 1 tap\n0 1 tap\n10000000 2 hold end=20000000\n10000000 2 hold end=20000000\n",
       "first": 0,
-      "identity": "cccbec836328afab82b9b5284f25f718815fd83878cfdb670496aa5cbfaa62f8"
+      "identity": "dbfea365323b615d8075c24796ace8f13830c13d346f3567a810f710c55b23c5"
     },
     {
       "name": "one-lane-at-one-time",
       "shows": "Notes of one lane at one time go by the name of their kind.",
       "chart": {
-        "lanes": ["key"],
+        "lanes": 1,
         "notes": [
           {"start":0,"lane":0,"kind":"tap"},
           {"start":0,"lane":0,"kind":"typed-tap"},
@@ -66,15 +66,15 @@
         ],
         "typing": []
       },
-      "text": "openrt notes draft\nlanes key\n0 0 catch\n0 0 hold end=10000000\n0 0 mine\n0 0 tap\n0 0 typed-tap\n",
+      "text": "openrt notes draft\nlanes 1\n0 0 catch\n0 0 hold end=10000000\n0 0 mine\n0 0 tap\n0 0 typed-tap\n",
       "first": 0,
-      "identity": "6044ec0a164d8dcbeebccb20518b3e93973feb9a4dfab68dd9bfc84c7da86970"
+      "identity": "8040996c4f29e2917005e69b983ea053af81a7868296a339e9436c3766ba8aff"
     },
     {
       "name": "holds-at-one-time",
       "shows": "Then property by property as written, by name and then by value.",
       "chart": {
-        "lanes": ["key"],
+        "lanes": 1,
         "notes": [
           {"start":0,"lane":0,"kind":"hold","end":10},
           {"start":0,"lane":0,"kind":"hold","end":9},
@@ -84,15 +84,15 @@
         ],
         "typing": []
       },
-      "text": "openrt notes draft\nlanes key\n0 0 hold catchEnd=true catchStart=true end=10\n0 0 hold catchEnd=true end=10\n0 0 hold catchStart=true end=9\n0 0 hold end=9\n0 0 hold end=10\n",
+      "text": "openrt notes draft\nlanes 1\n0 0 hold catchEnd=true catchStart=true end=10\n0 0 hold catchEnd=true end=10\n0 0 hold catchStart=true end=9\n0 0 hold end=9\n0 0 hold end=10\n",
       "first": 0,
-      "identity": "4bd567bb0ec0fa7edaa4afa97bdbbdac88bf9f62a6c2ff6164f01e7ad6961abf"
+      "identity": "6f72b111d43a82c9459def11ac59ca1313d80c68a41a4077a536f0ebc3e39b53"
     },
     {
       "name": "numbers-in-order",
       "shows": "Lanes and times are ordered as numbers, not as text.",
       "chart": {
-        "lanes": ["key","key","key","key","key","key","key","key","key","key","key"],
+        "lanes": 11,
         "notes": [
           {"start":0,"lane":10,"kind":"tap"},
           {"start":0,"lane":9,"kind":"tap"},
@@ -102,108 +102,79 @@
         ],
         "typing": []
       },
-      "text": "openrt notes draft\nlanes key key key key key key key key key key key\n0 9 tap\n0 10 tap\n3 0 tap\n20 0 tap\n100 0 tap\n",
+      "text": "openrt notes draft\nlanes 11\n0 9 tap\n0 10 tap\n3 0 tap\n20 0 tap\n100 0 tap\n",
       "first": 0,
-      "identity": "6242c42882220a0b297c40ba64e0c5b2e2d654b30fd3e3602ecad6ac6b35ca5a"
-    },
-    {
-      "name": "scratch-lane",
-      "shows": "A lane is a key or a scratch lane.",
-      "chart": {
-        "lanes": ["scratch","key","key","key","key","key","key","key"],
-        "notes": [
-          {"start":0,"lane":0,"kind":"tap"},
-          {"start":0,"lane":7,"kind":"tap"}
-        ],
-        "typing": []
-      },
-      "text": "openrt notes draft\nlanes scratch key key key key key key key\n0 0 tap\n0 7 tap\n",
-      "first": 0,
-      "identity": "af75995e9d9c61b88678e5ddff1dc7da7d5b829b699ff90e6eee8262062c701c"
-    },
-    {
-      "name": "two-scratch-lanes",
-      "shows": "Every lane is named, from lane 0.",
-      "chart": {
-        "lanes": ["scratch","key","key","key","key","key","key","key","key","key","key","key","key","key","key","scratch"],
-        "notes": [
-          {"start":0,"lane":15,"kind":"tap"}
-        ],
-        "typing": []
-      },
-      "text": "openrt notes draft\nlanes scratch key key key key key key key key key key key key key key scratch\n0 15 tap\n",
-      "first": 0,
-      "identity": "78712b1dea244bfcaffeed832f571b7c251de7846bd2bcb98aec008ca41a2060"
+      "identity": "32d01c5d473b39df69f2a4c784d3de2aa02bd3fb092dba933d4cb012bbdbc049"
     },
     {
       "name": "hold-of-no-length",
       "shows": "A hold may end where it starts.",
       "chart": {
-        "lanes": ["key","key","key","key"],
+        "lanes": 4,
         "notes": [
           {"start":10000000,"lane":0,"kind":"hold","end":10000000}
         ],
         "typing": []
       },
-      "text": "openrt notes draft\nlanes key key key key\n0 0 hold end=0\n",
+      "text": "openrt notes draft\nlanes 4\n0 0 hold end=0\n",
       "first": 10000000,
-      "identity": "ec64157949730b87214866f9dabc0edae8f626b01c6b84fecba424ba6b3c0088"
+      "identity": "8c0d5871185a45fc7127a27344e2dba5d746502338a0a869c6b687298089309c"
     },
     {
       "name": "mine-first",
       "shows": "A mine is judged, so the times can count from one.",
       "chart": {
-        "lanes": ["key","key","key","key"],
+        "lanes": 4,
         "notes": [
           {"start":10000000,"lane":3,"kind":"mine"},
           {"start":30000000,"lane":0,"kind":"tap"}
         ],
         "typing": []
       },
-      "text": "openrt notes draft\nlanes key key key key\n0 3 mine\n20000000 0 tap\n",
+      "text": "openrt notes draft\nlanes 4\n0 3 mine\n20000000 0 tap\n",
       "first": 10000000,
-      "identity": "8905f96de6c8bf745a4c8b11e2351d471cb9b9cf35aac5098d1a1729871fc0f4"
+      "identity": "f22037e80c59bcee0e341b92bdf35016d6cbead1c30eb3b1dccfbcf672009642"
     },
     {
       "name": "before-the-song",
       "shows": "Times before the song's start are negative; the text never holds one.",
       "chart": {
-        "lanes": ["key","key","key","key"],
+        "lanes": 4,
         "notes": [
           {"start":-10000000,"lane":0,"kind":"tap"},
           {"start":-5000000,"lane":1,"kind":"hold","end":5000000}
         ],
         "typing": []
       },
-      "text": "openrt notes draft\nlanes key key key key\n0 0 tap\n5000000 1 hold end=15000000\n",
+      "text": "openrt notes draft\nlanes 4\n0 0 tap\n5000000 1 hold end=15000000\n",
       "first": -10000000,
-      "identity": "d90e3a3af3bc0e19eea448744809e398298c7276905078fdb54310ae5034b1dd"
+      "identity": "65ebee2ca54bce1fbf3b9770ed42daa8d6e25e66cc689294b5fba7dd6c51da04"
     },
     {
       "name": "earliest-to-latest",
       "shows": "The first and the last time a chart can have. The numbers need 64 bits.",
       "chart": {
-        "lanes": ["key"],
+        "lanes": 1,
         "notes": [
           {"start":-2305843009213693951,"lane":0,"kind":"hold","end":2305843009213693951}
         ],
         "typing": []
       },
-      "text": "openrt notes draft\nlanes key\n0 0 hold end=4611686018427387902\n",
+      "text": "openrt notes draft\nlanes 1\n0 0 hold end=4611686018427387902\n",
       "first": -2305843009213693951,
-      "identity": "31182fe25d5d8963897056339fe3654855c73042754944b5e95735fde993ff27"
+      "identity": "4effe2da3c80d65276f05780f7d960d9985c9400211e70d969f350f5c0b8b62d"
     },
     {
       "name": "empty-lanes",
       "shows": "A chart without notes.",
       "chart": {
-        "lanes": ["key","key","key","key","key","key","key"],
+        "lanes": 7,
         "notes": [],
         "typing": []
       },
-      "text": "openrt notes draft\nlanes key key key key key key key\n",
+      "text": "openrt notes draft\nlanes 7\n",
       "first": 0,
-      "identity": "8fe0236761829147f7028c1c14056c18c9c252928d4457bcb4508ba24fe973e1"
+      "identity": "a64d17ea459c782f1d548c729e9efe7d3ae71834bbe2d0bebad72b5a616b6724"
     },
     {
       "name": "empty-keyboard",
@@ -218,20 +189,19 @@
     },
     {
       "name": "keyboard-kinds",
-      "shows": "Every kind on the keyboard. It has no mines: one is a tap.",
+      "shows": "Every kind the keyboard has.",
       "chart": {
         "notes": [
           {"start":0,"lane":10,"kind":"tap"},
           {"start":10000000,"lane":40,"kind":"hold","end":20000000,"catchEnd":true},
           {"start":20000000,"lane":0,"kind":"catch"},
-          {"start":30000000,"lane":39,"kind":"typed-tap"},
-          {"start":40000000,"lane":5,"kind":"mine"}
+          {"start":30000000,"lane":39,"kind":"typed-tap"}
         ],
         "typing": []
       },
-      "text": "openrt notes draft\nkeyboard\n0 10 tap\n10000000 40 hold catchEnd=true end=20000000\n20000000 0 catch\n30000000 39 typed-tap\n40000000 5 tap\n",
+      "text": "openrt notes draft\nkeyboard\n0 10 tap\n10000000 40 hold catchEnd=true end=20000000\n20000000 0 catch\n30000000 39 typed-tap\n",
       "first": 0,
-      "identity": "b9976a24c55f647b8c0e31726c51e917fac46467bafecd07cffda0cf4756cde0"
+      "identity": "772df11a8bb327d24ef409105efab60d2f224ff4f351b22540a056f83f07a16e"
     },
     {
       "name": "typing-section",
@@ -291,29 +261,125 @@
       "identity": "d252ccdb8a1c2afdf8f8cdaff6475030fd5b6e3e760fb24700c3babea91bab72"
     },
     {
+      "name": "typing-of-one-start",
+      "shows": "Of sections with one start only the last of the list is played.",
+      "chart": {
+        "notes": [],
+        "typing": [
+          {"start":40000000,"end":50000000,"text":"first"},
+          {"start":40000000,"end":60000000,"text":"last"}
+        ]
+      },
+      "text": "openrt notes draft\nkeyboard\n0 typing end=20000000 text=4:last\n",
+      "first": 40000000,
+      "identity": "3a0bce43ed1ebf9cd091d55e4f63b2b3884ed17120ec71b3f76cf316108b4fe3"
+    },
+    {
+      "name": "typing-of-one-start-turned-round",
+      "shows": "The same two in the other order: here the order of the list counts.",
+      "chart": {
+        "notes": [],
+        "typing": [
+          {"start":40000000,"end":60000000,"text":"last"},
+          {"start":40000000,"end":50000000,"text":"first"}
+        ]
+      },
+      "text": "openrt notes draft\nkeyboard\n0 typing end=10000000 text=5:first\n",
+      "first": 40000000,
+      "identity": "55a481d14443975e72f04c74052ac402142dd2b7c0767330562d4abec52ca678"
+    },
+    {
+      "name": "typing-out-of-order",
+      "shows": "The list does not have to go by start.",
+      "chart": {
+        "notes": [],
+        "typing": [
+          {"start":20000000,"end":30000000,"text":"two"},
+          {"start":0,"end":50000000,"text":"one"}
+        ]
+      },
+      "text": "openrt notes draft\nkeyboard\n0 typing end=20000000 text=3:one\n20000000 typing end=30000000 text=3:two\n",
+      "first": 0,
+      "identity": "d252ccdb8a1c2afdf8f8cdaff6475030fd5b6e3e760fb24700c3babea91bab72"
+    },
+    {
+      "name": "typing-nothing-to-type-inside",
+      "shows": "A section with nothing to type is gone before the ends are set, so it cuts none short.",
+      "chart": {
+        "notes": [],
+        "typing": [
+          {"start":0,"end":50000000,"text":"one"},
+          {"start":20000000,"end":30000000,"text":"あ"}
+        ]
+      },
+      "text": "openrt notes draft\nkeyboard\n0 typing end=50000000 text=3:one\n",
+      "first": 0,
+      "identity": "92d37bdddb036a6eb245a0fe24f44649f9766b589d5eb2619edafa3edf23736c"
+    },
+    {
+      "name": "typing-no-time-inside",
+      "shows": "A section without time is not played, but the one before it still ends there.",
+      "chart": {
+        "notes": [],
+        "typing": [
+          {"start":0,"end":50000000,"text":"one"},
+          {"start":20000000,"end":20000000,"text":"two"}
+        ]
+      },
+      "text": "openrt notes draft\nkeyboard\n0 typing end=20000000 text=3:one\n",
+      "first": 0,
+      "identity": "be56a2065a389c5f3b42d56c66edede7a0731d455986080a7a403669ff420fcc"
+    },
+    {
+      "name": "typing-ends-early-inside",
+      "shows": "The same for a section that ends before it starts.",
+      "chart": {
+        "notes": [],
+        "typing": [
+          {"start":0,"end":50000000,"text":"one"},
+          {"start":30000000,"end":10000000,"text":"two"}
+        ]
+      },
+      "text": "openrt notes draft\nkeyboard\n0 typing end=30000000 text=3:one\n",
+      "first": 0,
+      "identity": "59ea32938ebc9ace6c098ce7c6b2a458390f999ed676c0de4b7ed34c62df4224"
+    },
+    {
+      "name": "typing-both-inside",
+      "shows": "Both at once: the second one has nothing to type, the third has no time.",
+      "chart": {
+        "notes": [],
+        "typing": [
+          {"start":0,"end":50000000,"text":"one"},
+          {"start":20000000,"end":30000000,"text":"あい"},
+          {"start":35000000,"end":35000000,"text":"cut"}
+        ]
+      },
+      "text": "openrt notes draft\nkeyboard\n0 typing end=35000000 text=3:one\n",
+      "first": 0,
+      "identity": "2748f7e6df7d95c81827a4b361f65412eaa89a435cf5d158a89d634a08edecd3"
+    },
+    {
       "name": "typing-left-out",
-      "shows": "Not typed: a text with nothing to type, a section without time, and all but the last of one start.",
+      "shows": "What is left out does not start the count either.",
       "chart": {
         "notes": [
           {"start":90000000,"lane":0,"kind":"tap"}
         ],
         "typing": [
-          {"start":0,"end":10000000,"text":"あい"},
-          {"start":10000000,"end":10000000,"text":"no time"},
-          {"start":30000000,"end":20000000,"text":"ends early"},
-          {"start":40000000,"end":50000000,"text":"not this"},
-          {"start":40000000,"end":60000000,"text":"but this"}
+          {"start":0,"end":10000000,"text":"あ"},
+          {"start":10000000,"end":10000000,"text":"no time"}
         ]
       },
-      "text": "openrt notes draft\nkeyboard\n0 typing end=20000000 text=8:but this\n50000000 0 tap\n",
-      "first": 40000000,
-      "identity": "7542ffc8e9f218fe70c5149a48f72cbdea8ce1576e4dd0ebe4641a417ac83c62"
+      "text": "openrt notes draft\nkeyboard\n0 0 tap\n",
+      "first": 90000000,
+      "identity": "9146fe2142bd0ab750034a504f8f34001729ed9ceb44bd82bb022ba30d48be5f"
     },
     {
       "name": "typing-in-lanes",
       "shows": "There is nothing to type in lanes, so a section there is left out.",
       "chart": {
-        "lanes": ["key","key","key","key"],
+        "lanes": 4,
         "notes": [
           {"start":10000000,"lane":0,"kind":"tap"}
         ],
@@ -321,15 +387,15 @@
           {"start":0,"end":10000000,"text":"text"}
         ]
       },
-      "text": "openrt notes draft\nlanes key key key key\n0 0 tap\n",
+      "text": "openrt notes draft\nlanes 4\n0 0 tap\n",
       "first": 10000000,
-      "identity": "504656b5551f0635b5cedd1e0bfb902b04c1ced53fea3df8a4246d59354103e9"
+      "identity": "fa9f45a105fc39fbf5e7048e0418986643bc5eea5f27c3bc485b77612059aaf4"
     },
     {
       "name": "no-such-lane",
       "shows": "Lane 4 of 4 lanes.",
       "chart": {
-        "lanes": ["key","key","key","key"],
+        "lanes": 4,
         "notes": [
           {"start":0,"lane":4,"kind":"tap"}
         ],
@@ -352,7 +418,7 @@
       "name": "hold-ends-early",
       "shows": "A hold that ends before it starts.",
       "chart": {
-        "lanes": ["key","key","key","key"],
+        "lanes": 4,
         "notes": [
           {"start":10000000,"lane":0,"kind":"hold","end":9999999}
         ],
@@ -364,7 +430,7 @@
       "name": "too-early",
       "shows": "One tick before the first time a chart can have.",
       "chart": {
-        "lanes": ["key","key","key","key"],
+        "lanes": 4,
         "notes": [
           {"start":-2305843009213693952,"lane":0,"kind":"tap"}
         ],
@@ -376,7 +442,7 @@
       "name": "too-late",
       "shows": "A hold that ends one tick after the last time.",
       "chart": {
-        "lanes": ["key","key","key","key"],
+        "lanes": 4,
         "notes": [
           {"start":0,"lane":0,"kind":"hold","end":2305843009213693952}
         ],
@@ -385,10 +451,68 @@
       "refused": "ERR_NOTES_IDENTITY_TIME_OUT_OF_RANGE"
     },
     {
-      "name": "too-many-lanes",
-      "shows": "A chart has 1 to 18 lanes.",
+      "name": "typing-too-late",
+      "shows": "A section that ends one tick after the last time.",
       "chart": {
-        "lanes": ["key","key","key","key","key","key","key","key","key","key","key","key","key","key","key","key","key","key","key"],
+        "notes": [],
+        "typing": [
+          {"start":0,"end":2305843009213693952,"text":"text"}
+        ]
+      },
+      "refused": "ERR_NOTES_IDENTITY_TIME_OUT_OF_RANGE"
+    },
+    {
+      "name": "typing-too-late-inside",
+      "shows": "The same where the section is cut short long before.",
+      "chart": {
+        "notes": [],
+        "typing": [
+          {"start":0,"end":2305843009213693952,"text":"one"},
+          {"start":10000000,"end":20000000,"text":"two"}
+        ]
+      },
+      "refused": "ERR_NOTES_IDENTITY_TIME_OUT_OF_RANGE"
+    },
+    {
+      "name": "typing-too-late-left-out",
+      "shows": "The same in a section with nothing to type: the times are looked at first.",
+      "chart": {
+        "notes": [
+          {"start":0,"lane":0,"kind":"tap"}
+        ],
+        "typing": [
+          {"start":0,"end":2305843009213693952,"text":"あ"}
+        ]
+      },
+      "refused": "ERR_NOTES_IDENTITY_TIME_OUT_OF_RANGE"
+    },
+    {
+      "name": "keyboard-mine",
+      "shows": "The keyboard has no mines.",
+      "chart": {
+        "notes": [
+          {"start":0,"lane":0,"kind":"tap"},
+          {"start":10000000,"lane":5,"kind":"mine"}
+        ],
+        "typing": []
+      },
+      "refused": "ERR_NOTES_IDENTITY_KIND_UNKNOWN"
+    },
+    {
+      "name": "no-lanes",
+      "shows": "A chart has at least one lane.",
+      "chart": {
+        "lanes": 0,
+        "notes": [],
+        "typing": []
+      },
+      "refused": "ERR_NOTES_IDENTITY_KEYMODE_INVALID"
+    },
+    {
+      "name": "too-many-lanes",
+      "shows": "A chart has at most 18 lanes.",
+      "chart": {
+        "lanes": 19,
         "notes": [],
         "typing": []
       },

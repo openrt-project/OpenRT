@@ -46,10 +46,6 @@ namespace OpenRT.Tests.Formats
                 Hold(0, 0, 10, OrtmHoldFlags.CatchStart | OrtmHoldFlags.CatchEnd))),
             new("numbers-in-order", "Lanes and times are ordered as numbers, not as text.", Lanes(11,
                 Tap(0, 10), Tap(0, 9), Tap(100, 0), Tap(20, 0), Tap(3, 0))),
-            new("scratch-lane", "A lane is a key or a scratch lane.", Lanes(8, scratchMask: 0b1,
-                Tap(0, 0), Tap(0, 7))),
-            new("two-scratch-lanes", "Every lane is named, from lane 0.", Lanes(16, scratchMask: 0b1000_0000_0000_0001,
-                Tap(0, 15))),
             new("hold-of-no-length", "A hold may end where it starts.", Lanes(4,
                 Hold(Second, 0, Second))),
             new("mine-first", "A mine is judged, so the times can count from one.", Lanes(4,
@@ -60,9 +56,9 @@ namespace OpenRT.Tests.Formats
                 Hold(-Latest, 0, Latest))),
             new("empty-lanes", "A chart without notes.", Lanes(7)),
             new("empty-keyboard", "The same on the keyboard.", Keyboard()),
-            new("keyboard-kinds", "Every kind on the keyboard. It has no mines: one is a tap.", Keyboard(
+            new("keyboard-kinds", "Every kind the keyboard has.", Keyboard(
                 Tap(0, 10), Hold(Second, 40, 2 * Second, OrtmHoldFlags.CatchEnd), Note(OrtmNoteKind.Catch, 2 * Second, 0),
-                Note(OrtmNoteKind.Typing, 3 * Second, 39), Note(OrtmNoteKind.Mine, 4 * Second, 5))),
+                Note(OrtmNoteKind.Typing, 3 * Second, 39))),
             new("typing-section", "The section starts before the notes, so the times count from it. The text can look like a line.",
                 Keyboard(new[] { Tap(5 * Second, 0) }, Section(Second, 4 * Second, "0 typing end=1 text=1:a \"b\" ~"))),
             new("typing-at-a-note", "At one time the notes come before the section.",
@@ -71,19 +67,40 @@ namespace OpenRT.Tests.Formats
                 Keyboard(Array.Empty<JudgedNote>(), Section(0, Second, "caf\u00e9\t\u3042 au lait\u007f"))),
             new("typing-ends-early", "A section ends where the next one starts.",
                 Keyboard(Array.Empty<JudgedNote>(), Section(0, 5 * Second, "one"), Section(2 * Second, 3 * Second, "two"))),
-            new("typing-left-out", "Not typed: a text with nothing to type, a section without time, and all but the last of one start.",
-                Keyboard(new[] { Tap(9 * Second, 0) },
-                    Section(0, Second, "\u3042\u3044"), Section(Second, Second, "no time"), Section(3 * Second, 2 * Second, "ends early"),
-                    Section(4 * Second, 5 * Second, "not this"), Section(4 * Second, 6 * Second, "but this"))),
+            new("typing-of-one-start", "Of sections with one start only the last of the list is played.",
+                Keyboard(Array.Empty<JudgedNote>(), Section(4 * Second, 5 * Second, "first"), Section(4 * Second, 6 * Second, "last"))),
+            new("typing-of-one-start-turned-round", "The same two in the other order: here the order of the list counts.",
+                Keyboard(Array.Empty<JudgedNote>(), Section(4 * Second, 6 * Second, "last"), Section(4 * Second, 5 * Second, "first"))),
+            new("typing-out-of-order", "The list does not have to go by start.",
+                Keyboard(Array.Empty<JudgedNote>(), Section(2 * Second, 3 * Second, "two"), Section(0, 5 * Second, "one"))),
+            new("typing-nothing-to-type-inside", "A section with nothing to type is gone before the ends are set, so it cuts none short.",
+                Keyboard(Array.Empty<JudgedNote>(), Section(0, 5 * Second, "one"), Section(2 * Second, 3 * Second, "\u3042"))),
+            new("typing-no-time-inside", "A section without time is not played, but the one before it still ends there.",
+                Keyboard(Array.Empty<JudgedNote>(), Section(0, 5 * Second, "one"), Section(2 * Second, 2 * Second, "two"))),
+            new("typing-ends-early-inside", "The same for a section that ends before it starts.",
+                Keyboard(Array.Empty<JudgedNote>(), Section(0, 5 * Second, "one"), Section(3 * Second, Second, "two"))),
+            new("typing-both-inside", "Both at once: the second one has nothing to type, the third has no time.",
+                Keyboard(Array.Empty<JudgedNote>(),
+                    Section(0, 5 * Second, "one"), Section(2 * Second, 3 * Second, "\u3042\u3044"), Section(Second * 7 / 2, Second * 7 / 2, "cut"))),
+            new("typing-left-out", "What is left out does not start the count either.",
+                Keyboard(new[] { Tap(9 * Second, 0) }, Section(0, Second, "\u3042"), Section(Second, Second, "no time"))),
             new("typing-in-lanes", "There is nothing to type in lanes, so a section there is left out.",
-                new JudgedChart(KeymodeKey.Vsrg(4), new[] { Tap(Second, 0) }, new[] { Section(0, Second, "text") })),
+                new JudgedChart(GameMode.Vsrg, 4, new[] { Tap(Second, 0) }, new[] { Section(0, Second, "text") })),
 
             new("no-such-lane", "Lane 4 of 4 lanes.", Lanes(4, Tap(0, 4))),
             new("no-such-key", "The keyboard has the keys 0 to 40.", Keyboard(Tap(0, 41))),
             new("hold-ends-early", "A hold that ends before it starts.", Lanes(4, Hold(Second, 0, Second - 1))),
             new("too-early", "One tick before the first time a chart can have.", Lanes(4, Tap(-Latest - 1, 0))),
             new("too-late", "A hold that ends one tick after the last time.", Lanes(4, Hold(0, 0, Latest + 1))),
-            new("too-many-lanes", "A chart has 1 to 18 lanes.", Lanes(19))
+            new("typing-too-late", "A section that ends one tick after the last time.",
+                Keyboard(Array.Empty<JudgedNote>(), Section(0, Latest + 1, "text"))),
+            new("typing-too-late-inside", "The same where the section is cut short long before.",
+                Keyboard(Array.Empty<JudgedNote>(), Section(0, Latest + 1, "one"), Section(Second, 2 * Second, "two"))),
+            new("typing-too-late-left-out", "The same in a section with nothing to type: the times are looked at first.",
+                Keyboard(new[] { Tap(0, 0) }, Section(0, Latest + 1, "\u3042"))),
+            new("keyboard-mine", "The keyboard has no mines.", Keyboard(Tap(0, 0), Note(OrtmNoteKind.Mine, Second, 5))),
+            new("no-lanes", "A chart has at least one lane.", Lanes(0)),
+            new("too-many-lanes", "A chart has at most 18 lanes.", Lanes(19))
         };
 
         public static Outcome OutcomeOf(JudgedChart chart)
@@ -153,18 +170,7 @@ namespace OpenRT.Tests.Formats
         private static void WriteChart(Utf8JsonWriter json, JudgedChart chart)
         {
             json.WriteStartObject("chart");
-            if (chart.Keymode.Mode == GameMode.Vsrg)
-            {
-                json.WritePropertyName("lanes");
-                json.WriteRawValue(OnOneLine(line =>
-                {
-                    line.WriteStartArray();
-                    for (int lane = 0; lane < chart.Keymode.KeyCount; lane++)
-                        line.WriteStringValue(((chart.Keymode.ScratchMask >> lane) & 1) != 0 ? "scratch" : "key");
-                    line.WriteEndArray();
-                }));
-            }
-
+            if (chart.Mode == GameMode.Vsrg) json.WriteNumber("lanes", chart.KeyCount);
             WriteLines(json, "notes", chart.Notes, (line, note) =>
             {
                 line.WriteNumber("start", note.StartTicks);
@@ -207,19 +213,10 @@ namespace OpenRT.Tests.Formats
 
         private static JudgedChart ReadChart(JsonElement chart)
         {
-            KeymodeKey keymode = KeymodeKey.Typing;
-            if (chart.TryGetProperty("lanes", out JsonElement lanes))
-            {
-                ulong scratchMask = 0;
-                for (int lane = 0; lane < lanes.GetArrayLength(); lane++)
-                {
-                    if (lanes[lane].GetString() == "scratch") scratchMask |= 1UL << lane;
-                }
-                keymode = KeymodeKey.Vsrg(lanes.GetArrayLength(), scratchMask);
-            }
-
+            bool isKeyboard = !chart.TryGetProperty("lanes", out JsonElement lanes);
             return new JudgedChart(
-                keymode,
+                isKeyboard ? GameMode.Typing : GameMode.Vsrg,
+                isKeyboard ? FormatKeys.KeyCount : lanes.GetInt32(),
                 chart.GetProperty("notes").EnumerateArray().Select(ReadNote).ToArray(),
                 chart.GetProperty("typing").EnumerateArray()
                     .Select(section => Section(section.GetProperty("start").GetInt64(), section.GetProperty("end").GetInt64(), section.GetProperty("text").GetString()!))
@@ -249,14 +246,12 @@ namespace OpenRT.Tests.Formats
 
         internal static TickJudgeTypingSection Section(long start, long end, string text) => new(start, end, text);
 
-        internal static JudgedChart Lanes(int count, params JudgedNote[] notes) => Lanes(count, scratchMask: 0, notes);
-
-        internal static JudgedChart Lanes(int count, ulong scratchMask, params JudgedNote[] notes) =>
-            new(KeymodeKey.Vsrg(count, scratchMask), notes, Array.Empty<TickJudgeTypingSection>());
+        internal static JudgedChart Lanes(int count, params JudgedNote[] notes) =>
+            new(GameMode.Vsrg, count, notes, Array.Empty<TickJudgeTypingSection>());
 
         internal static JudgedChart Keyboard(params JudgedNote[] notes) => Keyboard(notes, Array.Empty<TickJudgeTypingSection>());
 
         internal static JudgedChart Keyboard(JudgedNote[] notes, params TickJudgeTypingSection[] sections) =>
-            new(KeymodeKey.Typing, notes, sections);
+            new(GameMode.Typing, FormatKeys.KeyCount, notes, sections);
     }
 }

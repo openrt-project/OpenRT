@@ -10,8 +10,8 @@ using OpenRT.Gameplay.Scoring;
 namespace OpenRT.Formats
 {
     /// <summary>
-    /// The identity of a chart made only from what is judged: the SHA-256 of a plain text that lists the lanes, the notes
-    /// and the typing sections. <c>docs/formats/notes-identity.md</c> gives the text, and
+    /// The identity of a chart made only from what is judged: the SHA-256 of a plain text that lists the number of lanes, the
+    /// notes and the typing sections. <c>docs/formats/notes-identity.md</c> gives the text, and
     /// <c>OpenRT.Tests/Fixtures/NotesIdentity</c> holds examples for other programs.
     /// </summary>
     /// <param name="Hash">The SHA-256, as 64 lowercase hexadecimal characters.</param>
@@ -41,18 +41,15 @@ namespace OpenRT.Formats
             [NotNullWhen(true)] out NotesIdentity? identity,
             [NotNullWhen(false)] out string? fault)
         {
-            if (!TryWriteText(chart, out string? text, out long firstTicks, out fault))
+            if (!TryWriteLines(chart, out StringBuilder? lines, out long firstTicks, out fault))
             {
                 identity = null;
                 return false;
             }
 
-            identity = new NotesIdentity(HashOf(text), firstTicks);
+            identity = new NotesIdentity(HashOf(lines), firstTicks);
             return true;
         }
-
-        /// <summary>The identity that <paramref name="text"/> stands for, so a text that was kept can be checked against its identity.</summary>
-        internal static string HashOf(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
         /// <summary>The text whose SHA-256 is the identity. It is ASCII, and every line ends with a line feed.</summary>
         internal static bool TryWriteText(
@@ -61,41 +58,73 @@ namespace OpenRT.Formats
             out long firstTicks,
             [NotNullWhen(false)] out string? fault)
         {
+            if (!TryWriteLines(chart, out StringBuilder? lines, out firstTicks, out fault))
+            {
+                text = null;
+                return false;
+            }
+
+            text = lines.ToString();
+            return true;
+        }
+
+        /// <summary>The identity that <paramref name="text"/> stands for, so a text that was kept can be checked against its identity.</summary>
+        internal static string HashOf(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+        // Piece by piece, because the whole text of a large chart takes tens of megabytes.
+        private static string HashOf(StringBuilder lines)
+        {
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            Span<byte> bytes = stackalloc byte[1024];
+            foreach (ReadOnlyMemory<char> chunk in lines.GetChunks())
+            {
+                for (ReadOnlySpan<char> rest = chunk.Span; !rest.IsEmpty; rest = rest[Math.Min(rest.Length, bytes.Length)..])
+                    hash.AppendData(bytes[..Encoding.ASCII.GetBytes(rest[..Math.Min(rest.Length, bytes.Length)], bytes)]);
+            }
+            return Convert.ToHexStringLower(hash.GetHashAndReset());
+        }
+
+        private static bool TryWriteLines(
+            JudgedChart chart,
+            [NotNullWhen(true)] out StringBuilder? lines,
+            out long firstTicks,
+            [NotNullWhen(false)] out string? fault)
+        {
             ArgumentNullException.ThrowIfNull(chart);
-            text = null;
+            lines = null;
             firstTicks = 0;
 
-            KeymodeKey keymode = chart.Keymode;
-            if (!keymode.IsValid)
+            bool isKeyboard = chart.Mode == GameMode.Typing;
+            if (isKeyboard ? chart.KeyCount != FormatKeys.KeyCount : chart.Mode != GameMode.Vsrg || !FormatKeys.IsValidVsrgKeyCount(chart.KeyCount))
             {
-                fault = $"ERR_NOTES_IDENTITY_KEYMODE_INVALID: a chart cannot have {keymode.KeyCount} lanes in mode {(byte)keymode.Mode} with scratch mask 0x{keymode.ScratchMask:X}.";
+                fault = $"ERR_NOTES_IDENTITY_KEYMODE_INVALID: mode {(byte)chart.Mode} has no charts of {chart.KeyCount} keys.";
                 return false;
             }
 
             var notes = new JudgedNote[chart.Notes.Count];
             for (int i = 0; i < notes.Length; i++)
             {
-                fault = FaultOf(chart.Notes[i], keymode);
-                if (fault != null)
-                {
-                    fault = string.Create(CultureInfo.InvariantCulture, $"{fault} (note {i})");
-                    return false;
-                }
-                notes[i] = AsJudged(chart.Notes[i], keymode.Mode);
+                notes[i] = chart.Notes[i];
+                fault = FaultOf(notes[i], chart);
+                if (fault == null) continue;
+                fault = string.Create(CultureInfo.InvariantCulture, $"{fault} (note {i})");
+                return false;
             }
             Array.Sort(notes, CompareLines);
 
             // Only the keyboard is typed on. A section is here with the text and the end it is played with, and one that
             // cannot be typed is not here at all.
-            IReadOnlyList<TickJudgePreparedTypingSection> sections = keymode.Mode == GameMode.Typing
-                ? TickJudge.PrepareTypingSections(chart.TypingSections)
-                : Array.Empty<TickJudgePreparedTypingSection>();
-            foreach (TickJudgePreparedTypingSection section in sections)
+            IReadOnlyList<TickJudgePreparedTypingSection> sections = Array.Empty<TickJudgePreparedTypingSection>();
+            if (isKeyboard)
             {
-                if (IsChartTime(section.StartTicks) && IsChartTime(section.DeadlineTicks)) continue;
-                fault = string.Create(CultureInfo.InvariantCulture,
-                    $"ERR_NOTES_IDENTITY_TIME_OUT_OF_RANGE: a time is beyond {ChartTime.MaxMagnitudeTicks} ticks (typing section {section.SourceIndex})");
-                return false;
+                // Before any is left out: one with a broken time would still end the section before it.
+                for (int i = 0; i < chart.TypingSections.Count; i++)
+                {
+                    if (IsChartTime(chart.TypingSections[i].StartTicks) && IsChartTime(chart.TypingSections[i].EndTicks)) continue;
+                    fault = string.Create(CultureInfo.InvariantCulture, $"{TimeOutOfRange} (typing section {i})");
+                    return false;
+                }
+                sections = TickJudge.PrepareTypingSections(chart.TypingSections);
             }
 
             firstTicks = (notes.Length, sections.Count) switch
@@ -106,9 +135,10 @@ namespace OpenRT.Formats
                 _ => Math.Min(notes[0].StartTicks, sections[0].StartTicks)
             };
 
-            var lines = new StringBuilder(64 + 24 * notes.Length);
+            lines = new StringBuilder();
             lines.Append("openrt notes ").Append(Version).Append('\n');
-            AppendLanes(lines, keymode);
+            if (isKeyboard) lines.Append("keyboard\n");
+            else lines.Append(CultureInfo.InvariantCulture, $"lanes {chart.KeyCount}\n");
 
             int nextSection = 0;
             foreach (JudgedNote note in notes)
@@ -121,37 +151,37 @@ namespace OpenRT.Formats
             while (nextSection < sections.Count)
                 AppendSection(lines, sections[nextSection++], firstTicks);
 
-            text = lines.ToString();
             fault = null;
             return true;
         }
 
-        // A hold of no length is judged like any other: a press and a release, both at one time.
-        private static string? FaultOf(in JudgedNote note, KeymodeKey keymode)
+        private static string TimeOutOfRange =>
+            string.Create(CultureInfo.InvariantCulture, $"ERR_NOTES_IDENTITY_TIME_OUT_OF_RANGE: a time is beyond {ChartTime.MaxMagnitudeTicks} ticks");
+
+        // The end and the flags of a note that is no hold mean nothing, so they are not looked at. A hold of no length is
+        // judged like any other: a press and a release, both at one time.
+        private static string? FaultOf(in JudgedNote note, JudgedChart chart)
         {
-            if ((uint)note.Lane >= (uint)keymode.KeyCount)
-                return $"ERR_NOTES_IDENTITY_KEY_INVALID: {keymode.Label} has no such key";
-            if (note.Kind > OrtmNoteKind.Mine)
-                return $"ERR_NOTES_IDENTITY_KIND_UNKNOWN: {(byte)note.Kind} is no kind of note";
+            if ((uint)note.Lane >= (uint)chart.KeyCount)
+                return $"ERR_NOTES_IDENTITY_KEY_INVALID: {new KeymodeKey(chart.Mode, chart.KeyCount).Label} has no such key";
+            // The keyboard has no mines, and its rulesets do not agree on one: some take it as a tap, others as a mine.
+            if (note.Kind > OrtmNoteKind.Mine || (note.Kind == OrtmNoteKind.Mine && chart.Mode == GameMode.Typing))
+                return $"ERR_NOTES_IDENTITY_KIND_UNKNOWN: {new KeymodeKey(chart.Mode, chart.KeyCount).Label} has no note of kind {(byte)note.Kind}";
             if (!IsChartTime(note.StartTicks))
-                return $"ERR_NOTES_IDENTITY_TIME_OUT_OF_RANGE: a time is beyond {ChartTime.MaxMagnitudeTicks} ticks";
+                return TimeOutOfRange;
             if (note.Kind != OrtmNoteKind.Hold)
                 return null;
             if ((note.HoldFlags & ~(OrtmHoldFlags.CatchStart | OrtmHoldFlags.CatchEnd)) != 0)
                 return $"ERR_NOTES_IDENTITY_KIND_UNKNOWN: {(byte)note.HoldFlags} is no kind of hold";
             if (!IsChartTime(note.EndTicks))
-                return $"ERR_NOTES_IDENTITY_TIME_OUT_OF_RANGE: a time is beyond {ChartTime.MaxMagnitudeTicks} ticks";
-            // The keyboard's judge measures the release from that end and Mania's from the start, so no one text fits it.
+                return TimeOutOfRange;
+            // No text holds an end before its start.
             return note.EndTicks < note.StartTicks
                 ? "ERR_NOTES_IDENTITY_HOLD_ENDS_EARLY: a hold ends before it starts"
                 : null;
         }
 
         private static bool IsChartTime(long ticks) => ticks is >= -ChartTime.MaxMagnitudeTicks and <= ChartTime.MaxMagnitudeTicks;
-
-        // The keyboard has no mines: its judge takes one as a tap, and so does the import of a Rhythm Typer map.
-        private static JudgedNote AsJudged(in JudgedNote note, GameMode mode) =>
-            note.Kind == OrtmNoteKind.Mine && mode == GameMode.Typing ? note with { Kind = OrtmNoteKind.Tap } : note;
 
         // By start, lane, name of the kind and then property by property as they are written, by name and then by value: a
         // hold without catchEnd has a later name in that place, so it comes after one with it. Notes other than holds can
@@ -176,20 +206,6 @@ namespace OpenRT.Formats
             OrtmNoteKind.Mine => "mine",
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "ERR_NOTES_IDENTITY_KIND_UNKNOWN: the kind has no name.")
         };
-
-        private static void AppendLanes(StringBuilder lines, KeymodeKey keymode)
-        {
-            if (keymode.Mode == GameMode.Typing)
-            {
-                lines.Append("keyboard\n");
-                return;
-            }
-
-            lines.Append("lanes");
-            for (int lane = 0; lane < keymode.KeyCount; lane++)
-                lines.Append(keymode.RoleOf(lane) == LaneRole.Scratch ? " scratch" : " key");
-            lines.Append('\n');
-        }
 
         private static void AppendNote(StringBuilder lines, in JudgedNote note, long firstTicks)
         {

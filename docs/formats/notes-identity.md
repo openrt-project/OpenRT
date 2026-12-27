@@ -1,9 +1,9 @@
 # Notes identity
 
-The notes identity of a chart is a hash of what is judged: the notes, the typing sections and the lanes. Two charts with the same ones have one identity, whatever file, map or program they come from. It is version `draft`: no file and no saved play holds it. They hold the [chart identity](ortm.md#chart-identity), which is made from the stored bytes of a map.
+The notes identity of a chart is a hash of what is judged: the notes, the typing sections and the number of lanes. Two charts with the same ones have one identity, whatever file, map or program they come from. It is version `draft`: no file and no saved play holds it. They hold the [chart identity](ortm.md#chart-identity), which is made from the stored bytes of a map.
 
-- **Not in it:** the overall difficulty, tempo, scroll speed, song, sounds, pictures, names, the order of the notes in the file, and how far into the song the chart starts.
-- **In it:** when each note starts after the first one, its lane, its kind, when a hold ends and what a hold asks of its press and release; when each typing section starts and ends and what is typed; how many lanes there are and which are scratch lanes.
+- **Not in it:** the overall difficulty, tempo, scroll speed, song, sounds, pictures, names, which lanes are scratch lanes, the order of the notes in the file, and how far into the song the chart starts.
+- **In it:** when each note starts after the first one, its lane, its kind, when a hold ends and what a hold asks of its press and release; when each typing section starts and ends and what is typed; how many lanes there are.
 
 The identity is worked out from the loaded chart, never read from a file.
 
@@ -30,7 +30,7 @@ keyboard
 
 All times are whole [ticks](README.md#time) after the first time, so none is negative. Numbers are decimal digits without a leading zero.
 
-**Line 1** is `openrt notes` and the version. **Line 2** is `keyboard` for RhythmTyper. For Mania it is `lanes` and then, for every lane from lane 0, `key` or `scratch`.
+**Line 1** is `openrt notes` and the version. **Line 2** is `keyboard` for RhythmTyper. For Mania it is `lanes` and their number, such as `lanes 4`. Scratch lanes are not marked, because no judge reads the mark: `7K+1` and `8K` are layouts of one mode.
 
 **A note** is `<start> <lane> <kind>`, then its properties, each as ` <name>=<value>` in the byte order of their names. On the keyboard the lane is the [key number](README.md#keys).
 
@@ -40,7 +40,7 @@ All times are whole [ticks](README.md#time) after the first time, so none is neg
 | `hold` | A hold |
 | `catch` | A catch note |
 | `typed-tap` | A note that is not drawn and answers with the typing sound (kind 3 of the [map format](ortm.md#notes)) |
-| `mine` | A mine. The keyboard has none: one there is judged and written as a `tap`. |
+| `mine` | A mine, in Mania only |
 
 | Property | Of | Written |
 |---|---|---|
@@ -48,21 +48,32 @@ All times are whole [ticks](README.md#time) after the first time, so none is neg
 | `catchStart=true` | a hold | when the key only has to be down at its start |
 | `end=<ticks>` | a hold | always |
 
-**A typing section** is `<start> typing end=<ticks> text=<length>:<text>`. It is written as it is [played](ortm.md#typing-sections): the text is only its characters from U+0020 to U+007E, `length` is their number, and the end is the start of the next section when that comes first. A section with nothing to type or no time to type it has no line, and neither has any section of a Mania chart, where nothing is typed.
+The end and the hold properties of a note that is no hold have no meaning and are ignored.
 
-**The order.** Lines go by start. At one time the notes come first, then the typing section. Notes with one start go by lane, then by the name of the kind, then property by property as they are written: by name, and for the same name by value. Numbers are compared as numbers, names by their bytes. Two equal notes are two equal lines.
+**A typing section** is `<start> typing end=<ticks> text=<length>:<text>`. It is written as it is [played](ortm.md#typing-sections), which takes these steps in this order:
+
+1. Reduce each text to its characters from U+0020 to U+007E. Leave out the sections with none.
+2. Order the others by start. Sections with one start keep the order of the chart.
+3. End each section at its own end or at the start of the next one in this list, whichever is earlier.
+4. Leave out each section that does not end after it starts. The one before it still ends at its start.
+
+`length` is the number of characters of the reduced text. The sections of a Mania chart have no lines, because nothing is typed there.
+
+**The order.** Lines go by start. At one time the notes come first, then the typing section. Notes with one start go by lane, then by the name of the kind, then property by property as they are written: by name, and for the same name by value. A line whose properties run out first comes first. Names are compared by their bytes, and so are values, except numbers, which are compared as numbers. Two equal notes are two equal lines.
 
 ## Charts without an identity
 
 A chart has none when it holds:
 
-- a number of lanes that Mania does not have (1 to 18);
+- fewer than 1 or more than 18 lanes;
 - a note on a lane or key that the chart does not have;
-- a kind of note or a property of a hold that is not in the tables above;
+- a kind of note or a property of a hold that is not in the tables above, or a mine on the keyboard;
 - a hold that ends before it starts (it may end where it starts);
-- a judged time beyond plus or minus (2^61 - 1) ticks.
+- a time beyond plus or minus (2^61 - 1) ticks. The start of every note, the end of every hold, and on the keyboard the start and the end of every typing section are looked at, before any section is left out or cut short.
 
-What is not in the text cannot take the identity away, such as an unusable tempo.
+Nothing else takes the identity away: not an unusable tempo, not the end of a note that is no hold, not a typing section of a Mania chart, and not a typing section that ends before it starts.
+
+An end that is stored as a length is the start plus that length, worked out without overflow and then looked at like any other. Only the `duration` of a hold in a Rhythm Typer map stops at the limit, as it does [when the map is imported](ortm.md#times-and-rounding).
 
 ## Changing it
 
@@ -80,4 +91,4 @@ The examples of a version with a date never change again.
 
 ## The examples
 
-`examples.json` holds one object per example: its `name`, what it `shows`, and the `chart` with its `lanes` (left out for the keyboard), `notes` and `typing` sections, in no particular order and with times in ticks of the song. A chart with an identity has the `text`, the `first` time and the `identity` beside it, any other `refused` with the reason. Some numbers need all 64 bits of a signed integer.
+`examples.json` holds one object per example: its `name`, what it `shows`, and the `chart` with the number of its `lanes` (left out for the keyboard), its `notes` in any order and its `typing` sections in the order of the chart. Times are in ticks of the song. A chart with an identity has the `text`, the `first` time and the `identity` beside it, any other `refused` with the reason. Some numbers need all 64 bits of a signed integer.

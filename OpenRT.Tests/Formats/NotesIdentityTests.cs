@@ -87,25 +87,79 @@ namespace OpenRT.Tests.Formats
             Assert.That(fault, Does.StartWith("ERR_NOTES_IDENTITY_KEY_INVALID").And.EndsWith("(note 1)"));
         }
 
-        // A length near the end of the 64-bit range makes an end that wraps round to the other side.
+        // A length near the end of the 64-bit range would make an end that wraps round to the other side.
         [TestCase(Latest, long.MaxValue)]
         [TestCase(0, long.MinValue)]
         [TestCase(-Latest, long.MaxValue)]
-        public void AHoldOfABrokenLengthHasNoIdentity(long start, long length)
+        [TestCase(long.MaxValue, 1)]
+        [TestCase(long.MinValue, -1)]
+        public void ABrokenLengthTakesTheIdentityAway(long start, long length)
         {
-            var play = new OrtmPlay { Notes = { new OrtmNote(start, 0, OrtmNoteKind.Hold, length) } };
+            var hold = new OrtmPlay { Notes = { new OrtmNote(start, 0, OrtmNoteKind.Hold, length) } };
+            var section = new OrtmPlay { TypingSections = { new OrtmTypingSection(0, 50, "one"), new OrtmTypingSection(start, length, "two") } };
 
-            Assert.That(NotesIdentity.TryCompute(JudgedChart.From(play), out _, out string? fault), Is.False);
+            Assert.That(NotesIdentity.TryCompute(JudgedChart.From(hold), out _, out string? fault), Is.False);
+            Assert.That(fault, Does.StartWith("ERR_NOTES_IDENTITY_TIME_OUT_OF_RANGE").And.EndsWith("(note 0)"));
+            Assert.That(NotesIdentity.TryCompute(JudgedChart.From(section), out _, out fault), Is.False);
+            Assert.That(fault, Does.StartWith("ERR_NOTES_IDENTITY_TIME_OUT_OF_RANGE").And.EndsWith("(typing section 1)"));
+        }
+
+        [TestCase(Latest + 1)]
+        [TestCase(-Latest - 1)]
+        public void AStatedEndIsNeverMovedIntoTheRange(long end)
+        {
+            var chart = new BeatmapDifficulty
+            {
+                Notes = { new HitNote { Key = "a", TypeString = "hold", RawStartTime = TimeSpan.Zero, EndTime = TimeSpan.FromTicks(end) } }
+            };
+
+            Assert.That(NotesIdentity.TryCompute(JudgedChart.From(chart), out _, out string? fault), Is.False);
             Assert.That(fault, Does.StartWith("ERR_NOTES_IDENTITY_TIME_OUT_OF_RANGE"));
         }
 
         [Test]
-        public void ASectionBeyondTheLastTimeHasNoIdentity()
+        public void AnEndThatIsWorkedOutStopsAtTheLastTime()
         {
-            JudgedChart chart = Keyboard(Array.Empty<JudgedNote>(), Section(0, Latest + 1, "text"));
+            var chart = new BeatmapDifficulty
+            {
+                Notes = { new HitNote { Key = "a", TypeString = "hold", RawStartTime = TimeSpan.FromSeconds(1), Duration = TimeSpan.MaxValue } }
+            };
 
-            Assert.That(NotesIdentity.TryCompute(chart, out _, out string? fault), Is.False);
-            Assert.That(fault, Does.StartWith("ERR_NOTES_IDENTITY_TIME_OUT_OF_RANGE").And.EndsWith("(typing section 0)"));
+            Assert.That(Of(JudgedChart.From(chart)), Is.EqualTo(Of(Keyboard(Hold(10_000_000, 10, Latest)))));
+        }
+
+        [Test]
+        public void ALengthOnATapIsNotLookedAt()
+        {
+            var played = new BeatmapDifficulty { Notes = { new HitNote { Key = "a", RawStartTime = ChartTime.MaxMagnitude, Duration = TimeSpan.MaxValue } } };
+            var package = new OrtmPlay { Notes = { new OrtmNote(Latest, 10, OrtmNoteKind.Tap, long.MaxValue, (OrtmHoldFlags)4) } };
+
+            Assert.That(Of(JudgedChart.From(played)), Is.EqualTo(Of(Keyboard(Tap(Latest, 10)))));
+            Assert.That(Of(JudgedChart.From(package)), Is.EqualTo(Of(Keyboard(Tap(Latest, 10)))));
+        }
+
+        [Test]
+        public void WhichLanesAreScratchLanesDoesNotMatter()
+        {
+            OrtmPlay Play(ulong scratchMask) => new() { Mode = GameMode.Vsrg, KeyCount = 8, ScratchMask = scratchMask, Notes = { new OrtmNote(0, 0), new OrtmNote(5, 7) } };
+            BeatmapDifficulty Played(ulong scratchMask) => OrtmPackage.BuildBeatmapDifficulty(
+                new OrtmChart { Play = Play(scratchMask) }, 0, null, new List<TimingPoint>(), null, new HashSet<string>(), loadNotes: true);
+            NotesIdentity eightKeys = Of(Lanes(8, Tap(0, 0), Tap(5, 7)));
+
+            Assert.That(Played(1).Keymode.HasScratch, Is.True);
+            Assert.That(new[] { Play(0), Play(1), Play(128) }.Select(play => Of(JudgedChart.From(play))), Is.All.EqualTo(eightKeys));
+            Assert.That(new[] { Played(0), Played(1), Played(128) }.Select(played => Of(JudgedChart.From(played))), Is.All.EqualTo(eightKeys));
+        }
+
+        [Test]
+        public void EveryTypeOfNoteHasItsOwnKind()
+        {
+            NoteType[] types = Enum.GetValues<NoteType>();
+
+            Assert.That(types.Select(JudgedChart.KindOf), Is.EqualTo(types.Select(type => Enum.Parse<OrtmNoteKind>(type.ToString()))));
+            // A type that is added later has no kind until someone gives it one, and a chart with it no identity.
+            Assert.That(NotesIdentity.TryCompute(Lanes(4, Note(JudgedChart.KindOf((NoteType)99), 0, 0)), out _, out string? fault), Is.False);
+            Assert.That(fault, Does.StartWith("ERR_NOTES_IDENTITY_KIND_UNKNOWN"));
         }
 
         [Test]
@@ -157,6 +211,7 @@ namespace OpenRT.Tests.Formats
             Assert.That(converted.Succeeded, Is.True);
             JudgedChart inPlace = JudgedChart.From(played!);
             Assert.That(inPlace.Notes, Has.Count.EqualTo(7));
+            Assert.That(inPlace.Notes.Select(note => note.Kind), Has.None.EqualTo(OrtmNoteKind.Mine));
             NotesIdentity.TryWriteText(inPlace, out string? inPlaceText, out _, out _);
             NotesIdentity.TryWriteText(JudgedChart.From(converted.Map!.Charts.Single().Play), out string? convertedText, out _, out _);
             Assert.That(inPlaceText, Is.Not.Null.And.EqualTo(convertedText));
