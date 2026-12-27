@@ -1,3 +1,4 @@
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
@@ -16,6 +17,7 @@ namespace OpenRT.Tests
     public class CloseWithRulesetEditsTests
     {
         private ScreenRig rig = null!;
+        private long now;
 
         [OneTimeSetUp]
         public void OneTimeSetUp() => UiCapture.EnsureVulkanLoader();
@@ -24,6 +26,8 @@ namespace OpenRT.Tests
         public void SetUp()
         {
             rig = new ScreenRig();
+            now = 1_000;
+            rig.Call("set_CloseClockMs", (Func<long>)(() => Volatile.Read(ref now)));
             rig.Call("OpenRulesetManager");
             rig.Editor.OpenCloneOf(RulesetLibrary.IdVsrgContinuousJ4, "Own");
         }
@@ -71,10 +75,13 @@ namespace OpenRT.Tests
 
         [TestCase(false)]
         [TestCase(true)]
-        public void TheCloseButtonEndsAGameThatNoLongerAnswers(bool questionOpen)
+        public void TheCloseButtonEndsAGameWhoseUpdatesHangOnlyAfterTheLimit(bool questionOpen)
         {
+            using var canvas = Stage3UiAuditTests.HeadlessCanvas.TryCreate();
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
             rig.Editor.SetDescription("not saved yet");
-            if (questionOpen) AskToClose();
+            if (questionOpen) AskAndSeeTheQuestion(canvas!);
+            now += Game.AnswerLimitMs * 10;
 
             // The update thread takes no more steps, and it holds the editor's lock.
             using var held = new ManualResetEventSlim();
@@ -90,20 +97,79 @@ namespace OpenRT.Tests
             try
             {
                 HangGuard.Wait(held, "the lock to be taken");
-                var presses = Task.Run(() =>
-                {
-                    rig.Call("RequestToClose");
-                    Assert.That(Running, Is.True, "the first press may still be answered");
-                    rig.Call("RequestToClose");
-                });
-                HangGuard.Wait("the presses of the close button to come back", presses);
-                Assert.That(Running, Is.False);
+                HangGuard.Wait("the presses of the close button to come back", Task.Run(() => PressUntilTheGameEnds(() => { })));
             }
             finally
             {
                 release.Set();
                 HangGuard.Wait("the lock to be let go", hung);
             }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TheCloseButtonEndsAGameWhoseDrawingHangsOnlyAfterTheLimit(bool questionOpen)
+        {
+            using var canvas = Stage3UiAuditTests.HeadlessCanvas.TryCreate();
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            rig.Editor.SetDescription("not saved yet");
+            rig.Draw(canvas!);
+            if (questionOpen) AskAndSeeTheQuestion(canvas!);
+            now += Game.AnswerLimitMs * 10;
+
+            // Updates go on, and no frame shows the question any more.
+            PressUntilTheGameEnds(Step);
+            Assert.That(rig.Editor.HasDialog, Is.True);
+        }
+
+        // Quick presses and one at the limit end nothing; the first one after it ends the game.
+        private void PressUntilTheGameEnds(Action afterEach)
+        {
+            foreach (long later in new[] { 0, 1, 50, Game.AnswerLimitMs - 51 })
+            {
+                now += later;
+                rig.Call("RequestToClose");
+                afterEach();
+                Assert.That(Running, Is.True, $"{later} ms after the press before");
+            }
+            now++;
+            rig.Call("RequestToClose");
+            Assert.That(Running, Is.False);
+        }
+
+        private void AskAndSeeTheQuestion(Stage3UiAuditTests.HeadlessCanvas canvas)
+        {
+            AskToClose();
+            rig.Draw(canvas);
+            Step();
+        }
+
+        [Test]
+        public void PressesWhileTheQuestionShowsEndNothingHoweverLate()
+        {
+            using var canvas = Stage3UiAuditTests.HeadlessCanvas.TryCreate();
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            rig.Editor.SetDescription("not saved yet");
+            for (int i = 0; i < 3; i++)
+            {
+                AskAndSeeTheQuestion(canvas!);
+                now += Game.AnswerLimitMs * 2;
+            }
+
+            Assert.That((Running, rig.Editor.HasDialog, rig.Editor.IsDirty), Is.EqualTo((true, true, true)));
+        }
+
+        [Test]
+        public void ARequestGivenUpIsNotHeldAgainstTheNextOne()
+        {
+            rig.Editor.SetDescription("not saved yet");
+            AskToClose();
+            rig.Press(Key.Enter);
+            Step();
+            now += Game.AnswerLimitMs * 2;
+            AskToClose();
+
+            Assert.That((Running, rig.Editor.HasDialog), Is.EqualTo((true, true)));
         }
 
         [Test]

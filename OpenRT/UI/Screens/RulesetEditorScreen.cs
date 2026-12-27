@@ -142,6 +142,16 @@ namespace OpenRT.UI.Screens
         /// <summary><see cref="IsOpen"/> without the editor's lock, for a thread that must never wait: it can be a moment old.</summary>
         internal bool MayBeOpen => Volatile.Read(ref isOpen);
 
+        /// <summary>Stands for the frame drawn last, to ask <see cref="HasDrawnDialogSince"/> about later.</summary>
+        internal object LastFrame => drawn;
+
+        /// <summary>Whether a later frame than <paramref name="frame"/> is drawn and shows the question.</summary>
+        internal bool HasDrawnDialogSince(object? frame)
+        {
+            var now = drawn;
+            return !ReferenceEquals(now, frame) && now.Hits.DialogButtons.Count > 0;
+        }
+
         public string? EditingRulesetId { get { lock (sync) return editingId; } }
         public RulesetEditorSpoke Spoke { get { lock (sync) return spoke; } }
         public int SelectedLevelIndex { get { lock (sync) return selectedLevelIndex; } }
