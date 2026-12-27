@@ -52,7 +52,8 @@ namespace OpenRT.UI.Screens
             bool Dirty,
             bool CanSave,
             IReadOnlyList<string> ValidationMessages,
-            IReadOnlyList<CatalogEntry> Entries,
+            IReadOnlyList<Item> Items,
+            IReadOnlyList<SettingRow?> RowOf,
             int SelectedTier,
             int SelectedGrade,
             int SelectedLamp,
@@ -1784,22 +1785,6 @@ namespace OpenRT.UI.Screens
             renderer.SetVirtualViewport(CanvasWidth, CanvasHeight);
             images.BeginFrame();
 
-            var items = new List<Item>(state.Entries.Count);
-            var rowOf = new List<SettingRow?>(state.Entries.Count);
-            foreach (var entry in state.Entries)
-            {
-                if (entry is HeadingEntry heading)
-                {
-                    items.Add(new Heading(heading.Text));
-                    rowOf.Add(null);
-                }
-                else if (entry is SettingRow row)
-                {
-                    items.Add(NumberEditing.Shown(row.ToSetting(), row, state.Numbers));
-                    rowOf.Add(row);
-                }
-            }
-
             var hits = new RulesetEditorHits();
             IReadOnlyList<(string Key, string Label)>? hints = state.Numbers.IsEditing
                 ? NumberEditing.HintsOf(state.Numbers)
@@ -1812,7 +1797,7 @@ namespace OpenRT.UI.Screens
                 state.Dirty,
                 state.CanSave,
                 state.ValidationMessages,
-                items,
+                state.Items,
                 state.SelectedTier,
                 state.SelectedGrade,
                 state.SelectedLamp,
@@ -1829,7 +1814,7 @@ namespace OpenRT.UI.Screens
 
             if (state.Dialog == null)
             {
-                var targets = BuildLookTargets(p, hits, rowOf, layout, state);
+                var targets = BuildLookTargets(p, hits, state.RowOf, layout, state);
                 targets.Paint(p, state.Focus, Visibility.Visible && state.Picker == null, state.OpenDropdown != null || state.Picker != null ? null : state.Hover);
             }
 
@@ -1837,7 +1822,7 @@ namespace OpenRT.UI.Screens
             colours.PublishLimits(ColourPickerLimits.ForStandardCanvas(p.Skin.Shape.Margin, p.PanelDepth(true)));
 
             SmallestTextSize = UiPainter.SmallestTextSize;
-            drawn = new DrawnFrame(hits, rowOf, state.Spoke);
+            drawn = new DrawnFrame(hits, state.RowOf, state.Spoke);
             lock (sync)
             {
                 scroll = layout.Offset;
@@ -1861,6 +1846,7 @@ namespace OpenRT.UI.Screens
                         Button: dialogButton,
                         DangerConfirm: true);
 
+                var (items, rowOf) = ShownRowsUnlocked(numbers.View);
                 return new State(
                     isOpen,
                     workingDefinition?.Clone(),
@@ -1870,7 +1856,8 @@ namespace OpenRT.UI.Screens
                     IsDirtyUnlocked(),
                     workingDefinition != null && validation.IsValid,
                     IssuesUnlocked(),
-                    entries.ToList(),
+                    items,
+                    rowOf,
                     selectedTierIndex,
                     selectedGradeIndex,
                     selectedLampIndex,
@@ -1886,6 +1873,28 @@ namespace OpenRT.UI.Screens
                     numbers.View,
                     colours.Snapshot);
             }
+        }
+
+        // A row reads its value from the ruleset being edited, where a grade or lamp can be gone a moment later. So the values are
+        // taken with the rest of the frame's state, and the frame is drawn from them without the lock.
+        private (List<Item> Items, List<SettingRow?> RowOf) ShownRowsUnlocked(NumberView view)
+        {
+            var items = new List<Item>(entries.Count);
+            var rowOf = new List<SettingRow?>(entries.Count);
+            foreach (var entry in entries)
+            {
+                if (entry is HeadingEntry heading)
+                {
+                    items.Add(new Heading(heading.Text));
+                    rowOf.Add(null);
+                }
+                else if (entry is SettingRow row)
+                {
+                    items.Add(NumberEditing.Shown(row.ToSetting(), row, view));
+                    rowOf.Add(row);
+                }
+            }
+            return (items, rowOf);
         }
 
         private static LookTargets BuildLookTargets(UiPainter p, RulesetEditorHits hits, IReadOnlyList<SettingRow?> rowOf, RowsLayout layout, State state)
