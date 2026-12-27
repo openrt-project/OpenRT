@@ -9,7 +9,7 @@ namespace OpenRT.Graphics
         None,
         /// <summary>The player, by the window's close button or the desktop's key for it.</summary>
         Player,
-        /// <summary>The system, such as at the end of the session or by SIGTERM.</summary>
+        /// <summary>The system, such as at the end of the session.</summary>
         System
     }
 

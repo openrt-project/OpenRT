@@ -1,3 +1,6 @@
+using System;
+using System.Runtime.InteropServices;
+
 namespace OpenRT
 {
     // Closing the window while a ruleset is being edited: the editor asks about the edits first, as on any other way out of it.
@@ -22,6 +25,16 @@ namespace OpenRT
 
         /// <summary>The system asks the game to end (window thread). It waits for no answer.</summary>
         internal void QuitForTheSystem() => isRunning = false;
+
+        // Linux and macOS end a session with SIGTERM, which cuts a process off where nothing takes it, without the closing
+        // save. A second one still does, for a game that is stuck. Null on Windows, which has no such signal for a window.
+        private PosixSignalRegistration? EndOnSigterm() => OperatingSystem.IsWindows()
+            ? null
+            : PosixSignalRegistration.Create(PosixSignal.SIGTERM, signal =>
+            {
+                signal.Cancel = isRunning;
+                QuitForTheSystem();
+            });
 
         // Update thread, once a frame.
         private void AnswerCloseRequest()
