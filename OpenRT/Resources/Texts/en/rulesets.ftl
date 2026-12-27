@@ -321,9 +321,9 @@ rulesets-ruleset-removed = Deleted "{ $name }".
 rulesets-remove-failed = Could not delete that ruleset file.
 
 # Where: rulesets screen, card above the list, failure
-# Means: the star of a ruleset could not be set or taken away, because nothing can be written to the disk
+# Means: the star of a ruleset (rulesets-filter-starred) could not be set or taken away: mostly a full disk or one that takes no changes
 # Room: about 58 letters, one line
-rulesets-star-failed = Could not save the star. Is the disk full?
+rulesets-star-failed = Could not update pins. The drive may be full or read-only.
 
 # Where: rulesets screen, card above the list, failure
 # Means: no file window exists on this system; the player can still drag a file with the ending .ruleset into the game, or put it in the folder that common-open-folder opens

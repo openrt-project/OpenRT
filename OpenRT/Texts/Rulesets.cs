@@ -416,7 +416,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: rulesets screen, card above the list, failure
-            /// Means: the star of a ruleset could not be set or taken away, because nothing can be written to the disk
+            /// Means: the star of a ruleset (rulesets-filter-starred) could not be set or taken away: mostly a full disk or one that takes no changes
             /// Room: about 58 letters, one line
             /// </summary>
             public static partial string StarFailed();

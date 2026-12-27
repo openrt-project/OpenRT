@@ -1721,7 +1721,7 @@ settings-add-song-folder = Add folder…
 # Means: words that find settings-song-folder, single words separated by commas
 # Room: 6 words at most
 settings-song-folder = Song folder: { $folder }
-    .description-away = Folder not found or empty. Connect its drive, then press F5 in Song Select. { $path }
+    .description-away = Folder not found or empty. Make sure its drive is connected, then press F5 in Song Select. { $path }
     .search = song, folder, remove, unmount, external, library
 
 # Where: Settings, section settings-section-bring-over, one setting row
@@ -2066,7 +2066,7 @@ settings-reset-keymode-settings = Reset overrides
 # Room: about 50 letters, one line
 # $keymode: common-mode-keys or common-mode-keys-scratch
 settings-keymode-was-reset = Overrides reset
-    .detail = { $keymode } uses the shared settings again.
+    .detail = { $keymode } uses the default settings again.
 
 ## Lane keys
 
@@ -2183,7 +2183,7 @@ settings-reset-lane-keys = Reset keybinds
 # Room: about 50 letters, one line
 # $keymode: common-mode-keys or common-mode-keys-scratch
 settings-lane-keys-were-reset = Keybinds reset
-    .detail = { $keymode } uses the default keys again.
+    .detail = { $keymode } uses the default lane keys again.
 
 ## Choosing a key
 

@@ -453,6 +453,16 @@ namespace OpenRT.Tests
 
             screen.HandleKey(Key.P, ModifierKeys.None);
             Assert.That((library.IsPinned(id), screen.NoticeText, screen.NoticeIsError), Is.EqualTo((false, Texts.Rulesets.StarFailed(), true)));
+            UiCapture.EnsureVulkanLoader();
+            using (var canvas = Stage3UiAuditTests.HeadlessCanvas.TryCreate())
+            {
+                if (canvas != null)
+                {
+                    var theme = PreviewTheme.For(canvas.Shipped, new UiPreferences { Mode = ThemeMode.Light });
+                    var (_, texts) = canvas.DrawAndRecord("star", r => screen.Draw(r, theme, canvas.Images, UiCapture.BuildVsrgSampleCharts()[0]));
+                    Assert.That(texts.Select(text => text.Text), Does.Contain(Texts.Rulesets.StarFailed()), "the notice has room");
+                }
+            }
 
             diskFull = false;
             screen.HandleKey(Key.P, ModifierKeys.None);
