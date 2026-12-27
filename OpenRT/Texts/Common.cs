@@ -259,6 +259,14 @@ namespace OpenRT
             /// <param name="scratch">number of scratch lanes, such as 1</param>
             public static partial string ModeKeysScratch(int keys, int scratch);
 
+            /// <summary>
+            /// Where: the same places as common-mode-keys
+            /// Means: a mode whose lanes form two halves without a turntable, named by the keys of one half
+            /// Room: about 9 characters
+            /// </summary>
+            /// <param name="keys">number of keys of one half, such as 4</param>
+            public static partial string ModeKeysDouble(int keys);
+
             // ---------------------------------------------------------------- the player and the names of screens
 
             /// <summary>

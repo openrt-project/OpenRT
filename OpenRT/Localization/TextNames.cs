@@ -18,6 +18,7 @@ namespace OpenRT.Localization
             GameMode.Typing => Texts.Common.TypingMode(),
             GameMode.Vsrg when mode.HasScratch =>
                 Texts.Common.ModeKeysScratch(mode.KeyCount - mode.ScratchCount, mode.ScratchCount),
+            GameMode.Vsrg when mode.IsDouble => Texts.Common.ModeKeysDouble(mode.KeyCount / 2),
             GameMode.Vsrg => Texts.Common.ModeKeys(mode.KeyCount),
             _ => mode.Label
         };

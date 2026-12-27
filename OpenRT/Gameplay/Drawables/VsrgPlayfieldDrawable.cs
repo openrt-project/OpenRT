@@ -104,6 +104,11 @@ namespace OpenRT.Gameplay.Drawables
         public int ViewportHeight { get; }
         public int KeyCount { get; }
         public ulong ScratchMask { get; }
+
+        /// <summary>The keymode the lanes are laid out for.</summary>
+        public KeymodeKey Keymode => new(GameMode.Vsrg, KeyCount, ScratchMask, TwoHalves);
+
+        private bool TwoHalves { get; init; }
         public ScratchSide ScratchSide { get; }
         public bool Upscroll { get; }
         public double ScrollPixelsPerSecond { get; }
@@ -157,7 +162,8 @@ namespace OpenRT.Gameplay.Drawables
             float? baseColumnWidth = null,
             float? receptorPosition = null,
             float scratchWidthMultiplier = ScratchWidthMultiplier,
-            string noteShape = OrtsDefaults.VsrgNoteShape)
+            string noteShape = OrtsDefaults.VsrgNoteShape,
+            bool twoHalves = false)
         {
             if (!FormatKeys.IsValidVsrgKeyCount(keyCount))
             {
@@ -272,7 +278,8 @@ namespace OpenRT.Gameplay.Drawables
                 noteExtent,
                 visual,
                 logical,
-                forms);
+                forms)
+            { TwoHalves = twoHalves };
         }
 
         /// <summary>Maximum chart milliseconds ahead of the receptor visible on screen at constant 1.0x SV.</summary>
@@ -856,7 +863,7 @@ namespace OpenRT.Gameplay.Drawables
             }
 
             var layout = Layout;
-            var style = styleCache.Resolve(skin, KeymodeKey.Vsrg(layout.KeyCount, layout.ScratchMask));
+            var style = styleCache.Resolve(skin, layout.Keymode);
             var looks = new HoldLooks(
                 skinManager.ManiaHeldAgain.Value,
                 VsrgLetGoColours.From(skinManager.ManiaLetGoColourValue),
@@ -977,7 +984,7 @@ namespace OpenRT.Gameplay.Drawables
                 {
                     keyCount = currentDifficulty.KeyCount;
                     ulong validMask = (1UL << keyCount) - 1UL;
-                    scratchMask = currentDifficulty.ScratchMask & validMask;
+                    scratchMask = currentDifficulty.Keymode.ScratchMask & validMask;
                 }
 
                 var vsrg = skinManager.CurrentVsrgSkin.Value.Vsrg ?? FallbackVsrgSkin;
@@ -1006,7 +1013,8 @@ namespace OpenRT.Gameplay.Drawables
                     lastSkinColumnWidth,
                     lastSkinReceptorPos,
                     lastSkinScratchMul,
-                    lastSkinNoteShape);
+                    lastSkinNoteShape,
+                    currentDifficulty?.Keymode.IsDouble == true);
             }
         }
 

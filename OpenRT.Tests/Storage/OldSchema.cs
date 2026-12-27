@@ -14,6 +14,8 @@ namespace OpenRT.Tests.Storage
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
+                ALTER TABLE charts DROP COLUMN two_halves;
+                ALTER TABLE plays DROP COLUMN halves;
                 DROP INDEX IF EXISTS idx_plays_chart_r7;
                 DROP INDEX IF EXISTS idx_plays_chart_r7_acc;
                 ALTER TABLE plays RENAME COLUMN r7_score TO p7_score;

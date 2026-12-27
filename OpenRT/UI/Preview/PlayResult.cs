@@ -475,7 +475,7 @@ namespace OpenRT.UI.Preview
                     raw[i] = new VsrgNoteEntry(i, n.Column, n.Type, n.StartTime.Ticks, n.EffectiveEndTime.Ticks);
                 }
                 return replayMods != null && VsrgChartTransforms.TryParseFromMods(replayMods, out var transformOptions)
-                    ? VsrgChartTransforms.ApplyToNoteEntries(raw, difficulty.KeyCount, difficulty.ScratchMask, transformOptions)
+                    ? VsrgChartTransforms.ApplyToNoteEntries(raw, difficulty.KeyCount, difficulty.Keymode.ScratchMask, transformOptions)
                     : raw;
             }
 

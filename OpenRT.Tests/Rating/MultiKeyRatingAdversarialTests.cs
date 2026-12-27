@@ -75,6 +75,7 @@ namespace OpenRT.Tests.Rating
                     Mode = GameMode.Vsrg,
                     KeyCount = KeyCount,
                     ScratchMask = ScratchMask,
+                    TwoHalves = ScratchMask == 0UL && KeyCount % 8 == 0,
                     Notes = list
                 };
             }
@@ -409,7 +410,7 @@ namespace OpenRT.Tests.Rating
         [Test]
         public void CurrentSchemaAndMultiKeyRatingStoreOperationsPreserveTypingCacheIntact()
         {
-            Assert.That(OpenRtDatabase.CurrentSchemaVersion, Is.EqualTo(7));
+            Assert.That(OpenRtDatabase.CurrentSchemaVersion, Is.EqualTo(8));
 
             string modelPath = Path.Combine(tempRoot, "typing-model.json");
             File.WriteAllText(modelPath, "{\"intercept\":1.0,\"weights\":{\"stream\":2.0}}");
@@ -1108,6 +1109,7 @@ namespace OpenRT.Tests.Rating
                 Mode = source.Mode,
                 KeyCount = k,
                 ScratchMask = HandFingerProfile.MirrorScratchMask(k, source.ScratchMask),
+                TwoHalves = source.TwoHalves,
                 Notes = mirrored
             };
         }

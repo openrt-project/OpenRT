@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Formats.Cbor;
 using System.IO;
 using System.Text;
+using OpenRT.Beatmaps;
 using OpenRT.Gameplay.Scoring;
 
 namespace OpenRT.Formats
@@ -427,6 +428,12 @@ namespace OpenRT.Formats
         public bool? StoryboardVisuals { get; set; }
         public int? KeyCount { get; set; }
         public ulong? ScratchMask { get; set; }
+
+        /// <summary>
+        /// 1 or 2 halves of the lanes the play was played in (key 27), stored only where lanes and scratches do not say it
+        /// (<see cref="KeymodeKey.StoredHalves"/>), else null.
+        /// </summary>
+        public int? Halves { get; set; }
 
         /// <summary>Whether <see cref="Ruleset"/> is one of the VSRG rulesets (2, 3 or 5), which count keys as lanes.</summary>
         public bool IsVsrgRuleset => Ruleset is RulesetVsrgContinuous or RulesetVsrgTimedOd or RulesetRhythmJudgeLanes;

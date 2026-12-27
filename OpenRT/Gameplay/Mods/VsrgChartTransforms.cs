@@ -215,7 +215,7 @@ namespace OpenRT.Gameplay.Mods
             ArgumentNullException.ThrowIfNull(source);
             ArgumentNullException.ThrowIfNull(options);
 
-            byte[] columnMap = BuildColumnMap(source.KeyCount, source.ScratchMask, options);
+            byte[] columnMap = BuildColumnMap(source.KeyCount, source.Keymode.ScratchMask, options);
             var transformedNotes = new List<HitNote>(source.Notes.Count);
             var endsWithoutRelease = new List<BackgroundSound>();
 
@@ -248,6 +248,7 @@ namespace OpenRT.Gameplay.Mods
                 Mode = source.Mode,
                 KeyCount = source.KeyCount,
                 ScratchMask = source.ScratchMask,
+                TwoHalves = source.TwoHalves,
                 ScrollVelocities = new List<ScrollVelocityPoint>(source.ScrollVelocities),
                 BeatAnchors = source.BeatAnchors,
                 ChartTimingPoints = source.ChartTimingPoints != null ? new List<TimingPoint>(source.ChartTimingPoints) : null,

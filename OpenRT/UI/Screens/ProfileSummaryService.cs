@@ -13,14 +13,14 @@ namespace OpenRT.UI.Screens
 {
     /// <summary>
     /// Aggregates mode-partitioned profile statistics, top-20 distinct-chart plays, and weighted skillset bars
-    /// from <see cref="PlayStore"/> strictly partitioned by <c>(mode, key_count, scratch_mask)</c>.
+    /// from <see cref="PlayStore"/> strictly partitioned by the keymode each play was played in.
     /// </summary>
     public sealed class ProfileSummaryService
     {
         public const int TopPlayLimit = 20;
         // Ratings are the ones at R7, which only a play judged there has; its own result is read beside them, to be
         // shown as it was played.
-        private const string HistorySql = """
+        private static readonly string HistorySql = $"""
             SELECT
                 id, chart_hash, chart_name, replay_path, grade, accuracy,
                 CASE WHEN r7_grade != '' THEN r7_accuracy END,
@@ -32,25 +32,25 @@ namespace OpenRT.UI.Screens
                 CASE WHEN r7_grade != '' THEN r7_miss END,
                 rhythm_judge_level, judge_level, od_override, overall_difficulty
             FROM plays
-            WHERE mode = $mode AND key_count = $key_count AND scratch_mask = $scratch_mask;
+            WHERE {PlayStore.PlayedIn()};
             """;
         private const double SkillsetDecayWeight = 0.90;
 
         private const string FirstPlaySql = "SELECT MIN(played_at_utc) FROM plays WHERE played_at_utc != '';";
 
         private const string ModeCountsSql =
-            "SELECT mode, key_count, scratch_mask, COUNT(*) FROM plays GROUP BY mode, key_count, scratch_mask;";
+            "SELECT mode, key_count, scratch_mask, halves, COUNT(*) FROM plays GROUP BY mode, key_count, scratch_mask, halves;";
 
-        private const string ModeAggregateSql = """
+        private static readonly string ModeAggregateSql = $"""
             SELECT
                 COUNT(*) AS total_plays,
                 AVG(CASE WHEN r7_grade != '' AND r7_accuracy >= 0.0 AND r7_accuracy <= 100.0 THEN r7_accuracy END) AS avg_acc,
                 MAX(CASE WHEN r7_grade != '' AND r7_accuracy >= 0.0 AND r7_accuracy <= 100.0 THEN r7_accuracy END) AS best_acc
             FROM plays
-            WHERE mode = $mode AND key_count = $key_count AND scratch_mask = $scratch_mask;
+            WHERE {PlayStore.PlayedIn()};
             """;
 
-        private const string TopPlaysSql = """
+        private static readonly string TopPlaysSql = $"""
             WITH ranked AS (
                 SELECT
                     current_chart_hash(p.chart_hash) AS chart_hash,
@@ -86,7 +86,7 @@ namespace OpenRT.UI.Screens
                             p.id DESC
                     ) AS rn
                 FROM plays p
-                WHERE p.mode = $mode AND p.key_count = $key_count AND p.scratch_mask = $scratch_mask
+                WHERE {PlayStore.PlayedIn("p.")}
             )
             SELECT
                 chart_hash, resolved_title, replay_path, grade, accuracy,
@@ -156,10 +156,12 @@ namespace OpenRT.UI.Screens
                 var mode = (GameMode)reader.GetInt32(0);
                 int keyCount = reader.GetInt32(1);
                 ulong scratchMask = unchecked((ulong)reader.GetInt64(2));
-                long count = reader.GetInt64(3);
-                var km = new KeymodeKey(mode, keyCount, scratchMask);
+                int halves = reader.GetInt32(3);
+                long count = reader.GetInt64(4);
+                var km = KeymodeKey.OfPlay(mode, keyCount, scratchMask, halves);
                 if (!km.IsValid) continue;
-                counts[km] = count;
+                // Plays with and without noted halves can belong to one keymode.
+                counts[km] = counts.GetValueOrDefault(km) + count;
             }
 
             var tabs = new ProfileModeTab[counts.Count];
@@ -167,7 +169,7 @@ namespace OpenRT.UI.Screens
             foreach (var kv in counts)
                 tabs[idx++] = new ProfileModeTab(kv.Key, kv.Value);
 
-            Array.Sort(tabs, static (a, b) => SongSelectKeymodeTabs.CompareKeymodes(a.Keymode, b.Keymode));
+            Array.Sort(tabs, static (a, b) => a.Keymode.CompareTo(b.Keymode));
             return tabs;
         }
 
@@ -196,7 +198,7 @@ namespace OpenRT.UI.Screens
             using (var aggCmd = conn.CreateCommand())
             {
                 aggCmd.CommandText = ModeAggregateSql;
-                BindKeymode(aggCmd, keymode);
+                PlayStore.BindPlayedIn(aggCmd, keymode);
                 using var reader = aggCmd.ExecuteReader();
                 if (!reader.Read())
                 {
@@ -254,7 +256,7 @@ namespace OpenRT.UI.Screens
             using (var topCmd = conn.CreateCommand())
             {
                 topCmd.CommandText = TopPlaysSql;
-                BindKeymode(topCmd, keymode);
+                PlayStore.BindPlayedIn(topCmd, keymode);
                 topCmd.Parameters.AddWithValue("$limit", TopPlayLimit);
                 using var reader = topCmd.ExecuteReader();
                 while (reader.Read())
@@ -347,7 +349,7 @@ namespace OpenRT.UI.Screens
             using var conn = playStore.Database.CreateConnection();
             using var cmd = conn.CreateCommand();
             cmd.CommandText = HistorySql;
-            BindKeymode(cmd, keymode);
+            PlayStore.BindPlayedIn(cmd, keymode);
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
             {
@@ -536,13 +538,6 @@ namespace OpenRT.UI.Screens
             for (int i = 0; i < labels.Count; i++)
                 bars[i] = new ProfileSkillsetBar(labels[i], 0.0, 0.0);
             return bars;
-        }
-
-        private static void BindKeymode(SqliteCommand cmd, KeymodeKey keymode)
-        {
-            cmd.Parameters.AddWithValue("$mode", (int)keymode.Mode);
-            cmd.Parameters.AddWithValue("$key_count", keymode.KeyCount);
-            cmd.Parameters.AddWithValue("$scratch_mask", unchecked((long)keymode.ScratchMask));
         }
     }
 }

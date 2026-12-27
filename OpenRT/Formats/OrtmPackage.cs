@@ -28,6 +28,9 @@ namespace OpenRT.Formats
         /// <summary>The minor version that defines map key 19.</summary>
         public const int AudioReaderMinorVersion = 1;
 
+        /// <summary>The minor version that defines chart key 6 (<c>halves</c>); a map with a chart that states it is written at it.</summary>
+        public const int LaneLayoutMinorVersion = 2;
+
         public const int MaxMapCborBytes = 64 * 1024 * 1024;
         public const int MaxCharts = 64;
         public const int MaxNotesPerChart = 1_000_000;
@@ -499,6 +502,11 @@ namespace OpenRT.Formats
                             throw new OrtmChartInvalidException($"chart[{chartIndex}].hitsounds must be a CBOR array.");
                         hitsoundsRaw = reader.ReadEncodedValue();
                         break;
+                    case 6:
+                        if (reader.PeekState() != CborReaderState.UnsignedInteger || reader.ReadUInt64() != 2)
+                            throw new OrtmChartInvalidException($"chart[{chartIndex}].halves must be 2.");
+                        chart.TwoHalves = true;
+                        break;
                     default:
                     {
                         ReadOnlyMemory<byte> rawVal = reader.ReadEncodedValue();
@@ -518,6 +526,8 @@ namespace OpenRT.Formats
                 throw new OrtmChartInvalidException($"chart[{chartIndex}] is missing required key 4 (play).");
 
             ParsePlayMap(playRaw.Value, chart, chartIndex, formatMajorVersion);
+            if (chart.TwoHalves && !(chart.Mode == GameMode.Vsrg && KeymodeKey.Double(chart.KeyCount, chart.ScratchMask).IsDouble))
+                throw new OrtmChartInvalidException($"chart[{chartIndex}].halves does not fit the lanes of the chart.");
             if (hitsoundsRaw is { } hsRaw)
                 chart.Hitsounds = ParseHitsounds(hsRaw, chart.Notes.Count, chartIndex);
 
@@ -1090,6 +1100,8 @@ namespace OpenRT.Formats
                 : Math.Max(map.FormatMinorVersion, 0);
             if (map.AudioReader != AudioReader.Default)
                 minorToWrite = Math.Max(minorToWrite, AudioReaderMinorVersion);
+            if (map.Charts.Any(c => c.TwoHalves))
+                minorToWrite = Math.Max(minorToWrite, LaneLayoutMinorVersion);
 
             var fields = new List<(ulong Key, Action<CborWriter> WriteValue)>(20)
             {
@@ -1243,6 +1255,13 @@ namespace OpenRT.Formats
                 };
                 AddOptionalText(fields, 2, chart.OnlineId, $"chart[{i}].onlineId", MaxTextBytes);
                 AddOptionalText(fields, 3, chart.Background, $"chart[{i}].background", MaxEntryNameBytes);
+
+                if (chart.TwoHalves)
+                {
+                    if (chart.Mode != GameMode.Vsrg || !KeymodeKey.Double(chart.KeyCount, chart.ScratchMask).IsDouble)
+                        throw new InvalidDataException($"ERR_ORTM_CHART_INVALID: chart[{i}] does not have two halves in its lanes.");
+                    fields.Add((6, cw => cw.WriteUInt64(2)));
+                }
 
                 if (chart.Hitsounds is { Count: > 0 } hs && hs.Any(h => h != null && h.Kind != OrtmHitsoundValueKind.Null))
                 {
@@ -1762,6 +1781,7 @@ namespace OpenRT.Formats
                 Mode = chart.Mode,
                 KeyCount = isVsrg ? chart.KeyCount : FormatKeys.KeyCount,
                 ScratchMask = isVsrg ? chart.ScratchMask : 0UL,
+                TwoHalves = isVsrg && chart.TwoHalves,
                 ScrollVelocities = scrollVelocities,
                 ChartTimingPoints = chartTimingOverride,
                 ParentSet = parentSet,

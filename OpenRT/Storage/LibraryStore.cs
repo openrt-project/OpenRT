@@ -93,7 +93,8 @@ namespace OpenRT.Storage
                 mode,
                 key_count,
                 scratch_mask,
-                earlier_chart_hash
+                earlier_chart_hash,
+                two_halves
             FROM charts
             ORDER BY map_set_id, sort_order, id;
             """;
@@ -126,13 +127,13 @@ namespace OpenRT.Storage
                 star_rating, star_rating_nc, star_rating_ht, bg_file, background_entry_name,
                 custom_keys_enabled, number_row_enabled, spacebar_enabled,
                 note_count, tap_count, hold_count, catch_count, mine_count, typing_section_count, length_ticks,
-                mode, key_count, scratch_mask, earlier_chart_hash
+                mode, key_count, scratch_mask, earlier_chart_hash, two_halves
             ) VALUES (
                 $map_set_id, $chart_hash, $sort_order, $diff_id, $entry_name, $name, $overall_difficulty,
                 $star_rating, $star_rating_nc, $star_rating_ht, $bg_file, $background_entry_name,
                 $custom_keys_enabled, $number_row_enabled, $spacebar_enabled,
                 $note_count, $tap_count, $hold_count, $catch_count, $mine_count, $typing_section_count, $length_ticks,
-                $mode, $key_count, $scratch_mask, $earlier_chart_hash
+                $mode, $key_count, $scratch_mask, $earlier_chart_hash, $two_halves
             );
             """;
 
@@ -663,7 +664,8 @@ namespace OpenRT.Storage
                 Mode = mode,
                 KeyCount = keyCount,
                 ScratchMask = unchecked((ulong)reader.GetInt64(23)),
-                EarlierChartHash = reader.GetString(24)
+                EarlierChartHash = reader.GetString(24),
+                TwoHalves = reader.GetInt64(25) != 0
             };
         }
 
@@ -782,7 +784,8 @@ namespace OpenRT.Storage
             SqliteParameter NumberRowEnabled, SqliteParameter SpacebarEnabled, SqliteParameter NoteCount,
             SqliteParameter TapCount, SqliteParameter HoldCount, SqliteParameter CatchCount,
             SqliteParameter MineCount, SqliteParameter TypingSectionCount, SqliteParameter LengthTicks,
-            SqliteParameter Mode, SqliteParameter KeyCount, SqliteParameter ScratchMask, SqliteParameter EarlierChartHash);
+            SqliteParameter Mode, SqliteParameter KeyCount, SqliteParameter ScratchMask, SqliteParameter EarlierChartHash,
+            SqliteParameter TwoHalves);
 
         private static SqliteCommand CreateInsertChartCommand(SqliteConnection connection, SqliteTransaction transaction, out ChartParameters p)
         {
@@ -815,7 +818,8 @@ namespace OpenRT.Storage
                 cmd.Parameters.Add("$mode", SqliteType.Integer),
                 cmd.Parameters.Add("$key_count", SqliteType.Integer),
                 cmd.Parameters.Add("$scratch_mask", SqliteType.Integer),
-                cmd.Parameters.Add("$earlier_chart_hash", SqliteType.Text));
+                cmd.Parameters.Add("$earlier_chart_hash", SqliteType.Text),
+                cmd.Parameters.Add("$two_halves", SqliteType.Integer));
             return cmd;
         }
 
@@ -847,6 +851,7 @@ namespace OpenRT.Storage
             p.KeyCount.Value = diff.Mode == GameMode.Typing && diff.KeyCount <= 0 ? FormatKeys.KeyCount : diff.KeyCount;
             p.ScratchMask.Value = unchecked((long)diff.ScratchMask);
             p.EarlierChartHash.Value = diff.EarlierChartHash ?? "";
+            p.TwoHalves.Value = diff.TwoHalves ? 1 : 0;
         }
 
         private static string SerializeBackgroundFiles(List<string>? files) =>

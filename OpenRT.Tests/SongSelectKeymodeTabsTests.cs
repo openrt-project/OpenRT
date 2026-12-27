@@ -27,6 +27,7 @@ namespace OpenRT.Tests
                     Mode = km.Mode,
                     KeyCount = km.KeyCount,
                     ScratchMask = km.ScratchMask,
+                    TwoHalves = km.IsDouble,
                     ChartHash = hash,
                     StarRating = 4.0,
                     ParentSet = set
@@ -69,7 +70,7 @@ namespace OpenRT.Tests
             var km4 = KeymodeKey.Vsrg(4);
             var km7 = KeymodeKey.Vsrg(7);
             var km7p1 = KeymodeKey.Vsrg(8, 1UL);
-            var km8 = KeymodeKey.Vsrg(8);
+            var km8 = KeymodeKey.Double(8);
             var library = new[]
             {
                 MakeSet("Mix1", "m1.ortm", ("7K+1 Hyper", km7p1, "h1"), ("4K Normal", km4, "h2")),
@@ -82,7 +83,7 @@ namespace OpenRT.Tests
             Assert.That(tabs.VisibleLabels, Is.EqualTo(new[]
             {
                 Texts.Common.TypingMode(), Texts.Common.ModeKeys(4), Texts.Common.ModeKeys(7), Texts.Common.ModeKeysScratch(7, 1),
-                Texts.Common.ModeKeys(8)
+                Texts.Common.ModeKeysDouble(4)
             }));
             Assert.That(tabs.Tabs[1].ChartCount, Is.EqualTo(2));
             Assert.That(tabs.ActiveIndex, Is.EqualTo(0));

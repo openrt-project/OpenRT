@@ -270,7 +270,7 @@ The optional `vsrg` object configures the vertical-scrolling lane playfield. Omi
 
 #### Default lane colors
 
-A keymode without an entry in `vsrg.columnColors` takes the built-in colors. In every keymode but 9K, lanes are white (`#EBF2FF`) and cyan (`#47C7FF`) from the edges inward, with a yellow (`#FFD13D`) middle lane where the number of lanes that are not scratch lanes is odd.
+A keymode without an entry in `vsrg.columnColors` takes the built-in colors. In every keymode but 9K, lanes are white (`#EBF2FF`) and cyan (`#47C7FF`) from the edges inward, with a yellow (`#FFD13D`) middle lane where the number of lanes that are not scratch lanes is odd. In a keymode of two halves, such as 4K Double or 14K+2, each half is colored as the keymode of its own lanes.
 
 9K, nine lanes with no scratch lane, has the colors PMS players know, from left to right:
 

@@ -1,8 +1,8 @@
 # Map format (`.ortm`)
 
-An `.ortm` file is a map: one song, one or more charts, and the images that go with them. This page defines versions 1.0, 1.1, 2.0 and 2.1 of the format.
+An `.ortm` file is a map: one song, one or more charts, and the images that go with them. This page defines versions 1.0, 1.1, 2.0, 2.1 and 2.2 of the format.
 
-Pure Typing maps (no VSRG charts, no mines, no scroll velocities, no per-chart timing overrides and no scratch lanes) write version `[1, 0]` and omit play map keys 10 to 14, producing byte-identical files and identical chart identities. Maps using any of those features write version `[2, 0]`. A map with `audioReader` writes minor version `1`. Readers accept major versions `1` and `2` and refuse any major version above `2`.
+Pure Typing maps (no VSRG charts, no mines, no scroll velocities, no per-chart timing overrides and no scratch lanes) write version `[1, 0]` and omit play map keys 10 to 14, producing byte-identical files and identical chart identities. Maps using any of those features write version `[2, 0]`. A map with `audioReader` writes minor version `1`, and a map with a chart that states `halves` writes `[2, 2]`. Readers accept major versions `1` and `2` and refuse any major version above `2`.
 
 The rules every OpenRT format shares (zip packages, CBOR encoding, integer keys, versions, ticks, delta-encoded time lists, key numbers, chart identity) are on the [formats overview](README.md). This page does not repeat them. It lists what is specific to maps.
 
@@ -59,7 +59,7 @@ A reader that meets a larger value refuses the map (`ERR_ORTM_LIMIT_EXCEEDED`). 
 
 ## `map.cbor`
 
-`map.cbor` is one CBOR map with integer keys. Key `0` is the version: `[1, 0]` for pure Typing maps and `[2, 0]` for maps that use VSRG features, mines, scroll velocities, per-chart timing overrides or scratch lanes. A map with `audioReader` writes minor version `1`. The [shared CBOR rules](README.md#data-is-cbor) apply, with one addition for numbers:
+`map.cbor` is one CBOR map with integer keys. Key `0` is the version: `[1, 0]` for pure Typing maps and `[2, 0]` for maps that use VSRG features, mines, scroll velocities, per-chart timing overrides or scratch lanes. A map with `audioReader` writes minor version `1`, and one with a chart that states `halves` minor version `2`. The [shared CBOR rules](README.md#data-is-cbor) apply, with one addition for numbers:
 
 - **Floats.** The format uses floating-point numbers in four places: the tempo of a timing point (`bpm`), a chart's `overallDifficulty`, the `exactSeconds` of a timing point, and the multiplier of a scroll velocity point (`scrollVelocities`). A writer always writes these as CBOR floats, even when the value is whole (`120.0`, not `120`), so one value has exactly one encoding. Writers normalize `-0.0` to `+0.0` (`0xF90000`), and finite floats use the shortest lossless IEEE-754 width per [RFC 8949, section 4.2.1](https://www.rfc-editor.org/rfc/rfc8949.html#section-4.2.1). NaN and infinity are not allowed. The one other place is the copied [hitsounds](#hitsounds) column, which keeps whatever numbers Rhythm Typer wrote: a whole number is a CBOR integer, any other number is a CBOR float.
 
@@ -150,7 +150,7 @@ Each entry of `charts` is a CBOR map. The tick `0` of a chart is the start of th
 A chart has two parts:
 
 - The **play data** decides how the chart plays: the overall difficulty, the notes and the typing sections. It sits in one nested map under chart key 4, called the **play map**. The play map, together with the map's timing points, is what the chart's [identity](#chart-identity) is made from.
-- Everything else about the chart sits beside the play map in the chart map: its name, ids, background and hitsounds. These do not change the chart's identity.
+- Everything else about the chart sits beside the play map in the chart map: its name, ids, background, hitsounds and the two halves of its lanes. These do not change the chart's identity.
 
 ### Chart keys
 
@@ -161,6 +161,19 @@ A chart has two parts:
 | 3 | `background` | text | No | Entry name of this chart's own background image. Without it, the chart uses the map's `backgrounds`. |
 | 4 | `play` | map | Yes | The play map: the chart's play data. See [Play map keys](#play-map-keys). |
 | 5 | `hitsounds` | array | No | Rhythm Typer's per-note hitsounds, kept so that export gives them back. See [Hitsounds](#hitsounds). |
+| 6 | `halves` | uint | No | `2` when the lanes of a VSRG chart form two halves, one for each hand, such as the two pads of dance-double or the two players of a BMS chart. Left out otherwise. The number of lanes is even, and the lane roles of the two halves mirror each other, with at most one scratch in each. See [Lane layout](#lane-layout). |
+
+### Lane layout
+
+A VSRG chart's lane layout is its number of lanes, its scratch lanes and whether it has two halves. A chart file states what it knows: `keyCount`, `laneRoles` and `halves`. The layout follows from them:
+
+| What the file states | Layout | Name |
+|---|---|---|
+| No scratch lane, no `halves` | `n` lanes in one block; but 8 lanes are read as a scratch and seven keys, and 16 lanes as two halves of a scratch and seven keys | `4K`, `7K`; `7K+1`, `14K+2` |
+| Scratch lanes, no `halves` | those lanes; a scratch as first and last lane forms two halves | `5K+1`, `10K+2` |
+| `halves` | two halves | `4K Double`, `9K Double` |
+
+The reading of 8 and 16 lanes is an assumption for files that name neither, such as charts converted from osu!mania. It is made when the chart is read and is stored nowhere, so it changes no chart and no identity.
 
 ### Play map keys
 
@@ -536,6 +549,7 @@ A reader checks a map in this order. A failure in the package or the map stops t
 | `holdLengths` has one item per hold. Every length is above 0. `holdFlags`, when present, has the same length, and uses bits 0 and 1 only. | The chart is left out. |
 | `holdLengths` is absent when the chart has no holds, and `holdFlags` is absent when there is no `holdLengths`. | The chart is left out. |
 | The three typing columns are either all present or all absent, have the same length, and have at least one item. Every item after the first of `typingStarts` is 0 or more. | The chart is left out. |
+| `halves`, when present, is `2`, on a VSRG chart with an even number of lanes whose two halves have mirrored lane roles. | The chart is left out. |
 | The chart's `name` is text, and `overallDifficulty` is a finite float. | The chart is left out (a non-finite `overallDifficulty` drops only that chart). |
 | `hitsounds`, when present, has one item per note. | The chart is left out. |
 

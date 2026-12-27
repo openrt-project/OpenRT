@@ -134,7 +134,7 @@ namespace OpenRT.Beatmaps
                     if (difficulty.Length > length) length = difficulty.Length;
                     if (!modes.Contains(difficulty.Keymode)) modes.Add(difficulty.Keymode);
                 }
-                modes.Sort(CompareModes);
+                modes.Sort(static (left, right) => left.CompareTo(right));
 
                 var song = new MusicSong
                 {
@@ -271,13 +271,6 @@ namespace OpenRT.Beatmaps
             int comparison = ChartSorter.CompareText(left.Title, right.Title);
             if (comparison == 0) comparison = ChartSorter.CompareText(left.Artist, right.Artist);
             return comparison != 0 ? comparison : string.CompareOrdinal(left.Key, right.Key);
-        }
-
-        private static int CompareModes(KeymodeKey left, KeymodeKey right)
-        {
-            int comparison = left.Mode.CompareTo(right.Mode);
-            if (comparison == 0) comparison = left.KeyCount.CompareTo(right.KeyCount);
-            return comparison != 0 ? comparison : left.ScratchMask.CompareTo(right.ScratchMask);
         }
     }
 }

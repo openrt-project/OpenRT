@@ -332,7 +332,7 @@ namespace OpenRT.Tests.Rating
                 if (i % 4 == 0)
                     notes.Add(Tap(Map(normalCols[(i + 1) % normalCols.Length]), t + 55.0));
             }
-            return new BeatmapDifficulty { Mode = GameMode.Vsrg, KeyCount = 8, ScratchMask = scratchMask, Notes = notes };
+            return new BeatmapDifficulty { Mode = GameMode.Vsrg, KeyCount = 8, ScratchMask = scratchMask, TwoHalves = scratchMask == 0UL, Notes = notes };
         }
 
         private static HitNote Tap(byte col, double ms) =>

@@ -114,7 +114,7 @@ namespace OpenRT.UI.Screens
             foreach (var kv in counts)
                 result[idx++] = new SongSelectKeymodeTab(kv.Key, kv.Value, songs.GetValueOrDefault(kv.Key));
 
-            Array.Sort(result, static (a, b) => CompareKeymodes(a.Keymode, b.Keymode));
+            Array.Sort(result, static (a, b) => a.Keymode.CompareTo(b.Keymode));
             return result;
         }
 
@@ -296,17 +296,6 @@ namespace OpenRT.UI.Screens
             var copy = new SongSelectKeymodeTab[source.Count];
             for (int i = 0; i < source.Count; i++) copy[i] = source[i];
             return copy;
-        }
-
-        internal static int CompareKeymodes(KeymodeKey a, KeymodeKey b)
-        {
-            int modeCmp = ((byte)a.Mode).CompareTo((byte)b.Mode);
-            if (modeCmp != 0) return modeCmp;
-            int normalCmp = (a.KeyCount - a.ScratchCount).CompareTo(b.KeyCount - b.ScratchCount);
-            if (normalCmp != 0) return normalCmp;
-            int scratchCmp = a.ScratchCount.CompareTo(b.ScratchCount);
-            if (scratchCmp != 0) return scratchCmp;
-            return a.ScratchMask.CompareTo(b.ScratchMask);
         }
     }
 }

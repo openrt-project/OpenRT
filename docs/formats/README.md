@@ -15,7 +15,7 @@ This page lists the rules every format shares. Each format's page describes its 
 
 - **Chart**: one difficulty of a map. It has a name and a few other details, and its **play data**: the overall difficulty, the notes, any typing sections, and (for VSRG charts in format version 2.0) the keymode, scroll velocities, optional per-chart timing points and scratch lane roles.
 - **Map**: a song with one or more charts.
-- **Keymode**: either Typing (the mode RhythmTyper, with 41 positional keyboard keys) or VSRG (the mode Mania, with 1 to 18 vertical lanes and an optional scratch bitmask, written such as `4K`, `7K` or `7K+1`).
+- **Keymode**: either Typing (the mode RhythmTyper, with 41 positional keyboard keys) or VSRG (the mode Mania, with 1 to 18 vertical lanes, an optional scratch bitmask and one block or two halves, written such as `4K`, `7K+1`, `4K Double` or `14K+2`).
 - **Tick**: one ten-millionth of a second (100 nanoseconds), the unit of every time in these formats.
 - **Typing section**: a stretch of a chart where the player types a text instead of hitting notes.
 - **CBOR**: a compact binary encoding of the same kinds of data as JSON (numbers, text, lists and maps), defined in [IETF RFC 8949](https://www.rfc-editor.org/rfc/rfc8949.html).
@@ -60,7 +60,7 @@ Every main entry stores its version as `[major, minor]`: key `0` in the CBOR fil
 - A minor version adds optional keys only. A reader opens a file with a newer minor version and skips what it does not know.
 - A major version may change or remove keys. A reader refuses a file with a newer major version than it supports, and says which version it found.
 - Formats that use a date as their version instead of `[major, minor]` list their changes on a page in [docs/versions](../versions/README.md).
-- **Conditional versioning.** Pure Typing files keep writing version `[1, 0]` with byte-identical output and identical chart identities. Writers emit `[2, 0]` for `.ortm` maps and `.ortr` replays only when VSRG features are used, and `[1, 1]` for `.orts` skins only when a `vsrg` section is present, or `[1, 2]` or `[1, 3]` only when a field added in that version is. A map with `audioReader` writes minor version `1`. Rhythm Judge replays are the exception: `[1, 1]` for Typing and `[2, 1]` for VSRG.
+- **Conditional versioning.** Pure Typing files keep writing version `[1, 0]` with byte-identical output and identical chart identities. Writers emit `[2, 0]` for `.ortm` maps and `.ortr` replays only when VSRG features are used, and `[1, 1]` for `.orts` skins only when a `vsrg` section is present, or `[1, 2]` or `[1, 3]` only when a field added in that version is. A map with `audioReader` writes minor version `1`, and `.ortm` maps with a chart that states its `halves` write `[2, 2]`. Rhythm Judge replays are the exception: `[1, 1]` for Typing and `[2, 1]` for VSRG.
 
 ## Time
 
@@ -83,7 +83,7 @@ Notes use the 41 keys of a keyboard, numbered by position, row by row:
 
 A key number names a position, not a character: on another keyboard layout the player presses the key in that position. Other characters, such as accented letters or punctuation outside those keys, appear only in the text of typing sections.
 
-VSRG charts (format version 2.0) number vertical lanes from `0` to `keyCount - 1`, where `keyCount` is between `1` and `18`. Each lane is either a normal key (`0`) or a scratch lane (`1`).
+VSRG charts (format version 2.0) number vertical lanes from `0` to `keyCount - 1`, where `keyCount` is between `1` and `18`. Each lane is either a normal key (`0`) or a scratch lane (`1`), and the lanes can form two halves (see the map format's [lane layout](ortm.md#lane-layout)).
 
 ## Identity and integrity
 

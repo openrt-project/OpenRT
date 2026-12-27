@@ -132,7 +132,7 @@ namespace OpenRT.Gameplay
                 : sourceDifficulty;
 
             int keyCount = activeDifficulty.KeyCount;
-            ulong scratchMask = activeDifficulty.ScratchMask;
+            ulong scratchMask = activeDifficulty.Keymode.ScratchMask;
             if (!FormatKeys.IsValidVsrgKeyCount(keyCount))
             {
                 throw new ArgumentOutOfRangeException(
@@ -287,7 +287,8 @@ namespace OpenRT.Gameplay
                         isAutoplay: false,
                         playedAtUtc: config.PlayedAtUtc ?? DateTimeOffset.UtcNow,
                         randomSeed: recordedRandomSeed,
-                        rhythmJudgeLevel: activeConfig.RhythmJudgeLevel);
+                        rhythmJudgeLevel: activeConfig.RhythmJudgeLevel,
+                        twoHalves: activeDifficulty.Keymode.IsDouble);
                 }
                 else
                 {

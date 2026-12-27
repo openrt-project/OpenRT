@@ -717,6 +717,7 @@ namespace OpenRT.Storage
                 Mode = replay.IsVsrgRuleset ? GameMode.Vsrg : GameMode.Typing,
                 KeyCount = replay.IsVsrgRuleset && replay.KeyCount is int kc ? kc : FormatKeys.KeyCount,
                 ScratchMask = replay.IsVsrgRuleset && replay.ScratchMask is ulong sm ? sm : 0UL,
+                Halves = replay.IsVsrgRuleset && replay.Halves is int halves ? halves : 0,
                 OnlineMapId = string.IsNullOrEmpty(replay.MapId) ? null : replay.MapId,
                 OnlineChartId = string.IsNullOrEmpty(replay.ChartId) ? null : replay.ChartId,
                 ChartName = string.IsNullOrEmpty(replay.ChartName) ? null : replay.ChartName,

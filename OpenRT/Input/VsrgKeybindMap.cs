@@ -216,7 +216,7 @@ namespace OpenRT.Input
         /// <summary>
         /// Computes visual left-to-right logical column order for <paramref name="keyCount"/> lanes, placing scratch
         /// lanes (bits set in <paramref name="scratchMask"/>) on the left or right per <paramref name="scratchSide"/>.
-        /// A chart for two players, with a scratch as its first and its last lane, keeps one at each edge.
+        /// Two halves keep their lanes where they are, so each scratch stays at the edge of its half.
         /// </summary>
         public static int[] GetVisualColumnOrder(int keyCount, ulong scratchMask, ScratchSide scratchSide)
         {
@@ -235,7 +235,7 @@ namespace OpenRT.Input
 
             var order = new int[keyCount];
             int idx = 0;
-            if (scratchMask == (1UL | (1UL << (keyCount - 1))))
+            if (keymode.IsDouble)
             {
                 for (int col = 0; col < keyCount; col++) order[col] = col;
             }

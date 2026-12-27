@@ -7387,20 +7387,18 @@ namespace OpenRT
             // Registered on this connection right before its one query, so the query never sees another caller's map.
             conn.CreateFunction("current_chart_hash", (string hash) => earlierChartHashes.GetValueOrDefault(hash) ?? hash, isDeterministic: true);
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
+            cmd.CommandText = $"""
                 SELECT AVG(top_rs) FROM (
                     SELECT MAX(rhythm_score) AS top_rs
                     FROM plays
-                    WHERE mode = $mode AND key_count = $key_count AND scratch_mask = $scratch_mask
+                    WHERE {PlayStore.PlayedIn()}
                       AND r7_grade != '' AND rhythm_score > 0
                     GROUP BY CASE WHEN chart_hash != '' THEN current_chart_hash(chart_hash) ELSE replay_path END
                     ORDER BY top_rs DESC
                     LIMIT 20
                 );
                 """;
-            cmd.Parameters.AddWithValue("$mode", (int)keymode.Mode);
-            cmd.Parameters.AddWithValue("$key_count", keymode.KeyCount);
-            cmd.Parameters.AddWithValue("$scratch_mask", unchecked((long)keymode.ScratchMask));
+            PlayStore.BindPlayedIn(cmd, keymode);
             object? scalar = cmd.ExecuteScalar();
             if (scalar == null || scalar == DBNull.Value)
                 return null;
