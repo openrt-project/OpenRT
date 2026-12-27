@@ -28,9 +28,10 @@ namespace OpenRT
 
             var saveTask = Task.Run(async () =>
             {
-                var outcome = await PlaySaver.SaveAsync(dataRoot, playStore, play, path => ShowSavedReplay(path, resultGeneration)).ConfigureAwait(false);
-                if (outcome != PlaySaveOutcome.Saved) TellUnsaved(play, outcome, resultGeneration);
-                if (outcome != PlaySaveOutcome.NothingSaved) PlaysChanged();
+                var kept = await PlaySaver.SaveAsync(dataRoot, playStore, play, path => ShowSavedReplay(path, resultGeneration)).ConfigureAwait(false);
+                if (kept.Outcome == PlaySaveOutcome.Saved) ShowSaved(resultGeneration);
+                else TellUnsaved(kept, resultGeneration);
+                if (kept.ScorePath != null) PlaysChanged();
             });
 
             lock (pendingReplaySavesLock)
@@ -81,16 +82,16 @@ namespace OpenRT
                 SaveFinishedPlay(play, generation);
         }
 
-        private void ShowSavedReplay(string replayPath, int resultGeneration)
+        private void ShowSavedReplay(string replayPath, int resultGeneration) => TryUpdatePlayResult(resultGeneration, cur => cur with
         {
-            bool shown = TryUpdatePlayResult(resultGeneration, cur => cur with
-            {
-                ReplayPath = replayPath,
-                CanExport = true,
-                CanWatchReplay = true,
-                Unsaved = null,
-                SaveNotice = PlaySaveNotice.None
-            });
+            ReplayPath = replayPath,
+            CanExport = true,
+            CanWatchReplay = true
+        });
+
+        private void ShowSaved(int resultGeneration)
+        {
+            bool shown = TryUpdatePlayResult(resultGeneration, cur => cur with { Unsaved = null, SaveNotice = PlaySaveNotice.None });
             // The button to save again is gone, and the focus must not stay on it.
             if (shown && resultsControls.FocusedAction == PlayResult.SaveAgainAction) resultsControls.SetFocus(PlayResult.DoneAction);
         }
@@ -101,20 +102,22 @@ namespace OpenRT
             if (diff.HasNoIdentity) TryUpdatePlayResult(resultGeneration, cur => cur with { SaveNotice = PlaySaveNotice.ChartUnfit });
         }
 
-        private void TellUnsaved(FinishedPlay play, PlaySaveOutcome outcome, int resultGeneration)
+        private void TellUnsaved(FinishedPlay play, int resultGeneration)
         {
-            bool scoreKept = outcome == PlaySaveOutcome.ReplayUnsaved;
-            if (TryUpdatePlayResult(resultGeneration, cur => cur with
-                {
-                    Unsaved = play,
-                    SaveNotice = scoreKept ? PlaySaveNotice.ReplayUnsaved : PlaySaveNotice.PlayUnsaved
-                }))
-                return;
-            notificationOverlay.Post(
-                Texts.Results.LastPlayTitle(),
-                scoreKept ? Texts.Results.LastReplayLost() : Texts.Results.LastPlayLost(),
-                ToastType.Warning,
-                ToastMetrics.ActionDurationMs);
+            var notice = play.Outcome switch
+            {
+                PlaySaveOutcome.ReplayUnsaved => PlaySaveNotice.ReplayUnsaved,
+                PlaySaveOutcome.ScoreUnsaved => PlaySaveNotice.ScoreUnsaved,
+                _ => PlaySaveNotice.PlayUnsaved
+            };
+            if (TryUpdatePlayResult(resultGeneration, cur => cur with { Unsaved = play, SaveNotice = notice })) return;
+            string lost = notice switch
+            {
+                PlaySaveNotice.ReplayUnsaved => Texts.Results.LastReplayLost(),
+                PlaySaveNotice.ScoreUnsaved => Texts.Results.LastScoreLater(),
+                _ => Texts.Results.LastPlayLost()
+            };
+            notificationOverlay.Post(Texts.Results.LastPlayTitle(), lost, ToastType.Warning, ToastMetrics.ActionDurationMs);
         }
     }
 }

@@ -61,6 +61,9 @@ namespace OpenRT.UI.Preview
         /// <summary>The score is saved and the replay is not; it can be saved again.</summary>
         ReplayUnsaved,
 
+        /// <summary>The replay is saved and the score is not; it can be saved again, or comes with the next start.</summary>
+        ScoreUnsaved,
+
         /// <summary>The play is being saved again.</summary>
         SavingAgain,
 
@@ -166,13 +169,14 @@ namespace OpenRT.UI.Preview
         };
 
         /// <summary>Whether the play can be saved again from the results.</summary>
-        public bool CanSaveAgain => SaveNotice is PlaySaveNotice.PlayUnsaved or PlaySaveNotice.ReplayUnsaved;
+        public bool CanSaveAgain => SaveNotice is PlaySaveNotice.PlayUnsaved or PlaySaveNotice.ReplayUnsaved or PlaySaveNotice.ScoreUnsaved;
 
         /// <summary>What the strip under the title says about keeping the play, or null when there is nothing to say.</summary>
         public string? SaveNoticeText => SaveNotice switch
         {
             PlaySaveNotice.PlayUnsaved => Texts.Results.PlayUnsaved(),
             PlaySaveNotice.ReplayUnsaved => Texts.Results.ReplayUnsaved(),
+            PlaySaveNotice.ScoreUnsaved => Texts.Results.ScoreUnsaved(),
             PlaySaveNotice.SavingAgain => Texts.Results.PlaySaving(),
             PlaySaveNotice.ChartUnfit => Texts.Results.ChartUnfit(),
             _ => null

@@ -83,7 +83,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: results screen, a coloured strip across the top. The button results-save-play-again is at the bottom of the screen
-            /// Means: neither the score nor the replay of the play on screen could be saved, because the disk is full or the folder Replays is on a drive that is away. It can still be saved while this screen is open. Replays is the folder's real name
+            /// Means: neither the score nor the replay of the play on screen could be saved, because the disk is full or the folder Replays is on a drive that is away. It can still be saved while this screen is open, and leaving the screen loses it. Replays is the folder's real name
             /// Room: about 200 letters, cut off with dots, one line
             /// </summary>
             public static partial string PlayUnsaved();
@@ -94,6 +94,13 @@ namespace OpenRT
             /// Room: about 200 letters, cut off with dots, one line
             /// </summary>
             public static partial string ReplayUnsaved();
+
+            /// <summary>
+            /// Where: the same strip as results-play-unsaved
+            /// Means: the replay is saved, but the score is not in the lists yet, because the game could not write its own data. Nothing is lost: it can be saved while this screen is open, and otherwise the next start of the game reads it from the replay
+            /// Room: about 200 letters, cut off with dots, one line
+            /// </summary>
+            public static partial string ScoreUnsaved();
 
             /// <summary>
             /// Where: the same strip, after the button results-save-play-again was pressed
@@ -136,6 +143,13 @@ namespace OpenRT
             /// Room: wraps, about 45 letters a line
             /// </summary>
             public static partial string LastReplayLost();
+
+            /// <summary>
+            /// Where: body under results-last-play-title
+            /// Means: the replay of that play is saved, but the score could not be put into the lists. The next start of the game reads it from the replay, so nothing is lost
+            /// Room: wraps, about 45 letters a line
+            /// </summary>
+            public static partial string LastScoreLater();
 
             // ---------------------------------------------------------------- numbers
 

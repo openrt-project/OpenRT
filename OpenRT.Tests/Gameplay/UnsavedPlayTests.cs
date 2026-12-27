@@ -143,6 +143,75 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
+        public void AReplayIsKeptWithoutItsScoreAndTheScoreIsSavedOnRequest()
+        {
+            var game = NewGame();
+            var set = game.Chart(GameMode.Vsrg);
+            game.FillDatabase();
+            game.Play(set);
+            game.ShowResults();
+            game.Saved();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That((game.Result!.SaveNotice, game.Plays(set).Count), Is.EqualTo((PlaySaveNotice.ScoreUnsaved, 0)));
+                Assert.That((game.Result!.CanWatchReplay, game.Result!.CanExportReplay), Is.EqualTo((true, true)));
+            });
+
+            game.EmptyDatabase();
+            Press(game, PlayResult.SaveAgainAction, withTheMouse: true);
+            game.Saved();
+
+            Assert.That((game.Result!.SaveNotice, game.Plays(set).Count, game.ReplayFiles.Count), Is.EqualTo((PlaySaveNotice.None, 1, 1)));
+            Assert.That(game.Plays(set)[0].ReplayPath, Is.EqualTo(game.Result!.ReplayPath));
+        }
+
+        [Test]
+        public void AScoreThatIsSavedStaysSavedWhenSavingAgainFailsEverywhere()
+        {
+            var game = NewGame();
+            var set = game.Chart(GameMode.Vsrg);
+            game.TakeReplaysAway();
+            game.Play(set);
+            game.ShowResults();
+            game.Saved();
+            game.FillDatabase();
+
+            Press(game, PlayResult.SaveAgainAction, withTheMouse: false);
+            game.Saved();
+
+            Assert.That((game.Result!.SaveNotice, game.Plays(set).Count), Is.EqualTo((PlaySaveNotice.ReplayUnsaved, 1)));
+        }
+
+        [Test]
+        public void ASavedScoreFollowsItsReplayToAnotherName()
+        {
+            var game = NewGame();
+            var set = game.Chart(GameMode.Vsrg);
+            game.TakeReplaysAway();
+            game.Play(set);
+            game.ShowResults();
+            game.Saved();
+            string expected = game.Plays(set).Single().ReplayPath;
+
+            // The drive comes back with a file under the name the score was given.
+            game.BringReplaysBack();
+            string taken = ReplayPath.ResolveFullPath(game.Data, expected);
+            Directory.CreateDirectory(Path.GetDirectoryName(taken)!);
+            File.WriteAllText(taken, "another file");
+            Press(game, PlayResult.SaveAgainAction, withTheMouse: false);
+            game.Saved();
+
+            var row = game.Plays(set).Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(row.ReplayPath, Is.EqualTo(game.Result!.ReplayPath).And.Not.EqualTo(expected));
+                Assert.That(new FileInfo(ReplayPath.ResolveFullPath(game.Data, row.ReplayPath)).Length, Is.EqualTo(row.FileLength));
+                Assert.That(game.Result!.SaveNotice, Is.EqualTo(PlaySaveNotice.None));
+            });
+        }
+
+        [Test]
         public void APlayThatIsSavedSaysNothing()
         {
             var game = NewGame();
@@ -156,12 +225,13 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
-        public void AFailureAfterTheResultsWereLeftIsToldInANotice([Values] bool scoreKept)
+        public void AFailureAfterTheResultsWereLeftIsToldInANotice(
+            [Values(PlaySaveOutcome.ReplayUnsaved, PlaySaveOutcome.ScoreUnsaved, PlaySaveOutcome.NothingSaved)] PlaySaveOutcome outcome)
         {
             var game = NewGame();
             var set = game.Chart(GameMode.Vsrg);
-            game.TakeReplaysAway();
-            if (!scoreKept) game.FillDatabase();
+            if (outcome != PlaySaveOutcome.ScoreUnsaved) game.TakeReplaysAway();
+            if (outcome != PlaySaveOutcome.ReplayUnsaved) game.FillDatabase();
             using var writing = new ManualResetEventSlim();
             using var release = new ManualResetEventSlim();
             try
@@ -185,9 +255,15 @@ namespace OpenRT.Tests.Gameplay
 
             Assert.That(game.Notices(), Is.EqualTo(new[]
             {
-                (Texts.Results.LastPlayTitle(), scoreKept ? Texts.Results.LastReplayLost() : Texts.Results.LastPlayLost())
+                (Texts.Results.LastPlayTitle(), outcome switch
+                {
+                    PlaySaveOutcome.ReplayUnsaved => Texts.Results.LastReplayLost(),
+                    PlaySaveOutcome.ScoreUnsaved => Texts.Results.LastScoreLater(),
+                    _ => Texts.Results.LastPlayLost()
+                })
             }));
-            Assert.That(game.Plays(set), Has.Count.EqualTo(scoreKept ? 1 : 0));
+            Assert.That((game.Plays(set).Count, game.ReplayFiles.Count), Is.EqualTo(
+                (outcome == PlaySaveOutcome.ReplayUnsaved ? 1 : 0, outcome == PlaySaveOutcome.ScoreUnsaved ? 1 : 0)));
         }
 
         [Test]
