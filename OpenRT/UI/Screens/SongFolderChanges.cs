@@ -30,6 +30,9 @@ namespace OpenRT.UI.Screens
         /// <summary>The step that replaces the saved list, given by tests that let it fail.</summary>
         internal Action<string, string, bool> Move { get; init; } = FileReplacement.Move;
 
+        /// <summary>Whether the player can still take back the last removal; until then the songs of that folder are not gone.</summary>
+        public bool OffersPutBack => toasts.HasActionOf(this);
+
         public void Add(string folderPath)
         {
             string name = SettingsLabels.FolderDisplayName(folderPath);
@@ -58,7 +61,7 @@ namespace OpenRT.UI.Screens
                 if (!ChartLibrary.RemoveExternalFolder(dataRoot, folderPath, Move, out int place)) return;
                 changed();
                 toasts.PostAction(Texts.Settings.GroupSongFolders(), Texts.Import.SongFolderRemoved(name), Texts.Common.TakeBackChange(), "Ctrl+Z",
-                    () => PutBack(folderPath, place));
+                    () => PutBack(folderPath, place), owner: this);
             }
             catch (Exception ex) when (IsDiskFailure(ex))
             {

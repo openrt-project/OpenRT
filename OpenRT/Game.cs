@@ -1054,7 +1054,7 @@ namespace OpenRT
             // A reloaded library replaces the chart list and switches the music, so it waits for song select.
             if ((currentScreen == ScreenState.SongSelect || !libraryApplied) && Interlocked.Exchange(ref pendingLibrary, null) is { } library)
             {
-                ApplyLibrary(library.Sets, library.EveryFolderPresent);
+                ApplyLibrary(library.Sets, library.EveryFolderPresent && UnlistedSongsAreGone);
                 TellOfUnreadSongFolders();
             }
             UpdateDroppedFiles();
