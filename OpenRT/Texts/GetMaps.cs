@@ -401,6 +401,13 @@ namespace OpenRT
 
             /// <summary>
             /// Where: Get Maps screen, second line of a download in the list
+            /// Means: the account has had as many downloads as a day allows; it can be tried again after midnight (UTC)
+            /// Room: about 26 letters, one line
+            /// </summary>
+            public static partial string DownloadDailyLimit();
+
+            /// <summary>
+            /// Where: Get Maps screen, second line of a download in the list
             /// Means: the download failed because the drive is full
             /// Room: about 26 letters, one line
             /// </summary>
@@ -690,6 +697,13 @@ namespace OpenRT
             /// </summary>
             public static partial string DownloadsClosed();
 
+            /// <summary>
+            /// Where: Get Maps screen, warning line above the list, with a button at its right
+            /// Means: the account has had as many downloads as a day allows; more work after midnight (UTC)
+            /// Room: about 60 letters, one line
+            /// </summary>
+            public static partial string DailyLimit();
+
             // ---------------------------------------------------------------- notices and key hints
 
             /// <summary>
@@ -705,6 +719,13 @@ namespace OpenRT
             /// Room: about 40 letters, one line
             /// </summary>
             public static partial string PreviewFailed();
+
+            /// <summary>
+            /// Where: notice after a press to hear part of a song
+            /// Means: the account has heard as many parts of songs as a day allows
+            /// Room: about 40 letters, one line
+            /// </summary>
+            public static partial string PreviewDailyLimit();
 
             /// <summary>
             /// Where: notice after a press to play a map

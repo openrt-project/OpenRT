@@ -189,6 +189,12 @@ namespace OpenRT.UI.Preview
             return WithDownloads(model, Job(model.Cards[0], new DownloadState.Waiting(WaitReason.Closed, DateTimeOffset.UnixEpoch), 0.2));
         }
 
+        public static GetMapsViewModel DailyLimit()
+        {
+            var model = Results() with { Banner = GetMapsBanner.DailyLimit };
+            return WithDownloads(model, Job(model.Cards[0], new DownloadState.Failed(DownloadFailure.DailyLimit), 0.0));
+        }
+
         private static LineEntry Line(string text)
         {
             var entry = new LineEntry(64);
@@ -310,6 +316,7 @@ namespace OpenRT.UI.Preview
                 ("offline", empty with { Page = GetMapsPage.Offline }),
                 ("closed", empty with { Page = GetMapsPage.Closed }),
                 ("unreachable", empty with { Page = GetMapsPage.Unreachable }),
+                ("daily-limit", DailyLimit()),
                 ("account", AccountOpen()),
                 ("account-sign-out", AccountOpen(asking: true))
             }.Concat(SignInStates()).ToArray();
