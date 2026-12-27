@@ -527,6 +527,7 @@ namespace OpenRT.Gameplay
             isAutoplay = false;
             syncedEventCount = 0;
             lastKnownCombo = 0;
+            comboBreakSound.Reset();
             lastSummary = null;
             playsNoteSounds = false;
             noteSounds = null;
@@ -687,6 +688,9 @@ namespace OpenRT.Gameplay
             playfield.UpdateSummary(summary);
 
             var events = summary.Events;
+            // A hold let go early ends the combo without an event, so the combo is taken over even when there is none.
+            int combo = lastKnownCombo;
+            lastKnownCombo = summary.Combo;
             if (events.Count <= syncedEventCount)
                 return;
 
@@ -696,7 +700,10 @@ namespace OpenRT.Gameplay
                 VsrgJudgeEvent ev = events[i];
                 double errorMs = InputTiming.TicksToMilliseconds(ev.ErrorTicks);
                 double eventTimeMs = InputTiming.TicksToMilliseconds(ev.ChartTicks);
-                bool brokeCombo = comboBreakSound.Judged(ev.IsMineHit ? HitResult.Miss : ev.Judgement, lastKnownCombo);
+                HitResult result = ev.IsMineHit ? HitResult.Miss : ev.Judgement;
+                if (result == HitResult.Miss) combo = 0;
+                else if (result != HitResult.None) combo++;
+                bool brokeCombo = comboBreakSound.Judged(result, combo);
 
                 if (ev.IsMineHit)
                 {
@@ -730,7 +737,6 @@ namespace OpenRT.Gameplay
             }
 
             syncedEventCount = events.Count;
-            lastKnownCombo = summary.Combo;
         }
     }
 }
