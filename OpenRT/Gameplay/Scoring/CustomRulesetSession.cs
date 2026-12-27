@@ -38,7 +38,8 @@ namespace OpenRT.Gameplay.Scoring
     /// </summary>
     /// <remarks>
     /// The last tier counts the notes that were not hit. Such a note is a miss whatever that tier says of a hit: it ends the
-    /// combo and is never worth more than nothing.
+    /// combo and is never worth more than nothing. A stray press and a hold let go too early or too late count on the tier the
+    /// ruleset names for them, but they are penalties: they can lower the score and never raise it.
     /// </remarks>
     public sealed class CustomRulesetSession : IVsrgJudgeSession
     {
@@ -50,6 +51,8 @@ namespace OpenRT.Gameplay.Scoring
         {
             // A key at its time: the tier's points and combo rule.
             Hit,
+            // A hold dropped or held too long: it can break the combo and cost points, and never adds to either.
+            Penalty,
             // Nothing was hit, or a hold that only has to be held was let go.
             Missed
         }
@@ -842,7 +845,7 @@ namespace OpenRT.Gameplay.Scoring
                     // HeadOrDropPenalty: active hold was held past EndTicks + ReleaseGraceMs.
                     holdStates[slot] = VsrgHoldVisualState.Dropped;
                     holdDrops++;
-                    RecordTierJudgment(slot, definition.HoldMechanics.OverheldJudgement, holdGraceTicks, isRelease: true, expLong);
+                    RecordTierJudgment(slot, definition.HoldMechanics.OverheldJudgement, holdGraceTicks, isRelease: true, expLong, Standing.Penalty);
                 }
             }
             else if (kind == 2)
@@ -863,7 +866,7 @@ namespace OpenRT.Gameplay.Scoring
                 }
                 else
                 {
-                    RecordTierJudgment(slot, definition.HoldMechanics.DroppedJudgement, widestRelEarlyTicks, isRelease: true, expLong);
+                    RecordTierJudgment(slot, definition.HoldMechanics.DroppedJudgement, widestRelEarlyTicks, isRelease: true, expLong, Standing.Penalty);
                 }
             }
             else
@@ -901,7 +904,7 @@ namespace OpenRT.Gameplay.Scoring
                     holdStates[slot] = VsrgHoldVisualState.Dropped;
                     holdDrops++;
                     if (!drainAll && judgedPressTicks < endTicks) AddDroppedHold(slot);
-                    RecordTierJudgment(slot, definition.HoldMechanics.DroppedJudgement, pausedRel - endTicks, isRelease: true, pausedRel);
+                    RecordTierJudgment(slot, definition.HoldMechanics.DroppedJudgement, pausedRel - endTicks, isRelease: true, pausedRel, Standing.Penalty);
                 }
                 else if ((Int128)pausedRel <= (Int128)endTicks + holdGraceTicks)
                 {
@@ -911,7 +914,7 @@ namespace OpenRT.Gameplay.Scoring
                 {
                     holdStates[slot] = VsrgHoldVisualState.Dropped;
                     holdDrops++;
-                    RecordTierJudgment(slot, definition.HoldMechanics.OverheldJudgement, pausedRel - endTicks, isRelease: true, pausedRel);
+                    RecordTierJudgment(slot, definition.HoldMechanics.OverheldJudgement, pausedRel - endTicks, isRelease: true, pausedRel, Standing.Penalty);
                 }
             }
             else
@@ -1241,13 +1244,14 @@ namespace OpenRT.Gameplay.Scoring
                     if (judgedPressTicks < endTicks) AddDroppedHold(slot);
                     int dropTier = headOrDrop ? definition.HoldMechanics.DroppedJudgement : missTierIndex;
                     RecordTierJudgment(slot, dropTier, VsrgRulesetRegistry.ClampInt128ToLong(diff), isRelease: true, judgedReleaseTicks,
-                        headOrDrop ? Standing.Hit : Standing.Missed);
+                        headOrDrop ? Standing.Penalty : Standing.Missed);
                 }
                 else if (headOrDrop && diff > holdGraceTicks)
                 {
                     holdStates[slot] = VsrgHoldVisualState.Dropped;
                     holdDrops++;
-                    RecordTierJudgment(slot, definition.HoldMechanics.OverheldJudgement, VsrgRulesetRegistry.ClampInt128ToLong(diff), isRelease: true, judgedReleaseTicks);
+                    RecordTierJudgment(slot, definition.HoldMechanics.OverheldJudgement, VsrgRulesetRegistry.ClampInt128ToLong(diff), isRelease: true, judgedReleaseTicks,
+                        Standing.Penalty);
                 }
                 else
                 {
@@ -1327,7 +1331,7 @@ namespace OpenRT.Gameplay.Scoring
                 combo = 0;
                 comboBreaks++;
             }
-            else
+            else if (standing == Standing.Hit)
             {
                 combo++;
                 if (combo > maxCombo) maxCombo = combo;
@@ -1381,16 +1385,12 @@ namespace OpenRT.Gameplay.Scoring
                 comboBreaks++;
             }
 
-            if (definition.Accuracy.Kind == CustomAccuracyKind.DiscretePoints)
-            {
-                earnedPoints += definition.Accuracy.PointsPerJudgement[tierIndex];
-            }
-            else
-            {
-                earnedPoints += tier.BreaksCombo || tier.TimingWindow is null
+            double points = definition.Accuracy.Kind == CustomAccuracyKind.DiscretePoints
+                ? definition.Accuracy.PointsPerJudgement[tierIndex]
+                : tier.BreaksCombo || tier.TimingWindow is null
                     ? TimingAccuracy.MissPoints
                     : TimingAccuracy.HitPoints(Math.Max(Math.Abs(tier.TimingWindow.Value.EarlyMs), tier.TimingWindow.Value.LateMs), timingScale);
-            }
+            earnedPoints += Math.Min(0.0, points);
 
             HitResult mapped = MapTierToHitResult(tierIndex, tierCount);
             events.Add(new VsrgJudgeEvent(
