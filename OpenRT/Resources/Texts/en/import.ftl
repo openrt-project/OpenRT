@@ -94,9 +94,9 @@ import-folder-window-title = Choose song folder
 # $folder: the last part of the folder's path, such as Songs
 import-song-folder-added = { $folder } added
 
-# Where: toast under settings-group-song-folders
+# Where: toast under settings-group-song-folders with the button common-take-back-change; the key Ctrl+Z does the same
 # Means: the folder is no longer connected; its files are untouched
-# Room: wraps, about 45 letters a line
+# Room: about 50 letters, one line
 # $folder: the last part of the folder's path, such as Songs
 import-song-folder-removed = { $folder } removed
 

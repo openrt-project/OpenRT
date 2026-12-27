@@ -99,11 +99,15 @@ namespace OpenRT.Beatmaps
         /// <exception cref="IOException">library.json cannot be written, and is as it was.</exception>
         /// <exception cref="UnauthorizedAccessException">library.json may not be written, and is as it was.</exception>
         public static bool RemoveExternalFolder(string dataRoot, string folderPath) =>
-            RemoveExternalFolder(dataRoot, folderPath, FileReplacement.Move);
+            RemoveExternalFolder(dataRoot, folderPath, FileReplacement.Move, out _);
 
-        /// <summary><see cref="RemoveExternalFolder(string, string)"/> with the step that replaces library.json given, for tests.</summary>
-        internal static bool RemoveExternalFolder(string dataRoot, string folderPath, Action<string, string, bool> move)
+        /// <summary>
+        /// <see cref="RemoveExternalFolder(string, string)"/>, which also tells the <paramref name="place"/> the folder had in the
+        /// list, for <see cref="PutBackExternalFolder"/>. <paramref name="move"/> replaces library.json; tests let it fail.
+        /// </summary>
+        internal static bool RemoveExternalFolder(string dataRoot, string folderPath, Action<string, string, bool> move, out int place)
         {
+            place = -1;
             if (string.IsNullOrWhiteSpace(dataRoot) || string.IsNullOrWhiteSpace(folderPath))
                 return false;
 
@@ -111,10 +115,31 @@ namespace OpenRT.Beatmaps
             lock (LibrarySettingsLock)
             {
                 var current = ExternalFolders(dataRoot);
-                int removed = current.RemoveAll(f => PathComparer.Equals(f, normalized));
-                if (removed == 0)
+                place = current.FindIndex(f => PathComparer.Equals(f, normalized));
+                if (place < 0)
                     return false;
 
+                current.RemoveAt(place);
+                SaveExternalFoldersUnlocked(dataRoot, current, move);
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// Undoes <see cref="RemoveExternalFolder(string, string)"/>: puts <paramref name="folderPath"/> at
+        /// <paramref name="place"/> of the list, where it decides which of two copies of a song is shown. The folder need not
+        /// be there, as its drive may be away. Returns false when the list has the folder already.
+        /// </summary>
+        internal static bool PutBackExternalFolder(string dataRoot, string folderPath, int place, Action<string, string, bool> move)
+        {
+            string normalized = NormalizeFolderPath(Path.Combine(dataRoot, folderPath));
+            lock (LibrarySettingsLock)
+            {
+                var current = ExternalFolders(dataRoot);
+                if (current.Contains(normalized, PathComparer))
+                    return false;
+
+                current.Insert(Math.Clamp(place, 0, current.Count), normalized);
                 SaveExternalFoldersUnlocked(dataRoot, current, move);
                 return true;
             }

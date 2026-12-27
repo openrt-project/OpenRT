@@ -49,18 +49,32 @@ namespace OpenRT.UI.Screens
             }
         }
 
+        /// <summary>Removes the folder at once and offers to take that back.</summary>
         public void Remove(string folderPath)
         {
             string name = SettingsLabels.FolderDisplayName(folderPath);
             try
             {
-                if (!ChartLibrary.RemoveExternalFolder(dataRoot, folderPath, Move)) return;
+                if (!ChartLibrary.RemoveExternalFolder(dataRoot, folderPath, Move, out int place)) return;
                 changed();
-                Tell(Texts.Import.SongFolderRemoved(name), ToastType.Info);
+                toasts.PostAction(Texts.Settings.GroupSongFolders(), Texts.Import.SongFolderRemoved(name), Texts.Common.TakeBackChange(), "Ctrl+Z",
+                    () => PutBack(folderPath, place));
             }
             catch (Exception ex) when (IsDiskFailure(ex))
             {
                 TellUnsaved(folderPath, ex, Texts.Import.SongFolderRemoveFailed(name));
+            }
+        }
+
+        private void PutBack(string folderPath, int place)
+        {
+            try
+            {
+                if (ChartLibrary.PutBackExternalFolder(dataRoot, folderPath, place, Move)) changed();
+            }
+            catch (Exception ex) when (IsDiskFailure(ex))
+            {
+                TellUnsaved(folderPath, ex, Texts.Import.SongFolderAddFailed(SettingsLabels.FolderDisplayName(folderPath)));
             }
         }
 

@@ -134,9 +134,9 @@ namespace OpenRT
             public static partial string SongFolderAdded(string folder);
 
             /// <summary>
-            /// Where: toast under settings-group-song-folders
+            /// Where: toast under settings-group-song-folders with the button common-take-back-change; the key Ctrl+Z does the same
             /// Means: the folder is no longer connected; its files are untouched
-            /// Room: wraps, about 45 letters a line
+            /// Room: about 50 letters, one line
             /// </summary>
             /// <param name="folder">the last part of the folder's path, such as Songs</param>
             public static partial string SongFolderRemoved(string folder);

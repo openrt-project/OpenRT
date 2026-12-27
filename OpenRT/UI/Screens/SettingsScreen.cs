@@ -1102,7 +1102,7 @@ namespace OpenRT.UI.Screens
                         switch (key)
                         {
                             case Key.Z when modifiers.HasFlag(ModifierKeys.Control) && !shift:
-                                // The page keeps no history: Ctrl+Z takes back a colour change only while its undo toast shows.
+                                // The page keeps no history: Ctrl+Z takes back a change only while its undo toast shows.
                                 undoToast = true;
                                 break;
                             case Key.Escape:
@@ -1557,7 +1557,17 @@ namespace OpenRT.UI.Screens
             }
         }
 
-        private static IReadOnlyList<(string Key, string Label)> HintsOf(State state, bool searching, bool importSection)
+        /// <summary>The key hints at the foot of the page, as the next frame shows them.</summary>
+        public IReadOnlyList<(string Key, string Label)> KeyHints
+        {
+            get
+            {
+                var state = Snapshot();
+                return HintsOf(state, SettingsSearch.IsActive(state.Query));
+            }
+        }
+
+        private static IReadOnlyList<(string Key, string Label)> HintsOf(State state, bool searching)
         {
             if (state.Picker is { } picker) return HintsOfColourPicker(picker);
             if (state.Numbers.IsEditing) return NumberEditing.HintsOf(state.Numbers);
@@ -1574,15 +1584,16 @@ namespace OpenRT.UI.Screens
                     ("Ctrl+Tab", Texts.Common.ChangeSection())
                 };
             }
-            if (importSection)
+            var rows = state.Sections[Math.Clamp(state.Section, 0, state.Sections.Count - 1)].Rows;
+            var focused = state.Zone == SettingsFocus.Rows ? rows.FirstOrDefault(row => row.Label == state.Focus) ?? rows.FirstOrDefault() : null;
+            var hints = new List<(string, string)>
             {
-                return new[] { ("Esc", Texts.Common.LeaveScreen()), ("Ctrl+Tab", Texts.Common.ChangeSection()), ("Enter", Texts.Settings.ChooseFile()) };
-            }
-            return new[]
-            {
-                ("Esc", Texts.Common.LeaveScreen()), ("Ctrl+Tab", Texts.Common.ChangeSection()), ("↑↓", Texts.Common.ChooseSetting()),
-                ("←→", Texts.Common.ChangeValue()), ("Enter", Texts.Common.OpenOrSwitch())
+                ("Esc", Texts.Common.LeaveScreen()), ("Ctrl+Tab", Texts.Common.ChangeSection()), ("↑↓", Texts.Common.ChooseSetting())
             };
+            // A button has no value for the arrows to change, and one that is dimmed does nothing.
+            if (focused is not ActionRow) hints.Add(("←→", Texts.Common.ChangeValue()));
+            if (focused is not ActionRow { Enabled: false }) hints.Add(("Enter", focused?.EnterHint ?? Texts.Common.OpenOrSwitch()));
+            return hints;
         }
 
         private static EntryTone ToneOf(ImportOutcome outcome) => outcome switch
@@ -1677,9 +1688,8 @@ namespace OpenRT.UI.Screens
                 blurb = SettingsSearch.SummaryWithOtherMode(text, matchTotal, matchSections, otherMatches, otherModeName);
             }
 
-            bool importShown = !searching && shown.Id == SettingsSectionId.BringOver;
             var header = new SheetHeader(title, blurb, state.Query, state.BesideSongSelect && openPanel != null ? SettingsSheet.Shrink : null,
-                HintsOf(state, searching, importShown), Texts.Settings.SettingCount(state.Total),
+                HintsOf(state, searching),Texts.Settings.SettingCount(state.Total),
                 hasModeFilter ? SettingsLabels.ModeFilterLabel(state.ModeFilter) : null);
             var tabRects = new List<RectangleF>(tabs.Count);
             var rects = SettingsSheet.Draw(p, outer, tabs, header, tabRects);

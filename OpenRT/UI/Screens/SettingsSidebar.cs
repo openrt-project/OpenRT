@@ -1056,7 +1056,7 @@ namespace OpenRT.UI.Screens
                         switch (key)
                         {
                             case Key.Z when modifiers.HasFlag(ModifierKeys.Control) && !shift:
-                                // The sidebar keeps no history: Ctrl+Z takes back a colour change only while its undo toast shows.
+                                // The sidebar keeps no history: Ctrl+Z takes back a change only while its undo toast shows.
                                 undoToast = true;
                                 break;
                             case Key.Escape:

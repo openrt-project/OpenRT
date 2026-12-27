@@ -2051,6 +2051,17 @@ settings-own-keymode-reset = Reset keymode overrides
 # Room: the button grows with the text; about 20 letters keeps the row readable
 settings-reset-keymode-settings = Reset overrides
 
+# Where: title of a toast with the button common-take-back-change, after settings-reset-keymode-settings
+# Means: this key count has no settings of its own any more
+# Room: about 30 letters, one line
+# .detail
+# Where: body under settings-keymode-was-reset; the key Ctrl+Z takes the reset back
+# Means: which key count uses the general settings now
+# Room: about 50 letters, one line
+# $keymode: common-mode-keys or common-mode-keys-scratch
+settings-keymode-was-reset = Overrides reset
+    .detail = { $keymode } uses the shared settings again.
+
 ## Lane keys
 
 # Where: Settings, section settings-section-lane-keys, one setting row
@@ -2156,6 +2167,17 @@ settings-lane-keys-reset = Reset keybinds
 # Means: puts the standard keys back
 # Room: the button grows with the text; about 20 letters keeps the row readable
 settings-reset-lane-keys = Reset keybinds
+
+# Where: title of a toast with the button common-take-back-change, after settings-reset-lane-keys
+# Means: this key count has the standard keys again
+# Room: about 30 letters, one line
+# .detail
+# Where: body under settings-lane-keys-were-reset; the key Ctrl+Z takes the reset back
+# Means: which key count has the standard keys now
+# Room: about 50 letters, one line
+# $keymode: common-mode-keys or common-mode-keys-scratch
+settings-lane-keys-were-reset = Keybinds reset
+    .detail = { $keymode } uses the default keys again.
 
 ## Choosing a key
 
@@ -2292,7 +2314,7 @@ settings-assign-key = Bind
 settings-remove-key = Clear
 
 # Where: Settings, full page only, key hints at the foot
-# Means: beside Enter in settings-section-bring-over: opens the file window
+# Means: beside Enter on the row settings-other-game-file: opens the file window
 # Room: about 16 letters; several hints share one line
 settings-choose-file = Choose file
 

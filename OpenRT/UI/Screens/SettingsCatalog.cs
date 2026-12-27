@@ -480,7 +480,7 @@ namespace OpenRT.UI.Screens
                     SearchWords = Texts.Settings.KeymodeHitLineSearch
                 },
                 new ActionRow(Texts.Settings.OwnKeymodeReset, Texts.Settings.OwnKeymodeResetDescription, Texts.Settings.ResetKeymodeSettings,
-                    () => vsrg.ResetProfileOverrides(km), enabled: () => vsrg.HasOverrides(km))
+                    () => KeymodeResets.Overrides(vsrg, km, env.Toasts), enabled: () => vsrg.HasOverrides(km))
                 {
                     Scope = SettingModeScope.Vsrg,
                     SearchWords = Texts.Settings.OwnKeymodeResetSearch
@@ -568,7 +568,7 @@ namespace OpenRT.UI.Screens
             }
 
             entries.Add(new ActionRow(Texts.Settings.LaneKeysReset, Texts.Settings.LaneKeysResetDescription, Texts.Settings.ResetLaneKeys,
-                () => vsrg.ResetKeybinds(km))
+                () => KeymodeResets.Keys(vsrg, km, env.Toasts))
             {
                 Scope = SettingModeScope.Vsrg,
                 SearchWords = Texts.Settings.LaneKeysResetSearch
@@ -954,6 +954,7 @@ namespace OpenRT.UI.Screens
                     new ActionRow(Texts.Settings.OtherGameFile, Texts.Settings.OtherGameFileDescription, Texts.Settings.ChooseSettingsFile, env.ImportSettings,
                         () => env.CanPickFiles() ? Texts.Settings.OtherGameFileDescription() : DropHint)
                     {
+                        ShortText = Texts.Settings.ChooseFile,
                         SearchWords = Texts.Settings.OtherGameFileSearch
                     }
                 }.Concat(ExternalFolderRows(env)).ToArray()),
