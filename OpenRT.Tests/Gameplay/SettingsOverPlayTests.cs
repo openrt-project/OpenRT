@@ -270,6 +270,15 @@ namespace OpenRT.Tests.Gameplay
             Call("ApplyPlayOffsets");
         }
 
+        // The wall clock of a held song clock, moved by the test alone.
+        private double songWall;
+
+        // The song time of a play without music runs on a wall clock. Held, it moves only where the game or the test
+        // moves it, however long the steps of a test take.
+        private void HoldSongClock() =>
+            typeof(SongClock).GetField("wallMs", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .SetValue(Get<SongClock>("songClock"), (Func<double>)(() => songWall));
+
         private void Tick() => Call("Update");
 
         // The update ticks of the game up to a moment of the test's clock.
@@ -1086,19 +1095,23 @@ namespace OpenRT.Tests.Gameplay
             var chart = ChartOf(mode);
             mods.ActiveMode = mode;
             game.StartGameplay(chart.ParentSet!, chart);
+            HoldSongClock();
             var recorder = Get<object>("replayRecorder");
             int Recorded(string name) =>
                 ((ICollection)recorder.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(recorder)!).Count;
 
             // The hold and the tap before this moment are long past their windows, so a tick at it would miss them.
             Call("StandPlayAt", 2200.0);
-            CtrlO();
+            Call("OpenSettingsSidebar");
+            // A song that ran on under the pause would be a second further.
+            songWall += 1000.0;
             Tick();
             Draw();
 
             Assert.Multiple(() =>
             {
                 Assert.That(Playfield.IsClockPending && mode == GameMode.Typing, Is.False, "the typing notes are drawn");
+                Assert.That((Playfield.CurrentTrackTime, Get<double>("gameplayTimeMs")), Is.EqualTo((2200.0, 2200.0)), "the moment that is drawn");
                 Assert.That((Scores.Judgments.Count, Scores.CountMiss, Scores.Score), Is.EqualTo((0, 0, 0L)));
                 Assert.That((Recorded("events"), Recorded("typing")), Is.EqualTo((0, 0)));
                 Assert.That(LeadIn.CurrentTime, Is.EqualTo(2200.0).Within(1.0), "the play goes on from there");
