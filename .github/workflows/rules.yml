@@ -53,3 +53,9 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           node scripts/check-repo-governance.mjs && node --test "scripts/*.test.mjs"
+      # Runs after a failed step too, so that one run names everything that is wrong.
+      - name: check the pages of docs/versions
+        if: ${{ !cancelled() }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/check-version-pages.mjs

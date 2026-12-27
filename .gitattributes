@@ -16,8 +16,10 @@
 *.mp3 binary
 *.mp4 binary
 *.ogg binary
+*.ortb binary
 *.ortm binary
 *.ortr binary
+*.orts binary
 *.otf binary
 *.pdf binary
 *.png binary
@@ -28,3 +30,6 @@
 *.webp binary
 *.woff2 binary
 *.zip binary
+
+# The examples of versions keep their exact bytes, because a chart's ID can depend on them (docs/versions/README.md).
+/OpenRT.Tests/Fixtures/Versions/** -text

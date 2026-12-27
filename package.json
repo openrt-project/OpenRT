@@ -8,7 +8,7 @@
     "prepare": "husky",
     "commitlint": "commitlint",
     "lint:commits": "commitlint --cwd . --config commitlint.config.mjs",
-    "check:governance": "node scripts/check-repo-governance.mjs",
+    "check:governance": "node scripts/check-repo-governance.mjs && node scripts/check-version-pages.mjs",
     "test:governance": "node --test \"scripts/*.test.mjs\""
   },
   "devDependencies": {

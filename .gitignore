@@ -30,6 +30,8 @@ Skins/
 # The made-up charts and plays other programs check themselves with (OpenRT.Judge/README.md)
 !/OpenRT.Judge/Cases/charts/*.ortm
 !/OpenRT.Judge/Cases/replays/*.ortr
+# The examples of every version of a format or a rule (docs/versions/README.md)
+!/OpenRT.Tests/Fixtures/Versions/**
 
 # Per-machine chart folders, database, replays, and settings in a source checkout's data folder (the repository root)
 /library.json
