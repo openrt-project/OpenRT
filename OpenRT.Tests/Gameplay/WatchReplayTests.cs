@@ -307,14 +307,13 @@ namespace OpenRT.Tests.Gameplay
             Assert.That(scores.Judgments, Is.Empty);
             Assert.That(pf.Typing.Free.IsOpen, Is.False);
 
-            // 3. ShowResults drains remaining replay steps, clears overrides, and writes no duplicate .ortr.
+            // 3. ShowResults drains remaining replay steps, keeps the look of the replay for the fade, and writes no duplicate .ortr.
             typeof(Game).GetMethod("ShowResults", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(game, null);
             Assert.That(loaded.Player.IsFinished, Is.True);
             Assert.That((scores.CountMarvelous, scores.CountMiss), Is.EqualTo((1, 1)));
             Assert.That(game.IsWatchingReplay, Is.False);
-            Assert.That(scores.HasReplayOverride, Is.False);
-            Assert.That(pf.ReplayHiddenOverride, Is.Null);
-            Assert.That(pf.ScoreHUD.ReplayBadgeText, Is.Null);
+            Assert.That((scores.HasReplayOverride, pf.ReplayHiddenOverride), Is.EqualTo((true, (bool?)true)));
+            Assert.That(pf.ScoreHUD.ReplayBadgeText, Is.EqualTo(loaded.Player.BadgeText));
             Assert.That((skinMgr.RhythmJudgeLevel.Value, skinMgr.HiddenApproach.Value), Is.EqualTo((6, false)));
 
             var finishedResult = GetField<PlayResult>(game, "playResult");

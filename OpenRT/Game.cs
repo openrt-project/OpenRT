@@ -6347,7 +6347,7 @@ namespace OpenRT
                     : PlayerWords(wasWatchingReplay ? watchedPlayer!.Replay.Player : skinManager.PlayerName.Value, skinManager.PlayerName.Value);
 
                 if (wasWatchingReplay)
-                    ClearReplayPlayback();
+                    ClearReplayPlayback(keepLook: true);
 
                 int vsrgResultGen = Interlocked.Increment(ref resultsGeneration);
                 OrtrReplay? vsrgRescoreReplay = wasWatchingReplay ? watchedPlayer?.Replay : vsrgReplay;
@@ -6483,7 +6483,7 @@ namespace OpenRT
                 ? null
                 : PlayerWords(wasWatchingReplay ? watchedPlayer!.Replay.Player : skinManager.PlayerName.Value, skinManager.PlayerName.Value);
             if (wasWatchingReplay)
-                ClearReplayPlayback();
+                ClearReplayPlayback(keepLook: true);
 
             int resultGen = Interlocked.Increment(ref resultsGeneration);
             OrtrReplay? typingRescoreReplay = wasWatchingReplay ? watchedPlayer?.Replay : completedReplay;
@@ -6856,7 +6856,9 @@ namespace OpenRT
                 ToastType.Warning);
         }
 
-        private void ClearReplayPlayback()
+        // The playfield stays on screen while it darkens for the results. With keepLook, the windows on its timing bar, its badge
+        // and its Hidden setting stay the replay's, until leaving the results clears them or another replay sets its own.
+        private void ClearReplayPlayback(bool keepLook = false)
         {
             activeReplayPlayer = null;
             activeReplayPath = null;
@@ -6867,6 +6869,7 @@ namespace OpenRT
                 chartReadEarlierForReplay = null;
             }
             playOffsetsLocked = false;
+            if (keepLook) return;
             scoreProcessor?.ClearReplayOverride();
             if (playfield != null)
             {
@@ -8571,7 +8574,11 @@ namespace OpenRT
             double elapsed = (still >= shown ? Math.Min(NowMs(), still) : NowMs()) - shown;
             if (elapsed < ResultsFadeOutMs)
             {
-                playfield.Draw(renderer);
+                // The mode of the play stays the active one until its results are left.
+                if (activeGameMode is VsrgGameMode lanes)
+                    lanes.Draw(renderer, Volatile.Read(ref gameplayTimeMs));
+                else
+                    playfield.Draw(renderer);
                 DrawGameplayMarks(skin);
                 DrawDarkening((float)(elapsed / ResultsFadeOutMs));
                 return;
