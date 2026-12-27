@@ -172,9 +172,12 @@ A VSRG chart's lane layout is its number of lanes, its scratch lanes and whether
 
 | What the file states | Layout | Name |
 |---|---|---|
-| No scratch lane, no `halves` | `n` lanes in one block | `4K`, `7K`, `8K`, `16K` |
+| No scratch lane, no `halves`, up to 10 lanes or an odd number | `n` lanes in one block | `4K`, `7K`, `8K`, `11K` |
+| No scratch lane, no `halves`, 12, 14, 16 or 18 lanes | two halves | `6K Double`, `9K Double` |
 | Scratch lanes, no `halves` | those lanes; a scratch as first and last lane forms two halves | `5K+1`, `7K+1`, `10K+2` |
 | `halves` | two halves | `4K Double`, `9K Double` |
+
+The second row is an assumption: osu!mania, whose files do not say it, plays a chart of more than 10 keys as two halves. A reader makes it when it is asked for the layout, and a writer never states `halves` because of it, so a package holds only what the chart's own file says.
 
 Layouts with the same number of lanes play each other's charts: lane `i` of one is lane `i` of the other.
 

@@ -454,8 +454,8 @@ namespace OpenRT.Formats
         }
 
         /// <summary>
-        /// Whether the chart's lanes form two halves, kept beside the play map (<c>chart[6]</c>), so it is no part of the
-        /// identity.
+        /// Whether the chart's file says that its lanes form two halves, kept beside the play map (<c>chart[6]</c>), so it is
+        /// no part of the identity.
         /// </summary>
         public bool TwoHalves { get; set; }
 
@@ -466,7 +466,7 @@ namespace OpenRT.Formats
         public ulong LayoutScratchMask { get; set; }
 
         /// <summary>The chart's own layout, the one it was made for.</summary>
-        public KeymodeKey Keymode => new(Mode, KeyCount, ScratchMask | LayoutScratchMask, TwoHalves);
+        public KeymodeKey Keymode => KeymodeKey.Own(Mode, KeyCount, ScratchMask | LayoutScratchMask, TwoHalves);
 
         public List<OrtmHitsoundEntry>? Hitsounds { get; set; }
 

@@ -63,7 +63,7 @@ namespace OpenRT.Beatmaps.Filtering
             if (criteria.IsEmpty)
                 return true;
 
-            if (!MatchesKeymodeFilters(criteria, new KeymodeKey(summary.Mode, summary.KeyCount, summary.ScratchMask, summary.TwoHalves)))
+            if (!MatchesKeymodeFilters(criteria, KeymodeKey.Own(summary.Mode, summary.KeyCount, summary.ScratchMask, summary.TwoHalves)))
                 return false;
 
             foreach (var criterion in criteria.Numeric)
@@ -82,7 +82,7 @@ namespace OpenRT.Beatmaps.Filtering
             foreach (var term in criteria.SearchTerms)
             {
                 if (!MatchesAnyField(term, meta, summary.Name)
-                    && !NamesItsHalves(term, new KeymodeKey(summary.Mode, summary.KeyCount, summary.ScratchMask, summary.TwoHalves)))
+                    && !NamesItsHalves(term, KeymodeKey.Own(summary.Mode, summary.KeyCount, summary.ScratchMask, summary.TwoHalves)))
                     return false;
             }
 

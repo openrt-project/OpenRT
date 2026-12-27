@@ -619,7 +619,8 @@ namespace OpenRT.Configuration
 
             layouts = LaneLayouts.Default;
             LoadObject(vsrgObj, "layouts", LoadLayouts);
-            LoadObject(vsrgObj, "alsoShow", LoadAlsoShown);
+            LoadObject(vsrgObj, "alsoShow", shown => LoadLists(shown, "alsoShow", listed: true));
+            LoadObject(vsrgObj, "hide", hidden => LoadLists(hidden, "hide", listed: false));
 
             profiles.Clear();
             if (vsrgObj["profiles"] is JObject profilesObj)
@@ -666,26 +667,28 @@ namespace OpenRT.Configuration
             }
         }
 
-        // { "<layout>": [ "<layout>", ... ] }; what does not name two layouts of one lane count is left out.
-        private void LoadAlsoShown(JObject shownObj)
+        // { "<layout>": [ "<layout>", ... ] }: the other layouts whose charts it lists, or does not list although it would at
+        // first. What does not name two layouts of one lane count, or none that would be listed, is left out.
+        private void LoadLists(JObject listsObj, string name, bool listed)
         {
-            foreach (var entry in shownObj.Properties())
+            foreach (var entry in listsObj.Properties())
             {
                 if (entry.Value is not JArray others || !KeymodeKey.TryParse(entry.Name, out var layout))
                 {
-                    report($"[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.alsoShow.{entry.Name}' is no layout's list; showing its own charts");
+                    report($"[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.{name}.{entry.Name}' is no layout's list; showing its own charts");
                     continue;
                 }
 
                 foreach (var named in others)
                 {
                     if (named.Type != JTokenType.String || !KeymodeKey.TryParse(named.Value<string>(), out var other)
-                        || other == layout || !layout.IsInterchangeableWith(other))
+                        || other == layout || !layout.IsInterchangeableWith(other)
+                        || (!listed && !LaneLayouts.ListsAtFirst(layout, other)))
                     {
-                        report($"[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.alsoShow.{entry.Name}' names a layout it cannot show; left out");
+                        report($"[WARN] ERR_SETTINGS_VALUE_INVALID: 'modes.vsrg.{name}.{entry.Name}' names a layout it cannot {(listed ? "show" : "hide")}; left out");
                         continue;
                     }
-                    layouts = layouts.WithShown(layout, other, listed: true);
+                    layouts = layouts.WithShown(layout, other, listed);
                 }
             }
         }
@@ -802,18 +805,24 @@ namespace OpenRT.Configuration
                 foreach (var layout in layouts.Choices) layoutsObj[layout.KeyCount.ToString(CultureInfo.InvariantCulture)] = layout.Label;
                 vsrgObj["layouts"] = layoutsObj;
 
-                var shownObj = new JObject();
-                foreach (var (layout, other) in layouts.AlsoShown)
-                {
-                    if (shownObj[layout.Label] is not JArray others)
-                        shownObj[layout.Label] = others = new JArray();
-                    others.Add(other.Label);
-                }
-                vsrgObj["alsoShow"] = shownObj;
+                vsrgObj["alsoShow"] = SerializeLists(layouts.AlsoShown);
+                vsrgObj["hide"] = SerializeLists(layouts.Hidden);
                 vsrgObj["splitRatings"] = SplitRatings.Value;
                 root["vsrg"] = vsrgObj;
                 return root;
             }
+        }
+
+        private static JObject SerializeLists(IEnumerable<(KeymodeKey Layout, KeymodeKey Other)> pairs)
+        {
+            var obj = new JObject();
+            foreach (var (layout, other) in pairs)
+            {
+                if (obj[layout.Label] is not JArray others)
+                    obj[layout.Label] = others = new JArray();
+                others.Add(other.Label);
+            }
+            return obj;
         }
 
         private static JObject SerializeProfile(VsrgKeymodeProfile profile)

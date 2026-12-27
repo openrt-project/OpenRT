@@ -27,8 +27,8 @@ namespace OpenRT.Beatmaps
     /// <remarks>
     /// Two VSRG layouts with the same number of lanes are interchangeable: lane <c>i</c> of one is lane <c>i</c> of the
     /// other, so a chart made for one plays in the other with the same notes, judgments, score and combo. They differ in
-    /// keys, look and settings. A chart's own layout is what its file says: the lanes, those it names as scratches, and
-    /// whether it names two halves. A file that names neither leaves one block of normal lanes.
+    /// keys, look and settings. A chart's own layout follows from what its file says: the lanes, those it names as
+    /// scratches, and whether it names two halves. Only <see cref="Own"/> says how a file that names neither is read.
     /// </remarks>
     public readonly record struct KeymodeKey : IComparable<KeymodeKey>
     {
@@ -36,6 +36,9 @@ namespace OpenRT.Beatmaps
         public const int MaxVsrgKeyCount = 18;
 
         private const string DoubleWord = "DOUBLE";
+
+        // osu!mania plays a chart with more keys than this on two stages.
+        private const int MaxKeysOfOneStage = 10;
 
         /// <param name="halves">
         /// Whether the lanes form two halves. It holds only for an even number of lanes without a scratch or with one
@@ -77,6 +80,16 @@ namespace OpenRT.Beatmaps
             keyCount is >= 2 and <= MaxVsrgKeyCount ? 1UL | (1UL << (keyCount - 1)) : 0UL;
 
         /// <summary>
+        /// A chart's own layout, from what its file says. A file that names neither scratch nor halves is read as osu!mania
+        /// reads its charts, the only ones with more than 10 keys that leave it open: an even number of lanes above 10 is two
+        /// halves, and any other is one block. This is worked out whenever it is asked for and stored nowhere, so that a
+        /// stored chart holds only what its file says.
+        /// </summary>
+        /// <seealso href="https://github.com/ppy/osu/blob/master/osu.Game.Rulesets.Mania/Beatmaps/ManiaBeatmapConverter.cs"/>
+        public static KeymodeKey Own(GameMode mode, int keyCount, ulong scratchMask, bool twoHalves) =>
+            new(mode, keyCount, scratchMask, twoHalves || (scratchMask == 0UL && keyCount > MaxKeysOfOneStage));
+
+        /// <summary>
         /// The keymode a saved play was played in, from the lanes, scratches and halves it stores (0 where it stores none).
         /// </summary>
         public static KeymodeKey OfPlay(GameMode mode, int keyCount, ulong scratchMask, int halves) =>
@@ -94,8 +107,9 @@ namespace OpenRT.Beatmaps
             6 => new[] { Vsrg(6, 1UL), Vsrg(6) },
             8 => new[] { Vsrg(8, 1UL), Vsrg(8), Double(8) },
             10 => new[] { Vsrg(10), Double(10) },
-            12 => new[] { Vsrg(12, EdgeScratches(12)), Vsrg(12) },
-            16 => new[] { Vsrg(16, EdgeScratches(16)), Vsrg(16) },
+            12 => new[] { Vsrg(12, EdgeScratches(12)), Vsrg(12), Double(12) },
+            14 => new[] { Vsrg(14), Double(14) },
+            16 => new[] { Vsrg(16, EdgeScratches(16)), Vsrg(16), Double(16) },
             18 => new[] { Vsrg(18), Double(18) },
             >= MinVsrgKeyCount and <= MaxVsrgKeyCount => new[] { Vsrg(keyCount) },
             _ => Array.Empty<KeymodeKey>()

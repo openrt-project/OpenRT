@@ -183,7 +183,7 @@ namespace OpenRT.Beatmaps
 
         /// <summary>The chart's own layout, the one it was made for.</summary>
         [JsonIgnore]
-        public KeymodeKey Keymode => new(Mode, KeyCount, ScratchMask, TwoHalves);
+        public KeymodeKey Keymode => KeymodeKey.Own(Mode, KeyCount, ScratchMask, TwoHalves);
 
         /// <summary>Per-chart scroll-velocity changes (sorted by time), empty when none.</summary>
         [JsonIgnore]

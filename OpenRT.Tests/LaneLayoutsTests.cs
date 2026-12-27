@@ -72,7 +72,11 @@ namespace OpenRT.Tests
         [TestCase("4K Double", "4K Double")]
         [TestCase("10K+2", "10K+2")]
         [TestCase("16K", "16K")]
-        [TestCase("9K Double", "9K Double")]
+        [TestCase("5K Double", "5K Double")]
+        [TestCase("6K Double", "12K")]
+        [TestCase("7K Double", "14K")]
+        [TestCase("8K Double", "16K")]
+        [TestCase("9K Double", "18K")]
         public void WithoutAChoiceTheLayoutIsOneTheLibraryHasChartsOf(string own, string layout)
         {
             var made = Named(own);
@@ -140,6 +144,40 @@ namespace OpenRT.Tests
             Assert.That(shown.WithShown(SevenOne, SevenOne, false), Is.SameAs(shown), "its own charts stay");
             Assert.That(shown.WithShown(SevenOne, FiveOne, true), Is.SameAs(shown), "another number of lanes");
             Assert.That(shown.Shows(KeymodeKey.Typing, KeymodeKey.Typing), Is.True);
+        }
+
+        [TestCase("12K", "6K Double")]
+        [TestCase("14K", "7K Double")]
+        [TestCase("16K", "8K Double")]
+        [TestCase("18K", "9K Double")]
+        public void ChartsThatOsuPlaysAsTwoHalvesAreListedWithOneBlockUntilThatIsSwitchedOff(string block, string halves)
+        {
+            var (one, two) = (Named(block), Named(halves));
+            var off = LaneLayouts.Default.WithShown(one, two, false);
+
+            Assert.That(LaneLayouts.Default.Shows(one, two), Is.True);
+            Assert.That(LaneLayouts.Default.Shows(two, one), Is.False);
+            Assert.That(LaneLayouts.Default.WithShown(one, two, true), Is.SameAs(LaneLayouts.Default));
+            Assert.That(off.Shows(one, two), Is.False);
+            Assert.That(off.Hidden, Is.EqualTo(new[] { (one, two) }));
+            Assert.That(off.With(two).Shows(one, two), Is.False, "another choice keeps the switch");
+            Assert.That(off.Chosen(one.KeyCount, new[] { two }), Is.EqualTo(one), "a switch moves no tab to another layout");
+            var opened = off.Opening(two, new[] { two });
+            Assert.That((opened.Shows(one, two), opened.Hidden.Any(), opened.AlsoShown.Any()), Is.EqualTo((true, false, false)));
+        }
+
+        [Test]
+        public void OsuMapsOfMoreThanTenKeysStayInTheListTheyWereIn()
+        {
+            var library = new[] { Library("6K Double", "10K+2") };
+            var tabs = new SongSelectKeymodeTabs();
+            tabs.Rebuild(library);
+            var twelve = tabs.Tabs.Single(tab => tab.Keymode.KeyCount == 12);
+
+            Assert.That((twelve.Keymode.Label, twelve.ChartCount, twelve.ListedCount), Is.EqualTo(("12K", 2, 1)));
+            Assert.That(twelve.AlsoShow, Is.EqualTo(new[] { new LayoutSwitch(Named("10K+2"), false), new LayoutSwitch(Named("6K Double"), true) }));
+            Assert.That(ChartSearch.Run("", SortMode.Title, library, activeKeymode: twelve.Keymode, layouts: tabs.Choices)
+                .SelectMany(found => found.Difficulties).Select(d => d.Name), Is.EqualTo(new[] { "6K Double chart" }));
         }
 
         [Test]
@@ -262,6 +300,9 @@ namespace OpenRT.Tests
                 settings.SetShown(SevenOne, FourDouble, true);
                 settings.SetShown(SevenOne, FourDouble, false);
                 settings.SetShown(FourDouble, SevenOne, true);
+                settings.SetShown(Named("12K"), Named("6K Double"), false);
+                settings.SetShown(Named("14K"), Named("7K Double"), false);
+                settings.SetShown(Named("14K"), Named("7K Double"), true);
             }
 
             using var again = new SettingsStore(root, _ => { });
@@ -269,6 +310,7 @@ namespace OpenRT.Tests
             restarted.BindTo(again);
             Assert.That(restarted.Layouts.Choices, Is.EqualTo(new[] { FiveOne, SevenOne }), "the usual layout is a choice too");
             Assert.That(restarted.Layouts.AlsoShown, Is.EqualTo(new[] { (SevenOne, EightK), (FourDouble, SevenOne) }));
+            Assert.That(restarted.Layouts.Hidden, Is.EqualTo(new[] { (Named("12K"), Named("6K Double")) }));
         }
 
         [Test]
@@ -276,7 +318,8 @@ namespace OpenRT.Tests
         {
             File.WriteAllText(Path.Combine(root, SettingsStore.FileName),
                 """{"modes":{"vsrg":{"layouts":{"6":"99K","8":"6K","10":5,"Nine":"9K","12":"10K+2","16":"16K"},"""
-                + """ "alsoShow":{"7K+1":["8K","5K+1",7,"7K+1"],"99K":["8K"],"8K":"7K+1"}}}}""");
+                + """ "alsoShow":{"7K+1":["8K","5K+1",7,"7K+1"],"99K":["8K"],"8K":"7K+1"},"""
+                + """ "hide":{"7K+1":["8K"],"12K":["6K Double","10K+2"]}}}}""");
             var warnings = new List<string>();
             using var store = new SettingsStore(root, _ => { });
             var settings = new VsrgSettings(warnings.Add);
@@ -285,7 +328,8 @@ namespace OpenRT.Tests
 
             Assert.That(settings.Layouts.Choices, Is.EqualTo(new[] { Named("10K+2"), Named("16K") }));
             Assert.That(settings.Layouts.AlsoShown, Is.EqualTo(new[] { (SevenOne, EightK) }));
-            Assert.That(warnings, Has.Count.EqualTo(9), "one for each value left out");
+            Assert.That(settings.Layouts.Hidden, Is.EqualTo(new[] { (Named("12K"), Named("6K Double")) }));
+            Assert.That(warnings, Has.Count.EqualTo(11), "one for each value left out");
             Assert.That(warnings, Has.All.Contains("ERR_SETTINGS_VALUE_INVALID"));
         }
 

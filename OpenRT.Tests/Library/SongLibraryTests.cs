@@ -317,6 +317,30 @@ namespace OpenRT.Tests.Library
             Assert.That(again.Keymode.Label, Is.EqualTo("4K"));
         }
 
+        [Test]
+        public void TheLibraryStoresOfALayoutOnlyWhatTheFileSays()
+        {
+            string song = folder.OsuFolder("mania", "Mania");
+            foreach (string file in new[] { "Hard.osu", "Insane.osu" })
+            {
+                string path = Path.Combine(song, file);
+                File.WriteAllText(path, File.ReadAllText(path)
+                    .Replace("CircleSize:4", "CircleSize:12")
+                    .Replace("[General]", file == "Insane.osu" ? "[General]\nSpecialStyle: 1" : "[General]"));
+            }
+            folder.Load(out _);
+
+            var kept = folder.Load(out var read).Single().Difficulties;
+
+            Assert.That(read, Is.Empty, "from the database");
+            Assert.That(kept.Select(d => $"{d.Name} {d.Keymode.Label}"), Is.EquivalentTo(new[] { "Hard 6K Double", "Insane 10K+2" }));
+            using var database = OpenRtDatabase.Open(folder.Root);
+            using var connection = database.CreateConnection();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT group_concat(name || ' ' || scratch_mask || ' ' || two_halves, ', ') FROM (SELECT * FROM charts ORDER BY name);";
+            Assert.That(command.ExecuteScalar(), Is.EqualTo("Hard 0 0, Insane 2049 0"));
+        }
+
         private sealed class Killed : Exception { }
 
         [Test]

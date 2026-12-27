@@ -127,8 +127,9 @@ namespace OpenRT.Tests.Formats
         [TestCase(6, "5K+1, 6K")]
         [TestCase(8, "7K+1, 8K, 4K Double")]
         [TestCase(10, "10K, 5K Double")]
-        [TestCase(12, "10K+2, 12K")]
-        [TestCase(16, "14K+2, 16K")]
+        [TestCase(12, "10K+2, 12K, 6K Double")]
+        [TestCase(14, "14K, 7K Double")]
+        [TestCase(16, "14K+2, 16K, 8K Double")]
         [TestCase(18, "18K, 9K Double")]
         public void TheNamedLayoutsOfALaneCount(int lanes, string names)
         {
@@ -141,15 +142,19 @@ namespace OpenRT.Tests.Formats
         [Test]
         public void EveryOtherLaneCountHasOneLayout()
         {
-            foreach (int lanes in new[] { 1, 2, 3, 4, 5, 7, 9, 11, 13, 14, 15, 17 })
+            foreach (int lanes in new[] { 1, 2, 3, 4, 5, 7, 9, 11, 13, 15, 17 })
                 Assert.That(KeymodeKey.LayoutsWith(lanes), Is.EqualTo(new[] { KeymodeKey.Vsrg(lanes) }), $"{lanes}");
         }
 
         [Test]
-        public void AFileThatNamesNeitherScratchNorHalvesIsOneBlock()
+        public void AFileThatNamesNeitherScratchNorHalvesIsReadAsOsuReadsItsCharts()
         {
             for (int lanes = 1; lanes <= KeymodeKey.MaxVsrgKeyCount; lanes++)
-                Assert.That(new OrtmChart { Mode = GameMode.Vsrg, KeyCount = lanes }.Keymode.Label, Is.EqualTo($"{lanes}K"));
+            {
+                string expected = lanes > 10 && lanes % 2 == 0 ? $"{lanes / 2}K Double" : $"{lanes}K";
+                Assert.That(new OrtmChart { Mode = GameMode.Vsrg, KeyCount = lanes }.Keymode.Label, Is.EqualTo(expected));
+                Assert.That(new BeatmapDifficulty { Mode = GameMode.Vsrg, KeyCount = lanes }.Keymode.Label, Is.EqualTo(expected));
+            }
             Assert.That(new OrtmChart { Mode = GameMode.Vsrg, KeyCount = 8, TwoHalves = true }.Keymode.Label, Is.EqualTo("4K Double"));
         }
 
@@ -162,11 +167,15 @@ namespace OpenRT.Tests.Formats
         [TestCase(8, "0", "8K")]
         [TestCase(8, "1", "7K+1")]
         [TestCase(10, "1", "10K")]
-        [TestCase(12, "0", "12K")]
+        [TestCase(11, "", "11K")]
+        [TestCase(12, "0", "6K Double")]
         [TestCase(12, "1", "10K+2")]
-        [TestCase(16, "0", "16K")]
+        [TestCase(14, "", "7K Double")]
+        [TestCase(14, "1", "7K Double")]
+        [TestCase(15, "1", "15K")]
+        [TestCase(16, "0", "8K Double")]
         [TestCase(16, "1", "14K+2")]
-        [TestCase(18, "1", "18K")]
+        [TestCase(18, "1", "9K Double")]
         public void AnOsuChartHasTheLayoutItsSpecialStyleSays(int keys, string specialStyle, string layout)
         {
             var chart = new ManiaChartImporter().ImportFile(Osu(keys, specialStyle)).Map!.Charts.Single();
@@ -196,6 +205,25 @@ namespace OpenRT.Tests.Formats
             Assert.That((chart.ScratchMask, chart.Keymode.Label), Is.EqualTo((0UL, layout)));
             Assert.That(OrtmPackage.ToBeatmapSet(OrtmPackage.Read(package), package, loadNotes: false).Difficulties.Single().Keymode.Label,
                 Is.EqualTo(layout));
+        }
+
+        [TestCase(8, "8K")]
+        [TestCase(12, "6K Double")]
+        [TestCase(18, "9K Double")]
+        public void APackageStoresNoLayoutThatAnOsuFileDoesNotSay(int keys, string layout)
+        {
+            Write("audio.ogg", "sound");
+            string package = Path.Combine(root, "silent.ortm");
+            Assert.That(new ManiaChartImporter().ConvertToOrtm(Osu(keys, ""), package).Succeeded, Is.True);
+
+            var read = OrtmPackage.Read(package);
+            var chart = read.Map.Charts.Single();
+            var listed = OrtmPackage.ToBeatmapSet(read, package, loadNotes: false).Difficulties.Single();
+
+            Assert.That((chart.ScratchMask, chart.LayoutScratchMask, chart.TwoHalves), Is.EqualTo((0UL, 0UL, false)));
+            Assert.That(read.Map.FormatMinorVersion, Is.EqualTo(OrtmPackage.CurrentMinorVersion), "no layout key is written");
+            Assert.That((listed.ScratchMask, listed.TwoHalves), Is.EqualTo((0UL, false)));
+            Assert.That((chart.Keymode.Label, listed.Keymode.Label), Is.EqualTo((layout, layout)));
         }
 
         [Test]

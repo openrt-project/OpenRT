@@ -12,16 +12,23 @@ namespace OpenRT.Beatmaps
     public sealed class LaneLayouts
     {
         /// <summary>Nothing chosen and nothing shown besides.</summary>
-        public static LaneLayouts Default { get; } = new(new Dictionary<int, KeymodeKey>(), new HashSet<(KeymodeKey, KeymodeKey)>());
+        public static LaneLayouts Default { get; } =
+            new(new Dictionary<int, KeymodeKey>(), new HashSet<(KeymodeKey, KeymodeKey)>(), new HashSet<(KeymodeKey, KeymodeKey)>());
 
         // By number of lanes.
         private readonly Dictionary<int, KeymodeKey> chosen;
         private readonly HashSet<(KeymodeKey Layout, KeymodeKey Other)> shown;
+        // Only pairs that are listed at first.
+        private readonly HashSet<(KeymodeKey Layout, KeymodeKey Other)> hidden;
 
-        private LaneLayouts(Dictionary<int, KeymodeKey> chosen, HashSet<(KeymodeKey Layout, KeymodeKey Other)> shown)
+        private LaneLayouts(
+            Dictionary<int, KeymodeKey> chosen,
+            HashSet<(KeymodeKey Layout, KeymodeKey Other)> shown,
+            HashSet<(KeymodeKey Layout, KeymodeKey Other)> hidden)
         {
             this.chosen = chosen;
             this.shown = shown;
+            this.hidden = hidden;
         }
 
         /// <summary>The layouts chosen, in the order of their numbers of lanes.</summary>
@@ -30,6 +37,19 @@ namespace OpenRT.Beatmaps
         /// <summary>Each layout told to list another's charts as well, with that other one, in order.</summary>
         public IEnumerable<(KeymodeKey Layout, KeymodeKey Other)> AlsoShown =>
             shown.OrderBy(pair => pair.Layout).ThenBy(pair => pair.Other);
+
+        /// <summary>Each layout told not to list charts that <see cref="ListsAtFirst"/> gives it, with their own layout, in order.</summary>
+        public IEnumerable<(KeymodeKey Layout, KeymodeKey Other)> Hidden =>
+            hidden.OrderBy(pair => pair.Layout).ThenBy(pair => pair.Other);
+
+        /// <summary>
+        /// Whether <paramref name="layout"/> lists charts made for <paramref name="own"/> until it is told not to: its own,
+        /// and one block of lanes those whose file names neither scratch nor halves, however <see cref="KeymodeKey.Own"/>
+        /// reads them. So 12K lists the 12 key charts of osu!mania, which are 6K Double.
+        /// </summary>
+        public static bool ListsAtFirst(KeymodeKey layout, KeymodeKey own) =>
+            layout == own || (layout.Mode == GameMode.Vsrg && layout == KeymodeKey.Vsrg(layout.KeyCount)
+                && own == KeymodeKey.Own(GameMode.Vsrg, layout.KeyCount, 0UL, twoHalves: false));
 
         /// <summary>
         /// The layout <paramref name="lanes"/> lanes start with: 7K+1 for 8, 14K+2 for 16, else one block without a scratch.
@@ -57,28 +77,31 @@ namespace OpenRT.Beatmaps
 
         /// <summary>
         /// The layout in use for <paramref name="lanes"/> lanes: the one chosen where it is offered. Without a choice it is
-        /// the usual one, or, where the library has charts of these lanes and none made for that one, the first it has
-        /// charts of.
+        /// the usual one, or, where the library has charts of these lanes and none that one lists at first, the first that
+        /// lists some.
         /// </summary>
         public KeymodeKey Chosen(int lanes, IReadOnlyList<KeymodeKey> library)
         {
             var offered = Offered(lanes, library);
             if (chosen.TryGetValue(lanes, out var layout) && offered.Contains(layout)) return layout;
             var usual = UsualLayout(lanes);
-            if (offered.Contains(usual) && library.Contains(usual)) return usual;
+            if (offered.Contains(usual) && ListsAny(usual)) return usual;
             foreach (var other in offered)
             {
-                if (library.Contains(other)) return other;
+                if (ListsAny(other)) return other;
             }
             return offered.Contains(usual) ? usual : offered[0];
+
+            bool ListsAny(KeymodeKey candidate) => library.Any(own => ListsAtFirst(candidate, own));
         }
 
         /// <summary>
-        /// Whether <paramref name="layout"/> lists charts made for <paramref name="own"/>: its own always, and another with
-        /// as many lanes where it was told to.
+        /// Whether <paramref name="layout"/> lists charts made for <paramref name="own"/>: its own always, and those of
+        /// another with as many lanes where it was told to or, unless it was told not to, does so at first.
         /// </summary>
         public bool Shows(KeymodeKey layout, KeymodeKey own) =>
-            layout == own || (layout.IsInterchangeableWith(own) && shown.Contains((layout, own)));
+            layout == own || (layout.IsInterchangeableWith(own)
+                && (ListsAtFirst(layout, own) ? !hidden.Contains((layout, own)) : shown.Contains((layout, own))));
 
         /// <summary>
         /// The layout a chart made for <paramref name="own"/> is reached in: the one in use for its lanes where that lists
@@ -96,7 +119,7 @@ namespace OpenRT.Beatmaps
         {
             if (layout.Mode != GameMode.Vsrg || (chosen.TryGetValue(layout.KeyCount, out var old) && old == layout)) return this;
             var next = new Dictionary<int, KeymodeKey>(chosen) { [layout.KeyCount] = layout };
-            return new LaneLayouts(next, shown);
+            return new LaneLayouts(next, shown, hidden);
         }
 
         /// <summary>
@@ -125,12 +148,13 @@ namespace OpenRT.Beatmaps
         public LaneLayouts WithShown(KeymodeKey layout, KeymodeKey other, bool listed)
         {
             if (layout.Mode != GameMode.Vsrg || layout == other || !layout.IsInterchangeableWith(other)
-                || shown.Contains((layout, other)) == listed)
+                || Shows(layout, other) == listed)
                 return this;
-            var next = new HashSet<(KeymodeKey Layout, KeymodeKey Other)>(shown);
-            if (listed) next.Add((layout, other));
+            bool atFirst = ListsAtFirst(layout, other);
+            var next = new HashSet<(KeymodeKey Layout, KeymodeKey Other)>(atFirst ? hidden : shown);
+            if (atFirst != listed) next.Add((layout, other));
             else next.Remove((layout, other));
-            return new LaneLayouts(chosen, next);
+            return atFirst ? new LaneLayouts(chosen, shown, next) : new LaneLayouts(chosen, next, hidden);
         }
     }
 }
