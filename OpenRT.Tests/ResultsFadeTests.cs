@@ -37,7 +37,7 @@ namespace OpenRT.Tests
         public void OneTimeSetUp()
         {
             UiCapture.EnsureVulkanLoader();
-            canvas = Stage3UiAuditTests.HeadlessCanvas.TryCreate();
+            canvas = Stage3UiAuditTests.HeadlessCanvas.TryCreate(fullPicture: true);
         }
 
         [OneTimeTearDown]
@@ -201,10 +201,9 @@ namespace OpenRT.Tests
             Assert.That(Differing(FadeBegins(), last), Is.Zero);
         }
 
-        [Test]
-        public void TheFadeAfterAWatchedRhythmTyperReplayShowsItsKeyboard()
+        // Watches a replay with one hit to the end of the play.
+        private void WatchRhythmTyper(BeatmapSet set)
         {
-            BeatmapSet set = Song(GameMode.Typing);
             var scores = new ScoreProcessor();
             using var keyboard = new PlayfieldDrawable(rig.Skins, new RecordingSamplePlayer(), scores);
             var recorded = new TypingGameMode(keyboard, new AutoplayEngine(keyboard, null!, scores), scores, new ReplayRecorder());
@@ -224,15 +223,34 @@ namespace OpenRT.Tests
             var player = new ReplayPlayer(recorded.Finish(EndMs, EndMs)!);
             rig.Call("BeginReplayGameplay", player, null, set, set.Difficulties[0], PlayStart.First);
             for (double t = 1000; t <= EndMs; t += 100) Update(t);
+        }
+
+        [Test]
+        public void TheFadeAfterAWatchedRhythmTyperReplayShowsItsKeyboard()
+        {
+            WatchRhythmTyper(Song(GameMode.Typing));
             RgbaPixel[] last = Picture();
             Assert.That(rig.Typing.ScoreHUD.ReplayBadgeText, Is.Not.Empty);
 
             Assert.That(Differing(FadeBegins(), last), Is.Zero);
+        }
 
-            rig.Call("ReturnToSongSelect");
-            Assert.That(rig.Typing.ScoreHUD.ReplayBadgeText, Is.Null, "the next play has no badge");
-            Assert.That(rig.Scores.HasReplayOverride, Is.False, "nor the windows of the replay");
-            Assert.That(rig.Typing.ReplayHiddenOverride, Is.Null, "nor its Hidden setting");
+        // The two ways out of the results of a watched replay that do not start another replay.
+        [Test]
+        public void NothingOfAWatchedReplayStaysOnceItsResultsAreLeft([Values] bool playing)
+        {
+            BeatmapSet set = Song(GameMode.Typing);
+            WatchRhythmTyper(set);
+            rig.Call("ShowResults");
+            Assert.That((rig.Scores.HasReplayOverride, rig.Typing.ReplayHiddenOverride), Is.EqualTo((true, (bool?)false)));
+
+            if (playing) rig.Call("PerformResultsAction", PlayResult.PlayAction);
+            else rig.Call("ReturnToSongSelect");
+
+            Assert.That(rig.Screen, Is.EqualTo(playing ? ScreenState.Gameplay : ScreenState.SongSelect));
+            Assert.That(rig.Scores.HasReplayOverride, Is.False, "a live play is judged by the player's own windows");
+            Assert.That(rig.Typing.ReplayHiddenOverride, Is.Null);
+            Assert.That(rig.Typing.ScoreHUD.ReplayBadgeText, Is.Null);
         }
 
         [Test]

@@ -6855,7 +6855,7 @@ namespace OpenRT
         }
 
         // The playfield stays on screen while it darkens for the results. With keepLook, the windows on its timing bar, its badge
-        // and its Hidden setting stay the replay's; leaving the results calls this again without it.
+        // and its Hidden setting stay the replay's, until leaving the results clears them or another replay sets its own.
         private void ClearReplayPlayback(bool keepLook = false)
         {
             activeReplayPlayer = null;
