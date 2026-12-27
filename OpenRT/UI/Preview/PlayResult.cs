@@ -541,7 +541,7 @@ namespace OpenRT.UI.Preview
             for (int i = 0; i < summary.CustomEvents.Count; i++)
             {
                 var ev = summary.CustomEvents[i];
-                if (ev.IsMineHit || ev.IsGhostTap) continue;
+                if (ev.IsMineHit || ev.IsGhostTap || !ev.HasTiming) continue;
                 if (ev.TierIndex == missIndex && def.Judgements[missIndex].BreaksCombo) continue;
                 hitErrors.Add(InputTiming.TicksToMilliseconds(ev.ErrorTicks) / rate);
             }

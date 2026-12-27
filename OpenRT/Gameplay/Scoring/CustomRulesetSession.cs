@@ -9,6 +9,7 @@ using OpenRT.Timing;
 namespace OpenRT.Gameplay.Scoring
 {
     /// <summary>One chronological custom-ruleset judgment event including exact custom tier index.</summary>
+    /// <param name="HasTiming">Whether <paramref name="ErrorTicks"/> is how early or late a key was; a note that was not hit has none.</param>
     public readonly record struct CustomJudgeEvent(
         int NoteIndex,
         byte Column,
@@ -17,7 +18,8 @@ namespace OpenRT.Gameplay.Scoring
         bool IsRelease,
         bool IsMineHit,
         bool IsGhostTap,
-        long ChartTicks);
+        long ChartTicks,
+        bool HasTiming = true);
 
     /// <summary>Full custom-ruleset summary combining the standard <see cref="VsrgJudgeSummary"/> with custom tier counts, grade, lamp, and behavioral hash.</summary>
     public sealed record CustomRulesetSummary(
@@ -34,10 +36,23 @@ namespace OpenRT.Gameplay.Scoring
     /// Deterministic 100 ns tick judging session driven by a <see cref="CustomRulesetDefinition"/>.
     /// Supports both live VSRG/Typing play and offline rescoring of raw-tick <c>.ortr</c> replays.
     /// </summary>
+    /// <remarks>
+    /// The last tier counts the notes that were not hit. Such a note is a miss whatever that tier says of a hit: it ends the
+    /// combo and is never worth more than nothing.
+    /// </remarks>
     public sealed class CustomRulesetSession : IVsrgJudgeSession
     {
         private readonly record struct TickWindowBounds(long EarlyTicks, long LateTicks);
         private readonly record struct SuspendedHold(int Slot, long PausedAtJudgedTicks, bool WasRelit);
+
+        // What a judgment stands for, which decides how much of its tier's rules applies to it.
+        private enum Standing
+        {
+            // A key at its time: the tier's points and combo rule.
+            Hit,
+            // Nothing was hit, or a hold that only has to be held was let go.
+            Missed
+        }
 
         // Every value the standard summary is built from that can change during a play. Events are only appended, so their
         // counts stand for their content, and a tier count only rises together with JudgedCount.
@@ -593,7 +608,7 @@ namespace OpenRT.Gameplay.Scoring
             for (int i = 0; i < customEvents.Count; i++)
             {
                 var ev = customEvents[i];
-                if (ev.IsMineHit || ev.IsGhostTap || IsMissTier(ev.TierIndex))
+                if (ev.IsMineHit || ev.IsGhostTap || !ev.HasTiming || IsMissTier(ev.TierIndex))
                     continue;
                 sum += ev.ErrorTicks / divisor;
                 count++;
@@ -607,7 +622,7 @@ namespace OpenRT.Gameplay.Scoring
             for (int i = 0; i < customEvents.Count; i++)
             {
                 var ev = customEvents[i];
-                if (ev.IsMineHit || ev.IsGhostTap || IsMissTier(ev.TierIndex))
+                if (ev.IsMineHit || ev.IsGhostTap || !ev.HasTiming || IsMissTier(ev.TierIndex))
                     continue;
                 double delta = (ev.ErrorTicks / divisor) - mean;
                 varianceSum += delta * delta;
@@ -812,7 +827,7 @@ namespace OpenRT.Gameplay.Scoring
                     else if (!drainAll && expLong < notes[slot].EndTicks && judgedPressTicks < notes[slot].EndTicks)
                         AddDroppedHold(slot);
                 }
-                RecordTierJudgment(slot, missTierIndex, widestTapLateTicks, isRelease: false, expLong);
+                RecordTierJudgment(slot, missTierIndex, widestTapLateTicks, isRelease: false, expLong, Standing.Missed);
             }
             else if (kind == 1)
             {
@@ -872,7 +887,7 @@ namespace OpenRT.Gameplay.Scoring
                     holdStates[slot] = VsrgHoldVisualState.Dropped;
                     holdDrops++;
                     if (!drainAll && judgedPressTicks < endTicks) AddDroppedHold(slot);
-                    RecordTierJudgment(slot, missTierIndex, pausedRel - endTicks, isRelease: true, pausedRel);
+                    RecordTierJudgment(slot, missTierIndex, pausedRel - endTicks, isRelease: true, pausedRel, Standing.Missed);
                 }
                 else
                 {
@@ -1225,7 +1240,8 @@ namespace OpenRT.Gameplay.Scoring
                     holdDrops++;
                     if (judgedPressTicks < endTicks) AddDroppedHold(slot);
                     int dropTier = headOrDrop ? definition.HoldMechanics.DroppedJudgement : missTierIndex;
-                    RecordTierJudgment(slot, dropTier, VsrgRulesetRegistry.ClampInt128ToLong(diff), isRelease: true, judgedReleaseTicks);
+                    RecordTierJudgment(slot, dropTier, VsrgRulesetRegistry.ClampInt128ToLong(diff), isRelease: true, judgedReleaseTicks,
+                        headOrDrop ? Standing.Hit : Standing.Missed);
                 }
                 else if (headOrDrop && diff > holdGraceTicks)
                 {
@@ -1301,13 +1317,12 @@ namespace OpenRT.Gameplay.Scoring
                 droppedHolds.Add(slot);
         }
 
-        private void RecordTierJudgment(int slot, int tierIndex, long errorTicks, bool isRelease, long judgedTicks)
+        private void RecordTierJudgment(int slot, int tierIndex, long errorTicks, bool isRelease, long judgedTicks, Standing standing = Standing.Hit)
         {
             tierCounts[tierIndex]++;
             judgedCount++;
 
-            var tier = definition.Judgements[tierIndex];
-            if (tier.BreaksCombo)
+            if (standing == Standing.Missed || definition.Judgements[tierIndex].BreaksCombo)
             {
                 combo = 0;
                 comboBreaks++;
@@ -1318,17 +1333,7 @@ namespace OpenRT.Gameplay.Scoring
                 if (combo > maxCombo) maxCombo = combo;
             }
 
-            if (definition.Accuracy.Kind == CustomAccuracyKind.DiscretePoints)
-            {
-                earnedPoints += definition.Accuracy.PointsPerJudgement[tierIndex];
-            }
-            else
-            {
-                bool treatAsMiss = tier.TimingWindow is null || (tierIndex == missTierIndex && tier.BreaksCombo);
-                earnedPoints += treatAsMiss
-                    ? TimingAccuracy.MissPoints
-                    : TimingAccuracy.HitPointsFromTicks(errorTicks, ratePermille, timingScale);
-            }
+            earnedPoints += PointsOf(tierIndex, errorTicks, standing);
 
             HitResult mapped = MapTierToHitResult(tierIndex, tierCount);
             events.Add(new VsrgJudgeEvent(
@@ -1348,7 +1353,19 @@ namespace OpenRT.Gameplay.Scoring
                 isRelease,
                 IsMineHit: false,
                 IsGhostTap: false,
-                judgedTicks));
+                judgedTicks,
+                HasTiming: standing != Standing.Missed));
+        }
+
+        private double PointsOf(int tierIndex, long errorTicks, Standing standing)
+        {
+            var tier = definition.Judgements[tierIndex];
+            double points = definition.Accuracy.Kind == CustomAccuracyKind.DiscretePoints
+                ? definition.Accuracy.PointsPerJudgement[tierIndex]
+                : standing == Standing.Missed || tier.TimingWindow is null || (tierIndex == missTierIndex && tier.BreaksCombo)
+                    ? TimingAccuracy.MissPoints
+                    : TimingAccuracy.HitPointsFromTicks(errorTicks, ratePermille, timingScale);
+            return standing == Standing.Hit ? points : Math.Min(0.0, points);
         }
 
         private void RecordGhostTap(byte column, int tierIndex, long judgedTicks)

@@ -1215,7 +1215,7 @@ namespace OpenRT.UI.Kit
                 var delRect = new RectangleF(x + width - btnW, y, btnW, chipH);
                 var dupRect = new RectangleF(delRect.X - btnW - 10f, y, btnW, chipH);
                 p.Button(dupRect, Texts.Rulesets.CopyTier());
-                bool canDelete = def.Judgements.Count > CustomRulesetDefinition.MinJudgementTiers;
+                bool canDelete = def.CanRemoveJudgement(scene.SelectedTier);
                 if (canDelete) p.Button(delRect, Texts.Common.RemoveEntry());
                 else
                 {

@@ -139,6 +139,7 @@ namespace OpenRT.Tests
             Assert.That(afterDel.HitMechanics.GhostTapJudgement, Is.EqualTo(3));
 
             // Deleting down to MinJudgementTiers (2) stops cleanly.
+            editor.SelectTier(0);
             while (editor.GetWorkingClone()!.Judgements.Count > CustomRulesetDefinition.MinJudgementTiers)
                 Assert.That(editor.DeleteSelectedTier(), Is.True);
             Assert.That(editor.DeleteSelectedTier(), Is.False);

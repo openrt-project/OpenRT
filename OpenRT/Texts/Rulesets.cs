@@ -1452,6 +1452,13 @@ namespace OpenRT
             public static partial string TierNameDescription();
 
             /// <summary>
+            /// Where: editor, the line under the name of rulesets-tier-name, for the last timing grade in the list
+            /// Means: says that this grade also counts the notes that were not hit, and that it cannot be removed
+            /// Room: about 120 letters, one line
+            /// </summary>
+            public static partial string LastTierDescription();
+
+            /// <summary>
             /// Where: editor, grey text in the empty field of rulesets-tier-name
             /// Means: asks the player to type the grade's name
             /// Room: about 50 letters, one line

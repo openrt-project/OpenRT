@@ -509,14 +509,15 @@ namespace OpenRT.UI.Screens
             }
         }
 
-        /// <summary>Deletes the selected judgment tier using <see cref="CustomRulesetDefinition.WithoutJudgement"/>.</summary>
+        /// <summary>
+        /// Deletes the selected judgment tier using <see cref="CustomRulesetDefinition.WithoutJudgement"/>. False for a tier
+        /// that has to stay (<see cref="CustomRulesetDefinition.CanRemoveJudgement"/>).
+        /// </summary>
         public bool DeleteSelectedTier()
         {
             lock (sync)
             {
-                if (workingDefinition == null || workingDefinition.Judgements.Count <= CustomRulesetDefinition.MinJudgementTiers)
-                    return false;
-                if ((uint)selectedTierIndex >= (uint)workingDefinition.Judgements.Count) return false;
+                if (workingDefinition == null || !workingDefinition.CanRemoveJudgement(selectedTierIndex)) return false;
                 colours.Keep();
                 numbers.Commit();
                 colours.Withdraw();
@@ -996,7 +997,8 @@ namespace OpenRT.UI.Screens
             var tier = def.Judgements[idx];
 
             entries.Add(new HeadingEntry(Texts.Rulesets.TierHeading(idx + 1, def.Judgements.Count)));
-            entries.Add(BoundTextRow(Texts.Rulesets.TierName(), Texts.Rulesets.TierNameDescription(), tier.Name, Texts.Rulesets.TierNamePlaceholder(), 32, v => SetTierName(idx, v)));
+            string about = idx == def.Judgements.Count - 1 ? Texts.Rulesets.LastTierDescription() : Texts.Rulesets.TierNameDescription();
+            entries.Add(BoundTextRow(Texts.Rulesets.TierName(), about, tier.Name, Texts.Rulesets.TierNamePlaceholder(), 32, v => SetTierName(idx, v)));
             entries.Add(new ColourFieldRow(
                 Texts.Rulesets.TierColour(),
                 () => RulesetVisualMath.ParseHex(def.Judgements[idx].ColorHex, Colour4.White),
