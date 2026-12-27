@@ -203,7 +203,9 @@ namespace OpenRT.Tests.Storage
             AssertUpgraded(root);
 
             Assert.That(File.ReadAllBytes(backup), Is.EqualTo(good));
-            Assert.That(Directory.GetFiles(root, "*.bak*"), Has.Length.EqualTo(1));
+            Assert.That(VersionOf(backup + ".old"), Is.EqualTo(4L));
+            Assert.That(File.ReadAllBytes(backup + ".old"), Is.Not.EqualTo(good), "the state before the upgrade is kept as well");
+            Assert.That(Directory.GetFiles(root, "*.bak*"), Has.Length.EqualTo(2));
         }
 
         [Test]

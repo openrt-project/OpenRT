@@ -456,12 +456,13 @@ namespace OpenRT.Storage
         /// <summary>Where the copy of a database goes before it is brought to the current schema.</summary>
         public static string BackupPathOf(string databasePath) => $"{databasePath}.before-schema-{CurrentSchemaVersion}.bak";
 
-        // Copies a database of an older schema before anything in it changes; the copy of an earlier upgrade is kept beside
-        // it, and no more than that one. The copy is made under another name and renamed when it is whole, so that a copy cut
-        // short is never taken for one. The caller holds the database's write lock, so no other start makes a copy meanwhile
-        // and a partial one found here belongs to a start that has ended. The upgrade goes on without a copy that cannot be
-        // made: it is one transaction, and the replay files can rebuild the plays. A locked database (SQLite 5 and 6) is not
-        // such a failure; opening tries again.
+        // Copies a database of an older schema before anything in it changes; the copy of an earlier upgrade is kept
+        // beside it, and no more than that one. The copy is made under another name and renamed when it is whole, so that
+        // a copy cut short is never taken for one. A copy that fails SQLite's check goes beside a good one, never in its
+        // place. The caller holds the database's write lock, so no other start makes a copy meanwhile and a partial one
+        // found here belongs to a start that has ended. The upgrade goes on without a copy that cannot be made: it is one
+        // transaction, and the replay files can rebuild the plays. A locked database (SQLite 5 and 6) is not such a
+        // failure; opening tries again.
         private void BackUpBeforeUpgrade()
         {
             string backup = BackupPathOf(DatabasePath);
@@ -476,13 +477,16 @@ namespace OpenRT.Storage
                 {
                     copy.Open();
                     source.BackupDatabase(copy);
-                    sound = IsSoundCopy(copy);
+                    // Reading the whole copy pays only where it could take the place of another.
+                    sound = !File.Exists(backup) || IsSoundCopy(copy);
                 }
                 if (File.Exists(backup))
                 {
                     if (!sound && IsSoundCopy(backup))
                     {
-                        Console.WriteLine($"[WARN] ERR_DB_BACKUP_KEPT: {backup}: the database fails SQLite's check, so this copy stays");
+                        // Only the new copy holds what was saved since the good one, so it is kept as well.
+                        Console.WriteLine($"[WARN] ERR_DB_BACKUP_KEPT: {backup}: the database fails SQLite's check, so this copy stays and the new one goes beside it");
+                        FileReplacement.Move(partial, backup + ".old", overwrite: true);
                         return;
                     }
                     FileReplacement.Move(backup, backup + ".old", overwrite: true);
