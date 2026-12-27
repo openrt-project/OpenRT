@@ -28,6 +28,7 @@ namespace OpenRT.Library
         private readonly object loadLock = new();
         private readonly ManualResetEventSlim running = new(initialState: true);
         private readonly CancellationTokenSource stop = new();
+        private volatile bool foldersUnread;
 
         public SongLibrary(string dataRoot, LibraryStore store)
         {
@@ -57,6 +58,9 @@ namespace OpenRT.Library
         /// </summary>
         internal bool LastScanWhole { get; private set; }
 
+        /// <summary>Whether the last <see cref="Load"/> could not read library.json, or a part of its lists of folders.</summary>
+        internal bool FoldersUnread => foldersUnread;
+
         /// <summary>Called with the path of a song before its charts are read.</summary>
         internal Action<string>? Reading { get; init; }
 
@@ -82,13 +86,14 @@ namespace OpenRT.Library
                 var changes = new Changes();
                 var found = new HashSet<string>(StringComparer.Ordinal);
                 var unlisted = new List<string>();
-                // A library.json that cannot be read names no folders, and their songs are then missing from the list.
+                // The songs of a folder whose entry in library.json cannot be read are missing from the list.
                 bool settingsRead = true;
                 void Unread() => settingsRead = false;
                 bool foldersThere = SongFoldersThere(Unread);
                 var songs = List(unlisted, Unread);
                 // Before and after the listing: a drive can go away, and come back, while the folders are listed.
                 foldersThere &= SongFoldersThere(Unread);
+                foldersUnread = !settingsRead;
                 bool missed = false;
                 int archives = songs.Count(song => !song.Source.HoldsFolders);
                 int archivesDone = 0;

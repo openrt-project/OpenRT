@@ -172,6 +172,13 @@ namespace OpenRT
             public static partial string SongFolderRemoveFailed(string folder);
 
             /// <summary>
+            /// Where: warning toast under settings-group-song-folders, after the game has started
+            /// Means: the saved list of connected folders is damaged; what could be read of it is used, the rest is left out, and no song file is touched
+            /// Room: wraps, about 45 letters a line, 3 lines at most
+            /// </summary>
+            public static partial string SongFoldersUnreadable();
+
+            /// <summary>
             /// Where: warning toast under settings-group-song-folders
             /// Means: the system's folder window did not open
             /// Room: wraps, about 45 letters a line

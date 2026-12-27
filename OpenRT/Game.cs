@@ -1054,6 +1054,7 @@ namespace OpenRT
             if ((currentScreen == ScreenState.SongSelect || !libraryApplied) && Interlocked.Exchange(ref pendingLibrary, null) is { } library)
             {
                 ApplyLibrary(library.Sets, library.EveryFolderPresent);
+                TellOfUnreadSongFolders();
             }
             UpdateDroppedFiles();
             UpdateMapDownloads();

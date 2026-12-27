@@ -64,6 +64,10 @@ namespace OpenRT.UI.Screens
             }
         }
 
+        /// <summary>Tells the player that the saved list, or a part of it, could not be read.</summary>
+        public void TellUnread() =>
+            toasts.Post(Texts.Settings.GroupSongFolders(), Texts.Import.SongFoldersUnreadable(), ToastType.Warning, AdviceMs);
+
         private static bool IsDiskFailure(Exception ex) => ex is IOException || ex is UnauthorizedAccessException;
 
         private void Tell(string message, ToastType type) => toasts.Post(Texts.Settings.GroupSongFolders(), message, type);

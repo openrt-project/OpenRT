@@ -122,6 +122,11 @@ import-song-folder-add-failed = { $folder } could not be added. Make sure the di
 # $folder: the last part of the folder's path, such as Songs
 import-song-folder-remove-failed = { $folder } could not be removed. Make sure the disk is not full or read-only, then try again.
 
+# Where: warning toast under settings-group-song-folders, after the game has started
+# Means: the saved list of connected folders is damaged; what could be read of it is used, the rest is left out, and no song file is touched
+# Room: wraps, about 45 letters a line, 3 lines at most
+import-song-folders-unreadable = Your list of song folders could not be read completely. If songs are missing, add their folder again in Settings.
+
 # Where: warning toast under settings-group-song-folders
 # Means: the system's folder window did not open
 # Room: wraps, about 45 letters a line

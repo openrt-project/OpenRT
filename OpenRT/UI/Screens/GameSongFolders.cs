@@ -6,6 +6,7 @@ namespace OpenRT
     public partial class Game
     {
         private SongFolderChanges? songFolders;
+        private bool toldOfUnreadSongFolders;
 
         private SongFolderChanges SongFolders => songFolders ??= new SongFolderChanges(dataRoot, notificationOverlay, SongFoldersChanged);
 
@@ -15,6 +16,14 @@ namespace OpenRT
             settingsScreen?.RefreshCatalog();
             settingsSidebar?.RefreshCatalog();
             libraryReloadDue = true;
+        }
+
+        // Once in a run of the game: the list is read again with every reload.
+        private void TellOfUnreadSongFolders()
+        {
+            if (toldOfUnreadSongFolders || songLibrary?.FoldersUnread != true) return;
+            toldOfUnreadSongFolders = true;
+            SongFolders.TellUnread();
         }
     }
 }
