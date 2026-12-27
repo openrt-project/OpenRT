@@ -47,6 +47,22 @@ namespace OpenRT
 
             /// <summary>
             /// Where: Get Maps screen, right of the difficulty slider
+            /// Means: only difficulties of at least this value
+            /// Room: about 10 characters, equal-width letters
+            /// </summary>
+            /// <param name="low">a whole number, such as 12</param>
+            public static partial string RangeFrom(int low);
+
+            /// <summary>
+            /// Where: Get Maps screen, right of the difficulty slider
+            /// Means: only difficulties of at most this value
+            /// Room: about 10 characters, equal-width letters
+            /// </summary>
+            /// <param name="high">a whole number, such as 40</param>
+            public static partial string RangeUpTo(int high);
+
+            /// <summary>
+            /// Where: Get Maps screen, right of the difficulty slider
             /// Means: only difficulties between these two values
             /// Room: about 10 characters, equal-width letters
             /// </summary>

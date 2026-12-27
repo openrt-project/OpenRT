@@ -90,8 +90,9 @@ namespace OpenRT.Tests.MapDownloads
         public void TheNumberRisesWithTheChartsAndTheDownloadsAndNotWithoutThem()
         {
             var service = world.Service;
-            var listed = world.Add(DownloadWorld.RhythmTyper());
+            // Asked before the map is added: once it is installed, the number has already risen.
             int before = service.PresenceVersion();
+            var listed = world.Add(DownloadWorld.RhythmTyper());
             world.Finish();
             HangGuard.Until(() => service.PresenceVersion() > before, "the installed map to raise the number");
             Assert.That(service.Presence(listed), Is.EqualTo(MapPresence.Present));
@@ -110,8 +111,14 @@ namespace OpenRT.Tests.MapDownloads
                 service.PresenceVersion();
                 return again.Ended > 0;
             }, "the library to be read again");
-            // Gives the index time to be taken, which must change nothing.
-            Thread.Sleep(100);
+            // An index is started only once the one before it is taken, and taking the same charts must change nothing.
+            var next = new WatchedLibrary(Library(3));
+            service.Update(next, playing: false);
+            HangGuard.Until(() =>
+            {
+                service.PresenceVersion();
+                return next.Ended > 0;
+            }, "the index of the same charts to be taken");
             Assert.That(service.PresenceVersion(), Is.EqualTo(settled));
         }
     }

@@ -32,6 +32,18 @@ get-maps-order-newest = Newest
 get-maps-range-any = Any
 
 # Where: Get Maps screen, right of the difficulty slider
+# Means: only difficulties of at least this value
+# Room: about 10 characters, equal-width letters
+# $low: a whole number, such as 12
+get-maps-range-from = { $low }+
+
+# Where: Get Maps screen, right of the difficulty slider
+# Means: only difficulties of at most this value
+# Room: about 10 characters, equal-width letters
+# $high: a whole number, such as 40
+get-maps-range-up-to = Up to { $high }
+
+# Where: Get Maps screen, right of the difficulty slider
 # Means: only difficulties between these two values
 # Room: about 10 characters, equal-width letters
 # $low: a whole number, such as 12
