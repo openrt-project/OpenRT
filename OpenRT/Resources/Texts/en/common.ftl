@@ -52,7 +52,7 @@ common-remove-entry = Remove
 # Room: about 14 letters, one line
 common-open-folder = Open folder
 
-# Where: button on a notice in a corner of the screen (after a colour change, after the queue is emptied); the label beside Ctrl+Z in the skin editor
+# Where: button on a notice in a corner of the screen (after a colour change, after the queue is emptied, after a song folder is removed, after a reset in settings); the label beside Ctrl+Z in the skin editor
 # Means: takes the last change back; the key Ctrl+Z does the same
 # Room: about 10 letters, one line
 common-take-back-change = Undo

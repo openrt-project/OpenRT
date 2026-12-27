@@ -75,6 +75,9 @@ namespace OpenRT.Storage
         public string RulesetsDirectory { get; }
         public string PinnedFilePath => Path.Combine(RulesetsDirectory, PinnedFileName);
 
+        /// <summary>The step that replaces <c>pinned.json</c>, given by tests that let it fail.</summary>
+        internal Action<string, string, bool> MovePinned { get; init; } = FileReplacement.Move;
+
         public RulesetLibrary(string dataRoot)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
@@ -527,7 +530,7 @@ namespace OpenRT.Storage
                     fs.Write(utf8, 0, utf8.Length);
                     fs.Flush(flushToDisk: true);
                 }
-                FileReplacement.Move(partPath, targetPath, overwrite: true);
+                MovePinned(partPath, targetPath, true);
             }
             catch
             {

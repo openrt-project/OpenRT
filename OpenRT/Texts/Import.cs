@@ -134,9 +134,9 @@ namespace OpenRT
             public static partial string SongFolderAdded(string folder);
 
             /// <summary>
-            /// Where: toast under settings-group-song-folders
+            /// Where: toast under settings-group-song-folders with the button common-take-back-change; the key Ctrl+Z does the same
             /// Means: the folder is no longer connected; its files are untouched
-            /// Room: wraps, about 45 letters a line
+            /// Room: about 50 letters, one line
             /// </summary>
             /// <param name="folder">the last part of the folder's path, such as Songs</param>
             public static partial string SongFolderRemoved(string folder);
@@ -154,6 +154,29 @@ namespace OpenRT
             /// Room: wraps, about 45 letters a line
             /// </summary>
             public static partial string SongFolderDuplicate();
+
+            /// <summary>
+            /// Where: warning toast under settings-group-song-folders
+            /// Means: the folder is not connected, because the list of folders in the game's own data could not be opened or saved: mostly a full disk or one that takes no changes
+            /// Room: wraps, about 45 letters a line, 3 lines at most
+            /// </summary>
+            /// <param name="folder">the last part of the folder's path, such as Songs</param>
+            public static partial string SongFolderAddFailed(string folder);
+
+            /// <summary>
+            /// Where: warning toast under settings-group-song-folders
+            /// Means: the folder is still connected, because the list of folders in the game's own data could not be opened or saved: mostly a full disk or one that takes no changes
+            /// Room: wraps, about 45 letters a line, 3 lines at most
+            /// </summary>
+            /// <param name="folder">the last part of the folder's path, such as Songs</param>
+            public static partial string SongFolderRemoveFailed(string folder);
+
+            /// <summary>
+            /// Where: warning toast under settings-group-song-folders, after the game has started
+            /// Means: the saved list of connected folders is damaged; what could be read of it is used, the rest is left out, and no song file is touched
+            /// Room: wraps, about 45 letters a line, 3 lines at most
+            /// </summary>
+            public static partial string SongFoldersUnreadable();
 
             /// <summary>
             /// Where: warning toast under settings-group-song-folders

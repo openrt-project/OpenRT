@@ -2562,6 +2562,15 @@ namespace OpenRT
             public static partial string SongFolder(string folder);
 
             /// <summary>
+            /// Where: Settings, under the name settings-song-folder, in place of the path
+            /// Means: the folder was not there, or was empty, when the game last read the songs, mostly because its drive is not connected; F5 in Song Select reads them again
+            /// Room: about 48 letters a line, 3 lines at most; a long path is cut
+            /// </summary>
+            /// <param name="path">the full path of the folder</param>
+            [TextPart(nameof(SongFolder), "description-away")]
+            public static partial string SongFolderAway(string path);
+
+            /// <summary>
             /// Where: not shown; typed into the search box of Settings
             /// Means: words that find settings-song-folder, single words separated by commas
             /// Room: 6 words at most
@@ -3068,6 +3077,22 @@ namespace OpenRT
             /// </summary>
             public static partial string ResetKeymodeSettings();
 
+            /// <summary>
+            /// Where: title of a toast with the button common-take-back-change, after settings-reset-keymode-settings
+            /// Means: this key count has no settings of its own any more
+            /// Room: about 30 letters, one line
+            /// </summary>
+            public static partial string KeymodeWasReset();
+
+            /// <summary>
+            /// Where: body under settings-keymode-was-reset; the key Ctrl+Z takes the reset back
+            /// Means: which key count uses the general settings now
+            /// Room: about 50 letters, one line
+            /// </summary>
+            /// <param name="keymode">common-mode-keys or common-mode-keys-scratch</param>
+            [TextPart(nameof(KeymodeWasReset), "detail")]
+            public static partial string KeymodeWasResetDetail(string keymode);
+
             // ---------------------------------------------------------------- lane keys
 
             /// <summary>
@@ -3225,6 +3250,22 @@ namespace OpenRT
             /// Room: the button grows with the text; about 20 letters keeps the row readable
             /// </summary>
             public static partial string ResetLaneKeys();
+
+            /// <summary>
+            /// Where: title of a toast with the button common-take-back-change, after settings-reset-lane-keys
+            /// Means: this key count has the standard keys again
+            /// Room: about 30 letters, one line
+            /// </summary>
+            public static partial string LaneKeysWereReset();
+
+            /// <summary>
+            /// Where: body under settings-lane-keys-were-reset; the key Ctrl+Z takes the reset back
+            /// Means: which key count has the standard keys now
+            /// Room: about 50 letters, one line
+            /// </summary>
+            /// <param name="keymode">common-mode-keys or common-mode-keys-scratch</param>
+            [TextPart(nameof(LaneKeysWereReset), "detail")]
+            public static partial string LaneKeysWereResetDetail(string keymode);
 
             // ---------------------------------------------------------------- choosing a key
 
@@ -3389,7 +3430,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: Settings, full page only, key hints at the foot
-            /// Means: beside Enter in settings-section-bring-over: opens the file window
+            /// Means: beside Enter on the row settings-other-game-file: opens the file window
             /// Room: about 16 letters; several hints share one line
             /// </summary>
             public static partial string ChooseFile();

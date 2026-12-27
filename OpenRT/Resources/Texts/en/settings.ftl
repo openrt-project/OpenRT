@@ -1711,11 +1711,17 @@ settings-add-song-folder = Add folder…
 # Means: one folder the player has added. .search holds words that find this setting in the search box.
 # Room: name about 38 letters, one line; description about 48 letters a line, 3 lines at most
 # $folder: the last part of the folder path, such as Songs
+# .description-away
+# Where: Settings, under the name settings-song-folder, in place of the path
+# Means: the folder was not there, or was empty, when the game last read the songs, mostly because its drive is not connected; F5 in Song Select reads them again
+# Room: about 48 letters a line, 3 lines at most; a long path is cut
+# $path: the full path of the folder
 # .search
 # Where: not shown; typed into the search box of Settings
 # Means: words that find settings-song-folder, single words separated by commas
 # Room: 6 words at most
 settings-song-folder = Song folder: { $folder }
+    .description-away = Folder not found or empty. Make sure its drive is connected, then press F5 in Song Select. { $path }
     .search = song, folder, remove, unmount, external, library
 
 # Where: Settings, section settings-section-bring-over, one setting row
@@ -2051,6 +2057,17 @@ settings-own-keymode-reset = Reset keymode overrides
 # Room: the button grows with the text; about 20 letters keeps the row readable
 settings-reset-keymode-settings = Reset overrides
 
+# Where: title of a toast with the button common-take-back-change, after settings-reset-keymode-settings
+# Means: this key count has no settings of its own any more
+# Room: about 30 letters, one line
+# .detail
+# Where: body under settings-keymode-was-reset; the key Ctrl+Z takes the reset back
+# Means: which key count uses the general settings now
+# Room: about 50 letters, one line
+# $keymode: common-mode-keys or common-mode-keys-scratch
+settings-keymode-was-reset = Overrides reset
+    .detail = { $keymode } uses the default settings again.
+
 ## Lane keys
 
 # Where: Settings, section settings-section-lane-keys, one setting row
@@ -2156,6 +2173,17 @@ settings-lane-keys-reset = Reset keybinds
 # Means: puts the standard keys back
 # Room: the button grows with the text; about 20 letters keeps the row readable
 settings-reset-lane-keys = Reset keybinds
+
+# Where: title of a toast with the button common-take-back-change, after settings-reset-lane-keys
+# Means: this key count has the standard keys again
+# Room: about 30 letters, one line
+# .detail
+# Where: body under settings-lane-keys-were-reset; the key Ctrl+Z takes the reset back
+# Means: which key count has the standard keys now
+# Room: about 50 letters, one line
+# $keymode: common-mode-keys or common-mode-keys-scratch
+settings-lane-keys-were-reset = Keybinds reset
+    .detail = { $keymode } uses the default lane keys again.
 
 ## Choosing a key
 
@@ -2292,7 +2320,7 @@ settings-assign-key = Bind
 settings-remove-key = Clear
 
 # Where: Settings, full page only, key hints at the foot
-# Means: beside Enter in settings-section-bring-over: opens the file window
+# Means: beside Enter on the row settings-other-game-file: opens the file window
 # Room: about 16 letters; several hints share one line
 settings-choose-file = Choose file
 

@@ -113,6 +113,9 @@ namespace OpenRT.UI.Screens
         {
         }
 
+        /// <summary>What <see cref="Activate"/> does, as the key hints say it beside Enter.</summary>
+        public virtual string EnterHint => Texts.Common.OpenOrSwitch();
+
         /// <summary>A right-button press on the row's button; a key-binding row clears its key, any other row ignores it.</summary>
         public virtual void SecondaryActivate()
         {
@@ -362,6 +365,11 @@ namespace OpenRT.UI.Screens
             this.text = text;
             this.run = run;
         }
+
+        /// <summary>What the button does in fewer words than it shows, for the key hints; null where its own words are short.</summary>
+        public Func<string>? ShortText { get; init; }
+
+        public override string EnterHint => (ShortText ?? text)();
 
         public override Control Display() => new ButtonControl(text());
 

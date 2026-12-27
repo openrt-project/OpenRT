@@ -289,16 +289,38 @@ namespace OpenRT.UI.Screens
             return TogglePinById(selected.Id);
         }
 
-        /// <summary>Toggles pinned state for <paramref name="id"/> and refreshes the visible list.</summary>
+        /// <summary>
+        /// Toggles pinned state for <paramref name="id"/> and refreshes the visible list; returns the state it then has. A
+        /// change that cannot be saved is told and leaves the state as it was.
+        /// </summary>
         public bool TogglePinById(string id)
         {
             if (string.IsNullOrWhiteSpace(id)) return false;
-            bool nowPinned = env.Library.TogglePinned(id);
-            lock (sync)
+            try
             {
-                ApplyFilterUnlocked(CurrentSelectedIdUnlocked());
+                bool nowPinned = env.Library.TogglePinned(id);
+                lock (sync)
+                {
+                    if (noticeIsError)
+                    {
+                        noticeText = null;
+                        noticeIsError = false;
+                    }
+                    ApplyFilterUnlocked(CurrentSelectedIdUnlocked());
+                }
+                return nowPinned;
             }
-            return nowPinned;
+            // Keep "||": an "or" pattern here can leave the lock held (docs/testing.md).
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException)
+            {
+                Console.WriteLine($"[WARN] ERR_RULESET_PIN_FAILED: {id}: {ex.Message}");
+                lock (sync)
+                {
+                    noticeText = Texts.Rulesets.StarFailed;
+                    noticeIsError = true;
+                }
+                return env.Library.IsPinned(id);
+            }
         }
 
         /// <summary>Selects a strictness level chip in the Inspector so the shared UR bar resizes live.</summary>

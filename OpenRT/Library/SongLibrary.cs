@@ -28,6 +28,8 @@ namespace OpenRT.Library
         private readonly object loadLock = new();
         private readonly ManualResetEventSlim running = new(initialState: true);
         private readonly CancellationTokenSource stop = new();
+        private volatile bool foldersUnread;
+        private volatile List<string> foldersAway = new();
 
         public SongLibrary(string dataRoot, LibraryStore store)
         {
@@ -57,6 +59,15 @@ namespace OpenRT.Library
         /// </summary>
         internal bool LastScanWhole { get; private set; }
 
+        /// <summary>Whether the last <see cref="Load"/> could not read library.json, or a part of its lists of folders.</summary>
+        internal bool FoldersUnread => foldersUnread;
+
+        /// <summary>
+        /// Whether the last <see cref="Load"/> did not find <paramref name="folder"/>, one of the folders the player named, or
+        /// found it empty where songs had been. It asks no disk, so a drawing thread may call it.
+        /// </summary>
+        internal bool IsAway(string folder) => foldersAway.Contains(folder);
+
         /// <summary>Called with the path of a song before its charts are read.</summary>
         internal Action<string>? Reading { get; init; }
 
@@ -82,13 +93,16 @@ namespace OpenRT.Library
                 var changes = new Changes();
                 var found = new HashSet<string>(StringComparer.Ordinal);
                 var unlisted = new List<string>();
-                // A library.json that cannot be read names no folders, and their songs are then missing from the list.
+                // The songs of a folder whose entry in library.json cannot be read are missing from the list.
                 bool settingsRead = true;
                 void Unread() => settingsRead = false;
-                bool foldersThere = SongFoldersThere(Unread);
+                bool foldersThere = FoldersAway(known, Unread).Count == 0;
                 var songs = List(unlisted, Unread);
                 // Before and after the listing: a drive can go away, and come back, while the folders are listed.
-                foldersThere &= SongFoldersThere(Unread);
+                var away = FoldersAway(known, Unread);
+                foldersThere &= away.Count == 0;
+                foldersAway = away;
+                foldersUnread = !settingsRead;
                 bool missed = false;
                 int archives = songs.Count(song => !song.Source.HoldsFolders);
                 int archivesDone = 0;
@@ -145,11 +159,26 @@ namespace OpenRT.Library
 
         // The folders the player named, whose songs the game cannot bring back itself. The first chart folder is the
         // game's own, which may not exist yet, unless the player made it a link to another place.
-        private bool SongFoldersThere(Action unread) =>
+        private List<string> FoldersAway(Dictionary<string, ChartIndexEntry> known, Action unread) =>
             ChartLibrary.ChartFolders(dataRoot, unread)
                 .Where((folder, index) => index > 0 || new DirectoryInfo(folder).LinkTarget != null)
                 .Concat(ChartLibrary.ExternalFolders(dataRoot, unread))
-                .All(Directory.Exists);
+                .Where(folder => !Directory.Exists(folder) || HasLostEverything(folder, known))
+                .ToList();
+
+        // On Linux the folder a drive is mounted on stays, empty, while the drive is away.
+        private static bool HasLostEverything(string folder, Dictionary<string, ChartIndexEntry> known)
+        {
+            try
+            {
+                return !Directory.EnumerateFileSystemEntries(folder).Any() && known.Keys.Any(path => IsUnder(path, folder));
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                // Listing its songs meets the same failure and reports it.
+                return false;
+            }
+        }
 
         // Extracted sets first, then the archives of each chart folder, then the added folders: of two copies written at
         // the same time the first stays.

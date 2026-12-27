@@ -426,6 +426,23 @@ namespace OpenRT.Configuration
             reportedFallbackKeymodes.Remove(keymode.Label);
         });
 
+        /// <summary>
+        /// Undoes <see cref="ResetProfileOverrides"/> with the profile <paramref name="before"/> it. An override set since stays.
+        /// </summary>
+        public void RestoreProfileOverrides(KeymodeKey keymode, VsrgKeymodeProfile before) => MutateProfile(keymode, p =>
+        {
+            p.ScrollSpeedPxPerSec ??= before.ScrollSpeedPxPerSec;
+            p.Upscroll ??= before.Upscroll;
+            p.ScratchSide ??= before.ScratchSide;
+            p.ReceptorPosition ??= before.ReceptorPosition;
+            p.ActiveSkin ??= before.ActiveSkin;
+            p.ActiveRulesetId ??= before.ActiveRulesetId;
+        });
+
+        /// <summary>Undoes <see cref="ResetKeybinds"/> with the profile <paramref name="before"/> it. Keys set since stay.</summary>
+        public void RestoreKeybinds(KeymodeKey keymode, VsrgKeymodeProfile before) =>
+            MutateProfile(keymode, p => p.Keybinds ??= before.Clone().Keybinds);
+
         private void MutateProfile(KeymodeKey keymode, Action<VsrgKeymodeProfile> edit)
         {
             ValidateVsrgKeymode(keymode);

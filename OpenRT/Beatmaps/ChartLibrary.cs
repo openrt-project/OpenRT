@@ -46,7 +46,7 @@ namespace OpenRT.Beatmaps
         /// <summary>The folders searched for archives: <c>Beatmaps/</c>, then those in library.json (relative paths are from the data root).</summary>
         public static List<string> ChartFolders(string dataRoot) => ChartFolders(dataRoot, unread: null);
 
-        /// <summary><see cref="ChartFolders(string)"/>; <paramref name="unread"/> is called when library.json cannot be read.</summary>
+        /// <summary><see cref="ChartFolders(string)"/>; <paramref name="unread"/> is called when library.json, or an entry of the list, cannot be read.</summary>
         internal static List<string> ChartFolders(string dataRoot, Action? unread)
         {
             var folders = new List<string> { Path.GetFullPath(ImportDirectory(dataRoot)) };
@@ -57,7 +57,7 @@ namespace OpenRT.Beatmaps
         /// <summary>Mounted read-only external chart folders configured under <c>"externalFolders"</c> in <c>library.json</c>.</summary>
         public static List<string> ExternalFolders(string dataRoot) => ExternalFolders(dataRoot, unread: null);
 
-        /// <summary><see cref="ExternalFolders(string)"/>; <paramref name="unread"/> is called when library.json cannot be read.</summary>
+        /// <summary><see cref="ExternalFolders(string)"/>; <paramref name="unread"/> is called when library.json, or an entry of the list, cannot be read.</summary>
         internal static List<string> ExternalFolders(string dataRoot, Action? unread) =>
             ReadConfiguredFolders(dataRoot, "externalFolders", unread).Distinct(PathComparer).ToList();
 
@@ -65,7 +65,12 @@ namespace OpenRT.Beatmaps
         /// Adds an existing directory <paramref name="folderPath"/> to <c>"externalFolders"</c> in <c>library.json</c>
         /// without disturbing <c>"chartFolders"</c> or unknown keys. Returns false if missing or already mounted.
         /// </summary>
-        public static bool AddExternalFolder(string dataRoot, string folderPath)
+        /// <exception cref="IOException">library.json cannot be read or written, and is as it was.</exception>
+        /// <exception cref="UnauthorizedAccessException">library.json may not be read or written, and is as it was.</exception>
+        public static bool AddExternalFolder(string dataRoot, string folderPath) =>
+            AddExternalFolder(dataRoot, folderPath, SettingsDisk.Real);
+
+        internal static bool AddExternalFolder(string dataRoot, string folderPath, SettingsDisk disk)
         {
             if (string.IsNullOrWhiteSpace(dataRoot) || string.IsNullOrWhiteSpace(folderPath))
                 return false;
@@ -74,38 +79,66 @@ namespace OpenRT.Beatmaps
             if (!Directory.Exists(normalized))
                 return false;
 
-            lock (LibrarySettingsLock)
+            return ChangeExternalFolders(dataRoot, disk, current =>
             {
-                var current = ExternalFolders(dataRoot);
                 if (current.Contains(normalized, PathComparer))
                     return false;
 
                 current.Add(normalized);
-                SaveExternalFoldersUnlocked(dataRoot, current);
                 return true;
-            }
+            });
         }
 
         /// <summary>
         /// Removes <paramref name="folderPath"/> from <c>"externalFolders"</c> in <c>library.json</c> without
         /// disturbing <c>"chartFolders"</c> or unknown keys. Returns false if the folder was not mounted.
         /// </summary>
-        public static bool RemoveExternalFolder(string dataRoot, string folderPath)
+        /// <exception cref="IOException">library.json cannot be read or written, and is as it was.</exception>
+        /// <exception cref="UnauthorizedAccessException">library.json may not be read or written, and is as it was.</exception>
+        public static bool RemoveExternalFolder(string dataRoot, string folderPath) =>
+            RemoveExternalFolder(dataRoot, folderPath, SettingsDisk.Real, out _);
+
+        /// <summary>
+        /// <see cref="RemoveExternalFolder(string, string)"/>, which also tells the <paramref name="place"/> the folder had in the
+        /// list, for <see cref="PutBackExternalFolder"/>.
+        /// </summary>
+        internal static bool RemoveExternalFolder(string dataRoot, string folderPath, SettingsDisk disk, out int place)
         {
+            place = -1;
             if (string.IsNullOrWhiteSpace(dataRoot) || string.IsNullOrWhiteSpace(folderPath))
                 return false;
 
             string normalized = NormalizeFolderPath(Path.Combine(dataRoot, folderPath));
-            lock (LibrarySettingsLock)
+            int found = -1;
+            bool removed = ChangeExternalFolders(dataRoot, disk, current =>
             {
-                var current = ExternalFolders(dataRoot);
-                int removed = current.RemoveAll(f => PathComparer.Equals(f, normalized));
-                if (removed == 0)
+                found = current.FindIndex(f => PathComparer.Equals(f, normalized));
+                if (found < 0)
                     return false;
 
-                SaveExternalFoldersUnlocked(dataRoot, current);
+                current.RemoveAt(found);
                 return true;
-            }
+            });
+            place = found;
+            return removed;
+        }
+
+        /// <summary>
+        /// Undoes <see cref="RemoveExternalFolder(string, string)"/>: puts <paramref name="folderPath"/> at
+        /// <paramref name="place"/> of the list, where it decides which of two copies of a song is shown. The folder need not
+        /// be there, as its drive may be away. Returns false when the list has the folder already.
+        /// </summary>
+        internal static bool PutBackExternalFolder(string dataRoot, string folderPath, int place, SettingsDisk disk)
+        {
+            string normalized = NormalizeFolderPath(Path.Combine(dataRoot, folderPath));
+            return ChangeExternalFolders(dataRoot, disk, current =>
+            {
+                if (current.Contains(normalized, PathComparer))
+                    return false;
+
+                current.Insert(Math.Clamp(place, 0, current.Count), normalized);
+                return true;
+            });
         }
 
         /// <summary>
@@ -116,56 +149,108 @@ namespace OpenRT.Beatmaps
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
             ArgumentNullException.ThrowIfNull(folders);
-            lock (LibrarySettingsLock)
+            ChangeExternalFolders(dataRoot, SettingsDisk.Real, current =>
             {
-                SaveExternalFoldersUnlocked(dataRoot, folders);
-            }
+                current.Clear();
+                current.AddRange(folders.Where(folder => !string.IsNullOrWhiteSpace(folder))
+                    .Select(folder => NormalizeFolderPath(Path.Combine(dataRoot, folder))).Distinct(PathComparer));
+                return true;
+            });
         }
 
-        private static void SaveExternalFoldersUnlocked(string dataRoot, IReadOnlyList<string> folders)
+        /// <summary>How a change of library.json reads the file and puts the new one in its place; tests give one that fails.</summary>
+        internal sealed record SettingsDisk(Func<string, string> Read, Action<string, string, bool> Move)
+        {
+            public static SettingsDisk Real { get; } = new(File.ReadAllText, FileReplacement.Move);
+        }
+
+        // The change is made to the list as it was read here, once, and saved when it returns true. What saving would drop is
+        // copied to .bad first. A file that cannot be opened, or no copy of it made, stops the change: taken for an empty list,
+        // it would replace the player's folders.
+        private static bool ChangeExternalFolders(string dataRoot, SettingsDisk disk, Func<List<string>, bool> change)
         {
             string settingsPath = Path.Combine(dataRoot, SettingsFileName);
-            JObject root = ReadOrCreateLibrarySettings(settingsPath);
-            var normalized = new List<string>(folders.Count);
-            var seen = new HashSet<string>(PathComparer);
-            foreach (string folder in folders)
+            lock (LibrarySettingsLock)
             {
-                if (string.IsNullOrWhiteSpace(folder)) continue;
-                string full = NormalizeFolderPath(Path.Combine(dataRoot, folder));
-                if (seen.Add(full))
-                    normalized.Add(full);
-            }
+                string? fault = null;
+                JObject root = (File.Exists(settingsPath) ? ParseSettings(disk.Read(settingsPath), out fault) : null) ?? new JObject();
+                bool everythingRead = fault == null;
+                var folders = FoldersIn(dataRoot, root["externalFolders"], ignored: _ => everythingRead = false).Distinct(PathComparer).ToList();
+                if (!change(folders)) return false;
 
-            root["externalFolders"] = new JArray(normalized);
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(settingsPath))!);
-            string tempPath = $"{settingsPath}.{Guid.NewGuid():N}.tmp";
-            try
-            {
-                File.WriteAllText(tempPath, root.ToString(Formatting.Indented), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-                FileReplacement.Move(tempPath, settingsPath, overwrite: true);
-            }
-            catch
-            {
-                try { if (File.Exists(tempPath)) File.Delete(tempPath); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-                throw;
+                if (!everythingRead) File.Copy(settingsPath, settingsPath + ".bad", overwrite: true);
+                root["externalFolders"] = new JArray(folders);
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(settingsPath))!);
+                string tempPath = $"{settingsPath}.{Guid.NewGuid():N}.tmp";
+                try
+                {
+                    File.WriteAllText(tempPath, root.ToString(Formatting.Indented), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                    disk.Move(tempPath, settingsPath, true);
+                }
+                catch
+                {
+                    try { if (File.Exists(tempPath)) File.Delete(tempPath); }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
+                    throw;
+                }
+                return true;
             }
         }
 
-        private static JObject ReadOrCreateLibrarySettings(string settingsPath)
+        /// <summary>
+        /// What library.json holds, or null when it is no JSON object. <paramref name="fault"/> says what of
+        /// <paramref name="text"/> is not in the result, and is null when all of it is.
+        /// </summary>
+        private static JObject? ParseSettings(string text, out string? fault)
         {
-            if (!File.Exists(settingsPath)) return new JObject();
+            fault = null;
             try
             {
-                return JObject.Parse(File.ReadAllText(settingsPath));
+                return JObject.Parse(text, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
             }
-            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+            catch (JsonException ex)
             {
-                Console.WriteLine($"[WARN] ERR_LIBRARY_SETTINGS_INVALID: {settingsPath}: {ex.Message}");
-                try { File.Copy(settingsPath, settingsPath + ".bad", overwrite: true); }
-                catch (Exception copyEx) when (copyEx is IOException or UnauthorizedAccessException) { }
-                return new JObject();
+                fault = ex.Message;
             }
+            try
+            {
+                // Of a key written twice the last one counts, and the rest of the file is as good as any.
+                return JObject.Parse(text);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// The folders <paramref name="listed"/>, an entry of library.json, names. The player may have written it by hand: a
+        /// single path without the brackets of a list counts, and everything that is no path goes to <paramref name="ignored"/>.
+        /// </summary>
+        private static List<string> FoldersIn(string dataRoot, JToken? listed, Action<JToken> ignored)
+        {
+            var folders = new List<string>();
+            IEnumerable<JToken> entries = listed is JArray list ? list : listed == null ? Array.Empty<JToken>() : new[] { listed };
+            foreach (var entry in entries)
+            {
+                if (entry.Type == JTokenType.Null) continue;
+                if (entry.Type != JTokenType.String)
+                {
+                    ignored(entry);
+                    continue;
+                }
+                string path = entry.Value<string>()!;
+                if (string.IsNullOrWhiteSpace(path)) continue;
+                try
+                {
+                    folders.Add(NormalizeFolderPath(Path.Combine(dataRoot, path)));
+                }
+                catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException)
+                {
+                    ignored(entry);
+                }
+            }
+            return folders;
         }
 
         private static string NormalizeFolderPath(string path)
@@ -179,25 +264,28 @@ namespace OpenRT.Beatmaps
 
         private static List<string> ReadConfiguredFolders(string dataRoot, string propertyName, Action? unread)
         {
-            var folders = new List<string>();
             string settingsPath = Path.Combine(dataRoot, SettingsFileName);
-            if (!File.Exists(settingsPath)) return folders;
+            if (!File.Exists(settingsPath)) return new List<string>();
 
-            try
+            void Unread(string reason)
             {
-                var settings = JObject.Parse(File.ReadAllText(settingsPath));
-                foreach (var folder in settings[propertyName]?.Values<string>() ?? Enumerable.Empty<string?>())
-                {
-                    if (!string.IsNullOrWhiteSpace(folder))
-                        folders.Add(NormalizeFolderPath(Path.Combine(dataRoot, folder)));
-                }
-            }
-            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or InvalidCastException)
-            {
-                Console.WriteLine($"[WARN] ERR_LIBRARY_SETTINGS_INVALID: {settingsPath}: {ex.Message}");
+                Console.WriteLine($"[WARN] ERR_LIBRARY_SETTINGS_INVALID: {settingsPath}: {reason}");
                 unread?.Invoke();
             }
-            return folders;
+
+            string text;
+            try
+            {
+                text = File.ReadAllText(settingsPath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Unread(ex.Message);
+                return new List<string>();
+            }
+            var root = ParseSettings(text, out string? fault);
+            if (fault != null) Unread(fault);
+            return FoldersIn(dataRoot, root?[propertyName], entry => Unread($"{propertyName} holds an entry of the kind {entry.Type} that names no folder"));
         }
 
         /// <summary>

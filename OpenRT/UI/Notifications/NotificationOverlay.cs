@@ -277,6 +277,15 @@ namespace OpenRT.UI.Notifications
             }
         }
 
+        /// <summary>Whether the action toast that is showing is the one <paramref name="owner"/> posted, so that its action can still run.</summary>
+        public bool HasActionOf(object owner)
+        {
+            lock (toastLock)
+            {
+                return FindActionToast() is { } toast && ReferenceEquals(toast.Owner, owner);
+            }
+        }
+
         /// <summary>Tells the action toast where the pointer is, for the timer's hold and the button's hover look (update thread).</summary>
         public void ActionPointerMoved(bool overCard, bool overButton)
         {

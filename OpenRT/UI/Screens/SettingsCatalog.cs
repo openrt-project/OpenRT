@@ -30,7 +30,8 @@ namespace OpenRT.UI.Screens
     /// <param name="ImportSkin">The Import .rts skin button.</param>
     /// <param name="EditSkin">The Edit skin button, which opens the skin editor; the button does nothing when null.</param>
     /// <param name="Mods">The mods, whose OD override the Timing rows edit (the same state as the mod menu's row); the rows are left out when null.</param>
-    /// <param name="Toasts">Where a kept colour change posts its undo toast; no toast is posted when null.</param>
+    /// <param name="Toasts">Where a kept colour change and a reset post their undo toast; no toast is posted when null.</param>
+    /// <param name="IsExternalFolderAway">Whether an added song folder was missing when the songs were last read, which its row then says.</param>
     /// <param name="AccentSkin">The UI skin whose ready accent colours the Accent color rows offer; the rows are left out when null.</param>
     /// <param name="ScreenRefreshHz">The refresh rate of the screen the window is on, for the Frame limit row's numbers; unknown when null or 0.</param>
     /// <param name="SongSelectSkinDim">
@@ -61,6 +62,7 @@ namespace OpenRT.UI.Screens
         Func<IReadOnlyList<string>>? ExternalFolders = null,
         Action? AddExternalFolder = null,
         Action<string>? RemoveExternalFolder = null,
+        Func<string, bool>? IsExternalFolderAway = null,
         Action? OpenRulesets = null,
         Func<UiSkin>? AccentSkin = null,
         Func<double>? ScreenRefreshHz = null,
@@ -350,6 +352,7 @@ namespace OpenRT.UI.Screens
                     : () => Texts.Settings.SongFolderRepeated(shortName, number);
                 string target = folder;
                 yield return new ActionRow(label, () => target, Texts.Common.RemoveEntry, () => env.RemoveExternalFolder?.Invoke(target),
+                    describe: () => env.IsExternalFolderAway?.Invoke(target) == true ? Texts.Settings.SongFolderAway(target) : target,
                     enabled: () => env.RemoveExternalFolder != null)
                 {
                     SearchWords = Texts.Settings.SongFolderSearch
@@ -480,7 +483,7 @@ namespace OpenRT.UI.Screens
                     SearchWords = Texts.Settings.KeymodeHitLineSearch
                 },
                 new ActionRow(Texts.Settings.OwnKeymodeReset, Texts.Settings.OwnKeymodeResetDescription, Texts.Settings.ResetKeymodeSettings,
-                    () => vsrg.ResetProfileOverrides(km), enabled: () => vsrg.HasOverrides(km))
+                    () => KeymodeResets.Overrides(vsrg, km, env.Toasts), enabled: () => vsrg.HasOverrides(km))
                 {
                     Scope = SettingModeScope.Vsrg,
                     SearchWords = Texts.Settings.OwnKeymodeResetSearch
@@ -568,7 +571,7 @@ namespace OpenRT.UI.Screens
             }
 
             entries.Add(new ActionRow(Texts.Settings.LaneKeysReset, Texts.Settings.LaneKeysResetDescription, Texts.Settings.ResetLaneKeys,
-                () => vsrg.ResetKeybinds(km))
+                () => KeymodeResets.Keys(vsrg, km, env.Toasts))
             {
                 Scope = SettingModeScope.Vsrg,
                 SearchWords = Texts.Settings.LaneKeysResetSearch
@@ -954,6 +957,7 @@ namespace OpenRT.UI.Screens
                     new ActionRow(Texts.Settings.OtherGameFile, Texts.Settings.OtherGameFileDescription, Texts.Settings.ChooseSettingsFile, env.ImportSettings,
                         () => env.CanPickFiles() ? Texts.Settings.OtherGameFileDescription() : DropHint)
                     {
+                        ShortText = Texts.Settings.ChooseFile,
                         SearchWords = Texts.Settings.OtherGameFileSearch
                     }
                 }.Concat(ExternalFolderRows(env)).ToArray()),

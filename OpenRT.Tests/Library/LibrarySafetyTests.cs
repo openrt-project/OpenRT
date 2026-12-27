@@ -10,6 +10,8 @@ using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Library;
 using OpenRT.Storage;
+using OpenRT.UI.Notifications;
+using OpenRT.UI.Screens;
 
 namespace OpenRT.Tests.Library
 {
@@ -214,6 +216,120 @@ namespace OpenRT.Tests.Library
             File.WriteAllText(Path.Combine(folder.Root, ChartLibrary.SettingsFileName), "{ not a list of folders");
 
             StartTheGame();
+
+            Assert.That(Liked(), Is.EqualTo("b-liked"));
+        }
+
+        // ---------------------------------------------------------------- a removed song folder
+
+        private static void TickUntil(LibraryGameRig rig, Func<bool> condition, string what) => HangGuard.Until(() =>
+        {
+            rig.Tick();
+            return condition();
+        }, what);
+
+        private static List<string> Songs(LibraryGameRig rig) =>
+            rig.Get<List<BeatmapSet>>("loadedBeatmaps").Select(set => set.SetKey).Order(StringComparer.Ordinal).ToList();
+
+        private static bool Settled(LibraryGameRig rig) => !rig.Get<bool>("libraryReloadDue") && !rig.Get<bool>("libraryLoading");
+
+        // The message that offers the undo stays while the pointer rests on it, however slow the machine is.
+        private void RemoveTheFolder(LibraryGameRig rig)
+        {
+            rig.Call("RemoveExternalFolderByPath", folder.External);
+            Toasts(rig).ActionPointerMoved(overCard: true, overButton: false);
+        }
+
+        private static NotificationOverlay Toasts(LibraryGameRig rig) => rig.Get<NotificationOverlay>("notificationOverlay");
+
+        private void LikeASongOfTheFolderWithANamesake()
+        {
+            folder.OsuFolder("b-liked", "Same Title");
+            Like(folder.Load(out _).Single());
+            folder.Rtm("a-namesake", "Same Title");
+        }
+
+        [Test]
+        public void ARemovalTakenBackAfterTheReloadKeepsTheLikes()
+        {
+            LikeASongOfTheFolderWithANamesake();
+            using (var rig = new LibraryGameRig(folder.Root))
+            {
+                Read(rig);
+                RemoveTheFolder(rig);
+                TickUntil(rig, () => Settled(rig) && Songs(rig).Count == 1, "the library without the folder");
+
+                Assert.That(Toasts(rig).InvokeAction(), Is.True);
+                TickUntil(rig, () => Settled(rig) && Songs(rig).Count == 2, "the library with the folder again");
+            }
+
+            Assert.That(Liked(), Is.EqualTo("b-liked"));
+        }
+
+        [Test]
+        public void ARemovalTakenBackDuringTheReloadKeepsTheLikes()
+        {
+            LikeASongOfTheFolderWithANamesake();
+            using (var rig = new LibraryGameRig(folder.Root))
+            {
+                Read(rig);
+                using var reached = new ManualResetEventSlim();
+                using var goOn = new ManualResetEventSlim();
+                rig.Get<SongLibrary>("songLibrary").Dispose();
+                rig.Set("songLibrary", new SongLibrary(folder.Root, rig.Store)
+                {
+                    Reading = path =>
+                    {
+                        if (Path.GetFileName(path) != "c-new.rtm") return;
+                        reached.Set();
+                        goOn.Wait(HangGuard.Limit);
+                    }
+                });
+                folder.Rtm("c-new", "Other");
+                RemoveTheFolder(rig);
+                rig.Tick();
+                HangGuard.Wait(reached, "the reload that no longer lists the folder");
+
+                Assert.That(Toasts(rig).InvokeAction(), Is.True);
+                goOn.Set();
+                TickUntil(rig, () => Settled(rig) && Songs(rig).Count == 3, "the library with the folder again");
+            }
+
+            Assert.That(Liked(), Is.EqualTo("b-liked"));
+        }
+
+        [Test]
+        public void LikesFollowToTheOtherCopyOnceTheRemovalStands()
+        {
+            LikeASongOfTheFolderWithANamesake();
+            using (var rig = new LibraryGameRig(folder.Root))
+            {
+                Read(rig);
+                RemoveTheFolder(rig);
+                TickUntil(rig, () => Settled(rig) && Songs(rig).Count == 1, "the library without the folder");
+
+                Toasts(rig).DismissAction();
+                rig.Call("RefreshLibrary");
+                TickUntil(rig, () => Settled(rig), "the next reload");
+            }
+
+            Assert.That(Liked(), Is.EqualTo("a-namesake"));
+        }
+
+        [Test]
+        public void LikesStayWhileTheFoldersOfADamagedListAreAddedAgain()
+        {
+            LikeASongOfTheFolderWithANamesake();
+            File.WriteAllText(Path.Combine(folder.Root, ChartLibrary.SettingsFileName), "{ not a list of folders");
+            string other = Directory.CreateDirectory(Path.Combine(folder.Root, "other-songs")).FullName;
+            using (var rig = new LibraryGameRig(folder.Root))
+            {
+                Read(rig);
+                ((SongFolderChanges)rig.Call("get_SongFolders")!).Add(other);
+                Assert.That(rig.Get<bool>("libraryReloadDue"), Is.True, "the folder is added");
+                TickUntil(rig, () => Settled(rig), "the library with the first folder");
+                Assert.That(Songs(rig), Is.EqualTo(new[] { "a-namesake" }), "the folder of the liked song is still missing");
+            }
 
             Assert.That(Liked(), Is.EqualTo("b-liked"));
         }

@@ -94,9 +94,9 @@ import-folder-window-title = Choose song folder
 # $folder: the last part of the folder's path, such as Songs
 import-song-folder-added = { $folder } added
 
-# Where: toast under settings-group-song-folders
+# Where: toast under settings-group-song-folders with the button common-take-back-change; the key Ctrl+Z does the same
 # Means: the folder is no longer connected; its files are untouched
-# Room: wraps, about 45 letters a line
+# Room: about 50 letters, one line
 # $folder: the last part of the folder's path, such as Songs
 import-song-folder-removed = { $folder } removed
 
@@ -109,6 +109,23 @@ import-song-folder-missing = That folder could not be found.
 # Means: the picked folder was connected earlier, so nothing changes
 # Room: wraps, about 45 letters a line
 import-song-folder-duplicate = That folder is already added.
+
+# Where: warning toast under settings-group-song-folders
+# Means: the folder is not connected, because the list of folders in the game's own data could not be opened or saved: mostly a full disk or one that takes no changes
+# Room: wraps, about 45 letters a line, 3 lines at most
+# $folder: the last part of the folder's path, such as Songs
+import-song-folder-add-failed = { $folder } could not be added to your song folder list. The drive OpenRT saves to may be full or read-only.
+
+# Where: warning toast under settings-group-song-folders
+# Means: the folder is still connected, because the list of folders in the game's own data could not be opened or saved: mostly a full disk or one that takes no changes
+# Room: wraps, about 45 letters a line, 3 lines at most
+# $folder: the last part of the folder's path, such as Songs
+import-song-folder-remove-failed = { $folder } could not be removed from your song folder list. The drive OpenRT saves to may be full or read-only.
+
+# Where: warning toast under settings-group-song-folders, after the game has started
+# Means: the saved list of connected folders is damaged; what could be read of it is used, the rest is left out, and no song file is touched
+# Room: wraps, about 45 letters a line, 3 lines at most
+import-song-folders-unreadable = Your song folder list could not be read completely. Nothing was deleted. Add any missing folders again in Settings.
 
 # Where: warning toast under settings-group-song-folders
 # Means: the system's folder window did not open

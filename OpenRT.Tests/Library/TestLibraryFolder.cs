@@ -33,7 +33,11 @@ namespace OpenRT.Tests.Library
         public void Dispose()
         {
             SqliteConnection.ClearAllPools();
-            if (Directory.Exists(Root)) Directory.Delete(Root, recursive: true);
+            // A scan the game left behind can still hold a file for a moment.
+            WindowsFileLock.Retry(() =>
+            {
+                if (Directory.Exists(Root)) Directory.Delete(Root, recursive: true);
+            });
         }
 
         private static void Write(string path, string text) => File.WriteAllText(path, text, new UTF8Encoding(false));

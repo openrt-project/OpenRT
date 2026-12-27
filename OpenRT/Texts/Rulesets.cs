@@ -416,6 +416,13 @@ namespace OpenRT
 
             /// <summary>
             /// Where: rulesets screen, card above the list, failure
+            /// Means: the star of a ruleset (rulesets-filter-starred) could not be set or taken away: mostly a full disk or one that takes no changes
+            /// Room: about 58 letters, one line
+            /// </summary>
+            public static partial string StarFailed();
+
+            /// <summary>
+            /// Where: rulesets screen, card above the list, failure
             /// Means: no file window exists on this system; the player can still drag a file with the ending .ruleset into the game, or put it in the folder that common-open-folder opens
             /// Room: about 58 letters, one line, longer text is cut today
             /// </summary>
