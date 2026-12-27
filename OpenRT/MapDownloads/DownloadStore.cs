@@ -296,15 +296,11 @@ namespace OpenRT.MapDownloads
                 {
                     UnauthorizedAccessException denied => new UnauthorizedAccessException(denied.Message, denied),
                     // The code of the error stays, by which a full drive is told from a folder that takes no file.
-                    IOException failed when !IsHeldElsewhere(failed) => new IOException(failed.Message, failed.HResult),
+                    IOException failed when !FileLock.IsHeldElsewhere(failed) => new IOException(failed.Message, failed.HResult),
                     _ => new AnotherWindowException()
                 };
             }
         }
-
-        // ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION of Windows, and EWOULDBLOCK of Linux and of macOS.
-        private static bool IsHeldElsewhere(IOException ex) => ex.HResult is unchecked((int)0x80070020) or unchecked((int)0x80070021)
-            || (!OperatingSystem.IsWindows() && ex.HResult is 11 or 35);
 
         // Whether this window writes. The first to hold the lock file does, until it closes. A window that was refused asks
         // again each time, so that one started while another was closing gets its turn.

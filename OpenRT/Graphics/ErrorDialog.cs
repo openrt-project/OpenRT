@@ -5,12 +5,12 @@ using Veldrid.Sdl2;
 namespace OpenRT.Graphics
 {
     /// <summary>
-    /// The system's own message box, for a failure that ends the start before the game can draw a message itself.
+    /// The system's own message box, for what ends the start before the game can draw a message itself.
     /// </summary>
     internal static class ErrorDialog
     {
-        // SDL_MESSAGEBOX_ERROR.
-        private const uint Error = 0x10;
+        // SDL_MESSAGEBOX_ERROR and SDL_MESSAGEBOX_INFORMATION.
+        private const uint Error = 0x10, Information = 0x40;
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate int ShowSimpleMessageBox(
@@ -23,13 +23,18 @@ namespace OpenRT.Graphics
         /// Shows the message over <paramref name="window"/> and waits until the player closes it. A system on which SDL
         /// cannot show one gets a line in the log only.
         /// </summary>
-        public static void Show(IntPtr window, string title, string message)
+        public static void Show(IntPtr window, string title, string message) => Show(Error, window, title, message);
+
+        /// <summary>The same for a start that has no window and ends without a failure of its own.</summary>
+        public static void ShowNote(string title, string message) => Show(Information, IntPtr.Zero, title, message);
+
+        private static void Show(uint kind, IntPtr window, string title, string message)
         {
             try
             {
                 // Sdl2Native.LoadFunction answers null for a function SDL lacks.
                 var show = Sdl2Native.LoadFunction<ShowSimpleMessageBox>("SDL_ShowSimpleMessageBox");
-                if (show == null || show(Error, title, message, window) != 0)
+                if (show == null || show(kind, title, message, window) != 0)
                     Console.WriteLine($"[WARN] ERR_ERROR_DIALOG_NOT_SHOWN: {title}: {message}");
             }
             catch (Exception ex) when (ex is DllNotFoundException or InvalidOperationException)

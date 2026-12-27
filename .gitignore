@@ -34,6 +34,7 @@ Skins/
 # Per-machine chart folders, database, replays, and settings in a source checkout's data folder (the repository root)
 /library.json
 /openrt.db*
+/openrt.lock
 /Replays/
 /settings.json
 /settings.json.*

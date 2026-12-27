@@ -27,7 +27,14 @@ namespace OpenRT.Graphics
         private delegate int SetHint([MarshalAs(UnmanagedType.LPUTF8Str)] string name, [MarshalAs(UnmanagedType.LPUTF8Str)] string value);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate void RestoreWindow(IntPtr window);
+        private delegate void ChangeWindow(IntPtr window);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int FlashWindow(IntPtr window, int operation);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetForegroundWindow(IntPtr window);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate int GetDisplayUsableBounds(int displayIndex, out DesktopRect bounds);
@@ -69,7 +76,7 @@ namespace OpenRT.Graphics
         /// <summary>Takes a maximized window out of that state; any other window is left as it is.</summary>
         public static void Unmaximize(IntPtr window)
         {
-            if ((Sdl2Native.SDL_GetWindowFlags(window) & SDL_WindowFlags.Maximized) != 0) Load<RestoreWindow>("SDL_RestoreWindow")(window);
+            if ((Sdl2Native.SDL_GetWindowFlags(window) & SDL_WindowFlags.Maximized) != 0) Load<ChangeWindow>("SDL_RestoreWindow")(window);
         }
 
         /// <summary>
@@ -88,6 +95,30 @@ namespace OpenRT.Graphics
             DesktopRect area = WindowedArea(usable, known ? new WindowFrame(top, left, bottom, right) : new WindowFrame(AssumedTitleBar, 0, 0, 0));
             resize(window, area.Width, area.Height);
             Load<SetWindowPosition>("SDL_SetWindowPosition")(window, area.X, area.Y);
+        }
+
+        /// <summary>
+        /// Shows <paramref name="window"/> to the player: out of the taskbar and in front of other windows. A desktop that does not
+        /// let a program take the focus, as is usual on Wayland, marks the window as wanting attention instead.
+        /// </summary>
+        public static void BringToFront(Sdl2Window window)
+        {
+            // SDL_FLASH_UNTIL_FOCUSED.
+            const int UntilFocused = 2;
+
+            IntPtr handle = window.SdlWindowHandle;
+            if ((Sdl2Native.SDL_GetWindowFlags(handle) & SDL_WindowFlags.Minimized) != 0) Load<ChangeWindow>("SDL_RestoreWindow")(handle);
+            Load<ChangeWindow>("SDL_RaiseWindow")(handle);
+            if (OperatingSystem.IsWindows())
+            {
+                // Raising alone need not move the keyboard there. A refusal makes Windows flash the button in the taskbar by itself.
+                SetForegroundWindow(window.Handle);
+                return;
+            }
+            // Whether the desktop agreed shows only later. SDL takes the mark back when the focus arrives, and only SDL from 2.0.16
+            // on can set it.
+            if ((Sdl2Native.SDL_GetWindowFlags(handle) & SDL_WindowFlags.InputFocus) == 0)
+                Sdl2Native.LoadFunction<FlashWindow>("SDL_FlashWindow")?.Invoke(handle, UntilFocused);
         }
 
         /// <summary>

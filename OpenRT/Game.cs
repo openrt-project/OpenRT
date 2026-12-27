@@ -789,6 +789,7 @@ namespace OpenRT
                 rulesetManager, rulesetCompare, rulesetEditor, profileScreen, musicScreen, getMapsScreen);
 
             threadRunner.Start();
+            Action showWindow = () => ShowWindow(window);
 
             // 3. Message Pump Loop
             while (isRunning && window.Exists)
@@ -796,6 +797,7 @@ namespace OpenRT
                 InputSnapshot snapshot = window.PumpEvents();
                 if (!isRunning || !window.Exists) break;
                 capsLockOn = capsLockSource();
+                ShowRequests.Take(showWindow);
 
                 // Process pending window mode switches on the main thread
                 int targetMode = Interlocked.Exchange(ref pendingWindowMode, -1);
@@ -825,6 +827,8 @@ namespace OpenRT
                 // timestamps within ~1 ms of the key press instead of one drawn frame.
                 Thread.Sleep(1);
             }
+
+            ShowRequests.Close();
 
             // The cursor setting outlives the window in the video system, so a play that was left by closing the window must not
             // leave it hidden.
@@ -9900,6 +9904,8 @@ namespace OpenRT
             // Run may have failed part-way (no graphics device, no audio device), leaving later fields unset; a
             // failure here would replace the startup error in the log.
             using var closing = Deadline(ClosingLimit, "the game to close");
+            // Run closes them as well, unless it failed.
+            ShowRequests.Close();
             SaveForClosing();
             // Everything is saved. What follows frees memory and devices, some of which a draw thread that never stopped still uses.
             if (LeaveGraphicsToTheProcessEnd()) return;

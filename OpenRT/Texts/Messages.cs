@@ -28,6 +28,20 @@ namespace OpenRT
             /// </summary>
             public static partial string DatabaseNewer();
 
+            /// <summary>
+            /// Where: title of the system's own message box, shown when the player opens the game a second time and the first one does not react
+            /// Means: the game is running already
+            /// Room: about 40 letters, one line
+            /// </summary>
+            public static partial string AlreadyOpenTitle();
+
+            /// <summary>
+            /// Where: body of the message box under messages-already-open-title
+            /// Means: the running game did not come to the front and did not end; the player has to close it before the game can be opened again
+            /// Room: free, the system wraps it
+            /// </summary>
+            public static partial string AlreadyOpen();
+
             // ---------------------------------------------------------------- window and song library
 
             /// <summary>

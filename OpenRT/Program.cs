@@ -3,9 +3,11 @@ using System.Runtime.InteropServices;
 using OpenRT.Audio;
 using OpenRT.Configuration;
 using OpenRT.Formats;
+using OpenRT.Graphics;
 using OpenRT.Localization;
 using OpenRT.Rating;
 using OpenRT.Snapshots;
+using OpenRT.Startup;
 using OpenRT.UI.Preview;
 
 namespace OpenRT
@@ -78,6 +80,21 @@ namespace OpenRT
             var storageWarnings = new List<string>();
             var resolved = UserStorage.Resolve(AppContext.BaseDirectory, storageWarnings.Add);
             var storage = run != null ? SnapshotDataFolder.ForRun(resolved, AppContext.BaseDirectory, storageWarnings.Add) : resolved;
+
+            // Before anything in the folder is opened: a second start must not touch the log, the settings and the database of the
+            // running game. Snapshot and performance runs are not the player's game and may run beside it.
+            var showRequests = new ShowRequests();
+            OnlyGame? onlyGame = null;
+            if (run == null)
+            {
+                onlyGame = OnlyGame.Enter(storage.Root, showRequests, storageWarnings.Add);
+                if (onlyGame.Result != StartResult.Open)
+                {
+                    LeaveToTheRunningGame(onlyGame.Result, storage.Root);
+                    return;
+                }
+            }
+
             LogFile.Start(storage.Root);
             var errorWatch = run != null ? ConsoleErrorWatch.Install() : null;
             if (run != null) AudioManager.DefaultDevice = AudioManager.NoSoundDevice;
@@ -121,11 +138,17 @@ namespace OpenRT
                     }
                 }
 
+                // The folder is free for the next start when the process ends, and Windows does not let that one move a log that is
+                // still open.
+                onlyGame?.StopListening();
+                LogFile.Stop();
+
                 // On Linux, libbass tears down ALSA from its own unload code at process exit and crashes in
                 // dlclose (SIGSEGV after the game has shut down). The game has disposed everything above, so
-                // end the process without running native unload code. A game that a driver held up ends the same way on
-                // any system: a thread left inside the driver can hold what its unload code waits for.
-                if (stuck || OperatingSystem.IsLinux())
+                // end the process without running native unload code. Windows ends the same way: a driver whose unload code
+                // waits for ever would leave a game without a window that keeps the next one from starting. So does a game on a
+                // Mac that a driver held up, where a thread left inside can hold what the unload code waits for.
+                if (stuck || !OperatingSystem.IsMacOS())
                 {
                     Console.Out.Flush();
                     EndWithoutUnloading(Environment.ExitCode);
@@ -136,7 +159,8 @@ namespace OpenRT
             {
                 game = new Game(storage, run?.OutputFolder, run?.Filter, verifySettled, perfRuns: run?.Mode == SnapshotMode.PerfRuns)
                 {
-                    EndStuckProcess = () => Leave(stuck: true)
+                    EndStuckProcess = () => Leave(stuck: true),
+                    ShowRequests = showRequests
                 };
                 RunThenClose(game, game.Run, Crashed);
             }
@@ -146,6 +170,20 @@ namespace OpenRT
             }
 
             Leave(stuck: game?.GraphicsLeftBehind == true);
+            GC.KeepAlive(onlyGame);
+        }
+
+        // A second start opens no window and no log of its own: the game that runs in the folder has both.
+        private static void LeaveToTheRunningGame(StartResult result, string dataFolder)
+        {
+            if (result == StartResult.ShownInstead)
+            {
+                Console.WriteLine($"[INFO] OpenRT is already open with the data folder {dataFolder}; it was asked to show its window");
+                return;
+            }
+            Console.WriteLine($"[ERROR] ERR_GAME_ALREADY_OPEN: another OpenRT holds the data folder {dataFolder} and does not answer");
+            Environment.ExitCode = 1;
+            ErrorDialog.ShowNote(Texts.Messages.AlreadyOpenTitle(), Texts.Messages.AlreadyOpen());
         }
 
         /// <summary>
