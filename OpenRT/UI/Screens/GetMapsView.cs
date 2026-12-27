@@ -63,7 +63,13 @@ namespace OpenRT.UI.Screens
         QueuePause,
         QueueCancel,
         QueuePlay,
-        QueueRetry
+        QueueRetry,
+
+        /// <summary>A control of the sign-in card; the index is its <see cref="GetMapsSignInPart"/>.</summary>
+        SignIn,
+
+        /// <summary>A row of the account's panel; the index is its <see cref="GetMapsAccountRow"/>.</summary>
+        AccountRow
     }
 
     public readonly record struct GetMapsHit(GetMapsHitKind Kind, int Index, RectangleF Rect);
@@ -215,7 +221,11 @@ namespace OpenRT.UI.Screens
             p.Backdrop(backdrop);
             DrawHeader(p, m, player);
 
-            if (m.Page is GetMapsPage.Offline or GetMapsPage.Closed or GetMapsPage.Unreachable)
+            if (m.Page == GetMapsPage.SignIn && m.SignIn is { } card)
+            {
+                DrawSignIn(p, m, card);
+            }
+            else if (m.Page is GetMapsPage.Offline or GetMapsPage.Closed or GetMapsPage.Unreachable)
             {
                 DrawUnavailable(p, m);
             }
@@ -232,6 +242,8 @@ namespace OpenRT.UI.Screens
                 DrawHints(p, m);
                 DrawOpenPanel(p, m);
             }
+            // Over every page, as the player card is on every page.
+            if (m.Panel == GetMapsPanel.Account && m.Account is { } account) DrawAccount(p, m, account);
 
             MenuRail.Draw(p, Height, m.RailStyle, RailDestination.GetMaps);
             for (int i = 0; i < MenuRail.Entries.Count; i++) Add(GetMapsHitKind.Rail, i, MenuRail.EntryRect(i, m.RailStyle, Height));
@@ -248,7 +260,16 @@ namespace OpenRT.UI.Screens
         // The part the keyboard focus is on; the index is -1 for a part there is one of.
         private (GetMapsHitKind Kind, int Index)? FocusedPart(GetMapsViewModel m)
         {
+            // A field of the sign-in card says with its own edge that it has the focus, and while a sign-in is checked Enter
+            // presses nothing on the card.
+            if (m.Panel == GetMapsPanel.None && (m.Focus is GetMapsFocus.SignInName or GetMapsFocus.SignInPassword
+                || (m.Focus == GetMapsFocus.SignInSubmit && m.SignIn?.Stage == SignInStage.Checking))) return null;
             if (m.Panel == GetMapsPanel.Modes) return (GetMapsHitKind.ModeChoice, m.PanelCursor);
+            if (m.Panel == GetMapsPanel.Account)
+            {
+                if (m.Account is not { } account) return null;
+                return (GetMapsHitKind.AccountRow, (int)account.Rows[Math.Clamp(m.PanelCursor, 0, account.Rows.Count - 1)]);
+            }
             if (m.Panel == GetMapsPanel.Filters)
             {
                 var rows = FilterRows(m.ManyModes, m.ManyGames);
@@ -282,6 +303,9 @@ namespace OpenRT.UI.Screens
                     ? (GetMapsHitKind.QueueCancel, job)
                     : (m.Queue[job].Finished ? GetMapsHitKind.QueuePlay : m.Queue[job].Failed ? GetMapsHitKind.QueueRetry : GetMapsHitKind.QueuePause, job),
                 GetMapsFocus.Player => (GetMapsHitKind.Player, m.FocusIndex),
+                GetMapsFocus.Account => (GetMapsHitKind.UserPill, -1),
+                >= GetMapsFocus.SignInName and <= GetMapsFocus.SignInSubmit =>
+                    (GetMapsHitKind.SignIn, m.Focus - GetMapsFocus.SignInName),
                 _ => null
             };
         }

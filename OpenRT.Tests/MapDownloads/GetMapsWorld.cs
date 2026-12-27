@@ -2,9 +2,13 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http;
 using Newtonsoft.Json.Linq;
+using OpenRT.Accounts;
 using OpenRT.Audio;
 using OpenRT.Framework.Bindables;
+using OpenRT.Input;
 using OpenRT.MapDownloads;
+using OpenRT.UI.Notifications;
+using OpenRT.UI.Preview;
 using OpenRT.UI.Screens;
 using Veldrid;
 
@@ -15,10 +19,22 @@ namespace OpenRT.Tests.MapDownloads
     {
         private readonly AudioManager audio = new(AudioManager.NoSoundDevice);
 
-        public GetMapsWorld()
+        /// <param name="signedIn">Starts with a sign-in kept from an earlier start, so that the page shows the maps.</param>
+        public GetMapsWorld(bool signedIn = true)
         {
             World = new DownloadWorld();
             World.Server.Intercept = Answer;
+            Clipboard = new ClipboardText(() => Copied);
+            if (signedIn)
+            {
+                World.Keyring.Kept[FakeMapServer.Address] = World.Server.OpenSession();
+                // The account alone: a step of the whole service would take up the downloads before a test has set the scene.
+                HangGuard.Until(() =>
+                {
+                    World.Account.Update();
+                    return World.Account.State is AccountState.SignedIn;
+                }, "the kept sign-in");
+            }
             var service = World.Service;
             Covers = new CoverCache(service.Server, Path.Combine(World.Root, "covers"), World.Log.Enqueue);
             Preview = new MapPreviewPlayer(service.Server, audio.LoadTrack, Music, Failures.Add, World.Log.Enqueue);
@@ -32,7 +48,13 @@ namespace OpenRT.Tests.MapDownloads
                 NowMs = () => Now,
                 PlayMap = Played.Add,
                 PlayOwnMaps = () => PlayedOwn++,
-                OpenMapsFolder = () => OpenedFolder++
+                OpenMapsFolder = () => OpenedFolder++,
+                OpenProfile = () => OpenedProfile++,
+                OpenPage = OpenedPages.Add,
+                Notify = (message, type) => Notices.Add((message, type)),
+                Clipboard = Clipboard,
+                UserPill = () => SongSelectUserPill.Build("Player", OpenRT.Beatmaps.KeymodeKey.Typing, 24.10),
+                Clock = () => DateTimeOffset.UtcNow + World.Ahead
             });
         }
 
@@ -46,6 +68,13 @@ namespace OpenRT.Tests.MapDownloads
         public List<ListedMap> Played { get; } = new();
         public int PlayedOwn { get; private set; }
         public int OpenedFolder { get; private set; }
+        public int OpenedProfile { get; private set; }
+        public List<string> OpenedPages { get; } = new();
+        public List<(string Message, ToastType Type)> Notices { get; } = new();
+        public ClipboardText Clipboard { get; }
+
+        /// <summary>What the clipboard holds.</summary>
+        public string? Copied { get; set; }
         public double Now { get; set; } = 1_000.0;
 
         /// <summary>Answers in the server's place before the stand-in does; null lets it answer.</summary>

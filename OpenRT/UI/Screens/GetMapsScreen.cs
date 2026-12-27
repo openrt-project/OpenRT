@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using OpenRT.Accounts;
 using OpenRT.Beatmaps;
 using OpenRT.Configuration;
 using OpenRT.Framework.Bindables;
@@ -11,6 +12,7 @@ using OpenRT.Input;
 using OpenRT.Localization;
 using OpenRT.MapDownloads;
 using OpenRT.UI.Kit;
+using OpenRT.UI.Notifications;
 using OpenRT.UI.Preview;
 using Veldrid;
 
@@ -58,6 +60,18 @@ namespace OpenRT.UI.Screens
 
         public Action PlayOwnMaps { get; init; } = () => { };
         public Action OpenMapsFolder { get; init; } = () => { };
+
+        /// <summary>Opens a page in the player's web browser.</summary>
+        public Action<string> OpenPage { get; init; } = _ => { };
+
+        /// <summary>Posts a short notice.</summary>
+        public Action<string, ToastType> Notify { get; init; } = (_, _) => { };
+
+        /// <summary>The clipboard, which the sign-in card pastes from; null offers none.</summary>
+        public ClipboardText? Clipboard { get; init; }
+
+        /// <summary>The time of day, which the server's waits are told in.</summary>
+        public Func<DateTimeOffset> Clock { get; init; } = () => DateTimeOffset.UtcNow;
     }
 
     /// <summary>
@@ -95,7 +109,7 @@ namespace OpenRT.UI.Screens
 
         /// <summary>Everything a snapshot is made from, compared without building one.</summary>
         private readonly record struct Stamp(
-            (long Changes, MapSearchState Search, MapCounts? Counts, object? Library, object Downloads, long? Free) Data,
+            (long Changes, MapSearchState Search, MapCounts? Counts, object? Library, object Downloads, long? Free, object? Account) Data,
             (int Covers, float Scroll, float QueueScroll, object? Pill, object? Player, MenuRailStyle Rail, object Words) View,
             (long? Number, bool Sounding) Preview);
 
@@ -225,6 +239,9 @@ namespace OpenRT.UI.Screens
             ownedDueMs = updatedAtMs;
             covers.ForgetFailures();
             System.Threading.Volatile.Write(ref isOpen, true);
+            cardUp = false;
+            TakeAccount(updatedAtMs);
+            TakeCard();
             // A list already there stays; one that failed is asked for again.
             Ask();
             changes++;
@@ -237,6 +254,9 @@ namespace OpenRT.UI.Screens
             System.Threading.Volatile.Write(ref isOpen, false);
             CancelPointer();
             preview.Stop();
+            ForgetPassword();
+            askingSignOut = false;
+            doneUntilMs = null;
         }
 
         public void Dispose()
@@ -249,8 +269,11 @@ namespace OpenRT.UI.Screens
         public void Update()
         {
             DoPending();
-            if (!IsOpen) return;
             double now = environment.NowMs();
+            TakeAccount(now);
+            if (!IsOpen) return;
+            TakeCard();
+            UpdateCard();
             if (now >= askAtMs) Ask();
             if (now >= lookDueMs)
             {
@@ -318,6 +341,8 @@ namespace OpenRT.UI.Screens
         private void Ask()
         {
             askAtMs = double.PositiveInfinity;
+            // The list is asked for once somebody is signed in.
+            if (SignInShows) return;
             var query = BuildQuery();
             if (query != service.Search.State.Query)
             {
@@ -384,7 +409,7 @@ namespace OpenRT.UI.Screens
             var library = environment.Library();
             var items = downloads.Items;
             var stamp = new Stamp(
-                (changes, state, search.Counts, library, items, free),
+                (changes, state, search.Counts, library, items, free, Account?.State),
                 (covers.Version, scroller.Position, queueScroll, environment.PillStamp(), environment.PlayerStamp(), environment.RailStyle(),
                     TextStore.Current),
                 (preview.Number, preview.Sounding));
@@ -394,12 +419,21 @@ namespace OpenRT.UI.Screens
             UpdateModes(search.Counts);
             UpdateJobs(items);
             UpdateCards(state, library);
-            LoadMoreWhenNear(state);
             queueScroll = Math.Clamp(queueScroll, 0f, GetMapsView.MaxQueueScroll(queue.Count));
-            // While maps are on their way the focus stays where it is, so that it is on the list once that is there.
-            if (page != GetMapsPage.Loading && !Offers(focus))
-                focus = Offers(GetMapsFocus.List) ? GetMapsFocus.List : Offers(GetMapsFocus.State) ? GetMapsFocus.State : GetMapsFocus.Search;
-            published = new Snapshot(BuildModel(service.Search.State));
+            if (SignInShows)
+            {
+                if (doneUntilMs == null && !Offers(focus)) focus = StartOfCard();
+                wantedCovers.Clear();
+                published = new Snapshot(BuildCard());
+            }
+            else
+            {
+                LoadMoreWhenNear(state);
+                // While maps are on their way the focus stays where it is, so that it is on the list once that is there.
+                if (page != GetMapsPage.Loading && !Offers(focus))
+                    focus = Offers(GetMapsFocus.List) ? GetMapsFocus.List : Offers(GetMapsFocus.State) ? GetMapsFocus.State : GetMapsFocus.Search;
+                published = new Snapshot(BuildModel(service.Search.State));
+            }
             covers.Want(wantedCovers);
             covers.Update();
         }
@@ -494,6 +528,9 @@ namespace OpenRT.UI.Screens
                 {
                     MapFault.Offline => GetMapsPage.Offline,
                     MapFault.Closed => GetMapsPage.Closed,
+                    // The session has just ended, which the account says at the next step.
+                    MapFault.SignInNeeded or MapFault.SessionEnded or MapFault.Suspended or MapFault.Closing
+                        when Account is { Session.Token: null } => GetMapsPage.Loading,
                     _ => GetMapsPage.Unreachable
                 },
                 SearchPhase.Idle or SearchPhase.Loading => GetMapsPage.Loading,
@@ -653,7 +690,8 @@ namespace OpenRT.UI.Screens
         private GetMapsBanner BannerOf(MapSearchState state)
         {
             if (jobBanner != GetMapsBanner.None) return jobBanner;
-            if (state.Phase == SearchPhase.Failed && state.Maps.Count > 0)
+            if (state.Phase == SearchPhase.Failed && state.Maps.Count > 0
+                && state.Failure?.Fault is not (MapFault.SignInNeeded or MapFault.SessionEnded or MapFault.Suspended or MapFault.Closing))
             {
                 return state.Failure?.Fault switch
                 {
@@ -747,6 +785,7 @@ namespace OpenRT.UI.Screens
                 FocusIndex = focusIndex,
                 Hover = hover,
                 UserPill = environment.UserPill(),
+                Account = PanelOfAccount(),
                 RailStyle = environment.RailStyle(),
                 RailTooltip = NamedRailEntry()
             };

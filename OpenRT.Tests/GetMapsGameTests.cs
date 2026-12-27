@@ -1,8 +1,10 @@
 using System.Net.Http;
 using System.Reflection;
+using OpenRT.Accounts;
 using OpenRT.Audio;
 using OpenRT.MapDownloads;
 using OpenRT.Rating;
+using OpenRT.Tests.Accounts;
 using OpenRT.Threading;
 using OpenRT.Tests.MapDownloads;
 using OpenRT.UI.Kit;
@@ -62,14 +64,20 @@ namespace OpenRT.Tests
             if (Directory.Exists(root)) WindowsFileLock.Retry(() => Directory.Delete(root, recursive: true));
         }
 
-        private ScreenRig Rig(bool slow = false)
+        private ScreenRig Rig(bool slow = false, bool accounts = false)
         {
             var handler = slow ? (HttpMessageHandler)new SlowServer(server, answering.Task) : server;
-            var client = new MapServerClient(new Uri(FakeMapServer.Address), "1.2.3", allowHttp: false, () => handler,
-                timeLimit: TimeSpan.FromMinutes(10), networkAvailable: () => true);
+            var address = new Uri(FakeMapServer.Address);
+            var session = new ServerSession();
+            var client = new MapServerClient(address, "1.2.3", allowHttp: false, () => handler,
+                timeLimit: TimeSpan.FromMinutes(10), networkAvailable: () => true) { Session = session };
             var environment = new DownloadEnvironment(() => DateTimeOffset.UtcNow, (_, cancel) => Task.Delay(1, cancel),
                 TimeSpan.FromMinutes(5), () => true, Windows: false);
-            rig = new ScreenRig(maps: new MapDownloadService(client, root, new TestDisk(), environment, _ => { }));
+            var account = accounts
+                ? new AccountService(new AccountClient(address, "1.2.3", session, () => handler, networkAvailable: () => true), session,
+                    new TestKeyring(), FakeMapServer.Address, "OpenRT on Linux", environment.Clock, _ => { })
+                : null;
+            rig = new ScreenRig(maps: new MapDownloadService(client, root, new TestDisk(), environment, _ => { }, account));
             // The update step of the game asks for ratings and for the window's shape, which the rig's screens never do. The
             // shape of a capture stands in for the window, so that the step runs without a graphics device.
             rig.Set("odRatings", new OdOverrideRatings());
@@ -112,6 +120,38 @@ namespace OpenRT.Tests
 
             rig.Press(Key.Escape);
             Assert.That(Page(rig).IsOpen, Is.True, "the first Esc clears the search");
+            rig.Press(Key.Escape);
+            Assert.That(Page(rig).IsOpen, Is.False);
+        }
+
+        [Test]
+        public void TypingOnTheSignInCardWorksNoKeyOfTheMenus()
+        {
+            var rig = Rig(accounts: true);
+            rig.Call("OpenGetMaps");
+            rig.Call("UpdateStep", 1.0);
+
+            Assert.That(Page(rig).Focus, Is.EqualTo(GetMapsFocus.SignInName));
+            rig.Type("m p 5");
+            Assert.That(Page(rig).IsOpen, Is.True, "no letter or space of the name is a key of the menus");
+            rig.Press(Key.Tab);
+            rig.Type("o j k");
+            Assert.That(Page(rig).TypesInACardField, Is.True);
+            // AltGr as Windows reports it: the letter it types arrives on its own, and Control with its key opens nothing.
+            rig.Press(Key.O, ModifierKeys.Control | ModifierKeys.Alt);
+            rig.Press(Key.M, ModifierKeys.Control | ModifierKeys.Alt);
+            rig.Call("UpdateStep", 1.0);
+
+            var card = Page(rig).Model!.SignIn!;
+            Assert.Multiple(() =>
+            {
+                Assert.That(card.Name, Is.EqualTo("m p 5"));
+                Assert.That(card.Password.Length, Is.EqualTo(5));
+                Assert.That(Page(rig).IsOpen, Is.True);
+                Assert.That(rig.Get<MusicScreen>("musicScreen").IsOpen, Is.False);
+                Assert.That(rig.PanelOpen, Is.False);
+                Assert.That(rig.Get<string>("searchQuery"), Is.Empty);
+            });
             rig.Press(Key.Escape);
             Assert.That(Page(rig).IsOpen, Is.False);
         }

@@ -1,6 +1,7 @@
 using System.Net.Http;
 using System.Numerics;
 using Newtonsoft.Json.Linq;
+using OpenRT.Accounts;
 using OpenRT.Configuration;
 using OpenRT.Graphics;
 using OpenRT.Graphics.Fonts;
@@ -49,12 +50,20 @@ namespace OpenRT.Tests
             private readonly Func<PreviewChart, UiSkin> theme = PreviewTheme.For(canvas!.Shipped, new UiPreferences { Mode = ThemeMode.Light });
 
             public Drawn(params FakeMap[] maps)
+                : this(signedIn: true, maps)
             {
-                Maps = new GetMapsWorld();
+            }
+
+            public Drawn(bool signedIn, params FakeMap[] maps)
+            {
+                Maps = new GetMapsWorld(signedIn);
                 // Measured after the downloads of an earlier run are taken up. Each makes a new frame, so a test starts after both.
                 Maps.World.Disk.Free = 1L << 40;
                 Maps.OpenWith(maps);
-                Maps.Until(() => Maps.Model.Free != null, "the free space");
+                // The sign-in card's model has no free space, so the service is asked.
+                Maps.Until(() => Maps.World.Service.FreeBytes != null, "the free space");
+                // The page looks at it once a second of its own clock; this step reaches the next look.
+                Maps.Step(1000.0);
                 Draw();
             }
 
@@ -165,6 +174,93 @@ namespace OpenRT.Tests
             page.Click(GetMapsHitKind.Clear);
             Assert.That(page.Maps.Model.FiltersOn, Is.False);
             Assert.That(page.Maps.Model.Explicit, Is.False, "the switch stays");
+        }
+
+        [Test]
+        public void ThePointerWorksTheSignInCardAndNoDrawnTextHoldsThePassword()
+        {
+            const string Password = "an invented passphrase";
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            using var page = new Drawn(signedIn: false, Map(1));
+            void Part(GetMapsSignInPart part) => page.Click(GetMapsHitKind.SignIn, (int)part);
+            void Write(string text)
+            {
+                foreach (char character in text) page.Screen.HandleText(character);
+                page.Draw();
+            }
+
+            Part(GetMapsSignInPart.Name);
+            Write("Invented_Player");
+            Part(GetMapsSignInPart.Password);
+            Write(Password);
+            var masked = page.Draw().Select(t => t.Text).ToList();
+            Part(GetMapsSignInPart.Reveal);
+            Assert.That(page.Maps.Model.SignIn!.ShowPassword, Is.True);
+            var shown = page.Draw().Select(t => t.Text).ToList();
+            Part(GetMapsSignInPart.Stay);
+            Assert.That(page.Maps.Model.SignIn!.Stay, Is.False);
+            Part(GetMapsSignInPart.Forgot);
+            Part(GetMapsSignInPart.Register);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(masked.Concat(shown), Has.None.Contains("invented").And.None.Contains("phrase"));
+                Assert.That(shown.Count(t => t.Length == 1), Is.GreaterThanOrEqualTo(Password.Length - 2), "letter by letter");
+                Assert.That(page.Maps.OpenedPages, Has.Count.EqualTo(2));
+            });
+            Part(GetMapsSignInPart.Submit);
+            page.Until(() => page.Maps.World.Account.State is AccountState.SignedIn, "the sign-in");
+        }
+
+        [Test]
+        public void ThePointerGivesUpASignInOnItsWay()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            using var page = new Drawn(signedIn: false, Map(1));
+            using var answer = new ManualResetEventSlim();
+            page.Maps.Intercept = request =>
+            {
+                if (request.RequestUri!.AbsolutePath == "/api/v1/game/sessions") answer.Wait(HangGuard.Limit);
+                return null;
+            };
+            void Part(GetMapsSignInPart part) => page.Click(GetMapsHitKind.SignIn, (int)part);
+            foreach (char character in "Invented_Player") page.Screen.HandleText(character);
+            page.Draw();
+            Part(GetMapsSignInPart.Password);
+            foreach (char character in "an invented passphrase") page.Screen.HandleText(character);
+            page.Draw();
+            Part(GetMapsSignInPart.Submit);
+            Assert.That(page.Maps.Model.SignIn!.Stage, Is.EqualTo(SignInStage.Checking));
+
+            Part(GetMapsSignInPart.Submit);
+            answer.Set();
+
+            Assert.That(page.Maps.World.Account.State, Is.InstanceOf<AccountState.SignedOut>());
+        }
+
+        [Test]
+        public void ThePlayerCardOpensTheAccountsPanelWhichThePointerWorks()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            using var page = new Drawn(Map(1));
+            void Row(GetMapsAccountRow row) => page.Click(GetMapsHitKind.AccountRow, (int)row);
+
+            page.Click(GetMapsHitKind.UserPill);
+            Assert.That(page.Screen.Panel, Is.EqualTo(GetMapsPanel.Account));
+            page.Click(GetMapsHitKind.UserPill);
+            Assert.That(page.Screen.Panel, Is.EqualTo(GetMapsPanel.None), "a second press closes it");
+
+            page.Click(GetMapsHitKind.UserPill);
+            Row(GetMapsAccountRow.SignOutEverywhere);
+            Row(GetMapsAccountRow.KeepSignedIn);
+            Row(GetMapsAccountRow.Profile);
+            Assert.That(page.Maps.OpenedProfile, Is.EqualTo(1));
+
+            page.Click(GetMapsHitKind.UserPill);
+            Row(GetMapsAccountRow.SignOut);
+            Assert.That(page.Maps.Model.Page, Is.EqualTo(GetMapsPage.SignIn));
+            page.Click(GetMapsHitKind.UserPill);
+            Assert.That(page.Maps.OpenedProfile, Is.EqualTo(2), "signed out, the card opens the profile as ever");
         }
 
         [Test]

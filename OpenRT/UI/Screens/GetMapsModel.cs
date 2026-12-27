@@ -26,7 +26,10 @@ namespace OpenRT.UI.Screens
         OwnedSoFar,
         Offline,
         Closed,
-        Unreachable
+        Unreachable,
+
+        /// <summary>Nobody is signed in: the sign-in card takes the place of the whole page.</summary>
+        SignIn
     }
 
     /// <summary>The warning above the list.</summary>
@@ -54,13 +57,26 @@ namespace OpenRT.UI.Screens
     {
         None,
         Modes,
-        Filters
+        Filters,
+
+        /// <summary>The account's panel under the player card.</summary>
+        Account
     }
 
     /// <summary>The controls of the page the keyboard focus moves between, in Tab order.</summary>
     public enum GetMapsFocus
     {
         Rail,
+
+        // The controls of the sign-in card, from the top.
+        SignInName,
+        SignInPassword,
+        SignInReveal,
+        SignInStay,
+        SignInForgot,
+        SignInRegister,
+        SignInSubmit,
+
         Search,
         Layout,
         Mode,
@@ -80,7 +96,10 @@ namespace OpenRT.UI.Screens
         Action,
         QueueHeader,
         Queue,
-        Player
+        Player,
+
+        /// <summary>The player card, which opens the account's panel while a player is signed in.</summary>
+        Account
     }
 
     /// <summary>A row of the list of further filters.</summary>
@@ -110,6 +129,102 @@ namespace OpenRT.UI.Screens
         ChooseAll,
         ClearChosen,
         DownloadChosen
+    }
+
+    /// <summary>A control of the sign-in card.</summary>
+    public enum GetMapsSignInPart
+    {
+        Name,
+        Password,
+
+        /// <summary>The button that shows or hides the password.</summary>
+        Reveal,
+        Stay,
+        Forgot,
+        Register,
+
+        /// <summary>The button that signs in, or that gives the sign-in up while it is on its way.</summary>
+        Submit
+    }
+
+    /// <summary>A row of the account's panel that can be pressed.</summary>
+    public enum GetMapsAccountRow
+    {
+        Profile,
+        SignOut,
+        SignOutEverywhere,
+
+        /// <summary>The two answers to the question before signing out everywhere.</summary>
+        ConfirmSignOut,
+        KeepSignedIn
+    }
+
+    /// <summary>Where the sign-in card stands.</summary>
+    public enum SignInStage
+    {
+        Form,
+        Checking,
+        Done
+    }
+
+    /// <summary>What the sign-in card says above its fields.</summary>
+    public enum SignInNotice
+    {
+        None,
+        NameOrPassword,
+        TooManyTries,
+        Refused,
+        ServerAway,
+        SignedOutByServer,
+        Suspended,
+        Closing,
+        NoKeyring
+    }
+
+    /// <summary>The sign-in card as it is drawn.</summary>
+    public sealed record SignInCard
+    {
+        public SignInStage Stage { get; init; }
+        public SignInNotice Notice { get; init; }
+
+        /// <summary>What the name field holds.</summary>
+        public string Name { get; init; } = "";
+
+        /// <summary>The password field itself, so that no copy of what it holds outlives it.</summary>
+        public required LineEntry Password { get; init; }
+
+        public bool ShowPassword { get; init; }
+        public bool Stay { get; init; } = true;
+
+        /// <summary>Whether this computer can keep a sign-in.</summary>
+        public bool CanStay { get; init; } = true;
+
+        /// <summary>How long it is until a try counts again; null unless tries are locked.</summary>
+        public TextBuilt<string>? Wait { get; init; }
+
+        /// <summary>What says that downloads wait for the sign-in; null without any.</summary>
+        public TextBuilt<string>? Downloads { get; init; }
+
+        /// <summary>Who signed in, at the end.</summary>
+        public TextBuilt<string>? DoneAs { get; init; }
+
+        /// <summary>Whether the fields and the button take nothing for a while.</summary>
+        public bool Locked => Wait != null;
+    }
+
+    /// <summary>The account's panel under the player card.</summary>
+    /// <param name="Name">The account's name; null while the server has not said it.</param>
+    /// <param name="Asking">Whether the question before signing out everywhere is up.</param>
+    /// <param name="Busy">Whether signing out everywhere is on its way.</param>
+    public sealed record AccountPanel(string? Name, bool Asking, bool Busy)
+    {
+        private static readonly GetMapsAccountRow[] Question = { GetMapsAccountRow.ConfirmSignOut, GetMapsAccountRow.KeepSignedIn };
+        private static readonly GetMapsAccountRow[] Whole =
+            { GetMapsAccountRow.Profile, GetMapsAccountRow.SignOut, GetMapsAccountRow.SignOutEverywhere };
+        private static readonly GetMapsAccountRow[] While = { GetMapsAccountRow.Profile };
+
+        /// <summary>The rows that can be pressed now, from the top.</summary>
+        public IReadOnlyList<GetMapsAccountRow> Rows => Busy ? While : Asking ? Question : Whole;
     }
 
     /// <summary>One difficulty of a listed map, ready to draw.</summary>
@@ -428,6 +543,12 @@ namespace OpenRT.UI.Screens
         public System.Numerics.Vector2? Hover { get; init; }
 
         public SongSelectUserPill? UserPill { get; init; }
+
+        /// <summary>The sign-in card; set while <see cref="Page"/> is <see cref="GetMapsPage.SignIn"/>.</summary>
+        public SignInCard? SignIn { get; init; }
+
+        /// <summary>The account's panel, which there is while a player is signed in.</summary>
+        public AccountPanel? Account { get; init; }
         public MenuRailStyle RailStyle { get; init; } = MenuRailStyle.IconsAndLabels;
 
         /// <summary>The rail entry whose name shows beside it, or -1.</summary>

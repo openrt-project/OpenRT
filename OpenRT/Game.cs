@@ -813,6 +813,8 @@ namespace OpenRT
 
                 // High-Frequency Timestamped Input Enqueueing
                 EnqueueSnapshot(snapshot);
+                // A field that asked for the clipboard gets it from this thread, which the window system answers.
+                clipboard.Serve();
 
                 // After the input, whose timestamps would otherwise include the time these questions take. Visual snapshots run
                 // without anyone at the window, often without focus, and must not slow down for it.
