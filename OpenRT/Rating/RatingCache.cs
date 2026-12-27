@@ -170,16 +170,20 @@ namespace OpenRT.Rating
         }
 
         /// <summary>
-        /// The key of a difficulty's ratings: its chart identity, which names its notes wherever the song lies, with its
-        /// scratch lanes where it has any, or <see cref="PlaceKeyOf"/> while it has no identity.
+        /// The key of a difficulty's ratings: its chart identity, which names its notes wherever the song lies, with the
+        /// scratch lanes and halves of its own layout where it has any, or <see cref="PlaceKeyOf"/> while it has no identity.
         /// </summary>
         public static string KeyOf(BeatmapDifficulty difficulty) =>
-            string.IsNullOrEmpty(difficulty.ChartHash) ? PlaceKeyOf(difficulty) : KeyOf(difficulty.ChartHash, difficulty.ScratchMask);
+            string.IsNullOrEmpty(difficulty.ChartHash) ? PlaceKeyOf(difficulty) : KeyOf(difficulty.ChartHash, difficulty.Keymode);
 
-        // Scratches can be named beside the notes, where they change the difficulty and not the identity, so a copy with
-        // them and one without are rated each on its own.
-        internal static string KeyOf(string chartHash, ulong scratchMask) =>
-            scratchMask == 0UL ? chartHash : string.Create(CultureInfo.InvariantCulture, $"{chartHash}|{scratchMask:X}");
+        // Which hand and finger plays a lane follows from the scratches and halves, and both can stand beside the notes,
+        // outside the identity. So copies of one chart that differ in them are rated each on its own.
+        internal static string KeyOf(string chartHash, KeymodeKey layout) => (layout.ScratchMask, layout.StoredHalves) switch
+        {
+            (0UL, 0) => chartHash,
+            (var scratches, 0) => string.Create(CultureInfo.InvariantCulture, $"{chartHash}|{scratches:X}"),
+            var (scratches, halves) => string.Create(CultureInfo.InvariantCulture, $"{chartHash}|{scratches:X}|{halves}")
+        };
 
         /// <summary>The archive (or folder) of a difficulty and its entry in it.</summary>
         internal static string PlaceKeyOf(BeatmapDifficulty difficulty) =>

@@ -390,8 +390,8 @@ namespace OpenRT.Storage
         /// <summary>
         /// Looks up cached VSRG skillset ratings by <paramref name="chartHash"/> using <c>idx_chart_ratings_hash</c>,
         /// preferring an exact <paramref name="rate"/> match and falling back to the closest cached rate when absent. Copies
-        /// of one chart that differ only in their scratch lanes share the hash; the one with the scratches of
-        /// <paramref name="scratchMask"/> comes first (<see cref="RatingCache.KeyOf(string, ulong)"/>).
+        /// of one chart that differ only in their layout share the hash; the one made for <paramref name="layout"/>, by default
+        /// one block without a scratch, comes first (<see cref="RatingCache.KeyOf(string, KeymodeKey)"/>).
         /// </summary>
         public SkillsetRatings? TryLoadSkillsetsByChartHash(
             string chartHash,
@@ -400,7 +400,7 @@ namespace OpenRT.Storage
             string calcId,
             string calcVersion,
             double rate,
-            ulong scratchMask = 0UL)
+            KeymodeKey layout = default)
         {
             if (string.IsNullOrWhiteSpace(chartHash)
                 || mode == GameMode.Typing
@@ -411,7 +411,7 @@ namespace OpenRT.Storage
                 return null;
             }
 
-            string ratingKey = RatingCache.KeyOf(chartHash, scratchMask);
+            string ratingKey = RatingCache.KeyOf(chartHash, layout);
             using var connection = Database.CreateConnection();
             using (var exactCmd = connection.CreateCommand())
             {

@@ -430,13 +430,47 @@ namespace OpenRT.Tests
             Assert.That((cache.RatingAt(plain, 1.0)!.Rr, cache.RatingAt(marked, 1.0)!.Rr), Is.EqualTo(((double?)10.0, (double?)12.0)));
         }
 
+        [TestCase("8K", "4K Double")]
+        [TestCase("8K", "7K+1")]
+        [TestCase("10K", "5K Double")]
+        [TestCase("6K Double", "10K+2")]
+        public void TheKeyOfARatingNamesTheWholeLayout(string one, string other)
+        {
+            var (_, first) = Chart(Named(one));
+            var (_, second) = Chart(Named(other));
+            Assert.That(second.ChartHash, Is.EqualTo(first.ChartHash));
+
+            Assert.That(RatingCache.KeyOf(second), Is.Not.EqualTo(RatingCache.KeyOf(first)));
+            Assert.That(new[] { first, second }.Select(RatingCache.KeyOf), Has.All.StartsWith(first.ChartHash));
+        }
+
+        [Test]
+        public void ARatingOfOneBlockIsNotTakenForItsCopyInTwoHalves()
+        {
+            var (_, block) = Chart(EightK);
+            var (_, halves) = Chart(FourDouble);
+            using var cache = new RatingCache(Path.Combine(root, "ratings.json"), persist: false, rater: difficulty => new ChartRatings
+            {
+                ChartHash = difficulty.ChartHash,
+                At = { new RateRating { Rate = 1.0, Rr = difficulty.TwoHalves ? 12.0 : 10.0, RrStatus = RatingStatus.Rated } }
+            });
+
+            cache.RateNow(block);
+            Assert.That(cache.TryGet(halves, out _), Is.False, "the copy in two halves is not rated yet");
+            cache.RateNow(halves);
+
+            Assert.That((cache.RatingAt(block, 1.0)!.Rr, cache.RatingAt(halves, 1.0)!.Rr), Is.EqualTo(((double?)10.0, (double?)12.0)));
+        }
+
         // A rate that was rated and one that is read from the closest rate.
-        [TestCase(1.0)]
-        [TestCase(1.2)]
-        public void TheSkillsetsOfAKeymodeAreThoseOfTheCopyWithItsScratches(double rate)
+        [TestCase("7K+1", 1.0)]
+        [TestCase("7K+1", 1.2)]
+        [TestCase("4K Double", 1.0)]
+        [TestCase("4K Double", 1.2)]
+        public void TheSkillsetsOfAKeymodeAreThoseOfTheCopyMadeForIt(string layout, double rate)
         {
             var (_, plain) = Chart(EightK);
-            var (_, marked) = Chart(SevenOne);
+            var (_, marked) = Chart(Named(layout));
             using var database = OpenRtDatabase.Open(Path.Combine(root, "data"), writable: true);
             var store = new RatingStore(database);
             var scope = new RatingScope(GameMode.Vsrg, 8, MultiKeyRatingCalculator.DefaultCalcId, MultiKeyRatingCalculator.DefaultCalcVersion);
@@ -457,7 +491,7 @@ namespace OpenRT.Tests
             double Stream(KeymodeKey page) =>
                 provider.GetSkillsets(plain.ChartHash, page, rate, 95.0)!.Single(value => value.Label == ProfileSkillsetLabels.Stream).Value;
 
-            Assert.That(Stream(SevenOne) / Stream(EightK), Is.EqualTo(1.2).Within(1e-9));
+            Assert.That(Stream(Named(layout)) / Stream(EightK), Is.EqualTo(1.2).Within(1e-9));
         }
 
         [TestCase(1UL, 0, "", "", "")]
