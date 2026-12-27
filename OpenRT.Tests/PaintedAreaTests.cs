@@ -34,7 +34,7 @@ namespace OpenRT.Tests
         public void OneTimeSetUp()
         {
             UiCapture.EnsureVulkanLoader();
-            canvas = Stage3UiAuditTests.HeadlessCanvas.TryCreate();
+            canvas = Stage3UiAuditTests.HeadlessCanvas.TryCreate(fullPicture: true);
         }
 
         [OneTimeTearDown]
