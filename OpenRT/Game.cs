@@ -571,7 +571,7 @@ namespace OpenRT
                     else if (snapshotDirectory == null) DesktopWindow.PlaceWindowed(window.SdlWindowHandle, ScreenRefresh.ScreenOf(window.SdlWindowHandle));
                 },
                 () => window.Visible = true);
-            Action stopListening = DesktopWindow.KeepOpenWhenAskedToClose(window, RequestToClose);
+            Action stopListening = DesktopWindow.KeepOpenWhenAskedToClose(window, RequestToClose, QuitForTheSystem);
             Console.WriteLine($"[INFO] graphics: {graphicsDevice.BackendType}, {graphicsDevice.DeviceName}, window {window.Width}x{window.Height}");
             renderer = new VeldridRenderer(graphicsDevice, window.Width, window.Height);
 

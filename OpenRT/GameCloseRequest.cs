@@ -3,38 +3,40 @@ namespace OpenRT
     // Closing the window while a ruleset is being edited: the editor asks about the edits first, as on any other way out of it.
     public partial class Game
     {
-        // Set by the window's thread and answered on the update thread.
+        // Set by the window's thread, and taken by the next step of the update thread.
         private volatile bool closeRequested;
+        // Update thread: the editor was asked to close for the end of the game, and its question may still be open.
         private bool closeAsked;
 
         /// <summary>
-        /// The player or the system asks the window to close (window thread). The game ends, unless a ruleset has edits that are
-        /// not saved: then the editor's question decides. One press of the close button can report itself twice, so a request
-        /// that comes while the question is open is no answer to it.
+        /// The player asks the window to close (window thread). The game ends, unless a ruleset is being edited: then the
+        /// editor's question about unsaved edits decides. A second request ends the game when the update thread has not taken
+        /// the first, because then nothing can answer the question either.
         /// </summary>
+        // It takes no lock: a thread that hangs may hold the editor's.
         internal void RequestToClose()
         {
-            if (rulesetEditor is { IsOpen: true } editor && (editor.IsDirty || editor.IsEditingField || editor.HasColourPicker))
-                closeRequested = true;
-            else
-                isRunning = false;
+            if (rulesetEditor?.MayBeOpen == true && !closeRequested) closeRequested = true;
+            else isRunning = false;
         }
+
+        /// <summary>The system asks the game to end (window thread). It waits for no answer.</summary>
+        internal void QuitForTheSystem() => isRunning = false;
 
         // Update thread, once a frame.
         private void AnswerCloseRequest()
         {
-            if (!closeRequested) return;
-            if (!closeAsked)
+            if (closeRequested)
             {
+                closeRequested = false;
+                if (!closeAsked) rulesetEditor.RequestClose();
                 closeAsked = true;
-                rulesetEditor.RequestClose();
             }
-            if (rulesetEditor.HasDialog) return;
+            if (!closeAsked || rulesetEditor.HasDialog) return;
 
             // "Keep editing" leaves the editor open, and the game with it.
             if (!rulesetEditor.IsOpen) isRunning = false;
             closeAsked = false;
-            closeRequested = false;
         }
     }
 }

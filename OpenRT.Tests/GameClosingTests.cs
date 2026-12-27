@@ -183,9 +183,8 @@ namespace OpenRT.Tests
             });
         }
 
-        // The whole game again, with a ruleset that is being edited when the window is asked to close.
-        [Test]
-        public void AWindowAskedToCloseWhileARulesetHasUnsavedEditsAsksFirst([Values] CloseRequest request)
+        // The whole game again, with a ruleset that is being edited and something that still waits to be saved.
+        private void WhileARulesetHasUnsavedEdits(Action<Game, RulesetEditorScreen, Sdl2Window, Thread> then)
         {
             if (!OperatingSystem.IsLinux() || Environment.GetEnvironmentVariable("OPENRT_TESTS_DRAW") != "1"
                 || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")))
@@ -213,23 +212,66 @@ namespace OpenRT.Tests
                 var editor = Get<RulesetEditorScreen>(game, "rulesetEditor");
                 editor.OpenCloneOf(RulesetLibrary.IdVsrgContinuousJ4, "Own");
                 editor.SetDescription("not saved yet");
+                EnqueueSave(Get<DatabaseWriteQueue>(game, "dbWriteQueue"));
 
-                Push(request, Get<Sdl2Window>(game, "window"));
-                HangGuard.Until(() => editor.HasDialog || !Get<bool>(game, "isRunning"), "the game to take the request");
+                then(game, editor, Get<Sdl2Window>(game, "window"), thread);
 
-                Assert.That(Get<bool>(game, "isRunning"), Is.True, "the game closed without a question");
-                Assert.That((editor.IsOpen, editor.IsDirty), Is.EqualTo((true, true)));
-
-                editor.HandleKey(Key.Right, ModifierKeys.None);
-                editor.HandleKey(Key.Enter, ModifierKeys.None);
-                HangGuard.Until(() => !thread.IsAlive, "the game to end once the edits were given up");
+                HangGuard.Until(() => !thread.IsAlive, "the game to end");
                 Assert.That(failure, Is.Null);
+                Assert.That(SavedRows(), Is.EqualTo(1), "closing saves what waits to be saved");
             }
             finally
             {
                 Set(game, "isRunning", false);
                 HangGuard.Until(() => !thread.IsAlive, "the game to end");
             }
+        }
+
+        [Test]
+        public void TheCloseButtonAsksAboutUnsavedEditsOnceAndTheAnswerEndsTheGame() =>
+            WhileARulesetHasUnsavedEdits((game, editor, window, _) =>
+            {
+                PressCloseButton(game, editor, window);
+
+                editor.HandleKey(Key.Right, ModifierKeys.None);
+                editor.HandleKey(Key.Enter, ModifierKeys.None);
+            });
+
+        [Test]
+        public void AQuitOfTheSystemEndsTheGameWithoutAnAnswer([Values] bool questionOpen) =>
+            WhileARulesetHasUnsavedEdits((game, editor, window, thread) =>
+            {
+                if (questionOpen) PressCloseButton(game, editor, window);
+                Push(CloseRequest.SystemQuit, window);
+
+                HangGuard.Until(() => !Get<bool>(game, "isRunning") || (!questionOpen && editor.HasDialog), "the game to take the request");
+                Assert.That(Get<bool>(game, "isRunning"), Is.False, "the system waits for no answer");
+                Assert.That((editor.IsOpen, editor.HasDialog), Is.EqualTo((true, questionOpen)));
+            });
+
+        // The close button as a desktop reports it. SDL makes its own events of that, the quit request behind the close request
+        // among them, and only the first may count.
+        private static void PressCloseButton(Game game, RulesetEditorScreen editor, Sdl2Window window)
+        {
+            int quits = 0;
+            SDLEventHandler count = (ref SDL_Event e) =>
+            {
+                if (e.type == SDL_EventType.Quit) Interlocked.Increment(ref quits);
+            };
+            Sdl2Events.Subscribe(count);
+            try
+            {
+                X11CloseButton.Press(window.SdlWindowHandle);
+                HangGuard.Until(() => editor.HasDialog || !Get<bool>(game, "isRunning"), "the game to take the request");
+            }
+            finally
+            {
+                Sdl2Events.Unsubscribe(count);
+            }
+
+            Assert.That(Get<bool>(game, "isRunning"), Is.True, "the game closed without a question");
+            Assert.That(quits, Is.EqualTo(1), "SDL sends a quit request with the close request");
+            Assert.That((editor.IsOpen, editor.IsDirty), Is.EqualTo((true, true)));
         }
 
         [Test]
@@ -397,6 +439,12 @@ namespace OpenRT.Tests
         {
             var database = OpenRtDatabase.Open(dir);
             var writes = new DatabaseWriteQueue(database);
+            EnqueueSave(writes);
+            Set(game, "database", database);
+            Set(game, "dbWriteQueue", writes);
+        }
+
+        private static void EnqueueSave(DatabaseWriteQueue writes) =>
             Assert.That(writes.TryEnqueue((connection, transaction) =>
             {
                 Thread.Sleep(200);
@@ -405,9 +453,6 @@ namespace OpenRT.Tests
                 command.CommandText = "CREATE TABLE saved_on_close (n INTEGER); INSERT INTO saved_on_close VALUES (1);";
                 command.ExecuteNonQuery();
             }), Is.True);
-            Set(game, "database", database);
-            Set(game, "dbWriteQueue", writes);
-        }
 
         private int SavedRows()
         {

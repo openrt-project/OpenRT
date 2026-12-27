@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using System.Threading;
 using OpenRT.Beatmaps;
 using OpenRT.Framework.Bindables;
 using OpenRT.Framework.Graphics;
@@ -137,6 +138,10 @@ namespace OpenRT.UI.Screens
         public float SmallestTextSize { get; private set; } = float.MaxValue;
 
         public bool IsOpen { get { lock (sync) return isOpen; } }
+
+        /// <summary><see cref="IsOpen"/> without the editor's lock, for a thread that must never wait: it can be a moment old.</summary>
+        internal bool MayBeOpen => Volatile.Read(ref isOpen);
+
         public string? EditingRulesetId { get { lock (sync) return editingId; } }
         public RulesetEditorSpoke Spoke { get { lock (sync) return spoke; } }
         public int SelectedLevelIndex { get { lock (sync) return selectedLevelIndex; } }

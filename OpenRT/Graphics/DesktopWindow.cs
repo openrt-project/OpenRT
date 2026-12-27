@@ -122,25 +122,31 @@ namespace OpenRT.Graphics
         }
 
         /// <summary>
-        /// Leaves <paramref name="window"/> open when the player or the system asks to close it, and calls
-        /// <paramref name="asked"/> instead, on the thread that reads the window's events: a window destroyed while a frame is
-        /// drawn into it can leave the graphics driver waiting for ever. <see cref="Destroy"/> takes it once drawing and the
-        /// graphics device are done. The returned action stops listening for the system's quit request.
+        /// Leaves <paramref name="window"/> open when it is asked to close, and calls <paramref name="asked"/> for the player's
+        /// request or <paramref name="told"/> for the system's instead, on the thread that reads the window's events: a window
+        /// destroyed while a frame is drawn into it can leave the graphics driver waiting for ever. <see cref="Destroy"/> takes
+        /// it once drawing and the graphics device are done. The returned action stops listening for both.
         /// </summary>
-        public static Action KeepOpenWhenAskedToClose(Sdl2Window window, Action asked)
+        public static Action KeepOpenWhenAskedToClose(Sdl2Window window, Action asked, Action told)
         {
-            window.SetCloseRequestedHandler(() =>
+            // Veldrid would also hand the window some quit requests, by a window number SDL does not fill in for them. So its
+            // handler only keeps the window open, and the events themselves say what is asked.
+            window.SetCloseRequestedHandler(() => true);
+            var requests = new CloseRequests();
+            SDLEventHandler listen = (ref SDL_Event e) =>
             {
-                asked();
-                return true;
-            });
-            // A quit request names no window, so Veldrid hands it to none.
-            SDLEventHandler quit = (ref SDL_Event e) =>
-            {
-                if (e.type == SDL_EventType.Quit) asked();
+                switch (requests.Of(ref e))
+                {
+                    case CloseRequest.Player:
+                        asked();
+                        break;
+                    case CloseRequest.System:
+                        told();
+                        break;
+                }
             };
-            Sdl2Events.Subscribe(quit);
-            return () => Sdl2Events.Unsubscribe(quit);
+            Sdl2Events.Subscribe(listen);
+            return () => Sdl2Events.Unsubscribe(listen);
         }
 
         /// <summary>Destroys <paramref name="window"/>. Nothing happens for one that is gone or was never made.</summary>

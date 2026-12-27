@@ -1,3 +1,5 @@
+using System.Threading;
+using System.Threading.Tasks;
 using NUnit.Framework;
 using OpenRT.Storage;
 using OpenRT.UI.Kit;
@@ -41,10 +43,67 @@ namespace OpenRT.Tests
         private void Step() => rig.Call("AnswerCloseRequest");
 
         [Test]
-        public void WithoutUnsavedEditsTheGameEndsAtOnce()
+        public void WithoutUnsavedEditsTheGameEndsWithoutAQuestion()
         {
+            AskToClose();
+            Assert.That((Running, rig.Editor.HasDialog), Is.EqualTo((false, false)));
+        }
+
+        [Test]
+        public void WithoutTheEditorTheGameEndsAtOnce()
+        {
+            rig.Editor.Close();
             rig.Call("RequestToClose");
             Assert.That(Running, Is.False, "no step of the update thread is needed");
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TheSystemWaitsForNoAnswer(bool questionOpen)
+        {
+            rig.Editor.SetDescription("not saved yet");
+            if (questionOpen) AskToClose();
+            Assert.That((Running, rig.Editor.HasDialog), Is.EqualTo((true, questionOpen)));
+
+            rig.Call("QuitForTheSystem");
+            Assert.That(Running, Is.False);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TheCloseButtonEndsAGameThatNoLongerAnswers(bool questionOpen)
+        {
+            rig.Editor.SetDescription("not saved yet");
+            if (questionOpen) AskToClose();
+
+            // The update thread takes no more steps, and it holds the editor's lock.
+            using var held = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            var hung = Task.Run(() =>
+            {
+                lock (ScreenRig.Peek(rig.Editor, "sync")!)
+                {
+                    held.Set();
+                    release.Wait();
+                }
+            });
+            try
+            {
+                HangGuard.Wait(held, "the lock to be taken");
+                var presses = Task.Run(() =>
+                {
+                    rig.Call("RequestToClose");
+                    Assert.That(Running, Is.True, "the first press may still be answered");
+                    rig.Call("RequestToClose");
+                });
+                HangGuard.Wait("the presses of the close button to come back", presses);
+                Assert.That(Running, Is.False);
+            }
+            finally
+            {
+                release.Set();
+                HangGuard.Wait("the lock to be let go", hung);
+            }
         }
 
         [Test]
