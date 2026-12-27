@@ -88,48 +88,97 @@ namespace OpenRT
             Console.WriteLine($"[INFO] data folder: {storage.Root} ({storage.Kind.ToString().ToLowerInvariant()})");
             TextStore.Load();
             bool crashed = false;
-            try
-            {
-                using var game = new Game(storage, run?.OutputFolder, run?.Filter, verifySettled, perfRuns: run?.Mode == SnapshotMode.PerfRuns);
-                game.Run();
-            }
-            catch (Exception ex)
+            Game? game = null;
+
+            void Crashed(Exception ex)
             {
                 crashed = true;
                 Console.WriteLine($"[ERROR] Unhandled exception in OpenRT: {ex}");
             }
 
-            if (run != null)
+            // What follows the game. A closing that does not come back runs it too, from the thread that noticed, and ends there.
+            void Leave(bool stuck)
             {
-                int exit = SnapshotCommand.Finish(run, errorWatch, crashed, Console.WriteLine);
-                Environment.ExitCode = exit;
-                if (storage.Kind == StorageKind.Snapshot)
+                if (run != null)
                 {
-                    // A failed run keeps its data folder: the log inside it is what explains the failure. The open log file would
-                    // block deleting the folder on Windows, so a passed run closes it first.
-                    if (exit == 0)
+                    int exit = SnapshotCommand.Finish(run, errorWatch, crashed, Console.WriteLine);
+                    Environment.ExitCode = exit;
+                    if (storage.Kind == StorageKind.Snapshot)
                     {
-                        LogFile.Stop();
-                        Console.WriteLine(SnapshotDataFolder.TryDelete(storage)
-                            ? $"[INFO] removed the data folder {storage.Root}"
-                            : $"[INFO] kept the data folder {storage.Root}");
+                        // A failed run keeps its data folder: the log inside it is what explains the failure. The open log file would
+                        // block deleting the folder on Windows, so a passed run closes it first.
+                        if (exit == 0)
+                        {
+                            LogFile.Stop();
+                            Console.WriteLine(SnapshotDataFolder.TryDelete(storage)
+                                ? $"[INFO] removed the data folder {storage.Root}"
+                                : $"[INFO] kept the data folder {storage.Root}");
+                        }
+                        else
+                        {
+                            Console.WriteLine($"[INFO] kept the data folder {storage.Root}");
+                        }
                     }
-                    else
-                    {
-                        Console.WriteLine($"[INFO] kept the data folder {storage.Root}");
-                    }
+                }
+
+                // On Linux, libbass tears down ALSA from its own unload code at process exit and crashes in
+                // dlclose (SIGSEGV after the game has shut down). The game has disposed everything above, so
+                // end the process without running native unload code. A game that a driver held up ends the same way on
+                // any system: a thread left inside the driver can hold what its unload code waits for.
+                if (stuck || OperatingSystem.IsLinux())
+                {
+                    Console.Out.Flush();
+                    EndWithoutUnloading(Environment.ExitCode);
                 }
             }
 
-            // On Linux, libbass tears down ALSA from its own unload code at process exit and crashes in
-            // dlclose (SIGSEGV after the game has shut down). The game has disposed everything above, so
-            // end the process without running native unload code.
-            if (OperatingSystem.IsLinux())
+            try
             {
-                Console.Out.Flush();
-                ExitImmediately(Environment.ExitCode);
+                game = new Game(storage, run?.OutputFolder, run?.Filter, verifySettled, perfRuns: run?.Mode == SnapshotMode.PerfRuns)
+                {
+                    EndStuckProcess = () => Leave(stuck: true)
+                };
+                RunThenClose(game, game.Run, Crashed);
+            }
+            catch (Exception ex)
+            {
+                Crashed(ex);
+            }
+
+            Leave(stuck: game?.GraphicsLeftBehind == true);
+        }
+
+        /// <summary>
+        /// Runs <paramref name="run"/> and then closes <paramref name="game"/>. A crash of the run is reported before closing
+        /// begins: a closing that hangs ends the process from another thread, and the reason would go unsaid.
+        /// </summary>
+        internal static void RunThenClose(IDisposable game, Action run, Action<Exception> crashed)
+        {
+            using (game)
+            {
+                try
+                {
+                    run();
+                }
+                catch (Exception ex)
+                {
+                    crashed(ex);
+                }
             }
         }
+
+        private static void EndWithoutUnloading(int status)
+        {
+            if (OperatingSystem.IsWindows()) TerminateProcess(GetCurrentProcess(), (uint)status);
+            else ExitImmediately(status);
+        }
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        private static extern IntPtr GetCurrentProcess();
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool TerminateProcess(IntPtr process, uint exitCode);
 
         [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "_exit")]
         private static extern void ExitImmediately(int status);

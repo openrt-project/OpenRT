@@ -17,6 +17,11 @@ namespace OpenRT.Threading
         private const int StopTimeoutMs = 2000;
 
         private Thread? thread;
+        // The last thread Stop gave up waiting for.
+        private Thread? abandoned;
+
+        /// <summary>Whether a thread that <see cref="Stop"/> gave up on still runs, and so may still use what its ticks use.</summary>
+        public bool IsAbandoned => abandoned?.IsAlive == true;
         private CancellationTokenSource cts = new();
         private readonly Stopwatch frameStopwatch = new();
         private readonly Stopwatch hzStopwatch = new();
@@ -50,9 +55,10 @@ namespace OpenRT.Threading
             cts.Cancel();
             // A thread asked to stop from its own tick (a settings change) exits after that tick;
             // joining itself would only wait out the timeout.
-            if (thread != null && thread != Thread.CurrentThread)
+            if (thread != null && thread != Thread.CurrentThread && !thread.Join(StopTimeoutMs))
             {
-                thread.Join(StopTimeoutMs);
+                abandoned = thread;
+                Console.WriteLine($"[WARN] ERR_THREAD_STOP_TIMEOUT: {Name} did not stop within {StopTimeoutMs} ms");
             }
             thread = null;
         }
