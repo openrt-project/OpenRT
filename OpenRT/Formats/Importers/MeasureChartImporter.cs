@@ -383,12 +383,13 @@ namespace OpenRT.Formats.Importers
             public List<(string Id, double Units)> StopDefinitions { get; } = new();
             public List<string> LongNoteEndIds { get; } = new();
             public bool Base62 { get; set; }
+            public int? Rank { get; set; }
 
             /// <summary>
             /// Whether 0.1.0-alpha.1 and builds before it may have read the chart another way, and so given it another
             /// identity.
             /// </summary>
-            public bool MayHaveBeenReadOtherwise => Base62;
+            public bool MayHaveBeenReadOtherwise => Base62 || Rank == 4;
 
             public double? VolumeWav { get; set; }
             public IReadOnlyList<ChartSound> Sounds { get; set; } = Array.Empty<ChartSound>();
@@ -405,7 +406,7 @@ namespace OpenRT.Formats.Importers
         private readonly record struct RawChannelLine(int Measure, string Channel, string Data);
 
         // With earlierReading, a chart is read as 0.1.0-alpha.1 read it: tempo, stop and #LNOBJ ids that differ only in case
-        // are one id in every chart.
+        // are one id in every chart, and #RANK 4 has the difficulty of #RANK 2.
         private static ParsedMeasureChart ParseMeasureText(string content, string fallbackName, bool isPms, bool isBme, bool earlierReading)
         {
             var chart = new ParsedMeasureChart { FallbackName = string.IsNullOrWhiteSpace(fallbackName) ? "Normal" : fallbackName };
@@ -447,6 +448,9 @@ namespace OpenRT.Formats.Importers
 
                 ParseHeaderDirective(line, chart, ref initialBpm, ref difficultyCode, ref playLevel);
             }
+
+            if (chart.Rank is { } rank)
+                chart.OverallDifficulty = MapRankToOverallDifficulty(earlierReading && rank == 4 ? 2 : rank);
 
             chart.ChartName = ResolveMeasureChartName(chart.Subtitle, difficultyCode, playLevel, chart.FallbackName);
 
@@ -560,7 +564,7 @@ namespace OpenRT.Formats.Importers
                     break;
                 case "RANK":
                     if (int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int rank))
-                        chart.OverallDifficulty = MapRankToOverallDifficulty(rank);
+                        chart.Rank = rank;
                     break;
                 case "LNOBJ":
                     if (val.Length >= 2)
@@ -569,12 +573,15 @@ namespace OpenRT.Formats.Importers
             }
         }
 
+        // Very hard, hard, normal, easy and very easy. Very easy continues the row: it stands as far below easy as easy
+        // does below normal, so its windows are wider by the same amount again.
         private static double MapRankToOverallDifficulty(int rank) => rank switch
         {
             0 => 9.0,
             1 => 7.5,
             2 => 5.5,
             3 => 3.5,
+            4 => 1.5,
             _ => 5.5
         };
 

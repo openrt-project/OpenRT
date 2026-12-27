@@ -482,7 +482,27 @@ namespace OpenRT.Tests.Formats
             Assert.That(result.EarlierChartHashes[0], Is.EqualTo(was.Map.Charts[0].ChartHash));
         }
 
+        // Very hard to very easy, then what is not a rank. Builds before very easy was told apart gave it the 5.5 of normal.
+        [TestCase("#RANK 0\n", 9.0, TestName = "rank 0 is very hard")]
+        [TestCase("#RANK 1\n", 7.5, TestName = "rank 1 is hard")]
+        [TestCase("#RANK 2\n", 5.5, TestName = "rank 2 is normal")]
+        [TestCase("#RANK 3\n", 3.5, TestName = "rank 3 is easy")]
+        [TestCase("#RANK 4\n", 1.5, TestName = "rank 4 is very easy")]
+        [TestCase("", 5.5, TestName = "no rank is normal")]
+        [TestCase("#RANK 5\n", 5.5, TestName = "a rank above very easy is normal")]
+        [TestCase("#RANK -1\n", 5.5, TestName = "a rank below very hard is normal")]
+        [TestCase("#RANK easy\n", 5.5, TestName = "a rank in words is normal")]
+        [TestCase("#RANK 4\n#RANK 3\n", 3.5, TestName = "the last rank wins")]
+        public void TheRankOfAChartSetsItsOverallDifficulty(string rank, double od)
+        {
+            var result = Import(Write(root, "rank.bms", "#BPM 120\n" + rank + "#00011:01\n"));
+
+            Assert.That(result.Map!.Charts[0].OverallDifficulty, Is.EqualTo(od));
+            Assert.That(result.EarlierChartHashes[0], od == 1.5 ? Is.Not.Null : Is.Null);
+        }
+
         [TestCase(TwoCases + Base62Line, TwoCases, TestName = "a base 62 chart")]
+        [TestCase("#BPM 120\n#RANK 4\n#00011:01\n", "#BPM 120\n#RANK 2\n#00011:01\n", TestName = "a very easy chart")]
         public void PlaysAndReplaysOfAChartThatIsReadAnotherWayStayWithIt(string chart, string readBefore)
         {
             string songs = Path.Combine(root, "songs");
