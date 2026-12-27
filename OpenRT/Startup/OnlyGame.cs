@@ -30,7 +30,7 @@ namespace OpenRT.Startup
         /// <summary>
         /// How long a second start hears nothing before it tells the player, who sees nothing meanwhile. A game that is starting or
         /// closing says so at once and until its process ends, so silence means that its window hangs, or that it cannot be asked from
-        /// here: it runs on another computer, in another desktop session or as administrator. It is as long as closing gives the window
+        /// here: it runs on another computer, in another Windows session or as administrator. It is as long as closing gives the window
         /// system.
         /// </summary>
         internal static readonly TimeSpan AnswerLimit = TimeSpan.FromSeconds(10);

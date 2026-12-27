@@ -27,6 +27,9 @@ namespace OpenRT.Startup
     {
         public const string FileName = "openrt.lock";
 
+        // On Linux and Macs whoever may read a file may also lock it, so other users of the computer may not.
+        private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
         private readonly string path;
         private readonly Func<string, FileStream> open;
         private FileStream? held;
@@ -55,6 +58,7 @@ namespace OpenRT.Startup
                     return LockResult.Unavailable;
                 }
                 held = file;
+                CloseToOthers(file);
                 return LockResult.Taken;
             }
             catch (IOException ex) when (FileLock.IsHeldElsewhere(ex))
@@ -84,13 +88,26 @@ namespace OpenRT.Startup
             }
         }
 
+        // A file that is there already, such as one from a copied folder, keeps the rights it has. Where they cannot be changed, the
+        // lock holds all the same.
+        private static void CloseToOthers(FileStream file)
+        {
+            if (OperatingSystem.IsWindows()) return;
+            try
+            {
+                File.SetUnixFileMode(file.SafeFileHandle, OwnerOnly);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
         // The file stays when the game ends: a start that opened it just before it was deleted would hold a file that no later start
         // can find.
         private static FileStream OpenAlone(string path)
         {
             var options = new FileStreamOptions { Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, Share = FileShare.None };
-            // On Linux and Macs whoever may read a file may also lock it, so other users of the computer may not.
-            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = OwnerOnly;
             return new FileStream(path, options);
         }
 

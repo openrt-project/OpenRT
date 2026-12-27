@@ -189,17 +189,23 @@ namespace OpenRT.Tests.Startup
 
         // On Linux and Macs a lock needs only the right to read, so a file that others may read lets them keep the game from starting.
         [Test]
-        public void OtherUsersCannotOpenTheLockFile()
+        public void OtherUsersCannotOpenTheLockFile([Values] bool thereAlready)
         {
             if (OperatingSystem.IsWindows())
             {
                 Assert.Ignore("Windows takes the rights from the folder.");
                 return;
             }
+            string file = Path.Combine(folder, DataFolderLock.FileName);
+            if (thereAlready)
+            {
+                File.WriteAllText(file, "");
+                File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+            }
             using var game = new DataFolderLock(folder);
-            game.TryTake();
+            Assert.That(game.TryTake(), Is.EqualTo(LockResult.Taken));
 
-            Assert.That(File.GetUnixFileMode(Path.Combine(folder, DataFolderLock.FileName)), Is.EqualTo(UnixFileMode.UserRead | UnixFileMode.UserWrite));
+            Assert.That(File.GetUnixFileMode(file), Is.EqualTo(UnixFileMode.UserRead | UnixFileMode.UserWrite));
         }
 
         [Test]
@@ -301,7 +307,7 @@ namespace OpenRT.Tests.Startup
             Assert.That(script.Now, Is.EqualTo(OnlyGame.AnswerLimit));
         }
 
-        // It runs in another desktop session or on another computer, or its channel is blocked.
+        // It runs in another Windows session or on another computer, or its channel is blocked.
         [Test]
         public void AGameThatCannotBeReachedIsReportedAsSoon()
         {
@@ -431,6 +437,29 @@ namespace OpenRT.Tests.Startup
             Assert.That(next.Result, Is.EqualTo(ShowAnswer.Shown));
         }
 
+        [Test]
+        public void StartsThatWaitForTheirTurnAreAllAnsweredWithoutAskingAgain()
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                Assert.Ignore("On Windows a start waits in no line: it finds no free pipe and asks again.");
+                return;
+            }
+            var requests = new ShowRequests();
+            requests.Take(() => { });
+            using var channel = new ShowChannel(folder, requests, log.Add);
+            for (int round = 1; round <= 50; round++)
+            {
+                var asked = Enumerable.Range(0, 5 * ShowChannel.AnswersAtOnce).Select(_ => ShowChannel.Ask(folder, CancellationToken.None)).ToArray();
+                HangGuard.Until(() =>
+                {
+                    requests.Take(() => { });
+                    return asked.All(start => start.IsCompleted);
+                }, "every start to be answered");
+                Assert.That(asked.Select(start => start.Result), Is.All.EqualTo(ShowAnswer.Shown), $"round {round}");
+            }
+        }
+
         // As a second start does: every pipe of the game can be taken for a moment.
         private async Task<ShowAnswer> AskUntilReached()
         {
@@ -448,14 +477,26 @@ namespace OpenRT.Tests.Startup
                 return;
             }
             const UnixFileMode Mine = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-            string runtime = Directory.CreateDirectory(Path.Combine(root, "run")).FullName;
+            // Not below the test's own folder, whose long name leaves a socket little room.
+            string runtime = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "rt-" + Guid.NewGuid().ToString("N")[..8])).FullName;
+            string plainFile = Path.Combine(root, "file");
+            File.WriteAllText(plainFile, "");
             string deep = Directory.CreateDirectory(Path.Combine(root, new string('d', 80))).FullName;
             string usual = ShowChannel.NameOf(folder, null);
 
-            File.SetUnixFileMode(runtime, Mine);
-            Assert.That(ShowChannel.NameOf(folder, runtime), Is.EqualTo(Path.Combine(runtime, usual)));
-            File.SetUnixFileMode(runtime, Mine | UnixFileMode.OtherExecute);
-            Assert.That(ShowChannel.NameOf(folder, runtime), Is.EqualTo(usual), "others can enter it");
+            try
+            {
+                File.SetUnixFileMode(runtime, Mine);
+                Assert.That(ShowChannel.NameOf(folder, runtime), Is.EqualTo(Path.Combine(runtime, usual)));
+                File.SetUnixFileMode(runtime, Mine | UnixFileMode.OtherExecute);
+                Assert.That(ShowChannel.NameOf(folder, runtime), Is.EqualTo(usual), "others can enter it");
+            }
+            finally
+            {
+                Directory.Delete(runtime);
+            }
+            File.SetUnixFileMode(plainFile, Mine);
+            Assert.That(ShowChannel.NameOf(folder, plainFile), Is.EqualTo(usual), "it is no folder");
             File.SetUnixFileMode(deep, Mine);
             Assert.That(ShowChannel.NameOf(folder, deep), Is.EqualTo(usual), "too long for a socket");
             Assert.That(ShowChannel.NameOf(folder, Path.Combine(root, "missing")), Is.EqualTo(usual));

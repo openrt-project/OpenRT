@@ -27,7 +27,7 @@ namespace OpenRT.Startup
             const int WriteAndEnter = 3;
             const UnixFileMode Others = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute
                 | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
-            if (!OperatingSystem.IsLinux() || !Path.IsPathRooted(folder)) return false;
+            if (!OperatingSystem.IsLinux() || !Path.IsPathRooted(folder) || !Directory.Exists(folder)) return false;
             try
             {
                 // Closed to all but its owner and open to this user: then this user is the owner.

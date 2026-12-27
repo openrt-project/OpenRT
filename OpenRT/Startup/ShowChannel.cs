@@ -1,9 +1,9 @@
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Linq;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -34,6 +34,9 @@ namespace OpenRT.Startup
 
         // Room for what .NET and the systems allow for the path of a socket (108 bytes on Linux with its end).
         private const int LongestSocketPath = 100;
+
+        private static readonly string WindowsSession =
+            OperatingSystem.IsWindows() && ProcessIdToSessionId((uint)Environment.ProcessId, out uint session) ? "|" + session : "";
 
         private readonly string name;
         private readonly ShowRequests requests;
@@ -71,8 +74,7 @@ namespace OpenRT.Startup
         internal static string NameOf(string dataFolder, string? runtimeFolder)
         {
             string place = RealPath.Of(dataFolder);
-            if (OperatingSystem.IsWindows()) place += "|" + Process.GetCurrentProcess().SessionId;
-            string name = "openrt-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(place)))[..16];
+            string name = "openrt-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(place + WindowsSession)))[..16];
 
             // A rooted name is the path of the socket file. Any other name becomes a file in the temporary folder, where every user can
             // take it first.
@@ -104,20 +106,29 @@ namespace OpenRT.Startup
         // Answers one start after the other until the channel closes.
         private async Task Listen(NamedPipeServerStream? pipe)
         {
-            // Once in any case: a channel that closes at once still has to give the pipe back.
-            do
+            while (!end.IsCancellationRequested)
             {
                 bool connected = false;
+                NamedPipeServerStream? next = null;
                 try
                 {
                     using (pipe ??= Serve())
                     {
-                        await pipe.WaitForConnectionAsync(end.Token).ConfigureAwait(false);
-                        connected = true;
-                        ShowAnswer answer = await requests.Ask().WaitAsync(end.Token).ConfigureAwait(false);
-                        using var limit = CancellationTokenSource.CreateLinkedTokenSource(end.Token);
-                        limit.CancelAfter(WriteLimit);
-                        await pipe.WriteAsync(new[] { (byte)answer }, limit.Token).ConfigureAwait(false);
+                        try
+                        {
+                            await pipe.WaitForConnectionAsync(end.Token).ConfigureAwait(false);
+                            connected = true;
+                            ShowAnswer answer = await requests.Ask().WaitAsync(end.Token).ConfigureAwait(false);
+                            using var limit = CancellationTokenSource.CreateLinkedTokenSource(end.Token);
+                            limit.CancelAfter(WriteLimit);
+                            await pipe.WriteAsync(new[] { (byte)answer }, limit.Token).ConfigureAwait(false);
+                        }
+                        finally
+                        {
+                            // Before this one goes: with no pipe left for a moment, the name would be free for others, and on Linux
+                            // the starts that wait for their turn would be sent away.
+                            if (!end.IsCancellationRequested) next = Serve();
+                        }
                     }
                 }
                 catch (OperationCanceledException)
@@ -129,10 +140,14 @@ namespace OpenRT.Startup
                     // An asker that has gone is nothing to wait for. Another user who asks, or a system without a pipe to give, is.
                     if (!connected) await Task.WhenAny(Task.Delay(RetryAfter, end.Token)).ConfigureAwait(false);
                 }
-                pipe = null;
+                pipe = next;
             }
-            while (!end.IsCancellationRequested);
+            pipe?.Dispose();
         }
+
+        [DllImport("kernel32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool ProcessIdToSessionId(uint process, out uint session);
 
         private NamedPipeServerStream Serve()
         {
