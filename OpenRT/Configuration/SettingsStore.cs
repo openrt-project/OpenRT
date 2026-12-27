@@ -48,7 +48,8 @@ namespace OpenRT.Configuration
         });
 
         private readonly string path;
-        // One fixed name, so that the next start finds what an unfinished save left.
+        // One fixed name, so that the next start finds what an unfinished save left. Not ".tmp": 0.1.0-alpha.1 can leave its
+        // defaults under that name, and they must not count as the player's newest settings.
         private readonly string temporary;
         private readonly Action<string> report;
         private readonly object sync = new();
@@ -62,6 +63,8 @@ namespace OpenRT.Configuration
         private readonly bool writable;
         private bool savePending;
         private bool closed;
+        // What the temporary file holds while it waits for the rename; null when this store has left none.
+        private string? waiting;
         private int saveCount;
         private int failedSaves;
         private int lostSaves;
@@ -90,7 +93,7 @@ namespace OpenRT.Configuration
             int saveAgainDelayMs = SaveAgainDelayMs)
         {
             path = Path.Combine(dataRoot, FileName);
-            temporary = path + ".tmp";
+            temporary = path + ".new";
             this.writable = writable;
             this.report = report ?? Console.WriteLine;
             this.patience = patience ?? new FilePatience();
@@ -107,6 +110,8 @@ namespace OpenRT.Configuration
                 StartedUnread = true;
                 this.writable = false;
             }
+            // Only now, because the timer's save reads all of the above.
+            if (savePending) saveTimer.Change(saveAgainDelayMs, Timeout.Infinite);
         }
 
         /// <summary>
@@ -292,28 +297,59 @@ namespace OpenRT.Configuration
                     json = output.ToString(Formatting.Indented);
                 }
                 Interlocked.Increment(ref saveCount);
-                bool kept = false;
+                bool kept = waiting == json && File.Exists(temporary);
                 try
                 {
-                    Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-                    File.WriteAllText(temporary, json);
-                    kept = true;
-                    // Closing repeats the whole save instead, within a time of its own.
-                    if (closing) File.Move(temporary, path, overwrite: true);
-                    else FileReplacement.Move(temporary, path, overwrite: true);
+                    if (!kept)
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+                        // Not over the temporary file itself, which may hold the only whole copy of earlier changes.
+                        File.WriteAllText(temporary + ".part", json);
+                        Replace(temporary + ".part", temporary, closing);
+                        waiting = json;
+                        kept = true;
+                    }
+                    Replace(temporary, path, closing);
+                    waiting = null;
                     failedSaves = lostSaves = 0;
                     return true;
                 }
                 // Keep "||": an "or" pattern here can leave the lock held (docs/testing.md).
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
+                    if (!kept) TryDelete(temporary + ".part");
                     report($"[WARN] ERR_SETTINGS_SAVE_FAILED: {path}: {ex.Message}");
-                    ScheduleSave((int)Math.Min((long)saveAgainDelayMs << Math.Min(failedSaves++, 10), LongestSaveAgainDelayMs));
+                    long delayMs = Math.Min((long)saveAgainDelayMs << Math.Min(failedSaves++, 10), LongestSaveAgainDelayMs);
+                    lock (sync)
+                    {
+                        // A change made meanwhile has set the timer already, to a sooner time. A first delay above the
+                        // limit, as a test gives, stays as it is.
+                        if (!savePending) ScheduleSave((int)Math.Max(delayMs, saveAgainDelayMs));
+                    }
                     if (kept) lostSaves = 0;
                     // Not at the first failure, because another program can hold the file for a moment.
                     else if (!closing && ++lostSaves == 2) ChangesAtRisk?.Invoke();
                     return false;
                 }
+            }
+        }
+
+        // Closing repeats the whole save instead of the rename, within a time of its own.
+        private static void Replace(string source, string target, bool closing)
+        {
+            if (closing) File.Move(source, target, overwrite: true);
+            else FileReplacement.Move(source, target, overwrite: true);
+        }
+
+        private static void TryDelete(string file)
+        {
+            try
+            {
+                File.Delete(file);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // What is left takes room, but is never read.
             }
         }
 
@@ -348,12 +384,14 @@ namespace OpenRT.Configuration
                 try
                 {
                     newest = JObject.Parse(text);
+                    report($"[INFO] {temporary} holds a save that was not finished; it is newer than {FileName} and is used");
                 }
                 catch (JsonException ex)
                 {
                     report($"[WARN] ERR_SETTINGS_SAVE_INCOMPLETE: {temporary}: {ex.Message}; the file is not used");
                 }
             }
+            else report($"[INFO] {temporary} is older than {FileName} and is not used");
             if (!writable) return newest;
             try
             {
@@ -364,7 +402,7 @@ namespace OpenRT.Configuration
             {
                 report($"[WARN] ERR_SETTINGS_SAVE_FAILED: {temporary}: {ex.Message}");
                 // These settings are the newest all the same, so this run uses them and saves them later.
-                if (newest != null) ScheduleSave(saveAgainDelayMs);
+                savePending = newest != null;
             }
             return newest;
         }
@@ -380,7 +418,7 @@ namespace OpenRT.Configuration
             }
             catch
             {
-                File.Delete(part);
+                TryDelete(part);
                 throw;
             }
             report($"[INFO] the damaged file is kept as {copy}");

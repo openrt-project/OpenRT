@@ -42,13 +42,18 @@ namespace OpenRT.Tests
         public void TearDown() => Directory.Delete(dir, true);
 
         private string FilePath => Path.Combine(dir, SettingsStore.FileName);
-        private string Temporary => FilePath + ".tmp";
+        private string Temporary => FilePath + ".new";
 
         private string[] Files() => Directory.EnumerateFileSystemEntries(dir).Select(entry => Path.GetFileName(entry)!).Order(StringComparer.Ordinal).ToArray();
 
         private static FileStream Hold(string file) => new(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
 
-        private static double? OffsetIn(string file) => (double?)JObject.Parse(File.ReadAllText(file))["timing.audioOffset"];
+        // Shared with the save, which replaces the file at any moment.
+        private static double? OffsetIn(string file)
+        {
+            using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            return (double?)JObject.Parse(reader.ReadToEnd())["timing.audioOffset"];
+        }
 
         // The settings of one run of the game. The offset has its default until it is bound.
         private SettingsStore Start(Action<int>? wait = null, bool writable = true, int saveAgainDelayMs = SettingsStore.SaveAgainDelayMs)
@@ -175,22 +180,89 @@ namespace OpenRT.Tests
             using var store = Start(writable: false);
 
             Assert.That(offset.Value, Is.EqualTo(5.0), "what the start that writes will read");
-            Assert.That(Files(), Is.EqualTo(new[] { SettingsStore.FileName, SettingsStore.FileName + ".tmp" }));
+            Assert.That(Files(), Is.EqualTo(new[] { SettingsStore.FileName, SettingsStore.FileName + ".new" }));
         }
 
         // ---------------------------------------------------------------- 3: saves that fail or are not finished
 
-        [Test]
-        public void ASaveCutShortBeforeTheRenameIsFinishedByTheNextStart()
+        [TestCase(0)]
+        [TestCase(1)]
+        public void ASaveCutShortBeforeTheRenameIsFinishedByTheNextStart(int secondsAfterTheSettings)
         {
             Write(FilePath, Saved, Noon);
-            Write(Temporary, Unfinished, Noon.AddSeconds(1));
+            Write(Temporary, Unfinished, Noon.AddSeconds(secondsAfterTheSettings));
 
             using var store = Start();
 
             Assert.That(offset.Value, Is.EqualTo(5.0));
             Assert.That(File.ReadAllText(FilePath), Is.EqualTo(Unfinished));
             Assert.That(Files(), Is.EqualTo(new[] { SettingsStore.FileName }));
+            Assert.That(reports, Has.Some.Contains(Temporary));
+        }
+
+        [Test]
+        public void ATemporaryFileOfAnOlderVersionIsNotUsed()
+        {
+            Write(FilePath, Saved, Noon);
+            Write(FilePath + ".tmp", """{ "timing.audioOffset": 0.0 }""", Noon.AddHours(1));
+
+            using var store = Start();
+
+            Assert.That(offset.Value, Is.EqualTo(-24.0));
+            Assert.That(File.ReadAllText(FilePath), Is.EqualTo(Saved));
+        }
+
+        [Test]
+        public void AnUnfinishedSaveThatStillCannotBeFinishedIsUsedAndSavedLater()
+        {
+            Directory.CreateDirectory(Path.Combine(FilePath, "kept"));
+            Write(Temporary, Unfinished, Noon);
+
+            using var store = Start(saveAgainDelayMs: 1);
+            Assert.That(offset.Value, Is.EqualTo(5.0));
+            Directory.Delete(FilePath, true);
+
+            HangGuard.Until(() => File.Exists(FilePath), "the save to be finished");
+            Assert.That(OffsetIn(FilePath), Is.EqualTo(5.0));
+        }
+
+        [Test]
+        public void AWholeTemporaryFileIsNeitherWrittenAgainNorLostToALaterSaveThatFails()
+        {
+            using var store = Start();
+            Directory.CreateDirectory(Path.Combine(FilePath, "kept"));
+            offset.Value = 5.0;
+            store.Flush();
+            File.SetLastWriteTimeUtc(Temporary, Noon);
+            store.Flush();
+            Assert.That(File.GetLastWriteTimeUtc(Temporary), Is.EqualTo(Noon), "the same settings are written once");
+
+            Directory.CreateDirectory(Temporary + ".part");
+            offset.Value = 6.0;
+            store.Flush();
+
+            Assert.That(OffsetIn(Temporary), Is.EqualTo(5.0));
+        }
+
+        [Test]
+        public void AChangeDuringAFailedSaveDoesNotWaitForTheRetry()
+        {
+            using var store = new SettingsStore(dir, _ =>
+            {
+                // Where the first save reports its failure.
+                if (offset.Value != 5.0) return;
+                Directory.Delete(Temporary);
+                offset.Value = 6.0;
+            }, saveAgainDelayMs: 2 * HangGuard.LimitMs);
+            offset.Value = 0.0;
+            store.Bind("timing.audioOffset", offset);
+            Directory.CreateDirectory(Temporary);
+            offset.Value = 5.0;
+            store.Flush();
+
+            HangGuard.Until(() => File.Exists(FilePath), "the change to be saved");
+
+            Assert.That(OffsetIn(FilePath), Is.EqualTo(6.0));
         }
 
         [TestCase(Unfinished, -1, TestName = "{m}(older than the settings)")]
@@ -206,6 +278,7 @@ namespace OpenRT.Tests
             Assert.That(offset.Value, Is.EqualTo(-24.0));
             Assert.That(File.ReadAllText(FilePath), Is.EqualTo(Saved));
             Assert.That(Files(), Is.EqualTo(new[] { SettingsStore.FileName }));
+            Assert.That(reports, Has.Some.Contains(Temporary));
         }
 
         [Test]
@@ -338,13 +411,13 @@ namespace OpenRT.Tests
             using var rig = new ScreenRig();
             rig.Call("BindSettings");
             var settings = rig.Get<SettingsStore>("settings");
-            Directory.CreateDirectory(Path.Combine(rig.Root, SettingsStore.FileName + ".tmp"));
+            Directory.CreateDirectory(Path.Combine(rig.Root, SettingsStore.FileName + ".new"));
             rig.Skins.ShowFps.Value = !rig.Skins.ShowFps.Value;
 
             for (int i = 0; i < 3; i++) settings.Flush();
 
             Assert.That(Told(rig), Is.EqualTo(new[] { Texts.Messages.SettingsUnsaved() }));
-            Directory.Delete(Path.Combine(rig.Root, SettingsStore.FileName + ".tmp"));
+            Directory.Delete(Path.Combine(rig.Root, SettingsStore.FileName + ".new"));
         }
 
         private static string[] Told(ScreenRig rig) => ((List<NotificationToast>)ScreenRig.Peek(rig.Toasts, "activeToasts")!)
