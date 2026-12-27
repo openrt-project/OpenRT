@@ -759,17 +759,23 @@ namespace OpenRT.UI.Kit
             return width;
         }
 
+        /// <summary>A primary button without its label, for a label that is not centred text alone.</summary>
+        public void ButtonFace(RectangleF r)
+        {
+            if (Skin.Shape.Style == SurfaceStyle.Keycap)
+            {
+                Renderer.BeginAround(HiddenBy(r, C.Accent, Skin.Shape.Radius));
+                Fill(new RectangleF(r.X, r.Y + 4f, r.Width, r.Height), Over(new Colour4(0f, 0f, 0f, 0.25f), C.Accent), Skin.Shape.Radius);
+                Renderer.EndAround();
+            }
+            Fill(r, C.Accent, Skin.Shape.Radius);
+        }
+
         public void Button(RectangleF r, string text, bool primary = false)
         {
             if (primary)
             {
-                if (Skin.Shape.Style == SurfaceStyle.Keycap)
-                {
-                    Renderer.BeginAround(HiddenBy(r, C.Accent, Skin.Shape.Radius));
-                    Fill(new RectangleF(r.X, r.Y + 4f, r.Width, r.Height), Over(new Colour4(0f, 0f, 0f, 0.25f), C.Accent), Skin.Shape.Radius);
-                    Renderer.EndAround();
-                }
-                Fill(r, C.Accent, Skin.Shape.Radius);
+                ButtonFace(r);
                 TextMiddle(text, r.X + r.Width / 2f, r.Y + r.Height / 2f, 16f, C.OnAccent, FontFace.Text, FontWeight.SemiBold, TextAlign.Centre);
                 return;
             }
