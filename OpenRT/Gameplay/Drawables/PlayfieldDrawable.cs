@@ -917,6 +917,9 @@ namespace OpenRT.Gameplay.Drawables
             }
         }
 
+        /// <summary>Whether the loaded chart has nothing left that an input could change (see <see cref="TickJudge.EverythingJudged"/>).</summary>
+        public bool EverythingJudged => currentDifficulty != null && tickJudge.EverythingJudged;
+
         /// <summary>
         /// Judges every object still unhit as a miss at <paramref name="time"/>, so that a finished play leaves no object
         /// without a judgment.

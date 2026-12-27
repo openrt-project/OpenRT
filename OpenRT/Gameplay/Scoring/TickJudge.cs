@@ -525,6 +525,27 @@ namespace OpenRT.Gameplay.Scoring
             return true;
         }
 
+        /// <summary>
+        /// Whether every note and typing section is judged and no hold is held or can be taken up again, so that no input
+        /// changes the result any more.
+        /// </summary>
+        public bool EverythingJudged
+        {
+            get
+            {
+                if (activeHeldNotes.Count > 0 || suspendedHolds.Count > 0 || brokenHolds.Count > 0) return false;
+                for (int i = 0; i < notes.Length; i++)
+                {
+                    if (!noteHit[i] && !noteMissed[i]) return false;
+                }
+                for (int i = 0; i < typingSections.Length; i++)
+                {
+                    if (!typingSections[i].IsJudged) return false;
+                }
+                return true;
+            }
+        }
+
         /// <summary>Applies all chronological expirations up to <paramref name="judgedTicks"/>.</summary>
         public void AdvanceTo(long judgedTicks) => ExpireUpTo(judgedTicks, drainAll: false);
 

@@ -1,6 +1,9 @@
+using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using OpenRT.Formats;
+using OpenRT.Gameplay;
 using OpenRT.Storage;
 using OpenRT.UI.Notifications;
 using OpenRT.UI.Preview;
@@ -10,6 +13,9 @@ namespace OpenRT
     // Saving a finished play, and what the player hears when that fails.
     public partial class Game
     {
+        // In place of a generation of results, for a play that never shows any: no results on screen have it.
+        private const int NoResults = -1;
+
         /// <summary>
         /// Saves a finished play in the background (update thread). What becomes of it is shown on the results of
         /// <paramref name="resultGeneration"/>, or in a notice once those are gone.
@@ -32,6 +38,40 @@ namespace OpenRT
                 if (!saveTask.IsCompleted)
                     pendingReplaySaves.Add(saveTask);
             }
+        }
+
+        /// <summary>
+        /// Ends the recording of a play that is left without its results (update thread, before anything of the play is
+        /// cleared). A play with nothing left to judge is finished, so it is saved as if the results had been shown; one left
+        /// before that is not kept.
+        /// </summary>
+        private void EndRecording()
+        {
+            if (currentScreen == ScreenState.Gameplay && replayRecorder.IsRecording && !IsWatchingReplay && CanSavePlays
+                && currentBeatmapSet is { } set && currentDifficulty is { } diff && NothingLeftToJudge()
+                && FinishRecording() is { } replay)
+            {
+                SaveFinishedPlay(new FinishedPlay(replay, set, diff, playOdOverride, JudgeAtR7InBackground(replay, diff)), NoResults);
+            }
+            replayRecorder.Discard();
+        }
+
+        private bool NothingLeftToJudge()
+        {
+            // The wait before the results begins once the last window has closed.
+            if (!double.IsNaN(resultsDueMs)) return true;
+            return activeGameMode is VsrgGameMode lanes
+                ? lanes.EverythingJudged(masterClock.CurrentTime - WaitAfterLastObjectMs())
+                : playfield.EverythingJudged;
+        }
+
+        // The replay of the play that just ended, with its results; null when it was not recorded.
+        private OrtrReplay? FinishRecording()
+        {
+            if (activeGameMode is VsrgGameMode lanes) return lanes.Finish(masterClock.CurrentTime, NowMs());
+            // Nothing stays unjudged, whatever ended the play.
+            playfield.MissUnjudged(masterClock.CurrentTime - playfield.JudgementOffsetMs);
+            return replayRecorder.Finish(scoreProcessor, NowMs());
         }
 
         /// <summary>The button of the results: the play they show is saved once more (update thread).</summary>

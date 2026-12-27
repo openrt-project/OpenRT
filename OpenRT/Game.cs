@@ -5611,11 +5611,11 @@ namespace OpenRT
 
         public void ReturnToSongSelect()
         {
+            EndRecording();
             returnToProfile = false;
             ClearReplayPlayback();
             resultsRescoreSession.Clear();
             playResult = null;
-            replayRecorder.Discard();
             // Leaving during the lead-in must not keep the clock below zero: song select follows the track itself.
             if (leadIn != null && currentTrack != null) masterClock.ChangeSource(currentTrack);
             leadIn = null;
@@ -6604,7 +6604,7 @@ namespace OpenRT
         /// </summary>
         private void RetryPlay()
         {
-            replayRecorder.Discard();
+            EndRecording();
             if (currentBeatmapSet == null || currentDifficulty == null) return;
             if (activeReplayPlayer is { } player)
             {
@@ -9933,6 +9933,8 @@ namespace OpenRT
             // After the update thread, which steps the page, its search, the sign-in and a sounding preview.
             DisposeGetMaps();
             mapDownloads?.Dispose();
+            // A game that never finished starting has no play to keep.
+            if (currentScreen == ScreenState.Gameplay) EndRecording();
             WaitForPendingReplaySaves();
             // After the saves, which each end with a rating read.
             WaitForRatingReads();
