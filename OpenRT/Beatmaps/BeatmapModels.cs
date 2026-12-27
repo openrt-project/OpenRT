@@ -442,6 +442,13 @@ namespace OpenRT.Beatmaps
 
         [JsonProperty("end")]
         public HitsoundSample? End { get; set; }
+
+        /// <summary>
+        /// The number of the map's own sound variant, as the chart writes it: anything but a positive whole number stands for
+        /// none. A hold's start and end may name another one.
+        /// </summary>
+        [JsonProperty("index")]
+        public object? Index { get; set; }
     }
 
     public class HitsoundSample
@@ -451,6 +458,10 @@ namespace OpenRT.Beatmaps
 
         [JsonProperty("sounds")]
         public HitsoundSounds? Sounds { get; set; }
+
+        /// <summary>The variant of this part, as <see cref="NoteHitsound.Index"/>; null takes the note's.</summary>
+        [JsonProperty("index")]
+        public object? Index { get; set; }
     }
 
     public class HitsoundSounds
