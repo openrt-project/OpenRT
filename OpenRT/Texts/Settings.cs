@@ -2562,6 +2562,15 @@ namespace OpenRT
             public static partial string SongFolder(string folder);
 
             /// <summary>
+            /// Where: Settings, under the name settings-song-folder, in place of the path
+            /// Means: the folder was not there, or was empty, when the game last read the songs, mostly because its drive is not connected; F5 in Song Select reads them again
+            /// Room: about 48 letters a line, 3 lines at most; a long path is cut
+            /// </summary>
+            /// <param name="path">the full path of the folder</param>
+            [TextPart(nameof(SongFolder), "description-away")]
+            public static partial string SongFolderAway(string path);
+
+            /// <summary>
             /// Where: not shown; typed into the search box of Settings
             /// Means: words that find settings-song-folder, single words separated by commas
             /// Room: 6 words at most

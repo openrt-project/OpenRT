@@ -1711,11 +1711,17 @@ settings-add-song-folder = Add folder…
 # Means: one folder the player has added. .search holds words that find this setting in the search box.
 # Room: name about 38 letters, one line; description about 48 letters a line, 3 lines at most
 # $folder: the last part of the folder path, such as Songs
+# .description-away
+# Where: Settings, under the name settings-song-folder, in place of the path
+# Means: the folder was not there, or was empty, when the game last read the songs, mostly because its drive is not connected; F5 in Song Select reads them again
+# Room: about 48 letters a line, 3 lines at most; a long path is cut
+# $path: the full path of the folder
 # .search
 # Where: not shown; typed into the search box of Settings
 # Means: words that find settings-song-folder, single words separated by commas
 # Room: 6 words at most
 settings-song-folder = Song folder: { $folder }
+    .description-away = Folder not found or empty. Connect its drive, then press F5 in Song Select. { $path }
     .search = song, folder, remove, unmount, external, library
 
 # Where: Settings, section settings-section-bring-over, one setting row

@@ -760,6 +760,7 @@ namespace OpenRT
                 ExternalFolders: () => ChartLibrary.ExternalFolders(dataRoot),
                 AddExternalFolder: AddExternalFolderWithPicker,
                 RemoveExternalFolder: RemoveExternalFolderByPath,
+                IsExternalFolderAway: folder => songLibrary.IsAway(folder),
                 OpenRulesets: OpenRulesetManager);
             settingsScreen = new SettingsScreen(settingsEnvironment, CloseSettings, OpenSettingsPanelFromPage)
             {

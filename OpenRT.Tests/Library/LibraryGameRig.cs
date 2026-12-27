@@ -40,6 +40,7 @@ namespace OpenRT.Tests.Library
             var toasts = new NotificationOverlay(_ => UiSkin.CreateDefault());
             var focus = new FocusVisibility();
             var environment = new SettingsEnvironment(skins, audio, () => new[] { "default" }, () => "default", _ => { }, () => false, () => { }, () => { });
+            Settings = environment;
             var settings = new SettingsScreen(environment, () => { }, (_, _) => { });
             var sidebar = new SettingsSidebar(environment, () => { }, (_, _) => { });
             var modSelect = new ModSelectScreen(mods, skins.RhythmJudgeLevel);
@@ -91,6 +92,9 @@ namespace OpenRT.Tests.Library
 
         /// <summary>The library's store on the game's own database connection.</summary>
         public LibraryStore Store { get; }
+
+        /// <summary>What the settings of the game were made with, for a screen that needs more of it.</summary>
+        public SettingsEnvironment Settings { get; }
 
         public void Dispose()
         {
