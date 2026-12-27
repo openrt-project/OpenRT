@@ -357,16 +357,32 @@ get-maps-clear-finished = Clear done
 get-maps-free-space = Free space
 
 # Where: Get Maps screen, bottom right, under get-maps-free-space, with get-maps-left-of-allowance at its right
-# Means: how many more maps the account can download before the day ends (UTC)
-# Room: about 22 letters, one line
-get-maps-left-today = Downloads left today
+# Means: the account can download only so many maps a day; the box over it is get-maps-download-limit-tip
+# Room: about 20 letters, one line
+get-maps-download-limit = Daily download limit
 
-# Where: Get Maps screen, bottom right, right of get-maps-left-today
-# Means: the downloads left today, of all that a day allows
-# Room: about 30 characters, equal-width letters
-# $left: such as 1,850
+# Where: Get Maps screen, bottom right, right of get-maps-download-limit
+# Means: how many downloads are left today, of all that a day allows
+# Room: about 31 characters with the longest numbers, equal-width letters
+# $left: such as 0 or 1,850
 # $allowance: such as 2,000
-get-maps-left-of-allowance = { $left } of { $allowance }
+get-maps-left-of-allowance = { $left } of { $allowance } left
+
+# Where: Get Maps screen, first line of the box over get-maps-download-limit, while the pointer or the focus is on it
+# Means: how many maps the account can download each day
+# Room: about 50 letters, one line
+# $maps: such as 1 or 2,000
+get-maps-download-limit-tip = { $maps ->
+    [one] You can download { $maps } map a day
+   *[other] You can download { $maps } maps a day
+}
+
+# Where: Get Maps screen, under get-maps-download-limit-tip in the same box
+# Means: how many downloads the account has had today, and when the next day begins, in the player's time zone
+# Room: about 65 letters a line, up to three lines
+# $taken: such as 0 or 150; more than a day allows after the limit was lowered
+# $time: a time of day, such as 8:00 PM or 20:00
+get-maps-downloads-taken-tip = { $taken } downloaded today. The count starts again at { $time }.
 
 ## Choosing several
 

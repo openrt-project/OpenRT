@@ -84,5 +84,16 @@ namespace OpenRT.Localization
 
         /// <summary>A day with its year, such as Mar 5, 2026.</summary>
         public static string FullDate(DateOnly day) => day.ToString("MMM d, yyyy", CultureInfo.InvariantCulture);
+
+        /// <summary>
+        /// A time of day where the player is, such as 8:00 PM or 20:00: with 12 or 24 hours as the system of
+        /// <paramref name="system"/> has it, and in every language with the same signs, as the dates are.
+        /// </summary>
+        public static string TimeOfDay(DateTimeOffset at, TimeZoneInfo zone, CultureInfo system)
+        {
+            string pattern = system.DateTimeFormat.ShortTimePattern;
+            string form = pattern.Contains("HH", StringComparison.Ordinal) ? "HH:mm" : pattern.Contains('H') ? "H:mm" : "h:mm tt";
+            return TimeZoneInfo.ConvertTime(at, zone).ToString(form, CultureInfo.InvariantCulture);
+        }
     }
 }

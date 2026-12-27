@@ -35,7 +35,10 @@ namespace OpenRT.Tests.MapDownloads
         private AccountService Account => maps.World.Account;
         private DownloadQueue Downloads => maps.World.Service.Downloads;
 
-        private string? Line => maps.Model.TodayLine?.Value;
+        private string? Line => maps.Model.DownloadLimit?.Left.Value;
+
+        private string? Allowed => maps.Model.DownloadLimit?.Allowed.Value;
+        private string? Taken => maps.Model.DownloadLimit?.Taken.Value;
 
         private static string Left(long left, long allowance = 2_000) => Texts.GetMaps.LeftOfAllowance(left, allowance);
 
@@ -76,7 +79,7 @@ namespace OpenRT.Tests.MapDownloads
         {
             Open();
             Assert.That(Line, Does.Contain("1,850").And.Contains("2,000"), "in the game's own number format");
-            Assert.That(maps.Model.FewLeftToday, Is.False);
+            Assert.That(maps.Model.DownloadLimit?.Few, Is.False);
             maps.Screen.Close();
             // Another computer of the same player.
             Server.Take(40);
@@ -96,8 +99,8 @@ namespace OpenRT.Tests.MapDownloads
         [TestCase("{\"today\":-1,\"allowance\":2000}")]
         [TestCase("{\"today\":3,\"allowance\":-1}")]
         [TestCase("{\"allowance\":2000}")]
-        [TestCase("{\"today\":4294967296,\"allowance\":2000}")]
-        [TestCase("{\"today\":3,\"allowance\":4294967296}")]
+        [TestCase("{\"today\":1000000000,\"allowance\":2000}")]
+        [TestCase("{\"today\":3,\"allowance\":1000000000}")]
         [TestCase("{\"today\":3,\"allowance\":99999999999999999999999}")]
         public void NumbersThatCannotBeRightShowNothingAndAreNoError(string downloads)
         {
@@ -142,12 +145,42 @@ namespace OpenRT.Tests.MapDownloads
             maps.Screen.Open();
 
             maps.Until(() => Line == Left(0, allowance), "none left of the lowered number");
-            Assert.That(maps.Model.FewLeftToday, Is.True, "in the warning color");
+            Assert.That(Allowed, Is.EqualTo(Texts.GetMaps.DownloadLimitTip(allowance)));
+            Assert.That(Taken, Is.EqualTo(Texts.GetMaps.DownloadsTakenTip(250, "7:00 PM")), "all that were taken");
+            Assert.That(maps.Model.DownloadLimit?.Few, Is.True, "in the warning color");
             Assert.That(maps.Model.Banner, Is.EqualTo(GetMapsBanner.None), "nothing has been refused");
 
             Fetch(1);
             maps.Until(() => maps.Model.Banner == GetMapsBanner.DailyLimit, "the warning");
             Assert.That(Line, Is.Null, "not said twice");
+        }
+
+        [Test]
+        public void TheLimitIsExplainedInFull()
+        {
+            Open();
+            Assert.That((Allowed, Taken),
+                Is.EqualTo((Texts.GetMaps.DownloadLimitTip(2_000), Texts.GetMaps.DownloadsTakenTip(150, "7:00 PM"))));
+
+            Fetch(1);
+
+            Assert.That(Taken, Is.EqualTo(Texts.GetMaps.DownloadsTakenTip(151, "7:00 PM")));
+        }
+
+        [Test]
+        public void TheKeyboardReachesTheLimitOnlyWhileItIsShown()
+        {
+            Open();
+            maps.Focus(GetMapsFocus.DownloadLimit);
+            maps.Press(Key.Enter);
+            Assert.That(maps.Screen.Focus, Is.EqualTo(GetMapsFocus.DownloadLimit), "nothing to press");
+
+            // Another computer has had the rest, and the warning takes the place of the line.
+            Server.Take(1_850);
+            Fetch(1);
+            maps.Until(() => Line == null, "the warning");
+
+            Assert.That(maps.Screen.Focus, Is.Not.EqualTo(GetMapsFocus.DownloadLimit));
         }
 
         [TestCase(1_900, 100, false)]
@@ -159,7 +192,7 @@ namespace OpenRT.Tests.MapDownloads
 
             maps.Until(() => Line == Left(left), "the number");
 
-            Assert.That(maps.Model.FewLeftToday, Is.EqualTo(few));
+            Assert.That(maps.Model.DownloadLimit?.Few, Is.EqualTo(few));
         }
 
         // ---------------------------------------------------------------- what is counted here
@@ -280,7 +313,7 @@ namespace OpenRT.Tests.MapDownloads
 
             Assert.That(maps.Model.Banner, Is.EqualTo(GetMapsBanner.None));
             Assert.That(Line, Is.EqualTo(Left(0)));
-            Assert.That(maps.Model.FewLeftToday, Is.True);
+            Assert.That(maps.Model.DownloadLimit?.Few, Is.True);
         }
 
         [Test]
@@ -341,6 +374,7 @@ namespace OpenRT.Tests.MapDownloads
             if (Server.Taken() == 0) Server.Take(150);
             Open();
             int asked = Asked();
+            Assert.That(Taken, Is.EqualTo(Texts.GetMaps.DownloadsTakenTip(150, "7:00 PM")), "midnight UTC, and not what the clock here makes of it");
 
             maps.World.At = maps.World.At!.Value.AddSeconds(19);
             Assert.That(Asked(), Is.EqualTo(asked), "not before");

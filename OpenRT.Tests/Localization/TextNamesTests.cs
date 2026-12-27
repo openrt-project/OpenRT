@@ -1,3 +1,4 @@
+using System.Globalization;
 using OpenRT.Beatmaps;
 using OpenRT.Localization;
 using OpenRT.Rating;
@@ -50,5 +51,20 @@ namespace OpenRT.Tests.Localization
                 (TextNames.MonthAndYear(new DateTime(2026, 3, 5)), TextNames.MonthAndDay(new DateOnly(2026, 3, 5)),
                     TextNames.FullDate(new DateOnly(2026, 3, 5))),
                 Is.EqualTo(("March 2026", "Mar 5", "Mar 5, 2026")));
+
+        [TestCase("en-US", -240, "8:00 PM")]
+        [TestCase("en-US", 0, "12:00 AM")]
+        [TestCase("de-DE", 60, "01:00")]
+        [TestCase("es-ES", 60, "1:00")]
+        [TestCase("ja-JP", 540, "9:00")]
+        [TestCase("ko-KR", 540, "9:00 AM")]
+        [TestCase("en-IN", 330, "5:30 AM")]
+        public void ATimeOfDayFollowsTheZoneAndTheHoursOfTheSystem(string system, int minutes, string expected)
+        {
+            var zone = TimeZoneInfo.CreateCustomTimeZone("invented", TimeSpan.FromMinutes(minutes), "invented", "invented");
+            var midnight = new DateTimeOffset(2027, 3, 2, 0, 0, 0, TimeSpan.Zero);
+
+            Assert.That(TextNames.TimeOfDay(midnight, zone, CultureInfo.GetCultureInfo(system)), Is.EqualTo(expected));
+        }
     }
 }

@@ -1,3 +1,4 @@
+using System.Numerics;
 using OpenRT.Configuration;
 using OpenRT.Graphics;
 using OpenRT.Localization;
@@ -160,14 +161,15 @@ namespace OpenRT.Tests
         }
 
         // The texts of a page and where they stand.
-        private static List<(string Text, RectangleF Box)> TextsOf(string name, GetMapsViewModel model)
+        private static List<(string Text, RectangleF Box)> TextsOf(string name, GetMapsViewModel model, List<GetMapsHit>? hits = null,
+            bool keyboard = false)
         {
             var theme = PreviewTheme.For(canvas!.Shipped, new UiPreferences { Mode = ThemeMode.Dark });
             var view = new GetMapsView();
             var (_, texts) = canvas.DrawAndRecord(name, r =>
             {
                 r.SetVirtualViewport(GetMapsView.Width, GetMapsView.Height);
-                view.Draw(new UiPainter(r, theme(Chart), canvas.Images), model, null);
+                view.Draw(new UiPainter(r, theme(Chart), canvas.Images), model, hits, showFocus: keyboard);
             });
             return texts.Select(t => (t.Text, t.Box)).ToList();
         }
@@ -175,7 +177,7 @@ namespace OpenRT.Tests
         [TestCase("results")]
         [TestCase("queue")]
         [TestCase("no-free-space-yet")]
-        public void TheDownloadsLeftTodayMoveNothingWhenTheyAreKnown(string state)
+        public void TheDailyLimitMovesNothingWhenItIsKnown(string state)
         {
             if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
             var known = GetMapsScenes.All().Single(s => s.Name == state).Model;
@@ -183,36 +185,101 @@ namespace OpenRT.Tests
             var map = known.Current!.Map;
             var many = Enumerable.Range(0, 40).Select(i => map.Difficulties[0] with { Name = "Hard " + i }).ToArray();
             known = known with { Current = MapCard.Of(map with { Difficulties = many }) };
-            var before = TextsOf($"get-maps-{state}-left-unknown", known with { TodayLine = null });
+            var before = TextsOf($"get-maps-{state}-limit-unknown", known with { DownloadLimit = null });
 
-            var after = TextsOf($"get-maps-{state}-left-known", known);
+            var after = TextsOf($"get-maps-{state}-limit-known", known);
 
             Assert.That(after.Where(t => !before.Contains(t)).Select(t => t.Text),
-                Is.EquivalentTo(new[] { Texts.GetMaps.LeftToday(), known.TodayLine!.Value }));
+                Is.EquivalentTo(new[] { Texts.GetMaps.DownloadLimit(), known.DownloadLimit!.Left.Value }));
             Assert.That(before.Where(t => !after.Contains(t)).Select(t => t.Text), Is.Empty);
         }
 
         [TestCase("results")]
         [TestCase("queue")]
         [TestCase("many-left-today")]
-        public void TheDownloadsLeftTodayStandWholeInTheirBox(string state)
+        public void TheDailyLimitStandsWholeInItsBox(string state)
         {
             if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
             var model = GetMapsScenes.All().Single(s => s.Name == state).Model;
             var box = GetMapsView.QueuePanel(model.Queue.Count);
 
-            var texts = TextsOf($"get-maps-{state}-left", model);
+            var texts = TextsOf($"get-maps-{state}-limit", model);
 
-            var label = texts.Single(t => t.Text == Texts.GetMaps.LeftToday()).Box;
-            var value = texts.Single(t => t.Text == model.TodayLine!.Value).Box;
+            var label = texts.Single(t => t.Text == Texts.GetMaps.DownloadLimit()).Box;
+            var value = texts.Single(t => t.Text == model.DownloadLimit!.Left.Value).Box;
             var space = texts.Single(t => t.Text == Texts.GetMaps.FreeSpace()).Box;
             Assert.Multiple(() =>
             {
                 Assert.That(label.X, Is.EqualTo(space.X), "under the free space");
                 Assert.That(label.Y, Is.GreaterThanOrEqualTo(space.Bottom), "not over it");
-                Assert.That(value.X, Is.GreaterThan(label.Right + 8f), "beside each other");
+                Assert.That(value.X, Is.GreaterThan(label.Right + 7f + 15f + 8f), "clear of the label and its mark");
                 Assert.That(value.Right, Is.LessThan(box.Right));
                 Assert.That(Math.Max(label.Bottom, value.Bottom), Is.LessThan(box.Bottom));
+            });
+        }
+
+        private static string[] WordsOfTheTip(GetMapsViewModel model) => new[] { model.DownloadLimit!.Allowed.Value, model.DownloadLimit.Taken.Value };
+
+        private static IEnumerable<GetMapsViewModel> PagesWithALimit()
+        {
+            foreach (var page in new[] { GetMapsScenes.Results(), GetMapsScenes.Choosing(), GetMapsScenes.Downloading(), GetMapsScenes.NoSpace() })
+            foreach (var limit in new[] { GetMapsScenes.Limit(150, 2_000), GetMapsScenes.Limit(250, 200), GetMapsScenes.Limit(999_999_999, 999_999_999) })
+                yield return page with { DownloadLimit = limit };
+        }
+
+        [Test]
+        public void PointingAtTheDailyLimitExplainsItAndMovesNothing()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            foreach (var page in PagesWithALimit())
+            {
+                var hits = new List<GetMapsHit>();
+                var before = TextsOf("get-maps-limit-closed", page, hits);
+
+                var after = TextsOf("get-maps-limit-open", GetMapsScenes.LimitExplained(page));
+
+                var tip = after.Where(t => !before.Contains(t)).ToList();
+                // The second text may take several lines.
+                Assert.That(string.Join(' ', tip.Select(t => t.Text)), Is.EqualTo(string.Join(' ', WordsOfTheTip(page))));
+                float left = tip.Min(t => t.Box.X) - 13f, top = tip.Min(t => t.Box.Y) - 13f;
+                float right = tip.Max(t => t.Box.Right) + 13f, bottom = tip.Max(t => t.Box.Bottom) + 13f;
+                // Text that a box covers is not recorded.
+                Assert.That(before.Where(t => !after.Contains(t)
+                    && !(t.Box.X >= left && t.Box.Right <= right && t.Box.Bottom > top && t.Box.Y < bottom)).Select(t => t.Text), Is.Empty);
+                var row = hits.Single(h => h.Kind == GetMapsHitKind.DownloadLimit).Rect;
+                Assert.That(bottom, Is.LessThan(row.Y), "over its line");
+                Assert.That(left >= 0f && right <= GetMapsView.Width && top >= 0f, $"on the canvas: {left} to {right}");
+                foreach (var button in hits.Where(h => h.Kind == GetMapsHitKind.DetailAction
+                             || (h.Kind == GetMapsHitKind.Button && h.Index == (int)GetMapsButton.DownloadChosen)))
+                {
+                    bool apart = button.Rect.Right <= left || button.Rect.X >= right || button.Rect.Bottom <= top || button.Rect.Y >= bottom;
+                    Assert.That(apart, $"{button.Kind} stays free");
+                }
+            }
+        }
+
+        [Test]
+        public void TheDailyLimitIsExplainedOnlyWhereItIsPointedAtAndKnown()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            var page = GetMapsScenes.LimitExplained(GetMapsScenes.Results());
+            var row = GetMapsView.LimitRow;
+            string heading = page.DownloadLimit!.Allowed.Value;
+            bool Explains(GetMapsViewModel model, bool keyboard = false) =>
+                TextsOf("get-maps-limit", model, keyboard: keyboard).Any(t => t.Text == heading);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(Explains(page), "on the line");
+                Assert.That(Explains(page with { Hover = new Vector2(row.X + 1f, row.Bottom - 1f) }), "on its corner");
+                Assert.That(Explains(page with { Hover = new Vector2(row.X + 40f, row.Y - 2f) }), Is.False, "on the free space");
+                Assert.That(Explains(page with { Hover = null }), Is.False);
+                Assert.That(TextsOf("get-maps-limit", page with { DownloadLimit = null }),
+                    Is.EqualTo(TextsOf("get-maps-limit", page with { DownloadLimit = null, Hover = null })), "nothing is known");
+
+                var focused = page with { Hover = null, Focus = GetMapsFocus.DownloadLimit };
+                Assert.That(Explains(focused, keyboard: true), "with the keyboard on it");
+                Assert.That(Explains(focused), Is.False, "the pointer is in use again");
             });
         }
 

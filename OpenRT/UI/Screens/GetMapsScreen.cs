@@ -72,6 +72,12 @@ namespace OpenRT.UI.Screens
 
         /// <summary>The time of day, which the server's waits are told in.</summary>
         public Func<DateTimeOffset> Clock { get; init; } = () => DateTimeOffset.UtcNow;
+
+        /// <summary>The player's time zone, which times of day are shown in.</summary>
+        public TimeZoneInfo Zone { get; init; } = TimeZoneInfo.Local;
+
+        /// <summary>The system's culture, which says whether a day has 12 or 24 hours.</summary>
+        public CultureInfo Culture { get; init; } = CultureInfo.CurrentCulture;
     }
 
     /// <summary>
@@ -779,8 +785,6 @@ namespace OpenRT.UI.Screens
                 + (explicitShown ? 0 : 1) + (modes.Count > 0 && unownedOnly ? 1 : 0);
             string query = closeQuery;
             long? total = totalMaps;
-            // The warning of the used up day says it already.
-            var today = Account?.DownloadsToday is { } day && (day.Left > 0 || banner != GetMapsBanner.DailyLimit) ? day : (DailyDownloads?)null;
 
             return new GetMapsViewModel
             {
@@ -828,8 +832,7 @@ namespace OpenRT.UI.Screens
                 DownloadChosenLine = chosenCount > 0 ? new TextBuilt<string>(() => Texts.GetMaps.DownloadChosen(chosenCount)) : null,
                 LeftLine = left > 0 ? new TextBuilt<string>(() => Texts.GetMaps.DownloadsLeft(left)) : null,
                 FreeLine = known is long spare ? new TextBuilt<string>(() => MapCard.SizeOf(spare)) : null,
-                TodayLine = today is { } counted ? LineOfToday(counted) : null,
-                FewLeftToday = today is { AreFew: true },
+                DownloadLimit = LimitShown(banner) is { } day ? LimitOf(day, environment.Zone, environment.Culture) : null,
                 AllPaused = left > 0 && paused == left,
                 AnyActive = left > 0,
                 AnyFinished = finished > 0,
@@ -844,8 +847,15 @@ namespace OpenRT.UI.Screens
             };
         }
 
-        internal static TextBuilt<string> LineOfToday(DailyDownloads day) =>
-            new(() => Texts.GetMaps.LeftOfAllowance(day.Left, day.Allowance));
+        // The day whose limit the page shows. The warning of a used up day says it already.
+        private DailyDownloads? LimitShown(GetMapsBanner banner) =>
+            Account?.DownloadsToday is { } day && (day.Left > 0 || banner != GetMapsBanner.DailyLimit) ? day : null;
+
+        internal static DownloadLimitLine LimitOf(DailyDownloads day, TimeZoneInfo zone, CultureInfo culture) => new(
+            new TextBuilt<string>(() => Texts.GetMaps.LeftOfAllowance(day.Left, day.Allowance)),
+            new TextBuilt<string>(() => Texts.GetMaps.DownloadLimitTip(day.Allowance)),
+            new TextBuilt<string>(() => Texts.GetMaps.DownloadsTakenTip(day.Used, TextNames.TimeOfDay(day.NextDay, zone, culture))),
+            day.AreFew);
 
         private static TextBuilt<string>? RangeOf(int low, int high)
         {

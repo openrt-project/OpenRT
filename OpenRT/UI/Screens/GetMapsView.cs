@@ -65,6 +65,9 @@ namespace OpenRT.UI.Screens
         QueuePlay,
         QueueRetry,
 
+        /// <summary>The line of the day's limit of downloads, which explains itself and has nothing to press.</summary>
+        DownloadLimit,
+
         /// <summary>A control of the sign-in card; the index is its <see cref="GetMapsSignInPart"/>.</summary>
         SignIn,
 
@@ -110,9 +113,12 @@ namespace OpenRT.UI.Screens
         private const float BulkHeight = 72f;
         private const float CardGap = 14f;
         private const float CoverHeight = 138f;
-        // The lines at the foot of the downloads: the free space, and the downloads left today.
+        // The lines at the foot of the downloads: the free space, and the day's limit.
         private const float FootRow = 28f;
         private const float QueueFoot = 14f + 2 * FootRow;
+        private const float InfoSize = 15f;
+        // The box that explains the day's limit.
+        private const float TipPad = 13f, TipLine = 21f, TipHeading = 15f, TipText = 14f;
 
         // Placeholder maps drawn while the first maps are on their way, and at the end of the list while the next are.
         private const int LoadingCards = 12, MoreCards = 6, MoreRows = 4;
@@ -156,14 +162,17 @@ namespace OpenRT.UI.Screens
         }
 
         /// <summary>
-        /// The box of the downloads at the bottom right, which grows with them. The line of the downloads left today has its room
-        /// also while that is not known, so that nothing moves when it is.
+        /// The box of the downloads at the bottom right, which grows with them. The line of the day's limit has its room also
+        /// while that is not known, so that nothing moves when it is.
         /// </summary>
         public static RectangleF QueuePanel(int downloads)
         {
             float height = downloads == 0 ? 24f + 2 * FootRow : Math.Min(248f, 50f + downloads * QueuePitch) + QueueFoot;
             return new RectangleF(SideLeft, Bottom - height, SideWidth, height);
         }
+
+        /// <summary>The line of the day's limit, which keeps its place whatever stands above it.</summary>
+        public static readonly RectangleF LimitRow = new(SideLeft + 10f, Bottom - 10f - FootRow, SideWidth - 20f, FootRow);
 
         public static RectangleF QueueList(int downloads)
         {
@@ -197,6 +206,7 @@ namespace OpenRT.UI.Screens
 
         private readonly MusicPlayerBar playerBar = new();
         private readonly Dictionary<int, TextBuilt<string>> hidden = new();
+        private readonly TextWrapCache wrapped = new();
 
         private void Add(GetMapsHitKind kind, int index, RectangleF rect)
         {
@@ -247,6 +257,7 @@ namespace OpenRT.UI.Screens
                 DrawDownloads(p, m);
                 DrawHints(p, m);
                 DrawOpenPanel(p, m);
+                DrawLimitTip(p, m);
             }
             // Over every page, as the player card is on every page.
             if (m.Panel == GetMapsPanel.Account && m.Account is { } account) DrawAccount(p, m, account);
@@ -308,6 +319,7 @@ namespace OpenRT.UI.Screens
                 GetMapsFocus.Queue when job < m.Queue.Count => m.FocusIndex % 2 == 1 && !m.Queue[job].Finished
                     ? (GetMapsHitKind.QueueCancel, job)
                     : (m.Queue[job].Finished ? GetMapsHitKind.QueuePlay : m.Queue[job].Failed ? GetMapsHitKind.QueueRetry : GetMapsHitKind.QueuePause, job),
+                GetMapsFocus.DownloadLimit => (GetMapsHitKind.DownloadLimit, -1),
                 GetMapsFocus.Player => (GetMapsHitKind.Player, m.FocusIndex),
                 GetMapsFocus.Account => (GetMapsHitKind.UserPill, -1),
                 >= GetMapsFocus.SignInName and <= GetMapsFocus.SignInSubmit =>

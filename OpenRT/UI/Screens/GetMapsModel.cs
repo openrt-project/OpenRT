@@ -99,6 +99,9 @@ namespace OpenRT.UI.Screens
         Action,
         QueueHeader,
         Queue,
+
+        /// <summary>The line of the day's limit of downloads, which has nothing to press and is explained while it has the focus.</summary>
+        DownloadLimit,
         Player,
 
         /// <summary>The player card, which opens the account's panel while a player is signed in.</summary>
@@ -440,6 +443,13 @@ namespace OpenRT.UI.Screens
     /// <param name="Mode">As the server writes it; null stands for every mode.</param>
     public sealed record MapModeChoice(string? Mode, TextBuilt<string> Label, TextBuilt<string> Count);
 
+    /// <summary>The line of the day's limit of downloads, and the box that explains it.</summary>
+    /// <param name="Left">How many are left, of how many.</param>
+    /// <param name="Allowed">How many a day allows.</param>
+    /// <param name="Taken">How many the day has had, and when the count starts again.</param>
+    /// <param name="Few">Whether so few are left that the line stands out.</param>
+    public sealed record DownloadLimitLine(TextBuilt<string> Left, TextBuilt<string> Allowed, TextBuilt<string> Taken, bool Few);
+
     /// <summary>Everything the page shows, apart from how far a preview has played.</summary>
     public sealed record GetMapsViewModel
     {
@@ -532,11 +542,8 @@ namespace OpenRT.UI.Screens
         public TextBuilt<string>? LeftLine { get; init; }
         public TextBuilt<string>? FreeLine { get; init; }
 
-        /// <summary>How many downloads the account has left today; null while that is not known or a warning says that none are.</summary>
-        public TextBuilt<string>? TodayLine { get; init; }
-
-        /// <summary>Whether so few are left that <see cref="TodayLine"/> stands out.</summary>
-        public bool FewLeftToday { get; init; }
+        /// <summary>The day's limit of downloads; null while it is not known or a warning says that it is used up.</summary>
+        public DownloadLimitLine? DownloadLimit { get; init; }
 
         public bool AllPaused { get; init; }
         public bool AnyFinished { get; init; }

@@ -169,6 +169,7 @@ namespace OpenRT.UI.Screens
                 GetMapsFocus.ChooseAll or GetMapsFocus.ClearChosen or GetMapsFocus.DownloadChosen => shop && chosen.Count > 0,
                 GetMapsFocus.QueueHeader => shop && queue.Count > 0,
                 GetMapsFocus.Queue => shop && queue.Count > 0,
+                GetMapsFocus.DownloadLimit => shop && LimitShown(BannerOf(service.Search.State)) != null,
                 _ => false
             };
         }

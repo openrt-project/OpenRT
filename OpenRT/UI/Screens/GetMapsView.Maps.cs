@@ -521,7 +521,7 @@ namespace OpenRT.UI.Screens
         // ---------------------------------------------------------------- downloads
 
         // Without an account, a download and a measured free space there is nothing to show at the bottom right. With an account
-        // the box is there before the downloads left today are known.
+        // the box is there before the day's limit is known.
         private static bool ShowsDownloads(GetMapsViewModel m) => m.Queue.Count > 0 || m.FreeLine != null || m.Account != null;
 
         private void DrawDownloads(UiPainter p, GetMapsViewModel m)
@@ -532,14 +532,20 @@ namespace OpenRT.UI.Screens
             p.Panel(panel);
             float left = panel.X + 18f, right = panel.Right - 18f;
             if (m.Queue.Count > 0) p.Divider(left, panel.Bottom - QueueFoot, right - left);
-            void FootLine(int row, string label, string value, bool low)
+            void FootLine(int row, string label, string value, bool low, bool explained)
             {
                 float middle = panel.Bottom - 24f - (1 - row) * FootRow;
-                p.TextMiddle(label, left, middle, 15f, low ? Warning(p, c.Surface) : c.Muted);
-                p.TextMiddle(value, right, middle, 15f, low ? Warning(p, c.Surface) : c.Text, FontFace.Mono, FontWeight.Medium, TextAlign.Right);
+                var colour = low ? Warning(p, c.Surface) : c.Muted;
+                float after = left + p.TextMiddle(label, left, middle, 15f, colour);
+                if (explained) p.InfoIcon(after + 7f + InfoSize / 2f, middle, InfoSize, colour);
+                p.TextMiddle(value, right, middle, 15f, low ? colour : c.Text, FontFace.Mono, FontWeight.Medium, TextAlign.Right);
             }
-            if (m.FreeLine is { } free) FootLine(0, Texts.GetMaps.FreeSpace(), free.Value, m.ShortLine != null || m.Free < LittleFreeBytes);
-            if (m.TodayLine is { } today) FootLine(1, Texts.GetMaps.LeftToday(), today.Value, m.FewLeftToday);
+            if (m.FreeLine is { } free) FootLine(0, Texts.GetMaps.FreeSpace(), free.Value, m.ShortLine != null || m.Free < LittleFreeBytes, explained: false);
+            if (m.DownloadLimit is { } limit)
+            {
+                FootLine(1, Texts.GetMaps.DownloadLimit(), limit.Left.Value, limit.Few, explained: true);
+                Add(GetMapsHitKind.DownloadLimit, -1, LimitRow);
+            }
             if (m.Queue.Count == 0) return;
 
             using var priority = p.WithTextPriority(TextPriority.Budgeted);
@@ -562,6 +568,26 @@ namespace OpenRT.UI.Screens
             }
             p.Renderer.PopScissor();
             Scrollbar(p, new RectangleF(list.Right + 4f, list.Y, 4f, list.Height), m.QueueScroll, m.Queue.Count * QueuePitch);
+        }
+
+        // What the day's limit is, over the free space, while the pointer is on its line or the keyboard focus. It stays at the
+        // right side of the page, clear of the bar under the maps with its download button.
+        private void DrawLimitTip(UiPainter p, GetMapsViewModel m)
+        {
+            bool pointed = m.Hover is { } at && LimitRow.Contains(at);
+            if (m.DownloadLimit is not { } limit || !(pointed || focused is (GetMapsHitKind.DownloadLimit, _))) return;
+            var colour = p.Skin.Colours.Surface;
+            string allowed = limit.Allowed.Value;
+            var taken = wrapped.Lines(p, limit.Taken.Value, SideWidth - 2f * TipPad, TipText, maxLines: 3);
+            float width = p.Measure(allowed, TipHeading, FontFace.Text, FontWeight.SemiBold);
+            for (int i = 0; i < taken.Count; i++) width = Math.Max(width, p.Measure(taken[i], TipText));
+
+            float height = 2f * TipPad + (1 + taken.Count) * TipLine;
+            var box = new RectangleF(SideLeft, QueuePanel(0).Y - 6f - height, width + 2f * TipPad, height);
+            KitControls.TooltipBox(p, box);
+            float x = box.X + TipPad, middle = box.Y + TipPad + TipLine / 2f;
+            p.TextMiddle(allowed, x, middle, TipHeading, colour, FontFace.Text, FontWeight.SemiBold);
+            for (int i = 0; i < taken.Count; i++) p.TextMiddle(taken[i], x, middle + (i + 1) * TipLine, TipText, colour);
         }
 
         private float HeaderButton(UiPainter p, string label, float right, float cy, GetMapsButton button)

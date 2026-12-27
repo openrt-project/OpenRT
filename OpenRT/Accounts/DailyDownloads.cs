@@ -8,8 +8,8 @@ namespace OpenRT.Accounts
     /// </summary>
     public readonly record struct DailyDownloads
     {
-        // The server counts in 32 bits, and the page has room for no longer numbers.
-        private const long Most = uint.MaxValue;
+        // The page has room for no longer numbers, and a day that allows more limits nobody.
+        private const long Most = 999_999_999;
 
         // Fewer than one in this many left is little.
         private const int FewShare = 20;
@@ -23,13 +23,16 @@ namespace OpenRT.Accounts
         public long Used { get; }
         public long Allowance { get; }
 
+        /// <summary>When the next day begins and the count starts again: a midnight in UTC, by the server's clock.</summary>
+        public DateTimeOffset NextDay { get; init; }
+
         /// <summary>How many more there are today; never below 0.</summary>
         public long Left => Math.Max(0, Allowance - Used);
 
         /// <summary>Whether none or under 5 per cent of the day's downloads are left.</summary>
         public bool AreFew => Left == 0 || Left * FewShare < Allowance;
 
-        /// <summary>The day with these numbers; null when no day can have them.</summary>
+        /// <summary>The day with these numbers; null when no day can have them, or the page has no room for them.</summary>
         public static DailyDownloads? Of(long used, long allowance) =>
             used is >= 0 and <= Most && allowance is >= 0 and <= Most ? new DailyDownloads(used, allowance) : null;
     }
@@ -47,13 +50,15 @@ namespace OpenRT.Accounts
         private DailyDownloads? known;
         // When the day of the known numbers is over, and when the server is to be asked next; null while a question is out.
         private DateTimeOffset ends;
+        // The same moment by the server's clock, which can differ from the one here.
+        private DateTimeOffset nextDay;
         private DateTimeOffset? askAt;
         private long granted;
 
         public DownloadTally(Func<DateTimeOffset> clock) => this.clock = clock;
 
         /// <summary>The numbers of the running day; null while they are not known.</summary>
-        public DailyDownloads? Today => known != null && clock() < ends ? known : null;
+        public DailyDownloads? Today => known != null && clock() < ends ? known.Value with { NextDay = nextDay } : null;
 
         public bool IsDue => askAt is { } at && clock() >= at;
 
@@ -87,7 +92,8 @@ namespace OpenRT.Accounts
             known = told;
             // The rest of the day is measured by the server's clock, so that a wrong one here changes nothing.
             var there = (serverTime ?? now).UtcDateTime;
-            ends = now + (there.Date.AddDays(1) - there);
+            nextDay = new DateTimeOffset(there.Date.AddDays(1), TimeSpan.Zero);
+            ends = now + (nextDay - there);
             askAt = ends;
         }
 
