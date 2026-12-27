@@ -100,11 +100,12 @@ namespace OpenRT.Tests
                 {
                     ExternalFolders = () => ChartLibrary.ExternalFolders(Root),
                     AddExternalFolder = () => Call("AddExternalFolderWithPicker"),
-                    RemoveExternalFolder = folder => Call("RemoveExternalFolderByPath", folder)
+                    RemoveExternalFolder = folder => Call("RemoveExternalFolderByPath", folder),
+                    IsExternalFolderAway = folder => Get<SongLibrary>("songLibrary").IsAway(folder)
                 };
             }
 
-            Page =new SettingsScreen(environment, () => Call("CloseSettings"),
+            Page = new SettingsScreen(environment, () => Call("CloseSettings"),
                 (query, bySpace) => Call("OpenSettingsPanelFromPage", query, bySpace)) { Visibility = visibility };
             Panel = new SettingsSidebar(environment, () => Call("CloseSettingsSidebar"),
                 (query, bySpace) => Call("OpenSettingsPageFromSidebar", query, bySpace)) { Visibility = visibility };

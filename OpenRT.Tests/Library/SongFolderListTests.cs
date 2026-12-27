@@ -35,6 +35,7 @@ namespace OpenRT.Tests.Library
         {
             "{ \"externalFolders\": [ 5, \"external\", { \"path\": \"external\" }, [ \"external\" ], true ] }",
             "{ \"externalFolders\": [ \"a\\u0000b\", \"external\" ] }",
+            "{ \"externalFolders\": [ \"written before\" ], \"externalFolders\": [ \"external\" ] }",
             "{ \"chartFolders\": 7, \"externalFolders\": \"external\" }",
             "{ \"chartFolders\": { \"a\": \"b\" }, \"externalFolders\": [ \"external\" ] }"
         };

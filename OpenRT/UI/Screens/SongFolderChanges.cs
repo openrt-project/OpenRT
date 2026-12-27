@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using OpenRT.Beatmaps;
-using OpenRT.Storage;
 using OpenRT.UI.Notifications;
 
 namespace OpenRT.UI.Screens
@@ -27,8 +26,8 @@ namespace OpenRT.UI.Screens
             this.changed = changed;
         }
 
-        /// <summary>The step that replaces the saved list, given by tests that let it fail.</summary>
-        internal Action<string, string, bool> Move { get; init; } = FileReplacement.Move;
+        /// <summary>How the saved list is read and replaced, given by tests that let it fail.</summary>
+        internal ChartLibrary.SettingsDisk Disk { get; init; } = ChartLibrary.SettingsDisk.Real;
 
         /// <summary>Whether the player can still take back the last removal; until then the songs of that folder are not gone.</summary>
         public bool OffersPutBack => toasts.HasActionOf(this);
@@ -38,7 +37,7 @@ namespace OpenRT.UI.Screens
             string name = SettingsLabels.FolderDisplayName(folderPath);
             try
             {
-                if (ChartLibrary.AddExternalFolder(dataRoot, folderPath, Move))
+                if (ChartLibrary.AddExternalFolder(dataRoot, folderPath, Disk))
                 {
                     changed();
                     Tell(Texts.Import.SongFolderAdded(name), ToastType.Success);
@@ -58,7 +57,7 @@ namespace OpenRT.UI.Screens
             string name = SettingsLabels.FolderDisplayName(folderPath);
             try
             {
-                if (!ChartLibrary.RemoveExternalFolder(dataRoot, folderPath, Move, out int place)) return;
+                if (!ChartLibrary.RemoveExternalFolder(dataRoot, folderPath, Disk, out int place)) return;
                 changed();
                 toasts.PostAction(Texts.Settings.GroupSongFolders(), Texts.Import.SongFolderRemoved(name), Texts.Common.TakeBackChange(), "Ctrl+Z",
                     () => PutBack(folderPath, place), owner: this);
@@ -73,7 +72,7 @@ namespace OpenRT.UI.Screens
         {
             try
             {
-                if (ChartLibrary.PutBackExternalFolder(dataRoot, folderPath, place, Move)) changed();
+                if (ChartLibrary.PutBackExternalFolder(dataRoot, folderPath, place, Disk)) changed();
             }
             catch (Exception ex) when (IsDiskFailure(ex))
             {

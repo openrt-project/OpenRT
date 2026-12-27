@@ -7,6 +7,7 @@ using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Configuration;
 using OpenRT.Graphics;
+using OpenRT.Library;
 using OpenRT.UI.Kit;
 using OpenRT.UI.Notifications;
 using OpenRT.UI.Preview;
@@ -220,7 +221,7 @@ namespace OpenRT.Tests
         // The disk answers as a full one does, or as one that takes no changes.
         private void LetTheDiskFail(Exception failure) => rig.Set("songFolders", new SongFolderChanges(rig.Root, rig.Toasts, () => { })
         {
-            Move = (_, _, _) => throw failure
+            Disk = ChartLibrary.SettingsDisk.Real with { Move = (_, _, _) => throw failure }
         });
 
         private static IEnumerable<Exception> DiskFailures()
@@ -258,16 +259,68 @@ namespace OpenRT.Tests
             Assert.That(Listed, Is.EqualTo(new[] { first, second }));
         }
 
+        // Another program can hold the list for good, or only while the first of several reads is made.
+        [TestCase("removal", int.MaxValue)]
+        [TestCase("removal", 1)]
+        [TestCase("addition", int.MaxValue)]
+        [TestCase("addition", 1)]
+        public void AListThatCannotBeOpenedIsNotTakenForAnEmptyOne(string change, int failingReads)
+        {
+            int reads = 0;
+            rig.Set("songFolders", new SongFolderChanges(rig.Root, rig.Toasts, () => { })
+            {
+                Disk = ChartLibrary.SettingsDisk.Real with
+                {
+                    Read = file => ++reads <= failingReads ? throw new IOException("in use") : File.ReadAllText(file)
+                }
+            });
+
+            if (change == "removal")
+            {
+                FocusFolder("First");
+                rig.Press(Key.Enter);
+                AssertTold(Texts.Import.SongFolderRemoveFailed("First"));
+            }
+            else
+            {
+                rig.Set("folderPick", Task.FromResult(new FilePickerResult(MakeFolder("Third"))));
+                rig.Call("UpdateDroppedFiles");
+                AssertTold(Texts.Import.SongFolderAddFailed("Third"));
+            }
+
+            Assert.That(Listed, Is.EqualTo(new[] { first, second }));
+        }
+
+        // ---------------------------------------------------------------- a folder that is away
+
+        [Test]
+        public void TheRowOfAFolderThatIsAwayHasRoomForWhatToDo()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            Directory.Delete(first);
+            rig.Get<SongLibrary>("songLibrary").Load();
+            FocusFolder("First");
+            var theme = PreviewTheme.For(canvas!.Shipped, new UiPreferences { Mode = ThemeMode.Light });
+
+            var (_, texts) = canvas.DrawAndRecord("away", r => rig.Page.Draw(r, theme, canvas.Images, UiCapture.BuildVsrgSampleCharts()[0]));
+
+            string drawn = string.Join(" ", texts.Select(text => text.Text.Trim()));
+            Assert.That(drawn, Does.Contain(Texts.Settings.SongFolderAway("").Trim()), "only the path may be cut");
+        }
+
         [Test]
         public void AFolderThatCannotBePutBackIsTold()
         {
             bool full = false;
             rig.Set("songFolders", new SongFolderChanges(rig.Root, rig.Toasts, () => { })
             {
-                Move = (from, to, overwrite) =>
+                Disk = ChartLibrary.SettingsDisk.Real with
                 {
-                    if (full) throw new IOException("no space left");
-                    File.Move(from, to, overwrite);
+                    Move = (from, to, overwrite) =>
+                    {
+                        if (full) throw new IOException("no space left");
+                        File.Move(from, to, overwrite);
+                    }
                 }
             });
             FocusFolder("First");

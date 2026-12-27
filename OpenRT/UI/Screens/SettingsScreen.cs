@@ -1689,7 +1689,7 @@ namespace OpenRT.UI.Screens
             }
 
             var header = new SheetHeader(title, blurb, state.Query, state.BesideSongSelect && openPanel != null ? SettingsSheet.Shrink : null,
-                HintsOf(state, searching),Texts.Settings.SettingCount(state.Total),
+                HintsOf(state, searching), Texts.Settings.SettingCount(state.Total),
                 hasModeFilter ? SettingsLabels.ModeFilterLabel(state.ModeFilter) : null);
             var tabRects = new List<RectangleF>(tabs.Count);
             var rects = SettingsSheet.Draw(p, outer, tabs, header, tabRects);
