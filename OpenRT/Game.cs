@@ -539,13 +539,14 @@ namespace OpenRT
         /// a newer game, ends the start, after <paramref name="tell"/> has given the player a title and a message. Nothing in
         /// it is lost: an upgrade is one transaction.
         /// </summary>
-        internal static OpenRtDatabase OpenDatabase(string dataRoot, bool writable, Action<string, string> tell)
+        internal static OpenRtDatabase OpenDatabase(string dataRoot, bool writable, Action<string, string> tell, DatabaseSchema? schema = null)
         {
             try
             {
-                return OpenRtDatabase.Open(dataRoot, writable);
+                return OpenRtDatabase.Open(dataRoot, writable, schema ?? DatabaseSchema.Current);
             }
-            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException
+                || (ex is InvalidOperationException && ex.Message.StartsWith("ERR_DB_SCHEMA_VERSION_OUTDATED", StringComparison.Ordinal)))
             {
                 Console.WriteLine($"[ERROR] ERR_DB_OPEN_FAILED: {OpenRtDatabase.PathIn(dataRoot)}: {ex.Message}");
                 tell(Texts.Messages.StartFailedTitle(), Texts.Messages.DatabaseUnreadable());

@@ -29,12 +29,15 @@ namespace OpenRT.Tests.Storage
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
 
-        private static async Task SeedSchema4(string folder)
+        private static async Task Seed(string folder)
         {
-            using var database = OpenRtDatabase.Open(folder);
+            using var database = OpenRtDatabase.Open(folder, writable: true, TestSchemas.Earlier);
             await new PlayStore(database).UpsertAsync(new PlayRecord { ReplayPath = "Replays/one.ortr", PlayedAtUtc = "2026-12-01T00:00:00Z" });
-            database.ExecuteWriteTransaction(OldSchema.BackToVersion4);
         }
+
+        private static OpenRtDatabase Upgrade(string folder) => OpenRtDatabase.Open(folder, writable: true, TestSchemas.Later);
+
+        private static string BackupOf(string path) => OpenRtDatabase.BackupPathOf(path, TestSchemas.Later.Version);
 
         private static SqliteConnection OpenFile(string path)
         {
@@ -63,8 +66,8 @@ namespace OpenRT.Tests.Storage
 
         private static void AssertUpgraded(string folder)
         {
-            using var database = OpenRtDatabase.Open(folder);
-            Assert.That(VersionOf(database.DatabasePath), Is.EqualTo((long)OpenRtDatabase.CurrentSchemaVersion));
+            using var database = Upgrade(folder);
+            Assert.That(VersionOf(database.DatabasePath), Is.EqualTo((long)TestSchemas.Later.Version));
             Assert.That(new PlayStore(database).CountPlays(), Is.EqualTo(1));
             Assert.That(Directory.GetFiles(folder, "*.partial*"), Is.Empty);
         }
@@ -72,8 +75,8 @@ namespace OpenRT.Tests.Storage
         [Test]
         public async Task ACopyThatCannotBePutInPlaceDoesNotStopTheUpgrade()
         {
-            await SeedSchema4(root);
-            Directory.CreateDirectory(OpenRtDatabase.BackupPathOf(OpenRtDatabase.PathIn(root)));
+            await Seed(root);
+            Directory.CreateDirectory(BackupOf(OpenRtDatabase.PathIn(root)));
 
             AssertUpgraded(root);
         }
@@ -88,30 +91,30 @@ namespace OpenRT.Tests.Storage
             string deep = root;
             while (OpenRtDatabase.PathIn(deep).Length < 380) deep = Path.Combine(deep, new string('d', 80));
             deep = Path.Combine(deep, new string('e', 480 - OpenRtDatabase.PathIn(deep).Length - 1));
-            await SeedSchema4(deep);
+            await Seed(deep);
 
             AssertUpgraded(deep);
-            Assert.That(File.Exists(OpenRtDatabase.BackupPathOf(OpenRtDatabase.PathIn(deep))), Is.False);
+            Assert.That(File.Exists(BackupOf(OpenRtDatabase.PathIn(deep))), Is.False);
         }
 
         [Test]
         public async Task AnUpgradeThatFailsTellsThePlayerAndKeepsThePlays()
         {
-            await SeedSchema4(root);
+            await Seed(root);
             string path = OpenRtDatabase.PathIn(root);
             // A table under the name of a new index stops the upgrade, as a full disk would.
-            Execute(path, "CREATE TABLE idx_plays_chart_p7_acc (x);");
+            Execute(path, $"CREATE TABLE {TestSchemas.LastIndex} (x);");
             var told = new List<(string Title, string Message)>();
 
-            Assert.Throws<SqliteException>(() => Game.OpenDatabase(root, writable: true, (title, message) => told.Add((title, message))));
+            Assert.Throws<SqliteException>(() => Game.OpenDatabase(root, writable: true, (title, message) => told.Add((title, message)), TestSchemas.Later));
 
             Assert.That(told, Has.Count.EqualTo(1));
             Assert.That(told[0], Is.EqualTo((Texts.Messages.StartFailedTitle(), Texts.Messages.DatabaseUnreadable())));
             Assert.That(told[0].Message, Does.Not.Contain("ERR_"));
-            Assert.That(VersionOf(path), Is.EqualTo(4L));
+            Assert.That(VersionOf(path), Is.EqualTo((long)TestSchemas.Earlier.Version));
 
-            Execute(path, "DROP TABLE idx_plays_chart_p7_acc;");
-            using (Game.OpenDatabase(root, writable: true, (title, message) => told.Add((title, message)))) { }
+            Execute(path, $"DROP TABLE {TestSchemas.LastIndex};");
+            using (Game.OpenDatabase(root, writable: true, (title, message) => told.Add((title, message)), TestSchemas.Later)) { }
             Assert.That(told, Has.Count.EqualTo(1), "an upgrade that works says nothing");
             AssertUpgraded(root);
         }
@@ -119,8 +122,8 @@ namespace OpenRT.Tests.Storage
         [Test]
         public async Task ADatabaseOfANewerGameTellsThePlayerToUpdate()
         {
-            await SeedSchema4(root);
-            Execute(OpenRtDatabase.PathIn(root), $"PRAGMA user_version = {OpenRtDatabase.CurrentSchemaVersion + 1};");
+            await Seed(root);
+            TestSchemas.SetVersion(OpenRtDatabase.PathIn(root), TestSchemas.FarAhead);
             var told = new List<string>();
 
             Assert.Throws<InvalidOperationException>(() => Game.OpenDatabase(root, writable: true, (_, message) => told.Add(message)));
@@ -142,8 +145,8 @@ namespace OpenRT.Tests.Storage
         [Test]
         public async Task ASecondUpgradeMakesANewCopyKeepsOneOlderAndRemovesAHalfWrittenOne()
         {
-            await SeedSchema4(root);
-            string backup = OpenRtDatabase.BackupPathOf(OpenRtDatabase.PathIn(root));
+            await Seed(root);
+            string backup = BackupOf(OpenRtDatabase.PathIn(root));
             File.WriteAllText(backup, "the copy of an earlier upgrade");
             File.WriteAllText(backup + ".old", "the one before that");
             File.WriteAllText(backup + ".0123456789abcdef.partial", "half a copy");
@@ -151,7 +154,7 @@ namespace OpenRT.Tests.Storage
 
             AssertUpgraded(root);
 
-            Assert.That(VersionOf(backup), Is.EqualTo(4L));
+            Assert.That(VersionOf(backup), Is.EqualTo((long)TestSchemas.Earlier.Version));
             Assert.That(File.ReadAllText(backup + ".old"), Is.EqualTo("the copy of an earlier upgrade"));
             Assert.That(Directory.GetFiles(root, "*.bak*"), Has.Length.EqualTo(2));
         }
@@ -159,9 +162,9 @@ namespace OpenRT.Tests.Storage
         [Test]
         public async Task AStartLeavesTheCopiesAloneWhileAnotherUpgradesTheDatabase()
         {
-            await SeedSchema4(root);
+            await Seed(root);
             string path = OpenRtDatabase.PathIn(root);
-            string backup = OpenRtDatabase.BackupPathOf(path);
+            string backup = BackupOf(path);
             // The copy another start is writing.
             string written = backup + ".0123456789abcdef.partial";
             File.WriteAllText(written, "half a copy");
@@ -172,7 +175,7 @@ namespace OpenRT.Tests.Storage
             using (other.BeginTransaction(deferred: false))
             {
                 // A start that upgrades holds the database's write lock, as this transaction does.
-                start = Task.Factory.StartNew(() => OpenRtDatabase.Open(root).Dispose(), TaskCreationOptions.LongRunning);
+                start = Task.Factory.StartNew(() => Upgrade(root).Dispose(), TaskCreationOptions.LongRunning);
                 // Time enough to reach the copies, were nothing to hold the start back.
                 SpinWait.SpinUntil(() => !File.Exists(written) || File.Exists(backup) || start.IsCompleted, TimeSpan.FromSeconds(1));
                 kept = File.Exists(written);
@@ -182,8 +185,62 @@ namespace OpenRT.Tests.Storage
 
             Assert.That(kept, Is.True, "the copy the other start writes is left alone");
             Assert.That(placed, Is.False, "no copy is put in place beside the start that upgrades");
-            Assert.That(VersionOf(backup), Is.EqualTo(4L));
+            Assert.That(VersionOf(backup), Is.EqualTo((long)TestSchemas.Earlier.Version));
             AssertUpgraded(root);
+        }
+
+        [Test]
+        public async Task StartsAtTheSameTimeUpgradeADatabaseOnce()
+        {
+            await Seed(root);
+
+            Parallel.For(0, 6, new ParallelOptions { MaxDegreeOfParallelism = 6 }, _ =>
+            {
+                using var database = Upgrade(root);
+                Assert.That(new PlayStore(database).CountPlays(), Is.EqualTo(1));
+            });
+
+            AssertUpgraded(root);
+            string backup = BackupOf(OpenRtDatabase.PathIn(root));
+            Assert.That(VersionOf(backup), Is.EqualTo((long)TestSchemas.Earlier.Version), "the copy is of the database before the upgrade");
+            Assert.That(File.Exists(backup + ".old"), Is.False, "the copy is made once");
+        }
+
+        // A game that was killed leaves its last plays in the write-ahead log, not yet in openrt.db.
+        [Test]
+        public async Task ACopyHoldsThePlaysThatWereOnlyInTheWriteAheadLog()
+        {
+            await Seed(root);
+            string source = OpenRtDatabase.PathIn(root);
+            string killed = Path.Combine(root, "killed");
+            string path = OpenRtDatabase.PathIn(killed);
+            Directory.CreateDirectory(killed);
+            using (var writer = OpenFile(source))
+            {
+                using var command = writer.CreateCommand();
+                command.CommandText = "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; UPDATE plays SET score = 4711;";
+                command.ExecuteNonQuery();
+                // Taken while the writer is open, since closing it would move the log into the database.
+                File.Copy(source, path);
+                Assert.That(ScoreIn(path), Is.Not.EqualTo(4711L), "the score is in the log alone");
+                File.Copy(source, path, overwrite: true);
+                File.Copy(source + "-wal", path + "-wal", overwrite: true);
+            }
+
+            Upgrade(killed).Dispose();
+
+            Assert.That(ScoreIn(path), Is.EqualTo(4711L));
+            Assert.That(ScoreIn(BackupOf(path)), Is.EqualTo(4711L));
+            Assert.That(VersionOf(BackupOf(path)), Is.EqualTo((long)TestSchemas.Earlier.Version));
+        }
+
+        private static long ScoreIn(string path)
+        {
+            Assert.That(File.Exists(path), Is.True, $"there is no {Path.GetFileName(path)}");
+            using var connection = OpenFile(path);
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT score FROM plays;";
+            return (long)command.ExecuteScalar()!;
         }
 
         // A row that breaks the rule of its table is damage that SQLite's quick check reports and the upgrade passes over.
@@ -193,9 +250,9 @@ namespace OpenRT.Tests.Storage
         [Test]
         public async Task ACopyOfADamagedDatabaseDoesNotReplaceAGoodOne()
         {
-            await SeedSchema4(root);
+            await Seed(root);
             string path = OpenRtDatabase.PathIn(root);
-            string backup = OpenRtDatabase.BackupPathOf(path);
+            string backup = BackupOf(path);
             File.Copy(path, backup);
             byte[] good = File.ReadAllBytes(backup);
             Damage(path);
@@ -203,7 +260,7 @@ namespace OpenRT.Tests.Storage
             AssertUpgraded(root);
 
             Assert.That(File.ReadAllBytes(backup), Is.EqualTo(good));
-            Assert.That(VersionOf(backup + ".old"), Is.EqualTo(4L));
+            Assert.That(VersionOf(backup + ".old"), Is.EqualTo((long)TestSchemas.Earlier.Version));
             Assert.That(File.ReadAllBytes(backup + ".old"), Is.Not.EqualTo(good), "the state before the upgrade is kept as well");
             Assert.That(Directory.GetFiles(root, "*.bak*"), Has.Length.EqualTo(2));
         }
@@ -211,15 +268,15 @@ namespace OpenRT.Tests.Storage
         [Test]
         public async Task ADamagedDatabaseIsStillCopiedWhenNoGoodCopyIsThere()
         {
-            await SeedSchema4(root);
+            await Seed(root);
             string path = OpenRtDatabase.PathIn(root);
-            string backup = OpenRtDatabase.BackupPathOf(path);
+            string backup = BackupOf(path);
             File.WriteAllText(backup, "not a database");
             Damage(path);
 
             AssertUpgraded(root);
 
-            Assert.That(VersionOf(backup), Is.EqualTo(4L));
+            Assert.That(VersionOf(backup), Is.EqualTo((long)TestSchemas.Earlier.Version));
             Assert.That(File.ReadAllText(backup + ".old"), Is.EqualTo("not a database"));
         }
     }

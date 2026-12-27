@@ -44,7 +44,13 @@ namespace OpenRT.Tests.Storage
                 {
                     using var index = new ReplayRepairScanner(root, new PlayStore(seeded), _ => default, report: _ => { });
                     index.ScanOnce();
-                    seeded.ExecuteWriteTransaction(OldSchema.BackToVersion4);
+                    seeded.ExecuteWriteTransaction((connection, transaction) =>
+                    {
+                        using var command = connection.CreateCommand();
+                        command.Transaction = transaction;
+                        command.CommandText = "UPDATE plays SET r7_grade = '', r7_version = 0;";
+                        command.ExecuteNonQuery();
+                    });
                 }
 
                 var opening = Stopwatch.StartNew();

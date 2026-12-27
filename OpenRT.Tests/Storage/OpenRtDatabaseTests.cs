@@ -27,7 +27,7 @@ namespace OpenRT.Tests.Storage
         }
 
         [Test]
-        public void WritableOpenCreatesSchemaV1WithWalForeignKeysAndExpectedIndexes()
+        public void WritableOpenCreatesTheTablesWithWalForeignKeysAndExpectedIndexes()
         {
             using var db = OpenRtDatabase.Open(root);
             Assert.That(db.IsWritable, Is.True);
@@ -318,13 +318,8 @@ namespace OpenRT.Tests.Storage
         public void UnsupportedSchemaVersionThrowsInBothWritableAndReadOnlyModes()
         {
             string futureDir = Path.Combine(root, "future-schema");
-            using (var seed = OpenRtDatabase.Open(futureDir))
-            using (var conn = seed.CreateConnection())
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = $"PRAGMA user_version = {OpenRtDatabase.CurrentSchemaVersion + 1};";
-                cmd.ExecuteNonQuery();
-            }
+            OpenRtDatabase.Open(futureDir).Dispose();
+            TestSchemas.SetVersion(OpenRtDatabase.PathIn(futureDir), TestSchemas.FarAhead);
 
             var writableEx = Assert.Throws<InvalidOperationException>(() => OpenRtDatabase.Open(futureDir, writable: true));
             Assert.That(writableEx?.Message, Does.Contain("ERR_DB_SCHEMA_VERSION_UNSUPPORTED"));
@@ -353,116 +348,6 @@ namespace OpenRT.Tests.Storage
 
             Assert.That(new FileInfo(dbPath).Length, Is.EqualTo(0));
             Assert.That(Directory.GetFileSystemEntries(zeroDir), Is.EqualTo(new[] { dbPath }));
-        }
-
-        [Test]
-        public void SchemaV1ToV2MigrationZerosPlayWriteTicksAndAddsStandardizedJ4Index()
-        {
-            string legacyDir = Path.Combine(root, "legacy-v1");
-            using (var seeded = OpenRtDatabase.Open(legacyDir))
-            {
-                seeded.ExecuteWriteTransaction((conn, tx) =>
-                {
-                    InsertPlay(conn, tx, "Replays/2026-07/legacy.ortr", "hash-legacy", 880_000, 97.5);
-                    using var stampCmd = conn.CreateCommand();
-                    stampCmd.Transaction = tx;
-                    OldSchema.BackToVersion4(conn, tx);
-                    stampCmd.CommandText = """
-                        UPDATE plays SET write_ticks = 638700000000000000;
-                        DROP INDEX IF EXISTS idx_plays_chart_j4_acc;
-                        PRAGMA user_version = 1;
-                        """;
-                    stampCmd.ExecuteNonQuery();
-                });
-            }
-
-            using var migrated = OpenRtDatabase.Open(legacyDir);
-            using var verifyConn = migrated.CreateConnection();
-            Assert.That(ScalarLong(verifyConn, "PRAGMA user_version;"), Is.EqualTo(OpenRtDatabase.CurrentSchemaVersion));
-            Assert.That(ScalarLong(verifyConn, "SELECT write_ticks FROM plays WHERE replay_path = 'Replays/2026-07/legacy.ortr';"), Is.EqualTo(0L));
-            Assert.That(ReadIndexColumns(verifyConn, "idx_plays_chart_r7_acc"), Is.EqualTo(new[] { "chart_hash", "r7_accuracy_e5", "r7_miss", "r7_score" }));
-        }
-
-        [Test]
-        public void SchemaV3ToV4MigrationKeepsEveryRowAndMatchesANewDatabase()
-        {
-            string oldDir = Path.Combine(root, "version-3");
-            using (var seeded = OpenRtDatabase.Open(oldDir))
-            {
-                // Version 4 only adds tables, so a version 3 file is a new one without them.
-                seeded.ExecuteWriteTransaction((conn, tx) =>
-                {
-                    long setId = InsertMapSet(conn, tx, "set-1", "/tmp/set-1.rtm");
-                    InsertChart(conn, tx, setId, "hash-1", "Normal");
-                    InsertChartRating(conn, tx, "hash-1", 1.0, 24.5);
-                    InsertPlay(conn, tx, "replays/play-1.ortr", "hash-1", 950_000, 98.5);
-                    OldSchema.BackToVersion4(conn, tx);
-                    using var downgrade = conn.CreateCommand();
-                    downgrade.Transaction = tx;
-                    downgrade.CommandText = "DROP TABLE song_state; DROP TABLE music_queue; DROP TABLE music_state; PRAGMA user_version = 3;";
-                    downgrade.ExecuteNonQuery();
-                });
-            }
-
-            const string schemaSql = "SELECT type || ' ' || name || ' ' || COALESCE(sql, '') FROM sqlite_master ORDER BY type, name;";
-            List<string> fresh;
-            using (var db = OpenRtDatabase.Open(Path.Combine(root, "new")))
-            using (var conn = db.CreateConnection())
-                fresh = ReadStrings(conn, schemaSql);
-
-            // Twice: the second open finds version 4 and changes nothing.
-            for (int open = 0; open < 2; open++)
-            {
-                using var db = OpenRtDatabase.Open(oldDir);
-                using var conn = db.CreateConnection();
-                Assert.That(ScalarLong(conn, "PRAGMA user_version;"), Is.EqualTo(OpenRtDatabase.CurrentSchemaVersion));
-                Assert.That(ReadStrings(conn, schemaSql), Is.EqualTo(fresh));
-                Assert.That(ScalarString(conn, "SELECT set_key FROM map_sets;"), Is.EqualTo("set-1"));
-                Assert.That(ScalarString(conn, "SELECT chart_hash FROM charts;"), Is.EqualTo("hash-1"));
-                Assert.That(ScalarString(conn, "SELECT rating_key FROM chart_ratings;"), Is.EqualTo("hash-1"));
-                Assert.That(ScalarString(conn, "SELECT replay_path FROM plays;"), Is.EqualTo("replays/play-1.ortr"));
-                Assert.That(CountRows(conn, "song_state"), Is.Zero);
-            }
-        }
-
-        [Test]
-        public void AnInterruptedMigrationToV4LeavesTheVersionThreeFileUntouched()
-        {
-            string dir = Path.Combine(root, "interrupted");
-            using (var seeded = OpenRtDatabase.Open(dir))
-            {
-                seeded.ExecuteWriteTransaction((conn, tx) =>
-                {
-                    InsertPlay(conn, tx, "replays/play-1.ortr", "hash-1", 950_000, 98.5);
-                    OldSchema.BackToVersion4(conn, tx);
-                    using var downgrade = conn.CreateCommand();
-                    downgrade.Transaction = tx;
-                    // An index under the name of the last table stops the migration after it has made the first two.
-                    downgrade.CommandText = "DROP TABLE song_state; DROP TABLE music_queue; DROP TABLE music_state; " +
-                                            "CREATE INDEX music_state ON plays(id); PRAGMA user_version = 3;";
-                    downgrade.ExecuteNonQuery();
-                });
-            }
-
-            Assert.Throws<SqliteException>(() => OpenRtDatabase.Open(dir));
-
-            var file = new SqliteConnectionStringBuilder { DataSource = OpenRtDatabase.PathIn(dir), Pooling = false };
-            using (var conn = new SqliteConnection(file.ConnectionString))
-            {
-                conn.Open();
-                Assert.That(ScalarLong(conn, "PRAGMA user_version;"), Is.EqualTo(3L));
-                Assert.That(CountRows(conn, "sqlite_master", "name IN ('song_state', 'music_queue')"), Is.Zero);
-                Assert.That(CountRows(conn, "plays"), Is.EqualTo(1));
-                using var drop = conn.CreateCommand();
-                drop.CommandText = "DROP INDEX music_state;";
-                drop.ExecuteNonQuery();
-            }
-
-            using var reopened = OpenRtDatabase.Open(dir);
-            using var migrated = reopened.CreateConnection();
-            Assert.That(ScalarLong(migrated, "PRAGMA user_version;"), Is.EqualTo(OpenRtDatabase.CurrentSchemaVersion));
-            Assert.That(CountRows(migrated, "song_state"), Is.Zero);
-            Assert.That(CountRows(migrated, "plays"), Is.EqualTo(1));
         }
 
         private static long InsertMapSet(SqliteConnection conn, SqliteTransaction tx, string setKey, string sourcePath)

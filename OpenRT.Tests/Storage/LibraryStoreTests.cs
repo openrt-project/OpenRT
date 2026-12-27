@@ -184,26 +184,6 @@ namespace OpenRT.Tests.Storage
         }
 
         [Test]
-        public void AnUpgradeFromSchemaFiveKeepsEveryRowAsAnArchiveThatIsHere()
-        {
-            string archive = Path.GetFullPath(Path.Combine(root, "Beatmaps", "a.rtm"));
-            using (var database = OpenRtDatabase.Open(root))
-            {
-                new LibraryStore(database).ApplyChanges(
-                    new Dictionary<string, ChartIndexEntry>(StringComparer.Ordinal) { [archive] = BuildRichEntry() },
-                    Array.Empty<string>());
-                database.ExecuteWriteTransaction(OldSchema.BackToVersion5);
-            }
-
-            using var upgraded = OpenRtDatabase.Open(root);
-            var entry = new LibraryStore(upgraded).LoadEntries()[archive];
-
-            AssertRichEntryEqual(entry, BuildRichEntry());
-            Assert.That((entry.IsFolder, entry.State, entry.Stamp, entry.ReadBy), Is.EqualTo((false, StoredSongState.Here, "", "")));
-            Assert.That(File.Exists(OpenRtDatabase.BackupPathOf(upgraded.DatabasePath)), Is.True);
-        }
-
-        [Test]
         public void LoadAllReusesUnchangedEntriesReparsesStatChangesAndKeepsDeletedArchivesAsMissing()
         {
             string beatmapsDir = Path.Combine(root, ChartLibrary.ImportFolderName);

@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Data.Sqlite;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Formats;
@@ -497,44 +496,12 @@ namespace OpenRT.Tests.Library
         }
 
         [Test]
-        public void AnUpgradedDatabaseKeepsItsRowsAndReadsNoArchiveAgain()
-        {
-            string path = folder.Rtm("typed", "Typed");
-            var sets = folder.Load(out _);
-            using (var database = OpenRtDatabase.Open(folder.Root))
-            {
-                new LibraryStore(database).RecordConversion(path, "converted.ortm", 2, 3, new[] { ("Hard", new string('b', 64)) });
-                var music = new MusicStore(database);
-                music.TrySetLiked(SongRef.Of(sets[0]), true, DateTime.UtcNow);
-                database.ExecuteWriteTransaction(OldSchema.BackToVersion5);
-            }
-
-            var upgraded = folder.Load(out var read);
-
-            Assert.That(read, Is.Empty);
-            Assert.That(upgraded.Single().Difficulties.Single().ChartHash, Is.EqualTo(new string('b', 64)));
-            Assert.That(folder.Query<long>("SELECT converted_length FROM map_sets"), Is.EqualTo(2));
-            Assert.That(folder.Query<long>("SELECT COUNT(*) FROM song_state WHERE liked_at_utc IS NOT NULL"), Is.EqualTo(1));
-            Assert.That(folder.Query<long>("PRAGMA user_version"), Is.EqualTo(OpenRtDatabase.CurrentSchemaVersion));
-            Assert.That(File.Exists(OpenRtDatabase.BackupPathOf(OpenRtDatabase.PathIn(folder.Root))), Is.True);
-        }
-
-        [Test]
         public void ADatabaseOfANewerVersionIsRefusedAndLeftAsItIs()
         {
             folder.OneOfEveryKind();
             folder.Load(out _);
             string path = OpenRtDatabase.PathIn(folder.Root);
-            using (var database = OpenRtDatabase.Open(folder.Root))
-            {
-                database.ExecuteWriteTransaction((connection, transaction) =>
-                {
-                    using var command = connection.CreateCommand();
-                    command.Transaction = transaction;
-                    command.CommandText = $"PRAGMA user_version = {OpenRtDatabase.CurrentSchemaVersion + 1};";
-                    command.ExecuteNonQuery();
-                });
-            }
+            TestSchemas.SetVersion(path, TestSchemas.FarAhead);
             byte[] before = File.ReadAllBytes(path);
             string? told = null;
 
