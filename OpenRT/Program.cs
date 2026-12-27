@@ -155,6 +155,13 @@ namespace OpenRT
                 }
             }
 
+            // Linux and macOS end a session with SIGTERM, which cuts off a process that does not take it, in the middle of a save as
+            // well. So it is taken until the process ends, not only while the game runs. Windows has no such signal for a window.
+            // A snapshot run has nothing to save, and one that is cut short must not end as if it had passed.
+            using var sigterm = OperatingSystem.IsWindows()
+                ? null
+                : PosixSignalRegistration.Create(PosixSignal.SIGTERM, signal => signal.Cancel = run == null && game?.QuitForSigterm() == true);
+
             try
             {
                 game = new Game(storage, run?.OutputFolder, run?.Filter, verifySettled, perfRuns: run?.Mode == SnapshotMode.PerfRuns)

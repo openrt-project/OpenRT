@@ -482,6 +482,13 @@ namespace OpenRT.Gameplay.Scoring
         }
 
         /// <summary>
+        /// Whether tier <paramref name="index"/> may be taken out of the list: not the last one, which counts the notes that
+        /// were not hit, and none when that would leave fewer than <see cref="MinJudgementTiers"/>.
+        /// </summary>
+        public bool CanRemoveJudgement(int index) =>
+            Judgements is { Count: > MinJudgementTiers } && index >= 0 && index < Judgements.Count - 1;
+
+        /// <summary>
         /// Returns a cloned definition with judgement tier <paramref name="index"/> removed, automatically
         /// re-indexing points, release windows, ghost-tap, hold, and lamp tier references.
         /// </summary>

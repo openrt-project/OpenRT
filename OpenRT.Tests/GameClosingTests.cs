@@ -15,6 +15,7 @@ using OpenRT.Startup;
 using OpenRT.Storage;
 using OpenRT.Threading;
 using OpenRT.UI.Preview;
+using OpenRT.UI.Screens;
 using Veldrid;
 using Veldrid.Sdl2;
 
@@ -182,6 +183,181 @@ namespace OpenRT.Tests
             });
         }
 
+        // The whole game again, with a ruleset that is being edited and something that still waits to be saved.
+        private void WhileARulesetHasUnsavedEdits(Action<Game, RulesetEditorScreen, Sdl2Window, Thread> then)
+        {
+            if (!OperatingSystem.IsLinux() || Environment.GetEnvironmentVariable("OPENRT_TESTS_DRAW") != "1"
+                || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")))
+                Assert.Ignore("Needs a Linux display and OPENRT_TESTS_DRAW=1.");
+
+            var game = new Game(new StorageLocation(dir, StorageKind.Temporary)) { Backend = GraphicsBackend.Vulkan };
+            Exception? failure = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    using (game) game.Run();
+                }
+                catch (Exception ex)
+                {
+                    failure = ex;
+                }
+            })
+            { IsBackground = true, Name = "game under test" };
+            thread.Start();
+            try
+            {
+                HangGuard.Until(() => failure != null || Get<bool>(game, "firstFrameLogged"), "the first frame");
+                Assert.That(failure, Is.Null);
+                var editor = Get<RulesetEditorScreen>(game, "rulesetEditor");
+                editor.OpenCloneOf(RulesetLibrary.IdVsrgContinuousJ4, "Own");
+                editor.SetDescription("not saved yet");
+                EnqueueSave(Get<DatabaseWriteQueue>(game, "dbWriteQueue"));
+
+                then(game, editor, Get<Sdl2Window>(game, "window"), thread);
+
+                HangGuard.Until(() => !thread.IsAlive, "the game to end");
+                Assert.That(failure, Is.Null);
+                Assert.That(SavedRows(), Is.EqualTo(1), "closing saves what waits to be saved");
+            }
+            finally
+            {
+                Set(game, "isRunning", false);
+                HangGuard.Until(() => !thread.IsAlive, "the game to end");
+            }
+        }
+
+        [Test]
+        public void TheCloseButtonAsksAboutUnsavedEditsOnceAndTheAnswerEndsTheGame() =>
+            WhileARulesetHasUnsavedEdits((game, editor, window, _) =>
+            {
+                PressCloseButton(game, editor, window);
+
+                editor.HandleKey(Key.Right, ModifierKeys.None);
+                editor.HandleKey(Key.Enter, ModifierKeys.None);
+            });
+
+        [Test]
+        public void AQuitOfTheSystemEndsTheGameWithoutAnAnswer([Values] bool questionOpen) =>
+            WhileARulesetHasUnsavedEdits((game, editor, window, thread) =>
+            {
+                if (questionOpen) PressCloseButton(game, editor, window);
+                Push(CloseRequest.SystemQuit, window);
+
+                HangGuard.Until(() => !Get<bool>(game, "isRunning") || (!questionOpen && editor.HasDialog), "the game to take the request");
+                Assert.That(Get<bool>(game, "isRunning"), Is.False, "the system waits for no answer");
+                Assert.That((editor.IsOpen, editor.HasDialog), Is.EqualTo((true, questionOpen)));
+            });
+
+        // A process of its own, because the signal goes to a whole process.
+        [Test]
+        public void AGameToldToEndByASignalSavesFirst([Values] bool signalsKeepComing)
+        {
+            if (!OperatingSystem.IsLinux() || Environment.GetEnvironmentVariable("OPENRT_TESTS_DRAW") != "1"
+                || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")))
+                Assert.Ignore("Needs a Linux display and OPENRT_TESTS_DRAW=1.");
+
+            var start = new ProcessStartInfo("dotnet", [typeof(Game).Assembly.Location]);
+            start.Environment["OPENRT_DATA_DIR"] = dir;
+            using var game = Process.Start(start)!;
+            try
+            {
+                string log = Path.Combine(dir, "Logs", "openrt.log");
+                HangGuard.Until(() => game.HasExited || (File.Exists(log) && ReadOpenFile(log).Contains("first frame drawn")), "the first frame");
+                Assert.That(game.HasExited, Is.False, "the game did not start");
+                string unmerged = Path.Combine(dir, "openrt.db-wal");
+                Assert.That(File.Exists(unmerged), Is.True, "a running game keeps its latest writes beside the database");
+
+                Assert.That(Signal(game.Id, Sigterm), Is.EqualTo(0));
+                // Many more follow through all of closing, the save and the last moments of the process too. They stop far below
+                // the limit, after which a signal is meant to end the process; a slow machine only gets fewer.
+                var since = Stopwatch.StartNew();
+                while (signalsKeepComing && !game.HasExited && since.ElapsedMilliseconds < Game.AnswerLimitMs / 5)
+                {
+                    Signal(game.Id, Sigterm);
+                    Thread.Sleep(1);
+                }
+                HangGuard.Until(() => game.HasExited, "the game to end");
+
+                Assert.That(game.ExitCode, Is.EqualTo(0), "the game was cut off");
+                Assert.That(File.Exists(unmerged), Is.False, "closing the database takes the writes into it");
+            }
+            finally
+            {
+                if (!game.HasExited) game.Kill();
+            }
+        }
+
+        [Test]
+        public void ASignalDuringASlowSaveIsTakenUntilTheLimit()
+        {
+            using var saving = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            long now = 1_000;
+            var game = new Game(new StorageLocation(dir, StorageKind.Temporary)) { CloseClockMs = () => now };
+            SaveOnClose(game, () =>
+            {
+                saving.Set();
+                release.Wait();
+            });
+            var closing = new Thread(game.Dispose) { IsBackground = true };
+            try
+            {
+                closing.Start();
+                HangGuard.Wait(saving, "the save to begin");
+
+                // The player closed the game, and only now the session ends.
+                Assert.That(game.QuitForSigterm(), Is.True);
+                Assert.That(game.QuitForSigterm(), Is.True, "a second one at once");
+                now += Game.AnswerLimitMs;
+                Assert.That(game.QuitForSigterm(), Is.True, "a second one at the limit");
+                now++;
+                Assert.That(game.QuitForSigterm(), Is.False, "a game that is stuck can still be ended");
+            }
+            finally
+            {
+                release.Set();
+                HangGuard.Until(() => !closing.IsAlive, "the game to close");
+            }
+            Assert.That(SavedRows(), Is.EqualTo(1));
+        }
+
+        private const int Sigterm = 15;
+
+        [DllImport("libc", EntryPoint = "kill")]
+        private static extern int Signal(int process, int signal);
+
+        private static string ReadOpenFile(string path)
+        {
+            using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+            return reader.ReadToEnd();
+        }
+
+        // The close button as a desktop reports it. SDL makes its own events of that, the quit request behind the close request
+        // among them, and only the first may count.
+        private static void PressCloseButton(Game game, RulesetEditorScreen editor, Sdl2Window window)
+        {
+            int quits = 0;
+            SDLEventHandler count = (ref SDL_Event e) =>
+            {
+                if (e.type == SDL_EventType.Quit) Interlocked.Increment(ref quits);
+            };
+            Sdl2Events.Subscribe(count);
+            try
+            {
+                X11CloseButton.Press(window.SdlWindowHandle);
+                HangGuard.Until(() => editor.HasDialog || !Get<bool>(game, "isRunning"), "the game to take the request");
+            }
+            finally
+            {
+                Sdl2Events.Unsubscribe(count);
+            }
+
+            Assert.That(Get<bool>(game, "isRunning"), Is.True, "the game closed without a question");
+            Assert.That(quits, Is.EqualTo(1), "SDL sends a quit request with the close request");
+            Assert.That((editor.IsOpen, editor.IsDirty), Is.EqualTo((true, true)));
+        }
+
         [Test]
         public void ADrawThreadThatNeverComesBackDoesNotKeepTheGameOpen()
         {
@@ -343,21 +519,25 @@ namespace OpenRT.Tests
         }
 
         // A database with one write that is still waiting when closing begins.
-        private void SaveOnClose(Game game)
+        private void SaveOnClose(Game game, Action? whileSaving = null)
         {
             var database = OpenRtDatabase.Open(dir);
             var writes = new DatabaseWriteQueue(database);
+            EnqueueSave(writes, whileSaving);
+            Set(game, "database", database);
+            Set(game, "dbWriteQueue", writes);
+        }
+
+        private static void EnqueueSave(DatabaseWriteQueue writes, Action? whileSaving = null) =>
             Assert.That(writes.TryEnqueue((connection, transaction) =>
             {
                 Thread.Sleep(200);
+                whileSaving?.Invoke();
                 using var command = connection.CreateCommand();
                 command.Transaction = transaction;
                 command.CommandText = "CREATE TABLE saved_on_close (n INTEGER); INSERT INTO saved_on_close VALUES (1);";
                 command.ExecuteNonQuery();
             }), Is.True);
-            Set(game, "database", database);
-            Set(game, "dbWriteQueue", writes);
-        }
 
         private int SavedRows()
         {

@@ -162,7 +162,7 @@ namespace OpenRT.Tests.Gameplay
                 bool missBreaks = definition.Judgements[miss].BreaksCombo;
                 return TimingOf(
                     custom.GetCustomSummary().CustomEvents
-                        .Where(e => !e.IsMineHit && !e.IsGhostTap && !(e.TierIndex == miss && missBreaks))
+                        .Where(e => !e.IsMineHit && !e.IsGhostTap && e.HasTiming && !(e.TierIndex == miss && missBreaks))
                         .Select(e => e.ErrorTicks)
                         .ToList(),
                     ratePermille);

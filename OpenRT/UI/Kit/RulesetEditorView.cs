@@ -118,7 +118,8 @@ namespace OpenRT.UI.Kit
 
         /// <summary>
         /// Samples single-note accuracy across <c>0..maxMs</c> milliseconds using the same continuous-curve
-        /// (<see cref="TimingAccuracy"/>) and discrete-weight rules as <see cref="CustomRulesetSession"/>.
+        /// (<see cref="TimingAccuracy"/>) and discrete-weight rules as <see cref="CustomRulesetSession"/>. Beyond every timing
+        /// window a note is not hit, so it is worth nothing there, whatever the last tier gives a hit.
         /// </summary>
         public static IReadOnlyList<AccuracyCurvePoint> SampleAccuracyCurve(
             CustomRulesetDefinition? definition,
@@ -152,7 +153,9 @@ namespace OpenRT.UI.Kit
             for (int s = 0; s <= count; s++)
             {
                 double ms = clampedMax * s / count;
-                int matchedTier = ClassifyAbsMs(definition.Judgements, ms, missTier);
+                int hitTier = ClassifyAbsMs(definition.Judgements, ms, -1);
+                bool missed = hitTier < 0;
+                int matchedTier = missed ? missTier : hitTier;
 
                 double accPct;
                 double normPct;
@@ -169,6 +172,7 @@ namespace OpenRT.UI.Kit
                     double rawPts = acc.PointsPerJudgement != null && matchedTier >= 0 && matchedTier < acc.PointsPerJudgement.Length
                         ? acc.PointsPerJudgement[matchedTier]
                         : 0.0;
+                    if (missed) rawPts = Math.Min(0.0, rawPts);
                     if (!double.IsFinite(rawPts) || maxDiscrete <= 0.0)
                     {
                         accPct = 0.0;
@@ -183,7 +187,7 @@ namespace OpenRT.UI.Kit
                 else
                 {
                     var tier = definition.Judgements[matchedTier];
-                    bool treatAsMiss = tier?.TimingWindow is null || (matchedTier == missTier && (tier?.BreaksCombo ?? false));
+                    bool treatAsMiss = missed || tier?.TimingWindow is null || (matchedTier == missTier && (tier?.BreaksCombo ?? false));
                     double rawPts = treatAsMiss
                         ? TimingAccuracy.MissPoints
                         : TimingAccuracy.HitPoints(ms, timingScale);
@@ -1215,7 +1219,7 @@ namespace OpenRT.UI.Kit
                 var delRect = new RectangleF(x + width - btnW, y, btnW, chipH);
                 var dupRect = new RectangleF(delRect.X - btnW - 10f, y, btnW, chipH);
                 p.Button(dupRect, Texts.Rulesets.CopyTier());
-                bool canDelete = def.Judgements.Count > CustomRulesetDefinition.MinJudgementTiers;
+                bool canDelete = def.CanRemoveJudgement(scene.SelectedTier);
                 if (canDelete) p.Button(delRect, Texts.Common.RemoveEntry());
                 else
                 {

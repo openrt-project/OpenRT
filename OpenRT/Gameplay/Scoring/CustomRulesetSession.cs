@@ -9,6 +9,7 @@ using OpenRT.Timing;
 namespace OpenRT.Gameplay.Scoring
 {
     /// <summary>One chronological custom-ruleset judgment event including exact custom tier index.</summary>
+    /// <param name="HasTiming">Whether <paramref name="ErrorTicks"/> is how early or late a key was; a note that was not hit, a release that never came and a typing section have none.</param>
     public readonly record struct CustomJudgeEvent(
         int NoteIndex,
         byte Column,
@@ -17,7 +18,8 @@ namespace OpenRT.Gameplay.Scoring
         bool IsRelease,
         bool IsMineHit,
         bool IsGhostTap,
-        long ChartTicks);
+        long ChartTicks,
+        bool HasTiming = true);
 
     /// <summary>Full custom-ruleset summary combining the standard <see cref="VsrgJudgeSummary"/> with custom tier counts, grade, lamp, and behavioral hash.</summary>
     public sealed record CustomRulesetSummary(
@@ -34,10 +36,27 @@ namespace OpenRT.Gameplay.Scoring
     /// Deterministic 100 ns tick judging session driven by a <see cref="CustomRulesetDefinition"/>.
     /// Supports both live VSRG/Typing play and offline rescoring of raw-tick <c>.ortr</c> replays.
     /// </summary>
+    /// <remarks>
+    /// The last tier counts the notes that were not hit. Such a note is a miss whatever that tier says of a hit: it ends the
+    /// combo and is never worth more than nothing. A stray press and a hold let go too early or too late count on the tier the
+    /// ruleset names for them, but they are penalties: they can lower the score and never raise it. A ruleset has no rule for
+    /// typing sections, so the game's own judge says how well a section was typed, and it counts as that judgment.
+    /// </remarks>
     public sealed class CustomRulesetSession : IVsrgJudgeSession
     {
         private readonly record struct TickWindowBounds(long EarlyTicks, long LateTicks);
         private readonly record struct SuspendedHold(int Slot, long PausedAtJudgedTicks, bool WasRelit);
+
+        // What a judgment stands for, which decides how much of its tier's rules applies to it.
+        private enum Standing
+        {
+            // A key at its time: the tier's points and combo rule.
+            Hit,
+            // A hold dropped or held too long: it can break the combo and cost points, and never adds to either.
+            Penalty,
+            // Nothing was hit, or a hold that only has to be held was let go.
+            Missed
+        }
 
         // Every value the standard summary is built from that can change during a play. Events are only appended, so their
         // counts stand for their content, and a tier count only rises together with JudgedCount.
@@ -58,6 +77,9 @@ namespace OpenRT.Gameplay.Scoring
         private readonly bool[] noteJudged;
         private readonly bool[] holdTailJudged;
         private readonly bool[] holdWasDropped;
+        // Holds whose release side has ended the combo once. Letting go early ends it at once and the release is judged later,
+        // and both together are one combo break.
+        private readonly bool[] releaseBreakCounted;
         private readonly VsrgHoldVisualState[] holdStates;
         private readonly int[] noteOrderByStart;
         private readonly int[][] notesByColumn;
@@ -91,6 +113,7 @@ namespace OpenRT.Gameplay.Scoring
         private readonly double maxDiscretePoints;
         private readonly long totalScorableObjects;
         private readonly int[] tierCounts;
+        private readonly TypingSectionTrack? typing;
 
         private int nextExpiringNotePos;
         private bool isPaused;
@@ -115,10 +138,12 @@ namespace OpenRT.Gameplay.Scoring
         public CustomRulesetDefinition Definition => definition;
         public string FunctionalHash => functionalHash;
 
+        /// <param name="typingSections">The typing sections of a RhythmTyper chart, or null where nothing can be typed.</param>
         public CustomRulesetSession(
             IReadOnlyList<VsrgNoteEntry> sourceNotes,
             CustomRulesetDefinition rulesetDefinition,
-            VsrgJudgeConfig config)
+            VsrgJudgeConfig config,
+            IReadOnlyList<TickJudgeTypingSection>? typingSections = null)
         {
             ArgumentNullException.ThrowIfNull(sourceNotes);
             ArgumentNullException.ThrowIfNull(rulesetDefinition);
@@ -184,6 +209,7 @@ namespace OpenRT.Gameplay.Scoring
             noteJudged = new bool[sourceNotes.Count];
             holdTailJudged = new bool[sourceNotes.Count];
             holdWasDropped = new bool[sourceNotes.Count];
+            releaseBreakCounted = new bool[sourceNotes.Count];
             holdStates = new VsrgHoldVisualState[sourceNotes.Count];
             keyDown = new bool[keyCount];
             firstPendingByColumn = new int[keyCount];
@@ -221,6 +247,11 @@ namespace OpenRT.Gameplay.Scoring
                 }
             }
 
+            if (typingSections != null)
+            {
+                typing = new TypingSectionTrack(typingSections, ratePermille, RecordTypingSection);
+                scorable += typing.Count;
+            }
             totalScorableObjects = scorable;
             if (!contiguous)
             {
@@ -255,11 +286,13 @@ namespace OpenRT.Gameplay.Scoring
         /// Rescores any raw-tick <c>.ortr</c> replay (VSRG or Typing) against <paramref name="notes"/> under
         /// <paramref name="ruleset"/> at <paramref name="ratePermille"/>.
         /// </summary>
+        /// <param name="typingSections">The typing sections of the chart, for a RhythmTyper replay.</param>
         public static CustomRulesetSummary RescoreReplay(
             OrtrReplay replay,
             IReadOnlyList<VsrgNoteEntry> notes,
             CustomRulesetDefinition ruleset,
-            int ratePermille)
+            int ratePermille,
+            IReadOnlyList<TickJudgeTypingSection>? typingSections = null)
         {
             ArgumentNullException.ThrowIfNull(replay);
             ArgumentNullException.ThrowIfNull(notes);
@@ -300,8 +333,9 @@ namespace OpenRT.Gameplay.Scoring
                 pressOffsetTicks: pressOffset,
                 releaseOffsetTicks: releaseOffset);
 
-            var session = new CustomRulesetSession(notes, ruleset, config);
-            DriveSession(session, events, pauses);
+            bool typed = !replay.IsVsrgRuleset;
+            var session = new CustomRulesetSession(notes, ruleset, config, typed ? typingSections ?? Array.Empty<TickJudgeTypingSection>() : null);
+            DriveSession(session, events, pauses, typed && replay.Typing != null ? replay.Typing : new List<OrtrTypingInput>());
             return session.FinishCustom();
         }
 
@@ -309,13 +343,14 @@ namespace OpenRT.Gameplay.Scoring
         public static CustomRulesetSummary RescoreReplay(
             OrtrReplay replay,
             IReadOnlyList<VsrgNoteEntry> notes,
-            CustomRulesetDefinition ruleset)
+            CustomRulesetDefinition ruleset,
+            IReadOnlyList<TickJudgeTypingSection>? typingSections = null)
         {
             ArgumentNullException.ThrowIfNull(replay);
             int ratePermille = replay.RatePermille > 0 && replay.RatePermille <= int.MaxValue
                 ? (int)replay.RatePermille
                 : InputTiming.RatePermilleScale;
-            return RescoreReplay(replay, notes, ruleset, ratePermille);
+            return RescoreReplay(replay, notes, ruleset, ratePermille, typingSections);
         }
 
         public void AdvanceTo(long chartTicks)
@@ -355,8 +390,8 @@ namespace OpenRT.Gameplay.Scoring
             if (column >= keyCount || keyDown[column]) return VsrgPress.Other;
             keyDown[column] = true;
 
-            // Resume a suspended hold before targeting a new note, mine, or ghost tap.
-            for (int i = 0; i < suspendedHolds.Count; i++)
+            // Resume a suspended hold before targeting a new note, mine, or ghost tap. The free typing box takes even that press.
+            for (int i = 0; i < suspendedHolds.Count && typing?.BoxIsOpen != true; i++)
             {
                 var hold = suspendedHolds[i];
                 if (notes[hold.Slot].Column != column) continue;
@@ -379,6 +414,8 @@ namespace OpenRT.Gameplay.Scoring
                 }
                 return VsrgPress.Other;
             }
+
+            if (typing?.Takes(judgedTicks) == true) return VsrgPress.Other;
 
             FindTargetNote(column, judgedTicks, out int noteSlot, out long noteErr, out long noteAbsErr);
             FindTargetMine(column, judgedTicks, out int mineSlot, out long mineErr, out long mineAbsErr);
@@ -433,6 +470,14 @@ namespace OpenRT.Gameplay.Scoring
                 UnrelightVisualHoldsOnColumn(column, judgedPressTicks);
                 ReleaseGraceHoldsOnColumn(column, judgedPressTicks, judgedReleaseTicks);
             }
+        }
+
+        /// <summary>One character, deletion or opening or closing of the free typing box, in the order it happened with the keys.</summary>
+        public void EnterText(in OrtrTypingInput input)
+        {
+            if (finished || typing == null) return;
+            if (!isPaused) ExpireUpTo(input.TimeTicks, drainAll: false);
+            typing.Enter(input.Kind, input.CharScalar, checked(input.TimeTicks - pressOffsetTicks));
         }
 
         public VsrgJudgeSummary Finish() => FinishCustom().BaseSummary;
@@ -593,7 +638,7 @@ namespace OpenRT.Gameplay.Scoring
             for (int i = 0; i < customEvents.Count; i++)
             {
                 var ev = customEvents[i];
-                if (ev.IsMineHit || ev.IsGhostTap || IsMissTier(ev.TierIndex))
+                if (ev.IsMineHit || ev.IsGhostTap || !ev.HasTiming || IsMissTier(ev.TierIndex))
                     continue;
                 sum += ev.ErrorTicks / divisor;
                 count++;
@@ -607,7 +652,7 @@ namespace OpenRT.Gameplay.Scoring
             for (int i = 0; i < customEvents.Count; i++)
             {
                 var ev = customEvents[i];
-                if (ev.IsMineHit || ev.IsGhostTap || IsMissTier(ev.TierIndex))
+                if (ev.IsMineHit || ev.IsGhostTap || !ev.HasTiming || IsMissTier(ev.TierIndex))
                     continue;
                 double delta = (ev.ErrorTicks / divisor) - mean;
                 varianceSum += delta * delta;
@@ -697,7 +742,8 @@ namespace OpenRT.Gameplay.Scoring
                 while (nextExpiringNotePos < noteOrderByStart.Length && noteJudged[noteOrderByStart[nextExpiringNotePos]])
                     nextExpiringNotePos++;
 
-                // bestKind: 0 = note head miss, 1 = active hold complete/overhold, 2 = separate hold tail miss, 3 = suspended hold expiry
+                // bestKind: 0 = note head miss, 1 = active hold complete/overhold, 2 = separate hold tail miss, 3 = suspended hold expiry,
+                // 4 = typing section out of time, which goes first on a tie as in the game
                 int bestKind = -1;
                 Int128 bestRawExpiry = Int128.MaxValue;
                 Int128 bestJudgedExpiry = 0;
@@ -705,12 +751,19 @@ namespace OpenRT.Gameplay.Scoring
                 int bestTailList = -1;
                 int bestNoteIndex = int.MaxValue;
 
+                if (typing?.NextDeadline is long deadline && (drainAll || (Int128)deadline + pressOffsetTicks <= rawChartTicks))
+                {
+                    bestKind = 4;
+                    bestRawExpiry = (Int128)deadline + pressOffsetTicks;
+                    bestJudgedExpiry = deadline;
+                }
+
                 if (nextExpiringNotePos < noteOrderByStart.Length)
                 {
                     int slot = noteOrderByStart[nextExpiringNotePos];
                     Int128 expJudged = (Int128)notes[slot].StartTicks + widestTapLateTicks;
                     Int128 expRaw = expJudged + pressOffsetTicks;
-                    if (drainAll || expRaw < rawChartTicks)
+                    if ((drainAll || expRaw < rawChartTicks) && (bestKind < 0 || expRaw < bestRawExpiry))
                     {
                         bestKind = 0;
                         bestRawExpiry = expRaw;
@@ -793,6 +846,9 @@ namespace OpenRT.Gameplay.Scoring
 
                 ApplyExpiration(bestKind, bestPos, bestTailList, bestJudgedExpiry, judgedPressTicks, drainAll);
             }
+
+            // Closes the free typing box once a section has begun; every section that is due is judged by now.
+            if (!drainAll) typing?.AdvanceTo(judgedPressTicks);
         }
 
         private void ApplyExpiration(int kind, int pos, int tailList, Int128 judgedExpiry, long judgedPressTicks, bool drainAll)
@@ -812,7 +868,7 @@ namespace OpenRT.Gameplay.Scoring
                     else if (!drainAll && expLong < notes[slot].EndTicks && judgedPressTicks < notes[slot].EndTicks)
                         AddDroppedHold(slot);
                 }
-                RecordTierJudgment(slot, missTierIndex, widestTapLateTicks, isRelease: false, expLong);
+                RecordTierJudgment(slot, missTierIndex, widestTapLateTicks, isRelease: false, expLong, Standing.Missed);
             }
             else if (kind == 1)
             {
@@ -827,7 +883,7 @@ namespace OpenRT.Gameplay.Scoring
                     // HeadOrDropPenalty: active hold was held past EndTicks + ReleaseGraceMs.
                     holdStates[slot] = VsrgHoldVisualState.Dropped;
                     holdDrops++;
-                    RecordTierJudgment(slot, definition.HoldMechanics.OverheldJudgement, holdGraceTicks, isRelease: true, expLong);
+                    RecordTierJudgment(slot, definition.HoldMechanics.OverheldJudgement, holdGraceTicks, isRelease: true, expLong, Standing.Penalty, hasTiming: false);
                 }
             }
             else if (kind == 2)
@@ -844,12 +900,16 @@ namespace OpenRT.Gameplay.Scoring
                         holdWasDropped[slot] = true;
                         holdDrops++;
                     }
-                    RecordTierJudgment(slot, definition.HoldMechanics.OverheldJudgement, widestRelLateTicks, isRelease: true, expLong);
+                    RecordTierJudgment(slot, definition.HoldMechanics.OverheldJudgement, widestRelLateTicks, isRelease: true, expLong, Standing.Penalty, hasTiming: false);
                 }
                 else
                 {
-                    RecordTierJudgment(slot, definition.HoldMechanics.DroppedJudgement, widestRelEarlyTicks, isRelease: true, expLong);
+                    RecordTierJudgment(slot, definition.HoldMechanics.DroppedJudgement, widestRelEarlyTicks, isRelease: true, expLong, Standing.Penalty, hasTiming: false);
                 }
+            }
+            else if (kind == 4)
+            {
+                typing!.AdvanceTo(expLong);
             }
             else
             {
@@ -872,7 +932,7 @@ namespace OpenRT.Gameplay.Scoring
                     holdStates[slot] = VsrgHoldVisualState.Dropped;
                     holdDrops++;
                     if (!drainAll && judgedPressTicks < endTicks) AddDroppedHold(slot);
-                    RecordTierJudgment(slot, missTierIndex, pausedRel - endTicks, isRelease: true, pausedRel);
+                    RecordTierJudgment(slot, missTierIndex, pausedRel - endTicks, isRelease: true, pausedRel, Standing.Missed);
                 }
                 else
                 {
@@ -886,7 +946,7 @@ namespace OpenRT.Gameplay.Scoring
                     holdStates[slot] = VsrgHoldVisualState.Dropped;
                     holdDrops++;
                     if (!drainAll && judgedPressTicks < endTicks) AddDroppedHold(slot);
-                    RecordTierJudgment(slot, definition.HoldMechanics.DroppedJudgement, pausedRel - endTicks, isRelease: true, pausedRel);
+                    RecordTierJudgment(slot, definition.HoldMechanics.DroppedJudgement, pausedRel - endTicks, isRelease: true, pausedRel, Standing.Penalty);
                 }
                 else if ((Int128)pausedRel <= (Int128)endTicks + holdGraceTicks)
                 {
@@ -896,7 +956,7 @@ namespace OpenRT.Gameplay.Scoring
                 {
                     holdStates[slot] = VsrgHoldVisualState.Dropped;
                     holdDrops++;
-                    RecordTierJudgment(slot, definition.HoldMechanics.OverheldJudgement, pausedRel - endTicks, isRelease: true, pausedRel);
+                    RecordTierJudgment(slot, definition.HoldMechanics.OverheldJudgement, pausedRel - endTicks, isRelease: true, pausedRel, Standing.Penalty);
                 }
             }
             else
@@ -906,8 +966,7 @@ namespace OpenRT.Gameplay.Scoring
                 {
                     holdStates[slot] = VsrgHoldVisualState.Dropped;
                     if (!holdWasDropped[slot]) { holdWasDropped[slot] = true; holdDrops++; }
-                    combo = 0;
-                    comboBreaks++;
+                    BreakComboByRelease(slot);
                     AddDroppedHold(slot);
                 }
                 else if (diff <= widestRelLateTicks)
@@ -919,7 +978,7 @@ namespace OpenRT.Gameplay.Scoring
                     if (!holdWasDropped[slot]) { holdWasDropped[slot] = true; holdDrops++; }
                     holdStates[slot] = VsrgHoldVisualState.Dropped;
                     holdTailJudged[slot] = true;
-                    RecordTierJudgment(slot, definition.HoldMechanics.OverheldJudgement, widestRelLateTicks, isRelease: true, pausedRel);
+                    RecordTierJudgment(slot, definition.HoldMechanics.OverheldJudgement, widestRelLateTicks, isRelease: true, pausedRel, Standing.Penalty);
                 }
             }
         }
@@ -1225,13 +1284,15 @@ namespace OpenRT.Gameplay.Scoring
                     holdDrops++;
                     if (judgedPressTicks < endTicks) AddDroppedHold(slot);
                     int dropTier = headOrDrop ? definition.HoldMechanics.DroppedJudgement : missTierIndex;
-                    RecordTierJudgment(slot, dropTier, VsrgRulesetRegistry.ClampInt128ToLong(diff), isRelease: true, judgedReleaseTicks);
+                    RecordTierJudgment(slot, dropTier, VsrgRulesetRegistry.ClampInt128ToLong(diff), isRelease: true, judgedReleaseTicks,
+                        headOrDrop ? Standing.Penalty : Standing.Missed);
                 }
                 else if (headOrDrop && diff > holdGraceTicks)
                 {
                     holdStates[slot] = VsrgHoldVisualState.Dropped;
                     holdDrops++;
-                    RecordTierJudgment(slot, definition.HoldMechanics.OverheldJudgement, VsrgRulesetRegistry.ClampInt128ToLong(diff), isRelease: true, judgedReleaseTicks);
+                    RecordTierJudgment(slot, definition.HoldMechanics.OverheldJudgement, VsrgRulesetRegistry.ClampInt128ToLong(diff), isRelease: true, judgedReleaseTicks,
+                        Standing.Penalty);
                 }
                 else
                 {
@@ -1258,8 +1319,7 @@ namespace OpenRT.Gameplay.Scoring
                         holdWasDropped[slot] = true;
                         holdDrops++;
                     }
-                    combo = 0;
-                    comboBreaks++;
+                    BreakComboByRelease(slot);
                     AddDroppedHold(slot);
                 }
                 else
@@ -1295,40 +1355,44 @@ namespace OpenRT.Gameplay.Scoring
             RecordTierJudgment(slot, finalTier, diffLong, isRelease: true, judgedReleaseTicks);
         }
 
+        private void BreakComboByRelease(int slot)
+        {
+            combo = 0;
+            if (releaseBreakCounted[slot]) return;
+            releaseBreakCounted[slot] = true;
+            comboBreaks++;
+        }
+
         private void AddDroppedHold(int slot)
         {
             if (!droppedHolds.Contains(slot))
                 droppedHolds.Add(slot);
         }
 
-        private void RecordTierJudgment(int slot, int tierIndex, long errorTicks, bool isRelease, long judgedTicks)
+        // Without timing for a judgment made because time ran out: no key came up, so its error only says when that was.
+        private void RecordTierJudgment(
+            int slot, int tierIndex, long errorTicks, bool isRelease, long judgedTicks, Standing standing = Standing.Hit, bool hasTiming = true)
         {
             tierCounts[tierIndex]++;
             judgedCount++;
 
-            var tier = definition.Judgements[tierIndex];
-            if (tier.BreaksCombo)
+            bool breaksCombo = standing == Standing.Missed || definition.Judgements[tierIndex].BreaksCombo;
+            if (breaksCombo && isRelease)
+            {
+                BreakComboByRelease(slot);
+            }
+            else if (breaksCombo)
             {
                 combo = 0;
                 comboBreaks++;
             }
-            else
+            else if (standing == Standing.Hit)
             {
                 combo++;
                 if (combo > maxCombo) maxCombo = combo;
             }
 
-            if (definition.Accuracy.Kind == CustomAccuracyKind.DiscretePoints)
-            {
-                earnedPoints += definition.Accuracy.PointsPerJudgement[tierIndex];
-            }
-            else
-            {
-                bool treatAsMiss = tier.TimingWindow is null || (tierIndex == missTierIndex && tier.BreaksCombo);
-                earnedPoints += treatAsMiss
-                    ? TimingAccuracy.MissPoints
-                    : TimingAccuracy.HitPointsFromTicks(errorTicks, ratePermille, timingScale);
-            }
+            earnedPoints += PointsOf(tierIndex, errorTicks, standing);
 
             HitResult mapped = MapTierToHitResult(tierIndex, tierCount);
             events.Add(new VsrgJudgeEvent(
@@ -1348,7 +1412,48 @@ namespace OpenRT.Gameplay.Scoring
                 isRelease,
                 IsMineHit: false,
                 IsGhostTap: false,
-                judgedTicks));
+                judgedTicks,
+                HasTiming: hasTiming && standing != Standing.Missed));
+        }
+
+        private void RecordTypingSection(HitResult result, long judgedTicks)
+        {
+            int tierIndex = TypingSectionTrack.TierOf(result, tierCount, MapTierToHitResult);
+            bool missed = result == HitResult.Miss;
+            tierCounts[tierIndex]++;
+            judgedCount++;
+
+            if (missed || definition.Judgements[tierIndex].BreaksCombo)
+            {
+                combo = 0;
+                comboBreaks++;
+            }
+            else
+            {
+                combo++;
+                if (combo > maxCombo) maxCombo = combo;
+            }
+
+            // A curve gives points for a timing error, which a section has not, so it gives what the game's curve gives a section.
+            earnedPoints += definition.Accuracy.Kind == CustomAccuracyKind.DiscretePoints
+                ? PointsOf(tierIndex, 0L, missed ? Standing.Missed : Standing.Hit)
+                : TimingAccuracy.TypingPoints(result);
+
+            events.Add(new VsrgJudgeEvent(
+                NoteIndex: -1, Column: 0, MapTierToHitResult(tierIndex, tierCount), ErrorTicks: 0L, IsRelease: false, IsMineHit: false, judgedTicks));
+            customEvents.Add(new CustomJudgeEvent(
+                NoteIndex: -1, Column: 0, tierIndex, ErrorTicks: 0L, IsRelease: false, IsMineHit: false, IsGhostTap: false, judgedTicks, HasTiming: false));
+        }
+
+        private double PointsOf(int tierIndex, long errorTicks, Standing standing)
+        {
+            var tier = definition.Judgements[tierIndex];
+            double points = definition.Accuracy.Kind == CustomAccuracyKind.DiscretePoints
+                ? definition.Accuracy.PointsPerJudgement[tierIndex]
+                : standing == Standing.Missed || tier.TimingWindow is null || (tierIndex == missTierIndex && tier.BreaksCombo)
+                    ? TimingAccuracy.MissPoints
+                    : TimingAccuracy.HitPointsFromTicks(errorTicks, ratePermille, timingScale);
+            return standing == Standing.Hit ? points : Math.Min(0.0, points);
         }
 
         private void RecordGhostTap(byte column, int tierIndex, long judgedTicks)
@@ -1364,16 +1469,12 @@ namespace OpenRT.Gameplay.Scoring
                 comboBreaks++;
             }
 
-            if (definition.Accuracy.Kind == CustomAccuracyKind.DiscretePoints)
-            {
-                earnedPoints += definition.Accuracy.PointsPerJudgement[tierIndex];
-            }
-            else
-            {
-                earnedPoints += tier.BreaksCombo || tier.TimingWindow is null
+            double points = definition.Accuracy.Kind == CustomAccuracyKind.DiscretePoints
+                ? definition.Accuracy.PointsPerJudgement[tierIndex]
+                : tier.BreaksCombo || tier.TimingWindow is null
                     ? TimingAccuracy.MissPoints
                     : TimingAccuracy.HitPoints(Math.Max(Math.Abs(tier.TimingWindow.Value.EarlyMs), tier.TimingWindow.Value.LateMs), timingScale);
-            }
+            earnedPoints += Math.Min(0.0, points);
 
             HitResult mapped = MapTierToHitResult(tierIndex, tierCount);
             events.Add(new VsrgJudgeEvent(
@@ -1489,9 +1590,11 @@ namespace OpenRT.Gameplay.Scoring
             }
         }
 
-        private static void DriveSession(CustomRulesetSession session, List<OrtrEvent> events, List<OrtrPause> pauses)
+        // On equal times what was typed goes before the keys, as the replay format says.
+        private static void DriveSession(CustomRulesetSession session, List<OrtrEvent> events, List<OrtrPause> pauses, List<OrtrTypingInput> typed)
         {
             int pauseIndex = 0;
+            int typedIndex = 0;
             bool pauseOpen = false;
             for (int i = 0; i < events.Count; i++)
             {
@@ -1504,6 +1607,9 @@ namespace OpenRT.Gameplay.Scoring
                     }
                     pauseIndex++;
                 }
+
+                while (typedIndex < typed.Count && typed[typedIndex].TimeTicks <= events[i].TimeTicks)
+                    session.EnterText(typed[typedIndex++]);
 
                 if (!pauseOpen && pauseIndex < pauses.Count
                     && i >= pauses[pauseIndex].StartEventIndex
@@ -1522,6 +1628,8 @@ namespace OpenRT.Gameplay.Scoring
 
             if (pauseOpen && pauseIndex < pauses.Count)
                 session.Resume(pauses[pauseIndex].TimeTicks);
+            while (typedIndex < typed.Count)
+                session.EnterText(typed[typedIndex++]);
         }
 
         private static HitResult MapTierToHitResult(int tierIndex, int tierCount)
