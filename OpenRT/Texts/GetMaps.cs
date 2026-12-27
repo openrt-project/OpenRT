@@ -693,6 +693,27 @@ namespace OpenRT
             // ---------------------------------------------------------------- notices and key hints
 
             /// <summary>
+            /// Where: notice after a press to hear part of a song
+            /// Means: hearing a song needs the internet connection
+            /// Room: about 40 letters, one line
+            /// </summary>
+            public static partial string PreviewOffline();
+
+            /// <summary>
+            /// Where: notice after a press to hear part of a song
+            /// Means: the part of the song could not be fetched or played
+            /// Room: about 40 letters, one line
+            /// </summary>
+            public static partial string PreviewFailed();
+
+            /// <summary>
+            /// Where: notice after a press to play a map
+            /// Means: the map is not in the song library after all
+            /// Room: about 40 letters, one line
+            /// </summary>
+            public static partial string MapMissing();
+
+            /// <summary>
             /// Where: row of key hints at the bottom, after the Enter key cap
             /// Means: the key downloads the marked map, or plays one the player has
             /// Room: about 20 letters, one line

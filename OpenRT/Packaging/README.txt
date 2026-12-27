@@ -41,7 +41,8 @@ What the game keeps in this folder
   Logs/            openrt.log for this run, openrt.previous.log for the one before
   settings.json    your settings
   library.json     song folders you added
-  Cache/           unpacked audio and art, and converted charts (rebuilt when needed)
+  Cache/           unpacked audio and art, converted charts, and cover pictures of listed maps
+                   (rebuilt when needed)
 
   Only Cache/ is safe to delete. Everything else above holds your plays, setup or charts.
 

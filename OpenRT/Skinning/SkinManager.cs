@@ -274,6 +274,9 @@ namespace OpenRT.Skinning
         /// <summary>Whether the menu rail of song select names its buttons or shows their icons alone.</summary>
         public Bindable<OpenRT.Configuration.MenuRailStyle> MenuRail { get; } = new(OpenRT.Configuration.MenuRailStyle.IconsAndLabels);
 
+        /// <summary>Whether the page of maps lists the maps marked explicit.</summary>
+        public BindableBool ShowExplicitMaps { get; } = new(true);
+
         /// <summary>The accent colour of the menus and the built-in OpenRT skins.</summary>
         public OpenRT.Configuration.AccentSettings Accent { get; } = new();
 

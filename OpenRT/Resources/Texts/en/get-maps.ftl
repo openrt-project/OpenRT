@@ -514,6 +514,21 @@ get-maps-downloads-closed = Downloads are closed right now. Searching may still 
 
 ## Notices and key hints
 
+# Where: notice after a press to hear part of a song
+# Means: hearing a song needs the internet connection
+# Room: about 40 letters, one line
+get-maps-preview-offline = No connection for song previews.
+
+# Where: notice after a press to hear part of a song
+# Means: the part of the song could not be fetched or played
+# Room: about 40 letters, one line
+get-maps-preview-failed = Could not play preview.
+
+# Where: notice after a press to play a map
+# Means: the map is not in the song library after all
+# Room: about 40 letters, one line
+get-maps-map-missing = This map is no longer in your library.
+
 # Where: row of key hints at the bottom, after the Enter key cap
 # Means: the key downloads the marked map, or plays one the player has
 # Room: about 20 letters, one line

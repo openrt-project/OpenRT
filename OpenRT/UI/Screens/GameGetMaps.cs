@@ -1,0 +1,172 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using OpenRT.Audio;
+using OpenRT.Beatmaps;
+using OpenRT.MapDownloads;
+using OpenRT.UI.Kit;
+using OpenRT.UI.Notifications;
+using OpenRT.UI.Screens;
+
+namespace OpenRT
+{
+    // The game's side of the page of maps: what it is given, when it opens, and who has the music while a preview sounds.
+    public partial class Game
+    {
+        // Null while the game has no map server, which leaves the menu rail without its entry.
+        private GetMapsScreen? getMapsScreen;
+        // The downloads the number on the menu rail was last counted from.
+        private IReadOnlyList<MapDownload>? countedDownloads;
+
+        private bool IsGetMapsOpen => getMapsScreen?.IsOpen == true;
+
+        private void CreateGetMaps()
+        {
+            MenuRail.OffersMaps = mapDownloads != null;
+            MenuRail.MapsWaiting = 0;
+            if (mapDownloads is not { } service) return;
+            var covers = new CoverCache(service.Server, Path.Combine(dataRoot, "Cache", "map-covers"), Console.WriteLine);
+            var preview = new MapPreviewPlayer(service.Server, audioManager.LoadTrack, new MenuMusic(this), PreviewFailed, Console.WriteLine);
+            getMapsScreen = new GetMapsScreen(new GetMapsEnvironment
+            {
+                Service = service,
+                Covers = covers,
+                Preview = preview,
+                Library = () => libraryApplied ? loadedBeatmaps : null,
+                NowMs = () => Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency,
+                Player = () => PlayerNow(chartList.Items, highlighted?.Set ?? currentBeatmapSet),
+                PlayerAction = ProfilePlayerAction,
+                PlayerStamp = () => (object?)headerSong ?? currentTrack,
+                UserPill = () => CurrentUserPill(keymodeTabSnapshot.ActiveKeymode),
+                PillStamp = () => cachedModeRating,
+                RailStyle = () => skinManager.MenuRail.Value,
+                ShowExplicit = skinManager.ShowExplicitMaps,
+                OpenRail = OpenFromRail,
+                OpenProfile = OpenProfile,
+                PlayMap = ShowMapInSongSelect,
+                PlayOwnMaps = () => OpenFromRail(MenuRail.IndexOf(RailDestination.Play)),
+                OpenMapsFolder = () => OpenFolder(ChartLibrary.ImportDirectory(dataRoot))
+            })
+            {
+                Visibility = focusVisibility
+            };
+        }
+
+        /// <summary>Opens the page of maps over song select.</summary>
+        private void OpenGetMaps()
+        {
+            if (currentScreen != ScreenState.SongSelect || getMapsScreen is not { IsOpen: false } screen) return;
+            CloseMusic();
+            CloseSongSelectRulesetMenu();
+            songSelectScreen.CloseModeMenu();
+            modSelect.Close();
+            CloseProfile();
+            if (settingsSidebarOpen) CloseSettingsSidebar();
+            if (skinEditorOpen) CloseSkinEditor();
+            if (settingsOpen) CloseSettings();
+            CloseRulesetScreens();
+            if (skinGallery?.IsOpen == true) skinGallery.IsOpen = false;
+            songSelectScreen.ClearHover();
+            songSelectScreen.CancelPointer();
+            screen.Open();
+        }
+
+        private void CloseGetMaps() => getMapsScreen?.Close();
+
+        /// <summary>Moves the page on and keeps the number of downloads on the menu rail (update thread, each tick).</summary>
+        private void UpdateGetMaps()
+        {
+            if (getMapsScreen == null || mapDownloads == null) return;
+            // Nothing of the page runs during a play or on any screen but song select, which also ends a preview there.
+            if (currentScreen != ScreenState.SongSelect)
+            {
+                CloseGetMaps();
+                return;
+            }
+            getMapsScreen.Update();
+            var items = mapDownloads.Downloads.Items;
+            if (ReferenceEquals(items, countedDownloads)) return;
+            countedDownloads = items;
+            int waiting = 0;
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (items[i].State is not (DownloadState.Done or DownloadState.Failed)) waiting++;
+            }
+            MenuRail.MapsWaiting = waiting;
+        }
+
+        private void DisposeGetMaps()
+        {
+            getMapsScreen?.Dispose();
+            if (getMapsScreen == null) return;
+            MenuRail.OffersMaps = false;
+            MenuRail.MapsWaiting = 0;
+        }
+
+        /// <summary>Leaves the page with a downloaded map chosen in song select.</summary>
+        private void ShowMapInSongSelect(ListedMap map)
+        {
+            CloseGetMaps();
+            if (!SelectDownloadedMap(map))
+            {
+                notificationOverlay.Post(Texts.GetMaps.ScreenName(), Texts.GetMaps.MapMissing(), ToastType.Warning);
+                return;
+            }
+            songSelectScreen.SetFocus(SongSelectFocus.List);
+        }
+
+        private void PreviewFailed(MapFault? fault) => notificationOverlay.Post(Texts.GetMaps.ScreenName(),
+            fault is MapFault.Offline ? Texts.GetMaps.PreviewOffline() : Texts.GetMaps.PreviewFailed(), ToastType.Warning);
+
+        /// <summary>
+        /// The music of the menus, whoever plays it: the music player while it listens, else song select's track. A preview
+        /// pauses it and gives it back, and ends when the player starts the music again.
+        /// </summary>
+        private sealed class MenuMusic : IPreviewMusic
+        {
+            private readonly Game game;
+            private bool heldPlayer;
+            private AudioTrack? heldTrack;
+
+            public MenuMusic(Game game) => this.game = game;
+
+            public void Hold()
+            {
+                heldPlayer = false;
+                heldTrack = null;
+                if (game.musicPlayer.IsListening)
+                {
+                    if (!game.musicPlayer.IsPlaying) return;
+                    game.musicPlayer.TogglePlay();
+                    heldPlayer = true;
+                }
+                else if (game.currentTrack is { } track && !game.songMusic.Paused)
+                {
+                    game.songMusic.Pause(track);
+                    heldTrack = track;
+                }
+            }
+
+            public bool Keep()
+            {
+                if (game.musicPlayer.IsListening) return !game.musicPlayer.IsPlaying;
+                if (game.currentTrack is not { } track || game.songMusic.Paused) return true;
+                // The track that was held plays again: the player asked for it.
+                if (ReferenceEquals(track, heldTrack)) return false;
+                // A library read again while the preview sounds starts its song anew.
+                game.songMusic.Pause(track);
+                heldTrack = track;
+                return true;
+            }
+
+            public void Return()
+            {
+                if (heldPlayer && game.musicPlayer.IsListening && !game.musicPlayer.IsPlaying) game.musicPlayer.TogglePlay();
+                if (heldTrack != null && ReferenceEquals(game.currentTrack, heldTrack) && game.songMusic.Paused) game.songMusic.Resume(heldTrack);
+                heldPlayer = false;
+                heldTrack = null;
+            }
+        }
+    }
+}
