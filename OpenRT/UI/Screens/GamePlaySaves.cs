@@ -6,6 +6,7 @@ using OpenRT.Beatmaps;
 using OpenRT.Formats;
 using OpenRT.Gameplay;
 using OpenRT.Storage;
+using OpenRT.Timing;
 using OpenRT.UI.Notifications;
 using OpenRT.UI.Preview;
 
@@ -63,9 +64,12 @@ namespace OpenRT
             ? lanes.EverythingJudgedBy(masterClock.CurrentTime)
             : playfield.EverythingJudgedBy(masterClock.CurrentTime);
 
-        // The replay of the play that just ended, with its results; null when it was not recorded.
+        // The replay of a play with nothing left to judge, with its results; null when it was not recorded.
         private OrtrReplay? FinishRecording()
         {
+            // A key still down counts as let go here. That changes nothing under the play's own rules any more, but R7 times
+            // every release and would miss one that never comes.
+            replayRecorder.RecordReleaseAll(InputTiming.MillisecondsToTicks(masterClock.CurrentTime));
             if (activeGameMode is VsrgGameMode lanes) return lanes.Finish(masterClock.CurrentTime, NowMs());
             // Nothing stays unjudged, whatever ended the play.
             playfield.MissUnjudged(masterClock.CurrentTime - playfield.JudgementOffsetMs);
@@ -110,7 +114,17 @@ namespace OpenRT
                 PlaySaveOutcome.ScoreUnsaved => PlaySaveNotice.ScoreUnsaved,
                 _ => PlaySaveNotice.PlayUnsaved
             };
-            if (TryUpdatePlayResult(resultGeneration, cur => cur with { Unsaved = play, SaveNotice = notice })) return;
+            // A replay written at an earlier try can be gone by now.
+            bool hasReplay = play.Written != null;
+            bool shown = TryUpdatePlayResult(resultGeneration, cur => cur with
+            {
+                Unsaved = play,
+                SaveNotice = notice,
+                ReplayPath = play.Written?.RelativePath,
+                CanExport = hasReplay,
+                CanWatchReplay = hasReplay
+            });
+            if (shown) return;
             string lost = notice switch
             {
                 PlaySaveNotice.ReplayUnsaved => Texts.Results.LastReplayLost(),

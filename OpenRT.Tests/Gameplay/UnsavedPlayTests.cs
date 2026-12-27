@@ -167,6 +167,31 @@ namespace OpenRT.Tests.Gameplay
         }
 
         [Test]
+        public void AReplayThatIsGoneWhenSavingAgainIsNoLongerOffered()
+        {
+            var game = NewGame();
+            var set = game.Chart(GameMode.Vsrg);
+            game.FillDatabase();
+            game.Play(set);
+            game.ShowResults();
+            game.Saved();
+            Assert.That((game.Result!.SaveNotice, game.Result!.CanWatchReplay), Is.EqualTo((PlaySaveNotice.ScoreUnsaved, true)));
+
+            // The drive goes, with the replay on it, while the database has room again.
+            Directory.Delete(Path.Combine(game.Data, "Replays"), recursive: true);
+            game.TakeReplaysAway();
+            game.EmptyDatabase();
+            Press(game, PlayResult.SaveAgainAction, withTheMouse: false);
+            game.Saved();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That((game.Result!.SaveNotice, game.Plays(set).Count), Is.EqualTo((PlaySaveNotice.ReplayUnsaved, 1)));
+                Assert.That((game.Result!.CanWatchReplay, game.Result!.CanExportReplay), Is.EqualTo((false, false)));
+            });
+        }
+
+        [Test]
         public void AScoreThatIsSavedStaysSavedWhenSavingAgainFailsEverywhere()
         {
             var game = NewGame();

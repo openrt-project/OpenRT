@@ -2,6 +2,7 @@ using NUnit.Framework;
 using OpenRT.Audio;
 using OpenRT.Beatmaps;
 using OpenRT.Configuration;
+using OpenRT.Formats;
 using OpenRT.UI.Preview;
 
 namespace OpenRT.Tests.Gameplay
@@ -163,6 +164,41 @@ namespace OpenRT.Tests.Gameplay
             game.MoveTo(mine + 95);
 
             Assert.That(KeptAfterLeaving(game), Is.EqualTo(1));
+        }
+
+        [TestCase(Etterna)]
+        [TestCase(RhythmTyper)]
+        public void AKeyStillDownWhenThePlayIsLeftCountsAsLetGoThere(string rules)
+        {
+            (long, long, int, int) Kept(bool letGo)
+            {
+                open?.Dispose();
+                var (game, set) = NewGame(rules);
+                game.Play(set, without: 1);
+                if (letGo) game.LetGoOfTheLast(set, EndOf(set) + 10);
+                else game.MoveTo(EndOf(set) + 10);
+                Assert.That(KeptAfterLeaving(game), Is.EqualTo(1));
+                var play = game.Plays(set).Single();
+                return (play.Score, play.R7Score, play.Miss, play.R7Miss);
+            }
+
+            var expected = Kept(letGo: true);
+            Assert.That(expected.Item4, Is.Zero, "at R7, which times releases, it is in time");
+
+            Assert.That(Kept(letGo: false), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void AKeyHeldUntilTheResultsStaysHeldInTheReplay()
+        {
+            var (game, set) = NewGame(Etterna);
+            game.Play(set, without: 1);
+
+            game.ShowResults();
+            game.Saved();
+
+            var events = OrtrPackage.Read(game.ReplayFiles.Single()).Replay.Events;
+            Assert.That(events[^1].Kind, Is.EqualTo(OrtrEventKind.Press), "nobody let go of it");
         }
 
         [TestCase(Etterna)]
