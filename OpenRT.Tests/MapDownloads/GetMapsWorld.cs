@@ -54,7 +54,7 @@ namespace OpenRT.Tests.MapDownloads
                 Notify = (message, type) => Notices.Add((message, type)),
                 Clipboard = Clipboard,
                 UserPill = () => SongSelectUserPill.Build("Player", OpenRT.Beatmaps.KeymodeKey.Typing, 24.10),
-                Clock = () => DateTimeOffset.UtcNow + World.Ahead
+                Clock = () => World.Now
             });
         }
 

@@ -258,7 +258,7 @@ namespace OpenRT.MapDownloads
             GetAsync("api/v1/maps/" + Invariant(number), (body, _) => MapJson.Map(body), cancel);
 
         public Task<MapAnswer<MapFileList>> FilesAsync(long number, long mapVersion, CancellationToken cancel) =>
-            GetAsync($"api/v1/maps/{Invariant(number)}/versions/{Invariant(mapVersion)}/files", MapJson.Files, cancel);
+            GetAsync($"api/v1/maps/{Invariant(number)}/versions/{Invariant(mapVersion)}/files", MapJson.Files, cancel, isDownload: true);
 
         public async Task<MapAnswer<Uri>> AddressAsync(string sha256, CancellationToken cancel)
         {
@@ -402,7 +402,10 @@ namespace OpenRT.MapDownloads
             }
         }
 
-        private async Task<MapAnswer<T>> GetAsync<T>(string relative, Func<byte[], DateTimeOffset?, T> read, CancellationToken cancel)
+        // The server counts every answer with the files of a version as a download of the day, and no other answer. Its refusal
+        // of a preview has the same code but is about another limit.
+        private async Task<MapAnswer<T>> GetAsync<T>(string relative, Func<byte[], DateTimeOffset?, T> read, CancellationToken cancel,
+            bool isDownload = false)
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancel);
             deadline.CancelAfter(timeLimit ?? DefaultTimeLimit);
@@ -411,8 +414,14 @@ namespace OpenRT.MapDownloads
                 var (answered, sent) = await AskServerAsync(relative, deadline.Token).ConfigureAwait(false);
                 using var response = answered;
                 if (response.StatusCode != HttpStatusCode.OK)
-                    return new MapAnswer<T>.Failed(await ServerFailureAsync(response, sent, deadline.Token).ConfigureAwait(false));
+                {
+                    var failure = await ServerFailureAsync(response, sent, deadline.Token).ConfigureAwait(false);
+                    if (isDownload && failure.Fault == MapFault.DailyLimit) Session?.DownloadsUsedUp(sent, failure.RetryAfter);
+                    return new MapAnswer<T>.Failed(failure);
+                }
 
+                // Counted before the rest arrives: the server has counted it, whether or not this can be read.
+                if (isDownload) Session?.DownloadGranted(sent);
                 byte[]? body = await ReadWithinLimit(response.Content, MaxListBytes, deadline.Token).ConfigureAwait(false);
                 return body == null ? TooLarge<T>(MaxListBytes) : new MapAnswer<T>.Ok(read(body, response.Headers.Date));
             }

@@ -45,7 +45,7 @@ namespace OpenRT.MapDownloads
         {
             var playersServer = MapServerAddress.SetByPlayer ? address : null;
             Func<HttpMessageHandler> newHandler = () => MapServerClient.CreateHandler(MapServerAddress.AllowsHttp, playersServer);
-            var session = new ServerSession();
+            var session = new ServerSession(DownloadEnvironment.System.Clock);
             var server = new MapServerClient(address, version, MapServerAddress.AllowsHttp, newHandler) { Session = session };
             var account = new AccountService(new AccountClient(address, version, session, newHandler), session, TokenKeyring.ForThisSystem(log),
                 address.AbsoluteUri, AccountService.DeviceName, DownloadEnvironment.System.Clock, log);

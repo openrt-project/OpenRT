@@ -75,6 +75,12 @@ namespace OpenRT.Accounts
         /// <summary>Whether the session is kept for the next start of the game.</summary>
         public bool StaysSignedIn => session.Token is { } held && ReferenceEquals(held, kept);
 
+        /// <summary>
+        /// How many maps the account may download today and has; null while it is not known. Downloads count here as the server
+        /// grants them; <see cref="AskDownloads"/> asks for its own number.
+        /// </summary>
+        public DailyDownloads? DownloadsToday => session.Downloads;
+
         internal ServerSession Session => session;
 
         /// <summary>A test that looks for the end of a session gives a busy machine longer than a player would wait.</summary>
@@ -160,6 +166,25 @@ namespace OpenRT.Accounts
             if (asking == null && session.Token is { } held) AskWho(held);
         }
 
+        /// <summary>
+        /// Asks the server how many downloads the day has left, in the background and without a change of <see cref="State"/>.
+        /// Nothing is asked while nobody is signed in or while the check of a sign-in is on its way, which brings the number too.
+        /// </summary>
+        public void AskDownloads()
+        {
+            if (disposed) return;
+            TakeEnd();
+            if (asking == null && State is AccountState.SignedIn && session.Token is { } held) AskWho(held, quietly: true);
+        }
+
+        /// <summary>
+        /// Does <see cref="AskDownloads"/> after a sign-in and once a day is over, for a page that shows the number (each step).
+        /// </summary>
+        public void KeepDownloadsCurrent()
+        {
+            if (session.DownloadsDue) AskDownloads();
+        }
+
         /// <summary>One step of the game: takes what has arrived.</summary>
         public void Update()
         {
@@ -220,9 +245,11 @@ namespace OpenRT.Accounts
             AskWho(token);
         }
 
-        private void AskWho(SessionToken held)
+        // Quietly, the state changes only when the answer tells something new.
+        private void AskWho(SessionToken held, bool quietly = false)
         {
-            State = new AccountState.SigningIn();
+            if (!quietly) State = new AccountState.SigningIn();
+            long granted = session.DownloadsAsked();
             Ask(token => client.MeAsync(held, token), answer =>
             {
                 // A session that ended meanwhile is published by TakeEnd.
@@ -236,10 +263,14 @@ namespace OpenRT.Accounts
                         session.End(held, SessionEnd.Closing);
                         break;
                     case MapAnswer<Account>.Ok { Value: var account }:
-                        State = new AccountState.SignedIn(account.Name);
+                        session.DownloadsTold(held, account.Downloads, account.ServerTime, granted);
+                        if (State is not AccountState.SignedIn { Name: var name } || name != account.Name)
+                            State = new AccountState.SignedIn(account.Name);
                         break;
                     case MapAnswer<Account>.Failed { Failure: var failure }:
-                        Away(failure, stillSignedIn: true);
+                        session.DownloadsUnanswered(held);
+                        if (quietly) Report(failure);
+                        else Away(failure, stillSignedIn: true);
                         break;
                 }
             });
