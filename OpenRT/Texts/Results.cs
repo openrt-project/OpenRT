@@ -79,6 +79,57 @@ namespace OpenRT
             /// </summary>
             public static partial string RestoreOwnRules();
 
+            // ---------------------------------------------------------------- a play that is not saved
+
+            /// <summary>
+            /// Where: results screen, a coloured strip across the top. The button results-save-play-again is at the bottom of the screen
+            /// Means: neither the score nor the replay of the play on screen could be saved, because the disk is full or the folder Replays is on a drive that is away. It can still be saved while this screen is open. Replays is the folder's real name
+            /// Room: about 200 letters, cut off with dots, one line
+            /// </summary>
+            public static partial string PlayUnsaved();
+
+            /// <summary>
+            /// Where: the same strip as results-play-unsaved
+            /// Means: the score is saved, but the replay is not, for the same reasons. It can still be saved while this screen is open
+            /// Room: about 200 letters, cut off with dots, one line
+            /// </summary>
+            public static partial string ReplayUnsaved();
+
+            /// <summary>
+            /// Where: the same strip, after the button results-save-play-again was pressed
+            /// Means: the play is being saved once more; the strip then goes away or says again what failed
+            /// Room: about 200 letters, one line
+            /// </summary>
+            public static partial string PlaySaving();
+
+            /// <summary>
+            /// Where: results screen, bottom left row, button, shown with results-play-unsaved and results-replay-unsaved
+            /// Means: tries once more to save the play
+            /// Room: about 25 letters, one line; the button grows with the text
+            /// </summary>
+            public static partial string SavePlayAgain();
+
+            /// <summary>
+            /// Where: title of a notice in the corner, after the player left a finished play before it was saved
+            /// Means: the notice is about the play just finished; the body says what went wrong
+            /// Room: about 45 letters, one line
+            /// </summary>
+            public static partial string LastPlayTitle();
+
+            /// <summary>
+            /// Where: body under results-last-play-title
+            /// Means: neither the score nor the replay of that play could be saved, and it is lost; the player can keep the next ones from being lost. Replays is the folder's real name
+            /// Room: wraps, about 45 letters a line
+            /// </summary>
+            public static partial string LastPlayLost();
+
+            /// <summary>
+            /// Where: body under results-last-play-title
+            /// Means: the score of that play is saved, but its replay could not be. Replays is the folder's real name
+            /// Room: wraps, about 45 letters a line
+            /// </summary>
+            public static partial string LastReplayLost();
+
             // ---------------------------------------------------------------- numbers
 
             /// <summary>

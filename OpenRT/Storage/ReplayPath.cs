@@ -207,6 +207,19 @@ namespace OpenRT.Storage
             }
         }
 
+        /// <summary>
+        /// Where <see cref="WriteAtomic"/> would put <paramref name="replay"/>, for a play whose file cannot be written: its row
+        /// then names the place a later write gives the file. Length and time are those of no file.
+        /// </summary>
+        public static ReplayWriteResult Unwritten(string dataRoot, OrtrReplay replay, string? chartTitle = null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
+            ArgumentNullException.ThrowIfNull(replay);
+            string replaySha256 = OrtrPackage.ComputeReplaySha256(OrtrPackage.EncodeReplayCbor(replay));
+            string relativePath = BuildRelativePath(ResolveTimestampUtc(replay.PlayedAtUnixSeconds), chartTitle, replaySha256);
+            return new ReplayWriteResult(relativePath, ResolveFullPath(dataRoot, relativePath), replaySha256, FileLength: 0L, WriteTicks: 0L);
+        }
+
         private static void TryDeleteQuietly(string path)
         {
             try

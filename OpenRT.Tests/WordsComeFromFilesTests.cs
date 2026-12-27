@@ -132,6 +132,7 @@ namespace OpenRT.Tests
                 var scenes = UiCapture.Scenes(PreviewData.Samples(), canvas.Images, audio, root)
                     .Where(scene => !IsMockUp(scene.Name))
                     .Append(underAnotherRuleset)
+                    .Concat(ResultsOfUnsavedPlays())
                     .Append(PlayHud(root));
 
                 var strays = new List<string>();
@@ -288,6 +289,17 @@ namespace OpenRT.Tests
                 };
                 PreviewScreens.Results(renderer, theme, chart, result, canvas!.Images, UiCapture.Width, UiCapture.Height);
             });
+        }
+
+        // The results of a play that is not saved, with each thing they can say about it.
+        private static IEnumerable<PreviewScene> ResultsOfUnsavedPlays()
+        {
+            var theme = PreviewTheme.For(canvas!.Shipped, new UiPreferences { Mode = ThemeMode.Light });
+            var chart = PreviewData.Samples().Charts[0];
+            return Enum.GetValues<PlaySaveNotice>().Where(notice => notice != PlaySaveNotice.None).Select(notice =>
+                new PreviewScene($"results-{notice}", new RgbaFloat(0f, 0f, 0f, 1f), renderer =>
+                    PreviewScreens.Results(renderer, theme, chart, PreviewSamples.Result() with { SaveNotice = notice }, canvas!.Images,
+                        UiCapture.Width, UiCapture.Height)));
         }
 
         // The numbers and badges over a running play, which no captured scene draws.

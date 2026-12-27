@@ -1520,7 +1520,7 @@ namespace OpenRT.UI.Preview
 
             var sections = new Dictionary<string, Section>
             {
-                ["header"] = new(_ => rescore != null ? 100f : 56f, r =>
+                ["header"] = new(_ => rescore != null || result.SaveNotice != PlaySaveNotice.None ? 100f : 56f, r =>
                 {
                     float headerH = 56f;
                     float cy = r.Y + headerH / 2f;
@@ -1570,11 +1570,7 @@ namespace OpenRT.UI.Preview
 
                     if (rescore != null)
                     {
-                        var banner = new RectangleF(r.X, r.Y + 62f, r.Width, 36f);
-                        float bannerRadius = Math.Min(10f, skin.Shape.Radius);
-                        p.Fill(banner, UiPainter.Over(c.AccentWash(c.Raised, 0.16f, c.Text), c.Raised), bannerRadius);
-                        p.Fill(new RectangleF(banner.X, banner.Y, 4f, banner.Height), c.Accent, Math.Min(2f, bannerRadius));
-                        p.Outline(banner, bannerRadius, 1f, c.Accent.MultiplyAlpha(0.55f));
+                        var (banner, bannerRadius) = DrawResultsStrip(p, r, c.AccentWash(c.Raised, 0.16f, c.Text), c.Accent);
                         float bcy = banner.Y + banner.Height / 2f;
                         float resetW = p.Measure(Texts.Results.RestoreOwnRules(), 14f, FontFace.Text, FontWeight.SemiBold) + 28f;
                         var resetRect = new RectangleF(banner.Right - resetW - 8f, banner.Y + 4f, resetW, banner.Height - 8f);
@@ -1584,6 +1580,12 @@ namespace OpenRT.UI.Preview
                         headerButtons.Add((PlayResult.RescoreResetAction, resetRect));
                         float textMaxW = Math.Max(120f, resetRect.X - banner.X - 28f);
                         p.TextMiddle(p.Fit(rescore.BannerText, textMaxW, 15f, FontFace.Text, FontWeight.SemiBold), banner.X + 16f, bcy, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
+                    }
+                    // While another ruleset is shown, its strip has the place, and the button to save again stays below.
+                    else if (result.SaveNoticeText is { } saveNotice)
+                    {
+                        var (strip, _) = DrawResultsStrip(p, r, UiColourMath.Wash(c.Danger, c.Raised, 0.16f, c.Text), c.Danger);
+                        p.TextMiddle(p.Fit(saveNotice, strip.Width - 32f, 15f, FontFace.Text, FontWeight.SemiBold), strip.X + 16f, strip.Y + strip.Height / 2f, 15f, c.Text, FontFace.Text, FontWeight.SemiBold);
                     }
                 }),
 
@@ -1723,6 +1725,8 @@ namespace OpenRT.UI.Preview
                     {
                         (result.PrimaryActionLabel, true)
                     };
+                    if (result.CanSaveAgain)
+                        actions.Add((PlayResult.SaveAgainAction, false));
                     if (result.CanWatchReplay)
                         actions.Add((PlayResult.WatchReplayAction, false));
                     if (result.CanExportReplay)
@@ -1784,6 +1788,17 @@ namespace OpenRT.UI.Preview
                 else buttons.AddRange(headerButtons);
             }
             return buttons;
+        }
+
+        // The strip across the results under their title: its place and the radius of its corners.
+        private static (RectangleF Rect, float Radius) DrawResultsStrip(UiPainter p, RectangleF header, Colour4 wash, Colour4 mark)
+        {
+            var rect = new RectangleF(header.X, header.Y + 62f, header.Width, 36f);
+            float radius = Math.Min(10f, p.Skin.Shape.Radius);
+            p.Fill(rect, UiPainter.Over(wash, p.Skin.Colours.Raised), radius);
+            p.Fill(new RectangleF(rect.X, rect.Y, 4f, rect.Height), mark, Math.Min(2f, radius));
+            p.Outline(rect, radius, 1f, mark.MultiplyAlpha(0.55f));
+            return (rect, radius);
         }
 
         // ================================================================== gameplay HUD

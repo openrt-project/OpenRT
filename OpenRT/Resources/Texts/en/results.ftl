@@ -54,6 +54,43 @@ results-temporary-view-notice = Previewing { $ruleset } — reverts on exit
 # Room: about 12 letters, one line
 results-restore-own-rules = Reset
 
+## A play that is not saved
+
+# Where: results screen, a coloured strip across the top. The button results-save-play-again is at the bottom of the screen
+# Means: neither the score nor the replay of the play on screen could be saved, because the disk is full or the folder Replays is on a drive that is away. It can still be saved while this screen is open. Replays is the folder's real name
+# Room: about 200 letters, cut off with dots, one line
+results-play-unsaved = This play is not saved yet. Free some disk space, or reconnect the drive with your Replays folder, then press Save again.
+
+# Where: the same strip as results-play-unsaved
+# Means: the score is saved, but the replay is not, for the same reasons. It can still be saved while this screen is open
+# Room: about 200 letters, cut off with dots, one line
+results-replay-unsaved = Your score is saved, but not the replay. Free some disk space, or reconnect the drive with your Replays folder, then press Save again.
+
+# Where: the same strip, after the button results-save-play-again was pressed
+# Means: the play is being saved once more; the strip then goes away or says again what failed
+# Room: about 200 letters, one line
+results-play-saving = Saving this play…
+
+# Where: results screen, bottom left row, button, shown with results-play-unsaved and results-replay-unsaved
+# Means: tries once more to save the play
+# Room: about 25 letters, one line; the button grows with the text
+results-save-play-again = Save again
+
+# Where: title of a notice in the corner, after the player left a finished play before it was saved
+# Means: the notice is about the play just finished; the body says what went wrong
+# Room: about 45 letters, one line
+results-last-play-title = Your last play
+
+# Where: body under results-last-play-title
+# Means: neither the score nor the replay of that play could be saved, and it is lost; the player can keep the next ones from being lost. Replays is the folder's real name
+# Room: wraps, about 45 letters a line
+results-last-play-lost = It could not be saved. Make sure your disk has free space and the drive with your Replays folder is connected before you play on.
+
+# Where: body under results-last-play-title
+# Means: the score of that play is saved, but its replay could not be. Replays is the folder's real name
+# Room: wraps, about 45 letters a line
+results-last-replay-lost = Your score is saved, but the replay is not. Make sure your disk has free space and the drive with your Replays folder is connected.
+
 ## Numbers
 
 # Where: results screen, left panel, small heading over the large points total beside the letter grade. May be shown in capitals

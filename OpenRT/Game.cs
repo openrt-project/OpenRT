@@ -6416,7 +6416,7 @@ namespace OpenRT
                 });
 
                 if (!wasWatchingReplay && vsrgReplay != null)
-                    EnqueueReplaySave(vsrgReplay, set, diff, vsrgOdOverride, vsrgResultGen, vsrgJudging);
+                    SaveFinishedPlay(new FinishedPlay(vsrgReplay, set, diff, vsrgOdOverride, vsrgJudging), vsrgResultGen);
                 return;
             }
 
@@ -6541,7 +6541,7 @@ namespace OpenRT
             });
 
             if (!wasWatchingReplay && completedReplay != null)
-                EnqueueReplaySave(completedReplay, set, diff, odOverride, resultGen, judging);
+                SaveFinishedPlay(new FinishedPlay(completedReplay, set, diff, odOverride, judging), resultGen);
         }
 
         // The mods chip of a play just ended. It keeps the mods and the numbers, and asks for their marks when it is read.
@@ -6575,56 +6575,6 @@ namespace OpenRT
         // When a saved play was made, as the results say it. The age is counted to the moment the result was opened.
         private static TextBuilt<string> PlayedWhen(string? playedAtUtc, DateTimeOffset openedAt) =>
             new(() => RelativeTime.PlayedSentence(playedAtUtc, openedAt));
-
-        private void EnqueueReplaySave(
-            OrtrReplay replay, BeatmapSet set, BeatmapDifficulty diff, double? odOverride, int resultGeneration,
-            Task<R7Judgement?> judging)
-        {
-            // With nothing judged, as on a chart without notes, the accuracy reads as 100 %, so such a play is not kept.
-            if (replay.Results is { } results && results.Counts.All(count => count == 0)) return;
-
-            string? chartTitle = string.IsNullOrWhiteSpace(set.Meta.SongName) ? diff.Name : set.Meta.SongName;
-            var saveTask = Task.Run(async () =>
-            {
-                try
-                {
-                    var written = ReplayPath.WriteAtomic(dataRoot, replay, chartTitle);
-                    var record = PlayEvaluator.Evaluate(
-                        replay,
-                        written.RelativePath,
-                        written.ReplaySha256,
-                        written.FileLength,
-                        written.WriteTicks,
-                        set,
-                        diff,
-                        odOverride: odOverride,
-                        fallbackPlayedAtUtc: new DateTimeOffset(written.WriteTicks, TimeSpan.Zero),
-                        judged: await judging.ConfigureAwait(false));
-                    TryUpdatePlayResult(resultGeneration, cur => cur with
-                    {
-                        ReplayPath = record.ReplayPath,
-                        CanExport = true,
-                        CanWatchReplay = true
-                    });
-                    if (!playStore.TryEnqueueUpsert(record))
-                        Console.WriteLine($"[WARN] ERR_REPLAY_SAVE_INDEX_SKIPPED: {written.RelativePath}: play store queue rejected upsert");
-                    else if (dbWriteQueue != null)
-                        await dbWriteQueue.FlushAsync().ConfigureAwait(false);
-                    PlaysChanged();
-                }
-                catch (Exception ex) when (ex is not OutOfMemoryException)
-                {
-                    Console.WriteLine($"[ERROR] ERR_REPLAY_SAVE_FAILED: {ex.GetType().Name}: {ex.Message}");
-                }
-            });
-
-            lock (pendingReplaySavesLock)
-            {
-                pendingReplaySaves.RemoveAll(t => t.IsCompleted);
-                if (!saveTask.IsCompleted)
-                    pendingReplaySaves.Add(saveTask);
-            }
-        }
 
         private void WaitForPendingReplaySaves()
         {
@@ -6707,6 +6657,9 @@ namespace OpenRT
                     break;
                 case PlayResult.RescoreResetAction:
                     ResetResultsRuleset();
+                    break;
+                case PlayResult.SaveAgainAction:
+                    SavePlayAgain();
                     break;
                 case PlayResult.ExportReplayAction:
                     ExportCurrentReplay();
