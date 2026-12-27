@@ -1,0 +1,83 @@
+# Notes identity
+
+The notes identity of a chart is a hash of what is judged: the notes, the typing sections and the lanes. Two charts with the same ones have one identity, whatever file, map or program they come from. It is version `draft`: no file and no saved play holds it. They hold the [chart identity](ortm.md#chart-identity), which is made from the stored bytes of a map.
+
+- **Not in it:** the overall difficulty, tempo, scroll speed, song, sounds, pictures, names, the order of the notes in the file, and how far into the song the chart starts.
+- **In it:** when each note starts after the first one, its lane, its kind, when a hold ends and what a hold asks of its press and release; when each typing section starts and ends and what is typed; how many lanes there are and which are scratch lanes.
+
+The identity is worked out from the loaded chart, never read from a file.
+
+`OpenRT/Formats/NotesIdentity.cs` calculates it. [`examples.json`](../../OpenRT.Tests/Fixtures/NotesIdentity/draft/examples.json) has examples for another program that does.
+
+## The calculation
+
+1. Write the [text](#the-text) of the chart. It has only ASCII characters, and every line ends with a line feed, the last one too.
+2. The identity is the SHA-256 of that text, written as 64 lowercase hexadecimal characters.
+3. The **first time** is the start of the first line of a note or typing section, in ticks of the song. It is kept beside the identity, because the text no longer says it. Two charts with one identity are that far apart. It is 0 for a chart with nothing to judge.
+
+For a chart with a chord half a second into the song, then a hold and a typing section:
+
+```text
+openrt notes draft
+keyboard
+0 13 tap
+0 16 tap
+5000000 12 hold catchEnd=true end=13000000
+20000000 typing end=40000000 text=11:hello world
+```
+
+## The text
+
+All times are whole [ticks](README.md#time) after the first time, so none is negative. Numbers are decimal digits without a leading zero.
+
+**Line 1** is `openrt notes` and the version. **Line 2** is `keyboard` for RhythmTyper. For Mania it is `lanes` and then, for every lane from lane 0, `key` or `scratch`.
+
+**A note** is `<start> <lane> <kind>`, then its properties, each as ` <name>=<value>` in the byte order of their names. On the keyboard the lane is the [key number](README.md#keys).
+
+| Kind | Note |
+|---|---|
+| `tap` | A tap |
+| `hold` | A hold |
+| `catch` | A catch note |
+| `typed-tap` | A note that is not drawn and answers with the typing sound (kind 3 of the [map format](ortm.md#notes)) |
+| `mine` | A mine. The keyboard has none: one there is judged and written as a `tap`. |
+
+| Property | Of | Written |
+|---|---|---|
+| `catchEnd=true` | a hold | when the key only has to be down at its end |
+| `catchStart=true` | a hold | when the key only has to be down at its start |
+| `end=<ticks>` | a hold | always |
+
+**A typing section** is `<start> typing end=<ticks> text=<length>:<text>`. It is written as it is [played](ortm.md#typing-sections): the text is only its characters from U+0020 to U+007E, `length` is their number, and the end is the start of the next section when that comes first. A section with nothing to type or no time to type it has no line, and neither has any section of a Mania chart, where nothing is typed.
+
+**The order.** Lines go by start. At one time the notes come first, then the typing section. Notes with one start go by lane, then by the name of the kind, then property by property as they are written: by name, and for the same name by value. Numbers are compared as numbers, names by their bytes. Two equal notes are two equal lines.
+
+## Charts without an identity
+
+A chart has none when it holds:
+
+- a number of lanes that Mania does not have (1 to 18);
+- a note on a lane or key that the chart does not have;
+- a kind of note or a property of a hold that is not in the tables above;
+- a hold that ends before it starts (it may end where it starts);
+- a judged time beyond plus or minus (2^61 - 1) ticks.
+
+What is not in the text cannot take the identity away, such as an unusable tempo.
+
+## Changing it
+
+**A property at its default is not written.** A property or a kind that is added later is therefore written only for the charts that use it, and all others keep their identity. A program that does not know it must not leave it out: such a chart has no identity there.
+
+Anything that changes the text of a chart that has one already needs a new version, which is the UTC date the change was settled on, such as `2027-02-03`. Identities of two versions never match, because line 1 differs. While the calculation is still changing, the version is `draft`.
+
+After setting a version, and after a change to a draft, write the examples again:
+
+```sh
+dotnet test OpenRT.slnx --filter Name=RenewTheNotesIdentityExamples
+```
+
+The examples of a version with a date never change again.
+
+## The examples
+
+`examples.json` holds one object per example: its `name`, what it `shows`, and the `chart` with its `lanes` (left out for the keyboard), `notes` and `typing` sections, in no particular order and with times in ticks of the song. A chart with an identity has the `text`, the `first` time and the `identity` beside it, any other `refused` with the reason. Some numbers need all 64 bits of a signed integer.

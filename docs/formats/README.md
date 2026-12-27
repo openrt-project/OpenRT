@@ -88,6 +88,7 @@ VSRG charts (format version 2.0) number vertical lanes from `0` to `keyCount - 1
 ## Identity and integrity
 
 - A chart's **identity** is the SHA-256 hash of its play data as the [map format](ortm.md#chart-identity) stores it: the exact stored bytes of the map's timing points, followed by the exact stored bytes of the chart's play map (overall difficulty, notes and typing sections). Replays, scores and storyboards use it to name the chart they belong to. Changing a note, a typing section, the overall difficulty or a timing point gives a new identity, so a changed chart never matches an old replay. Renaming a chart, or changing its online id, background or hitsounds, does not. A package hashes every chart against its one shared timing list, so a mounted measure chart (BMS or PMS), which is hashed with its own timing, can have another identity there.
+- A chart also has a [notes identity](notes-identity.md), made only from what is judged. It is a draft, and nothing stored uses it.
 - A replay package stores the SHA-256 hash of its `replay.cbor` entry in a second entry, `replay.sha256`, so damage is detected on opening.
 
 ## Ratings of a folder of maps
