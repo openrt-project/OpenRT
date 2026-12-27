@@ -154,9 +154,11 @@ namespace OpenRT.Tests.Startup
             var requests = new ShowRequests();
             using var next = OnlyGame.Enter(folder, requests, log.Add);
             Assert.That(next.Result, Is.EqualTo(StartResult.Open));
-            Assert.That(log, Is.Empty, "neither the file nor the channel of the killed game may be in the way");
+            // Windows takes back the files and pipes of a process a moment after its end. The game waits for them and logs it.
+            if (!OperatingSystem.IsWindows())
+                Assert.That(log, Is.Empty, "neither the file nor the channel of the killed game may be in the way");
             // The channel is this game's now, not what the killed one left of it.
-            var asked = ShowChannel.Ask(folder, CancellationToken.None);
+            var asked = AskUntilReached();
             HangGuard.Wait("an answer", asked);
             Assert.That(asked.Result, Is.EqualTo(ShowAnswer.Starting));
         }
