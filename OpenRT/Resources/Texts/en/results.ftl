@@ -211,11 +211,11 @@ results-replay-read-failed = Replay file could not be read or is damaged.
 results-replay-folder-missing = Replay storage folder is unavailable.
 
 # Where: body of the same notice
-# Means: the saved location of the replay points outside the game's data folder, so it is refused
+# Means: the saved location of the replay points outside the folder named Replays, where the game keeps them, so it is refused. Replays is the folder's real name
 # Room: free, wraps
-results-replay-path-outside = Replay path must stay inside the data folder.
+results-replay-path-outside = This replay is not in your Replays folder. Move it there, then start OpenRT again.
 
 # Where: body of the same notice
-# Means: the replay file is a link that leads outside the game's data folder, so it is refused
+# Means: the replay file is a link that leads outside the folder named Replays, so it is refused. Replays is the folder's real name
 # Room: free, wraps
-results-replay-link-outside = Replay symlink target leaves the data folder.
+results-replay-link-outside = This replay is a link to a file outside your Replays folder. Put the file itself there, then try again.

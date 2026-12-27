@@ -295,14 +295,14 @@ namespace OpenRT
 
             /// <summary>
             /// Where: body of the same notice
-            /// Means: the saved location of the replay points outside the game's data folder, so it is refused
+            /// Means: the saved location of the replay points outside the folder named Replays, where the game keeps them, so it is refused. Replays is the folder's real name
             /// Room: free, wraps
             /// </summary>
             public static partial string ReplayPathOutside();
 
             /// <summary>
             /// Where: body of the same notice
-            /// Means: the replay file is a link that leads outside the game's data folder, so it is refused
+            /// Means: the replay file is a link that leads outside the folder named Replays, so it is refused. Replays is the folder's real name
             /// Room: free, wraps
             /// </summary>
             public static partial string ReplayLinkOutside();

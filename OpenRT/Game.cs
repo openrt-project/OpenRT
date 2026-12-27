@@ -7018,9 +7018,10 @@ namespace OpenRT
         }
 
         /// <summary>
-        /// Validates that <paramref name="replayRelativePath"/> stays strictly inside <paramref name="dataRoot"/> without
-        /// traversal or symlink escapes, reads it via <see cref="OrtrPackage.Read(string)"/>, verifies OpenRT ruleset
-        /// parameters and optional <paramref name="expectedChartHash"/>, and compiles a <see cref="ReplayPlayer"/>.
+        /// Validates that <paramref name="replayRelativePath"/> stays inside the <c>Replays</c> folder of
+        /// <paramref name="dataRoot"/> without traversal or symlink escapes, reads it via
+        /// <see cref="OrtrPackage.Read(string)"/>, verifies OpenRT ruleset parameters and optional
+        /// <paramref name="expectedChartHash"/>, and compiles a <see cref="ReplayPlayer"/>.
         /// A replay carrying <paramref name="earlierChartHash"/>, an identity an earlier build gave the same chart,
         /// is accepted too.
         /// </summary>
@@ -7032,7 +7033,7 @@ namespace OpenRT
         {
             try
             {
-                if (!TryResolveReplayFileInsideDataRoot(
+                if (!TryResolveReplayFile(
                         dataRoot,
                         replayRelativePath,
                         out string fullDataRoot,
@@ -7092,7 +7093,7 @@ namespace OpenRT
             }
         }
 
-        private static bool TryResolveReplayFileInsideDataRoot(
+        private static bool TryResolveReplayFile(
             string dataRoot,
             string? replayRelativePath,
             out string fullDataRoot,
@@ -7123,11 +7124,10 @@ namespace OpenRT
 
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             fullDataRoot = Path.GetFullPath(dataRoot);
-            string dataPrefix = Path.EndsInDirectorySeparator(fullDataRoot)
-                ? fullDataRoot
-                : fullDataRoot + Path.DirectorySeparatorChar;
+            string replaysRoot = Path.GetFullPath(ChartLibrary.ReplaysDirectory(fullDataRoot));
+            string replaysPrefix = replaysRoot + Path.DirectorySeparatorChar;
             string candidate = Path.GetFullPath(Path.Combine(fullDataRoot, osInput));
-            if (!candidate.StartsWith(dataPrefix, comparison)
+            if (!candidate.StartsWith(replaysPrefix, comparison)
                 || !candidate.EndsWith(OrtrPackage.Extension, StringComparison.OrdinalIgnoreCase))
             {
                 failure = ReplayPlaybackLoadResult.Fail("ERR_REPLAY_PATH_ESCAPE", Texts.Results.ReplayPathOutside());
@@ -7139,12 +7139,13 @@ namespace OpenRT
                 return false;
             }
 
-            string realDataRoot = ResolveReplayRealPath(fullDataRoot);
-            string realDataPrefix = Path.EndsInDirectorySeparator(realDataRoot)
-                ? realDataRoot
-                : realDataRoot + Path.DirectorySeparatorChar;
+            // The folder itself may be a link to another drive, so the file is held against where it really is.
+            string realReplaysRoot = ResolveReplayRealPath(replaysRoot);
+            string realReplaysPrefix = Path.EndsInDirectorySeparator(realReplaysRoot)
+                ? realReplaysRoot
+                : realReplaysRoot + Path.DirectorySeparatorChar;
             string realCandidate = ResolveReplayRealPath(candidate);
-            if (!realCandidate.StartsWith(realDataPrefix, comparison)
+            if (!realCandidate.StartsWith(realReplaysPrefix, comparison)
                 || !realCandidate.EndsWith(OrtrPackage.Extension, StringComparison.OrdinalIgnoreCase))
             {
                 failure = ReplayPlaybackLoadResult.Fail("ERR_REPLAY_PATH_ESCAPE", Texts.Results.ReplayLinkOutside());
