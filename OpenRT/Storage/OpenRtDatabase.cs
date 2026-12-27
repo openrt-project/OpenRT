@@ -422,11 +422,14 @@ namespace OpenRT.Storage
                 try
                 {
                     connection.Open();
-                    ExecuteSql(connection, null, $"PRAGMA busy_timeout={BusyTimeoutMs};");
-                    BackUpBeforeUpgrade(connection);
-                    ExecuteSql(connection, null, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;");
+                    ExecuteSql(connection, null, $"PRAGMA busy_timeout={BusyTimeoutMs}; PRAGMA foreign_keys=ON;");
                     if (ReadSchemaVersion(connection, null) != CurrentSchemaVersion)
-                        MigrateSchema(connection);
+                        MigrateSchema(connection, BackUpBeforeUpgrade);
+                    // Set after the upgrade, so that nothing in an older database changes before its copy is made.
+                    ExecuteSql(connection, null, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
+                    // A connection joins the write-ahead log with its first read after that. Only one that has joined
+                    // keeps the log in place when another connection closes.
+                    ReadSchemaVersion(connection, null);
 
                     // Keeping one idle connection open prevents Pooling=false from checkpointing and
                     // unlinking -wal/-shm on every batch commit until Dispose() closes the last handle.
@@ -453,36 +456,42 @@ namespace OpenRT.Storage
         /// <summary>Where the copy of a database goes before it is brought to the current schema.</summary>
         public static string BackupPathOf(string databasePath) => $"{databasePath}.before-schema-{CurrentSchemaVersion}.bak";
 
-        // Copies a database of an older schema before anything in it changes; the copy of an earlier upgrade is kept beside
-        // it, and no more than that one. The copy is made under another name and renamed when it is whole, so that a copy cut
-        // short is never taken for one. The upgrade goes on without a copy that cannot be made: it is one transaction, and the
-        // replay files can rebuild the plays. A locked database (SQLite 5 and 6) is not such a failure; opening tries again.
-        private void BackUpBeforeUpgrade(SqliteConnection connection)
+        // Copies a database of an older schema before anything in it changes; the copy of an earlier upgrade is kept
+        // beside it, and no more than that one. The copy is made under another name and renamed when it is whole, so that
+        // a copy cut short is never taken for one. A copy that fails SQLite's check goes beside a good one, never in its
+        // place. The caller holds the database's write lock, so no other start makes a copy meanwhile and a partial one
+        // found here belongs to a start that has ended. The upgrade goes on without a copy that cannot be made: it is one
+        // transaction, and the replay files can rebuild the plays. A locked database (SQLite 5 and 6) is not such a
+        // failure; opening tries again.
+        private void BackUpBeforeUpgrade()
         {
-            int version = ReadSchemaVersion(connection, null);
-            if (version < 1 || version >= CurrentSchemaVersion)
-                return;
-
             string backup = BackupPathOf(DatabasePath);
             RemovePartialCopies(backup);
-            // Another start of the game can put its copy in place while this one is made; that copy stands then.
-            DateTime before = File.GetLastWriteTimeUtc(backup);
             string partial = $"{backup}.{Guid.NewGuid():N}.partial";
             try
             {
+                bool sound;
+                // SQLite copies nothing from a connection with an open write transaction, so another one reads.
+                using (var source = CreateConnection())
                 using (var copy = new SqliteConnection(BuildFileConnectionString(partial, SqliteOpenMode.ReadWriteCreate)))
                 {
                     copy.Open();
-                    connection.BackupDatabase(copy);
-                    // Another start can have upgraded the database since its version was read; a copy made then is no way back.
-                    if (ReadSchemaVersion(copy, null) >= CurrentSchemaVersion)
-                        return;
+                    source.BackupDatabase(copy);
+                    // Reading the whole copy pays only where it could take the place of another.
+                    sound = !File.Exists(backup) || IsSoundCopy(copy);
                 }
-                if (File.GetLastWriteTimeUtc(backup) != before)
-                    return;
                 if (File.Exists(backup))
-                    File.Move(backup, backup + ".old", overwrite: true);
-                File.Move(partial, backup);
+                {
+                    if (!sound && IsSoundCopy(backup))
+                    {
+                        // Only the new copy holds what was saved since the good one, so it is kept as well.
+                        Console.WriteLine($"[WARN] ERR_DB_BACKUP_KEPT: {backup}: the database fails SQLite's check, so this copy stays and the new one goes beside it");
+                        FileReplacement.Move(partial, backup + ".old", overwrite: true);
+                        return;
+                    }
+                    FileReplacement.Move(backup, backup + ".old", overwrite: true);
+                }
+                FileReplacement.Move(partial, backup, overwrite: false);
             }
             // Not an "or" pattern: a filter beside a finally must not use one (docs/testing.md).
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException
@@ -493,6 +502,38 @@ namespace OpenRT.Storage
             finally
             {
                 DeleteCopy(partial);
+            }
+        }
+
+        private static bool IsSoundCopy(string path)
+        {
+            using var connection = new SqliteConnection(BuildFileConnectionString(path, SqliteOpenMode.ReadWrite));
+            try
+            {
+                connection.Open();
+            }
+            catch (SqliteException)
+            {
+                return false;
+            }
+            return IsSoundCopy(connection);
+        }
+
+        // Whether it is a database of an older schema that passes SQLite's quick check.
+        private static bool IsSoundCopy(SqliteConnection connection)
+        {
+            try
+            {
+                int version = ReadSchemaVersion(connection, null);
+                if (version < 1 || version >= CurrentSchemaVersion)
+                    return false;
+                using var command = connection.CreateCommand();
+                command.CommandText = "PRAGMA quick_check(1);";
+                return command.ExecuteScalar() is "ok";
+            }
+            catch (SqliteException)
+            {
+                return false;
             }
         }
 
@@ -526,7 +567,9 @@ namespace OpenRT.Storage
             }
         }
 
-        private static void MigrateSchema(SqliteConnection connection)
+        // The write lock held here lets one start at a time deal with an older database. beforeUpgrade runs under it, so
+        // nothing changes the database between that call and the upgrade.
+        private static void MigrateSchema(SqliteConnection connection, Action? beforeUpgrade = null)
         {
             using var transaction = connection.BeginTransaction(deferred: false);
             try
@@ -537,6 +580,9 @@ namespace OpenRT.Storage
                     throw new InvalidOperationException(
                         $"ERR_DB_SCHEMA_VERSION_UNSUPPORTED: schema version {version} is newer than supported version {CurrentSchemaVersion}");
                 }
+
+                if (version >= 1 && version < CurrentSchemaVersion)
+                    beforeUpgrade?.Invoke();
 
                 if (version < 1)
                 {
