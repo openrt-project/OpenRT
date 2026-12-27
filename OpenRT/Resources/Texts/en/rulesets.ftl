@@ -1085,7 +1085,7 @@ rulesets-tier-name = Tier name
 # Where: editor, the line under the name of rulesets-tier-name, for the last timing grade in the list
 # Means: says that this grade also counts the notes that were not hit, and that it cannot be removed
 # Room: about 120 letters, one line
-rulesets-last-tier-description = Notes you do not hit count here, so this tier stays in the list.
+rulesets-last-tier-description = Notes you do not hit count here, so this tier cannot be removed.
 
 # Where: editor, timing grades section, color field
 # Means: the grade's own tint everywhere the grade is drawn
