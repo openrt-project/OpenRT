@@ -155,7 +155,7 @@ namespace OpenRT.Tests.Formats
                 ["BMS at another tempo"] = "222660894b288cec942d2504d8fa582ca16506284a765093c8de4ea79c4fffa0",
                 ["BMS at another tempo, as an earlier build saw it"] = "1b002f3b74ecaab20c605ab74a6a2423549275e2e67b320168a2f88a96c14a4e",
                 ["PMS"] = "426b5b761c33737d443cb7f49a7fe36025131b78eeb746e81d40f53cd8f16e0e",
-                ["osu!mania"] = "e05c89e65d4fe315d64f719876a17975a835eb540b14c4a85ea8dd9a06753ac2",
+                ["osu!mania"] = "bf2e06dc08adc6fd92024ec0b7c0b927c74bd9f1a9ff09b6e1f7dad221371bc2",
                 ["osu!mania, as an earlier build saw it"] = "d72ec6bbfc33c9ceadd023ee48f4b0ffb3a10ef6e3fa4d208fadc7d35089ee29",
                 ["StepMania"] = "73c35ee7523f870e5cfe11371e12aed0a51d6b599051cc7551ee1100f0828362",
                 ["read from the .rtm"] = "535687f47e40e0bb8f93df4be4526cb42dc7a32074c6ef4ffa6758628e8fe45e",

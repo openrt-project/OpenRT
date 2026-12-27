@@ -33,19 +33,19 @@ namespace OpenRT.Tests.Formats
         }
 
         // The note's sound takes the volume of the timing line it stands on.
-        private static string Chart(int version) =>
+        private static string Chart(int version, string tempoChange = "") =>
             $"osu file format v{version}\n\n[General]\nAudioFilename: virtual\nMode: 3\n\n"
             + "[Metadata]\nTitle:Made Up\nArtist:Made Up\nCreator:Made Up\nVersion:4K\n\n"
             + "[Difficulty]\nCircleSize:4\nOverallDifficulty:8\n\n"
-            + "[TimingPoints]\n0,500,4,1,0,100,1,0\n1000,-100,4,1,0,40,0,0\n\n"
+            + "[TimingPoints]\n0,500,4,1,0,100,1,0\n1000,-100,4,1,0,40,0,0\n" + tempoChange + "\n"
             + "[HitObjects]\n64,192,1000,1,0,0:0:0:0:clap.wav\n";
 
-        private BeatmapDifficulty Listed(int version, bool packed = false)
+        private BeatmapDifficulty Listed(int version, string tempoChange = "", bool packed = false)
         {
             string songs = Path.Combine(root, Guid.NewGuid().ToString("N"));
             string folder = Path.Combine(songs, "set");
             Directory.CreateDirectory(folder);
-            string text = Chart(version);
+            string text = Chart(version, tempoChange);
             if (!packed)
             {
                 File.WriteAllText(Path.Combine(folder, "chart.osu"), text, new UTF8Encoding(false));
@@ -83,6 +83,15 @@ namespace OpenRT.Tests.Formats
 
             Assert.That(RtmParser.LoadDifficulty(listed), Is.True);
             Assert.That(listed.ReadingOf(listed.EarlierChartHash).ChartHash, Is.EqualTo(listed.EarlierChartHash));
+        }
+
+        [Test]
+        public void AMapThatOnlyScrollsDifferentlyHasOneReading()
+        {
+            var loaded = RtmParser.ReadDetached(Listed(version: 14, tempoChange: "900,250,4,1,0,40,1,0\n"))!;
+
+            Assert.That(loaded.EarlierChartHash, Is.Not.Empty);
+            Assert.That(loaded.ReadingOf(loaded.EarlierChartHash), Is.SameAs(loaded));
         }
 
         [Test]

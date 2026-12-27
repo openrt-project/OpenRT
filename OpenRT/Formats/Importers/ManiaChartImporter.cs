@@ -480,7 +480,8 @@ namespace OpenRT.Formats.Importers
         }
 
         // A chart as builds up to 0.1.0-alpha.1 read it, which gives the identity its saved plays are filed under: no
-        // time offset for an old file version, and a slider or spinner as a single note where the file writes it.
+        // time offset for an old file version, a slider or spinner as a single note where the file writes it, and the
+        // green lines alone as the scroll speed.
         private sealed class EarlierReading
         {
             public List<OrtmTimingPoint> TimingPoints { get; set; } = new();
@@ -701,6 +702,7 @@ namespace OpenRT.Formats.Importers
             chart.Earlier.ScrollVelocities = InTimeOrder(chart.Earlier.ScrollVelocities);
             chart.Notes = InTimeOrder(chart.Notes);
             chart.Earlier.Notes = InTimeOrder(chart.Earlier.Notes);
+            chart.ScrollVelocities = ManiaScrollSpeed.Points(controlPoints, chart.ScrollVelocities, chart.Notes);
 
             return chart;
         }
