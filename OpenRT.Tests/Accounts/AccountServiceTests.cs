@@ -265,6 +265,8 @@ namespace OpenRT.Tests.Accounts
         public void SigningOutForgetsTheTokenAtOnceAndTellsTheServer()
         {
             SignIn(stay: true);
+            // Before it is kept, an empty keyring would say nothing about its removal.
+            world.Until(() => Account.StaysSignedIn, "the token to be kept");
             string token = Token();
 
             Account.SignOut();
@@ -280,6 +282,7 @@ namespace OpenRT.Tests.Accounts
         {
             string elsewhere = Server.OpenSession();
             SignIn(stay: true);
+            world.Until(() => Account.StaysSignedIn, "the token to be kept");
 
             Account.SignOutEverywhere();
             Assert.That(Account.State, Is.InstanceOf<AccountState.SigningOut>());

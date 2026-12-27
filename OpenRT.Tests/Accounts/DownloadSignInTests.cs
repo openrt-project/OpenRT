@@ -76,6 +76,8 @@ namespace OpenRT.Tests.Accounts
         public void ASessionThatEndsDuringADownloadHasItWaitForTheNext()
         {
             SignIn(stay: true);
+            // Before it is kept, an empty keyring would say nothing about its removal.
+            world.Until(() => Account.StaysSignedIn, "the token to be kept");
             var held = new TaskCompletionSource();
             Server.Hold = (1024, held.Task);
             world.Add(DownloadWorld.RhythmTyper());
@@ -86,6 +88,8 @@ namespace OpenRT.Tests.Accounts
             Server.ExpireAddresses();
             held.SetResult();
             UntilItNeedsSignIn();
+            // The download learns of the end from its own request; the account takes it at the next step.
+            world.Step();
 
             Assert.That(world.State(), Is.EqualTo(new DownloadState.Queued()));
             Assert.That(Account.State, Is.EqualTo(new AccountState.SignedOut(SignOutCause.ByServer)));
@@ -104,6 +108,8 @@ namespace OpenRT.Tests.Accounts
 
             world.Add(DownloadWorld.RhythmTyper());
             UntilItNeedsSignIn();
+            // The download learns of the end from its own request; the account takes it at the next step.
+            world.Step();
 
             Assert.That(world.State(), Is.EqualTo(new DownloadState.Queued()));
             Assert.That(Account.State, Is.EqualTo(new AccountState.Refused(SignInRefusal.Suspended, null)));
@@ -170,7 +176,8 @@ namespace OpenRT.Tests.Accounts
             var search = world.Service.Search;
             SignIn();
             search.Show(new MapQuery());
-            world.Until(() => search.State.Phase == SearchPhase.Ready, "the list");
+            // The counts too: asked for late, they would be a request more while none is to be made.
+            world.Until(() => search.State.Phase == SearchPhase.Ready && search.Counts != null, "the list and the counts");
 
             Server.Intercept = request => request.Method == HttpMethod.Get ? FakeMapServer.Status(HttpStatusCode.Forbidden, code: code) : null;
             search.Show(new MapQuery { Text = "invented" });
