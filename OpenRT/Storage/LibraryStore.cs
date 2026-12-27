@@ -22,8 +22,7 @@ namespace OpenRT.Storage
 
     /// <summary>
     /// Reads and updates the metadata of every song in SQLite (<c>map_sets</c> and <c>charts</c>); rows of archives have
-    /// <c>is_archive = 1</c>, rows of song folders 0. When no archive rows exist yet, <see cref="LoadEntries"/> imports a legacy v3
-    /// <c>chart-index.json</c> and seeds the database if it is writable.
+    /// <c>is_archive = 1</c>, rows of song folders 0.
     /// </summary>
     public sealed class LibraryStore
     {
@@ -208,11 +207,8 @@ namespace OpenRT.Storage
             WriteQueue = writeQueue;
         }
 
-        /// <summary>
-        /// Every song the database remembers, by the full path of its archive or folder. With no archive among them, the
-        /// archives of a legacy <c>chart-index.json</c> are added.
-        /// </summary>
-        public Dictionary<string, ChartIndexEntry> LoadEntries(string? legacyIndexPath = null)
+        /// <summary>Every song the database remembers, by the full path of its archive or folder.</summary>
+        public Dictionary<string, ChartIndexEntry> LoadEntries()
         {
             var byPath = new Dictionary<string, ChartIndexEntry>(StringComparer.Ordinal);
             var byId = new Dictionary<long, ChartIndexEntry>();
@@ -251,17 +247,6 @@ namespace OpenRT.Storage
                         if (currentEntry == null) continue;
                         currentEntry.Difficulties.Add(ReadDifficulty(reader));
                     }
-                }
-            }
-
-            if (byPath.Values.All(entry => entry.IsFolder) && !string.IsNullOrEmpty(legacyIndexPath) && File.Exists(legacyIndexPath))
-            {
-                var imported = ImportLegacyIndex(legacyIndexPath);
-                if (imported.Count > 0)
-                {
-                    if (Database.IsWritable)
-                        ApplyChanges(imported, Array.Empty<string>());
-                    foreach (var (path, entry) in imported) byPath[path] = entry;
                 }
             }
 
@@ -571,25 +556,6 @@ namespace OpenRT.Storage
             if (allowFallbackIndex && fallbackIndex < dbCharts.Count && !used[fallbackIndex])
                 return fallbackIndex;
             return -1;
-        }
-
-        private static Dictionary<string, ChartIndexEntry> ImportLegacyIndex(string legacyIndexPath)
-        {
-            var legacy = ChartIndex.Load(legacyIndexPath);
-            if (legacy.Entries == null || legacy.Entries.Count == 0)
-                return new Dictionary<string, ChartIndexEntry>(StringComparer.Ordinal);
-
-            var imported = new Dictionary<string, ChartIndexEntry>(legacy.Entries.Count, StringComparer.Ordinal);
-            foreach (var (path, entry) in legacy.Entries)
-            {
-                if (string.IsNullOrEmpty(path) || entry == null) continue;
-                entry.Meta ??= new BeatmapMeta();
-                entry.Meta.BackgroundFiles = entry.Meta.BackgroundFiles?.Where(f => f != null).ToList() ?? new List<string>();
-                entry.Meta.TimingPoints = entry.Meta.TimingPoints?.Where(tp => tp != null).ToList() ?? new List<TimingPoint>();
-                entry.Difficulties = entry.Difficulties?.Where(d => d != null).ToList() ?? new List<DifficultySummary>();
-                imported[path] = entry;
-            }
-            return imported;
         }
 
         private static ChartIndexEntry ReadEntry(SqliteDataReader reader) => new()

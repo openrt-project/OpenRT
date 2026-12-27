@@ -633,7 +633,7 @@ namespace OpenRT
             songLibrary = new SongLibrary(dataRoot, libraryStore);
             ratingStore = new RatingStore(database, dbWriteQueue);
             playStore = new PlayStore(database, dbWriteQueue);
-            ratingCache = new RatingCache(ratingStore, legacyRatingsPath: ChartLibrary.RatingsPath(dataRoot), persist: snapshotDirectory == null);
+            ratingCache = new RatingCache(ratingStore, persist: snapshotDirectory == null);
             ortmConversionWorker = new OrtmConversionWorker(dataRoot, libraryStore, persist: snapshotDirectory == null);
             replayRepairScanner = new ReplayRepairScanner(dataRoot, playStore, ResolveReplayChart, persist: snapshotDirectory == null);
             WatchScannedPlays(replayRepairScanner);

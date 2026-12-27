@@ -6,7 +6,6 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
 using Microsoft.Data.Sqlite;
-using Newtonsoft.Json;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Rating;
@@ -127,8 +126,6 @@ namespace OpenRT.Tests.Storage
                 using var conn = db.CreateConnection();
                 Assert.That(ScalarLong(conn, "SELECT COUNT(*) FROM chart_ratings;"), Is.EqualTo(3 * RatingCache.Rates.Count));
             }
-
-            Assert.That(File.Exists(ChartLibrary.RatingsPath(root)), Is.False);
 
             int raterCalls = 0;
             using (var reopened = OpenRtDatabase.Open(root))
@@ -335,7 +332,6 @@ namespace OpenRT.Tests.Storage
                 using var conn = db.CreateConnection();
                 Assert.That(ScalarLong(conn, "SELECT COUNT(*) FROM chart_ratings;"), Is.EqualTo(0));
             }
-            Assert.That(File.Exists(ChartLibrary.RatingsPath(noPersistRoot)), Is.False);
 
             // Read-only open on a folder without openrt.db creates no database or cache files.
             string roEmptyRoot = Path.Combine(root, "ro-empty");
@@ -354,7 +350,6 @@ namespace OpenRT.Tests.Storage
             Assert.That(File.Exists(roEmptyDbPath), Is.False);
             Assert.That(File.Exists(roEmptyDbPath + "-wal"), Is.False);
             Assert.That(File.Exists(roEmptyDbPath + "-shm"), Is.False);
-            Assert.That(File.Exists(ChartLibrary.RatingsPath(roEmptyRoot)), Is.False);
 
             // Read-only snapshot against an existing database reads seeded rows and writes nothing back.
             string snapRoot = Path.Combine(root, "ro-snapshot");
@@ -517,169 +512,6 @@ namespace OpenRT.Tests.Storage
         }
 
         [Test]
-        public void LegacyV5RatingsJsonImportsOnceIntoChartRatingsWithZeroRaterCalls()
-        {
-            string archiveA = WriteDummyArchive("legacy-a.rtm", "legacy-a-payload");
-            string archiveB = WriteDummyArchive("legacy-b.rtm", "legacy-b-payload");
-            var setA = SetOf("legacy-a", 1, archiveA);
-            var setB = SetOf("legacy-b", 1, archiveB);
-
-            var infoA = new FileInfo(archiveA);
-            var infoB = new FileInfo(archiveB);
-            var expectedA = new ChartRatings
-            {
-                Length = infoA.Length,
-                WriteTicks = infoA.LastWriteTimeUtc.Ticks,
-                At =
-                {
-                    new RateRating { Rate = 0.75, Rr = 11.25, RrStatus = RatingStatus.Rated, Sr = 3.25 },
-                    new RateRating { Rate = 1.0, Rr = null, RrStatus = RatingStatus.Unrated, Sr = 5.5 },
-                    new RateRating { Rate = 1.5, Rr = null, RrStatus = RatingStatus.Failed, Sr = null }
-                }
-            };
-            var expectedB = new ChartRatings
-            {
-                Length = infoB.Length,
-                WriteTicks = infoB.LastWriteTimeUtc.Ticks,
-                Failed = true
-            };
-
-            string legacyPath = ChartLibrary.RatingsPath(root);
-            WriteLegacyV5RatingsJson(
-                legacyPath,
-                FingerprintOf(defaultModelPath),
-                OfficialFormulas.FormulaVersion,
-                new Dictionary<string, ChartRatings>(StringComparer.Ordinal)
-                {
-                    [RatingCache.KeyOf(setA.Difficulties[0])] = expectedA,
-                    [RatingCache.KeyOf(setB.Difficulties[0])] = expectedB
-                });
-
-            int firstLoadCalls = 0;
-            using (var db = OpenRtDatabase.Open(root, writable: true))
-            using (var queue = new DatabaseWriteQueue(db))
-            {
-                var store = new RatingStore(db, queue);
-                using (var cache = new RatingCache(
-                    store,
-                    legacyRatingsPath: legacyPath,
-                    modelPath: defaultModelPath,
-                    workers: 1,
-                    persist: true,
-                    rater: d => { Interlocked.Increment(ref firstLoadCalls); return RatingsFor(d); }))
-                {
-                    cache.Start(new[] { setA, setB });
-                    WaitUntilIdle(cache);
-
-                    Assert.That(firstLoadCalls, Is.EqualTo(0));
-                    Assert.That(cache.Computed, Is.EqualTo(0));
-                    Assert.That(cache.TryGet(setA.Difficulties[0], out var loadedA), Is.True);
-                    AssertRatingsEqual(loadedA, expectedA);
-                    Assert.That(cache.TryGet(setB.Difficulties[0], out var loadedB), Is.True);
-                    Assert.That(loadedB.Failed, Is.True);
-                    Assert.That(cache.RatingAt(setB.Difficulties[0], 1.0), Is.Null);
-                }
-                queue.FlushAsync().GetAwaiter().GetResult();
-
-                using var conn = db.CreateConnection();
-                Assert.That(
-                    ScalarLong(conn, "SELECT COUNT(*) FROM chart_ratings WHERE rating_key = $k;", ("$k", RatingCache.KeyOf(setA.Difficulties[0]))),
-                    Is.EqualTo(RatingCache.Rates.Count));
-                Assert.That(
-                    ScalarLong(conn, "SELECT COUNT(*) FROM chart_ratings WHERE rating_key = $k AND failed = 1;", ("$k", RatingCache.KeyOf(setB.Difficulties[0]))),
-                    Is.GreaterThanOrEqualTo(1));
-            }
-
-            // Mutate ratings.json after import: a populated chart_ratings table must not re-import it.
-            var mutatedA = new ChartRatings
-            {
-                Length = infoA.Length,
-                WriteTicks = infoA.LastWriteTimeUtc.Ticks,
-                At =
-                {
-                    new RateRating { Rate = 0.75, Rr = 99.0, RrStatus = RatingStatus.Rated, Sr = 9.0 },
-                    new RateRating { Rate = 1.0, Rr = 99.0, RrStatus = RatingStatus.Rated, Sr = 9.0 },
-                    new RateRating { Rate = 1.5, Rr = 99.0, RrStatus = RatingStatus.Rated, Sr = 9.0 }
-                }
-            };
-            WriteLegacyV5RatingsJson(
-                legacyPath,
-                FingerprintOf(defaultModelPath),
-                OfficialFormulas.FormulaVersion,
-                new Dictionary<string, ChartRatings>(StringComparer.Ordinal)
-                {
-                    [RatingCache.KeyOf(setA.Difficulties[0])] = mutatedA,
-                    ["ghost.rtm|ghost.rtm.json"] = mutatedA
-                });
-
-            int secondLoadCalls = 0;
-            using var reopened = OpenRtDatabase.Open(root, writable: true);
-            using var reopenedCache = new RatingCache(
-                new RatingStore(reopened),
-                legacyRatingsPath: legacyPath,
-                modelPath: defaultModelPath,
-                workers: 1,
-                persist: true,
-                rater: d => { Interlocked.Increment(ref secondLoadCalls); return RatingsFor(d); });
-            reopenedCache.Start(new[] { setA, setB });
-            WaitUntilIdle(reopenedCache);
-
-            Assert.That(secondLoadCalls, Is.EqualTo(0));
-            Assert.That(reopenedCache.Computed, Is.EqualTo(0));
-            Assert.That(reopenedCache.RatingAt(setA.Difficulties[0], 0.75)!.Rr, Is.EqualTo(11.25));
-            Assert.That(reopenedCache.RatingAt(setA.Difficulties[0], 1.0)!.RrStatus, Is.EqualTo(RatingStatus.Unrated));
-            using var verifyConn = reopened.CreateConnection();
-            Assert.That(ScalarLong(verifyConn, "SELECT COUNT(*) FROM chart_ratings WHERE rating_key = 'ghost.rtm|ghost.rtm.json';"), Is.EqualTo(0));
-        }
-
-        [Test]
-        public void LegacyV5RatingsJsonInReadOnlyModeLoadsInMemoryWithoutCreatingDatabaseFile()
-        {
-            string roRoot = Path.Combine(root, "ro-legacy-v5");
-            string archive = Path.Combine(roRoot, ChartLibrary.ImportFolderName, "ro-song.rtm");
-            Directory.CreateDirectory(Path.GetDirectoryName(archive)!);
-            File.WriteAllText(archive, "ro-song-payload");
-
-            var set = SetOf("ro-song", 1, archive);
-            var expected = RatingsFor(set.Difficulties[0]);
-            string legacyPath = ChartLibrary.RatingsPath(roRoot);
-            WriteLegacyV5RatingsJson(
-                legacyPath,
-                FingerprintOf(defaultModelPath),
-                OfficialFormulas.FormulaVersion,
-                new Dictionary<string, ChartRatings>(StringComparer.Ordinal)
-                {
-                    [RatingCache.KeyOf(set.Difficulties[0])] = expected
-                });
-
-            int calls = 0;
-            using (var roDb = OpenRtDatabase.Open(roRoot, writable: false))
-            {
-                var store = new RatingStore(roDb);
-                using var cache = new RatingCache(
-                    store,
-                    legacyRatingsPath: legacyPath,
-                    modelPath: defaultModelPath,
-                    workers: 1,
-                    persist: true,
-                    rater: d => { Interlocked.Increment(ref calls); return RatingsFor(d); });
-
-                cache.Start(new[] { set });
-                WaitUntilIdle(cache);
-
-                Assert.That(calls, Is.EqualTo(0));
-                Assert.That(cache.Computed, Is.EqualTo(0));
-                Assert.That(cache.TryGet(set.Difficulties[0], out var loaded), Is.True);
-                AssertRatingsEqual(loaded, expected);
-            }
-
-            string dbPath = OpenRtDatabase.PathIn(roRoot);
-            Assert.That(File.Exists(dbPath), Is.False);
-            Assert.That(File.Exists(dbPath + "-wal"), Is.False);
-            Assert.That(File.Exists(dbPath + "-shm"), Is.False);
-        }
-
-        [Test]
         public void RemoveThenReAddWithUnchangedStampWhileInFlightReQueuesAndPersistsRating()
         {
             string modelPath = WriteModelFile("model.json", "{\"weights\":[1,2,3]}");
@@ -754,24 +586,6 @@ namespace OpenRT.Tests.Storage
         }
 
         private static string FingerprintOf(string modelPath) => RhythmRating.FormulaOf(File.ReadAllBytes(modelPath));
-
-        private static void WriteLegacyV5RatingsJson(
-            string path,
-            string modelFingerprint,
-            string officialVersion,
-            IDictionary<string, ChartRatings> entries)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-            var payload = new
-            {
-                version = 5,
-                model = modelFingerprint,
-                official = officialVersion,
-                rates = RatingCache.Rates.ToList(),
-                entries
-            };
-            File.WriteAllText(path, JsonConvert.SerializeObject(payload));
-        }
 
         private static BeatmapSet SetOf(string name, int difficulties, string? archive = null)
         {

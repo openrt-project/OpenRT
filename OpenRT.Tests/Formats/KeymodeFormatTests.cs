@@ -108,62 +108,6 @@ namespace OpenRT.Tests.Formats
         }
 
         [Test]
-        public void ChartIndexV4PersistsKeymodeFieldsAndReadsV3WithTypingDefaults()
-        {
-            Assert.That(ChartIndex.CurrentVersion, Is.EqualTo(4));
-
-            string v3Path = Path.Combine(root, "v3-index.json");
-            File.WriteAllText(v3Path,
-                """{"version":3,"entries":{"/songs/a.ortm":{"length":123,"writeTicks":456,"setKey":"a","sourceKind":1,"meta":{"songName":"Legacy"},"difficulties":[{"entry":"chart:0","name":"Normal","notes":10,"taps":8,"holds":2}]}}}""");
-
-            var upgraded = ChartIndex.Load(v3Path);
-            Assert.That(upgraded.Version, Is.EqualTo(4));
-            Assert.That(upgraded.Changed, Is.True);
-            Assert.That(upgraded.Entries, Contains.Key("/songs/a.ortm"));
-
-            var v3Set = upgraded.Entries["/songs/a.ortm"].ToSet("/songs/a.ortm");
-            Assert.That(v3Set.Difficulties, Has.Count.EqualTo(1));
-            Assert.That(v3Set.Difficulties[0].Mode, Is.EqualTo(GameMode.Typing));
-            Assert.That(v3Set.Difficulties[0].KeyCount, Is.EqualTo(FormatKeys.KeyCount));
-            Assert.That(v3Set.Difficulties[0].ScratchMask, Is.EqualTo(0UL));
-            Assert.That(v3Set.Difficulties[0].MineCount, Is.EqualTo(0));
-
-            string v4Path = Path.Combine(root, "v4-index.json");
-            var idx = new ChartIndex();
-            var vsrgEntry = new ChartIndexEntry
-            {
-                Length = 999,
-                WriteTicks = 1234,
-                SetKey = "vsrg-set",
-                SourceKind = 1,
-                Difficulties = new List<DifficultySummary>
-                {
-                    new()
-                    {
-                        EntryName = "chart:0",
-                        Name = "7K+1 Hard",
-                        Mode = GameMode.Vsrg,
-                        KeyCount = 8,
-                        ScratchMask = 1UL,
-                        NoteCount = 120,
-                        TapCount = 100,
-                        HoldCount = 15,
-                        MineCount = 5
-                    }
-                }
-            };
-            idx.Entries["/songs/v.ortm"] = vsrgEntry;
-            idx.Save(v4Path);
-
-            var reloaded = ChartIndex.Load(v4Path);
-            Assert.That(reloaded.Version, Is.EqualTo(4));
-            Assert.That(reloaded.Changed, Is.False);
-            var reloadedDiff = reloaded.Entries["/songs/v.ortm"].ToSet("/songs/v.ortm").Difficulties[0];
-            Assert.That(reloadedDiff.Keymode, Is.EqualTo(KeymodeKey.Vsrg(8, 1UL)));
-            Assert.That(reloadedDiff.MineCount, Is.EqualTo(5));
-        }
-
-        [Test]
         public void PureTypingOrtmMaintainsV10BytesOmitsKeys10To14AndPreservesExactHash()
         {
             var map = CreateWorkedTypingMap();

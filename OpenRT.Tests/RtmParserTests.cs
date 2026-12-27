@@ -5,6 +5,7 @@ using System.Linq;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Gameplay.Recording;
+using OpenRT.Tests.Library;
 
 namespace OpenRT.Tests
 {
@@ -231,7 +232,7 @@ namespace OpenRT.Tests
                 ("meta.json", "{ 'songName': 'Song' }"), ("n.rtm.json", Difficulty("Normal")));
             File.WriteAllText(Path.Combine(root, "Beatmaps", "notes.txt"), "not a chart");
 
-            var sets = ChartLibrary.LoadAll(root);
+            var sets = TestLibraryFolder.Read(root);
 
             Assert.That(sets.Single().Meta.SongName, Is.EqualTo("Song"));
             Assert.That(Path.GetFileName(sets[0].ArchivePath), Is.EqualTo("abc_Song.rtm"), "read in place, not extracted");

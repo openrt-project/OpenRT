@@ -158,7 +158,7 @@ namespace OpenRT.Tests.Library
             Assert.That(secondRead, Is.Empty, "unchanged external archives are reused from the database");
             Assert.That(Described(cached), Is.EqualTo(Described(first)));
 
-            var direct = ChartLibrary.LoadAll(folder.Root);
+            var direct = TestLibraryFolder.Read(folder.Root);
             Assert.That(Titles(direct), Is.EqualTo(new[] { "Alpha Rtm", "Beta Ortm", "Gamma Osz" }));
 
             var source = new ExternalFolderChartSource(folder.External);
@@ -281,7 +281,7 @@ namespace OpenRT.Tests.Library
             File.SetLastWriteTimeUtc(archiveNew, newerTime);
 
             var sqlSets = folder.Load(out _);
-            var directSets = ChartLibrary.LoadAll(folder.Root);
+            var directSets = TestLibraryFolder.Read(folder.Root);
 
             string[] expected = { "Archive New", "ChartFolder New", "ChartFolder Tie", "External New", "Nested New" };
             Assert.That(Titles(sqlSets), Is.EqualTo(expected));

@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Linq;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
+using OpenRT.Tests.Library;
 
 namespace OpenRT.Tests
 {
@@ -117,35 +118,6 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void TheIndexIsReusedUntilAnArchiveChanges()
-        {
-            string archive = WriteArchive(Path.Combine(root, "Beatmaps"), "x-Song.rtm", "x", "Song");
-            ChartLibrary.LoadAll(root);
-            string indexPath = ChartLibrary.IndexPath(root);
-            Assert.That(File.Exists(indexPath), Is.True);
-
-            // Rename the song inside the index only: a reused entry shows the index's title.
-            var index = ChartIndex.Load(indexPath);
-            index.Entries.Values.Single().Meta.SongName = "From the index";
-            index.Save(indexPath);
-            Assert.That(ChartLibrary.LoadAll(root).Single().Meta.SongName, Is.EqualTo("From the index"));
-
-            File.SetLastWriteTimeUtc(archive, File.GetLastWriteTimeUtc(archive).AddMinutes(1));
-            Assert.That(ChartLibrary.LoadAll(root).Single().Meta.SongName, Is.EqualTo("Song"), "a changed archive is read again");
-        }
-
-        [Test]
-        public void AnIndexFromAnotherVersionIsRebuilt()
-        {
-            WriteArchive(Path.Combine(root, "Beatmaps"), "x-Song.rtm", "x", "Song");
-            Directory.CreateDirectory(Path.Combine(root, "Cache"));
-            File.WriteAllText(ChartLibrary.IndexPath(root), "{ 'version': 999, 'entries': { } }");
-
-            Assert.That(ChartLibrary.LoadAll(root).Single().Meta.SongName, Is.EqualTo("Song"));
-            Assert.That(ChartIndex.Load(ChartLibrary.IndexPath(root)).Version, Is.EqualTo(ChartIndex.CurrentVersion));
-        }
-
-        [Test]
         public void FoldersInLibraryJsonAreReadAndDuplicateSetsKeepTheNewestCopy()
         {
             string collection = Path.Combine(root, "elsewhere", "songs");
@@ -156,7 +128,7 @@ namespace OpenRT.Tests
             File.SetLastWriteTimeUtc(newer, DateTime.UtcNow.AddDays(-1));
             File.WriteAllText(Path.Combine(root, ChartLibrary.SettingsFileName), "{ 'chartFolders': [ 'elsewhere/songs' ] }");
 
-            var sets = ChartLibrary.LoadAll(root);
+            var sets = TestLibraryFolder.Read(root);
 
             Assert.That(sets.Select(s => s.Meta.SongName), Is.EqualTo(new[] { "New copy", "Other" }));
         }
@@ -167,7 +139,7 @@ namespace OpenRT.Tests
             WriteArchive(Path.Combine(root, "Beatmaps"), "x-Song.rtm", "x", "Song");
             File.WriteAllText(Path.Combine(root, ChartLibrary.SettingsFileName), "{ not json");
 
-            Assert.That(ChartLibrary.LoadAll(root).Single().Meta.SongName, Is.EqualTo("Song"));
+            Assert.That(TestLibraryFolder.Read(root).Single().Meta.SongName, Is.EqualTo("Song"));
         }
 
         [Test]
@@ -176,7 +148,7 @@ namespace OpenRT.Tests
             for (int i = 0; i < 3; i++) WriteArchive(Path.Combine(root, "Beatmaps"), $"s{i}-Song.rtm", $"s{i}", $"Song {i}");
             (int Done, int Total) last = default;
 
-            ChartLibrary.LoadAll(root, new SynchronousProgress(p => last = p));
+            TestLibraryFolder.Read(root, new SynchronousProgress(p => last = p));
 
             Assert.That(last, Is.EqualTo((3, 3)));
         }

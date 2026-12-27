@@ -9,7 +9,6 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
-using Newtonsoft.Json;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
 using OpenRT.Rating;
@@ -839,119 +838,18 @@ namespace OpenRT.Tests.Storage
             cmd.Parameters.AddWithValue("$o", activeOfficial);
             return Convert.ToInt32(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
         }
-        private sealed record LegacyJsonChaosCase(bool IsRatingsJson, string Payload)
-        {
-            public override string ToString() =>
-                $"{(IsRatingsJson ? "ratings.json" : "chart-index.json")}: {Payload}";
-        }
 
-        [Test, CancelAfter(TimeoutBudgetMs)]
-        public void LegacyRatingsJsonChaosProperty()
-        {
-            var sw = Stopwatch.StartNew();
-            string modelFp = FingerprintOf(defaultModelPath);
-            string official = OfficialFormulas.FormulaVersion;
-            string[] ratingPayloads =
-            {
-                "", "{not json", "null", "[]",
-                "{\"version\":5,\"model\":\"" + modelFp + "\",\"official\":\"" + official + "\",\"rates\":[0.75,1.0,1.5],\"entries\":null}",
-                "{\"version\":5,\"model\":\"" + modelFp + "\",\"official\":\"" + official + "\",\"rates\":null,\"entries\":{}}",
-                "{\"version\":5,\"model\":\"" + modelFp + "\",\"official\":\"" + official + "\",\"rates\":[0.75,1.0,1.5],\"entries\":{\"a\":null}}",
-                "{\"version\":5,\"model\":\"" + modelFp + "\",\"official\":\"" + official + "\",\"rates\":[0.75,1.0,1.5],\"entries\":{\"a\":{\"at\":null}}}",
-                "{\"version\":5,\"model\":\"" + modelFp + "\",\"official\":\"" + official + "\",\"rates\":[0.75,1.0,1.5],\"entries\":{\"a\":{\"at\":[null]}}}",
-                "{\"version\":5,\"model\":\"" + modelFp + "\",\"official\":\"" + official + "\",\"rates\":[0.75,1.0,1.5],\"entries\":{\"a\":{\"length\":10,\"ticks\":20,\"at\":[{\"rate\":0.75,\"rr\":10.0,\"rrStatus\":99,\"sr\":3.0},{\"rate\":1.0,\"rr\":11.0,\"rrStatus\":0,\"sr\":4.0},{\"rate\":1.5,\"rr\":12.0,\"rrStatus\":0,\"sr\":5.0}]}}}",
-                "{\"version\":99,\"model\":\"other\",\"official\":\"other\",\"rates\":[1.0],\"entries\":{}}"
-            };
-            int runId = 0;
-            ForAll(nameof(LegacyRatingsJsonChaosProperty), 202, 60, sw,
-                (rng, idx) =>
-                {
-                    if (idx < ratingPayloads.Length) return new LegacyJsonChaosCase(true, ratingPayloads[idx]);
-                    string p = ratingPayloads[rng.Next(ratingPayloads.Length)];
-                    return new LegacyJsonChaosCase(true, p.Length > 1 ? p[..rng.Next(1, p.Length)] : p);
-                },
-                c => CheckLegacyJsonChaos(c, Interlocked.Increment(ref runId), modelFp, official),
-                c => c.Payload.Length > 2 ? new[] { c with { Payload = c.Payload[..(c.Payload.Length / 2)] } } : Array.Empty<LegacyJsonChaosCase>());
-        }
-
-        [Test, CancelAfter(TimeoutBudgetMs)]
-        public void LegacyChartIndexJsonChaosProperty()
-        {
-            var sw = Stopwatch.StartNew();
-            string modelFp = FingerprintOf(defaultModelPath);
-            string official = OfficialFormulas.FormulaVersion;
-            string[] indexPayloads =
-            {
-                "", "{truncated", "null", "[]",
-                "{\"version\":3,\"entries\":null}",
-                "{\"version\":3,\"entries\":{\"a.rtm\":null}}",
-                "{\"version\":3,\"entries\":{\"a.rtm\":{\"length\":10,\"writeTicks\":20,\"setKey\":\"k\",\"meta\":null,\"difficulties\":[null]}}}",
-                "{\"version\":3,\"entries\":{\"a.rtm\":{\"length\":10,\"writeTicks\":20,\"setKey\":\"k\",\"meta\":{\"timingPoints\":[null]},\"difficulties\":[]}}}",
-                "{\"version\":2,\"entries\":{}}"
-            };
-            int runId = 0;
-            ForAll(nameof(LegacyChartIndexJsonChaosProperty), 204, 60, sw,
-                (rng, idx) =>
-                {
-                    if (idx < indexPayloads.Length) return new LegacyJsonChaosCase(false, indexPayloads[idx]);
-                    string p = indexPayloads[rng.Next(indexPayloads.Length)];
-                    return new LegacyJsonChaosCase(false, p.Length > 1 ? p[..rng.Next(1, p.Length)] : p);
-                },
-                c => CheckLegacyJsonChaos(c, Interlocked.Increment(ref runId), modelFp, official),
-                c => c.Payload.Length > 2 ? new[] { c with { Payload = c.Payload[..(c.Payload.Length / 2)] } } : Array.Empty<LegacyJsonChaosCase>());
-        }
-
-        private PropertyFailure? CheckLegacyJsonChaos(LegacyJsonChaosCase c, int runId, string modelFp, string official)
-        {
-            string dir = Path.Combine(root, $"legacy-{runId}");
-            string cacheDir = Path.Combine(dir, "Cache");
-            Directory.CreateDirectory(cacheDir);
-            try
-            {
-                if (c.IsRatingsJson)
-                {
-                    string ratingsPath = ChartLibrary.RatingsPath(dir);
-                    File.WriteAllText(ratingsPath, c.Payload);
-                    using var db = OpenRtDatabase.Open(dir, writable: true);
-                    var store = new RatingStore(db);
-                    var first = store.LoadValid(modelFp, official, RatingCache.Rates, ratingsPath);
-                    var second = store.LoadValid(modelFp, official, RatingCache.Rates);
-                    if (first.Count != second.Count)
-                        return new PropertyFailure("LegacyImportReopenDivergence",
-                            $"First load returned {first.Count} entry(ies), reopen from DB returned {second.Count}.");
-                }
-                else
-                {
-                    string indexPath = ChartLibrary.IndexPath(dir);
-                    File.WriteAllText(indexPath, c.Payload);
-                    using var db = OpenRtDatabase.Open(dir, writable: true);
-                    var store = new LibraryStore(db);
-                    var first = store.LoadEntries(indexPath);
-                    var second = store.LoadEntries();
-                    if (first.Count != second.Count)
-                        return new PropertyFailure("LegacyIndexReopenDivergence",
-                            $"First load returned {first.Count} entry(ies), reopen from DB returned {second.Count}.");
-                }
-                return null;
-            }
-            finally
-            {
-                if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
-            }
-        }
         [Test, CancelAfter(TimeoutBudgetMs)]
         public void PersistFalseAndReadOnlyCreatesZeroFilesProperty()
         {
             var sw = Stopwatch.StartNew();
-            string modelFp = FingerprintOf(defaultModelPath);
-            string official = OfficialFormulas.FormulaVersion;
 
             ForAll(
                 nameof(PersistFalseAndReadOnlyCreatesZeroFilesProperty),
                 seedDomain: 203,
                 cases: 40,
                 sw: sw,
-                generate: (rng, i) => (CaseId: i, WithLegacyJson: i % 2 == 1, SeedWritableDb: i % 4 == 3),
+                generate: (rng, i) => (CaseId: i, SeedWritableDb: i % 4 == 3),
                 check: c =>
                 {
                     string dir = Path.Combine(root, $"ro-{c.CaseId}");
@@ -967,7 +865,7 @@ namespace OpenRT.Tests.Storage
                             var libStore = new LibraryStore(roDb);
                             var ratingStore = new RatingStore(roDb);
                             _ = ChartLibrary.LoadAll(dir, libStore);
-                            using var cache = new RatingCache(ratingStore, ChartLibrary.RatingsPath(dir), defaultModelPath, workers: 1, persist: false,
+                            using var cache = new RatingCache(ratingStore, defaultModelPath, workers: 1, persist: false,
                                 rater: _ => BuildChartRatings(10, 20, false, 1));
                             cache.Save();
                             _ = PreviewData.Load(null, dir);
@@ -980,27 +878,13 @@ namespace OpenRT.Tests.Storage
                             return null;
                         }
 
-                        // Even with a writable DB, RatingCache(..., persist: false) must not write legacy JSON into SQLite.
-                        string legacyPath = ChartLibrary.RatingsPath(dir);
-                        Directory.CreateDirectory(Path.GetDirectoryName(legacyPath)!);
-                        string legacyJson = JsonConvert.SerializeObject(new
-                        {
-                            version = 5,
-                            model = modelFp,
-                            official,
-                            rates = RatingCache.Rates,
-                            entries = new Dictionary<string, ChartRatings>
-                            {
-                                ["k.rtm|d0"] = BuildChartRatings(123, 456, false, 1)
-                            }
-                        });
-                        File.WriteAllText(legacyPath, legacyJson);
-
+                        // Even with a writable database, RatingCache(..., persist: false) writes nothing into it.
                         using var wDb = OpenRtDatabase.Open(dir, writable: true);
                         var wStore = new RatingStore(wDb);
-                        using (var noPersistCache = new RatingCache(wStore, legacyRatingsPath: legacyPath, modelPath: defaultModelPath, workers: 1, persist: false,
+                        using (var noPersistCache = new RatingCache(wStore, modelPath: defaultModelPath, workers: 1, persist: false,
                             rater: _ => BuildChartRatings(10, 20, false, 1)))
                         {
+                            noPersistCache.RateNow(new BeatmapDifficulty { DiffId = "d0", Name = "d0", ParentSet = new BeatmapSet { SetKey = "k", FolderPath = dir } });
                             noPersistCache.Save();
                         }
 
@@ -1010,7 +894,7 @@ namespace OpenRT.Tests.Storage
                         long rowCount = (long)cmd.ExecuteScalar()!;
                         if (rowCount != 0)
                             return new PropertyFailure("PersistFalseMutatedDatabase",
-                                $"RatingCache(..., persist: false) wrote {rowCount} row(s) into chart_ratings during legacy import.");
+                                $"RatingCache(..., persist: false) wrote {rowCount} row(s) into chart_ratings.");
                         return null;
                     }
                     finally
@@ -1018,7 +902,7 @@ namespace OpenRT.Tests.Storage
                         if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
                     }
                 },
-                shrinkCandidates: _ => Array.Empty<(int, bool, bool)>());
+                shrinkCandidates: _ => Array.Empty<(int, bool)>());
         }
         // =========================================================================
         // Domain 3: LibraryStore timing/metadata round-trip & atomic rollback

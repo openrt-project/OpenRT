@@ -161,28 +161,6 @@ namespace OpenRT.Formats
             return Convert.ToHexStringLower(SHA256.HashData(bytes));
         }
 
-        /// <summary>Returns the newest UTC last-write timestamp among files in <paramref name="folderPath"/>.</summary>
-        public static DateTime GetFolderLatestWriteUtc(string folderPath)
-        {
-            if (string.IsNullOrWhiteSpace(folderPath) || !Directory.Exists(folderPath))
-                return DateTime.MinValue;
-
-            DateTime latest = Directory.GetLastWriteTimeUtc(folderPath);
-            try
-            {
-                foreach (string file in Directory.EnumerateFiles(folderPath))
-                {
-                    DateTime written = File.GetLastWriteTimeUtc(file);
-                    if (written > latest) latest = written;
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Console.WriteLine($"[WARN] ERR_EXTERNAL_FOLDER_UNREADABLE: {folderPath}: {ex.Message}");
-            }
-            return latest;
-        }
-
         /// <summary>Loads a single external chart folder read-only (zero media copying) with <c>SourceKind = 3</c>.</summary>
         public static BeatmapSet? LoadFolder(
             string folderPath,

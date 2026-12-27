@@ -123,7 +123,7 @@ namespace OpenRT.Library
                     return new List<BeatmapSet>();
                 }
                 ReadBeforeAFault = Array.Empty<LibraryScan.ReadCopy>();
-                var known = store.LoadEntries(ChartLibrary.IndexPath(dataRoot));
+                var known = store.LoadEntries();
                 // The songs of a folder whose entry in library.json cannot be read are missing from the list.
                 bool settingsRead = true;
                 void Unread() => settingsRead = false;

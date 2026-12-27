@@ -9,7 +9,7 @@ namespace OpenRT.Rating
     /// <summary>
     /// The official star ratings of the whole library at one overall difficulty (the OD override), kept in memory only. Each value
     /// of the override gets a fresh <see cref="RatingCache"/> that never persists, so nothing of an override reaches
-    /// <c>ratings.json</c>, and a changed value drops the old ratings at once instead of leaving charts rated at the wrong OD on
+    /// the database, and a changed value drops the old ratings at once instead of leaving charts rated at the wrong OD on
     /// screen. The cache brings what a background pass needs: the rows in view rate first (<see cref="Prioritize"/>), rating
     /// holds during play (<see cref="Pause"/>), and a chart not rated yet reads as pending.
     /// <para>

@@ -218,7 +218,7 @@ namespace OpenRT.Tests.Library
             else ZipDamage.BreakData(bad, "normal.rtm.json");
             Rtm("good.rtm", Meta("Good"), ("normal.rtm.json", Difficulty));
 
-            var sets = ChartLibrary.LoadAll(root);
+            var sets = TestLibraryFolder.Read(root);
 
             Assert.That(sets.Select(s => s.Meta.SongName), Is.EqualTo(new[] { "Good" }));
         }
