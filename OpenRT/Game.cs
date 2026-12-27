@@ -6344,8 +6344,9 @@ namespace OpenRT
                     ? null
                     : PlayerWords(wasWatchingReplay ? watchedPlayer!.Replay.Player : skinManager.PlayerName.Value, skinManager.PlayerName.Value);
 
+                // The lanes stay on screen while it darkens, and their timing bar shows the windows the replay was judged by.
                 if (wasWatchingReplay)
-                    ClearReplayPlayback();
+                    ClearReplayPlayback(keepWindows: true);
 
                 int vsrgResultGen = Interlocked.Increment(ref resultsGeneration);
                 OrtrReplay? vsrgRescoreReplay = wasWatchingReplay ? watchedPlayer?.Replay : vsrgReplay;
@@ -6854,7 +6855,7 @@ namespace OpenRT
                 ToastType.Warning);
         }
 
-        private void ClearReplayPlayback()
+        private void ClearReplayPlayback(bool keepWindows = false)
         {
             activeReplayPlayer = null;
             activeReplayPath = null;
@@ -6865,7 +6866,7 @@ namespace OpenRT
                 chartReadEarlierForReplay = null;
             }
             playOffsetsLocked = false;
-            scoreProcessor?.ClearReplayOverride();
+            if (!keepWindows) scoreProcessor?.ClearReplayOverride();
             if (playfield != null)
             {
                 playfield.ReplayHiddenOverride = null;
@@ -8569,7 +8570,11 @@ namespace OpenRT
             double elapsed = (still >= shown ? Math.Min(NowMs(), still) : NowMs()) - shown;
             if (elapsed < ResultsFadeOutMs)
             {
-                playfield.Draw(renderer);
+                // The mode of the play stays the active one until its results are left.
+                if (activeGameMode is VsrgGameMode lanes)
+                    lanes.Draw(renderer, Volatile.Read(ref gameplayTimeMs));
+                else
+                    playfield.Draw(renderer);
                 DrawGameplayMarks(skin);
                 DrawDarkening((float)(elapsed / ResultsFadeOutMs));
                 return;
