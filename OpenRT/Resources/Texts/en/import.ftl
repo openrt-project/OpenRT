@@ -289,6 +289,11 @@ import-summary-refused-count = { $count } not imported
 
 ## Reasons shown after a file name
 
+# Where: $reason of import-failure-line, sometimes after an error code that the game prints in front
+# Means: the file holds more than the game loads, or more than the computer's memory takes
+# Room: part of a wrapping line
+import-dropped-too-large = too large to import
+
 # Where: $reason of import-failure-line
 # Means: the chart package is damaged or holds no chart
 # Room: part of a wrapping line

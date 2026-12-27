@@ -241,9 +241,12 @@ namespace OpenRT.Library
 
                 Reading?.Invoke(path);
                 bool free = CanOpen(source, path);
-                var set = ReadSong(source, path);
-                // A file can be let go between the read and the check, so only a second failure is the song's own.
-                if (set == null || set.Difficulties.Count == 0) set = ReadSong(source, path);
+                var set = ReadSong(source, path, out bool outOfMemory);
+                // A file can be let go between the read and the check, so only a second failure is the song's own. A song
+                // that ran out of memory would take as much again, so it is not read twice.
+                if (!outOfMemory && (set == null || set.Difficulties.Count == 0)) set = ReadSong(source, path, out outOfMemory);
+                // Another program can have taken the memory, so nothing is remembered, as for a file another one holds.
+                if (outOfMemory) return (null, now.Written, true, true);
                 bool readable = set != null && set.Difficulties.Count > 0;
                 // A file another program holds, or one the player may not open, is no property of the song: nothing is
                 // remembered about this read, and the next scan tries again. The check runs on both sides of the read.
@@ -265,20 +268,28 @@ namespace OpenRT.Library
                 return (readable ? set : null, now.Written, true, !readable && !recorded);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException
-                || ex is OverflowException || ex is FormatException)
+                || ex is OverflowException || ex is FormatException || ex is OutOfMemoryException)
             {
                 Console.WriteLine($"[WARN] ERR_LIBRARY_SONG_SKIPPED: {path}: {ex.Message}");
                 return (null, default, true, true);
             }
         }
 
-        private BeatmapSet? ReadSong(SongSource source, string path)
+        private BeatmapSet? ReadSong(SongSource source, string path, out bool outOfMemory)
         {
+            outOfMemory = false;
             try
             {
                 var set = source.Read(path);
                 ReadDone?.Invoke(path);
                 return set;
+            }
+            catch (OutOfMemoryException ex)
+            {
+                // What the read had taken is free again once it has unwound, so the songs after this one can be read.
+                Console.WriteLine($"[WARN] ERR_LIBRARY_SONG_TOO_LARGE: {path}: {ex.Message}");
+                outOfMemory = true;
+                return null;
             }
             catch (Exception ex) when (ex is not (OutOfMemoryException or IOException or UnauthorizedAccessException
                 or InvalidDataException or OverflowException or FormatException))

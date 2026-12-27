@@ -8,6 +8,7 @@ namespace OpenRT.Formats
         NoCharts,
         NoPlayableCharts,
         AudioMissing,
+        TooLarge,
         Unreadable,
         Unwritable
     }

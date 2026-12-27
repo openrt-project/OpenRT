@@ -89,15 +89,18 @@ namespace OpenRT.Tests.Formats
         }
 
         [Test]
-        public void AChartOverTheLimitRefusesItsArchiveAndIsLeftOutOfAFolder()
+        public void AChartFileOverTheLimitIsLeftOutAndTheSongKeepsTheRest()
         {
             string huge = Mania + new string('\n', 64 * 1024 * 1024);
             var packed = new ManiaChartImporter().ImportFile(Archive("huge.osz", ("a.osu", huge), ("b.osu", Mania)));
             var folder = new ManiaChartImporter().ImportDirectory(Folder("huge", ("a.osu", huge), ("b.osu", Mania)));
 
-            Assert.That(packed.Errors.Single().Code, Is.EqualTo("ERR_IMPORT_CHART_TOO_LARGE"));
-            Assert.That(folder.Map!.Charts, Has.Count.EqualTo(1));
-            Assert.That(folder.Warnings.Select(w => w.Code), Does.Contain("ERR_IMPORT_FILE_UNREADABLE"));
+            foreach (var imported in new[] { packed, folder })
+            {
+                Assert.That(imported.Errors, Is.Empty);
+                Assert.That(imported.Map!.Charts, Has.Count.EqualTo(1));
+                Assert.That(imported.Warnings.Select(w => w.Code), Is.EqualTo(new[] { "ERR_IMPORT_CHART_TOO_LARGE" }));
+            }
         }
 
         [TestCase("chart.osu", Mania)]

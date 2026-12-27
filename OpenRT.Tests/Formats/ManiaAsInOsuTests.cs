@@ -271,6 +271,8 @@ namespace OpenRT.Tests.Formats
                 .SetName("a chart with a spline of a very high degree is left out");
             yield return new TestCaseData(Sliders(1, Curve("B600", "|100:100|400:300", 499)))
                 .SetName("a chart with a spline too costly to take apart is left out");
+            yield return new TestCaseData(Sliders(1, Curve("L", "|100:100", ManiaSliderPath.MaxPathParts)))
+                .SetName("a chart with a path of one point too many is left out");
             // 101 points of a Catmull curve, the start among them, take 10,100 steps.
             yield return new TestCaseData(Sliders((int)(ManiaSliderPath.MaxSteps / 10_100) + 1, Curve("C", "|100:100|400:300", 50)))
                 .SetName("a chart whose many sliders take too long together is left out");
@@ -302,6 +304,186 @@ namespace OpenRT.Tests.Formats
                 Assert.That(imported.Map!.Charts.Single().Notes, Has.Count.EqualTo(2), "the other chart");
                 Assert.That(imported.Warnings.Select(w => w.Code), Is.EqualTo(new[] { "ERR_IMPORT_CHART_TOO_LARGE" }));
             }
+        }
+
+        // Imports the charts as a song folder and as an .osz.
+        private IEnumerable<ChartImportResult> Both(ManiaChartImporter importer, params string[] charts)
+        {
+            string folder = Path.Combine(root, "song" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            string archive = folder + ".osz";
+            using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+            {
+                for (int i = 0; i < charts.Length; i++)
+                {
+                    string name = i.ToString(CultureInfo.InvariantCulture) + ".osu";
+                    File.WriteAllText(Path.Combine(folder, name), charts[i]);
+                    using var writer = new StreamWriter(zip.CreateEntry(name).Open(), new UTF8Encoding(false));
+                    writer.Write(charts[i]);
+                }
+            }
+            return new[] { importer.ImportDirectory(folder), importer.ImportOszArchive(archive) };
+        }
+
+        private static void AssertTooLargeForASong(IEnumerable<ChartImportResult> results)
+        {
+            foreach (var imported in results)
+            {
+                Assert.That(imported.Succeeded, Is.False);
+                Assert.That(imported.Errors.Select(e => e.Code), Is.EqualTo(new[] { "ERR_IMPORT_SONG_TOO_LARGE" }));
+            }
+        }
+
+        [Test]
+        public void ASongMayHoldOnlySoMuchInAllItsCharts()
+        {
+            // Two notes and one timing point in each chart.
+            string chart = Map(OneTempo, TapAndHold);
+
+            AssertTooLargeForASong(Both(new ManiaChartImporter { MaxSongParts = 5 }, chart, chart));
+            Assert.That(Both(new ManiaChartImporter { MaxSongParts = 6 }, chart, chart).Select(r => r.Succeeded), Is.All.True);
+        }
+
+        [Test]
+        public void NotesOnlyTheEarlierReadingHasCountAgainstTheSong()
+        {
+            // Three sliders osu! cannot read beside two notes and one timing point.
+            string chart = Map(OneTempo, TapAndHold + "0,0,0,2\n0,0,0,2\n0,0,0,2\n");
+
+            AssertTooLargeForASong(Both(new ManiaChartImporter { MaxSongParts = 5 }, chart));
+            Assert.That(Both(new ManiaChartImporter { MaxSongParts = 6 }, chart).Select(r => r.Succeeded), Is.All.True);
+        }
+
+        [Test]
+        public void SpeedsOnlyTheEarlierReadingHasCountAgainstTheSong()
+        {
+            // Beside two notes and two tempos, three speeds after the last note, for which one of the tempo stands now.
+            string chart = Map(OneTempo + "1200,300,4,1,0,100,1,0\n" + Lines(3, i => $"{9000 + i},{-50 + i},4,1,0,100,0,0"), TapAndHold);
+            Assert.That(Import(chart).Map!.Charts.Single().ScrollVelocities, Has.Count.EqualTo(1));
+
+            AssertTooLargeForASong(Both(new ManiaChartImporter { MaxSongParts = 6 }, chart));
+            Assert.That(Both(new ManiaChartImporter { MaxSongParts = 7 }, chart).Select(r => r.Succeeded), Is.All.True);
+        }
+
+        [Test]
+        public void TheManyPartsOfASpinnerLineAreNotHeld()
+        {
+            string Spinners(string rest) => Map(OneTempo, Lines(20, i => $"256,192,{1000 + i * 1000},8,0,{1500 + i * 1000},0:0:0:0:a.wav:{rest}"));
+            long Allocated(string chart)
+            {
+                string path = Path.Combine(root, Guid.NewGuid().ToString("N") + ".osu");
+                File.WriteAllText(path, chart);
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                var imported = new ManiaChartImporter().ImportFile(path);
+                long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                Assert.That(imported.Map!.Charts.Single().Sounds.Single().Name, Is.EqualTo("a.wav"));
+                return allocated;
+            }
+
+            string onePart = Spinners(new string('b', 60_000));
+            Allocated(onePart);
+
+            // Taken apart, the 30,000 parts of each line are about 1 MB.
+            Assert.That(Allocated(Spinners(string.Concat(Enumerable.Repeat("b:", 30_000)))), Is.LessThan(Allocated(onePart) + 1024 * 1024));
+        }
+
+        [Test]
+        public void TheChartFilesOfASongMayHaveOnlySoMuchText()
+        {
+            string chart = Map(OneTempo, TapAndHold);
+            // Sliders osu! cannot read: a note each as 0.1.0-alpha.1 read them, and none now.
+            string unreadable = Map(OneTempo, TapAndHold + string.Concat(Enumerable.Repeat("0,0,0,2\n", 1000)));
+            // Left out, and read all the same.
+            string otherMode = chart.Replace("Mode: 3", "Mode: 0", StringComparison.Ordinal);
+
+            foreach (string first in new[] { chart, unreadable, otherMode })
+            {
+                long together = first.Length + chart.Length;
+                AssertTooLargeForASong(Both(new ManiaChartImporter { MaxSongText = together - 1 }, first, chart));
+                Assert.That(Both(new ManiaChartImporter { MaxSongText = together }, first, chart).Select(r => r.Succeeded), Is.All.True);
+            }
+        }
+
+        [Test]
+        public void ChartsAfterTheTextOfASongIsUsedUpAreNotRead()
+        {
+            string chart = Map(OneTempo, TapAndHold);
+            string otherMode = chart.Replace("Mode: 3", "Mode: 0", StringComparison.Ordinal);
+
+            // Each chart of another mode that is taken apart leaves a warning.
+            foreach (var imported in Both(new ManiaChartImporter { MaxSongText = otherMode.Length }, otherMode, otherMode, otherMode))
+                Assert.That(imported.Warnings, Has.Count.EqualTo(1));
+        }
+
+        private static string Lines(int count, Func<int, string> line) => string.Concat(Enumerable.Range(0, count).Select(i => line(i) + "\n"));
+
+        private static IEnumerable<TestCaseData> OverlongCharts()
+        {
+            // A beat length of 0 gives neither a tempo nor a speed.
+            yield return new TestCaseData(Map(Lines(200_001, _ => "0,0"), TapAndHold))
+                .SetName("a chart with too many timing lines is left out");
+            yield return new TestCaseData(Map(Lines(100_001, _ => "0,9"), TapAndHold))
+                .SetName("a chart with too many timing points is left out");
+            yield return new TestCaseData(Map(Lines(100_001, _ => "0,-9"), TapAndHold))
+                .SetName("a chart with too many scroll speeds is left out");
+            // Tempo and green lines in turn, each of which changes the speed.
+            yield return new TestCaseData(Map(
+                    Lines(120_000, i => $"{i},{(i % 2 == 0 ? 300 + i % 4 * 50 : -50 - i % 4 * 10)}"), Taps(200_000)))
+                .SetName("a chart whose lines of both kinds change the speed too often is left out");
+            yield return new TestCaseData(Map(OneTempo, TapAndHold) + "[Events]\n" + Lines(1_000_001, _ => "5,0,0,a"))
+                .SetName("a chart with too many background sounds is left out");
+            yield return new TestCaseData(Map(OneTempo, string.Concat(Enumerable.Repeat("0\n", 1_000_001))))
+                .SetName("a chart with too many note lines is left out");
+            yield return new TestCaseData(Map(OneTempo, TapAndHold, difficulty: "Note:" + new string(',', ManiaChartImporter.MaxLineBytes) + "\n"))
+                .SetName("a chart with an overlong line is left out");
+        }
+
+        [TestCaseSource(nameof(OverlongCharts))]
+        public void AChartWithTooMuchToReadIsLeftOutAndTheSongKeepsTheRest(string overlong)
+        {
+            foreach (var imported in Both(new ManiaChartImporter(), overlong, Map(OneTempo, TapAndHold)))
+            {
+                Assert.That(imported.Succeeded, Is.True, string.Join("; ", imported.Errors.Select(e => e.Message)));
+                Assert.That(imported.Map!.Charts.Single().Notes, Has.Count.EqualTo(2), "the other chart");
+                Assert.That(imported.Warnings.Select(w => w.Code), Is.EqualTo(new[] { "ERR_IMPORT_CHART_TOO_LARGE" }));
+            }
+        }
+
+        [Test]
+        public void AChartWithAsManyTimingLinesAsAPackageHoldsIsRead()
+        {
+            string full = Map(Lines(100_000, _ => "0,9") + Lines(100_000, _ => "0,-9"), TapAndHold);
+
+            foreach (var imported in Both(new ManiaChartImporter(), full))
+                Assert.That(imported.Warnings, Is.Empty);
+        }
+
+        [Test]
+        public void ASongWithOnlyATooLargeChartSaysSo()
+        {
+            foreach (var imported in Both(new ManiaChartImporter(), Map(Lines(100_001, _ => "0,9"), TapAndHold)))
+                Assert.That(imported.Errors.Select(e => e.Code), Is.EqualTo(new[] { "ERR_IMPORT_CHART_TOO_LARGE" }));
+        }
+
+        [Test]
+        public void ASongMayTakeOnlySoManyStepsInAllItsCharts()
+        {
+            // Two sliders of 10,100 steps in each chart.
+            string chart = Map(SliderTiming, Sliders(2, Curve("C", "|100:100|400:300", 50)));
+
+            AssertTooLargeForASong(Both(new ManiaChartImporter { MaxSongSteps = 40_399 }, chart, chart));
+            Assert.That(Both(new ManiaChartImporter { MaxSongSteps = 40_400 }, chart, chart).Select(r => r.Succeeded), Is.All.True);
+        }
+
+        [Test]
+        public void ChartsLeftOutForTheirStepsCountAgainstTheSong()
+        {
+            string costly = Map(SliderTiming, Sliders(1, Curve("B600", "|100:100|400:300", 499)));
+            string other = Map(OneTempo, TapAndHold);
+            var importer = new ManiaChartImporter { MaxSongSteps = 2 * ManiaSliderPath.MaxSteps };
+
+            Assert.That(Both(importer, costly, costly, other).Select(r => r.Succeeded), Is.All.True);
+            AssertTooLargeForASong(Both(importer, costly, costly, costly, other));
         }
 
         [Test]

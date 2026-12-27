@@ -347,6 +347,13 @@ namespace OpenRT
             // ---------------------------------------------------------------- reasons shown after a file name
 
             /// <summary>
+            /// Where: $reason of import-failure-line, sometimes after an error code that the game prints in front
+            /// Means: the file holds more than the game loads, or more than the computer's memory takes
+            /// Room: part of a wrapping line
+            /// </summary>
+            public static partial string DroppedTooLarge();
+
+            /// <summary>
             /// Where: $reason of import-failure-line
             /// Means: the chart package is damaged or holds no chart
             /// Room: part of a wrapping line

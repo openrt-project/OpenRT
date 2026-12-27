@@ -45,6 +45,7 @@ namespace OpenRT.Beatmaps
     {
         /// <summary>A message of the system or of a reader, passed on as it is.</summary>
         Reported,
+        TooLarge,
         ChartUnreadable,
         OrtsUnreadable,
         SkinFileMisplaced,
@@ -105,7 +106,17 @@ namespace OpenRT.Beatmaps
             string chartsDirectory,
             string skinsDirectory,
             string? storyboardsDirectory = null,
-            string? rulesetsDirectory = null)
+            string? rulesetsDirectory = null) =>
+            Import(paths, chartsDirectory, skinsDirectory, storyboardsDirectory, rulesetsDirectory, written: null);
+
+        /// <param name="written">Called with the path of each temporary file before it takes the place of its file.</param>
+        internal static List<DroppedFile> Import(
+            IEnumerable<string> paths,
+            string chartsDirectory,
+            string skinsDirectory,
+            string? storyboardsDirectory,
+            string? rulesetsDirectory,
+            Action<string>? written)
         {
             string defaultRoot = Path.GetDirectoryName(Path.GetFullPath(chartsDirectory)) ?? chartsDirectory;
             string effectiveStoryboardsDir = string.IsNullOrWhiteSpace(storyboardsDirectory)
@@ -121,14 +132,28 @@ namespace OpenRT.Beatmaps
                 {
                     var inside = FilesIn(path);
                     if (inside.Count == 0) results.Add(new DroppedFile(path, DropKind.Other, DropOutcome.Unsupported));
-                    results.AddRange(inside.Select(file => ImportFile(file, chartsDirectory, skinsDirectory, effectiveStoryboardsDir, effectiveRulesetsDir)));
+                    results.AddRange(inside.Select(One));
                 }
                 else
                 {
-                    results.Add(ImportFile(path, chartsDirectory, skinsDirectory, effectiveStoryboardsDir, effectiveRulesetsDir));
+                    results.Add(One(path));
                 }
             }
             return results;
+
+            DroppedFile One(string file)
+            {
+                try
+                {
+                    return ImportFile(file, chartsDirectory, skinsDirectory, effectiveStoryboardsDir, effectiveRulesetsDir, written);
+                }
+                catch (OutOfMemoryException ex)
+                {
+                    // The other files of the drop still arrive.
+                    Console.WriteLine($"[WARN] ERR_DROP_IMPORT_TOO_LARGE: {file}: {ex.Message}");
+                    return new DroppedFile(file, KindOf(file), DropOutcome.Unreadable, Error: new DropReason(DropFault.TooLarge));
+                }
+            }
         }
 
         private static List<string> FilesIn(string folder)
@@ -156,7 +181,13 @@ namespace OpenRT.Beatmaps
             _ => DropKind.Other
         };
 
-        private static DroppedFile ImportFile(string source, string chartsDirectory, string skinsDirectory, string storyboardsDirectory, string rulesetsDirectory)
+        private static DroppedFile ImportFile(
+            string source,
+            string chartsDirectory,
+            string skinsDirectory,
+            string storyboardsDirectory,
+            string rulesetsDirectory,
+            Action<string>? written)
         {
             var kind = KindOf(source);
             if (kind == DropKind.Other || !File.Exists(source))
@@ -166,7 +197,7 @@ namespace OpenRT.Beatmaps
                 return ImportRuleset(source, rulesetsDirectory);
 
             if (kind == DropKind.Chart && string.Equals(Path.GetExtension(source), OszChartExtension, StringComparison.OrdinalIgnoreCase))
-                return ImportOszChart(source, chartsDirectory);
+                return ImportOszChart(source, chartsDirectory, written);
 
             string? mapsetId = null;
             if (kind == DropKind.Chart)
@@ -210,6 +241,7 @@ namespace OpenRT.Beatmaps
                 File.Copy(source, temporary, overwrite: true);
                 // The copy's time decides later "is this newer" checks, so it keeps the dropped file's time.
                 File.SetLastWriteTimeUtc(temporary, sourceInfo.LastWriteTimeUtc);
+                written?.Invoke(temporary);
                 FileReplacement.Move(temporary, destination, overwrite: true);
                 temporary = null;
                 return new DroppedFile(source, kind, existing.Exists ? DropOutcome.Replaced : DropOutcome.Added, destination, mapsetId);
@@ -217,14 +249,21 @@ namespace OpenRT.Beatmaps
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
                 Console.WriteLine($"[WARN] ERR_DROP_COPY_FAILED: {source} -> {destination}: {ex.Message}");
-                // A locked destination (antivirus, a sync client) leaves the temporary copy behind.
-                if (temporary != null)
-                {
-                    try { File.Delete(temporary); }
-                    catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
-                }
                 return new DroppedFile(source, kind, DropOutcome.Failed, Error: new DropReason(DropFault.Reported, ex.Message));
             }
+            finally
+            {
+                // A locked destination (antivirus, a sync client) leaves the temporary copy behind, and so does running out
+                // of memory, which the caller handles.
+                RemoveTemporary(temporary);
+            }
+        }
+
+        private static void RemoveTemporary(string? temporary)
+        {
+            if (temporary == null) return;
+            try { File.Delete(temporary); }
+            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
         }
 
         // An installed package that is damaged is replaced by a dropped copy, however new its file is. One that is only
@@ -408,7 +447,7 @@ namespace OpenRT.Beatmaps
             }
         }
 
-        private static DroppedFile ImportOszChart(string source, string chartsDirectory)
+        private static DroppedFile ImportOszChart(string source, string chartsDirectory, Action<string>? written)
         {
             var preview = ChartImporterRegistry.Default.ImportFile(source);
             if (!preview.Succeeded || preview.Map == null)
@@ -438,6 +477,7 @@ namespace OpenRT.Beatmaps
                 }
 
                 File.SetLastWriteTimeUtc(temporary, sourceInfo.LastWriteTimeUtc);
+                written?.Invoke(temporary);
                 FileReplacement.Move(temporary, destination, overwrite: true);
                 temporary = null;
                 return new DroppedFile(source, DropKind.Chart, existing.Exists ? DropOutcome.Replaced : DropOutcome.Added, destination, mapsetId);
@@ -445,12 +485,11 @@ namespace OpenRT.Beatmaps
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidDataException)
             {
                 Console.WriteLine($"[WARN] ERR_DROP_IMPORT_FAILED: {source} -> {destination}: {ex.Message}");
-                if (temporary != null)
-                {
-                    try { File.Delete(temporary); }
-                    catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
-                }
                 return new DroppedFile(source, DropKind.Chart, DropOutcome.Failed, Error: new DropReason(DropFault.Reported, ex.Message));
+            }
+            finally
+            {
+                RemoveTemporary(temporary);
             }
         }
 
@@ -465,6 +504,7 @@ namespace OpenRT.Beatmaps
                 ImportFaultKind.NoCharts => DropFault.OszEmpty,
                 ImportFaultKind.NoPlayableCharts => DropFault.OszOtherModes,
                 ImportFaultKind.AudioMissing => DropFault.OszAudioMissing,
+                ImportFaultKind.TooLarge => DropFault.TooLarge,
                 ImportFaultKind.Unreadable => DropFault.OszDamaged,
                 _ => DropFault.OszUnwritten
             };

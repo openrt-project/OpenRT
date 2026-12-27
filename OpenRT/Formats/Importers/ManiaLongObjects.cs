@@ -21,6 +21,11 @@ namespace OpenRT.Formats.Importers
         private const int MinSpinnerHoldMs = 100;
         private const int FinishColumnBelowMs = 1000;
         private const int MaxRepeats = 9000;
+
+        // The parts of a sound up to its file name. What a line has beyond them stays in one piece, because all lines of a
+        // chart are held together and one can have tens of thousands of parts.
+        private const int ExtrasRead = 5;
+
         private const double BaseScoringDistance = 100;
 
         /// <summary>The difficulty values of a file that sliders and spinners depend on, with osu!'s defaults and limits.</summary>
@@ -67,7 +72,10 @@ namespace OpenRT.Formats.Importers
             public static LongObject Unread => new(null, 0, 0, Array.Empty<string>());
         }
 
-        /// <summary>The sliders and spinners among <paramref name="lines"/> of <c>[HitObjects]</c>, by their place.</summary>
+        /// <summary>
+        /// The sliders and spinners among <paramref name="lines"/> of <c>[HitObjects]</c>, by their place. The steps of
+        /// measuring the paths are taken from <paramref name="stepsLeft"/>.
+        /// </summary>
         /// <exception cref="System.IO.InvalidDataException">
         /// The slider paths are larger than <see cref="ManiaSliderPath"/> measures.
         /// </exception>
@@ -77,11 +85,11 @@ namespace OpenRT.Formats.Importers
             double offsetMs,
             int keyCount,
             Difficulty difficulty,
-            ManiaControlPoints points)
+            ManiaControlPoints points,
+            ref long stepsLeft)
         {
             var objects = new Dictionary<int, LongObject>();
             var spinners = new List<(int Line, double StartMs, double EndMs, bool Finishes, string[] Extras)>();
-            long stepsLeft = ManiaSliderPath.MaxSteps;
             // Beyond 10 keys osu! plays two halves of the same width.
             int columns = keyCount > 10 ? keyCount / 2 * 2 : keyCount;
 
@@ -109,7 +117,7 @@ namespace OpenRT.Formats.Importers
                         objects[i] = LongObject.Unread;
                     else
                         spinners.Add((i, startMs, startMs + Math.Max(0, end + offsetMs - startMs), (hitSound & Finish) != 0,
-                            split.Length > 6 ? split[6].Trim().Split(':') : Array.Empty<string>()));
+                            split.Length > 6 ? split[6].Trim().Split(':', ExtrasRead + 1) : Array.Empty<string>()));
                     continue;
                 }
 
