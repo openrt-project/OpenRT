@@ -25,6 +25,21 @@ messages-already-open-title = OpenRT is already running
 # Room: free, the system wraps it
 messages-already-open = Another copy of OpenRT is already running and not responding. Close it first, or end it in Task Manager (Windows) or the system monitor (Linux) if you do not see its window. Then start OpenRT again.
 
+# Where: title of a warning toast about the player's settings, at the start or while playing
+# Means: what the toast is about
+# Room: about 45 letters, one line
+messages-settings-notice-title = Settings
+
+# Where: body under messages-settings-notice-title, once, right after the start
+# Means: the saved settings could not be opened, mostly because another program held them, so this run uses the default ones; the saved ones are untouched, and the next start tries to open them again; what the player changes until then is not saved
+# Room: wraps, about 45 letters a line, up to six lines
+messages-settings-unreadable = Your settings could not be opened, so OpenRT is using the defaults for now. Your own settings are untouched, but changes you make now are not kept. Restart OpenRT to get yours back.
+
+# Where: body under messages-settings-notice-title, while the game runs
+# Means: the last changes could not be stored anywhere, most often because the disk is full; the game tries again by itself, but leaving it now would lose them
+# Room: wraps, about 45 letters a line, up to six lines
+messages-settings-unsaved = Your recent settings changes could not be saved. Check that your disk has free space. OpenRT keeps trying, but changes that are still unsaved when you close it are lost.
+
 ## Window and song library
 
 # Where: title of a toast after the player switched how the window is shown

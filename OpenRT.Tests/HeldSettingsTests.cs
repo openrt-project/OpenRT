@@ -9,6 +9,7 @@ using NUnit.Framework;
 using OpenRT.Configuration;
 using OpenRT.Framework.Bindables;
 using OpenRT.Storage;
+using OpenRT.UI.Notifications;
 
 namespace OpenRT.Tests
 {
@@ -314,6 +315,40 @@ namespace OpenRT.Tests
 
             Assert.That((told, OffsetIn(Temporary)), Is.EqualTo((0, (double?)5.0)));
         }
+
+        [Test]
+        public void TheGameSaysOnceThatItCouldNotReadTheSettingsAndShowsTheirWindowMode()
+        {
+            using var rig = new ScreenRig();
+            string file = Path.Combine(rig.Root, SettingsStore.FileName);
+            File.WriteAllText(file, Saved);
+            rig.Set("settingsPatience", new FilePatience(waits.Add));
+            // The window mode was read before another program took the file.
+            var opened = WindowModes.Other(rig.Skins.WindowMode.Value);
+            rig.Set("appliedWindowMode", opened);
+            using (Hold(file)) rig.Call("BindSettings");
+
+            Assert.That(Told(rig), Is.EqualTo(new[] { Texts.Messages.SettingsUnreadable() }));
+            Assert.That(rig.Get<int>("pendingWindowMode"), Is.EqualTo((int)rig.Skins.WindowMode.Value));
+        }
+
+        [Test]
+        public void TheGameSaysThatChangesCannotBeSaved()
+        {
+            using var rig = new ScreenRig();
+            rig.Call("BindSettings");
+            var settings = rig.Get<SettingsStore>("settings");
+            Directory.CreateDirectory(Path.Combine(rig.Root, SettingsStore.FileName + ".tmp"));
+            rig.Skins.ShowFps.Value = !rig.Skins.ShowFps.Value;
+
+            for (int i = 0; i < 3; i++) settings.Flush();
+
+            Assert.That(Told(rig), Is.EqualTo(new[] { Texts.Messages.SettingsUnsaved() }));
+            Directory.Delete(Path.Combine(rig.Root, SettingsStore.FileName + ".tmp"));
+        }
+
+        private static string[] Told(ScreenRig rig) => ((List<NotificationToast>)ScreenRig.Peek(rig.Toasts, "activeToasts")!)
+            .Where(toast => toast.Title == Texts.Messages.SettingsNoticeTitle()).Select(toast => toast.Description).ToArray();
 
         // ---------------------------------------------------------------- 5: closing
 

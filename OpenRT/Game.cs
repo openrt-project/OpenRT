@@ -557,7 +557,7 @@ namespace OpenRT
             };
 
             // Visual snapshots and performance runs keep the window above, so their pictures and numbers compare between machines.
-            if (snapshotDirectory == null) appliedWindowMode = WindowModes.AtStartup(dataRoot, OperatingSystem.IsMacOS());
+            if (snapshotDirectory == null) appliedWindowMode = WindowModes.AtStartup(dataRoot, OperatingSystem.IsMacOS(), settingsPatience);
 
             if (OperatingSystem.IsWindows()) DesktopWindow.ShareTheScreen();
             WindowIcon.Open(
@@ -9469,7 +9469,7 @@ namespace OpenRT
         /// </summary>
         private void BindSettings()
         {
-            settings = new SettingsStore(dataRoot, writable: snapshotDirectory == null);
+            settings = OpenSettingsStore();
             SettingsMigrations.Apply(settings);
             vsrgSettings.BindTo(settings);
             var s = skinManager;
@@ -9584,6 +9584,7 @@ namespace OpenRT
             settings.Bind("display.showFps", s.ShowFps);
             settings.Bind("display.showThreadMetrics", s.ShowThreadMetrics);
             settings.Bind("display.windowMode", s.WindowMode);
+            ShowTheBoundWindowMode();
             settings.Bind("display.frameLimit", s.FrameLimit);
             settings.Bind("ratings.official", s.ShowOfficialRatings);
             shownRatings.Official = s.ShowOfficialRatings.Value;
