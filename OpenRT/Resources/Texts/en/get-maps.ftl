@@ -364,14 +364,14 @@ get-maps-download-limit = Daily download limit
 # Where: Get Maps screen, bottom right, right of get-maps-download-limit
 # Means: how many downloads are left today, of all that a day allows
 # Room: about 31 characters with the longest numbers, equal-width letters
-# $left: such as 0 or 1,850
-# $allowance: such as 2,000
+# $left: such as 0 or 1,150
+# $allowance: such as 1,200
 get-maps-left-of-allowance = { $left } of { $allowance } left
 
 # Where: Get Maps screen, first line of the box over get-maps-download-limit, while the pointer or the focus is on it
 # Means: how many maps the account can download each day
 # Room: about 50 letters, one line
-# $maps: such as 1 or 2,000
+# $maps: such as 1 or 1,200
 get-maps-download-limit-tip = { $maps ->
     [one] You can download { $maps } map a day
    *[other] You can download { $maps } maps a day
@@ -382,7 +382,7 @@ get-maps-download-limit-tip = { $maps ->
 # Room: about 65 letters a line, up to three lines
 # $taken: such as 0 or 150; more than a day allows after the limit was lowered
 # $time: a time of day, such as 8:00 PM or 20:00
-get-maps-downloads-taken-tip = { $taken } downloaded today. The count starts again at { $time }.
+get-maps-downloads-taken-tip = { $taken } downloaded today. Resets at { $time }.
 
 ## Choosing several
 

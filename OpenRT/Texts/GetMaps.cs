@@ -496,8 +496,8 @@ namespace OpenRT
             /// Means: how many downloads are left today, of all that a day allows
             /// Room: about 31 characters with the longest numbers, equal-width letters
             /// </summary>
-            /// <param name="left">such as 0 or 1,850</param>
-            /// <param name="allowance">such as 2,000</param>
+            /// <param name="left">such as 0 or 1,150</param>
+            /// <param name="allowance">such as 1,200</param>
             public static partial string LeftOfAllowance(long left, long allowance);
 
             /// <summary>
@@ -505,7 +505,7 @@ namespace OpenRT
             /// Means: how many maps the account can download each day
             /// Room: about 50 letters, one line
             /// </summary>
-            /// <param name="maps">such as 1 or 2,000</param>
+            /// <param name="maps">such as 1 or 1,200</param>
             public static partial string DownloadLimitTip(long maps);
 
             /// <summary>
