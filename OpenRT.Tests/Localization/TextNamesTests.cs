@@ -66,5 +66,19 @@ namespace OpenRT.Tests.Localization
 
             Assert.That(TextNames.TimeOfDay(midnight, zone, CultureInfo.GetCultureInfo(system)), Is.EqualTo(expected));
         }
+
+        [TestCase(null, "de_DE.UTF-8", "en_US.UTF-8", "de-DE")]
+        [TestCase("fr_FR.UTF-8", "de_DE.UTF-8", "en_US.UTF-8", "fr-FR")]
+        [TestCase("", "", "de_DE", "de-DE", Description = "an empty one is no setting")]
+        [TestCase(null, "sr_RS@latin", null, "sr-RS")]
+        [TestCase(null, "C", "en_US.UTF-8", "", Description = "24 hours")]
+        [TestCase(null, null, null, "ja-JP")]
+        [TestCase(null, "not a culture!", null, "ja-JP")]
+        public void TheTimesOfALinuxSystemHaveASettingOfTheirOwn(string? all, string? time, string? lang, string expected)
+        {
+            string? Variable(string name) => name switch { "LC_ALL" => all, "LC_TIME" => time, "LANG" => lang, _ => null };
+
+            Assert.That(TimeCulture.OfVariables(Variable, CultureInfo.GetCultureInfo("ja-JP")).Name, Is.EqualTo(expected));
+        }
     }
 }

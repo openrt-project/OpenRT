@@ -76,8 +76,8 @@ namespace OpenRT.UI.Screens
         /// <summary>The player's time zone, which times of day are shown in.</summary>
         public TimeZoneInfo Zone { get; init; } = TimeZoneInfo.Local;
 
-        /// <summary>The system's culture, which says whether a day has 12 or 24 hours.</summary>
-        public CultureInfo Culture { get; init; } = CultureInfo.CurrentCulture;
+        /// <summary>The culture of the system's times, which says whether a day has 12 or 24 hours.</summary>
+        public CultureInfo Culture { get; init; } = TimeCulture.OfSystem();
     }
 
     /// <summary>
