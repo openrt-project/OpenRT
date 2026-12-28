@@ -207,6 +207,22 @@ namespace OpenRT.Tests
             Assert.That(exported.Succeeded, Is.True, string.Join("; ", exported.Errors.Select(e => e.Message)));
             Assert.That(exported.Warnings.Select(w => w.Code), Does.Contain("ERR_ORTM_HITSOUND_DAMAGED"));
             Assert.That(HitSoundEntries(back), Is.EqualTo(new[] { "hitsounds/soft-hitnormal.wav" }));
+            Assert.That(Read(back).Meta.HasCustomHitsounds, Is.True, "the other one is there");
+        }
+
+        [Test]
+        public void APackageWhoseHitSoundsAreAllDamagedIsExportedAsAMapWithoutAny()
+        {
+            var files = new Dictionary<string, byte[]> { ["hitsounds/soft-hitclap.wav"] = Tone(880) };
+            string ortm = Path.Combine(root, "converted.ortm"), back = Path.Combine(root, "back.rtm");
+            Assert.That(OrtmConverter.ConvertRtmToOrtm(Write(root, new[] { Tap(1000, Clap) }, true, files), ortm).Succeeded, Is.True);
+            ZipDamage.BreakData(ortm, "hitsounds/soft-hitclap.wav");
+
+            OrtmConvertResult exported = OrtmConverter.ExportOrtmToRtm(ortm, back);
+
+            Assert.That(exported.Succeeded, Is.True, string.Join("; ", exported.Errors.Select(e => e.Message)));
+            Assert.That(HitSoundEntries(back), Is.Empty);
+            Assert.That(Read(back).Meta.HasCustomHitsounds, Is.False, "the map says that it brings none");
         }
 
         [Test]

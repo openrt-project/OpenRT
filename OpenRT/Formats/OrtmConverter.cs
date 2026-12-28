@@ -1047,7 +1047,6 @@ namespace OpenRT.Formats
                     {
                         using (var zip = new ZipArchive(fs, ZipArchiveMode.Create, leaveOpen: true, entryNameEncoding: Encoding.UTF8))
                         {
-                            WriteJsonEntry(zip, "meta.json", w => WriteMetaJson(w, map, diffFileNames, starRatings, hitSounds.Count > 0));
                             for (int i = 0; i < map.Charts.Count; i++)
                             {
                                 int idx = i;
@@ -1055,13 +1054,17 @@ namespace OpenRT.Formats
                                     WriteDifficultyJson(w, map, map.Charts[idx], starRatings[idx], starRatingsNc[idx], starRatingsHt[idx]));
                             }
                             CopyExportAssets(package, zip, map);
+                            bool hasHitSounds = false;
                             foreach (var sound in hitSounds)
                             {
                                 string name = HitSoundFiles.Folder + sound.Name + sound.Extension;
                                 if (ReadHitSound(name, sound.File, warnings) is not { } bytes) continue;
                                 using var target = zip.CreateEntry(name, CompressionLevel.Optimal).Open();
                                 target.Write(bytes);
+                                hasHitSounds = true;
                             }
+                            // Last, because only now it is known whether a hit sound could be read.
+                            WriteJsonEntry(zip, "meta.json", w => WriteMetaJson(w, map, diffFileNames, starRatings, hasHitSounds));
                         }
                         fs.Flush(flushToDisk: true);
                     }

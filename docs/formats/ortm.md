@@ -383,7 +383,7 @@ If `meta.json` has no timing points, the importer writes one point from the map'
 | `timingPoints` | 17 `timingPoints` | See the next table. |
 | `difficulties` | 18 `charts` | One chart per entry that can be read, in the listed order. When `meta.json` lists none, every `*.rtm.json` file in the archive, sorted by name. |
 | `bpm`, `offset` (top level) | none | Used only to make a timing point when there are none (above). On export they are written from the first timing point. |
-| `hasCustomHitsounds` | entries under `hitsounds/` | When `true`, the [hit sound files](#hit-sound-files) are kept. Export writes `true` when the package has any, and copies them. |
+| `hasCustomHitsounds` | entries under `hitsounds/` | When `true`, the [hit sound files](#hit-sound-files) are kept. Export copies those of the package, and writes `true` when it copied any. |
 | `difficulties[].name`, `.diffId` | chart keys 1 and 2 | The difficulty file's own `name` and `diffId` are used. |
 | `difficulties[].filename` | none | Used to find the difficulty file. Export makes new file names. |
 | `difficulties[].starRating` | none | Not stored; export computes it. See [what is not kept](#what-is-not-kept). |
