@@ -452,7 +452,8 @@ Everything that decides what the player does and what the star rating reads is k
 | `starRating`, `starRatingNC`, `starRatingHT` | Ratings follow from the chart. A stored copy could disagree with the chart it sits in. | The ratings that OpenRT's implementation of Rhythm Typer's star rating gives the chart, at normal speed, with the speed-up and slow-down variants. |
 | Timing point `id` | An editor's id. | A new number for each point. |
 | `customKeysEnabled`, `numberRowEnabled`, `spacebarEnabled` | Derived from the notes' keys (a chart with custom keys outside the 41 is not converted). | `numberRowEnabled` is `true` when any note uses keys 30 to 39, `spacebarEnabled` is `true` when any note uses key 40, and `customKeysEnabled` is `false`. |
-| Files under `hitsounds/` with other names, or past the [limits](#hit-sound-files) | No note can name them. | None of them. |
+| Files under `hitsounds/` that are not named like a [hit sound](#hit-sound-files) | No note can name them. | None of them, except one the map uses as its song, video or background. |
+| Hit sound files that are not used: a second file for one sound, in another format or folder, one past the [limits](#hit-sound-files), or a damaged one of 100 bytes or more | The notes sound the same without them. | None of them, except one the map uses as its song. |
 
 Converting a map that came from Rhythm Typer to `.rtm` and back to `.ortm` gives the same timing points and play maps, and so the same identities. A timing point written without `time`, and the point made from `bpm` and `offset` when a map has none, come back with a `time` that equals their ticks divided by 10,000,000, so the writer leaves `exactSeconds` out again. `titleRomanized`, `artistRomanized` and `source` have no Rhythm Typer field and do not survive a trip through `.rtm`.
 
