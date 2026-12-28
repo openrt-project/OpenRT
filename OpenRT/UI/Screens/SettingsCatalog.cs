@@ -531,10 +531,10 @@ namespace OpenRT.UI.Screens
                 entries, SettingModeScope.Vsrg);
         }
 
-        // Whether charts made for two halves can be drawn as such in the keymode: some with as many lanes are, and a lone
-        // scratch does not stand in the way.
+        // Whether charts can be drawn as two halves in the keymode: it has them itself, or a named layout with as many lanes
+        // has and no scratch stands in the way.
         private static bool ShowsHalves(KeymodeKey keymode) =>
-            (keymode.IsDouble || !keymode.HasScratch) && KeymodeKey.LayoutsWith(keymode.KeyCount).Any(layout => layout.IsDouble);
+            keymode.IsDouble || (!keymode.HasScratch && KeymodeKey.LayoutsWith(keymode.KeyCount).Any(layout => layout.IsDouble));
 
         private static SettingsSection BuildKeybindsSection(SettingsEnvironment env, KeymodeKey selectedKeymode, Action<KeymodeKey>? onSelectKeymode)
         {

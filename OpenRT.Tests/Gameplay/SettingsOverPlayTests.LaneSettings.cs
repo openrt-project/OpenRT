@@ -191,12 +191,15 @@ namespace OpenRT.Tests.Gameplay
             Assert.That((Lanes.IsWatchingReplay, GapBetweenTheHands()), Is.EqualTo((true, 0f)));
         }
 
-        [TestCase(4, false)]
-        [TestCase(8, true)]
-        [TestCase(12, true)]
-        public void OnlyAKeymodeWithSuchChartsIsOfferedASplitOfItsOwn(int keys, bool offered)
+        [TestCase("4K", false)]
+        [TestCase("7K+1", false)]
+        [TestCase("8K", true)]
+        [TestCase("12K", true)]
+        [TestCase("14K+2", true)]
+        [TestCase("3K Double", true, Description = "made by a chart file alone; the game names no such layout")]
+        public void OnlyAKeymodeWithSuchChartsIsOfferedASplitOfItsOwn(string name, bool offered)
         {
-            var keymode = KeymodeKey.Vsrg(keys);
+            Assert.That(KeymodeKey.TryParse(name, out var keymode), Is.True);
             var rows = SettingsCatalog.Build(
                     new SettingsEnvironment(skins, audio, () => new[] { "default" }, () => "default", _ => { },
                         () => true, () => { }, () => { }, Vsrg: Settings, ActiveKeymode: () => keymode), GameMode.Vsrg, keymode)
