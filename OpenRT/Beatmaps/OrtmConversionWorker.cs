@@ -158,9 +158,13 @@ namespace OpenRT.Beatmaps
                     if (!upToDate)
                         todo.Add(item);
                 }
+                // The loop does not look again after its last song, and not at all without songs.
+                if (stop.IsCancellationRequested) return;
+
                 string? activeOutput;
                 lock (gate)
                 {
+                    if (stop.IsCancellationRequested) return;
                     activeWantedPaths = wantedPaths;
                     activeOutput = inFlightPath != null && wantedPaths.Contains(inFlightPath)
                         ? inFlightOutputPath
@@ -477,7 +481,7 @@ namespace OpenRT.Beatmaps
                 if (string.IsNullOrEmpty(state.ConvertedOrtmPath)) continue;
                 if (File.Exists(state.SourcePath))
                     keptFromLiveDbRows.Add(Path.GetFullPath(state.ConvertedOrtmPath));
-                else if (state.SourceKind == 0)
+                else if (state.SourceKind == 0 && !stop.IsCancellationRequested)
                     TryClearConversion(state.SourcePath);
             }
 
@@ -487,6 +491,7 @@ namespace OpenRT.Beatmaps
                 {
                     foreach (var file in Directory.EnumerateFiles(mapsDir, "*" + OrtmPackage.Extension))
                     {
+                        if (stop.IsCancellationRequested) return;
                         string full = Path.GetFullPath(file);
                         if (expectedOutputs.Contains(full) || keptFromLiveDbRows.Contains(full))
                             continue;
