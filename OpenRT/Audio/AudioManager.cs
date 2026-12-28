@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using ManagedBass;
@@ -427,10 +428,10 @@ namespace OpenRT.Audio
             }
 
             // BASS may ask again after a failure, so only the first is logged.
-            int NotRead(Exception failure)
+            int NotRead(Exception failure, long began)
             {
                 if (Interlocked.Exchange(ref failureLogged, 1) == 0) LogReadFailure(file, failure);
-                return went.NotRead();
+                return went.NotRead(Stopwatch.GetElapsedTime(began));
             }
 
             return new FileProcedures
@@ -450,6 +451,7 @@ namespace OpenRT.Audio
                 // -1 is the end of an unbuffered stream; 0 makes BASS ask again.
                 Read = (buffer, count, _) =>
                 {
+                    long began = Stopwatch.GetTimestamp();
                     try
                     {
                         int read;
@@ -460,7 +462,7 @@ namespace OpenRT.Audio
 
                         // A file that is being written again gives nothing where the song was.
                         if (read == 0 && count > 0 && file.Position < length)
-                            return NotRead(new IOException("the file has become shorter"));
+                            return NotRead(new IOException("the file has become shorter"), began);
                         went.Succeeded();
                         return read;
                     }
@@ -470,7 +472,7 @@ namespace OpenRT.Audio
                     }
                     catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                     {
-                        return NotRead(ex);
+                        return NotRead(ex, began);
                     }
                 },
                 Seek = (offset, _) =>

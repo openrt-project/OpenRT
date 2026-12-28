@@ -5168,9 +5168,9 @@ namespace OpenRT
         private bool PlaysSong(BeatmapSet set) => currentTrack != null && ReferenceEquals(currentBeatmapSet, set);
 
         /// <summary>
-        /// Whether a selection of <paramref name="set"/> leaves the music playing: it is the song the current track plays, and no
-        /// library reload is pending or running, since a replaced archive unpacks its audio again over the file the track holds
-        /// open. A reload clears <c>libraryReloadDue</c> as it starts, so the two flags together cover the whole reload.
+        /// Whether a selection of <paramref name="set"/> leaves the music playing: it is the song the current track plays, its
+        /// file can still be read, and no library reload is pending or running, since a replaced archive unpacks its audio again
+        /// over the file the track holds open. A reload clears <c>libraryReloadDue</c> as it starts, so the two flags together cover the whole reload.
         /// </summary>
         private bool KeepsMusic(BeatmapSet set) =>
             PlaysSong(set) && currentTrack?.ReadFailed != true && !libraryReloadDue && !libraryLoading;
@@ -5696,8 +5696,12 @@ namespace OpenRT
             ClearReplayPlayback();
             resultsRescoreSession.Clear();
             playResult = null;
-            // Song select opens the song afresh.
-            if (currentTrack?.ReadFailed == true) ReleaseTrack();
+            bool musicLost = pauseMenu.MusicLost || currentTrack?.ReadFailed == true;
+            if (musicLost)
+            {
+                ReleaseTrack();
+                masterClock.ChangeSource(songClock = new SongClock(null, modManager.GetPlaybackRate()));
+            }
             // Leaving during the lead-in must not keep the clock below zero: song select follows the track itself.
             if (leadIn != null && currentTrack != null) masterClock.ChangeSource(currentTrack);
             leadIn = null;
@@ -5723,7 +5727,12 @@ namespace OpenRT
 
             if (currentBeatmapSet != null && currentDifficulty != null)
             {
-                if (currentTrack != null)
+                if (musicLost)
+                {
+                    // The song is opened afresh on a worker: a drive that does not answer would hold up the game.
+                    RequestPreview(currentBeatmapSet, currentDifficulty);
+                }
+                else if (currentTrack != null)
                 {
                     currentTrack.SetRate(modManager.GetPlaybackRate(), modManager.PreservesPitch());
                     songMusic.Begin(currentTrack, currentBeatmapSet.Meta.PreviewTime.TotalMilliseconds, MusicClockMs());
@@ -6708,13 +6717,14 @@ namespace OpenRT
         {
             EndRecording();
             if (currentBeatmapSet == null || currentDifficulty == null) return;
-            bool musicLost = pauseMenu.MusicLost;
+            bool hadMusic = currentTrack != null || pauseMenu.MusicLost;
             if (activeReplayPlayer is { } player)
                 BeginReplayGameplay(player, activeReplayPath, currentBeatmapSet, currentDifficulty, PlayStart.Retry);
             else
                 StartGameplay(currentBeatmapSet, currentDifficulty, PlayStart.Retry);
-            // Still not to be had. The play would otherwise start as one of a chart without music.
-            if (musicLost && currentTrack == null) HoldPlay(musicLost: true);
+            // Music that was there and cannot be opened any more, whatever the retry came from. The play would otherwise start
+            // as one of a chart without music. A mix of sounds is only made later.
+            if (hadMusic && currentTrack == null && currentDifficulty is { PlaysNoMusic: false }) HoldPlay(musicLost: true);
         }
 
         /// <summary>A click on the results screen, in window units: its buttons are on the 1920×1080 canvas (update thread).</summary>

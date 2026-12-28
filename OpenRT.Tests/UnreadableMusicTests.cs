@@ -34,7 +34,10 @@ namespace OpenRT.Tests
             /// <summary>Reads fail from this position on.</summary>
             public long GoneFrom { get; init; } = long.MaxValue;
 
-            /// <summary>The next reads fail, and the ones after them work again.</summary>
+            /// <summary>Where the reads that <see cref="Fail"/> asks for begin to fail.</summary>
+            public long FailuresFrom { get; init; }
+
+            /// <summary>The next reads from <see cref="FailuresFrom"/> on fail, and the ones after them work again.</summary>
             public void Fail(int times) => Volatile.Write(ref failures, times);
 
             /// <summary>The file ends here from now on, as one that is being written again.</summary>
@@ -47,7 +50,7 @@ namespace OpenRT.Tests
             public override int Read(Span<byte> buffer)
             {
                 if (Gone || Position >= GoneFrom) throw new IOException("the drive is gone");
-                if (Volatile.Read(ref failures) > 0 && Interlocked.Decrement(ref failures) >= 0)
+                if (Position >= FailuresFrom && Volatile.Read(ref failures) > 0 && Interlocked.Decrement(ref failures) >= 0)
                     throw new IOException("the drive did not answer");
                 long left = Math.Min(GoneFrom, Volatile.Read(ref shrunkTo)) - Position;
                 return left <= 0 ? 0 : base.Read(buffer[..(int)Math.Min(buffer.Length, left)]);
@@ -61,6 +64,7 @@ namespace OpenRT.Tests
         private double wall;
         private DyingFile? song;
         private bool driveGone;
+        private int openedOn;
         private PlayToTheEnd? game;
 
         [OneTimeSetUp]
@@ -212,21 +216,47 @@ namespace OpenRT.Tests
         [Test]
         public void ReadsThatFailAndWorkAgainAreReadPast([Values] bool atTheStart)
         {
-            var file = new DyingFile(Wave(3));
+            byte[] content = Wave(3);
+            var file = new DyingFile(content) { FailuresFrom = atTheStart ? 0 : content.Length / 2 };
             var track = Open(file);
             var clock = new SongClock(track, 1.0, () => wall);
-            if (atTheStart) file.Fail(4);
+            file.Fail(4);
             clock.Seek(0.0);
-            if (!atTheStart)
-            {
-                HangGuard.Until(() => clock.CurrentTime > 100.0, "the song to play");
-                file.Fail(4);
-            }
 
             double end = PlayOut(clock);
 
             Assert.That((file.FailuresLeft, track.ReadFailed), Is.EqualTo((0, false)), "every failing read was asked again");
             Assert.That(end, Is.GreaterThanOrEqualTo(track.Length - MusicTiming.EndToleranceMs));
+        }
+
+        // How many failing reads in a row BASS is told to try again.
+        private static int TriedAgain(double secondsPerRead)
+        {
+            var reads = new FileReads();
+            reads.Opened();
+            int again = 0;
+            while (reads.NotRead(TimeSpan.FromSeconds(secondsPerRead)) == 0) again++;
+            Assert.That(reads.Failed, Is.True);
+            return again;
+        }
+
+        [TestCase(0.0, 9)]
+        [TestCase(0.3, 2)]
+        [TestCase(5.0, 0)]
+        public void FailingReadsAreTriedAgainForASecondHoweverLongEachTakes(double secondsPerRead, int again) =>
+            Assert.That(TriedAgain(secondsPerRead), Is.EqualTo(again));
+
+        [Test]
+        public void AReadThatWorksGivesTheNextFaultItsWholeSecond()
+        {
+            var reads = new FileReads();
+            reads.Opened();
+            for (int i = 0; i < 3; i++)
+            {
+                Assert.That(reads.NotRead(TimeSpan.FromSeconds(0.5)), Is.Zero);
+                reads.Succeeded();
+            }
+            Assert.That(reads.Failed, Is.False);
         }
 
         [Test]
@@ -277,6 +307,7 @@ namespace OpenRT.Tests
             Rig.Skins.RetryDelayMs.Value = 0;
             audio.OpenSong = path =>
             {
+                openedOn = Environment.CurrentManagedThreadId;
                 if (driveGone) throw new IOException("the drive is gone");
                 return song = new DyingFile(File.ReadAllBytes(path));
             };
@@ -348,10 +379,12 @@ namespace OpenRT.Tests
             Assert.That((Paused, Menu.FocusedAction), Is.EqualTo((true, PauseAction.Retry)), "nothing resumes it");
 
             driveGone = false;
+            openedOn = 0;
             Press(Key.Escape);
 
             Assert.That((Rig.Screen, Paused, Menu.MusicLost), Is.EqualTo((ScreenState.SongSelect, false, false)));
-            Assert.That(Rig.Track?.ReadFailed, Is.False, "song select opened the song afresh");
+            TickUntil(() => Rig.Track is { ReadFailed: false }, "song select to open the song afresh");
+            Assert.That(openedOn, Is.Not.EqualTo(Environment.CurrentManagedThreadId), "a slow drive must not hold up the game");
             AssertNothingSaved(set);
         }
 
@@ -412,6 +445,32 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void ARetryBeforeTheLossIsNoticedSaysSoToo()
+        {
+            StartPlaying(NewGame());
+            TakeTheDriveAway();
+
+            Rig.Call("RetryPlay");
+
+            Assert.That((Rig.Track, Paused, Menu.MusicLost), Is.EqualTo(((AudioTrack?)null, true, true)));
+        }
+
+        [Test]
+        public void LeavingWhileTheDriveIsStillAwayOpensNothingOnTheWay()
+        {
+            StartPlaying(NewGame());
+            LoseTheMusic();
+            Rig.Call("RetryPlay");
+            openedOn = 0;
+
+            Press(Key.Escape);
+            TickUntil(() => openedOn != 0, "song select to try the song");
+
+            Assert.That(openedOn, Is.Not.EqualTo(Environment.CurrentManagedThreadId));
+            Assert.That((Rig.Screen, Paused), Is.EqualTo((ScreenState.SongSelect, false)));
+        }
+
+        [Test]
         public void ADriveThatGoesAwayBeforeTheFirstSoundIsNoticedToo()
         {
             var set = NewGame();
@@ -464,8 +523,14 @@ namespace OpenRT.Tests
 
             TakeTheDriveAway();
             TickUntil(() => !double.IsNaN(Rig.Get<double>("resultsDueMs")), "the results to be on their way");
-
             Assert.That(Paused, Is.False);
+
+            TickUntil(() => Rig.Screen == ScreenState.Results, "the results");
+            game.Saved();
+            Assert.That((game.ReplayFiles.Count, game.Plays(set).Count), Is.EqualTo((1, 1)));
+
+            Rig.Call("RetryPlay");
+            Assert.That((Rig.Track, Paused, Menu.MusicLost), Is.EqualTo(((AudioTrack?)null, true, true)), "playing again says why it cannot");
         }
 
         [Test]
