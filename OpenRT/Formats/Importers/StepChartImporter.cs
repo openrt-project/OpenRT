@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -20,6 +19,8 @@ namespace OpenRT.Formats.Importers
         public const string SscExtension = ".ssc";
 
         private static readonly string[] Extensions = { SscExtension, SmExtension };
+
+        private static readonly Int128 BeatsPerMeasure = 4 * ChartNumber.One;
 
         public string FormatId => "step";
 
@@ -201,10 +202,10 @@ namespace OpenRT.Formats.Importers
             public string Music { get; set; } = "";
             public string Background { get; set; } = "";
             public long? SampleStartTicks { get; set; }
-            public double OffsetSeconds { get; set; }
-            public List<(double Beat, double Bpm)> Bpms { get; set; } = new();
-            public List<(double Beat, double Duration)> Stops { get; set; } = new();
-            public List<(double Beat, double Multiplier)> Scrolls { get; set; } = new();
+            public ChartNumber OffsetSeconds { get; set; }
+            public List<(ChartNumber Beat, ChartNumber Bpm)> Bpms { get; set; } = new();
+            public List<(ChartNumber Beat, ChartNumber Duration)> Stops { get; set; } = new();
+            public List<(ChartNumber Beat, ChartNumber Multiplier)> Scrolls { get; set; } = new();
             public List<(OrtmChart Chart, List<OrtmTimingPoint> TimingPoints)> Charts { get; } = new();
         }
 
@@ -215,10 +216,10 @@ namespace OpenRT.Formats.Importers
             public string ChartName { get; set; } = "";
             public string Difficulty { get; set; } = "";
             public string Meter { get; set; } = "";
-            public double? OffsetSeconds { get; set; }
-            public List<(double Beat, double Bpm)>? Bpms { get; set; }
-            public List<(double Beat, double Duration)>? Stops { get; set; }
-            public List<(double Beat, double Multiplier)>? Scrolls { get; set; }
+            public ChartNumber? OffsetSeconds { get; set; }
+            public List<(ChartNumber Beat, ChartNumber Bpm)>? Bpms { get; set; }
+            public List<(ChartNumber Beat, ChartNumber Duration)>? Stops { get; set; }
+            public List<(ChartNumber Beat, ChartNumber Multiplier)>? Scrolls { get; set; }
             public string? NoteData { get; set; }
         }
 
@@ -268,7 +269,7 @@ namespace OpenRT.Formats.Importers
                         case "DIFFICULTY": activeSsc.Difficulty = rawValue.Trim(); break;
                         case "METER": activeSsc.Meter = rawValue.Trim(); break;
                         case "OFFSET":
-                            if (TryParseFiniteDouble(rawValue, out double chartOffset))
+                            if (ChartNumber.TryRead(rawValue, out ChartNumber chartOffset))
                                 activeSsc.OffsetSeconds = chartOffset;
                             break;
                         case "BPMS":
@@ -307,11 +308,11 @@ namespace OpenRT.Formats.Importers
                     case "MUSIC": song.Music = rawValue.Trim(); break;
                     case "BACKGROUND": song.Background = rawValue.Trim(); break;
                     case "SAMPLESTART":
-                        if (TryParseFiniteDouble(rawValue, out double sampleStart) && sampleStart > 0.0)
-                            song.SampleStartTicks = ChartTime.FromSeconds(sampleStart).Ticks;
+                        if (ChartNumber.TryRead(rawValue, out ChartNumber sampleStart) && sampleStart.Value > 0.0)
+                            song.SampleStartTicks = ChartTime.FromSeconds(sampleStart.Value).Ticks;
                         break;
                     case "OFFSET":
-                        if (TryParseFiniteDouble(rawValue, out double songOffset))
+                        if (ChartNumber.TryRead(rawValue, out ChartNumber songOffset))
                             song.OffsetSeconds = songOffset;
                         break;
                     case "BPMS":
@@ -389,10 +390,10 @@ namespace OpenRT.Formats.Importers
         private static (OrtmChart Chart, List<OrtmTimingPoint> TimingPoints)? BuildChart(
             string stepsType,
             string chartName,
-            double offsetSeconds,
-            List<(double Beat, double Bpm)> bpms,
-            List<(double Beat, double Duration)> stops,
-            List<(double Beat, double Multiplier)> scrolls,
+            ChartNumber offsetSeconds,
+            List<(ChartNumber Beat, ChartNumber Bpm)> bpms,
+            List<(ChartNumber Beat, ChartNumber Duration)> stops,
+            List<(ChartNumber Beat, ChartNumber Multiplier)> scrolls,
             string noteData,
             List<OrtmDiagnostic> warnings)
         {
@@ -439,14 +440,13 @@ namespace OpenRT.Formats.Importers
 
                 if (rows.Count == 0) continue;
 
-                double measureStartBeat = measureIndex * 4.0;
+                Int128 measureStart = measureIndex * BeatsPerMeasure;
                 for (int rowIndex = 0; rowIndex < rows.Count; rowIndex++)
                 {
                     string row = rows[rowIndex];
                     if (row.Length < keyCount) continue;
 
-                    double beat = measureStartBeat + (4.0 * rowIndex) / rows.Count;
-                    long ticks = timeline.BeatToTicks(beat);
+                    long ticks = timeline.Clock.TicksAt(BeatPlace.InMeasure(measureStart, BeatsPerMeasure, rowIndex, rows.Count));
 
                     for (int col = 0; col < keyCount; col++)
                     {
@@ -484,88 +484,39 @@ namespace OpenRT.Formats.Importers
             return notes;
         }
 
-        private sealed class StepTimeline
-        {
-            private readonly double offsetSeconds;
-            private readonly List<(double Beat, double Bpm)> bpms;
-            private readonly List<(double Beat, double Duration)> stops;
+        // The anchors say where the chart's beats stand: one for each tempo change and one where each stop ends.
+        private sealed record StepTimeline(
+            BeatClock Clock,
+            List<OrtmTimingPoint> TimingPoints,
+            List<OrtmScrollVelocity> ScrollVelocities,
+            List<BeatAnchor> BeatAnchors);
 
-            public List<OrtmTimingPoint> TimingPoints { get; }
-            public List<OrtmScrollVelocity> ScrollVelocities { get; }
-
-            /// <summary>Where the chart's beats stand: one anchor for each tempo change and one where each stop ends.</summary>
-            public List<BeatAnchor> BeatAnchors { get; } = new();
-
-            public StepTimeline(
-                double offsetSeconds,
-                List<(double Beat, double Bpm)> bpms,
-                List<(double Beat, double Duration)> stops,
-                List<OrtmTimingPoint> timingPoints,
-                List<OrtmScrollVelocity> scrollVelocities)
-            {
-                this.offsetSeconds = offsetSeconds;
-                this.bpms = bpms;
-                this.stops = stops;
-                TimingPoints = timingPoints;
-                ScrollVelocities = scrollVelocities;
-            }
-
-            public double BeatToSeconds(double targetBeat)
-            {
-                // Beat 0 occurs at -offsetSeconds; stops at beat b delay all beats strictly greater than b.
-                double seconds = -offsetSeconds;
-                double currentBeat = 0.0;
-                double currentBpm = bpms[0].Bpm;
-
-                if (targetBeat <= 0.0)
-                    return seconds + (targetBeat * 60.0 / currentBpm);
-
-                for (int i = 1; i < bpms.Count; i++)
-                {
-                    if (bpms[i].Beat >= targetBeat)
-                        break;
-                    seconds += (bpms[i].Beat - currentBeat) * (60.0 / currentBpm);
-                    currentBeat = bpms[i].Beat;
-                    currentBpm = bpms[i].Bpm;
-                }
-                seconds += (targetBeat - currentBeat) * (60.0 / currentBpm);
-
-                for (int i = 0; i < stops.Count; i++)
-                {
-                    if (stops[i].Beat < targetBeat)
-                        seconds += stops[i].Duration;
-                    else
-                        break;
-                }
-
-                return seconds;
-            }
-
-            public long BeatToTicks(double beat) => ChartTime.FromSeconds(BeatToSeconds(beat)).Ticks;
-        }
-
+        // Beat 0 is at minus the offset, and a stop holds back every beat after its own.
         private static StepTimeline BuildTimingProfile(
-            double offsetSeconds,
-            List<(double Beat, double Bpm)> rawBpms,
-            List<(double Beat, double Duration)> rawStops,
-            List<(double Beat, double Multiplier)> rawScrolls)
+            ChartNumber offsetSeconds,
+            List<(ChartNumber Beat, ChartNumber Bpm)> rawBpms,
+            List<(ChartNumber Beat, ChartNumber Duration)> rawStops,
+            List<(ChartNumber Beat, ChartNumber Multiplier)> rawScrolls)
         {
-            var bpms = NormalizeBeatPairs(rawBpms, defaultAtZero: 120.0);
             var stops = NormalizeStops(rawStops);
-            var scrolls = NormalizeBeatPairs(rawScrolls, defaultAtZero: null);
+            var scrolls = LastOfEachBeat(rawScrolls);
+            // Trillionths of a second are picoseconds.
+            var clock = new BeatClock(
+                -offsetSeconds.Exact,
+                NormalizeTempos(rawBpms).Select(tempo => (BeatPlace.At(tempo.Beat), tempo.Value)),
+                stops.Select(stop => (BeatPlace.At(stop.Beat), stop.Length)).ToList());
 
-            var temp = new StepTimeline(offsetSeconds, bpms, stops, new List<OrtmTimingPoint>(), new List<OrtmScrollVelocity>());
-
-            var timingPoints = new List<OrtmTimingPoint>(bpms.Count);
-            var anchors = new List<BeatAnchor>(bpms.Count + stops.Count);
-            for (int i = 0; i < bpms.Count; i++)
+            var timingPoints = new List<OrtmTimingPoint>(clock.TempoCount);
+            var anchors = new List<BeatAnchor>(clock.TempoCount + stops.Count);
+            for (int i = 0; i < clock.TempoCount; i++)
             {
-                long ticks = temp.BeatToTicks(bpms[i].Beat);
-                anchors.Add(new BeatAnchor(ticks, bpms[i].Beat, 60000.0 / bpms[i].Bpm));
+                BeatPlace beat = clock.BeatOfTempo(i);
+                long ticks = clock.TicksAt(beat);
+                anchors.Add(new BeatAnchor(ticks, beat.Beats, 60000.0 / clock.Bpm(i)));
                 timingPoints.Add(new OrtmTimingPoint
                 {
                     TimeTicks = ticks,
-                    Bpm = bpms[i].Bpm,
+                    Bpm = clock.Bpm(i),
                     MeterNumerator = 4,
                     MeterDenominator = 4
                 });
@@ -573,79 +524,67 @@ namespace OpenRT.Formats.Importers
             timingPoints = timingPoints.OrderBy(tp => tp.TimeTicks).ToList();
 
             var svList = new List<OrtmScrollVelocity>();
-            for (int i = 0; i < scrolls.Count; i++)
-                svList.Add(new OrtmScrollVelocity(temp.BeatToTicks(scrolls[i].Beat), scrolls[i].Value));
+            foreach (var (beat, multiplier) in scrolls)
+                svList.Add(new OrtmScrollVelocity(clock.TicksAt(BeatPlace.At(beat)), multiplier.Value));
 
             int tempo = 0;
             for (int i = 0; i < stops.Count; i++)
             {
-                double stopStartSec = temp.BeatToSeconds(stops[i].Beat);
-                long startTicks = ChartTime.FromSeconds(stopStartSec).Ticks;
-                long endTicks = ChartTime.FromSeconds(stopStartSec + stops[i].Duration).Ticks;
+                BeatPlace beat = BeatPlace.At(stops[i].Beat);
+                long startTicks = clock.TicksAtStop(i);
+                long endTicks = clock.TicksAfterStop(i);
                 double resumeMultiplier = ActiveScrollMultiplierAt(scrolls, stops[i].Beat);
                 svList.Add(new OrtmScrollVelocity(startTicks, 0.0));
                 if (endTicks > startTicks)
                     svList.Add(new OrtmScrollVelocity(endTicks, resumeMultiplier));
-                while (tempo + 1 < bpms.Count && bpms[tempo + 1].Beat <= stops[i].Beat) tempo++;
-                anchors.Add(new BeatAnchor(endTicks, stops[i].Beat, 60000.0 / bpms[tempo].Bpm));
+                while (tempo + 1 < clock.TempoCount && clock.BeatOfTempo(tempo + 1).CompareTo(beat) <= 0) tempo++;
+                anchors.Add(new BeatAnchor(endTicks, beat.Beats, 60000.0 / clock.Bpm(tempo)));
             }
 
             if (svList.Count > 1)
                 svList = svList.OrderBy(sv => sv.TimeTicks).ToList();
 
-            var timeline = new StepTimeline(offsetSeconds, bpms, stops, timingPoints, svList);
             // Stable, so that of two anchors at one time the later beat stands last.
-            timeline.BeatAnchors.AddRange(anchors.OrderBy(a => a.TimeTicks).ThenBy(a => a.Beat));
-            return timeline;
+            return new StepTimeline(clock, timingPoints, svList, anchors.OrderBy(a => a.TimeTicks).ThenBy(a => a.Beat).ToList());
         }
 
-        private static List<(double Beat, double Bpm)> NormalizeBeatPairs(List<(double Beat, double Bpm)> raw, double defaultAtZero)
+        // The tempos by beat, the first one on beat 0.
+        private static List<(Int128 Beat, ChartNumber Value)> NormalizeTempos(List<(ChartNumber Beat, ChartNumber Bpm)> raw)
         {
-            var byBeat = new SortedDictionary<double, double>();
+            var tempos = LastOfEachBeat(raw);
+            if (tempos.Count == 0) tempos.Add((0, ChartNumber.Whole(120)));
+            else if (tempos[0].Beat != 0) tempos.Insert(0, (0, tempos[0].Value));
+            return tempos;
+        }
+
+        private static List<(Int128 Beat, ChartNumber Value)> LastOfEachBeat(List<(ChartNumber Beat, ChartNumber Value)> raw)
+        {
+            var byBeat = new SortedDictionary<Int128, ChartNumber>();
             foreach (var (beat, value) in raw)
             {
-                if (double.IsFinite(beat) && beat >= 0.0 && double.IsFinite(value) && value > 0.0)
-                    byBeat[beat] = value;
+                if (beat.Exact >= 0) byBeat[beat.Exact] = value;
             }
-            if (byBeat.Count == 0)
-                byBeat[0.0] = defaultAtZero;
-            else if (!byBeat.ContainsKey(0.0))
-                byBeat[0.0] = byBeat.First().Value;
-
-            return byBeat.Select(kv => (kv.Key, kv.Value)).ToList();
+            return byBeat.Select(entry => (entry.Key, entry.Value)).ToList();
         }
 
-        private static List<(double Beat, double Value)> NormalizeBeatPairs(List<(double Beat, double Multiplier)> raw, double? defaultAtZero)
+        // The stops by beat with their lengths in trillionths of a second. Those of one beat add up.
+        private static List<(Int128 Beat, Int128 Length)> NormalizeStops(List<(ChartNumber Beat, ChartNumber Duration)> raw)
         {
-            var byBeat = new SortedDictionary<double, double>();
-            foreach (var (beat, value) in raw)
-            {
-                if (double.IsFinite(beat) && beat >= 0.0 && double.IsFinite(value))
-                    byBeat[beat] = value;
-            }
-            if (byBeat.Count == 0 && defaultAtZero is double def)
-                byBeat[0.0] = def;
-            return byBeat.Select(kv => (kv.Key, kv.Value)).ToList();
-        }
-
-        private static List<(double Beat, double Duration)> NormalizeStops(List<(double Beat, double Duration)> raw)
-        {
-            var byBeat = new SortedDictionary<double, double>();
+            var byBeat = new SortedDictionary<Int128, Int128>();
             foreach (var (beat, duration) in raw)
             {
-                if (double.IsFinite(beat) && beat >= 0.0 && double.IsFinite(duration) && duration > 0.0)
-                    byBeat[beat] = byBeat.TryGetValue(beat, out double existing) ? existing + duration : duration;
+                if (beat.Exact >= 0) byBeat[beat.Exact] = byBeat.GetValueOrDefault(beat.Exact) + duration.Exact;
             }
-            return byBeat.Select(kv => (kv.Key, kv.Value)).ToList();
+            return byBeat.Select(entry => (entry.Key, entry.Value)).ToList();
         }
 
-        private static double ActiveScrollMultiplierAt(List<(double Beat, double Value)> scrolls, double beat)
+        private static double ActiveScrollMultiplierAt(List<(Int128 Beat, ChartNumber Value)> scrolls, Int128 beat)
         {
             double active = 1.0;
             for (int i = 0; i < scrolls.Count; i++)
             {
                 if (scrolls[i].Beat <= beat)
-                    active = scrolls[i].Value;
+                    active = scrolls[i].Value.Value;
                 else
                     break;
             }
@@ -707,9 +646,9 @@ namespace OpenRT.Formats.Importers
             return tags;
         }
 
-        private static List<(double Beat, double Value)> ParseBeatValuePairs(string raw, bool requirePositiveValue)
+        private static List<(ChartNumber Beat, ChartNumber Value)> ParseBeatValuePairs(string raw, bool requirePositiveValue)
         {
-            var list = new List<(double, double)>();
+            var list = new List<(ChartNumber, ChartNumber)>();
             if (string.IsNullOrWhiteSpace(raw)) return list;
 
             string[] entries = raw.Split(',', StringSplitOptions.RemoveEmptyEntries);
@@ -718,16 +657,12 @@ namespace OpenRT.Formats.Importers
                 string entry = entries[i].Trim();
                 int eq = entry.IndexOf('=');
                 if (eq <= 0 || eq >= entry.Length - 1) continue;
-                if (!TryParseFiniteDouble(entry[..eq], out double beat)) continue;
-                if (!TryParseFiniteDouble(entry[(eq + 1)..], out double value)) continue;
-                if (requirePositiveValue && value <= 0.0) continue;
+                if (!ChartNumber.TryRead(entry[..eq], out ChartNumber beat)) continue;
+                if (!ChartNumber.TryRead(entry[(eq + 1)..], out ChartNumber value)) continue;
+                if (requirePositiveValue && value.Exact <= 0) continue;
                 list.Add((beat, value));
             }
             return list;
         }
-
-        private static bool TryParseFiniteDouble(string raw, out double value) =>
-            double.TryParse(raw.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value)
-            && double.IsFinite(value);
     }
 }

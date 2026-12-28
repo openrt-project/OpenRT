@@ -426,8 +426,8 @@ namespace OpenRT.Tests.Formats
         {
             var map = Import(Write(root, "cases.bms", TwoCases)).Map!;
 
-            // The later line of an id wins.
-            Assert.That(map.TimingPoints.Select(t => (t.TimeTicks, t.Bpm)), Is.EqualTo(new[] { (0L, 200.0), (12_000_000L, 200.0) }));
+            // The later line of an id wins, so both changes state one tempo, and the second is none.
+            Assert.That(map.TimingPoints.Select(t => (t.TimeTicks, t.Bpm)), Is.EqualTo(new[] { (0L, 200.0) }));
             Assert.That(NotesOf(map.Charts[0]), Is.EqualTo(new[]
             {
                 (0L, OrtmNoteKind.Hold, 6_000_000L),
@@ -734,10 +734,10 @@ namespace OpenRT.Tests.Formats
         }
 
         [Test]
-        public void AChartWithSeveralTemposAndStopsKeepsTheIdentityEarlierReleasesGaveIt()
+        public void HalvesOfATickAreRoundedUpThroughSeveralTemposAndStops()
         {
-            // Notes on odd 2048ths of a measure at 150 BPM fall half way between two ticks, so the last bit of the sum of
-            // the tempo stretches and stops before a note decides which tick it takes. The tempos, written in hex, are
+            // Notes on odd 2048ths of a measure at 150 BPM fall half way between two ticks, so a sum that is off by its
+            // last bit gives some of them the tick before. The tempos, written in hex, are
             // 150 with stretches at 200, 100, 50 and 250 between, of uneven lengths.
             var text = new StringBuilder("#TITLE Pinned\n#BPM 150\n#STOP01 12\n");
             string tempos = "96009600000096C80000000096640000009600003200009600FA009664960000";
@@ -748,8 +748,20 @@ namespace OpenRT.Tests.Formats
 
             var chart = Import(Write(root, "pinned.bms", text.ToString())).Map!.Charts[0];
 
-            // Scores and replays are kept under this identity, so it must not change for this file.
-            Assert.That(chart.ChartHash, Is.EqualTo("61b1c04b20096be7dc95cc29a6777b800458526aead681c17bec24e1f089dac3"));
+            // A 2048th is a whole number of picoseconds at each of these tempos. A stop of 12 units lasts 128 of them.
+            var expected = new List<long>();
+            long picoseconds = 0, step = 0;
+            for (int place = 0; place < 8 * 2048; place++)
+            {
+                int row = place % 2048;
+                int tempo = row % 64 == 0 ? Convert.ToInt32(tempos.Substring(row / 32, 2), 16) : 0;
+                if (tempo > 0) step = 240_000_000_000_000 / 2048 / tempo;
+                if (row % 8 == 1) expected.Add((picoseconds + 50_000) / 100_000);
+                if (row % 512 == 0) picoseconds += 128 * step;
+                picoseconds += step;
+            }
+            Assert.That(expected, Has.Count.EqualTo(8 * 256));
+            Assert.That(chart.Notes.Select(note => note.StartTicks), Is.EqualTo(expected));
         }
 
         [Test]

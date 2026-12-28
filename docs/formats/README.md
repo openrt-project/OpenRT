@@ -69,6 +69,17 @@ Every main entry stores its version as `[major, minor]`: key `0` in the CBOR fil
 - Time `0` of a chart is the start of the song's audio file.
 - Lists of times sorted in order are stored as differences: the first value is the time itself, and each later value is the difference from the one before it. Small differences take fewer bytes in CBOR, and the lists compress well.
 
+### Charts written in beats
+
+StepMania, Etterna and BMS files give beats, tempos and stops instead of times. Their ticks are worked out in whole numbers only, so every program gets the same ones:
+
+1. Each number of the file is read as the decimal it is, rounded to 12 digits after the point. A number beyond plus or minus 10^12 counts as that. A place inside a measure stays an exact fraction, such as a third.
+2. A tempo equal to the one that already runs is ignored.
+3. The song offset, each stretch of one tempo and each stop are rounded once, to a picosecond. A stop of a BMS chart has the length its unit has at the tempo of its beat.
+4. The time of a note is the start of its stretch, plus the stops on earlier beats, plus the way from the start of the stretch to the note, which is not rounded on its own. The sum is rounded once, to a tick, and set to the last allowed time if it is beyond it.
+
+Every rounding is to the nearest, halves up. So a song offset that changes by a whole number of ticks moves every note by exactly that, and stating a tempo again moves none. These times lie within a tick of what the same sum gives in double-precision numbers.
+
 ## Keys
 
 Notes use the 41 keys of a keyboard, numbered by position, row by row:
