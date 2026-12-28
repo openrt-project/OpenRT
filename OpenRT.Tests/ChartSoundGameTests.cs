@@ -577,6 +577,25 @@ namespace OpenRT.Tests
             Assert.That(Get<PlayResult>("playResult").HitErrors, Has.Count.EqualTo(2).And.All.EqualTo(55.0).Within(1.0));
         }
 
+        [Test, NonParallelizable] // The line is read from the console.
+        public void APreviewThatFailsToLoadIsLoggedWithoutThePlayersFolders()
+        {
+            var song = new BeatmapSet
+            {
+                SourceKind = RtmParser.ExternalFolderSourceKind,
+                ArchivePath = Path.Combine(library.Root, "Alpha.osz")
+            };
+
+            // No chart at all stands for any fault of the load.
+            string[] lines = ConsoleLog.LinesWith("ERR_PREVIEW_LOAD_FAILED",
+                () => Call("LoadPreview", Get<int>("previewGeneration"), song, null, false, false));
+
+            Assert.That(lines, Has.Length.EqualTo(1));
+            Assert.That(lines[0], Does.StartWith("[ERROR] ERR_PREVIEW_LOAD_FAILED: Alpha.osz: ArgumentNullException: "));
+            Assert.That(lines[0], Does.Contain(" [at "), "the report that leaves the folders out");
+            Assert.That(lines[0], Does.Not.Contain(Path.GetFileName(library.Root)));
+        }
+
         [Test]
         public void AWatchedReplayHasTheNoteSoundsInItsMusic()
         {

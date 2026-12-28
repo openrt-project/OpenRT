@@ -269,23 +269,27 @@ namespace OpenRT.Gameplay
         private const int ReportedDepth = 3;
         private const int ReportedCalls = 8;
 
-        private static string SongName(BeatmapSet set) =>
+        /// <summary>The file name of the song's folder or archive, for the log.</summary>
+        internal static string SongName(BeatmapSet set) =>
             Path.GetFileName(Path.TrimEndingDirectorySeparator(set.ArchivePath ?? set.FolderPath ?? ""));
 
         /// <summary>
         /// One line that says enough to find a fault that shows only sometimes: each exception's type, message and the methods
         /// it came through, down through its inner exceptions. Players share their logs, so it holds no source paths, and the
-        /// folders of <paramref name="set"/> and of the player are left out of the messages.
+        /// folders of <paramref name="set"/>, of its music and of the player are left out of the messages.
         /// </summary>
         internal static string Describe(Exception failure, BeatmapSet? set)
         {
             var report = new StringBuilder();
             Append(failure, 0);
-            string line = report.ToString().ReplaceLineEndings(" ");
+            string line = report.ToString();
+            // The music comes first, while its path is still whole: in a song folder it begins with the folder's.
+            if (set?.AudioFilePath is { Length: > 0 } music) line = line.Replace(music, Path.GetFileName(music));
             if (set?.ArchivePath is { Length: > 0 } archive) line = line.Replace(archive, SongName(set));
             if (set?.FolderPath is { Length: > 0 } folder) line = line.Replace(folder, SongName(set));
             string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            return home.Length > 1 ? line.Replace(home, "~") : line;
+            // Flattened last: a folder can have a line break in its name, and is only found while that is whole.
+            return (home.Length > 1 ? line.Replace(home, "~") : line).ReplaceLineEndings(" ");
 
             void Append(Exception current, int depth)
             {

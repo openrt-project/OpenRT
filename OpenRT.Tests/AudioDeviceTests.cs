@@ -246,6 +246,83 @@ namespace OpenRT.Tests
             }
         }
 
+        /// <summary>
+        /// A path in a folder of its own, spelled as no message of the system spells it: with a step that leads nowhere and,
+        /// on Windows, with the other separator.
+        /// </summary>
+        private static string OddlySpelled(string folder, string name) =>
+            Path.Combine(Path.GetTempPath(), folder, ".", name).Replace(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+        [Test, NonParallelizable]
+        public void ASongThatIsNoAudioIsLoggedWithoutItsFolders()
+        {
+            using var audio = new AudioManager();
+            if (!audio.IsInitialized) Assert.Ignore("BASS is not available in this test environment");
+            string folder = $"openrt-player-{Guid.NewGuid():N}", name = $"damaged-{Guid.NewGuid():N}.flac";
+            Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), folder));
+            try
+            {
+                string song = OddlySpelled(folder, name);
+                File.WriteAllText(song, "not a sound");
+
+                string[] lines = ConsoleLog.LinesWith(name, () => Assert.That(audio.LoadTrack(song), Is.Null));
+
+                Assert.That(lines, Has.Length.EqualTo(1));
+                Assert.That(lines[0], Does.StartWith($"[ERROR] Failed to load stream {name}: ").And.Not.Contain(folder));
+            }
+            finally
+            {
+                Directory.Delete(Path.Combine(Path.GetTempPath(), folder), recursive: true);
+            }
+        }
+
+        [Test, NonParallelizable]
+        public void AFileThatDoesNotOpenIsLoggedWithoutItsFolders()
+        {
+            string folder = $"openrt-player-{Guid.NewGuid():N}", name = $"held-{Guid.NewGuid():N}.wav";
+            Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), folder));
+            try
+            {
+                string missing = OddlySpelled(folder, name);
+                string system = Assert.Throws<FileNotFoundException>(() => File.OpenRead(missing))!.Message;
+                Assert.That(system, Does.Contain(folder), "the system's message names the folders");
+                Assert.That(system, Does.Not.Contain(missing), "in a spelling of its own");
+
+                string[] lines = ConsoleLog.LinesWith(name, () => Assert.That(AudioManager.OpenFileStream(missing, BassFlags.Decode), Is.Zero));
+
+                Assert.That(lines, Has.Length.EqualTo(1));
+                Assert.That(lines[0], Does.StartWith($"[ERROR] ERR_AUDIO_FILE_UNREADABLE: {name}: ").And.Not.Contain(folder));
+                Assert.That(lines[0], Does.Contain($"'{name}'"), "what the system says is kept");
+            }
+            finally
+            {
+                Directory.Delete(Path.Combine(Path.GetTempPath(), folder), recursive: true);
+            }
+        }
+
+        [Test, NonParallelizable]
+        public void ASampleThatIsNoAudioIsLoggedWithoutItsFolders()
+        {
+            using var audio = new AudioManager();
+            if (!audio.IsInitialized) Assert.Ignore("BASS is not available in this test environment");
+            string folder = $"openrt-player-{Guid.NewGuid():N}", name = $"damaged-{Guid.NewGuid():N}.wav";
+            Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), folder));
+            try
+            {
+                string sound = OddlySpelled(folder, name);
+                File.WriteAllText(sound, "not a sound");
+
+                string[] lines = ConsoleLog.LinesWith(name, () => Assert.That(audio.LoadSample("hitsound", sound), Is.Null));
+
+                Assert.That(lines, Has.Length.EqualTo(1));
+                Assert.That(lines[0], Does.StartWith($"[WARN] Bass.SampleLoad failed for 'hitsound' ({name}): ").And.Not.Contain(folder));
+            }
+            finally
+            {
+                Directory.Delete(Path.Combine(Path.GetTempPath(), folder), recursive: true);
+            }
+        }
+
         [Test]
         public void AFileIsHeldForBassUntilItClosesIt()
         {

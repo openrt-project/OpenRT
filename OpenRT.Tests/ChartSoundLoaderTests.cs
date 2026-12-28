@@ -109,6 +109,18 @@ namespace OpenRT.Tests
             Assert.That(report, Does.Not.Contain(root).And.Not.Contain(".cs").And.Not.Contain("\n"));
         }
 
+        [Test]
+        public void AFolderWithALineBreakInItsNameIsLeftOutOfTheReportToo()
+        {
+            // A line separator, which a folder's name can hold on every system.
+            string folder = Path.Combine(root, "two\u2028lines");
+            var set = new BeatmapSet { FolderPath = folder };
+
+            string report = ChartSoundLoader.Describe(new IOException($"cannot read '{Path.Combine(folder, "kick.wav")}'"), set);
+
+            Assert.That(report, Is.EqualTo($"IOException: cannot read '{Path.Combine("two lines", "kick.wav")}'"));
+        }
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void FailToRead(string path) =>
             throw new IOException($"cannot read '{path}'", new NullReferenceException("no handle"));

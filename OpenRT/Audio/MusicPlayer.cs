@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using OpenRT.Beatmaps;
+using OpenRT.Gameplay;
 using OpenRT.Storage;
 
 namespace OpenRT.Audio
@@ -662,7 +663,7 @@ namespace OpenRT.Audio
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 // A fault in a decoder or the audio backend must still publish a result, or the song would load for ever.
-                Console.WriteLine($"[ERROR] ERR_MUSIC_LOAD_FAILED: {set.ArchivePath ?? set.FolderPath}: {ex.GetType().Name}: {ex.Message}");
+                Console.WriteLine($"[ERROR] ERR_MUSIC_LOAD_FAILED: {ChartSoundLoader.SongName(set)}: {ChartSoundLoader.Describe(ex, set)}");
             }
 
             Loaded? replaced;
