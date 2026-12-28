@@ -84,6 +84,8 @@ StepMania, Etterna and BMS files give beats, tempos and stops instead of times. 
 
 So a song offset that changes by a whole number of ticks moves every note by exactly that, and stating a tempo again moves none.
 
+In StepMania and Etterna files, `//` and what follows it on its line are left out first. A tag `#NAME:value;` without its `;` ends before the next `#` that has only spaces, tabs or nothing in front of it, back to the start of its line or to a `:`. A `#` right behind a `:` belongs to the value.
+
 `#DELAYS`, `#WARPS`, and tempos and stops below 0 are not read.
 
 ## Keys

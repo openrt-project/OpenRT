@@ -636,43 +636,37 @@ namespace OpenRT.Formats.Importers
             return sb.ToString();
         }
 
+        // A tag without its ';' ends before the next '#' that has only blanks in front of it, back to the start of its line or
+        // to a ':'. A '#' right behind a ':' belongs to the value.
         private static List<(string Key, string Value)> ParseTags(string content)
         {
             var tags = new List<(string, string)>();
             int i = 0;
-            int len = content.Length;
-            while (i < len)
+            while ((i = content.IndexOf('#', i)) >= 0)
             {
-                int hash = content.IndexOf('#', i);
-                if (hash < 0) break;
-
-                int colon = content.IndexOf(':', hash + 1);
-                if (colon < 0) break;
-
-                string key = content.Substring(hash + 1, colon - hash - 1).Trim();
-                int pos = colon + 1;
-                var valueBuilder = new StringBuilder();
-                while (pos < len)
+                i++;
+                var text = new StringBuilder();
+                int colon = -1;
+                bool onlyBlanks = true;
+                for (; i < content.Length && content[i] != ';'; i++)
                 {
-                    char ch = content[pos];
-                    if (ch == '\\' && pos + 1 < len)
+                    char ch = content[i];
+                    if (ch == '#' && onlyBlanks && content[i - 1] != ':') break;
+                    if (ch == '\\' && i + 1 < content.Length)
                     {
-                        valueBuilder.Append(content[pos + 1]);
-                        pos += 2;
+                        text.Append(content[++i]);
+                        onlyBlanks = false;
                         continue;
                     }
-                    if (ch == ';')
-                    {
-                        pos++;
-                        break;
-                    }
-                    valueBuilder.Append(ch);
-                    pos++;
+                    if (ch == ':' && colon < 0) colon = text.Length;
+                    onlyBlanks = ch is '\n' or ':' || (onlyBlanks && char.IsWhiteSpace(ch));
+                    text.Append(ch);
                 }
 
+                string tag = text.ToString();
+                string key = (colon < 0 ? tag : tag[..colon]).Trim();
                 if (key.Length > 0)
-                    tags.Add((key, valueBuilder.ToString()));
-                i = pos;
+                    tags.Add((key, colon < 0 ? "" : tag[(colon + 1)..]));
             }
             return tags;
         }
