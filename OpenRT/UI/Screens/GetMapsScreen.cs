@@ -117,7 +117,7 @@ namespace OpenRT.UI.Screens
 
         /// <summary>Everything a snapshot is made from, compared without building one.</summary>
         private readonly record struct Stamp(
-            (long Changes, MapSearchState Search, MapCounts? Counts, object? Library, object Downloads, long? Free, object? Account, DailyDownloads? Today, bool Heard) Data,
+            (long Changes, MapSearchState Search, MapCounts? Counts, object? Library, object Downloads, long? Free, object? Account, DailyDownloads? Today, bool RefusedToday) Data,
             (int Covers, float Scroll, float QueueScroll, object? Pill, object? Player, MenuRailStyle Rail, object Words) View,
             (long? Number, bool Sounding) Preview);
 
@@ -198,7 +198,7 @@ namespace OpenRT.UI.Screens
         // Counted when the downloads change, so that a step which changes none of them does not go through them.
         private int finished, active, paused;
         private GetMapsBanner jobBanner;
-        private bool connectionWaits;
+        private bool limited, connectionWaits;
         private readonly List<string> wantedCovers = new();
 
         private IReadOnlyList<MapModeChoice> modes = Array.Empty<MapModeChoice>();
@@ -354,8 +354,10 @@ namespace OpenRT.UI.Screens
                 retryDueMs ??= now + AskAgainMs;
                 if (now < retryDueMs) return;
                 retryDueMs = null;
-                // The warning stays while it asks, so that the list does not move down and back.
-                heldBanner = BannerOf(state);
+                // The warning that the page did not come stays while it asks, so that the list does not move down and back. One
+                // about the downloads stands or goes with them.
+                heldBanner = published?.Model.Banner is { } shown and (GetMapsBanner.ConnectionLost or GetMapsBanner.ServerUnreachable)
+                    ? shown : GetMapsBanner.None;
                 service.Search.Retry();
                 changes++;
             }
@@ -459,7 +461,7 @@ namespace OpenRT.UI.Screens
             var library = environment.Library();
             var items = downloads.Items;
             var stamp = new Stamp(
-                (changes, state, search.Counts, library, items, free, Account?.State, Account?.DownloadsToday, Account?.DownloadsHeard ?? true),
+                (changes, state, search.Counts, library, items, free, Account?.State, Account?.DownloadsToday, Account?.DownloadsRefused == true),
                 (covers.Version, scroller.Position, queueScroll, environment.PillStamp(), environment.PlayerStamp(), environment.RailStyle(),
                     TextStore.Current),
                 (preview.Number, preview.Sounding));
@@ -644,7 +646,7 @@ namespace OpenRT.UI.Screens
             var next = new List<MapJob>(items.Count);
             bool moved = items.Count != queue.Count;
             int done = 0, left = 0, held = 0;
-            bool full = false, unwritable = false, closed = false, elsewhere = false, offline = false, limited = false;
+            bool full = false, unwritable = false, closed = false, elsewhere = false, offline = false, refused = false;
             for (int i = 0; i < items.Count; i++)
             {
                 var item = items[i];
@@ -663,7 +665,7 @@ namespace OpenRT.UI.Screens
                         unwritable |= reason == DownloadFailure.Unwritable;
                         closed |= reason == DownloadFailure.Closed;
                         elsewhere |= reason == DownloadFailure.UsedByAnotherWindow;
-                        limited |= reason == DownloadFailure.DailyLimit;
+                        refused |= reason == DownloadFailure.DailyLimit;
                         break;
                     case DownloadState.Waiting { Reason: var wait }:
                         closed |= wait == WaitReason.Closed;
@@ -676,11 +678,11 @@ namespace OpenRT.UI.Screens
             active = left;
             paused = held;
             connectionWaits = offline;
+            limited = refused;
             jobBanner = full ? GetMapsBanner.DriveFull
                 : unwritable ? GetMapsBanner.CannotSave
                 : elsewhere ? GetMapsBanner.AnotherWindow
                 : closed ? GetMapsBanner.DownloadsClosed
-                : limited ? GetMapsBanner.DailyLimit
                 : GetMapsBanner.None;
             if (focus == GetMapsFocus.Queue && queue.Count > 0) focusIndex = Math.Min(focusIndex, queue.Count * 2 - 2 + focusIndex % 2);
             if (!moved) return;
@@ -738,15 +740,15 @@ namespace OpenRT.UI.Screens
 
         private bool Choosable(MapCard card) => !owned.Contains(card.Number) && JobOf(card.Number) is null or { Refused: true };
 
-        // What holds for every download is said once, above the list, and not on each map.
+        // What holds for every download is said once, above the list, and not on each map: what the player has to mend first, then
+        // what the server or the connection keeps back, and last the good news, which waits.
         private GetMapsBanner BannerOf(MapSearchState state)
         {
-            bool refused = jobBanner == GetMapsBanner.DailyLimit;
-            // The used up day is over once the server allows downloads again, although the refused ones still wait for a press.
-            bool again = refused && Account?.DownloadsToday is { Left: > 0 };
-            // Until the server has said anything after a sign-in, the refusal can be about another account.
-            bool usedUp = refused && !again && Account?.DownloadsHeard != false;
-            if (refused ? usedUp : jobBanner != GetMapsBanner.None) return jobBanner;
+            if (jobBanner != GetMapsBanner.None) return jobBanner;
+            // Downloads refused for a used up day are kept over days and accounts, so they alone say nothing of today. Without a
+            // number of today or a refusal of today to this account nothing is said.
+            long? left = Account?.DownloadsToday?.Left;
+            if (limited && (left == 0 || (left == null && Account?.DownloadsRefused == true))) return GetMapsBanner.DailyLimit;
             if (heldBanner != GetMapsBanner.None && state.Phase == SearchPhase.LoadingMore) return heldBanner;
             if (state.Phase == SearchPhase.Failed && state.Maps.Count > 0
                 && state.Failure?.Fault is not (MapFault.SignInNeeded or MapFault.SessionEnded or MapFault.Suspended or MapFault.Closing))
@@ -759,10 +761,8 @@ namespace OpenRT.UI.Screens
                 };
             }
             if (connectionWaits) return GetMapsBanner.ConnectionLost;
-            if (again) return GetMapsBanner.DownloadsAgain;
-            return waitShown && state.Phase is SearchPhase.Loading or SearchPhase.LoadingMore
-                ? GetMapsBanner.ServerBusy
-                : GetMapsBanner.None;
+            if (waitShown && state.Phase is SearchPhase.Loading or SearchPhase.LoadingMore) return GetMapsBanner.ServerBusy;
+            return limited && left > 0 ? GetMapsBanner.DownloadsAgain : GetMapsBanner.None;
         }
 
         private GetMapsViewModel BuildModel(MapSearchState state)

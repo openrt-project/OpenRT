@@ -74,6 +74,8 @@ namespace OpenRT.Accounts
         private DateTimeOffset? askAt;
         // Not before this, after a question without an answer.
         private DateTimeOffset notBefore;
+        // When the day is over on which a download was refused because it is used up, by the clock here.
+        private DateTimeOffset refusedUntil;
         // Questions for the files of a map that have no answer yet.
         private int filesOut;
         // What has happened since the question that is out: whether one for files was or is on its way beside it, how many of
@@ -87,8 +89,11 @@ namespace OpenRT.Accounts
         /// <summary>The numbers of the running day; null while they are not known.</summary>
         public DailyDownloads? Today => known != null && clock() < ends ? known.Value with { NextDay = nextDay } : null;
 
-        /// <summary>Whether the server has said anything of this session's downloads yet, numbers or a refusal.</summary>
-        public bool IsHeard { get; private set; }
+        /// <summary>
+        /// Whether the server has refused this session a download on the running day because the day's are used up, and has not
+        /// told of any left since.
+        /// </summary>
+        public bool IsRefused => clock() < refusedUntil;
 
         // A question beside one for files would leave the number as unsure as it is.
         public bool IsDue => askAt is { } at && clock() is var now && now >= at && now >= notBefore && !(unsure && filesOut > 0);
@@ -98,7 +103,7 @@ namespace OpenRT.Accounts
         {
             known = null;
             unsure = false;
-            IsHeard = false;
+            refusedUntil = default;
             filesOut = 0;
             askAt = clock();
             notBefore = default;
@@ -118,7 +123,6 @@ namespace OpenRT.Accounts
         public void Told(DailyDownloads? told, DateTimeOffset? serverTime)
         {
             var now = clock();
-            IsHeard = true;
             unsure = told != null && (crossed || filesOut > 0);
             // What was given beside the question may be in the answer already or not, but was within what the day allows.
             known = told is { } day
@@ -126,11 +130,9 @@ namespace OpenRT.Accounts
                 : null;
             // An answer that still has some left can be older than the refusal, and brings nothing back.
             if (refused && known is { Left: > 0 }) known = null;
-            // The rest of the day is measured by the server's clock, so that a wrong one here changes nothing.
-            // A date without a next day can only be wrong.
-            var there = (serverTime is { } said && said.UtcDateTime.Date < DateTime.MaxValue.Date ? said : now).UtcDateTime;
-            nextDay = new DateTimeOffset(there.Date.AddDays(1), TimeSpan.Zero);
-            ends = now + (nextDay - there);
+            if (known is { Left: > 0 }) refusedUntil = default;
+            (nextDay, var rest) = DayOf(serverTime, now);
+            ends = now + rest;
             askAt = unsure ? now : ends;
             notBefore = default;
         }
@@ -146,15 +148,19 @@ namespace OpenRT.Accounts
         /// <summary>Notes that the server is being asked for the files of a map; <see cref="FilesAnswered"/> follows in any case.</summary>
         public void FilesAsked() => filesOut++;
 
-        public void FilesAnswered(FilesAnswer answer)
+        /// <param name="serverTime">The time of the answer by the server's clock; null when it is not known.</param>
+        public void FilesAnswered(FilesAnswer answer, DateTimeOffset? serverTime)
         {
             filesOut--;
             if (answer == FilesAnswer.NotGiven) return;
             crossed = true;
             if (answer == FilesAnswer.UsedUp)
             {
-                IsHeard = true;
                 refused = true;
+                var now = clock();
+                var (over, rest) = DayOf(serverTime, now);
+                // A refusal that was long on its way can be of a day that is over, and says nothing of the running one.
+                if (over > nextDay || (over == nextDay && now < ends)) refusedUntil = now + rest;
                 // Another computer has had the rest, or the allowance has been lowered.
                 if (Today is { Left: > 0 }) Doubt(null);
                 return;
@@ -173,6 +179,16 @@ namespace OpenRT.Accounts
             unsure = true;
             // The answer to a question that is out may be older; it calls for another one itself.
             if (askAt != null) askAt = clock();
+        }
+
+        // When the day of an answer is over by the server's clock, and how long that was away. The rest of the day is measured by
+        // the server's clock, so that a wrong one here changes nothing.
+        private static (DateTimeOffset Over, TimeSpan Remaining) DayOf(DateTimeOffset? serverTime, DateTimeOffset now)
+        {
+            // A date without a next day can only be wrong.
+            var there = (serverTime is { } said && said.UtcDateTime.Date < DateTime.MaxValue.Date ? said : now).UtcDateTime;
+            var over = new DateTimeOffset(there.Date.AddDays(1), TimeSpan.Zero);
+            return (over, over - there);
         }
     }
 }

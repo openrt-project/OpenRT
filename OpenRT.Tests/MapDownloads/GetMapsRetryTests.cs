@@ -29,6 +29,7 @@ namespace OpenRT.Tests.MapDownloads
         public void UsedUpDownloadsOfADayAreSaidAndTriedAgainAtAPress()
         {
             maps = new GetMapsWorld();
+            maps.World.At = new DateTimeOffset(2027, 3, 1, 12, 0, 0, TimeSpan.Zero);
             bool used = true;
             maps.Intercept = request => used && request.RequestUri!.AbsolutePath.EndsWith("/files", StringComparison.Ordinal)
                 ? FakeMapServer.Status(HttpStatusCode.TooManyRequests, code: "ERR_DAILY_LIMIT")

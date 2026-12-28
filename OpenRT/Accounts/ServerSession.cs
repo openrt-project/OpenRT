@@ -82,12 +82,12 @@ namespace OpenRT.Accounts
             }
         }
 
-        /// <summary>Whether the server has said anything of this session's downloads, numbers or that the day's are used up.</summary>
-        public bool DownloadsHeard
+        /// <inheritdoc cref="DownloadTally.IsRefused"/>
+        public bool DownloadsRefused
         {
             get
             {
-                lock (gate) return token != null && tally.IsHeard;
+                lock (gate) return token != null && tally.IsRefused;
             }
         }
 
@@ -163,7 +163,8 @@ namespace OpenRT.Accounts
         public void FilesAsked(SessionToken? sent) => Count(sent, tally.FilesAsked);
 
         /// <summary>Takes how a question for the files of a map ended, once for each <see cref="FilesAsked"/>.</summary>
-        public void FilesAnswered(SessionToken? sent, FilesAnswer answer) => Count(sent, () => tally.FilesAnswered(answer));
+        public void FilesAnswered(SessionToken? sent, FilesAnswer answer, DateTimeOffset? serverTime = null) =>
+            Count(sent, () => tally.FilesAnswered(answer, serverTime));
 
         // A late answer to an earlier token is about another account's day.
         private void Count(SessionToken? sent, Action change)

@@ -93,6 +93,21 @@ namespace OpenRT.Tests.MapDownloads
             maps.Step();
         }
 
+        // The day is used up, and the server refuses these.
+        private void RefuseAll(params long[] numbers)
+        {
+            Server.Take((int)(Server.Allowance!.Value - Server.Taken()));
+            Fetch(numbers);
+            maps.Until(() => maps.Model.Banner == GetMapsBanner.DailyLimit, "the warning");
+            Settle();
+        }
+
+        private void BeginTheNextDay()
+        {
+            maps.World.At = Noon.AddHours(12);
+            maps.Until(() => maps.Model.Banner == GetMapsBanner.DownloadsAgain, "the line that offers the refused downloads");
+        }
+
         private HttpResponseMessage AnswerNow(HttpRequestMessage request)
         {
             fetching = true;
@@ -145,29 +160,156 @@ namespace OpenRT.Tests.MapDownloads
 
         // ---------------------------------------------------------------- the next day
 
-        [TestCase(false, Description = "a server that tells no numbers")]
-        [TestCase(true, Description = "one that does")]
-        public void TheRefusedDownloadsGoOnAtOnePressOnceTheNextDayHasBegun(bool tells)
+        [Test]
+        public void TheRefusedDownloadsGoOnAtOnePressOnceTheNextDayHasBegun()
+        {
+            Open();
+            RefuseAll(1, 2, 3);
+
+            BeginTheNextDay();
+            maps.Focus(GetMapsFocus.Banner);
+            maps.Press(Key.Enter);
+
+            maps.Until(() => new[] { 1L, 2L, 3L }.All(n => maps.World.State(n) is DownloadState.Done), "the maps to arrive");
+        }
+
+        [Test]
+        public void AServerThatTellsNoNumbersIsNotSaidToBeUsedUpOnTheNextDay()
         {
             bool usedUp = true;
-            if (!tells) Server.Allowance = null;
+            Server.Allowance = null;
             maps.Intercept = request => usedUp && IsFiles(request)
                 ? FakeMapServer.Status(HttpStatusCode.TooManyRequests, TimeSpan.FromHours(12), "ERR_DAILY_LIMIT")
                 : null;
             maps.OpenWith(Map(1), Map(2), Map(3));
             Settle();
-            Fetch(1, 2, 3);
-            Assert.That(maps.Model.Banner, Is.EqualTo(GetMapsBanner.DailyLimit), "which says: try again after 00:00 UTC");
+            Fetch(1);
+            Settle();
+            Assert.That(maps.Model.Banner, Is.EqualTo(GetMapsBanner.DailyLimit), "it has refused one today");
 
             usedUp = false;
             maps.World.At = Noon.AddHours(12);
             Settle();
-            // The button "Try again" of the warning, the one press that tries all of them again.
-            Assert.That(maps.Model.Banner, Is.EqualTo(tells ? GetMapsBanner.DownloadsAgain : GetMapsBanner.DailyLimit));
-            maps.Focus(GetMapsFocus.Banner);
-            maps.Press(Key.Enter);
 
-            maps.Until(() => new[] { 1L, 2L, 3L }.All(n => maps.World.State(n) is DownloadState.Done), "the maps to arrive");
+            Assert.That(maps.Model.Banner, Is.EqualTo(GetMapsBanner.None));
+            Assert.That(maps.World.State(1), Is.EqualTo(new DownloadState.Failed(DownloadFailure.DailyLimit)), "the map says it itself");
+            maps.Focus(GetMapsFocus.List);
+            maps.Press(Key.Enter);
+            maps.Until(() => maps.World.State(1) is DownloadState.Done, "the map to arrive");
+        }
+
+        [Test]
+        public void ThePageOpenedOnTheNextDayClaimsNothingBeforeTheServerHasAnswered()
+        {
+            Open();
+            RefuseAll(1);
+            maps.Screen.Close();
+            maps.World.At = Noon.AddHours(20);
+            maps.Step();
+            using var number = Slow(IsAccount);
+
+            maps.Screen.Open();
+            maps.Step();
+            number.UntilMade();
+            maps.Step();
+
+            Assert.That((maps.Model.Banner, Line), Is.EqualTo((GetMapsBanner.None, (string?)null)));
+            number.Arrive();
+            maps.Until(() => maps.Model.Banner == GetMapsBanner.DownloadsAgain, "the line that offers the refused downloads");
+        }
+
+        [Test]
+        public void TheLineThatDownloadsAreBackIsNoWarningAfterTheNextMidnight()
+        {
+            Open();
+            RefuseAll(1, 2);
+            BeginTheNextDay();
+
+            maps.Intercept = request => IsAccount(request) ? throw new HttpRequestException(HttpRequestError.ConnectionError) : null;
+            maps.World.At = Noon.AddHours(36);
+            Settle();
+
+            Assert.That((maps.Model.Banner, Line), Is.EqualTo((GetMapsBanner.None, (string?)null)));
+        }
+
+        [Test]
+        public void ARefusalOfYesterdayThatArrivesTodayBringsNoWarning()
+        {
+            Open();
+            maps.World.At = Noon.AddHours(12).AddSeconds(-10);
+            Server.Take(1_850);
+            using var files = Slow(IsFiles);
+            var slow = maps.Intercept!;
+            maps.World.Add(Map(1));
+            files.UntilMade();
+
+            maps.Intercept = request => IsAccount(request) ? throw new HttpRequestException(HttpRequestError.ConnectionError) : slow(request);
+            maps.World.At = Noon.AddHours(12).AddSeconds(1);
+            Settle();
+            files.Arrive();
+            maps.Until(() => Ended(1), "the refusal to arrive");
+            Settle();
+
+            Assert.That(maps.World.State(1), Is.EqualTo(new DownloadState.Failed(DownloadFailure.DailyLimit)));
+            Assert.That(maps.Model.Banner, Is.EqualTo(GetMapsBanner.None));
+        }
+
+        // The connection is lost while the day is used up. When the server is there again the next day has begun, and the further
+        // maps of the list are still on their way.
+        [Test]
+        public void TheWarningOfAUsedUpDayDoesNotStayBesideDownloadsThatAreLeft()
+        {
+            bool lost = true;
+            using var further = new SlowAnswer();
+            maps.Intercept = request =>
+            {
+                if (request.RequestUri!.AbsolutePath != "/api/v1/maps") return null;
+                if (request.RequestUri.Query.Contains("cursor=", StringComparison.Ordinal))
+                {
+                    if (lost) throw new HttpRequestException("the connection was lost");
+                    further.Hold();
+                }
+                return GetMapsWorld.Listing(100, request.RequestUri);
+            };
+            maps.Screen.Open();
+            maps.Until(() => maps.Model.Page == GetMapsPage.Results && Line == Left(1_850), "the maps and the number");
+            RefuseAll(1);
+            maps.Focus(GetMapsFocus.List);
+            maps.Press(Key.End);
+            maps.Until(() => maps.World.Service.Search.State.Phase == SearchPhase.Failed, "the further page to be lost");
+            maps.Step();
+            Assert.That(maps.Model.Banner, Is.EqualTo(GetMapsBanner.DailyLimit));
+
+            lost = false;
+            maps.World.At = Noon.AddHours(12);
+            maps.Step(16_000.0);
+            further.UntilMade();
+            maps.Until(() => Line == Left(2_000), "the number of the new day");
+
+            Assert.That(maps.World.Service.Search.State.Phase, Is.EqualTo(SearchPhase.LoadingMore));
+            Assert.That(maps.Model.Banner, Is.EqualTo(GetMapsBanner.DownloadsAgain));
+        }
+
+        [Test]
+        public void AServerThatAsksToWaitIsSaidBeforeTheDownloadsThatAreBack()
+        {
+            Open();
+            RefuseAll(1);
+            BeginTheNextDay();
+            bool busy = true;
+            maps.Intercept = request => busy && request.RequestUri!.AbsolutePath == "/api/v1/maps"
+                ? FakeMapServer.Status(HttpStatusCode.TooManyRequests, TimeSpan.FromMinutes(1))
+                : null;
+
+            maps.Type("a");
+            maps.Until(() => maps.World.Service.Search.State.RetryAt != null, "the server to ask for a wait");
+            maps.Step();
+            maps.Step(3_500.0);
+            Assert.That(maps.Model.Banner, Is.EqualTo(GetMapsBanner.ServerBusy));
+
+            busy = false;
+            maps.World.At = maps.World.Now.AddMinutes(2);
+            maps.Until(() => maps.Model.Banner == GetMapsBanner.DownloadsAgain, "the good news after the wait");
         }
 
         [Test]
@@ -195,14 +337,46 @@ namespace OpenRT.Tests.MapDownloads
             Assert.That(maps.Model.Banner, Is.EqualTo(GetMapsBanner.DownloadsAgain), "which can bring the map");
         }
 
+        [TestCase("{}", Description = "a server that tells no numbers")]
+        [TestCase("{\"downloads\":null}")]
+        [TestCase("{\"downloads\":{\"today\":0,\"allowance\":-5}}")]
+        public void AnAccountWithoutNumbersIsNotToldOfTheUsedUpDayOfAnother(string downloads)
+        {
+            Server.Accounts[Friend] = FriendsPassword;
+            Open();
+            RefuseAll(1);
+            Account.SignOut();
+            maps.Step();
+            int asked = 0;
+            maps.Intercept = request =>
+            {
+                if (!IsAccount(request)) return null;
+                Interlocked.Increment(ref asked);
+                var account = JObject.Parse(downloads);
+                account["name"] = Friend;
+                account["state"] = "active";
+                var answer = FakeMapServer.Json(account);
+                answer.Headers.Date = Noon;
+                return answer;
+            };
+
+            Account.SignIn(Friend, FriendsPassword, staySignedIn: false);
+            maps.Until(() => Account.State is AccountState.SignedIn, "the sign-in");
+            // Past the moment in which the card says that it worked.
+            maps.Step(1_500.0);
+            Settle();
+
+            Assert.That(maps.Model.Page, Is.Not.EqualTo(GetMapsPage.SignIn));
+            Assert.That(asked, Is.EqualTo(1), "it has said what it can");
+            Assert.That(maps.Model.Banner, Is.EqualTo(GetMapsBanner.None));
+            Assert.That(maps.World.State(1), Is.EqualTo(new DownloadState.Failed(DownloadFailure.DailyLimit)));
+        }
+
         [Test]
         public void ARefusedMapCanBeChosenAgain()
         {
             Open();
-            Server.Take(1_850);
-            Fetch(1, 2);
-            maps.Until(() => maps.Model.Banner == GetMapsBanner.DailyLimit, "the warning");
-            Settle();
+            RefuseAll(1, 2);
             maps.World.At = Noon.AddHours(12);
             maps.Until(() => Line == Left(2_000), "the number of the new day");
 

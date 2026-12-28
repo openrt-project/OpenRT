@@ -32,7 +32,7 @@ namespace OpenRT.UI.Screens
         SignIn
     }
 
-    /// <summary>The warning above the list.</summary>
+    /// <summary>The line above the list: a warning, or that refused downloads can go on.</summary>
     public enum GetMapsBanner
     {
         None,

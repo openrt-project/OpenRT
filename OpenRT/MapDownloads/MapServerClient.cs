@@ -411,6 +411,7 @@ namespace OpenRT.MapDownloads
             deadline.CancelAfter(timeLimit ?? DefaultTimeLimit);
             var sent = Session?.Token;
             var files = FilesAnswer.Lost;
+            DateTimeOffset? answered = null;
             if (isDownload) Session?.FilesAsked(sent);
             try
             {
@@ -422,6 +423,7 @@ namespace OpenRT.MapDownloads
                         // A failure of the server, or of what stands between it and the game, can come after the download was counted.
                         : (int)response.StatusCode >= 500 ? FilesAnswer.Lost
                         : FilesAnswer.NotGiven;
+                    answered = response.Headers.Date;
                     return new MapAnswer<T>.Failed(failure);
                 }
 
@@ -450,7 +452,7 @@ namespace OpenRT.MapDownloads
             }
             finally
             {
-                if (isDownload) Session?.FilesAnswered(sent, files);
+                if (isDownload) Session?.FilesAnswered(sent, files, answered);
             }
         }
 

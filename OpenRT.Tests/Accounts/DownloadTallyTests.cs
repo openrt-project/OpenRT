@@ -132,6 +132,61 @@ namespace OpenRT.Tests.Accounts
             Assert.That((session.Downloads?.Used, session.DownloadsDue), Is.EqualTo((2_000L, true)), "of 2,000");
         }
 
+        [TestCase(0, Description = "the clocks agree")]
+        [TestCase(90, Description = "the clock here is ahead")]
+        [TestCase(-90)]
+        public void ARefusalIsOfTodayUntilTheDayOfTheServerIsOver(int minutesAhead)
+        {
+            now = Noon.AddMinutes(minutesAhead);
+            var over = now.AddHours(12);
+
+            session.FilesAsked(Token);
+            session.FilesAnswered(Token, FilesAnswer.UsedUp, Noon);
+
+            Assert.That(session.DownloadsRefused, Is.True);
+            now = over.AddSeconds(-1);
+            Assert.That(session.DownloadsRefused, Is.True);
+            now = over;
+            Assert.That(session.DownloadsRefused, Is.False);
+        }
+
+        [TestCase(true, Description = "the number of today is there")]
+        [TestCase(false, Description = "it is not")]
+        public void ARefusalOfYesterdayThatArrivesTodayIsNoneOfToday(bool known)
+        {
+            var before = Noon.AddHours(12).AddSeconds(-10);
+            now = before;
+            session.DownloadsAsked();
+            session.DownloadsTold(Token, DailyDownloads.Of(2_000, 2_000), before);
+            session.FilesAsked(Token);
+            now = before.AddSeconds(20);
+            if (known)
+            {
+                session.DownloadsAsked();
+                session.DownloadsTold(Token, DailyDownloads.Of(0, 2_000), now);
+            }
+
+            session.FilesAnswered(Token, FilesAnswer.UsedUp, before.AddSeconds(1));
+
+            Assert.That(session.DownloadsRefused, Is.False);
+            session.FilesAsked(Token);
+            session.FilesAnswered(Token, FilesAnswer.UsedUp, now);
+            Assert.That(session.DownloadsRefused, Is.True, "one of today");
+        }
+
+        [Test]
+        public void ANumberWithDownloadsLeftEndsARefusal()
+        {
+            AskAndTell(2_000);
+            Files(FilesAnswer.UsedUp);
+            AskAndTell(2_000);
+            Assert.That(session.DownloadsRefused, Is.True);
+
+            AskAndTell(2_000, 3_000);
+
+            Assert.That(session.DownloadsRefused, Is.False);
+        }
+
         [Test]
         public void ALowerCountOfTheServerIsTaken()
         {
@@ -210,8 +265,9 @@ namespace OpenRT.Tests.Accounts
             session.FilesAsked(Token);
             session.FilesAsked(Token);
             Files(FilesAnswer.UsedUp);
+            Assert.That(session.DownloadsRefused, Is.True);
             session.Begin(next);
-            Assert.That(session.DownloadsHeard, Is.False, "the refusal was another account's");
+            Assert.That(session.DownloadsRefused, Is.False, "the refusal was another account's");
             session.DownloadsAsked();
             session.DownloadsTold(next, DailyDownloads.Of(5, 2_000), null);
 
@@ -221,7 +277,7 @@ namespace OpenRT.Tests.Accounts
             session.FilesAsked(null);
             session.FilesAnswered(null, FilesAnswer.Given);
 
-            Assert.That((session.Downloads?.Used, session.DownloadsDue), Is.EqualTo((5L, false)));
+            Assert.That((session.Downloads?.Used, session.DownloadsDue, session.DownloadsRefused), Is.EqualTo((5L, false, false)));
         }
     }
 }

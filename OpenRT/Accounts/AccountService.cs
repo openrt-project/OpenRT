@@ -82,10 +82,10 @@ namespace OpenRT.Accounts
         public DailyDownloads? DownloadsToday => session.Downloads;
 
         /// <summary>
-        /// Whether the server has said anything of this account's downloads since the sign-in. Before that, a refused download can
-        /// be one of another account.
+        /// Whether the server has refused this account a download today because the day's are used up, and has not told of any left
+        /// since. A download refused on another day or to another account does not count.
         /// </summary>
-        public bool DownloadsHeard => session.DownloadsHeard;
+        public bool DownloadsRefused => session.DownloadsRefused;
 
         internal ServerSession Session => session;
 

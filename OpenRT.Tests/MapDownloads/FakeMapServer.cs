@@ -255,8 +255,10 @@ namespace OpenRT.Tests.MapDownloads
             {
                 if (Taken(account) >= most)
                 {
-                    var now = Clock().UtcDateTime;
-                    return Status(HttpStatusCode.TooManyRequests, now.Date.AddDays(1) - now, "ERR_DAILY_LIMIT");
+                    var now = Clock();
+                    var refusal = Status(HttpStatusCode.TooManyRequests, now.UtcDateTime.Date.AddDays(1) - now.UtcDateTime, "ERR_DAILY_LIMIT");
+                    refusal.Headers.Date = now;
+                    return refusal;
                 }
                 Take(1, account);
             }
