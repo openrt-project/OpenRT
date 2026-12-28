@@ -59,6 +59,30 @@ namespace OpenRT.Tests.Formats
         private static string Sha256(string text) =>
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
 
+        // The hash is fed in pieces, and every short chart is one piece. The second chart differs only in its last line.
+        [Test]
+        public void ALongTextIsHashedToItsEnd()
+        {
+            JudgedChart Long(int lastLane)
+            {
+                var notes = Enumerable.Range(0, 5_000).Select(i => Tap(i * 1_000_003L, i % 41)).Append(Tap(6_000_000_000, lastLane));
+                return Keyboard(notes.ToArray(), Section(7, 1_000_000, string.Concat(Enumerable.Range(0, 5_000).Select(i => i + " "))));
+            }
+
+            string TextOf(JudgedChart chart)
+            {
+                Assert.That(NotesIdentity.TryWriteText(chart, out string? text, out _, out string? fault), Is.True, fault);
+                return text!;
+            }
+
+            JudgedChart[] charts = { Long(1), Long(2) };
+            string[] texts = charts.Select(TextOf).ToArray();
+
+            Assert.That(texts[0], Has.Length.GreaterThan(100_000));
+            Assert.That(texts[1][..^10], Is.EqualTo(texts[0][..^10]));
+            Assert.That(charts.Select(chart => Of(chart).Hash), Is.EqualTo(texts.Select(Sha256)).And.Unique);
+        }
+
         [Test]
         public void ASummaryWithoutItsNotesIsNotTakenForAnEmptyChart()
         {
