@@ -16,7 +16,7 @@ namespace OpenRT.Storage
         /// <summary>It is of an earlier version that this build has the upgrade steps for.</summary>
         Upgradable,
 
-        /// <summary>It is of a draft, or from before versions were dates. It is refused and left as it is.</summary>
+        /// <summary>It is of a draft, or of an earlier version that this build has no upgrade steps for. It is refused and left as it is.</summary>
         Outdated,
 
         /// <summary>It is of a version this build does not know, such as that of a newer game.</summary>
@@ -45,7 +45,7 @@ namespace OpenRT.Storage
             if (version == OpenRtDatabase.DraftSchemaVersion) return StoredDatabase.Outdated;
             if (version == 0) return StoredDatabase.Nothing;
             if (Steps.Any(step => step.From == version)) return StoredDatabase.Upgradable;
-            return version is > 0 and <= LastNumberedVersion ? StoredDatabase.Outdated : StoredDatabase.Unknown;
+            return version > 0 && (version < Version || version <= LastNumberedVersion) ? StoredDatabase.Outdated : StoredDatabase.Unknown;
         }
 
         /// <summary>What to run on a database of <paramref name="version"/>, in this order.</summary>

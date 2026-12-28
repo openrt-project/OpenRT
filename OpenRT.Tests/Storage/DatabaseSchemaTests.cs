@@ -24,9 +24,9 @@ namespace OpenRT.Tests.Storage
         [TestCase(1, "Outdated")]
         [TestCase(8, "Outdated")]
         [TestCase(Draft, "Outdated")]
-        [TestCase(9, "Unknown")]
+        [TestCase(9, "Outdated")]
+        [TestCase(2026010102, "Outdated")]
         [TestCase(-2, "Unknown")]
-        [TestCase(2026010102, "Unknown")]
         [TestCase(2026030102, "Unknown")]
         public void ASettledVersionTellsWhatItCanRead(int stored, string expected) =>
             Assert.That(Settled.Judge(stored).ToString(), Is.EqualTo(expected));
@@ -79,24 +79,26 @@ namespace OpenRT.Tests.Storage
 
         [TestCase(8)]
         [TestCase(1)]
+        [TestCase(Draft)]
         public void AnOutdatedDatabaseIsNeitherUpgradedNorTakenForANewOne(int version)
         {
             string root = Directory.CreateTempSubdirectory("openrt-outdated-").FullName;
             try
             {
-                OpenRtDatabase.Open(root).Dispose();
+                DatabaseSchema settled = TestSchemas.Earlier;
+                OpenRtDatabase.Open(root, writable: true, settled).Dispose();
                 string path = OpenRtDatabase.PathIn(root);
                 TestSchemas.SetVersion(path, version);
                 byte[] before = File.ReadAllBytes(path);
                 string? told = null;
 
-                Assert.That(() => Game.OpenDatabase(root, writable: true, (_, message) => told = message),
+                Assert.That(() => Game.OpenDatabase(root, writable: true, (_, message) => told = message, settled),
                     Throws.InvalidOperationException.With.Message.StartsWith("ERR_DB_SCHEMA_VERSION_OUTDATED"));
 
                 Assert.That(told, Is.EqualTo(Texts.Messages.DatabaseUnreadable()));
                 Assert.That(File.ReadAllBytes(path), Is.EqualTo(before));
                 Assert.That(Directory.GetFiles(root).Select(Path.GetFileName), Is.EqualTo(new[] { OpenRtDatabase.DatabaseFileName }));
-                using var shown = OpenRtDatabase.Open(root, writable: false);
+                using var shown = OpenRtDatabase.Open(root, writable: false, settled);
                 Assert.That(new PlayStore(shown).CountPlays(), Is.Zero, "a run that only reads shows an empty library");
             }
             finally
