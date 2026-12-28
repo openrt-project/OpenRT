@@ -160,17 +160,94 @@ namespace OpenRT.Tests.MapDownloads
 
         // ---------------------------------------------------------------- the next day
 
-        [Test]
-        public void TheRefusedDownloadsGoOnAtOnePressOnceTheNextDayHasBegun()
+        // The focus is on the warning when the day begins.
+        [TestCase(true)]
+        [TestCase(false, Description = "the server gives no answer")]
+        public void AtMidnightTheWarningStaysUntilTheNumberOfTheNewDayIsThere(bool answers)
         {
             Open();
             RefuseAll(1, 2, 3);
-
-            BeginTheNextDay();
             maps.Focus(GetMapsFocus.Banner);
-            maps.Press(Key.Enter);
+            using var number = new SlowAnswer();
+            maps.Intercept = request =>
+            {
+                if (fetching || !IsAccount(request)) return null;
+                var answer = answers ? AnswerNow(request) : FakeMapServer.Status(HttpStatusCode.BadGateway);
+                number.Hold();
+                return answer;
+            };
 
+            maps.World.At = Noon.AddHours(12);
+            maps.Step();
+            number.UntilMade();
+            maps.Step();
+            Assert.That((maps.Model.Banner, maps.Screen.Focus), Is.EqualTo((GetMapsBanner.DailyLimit, GetMapsFocus.Banner)));
+
+            number.Arrive();
+            maps.Until(() => maps.Model.Banner != GetMapsBanner.DailyLimit, "the end of the warning");
+            Assert.That((maps.Model.Banner, maps.Screen.Focus), Is.EqualTo(answers
+                ? (GetMapsBanner.DownloadsAgain, GetMapsFocus.Banner)
+                : (GetMapsBanner.None, GetMapsFocus.List)));
+            if (!answers) return;
+
+            maps.Press(Key.Enter);
             maps.Until(() => new[] { 1L, 2L, 3L }.All(n => maps.World.State(n) is DownloadState.Done), "the maps to arrive");
+        }
+
+        // One download of the new day is left, and the server counts none of what it does not answer.
+        [Test]
+        public void ALostListDoesNotSayThatTheDayIsUsedUp()
+        {
+            var never = new TaskCompletionSource();
+            Open();
+            RefuseAll(1);
+            maps.World.At = Noon.AddHours(12);
+            Server.Take(1_999);
+            maps.Until(() => maps.Model.Banner == GetMapsBanner.DownloadsAgain && Line == Left(1), "the number of the new day");
+
+            maps.World.Delay = (_, cancel) => never.Task.WaitAsync(cancel);
+            maps.Intercept = request => IsFiles(request) || IsAccount(request) ? FakeMapServer.Status(HttpStatusCode.BadGateway) : null;
+            maps.World.Add(Map(2));
+            maps.Until(() => maps.World.State(2) is DownloadState.Waiting, "the download to wait for the server");
+            Settle();
+
+            Assert.That((maps.Model.Banner, Line), Is.EqualTo((GetMapsBanner.ConnectionLost, Left(0))));
+        }
+
+        // The refusal names no date, and the server does not tell the number after it.
+        [TestCase(-2, 23, false, Description = "the clock here is still on the day before")]
+        [TestCase(2, 1, false, Description = "it is on the next day already")]
+        [TestCase(-2, 23, true, Description = "another account was signed in before")]
+        public void ARefusalIsSaidUntilTheDayOfTheServerIsOverWhateverTheClockHere(int hoursAhead, int hoursLeft, bool anotherBefore)
+        {
+            maps.World.At = Noon.AddHours(12 + hoursAhead / 2);
+            Server.Clock = () => maps.World.Now.AddHours(-hoursAhead);
+            Server.Take(150 - (int)Server.Taken());
+            Server.Accounts[Friend] = FriendsPassword;
+            Open();
+            maps.Intercept = request => IsAccount(request) ? FakeMapServer.Status(HttpStatusCode.BadGateway)
+                : IsFiles(request) ? FakeMapServer.Status(HttpStatusCode.TooManyRequests, TimeSpan.FromHours(hoursLeft), "ERR_DAILY_LIMIT")
+                : null;
+            if (anotherBefore)
+            {
+                Account.SignOut();
+                maps.Step();
+                Account.SignIn(Friend, FriendsPassword, staySignedIn: false);
+                maps.Until(() => Account.State is AccountState.SignedIn, "the sign-in");
+                // Past the moment in which the card says that it worked.
+                maps.Step(1_500.0);
+            }
+
+            Fetch(1);
+            Settle();
+            Assert.That(maps.Model.Banner, Is.EqualTo(GetMapsBanner.DailyLimit));
+
+            maps.World.At = maps.World.Now.AddHours(hoursLeft / 2.0);
+            Settle();
+            Assert.That(maps.Model.Banner, Is.EqualTo(GetMapsBanner.DailyLimit), "half of the time is over");
+            maps.World.At = maps.World.Now.AddHours(hoursLeft / 2.0);
+            Settle();
+            Assert.That(maps.Model.Banner, Is.EqualTo(GetMapsBanner.None));
         }
 
         [Test]
@@ -233,17 +310,15 @@ namespace OpenRT.Tests.MapDownloads
         }
 
         [Test]
-        public void ARefusalOfYesterdayThatArrivesTodayBringsNoWarning()
+        public void ARefusalOfYesterdayThatArrivesTodayGivesWayToTheNumberOfToday()
         {
             Open();
             maps.World.At = Noon.AddHours(12).AddSeconds(-10);
             Server.Take(1_850);
             using var files = Slow(IsFiles);
-            var slow = maps.Intercept!;
             maps.World.Add(Map(1));
             files.UntilMade();
 
-            maps.Intercept = request => IsAccount(request) ? throw new HttpRequestException(HttpRequestError.ConnectionError) : slow(request);
             maps.World.At = Noon.AddHours(12).AddSeconds(1);
             Settle();
             files.Arrive();
@@ -251,7 +326,7 @@ namespace OpenRT.Tests.MapDownloads
             Settle();
 
             Assert.That(maps.World.State(1), Is.EqualTo(new DownloadState.Failed(DownloadFailure.DailyLimit)));
-            Assert.That(maps.Model.Banner, Is.EqualTo(GetMapsBanner.None));
+            Assert.That((maps.Model.Banner, Line), Is.EqualTo((GetMapsBanner.DownloadsAgain, Left(2_000))));
         }
 
         // The connection is lost while the day is used up. When the server is there again the next day has begun, and the further

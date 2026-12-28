@@ -81,11 +81,8 @@ namespace OpenRT.Accounts
         /// </summary>
         public DailyDownloads? DownloadsToday => session.Downloads;
 
-        /// <summary>
-        /// Whether the server has refused this account a download today because the day's are used up, and has not told of any left
-        /// since. A download refused on another day or to another account does not count.
-        /// </summary>
-        public bool DownloadsRefused => session.DownloadsRefused;
+        /// <inheritdoc cref="DownloadTally.UsedUpUntil"/>
+        public DateTimeOffset? DownloadsUsedUpUntil => session.DownloadsUsedUpUntil;
 
         internal ServerSession Session => session;
 

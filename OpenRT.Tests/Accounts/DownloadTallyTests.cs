@@ -31,10 +31,10 @@ namespace OpenRT.Tests.Accounts
             Tell(used, allowance);
         }
 
-        private void Files(FilesAnswer answer)
+        private void Files(FilesAnswer answer, TimeSpan? wait = null)
         {
             session.FilesAsked(Token);
-            session.FilesAnswered(Token, answer);
+            session.FilesAnswered(Token, answer, wait);
         }
 
         // An answer of 151 can hold the download or one of another computer, and the server alone knows which.
@@ -132,59 +132,116 @@ namespace OpenRT.Tests.Accounts
             Assert.That((session.Downloads?.Used, session.DownloadsDue), Is.EqualTo((2_000L, true)), "of 2,000");
         }
 
-        [TestCase(0, Description = "the clocks agree")]
-        [TestCase(90, Description = "the clock here is ahead")]
-        [TestCase(-90)]
-        public void ARefusalIsOfTodayUntilTheDayOfTheServerIsOver(int minutesAhead)
+        [TestCase(-10 * 60, Description = "the clock here is behind, on the day before")]
+        [TestCase(0)]
+        [TestCase(10 * 60, Description = "it is ahead")]
+        [TestCase(14 * 60, Description = "it is ahead, on the next day")]
+        public void ARefusalHoldsAsLongAsItSaysWhateverTheClockHere(int minutesAhead)
         {
             now = Noon.AddMinutes(minutesAhead);
             var over = now.AddHours(12);
+            AskAndTell(150);
 
-            session.FilesAsked(Token);
-            session.FilesAnswered(Token, FilesAnswer.UsedUp, Noon);
+            Files(FilesAnswer.UsedUp, TimeSpan.FromHours(12));
+            Assert.That(session.DownloadsUsedUpUntil, Is.EqualTo(over));
+            // Without a date the answer cannot say when the day of the server ends.
+            AskAndTell(2_000);
+            Assert.That((session.DownloadsUsedUpUntil, session.DownloadsDue), Is.EqualTo(((DateTimeOffset?)over, false)));
 
-            Assert.That(session.DownloadsRefused, Is.True);
-            now = over.AddSeconds(-1);
-            Assert.That(session.DownloadsRefused, Is.True);
             now = over;
-            Assert.That(session.DownloadsRefused, Is.False);
-        }
-
-        [TestCase(true, Description = "the number of today is there")]
-        [TestCase(false, Description = "it is not")]
-        public void ARefusalOfYesterdayThatArrivesTodayIsNoneOfToday(bool known)
-        {
-            var before = Noon.AddHours(12).AddSeconds(-10);
-            now = before;
-            session.DownloadsAsked();
-            session.DownloadsTold(Token, DailyDownloads.Of(2_000, 2_000), before);
-            session.FilesAsked(Token);
-            now = before.AddSeconds(20);
-            if (known)
-            {
-                session.DownloadsAsked();
-                session.DownloadsTold(Token, DailyDownloads.Of(0, 2_000), now);
-            }
-
-            session.FilesAnswered(Token, FilesAnswer.UsedUp, before.AddSeconds(1));
-
-            Assert.That(session.DownloadsRefused, Is.False);
-            session.FilesAsked(Token);
-            session.FilesAnswered(Token, FilesAnswer.UsedUp, now);
-            Assert.That(session.DownloadsRefused, Is.True, "one of today");
+            Assert.That(session.DownloadsDue, Is.True, "the number of the new day");
         }
 
         [Test]
-        public void ANumberWithDownloadsLeftEndsARefusal()
+        public void ANumberOfTheServerSaysWhenItsDayIsOverAfterASlowRefusal()
+        {
+            var before = Noon.AddHours(12).AddSeconds(-1);
+            now = before;
+            AskAndTell(150);
+
+            Files(FilesAnswer.UsedUp, TimeSpan.FromSeconds(15));
+            session.DownloadsAsked();
+            session.DownloadsTold(Token, DailyDownloads.Of(2_000, 2_000), before);
+
+            Assert.That(session.DownloadsUsedUpUntil, Is.EqualTo(Noon.AddHours(12)));
+        }
+
+        [TestCase(true, Description = "the day is over at midnight")]
+        [TestCase(false, Description = "no day is known")]
+        public void ARefusalThatSaysNoTimeHoldsUntilTheEndOfTheKnownDay(bool known)
+        {
+            if (known) AskAndTell(150);
+
+            Files(FilesAnswer.UsedUp);
+
+            Assert.That((session.DownloadsUsedUpUntil, session.DownloadsDue), Is.EqualTo((known ? Noon.AddHours(12) : (DateTimeOffset?)null, true)));
+        }
+
+        [TestCase(true)]
+        [TestCase(false, Description = "the answer was lost")]
+        public void TheCountOfTheGameAloneDoesNotUseUpTheDay(bool given)
+        {
+            var last = given ? FilesAnswer.Given : FilesAnswer.Lost;
+            AskAndTell(1_999);
+
+            Files(last);
+            Assert.That((session.Downloads?.Left, session.DownloadsUsedUpUntil), Is.EqualTo((0L, (DateTimeOffset?)null)));
+            session.DownloadsAsked();
+            Files(last);
+            Tell(1_999);
+            Assert.That((session.Downloads?.Left, session.DownloadsUsedUpUntil), Is.EqualTo((0L, (DateTimeOffset?)null)), "one was left");
+
+            AskAndTell(2_000);
+            Assert.That(session.DownloadsUsedUpUntil, Is.EqualTo(Noon.AddHours(12)), "the server's own number");
+        }
+
+        [Test]
+        public void ANumberWithDownloadsLeftEndsAUsedUpDay()
         {
             AskAndTell(2_000);
             Files(FilesAnswer.UsedUp);
-            AskAndTell(2_000);
-            Assert.That(session.DownloadsRefused, Is.True);
+            Files(FilesAnswer.Lost);
+            Files(FilesAnswer.Given);
+            Assert.That(session.DownloadsUsedUpUntil, Is.EqualTo(Noon.AddHours(12)), "whatever comes of other downloads");
 
             AskAndTell(2_000, 3_000);
 
-            Assert.That(session.DownloadsRefused, Is.False);
+            Assert.That(session.DownloadsUsedUpUntil, Is.Null);
+        }
+
+        [TestCase(true, 0L, Description = "all are left")]
+        [TestCase(true, 2_000L, Description = "none are left again")]
+        [TestCase(true, null, Description = "the server tells no numbers")]
+        [TestCase(false, null, Description = "no answer")]
+        public void AUsedUpDayThatIsOverWaitsForTheNextNumber(bool answers, long? used)
+        {
+            var midnight = Noon.AddHours(12);
+            AskAndTell(2_000);
+            now = midnight.AddSeconds(1);
+            Assert.That(session.DownloadsDue, Is.True);
+
+            session.DownloadsAsked();
+            Assert.That(session.DownloadsUsedUpUntil, Is.EqualTo(midnight));
+            if (!answers) session.DownloadsUnanswered(Token);
+            else if (used is { } number) Tell(number);
+            else session.DownloadsTold(Token, null, null);
+
+            Assert.That(session.DownloadsUsedUpUntil, Is.EqualTo(used == 2_000 ? midnight.AddDays(1) : (DateTimeOffset?)null));
+        }
+
+        [Test]
+        public void ANewSessionKnowsNothingOfTheDayOfTheOneBefore()
+        {
+            var next = SessionToken.From("another-invented-token")!;
+            AskAndTell(2_000);
+
+            session.Begin(next);
+            Assert.That((session.Downloads, session.DownloadsUsedUpUntil, session.DownloadsDue),
+                Is.EqualTo(((DailyDownloads?)null, (DateTimeOffset?)null, true)));
+            session.FilesAsked(next);
+            session.FilesAnswered(next, FilesAnswer.UsedUp);
+
+            Assert.That(session.DownloadsUsedUpUntil, Is.Null, "no day of this account is known");
         }
 
         [Test]
@@ -264,20 +321,17 @@ namespace OpenRT.Tests.Accounts
             session.DownloadsAsked();
             session.FilesAsked(Token);
             session.FilesAsked(Token);
-            Files(FilesAnswer.UsedUp);
-            Assert.That(session.DownloadsRefused, Is.True);
             session.Begin(next);
-            Assert.That(session.DownloadsRefused, Is.False, "the refusal was another account's");
             session.DownloadsAsked();
             session.DownloadsTold(next, DailyDownloads.Of(5, 2_000), null);
 
             Tell(150);
             session.FilesAnswered(Token, FilesAnswer.Given);
-            session.FilesAnswered(Token, FilesAnswer.UsedUp);
+            session.FilesAnswered(Token, FilesAnswer.UsedUp, TimeSpan.FromHours(12));
             session.FilesAsked(null);
             session.FilesAnswered(null, FilesAnswer.Given);
 
-            Assert.That((session.Downloads?.Used, session.DownloadsDue, session.DownloadsRefused), Is.EqualTo((5L, false, false)));
+            Assert.That((session.Downloads?.Used, session.DownloadsDue, session.DownloadsUsedUpUntil), Is.EqualTo((5L, false, (DateTimeOffset?)null)));
         }
     }
 }

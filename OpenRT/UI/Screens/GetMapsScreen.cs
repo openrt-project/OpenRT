@@ -117,7 +117,7 @@ namespace OpenRT.UI.Screens
 
         /// <summary>Everything a snapshot is made from, compared without building one.</summary>
         private readonly record struct Stamp(
-            (long Changes, MapSearchState Search, MapCounts? Counts, object? Library, object Downloads, long? Free, object? Account, DailyDownloads? Today, bool RefusedToday) Data,
+            (long Changes, MapSearchState Search, MapCounts? Counts, object? Library, object Downloads, long? Free, object? Account, DailyDownloads? Today, DateTimeOffset? UsedUpUntil) Data,
             (int Covers, float Scroll, float QueueScroll, object? Pill, object? Player, MenuRailStyle Rail, object Words) View,
             (long? Number, bool Sounding) Preview);
 
@@ -463,7 +463,7 @@ namespace OpenRT.UI.Screens
             var library = environment.Library();
             var items = downloads.Items;
             var stamp = new Stamp(
-                (changes, state, search.Counts, library, items, free, Account?.State, Account?.DownloadsToday, Account?.DownloadsRefused == true),
+                (changes, state, search.Counts, library, items, free, Account?.State, Account?.DownloadsToday, Account?.DownloadsUsedUpUntil),
                 (covers.Version, scroller.Position, queueScroll, environment.PillStamp(), environment.PlayerStamp(), environment.RailStyle(),
                     TextStore.Current),
                 (preview.Number, preview.Sounding));
@@ -747,10 +747,8 @@ namespace OpenRT.UI.Screens
         private GetMapsBanner BannerOf(MapSearchState state)
         {
             if (jobBanner != GetMapsBanner.None) return jobBanner;
-            // Downloads refused for a used up day are kept over days and accounts, so they alone say nothing of today. Without a
-            // number of today or a refusal of today to this account nothing is said.
-            long? left = Account?.DownloadsToday?.Left;
-            if (limited && (left == 0 || (left == null && Account?.DownloadsRefused == true))) return GetMapsBanner.DailyLimit;
+            // Downloads refused for a used up day are kept over days and accounts, so they alone say nothing of today.
+            if (limited && IsUsedUp) return GetMapsBanner.DailyLimit;
             if (heldBanner != GetMapsBanner.None && state.Phase == SearchPhase.LoadingMore) return heldBanner;
             if (state.Phase == SearchPhase.Failed && state.Maps.Count > 0
                 && state.Failure?.Fault is not (MapFault.SignInNeeded or MapFault.SessionEnded or MapFault.Suspended or MapFault.Closing))
@@ -764,8 +762,13 @@ namespace OpenRT.UI.Screens
             }
             if (connectionWaits) return GetMapsBanner.ConnectionLost;
             if (waitShown && state.Phase is SearchPhase.Loading or SearchPhase.LoadingMore) return GetMapsBanner.ServerBusy;
-            return limited && left > 0 ? GetMapsBanner.DownloadsAgain : GetMapsBanner.None;
+            return limited && Account?.DownloadsToday is { Left: > 0 } ? GetMapsBanner.DownloadsAgain : GetMapsBanner.None;
         }
+
+        // At midnight a warning that is shown stays until the number of the new day has come or failed to come, so that the line
+        // does not blink and keeps the focus.
+        private bool IsUsedUp => Account?.DownloadsUsedUpUntil is { } until
+            && (environment.Clock() < until || published?.Model.Banner == GetMapsBanner.DailyLimit);
 
         private GetMapsViewModel BuildModel(MapSearchState state)
         {
