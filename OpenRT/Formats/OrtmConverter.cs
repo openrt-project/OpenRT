@@ -1434,6 +1434,13 @@ namespace OpenRT.Formats
                     sb.Append(c);
                     continue;
                 }
+                if (CommentLength(json, i) is > 0 and int comment)
+                {
+                    // Neither a quote nor a word in it means anything.
+                    sb.Append(json, i, comment);
+                    i += comment - 1;
+                    continue;
+                }
                 if (TryMatchBareToken(json, i, "NaN", out int len) ||
                     TryMatchBareToken(json, i, "Infinity", out len) ||
                     TryMatchBareToken(json, i, "-Infinity", out len) ||
@@ -1449,6 +1456,23 @@ namespace OpenRT.Formats
 
             result = changed ? sb.ToString() : json;
             return changed;
+        }
+
+        // The length of the comment that starts at index, up to the end of its line or its closing mark; 0 where none starts.
+        private static int CommentLength(string json, int index)
+        {
+            ReadOnlySpan<char> rest = json.AsSpan(index);
+            if (rest.StartsWith("//"))
+            {
+                int end = rest.IndexOfAny('\r', '\n');
+                return end < 0 ? rest.Length : end;
+            }
+            if (rest.StartsWith("/*"))
+            {
+                int end = rest[2..].IndexOf("*/");
+                return end < 0 ? rest.Length : end + 4;
+            }
+            return 0;
         }
 
         private static bool TryMatchBareToken(string s, int index, string token, out int length)

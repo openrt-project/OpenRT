@@ -324,6 +324,10 @@ namespace OpenRT.Tests.Formats
         [TestCase("\"typingSections\":[{\"text\":\"go \\ud83d\",\"startTime\":1,\"endTime\":2}]", "0 typing end=10000 text=3:go \n", TestName = "half an emoji is not typed")]
         [TestCase("\"typingSections\":[{\"text\":\"\\uDE00\\ud83d\\ud83d\\ude00!\",\"startTime\":1,\"endTime\":2}]", "0 typing end=10000 text=1:!\n", TestName = "halves of an emoji beside a whole one are not typed")]
         [TestCase("\"typingSections\":[{\"text\":\"\\\\ud83d\\n\\\"\",\"startTime\":1,\"endTime\":2}]", "0 typing end=10000 text=7:\\ud83d\"\n", TestName = "a backslash before ud83d is typed as it stands")]
+        [TestCase("/* 5\" */\"typingSections\":[{\"text\":\"say NaN now\",\"startTime\":1,\"endTime\":2}],/* 5\" */\"x\":NaN", "0 typing end=10000 text=11:say NaN now\n", TestName = "a quote in a comment does not change what is typed")]
+        [TestCase("\"x\":NaN,// 5\"\r\n\"typingSections\":[{\"text\":\"to Infinity\",\"startTime\":1,\"endTime\":2}]", "0 typing end=10000 text=11:to Infinity\n", TestName = "a quote in a comment to the end of its line does not change what is typed")]
+        [TestCase("\"notes\":[{\"key\":\"a\",\"time\":1}],/*/ \" /*/\"x\":-Infinity // \" */ NaN\n", "0 10 tap\n", TestName = "a bare number after a quote in a comment is still found")]
+        [TestCase("\"x\":NaN,\"typingSections\":[{\"text\":\"// a /* b\",\"startTime\":1,\"endTime\":2}],\"y\":NaN", "0 typing end=10000 text=9:// a /* b\n", TestName = "a text that looks like a comment is typed")]
         public void AnOddListIsReadAlikeInPlaceAndConverted(string lists, string lines)
         {
             Assert.That(EveryReadingOf(lists), Is.All.EqualTo("openrt notes " + NotesIdentity.Version + "\nkeyboard\n" + lines));
