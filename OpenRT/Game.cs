@@ -632,7 +632,7 @@ namespace OpenRT
             database = OpenDatabase(dataRoot, writable: snapshotDirectory == null, (title, message) =>
             {
                 if (snapshotDirectory == null) ErrorDialog.Show(window.SdlWindowHandle, title, message);
-            }, note: ErrorDialog.ShowNote);
+            }, note: (title, message) => ErrorDialog.ShowNote(window.SdlWindowHandle, title, message));
             dbWriteQueue = new DatabaseWriteQueue(database);
             libraryStore = new LibraryStore(database, dbWriteQueue);
             songLibrary = new SongLibrary(dataRoot, libraryStore);
