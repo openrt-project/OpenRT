@@ -31,8 +31,8 @@ namespace OpenRT.Tests
     {
         private string dir = null!;
 
-        // The game that runs on a thread of its own, if the test has started one that way.
-        private Game? running;
+        // The game TearDown has to end, and its thread. A test that ends its game in every case by itself leaves this empty.
+        private (Game Game, Thread Thread)? running;
 
         [OneTimeSetUp]
         public void OneTimeSetUp() => UiCapture.EnsureVulkanLoader();
@@ -47,8 +47,13 @@ namespace OpenRT.Tests
         [TearDown]
         public void TearDown()
         {
-            // After a failure the game may still run, and it would go on reading the window events of the tests that follow.
-            if (running != null) Set(running, "isRunning", false);
+            // After a failure the game may still run. It would go on reading the window events of the tests that follow, keep its
+            // window open beside theirs, and save into the folder that is deleted next.
+            if (running is { } left)
+            {
+                Set(left.Game, "isRunning", false);
+                if (!left.Thread.Join(HangGuard.Limit)) TestContext.Out.WriteLine(HangGuard.Message("the game to end"));
+            }
             running = null;
             SqliteConnection.ClearAllPools();
             try
@@ -108,8 +113,8 @@ namespace OpenRT.Tests
                 }
             })
             { IsBackground = true, Name = "game under test" };
-            running = game;
             thread.Start();
+            running = (game, thread);
             HangGuard.Until(() => failure != null || Get<bool>(game, "firstFrameLogged"), "the first frame");
             Assert.That(failure, Is.Null);
             HangGuard.Until(() => !thread.IsAlive || Get<bool>(game.ShowRequests, "started"), "the window's thread to take requests");
