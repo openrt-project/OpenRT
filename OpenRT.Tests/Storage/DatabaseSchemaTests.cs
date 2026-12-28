@@ -74,7 +74,7 @@ namespace OpenRT.Tests.Storage
 
                 Assert.That(told, Is.EqualTo(Texts.Messages.DatabaseUnreadable()));
                 Assert.That(File.ReadAllBytes(path), Is.EqualTo(before));
-                Assert.That(Directory.GetFiles(root).Select(Path.GetFileName), Is.EqualTo(new[] { "openrt.db" }));
+                Assert.That(Directory.GetFiles(root).Select(Path.GetFileName), Is.EqualTo(new[] { OpenRtDatabase.DatabaseFileName }));
                 using var shown = OpenRtDatabase.Open(root, writable: false);
                 Assert.That(new PlayStore(shown).CountPlays(), Is.Zero, "a run that only reads shows an empty library");
             }

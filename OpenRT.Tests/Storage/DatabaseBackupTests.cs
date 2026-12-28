@@ -206,7 +206,7 @@ namespace OpenRT.Tests.Storage
             Assert.That(File.Exists(backup + ".old"), Is.False, "the copy is made once");
         }
 
-        // A game that was killed leaves its last plays in the write-ahead log, not yet in openrt.db.
+        // A game that was killed leaves its last plays in the write-ahead log, not yet in the database file.
         [Test]
         public async Task ACopyHoldsThePlaysThatWereOnlyInTheWriteAheadLog()
         {

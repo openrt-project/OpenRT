@@ -341,7 +341,7 @@ namespace OpenRT.Tests.Storage
                     expectedByPath[row.ReplayPath] = row;
             }
 
-            // Delete openrt.db plus -wal/-shm sidecars completely.
+            // Delete the database file plus -wal/-shm sidecars completely.
             string dbPath = OpenRtDatabase.PathIn(root);
             foreach (string path in new[] { dbPath, dbPath + "-wal", dbPath + "-shm" })
             {

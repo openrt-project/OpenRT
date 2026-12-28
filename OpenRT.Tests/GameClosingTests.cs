@@ -311,7 +311,7 @@ namespace OpenRT.Tests
                 string log = Path.Combine(dir, "Logs", "openrt.log");
                 HangGuard.Until(() => game.HasExited || (File.Exists(log) && ReadOpenFile(log).Contains("first frame drawn")), "the first frame");
                 Assert.That(game.HasExited, Is.False, "the game did not start");
-                string unmerged = Path.Combine(dir, "openrt.db-wal");
+                string unmerged = OpenRtDatabase.PathIn(dir) + "-wal";
                 Assert.That(File.Exists(unmerged), Is.True, "a running game keeps its latest writes beside the database");
 
                 Assert.That(Signal(game.Id, Sigterm), Is.EqualTo(0));

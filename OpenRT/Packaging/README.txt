@@ -21,10 +21,13 @@ Charts
     On Linux a path looks like "/mnt/songs".
 
 What the game keeps in this folder
-  openrt.db        your plays, likes, song list and chart ratings (keep together with
-                   openrt.db-wal and openrt.db-shm whenever they are present)
-  openrt.db.before-schema-*.bak
-                   a backup of openrt.db from before an update (not needed for playing)
+  playdata.db      your plays, likes, song list and chart ratings (keep together with
+                   playdata.db-wal and playdata.db-shm whenever they are present)
+  playdata.db.before-schema-*.bak
+                   a backup of playdata.db from before an update (not needed for playing)
+  openrt.db, openrt.db-wal, openrt.db.before-schema-*.bak
+                   the plays and likes of an earlier version, if you used one; this version
+                   leaves them as they are
   Beatmaps/        your charts, and in Beatmaps/.downloads the maps that are still downloading
   downloads.json   the maps you downloaded in the game
   downloads.lock, downloads.json.bad

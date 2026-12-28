@@ -333,7 +333,7 @@ namespace OpenRT.Tests.Storage
                 Assert.That(ScalarLong(conn, "SELECT COUNT(*) FROM chart_ratings;"), Is.EqualTo(0));
             }
 
-            // Read-only open on a folder without openrt.db creates no database or cache files.
+            // Read-only open on a folder without a database creates no database or cache files.
             string roEmptyRoot = Path.Combine(root, "ro-empty");
             Directory.CreateDirectory(roEmptyRoot);
             using (var roDb = OpenRtDatabase.Open(roEmptyRoot, writable: false))

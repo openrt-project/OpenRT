@@ -7,7 +7,7 @@ using Microsoft.Data.Sqlite;
 namespace OpenRT.Storage
 {
     /// <summary>
-    /// The game's SQLite database (<c>openrt.db</c>) in a data folder. Writable mode enables WAL,
+    /// The game's SQLite database (<see cref="DatabaseFileName"/>) in a data folder. Writable mode enables WAL,
     /// foreign keys, and schema migration; read-only mode opens an existing database read-only or falls
     /// back to an isolated shared in-memory database when none exists on disk, creating no files.
     /// </summary>
@@ -23,7 +23,12 @@ namespace OpenRT.Storage
         // The day is set last, just before the change to the tables is merged.
         public const int CurrentSchemaVersion = DraftSchemaVersion;
 
-        public const string DatabaseFileName = "openrt.db";
+        public const string DatabaseFileName = "playdata.db";
+
+        // The database of the builds from before versions were dates. It is only looked for, never opened, moved or deleted, so
+        // that such a build finds it as it left it.
+        private const string EarlierFileName = "openrt.db";
+
         private const int BusyTimeoutMs = 5000;
 
         private readonly DatabaseSchema schema;
@@ -49,6 +54,13 @@ namespace OpenRT.Storage
             ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
             return Path.Combine(dataRoot, DatabaseFileName);
         }
+
+        /// <summary>
+        /// Whether scores start again in <paramref name="dataRoot"/>: an earlier build kept its database there and this one has none
+        /// yet. A link counts wherever it leads.
+        /// </summary>
+        internal static bool ScoresStartAgain(string dataRoot) =>
+            !File.Exists(PathIn(dataRoot)) && File.Exists(Path.Combine(dataRoot, EarlierFileName));
 
         public static OpenRtDatabase Open(string dataRoot, bool writable = true) => Open(dataRoot, writable, DatabaseSchema.Current);
 
