@@ -589,8 +589,9 @@ namespace OpenRT.Formats.Importers
             return tempos;
         }
 
-        // By row. Etterna keeps one value for a row, of stops too: the one of the latest beat, and for one beat the last one
-        // written. What stands before the first beat is left out.
+        // By row, one value for each, of stops too: the one of the latest beat, and for one beat the last one written. Etterna
+        // does so for .sm files. In .ssc files it takes the last one written, which is the same where the beats are in order.
+        // What stands before the first beat is left out.
         private static List<(long Row, ChartNumber Value)> LastOfEachRow(List<(ChartNumber Beat, ChartNumber Value)> raw)
         {
             var byRow = new SortedDictionary<long, ChartNumber>();

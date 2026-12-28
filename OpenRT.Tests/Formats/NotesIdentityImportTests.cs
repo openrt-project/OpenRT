@@ -193,7 +193,8 @@ namespace OpenRT.Tests.Formats
             Assert.That(string.Join("|", Lines(Steps("0", "0=125", "", measure)).Where(line => line != "0 1 tap")), Is.EqualTo(expected));
         }
 
-        // All of them are on row 96, and Etterna keeps one stop for a row: the one of the latest beat, or the later in the file.
+        // Etterna keeps one stop for a row, here row 96: the one of the latest beat, or the later in the file. A stop before
+        // the first beat is left out and holds back none of the notes.
         [TestCase("2=2,2=1")]
         [TestCase("2=0.5,2=1")]
         [TestCase("2.001=1,2=2")]
