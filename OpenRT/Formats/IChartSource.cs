@@ -257,11 +257,13 @@ namespace OpenRT.Formats
         /// <param name="registry">Tells which folders hold charts.</param>
         /// <param name="skipped">Told of each folder that is left out, and why.</param>
         /// <param name="listSubfolders">Lists the folders directly in a folder; null reads the disk.</param>
+        /// <param name="goOn">Asked before each folder is searched; the search ends when it says no.</param>
         internal static IEnumerable<string> WalkChartFolders(
             string rootPath,
             ChartImporterRegistry registry,
             Action<string, FolderSkip>? skipped,
-            Func<DirectoryInfo, IEnumerable<DirectoryInfo>>? listSubfolders = null)
+            Func<DirectoryInfo, IEnumerable<DirectoryInfo>>? listSubfolders = null,
+            Func<bool>? goOn = null)
         {
             listSubfolders ??= folder => folder.EnumerateDirectories();
             var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
@@ -279,6 +281,7 @@ namespace OpenRT.Formats
             {
                 var (folder, real, depth) = folders.Count > 0 ? folders.Pop() : links.Dequeue();
                 if (!visited.Add(real)) continue;
+                if (goOn != null && !goOn()) yield break;
 
                 bool holdsCharts = false;
                 var below = new List<DirectoryInfo>();

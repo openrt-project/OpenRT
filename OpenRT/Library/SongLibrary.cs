@@ -30,13 +30,14 @@ namespace OpenRT.Library
         private readonly CancellationTokenSource stop = new();
         private readonly object hookLock = new();
         // The set made of each song by the last scan, handed out again while the song is as it was, so that a library read
-        // again keeps the objects the game has in hand.
+        // again keeps the objects the game has in hand. Only the thread of a scan writes here: a reader left behind by a
+        // stopped scan must not replace what a later one handed out.
         private readonly ConcurrentDictionary<string, Kept> kept = new(StringComparer.Ordinal);
         // Whether each folder the player named was away when a scan last looked for it.
         private readonly ConcurrentDictionary<string, bool> foldersAway = new(StringComparer.Ordinal);
         private volatile bool foldersUnread;
 
-        private readonly record struct Kept(long Length, long WriteTicks, string Stamp, BeatmapSet Set);
+        internal readonly record struct Kept(long Length, long WriteTicks, string Stamp, BeatmapSet Set);
 
         public SongLibrary(string dataRoot, LibraryStore store)
         {
@@ -167,13 +168,13 @@ namespace OpenRT.Library
             return sources;
         }
 
-        // Looks whether a folder the player named is there with its songs, which the game cannot bring back itself.
+        // Whether a folder the player named is there with its songs, which the game cannot bring back itself.
         internal bool LookForFolder(string folder, IReadOnlyDictionary<string, ChartIndexEntry> known)
         {
-            bool away = !Directory.Exists(folder) || HasLostEverything(folder, known);
-            foldersAway[folder] = away;
-            return !away;
+            return Directory.Exists(folder) && !HasLostEverything(folder, known);
         }
+
+        internal void SetAway(string folder, bool away) => foldersAway[folder] = away;
 
         // On Linux the folder a drive is mounted on stays, empty, while the drive is away.
         private static bool HasLostEverything(string folder, IReadOnlyDictionary<string, ChartIndexEntry> known)
@@ -214,11 +215,10 @@ namespace OpenRT.Library
                 if (known.TryGetValue(path, out var entry) && IsCurrent(entry, path, source, now))
                 {
                     StoredSongState? state = entry.State == StoredSongState.Missing ? StoredSongState.Here : null;
-                    var listed = entry.State == StoredSongState.Unreadable ? null : SetOf(path, now, () => entry.ToSet(path));
-                    return new Taken(listed, now.Written, There: true, NewState: state);
+                    Kept? listed = entry.State == StoredSongState.Unreadable ? null : KeptOf(path, now, () => entry.ToSet(path));
+                    return new Taken(listed?.Set, now.Written, There: true, NewState: state, Keep: listed);
                 }
 
-                kept.TryRemove(path, out _);
                 lock (hookLock) Reading?.Invoke(path);
                 bool free = CanOpen(source, path);
                 var set = ReadSong(source, path, out bool outOfMemory);
@@ -231,6 +231,7 @@ namespace OpenRT.Library
                 // A file another program holds, or one the player may not open, is no property of the song: nothing is
                 // remembered about this read, and the next scan tries again. The check runs on both sides of the read.
                 ChartIndexEntry? upsert = null;
+                Kept? keep = null;
                 bool recorded = free && CanOpen(source, path);
                 if (recorded)
                 {
@@ -244,9 +245,9 @@ namespace OpenRT.Library
                     upsert.WriteTicks = source.HoldsFolders ? now.Written.Ticks : now.WriteTicks;
                     upsert.Stamp = now.Stamp;
                     upsert.ReadBy = ReadBy;
-                    if (readable) kept[path] = new Kept(now.Length, now.WriteTicks, now.Stamp, set!);
+                    if (readable) keep = new Kept(now.Length, now.WriteTicks, now.Stamp, set!);
                 }
-                return new Taken(readable ? set : null, now.Written, There: true, Upsert: upsert, Held: !readable && !recorded);
+                return new Taken(readable ? set : null, now.Written, There: true, Upsert: upsert, Held: !readable && !recorded, Keep: keep);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException
                 || ex is OverflowException || ex is FormatException || ex is OutOfMemoryException)
@@ -256,15 +257,13 @@ namespace OpenRT.Library
             }
         }
 
-        private BeatmapSet SetOf(string path, FoundSong now, Func<BeatmapSet> make)
-        {
-            if (kept.TryGetValue(path, out var old)
-                && old.Length == now.Length && old.WriteTicks == now.WriteTicks && old.Stamp == now.Stamp)
-                return old.Set;
-            var set = make();
-            kept[path] = new Kept(now.Length, now.WriteTicks, now.Stamp, set);
-            return set;
-        }
+        private Kept KeptOf(string path, FoundSong now, Func<BeatmapSet> make) =>
+            kept.TryGetValue(path, out var old)
+            && old.Length == now.Length && old.WriteTicks == now.WriteTicks && old.Stamp == now.Stamp
+                ? old
+                : new Kept(now.Length, now.WriteTicks, now.Stamp, make());
+
+        internal void Keep(string path, Kept song) => kept[path] = song;
 
         /// <summary>
         /// The songs listed when the library was last read, from the database alone, for when it cannot be read now. Of two
@@ -383,7 +382,7 @@ namespace OpenRT.Library
 
         /// <summary>
         /// What one song came to: its set, when it can be listed, and what the database is to take of it. "Held" is true
-        /// when it is there and could not be read for now.
+        /// when it is there and could not be read for now. "Keep" is what to hand out again while the song is as it was.
         /// </summary>
         internal readonly record struct Taken(
             BeatmapSet? Set,
@@ -391,7 +390,8 @@ namespace OpenRT.Library
             bool There,
             ChartIndexEntry? Upsert = null,
             StoredSongState? NewState = null,
-            bool Held = false);
+            bool Held = false,
+            Kept? Keep = null);
 
         internal sealed class Changes
         {

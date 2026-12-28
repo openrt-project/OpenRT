@@ -47,6 +47,9 @@ namespace OpenRT.Library
 
         private readonly Counts[] counts;
         private readonly ConcurrentQueue<string> unlisted = new();
+        // Folders the search looked for. The library is told on the thread of the scan, so that a search left behind by a
+        // stopped scan tells it nothing.
+        private readonly ConcurrentQueue<(string Folder, bool Away)> looked = new();
         private readonly Dictionary<string, Winner> byKey = new(StringComparer.Ordinal);
         private readonly Dictionary<string, BeatmapSet> fresh = new(StringComparer.Ordinal);
         private readonly HashSet<string> found = new(StringComparer.Ordinal);
@@ -119,6 +122,7 @@ namespace OpenRT.Library
                 halt.Cancel();
                 long end = clock.ElapsedMilliseconds + JoinMs;
                 foreach (var thread in threads) thread.Join((int)Math.Max(0L, end - clock.ElapsedMilliseconds));
+                TellOfFolders();
             }
 
             Whole = !stop.IsCancellationRequested && !folderAway && !missed && unlisted.IsEmpty;
@@ -156,7 +160,7 @@ namespace OpenRT.Library
                     Look(source);
                     try
                     {
-                        foreach (string path in source.List((folder, reason) => Skipped(count, folder, reason)))
+                        foreach (string path in source.List((folder, reason) => Skipped(count, folder, reason), () => library.WaitForTurn(halt)))
                         {
                             if (!library.WaitForTurn(halt)) return;
                             if (!listed.Add(path)) continue;
@@ -169,6 +173,7 @@ namespace OpenRT.Library
                         Console.WriteLine($"[WARN] ERR_LIBRARY_SOURCE_UNREADABLE: {source.Root}: {ex.Message}");
                         unlisted.Enqueue(source.Root);
                     }
+                    if (halt.IsCancellationRequested) return;
                     Look(source);
                     count.Searched = true;
                 }
@@ -191,7 +196,15 @@ namespace OpenRT.Library
 
         private void Look(SongSource source)
         {
-            if (source.MustBeThere && !library.LookForFolder(source.Root, known)) folderAway = true;
+            if (!source.MustBeThere) return;
+            bool away = !library.LookForFolder(source.Root, known);
+            looked.Enqueue((source.Root, away));
+            if (away) folderAway = true;
+        }
+
+        private void TellOfFolders()
+        {
+            while (looked.TryDequeue(out var look)) library.SetAway(look.Folder, look.Away);
         }
 
         // What lies under a folder that could not be read stays as it was known.
@@ -234,6 +247,7 @@ namespace OpenRT.Library
                 while (!read.IsCompleted)
                 {
                     if (read.TryTake(out var song, ReportEveryMs, stop)) Accept(song);
+                    TellOfFolders();
                     Report(always: false);
                     Publish();
                     if (stop.IsCancellationRequested) break;
@@ -253,6 +267,7 @@ namespace OpenRT.Library
             done++;
             counts[song.SourceIndex].Done++;
             current = Path.GetFileName(song.Path);
+            if (taken.Keep is { } keep) library.Keep(song.Path, keep);
             if (taken.There) found.Add(song.Path);
             // A song listed once, which has a key, may still be there while it cannot be read.
             missed |= !taken.There || taken.Held
@@ -290,16 +305,19 @@ namespace OpenRT.Library
             if (progress == null || (!always && clock.ElapsedMilliseconds < nextReportMs)) return;
             nextReportMs = clock.ElapsedMilliseconds + ReportEveryMs;
             var folders = new Dictionary<string, FolderProgress>(StringComparer.Ordinal);
+            // Read before the numbers: a search that is over adds no song to them.
+            bool searching = !searched;
             int total = 0;
             for (int i = 0; i < sources.Count; i++)
             {
                 var count = counts[i];
+                bool folderSearching = !count.Searched;
                 int listed = Volatile.Read(ref count.Found);
                 total += listed;
                 if (sources[i].IsAddedFolder)
-                    folders[sources[i].Root] = new FolderProgress(listed, count.Done, !count.Searched, Volatile.Read(ref count.NotSearched));
+                    folders[sources[i].Root] = new FolderProgress(listed, count.Done, folderSearching, Volatile.Read(ref count.NotSearched));
             }
-            progress(new LibraryProgress(total, done, !searched, current, folders));
+            progress(new LibraryProgress(total, done, searching, current, folders));
         }
 
         private void Publish()

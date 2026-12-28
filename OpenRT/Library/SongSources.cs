@@ -44,6 +44,12 @@ namespace OpenRT.Library
         /// <exception cref="UnauthorizedAccessException">The directory may not be listed.</exception>
         public abstract IEnumerable<string> List(Action<string, FolderSkip>? skipped = null);
 
+        /// <summary>
+        /// The same, for a source that searches many folders on the way to a song: <paramref name="goOn"/> is asked before
+        /// each of them, may hold the search, and ends it with false.
+        /// </summary>
+        public virtual IEnumerable<string> List(Action<string, FolderSkip>? skipped, Func<bool> goOn) => List(skipped);
+
         /// <summary>The song at <paramref name="path"/> without reading it, or null when it is gone.</summary>
         /// <exception cref="InvalidDataException">One of its files has a date that no calendar has.</exception>
         public abstract FoundSong? Look(string path);
@@ -170,8 +176,10 @@ namespace OpenRT.Library
 
         public override bool IsAddedFolder => true;
 
-        public override IEnumerable<string> List(Action<string, FolderSkip>? skipped = null) => Directory.Exists(Root)
-            ? ExternalFolderChartSource.WalkChartFolders(Root, registry, skipped, listSubfolders)
+        public override IEnumerable<string> List(Action<string, FolderSkip>? skipped = null) => List(skipped, () => true);
+
+        public override IEnumerable<string> List(Action<string, FolderSkip>? skipped, Func<bool> goOn) => Directory.Exists(Root)
+            ? ExternalFolderChartSource.WalkChartFolders(Root, registry, skipped, listSubfolders, goOn)
             : Enumerable.Empty<string>();
 
         public override FoundSong? Look(string path)
