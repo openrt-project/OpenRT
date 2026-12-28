@@ -71,14 +71,20 @@ Every main entry stores its version as `[major, minor]`: key `0` in the CBOR fil
 
 ### Charts written in beats
 
-StepMania, Etterna and BMS files give beats, tempos and stops instead of times. Their ticks are worked out in whole numbers only, so every program gets the same ones:
+StepMania, Etterna and BMS files give beats, tempos and stops instead of times. Their ticks are worked out in whole numbers only, so every program gets the same ones. Every rounding below is to the nearest, halves up: towards plus infinity, so -0.5 becomes 0.
 
-1. Each number of the file is read as the decimal it is, rounded to 12 digits after the point. A number beyond plus or minus 10^12 counts as that. A place inside a measure stays an exact fraction, such as a third.
-2. A tempo equal to the one that already runs is ignored.
-3. The song offset, each stretch of one tempo and each stop are rounded once, to a picosecond. A stop of a BMS chart has the length its unit has at the tempo of its beat.
-4. The time of a note is the start of its stretch, plus the stops on earlier beats, plus the way from the start of the stretch to the note, which is not rounded on its own. The sum is rounded once, to a tick, and set to the last allowed time if it is beyond it.
+1. **Numbers.** Each number of the file is read as the decimal it is and rounded once, to 12 digits after the point. After that, one beyond plus or minus 10^12 counts as that. A number that is not finite as a double-precision number is not read, and one that is 0 there is 0.
+2. **Places in StepMania and Etterna files.** As in Etterna, everything stands on a whole 48th of a beat. The beat of a tempo or a stop is rounded to one; a beat below 0 is left out before that. Line `i` of the `n` lines of a measure, both counted from 0, stands `192 × i / n` 48ths after the start of the measure, rounded, and a measure has 192 of them.
+3. **Notes in StepMania and Etterna files.** A lane holds one tap, mine or start of a hold on a 48th: of several, the last in the file. The end of a hold belongs to the last start written before it in its lane, and is passed over when that start is on the same 48th, has an end already or lost its place to another object. A hold without an end is no note.
+4. **Places in BMS files.** Object `i` of the `n` objects of a line stands `i / n` of the measure after its start. This stays an exact fraction, such as a third. A measure is 4 beats times its length, which is 1 where the file states none, one of 0 or less, or one above 1024. A length above 0 that rounds to 0 is 0.
+5. **Tempos.** The first tempo also runs before its beat. A StepMania chart without one has 120, and a BMS chart starts with `#BPM`, or 130. A tempo that is 0 or less after rounding is ignored. Of several on one beat, the last one written counts. In a StepMania file that is the last one on a 48th by the beat as written, and for the same beat the last in the file. A tempo equal to the one that already runs changes nothing.
+6. **Stops.** A stop holds back what comes after its beat, not what is on it. One that is 0 or less after rounding is ignored. Of several stops on one 48th of a StepMania file, one counts, chosen like a tempo. BMS stops on one beat add up. A BMS stop of 48 units lasts one beat, at the tempo that runs from its beat on, and at most 10^12 seconds.
+7. **Lengths.** The song offset, each stretch of one tempo and each stop are rounded once, to a picosecond. Beat 0 of a StepMania chart is at minus the offset, and that of a BMS chart at 0.
+8. **Times.** The time of a note is the start of its stretch, plus the stops on earlier beats, plus the way from the start of the stretch to the note, which is not rounded on its own. The sum is rounded once, to a tick, and set to the last allowed time if it is beyond it.
 
-Every rounding is to the nearest, halves up. So a song offset that changes by a whole number of ticks moves every note by exactly that, and stating a tempo again moves none. These times lie within a tick of what the same sum gives in double-precision numbers.
+So a song offset that changes by a whole number of ticks moves every note by exactly that, and stating a tempo again moves none.
+
+`#DELAYS`, `#WARPS`, and tempos and stops below 0 are not read.
 
 ## Keys
 

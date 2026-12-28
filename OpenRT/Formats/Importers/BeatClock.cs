@@ -101,7 +101,7 @@ namespace OpenRT.Formats.Importers
         /// The start of step <paramref name="step"/> when <paramref name="length"/> from <paramref name="start"/> on is
         /// divided into <paramref name="steps"/> equal steps; start and length are in trillionths of a beat.
         /// </summary>
-        public static BeatPlace InMeasure(Int128 start, Int128 length, int step, int steps)
+        public static BeatPlace InMeasure(Int128 start, Int128 length, long step, int steps)
         {
             (Int128 whole, Int128 rest) = Int128.DivRem(length * step, steps);
             return new BeatPlace(start + whole, (int)rest, steps);

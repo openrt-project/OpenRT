@@ -138,6 +138,80 @@ namespace OpenRT.Tests.Formats
         private static long[] Starts((string Text, long First) chart) =>
             Lines(chart).Select(line => long.Parse(line.Split(' ')[0], CultureInfo.InvariantCulture)).ToArray();
 
+        // The second note of a triplet is on beat 4/3. A stop holds back what comes after its beat, and Etterna takes every beat
+        // for the nearest 48th.
+        [TestCase("1.333")]
+        [TestCase("1.333333")]
+        [TestCase("1.3333333333333333")]
+        [TestCase("1.33333333333333333333333333333333333")]
+        public void ANoteOnTheBeatOfAStopIsPlayedBeforeItHoweverTheBeatIsWritten(string beat)
+        {
+            const string Triplet = "1000\n0100\n0010\n";
+
+            Assert.That(Starts(Steps("0", "0=120", beat + "=0.5", Triplet)), Is.EqualTo(new long[] { 0, 6_666_667, 18_333_333 }));
+            Assert.That(Starts(Steps("0", $"0=120,{beat}=240", "", Triplet)), Is.EqualTo(new long[] { 0, 6_666_667, 10_000_000 }));
+        }
+
+        // 125 BPM, where a 48th of a beat takes exactly 10 ms, and a stop of 1 s on every one of them.
+        [TestCase("F3")]
+        [TestCase("F6")]
+        [TestCase("R")]
+        public void EveryNoteOfTheFinestGridIsPlayedBeforeTheStopOnItsBeat(string digits)
+        {
+            string[] measures = Enumerable.Repeat(string.Concat(Enumerable.Repeat("1000\n", 192)), 3).ToArray();
+            string stops = string.Join(",", Enumerable.Range(1, 575).Select(row => (row / 48.0).ToString(digits, CultureInfo.InvariantCulture) + "=1"));
+
+            Assert.That(Starts(Steps("0", "0=125", stops, measures)),
+                Is.EqualTo(Enumerable.Range(0, 576).Select(row => row * 100_000L + Math.Max(0, row - 1) * 10_000_000L)));
+        }
+
+        // A measure of 20 lines, as real charts have them for quintuplets: line 1 is 9.6 rows after the first and line 2 is 19.2.
+        [Test]
+        public void ANoteBetweenTwo48thsOfABeatIsPlayedOnTheNearerOne()
+        {
+            string measure = string.Concat(Enumerable.Range(0, 20).Select(line => line < 3 ? "1000\n" : "0000\n"));
+
+            Assert.That(Starts(Steps("0", "0=125", "", measure, measure)),
+                Is.EqualTo(new long[] { 0, 1_000_000, 1_900_000, 19_200_000, 20_200_000, 21_100_000 }));
+        }
+
+        // Every second line of a measure of 384 is half way between two rows and falls on the later one. The first lane is
+        // written as line and object; a tap in the second lane keeps the first row.
+        [TestCase("3:1 4:1", "200000 0 tap", TestName = "two taps on one row are one")]
+        [TestCase("3:1 4:M", "200000 0 mine", TestName = "a mine after a tap on one row stays")]
+        [TestCase("3:2 4:1 8:3", "200000 0 tap", TestName = "a tap takes the place of a hold that starts on its row")]
+        [TestCase("3:1 4:2 8:3", "200000 0 hold end=400000", TestName = "a hold takes the place of a tap on the row of its start")]
+        [TestCase("3:2 4:3 8:3", "200000 0 hold end=400000", TestName = "an end on the row of its start does not end a hold")]
+        [TestCase("3:2 4:3", "", TestName = "a hold that only ends on the row of its start is no note")]
+        [TestCase("1:2 3:3 4:2 8:3", "100000 0 hold end=200000|200000 0 hold end=400000", TestName = "a hold starts on the row where another ends")]
+        [TestCase("1:2 7:3 8:1", "100000 0 hold end=400000|400000 0 tap", TestName = "a tap on the row where a hold ends stays")]
+        public void OfTwoObjectsOfALaneOnOneRowTheLaterStays(string lane, string expected)
+        {
+            var written = lane.Split(' ').Select(one => one.Split(':')).ToDictionary(one => int.Parse(one[0], CultureInfo.InvariantCulture), one => one[1]);
+            string measure = string.Concat(Enumerable.Range(0, 384).Select(line => $"{written.GetValueOrDefault(line, "0")}{(line == 0 ? 1 : 0)}00\n"));
+
+            Assert.That(string.Join("|", Lines(Steps("0", "0=125", "", measure)).Where(line => line != "0 1 tap")), Is.EqualTo(expected));
+        }
+
+        // All of them are on row 96, and Etterna keeps one stop for a row: the one of the latest beat, or the later in the file.
+        [TestCase("2=2,2=1")]
+        [TestCase("2=0.5,2=1")]
+        [TestCase("2.001=1,2=2")]
+        [TestCase("1.999=1.5,2=2,2.004=1")]
+        [TestCase("2=1,-1=4,-0.001=3")]
+        public void OfSeveralStopsOnOneBeatOfAStepManiaChartTheLastCounts(string stops)
+        {
+            Assert.That(Starts(Steps("0", "0=125", stops, "1000\n0100\n0010\n0001\n")), Is.EqualTo(new long[] { 0, 4_800_000, 9_600_000, 24_400_000 }));
+        }
+
+        [TestCase("0=250,0=125,-0.001=60")]
+        [TestCase("0=125,2.001=125,2=60")]
+        [TestCase("0.01=125")]
+        public void OfSeveralTemposOnOneBeatOfAStepManiaChartTheLastCounts(string tempos)
+        {
+            Assert.That(Starts(Steps("0", tempos, "", "1000\n0100\n0010\n0001\n")), Is.EqualTo(new long[] { 0, 4_800_000, 9_600_000, 14_400_000 }));
+        }
+
         // 128 BPM, written 80 in hexadecimal. A note on every 192nd of a measure: some fall half way between two ticks, on a
         // beat that is no binary fraction.
         private (string Text, long First) Measures(int firstMeasure, string everyMeasure) => Read("chart.bms",

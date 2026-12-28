@@ -20,7 +20,10 @@ namespace OpenRT.Formats.Importers
 
         private static readonly string[] Extensions = { SscExtension, SmExtension };
 
-        private static readonly Int128 BeatsPerMeasure = 4 * ChartNumber.One;
+        // Etterna plays whole rows only, 48 to a beat: it moves a tempo, a stop, a scroll change or a note that is written
+        // between two rows to the nearest one. So a note is on the beat of a stop however many digits the file gives it.
+        private const int RowsPerBeat = 48;
+        private const int RowsPerMeasure = 4 * RowsPerBeat;
 
         public string FormatId => "step";
 
@@ -424,65 +427,94 @@ namespace OpenRT.Formats.Importers
             return (chart, timeline.TimingPoints);
         }
 
+        // An object of a lane by its row; a hold has the row of its end once that is read.
+        private readonly record struct StepObject(long Row, byte Lane, OrtmNoteKind Kind, long? EndRow = null);
+
         private static List<OrtmNote> ParseNoteData(string noteData, int keyCount, StepTimeline timeline)
         {
-            var notes = new List<OrtmNote>();
-            var activeHoldStarts = new long?[keyCount];
-            string[] measures = noteData.Split(',');
+            var objects = new List<StepObject>();
+            // For each lane, where in that list its last object is, and where the hold that has not ended. -1 is nowhere.
+            var last = new int[keyCount];
+            var held = new int[keyCount];
+            Array.Fill(last, -1);
+            Array.Fill(held, -1);
 
+            // A lane has room for one object on a row. Of two that fall on one, the later in the file stays.
+            void Place(long row, int lane, OrtmNoteKind kind)
+            {
+                if (last[lane] < 0 || objects[last[lane]].Row != row)
+                {
+                    last[lane] = objects.Count;
+                    objects.Add(default);
+                }
+                objects[last[lane]] = new StepObject(row, (byte)lane, kind);
+                if (kind == OrtmNoteKind.Hold) held[lane] = last[lane];
+                else if (held[lane] == last[lane]) held[lane] = -1;
+            }
+
+            string[] measures = noteData.Split(',');
             for (int measureIndex = 0; measureIndex < measures.Length; measureIndex++)
             {
-                var rows = measures[measureIndex]
+                var lines = measures[measureIndex]
                     .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
                     .Select(r => r.Trim())
                     .Where(r => r.Length > 0)
                     .ToList();
 
-                if (rows.Count == 0) continue;
-
-                Int128 measureStart = measureIndex * BeatsPerMeasure;
-                for (int rowIndex = 0; rowIndex < rows.Count; rowIndex++)
+                for (int lineIndex = 0; lineIndex < lines.Count; lineIndex++)
                 {
-                    string row = rows[rowIndex];
-                    if (row.Length < keyCount) continue;
+                    string line = lines[lineIndex];
+                    if (line.Length < keyCount) continue;
 
-                    long ticks = timeline.Clock.TicksAt(BeatPlace.InMeasure(measureStart, BeatsPerMeasure, rowIndex, rows.Count));
-
+                    // The nearest row, halves up.
+                    long row = (long)measureIndex * RowsPerMeasure + (2L * RowsPerMeasure * lineIndex + lines.Count) / (2L * lines.Count);
                     for (int col = 0; col < keyCount; col++)
                     {
-                        char ch = row[col];
-                        switch (ch)
+                        switch (line[col])
                         {
                             case '1':
-                                notes.Add(new OrtmNote(ticks, (byte)col, OrtmNoteKind.Tap));
+                                Place(row, col, OrtmNoteKind.Tap);
                                 break;
                             case '2':
                             case '4':
-                                activeHoldStarts[col] = ticks;
+                                Place(row, col, OrtmNoteKind.Hold);
                                 break;
-                            case '3':
-                                if (activeHoldStarts[col] is long startTicks)
-                                {
-                                    long length = ticks - startTicks;
-                                    notes.Add(length > 0
-                                        ? new OrtmNote(startTicks, (byte)col, OrtmNoteKind.Hold, length)
-                                        : new OrtmNote(startTicks, (byte)col, OrtmNoteKind.Tap));
-                                    activeHoldStarts[col] = null;
-                                }
+                            // An end on the row of its start is passed over, and the hold goes on to the next one.
+                            case '3' when held[col] >= 0 && objects[held[col]].Row < row:
+                                objects[held[col]] = objects[held[col]] with { EndRow = row };
+                                held[col] = -1;
                                 break;
                             case 'M':
                             case 'm':
-                                notes.Add(new OrtmNote(ticks, (byte)col, OrtmNoteKind.Mine));
+                                Place(row, col, OrtmNoteKind.Mine);
                                 break;
                         }
                     }
                 }
             }
 
-            if (notes.Count > 1)
-                notes = notes.OrderBy(n => n.StartTicks).ToList();
-            return notes;
+            // A hold without an end is no note. Of notes that start together, the one that ends first comes first.
+            return objects
+                .Where(placed => placed.Kind != OrtmNoteKind.Hold || placed.EndRow != null)
+                .OrderBy(placed => placed.EndRow ?? placed.Row)
+                .Select(placed =>
+                {
+                    long start = timeline.Clock.TicksAt(PlaceOf(placed.Row));
+                    if (placed.EndRow is not long endRow) return new OrtmNote(start, placed.Lane, placed.Kind);
+                    long length = timeline.Clock.TicksAt(PlaceOf(endRow)) - start;
+                    return length > 0
+                        ? new OrtmNote(start, placed.Lane, OrtmNoteKind.Hold, length)
+                        : new OrtmNote(start, placed.Lane, OrtmNoteKind.Tap);
+                })
+                .OrderBy(note => note.StartTicks)
+                .ToList();
         }
+
+        // The nearest row to a beat that is not negative, halves up.
+        private static long RowOf(ChartNumber beat) =>
+            (long)((2 * RowsPerBeat * beat.Exact + ChartNumber.One) / (2 * ChartNumber.One));
+
+        private static BeatPlace PlaceOf(long row) => BeatPlace.InMeasure(0, ChartNumber.One, row, RowsPerBeat);
 
         // The anchors say where the chart's beats stand: one for each tempo change and one where each stop ends.
         private sealed record StepTimeline(
@@ -491,20 +523,20 @@ namespace OpenRT.Formats.Importers
             List<OrtmScrollVelocity> ScrollVelocities,
             List<BeatAnchor> BeatAnchors);
 
-        // Beat 0 is at minus the offset, and a stop holds back every beat after its own.
+        // Beat 0 is at minus the offset, and a stop holds back every row after its own.
         private static StepTimeline BuildTimingProfile(
             ChartNumber offsetSeconds,
             List<(ChartNumber Beat, ChartNumber Bpm)> rawBpms,
             List<(ChartNumber Beat, ChartNumber Duration)> rawStops,
             List<(ChartNumber Beat, ChartNumber Multiplier)> rawScrolls)
         {
-            var stops = NormalizeStops(rawStops);
-            var scrolls = LastOfEachBeat(rawScrolls);
+            var stops = LastOfEachRow(rawStops);
+            var scrolls = LastOfEachRow(rawScrolls);
             // Trillionths of a second are picoseconds.
             var clock = new BeatClock(
                 -offsetSeconds.Exact,
-                NormalizeTempos(rawBpms).Select(tempo => (BeatPlace.At(tempo.Beat), tempo.Value)),
-                stops.Select(stop => (BeatPlace.At(stop.Beat), stop.Length)).ToList());
+                NormalizeTempos(rawBpms).Select(tempo => (PlaceOf(tempo.Row), tempo.Value)),
+                stops.Select(stop => (PlaceOf(stop.Row), stop.Value.Exact)).ToList());
 
             var timingPoints = new List<OrtmTimingPoint>(clock.TempoCount);
             var anchors = new List<BeatAnchor>(clock.TempoCount + stops.Count);
@@ -524,16 +556,16 @@ namespace OpenRT.Formats.Importers
             timingPoints = timingPoints.OrderBy(tp => tp.TimeTicks).ToList();
 
             var svList = new List<OrtmScrollVelocity>();
-            foreach (var (beat, multiplier) in scrolls)
-                svList.Add(new OrtmScrollVelocity(clock.TicksAt(BeatPlace.At(beat)), multiplier.Value));
+            foreach (var (row, multiplier) in scrolls)
+                svList.Add(new OrtmScrollVelocity(clock.TicksAt(PlaceOf(row)), multiplier.Value));
 
             int tempo = 0;
             for (int i = 0; i < stops.Count; i++)
             {
-                BeatPlace beat = BeatPlace.At(stops[i].Beat);
+                BeatPlace beat = PlaceOf(stops[i].Row);
                 long startTicks = clock.TicksAtStop(i);
                 long endTicks = clock.TicksAfterStop(i);
-                double resumeMultiplier = ActiveScrollMultiplierAt(scrolls, stops[i].Beat);
+                double resumeMultiplier = ActiveScrollMultiplierAt(scrolls, stops[i].Row);
                 svList.Add(new OrtmScrollVelocity(startTicks, 0.0));
                 if (endTicks > startTicks)
                     svList.Add(new OrtmScrollVelocity(endTicks, resumeMultiplier));
@@ -548,42 +580,33 @@ namespace OpenRT.Formats.Importers
             return new StepTimeline(clock, timingPoints, svList, anchors.OrderBy(a => a.TimeTicks).ThenBy(a => a.Beat).ToList());
         }
 
-        // The tempos by beat, the first one on beat 0.
-        private static List<(Int128 Beat, ChartNumber Value)> NormalizeTempos(List<(ChartNumber Beat, ChartNumber Bpm)> raw)
+        // The tempos by row, the first one on row 0.
+        private static List<(long Row, ChartNumber Value)> NormalizeTempos(List<(ChartNumber Beat, ChartNumber Bpm)> raw)
         {
-            var tempos = LastOfEachBeat(raw);
+            var tempos = LastOfEachRow(raw);
             if (tempos.Count == 0) tempos.Add((0, ChartNumber.Whole(120)));
-            else if (tempos[0].Beat != 0) tempos.Insert(0, (0, tempos[0].Value));
+            else if (tempos[0].Row != 0) tempos.Insert(0, (0, tempos[0].Value));
             return tempos;
         }
 
-        private static List<(Int128 Beat, ChartNumber Value)> LastOfEachBeat(List<(ChartNumber Beat, ChartNumber Value)> raw)
+        // By row. Etterna keeps one value for a row, of stops too: the one of the latest beat, and for one beat the last one
+        // written. What stands before the first beat is left out.
+        private static List<(long Row, ChartNumber Value)> LastOfEachRow(List<(ChartNumber Beat, ChartNumber Value)> raw)
         {
-            var byBeat = new SortedDictionary<Int128, ChartNumber>();
-            foreach (var (beat, value) in raw)
+            var byRow = new SortedDictionary<long, ChartNumber>();
+            foreach (var (beat, value) in raw.OrderBy(entry => entry.Beat.Exact))
             {
-                if (beat.Exact >= 0) byBeat[beat.Exact] = value;
+                if (beat.Exact >= 0) byRow[RowOf(beat)] = value;
             }
-            return byBeat.Select(entry => (entry.Key, entry.Value)).ToList();
+            return byRow.Select(entry => (entry.Key, entry.Value)).ToList();
         }
 
-        // The stops by beat with their lengths in trillionths of a second. Those of one beat add up.
-        private static List<(Int128 Beat, Int128 Length)> NormalizeStops(List<(ChartNumber Beat, ChartNumber Duration)> raw)
-        {
-            var byBeat = new SortedDictionary<Int128, Int128>();
-            foreach (var (beat, duration) in raw)
-            {
-                if (beat.Exact >= 0) byBeat[beat.Exact] = byBeat.GetValueOrDefault(beat.Exact) + duration.Exact;
-            }
-            return byBeat.Select(entry => (entry.Key, entry.Value)).ToList();
-        }
-
-        private static double ActiveScrollMultiplierAt(List<(Int128 Beat, ChartNumber Value)> scrolls, Int128 beat)
+        private static double ActiveScrollMultiplierAt(List<(long Row, ChartNumber Value)> scrolls, long row)
         {
             double active = 1.0;
             for (int i = 0; i < scrolls.Count; i++)
             {
-                if (scrolls[i].Beat <= beat)
+                if (scrolls[i].Row <= row)
                     active = scrolls[i].Value.Value;
                 else
                     break;
