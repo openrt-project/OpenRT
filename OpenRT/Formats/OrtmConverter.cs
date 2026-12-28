@@ -40,7 +40,7 @@ namespace OpenRT.Formats
 
             return WithOpenedRtm(rtmArchivePath, long.MaxValue, errors, (metaRoot, files) =>
                     ParseOpenedRtm(metaRoot, files, warnings, errors) is { } parsed
-                        ? WriteConvertedOrtm(outputOrtmPath, parsed.Map, parsed.Assets, warnings, errors)
+                        ? WriteConvertedOrtm(outputOrtmPath, parsed, warnings, errors)
                         : null)
                 ?? new OrtmConvertResult(null, warnings, errors);
         }
@@ -94,10 +94,14 @@ namespace OpenRT.Formats
             IReadOnlyList<(string Entry, OrtmDiagnostic Reason)> Refused,
             IReadOnlyList<OrtmDiagnostic> Errors);
 
-        /// <summary>A read <c>.rtm</c> archive; <see cref="Assets"/> can be read only while the archive is open.</summary>
+        /// <summary>
+        /// A read <c>.rtm</c> archive; <see cref="Assets"/> can be read only while the archive is open.
+        /// <see cref="HitSounds"/> names those of them that are hit sounds.
+        /// </summary>
         private sealed record ParsedRtm(
             OrtmMap Map,
             Dictionary<string, SongFile> Assets,
+            HashSet<string> HitSounds,
             List<string> ChartEntries,
             List<(string Entry, OrtmDiagnostic Reason)> Refused);
 
@@ -224,8 +228,9 @@ namespace OpenRT.Formats
                 return null;
 
             // As in Rhythm Typer, a map's hit sound files count only when its meta.json says it brings them.
-            if (GetBool(metaRoot, "hasCustomHitsounds"))
-                AddHitSounds(files, assetsToCopy, warnings);
+            var hitSounds = GetBool(metaRoot, "hasCustomHitsounds")
+                ? AddHitSounds(files, assetsToCopy, warnings)
+                : new HashSet<string>();
 
             var map = new OrtmMap
             {
@@ -279,21 +284,27 @@ namespace OpenRT.Formats
             }
             warnings.AddRange(chartFailures);
 
-            return new ParsedRtm(map, assetsToCopy, chartEntries, refused);
+            return new ParsedRtm(map, assetsToCopy, hitSounds, chartEntries, refused);
         }
 
-        // The files go in under their plain names in one folder, whatever folders the .rtm keeps them in.
-        private static void AddHitSounds(ISongFiles files, Dictionary<string, SongFile> assetsToCopy, List<OrtmDiagnostic> warnings)
+        // The files go in under their plain names in one folder, whatever folders the .rtm keeps them in. Gives the names of
+        // those added: the song, a video or a picture can be kept in that folder too, and is no hit sound.
+        private static HashSet<string> AddHitSounds(ISongFiles files, Dictionary<string, SongFile> assetsToCopy, List<OrtmDiagnostic> warnings)
         {
             string meta = FindEntry(files, "meta.json")?.Name ?? "meta.json";
             var sounds = HitSoundFiles.Find(files, meta[..^"meta.json".Length] + HitSoundFiles.Folder, out int leftOut);
+            var added = new HashSet<string>(StringComparer.Ordinal);
             foreach (var sound in sounds)
-                assetsToCopy.TryAdd(HitSoundFiles.Folder + sound.Name + sound.Extension, sound.File);
+            {
+                string name = HitSoundFiles.Folder + sound.Name + sound.Extension;
+                if (assetsToCopy.TryAdd(name, sound.File)) added.Add(name);
+            }
             if (leftOut > 0)
             {
                 warnings.Add(new OrtmDiagnostic(
                     "ERR_ORTM_IMPORT_HITSOUNDS_LEFT_OUT", $"{leftOut} hit sound files are too large or too many and are left out."));
             }
+            return added;
         }
 
         // A map converts, and exports, without a hit sound that cannot be read: the game plays without that one too.
@@ -312,18 +323,16 @@ namespace OpenRT.Formats
 
         private static OrtmConvertResult WriteConvertedOrtm(
             string outputOrtmPath,
-            OrtmMap map,
-            Dictionary<string, SongFile> assetsToCopy,
+            ParsedRtm parsed,
             List<OrtmDiagnostic> warnings,
             List<OrtmDiagnostic> errors)
         {
             try
             {
                 using var package = PackageArchive.Create();
-                foreach (var (entryName, zipEntry) in assetsToCopy)
+                foreach (var (entryName, zipEntry) in parsed.Assets)
                 {
-                    // The song or video of a map can be kept in that folder too, and is no hit sound.
-                    if (entryName != map.Audio && entryName != map.Video && entryName.StartsWith(HitSoundFiles.Folder, StringComparison.Ordinal))
+                    if (parsed.HitSounds.Contains(entryName))
                     {
                         // Hit sounds are short and mostly uncompressed WAV files, which deflate well.
                         if (ReadHitSound(entryName, zipEntry, warnings) is { } sound) package.SetEntry(entryName, sound);
@@ -336,8 +345,8 @@ namespace OpenRT.Formats
                         : CompressionLevel.Optimal;
                     package.SetEntry(entryName, stream, level);
                 }
-                OrtmPackage.Write(outputOrtmPath, map, package);
-                return new OrtmConvertResult(map, warnings, errors);
+                OrtmPackage.Write(outputOrtmPath, parsed.Map, package);
+                return new OrtmConvertResult(parsed.Map, warnings, errors);
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
             {

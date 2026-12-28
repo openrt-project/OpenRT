@@ -106,6 +106,29 @@ namespace OpenRT.Tests
             Assert.That(Read(ortm).Meta.HasCustomHitsounds, Is.False, "the map brings no hit sounds");
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ALargePictureKeptAmongTheHitSoundsStaysInTheMap(bool bringsHitSounds)
+        {
+            // Over the limit of a hit sound. The map names no picture, so its first one is its background.
+            var files = new Dictionary<string, byte[]>
+            {
+                ["hitsounds/bg.png"] = new byte[HitSoundFiles.MaxFileBytes + 1],
+                ["hitsounds/soft-hitclap.wav"] = Tone(880),
+            };
+            string rtm = Write(root, new[] { Tap(1000, Clap) }, bringsHitSounds, files);
+            string ortm = Path.Combine(root, "converted.ortm"), back = Path.Combine(root, "back.rtm");
+
+            OrtmConvertResult converted = OrtmConverter.ConvertRtmToOrtm(rtm, ortm);
+            OrtmConvertResult exported = OrtmConverter.ExportOrtmToRtm(ortm, back);
+
+            Assert.That((converted.Succeeded, exported.Succeeded), Is.EqualTo((true, true)));
+            Assert.That(converted.Map!.Backgrounds, Is.EqualTo(new[] { "hitsounds/bg.png" }));
+            string[] kept = bringsHitSounds ? new[] { "hitsounds/bg.png", "hitsounds/soft-hitclap.wav" } : new[] { "hitsounds/bg.png" };
+            Assert.That(HitSoundEntries(ortm), Is.EqualTo(kept));
+            Assert.That(HitSoundEntries(back), Is.EqualTo(kept));
+        }
+
         [Test]
         public void ACopyConvertedWithoutItsSoundsIsMadeAgain()
         {
