@@ -156,6 +156,7 @@ namespace OpenRT.Library
                 {
                     var source = sources[i];
                     var count = counts[i];
+                    if (!library.WaitForTurn(halt)) return;
                     // Before and after the listing: a drive can go away, and come back, while its folders are listed.
                     Look(source);
                     try
@@ -173,7 +174,7 @@ namespace OpenRT.Library
                         Console.WriteLine($"[WARN] ERR_LIBRARY_SOURCE_UNREADABLE: {source.Root}: {ex.Message}");
                         unlisted.Enqueue(source.Root);
                     }
-                    if (halt.IsCancellationRequested) return;
+                    if (!library.WaitForTurn(halt)) return;
                     Look(source);
                     count.Searched = true;
                 }

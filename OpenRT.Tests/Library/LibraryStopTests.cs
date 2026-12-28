@@ -170,6 +170,145 @@ namespace OpenRT.Tests.Library
             Assert.That(searched, Is.LessThan(EnoughFolders / 10), "folders searched while a chart is played");
         }
 
+        // The folder of another game has every song in a folder of its own, all side by side.
+        private const int SongsSideBySide = 5000;
+
+        private static IEnumerable<DirectoryInfo> SideBySide(DirectoryInfo at, Action<int> taken)
+        {
+            for (int i = 0; i < SongsSideBySide; i++)
+            {
+                taken(i);
+                yield return new DirectoryInfo(Path.Combine(at.FullName, $"song-{i:00000}"));
+            }
+        }
+
+        [Test]
+        public void AStopAlsoEndsTheListingOfOneLargeFolder()
+        {
+            using var stop = new CancellationTokenSource();
+            int after = 0;
+            using var database = OpenRtDatabase.Open(folder.Root);
+            using var library = new SongLibrary(folder.Root, new LibraryStore(database))
+            {
+                ListSubfolders = at => at.FullName != folder.External ? Array.Empty<DirectoryInfo>() : SideBySide(at, number =>
+                {
+                    if (number == 10) stop.Cancel();
+                    if (number > 10) Interlocked.Increment(ref after);
+                })
+            };
+
+            library.Load(cancel: stop.Token);
+
+            Assert.That(Volatile.Read(ref after), Is.LessThan(SongsSideBySide / 10), "folders looked at after the stop");
+        }
+
+        [Test]
+        public void ThePauseForAPlayAlsoHoldsTheListingOfOneLargeFolder()
+        {
+            int during = 0;
+            using var ended = new ManualResetEventSlim();
+            using var database = OpenRtDatabase.Open(folder.Root);
+            SongLibrary library = null!;
+            library = new SongLibrary(folder.Root, new LibraryStore(database))
+            {
+                ListSubfolders = at => at.FullName != folder.External ? Array.Empty<DirectoryInfo>() : SideBySide(at, number =>
+                {
+                    if (number == 10) library.Pause();
+                    if (number > 10 && library.Paused) Interlocked.Increment(ref during);
+                    if (number == SongsSideBySide - 1) ended.Set();
+                })
+            };
+            var load = Task.Run(() => library.Load());
+
+            // Time in which a listing that is not held ends.
+            ended.Wait(1000);
+            int looked = Volatile.Read(ref during);
+            library.Resume();
+            HangGuard.Wait("the resumed search", load);
+            library.Dispose();
+
+            Assert.That(looked, Is.LessThan(SongsSideBySide / 10), "folders looked at while a chart is played");
+        }
+
+        // A folder the player named, which is away.
+        private sealed class AwaySource : SongSource
+        {
+            private int listings;
+
+            public AwaySource(string root) : base(root) => MustBeThere = true;
+
+            public Action? Listed { get; init; }
+
+            public int Listings => Volatile.Read(ref listings);
+
+            public override bool HoldsFolders => true;
+
+            public override IEnumerable<string> List(Action<string, FolderSkip>? skipped = null)
+            {
+                Interlocked.Increment(ref listings);
+                Listed?.Invoke();
+                return Array.Empty<string>();
+            }
+
+            public override FoundSong? Look(string path) => null;
+
+            public override BeatmapSet? Read(string path) => null;
+
+            public override IEnumerable<string> ChartFiles(string path) => Array.Empty<string>();
+        }
+
+        // The play begins before the reading does, or at the end of the first of two folders.
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ThePauseForAPlayHoldsTheSearchBeforeTheNextFolderIsLookedAt(bool pausedFromTheStart)
+        {
+            using var database = OpenRtDatabase.Open(folder.Root);
+            SongLibrary library = null!;
+            using var paused = new ManualResetEventSlim();
+            var first = new AwaySource(Path.Combine(folder.Root, "first"))
+            {
+                Listed = () =>
+                {
+                    if (pausedFromTheStart) return;
+                    library.Pause();
+                    paused.Set();
+                }
+            };
+            var second = new AwaySource(Path.Combine(folder.Root, "second"));
+            library = new SongLibrary(folder.Root, new LibraryStore(database)) { Sources = () => new SongSource[] { first, second } };
+            if (pausedFromTheStart)
+            {
+                library.Pause();
+                paused.Set();
+            }
+            var load = Task.Run(() => library.Load());
+            HangGuard.Wait(paused, "the play to begin");
+            var next = pausedFromTheStart ? first : second;
+
+            // Time in which a search that is not held goes on.
+            SpinWait.SpinUntil(() => next.Listings > 0 || library.IsAway(next.Root), 500);
+            var during = (next.Listings, library.IsAway(next.Root));
+            library.Resume();
+            HangGuard.Wait("the resumed search", load);
+            var after = (next.Listings, library.IsAway(next.Root));
+            library.Dispose();
+
+            Assert.That(during, Is.EqualTo((0, false)), "looked at while a chart is played");
+            Assert.That(after, Is.EqualTo((1, true)));
+        }
+
+        [Test]
+        public void AReadingStoppedBeforeItBeginsLooksAtNoFolder()
+        {
+            var source = new AwaySource(Path.Combine(folder.Root, "drive"));
+            using var database = OpenRtDatabase.Open(folder.Root);
+            using var library = new SongLibrary(folder.Root, new LibraryStore(database)) { Sources = () => new SongSource[] { source } };
+
+            library.Load(cancel: new CancellationToken(canceled: true));
+
+            Assert.That((source.Listings, library.IsAway(source.Root)), Is.EqualTo((0, false)));
+        }
+
         // ---------------------------------------------------------------- the numbers
 
         // Its second song is found while a report is being made.

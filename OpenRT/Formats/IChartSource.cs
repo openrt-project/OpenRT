@@ -257,7 +257,9 @@ namespace OpenRT.Formats
         /// <param name="registry">Tells which folders hold charts.</param>
         /// <param name="skipped">Told of each folder that is left out, and why.</param>
         /// <param name="listSubfolders">Lists the folders directly in a folder; null reads the disk.</param>
-        /// <param name="goOn">Asked before each folder is searched; the search ends when it says no.</param>
+        /// <param name="goOn">
+        /// Asked before each folder is searched and at each folder that is found in it; the search ends when it says no.
+        /// </param>
         internal static IEnumerable<string> WalkChartFolders(
             string rootPath,
             ChartImporterRegistry registry,
@@ -290,9 +292,13 @@ namespace OpenRT.Formats
                     holdsCharts = registry.FindForDirectory(folder) != null;
                     if (!holdsCharts)
                     {
-                        below.AddRange(listSubfolders(new DirectoryInfo(folder))
-                            .Where(sub => sub.Name.Length > 0 && sub.Name[0] != '.')
-                            .OrderByDescending(sub => sub.Name, StringComparer.Ordinal));
+                        // One folder can hold thousands, and the system hands them out one after another.
+                        foreach (var sub in listSubfolders(new DirectoryInfo(folder)))
+                        {
+                            if (goOn != null && !goOn()) yield break;
+                            if (sub.Name.Length > 0 && sub.Name[0] != '.') below.Add(sub);
+                        }
+                        below.Sort((one, other) => string.CompareOrdinal(other.Name, one.Name));
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -322,6 +328,7 @@ namespace OpenRT.Formats
                 var linked = new Stack<(string Path, string Real, int Depth)>();
                 foreach (var sub in below)
                 {
+                    if (goOn != null && !goOn()) yield break;
                     // Only a link can lie elsewhere than under the folder that lists it, so nothing else is looked up. Windows
                     // marks more than links this way.
                     string place = Path.Join(real, sub.Name);
