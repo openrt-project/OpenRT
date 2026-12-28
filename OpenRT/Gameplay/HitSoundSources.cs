@@ -41,6 +41,38 @@ namespace OpenRT.Gameplay
             return found;
         }
 
+        /// <summary>
+        /// Whether <paramref name="set"/> brings a hit sound file the game can use: one that is silence on purpose, or one that
+        /// can be unpacked. Reads the files up to the first of them. A map that cannot be opened now is taken to bring one.
+        /// </summary>
+        public static bool AnyUsable(BeatmapSet set)
+        {
+            ArgumentNullException.ThrowIfNull(set);
+            using var found = new HitSoundSources();
+            try
+            {
+                return found.FindMapFiles(set, out _).Any(sound => IsUsable(sound.File));
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+            {
+                return true;
+            }
+        }
+
+        private static bool IsUsable(SongFile file)
+        {
+            if (file.Length < HitSoundFiles.SilentBelowBytes) return true;
+            try
+            {
+                file.ReadAll(HitSoundFiles.MaxFileBytes);
+                return true;
+            }
+            catch (InvalidDataException)
+            {
+                return false;
+            }
+        }
+
         private void AddMapFiles(BeatmapSet set, HitSoundPlan plan)
         {
             if (!plan.HasMapFiles) return;

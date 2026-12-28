@@ -223,7 +223,70 @@ namespace OpenRT.Tests
 
             Assert.That(exported.Succeeded, Is.True, string.Join("; ", exported.Errors.Select(e => e.Message)));
             Assert.That(HitSoundEntries(back), Is.Empty);
-            Assert.That(Read(back).Meta.HasCustomHitsounds, Is.False, "the map says that it brings none");
+            Assert.That(SaysItBringsHitSounds(back), Is.False);
+        }
+
+        private const string TapWithoutVolume = """{"sampleSet":"normal","sounds":{"hitnormal":true}}""";
+
+        // Notes that choose at most the plain hit sound, which a map with hit sound files plays in another way.
+        private static readonly string[] PlainNotes =
+            { Tap(1000, Plain), Tap(2000, TapWithoutVolume), Hold(3000, 4000, null), Hold(5000, 6000, PlainHold), Hold(7000, 8000, Plain) };
+
+        // The map says that it brings hit sounds. None is there, or none can be unpacked, in the map or in its package.
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public void AMapWithoutAHitSoundThatCanBeUsedSoundsLikeOneWithoutAny(bool damaged, bool inThePackage)
+        {
+            const string sound = "hitsounds/soft-hitclap.wav";
+            var files = new Dictionary<string, byte[]>();
+            if (damaged) files[sound] = Tone(880);
+            string rtm = Write(root, PlainNotes, true, files);
+            string ortm = Path.Combine(root, "converted.ortm"), back = Path.Combine(root, "back.rtm");
+            List<string> without = Played(Write(root, PlainNotes, false, name: "Without"), out _);
+            Assert.That(without, Is.EqualTo(PlainNotes.Select((_, i) => $"note {i}: default 1")), "nothing at the end of a hold");
+
+            if (damaged && !inThePackage) ZipDamage.BreakData(rtm, sound);
+            if (!inThePackage) Assert.That(Played(rtm, out _), Is.EqualTo(without), "in place");
+            Assert.That(OrtmConverter.ConvertRtmToOrtm(rtm, ortm).Succeeded, Is.True);
+            if (inThePackage) ZipDamage.BreakData(ortm, sound);
+            Assert.That(OrtmConverter.ExportOrtmToRtm(ortm, back).Succeeded, Is.True);
+
+            Assert.That(Played(ortm, out _), Is.EqualTo(without), "in the package");
+            Assert.That(Played(back, out _), Is.EqualTo(without), "after an export");
+        }
+
+        [Test]
+        public void OneHitSoundThatCanBeUsedIsEnough()
+        {
+            // The damaged one comes first, and no note asks for the other one.
+            var files = new Dictionary<string, byte[]>
+            {
+                ["hitsounds/drum-hitclap.wav"] = Tone(880),
+                ["hitsounds/soft-hitclap.wav"] = Tone(440),
+            };
+            string rtm = Write(root, PlainNotes, true, files);
+            string ortm = Path.Combine(root, "converted.ortm"), back = Path.Combine(root, "back.rtm");
+            List<string> played = Played(rtm, out _);
+            Assert.That(played[2], Is.EqualTo("note 2: default 1, default 1"), "the end of a hold is heard");
+
+            ZipDamage.BreakData(rtm, "hitsounds/drum-hitclap.wav");
+            Assert.That(Played(rtm, out _), Is.EqualTo(played), "in place");
+            Assert.That(OrtmConverter.ConvertRtmToOrtm(rtm, ortm).Succeeded, Is.True);
+            Assert.That(OrtmConverter.ExportOrtmToRtm(ortm, back).Succeeded, Is.True);
+
+            Assert.That(Played(ortm, out _), Is.EqualTo(played), "in the package");
+            Assert.That(Played(back, out _), Is.EqualTo(played), "after an export");
+        }
+
+        [Test]
+        public void AMapInAFolderBringsHitSoundsOnlyWithAFileThatCanBeUsed()
+        {
+            string with = Write(root, PlainNotes, true, new Dictionary<string, byte[]> { ["hitsounds/soft-hitclap.wav"] = Tone(880) }, "With");
+            string without = Write(root, PlainNotes, true, name: "Without");
+
+            Assert.That(RtmParser.LoadFromArchive(with, Path.Combine(root, "folders"))!.Meta.HasCustomHitsounds, Is.True);
+            Assert.That(RtmParser.LoadFromArchive(without, Path.Combine(root, "folders"))!.Meta.HasCustomHitsounds, Is.False);
         }
 
         // A map names its files as it likes. A name that differs in case is another one, which every reader tells apart.
@@ -297,10 +360,12 @@ namespace OpenRT.Tests
             Assert.That(heard, Is.EqualTo(1), "the note is heard through the file");
             if (!inThePackage) ZipDamage.BreakData(rtm, sound);
 
-            Assert.That(OrtmConverter.ConvertRtmToOrtm(rtm, ortm).Succeeded, Is.True);
+            OrtmConvertResult converted = OrtmConverter.ConvertRtmToOrtm(rtm, ortm);
             if (inThePackage) ZipDamage.BreakData(ortm, sound);
-            Assert.That(OrtmConverter.ExportOrtmToRtm(ortm, back).Succeeded, Is.True);
+            OrtmConvertResult exported = OrtmConverter.ExportOrtmToRtm(ortm, back);
 
+            Assert.That((converted.Succeeded, exported.Succeeded), Is.EqualTo((true, true)));
+            Assert.That(converted.Warnings.Concat(exported.Warnings).Select(w => w.Code), Does.Not.Contain("ERR_ORTM_HITSOUND_DAMAGED"), "nothing that can be heard is lost");
             Assert.That(Played(ortm, out _), Is.EqualTo(played), "in the package");
             Assert.That(Played(back, out _), Is.EqualTo(played), "after an export");
         }
@@ -422,14 +487,28 @@ namespace OpenRT.Tests
         {
             BeatmapSet set = Read(archive);
             BeatmapDifficulty chart = set.Difficulties[0];
-            // A chart that needs no plan sounds like one whose map has no file for it.
-            HitSoundPlan plan = HitSoundPlan.Of(chart, set.Meta.HasCustomHitsounds) ?? HitSoundPlan.Of(chart, hasMapFiles: true)!;
+            if (HitSoundPlan.Of(chart, set.Meta.HasCustomHitsounds) is not { } plan)
+            {
+                // Without a plan the playfield plays the game's hit sound for each press, and nothing at the end of a hold.
+                files = 0;
+                return chart.Notes.Select((_, i) => $"note {i}: default 1").ToList();
+            }
             var output = new RecordingHitSounds();
             var sizes = new Dictionary<string, int>();
             if (set.Meta.HasCustomHitsounds)
             {
                 using HitSoundSources sources = HitSoundSources.Open(set, plan);
-                foreach (var source in sources.Sources) sizes[plan.Names[source.Id - 1]] = source.Read()!.Length;
+                foreach (var source in sources.Sources)
+                {
+                    try
+                    {
+                        sizes[plan.Names[source.Id - 1]] = source.Read()!.Length;
+                    }
+                    catch (InvalidDataException)
+                    {
+                        // As the sound bank does, which counts a damaged file as missing.
+                    }
+                }
             }
             output.Load(plan, sizes.Keys.ToArray());
             files = sizes.Count;

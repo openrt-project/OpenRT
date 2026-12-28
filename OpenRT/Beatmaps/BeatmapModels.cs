@@ -72,6 +72,9 @@ namespace OpenRT.Beatmaps
         [JsonProperty("timingPoints")]
         public List<TimingPoint> TimingPoints { get; set; } = new();
 
+        /// <summary>
+        /// Whether the map brings hit sound files. In a listed set at least one of them can be used, whatever the map says.
+        /// </summary>
         [JsonProperty("hasCustomHitsounds")]
         public bool HasCustomHitsounds { get; set; }
 

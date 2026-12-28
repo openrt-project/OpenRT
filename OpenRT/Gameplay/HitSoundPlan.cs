@@ -51,7 +51,7 @@ namespace OpenRT.Gameplay
         /// <summary>By the place of the note in the chart.</summary>
         public IReadOnlyList<Note> Notes => notes;
 
-        /// <summary>Whether the map says it brings hit sound files.</summary>
+        /// <summary>Whether the map brings hit sound files that can be used.</summary>
         public bool HasMapFiles { get; }
 
         /// <summary>

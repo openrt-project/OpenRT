@@ -227,7 +227,7 @@ An entry is `hitsounds/<set>-<sound><number><extension>`:
 
 Names are matched exactly, in lower case as shown. When one name has files in several formats, a reader takes the first of `.wav`, `.ogg`, `.mp3`. An entry of any other name, or in a folder below `hitsounds/`, is no hit sound.
 
-Limits: a reader uses at most 2,000 of these files, none larger than 16 MiB, and at most 200 MiB of them together, and leaves out the rest. A file it leaves out, or cannot decode, counts as missing. A file under 100 bytes is silence on purpose, whatever it holds.
+Limits: a reader uses at most 2,000 of these files, none larger than 16 MiB, and at most 200 MiB of them together, and leaves out the rest. A file it leaves out, or cannot decode, counts as missing. A file under 100 bytes is silence on purpose, whatever it holds. A map without a file that the reader takes and can unpack counts as one without hit sound files.
 
 ### Why columns
 
@@ -453,7 +453,7 @@ Everything that decides what the player does and what the star rating reads is k
 | Timing point `id` | An editor's id. | A new number for each point. |
 | `customKeysEnabled`, `numberRowEnabled`, `spacebarEnabled` | Derived from the notes' keys (a chart with custom keys outside the 41 is not converted). | `numberRowEnabled` is `true` when any note uses keys 30 to 39, `spacebarEnabled` is `true` when any note uses key 40, and `customKeysEnabled` is `false`. |
 | Files under `hitsounds/` that are not named like a [hit sound](#hit-sound-files) | No note can name them. | None of them, except one the map uses as its song, video or background. |
-| Hit sound files that are not used: a second file for one sound, in another format or folder, one past the [limits](#hit-sound-files), or a damaged one of 100 bytes or more | The notes sound the same without them. | None of them, except one the map uses as its song. |
+| Hit sound files that are not used: all of them when `hasCustomHitsounds` is not `true`, a second file for one sound, in another format or folder, one past the [limits](#hit-sound-files), or one of 100 bytes or more that cannot be unpacked | The notes sound the same without them. | None of them, except one the map uses as its song. |
 
 Converting a map that came from Rhythm Typer to `.rtm` and back to `.ortm` gives the same timing points and play maps, and so the same identities. A timing point written without `time`, and the point made from `bpm` and `offset` when a map has none, come back with a `time` that equals their ticks divided by 10,000,000, so the writer leaves `exactSeconds` out again. `titleRomanized`, `artistRomanized` and `source` have no Rhythm Typer field and do not survive a trip through `.rtm`.
 

@@ -7,6 +7,7 @@ using System.IO.Compression;
 using System.Linq;
 using Newtonsoft.Json;
 using OpenRT.Formats;
+using OpenRT.Gameplay;
 using OpenRT.Gameplay.Recording;
 using OpenRT.Library;
 
@@ -147,7 +148,15 @@ namespace OpenRT.Beatmaps
                 set.Difficulties.Add(diff);
             }
 
+            CheckHitSounds(set);
             return set;
+        }
+
+        // A map can say that it brings hit sounds and have none that can be used. A conversion and an export leave those out, so
+        // only a file that can be used counts: then a map, its package and its export sound alike.
+        private static void CheckHitSounds(BeatmapSet set)
+        {
+            if (set.Meta.HasCustomHitsounds) set.Meta.HasCustomHitsounds = HitSoundSources.AnyUsable(set);
         }
 
         /// <summary>The set's timing points sorted by time, or one point from meta.bpm and meta.offset when it has none.</summary>
@@ -177,7 +186,11 @@ namespace OpenRT.Beatmaps
             var file = new FileInfo(rtmFilePath);
             (long, long)? stamp = file.Exists ? (file.Length, file.LastWriteTimeUtc.Ticks) : null;
             var set = ReadArchiveSummaries(rtmFilePath);
-            if (set != null) set.ListedFile = stamp;
+            if (set != null)
+            {
+                set.ListedFile = stamp;
+                CheckHitSounds(set);
+            }
             return set;
         }
 
