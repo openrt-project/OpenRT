@@ -357,7 +357,7 @@ Key text is lowercased and then matched to a position: `qwertyuiop` are 0 to 9, 
 
 Note types are matched without regard to case: `tap` is kind 0, `hold` kind 1, `catch` kind 2, `typing` kind 3. A note with no type is a tap. A note with any other type is imported as a tap and reported as a warning.
 
-A hold's end is its `endTime`, else its start plus its `duration`.
+A hold's end is its `endTime`, else its start plus its `duration`, and at most 2^61 - 1 ticks.
 
 The checks of step 5 are the chart rules of [Validation](#validation), applied to Rhythm Typer's values before they are written:
 
@@ -424,13 +424,15 @@ On export, `time` is `exactSeconds` when the point has one, else the ticks divid
 
 ### Note fields
 
+A map is read by these rules when it is converted and when it is played from its `.rtm` file. Names and switches are read as Rhythm Typer reads them: a name counts only as it is spelled here, so `Type` is an unknown field, and of a name that stands twice in a note the last counts, also when it is `null`.
+
 | Rhythm Typer field | OpenRT | Notes |
 |---|---|---|
 | `key` | play map 3 `noteKeys` | Key number, 0 to 40. Export writes `qwertyuiop`, `asdfghjkl;`, `zxcvbnm,./` for 0 to 29, `1234567890` for 30 to 39, and `" "` for 40. |
 | `type` | play map 4 `noteKinds` | `tap` 0, `hold` 1, `catch` 2, `typing` 3. |
 | `startTime`, else `time` | play map 2 `noteStarts` | Start in ticks, then written as a difference. |
 | `endTime`, else `startTime` + `duration` | play map 5 `holdLengths` | Holds only: end minus start, in ticks. |
-| `catchStart`, `catchEnd` | play map 6 `holdFlags` | Holds only: bit 0 and bit 1. On other notes the two fields have no effect and are not kept. |
+| `catchStart`, `catchEnd` | play map 6 `holdFlags` | Holds only: bit 0 and bit 1. Every value sets the bit except `false`, `null`, `0` and an empty text. On other notes the two fields have no effect and are not kept. |
 | `endTime`, `duration` on a note that is not a hold | none | No effect. Not kept. |
 | `hitsound` | 5 `hitsounds` | Copied value by value, one item per note; see [Hitsounds](#hitsounds). |
 | `layer` | none | Editor data. Not kept. |

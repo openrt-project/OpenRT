@@ -96,13 +96,11 @@ namespace OpenRT.Formats
             (long)Int128.Clamp((Int128)start + length, long.MinValue, long.MaxValue);
 
         // A stated end is taken as it is. An end that is worked out stops at the last chart time, as it does when the map is
-        // converted to a package, so that both have one identity.
+        // converted to a package, so that both have one identity. It never moves up to the first chart time: that would make
+        // a hold of no length out of one that ends before it starts.
         private static long EndOf(HitNote hold) => hold.EndTime is { } end
             ? end.Ticks
-            : (long)Int128.Clamp(
-                (Int128)hold.StartTime.Ticks + (hold.Duration ?? TimeSpan.Zero).Ticks,
-                -ChartTime.MaxMagnitudeTicks,
-                ChartTime.MaxMagnitudeTicks);
+            : Math.Min(EndOf(hold.StartTime.Ticks, (hold.Duration ?? TimeSpan.Zero).Ticks), ChartTime.MaxMagnitudeTicks);
 
         // A type without a kind of its own becomes one that has no identity: taken for a tap, it would keep a wrong one.
         internal static OrtmNoteKind KindOf(NoteType type) => type switch

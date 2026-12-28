@@ -48,9 +48,6 @@ namespace OpenRT.Beatmaps
         private static readonly string[] ImageExtensions = { ".jpg", ".png", ".jpeg", ".webp" };
         private static readonly string[] AudioExtensions = { ".mp3", ".ogg", ".wav" };
 
-        // A property a file sets to null keeps its default, as one the file leaves out does.
-        private static readonly JsonSerializerSettings NullsAsAbsent = new() { NullValueHandling = NullValueHandling.Ignore };
-
         public static BeatmapSet? LoadFromDirectory(string directoryPath)
         {
             if (!Directory.Exists(directoryPath)) return null;
@@ -64,8 +61,7 @@ namespace OpenRT.Beatmaps
             {
                 try
                 {
-                    set.Meta = Cleaned(JsonConvert.DeserializeObject<BeatmapMeta>(
-                        ChartImportUtilities.ReadChartText(metaFile, ChartImportUtilities.MaxRhythmTyperFileBytes), NullsAsAbsent));
+                    set.Meta = Cleaned(Deserialize<BeatmapMeta>(metaFile));
                 }
                 catch (Exception ex) when (ex is JsonException || ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
                 {
@@ -88,8 +84,7 @@ namespace OpenRT.Beatmaps
                 BeatmapDifficulty? diff;
                 try
                 {
-                    diff = Cleaned(JsonConvert.DeserializeObject<BeatmapDifficulty>(
-                        ChartImportUtilities.ReadChartText(diffFile, ChartImportUtilities.MaxRhythmTyperFileBytes), NullsAsAbsent));
+                    diff = Cleaned(Deserialize<BeatmapDifficulty>(diffFile));
                 }
                 catch (Exception ex) when (ex is JsonException || ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
                 {
@@ -581,8 +576,7 @@ namespace OpenRT.Beatmaps
         private static T? Deserialize<T>(SongFile entry)
         {
             using var reader = new StreamReader(entry.OpenRead(ChartImportUtilities.MaxRhythmTyperFileBytes));
-            using var json = new JsonTextReader(reader);
-            return JsonSerializer.CreateDefault(NullsAsAbsent).Deserialize<T>(json);
+            return RtmJson.Read<T>(reader);
         }
 
         // A list can hold a null where an entry should be, which nothing that walks the list expects.
@@ -597,10 +591,14 @@ namespace OpenRT.Beatmaps
 
         private static BeatmapDifficulty? Cleaned(BeatmapDifficulty? difficulty)
         {
-            difficulty?.Notes.RemoveAll(note => note == null);
-            difficulty?.TypingSections.RemoveAll(section => section == null);
-            // Rhythm Typer has no mines, so the word is an unknown type, and those are taps, here as in the converter.
-            foreach (HitNote note in difficulty?.Notes ?? new List<HitNote>())
+            if (difficulty == null) return null;
+            difficulty.Notes ??= new List<HitNote>();
+            difficulty.Notes.RemoveAll(note => note == null);
+            difficulty.TypingSections ??= new List<TypingSection>();
+            difficulty.TypingSections.RemoveAll(section => section == null);
+            // TODO(#24): the converter does not know mines and takes one for a tap. As long as it does, so does this, or
+            // a map would play one way before it is converted and another way after.
+            foreach (HitNote note in difficulty.Notes)
             {
                 if (note.Type == NoteType.Mine) note.TypeString = "tap";
             }

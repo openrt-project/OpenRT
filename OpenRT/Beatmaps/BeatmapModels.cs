@@ -204,10 +204,10 @@ namespace OpenRT.Beatmaps
         [JsonIgnore]
         public IReadOnlyList<BeatAnchor>? BeatAnchors { get; set; }
 
-        [JsonProperty("notes")]
+        [JsonProperty("notes", NullValueHandling = NullValueHandling.Include)]
         public List<HitNote> Notes { get; set; } = new();
 
-        [JsonProperty("typingSections")]
+        [JsonProperty("typingSections", NullValueHandling = NullValueHandling.Include)]
         public List<TypingSection> TypingSections { get; set; } = new();
 
         /// <summary>
@@ -337,7 +337,8 @@ namespace OpenRT.Beatmaps
 
     public class HitNote
     {
-        [JsonProperty("key")]
+        [JsonProperty("key", NullValueHandling = NullValueHandling.Include)]
+        [JsonConverter(typeof(RtmTextConverter))]
         public string Key { get; set; } = "";
 
         /// <summary>Zero-based lane index for VSRG charts (<c>0..KeyCount-1</c>), or positional key index when populated.</summary>
@@ -345,11 +346,11 @@ namespace OpenRT.Beatmaps
         public byte Column { get; set; }
 
         /// <summary>A tap or catch note's time.</summary>
-        [JsonProperty("time")]
+        [JsonProperty("time", NullValueHandling = NullValueHandling.Include)]
         [JsonConverter(typeof(ChartMillisecondsConverter))]
         public TimeSpan? Time { get; set; }
 
-        [JsonProperty("startTime")]
+        [JsonProperty("startTime", NullValueHandling = NullValueHandling.Include)]
         [JsonConverter(typeof(ChartMillisecondsConverter))]
         public TimeSpan? RawStartTime { get; set; }
 
@@ -361,16 +362,17 @@ namespace OpenRT.Beatmaps
             set => RawStartTime = value;
         }
 
-        [JsonProperty("endTime")]
+        [JsonProperty("endTime", NullValueHandling = NullValueHandling.Include)]
         [JsonConverter(typeof(ChartMillisecondsConverter))]
         public TimeSpan? EndTime { get; set; }
 
         /// <summary>Length of a hold, used when the chart gives no end time.</summary>
-        [JsonProperty("duration")]
+        [JsonProperty("duration", NullValueHandling = NullValueHandling.Include)]
         [JsonConverter(typeof(ChartMillisecondsConverter))]
         public TimeSpan? Duration { get; set; }
 
-        [JsonProperty("type")]
+        [JsonProperty("type", NullValueHandling = NullValueHandling.Include)]
+        [JsonConverter(typeof(RtmTextConverter))]
         public string? TypeString { get; set; } = "tap";
 
         public NoteType Type => (TypeString ?? "tap").ToLowerInvariant() switch
@@ -383,11 +385,13 @@ namespace OpenRT.Beatmaps
         };
 
         /// <summary>A hold whose head only needs the key to be down, not a fresh press.</summary>
-        [JsonProperty("catchStart")]
+        [JsonProperty("catchStart", NullValueHandling = NullValueHandling.Include)]
+        [JsonConverter(typeof(RtmSwitchConverter))]
         public bool CatchStart { get; set; }
 
         /// <summary>A hold whose tail only needs the key to be down at the end, not a timed release.</summary>
-        [JsonProperty("catchEnd")]
+        [JsonProperty("catchEnd", NullValueHandling = NullValueHandling.Include)]
+        [JsonConverter(typeof(RtmSwitchConverter))]
         public bool CatchEnd { get; set; }
 
         [JsonProperty("hitsound")]
@@ -500,7 +504,8 @@ namespace OpenRT.Beatmaps
 
     public class TypingSection
     {
-        [JsonProperty("text")]
+        [JsonProperty("text", NullValueHandling = NullValueHandling.Include)]
+        [JsonConverter(typeof(RtmTextConverter))]
         public string Text { get; set; } = "";
 
         [JsonProperty("startTime")]

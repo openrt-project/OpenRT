@@ -152,6 +152,19 @@ namespace OpenRT.Tests.Formats
             Assert.That(Of(JudgedChart.From(chart)), Is.EqualTo(Of(Keyboard(Hold(10_000_000, 10, Latest)))));
         }
 
+        [TestCase(-1L)]
+        [TestCase(-10_000_000L)]
+        [TestCase(long.MinValue)]
+        public void ANegativeLengthAtTheFirstTimeDoesNotBecomeAHoldOfNoLength(long length)
+        {
+            var chart = new BeatmapDifficulty
+            {
+                Notes = { new HitNote { Key = "a", TypeString = "hold", RawStartTime = -ChartTime.MaxMagnitude, Duration = TimeSpan.FromTicks(length) } }
+            };
+
+            Assert.That(NotesIdentity.TryCompute(JudgedChart.From(chart), out _, out _), Is.False);
+        }
+
         [Test]
         public void ALengthOnATapIsNotLookedAt()
         {
@@ -204,41 +217,95 @@ namespace OpenRT.Tests.Formats
         [Test]
         public void AMapReadInPlaceHasTheIdentityOfItsConvertedCopy()
         {
+            string[] texts = EveryReadingOf(
+                """
+                "notes": [
+                  { "key": "j", "startTime": 1500.25, "duration": 800, "type": "hold", "catchStart": true },
+                  { "key": ";", "time": 1000, "type": "mine" },
+                  { "key": "a", "time": 1000, "type": "typing", "catchEnd": true, "endTime": 7000 },
+                  { "key": " ", "time": 1000, "type": "catch" },
+                  { "key": "q", "time": 2000, "endTime": 2500, "type": "HOLD", "catchEnd": true },
+                  { "key": "7", "startTime": 3000, "duration": 1e300, "type": "hold" },
+                  { "key": "x", "time": 4000 },
+                  { "key": "c", "time": 1e300 }
+                ],
+                "typingSections": [ { "text": "to\ntype \u00e9", "startTime": 500, "endTime": 900 } ]
+                """);
+
+            Assert.That(texts, Is.All.EqualTo(texts[0]));
+            // The version, the keyboard, the section and every note.
+            Assert.That(texts[0].Count(c => c == '\n'), Is.EqualTo(3 + 8));
+            Assert.That(texts[0], Does.Contain($"{Latest - 5_000_000} 22 tap\n"));
+        }
+
+        // The hold is on key a from 1 to 2 seconds unless the oddity makes something else of it.
+        [TestCase("\"type\":\"hold\",\"catchEnd\":1", "0 10 hold catchEnd=true end=10000000")]
+        [TestCase("\"type\":\"hold\",\"catchEnd\":0.5", "0 10 hold catchEnd=true end=10000000")]
+        [TestCase("\"type\":\"hold\",\"catchEnd\":\"false\"", "0 10 hold catchEnd=true end=10000000")]
+        [TestCase("\"type\":\"hold\",\"catchStart\":{\"a\":[1]}", "0 10 hold catchStart=true end=10000000")]
+        [TestCase("\"type\":\"hold\",\"catchStart\":[]", "0 10 hold catchStart=true end=10000000")]
+        [TestCase("\"type\":\"hold\",\"catchEnd\":123456789012345678901234567890", "0 10 hold catchEnd=true end=10000000")]
+        [TestCase("\"type\":\"hold\",\"catchEnd\":0", "0 10 hold end=10000000")]
+        [TestCase("\"type\":\"hold\",\"catchEnd\":-0.0", "0 10 hold end=10000000")]
+        [TestCase("\"type\":\"hold\",\"catchEnd\":\"\"", "0 10 hold end=10000000")]
+        [TestCase("\"type\":\"hold\",\"catchEnd\":null", "0 10 hold end=10000000")]
+        [TestCase("\"type\":\"hold\",\"catchEnd\":true,\"catchEnd\":null", "0 10 hold end=10000000")]
+        [TestCase("\"type\":\"hold\",\"CatchEnd\":true", "0 10 hold end=10000000")]
+        [TestCase("\"Type\":\"hold\"", "0 10 tap")]
+        [TestCase("\"TYPE\":\"hold\"", "0 10 tap")]
+        [TestCase("\"type\":\"hold\",\"Type\":\"tap\"", "0 10 hold end=10000000")]
+        [TestCase("\"type\":\"tap\",\"type\":\"hold\"", "0 10 hold end=10000000")]
+        [TestCase("\"type\":\"hold\",\"type\":null", "0 10 tap")]
+        [TestCase("\"type\":[\"hold\"]", "0 10 tap")]
+        [TestCase("\"type\":\"hold\",\"EndTime\":9000", "0 10 hold end=10000000")]
+        [TestCase("\"type\":\"hold\",\"endTime\":null,\"duration\":3000", "0 10 hold end=30000000")]
+        [TestCase("\"type\":\"hold\",\"Key\":\"b\",\"hit\":true,\"Column\":4", "0 10 hold end=10000000")]
+        public void AnOddNoteIsReadAlikeInPlaceAndConverted(string odd, string line)
+        {
+            string[] texts = EveryReadingOf("\"notes\":[{\"key\":\"a\",\"startTime\":1000,\"endTime\":2000," + odd + "}]");
+
+            Assert.That(texts, Is.All.EqualTo("openrt notes " + NotesIdentity.Version + "\nkeyboard\n" + line + "\n"));
+        }
+
+        [TestCase("\"notes\":[{\"key\":\"a\",\"time\":1}],\"notes\":[{\"key\":\"s\",\"time\":1}]", "0 11 tap\n", TestName = "of two lists of notes the last counts")]
+        [TestCase("\"notes\":[{\"key\":\"a\",\"time\":1}],\"notes\":null", "", TestName = "a list of notes taken back is empty")]
+        [TestCase("\"notes\":[{\"key\":\"a\",\"time\":1}],\"Notes\":[]", "0 10 tap\n", TestName = "a list of another spelling is not the notes")]
+        [TestCase("\"notes\":[{\"key\":\"a\",\"startTime\":7,\"startTime\":null,\"time\":1},{\"key\":\"s\",\"time\":2}]", "0 10 tap\n10000 11 tap\n", TestName = "a start taken back leaves the time")]
+        [TestCase("\"typingSections\":[{\"text\":12,\"startTime\":1,\"endTime\":2}]", "", TestName = "a number is no text to type")]
+        [TestCase("\"typingSections\":[{\"text\":\"2027-02-03T04:05:06Z\",\"startTime\":1,\"endTime\":2}]", "0 typing end=10000 text=20:2027-02-03T04:05:06Z\n", TestName = "a date is a text to type")]
+        [TestCase("\"typingSections\":[{\"text\":\"go\",\"text\":null,\"startTime\":1,\"endTime\":2}]", "", TestName = "a text taken back is not typed")]
+        public void AnOddListIsReadAlikeInPlaceAndConverted(string lists, string lines)
+        {
+            Assert.That(EveryReadingOf(lists), Is.All.EqualTo("openrt notes " + NotesIdentity.Version + "\nkeyboard\n" + lines));
+        }
+
+        // The text of a map's one chart, read from the archive, from an unpacked folder and from the converted copy.
+        private string[] EveryReadingOf(string lists)
+        {
             string rtm = Path.Combine(root, "map.rtm");
+            string folder = Path.Combine(root, "unpacked");
             using (ZipArchive archive = ZipFile.Open(rtm, ZipArchiveMode.Create))
             {
                 Add(archive, "meta.json",
                     """{"songName":"Song","artistName":"Artist","mapper":"Mapper","audioFile":"audio.ogg","bpm":120,"offset":0,"difficulties":[{"name":"Normal","filename":"normal.rtm.json"}]}""");
-                Add(archive, "normal.rtm.json",
-                    """
-                    {
-                      "name": "Normal",
-                      "overallDifficulty": 5,
-                      "notes": [
-                        { "key": "j", "startTime": 1500.25, "duration": 800, "type": "hold", "catchStart": true },
-                        { "key": ";", "time": 1000, "type": "mine" },
-                        { "key": "a", "time": 1000, "type": "typing", "catchEnd": true, "endTime": 7000 },
-                        { "key": " ", "time": 1000, "type": "catch" },
-                        { "key": "q", "time": 2000, "endTime": 2500, "type": "HOLD", "catchEnd": true },
-                        { "key": "7", "startTime": 3000, "duration": 1e300, "type": "hold" },
-                        { "key": "x", "time": 4000 }
-                      ],
-                      "typingSections": [ { "text": "to\ntype \u00e9", "startTime": 500, "endTime": 900 } ]
-                    }
-                    """);
+                Add(archive, "normal.rtm.json", "{\"name\":\"Normal\",\"overallDifficulty\":5," + lists + "}");
                 Add(archive, "audio.ogg", "audio");
             }
+            ZipFile.ExtractToDirectory(rtm, folder);
 
             OrtmConvertResult converted = OrtmConverter.ConvertRtmToOrtm(rtm, Path.Combine(root, "map.ortm"));
-            BeatmapDifficulty? played = RtmParser.ReadDetached(RtmParser.ReadArchive(rtm)!.Difficulties.Single());
-
-            Assert.That(converted.Succeeded, Is.True);
-            JudgedChart inPlace = JudgedChart.From(played!);
-            Assert.That(inPlace.Notes, Has.Count.EqualTo(7));
-            Assert.That(inPlace.Notes.Select(note => note.Kind), Has.None.EqualTo(OrtmNoteKind.Mine));
-            NotesIdentity.TryWriteText(inPlace, out string? inPlaceText, out _, out _);
-            NotesIdentity.TryWriteText(JudgedChart.From(converted.Map!.Charts.Single().Play), out string? convertedText, out _, out _);
-            Assert.That(inPlaceText, Is.Not.Null.And.EqualTo(convertedText));
+            Assert.That(converted.Succeeded, Is.True, string.Join("; ", converted.Errors));
+            JudgedChart[] readings =
+            {
+                JudgedChart.From(RtmParser.ReadDetached(RtmParser.ReadArchive(rtm)!.Difficulties.Single())!),
+                JudgedChart.From(RtmParser.LoadFromDirectory(folder)!.Difficulties.Single()),
+                JudgedChart.From(converted.Map!.Charts.Single().Play)
+            };
+            return readings.Select(chart =>
+            {
+                Assert.That(NotesIdentity.TryWriteText(chart, out string? text, out _, out string? fault), Is.True, fault);
+                return text!;
+            }).ToArray();
         }
 
         private static void Add(ZipArchive archive, string name, string content)

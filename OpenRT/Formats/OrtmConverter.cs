@@ -691,8 +691,8 @@ namespace OpenRT.Formats
                         return false;
                     if (holdLengthTicks <= 0)
                         emptyHolds.Add($"#{fileIndex} key='{rawKey}' start={ChartTime.FormatMilliseconds(TimeSpan.FromTicks(startTicks))}ms length={holdLengthTicks}");
-                    if (GetBool(noteEl, "catchStart")) holdFlags |= OrtmHoldFlags.CatchStart;
-                    if (GetBool(noteEl, "catchEnd")) holdFlags |= OrtmHoldFlags.CatchEnd;
+                    if (IsSet(noteEl, "catchStart")) holdFlags |= OrtmHoldFlags.CatchStart;
+                    if (IsSet(noteEl, "catchEnd")) holdFlags |= OrtmHoldFlags.CatchEnd;
                 }
 
                 OrtmHitsoundEntry hsEntry = OrtmHitsoundEntry.Null;
@@ -1582,6 +1582,16 @@ namespace OpenRT.Formats
 
         private static bool GetBool(JsonElement? parent, string propertyName) =>
             TryGetProperty(parent, propertyName, out var el) && el.ValueKind == JsonValueKind.True;
+
+        // The rules of RtmSwitchConverter, which reads the same switches of a map that is not converted.
+        private static bool IsSet(JsonElement parent, string propertyName) =>
+            TryGetProperty(parent, propertyName, out var el) && el.ValueKind switch
+            {
+                JsonValueKind.True or JsonValueKind.Object or JsonValueKind.Array => true,
+                JsonValueKind.Number => !el.TryGetDouble(out double number) || number != 0.0,
+                JsonValueKind.String => el.GetString() is { Length: > 0 },
+                _ => false
+            };
 
         private static string NonEmptyOrDefault(string? value, string fallback) =>
             string.IsNullOrEmpty(value) ? fallback : value;

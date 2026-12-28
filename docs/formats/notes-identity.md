@@ -32,7 +32,7 @@ All times are whole [ticks](README.md#time) after the first time, so none is neg
 
 **Line 1** is `openrt notes` and the version. **Line 2** is `keyboard` for RhythmTyper. For Mania it is `lanes` and their number, such as `lanes 4`. Scratch lanes are not marked, because no judge reads the mark: `7K+1` and `8K` are layouts of one mode.
 
-**A note** is `<start> <lane> <kind>`, then its properties, each as ` <name>=<value>` in the byte order of their names. On the keyboard the lane is the [key number](README.md#keys).
+**A note** is `<start> <lane> <kind>`, then its properties, each as ` <name>=<value>` in the byte order of their names. In Mania, lanes count from 0. On the keyboard the lane is the [key number](README.md#keys).
 
 | Kind | Note |
 |---|---|
@@ -73,7 +73,9 @@ A chart has none when it holds:
 
 Nothing else takes the identity away: not an unusable tempo, not the end of a note that is no hold, not a typing section of a Mania chart, and not a typing section that ends before it starts.
 
-An end that is stored as a length is the start plus that length, worked out without overflow and then looked at like any other. Only the `duration` of a hold in a Rhythm Typer map stops at the limit, as it does [when the map is imported](ortm.md#times-and-rounding).
+An end that is stored as a length is the start plus that length, worked out without overflow and then looked at like any other.
+
+These rules are for times in ticks. A Rhythm Typer map gives milliseconds. [Reading it](ortm.md#times-and-rounding) rounds every such field to a tick, `duration` too, and sets one beyond the limit to the limit, with its sign. A hold without an `endTime` ends at its start plus its `duration`; an end worked out this way that is later than 2^61 - 1 ticks becomes 2^61 - 1. It is never moved the other way, so a negative `duration` still ends the hold before it starts. Neither step takes the identity away.
 
 ## Changing it
 
