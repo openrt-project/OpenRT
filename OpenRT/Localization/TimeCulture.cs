@@ -24,9 +24,11 @@ namespace OpenRT.Localization
                 // Such as de_DE.UTF-8 or sr_RS@latin.
                 string culture = value.Split('.', '@')[0].Replace('_', '-');
                 if (culture is "C" or "POSIX") return CultureInfo.InvariantCulture;
+                // .NET takes no name for the invariant culture, and makes one up for any that is only well formed, such as xx-YY.
+                if (culture.Length == 0) return otherwise;
                 try
                 {
-                    return CultureInfo.GetCultureInfo(culture);
+                    return CultureInfo.GetCultureInfo(culture, predefinedOnly: true);
                 }
                 catch (CultureNotFoundException)
                 {

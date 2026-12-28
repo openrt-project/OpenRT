@@ -74,6 +74,11 @@ namespace OpenRT.Tests.Localization
         [TestCase(null, "C", "en_US.UTF-8", "", Description = "24 hours")]
         [TestCase(null, null, null, "ja-JP")]
         [TestCase(null, "not a culture!", null, "ja-JP")]
+        [TestCase(null, ".UTF-8", "de_DE", "ja-JP", Description = "no name before the dot")]
+        [TestCase(null, "@euro", "de_DE", "ja-JP")]
+        [TestCase(null, "xx_YY.UTF-8", "de_DE", "ja-JP", Description = "well formed, and no culture")]
+        [TestCase(null, "en_DK.UTF-8", null, "en-DK", Description = "English with 24 hours")]
+        [TestCase(null, "zh_TW.UTF-8", null, "zh-TW", Description = "another name of a culture")]
         public void TheTimesOfALinuxSystemHaveASettingOfTheirOwn(string? all, string? time, string? lang, string expected)
         {
             string? Variable(string name) => name switch { "LC_ALL" => all, "LC_TIME" => time, "LANG" => lang, _ => null };
