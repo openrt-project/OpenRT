@@ -1,0 +1,136 @@
+using System.Text;
+using OpenRT.Library.OsuLazer;
+
+namespace OpenRT.Tests.OsuLazer
+{
+    [TestFixture]
+    public class LazerListTests
+    {
+        private string path = null!;
+
+        [SetUp]
+        public void SetUp()
+        {
+            path = Path.GetTempFileName();
+            File.Delete(path);
+        }
+
+        [TearDown]
+        public void TearDown() => File.Delete(path);
+
+        private void Write(params LazerSet[] sets)
+        {
+            File.Delete(path);
+            using var list = new LazerList.Writer(path);
+            foreach (LazerSet set in sets) list.Add(set);
+            list.Finish([LazerTestLibrary.IdOf(9)], sets.Length + 5, 3);
+        }
+
+        [Test]
+        public void AListComesBackAsItWasWritten()
+        {
+            LazerSet first = LazerTestLibrary.Expected(1);
+            LazerSet bare = new(LazerTestLibrary.IdOf(2), "", null, DateTimeOffset.UnixEpoch, [new LazerChart(LazerTestLibrary.Sha("a"), null, "", null)], []);
+
+            Write(first, bare);
+            LazerSongs read = LazerList.Read(path);
+
+            Assert.That(read.Changed.Select(LazerTestLibrary.Text), Is.EqualTo(new[] { first, bare }.Select(LazerTestLibrary.Text)));
+            Assert.That(read.Gone, Is.EqualTo(new[] { LazerTestLibrary.IdOf(9) }));
+            Assert.That((read.Total, read.LeftOut), Is.EqualTo((7, 3)));
+        }
+
+        [Test]
+        public void AListCutOffAnywhereIsRefused()
+        {
+            Write(LazerTestLibrary.Expected(1), LazerTestLibrary.Expected(2));
+            byte[] whole = File.ReadAllBytes(path);
+
+            // Without the line break at the end nothing is missing.
+            for (int length = 0; length < whole.Length - 1; length++)
+            {
+                File.WriteAllBytes(path, whole[..length]);
+                Assert.That(() => LazerList.Read(path), Throws.TypeOf<InvalidDataException>(), $"{length} of {whole.Length} bytes");
+            }
+        }
+
+        [Test]
+        public void AListWithAMissingOrAnotherLineIsRefused()
+        {
+            Write(LazerTestLibrary.Expected(1), LazerTestLibrary.Expected(2));
+            string[] lines = File.ReadAllLines(path);
+
+            foreach (string[] wrong in new[] { lines[1..], [lines[0], lines[0], lines[2]], [.. lines, lines[2]], [.. lines, ""], ["null", .. lines], ["{}", .. lines] })
+            {
+                File.WriteAllLines(path, wrong);
+                Assert.That(() => LazerList.Read(path), Throws.TypeOf<InvalidDataException>());
+            }
+        }
+
+        [Test]
+        public void AListThatIsTooLargeIsRefusedUnread()
+        {
+            using (FileStream file = File.Create(path)) file.SetLength(LazerList.MaxBytes + 1);
+
+            Assert.That(() => LazerList.Read(path), Throws.TypeOf<InvalidDataException>().With.Message.Contains("too large"));
+        }
+
+        [Test]
+        public void ASetThatNoSongCanBeIsRefused()
+        {
+            LazerSet good = LazerTestLibrary.Expected(1);
+            LazerChart chart = good.Charts[0];
+            LazerSet[] wrong =
+            [
+                good with { Hash = "../example" }, good with { OnlineId = -1 }, good with { Files = [null!] },
+                good with { Charts = [chart with { Hash = "" }] }, good with { Charts = [chart with { Md5 = "example" }] },
+                good with { Charts = [chart with { Keys = 0 }] }, good with { Charts = [chart with { Difficulty = "a\nb" }] },
+                good with { Files = [new LazerFile("audio.mp3", "example")] },
+                good with { Files = [new LazerFile("../audio.mp3", chart.Hash)] }
+            ];
+
+            foreach (LazerSet set in wrong)
+            {
+                Write(set);
+                Assert.That(() => LazerList.Read(path), Throws.TypeOf<InvalidDataException>(), File.ReadAllText(path));
+            }
+
+            Write(good);
+            string text = File.ReadAllText(path);
+            foreach (string field in new[] { "Id", "Hash", "Added", "Charts", "Files", "Name", "Difficulty" })
+            {
+                File.WriteAllText(path, text.Replace($"\"{field}\":", "\"Else\":"));
+                Assert.That(() => LazerList.Read(path), Throws.TypeOf<InvalidDataException>(), $"without {field}");
+            }
+        }
+
+        [TestCase("audio.mp3", true)]
+        [TestCase("sounds/soft hit.wav", true)]
+        [TestCase("..dots..osu", true)]
+        [TestCase("\u591c\u660e\u3051.osu", true)]
+        [TestCase("", false)]
+        [TestCase("..", false)]
+        [TestCase("a/../b", false)]
+        [TestCase("./a", false)]
+        [TestCase("/a", false)]
+        [TestCase("a/", false)]
+        [TestCase("a//b", false)]
+        [TestCase("a\\b", false)]
+        [TestCase("C:/a", false)]
+        [TestCase("a\0b", false)]
+        [TestCase("a\nb", false)]
+        public void ANameOfAFileStaysInsideTheSong(string name, bool proper) => Assert.That(LazerRules.IsFileName(name), Is.EqualTo(proper));
+
+        [Test]
+        public void OnlyTheFieldsOfSongsAreWritten()
+        {
+            using var library = new LazerTestLibrary();
+            library.Save(LazerTestLibrary.Example(1));
+
+            using (var list = new LazerList.Writer(path)) RealmSongs.Write(library.Database, new Dictionary<Guid, string>(), list);
+
+            string text = File.ReadAllText(path, Encoding.UTF8);
+            Assert.That(text, Does.Contain("Example Artist").And.Not.Contain(LazerTestLibrary.PlayerName));
+        }
+    }
+}

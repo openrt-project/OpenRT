@@ -1,0 +1,427 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using OpenRT.Library.OsuLazer;
+using Realms;
+using Realms.Schema;
+
+namespace OpenRT.Tests.OsuLazer
+{
+    /// <summary>Reads invented libraries through the second process, which is the game as this test run built it.</summary>
+    [TestFixture]
+    public class LazerReaderTests
+    {
+        private static readonly Dictionary<Guid, string> Nothing = [];
+
+        private LazerTestLibrary library = null!;
+
+        [SetUp]
+        public void SetUp() => library = new LazerTestLibrary();
+
+        [TearDown]
+        public void TearDown() => library.Dispose();
+
+        private LazerReader Reader(Func<ProcessStartInfo>? program = null, TimeSpan? limit = null, Action? pause = null, Action<long>? copied = null) =>
+            new(library.WorkFolder, program ?? LazerStandIn.TheGame, limit ?? HangGuard.Limit) { Pause = pause ?? (() => { }), Copied = copied };
+
+        private LazerSongs Read(Dictionary<Guid, string>? known = null)
+        {
+            LazerReading reading = Reader().Read(library.Folder, known ?? Nothing);
+            Assert.That(reading.Outcome, Is.EqualTo(LazerOutcome.Read), reading.Problem);
+            Assert.That(reading.Mark, Is.EqualTo(LiveDatabase.Mark(library.Database)));
+            Assert.That(reading.Problem, Is.Null);
+            NothingIsLeft();
+            return reading.Songs!;
+        }
+
+        private void NothingIsLeft() => Assert.That(Directory.GetFileSystemEntries(library.WorkFolder), Is.Empty, "the copy is deleted");
+
+        private void Refused(LazerReading reading, LazerOutcome outcome, string problem)
+        {
+            Assert.That((reading.Outcome, reading.Songs), Is.EqualTo((outcome, (LazerSongs?)null)));
+            Assert.That(reading.Problem, Does.Contain(problem).And.Not.Contain(library.Folder).And.Not.Contain(library.WorkFolder));
+            NothingIsLeft();
+        }
+
+        private static string[] Texts(IEnumerable<LazerSet> sets) => [.. sets.Select(LazerTestLibrary.Text).Order(StringComparer.Ordinal)];
+
+        [Test]
+        public void EverySetOsuShowsIsRead()
+        {
+            MadeSet circles = LazerTestLibrary.Example(5) with { Charts = [LazerTestLibrary.Example(5).Charts[2]] };
+            library.Save([.. Enumerable.Range(1, 4).Select(number => LazerTestLibrary.Example(number)), circles,
+                LazerTestLibrary.Example(6) with { Deleted = true }, LazerTestLibrary.Example(7) with { Protected = true }]);
+
+            LazerSongs songs = Read();
+
+            LazerSet[] expected = [.. Enumerable.Range(1, 4).Select(number => LazerTestLibrary.Expected(number)),
+                new(circles.Id, circles.Hash!, 5, LazerTestLibrary.Added, [], [])];
+            Assert.That(Texts(songs.Changed), Is.EqualTo(Texts(expected)));
+            Assert.That((songs.Total, songs.Gone.Count, songs.LeftOut), Is.EqualTo((5, 0, 0)));
+        }
+
+        [Test]
+        public void OnlyWhatChangedIsReadAgain()
+        {
+            library.Save([.. Enumerable.Range(1, 6).Select(number => LazerTestLibrary.Example(number))]);
+            Dictionary<Guid, string> known = Read().Changed.ToDictionary(set => set.Id, set => set.Hash);
+            LazerSongs same = Read(known);
+            Assert.That((same.Changed.Count, same.Gone.Count, same.Total), Is.EqualTo((0, 0, 6)));
+
+            library.Save(LazerTestLibrary.Example(1, revision: 1), LazerTestLibrary.Example(7),
+                LazerTestLibrary.Example(2) with { Deleted = true }, LazerTestLibrary.Example(3) with { Protected = true });
+            library.Remove(4);
+            LazerSongs songs = Read(known);
+
+            Assert.That(Texts(songs.Changed), Is.EqualTo(Texts([LazerTestLibrary.Expected(1, revision: 1), LazerTestLibrary.Expected(7)])));
+            Assert.That(songs.Gone, Is.EquivalentTo(new[] { 2, 3, 4 }.Select(LazerTestLibrary.IdOf)));
+            Assert.That(songs.Total, Is.EqualTo(4));
+        }
+
+        [TestCase(null)]
+        [TestCase("")]
+        [TestCase("../../example")]
+        public void ASetWithoutAProperHashIsReadEachTime(string? hash)
+        {
+            library.Save(LazerTestLibrary.Example(1) with { Hash = hash });
+
+            for (int time = 0; time < 2; time++)
+            {
+                LazerSongs songs = Read(new Dictionary<Guid, string> { [LazerTestLibrary.IdOf(1)] = "" });
+
+                Assert.That(Texts(songs.Changed), Is.EqualTo(Texts([LazerTestLibrary.Expected(1) with { Hash = "" }])));
+                Assert.That(songs.Gone, Is.Empty);
+            }
+        }
+
+        [Test]
+        public void WhatNoSongCanHaveIsLeftOut()
+        {
+            MadeSet good = LazerTestLibrary.Example(1);
+            string hash = good.Charts[0].Hash!;
+            library.Save(
+                good with
+                {
+                    Charts = [good.Charts[0] with { Md5 = "example", Keys = 4.5f, Difficulty = "a\nb" }, good.Charts[1] with { Md5 = null, Keys = null },
+                        good.Charts[1] with { Hash = "../example" }, good.Charts[1] with { Hash = null }, good.Charts[1] with { Ruleset = null }],
+                    Files = [good.Files[0], ("../a.osu", hash), ("/etc/example", hash), ("C:/example", hash), ("a\\b", hash), ("a\u0001b", hash), ("", hash),
+                        (new string('a', 1_001), hash), ("audio.mp3", "example"), ("video.mp4", null)]
+                },
+                LazerTestLibrary.Example(2) with { Charts = [], Files = [] },
+                LazerTestLibrary.Example(3) with { Files = [.. Enumerable.Range(0, LazerRules.MaxFilesPerSet + 1).Select(i => ($"{i}.wav", (string?)hash))] },
+                LazerTestLibrary.Example(4));
+
+            LazerSongs songs = Read(new Dictionary<Guid, string> { [LazerTestLibrary.IdOf(3)] = LazerTestLibrary.Sha("before") });
+
+            LazerSet cleaned = LazerTestLibrary.Expected(1) with
+            {
+                Charts = [new LazerChart(hash, null, "", null), new LazerChart(good.Charts[1].Hash!, null, good.Charts[1].Difficulty, null)],
+                Files = [new LazerFile(good.Files[0].Name, hash)]
+            };
+            Assert.That(Texts(songs.Changed), Is.EqualTo(Texts([cleaned, LazerTestLibrary.Expected(2) with { Charts = [], Files = [] }, LazerTestLibrary.Expected(4)])));
+            Assert.That(songs.LeftOut, Is.EqualTo(2 + 9 + 1), "two charts, nine files and the set with too many files");
+            Assert.That(songs.Gone, Is.EqualTo(new[] { LazerTestLibrary.IdOf(3) }));
+        }
+
+        [Test]
+        public void ALibraryWithMoreInItIsRead()
+        {
+            library.SchemaVersion = 60;
+            library.Classes["Later"] = [Property.Primitive("Name", RealmValueType.String)];
+            library.Classes["BeatmapSet"].Add(Property.PrimitiveList("Later", RealmValueType.String));
+            library.Save(LazerTestLibrary.Example(1));
+
+            Assert.That(Texts(Read().Changed), Is.EqualTo(Texts([LazerTestLibrary.Expected(1)])));
+        }
+
+        [Test]
+        public void ALibraryWithoutMd5AndKeysIsRead()
+        {
+            library.Classes["Beatmap"].RemoveAll(field => field.Name is "MD5Hash" or "Difficulty");
+            library.Classes.Remove("BeatmapDifficulty");
+            library.Save(LazerTestLibrary.Example(1));
+
+            LazerSet expected = LazerTestLibrary.Expected(1);
+            expected = expected with { Charts = [.. expected.Charts.Select(chart => chart with { Md5 = null, Keys = null })] };
+            Assert.That(Texts(Read().Changed), Is.EqualTo(Texts([expected])));
+        }
+
+        [TestCase("BeatmapSet", "Protected", false)]
+        [TestCase("BeatmapSet", "Hash", true)]
+        [TestCase("Beatmap", "DifficultyName", false)]
+        [TestCase("RealmNamedFileUsage", "Filename", true)]
+        public void ALibraryWithAFieldMissingOrOfAnotherTypeIsNamedAsSuch(string type, string field, bool retyped)
+        {
+            library.Classes[type].RemoveAll(one => one.Name == field);
+            if (retyped) library.Classes[type].Add(Property.Primitive(field, RealmValueType.Int));
+            using (library.Open())
+            {
+            }
+
+            Refused(Reader().Read(library.Folder, Nothing), LazerOutcome.OtherLayout, $"{type}.{field}");
+        }
+
+        [TestCase(23)]
+        [TestCase(25)]
+        public void ALibraryInAnotherFileFormatIsNamedAsSuch(byte format)
+        {
+            library.Save(LazerTestLibrary.Example(1));
+            byte[] bytes = File.ReadAllBytes(library.Database);
+            bytes[20] = bytes[21] = format;
+            File.WriteAllBytes(library.Database, bytes);
+
+            Refused(Reader().Read(library.Folder, Nothing), LazerOutcome.OtherLayout, $"format {format}");
+        }
+
+        [Test]
+        public void AFileThatIsNoLibraryCannotBeRead()
+        {
+            library.Save(LazerTestLibrary.Example(1));
+            byte[] whole = File.ReadAllBytes(library.Database);
+            var noise = new byte[100_000];
+            new Random(1).NextBytes(noise);
+
+            foreach (byte[] wrong in new[] { [], whole[..20], whole[..(whole.Length / 3)], noise })
+            {
+                File.WriteAllBytes(library.Database, wrong);
+                Refused(Reader().Read(library.Folder, Nothing), LazerOutcome.Unreadable, "ERR_OSU_LAZER_UNREADABLE");
+            }
+
+            File.Delete(library.Database);
+            LazerReading missing = Reader().Read(library.Folder, Nothing);
+            Refused(missing, LazerOutcome.Unreadable, "FileNotFoundException");
+            Assert.That(missing.Mark, Is.Null);
+        }
+
+        [Test]
+        public void ADamagedLibraryThatCrashesTheReadingProcessLeavesTheGameRunning()
+        {
+            library.Save([.. Enumerable.Range(1, 200).Select(number => LazerTestLibrary.Example(number))]);
+            byte[] whole = File.ReadAllBytes(library.Database);
+            var problems = new List<string?>();
+
+            // Where the blocks lie that the package trusts differs from one database to the next.
+            for (int part = 1; part < 40 && !problems.Any(problem => problem?.Contains("process ended with") == true); part++)
+            {
+                byte[] damaged = [.. whole];
+                int start = (int)((long)whole.Length * part / 40);
+                damaged.AsSpan(start, Math.Min(60_000, whole.Length - start)).Clear();
+                File.WriteAllBytes(library.Database, damaged);
+                problems.Add(Reader().Read(library.Folder, Nothing).Problem);
+                NothingIsLeft();
+            }
+
+            Assert.That(problems, Has.Some.Contains("process ended with"), "none of the damaged files crashed the process");
+            File.WriteAllBytes(library.Database, whole);
+            Assert.That(Read().Total, Is.EqualTo(200));
+        }
+
+        [TestCase(LazerStandIn.Crashes, "process ended with")]
+        [TestCase(LazerStandIn.WritesNothing, "FileNotFoundException")]
+        [TestCase(LazerStandIn.CutsTheList, "the list")]
+        [TestCase(LazerStandIn.WritesTooMuch, "too large")]
+        public void AReadingProcessThatGoesWrongIsSurvived(string goesWrong, string problem)
+        {
+            library.Save(LazerTestLibrary.Example(1), LazerTestLibrary.Example(2));
+
+            Refused(Reader(() => LazerStandIn.That(goesWrong)).Read(library.Folder, Nothing), LazerOutcome.Unreadable, problem);
+        }
+
+        [Test]
+        public void AReadingProcessThatHangsIsEndedAfterItsLimit()
+        {
+            library.Save(LazerTestLibrary.Example(1));
+
+            LazerReading reading = Reader(() => LazerStandIn.That(LazerStandIn.Hangs), TimeSpan.FromMilliseconds(50)).Read(library.Folder, Nothing);
+
+            Refused(reading, LazerOutcome.Unreadable, "did not end within");
+        }
+
+        [Test]
+        public void AProgramThatIsNotThereIsSurvived()
+        {
+            library.Save(LazerTestLibrary.Example(1));
+            string missing = Path.Combine(library.Folder, "missing");
+
+            Refused(Reader(() => new ProcessStartInfo(missing)).Read(library.Folder, Nothing), LazerOutcome.Unreadable, "Win32Exception");
+        }
+
+        [Test]
+        public void CancellingEndsTheReadingProcess()
+        {
+            library.Save(LazerTestLibrary.Example(1));
+            using var cancel = new CancellationTokenSource();
+            LazerReader reader = Reader(() => LazerStandIn.That(LazerStandIn.Hangs), Timeout.InfiniteTimeSpan);
+            Task<LazerReading> reading = Task.Run(() => reader.Read(library.Folder, Nothing, cancel.Token));
+
+            using Process process = LazerStandIn.HangingBelow(library.WorkFolder);
+            cancel.Cancel();
+
+            Assert.That(() => HangGuard.Wait("the reading to end", reading), Throws.InstanceOf<AggregateException>());
+            Assert.That(reading.IsCanceled || reading.Exception?.InnerException is OperationCanceledException, Is.True);
+            HangGuard.Wait("the reading process to end", process.WaitForExitAsync());
+            NothingIsLeft();
+        }
+
+        [Test]
+        public void TheReadingProcessEndsWithTheGameAndTheNextReadingDeletesItsCopy()
+        {
+            library.Save(LazerTestLibrary.Example(1));
+            Directory.CreateDirectory(Path.Combine(library.WorkFolder, "something else"));
+            using (Process game = LazerStandIn.StartGame(library.Folder, library.WorkFolder))
+            {
+                using Process process = LazerStandIn.HangingBelow(library.WorkFolder);
+                game.Kill();
+                HangGuard.Wait("the reading process to end with the game", game.WaitForExitAsync(), process.WaitForExitAsync());
+            }
+            Assert.That(Directory.GetFiles(library.WorkFolder, LazerReadCommand.CopyName, SearchOption.AllDirectories), Has.Length.EqualTo(1));
+
+            Assert.That(Reader().Read(library.Folder, Nothing).Outcome, Is.EqualTo(LazerOutcome.Read));
+
+            Assert.That(Directory.GetFileSystemEntries(library.WorkFolder).Select(Path.GetFileName), Is.EqualTo(new[] { "something else" }));
+        }
+
+        [Test]
+        public void ALibraryThatIsSavedDuringEveryCopyIsBusy()
+        {
+            library.Save(LazerTestLibrary.Example(1));
+            using Realm realm = library.Open();
+            int saves = 0;
+
+            LazerReading reading = Reader(copied: _ => library.Save(realm, LazerTestLibrary.Example(1, ++saves))).Read(library.Folder, Nothing);
+
+            Refused(reading, LazerOutcome.Busy, "ERR_OSU_LAZER_BUSY");
+            Assert.That(saves, Is.GreaterThanOrEqualTo(LiveDatabase.MaxTries));
+        }
+
+        /// <summary>
+        /// Save n adds set n up to <c>most</c> and always writes a counter set whose number and hash both say n. So a list that
+        /// mixes two states, or lacks a set of its own state, does not add up.
+        /// </summary>
+        [Test]
+        public void AListReadBesideSavesHoldsAllOfOneState()
+        {
+            const int most = 1_000, counter = 1_000_000, rounds = 12;
+            MadeSet Counter(int save) => LazerTestLibrary.Example(0) with { Number = counter + save, Hash = LazerTestLibrary.Sha($"save {save}") };
+
+            library.Save(LazerTestLibrary.Example(1));
+            using var free = new ManualResetEventSlim(true);
+            using var stop = new CancellationTokenSource();
+            int saved = 0;
+            Task osu = Task.Factory.StartNew(() =>
+            {
+                using Realm realm = library.Open();
+                Guid? last = null;
+                for (int save = 1; !stop.IsCancellationRequested; save++)
+                {
+                    free.Wait();
+                    realm.Write(() =>
+                    {
+                        if (last != null) realm.Remove(realm.DynamicApi.Find("BeatmapSet", last)!);
+                        MadeSet[] sets = save <= most ? [Counter(save), LazerTestLibrary.Example(save)] : [Counter(save)];
+                        foreach (MadeSet set in sets) library.Put(realm, set);
+                    });
+                    last = Counter(save).Id;
+                    Volatile.Write(ref saved, save);
+                }
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+            try
+            {
+                for (int round = 0; round < rounds; round++)
+                {
+                    int before = Volatile.Read(ref saved);
+                    HangGuard.Until(() => Volatile.Read(ref saved) > before || osu.IsCompleted, "the next save");
+                    int tries = 1;
+                    // After some tries in the middle of the saves the last ones get a quiet moment, on a machine of any speed.
+                    LazerReading reading = Reader(pause: () =>
+                    {
+                        if (++tries == 20) free.Reset();
+                    }).Read(library.Folder, Nothing);
+                    free.Set();
+
+                    Assert.That(reading.Outcome, Is.EqualTo(LazerOutcome.Read), reading.Problem);
+                    LazerSongs songs = reading.Songs!;
+                    LazerSet state = songs.Changed.Single(set => set.OnlineId > counter);
+                    int save = state.OnlineId!.Value - counter;
+                    Assert.That(save, Is.GreaterThanOrEqualTo(before));
+                    Assert.That(state.Hash, Is.EqualTo(LazerTestLibrary.Sha($"save {save}")));
+                    Assert.That(songs.Total, Is.EqualTo(Math.Min(save, most) + 1));
+                    Assert.That(Texts(songs.Changed.Where(set => set != state)),
+                        Is.EqualTo(Texts(Enumerable.Range(1, Math.Min(save, most)).Select(number => LazerTestLibrary.Expected(number)))));
+                }
+            }
+            finally
+            {
+                stop.Cancel();
+                free.Set();
+                HangGuard.Wait("the saves to end", osu);
+            }
+        }
+
+        [Test]
+        public void TheFolderOfOsuStaysAsItWas()
+        {
+            library.Save([.. Enumerable.Range(1, 20).Select(number => LazerTestLibrary.Example(number))]);
+            string stored = LazerLocation.FileOf(library.Folder, LazerTestLibrary.Sha("example"));
+            Directory.CreateDirectory(Path.GetDirectoryName(stored)!);
+            File.WriteAllText(stored, "example");
+            File.WriteAllText(Path.Combine(library.Folder, "storage.ini"), "FullPath = \n");
+            // Open as it is while osu! runs.
+            using Realm realm = library.Open();
+            string[] before = State(library.Folder);
+
+            Assert.That(LazerLocation.In(library.Folder).Presence, Is.EqualTo(LazerPresence.Found));
+            LazerMark mark = Reader().Read(library.Folder, Nothing).Mark!.Value;
+            Assert.That(LazerReader.HasChanged(library.Folder, mark), Is.False);
+
+            Assert.That(State(library.Folder), Is.EqualTo(before));
+        }
+
+        /// <summary>Names, times, sizes and contents. Only the database, its settings and its stored files are plain files everywhere.</summary>
+        private static string[] State(string folder) =>
+        [
+            .. new DirectoryInfo(folder).EnumerateFileSystemInfos("*", SearchOption.AllDirectories).Append(new DirectoryInfo(folder))
+                .OrderBy(entry => entry.FullName, StringComparer.Ordinal)
+                .Select(entry => $"{entry.FullName} {entry.Attributes} {entry.CreationTimeUtc:O} {entry.LastWriteTimeUtc:O} "
+                    + (entry is FileInfo file && (file.Name is "client.realm" or "storage.ini" || file.Name.Length == 64) ? $"{file.Length} {Digest(file)}" : ""))
+        ];
+
+        private static string Digest(FileInfo file)
+        {
+            using FileStream stream = new(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return Convert.ToHexString(SHA256.HashData(stream));
+        }
+
+        [Test]
+        public void TheReadingProcessOpensNothingOfTheGame()
+        {
+            library.Save(LazerTestLibrary.Example(1));
+            string data = Directory.CreateDirectory(Path.Combine(library.WorkFolder, "data")).FullName;
+            string own = Directory.CreateDirectory(Path.Combine(library.WorkFolder, "own")).FullName;
+            File.Copy(library.Database, Path.Combine(own, LazerReadCommand.CopyName));
+            File.WriteAllText(Path.Combine(own, LazerReadCommand.KnownName), "{}");
+            string[] osu = State(library.Folder);
+
+            Assert.That(ExitCode(data, own), Is.EqualTo(LazerReadCommand.ExitRead));
+            Assert.That(LazerList.Read(Path.Combine(own, LazerReadCommand.ListName)).Total, Is.EqualTo(1));
+            Assert.That(ExitCode(data), Is.EqualTo(LazerReadCommand.ExitUsage));
+            Assert.That(ExitCode(data, "own"), Is.EqualTo(LazerReadCommand.ExitUsage));
+            Assert.That(ExitCode(data, library.Folder), Is.EqualTo(LazerReadCommand.ExitUsage), "osu!'s own folder is not opened");
+
+            Assert.That(Directory.GetFileSystemEntries(data), Is.Empty);
+            Assert.That(State(library.Folder), Is.EqualTo(osu));
+        }
+
+        private static int ExitCode(string dataFolder, params string[] arguments)
+        {
+            ProcessStartInfo start = LazerStandIn.TheGame();
+            start.ArgumentList.Add(LazerReadCommand.Flag);
+            foreach (string argument in arguments) start.ArgumentList.Add(argument);
+            start.RedirectStandardInput = true;
+            start.Environment["OPENRT_DATA_DIR"] = dataFolder;
+            using Process process = Process.Start(start)!;
+            HangGuard.Wait("the game to end", process.WaitForExitAsync());
+            return process.ExitCode;
+        }
+    }
+}

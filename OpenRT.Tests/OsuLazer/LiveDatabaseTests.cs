@@ -1,0 +1,139 @@
+using OpenRT.Library.OsuLazer;
+using Realms;
+
+namespace OpenRT.Tests.OsuLazer
+{
+    [TestFixture]
+    public class LiveDatabaseTests
+    {
+        private LazerTestLibrary library = null!;
+        private string copy = null!;
+
+        [SetUp]
+        public void SetUp()
+        {
+            library = new LazerTestLibrary();
+            Directory.CreateDirectory(library.WorkFolder);
+            copy = Path.Combine(library.WorkFolder, "copy.realm");
+        }
+
+        [TearDown]
+        public void TearDown() => library.Dispose();
+
+        private static void Hide(Realm realm, bool hidden) =>
+            realm.Write(() => realm.DynamicApi.All("Beatmap").First().DynamicApi.Set("Hidden", hidden));
+
+        [Test]
+        public void EverySaveChangesTheMarkAlsoWhenHeaderAndLengthComeBack()
+        {
+            library.Save(LazerTestLibrary.Example(1));
+            using Realm realm = library.Open();
+            var marks = new List<string> { LiveDatabase.Mark(library.Database).Text };
+
+            for (int save = 0; save < 300; save++)
+            {
+                Hide(realm, save % 2 == 0);
+                marks.Add(LiveDatabase.Mark(library.Database).Text);
+            }
+
+            Assert.That(marks, Is.Unique);
+            Assert.That(marks.Select(mark => mark[..mark.LastIndexOf('-')]).Distinct().Count(), Is.LessThan(marks.Count),
+                "header and length alone came back, or this test shows nothing");
+        }
+
+        [Test]
+        public void TheMarkStaysWhileNothingIsSaved()
+        {
+            library.Save(LazerTestLibrary.Example(1));
+            LazerMark mark = LiveDatabase.Mark(library.Database);
+
+            Assert.That(LazerReader.HasChanged(library.Folder, mark), Is.False);
+            library.Save(LazerTestLibrary.Example(2));
+            Assert.That(LazerReader.HasChanged(library.Folder, mark), Is.True);
+            Assert.That(LazerReader.HasChanged(library.WorkFolder, mark), Is.Null, "there is no library");
+        }
+
+        [Test]
+        public void ASaveDuringTheCopyMakesItStartAgain()
+        {
+            library.Save(LazerTestLibrary.Example(1));
+            using Realm realm = library.Open();
+            int saves = 0, pauses = 0;
+
+            LazerMark? mark = LiveDatabase.Copy(library.Database, copy, default, () => pauses++, _ =>
+            {
+                if (saves < 3) Hide(realm, saves++ % 2 == 0);
+            });
+
+            Assert.That(pauses, Is.EqualTo(3));
+            Assert.That(mark, Is.EqualTo(LiveDatabase.Mark(library.Database)));
+            Assert.That(File.ReadAllBytes(copy), Is.EqualTo(File.ReadAllBytes(library.Database)));
+        }
+
+        [Test]
+        public void ADatabaseThatIsSavedAllTheTimeIsLeftAfterTheLastTry()
+        {
+            library.Save(LazerTestLibrary.Example(1));
+            using Realm realm = library.Open();
+            int tries = 1;
+
+            LazerMark? mark = LiveDatabase.Copy(library.Database, copy, default, () => tries++, _ => Hide(realm, tries % 2 == 0));
+
+            Assert.That(mark, Is.Null);
+            Assert.That(tries, Is.EqualTo(LiveDatabase.MaxTries));
+        }
+
+        [Test]
+        public void ADatabaseThatIsReplacedMeanwhileIsWaitedFor()
+        {
+            library.Save(LazerTestLibrary.Example(1));
+            string aside = library.Database + ".aside";
+            File.Move(library.Database, aside);
+
+            LazerMark? mark = LiveDatabase.Copy(library.Database, copy, default, () => File.Move(aside, library.Database));
+
+            Assert.That(mark, Is.EqualTo(LiveDatabase.Mark(library.Database)));
+            File.Delete(library.Database);
+            Assert.That(() => LiveDatabase.Copy(library.Database, copy, default, () => { }), Throws.TypeOf<FileNotFoundException>());
+        }
+
+        [Test]
+        public void ATidiedDatabaseHasAMarkOfItsOwn()
+        {
+            library.Save([.. Enumerable.Range(1, 50).Select(number => LazerTestLibrary.Example(number))]);
+            library.Remove([.. Enumerable.Range(2, 49)]);
+            LazerMark before = LiveDatabase.Mark(library.Database);
+
+            Assert.That(Realm.Compact(library.Configuration()), Is.True);
+            LazerMark tidied = LiveDatabase.Mark(library.Database);
+            library.Save(LazerTestLibrary.Example(1));
+
+            Assert.That(new[] { before, tidied, LiveDatabase.Mark(library.Database) }, Is.Unique);
+            Assert.That(tidied.Text, Does.Not.EndWith("-"), "the number of the last save is part of it");
+        }
+
+        [TestCase(0)]
+        [TestCase(10)]
+        [TestCase(24)]
+        [TestCase(5_000)]
+        public void AFileThatIsNoDatabaseHasAMarkToo(int length)
+        {
+            var noise = new byte[length];
+            new Random(length).NextBytes(noise);
+            File.WriteAllBytes(library.Database, noise);
+
+            Assert.That(LiveDatabase.Copy(library.Database, copy, default), Is.EqualTo(LiveDatabase.Mark(library.Database)));
+        }
+
+        [Test]
+        public void ACancelledCopyEnds()
+        {
+            library.Save(LazerTestLibrary.Example(1));
+            using Realm realm = library.Open();
+            using var cancel = new CancellationTokenSource();
+
+            Assert.That(() => LiveDatabase.Copy(library.Database, copy, cancel.Token, cancel.Cancel, _ => Hide(realm, true)),
+                Throws.InstanceOf<OperationCanceledException>());
+        }
+    }
+}

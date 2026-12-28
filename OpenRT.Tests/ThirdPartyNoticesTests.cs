@@ -28,6 +28,8 @@ namespace OpenRT.Tests
             ("libogg and libvorbis", [OsuNativeLibraries]),
             ("FFmpeg", [OsuNativeLibraries]),
             ("Skia", SkiaLibraries),
+            ("Realm Core", ["Realm"]),
+            ("OpenSSL", ["Realm"]),
             ("SQLite", ["SQLitePCLRaw.lib.e_sqlite3"]),
             ("SDL", ["Ultz.Native.SDL", "Veldrid.SDL2"])
         ];
