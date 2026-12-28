@@ -703,35 +703,39 @@ namespace OpenRT.Formats.Importers
                 }
             }
 
-            var tempos = new List<(BeatPlace Beat, ChartNumber Tempo)> { (BeatPlace.At(0), initialBpm) };
-            var stops = new List<(BeatPlace Beat, Int128 Length)>();
+            var changes = new List<BeatChange> { new(BeatPlace.At(0), BeatChangeKind.Tempo, initialBpm) };
+            ChartNumber tempo = initialBpm;
             // By beat. On one beat the tempos come first, because a stop lasts as long as its tempo says, and of several
             // tempos the last one written counts. OrderBy keeps their order; List.Sort does not.
             foreach (var ev in timingEvents.OrderBy(ev => ev.Beat).ThenBy(ev => ev.IsBpm ? 0 : 1))
             {
                 if (!ev.IsBpm)
-                    stops.Add((ev.Beat, BeatClock.LengthOfStop(ev.Value, tempos[^1].Tempo)));
-                else if (tempos[^1].Beat.CompareTo(ev.Beat) == 0)
-                    tempos[^1] = (ev.Beat, ev.Value);
-                else
-                    tempos.Add((ev.Beat, ev.Value));
+                {
+                    changes.Add(new BeatChange(ev.Beat, BeatChangeKind.Stop, Length: BeatClock.LengthOfStop(ev.Value, tempo)));
+                    continue;
+                }
+                tempo = ev.Value;
+                if (changes[^1].Beat.CompareTo(ev.Beat) == 0) changes.RemoveAt(changes.Count - 1);
+                changes.Add(new BeatChange(ev.Beat, BeatChangeKind.Tempo, tempo));
             }
+            int stops = changes.Count(change => change.Kind == BeatChangeKind.Stop), tempos = changes.Count - stops;
 
             // A chart that states more tempos than a map holds is damaged, so no time is spent placing its notes.
-            if (tempos.Count > OrtmPackage.MaxTimingPoints)
-                throw new InvalidDataException($"ERR_ORTM_LIMIT_EXCEEDED: timing point count {tempos.Count} exceeds limit {OrtmPackage.MaxTimingPoints}.");
+            if (tempos > OrtmPackage.MaxTimingPoints)
+                throw new InvalidDataException($"ERR_ORTM_LIMIT_EXCEEDED: timing point count {tempos} exceeds limit {OrtmPackage.MaxTimingPoints}.");
 
             // Every stop writes at least one scroll change, so more stops than changes can never be kept.
             long placed = tapEvents.Count + lnEvents.Count + mineEvents.Count;
-            if (stops.Count > OrtmPackage.MaxScrollVelocitiesPerChart || stops.Count * placed > MaxStopsTimesObjects)
-                throw new InvalidDataException($"ERR_ORTM_LIMIT_EXCEEDED: {stops.Count} stops for {placed} objects exceed the limit.");
+            if (stops > OrtmPackage.MaxScrollVelocitiesPerChart || stops * placed > MaxStopsTimesObjects)
+                throw new InvalidDataException($"ERR_ORTM_LIMIT_EXCEEDED: {stops} stops for {placed} objects exceed the limit.");
 
-            var clock = new BeatClock(0, tempos, stops);
-            chart.TimingPoints = Enumerable.Range(0, clock.TempoCount)
-                .Select(i => new OrtmTimingPoint
+            var clock = new BeatClock(0, changes);
+            chart.TimingPoints = clock.Steps
+                .Where(step => step.Kind == BeatChangeKind.Tempo)
+                .Select(step => new OrtmTimingPoint
                 {
-                    TimeTicks = clock.TicksAt(clock.BeatOfTempo(i)),
-                    Bpm = clock.Bpm(i),
+                    TimeTicks = step.EndTicks,
+                    Bpm = step.Bpm,
                     MeterNumerator = 4,
                     MeterDenominator = 4
                 })
@@ -739,18 +743,16 @@ namespace OpenRT.Formats.Importers
                 .ToList();
 
             var svs = new List<OrtmScrollVelocity>();
-            for (int i = 0; i < stops.Count; i++)
+            foreach (var stop in clock.Steps.Where(step => step.Kind == BeatChangeKind.Stop))
             {
-                long startTicks = clock.TicksAtStop(i);
-                long endTicks = clock.TicksAfterStop(i);
-                svs.Add(new OrtmScrollVelocity(startTicks, 0.0));
-                if (endTicks > startTicks)
-                    svs.Add(new OrtmScrollVelocity(endTicks, 1.0));
+                svs.Add(new OrtmScrollVelocity(stop.StartTicks, 0.0));
+                if (stop.EndTicks > stop.StartTicks)
+                    svs.Add(new OrtmScrollVelocity(stop.EndTicks, 1.0));
             }
             if (svs.Count > 1)
                 svs = svs.OrderBy(sv => sv.TimeTicks).ToList();
             chart.ScrollVelocities = svs;
-            chart.BeatAnchors = BeatAnchorsOf(measureStarts, clock, stops);
+            chart.BeatAnchors = BeatAnchorsOf(measureStarts, clock);
 
             var notes = new List<OrtmNote>(tapEvents.Count + lnEvents.Count / 2 + mineEvents.Count);
 
@@ -844,27 +846,23 @@ namespace OpenRT.Formats.Importers
         // Where the chart's beats stand: one anchor for each tempo change, one where each stop ends and one at each measure
         // line, where the beat starts anew. A measure need not hold a whole number of beats, and its own beats are the ones
         // its notes are written on.
-        private static List<BeatAnchor> BeatAnchorsOf(
-            Int128[] measureStarts,
-            BeatClock clock,
-            List<(BeatPlace Beat, Int128 Length)> stops)
+        private static List<BeatAnchor> BeatAnchorsOf(Int128[] measureStarts, BeatClock clock)
         {
             var measures = Array.ConvertAll(measureStarts, BeatPlace.At);
-            var anchors = new List<BeatAnchor>(measures.Length + clock.TempoCount + stops.Count);
-            int measure = 0, tempo = 0;
-            var places = measures.Select(beat => (Beat: beat, Stop: -1))
-                .Concat(Enumerable.Range(0, clock.TempoCount).Select(i => (Beat: clock.BeatOfTempo(i), Stop: -1)))
-                .Concat(stops.Select((stop, index) => (stop.Beat, Stop: index)))
+            var anchors = new List<BeatAnchor>(measures.Length + clock.Steps.Count);
+            int measure = 0;
+            // The first step is the tempo of the first measure line.
+            double bpm = clock.Steps[0].Bpm;
+            var places = measures.Select(beat => (Beat: beat, Step: default(BeatStep?)))
+                .Concat(clock.Steps.Select(step => (step.Beat, Step: (BeatStep?)step)))
                 .OrderBy(place => place.Beat)
-                .ThenBy(place => place.Stop);
-            foreach (var (beat, stop) in places)
+                // A measure line is where the notes of its beat are: after a tempo and before a stop.
+                .ThenBy(place => place.Step?.Kind ?? BeatChangeKind.Delay);
+            foreach (var (beat, step) in places)
             {
                 while (measure + 1 < measures.Length && measures[measure + 1].CompareTo(beat) <= 0) measure++;
-                while (tempo + 1 < clock.TempoCount && clock.BeatOfTempo(tempo + 1).CompareTo(beat) <= 0) tempo++;
-                anchors.Add(new BeatAnchor(
-                    stop < 0 ? clock.TicksAt(beat) : clock.TicksAfterStop(stop),
-                    beat.Beats - measures[measure].Beats,
-                    60000.0 / clock.Bpm(tempo)));
+                bpm = step?.Bpm ?? bpm;
+                anchors.Add(new BeatAnchor(step?.EndTicks ?? clock.TicksAt(beat), beat.Beats - measures[measure].Beats, 60000.0 / bpm));
             }
             return anchors;
         }

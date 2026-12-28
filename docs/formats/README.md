@@ -74,19 +74,54 @@ Every main entry stores its version as `[major, minor]`: key `0` in the CBOR fil
 StepMania, Etterna and BMS files give beats, tempos and stops instead of times. Their ticks are worked out in whole numbers only, so every program gets the same ones. Every rounding below is to the nearest, halves up: towards plus infinity, so -0.5 becomes 0.
 
 1. **Numbers.** Each number of the file is read as the decimal it is and rounded once, to 12 digits after the point. After that, one beyond plus or minus 10^12 counts as that. A number that is not finite as a double-precision number is not read, and one that is 0 there is 0.
-2. **Places in StepMania and Etterna files.** As in Etterna, everything stands on a whole 48th of a beat. The beat of a tempo or a stop is rounded to one; a beat below 0 is left out before that. Line `i` of the `n` lines of a measure, both counted from 0, stands `192 × i / n` 48ths after the start of the measure, rounded, and a measure has 192 of them.
+2. **Places in StepMania and Etterna files.** As in Etterna, everything stands on a whole 48th of a beat. The beat of a tempo, a stop, a delay, a warp or a stretch of fakes is rounded to one. Line `i` of the `n` lines of a measure, both counted from 0, stands `192 × i / n` 48ths after the start of the measure, rounded, and a measure has 192 of them.
 3. **Notes in StepMania and Etterna files.** A lane holds one tap, mine or start of a hold on a 48th: of several, the last in the file. The end of a hold belongs to the last start on an earlier 48th of its lane, and is passed over when that start has an end already. A hold without an end is no note. A hold whose end gets the same tick as its start is a tap.
 4. **Places in BMS files.** Object `i` of the `n` objects of a line stands `i / n` of the measure after its start. This stays an exact fraction, such as a third. A measure is 4 beats times its length, which is 1 where the file states none, one of 0 or less, or one above 1024. A length above 0 that rounds to 0 is 0.
-5. **Tempos.** The first tempo also runs before its beat. A StepMania chart without one has 120, and a BMS chart starts with `#BPM`, or 130. A tempo that is 0 or less after rounding is ignored. Of several on one beat, the last one written counts. In a StepMania file that is the last one on a 48th by the beat as written, and for the same beat the last in the file. A tempo equal to the one that already runs changes nothing.
-6. **Stops.** A stop holds back what comes after its beat, not what is on it. One that is 0 or less after rounding is ignored. Of several stops on one 48th of a StepMania file, one counts, chosen like a tempo. BMS stops on one beat add up. A BMS stop of 48 units lasts one beat, at the tempo that runs from its beat on, and at most 10^12 seconds.
-7. **Lengths.** The song offset, each stretch of one tempo and each stop are rounded once, to a picosecond. Beat 0 of a StepMania chart is at minus the offset, and that of a BMS chart at 0.
-8. **Times.** The time of a note is the start of its stretch, plus the stops on earlier beats, plus the way from the start of the stretch to the note, which is not rounded on its own. The sum is rounded once, to a tick, and set to the limit of times, with its sign, if it is beyond it.
+5. **Tempos.** The first tempo also runs before its beat. A StepMania or Etterna chart without one has 60, and a BMS chart starts with `#BPM`, or 130. A tempo that is 0 or less after rounding is ignored, except that `.sm` files can go below 0 ([below](#tempos-and-stops-of-sm-files)). Of several on one beat, the last one written counts. A tempo equal to the one that already runs changes nothing.
+6. **Stops and delays.** A stop holds back what comes after its beat, not what is on it. A delay (`#DELAYS`) holds back what is on its beat too. One that is 0 or less after rounding is ignored, except for stops below 0 in `.sm` files. On one 48th of a StepMania or Etterna file a stop and a delay both count, but only one of each. BMS stops on one beat add up. A BMS stop of 48 units lasts one beat, at the tempo that runs from its beat on, and at most 10^12 seconds.
+7. **Lengths.** The song offset, each stretch of one tempo and each stop or delay are rounded once, to a picosecond. A stretch ends at the next tempo and where a warp starts, and a new one starts where a warp ends. Beat 0 of a StepMania chart is at minus the offset, and that of a BMS chart at 0.
+8. **Times.** The time of a note is the start of its stretch, plus the stops on earlier beats, plus the delays on earlier beats and on its own, plus the way from the start of the stretch to the note, which is not rounded on its own. In a warp there is no way. The sum is rounded once, to a tick, and set to the limit of times, with its sign, if it is beyond it.
 
 So a song offset that changes by a whole number of ticks moves every note by exactly that, and stating a tempo again moves none.
 
-In StepMania and Etterna files, `//` and what follows it on its line are left out first. A tag `#NAME:value;` without its `;` ends before the next `#` that has only spaces, tabs or nothing in front of it, back to the start of its line or to a `:`. A `#` right behind a `:` belongs to the value.
+#### Lists of StepMania and Etterna files
 
-`#DELAYS`, `#WARPS`, and tempos and stops below 0 are not read.
+- `//` and what follows it on its line are left out first. A tag `#NAME:value;` without its `;` ends before the next `#` that has only spaces, tabs or nothing in front of it, back to the start of its line or to a `:`. A `#` right behind a `:` belongs to the value.
+- A list holds entries `beat=value`, separated by commas. Of each side only the number it starts with counts, as in `#OFFSET`: `120.000.5` is 120, and `inf` is 10^12. An entry without a number on each side, or with a second `=`, is ignored. Of a tag that is there twice the last one counts. `#FREEZES` is another name of `#STOPS` in `.sm` files.
+- Of several entries of a list on one 48th, the last one in the file counts. Only the tempos and stops of `.sm` files are put in the order of their beats as written first, those of one beat in the order of the file.
+- `.ssc` files: tempos and stops before beat 0 are ignored.
+- A delay before beat 0 makes the whole chart later. A warp that starts before beat 0 starts at the time that the first tempo gives its beat, and ends on beat 0 at the earliest.
+- **What a `.ssc` chart takes from its song.** A chart with an entry of its own that is not ignored, in `#BPMS`, `#STOPS`, `#DELAYS`, `#WARPS`, `#FAKES` or `#SCROLLS`, or with any in `#TIMESIGNATURES`, `#TICKCOUNTS`, `#COMBOS`, `#SPEEDS` or `#LABELS`, takes nothing of all these from the song, only the offset where it has none itself. Every other chart takes everything from the song, the offset too, and so does every chart of a file whose `#VERSION` is below 0.7. A song without a tempo has those of the first chart that has some.
+
+#### Warps
+
+The beats of a warp take no time: every 48th from its start to its end has the time of its start, plus the stops and delays in between by rules 6 and 8. A tempo in a warp counts from its end on. Beats in several warps are left out once.
+
+- `.ssc` files list them in `#WARPS` with their length in beats. It is rounded to whole 48ths on its own, and a warp of 0 of them is none. One that is 0 or less is ignored. In a file whose `#VERSION` is below 0.7, a value above the beat of the warp is the beat of its end instead, and its length is the difference.
+- `.sm` files have none of their own. They come from the next section.
+
+#### Tempos and stops of `.sm` files
+
+A tempo below 0 and a stop below 0 take time back, and a tempo above 9,999,999 takes none. Etterna turns them into warps, and so do these steps. They use the beats as they are written, and seconds in whole picoseconds.
+
+1. Every stop before beat 0 makes beat 0 later by its length, or earlier if it is below 0. It is no stop of the chart.
+2. The chart starts with the last tempo on beat 0 or before it. Without one, the first tempo is ignored if there is another, and the chart starts with the next. A starting tempo that is below 0 or above 9,999,999 runs in these steps, but is no tempo of the chart.
+3. Go through the later tempos and the other stops by beat, on one beat the tempos first. Outside a warp, a tempo from 0 to 9,999,999 and a stop above 0 are what they are. Any other tempo starts a warp in which 0 seconds are missing, and a stop below 0 starts one in which its length is missing.
+4. In a warp, first look at the way from the last tempo or stop, wherever it was, to this one: `beats × 60 / tempo` seconds, rounded, which is below 0 for a tempo below 0; 0 for one above 9,999,999. If it is longer than what is missing, the warp ended `missing × tempo / 60` beats after that last one, rounded to 12 digits after the point, and this tempo or stop is outside it. Otherwise subtract the way from what is missing.
+5. A stop in a warp that is longer than what is missing ends the warp on its beat, and what is left of it is a stop there. If the tempo that runs is below 0 or above 9,999,999, a new warp starts on that beat, with 0 seconds missing. Any other stop is only subtracted from what is missing.
+6. A tempo in a warp starts to run in these steps. It is no tempo of the chart, but when the warp ends, the one that runs then, if it is from 0 to 9,999,999, is one on the 48th of the start of the warp.
+7. After the last of them, a warp ends as in step 4, however long the way is. With a tempo below 0 or above 9,999,999 it never ends.
+
+A warp starts on the 48th of its start, and its length is rounded to whole 48ths on its own. More than 10^12 seconds are never missing.
+
+#### Notes that are not judged
+
+What Etterna does not judge is no note. After rule 3, these are left out:
+
+- a tap, a mine or a hold that starts in a warp, on its start too but not on its end, unless a stop or a delay is on the same 48th. Only the warp with the last start on that 48th or before it is asked, even if an earlier one is longer;
+- a tap, a mine or a hold that starts in a stretch of `#FAKES`, which `.ssc` files list like warps, always with a length. A stop or a delay changes nothing here.
+
+The start of a hold decides for all of it. An end in a warp has the time of its 48th like any other. Signs other than `1`, `2`, `3`, `4` and `M` or `m` are not read, so lifts (`L`) and fakes (`F`) are no notes either.
 
 ## Keys
 

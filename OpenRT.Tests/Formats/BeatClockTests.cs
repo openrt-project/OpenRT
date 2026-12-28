@@ -75,25 +75,49 @@ namespace OpenRT.Tests.Formats
                 new Fraction((BigInteger)start * steps + (BigInteger)length * step, steps));
         }
 
-        private static long ExpectedTicks(
-            Int128 start, List<(Place At, ChartNumber Tempo)> tempos, List<(Place At, Int128 Length)> stops, Place note)
+        private sealed record Change(Place At, BeatChangeKind Kind, ChartNumber Tempo = default, Int128 Length = default);
+
+        private static long ExpectedTicks(Int128 start, List<Change> changes, Place note)
         {
             static Fraction Way(Fraction from, Fraction to, ChartNumber tempo) =>
                 (to - from) * new Fraction(60_000_000_000_000, (BigInteger)tempo.Exact);
 
             var time = new Fraction((BigInteger)start, 1);
-            var (at, running) = tempos[0];
-            foreach (var (next, tempo) in tempos.Skip(1))
+            var at = new Fraction(0, 1);
+            ChartNumber running = changes.First(change => change.Kind == BeatChangeKind.Tempo).Tempo;
+            int warps = 0;
+            // The start of a stretch, rounded once. In a warp there is no way.
+            void Begin(Fraction next)
             {
-                if (next.Beats.CompareTo(note.Beats) > 0) break;
-                if (tempo.Exact == running.Exact) continue;
-                time += new Fraction(Way(at.Beats, next.Beats, running).HalfUp(), 1);
-                (at, running) = (next, tempo);
+                if (warps == 0) time += new Fraction(Way(at, next, running).HalfUp(), 1);
+                at = next;
             }
-            foreach (var (stop, length) in stops)
-                if (stop.Beats.CompareTo(note.Beats) < 0) time += new Fraction((BigInteger)length, 1);
+            foreach (var (place, kind, tempo, length) in changes)
+            {
+                int order = place.Beats.CompareTo(note.Beats);
+                if (order > 0 || (order == 0 && kind > BeatChangeKind.Delay)) break;
+                switch (kind)
+                {
+                    case BeatChangeKind.Tempo when tempo.Exact != running.Exact:
+                        Begin(place.Beats);
+                        running = tempo;
+                        break;
+                    case BeatChangeKind.Delay or BeatChangeKind.Stop:
+                        time += new Fraction((BigInteger)length, 1);
+                        break;
+                    case BeatChangeKind.Warp:
+                        if (warps == 0) Begin(place.Beats);
+                        warps++;
+                        break;
+                    case BeatChangeKind.WarpEnd:
+                        if (warps == 1) Begin(place.Beats);
+                        warps--;
+                        break;
+                }
+            }
 
-            BigInteger ticks = ((time + Way(at.Beats, note.Beats, running)) * new Fraction(1, 100_000)).HalfUp();
+            if (warps == 0) time += Way(at, note.Beats, running);
+            BigInteger ticks = (time * new Fraction(1, 100_000)).HalfUp();
             return (long)BigInteger.Clamp(ticks, -ChartTime.MaxMagnitudeTicks, ChartTime.MaxMagnitudeTicks);
         }
 
@@ -121,16 +145,26 @@ namespace OpenRT.Tests.Formats
                 var tempos = new List<(Place At, ChartNumber Tempo)> { (Place.Of(0, 0, 0, 1), SomeTempo()) };
                 foreach (Place place in places)
                     if (place.Beats.CompareTo(tempos[^1].At.Beats) > 0) tempos.Add((place, SomeTempo()));
-                // Some on the beat of a tempo, and some on the beat of another stop.
-                var stops = Enumerable.Range(0, random.Next(5))
-                    .Select(_ => (At: random.Next(2) == 0 ? tempos[random.Next(tempos.Count)].At : SomePlace(), Length: (Int128)random.NextInt64(1, 3_000_000_000_000)))
-                    .OrderBy(stop => stop.At.Beat)
-                    .ToList();
+                // Some on the beat of a tempo, some on the beat of another one, and some before the first beat.
+                Place SomePlaceOrTempo() => random.Next(8) == 0 ? Place.Of(0, 4 * One, -random.Next(1, 48), 48)
+                    : random.Next(2) == 0 ? tempos[random.Next(tempos.Count)].At : SomePlace();
+                var others = Enumerable.Range(0, random.Next(5)).Select(_ => new Change(
+                    SomePlaceOrTempo(), random.Next(3) == 0 ? BeatChangeKind.Delay : BeatChangeKind.Stop, default, random.NextInt64(1, 3_000_000_000_000))).ToList();
+                for (int warp = random.Next(4); warp > 0; warp--)
+                {
+                    Place from = SomePlaceOrTempo(), to = SomePlaceOrTempo();
+                    if (from.Beats.CompareTo(to.Beats) > 0) (from, to) = (to, from);
+                    if (from.Beats.CompareTo(to.Beats) == 0) continue;
+                    others.Add(new Change(from, BeatChangeKind.Warp));
+                    if (random.Next(4) != 0) others.Add(new Change(to, BeatChangeKind.WarpEnd));
+                }
                 Int128 start = extreme ? random.Next(3) switch { 0 => -Largest, 1 => Largest, _ => 0 } : random.NextInt64(-5_000_000_000_000, 5_000_000_000_000);
                 long shift = random.Next(-90_000_000, 90_000_000);
 
+                List<Change> With(List<(Place At, ChartNumber Tempo)> its) => its.Select(tempo => new Change(tempo.At, BeatChangeKind.Tempo, tempo.Tempo))
+                    .Concat(others).OrderBy(change => change.At.Beat).ThenBy(change => change.Kind).ToList();
                 BeatClock Clock(Int128 from, List<(Place At, ChartNumber Tempo)> its) => new(
-                    from, its.Select(tempo => (tempo.At.Beat, tempo.Tempo)), stops.Select(stop => (stop.At.Beat, stop.Length)).ToList());
+                    from, With(its).Select(change => new BeatChange(change.At.Beat, change.Kind, change.Tempo, change.Length)).ToList());
                 BeatClock clock = Clock(start, tempos), moved = Clock(start + (Int128)shift * 100_000, tempos);
                 // The tempo that runs is stated once more in the middle of every stretch.
                 var again = tempos.SelectMany((tempo, i) => i + 1 == tempos.Count || random.Next(2) == 0
@@ -138,10 +172,10 @@ namespace OpenRT.Tests.Formats
                     : new[] { tempo, (Between(tempo.At, tempos[i + 1].At), tempo.Tempo) }).ToList();
                 BeatClock restated = Clock(start, again);
 
-                foreach (Place note in places.Concat(stops.Select(stop => stop.At)).Append(SomePlace()).Append(SomePlace()))
+                foreach (Place note in places.Concat(others.Select(change => change.At)).Append(SomePlace()).Append(SomePlace()))
                 {
                     long ticks = clock.TicksAt(note.Beat);
-                    Assert.That(ticks, Is.EqualTo(ExpectedTicks(start, tempos, stops, note)), $"chart {chart}, beat {note.Beat.Beats}");
+                    Assert.That(ticks, Is.EqualTo(ExpectedTicks(start, With(tempos), note)), $"chart {chart}, beat {note.Beat.Beats}");
                     Assert.That(restated.TicksAt(note.Beat), Is.EqualTo(ticks), $"chart {chart}, beat {note.Beat.Beats}, with a tempo stated again");
                     if (extreme) continue;
                     Assert.That(moved.TicksAt(note.Beat) - ticks, Is.EqualTo(shift), $"chart {chart}, beat {note.Beat.Beats}, moved");
@@ -162,14 +196,24 @@ namespace OpenRT.Tests.Formats
         [Test]
         public void TheLongestChartWithTheSlowestTempoEndsAtTheLastTime()
         {
-            var clock = new BeatClock(
-                Largest,
-                new[] { (BeatPlace.At(0), new ChartNumber(1, 0.0)), (BeatPlace.At(Largest), new ChartNumber(2, 0.0)) },
-                new[] { (BeatPlace.At(0), Largest), (BeatPlace.At(1), BeatClock.LengthOfStop(new ChartNumber(Largest, 0.0), new ChartNumber(1, 0.0))) });
+            ChartNumber slowest = new(1, 0.0), next = new(2, 0.0);
+            var clock = new BeatClock(Largest, new BeatChange[]
+            {
+                new(BeatPlace.At(0), BeatChangeKind.Tempo, slowest),
+                new(BeatPlace.At(0), BeatChangeKind.Stop, Length: Largest),
+                new(BeatPlace.At(1), BeatChangeKind.Stop, Length: BeatClock.LengthOfStop(new ChartNumber(Largest, 0.0), slowest)),
+                new(BeatPlace.At(Largest), BeatChangeKind.Tempo, next)
+            });
 
             Assert.That(clock.TicksAt(BeatPlace.At(0)), Is.EqualTo(ChartTime.MaxMagnitudeTicks));
             Assert.That(clock.TicksAt(BeatPlace.At(Largest)), Is.EqualTo(ChartTime.MaxMagnitudeTicks));
-            Assert.That(clock.TicksAfterStop(1), Is.EqualTo(ChartTime.MaxMagnitudeTicks));
+            Assert.That(clock.Steps.Select(step => step.EndTicks), Is.All.EqualTo(ChartTime.MaxMagnitudeTicks));
+        }
+
+        [Test]
+        public void ADistanceNoNumberHoldsIsRefused()
+        {
+            Assert.That(() => BeatPlace.At(Largest).SinceTimes(BeatPlace.At(-Largest), 120_000_000_000_000), Throws.TypeOf<OverflowException>());
         }
 
         // 48 units are a quarter of a measure, which is one beat.

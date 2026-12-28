@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using OpenRT.Beatmaps;
 
 namespace OpenRT.Formats.Importers
@@ -23,6 +24,19 @@ namespace OpenRT.Formats.Importers
         public static readonly Int128 Largest = One * One;
 
         public static ChartNumber Whole(int number) => new(number * One, number);
+
+        /// <summary><paramref name="over"/> / <paramref name="under"/>, rounded down. What it is divided by is above 0.</summary>
+        public static Int128 Floor(Int128 over, Int128 under)
+        {
+            (Int128 whole, Int128 rest) = Int128.DivRem(over, under);
+            return rest < 0 ? whole - 1 : whole;
+        }
+
+        /// <summary>
+        /// Half of <paramref name="twice"/> / <paramref name="under"/>, rounded with halves up. The caller doubles before it
+        /// rounds down, so that no half is lost.
+        /// </summary>
+        public static Int128 HalfUp(Int128 twice, Int128 under) => Floor(twice + under, 2 * under);
 
         public static bool TryRead(string text, out ChartNumber number)
         {
@@ -103,8 +117,8 @@ namespace OpenRT.Formats.Importers
         /// </summary>
         public static BeatPlace InMeasure(Int128 start, Int128 length, long step, int steps)
         {
-            (Int128 whole, Int128 rest) = Int128.DivRem(length * step, steps);
-            return new BeatPlace(start + whole, (int)rest, steps);
+            Int128 whole = ChartNumber.Floor(length * step, steps);
+            return new BeatPlace(start + whole, (int)(length * step - whole * steps), steps);
         }
 
         public double Beats => ((double)parts + (double)rest / of) / (double)ChartNumber.One;
@@ -116,122 +130,141 @@ namespace OpenRT.Formats.Importers
         }
 
         /// <summary>
-        /// The trillionths of a beat from <paramref name="start"/>, which is not later, to this place, times
-        /// <paramref name="factor"/>, rounded down.
+        /// The trillionths of a beat from <paramref name="start"/> to this place, below 0 where it is later, times
+        /// <paramref name="factor"/>, rounded down. Two places too far apart for that are an <see cref="OverflowException"/>.
         /// </summary>
         public Int128 SinceTimes(BeatPlace start, Int128 factor)
         {
             (Int128 whole, Int128 left) = Int128.DivRem(rest * factor, of);
             (Int128 startWhole, Int128 startLeft) = Int128.DivRem(start.rest * factor, start.of);
-            Int128 product = (parts - start.parts) * factor + whole - startWhole;
+            Int128 product = checked((parts - start.parts) * factor + whole - startWhole);
             return left * start.of < startLeft * of ? product - 1 : product;
         }
     }
 
+    /// <summary>What a chart does on a beat, in the order in which it happens there.</summary>
+    internal enum BeatChangeKind
+    {
+        /// <summary>Time runs again, once every warp has ended.</summary>
+        WarpEnd,
+
+        /// <summary>Another tempo.</summary>
+        Tempo,
+
+        /// <summary>A pause before the notes of its beat. The notes are played after this one and before the next.</summary>
+        Delay,
+
+        /// <summary>A pause after the notes of its beat.</summary>
+        Stop,
+
+        /// <summary>The beats from here to the end of the warp take no time.</summary>
+        Warp
+    }
+
+    /// <param name="Tempo">Above 0, for a <see cref="BeatChangeKind.Tempo"/> only.</param>
+    /// <param name="Length">In picoseconds, for a <see cref="BeatChangeKind.Delay"/> and a <see cref="BeatChangeKind.Stop"/> only.</param>
+    internal readonly record struct BeatChange(BeatPlace Beat, BeatChangeKind Kind, ChartNumber Tempo = default, Int128 Length = default);
+
+    /// <summary>A change that a chart keeps: when it starts and ends, the tempo from then on, and whether it lies in a warp.</summary>
+    internal readonly record struct BeatStep(BeatPlace Beat, BeatChangeKind Kind, long StartTicks, long EndTicks, double Bpm, bool Warped);
+
     /// <summary>
-    /// The times of a chart that is written in beats, from its tempos and stops. It calculates in whole numbers only, so
-    /// every computer gets the same ticks: each stretch of one tempo and each stop is rounded once, to a picosecond, and each
-    /// time once, to a tick, all with halves up. Two rules keep the notes the same distances apart when only the writing
-    /// changes: a chart that starts a whole number of ticks later has every note exactly that much later, and stating the
-    /// tempo that already runs changes nothing. In doubles, a note half way between two ticks goes either way.
+    /// The times of a chart that is written in beats, from its tempos, pauses and warps. It calculates in whole numbers only,
+    /// so every computer gets the same ticks: each stretch of one tempo, which a warp ends too, and each pause is rounded
+    /// once, to a picosecond, and each time once, to a tick, all with halves up. Two rules keep the notes the same distances
+    /// apart when only the writing changes: a chart that starts a whole number of ticks later has every note exactly that much
+    /// later, and stating the tempo that already runs changes nothing. In doubles, a note half way between two ticks goes
+    /// either way.
     /// </summary>
     internal sealed class BeatClock
     {
-        private static readonly Int128 PicosecondsPerTick = 100_000;
+        private const long PicosecondsPerTick = 100_000;
 
-        // The trillionths a beat and a tempo are both counted in cancel out.
-        private static readonly Int128 PicosecondsPerMinute = 60_000_000_000_000;
+        /// <summary>A minute. The trillionths a beat and a tempo are both counted in cancel out.</summary>
+        public const long PicosecondsPerMinute = 60_000_000_000_000;
 
         // In quarter notes a measure of BMS has 4 beats and 192 stop units.
         private const int StopUnitsPerBeat = 48;
 
-        private readonly List<(BeatPlace Beat, ChartNumber Tempo, Int128 Start)> stretches = new();
-        private readonly BeatPlace[] stops;
-
-        // What all stops before each stop take together, and at the end what all of them take.
-        private readonly Int128[] stopTotals;
-
-        /// <param name="start">When the first measure line is, in picoseconds.</param>
-        /// <param name="tempos">The tempos by beat, one for each beat at most and the first one on the first measure line. All are above 0.</param>
-        /// <param name="stops">The stops by beat, each with its length in picoseconds. What stands on the beat of a stop comes before it.</param>
-        public BeatClock(
-            Int128 start,
-            IEnumerable<(BeatPlace Beat, ChartNumber Tempo)> tempos,
-            IReadOnlyList<(BeatPlace Beat, Int128 Length)> stops)
+        // From a change on, time is at Start on beat From and runs with Tempo, or stands still in a warp. A pause only moves
+        // Start, so that the way of a note from the last change of tempo is rounded once, however many pauses lie on it.
+        private readonly record struct Stretch(BeatPlace From, Int128 Start, ChartNumber Tempo, bool Warped)
         {
-            foreach (var (beat, tempo) in tempos)
-            {
-                if (stretches.Count > 0)
-                {
-                    var (lastBeat, lastTempo, lastStart) = stretches[^1];
-                    if (lastTempo.Exact == tempo.Exact) continue;
-                    start = lastStart + HalfUp(beat.SinceTimes(lastBeat, 2 * PicosecondsPerMinute), lastTempo.Exact);
-                }
-                stretches.Add((beat, tempo, start));
-            }
+            public Int128 PicosecondsAt(BeatPlace beat) => Warped
+                ? Start
+                : Start + ChartNumber.HalfUp(beat.SinceTimes(From, 2 * (Int128)PicosecondsPerMinute), Tempo.Exact);
 
-            this.stops = new BeatPlace[stops.Count];
-            stopTotals = new Int128[stops.Count + 1];
-            for (int i = 0; i < stops.Count; i++)
+            // Rounding down here and again to the tick gives what one division would: the parts of a picosecond that are left
+            // out are less than one, and every half of a tick is a whole number of picoseconds.
+            public long TicksAt(BeatPlace beat)
             {
-                this.stops[i] = stops[i].Beat;
-                stopTotals[i + 1] = stopTotals[i] + stops[i].Length;
+                Int128 time = Warped ? Start : Start + ChartNumber.Floor(beat.SinceTimes(From, PicosecondsPerMinute), Tempo.Exact);
+                Int128 ticks = ChartNumber.Floor(time + PicosecondsPerTick / 2, PicosecondsPerTick);
+                return (long)Int128.Clamp(ticks, -ChartTime.MaxMagnitudeTicks, ChartTime.MaxMagnitudeTicks);
             }
         }
 
-        /// <summary>How many stretches of one tempo the chart has.</summary>
-        public int TempoCount => stretches.Count;
+        // The stretch from each step on, and before them the one that the chart starts with.
+        private readonly List<Stretch> stretches = new();
+        private readonly List<BeatStep> steps = new();
 
-        public BeatPlace BeatOfTempo(int tempo) => stretches[tempo].Beat;
+        /// <param name="start">When the first measure line is, in picoseconds, apart from the changes before it.</param>
+        /// <param name="changes">
+        /// By beat, and on one beat by kind. At least one of them is a tempo, and the first tempo also runs before its beat. Each
+        /// warp has at most one end, and that is not before its start.
+        /// </param>
+        public BeatClock(Int128 start, IReadOnlyList<BeatChange> changes)
+        {
+            Stretch now = new(BeatPlace.At(0), start, changes.First(change => change.Kind == BeatChangeKind.Tempo).Tempo, false);
+            stretches.Add(now);
+            bool stated = false;
+            int warps = 0;
+            foreach (var (beat, kind, tempo, length) in changes)
+            {
+                if (kind == BeatChangeKind.Tempo && stated && tempo.Exact == now.Tempo.Exact) continue;
 
-        public double Bpm(int tempo) => stretches[tempo].Tempo.Value;
+                Stretch before = now;
+                switch (kind)
+                {
+                    case BeatChangeKind.Tempo:
+                        now = new(beat, now.PicosecondsAt(beat), tempo, now.Warped);
+                        stated = true;
+                        break;
+                    case BeatChangeKind.Delay:
+                    case BeatChangeKind.Stop:
+                        now = now with { Start = now.Start + length };
+                        break;
+                    default:
+                        warps += kind == BeatChangeKind.Warp ? 1 : -1;
+                        if (now.Warped != warps > 0) now = new(beat, now.PicosecondsAt(beat), now.Tempo, warps > 0);
+                        break;
+                }
+                stretches.Add(now);
+                steps.Add(new(beat, kind, before.TicksAt(beat), now.TicksAt(beat), now.Tempo.Value, before.Warped));
+            }
+        }
+
+        /// <summary>The changes in their order, without the tempos that already ran.</summary>
+        public IReadOnlyList<BeatStep> Steps => steps;
 
         /// <summary>When the notes of <paramref name="beat"/> are played, in chart ticks.</summary>
-        public long TicksAt(BeatPlace beat) => TicksAt(beat, StopsBefore(beat));
-
-        public long TicksAtStop(int stop) => TicksAt(stops[stop], stop);
-
-        public long TicksAfterStop(int stop) => TicksAt(stops[stop], stop + 1);
+        public long TicksAt(BeatPlace beat)
+        {
+            // How many of the steps come before the notes.
+            int low = 0, high = steps.Count;
+            while (low < high)
+            {
+                int middle = low + (high - low) / 2;
+                int order = steps[middle].Beat.CompareTo(beat);
+                if (order < 0 || (order == 0 && steps[middle].Kind <= BeatChangeKind.Delay)) low = middle + 1;
+                else high = middle;
+            }
+            return stretches[low].TicksAt(beat);
+        }
 
         /// <summary>The length in picoseconds of a stop that is written in 192nds of a measure of 4 beats.</summary>
         public static Int128 LengthOfStop(ChartNumber units, ChartNumber tempo) => Int128.Min(
             ChartNumber.Largest,
-            HalfUp(units.Exact * (2 * PicosecondsPerMinute), tempo.Exact * StopUnitsPerBeat));
-
-        private long TicksAt(BeatPlace beat, int stopsPassed)
-        {
-            // The last stretch that starts by then.
-            int low = 0, high = stretches.Count - 1;
-            while (low < high)
-            {
-                int middle = low + (high - low + 1) / 2;
-                if (stretches[middle].Beat.CompareTo(beat) <= 0) low = middle;
-                else high = middle - 1;
-            }
-
-            // Rounding down here and again below gives what one division would: the parts of a picosecond that are left out
-            // are less than one, and every half of a tick is a whole number of picoseconds.
-            var (start, tempo, startTime) = stretches[low];
-            Int128 time = startTime + beat.SinceTimes(start, PicosecondsPerMinute) / tempo.Exact + stopTotals[stopsPassed];
-
-            (Int128 ticks, Int128 rest) = Int128.DivRem(time + PicosecondsPerTick / 2, PicosecondsPerTick);
-            if (rest < 0) ticks--;
-            return (long)Int128.Clamp(ticks, -ChartTime.MaxMagnitudeTicks, ChartTime.MaxMagnitudeTicks);
-        }
-
-        private int StopsBefore(BeatPlace beat)
-        {
-            int low = 0, high = stops.Length;
-            while (low < high)
-            {
-                int middle = low + (high - low) / 2;
-                if (stops[middle].CompareTo(beat) < 0) low = middle + 1;
-                else high = middle;
-            }
-            return low;
-        }
-
-        // Half of twice / divisor, which is not negative. The caller doubles before it rounds down, so that no half is lost.
-        private static Int128 HalfUp(Int128 twice, Int128 divisor) => (twice + divisor) / (2 * divisor);
+            ChartNumber.HalfUp(units.Exact * (2 * (Int128)PicosecondsPerMinute), tempo.Exact * StopUnitsPerBeat));
     }
 }
