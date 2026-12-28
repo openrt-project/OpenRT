@@ -291,8 +291,7 @@ namespace OpenRT.Formats
         // those added: the song, a video or a picture can be kept in that folder too, and is no hit sound.
         private static HashSet<string> AddHitSounds(ISongFiles files, Dictionary<string, SongFile> assetsToCopy, List<OrtmDiagnostic> warnings)
         {
-            string meta = FindEntry(files, "meta.json")?.Name ?? "meta.json";
-            var sounds = HitSoundFiles.Find(files, meta[..^"meta.json".Length] + HitSoundFiles.Folder, out int leftOut);
+            var sounds = HitSoundFiles.FindInMap(files, out int leftOut);
             var added = new HashSet<string>(StringComparer.Ordinal);
             foreach (var sound in sounds)
             {

@@ -7,7 +7,6 @@ using System.IO.Compression;
 using System.Linq;
 using Newtonsoft.Json;
 using OpenRT.Formats;
-using OpenRT.Gameplay;
 using OpenRT.Gameplay.Recording;
 using OpenRT.Library;
 
@@ -148,15 +147,7 @@ namespace OpenRT.Beatmaps
                 set.Difficulties.Add(diff);
             }
 
-            CheckHitSounds(set);
             return set;
-        }
-
-        // A map can say that it brings hit sounds and have none that can be used. A conversion and an export leave those out, so
-        // only a file that can be used counts: then a map, its package and its export sound alike.
-        private static void CheckHitSounds(BeatmapSet set)
-        {
-            if (set.Meta.HasCustomHitsounds) set.Meta.HasCustomHitsounds = HitSoundSources.AnyUsable(set);
         }
 
         /// <summary>The set's timing points sorted by time, or one point from meta.bpm and meta.offset when it has none.</summary>
@@ -186,11 +177,7 @@ namespace OpenRT.Beatmaps
             var file = new FileInfo(rtmFilePath);
             (long, long)? stamp = file.Exists ? (file.Length, file.LastWriteTimeUtc.Ticks) : null;
             var set = ReadArchiveSummaries(rtmFilePath);
-            if (set != null)
-            {
-                set.ListedFile = stamp;
-                CheckHitSounds(set);
-            }
+            if (set != null) set.ListedFile = stamp;
             return set;
         }
 
@@ -213,6 +200,9 @@ namespace OpenRT.Beatmaps
 
                 if (FindEntry(files, "meta.json") is { } metaEntry)
                     set.Meta = Cleaned(Deserialize<BeatmapMeta>(metaEntry));
+                // A map can say that it brings hit sounds and have none. Its package and its export bring none then, and all of
+                // them have to sound alike.
+                if (set.Meta.HasCustomHitsounds) set.Meta.HasCustomHitsounds = HitSoundFiles.FindInMap(files, out _).Count > 0;
 
                 set.SetKey = string.IsNullOrEmpty(set.Meta.MapsetId) ? Path.GetFileNameWithoutExtension(rtmFilePath) : set.Meta.MapsetId;
                 set.TimingPoints = TimingPointsFor(set.Meta);

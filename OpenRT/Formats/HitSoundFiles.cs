@@ -80,6 +80,17 @@ namespace OpenRT.Formats
             Find(files, folder, foldersBelow: true, out leftOut);
 
         /// <summary>
+        /// <see cref="Find(ISongFiles, string, out int)"/> for a Rhythm Typer map, whose files can sit in a folder inside its
+        /// archive, beside its <c>meta.json</c>.
+        /// </summary>
+        public static IReadOnlyList<HitSoundFile> FindInMap(ISongFiles map, out int leftOut)
+        {
+            ArgumentNullException.ThrowIfNull(map);
+            string meta = (map.Find("meta.json") ?? map.FindByFileName("meta.json"))?.Name ?? "meta.json";
+            return Find(map, meta[..^"meta.json".Length] + Folder, out leftOut);
+        }
+
+        /// <summary>
         /// <see cref="Find(ISongFiles, string, out int)"/> for an <c>.ortm</c> package, in which only an entry directly in
         /// <see cref="Folder"/> is a hit sound (docs/formats/ortm.md).
         /// </summary>

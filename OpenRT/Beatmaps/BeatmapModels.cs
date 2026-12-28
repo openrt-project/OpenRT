@@ -73,7 +73,8 @@ namespace OpenRT.Beatmaps
         public List<TimingPoint> TimingPoints { get; set; } = new();
 
         /// <summary>
-        /// Whether the map brings hit sound files. In a listed set at least one of them can be used, whatever the map says.
+        /// Whether the map brings hit sound files. An archive is listed as one that does only when it has at least one the game
+        /// takes, by name and size; a map in a folder is taken at its word.
         /// </summary>
         [JsonProperty("hasCustomHitsounds")]
         public bool HasCustomHitsounds { get; set; }

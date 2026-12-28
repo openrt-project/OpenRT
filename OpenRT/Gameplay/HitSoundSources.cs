@@ -41,38 +41,6 @@ namespace OpenRT.Gameplay
             return found;
         }
 
-        /// <summary>
-        /// Whether <paramref name="set"/> brings a hit sound file the game can use: one that is silence on purpose, or one that
-        /// can be unpacked. Reads the files up to the first of them. A map that cannot be opened now is taken to bring one.
-        /// </summary>
-        public static bool AnyUsable(BeatmapSet set)
-        {
-            ArgumentNullException.ThrowIfNull(set);
-            using var found = new HitSoundSources();
-            try
-            {
-                return found.FindMapFiles(set, out _).Any(sound => IsUsable(sound.File));
-            }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
-            {
-                return true;
-            }
-        }
-
-        private static bool IsUsable(SongFile file)
-        {
-            if (file.Length < HitSoundFiles.SilentBelowBytes) return true;
-            try
-            {
-                file.ReadAll(HitSoundFiles.MaxFileBytes);
-                return true;
-            }
-            catch (InvalidDataException)
-            {
-                return false;
-            }
-        }
-
         private void AddMapFiles(BeatmapSet set, HitSoundPlan plan)
         {
             if (!plan.HasMapFiles) return;
@@ -95,11 +63,9 @@ namespace OpenRT.Gameplay
         {
             if (set.ArchivePath is { } archive)
             {
-                if (RtmParser.IsOrtmArchive(archive)) return HitSoundFiles.FindInPackage(Keep(SongFiles.OpenPackage(archive)), out leftOut);
-                ISongFiles files = Keep(SongFiles.OpenArchive(archive));
-                // A map's files can sit in a folder inside its archive, beside its meta.json.
-                string meta = (files.Find("meta.json") ?? files.FindByFileName("meta.json"))?.Name ?? "meta.json";
-                return HitSoundFiles.Find(files, meta[..^"meta.json".Length] + HitSoundFiles.Folder, out leftOut);
+                return RtmParser.IsOrtmArchive(archive)
+                    ? HitSoundFiles.FindInPackage(Keep(SongFiles.OpenPackage(archive)), out leftOut)
+                    : HitSoundFiles.FindInMap(Keep(SongFiles.OpenArchive(archive)), out leftOut);
             }
 
             leftOut = 0;
