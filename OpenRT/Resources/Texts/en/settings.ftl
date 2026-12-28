@@ -1875,7 +1875,7 @@ settings-hit-line-position = Receptor position
 # Means: words that find settings-split-playfield, single words separated by commas
 # Room: 6 words at most
 settings-split-playfield = Split playfield
-    .description = Leaves a gap between the hands on charts made for two halves.
+    .description = Draws a gap between the hands on charts with two halves.
     .search = split, playfield, gap, halves, double, hands
 
 # Where: Settings, section settings-section-lane-modes, one setting row
@@ -2067,7 +2067,7 @@ settings-keymode-scratch-side-right = Right
 # Means: words that find settings-keymode-split-playfield, single words separated by commas
 # Room: 6 words at most
 settings-keymode-split-playfield = Keymode split playfield
-    .description = Use default or override the gap between the hands for this keymode.
+    .description = Use default or override split playfield for this keymode.
     .search = keymode, split, playfield, gap, halves, override
 
 # Where: Settings, section settings-section-lane-modes, a choice in the list of settings-keymode-split-playfield
@@ -2083,7 +2083,7 @@ settings-keymode-split-playfield-halves = Split
 # Where: Settings, section settings-section-lane-modes, a choice in the list of settings-keymode-split-playfield
 # Means: all lanes side by side without a gap
 # Room: about 20 letters, one line (dropdown list and closed box)
-settings-keymode-split-playfield-block = One block
+settings-keymode-split-playfield-block = Joined
 
 # Where: Settings, section settings-section-lane-modes, one setting row
 # Means: this key count gets its own hit line height instead of settings-hit-line-position .search holds words that find this setting in the search box.
