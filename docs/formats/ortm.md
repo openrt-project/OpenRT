@@ -227,7 +227,7 @@ An entry is `hitsounds/<set>-<sound><number><extension>`:
 
 Names are matched exactly, in lower case as shown. When one name has files in several formats, a reader takes the first of `.wav`, `.ogg`, `.mp3`. An entry of any other name, or in a folder below `hitsounds/`, is no hit sound.
 
-Limits: a reader uses at most 2,000 of these files, none larger than 16 MiB, and at most 200 MiB of them together, and leaves out the rest. A file it leaves out, or cannot decode, counts as missing. A file under 100 bytes is silence on purpose.
+Limits: a reader uses at most 2,000 of these files, none larger than 16 MiB, and at most 200 MiB of them together, and leaves out the rest. A file it leaves out, or cannot decode, counts as missing. A file under 100 bytes is silence on purpose, whatever it holds.
 
 ### Why columns
 

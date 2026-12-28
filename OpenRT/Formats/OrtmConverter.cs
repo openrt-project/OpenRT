@@ -314,6 +314,11 @@ namespace OpenRT.Formats
             {
                 return file.ReadAll(HitSoundFiles.MaxFileBytes);
             }
+            catch (InvalidDataException) when (file.Length < HitSoundFiles.SilentBelowBytes)
+            {
+                // Still silence without its content. Left out, its notes would play the game's own sound.
+                return Array.Empty<byte>();
+            }
             catch (InvalidDataException ex)
             {
                 warnings.Add(new OrtmDiagnostic("ERR_ORTM_HITSOUND_DAMAGED", $"{entryName} is damaged and left out: {ex.Message}"));

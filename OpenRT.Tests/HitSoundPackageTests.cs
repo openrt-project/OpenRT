@@ -225,6 +225,27 @@ namespace OpenRT.Tests
             Assert.That(Read(back).Meta.HasCustomHitsounds, Is.False, "the map says that it brings none");
         }
 
+        // docs/formats/ortm.md: a file under 100 bytes is silence on purpose. The game goes by its size alone.
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ADamagedFileThatStandsForSilenceStaysSilent(bool inThePackage)
+        {
+            const string sound = "hitsounds/soft-hitnormal.wav";
+            var files = new Dictionary<string, byte[]> { [sound] = new byte[60] };
+            string rtm = Write(root, new[] { Tap(1000, Clap) }, true, files);
+            string ortm = Path.Combine(root, "converted.ortm"), back = Path.Combine(root, "back.rtm");
+            List<string> played = Played(rtm, out int heard);
+            Assert.That(heard, Is.EqualTo(1), "the note is heard through the file");
+            if (!inThePackage) ZipDamage.BreakData(rtm, sound);
+
+            Assert.That(OrtmConverter.ConvertRtmToOrtm(rtm, ortm).Succeeded, Is.True);
+            if (inThePackage) ZipDamage.BreakData(ortm, sound);
+            Assert.That(OrtmConverter.ExportOrtmToRtm(ortm, back).Succeeded, Is.True);
+
+            Assert.That(Played(ortm, out _), Is.EqualTo(played), "in the package");
+            Assert.That(Played(back, out _), Is.EqualTo(played), "after an export");
+        }
+
         [Test]
         public void APackageWithADamagedSongIsNotExported()
         {

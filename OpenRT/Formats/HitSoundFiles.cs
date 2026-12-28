@@ -27,6 +27,12 @@ namespace OpenRT.Formats
 
         public const long MaxFileBytes = 16L * 1024 * 1024;
 
+        /// <summary>
+        /// A file below this many bytes is one its mapper wants unheard, as in Rhythm Typer. Its size alone says so, whatever it
+        /// holds.
+        /// </summary>
+        public const int SilentBelowBytes = 100;
+
         /// <summary>The most bytes the hit sound files of one map may hold together.</summary>
         public const long MaxTotalBytes = 200L * 1024 * 1024;
 

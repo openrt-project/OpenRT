@@ -17,9 +17,6 @@ namespace OpenRT.Gameplay
     /// </summary>
     public sealed class HitSoundSources : IDisposable
     {
-        // Rhythm Typer takes a file this small for a sound its mapper wants unheard.
-        private const int SilentBelowBytes = 100;
-
         private static readonly byte[] Silence = SilentWave();
 
         private readonly List<ISongFiles> opened = new();
@@ -86,7 +83,7 @@ namespace OpenRT.Gameplay
         }
 
         private void Add(int id, SongFile file) =>
-            sources.Add(new KeySoundSource(id, () => file.Length < SilentBelowBytes ? Silence : file.ReadAll(HitSoundFiles.MaxFileBytes)));
+            sources.Add(new KeySoundSource(id, () => file.Length < HitSoundFiles.SilentBelowBytes ? Silence : file.ReadAll(HitSoundFiles.MaxFileBytes)));
 
         // Ten milliseconds of silence as a 16-bit mono WAV file.
         private static byte[] SilentWave()
