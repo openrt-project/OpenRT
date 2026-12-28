@@ -95,7 +95,7 @@ namespace OpenRT.Library
         /// <summary>Called with the path of a song after each attempt to read it.</summary>
         internal Action<string>? ReadDone { get; init; }
 
-        /// <summary>Holds the scan before its next song until <see cref="Resume"/>: reading songs would stutter a play.</summary>
+        /// <summary>Holds the scan before its next folder or song until <see cref="Resume"/>: reading songs would stutter a play.</summary>
         public void Pause() => running.Reset();
 
         /// <summary>Continues a scan after <see cref="Pause"/>.</summary>
