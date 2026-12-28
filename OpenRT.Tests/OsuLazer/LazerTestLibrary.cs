@@ -9,7 +9,7 @@ namespace OpenRT.Tests.OsuLazer
     /// <summary>One chart as a test writes it. <see cref="Ruleset"/> null leaves the link empty.</summary>
     internal sealed record MadeChart(string Difficulty, string? Hash, string? Md5, string? Ruleset = "mania", float? Keys = 4);
 
-    /// <summary>One set as a test writes it. A file's hash null leaves the link empty.</summary>
+    /// <summary>One set as a test writes it. <see cref="Hash"/> is osu!'s own, of the charts alone. A file's hash null leaves the link empty.</summary>
     internal sealed record MadeSet(int Number, string? Hash, MadeChart[] Charts, (string Name, string? Hash)[] Files, bool Deleted = false, bool Protected = false)
     {
         public Guid Id => LazerTestLibrary.IdOf(Number);
@@ -94,13 +94,13 @@ namespace OpenRT.Tests.OsuLazer
         public static LazerSet Expected(int number, int revision = 0)
         {
             MadeSet made = Example(number, revision);
-            return new LazerSet(made.Id, made.Hash!, number, Added,
+            return new LazerSet(made.Id, number, Added,
                 [.. made.Charts.Where(c => c.Ruleset == "mania").Select(c => new LazerChart(c.Hash!, c.Md5, c.Difficulty, (int?)c.Keys))],
                 [.. made.Files.Select(f => new LazerFile(f.Name, f.Hash!))]);
         }
 
         public static string Text(LazerSet set) =>
-            $"{set.Id} {set.Hash} {set.OnlineId} {set.Added:O}\n{string.Join('\n', set.Charts)}\n{string.Join('\n', set.Files)}";
+            $"{set.Id} {set.OnlineId} {set.Added:O}\n{string.Join('\n', set.Charts)}\n{string.Join('\n', set.Files)}";
 
         public RealmConfiguration Configuration()
         {

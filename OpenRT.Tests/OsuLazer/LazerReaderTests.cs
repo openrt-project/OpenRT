@@ -42,6 +42,8 @@ namespace OpenRT.Tests.OsuLazer
             NothingIsLeft();
         }
 
+        private static Dictionary<Guid, string> KnownFrom(LazerSongs songs) => songs.Changed.ToDictionary(set => set.Id, set => set.ComputeMark());
+
         private static string[] Texts(IEnumerable<LazerSet> sets) => [.. sets.Select(LazerTestLibrary.Text).Order(StringComparer.Ordinal)];
 
         [Test]
@@ -54,7 +56,7 @@ namespace OpenRT.Tests.OsuLazer
             LazerSongs songs = Read();
 
             LazerSet[] expected = [.. Enumerable.Range(1, 4).Select(number => LazerTestLibrary.Expected(number)),
-                new(circles.Id, circles.Hash!, 5, LazerTestLibrary.Added, [], [])];
+                new(circles.Id, 5, LazerTestLibrary.Added, [], [])];
             Assert.That(Texts(songs.Changed), Is.EqualTo(Texts(expected)));
             Assert.That((songs.Total, songs.Gone.Count, songs.LeftOut), Is.EqualTo((5, 0, 0)));
         }
@@ -63,7 +65,7 @@ namespace OpenRT.Tests.OsuLazer
         public void OnlyWhatChangedIsReadAgain()
         {
             library.Save([.. Enumerable.Range(1, 6).Select(number => LazerTestLibrary.Example(number))]);
-            Dictionary<Guid, string> known = Read().Changed.ToDictionary(set => set.Id, set => set.Hash);
+            Dictionary<Guid, string> known = KnownFrom(Read());
             LazerSongs same = Read(known);
             Assert.That((same.Changed.Count, same.Gone.Count, same.Total), Is.EqualTo((0, 0, 6)));
 
@@ -77,19 +79,46 @@ namespace OpenRT.Tests.OsuLazer
             Assert.That(songs.Total, Is.EqualTo(4));
         }
 
-        [TestCase(null)]
-        [TestCase("")]
-        [TestCase("../../example")]
-        public void ASetWithoutAProperHashIsReadEachTime(string? hash)
-        {
-            library.Save(LazerTestLibrary.Example(1) with { Hash = hash });
-
-            for (int time = 0; time < 2; time++)
+        /// <summary>A whole set, one with a file that is left out, and one without an osu!mania chart, whose files are not listed.</summary>
+        private static MadeSet[] ThreeKinds(string music, string leftOut) =>
+        [
+            .. new[]
             {
-                LazerSongs songs = Read(new Dictionary<Guid, string> { [LazerTestLibrary.IdOf(1)] = "" });
+                LazerTestLibrary.Example(1),
+                LazerTestLibrary.Example(2) with { Files = [.. LazerTestLibrary.Example(2).Files, ("../example", LazerTestLibrary.Sha(leftOut))] },
+                LazerTestLibrary.Example(3) with { Charts = [LazerTestLibrary.Example(3).Charts[2]] }
+            }.Select(set => set with { Files = [.. set.Files.Select(file => file.Name == "audio.mp3" ? (file.Name, LazerTestLibrary.Sha(music)) : file)] })
+        ];
 
-                Assert.That(Texts(songs.Changed), Is.EqualTo(Texts([LazerTestLibrary.Expected(1) with { Hash = "" }])));
-                Assert.That(songs.Gone, Is.Empty);
+        [Test]
+        public void AFileReplacedUnderTheSameNameIsReadAgain()
+        {
+            library.Save(ThreeKinds("music", "example"));
+            Dictionary<Guid, string> known = KnownFrom(Read());
+
+            // osu!'s own hash of a set stays, because it only covers the charts.
+            library.Save(ThreeKinds("other music", "example"));
+            LazerSongs songs = Read(known);
+
+            Assert.That(songs.Changed.Select(set => set.Id), Is.EquivalentTo(new[] { LazerTestLibrary.IdOf(1), LazerTestLibrary.IdOf(2) }));
+            Assert.That(songs.Changed.Select(set => set.Files.Single(file => file.Name == "audio.mp3").Hash), Is.All.EqualTo(LazerTestLibrary.Sha("other music")));
+            Assert.That((songs.Total, songs.Gone.Count, songs.LeftOut), Is.EqualTo((3, 0, 1)));
+        }
+
+        [Test]
+        public void ASecondReadingWithoutAChangeGivesNothing()
+        {
+            library.Save(ThreeKinds("music", "example"));
+            Dictionary<Guid, string> known = KnownFrom(Read());
+            Assert.That(known, Has.Count.EqualTo(3));
+
+            foreach (string leftOut in new[] { "example", "another" })
+            {
+                library.Save(ThreeKinds("music", leftOut));
+                LazerSongs songs = Read(known);
+
+                Assert.That(songs.Changed, Is.Empty, "what is left out changes nothing either");
+                Assert.That((songs.Total, songs.Gone.Count, songs.LeftOut), Is.EqualTo((3, 0, 1)));
             }
         }
 
@@ -146,7 +175,7 @@ namespace OpenRT.Tests.OsuLazer
         }
 
         [TestCase("BeatmapSet", "Protected", false)]
-        [TestCase("BeatmapSet", "Hash", true)]
+        [TestCase("BeatmapSet", "DateAdded", true)]
         [TestCase("Beatmap", "DifficultyName", false)]
         [TestCase("RealmNamedFileUsage", "Filename", true)]
         public void ALibraryWithAFieldMissingOrOfAnotherTypeIsNamedAsSuch(string type, string field, bool retyped)
@@ -294,14 +323,14 @@ namespace OpenRT.Tests.OsuLazer
         }
 
         /// <summary>
-        /// Save n adds set n up to <c>most</c> and always writes a counter set whose number and hash both say n. So a list that
+        /// Save n adds set n up to <c>most</c> and always writes a counter set whose number and first file both say n. So a list that
         /// mixes two states, or lacks a set of its own state, does not add up.
         /// </summary>
         [Test]
         public void AListReadBesideSavesHoldsAllOfOneState()
         {
             const int most = 1_000, counter = 1_000_000, rounds = 12;
-            MadeSet Counter(int save) => LazerTestLibrary.Example(0) with { Number = counter + save, Hash = LazerTestLibrary.Sha($"save {save}") };
+            MadeSet Counter(int save) => LazerTestLibrary.Example(0) with { Number = counter + save, Files = [("audio.mp3", LazerTestLibrary.Sha($"save {save}"))] };
 
             library.Save(LazerTestLibrary.Example(1));
             using var free = new ManualResetEventSlim(true);
@@ -344,7 +373,7 @@ namespace OpenRT.Tests.OsuLazer
                     LazerSet state = songs.Changed.Single(set => set.OnlineId > counter);
                     int save = state.OnlineId!.Value - counter;
                     Assert.That(save, Is.GreaterThanOrEqualTo(before));
-                    Assert.That(state.Hash, Is.EqualTo(LazerTestLibrary.Sha($"save {save}")));
+                    Assert.That(state.Files.Single().Hash, Is.EqualTo(LazerTestLibrary.Sha($"save {save}")));
                     Assert.That(songs.Total, Is.EqualTo(Math.Min(save, most) + 1));
                     Assert.That(Texts(songs.Changed.Where(set => set != state)),
                         Is.EqualTo(Texts(Enumerable.Range(1, Math.Min(save, most)).Select(number => LazerTestLibrary.Expected(number)))));

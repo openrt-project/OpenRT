@@ -30,7 +30,7 @@ namespace OpenRT.Tests.OsuLazer
         public void AListComesBackAsItWasWritten()
         {
             LazerSet first = LazerTestLibrary.Expected(1);
-            LazerSet bare = new(LazerTestLibrary.IdOf(2), "", null, DateTimeOffset.UnixEpoch, [new LazerChart(LazerTestLibrary.Sha("a"), null, "", null)], []);
+            LazerSet bare = new(LazerTestLibrary.IdOf(2), null, DateTimeOffset.UnixEpoch, [new LazerChart(LazerTestLibrary.Sha("a"), null, "", null)], []);
 
             Write(first, bare);
             LazerSongs read = LazerList.Read(path);
@@ -82,7 +82,7 @@ namespace OpenRT.Tests.OsuLazer
             LazerChart chart = good.Charts[0];
             LazerSet[] wrong =
             [
-                good with { Hash = "../example" }, good with { OnlineId = -1 }, good with { Files = [null!] },
+                good with { OnlineId = -1 }, good with { Files = [null!] },
                 good with { Charts = [chart with { Hash = "" }] }, good with { Charts = [chart with { Md5 = "example" }] },
                 good with { Charts = [chart with { Keys = 0 }] }, good with { Charts = [chart with { Difficulty = "a\nb" }] },
                 good with { Files = [new LazerFile("audio.mp3", "example")] },
@@ -102,6 +102,27 @@ namespace OpenRT.Tests.OsuLazer
                 File.WriteAllText(path, text.Replace($"\"{field}\":", "\"Else\":"));
                 Assert.That(() => LazerList.Read(path), Throws.TypeOf<InvalidDataException>(), $"without {field}");
             }
+        }
+
+        [Test]
+        public void AMarkChangesWithEverythingTheListSays()
+        {
+            LazerSet set = LazerTestLibrary.Expected(1);
+            (LazerChart chart, LazerFile file) = (set.Charts[0], set.Files[0]);
+            string other = LazerTestLibrary.Sha("other");
+            LazerSet[] all =
+            [
+                set, set with { Id = LazerTestLibrary.IdOf(2) }, set with { OnlineId = 2 }, set with { OnlineId = null }, set with { Added = set.Added.AddTicks(1) },
+                set with { Charts = [] }, set with { Charts = [chart] }, set with { Charts = [.. set.Charts.Reverse()] }, set with { Files = [] },
+                set with { Files = [.. set.Files.Reverse()] }, set with { Files = [file] }, set with { Files = [file with { Name = "a" }] },
+                set with { Files = [file with { Hash = other }] }, set with { Charts = [chart with { Hash = other }] }, set with { Charts = [chart with { Md5 = null }] },
+                set with { Charts = [chart with { Difficulty = "a" }] }, set with { Charts = [chart with { Keys = null }] }, set with { Charts = [chart with { Keys = 5 }] },
+                // The same letters in a row, divided in another place.
+                set with { Files = [new LazerFile("ab", other), new LazerFile("c", other)] }, set with { Files = [new LazerFile("a", other), new LazerFile("bc", other)] }
+            ];
+
+            Assert.That(all.Select(one => one.ComputeMark()), Is.Unique.And.All.Length.EqualTo(64));
+            Assert.That(LazerTestLibrary.Expected(1).ComputeMark(), Is.EqualTo(set.ComputeMark()));
         }
 
         [TestCase("audio.mp3", true)]

@@ -39,7 +39,6 @@ namespace OpenRT.Library.OsuLazer
             new("BeatmapSet", "ID", PropertyType.Guid),
             new("BeatmapSet", "OnlineID", PropertyType.Int),
             new("BeatmapSet", "DateAdded", PropertyType.Date),
-            new("BeatmapSet", "Hash", PropertyType.String),
             new("BeatmapSet", "DeletePending", PropertyType.Bool),
             new("BeatmapSet", "Protected", PropertyType.Bool),
             new("BeatmapSet", "Beatmaps", Links, "Beatmap"),
@@ -54,8 +53,8 @@ namespace OpenRT.Library.OsuLazer
         ];
 
         /// <summary>
-        /// Writes the sets of the database <paramref name="copy"/> to <paramref name="list"/>, without those that
-        /// <paramref name="known"/> holds with the same hash.
+        /// Reads every set of the database <paramref name="copy"/> and writes it to <paramref name="list"/>, unless
+        /// <paramref name="known"/> holds it with the same mark.
         /// </summary>
         /// <exception cref="UnknownLayoutException">The library is stored in another way.</exception>
         /// <exception cref="InvalidDataException">The file is no database, or its list would be too large.</exception>
@@ -75,27 +74,22 @@ namespace OpenRT.Library.OsuLazer
                 // osu! removes a deleted set at its next start, and never lists a protected one.
                 if (set.DynamicApi.Get<bool?>("DeletePending") == true || set.DynamicApi.Get<bool?>("Protected") == true) continue;
 
-                var id = set.DynamicApi.Get<Guid>("ID");
-                string? hash = Text(set, "Hash");
-                if (!LazerRules.IsSha256(hash)) hash = "";
-                if (hash!.Length == 0 || !known.TryGetValue(id, out string? before) || before != hash)
+                IList<IRealmObjectBase> charts = set.DynamicApi.GetList<IRealmObjectBase>("Beatmaps");
+                IList<IRealmObjectBase> files = set.DynamicApi.GetList<IRealmObjectBase>("Files");
+                if (charts.Count > LazerRules.MaxChartsPerSet || files.Count > LazerRules.MaxFilesPerSet)
                 {
-                    IList<IRealmObjectBase> charts = set.DynamicApi.GetList<IRealmObjectBase>("Beatmaps");
-                    IList<IRealmObjectBase> files = set.DynamicApi.GetList<IRealmObjectBase>("Files");
-                    if (charts.Count > LazerRules.MaxChartsPerSet || files.Count > LazerRules.MaxFilesPerSet)
-                    {
-                        leftOut++;
-                        continue;
-                    }
-
-                    List<LazerChart> mania = ReadCharts(charts, hasMd5, hasKeys, ref leftOut);
-                    long online = set.DynamicApi.Get<long?>("OnlineID") ?? 0;
-                    list.Add(new LazerSet(id, hash, online is > 0 and <= int.MaxValue ? (int)online : null,
-                        set.DynamicApi.Get<DateTimeOffset?>("DateAdded") ?? DateTimeOffset.UnixEpoch,
-                        mania, mania.Count > 0 ? ReadFiles(files, ref leftOut) : []));
+                    leftOut++;
+                    continue;
                 }
+
+                List<LazerChart> mania = ReadCharts(charts, hasMd5, hasKeys, ref leftOut);
+                long online = set.DynamicApi.Get<long?>("OnlineID") ?? 0;
+                var read = new LazerSet(set.DynamicApi.Get<Guid>("ID"), online is > 0 and <= int.MaxValue ? (int)online : null,
+                    set.DynamicApi.Get<DateTimeOffset?>("DateAdded") ?? DateTimeOffset.UnixEpoch,
+                    mania, mania.Count > 0 ? ReadFiles(files, ref leftOut) : []);
+                if (!known.TryGetValue(read.Id, out string? mark) || mark != read.ComputeMark()) list.Add(read);
                 total++;
-                gone.Remove(id);
+                gone.Remove(read.Id);
             }
             list.Finish([.. gone], total, leftOut);
         }

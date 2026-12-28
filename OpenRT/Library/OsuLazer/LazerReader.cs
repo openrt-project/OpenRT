@@ -87,9 +87,9 @@ namespace OpenRT.Library.OsuLazer
         }
 
         /// <summary>
-        /// The songs of the library in <paramref name="folder"/> that <paramref name="known"/> does not hold with the same hash.
+        /// The songs of the library in <paramref name="folder"/> that <paramref name="known"/> does not hold with the same mark.
         /// </summary>
-        /// <param name="known">The ID and <see cref="LazerSet.Hash"/> of every set the caller has; empty reads all.</param>
+        /// <param name="known">The ID and <see cref="LazerSet.ComputeMark"/> of every set the caller has; empty gives all.</param>
         /// <exception cref="OperationCanceledException"><paramref name="cancel"/> ended the reading.</exception>
         public LazerReading Read(string folder, IReadOnlyDictionary<Guid, string> known, CancellationToken cancel = default)
         {

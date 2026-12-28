@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 
 namespace OpenRT.Library.OsuLazer
 {
@@ -20,19 +22,46 @@ namespace OpenRT.Library.OsuLazer
     public sealed record LazerChart(string Hash, string? Md5, string Difficulty, int? Keys);
 
     /// <summary>
-    /// One set of the library. A set without an osu!mania chart is listed without its files: its ID and hash are only there to
-    /// tell later that it has not changed.
+    /// One set of the library. A set without an osu!mania chart is listed without its files: it is only there to tell later that
+    /// it has not changed.
     /// </summary>
-    /// <param name="Hash">
-    /// Changes with the set's charts, but not when only its music or a picture is replaced under the same name. Empty when the
-    /// library holds no proper one; such a set is read again each time.
-    /// </param>
     /// <param name="OnlineId">The set's number on osu!'s website, or null.</param>
     public sealed record LazerSet(
-        Guid Id, string Hash, int? OnlineId, DateTimeOffset Added, IReadOnlyList<LazerChart> Charts, IReadOnlyList<LazerFile> Files);
+        Guid Id, int? OnlineId, DateTimeOffset Added, IReadOnlyList<LazerChart> Charts, IReadOnlyList<LazerFile> Files)
+    {
+        /// <summary>
+        /// The SHA-256 of everything said here, as 64 hexadecimal digits, worked out at each call. Two sets have the same mark only
+        /// when they say the same. osu!'s own hash of a set would not do, because it stays when music or a picture is replaced.
+        /// </summary>
+        public string ComputeMark()
+        {
+            // The writer puts its length before each text, so no two contents give the same bytes.
+            using var content = new MemoryStream();
+            using var writer = new BinaryWriter(content);
+            writer.Write(Id.ToByteArray());
+            writer.Write(OnlineId ?? 0);
+            writer.Write(Added.UtcTicks);
+            writer.Write(Charts.Count);
+            foreach (LazerChart chart in Charts)
+            {
+                writer.Write(chart.Hash);
+                writer.Write(chart.Md5 ?? "");
+                writer.Write(chart.Difficulty);
+                writer.Write(chart.Keys ?? 0);
+            }
+            writer.Write(Files.Count);
+            foreach (LazerFile file in Files)
+            {
+                writer.Write(file.Name);
+                writer.Write(file.Hash);
+            }
+            writer.Flush();
+            return Convert.ToHexStringLower(SHA256.HashData(content.GetBuffer().AsSpan(0, (int)content.Length)));
+        }
+    }
 
     /// <summary>What one reading of the library found. Sets that osu! deletes or hides are not part of the library.</summary>
-    /// <param name="Changed">The sets that are new or have another hash than the caller knew.</param>
+    /// <param name="Changed">The sets that are new or have another mark than the caller knew.</param>
     /// <param name="Gone">The IDs the caller knew that are no longer in the library.</param>
     /// <param name="Total">How many sets the library holds, changed or not.</param>
     /// <param name="LeftOut">Sets, charts and files left out because no song can have what the library says of them.</param>
@@ -65,8 +94,7 @@ namespace OpenRT.Library.OsuLazer
         public static bool IsKeyCount(double keys) => keys >= 1 && keys <= MaxKeys && keys == Math.Floor(keys);
 
         public static bool IsProper(LazerSet set) =>
-            (set.Hash.Length == 0 || IsSha256(set.Hash))
-            && set.OnlineId is null or > 0
+            set.OnlineId is null or > 0
             && set.Charts.Count <= MaxChartsPerSet && set.Charts.All(IsProper)
             && set.Files.Count <= MaxFilesPerSet && set.Files.All(file => file != null && IsFileName(file.Name) && IsSha256(file.Hash));
 
