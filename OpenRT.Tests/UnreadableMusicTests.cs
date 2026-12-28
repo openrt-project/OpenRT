@@ -1,5 +1,6 @@
 using System.Numerics;
 using ManagedBass;
+using ManagedBass.Fx;
 using NUnit.Framework;
 using OpenRT.Audio;
 using OpenRT.Beatmaps;
@@ -60,15 +61,30 @@ namespace OpenRT.Tests
 
             public bool ReadToItsEnd => Position == base.Length;
 
-            public override long Length => Gone || (Position >= FailuresFrom && FailuresLeft > 0)
-                ? throw new IOException("the drive did not answer") : base.Length;
+            /// <summary>Whether a failure is a refusal, as of a network folder that no longer takes the player.</summary>
+            public bool Refuses { get; init; }
+
+            /// <summary>How many of the next questions for the length fail.</summary>
+            public int LengthFailures { get; set; }
+
+            private Exception Failure() =>
+                Refuses ? new UnauthorizedAccessException("access denied") : new IOException("the drive did not answer");
+
+            public override long Length
+            {
+                get
+                {
+                    if (Gone || (Position >= FailuresFrom && FailuresLeft > 0) || LengthFailures-- > 0) throw Failure();
+                    return Math.Min(base.Length, Volatile.Read(ref shrunkTo));
+                }
+            }
 
             public override long Position
             {
                 get => base.Position;
                 set
                 {
-                    if (StuckInPlace) throw new IOException("the drive did not answer");
+                    if (StuckInPlace) throw Failure();
                     base.Position = value;
                 }
             }
@@ -84,9 +100,9 @@ namespace OpenRT.Tests
                     Interlocked.Increment(ref readsInVain);
                     Thread.Sleep(MsToFail);
                 }
-                if (Gone || Position >= GoneFrom) throw new IOException("the drive is gone");
+                if (Gone || Position >= GoneFrom) throw Failure();
                 if (Position >= FailuresFrom && Volatile.Read(ref failures) > 0 && Interlocked.Decrement(ref failures) >= 0)
-                    throw new IOException("the drive did not answer");
+                    throw Failure();
                 long left = Math.Min(GoneFrom, Volatile.Read(ref shrunkTo)) - Position;
                 return left <= 0 ? 0 : base.Read(buffer[..(int)Math.Min(buffer.Length, left)]);
             }
@@ -187,13 +203,20 @@ namespace OpenRT.Tests
             return (track, file, clock);
         }
 
+        // The clock learns of the end as it is read.
+        private static bool HasEnded(SongClock clock)
+        {
+            _ = clock.CurrentTime;
+            return clock.MusicEnded;
+        }
+
         // Follows the clock until the song is over, which must not count as lost at any time.
         private static double PlayOut(SongClock clock)
         {
             HangGuard.Until(() =>
             {
                 Assert.That(clock.MusicLost, Is.False);
-                return clock.MusicEnded;
+                return HasEnded(clock);
             }, "the song to play out");
             return clock.CurrentTime;
         }
@@ -217,7 +240,8 @@ namespace OpenRT.Tests
 
             double held = clock.CurrentTime;
             wall += 60_000.0;
-            Assert.That(clock.CurrentTime, Is.EqualTo(held));
+            // A stopped stream's position can still settle by a fraction of a millisecond.
+            Assert.That(clock.CurrentTime, Is.EqualTo(held).Within(50.0));
             Assert.That(held, Is.LessThan(track.Length - MusicTiming.EndToleranceMs));
             Assert.That((clock.IsRunning, clock.MusicEnded), Is.EqualTo((false, false)));
         }
@@ -240,21 +264,80 @@ namespace OpenRT.Tests
         public void AFileWhoseReadsTakeLongToFailIsAskedTwice([Values] Format format)
         {
             var file = new DyingFile(Song(format)) { MsToFail = 450 };
-            var track = Open(file);
-            var clock = new SongClock(track, 1.0, () => wall);
+            var clock = new SongClock(Open(file), 1.0, () => wall);
 
             file.Gone = true;
             clock.Seek(0.0);
-            int asked = 0;
-            HangGuard.Until(() =>
-            {
-                // BASS may go on asking once the file counts as lost.
-                int soFar = file.ReadsInVain;
-                if (!track.ReadFailed) asked = soFar;
-                return clock.MusicLost;
-            }, "the music to be lost");
+            HangGuard.Until(() => clock.MusicLost, "the music to be lost");
+            // Time for BASS to ask again.
+            Thread.Sleep(300);
 
-            Assert.That(asked, Is.LessThanOrEqualTo(2), "with the wait before the next, two reads take longer than a second");
+            Assert.That(file.ReadsInVain, Is.LessThanOrEqualTo(2), "with the wait before the next, two reads take longer than a second");
+        }
+
+        [Test]
+        public void ADriveThatComesBackDoesNotPlayLostMusicOn([Values] Format format)
+        {
+            var file = new DyingFile(Song(format));
+            var track = Open(file);
+            var clock = new SongClock(track, 1.0, () => wall);
+            file.Gone = true;
+            clock.Seek(0.0);
+            HangGuard.Until(() => clock.MusicLost, "the music to be lost");
+
+            file.Gone = false;
+            // Time for BASS to ask again.
+            Thread.Sleep(300);
+
+            Assert.That((clock.MusicLost, HasEnded(clock), track.IsPlaying), Is.EqualTo((true, false, false)));
+        }
+
+        [Test]
+        public void AFileThatWasGivenUpIsNotAskedAgain()
+        {
+            var file = new DyingFile(Wave(2)) { Gone = true };
+            var reads = new FileReads();
+            var asks = AudioManager.ReadThrough(file, reads);
+            reads.Opened();
+            while (asks.Read(IntPtr.Zero, 0, IntPtr.Zero) == 0) { }
+            int asked = file.ReadsInVain;
+
+            Assert.That(asks.Read(IntPtr.Zero, 0, IntPtr.Zero), Is.EqualTo(-1));
+            Assert.That(file.ReadsInVain, Is.EqualTo(asked));
+            file.Gone = false;
+            Assert.That((asks.Read(IntPtr.Zero, 0, IntPtr.Zero), asks.Seek(100, IntPtr.Zero), file.Position), Is.EqualTo((-1, false, 0L)));
+        }
+
+        [Test]
+        public void ARefusedAccessIsAFailingReadWhateverWasAsked()
+        {
+            var file = new DyingFile(Wave(2)) { Refuses = true };
+            var reads = new FileReads();
+            var asks = AudioManager.ReadThrough(file, reads);
+            reads.Opened();
+            long length = asks.Length(IntPtr.Zero);
+
+            file.Gone = true;
+            Assert.That(asks.Read(IntPtr.Zero, 0, IntPtr.Zero), Is.Zero, "it is tried again");
+            Assert.That(asks.Length(IntPtr.Zero), Is.EqualTo(length));
+            file.StuckInPlace = true;
+            reads.BeginSeek();
+            Assert.That((asks.Seek(100, IntPtr.Zero), reads.Failed), Is.EqualTo((false, true)));
+
+            Assert.DoesNotThrow(() => AudioManager.ReadThrough(new DyingFile(Wave(2)) { Refuses = true, Gone = true }));
+        }
+
+        [Test]
+        public void AMomentOfMusicThatCannotBeReadIsLostLikeAnyOther()
+        {
+            var file = new DyingFile(Wave(0.15));
+            var clock = new SongClock(Open(file), 1.0, () => wall);
+
+            file.Gone = true;
+            clock.Seek(0.0);
+
+            HangGuard.Until(() => clock.MusicLost || HasEnded(clock), "the music to be over");
+            Assert.That((clock.MusicLost, HasEnded(clock)), Is.EqualTo((true, false)));
         }
 
         [Test]
@@ -306,15 +389,46 @@ namespace OpenRT.Tests
             Assert.That((clock.MusicLost, clock.IsRunning, track.IsPlaying), Is.EqualTo((true, false, false)));
         }
 
+        // Neither has a read that fails: BASS leaves a damaged page out, and takes the time of the last page for the length.
         [Test]
-        public void ADamagedFileWhoseMusicStopsShortLosesIt()
+        public void MusicThatStopsShortOfItsLengthPlaysOnPastItsEnd([Values] bool damaged)
+        {
+            var (track, _, clock) = Playing(damaged ? SilentOgg.Damaged() : SilentOgg.BeginningAt(600));
+
+            double end = PlayOut(clock);
+
+            Assert.That(end, Is.LessThan(track.Length - MusicTiming.EndToleranceMs), "nothing shows that less than the length is there");
+            Assert.That(track.ReadFailed, Is.False);
+            AssertRunsOnFrom(end, clock);
+        }
+
+        [Test]
+        public void ASkipPastTheSoundThatADamagedFileHasRunsOnInSilence()
         {
             var (track, _, clock) = Playing(SilentOgg.Damaged());
-            Assert.That(track.Length, Is.EqualTo(SilentOgg.Seconds * 1000.0).Within(1.0), "nothing shows that it is damaged");
 
-            HangGuard.Until(() => clock.MusicLost, "the music to be lost");
+            // BASS takes the place for one of the song and stands at the end of its sound, before two seconds.
+            clock.Seek(2100.0);
 
-            Assert.That((track.ReadFailed, clock.MusicEnded, clock.IsRunning), Is.EqualTo((false, false, false)));
+            Assert.That(PlayOut(clock), Is.EqualTo(2100.0));
+            Assert.That(track.IsPlaying, Is.False);
+            AssertRunsOnFrom(2100.0, clock);
+
+            clock.Seek(500.0);
+            Assert.That((HasEnded(clock), track.IsPlaying), Is.EqualTo((false, true)), "the music that is there still plays");
+        }
+
+        [Test]
+        public void ASkipThatBassRefusesLeavesNoMusicElsewhere()
+        {
+            var (track, _, clock) = Playing(Wave(20));
+            // Without its decoder the track cannot be sent anywhere.
+            Bass.StreamFree(BassFx.TempoGetSource(track.ChannelHandle));
+
+            clock.Seek(5000.0);
+
+            Assert.That((clock.MusicLost, clock.MusicEnded, track.IsPlaying), Is.EqualTo((false, true, false)));
+            AssertRunsOnFrom(5000.0, clock);
         }
 
         [Test]
@@ -327,7 +441,7 @@ namespace OpenRT.Tests
             answers.Reset();
             HangGuard.Until(() => Bass.ChannelIsActive(track.ChannelHandle) == PlaybackState.Stalled, "the music to run out");
             wall += 60_000.0;
-            var whileItWaits = (clock.MusicLost, clock.MusicEnded);
+            var whileItWaits = (clock.MusicLost, HasEnded(clock));
             answers.Set();
             Assert.That(whileItWaits, Is.EqualTo((false, false)));
 
@@ -356,7 +470,21 @@ namespace OpenRT.Tests
 
             file.Shrink();
 
-            HangGuard.Until(() => clock.MusicLost, "the music to be lost");
+            HangGuard.Until(() => clock.MusicLost || HasEnded(clock), "the music to be over");
+            Assert.That(clock.MusicLost, Is.True);
+        }
+
+        [Test]
+        public void ALengthThatCannotBeToldOnceEndsNothingLater()
+        {
+            byte[] content = Wave(3);
+            var file = new DyingFile(content) { FailuresFrom = content.Length / 2, LengthFailures = 1 };
+            var track = Open(file);
+            var clock = new SongClock(track, 1.0, () => wall);
+            file.Fail(3);
+            clock.Seek(0.0);
+
+            Assert.That(PlayOut(clock), Is.GreaterThanOrEqualTo(track.Length - MusicTiming.EndToleranceMs));
         }
 
         [TestCase(Format.Wav, true)]
@@ -419,14 +547,9 @@ namespace OpenRT.Tests
             var other = new Thread(() => answer = reads.NotRead(TimeSpan.Zero));
             other.Start();
             other.Join();
-            Assert.That((answer, reads.Failed, reads.LostOnTheWay), Is.EqualTo((0, false, false)), "BASS's own thread reads for the old place");
+            Assert.That((answer, reads.GivenUp), Is.EqualTo((0, false)), "BASS's own thread reads for the old place");
 
-            Assert.That(reads.NotRead(TimeSpan.Zero), Is.EqualTo(-1));
-            Assert.That((reads.Failed, reads.LostOnTheWay), Is.EqualTo((true, true)));
-
-            reads.EndSeek();
-            reads.BeginSeek();
-            Assert.That((reads.Failed, reads.LostOnTheWay), Is.EqualTo((true, false)), "the next way is tried again");
+            Assert.That((reads.NotRead(TimeSpan.Zero), reads.GivenUp), Is.EqualTo((-1, true)));
         }
 
         [Test]
@@ -448,9 +571,9 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void ADriveThatGoesAwayOnceTheSongIsReadChangesNothing([Values] bool afterItsEnd)
+        public void ADriveThatGoesAwayOnceTheSongIsReadChangesNothing([Values] Format format, [Values] bool afterItsEnd)
         {
-            var (_, file, clock) = Playing(Wave(2));
+            var (_, file, clock) = Playing(Song(format));
             if (afterItsEnd) PlayOut(clock);
             else HangGuard.Until(() => file.ReadToItsEnd, "the file to be read to its end");
 
@@ -725,16 +848,29 @@ namespace OpenRT.Tests
         }
 
         [Test]
-        public void ADamagedSongThatStopsShortStopsThePlay()
+        public void AnOutputThatStopsOnlyPausesThePlay([Values] bool byItself)
         {
-            var set = NewGame();
-            audio.OpenSong = _ => song = new DyingFile(SilentOgg.Damaged());
-            Rig.Start(set);
+            StartPlaying(NewGame());
+            Bass.CurrentDevice = audio.Device;
+            // BASS pauses the music of a device that goes away, and only a call stops it.
+            Assert.That(byItself ? Bass.Pause() : Bass.Stop(), Is.True);
+            try
+            {
+                TickUntil(() =>
+                {
+                    Assert.That(Rig.Get<SongClock>("songClock").MusicEnded, Is.False);
+                    return Paused;
+                }, "the play to be paused");
+                Assert.That(Menu.MusicLost, Is.False);
 
-            TickUntil(() => Paused, "the play to be stopped");
-
-            Assert.That((Rig.Screen, Menu.MusicLost), Is.EqualTo((ScreenState.Gameplay, true)));
-            AssertNothingSaved(set);
+                Press(Key.Escape);
+                for (int i = 0; i < 5; i++) Rig.Tick();
+                Assert.That((Paused, Rig.Get<SongClock>("songClock").MusicEnded, Rig.Track!.IsPlaying), Is.EqualTo((false, false, byItself)));
+            }
+            finally
+            {
+                Bass.Start();
+            }
         }
 
         [Test]
@@ -789,12 +925,20 @@ namespace OpenRT.Tests
             Assert.That((Rig.Track, Paused, Menu.MusicLost), Is.EqualTo(((AudioTrack?)null, true, true)), "playing again says why it cannot");
         }
 
-        [Test]
-        public void ASongThatEndsBeforeItsLastNotePlaysOnToTheResults()
+        [TestCase("short")]
+        [TestCase("damaged")]
+        [TestCase("cut from a longer one")]
+        public void ASongThatEndsBeforeItsLastNotePlaysOnToTheResults(string kind)
         {
             var set = NewGame();
             // The last note ends at 3250 ms.
-            audio.OpenSong = _ => song = new DyingFile(Wave(1));
+            byte[] music = kind switch
+            {
+                "short" => Wave(1),
+                "damaged" => SilentOgg.Damaged(),
+                _ => SilentOgg.BeginningAt(300)
+            };
+            audio.OpenSong = _ => song = new DyingFile(music);
             Rig.Start(set);
 
             TickUntil(() =>

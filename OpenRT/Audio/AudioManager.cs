@@ -24,15 +24,19 @@ namespace OpenRT.Audio
         public bool IsStopped => Bass.ChannelIsActive(playbackStream) == PlaybackState.Stopped;
 
         /// <summary>
-        /// Whether no more music comes: the stream has stopped, or it waits for a file that can no longer be read. BASS never
-        /// stops an OGG stream whose file gave nothing since the song was started, and keeps asking for more.
+        /// Whether the music has played to its end, wherever its file ends: the stream has stopped and the decoder under it has
+        /// nothing left. A stream that was stopped on the way still has sound to decode, and one whose device stops by itself is
+        /// paused, not stopped (https://www.un4seen.com/doc/bass/BASS_ChannelIsActive.html).
         /// </summary>
-        public bool IsOver => Bass.ChannelIsActive(playbackStream) switch
-        {
-            PlaybackState.Stopped => true,
-            PlaybackState.Stalled => ReadFailed,
-            _ => false
-        };
+        public bool HasEnded => IsStopped && !ReadFailed
+            && Bass.ChannelIsActive(BassFx.TempoGetSource(playbackStream)) == PlaybackState.Stopped;
+
+        /// <summary>
+        /// Whether no more music comes because its file could not be read. BASS never stops an OGG stream whose file gave
+        /// nothing since the song was started, and keeps asking for more.
+        /// </summary>
+        public bool IsLost =>
+            ReadFailed && Bass.ChannelIsActive(playbackStream) is PlaybackState.Stopped or PlaybackState.Stalled;
 
         /// <summary>Whether the device the track plays on is still there.</summary>
         public bool HasDevice => Bass.GetDeviceInfo(Bass.ChannelGetDevice(playbackStream), out DeviceInfo info) && info.IsEnabled;
@@ -55,26 +59,25 @@ namespace OpenRT.Audio
                 if (bytePos < 0) return 0;
                 return Bass.ChannelBytes2Seconds(playbackStream, bytePos) * 1000.0;
             }
-            set
-            {
-                if (playbackStream == 0) return;
-                long bytePos = Bass.ChannelSeconds2Bytes(playbackStream, value / 1000.0);
-                Bass.ChannelSetPosition(playbackStream, bytePos);
-            }
+            set => MoveTo(value);
         }
 
+        private bool MoveTo(double timeMs) => playbackStream != 0
+            && Bass.ChannelSetPosition(playbackStream, Bass.ChannelSeconds2Bytes(playbackStream, timeMs / 1000.0));
+
         /// <summary>
-        /// Holds the track at <paramref name="timeMs"/>, from where <see cref="Play"/> runs on. False when its file could not be
-        /// read on the way: the track then stands anywhere, whatever <see cref="CurrentTime"/> says, and is lost.
+        /// Holds the track at <paramref name="timeMs"/>, from where <see cref="Play"/> runs on. False when it did not get there,
+        /// because its file could not be read (<see cref="ReadFailed"/>) or BASS refused the place: the track then stands
+        /// anywhere, whatever <see cref="CurrentTime"/> says.
         /// </summary>
         public bool HoldAt(double timeMs)
         {
             // A track that plays also fetches the sound of the new place at once, and that read may be tried again.
             Pause();
             reads?.BeginSeek();
-            CurrentTime = timeMs;
+            bool there = MoveTo(timeMs);
             reads?.EndSeek();
-            return !ReadFailed;
+            return there && !ReadFailed;
         }
 
         public float Volume
@@ -443,14 +446,25 @@ namespace OpenRT.Audio
             var went = reads ?? new FileReads();
             int failureLogged = 0;
             long length = 0;
-            try
+
+            // The longest the file has been. BASS asks before its first read, and after a read that gave nothing: a drive that
+            // does not answer, or a file that is being written again, must not look like the end of the song then.
+            long LongestLength()
             {
-                length = file.Length;
+                if (went.GivenUp) return length;
+                try
+                {
+                    length = Math.Max(length, file.Length);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ObjectDisposedException)
+                {
+                    // The length it had stands.
+                }
+                return length;
             }
-            catch (Exception ex) when (ex is IOException || ex is ObjectDisposedException)
-            {
-                // Without it a file that becomes shorter is not told from one that ends.
-            }
+
+            // BASS makes no stream of an empty file, so a drive that fails to answer once is asked twice.
+            LongestLength();
 
             // BASS may ask again after a failure, so only the first is logged.
             int NotRead(Exception failure, long began)
@@ -462,22 +476,11 @@ namespace OpenRT.Audio
             return new FileProcedures
             {
                 Close = _ => Close(file),
-                Length = _ =>
-                {
-                    try
-                    {
-                        return file.Length;
-                    }
-                    catch (Exception ex) when (ex is IOException || ex is ObjectDisposedException)
-                    {
-                        // BASS asks after a read that gave nothing, and an empty file would end the song.
-                        return length;
-                    }
-                },
+                Length = _ => LongestLength(),
                 // -1 is the end of an unbuffered stream; 0 makes BASS ask again.
                 Read = (buffer, count, _) =>
                 {
-                    if (went.LostOnTheWay) return -1;
+                    if (went.GivenUp) return -1;
                     long began = Stopwatch.GetTimestamp();
                     try
                     {
@@ -499,18 +502,19 @@ namespace OpenRT.Audio
                     }
                     catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                     {
-                        return NotRead(ex, began);
+                        // A song that has been read whole misses nothing.
+                        return length > 0 && file.Position >= length ? -1 : NotRead(ex, began);
                     }
                 },
                 Seek = (offset, _) =>
                 {
-                    if (went.LostOnTheWay) return false;
+                    if (went.GivenUp) return false;
                     long began = Stopwatch.GetTimestamp();
                     try
                     {
                         // A file on a drive that is away cannot tell its length, and one that has become shorter fails as it is
                         // read, so only a place past the length it had needs the question.
-                        if (offset < 0 || (offset > length && offset > file.Length)) return false;
+                        if (offset < 0 || (offset > length && offset > LongestLength())) return false;
                         file.Position = offset;
                         return true;
                     }
@@ -518,7 +522,7 @@ namespace OpenRT.Audio
                     {
                         return false;
                     }
-                    catch (IOException ex)
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                     {
                         NotRead(ex, began);
                         return false;

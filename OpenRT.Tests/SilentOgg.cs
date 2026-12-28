@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+
 namespace OpenRT.Tests
 {
     /// <summary>
@@ -18,6 +20,37 @@ namespace OpenRT.Tests
         {
             byte[] file = File();
             file[MiddlePage + 60] ^= 0xFF;
+            return file;
+        }
+
+        /// <summary>
+        /// The same sound with its times beginning at <paramref name="ms"/>, as in a piece cut from a longer stream. Pages are
+        /// laid out as in RFC 3533, section 6.
+        /// </summary>
+        public static byte[] BeginningAt(int ms)
+        {
+            byte[] file = File();
+            for (int at = 0; at < file.Length;)
+            {
+                int segments = file[at + 26];
+                int length = 27 + segments;
+                for (int i = 0; i < segments; i++) length += file[at + 27 + i];
+                var page = file.AsSpan(at, length);
+                at += length;
+
+                long samples = BinaryPrimitives.ReadInt64LittleEndian(page[6..]);
+                // The headers have no time.
+                if (samples <= 0) continue;
+                BinaryPrimitives.WriteInt64LittleEndian(page[6..], samples + ms * 8);
+                page.Slice(22, 4).Clear();
+                uint sum = 0;
+                foreach (byte value in page)
+                {
+                    sum ^= (uint)value << 24;
+                    for (int bit = 0; bit < 8; bit++) sum = (sum & 0x80000000) != 0 ? sum << 1 ^ 0x04C11DB7 : sum << 1;
+                }
+                BinaryPrimitives.WriteUInt32LittleEndian(page.Slice(22, 4), sum);
+            }
             return file;
         }
 
