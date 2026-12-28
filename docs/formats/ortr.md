@@ -60,7 +60,7 @@ The file holds one CBOR map. The encoding rules of the [overview](README.md#data
 | 24 | `scratchMask` | unsigned integer | No (v2.0+) | Bitmask of scratch lanes (bit `i` marks lane `i` as a scratch lane; bits outside `0..keyCount-1` are forbidden). Omitted when `0` or for Typing rulesets. |
 | 25 | `releaseWindows` | array of 6 unsigned integers | When `ruleset` is `4` or `5` (v1.1+) | The windows the release of a hold was judged with, laid out like `windows`. Not written for other rulesets. |
 | 26 | `level` | unsigned integer | When `ruleset` is `4` or `5` (v1.1+) | The [Rhythm Judge](#rhythm-judge) level, `1` to `13`. Not written for other rulesets. |
-| 27 | `halves` | unsigned integer | No (v2.0+) | `1` or `2` halves of the lanes the play was played in (see the map format's [lane layout](ortm.md#lane-layout)). Written only where `keyCount` and `scratchMask` alone would be read as another layout, such as for 4K Double. Not written for Typing rulesets. |
+| 27 | `halves` | unsigned integer | No (v2.0+) | `2` when the lanes the play was played in form two halves and `scratchMask` does not show it, such as 4K Double or 6K Double. Without this key, lanes without a scratch are one block, also 12, 14, 16 and 18 of them: the assumption a reader makes for a [map](ortm.md#lane-layout) does not apply to a replay. `1` means the same as leaving the key out. Not written for Typing rulesets. |
 
 Notes on the header:
 

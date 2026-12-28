@@ -977,8 +977,8 @@ namespace OpenRT.Gameplay.Drawables
         }
 
         // Compared exactly: a layout is kept until an input differs, so a difference left unnoticed here would stay on
-        // screen. The key count comes from the chart, the scratch lanes and halves from the keymode it is shown in, and
-        // loading a chart always lays out again.
+        // screen. The key count comes from the chart, the scratch lanes from the keymode it is shown in and the halves from
+        // both, and loading a chart always lays out again.
         private bool IsLayoutStale(int viewportWidth, int viewportHeight, VsrgSkinData vsrg) =>
             viewportWidth != lastViewportWidth
             || viewportHeight != lastViewportHeight

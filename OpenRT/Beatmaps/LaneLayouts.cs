@@ -11,7 +11,7 @@ namespace OpenRT.Beatmaps
     /// </summary>
     public sealed class LaneLayouts
     {
-        /// <summary>Nothing chosen and nothing shown besides.</summary>
+        /// <summary>No choice made: each layout lists what <see cref="ListsAtFirst"/> gives it.</summary>
         public static LaneLayouts Default { get; } =
             new(new Dictionary<int, KeymodeKey>(), new HashSet<(KeymodeKey, KeymodeKey)>(), new HashSet<(KeymodeKey, KeymodeKey)>());
 
