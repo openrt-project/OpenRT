@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
+using Microsoft.Data.Sqlite;
 using NUnit.Framework;
 using OpenRT.Storage;
 
@@ -41,9 +42,25 @@ namespace OpenRT.Tests.Storage
         private Dictionary<string, string> Files() => Directory.GetFiles(data, "*", SearchOption.AllDirectories)
             .ToDictionary(file => file, file => $"{File.GetLastWriteTimeUtc(file):O} {Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file)))}");
 
+        private static SqliteConnection Connect(string path)
+        {
+            var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ConnectionString);
+            connection.Open();
+            return connection;
+        }
+
+        private static SqliteCommand Command(SqliteConnection connection, string sql)
+        {
+            var command = connection.CreateCommand();
+            command.CommandText = sql;
+            return command;
+        }
+
         private OpenRtDatabase Start() => Game.OpenDatabase(data, writable: true, (_, message) => Assert.Fail(message), note: (_, message) =>
         {
-            Assert.That(File.Exists(OpenRtDatabase.PathIn(data)), Is.False, "said before the new database is made");
+            using var made = Connect(OpenRtDatabase.PathIn(data));
+            using var count = Command(made, "SELECT COUNT(*) FROM sqlite_master;");
+            Assert.That(count.ExecuteScalar(), Is.Zero, "said before the tables are made");
             told.Add(message);
         });
 
@@ -82,9 +99,46 @@ namespace OpenRT.Tests.Storage
             await FilesOfAnEarlierBuild(data);
             Assert.That(() => Game.OpenDatabase(data, writable: true, (_, _) => { }, note: (_, _) => throw new OperationCanceledException()),
                 Throws.InstanceOf<OperationCanceledException>(), "a start that ends while the message is shown");
+            var full = DatabaseSchema.Current with { Tables = "SELECT there_is_no_such_function();" };
+            Assert.That(() => Game.OpenDatabase(data, writable: true, (_, _) => { }, full, (_, message) => told.Add(message)),
+                Throws.InstanceOf<SqliteException>(), "a start that cannot make the tables, as on a full disk");
             Start().Dispose();
             Start().Dispose();
-            Assert.That(told, Is.EqualTo(new[] { Texts.Messages.ScoresStartAgain(data) }));
+            Assert.That(told, Is.EqualTo(new[] { Texts.Messages.ScoresStartAgain(data), Texts.Messages.ScoresStartAgain(data) }));
+        }
+
+        // The files of a game that was killed before the tables were saved.
+        [Test]
+        public async Task TheMessageComesAgainAfterAStartThatLeftNoTables([Values("-journal", "-wal")] string log)
+        {
+            await FilesOfAnEarlierBuild(data);
+            string killed = Path.Combine(root, "killed.db"), path = OpenRtDatabase.PathIn(data);
+            // With so small a cache, SQLite writes the first tables to the file before all of them are made.
+            using (var writer = Connect(killed))
+            using (var making = Command(writer, log == "-wal"
+                ? "PRAGMA journal_mode=WAL; CREATE TABLE made (up INTEGER); DROP TABLE made;"
+                : $"PRAGMA cache_size=1; PRAGMA cache_spill=1; BEGIN IMMEDIATE; {DatabaseSchema.Current.Tables} INSERT INTO song_state (song_key) VALUES (hex(zeroblob(100000)));"))
+            {
+                making.ExecuteNonQuery();
+                foreach (string part in new[] { "", log }) File.Copy(killed + part, path + part);
+            }
+            Assert.That(new[] { path, path + log }.Select(file => new FileInfo(file).Length), Has.All.GreaterThan(0), "both hold something");
+
+            Start().Dispose();
+            Start().Dispose();
+            Assert.That(told, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public async Task AStartThatOnlyReadsSaysNothingAndWritesNothing()
+        {
+            await FilesOfAnEarlierBuild(data);
+            var before = Files();
+
+            Game.OpenDatabase(data, writable: false, (_, message) => Assert.Fail(message), note: (_, message) => told.Add(message)).Dispose();
+
+            Assert.That(told, Is.Empty);
+            Assert.That(Files(), Is.EquivalentTo(before));
         }
 
         [Test]

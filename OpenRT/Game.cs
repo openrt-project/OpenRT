@@ -538,16 +538,18 @@ namespace OpenRT
         /// Opens the database of a data folder. One that cannot be opened or brought to the current schema, or that belongs to
         /// a newer game, ends the start, after <paramref name="tell"/> has given the player a title and a message. Nothing in
         /// it is lost: an upgrade is one transaction. Where scores start again, <paramref name="note"/> says so before the
-        /// database is made: a start that ends in between says it again.
+        /// tables are made: a start that ends before they are saved says it again.
         /// </summary>
         internal static OpenRtDatabase OpenDatabase(
             string dataRoot, bool writable, Action<string, string> tell, DatabaseSchema? schema = null, Action<string, string>? note = null)
         {
-            if (writable && OpenRtDatabase.ScoresStartAgain(dataRoot))
-                note?.Invoke(Texts.Messages.ScoresStartAgainTitle(), Texts.Messages.ScoresStartAgain(dataRoot));
             try
             {
-                return OpenRtDatabase.Open(dataRoot, writable, schema ?? DatabaseSchema.Current);
+                return OpenRtDatabase.Open(dataRoot, writable, schema ?? DatabaseSchema.Current, beforeTables: () =>
+                {
+                    if (OpenRtDatabase.HasEarlierDatabase(dataRoot))
+                        note?.Invoke(Texts.Messages.ScoresStartAgainTitle(), Texts.Messages.ScoresStartAgain(dataRoot));
+                });
             }
             catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException
                 || (ex is InvalidOperationException && ex.Message.StartsWith("ERR_DB_SCHEMA_VERSION_OUTDATED", StringComparison.Ordinal)))

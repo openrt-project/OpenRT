@@ -56,16 +56,18 @@ namespace OpenRT.Storage
         }
 
         /// <summary>
-        /// Whether scores start again in <paramref name="dataRoot"/>: an earlier build kept its database there and this one has none
-        /// yet. A link counts wherever it leads.
+        /// Whether an earlier build kept its database in <paramref name="dataRoot"/>. A link counts wherever it leads.
         /// </summary>
-        internal static bool ScoresStartAgain(string dataRoot) =>
-            !File.Exists(PathIn(dataRoot)) && File.Exists(Path.Combine(dataRoot, EarlierFileName));
+        internal static bool HasEarlierDatabase(string dataRoot) => File.Exists(Path.Combine(dataRoot, EarlierFileName));
 
         public static OpenRtDatabase Open(string dataRoot, bool writable = true) => Open(dataRoot, writable, DatabaseSchema.Current);
 
-        /// <summary><see cref="Open(string, bool)"/> with the tables given, so that tests have an earlier version to upgrade.</summary>
-        internal static OpenRtDatabase Open(string dataRoot, bool writable, DatabaseSchema schema)
+        /// <summary>
+        /// <see cref="Open(string, bool)"/> with the tables given, so that tests have an earlier version to upgrade.
+        /// <paramref name="beforeTables"/> runs before the tables are made on the disk, so not where they are there already and
+        /// not when the database is only read. It may take as long as a player needs to read a message.
+        /// </summary>
+        internal static OpenRtDatabase Open(string dataRoot, bool writable, DatabaseSchema schema, Action? beforeTables = null)
         {
             string dbPath = PathIn(dataRoot);
             if (writable)
@@ -75,7 +77,7 @@ namespace OpenRT.Storage
                 var db = new OpenRtDatabase(dbPath, connStr, isWritable: true, schema);
                 try
                 {
-                    db.InitializeWritable();
+                    db.InitializeWritable(beforeTables);
                     return db;
                 }
                 catch
@@ -179,7 +181,7 @@ namespace OpenRT.Storage
             }
         }
 
-        private void InitializeWritable()
+        private void InitializeWritable(Action? beforeTables)
         {
             var deadline = Environment.TickCount64 + BusyTimeoutMs;
             int attempt = 0;
@@ -190,8 +192,19 @@ namespace OpenRT.Storage
                 {
                     connection.Open();
                     ExecuteSql(connection, null, $"PRAGMA busy_timeout={BusyTimeoutMs}; PRAGMA foreign_keys=ON;");
-                    if (ReadSchemaVersion(connection, null) != schema.Version)
+                    int version = ReadSchemaVersion(connection, null);
+                    if (version != schema.Version)
+                    {
+                        // Asked of what is in the file: a start that ended early can leave an empty or half-written one.
+                        if (beforeTables != null && schema.Judge(version) == StoredDatabase.Nothing)
+                        {
+                            beforeTables();
+                            // Another try does not say it again, and has as long as the first.
+                            beforeTables = null;
+                            deadline = Environment.TickCount64 + BusyTimeoutMs;
+                        }
                         MigrateSchema(connection, schema, BackUpBeforeUpgrade);
+                    }
                     // Set after the upgrade, so that nothing in an older database changes before its copy is made.
                     ExecuteSql(connection, null, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
                     // A connection joins the write-ahead log with its first read after that. Only one that has joined
