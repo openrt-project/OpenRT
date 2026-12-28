@@ -6,12 +6,15 @@ using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using OpenRT.Beatmaps;
+using OpenRT.Beatmaps.Filtering;
 using OpenRT.Library;
+using OpenRT.UI.Screens;
 
 namespace OpenRT.Tests.Library
 {
     /// <summary>
-    /// The song the player chose while the library is read stays chosen, whatever the reading brings later.
+    /// The song the player chose stays chosen, whatever a reading, new ratings or another order bring later. Only what the
+    /// player types chooses from the songs it finds, also when songs arrive before it is answered.
     /// </summary>
     [TestFixture]
     public class LibraryChoiceTests
@@ -46,26 +49,50 @@ namespace OpenRT.Tests.Library
             }, "the game to let go of its files");
         }
 
+        private static BeatmapSet Song(int number) => Song(number, "Nobody");
+
         // Titles are in the order of the numbers.
-        private static BeatmapSet Song(int number)
+        private static BeatmapSet Song(int number, string mapper)
         {
             var set = new BeatmapSet
             {
-                Meta = new BeatmapMeta { SongName = $"Invented {number:00}", ArtistName = "Nobody", Mapper = "Nobody", Bpm = 120 },
+                Meta = new BeatmapMeta { SongName = $"Invented {number:00}", ArtistName = "Nobody", Mapper = mapper, Bpm = 120 },
                 SetKey = $"choice-{number:00}",
                 ArchivePath = $"charts/choice-{number:00}.rtm"
             };
-            set.Difficulties.Add(new BeatmapDifficulty
+            return With(set, ("Normal", 4, $"choice-{number:00}"));
+        }
+
+        private static BeatmapSet With(BeatmapSet set, params (string Name, int Keys, string Notes)[] charts)
+        {
+            set.Difficulties.Clear();
+            foreach (var (name, keys, notes) in charts)
             {
-                ParentSet = set,
-                Name = "Normal",
-                Mode = GameMode.Vsrg,
-                KeyCount = 4,
-                ChartHash = $"choice-{number:00}",
-                IsLoaded = true
-            });
+                set.Difficulties.Add(new BeatmapDifficulty
+                {
+                    ParentSet = set,
+                    Name = name,
+                    Mode = GameMode.Vsrg,
+                    KeyCount = keys,
+                    ChartHash = notes,
+                    IsLoaded = true
+                });
+            }
             return set;
         }
+
+        // The same song in another file and with other notes.
+        private static BeatmapSet NewerCopyOf(int number, string mapper = "Nobody")
+        {
+            var set = Song(number, mapper);
+            set.ArchivePath = $"charts/choice-{number:00}-newer.rtm";
+            set.Difficulties[0].ChartHash += "-newer";
+            return set;
+        }
+
+        // Five songs, then three by another mapper.
+        private static List<BeatmapSet> SongsOfTwoMappers() =>
+            Enumerable.Range(1, 8).Select(number => Song(number, number > 5 ? "Somebody" : "Nobody")).ToList();
 
         private ChartList List => rig.Get<ChartList>("chartList");
 
@@ -77,16 +104,26 @@ namespace OpenRT.Tests.Library
             return condition();
         }, what);
 
-        private void Portion(List<BeatmapSet> sets) =>
-            rig.Call("ShowLibrary", rig.Call("PrepareLibrary", rig.Get<int>("libraryScan"), sets, false, false));
+        private object MadeReady(List<BeatmapSet> sets) => rig.Call("PrepareLibrary", rig.Get<int>("libraryScan"), sets, false, false)!;
+
+        private void Portion(List<BeatmapSet> sets) => rig.Call("ShowLibrary", MadeReady(sets));
+
+        private void Choose(BeatmapDifficulty chart) => List.Select(chart.ParentSet!, chart);
+
+        private string[] Listed => List.Items.Select(item => item.Set.SetKey).ToArray();
 
         private bool SearchAnswered() => rig.Get<int>("searchMatches") >= 0 && double.IsNaN(rig.Get<double>("searchDueMs"))
             && rig.Get<Task?>("searchTask") is null or { IsCompleted: true } && rig.Get<object?>("pendingSearchResult") == null;
 
-        private void Search(string query)
+        private void Type(string query)
         {
             rig.Set("searchQuery", query);
             rig.Call("SearchChanged", true);
+        }
+
+        private void Search(string query)
+        {
+            Type(query);
             TickUntil(SearchAnswered, "the search to be answered");
         }
 
@@ -182,5 +219,173 @@ namespace OpenRT.Tests.Library
 
             Assert.That(List.SelectedDifficulty, Is.SameAs(newer.Difficulties[0]));
         }
+
+        // ---------------------------------------------------------------- a search that songs come in between
+
+        // The songs were made ready before the player typed. They are shown before the search runs, or while it runs.
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ASearchTypedWhileAPortionIsMadeReadyChoosesFromWhatItLists(bool searchRuns)
+        {
+            var songs = SongsOfTwoMappers();
+            Portion(songs);
+            Choose(songs[2].Difficulties[0]);
+            var portion = MadeReady(songs.Append(Song(9)).ToList());
+
+            Type("somebody");
+            if (searchRuns) rig.Call("UpdateSearch");
+            rig.Call("ShowLibrary", portion);
+            Assert.That(List.SelectedDifficulty, Is.SameAs(songs[2].Difficulties[0]), "until the search is answered");
+            TickUntil(SearchAnswered, "the search to be answered");
+
+            Assert.That(Listed, Is.EqualTo(new[] { "choice-06", "choice-07", "choice-08" }));
+            Assert.That(List.SelectedDifficulty, Is.SameAs(songs[5].Difficulties[0]));
+        }
+
+        [Test]
+        public void ASearchTypedOnAfterItsFirstSongsArrivedChoosesFromWhatItLists()
+        {
+            var songs = SongsOfTwoMappers();
+            Portion(songs.Take(5).ToList());
+            Choose(songs[2].Difficulties[0]);
+            Search("some");
+            Portion(songs);
+            Assert.That(List.SelectedDifficulty, Is.SameAs(songs[2].Difficulties[0]), "nothing new was typed");
+
+            Search("somebody");
+
+            Assert.That(List.SelectedDifficulty, Is.SameAs(songs[5].Difficulties[0]));
+        }
+
+        // The answer to the first letters comes when more are typed already, and leaves the chosen song out.
+        [Test]
+        public void OnlyTheAnswerToWhatIsTypedLastChooses()
+        {
+            var songs = SongsOfTwoMappers();
+            Portion(songs);
+            Choose(songs[2].Difficulties[0]);
+            Type("somebody");
+            rig.Call("UpdateSearch");
+            HangGuard.Wait("the first search", rig.Get<Task>("searchTask"));
+
+            rig.Set("searchQuery", "body");
+            rig.Call("SearchChanged", false);
+            rig.Call("UpdateSearch");
+            Assert.That(Listed, Has.Length.EqualTo(3), "the answer to the first search is shown");
+            Assert.That(List.SelectedDifficulty, Is.SameAs(songs[2].Difficulties[0]));
+            TickUntil(SearchAnswered, "the search to be answered");
+
+            Assert.That(Listed, Has.Length.EqualTo(8));
+            Assert.That(List.SelectedDifficulty, Is.SameAs(songs[2].Difficulties[0]));
+        }
+
+        // A chart that the search leaves out can be chosen by its button. Another order is not a new search.
+        [Test]
+        public void AnotherOrderLeavesAChartChosenBesideTheSearch()
+        {
+            var songs = SongsOfTwoMappers();
+            Portion(songs);
+            Search("somebody");
+            Choose(songs[2].Difficulties[0]);
+
+            rig.Set("searchSort", SortMode.Mapper);
+            rig.Call("SearchChanged", true);
+            TickUntil(SearchAnswered, "the new order");
+
+            Assert.That(List.SelectedDifficulty, Is.SameAs(songs[2].Difficulties[0]));
+        }
+
+        [TestCase("somebody", false)]
+        [TestCase("somebody", true)]
+        [TestCase("nothing has this name", false)]
+        [TestCase("nothing has this name", true)]
+        public void TheNewerCopyOfTheChosenSongIsChosenWhenItArrivesBeforeASearchIsAnswered(string query, bool searchRuns)
+        {
+            var songs = SongsOfTwoMappers();
+            Portion(songs);
+            Choose(songs[6].Difficulties[0]);
+            var newer = NewerCopyOf(7, "Somebody");
+            var portion = MadeReady(songs.Select(song => song.SetKey == newer.SetKey ? newer : song).ToList());
+
+            Type(query);
+            if (searchRuns) rig.Call("UpdateSearch");
+            rig.Call("ShowLibrary", portion);
+            TickUntil(SearchAnswered, "the search to be answered");
+
+            Assert.That(List.SelectedDifficulty, Is.SameAs(newer.Difficulties[0]));
+        }
+
+        [Test]
+        public void ASongThatIsGoneIsNotChosenAnyMoreWhenASearchIsAnswered()
+        {
+            var songs = SongsOfTwoMappers();
+            Portion(songs);
+            Choose(songs[2].Difficulties[0]);
+            var without = MadeReady(songs.Where(song => song != songs[2]).ToList());
+
+            Type("nothing has this name");
+            rig.Call("UpdateSearch");
+            rig.Call("ShowLibrary", without);
+            Assert.That(List.SelectedDifficulty, Is.Null, "nothing for Enter to start");
+            TickUntil(SearchAnswered, "the search to be answered");
+            Assert.That(List.SelectedDifficulty, Is.Null);
+            Search("");
+
+            Assert.That(Loaded, Does.Contain(List.SelectedSet));
+        }
+
+        // ---------------------------------------------------------------- the arrow keys
+
+        [TestCase(1, 6)]
+        [TestCase(-1, 8)]
+        public void TheArrowKeysGoIntoTheSongsAPortionBroughtForASearch(int direction, int expected)
+        {
+            var songs = SongsOfTwoMappers();
+            Portion(songs.Take(5).ToList());
+            Choose(songs[2].Difficulties[0]);
+            Search("some");
+            Portion(songs);
+
+            if (direction > 0) List.SelectNext();
+            else List.SelectPrevious();
+
+            Assert.That(List.SelectedSet, Is.SameAs(songs[expected - 1]));
+        }
+
+        // ---------------------------------------------------------------- the same chart in a song read anew
+
+        private void ReadAnew(BeatmapSet before, int chosen, BeatmapSet after, int expected)
+        {
+            var other = With(Song(1), ("First of its mode", 4, "other-4"), ("First of its mode", 7, "other-7"));
+            Portion(new List<BeatmapSet> { other, before });
+            var chart = before.Difficulties[chosen];
+            var tabs = rig.Get<SongSelectKeymodeTabs>("keymodeTabs");
+            if (tabs.SelectKeymode(chart.Keymode)) rig.Call("ApplyActiveKeymodeSwitch");
+            Choose(chart);
+
+            Portion(new List<BeatmapSet> { other, after });
+
+            Assert.That(List.SelectedDifficulty, Is.SameAs(after.Difficulties[expected]));
+        }
+
+        [Test]
+        public void OfTwoChartsOfOneNameTheOneOfTheSameKeymodeStaysChosen() => ReadAnew(
+            With(Song(4), ("Hard", 4, "four"), ("Hard", 7, "seven")), 1,
+            With(NewerCopyOf(4), ("Hard", 4, "four-newer"), ("Hard", 5, "five"), ("Hard", 7, "seven-newer")), 2);
+
+        [Test]
+        public void OfTwoChartsOfOneNameTheOneWithTheSameNotesStaysChosen() => ReadAnew(
+            With(Song(4), ("Hard", 4, "one"), ("Hard", 4, "two")), 1,
+            With(NewerCopyOf(4), ("Hard", 4, "new"), ("Hard", 4, "one"), ("Hard", 4, "two")), 2);
+
+        [Test]
+        public void OfTwoChartsWithTheSameNotesTheOneOfTheSameNameStaysChosen() => ReadAnew(
+            With(Song(4), ("Hard", 4, "same"), ("Hard without a voice", 4, "same")), 1,
+            With(NewerCopyOf(4), ("New", 4, "new"), ("Hard", 4, "same"), ("Hard without a voice", 4, "same")), 2);
+
+        [Test]
+        public void TheNotesDecideBeforeTheNameWhenChartsAreNamedAnew() => ReadAnew(
+            With(Song(4), ("Hard", 4, "one"), ("Insane", 4, "two")), 0,
+            With(NewerCopyOf(4), ("Hard", 4, "two"), ("Normal", 4, "one")), 1);
     }
 }

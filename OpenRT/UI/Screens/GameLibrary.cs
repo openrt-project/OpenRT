@@ -190,10 +190,7 @@ namespace OpenRT
             if (wanted is KeymodeKey keymode)
             {
                 var context = new SearchContext { DateAddedOf = dateAdded.Get, RatingOf = d => shownRatings.Of(d).SearchValue };
-                foreach (var found in ChartSearch.Run(query, sort, sets, context, keymode, lists))
-                {
-                    foreach (var difficulty in found.Difficulties) rows.Add(new ChartListItem(found.Set, difficulty));
-                }
+                rows = RowsOf(ChartSearch.Run(query, sort, sets, context, keymode, lists));
             }
             return new PreparedLibrary(scan, order, sets, final, everyFolderPresent, lists, tabs, wanted, query, sort, ratingsSeen,
                 rows, request, dropped);
@@ -241,8 +238,6 @@ namespace OpenRT
             double? resumeAt = !kept && dropped == null && current != null ? currentTrack?.CurrentTime : null;
             // Reopening the track clears the pause, so it is read first.
             bool resumePaused = PausedByPlayer;
-            // A search typed and not yet answered: the rows shown until now are not what it finds.
-            bool searchUnanswered = searchMatches < 0;
             // Songs already shown move to other tabs when this library was made by other mode lists than theirs.
             bool listsChanged = loadedBeatmaps.Count > 0 && !ReferenceEquals(library.Lists, keymodeTabs.Lists);
 
@@ -280,26 +275,23 @@ namespace OpenRT
             {
                 bool asPrepared = library.Keymode == activeKm && library.Query == searchQuery && library.Sort == searchSort;
                 Interlocked.Increment(ref searchGeneration);
+                // The chart chosen from now on: the dropped one, or the one chosen before as this library has it. When that is
+                // gone, the one whose music plays.
+                var chart = kept ? chartList.Selected
+                    : dropped?.Difficulties.FirstOrDefault(d => library.Lists.Lists(activeKm, d.Keymode)) is { } added
+                        ? new ChartListItem(dropped, added)
+                        : chosen ?? playing;
                 if (asPrepared)
                 {
                     searchDueMs = double.NaN;
-                    // The rows of a search only now answered are new to the player.
-                    chartList.PopulatePrepared(library.Rows, keepView: kept && !listsChanged && !searchUnanswered);
-                    searchMatches = library.Rows.Count;
-                    listedBySearch = true;
+                    ListCharts(library.Rows, library.Query, library.Sort, chart, keepView: kept && !listsChanged);
                 }
+                // The rows are still those of before, and those searched for below choose by the same rule.
+                else if (chart == null || !IsListedNow(chart)) chartList.Deselect();
+                else if (!ReferenceEquals(chart.Difficulty, chartList.SelectedDifficulty)) chartList.Select(chart.Set, chart.Difficulty);
                 // Typed or changed while the rows were made, or ratings or mods changed since, whose re-sort ran on the rows
                 // before these or is dropped with them: searched again, off this thread.
                 if (!asPrepared || library.RatingChanges != ratingChanges) RefreshSearch();
-                var preferred = dropped?.Difficulties.FirstOrDefault(d => library.Lists.Lists(activeKm, d.Keymode)) is { } added
-                    ? new ChartListItem(dropped, added)
-                    : chosen ?? playing;
-                // Selected even when the list leaves it out, so that no search loses it to a reload. A search only now
-                // answered chooses from what it lists, as it would have without the reload.
-                if (!kept && preferred != null && library.Lists.Lists(activeKm, preferred.Difficulty.Keymode)
-                    && (!searchUnanswered || chartList.Items.Count == 0 || chartList.Items.Any(i => ReferenceEquals(i.Difficulty, preferred.Difficulty))))
-                    chartList.Select(preferred.Set, preferred.Difficulty);
-                ForgetSelectionOfAnotherMode(activeKm);
             }
             else
             {
