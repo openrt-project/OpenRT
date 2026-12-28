@@ -292,8 +292,6 @@ namespace OpenRT.Tests.MapDownloads
             Assert.That(maps.OpenedFolder, Is.EqualTo(1));
 
             maps.World.Disk.Free = null;
-            // Within a second the next press would count as a second one on the line.
-            maps.Step(1_000.0);
             maps.Press(Key.Right);
             maps.Press(Key.Enter);
             maps.Until(() => maps.Model.Owned.Contains(1), "the download after room was made");

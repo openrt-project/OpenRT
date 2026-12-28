@@ -202,6 +202,27 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void AClickTakesTheFocusFromWhereTheLineWas()
+        {
+            if (canvas == null) Assert.Ignore("Headless Vulkan device unavailable.");
+            using var page = new Drawn(Map(1), Map(2));
+            page.Maps.Intercept = request => request.RequestUri!.AbsolutePath.EndsWith("/files", StringComparison.Ordinal)
+                ? FakeMapServer.Status(HttpStatusCode.TooManyRequests, TimeSpan.FromHours(12), "ERR_DAILY_LIMIT")
+                : null;
+            page.Maps.World.Add(Map(1));
+            page.Until(() => page.Maps.Model.Banner == GetMapsBanner.DailyLimit, "the warning");
+            page.Maps.Focus(GetMapsFocus.Banner);
+            page.Maps.World.Service.Downloads.Cancel(1);
+            page.Until(() => page.Maps.Model.Banner == GetMapsBanner.None, "the end of the warning");
+            Assert.That(page.Maps.Model.Focus, Is.Null);
+
+            page.Draw();
+            page.Click(GetMapsHitKind.Layout, 1);
+
+            Assert.That((page.Maps.Model.Grid, page.Maps.Model.Focus), Is.EqualTo((false, (GetMapsFocus?)GetMapsFocus.List)));
+        }
+
+        [Test]
         public void ThePointerWorksTheSignInCardAndNoDrawnTextHoldsThePassword()
         {
             const string Password = "an invented passphrase";

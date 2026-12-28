@@ -323,7 +323,7 @@ namespace OpenRT.UI.Screens
                 GetMapsFocus.Player => (GetMapsHitKind.Player, m.FocusIndex),
                 GetMapsFocus.Account => (GetMapsHitKind.UserPill, -1),
                 >= GetMapsFocus.SignInName and <= GetMapsFocus.SignInSubmit =>
-                    (GetMapsHitKind.SignIn, m.Focus - GetMapsFocus.SignInName),
+                    (GetMapsHitKind.SignIn, m.Focus.Value - GetMapsFocus.SignInName),
                 _ => null
             };
         }

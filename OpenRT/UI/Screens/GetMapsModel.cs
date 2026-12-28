@@ -558,7 +558,8 @@ namespace OpenRT.UI.Screens
         /// <summary>The map whose music is being fetched or played.</summary>
         public long? Preview { get; init; }
 
-        public GetMapsFocus Focus { get; init; } = GetMapsFocus.List;
+        /// <summary>The control that has the keyboard focus; null while the focus waits for the line above the list to come back.</summary>
+        public GetMapsFocus? Focus { get; init; } = GetMapsFocus.List;
 
         /// <summary>Which button of the focused control has the focus.</summary>
         public int FocusIndex { get; init; }

@@ -185,10 +185,14 @@ namespace OpenRT.Tests.MapDownloads
 
             number.Arrive();
             maps.Until(() => maps.Model.Banner != GetMapsBanner.DailyLimit, "the end of the warning");
-            Assert.That((maps.Model.Banner, maps.Screen.Focus), Is.EqualTo(answers
-                ? (GetMapsBanner.DownloadsAgain, GetMapsFocus.Banner)
-                : (GetMapsBanner.None, GetMapsFocus.List)));
-            if (!answers) return;
+            if (!answers)
+            {
+                Assert.That((maps.Model.Banner, maps.Model.Focus), Is.EqualTo((GetMapsBanner.None, (GetMapsFocus?)null)));
+                maps.Intercept = null;
+                maps.World.At = maps.World.Now.AddMinutes(1);
+                maps.Until(() => maps.Model.Banner != GetMapsBanner.None, "the number a minute later");
+            }
+            Assert.That((maps.Model.Banner, maps.Model.Focus), Is.EqualTo((GetMapsBanner.DownloadsAgain, (GetMapsFocus?)GetMapsFocus.Banner)));
 
             maps.Press(Key.Enter);
             maps.Until(() => new[] { 1L, 2L, 3L }.All(n => maps.World.State(n) is DownloadState.Done), "the maps to arrive");
@@ -387,84 +391,6 @@ namespace OpenRT.Tests.MapDownloads
             maps.Until(() => maps.Model.Banner == GetMapsBanner.DownloadsAgain, "the good news after the wait");
         }
 
-        // The first press starts the refused downloads and takes the line away, and the focus falls to the list.
-        [TestCase(true, Key.Enter, Description = "the line that downloads are back")]
-        [TestCase(false, Key.Enter, Description = "the warning")]
-        [TestCase(true, Key.Space)]
-        public void ASecondPressOnTheLineChangesNothing(bool nextDay, Key key)
-        {
-            var never = new TaskCompletionSource();
-            Open();
-            RefuseAll(1, 2, 3);
-            if (nextDay) BeginTheNextDay();
-            else Server.Allowance = null;
-            Server.Hold = (0, never.Task);
-            maps.Focus(GetMapsFocus.Banner);
-            DownloadState[] States() => new[] { 1L, 2L, 3L }.Select(maps.World.State).ToArray();
-
-            maps.Press(key);
-            var gone = (maps.Model.Banner, maps.Screen.Focus);
-            maps.Press(key);
-            var second = States();
-            string? heard = maps.Preview.Number?.ToString();
-            // More than a second after the first press, and less than one after the second.
-            maps.Step(965.0);
-            maps.Press(Key.Enter);
-            var third = States();
-            never.SetResult();
-
-            Assert.That(gone, Is.EqualTo((GetMapsBanner.None, GetMapsFocus.List)));
-            Assert.That(second, Has.None.InstanceOf<DownloadState.Paused>());
-            Assert.That(heard, Is.Null, "no preview plays");
-            Assert.That(third, Has.One.InstanceOf<DownloadState.Paused>(), "a press on the list itself acts again");
-        }
-
-        // The searched words find nothing, and once the line is gone the focus is on the button that clears them.
-        [TestCase(Key.Enter)]
-        [TestCase(Key.Space)]
-        public void ASecondPressOnTheLineAboveAnEmptyListLeavesTheSearch(Key key)
-        {
-            Open();
-            RefuseAll(1, 2);
-            BeginTheNextDay();
-            maps.Intercept = request => request.RequestUri!.AbsolutePath == "/api/v1/maps"
-                ? FakeMapServer.Json(new JObject { ["maps"] = new JArray(), ["next"] = null, ["close_matches"] = new JArray() })
-                : null;
-            maps.Type("zzz");
-            maps.Until(() => maps.Model.Page == GetMapsPage.NothingFound, "the empty list");
-            maps.Focus(GetMapsFocus.Banner);
-
-            maps.Press(key);
-            Assert.That((maps.Model.Banner, maps.Screen.Focus), Is.EqualTo((GetMapsBanner.None, GetMapsFocus.State)));
-            maps.Press(key);
-
-            Assert.That(maps.Screen.Query, Is.EqualTo("zzz"));
-        }
-
-        [Test]
-        public void TheFirstPressAfterTheLineWentByItselfActs()
-        {
-            bool lost = true;
-            maps.Intercept = request => request.RequestUri!.AbsolutePath != "/api/v1/maps" ? null
-                : lost && request.RequestUri.Query.Contains("cursor=", StringComparison.Ordinal) ? throw new HttpRequestException("the connection was lost")
-                : GetMapsWorld.Listing(100, request.RequestUri);
-            maps.Screen.Open();
-            maps.Until(() => maps.Model.Page == GetMapsPage.Results, "the maps");
-            maps.Focus(GetMapsFocus.List);
-            maps.Press(Key.End);
-            maps.Until(() => maps.Model.Banner == GetMapsBanner.ServerUnreachable, "the warning that the further maps did not come");
-            maps.Focus(GetMapsFocus.Banner);
-
-            lost = false;
-            maps.Step(16_000.0);
-            maps.Until(() => maps.Model.Banner == GetMapsBanner.None, "the further maps");
-            maps.Step(600_000.0);
-            Assert.That(maps.Screen.Focus, Is.EqualTo(GetMapsFocus.List));
-            maps.Press(Key.Enter);
-
-            Assert.That(Downloads.Items, Has.Count.EqualTo(1), "the marked map");
-        }
-
         [Test]
         public void TheUsedUpDayOfOneAccountIsNotSaidToTheNext()
         {
@@ -473,6 +399,7 @@ namespace OpenRT.Tests.MapDownloads
             Server.Take(1_850);
             Fetch(1);
             maps.Until(() => maps.Model.Banner == GetMapsBanner.DailyLimit, "the warning");
+            maps.Focus(GetMapsFocus.Banner);
             Account.SignOut();
             maps.Step();
 
@@ -484,7 +411,8 @@ namespace OpenRT.Tests.MapDownloads
             maps.Step();
 
             Assert.That(maps.Model.Page, Is.Not.EqualTo(GetMapsPage.SignIn));
-            Assert.That(maps.Model.Banner, Is.EqualTo(GetMapsBanner.None), "this account has had no download today");
+            Assert.That((maps.Model.Banner, maps.Model.Focus), Is.EqualTo((GetMapsBanner.None, (GetMapsFocus?)GetMapsFocus.List)),
+                "this account has had no download today");
             number.Arrive();
             maps.Until(() => Line == Left(2_000), "the number of this account");
             Assert.That(maps.Model.Banner, Is.EqualTo(GetMapsBanner.DownloadsAgain), "which can bring the map");
@@ -549,6 +477,208 @@ namespace OpenRT.Tests.MapDownloads
             maps.Press(Key.Enter);
             Assert.That(maps.Model.Chosen, Is.Empty);
             maps.Until(() => maps.World.State(2) is DownloadState.Done, "the other map to arrive");
+        }
+
+        // ---------------------------------------------------------------- the keyboard on the line above the list
+
+        // The page with the focus on the line that offers two refused downloads. Pressed, it goes, and nothing arrives before
+        // the task ends.
+        private void OnTheLine(Task arrives)
+        {
+            Open();
+            RefuseAll(1, 2);
+            BeginTheNextDay();
+            Server.Hold = (0, arrives);
+            maps.Focus(GetMapsFocus.Banner);
+        }
+
+        // A press starts the refused downloads and takes the line away. The focus waits there, and no control looks focused.
+        [TestCase(true, Key.Enter, Description = "the line that downloads are back")]
+        [TestCase(false, Key.Enter, Description = "the warning")]
+        [TestCase(true, Key.KeypadEnter)]
+        [TestCase(true, Key.Space)]
+        public void ASecondPressOnTheLineChangesNothingHoweverLate(bool nextDay, Key key)
+        {
+            var never = new TaskCompletionSource();
+            Open();
+            RefuseAll(1, 2, 3);
+            if (nextDay) BeginTheNextDay();
+            else Server.Allowance = null;
+            Server.Hold = (0, never.Task);
+            maps.Focus(GetMapsFocus.Banner);
+            DownloadState[] States() => new[] { 1L, 2L, 3L }.Select(maps.World.State).ToArray();
+
+            maps.Press(key);
+            var gone = (maps.Model.Banner, maps.Model.Focus);
+            maps.Press(key);
+            maps.Step(2_000.0);
+            maps.Press(key);
+            var later = States();
+            string? heard = maps.Preview.Number?.ToString();
+            maps.Press(Key.Right);
+            maps.Press(Key.Enter);
+            var moved = States();
+            never.SetResult();
+
+            Assert.That(gone, Is.EqualTo((GetMapsBanner.None, (GetMapsFocus?)null)));
+            Assert.That(later, Has.None.InstanceOf<DownloadState.Paused>());
+            Assert.That(heard, Is.Null, "no preview plays");
+            Assert.That(moved.Select(state => state is DownloadState.Paused), Is.EqualTo(new[] { false, true, false }), "the map beside the marked one");
+        }
+
+        // The searched words find nothing, and the button that clears them is all that is left to press.
+        [TestCase(Key.Enter)]
+        [TestCase(Key.Space)]
+        public void ASecondPressOnTheLineAboveAnEmptyListLeavesTheSearch(Key key)
+        {
+            Open();
+            RefuseAll(1, 2);
+            BeginTheNextDay();
+            maps.Intercept = request => request.RequestUri!.AbsolutePath == "/api/v1/maps"
+                ? FakeMapServer.Json(new JObject { ["maps"] = new JArray(), ["next"] = null, ["close_matches"] = new JArray() })
+                : null;
+            maps.Type("zzz");
+            maps.Until(() => maps.Model.Page == GetMapsPage.NothingFound, "the empty list");
+            maps.Focus(GetMapsFocus.Banner);
+
+            maps.Press(key);
+            Assert.That((maps.Model.Banner, maps.Model.Focus), Is.EqualTo((GetMapsBanner.None, (GetMapsFocus?)null)));
+            maps.Press(key);
+            Assert.That(maps.Screen.Query, Is.EqualTo("zzz"));
+
+            maps.Press(Key.Down);
+            Assert.That(maps.Model.Focus, Is.EqualTo(GetMapsFocus.State), "any other key takes the focus to it");
+            maps.Press(key);
+            Assert.That(maps.Screen.Query, Is.Empty);
+        }
+
+        // As from the list, where the focus is without the line.
+        [TestCase(Key.Right, ModifierKeys.None, GetMapsFocus.List, 2L)]
+        [TestCase(Key.End, ModifierKeys.None, GetMapsFocus.List, 3L)]
+        [TestCase(Key.Up, ModifierKeys.None, GetMapsFocus.Search, 1L)]
+        [TestCase(Key.Tab, ModifierKeys.None, GetMapsFocus.Preview, 1L)]
+        [TestCase(Key.Enter, ModifierKeys.Shift, GetMapsFocus.List, 1L)]
+        [TestCase(Key.ShiftLeft, ModifierKeys.Shift, null, 1L, Description = "a key without a use on the page")]
+        public void AnyOtherKeyActsAtOnceWhereTheLineWas(Key key, ModifierKeys modifiers, GetMapsFocus? focus, long marked)
+        {
+            var never = new TaskCompletionSource();
+            OnTheLine(never.Task);
+            maps.Press(Key.Enter);
+            maps.World.Service.Downloads.Cancel(1);
+            maps.Until(() => maps.Model.JobOf(1) == null, "a map that can be chosen");
+
+            maps.Press(key, modifiers);
+            var after = (maps.Model.Focus, maps.Model.Current?.Number, maps.Model.Chosen.Count);
+            never.SetResult();
+
+            Assert.That(after, Is.EqualTo((focus, (long?)marked, key == Key.Enter ? 1 : 0)));
+        }
+
+        [Test]
+        public void TypedTextActsAtOnceWhereTheLineWas()
+        {
+            var never = new TaskCompletionSource();
+            OnTheLine(never.Task);
+            maps.Press(Key.Enter);
+
+            foreach (var (key, character) in new[] { (Key.Space, ' '), (Key.A, 'a'), (Key.Space, ' '), (Key.B, 'b') })
+            {
+                maps.Screen.HandleKey(key, ModifierKeys.None);
+                maps.Screen.HandleText(character);
+                maps.Step();
+            }
+            never.SetResult();
+
+            Assert.That((maps.Screen.Query, maps.Model.Focus), Is.EqualTo(("a b", (GetMapsFocus?)GetMapsFocus.Search)));
+        }
+
+        // The line goes with the press and comes back when the try has failed. The marked map was never asked for.
+        [TestCase(true, Description = "the day is still used up")]
+        [TestCase(false, Description = "the connection is still lost")]
+        public void ALineThatComesBackHasTheFocusForTheNextTry(bool usedUp)
+        {
+            int tries = 0;
+            bool Fails(HttpRequestMessage request) => usedUp ? IsFiles(request)
+                : request.RequestUri!.AbsolutePath == "/api/v1/maps" && request.RequestUri.Query.Contains("cursor=", StringComparison.Ordinal);
+            var warning = usedUp ? GetMapsBanner.DailyLimit : GetMapsBanner.ServerUnreachable;
+            SlowAnswer? answer = null;
+            maps.Intercept = request =>
+            {
+                if (Fails(request))
+                {
+                    Interlocked.Increment(ref tries);
+                    answer?.Hold();
+                    return usedUp ? null : throw new HttpRequestException("the connection was lost");
+                }
+                return !usedUp && request.RequestUri!.AbsolutePath == "/api/v1/maps" ? GetMapsWorld.Listing(100, request.RequestUri) : null;
+            };
+            if (usedUp)
+            {
+                Open();
+                RefuseAll(1);
+            }
+            else
+            {
+                maps.Screen.Open();
+                maps.Until(() => maps.Model.Page == GetMapsPage.Results, "the maps");
+            }
+            maps.Focus(GetMapsFocus.List);
+            maps.Press(Key.End);
+            maps.Until(() => maps.Model.Banner == warning, "the warning");
+            maps.Focus(GetMapsFocus.Banner);
+            int before = tries;
+
+            for (int i = 1; i <= 2; i++)
+            {
+                using var slow = answer = new SlowAnswer();
+                maps.Press(Key.Enter);
+                slow.UntilMade();
+                maps.Step();
+                Assert.That((maps.Model.Banner, maps.Model.Focus), Is.EqualTo((GetMapsBanner.None, (GetMapsFocus?)null)), $"try {i}");
+                slow.Arrive();
+                maps.Until(() => maps.Model.Banner == warning, "the warning to come back");
+                Assert.That(maps.Model.Focus, Is.EqualTo(GetMapsFocus.Banner), $"after try {i}");
+                maps.Step(2_000.0);
+            }
+
+            Assert.That((tries - before, Downloads.Items.Count), Is.EqualTo((2, usedUp ? 1 : 0)));
+        }
+
+        [Test]
+        public void TheFocusWaitsWhereTheLineWentByItself()
+        {
+            bool lost = true;
+            maps.Intercept = request => request.RequestUri!.AbsolutePath != "/api/v1/maps" ? null
+                : lost && request.RequestUri.Query.Contains("cursor=", StringComparison.Ordinal) ? throw new HttpRequestException("the connection was lost")
+                : GetMapsWorld.Listing(100, request.RequestUri);
+            maps.Screen.Open();
+            maps.Until(() => maps.Model.Page == GetMapsPage.Results, "the maps");
+            maps.Focus(GetMapsFocus.List);
+            maps.Press(Key.End);
+            maps.Until(() => maps.Model.Banner == GetMapsBanner.ServerUnreachable, "the warning that the further maps did not come");
+            maps.Focus(GetMapsFocus.Banner);
+
+            lost = false;
+            maps.Step(16_000.0);
+            maps.Until(() => maps.Model.Banner == GetMapsBanner.None, "the further maps");
+            maps.Press(Key.Enter);
+            Assert.That((maps.Model.Focus, Downloads.Items.Count), Is.EqualTo(((GetMapsFocus?)null, 0)));
+            maps.Press(Key.Left);
+            maps.Press(Key.Enter);
+
+            Assert.That(Downloads.Items, Has.Count.EqualTo(1), "the marked map");
+        }
+
+        [Test]
+        public void AltAndSpaceOnTheListPlayNoPreview()
+        {
+            Open();
+            maps.Focus(GetMapsFocus.List);
+
+            Assert.That(maps.Screen.HandleKey(Key.Space, ModifierKeys.Alt), Is.False, "it opens the menu of the window");
+            maps.Step();
+
+            Assert.That(maps.Preview.Number, Is.Null);
         }
 
         // ---------------------------------------------------------------- answers that cross
