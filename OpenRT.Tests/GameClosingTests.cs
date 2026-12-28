@@ -105,10 +105,12 @@ namespace OpenRT.Tests
             thread.Start();
             HangGuard.Until(() => failure != null || Get<bool>(game, "firstFrameLogged"), "the first frame");
             Assert.That(failure, Is.Null);
-            HangGuard.Until(() => Get<bool>(game.ShowRequests, "started"), "the window's thread to take requests");
+            HangGuard.Until(() => !thread.IsAlive || Get<bool>(game.ShowRequests, "started"), "the window's thread to take requests");
+            Assert.That(failure, Is.Null);
 
-            // Another start of the game asks from a thread of its own; only the thread that made the window may touch it. It
-            // answers after it has read the window's first events, a resize among them, which would wait for the held frame.
+            // Another start of the game asks from a thread of its own; only the thread that made the window may touch it. That
+            // thread answers after it has read the events that came while the game started. A resize that comes later would
+            // wait for the held frame, and the test would fail at its limit.
             var asked = game.ShowRequests.Ask();
             HangGuard.Wait("the window to be shown", asked);
             Assert.That(asked.Result, Is.EqualTo(ShowAnswer.Shown));
@@ -136,15 +138,24 @@ namespace OpenRT.Tests
             // A frame notes its time and then takes this lock, so holding it keeps the draw thread inside a frame. It is taken
             // between two frames: one that is already past it ends by itself, and the window rightly goes after that.
             object insideAFrame = Get<object>(game, "frameProbeSync");
+            object frame = Get<object>(game, "graphicsLock");
             long lastFrame;
-            lock (Get<object>(game, "graphicsLock"))
+            var limit = HangGuard.Limit;
+            // One wait instead of many short tries, which could miss the moment between two frames again and again.
+            if (!Monitor.TryEnter(frame, limit)) HangGuard.Fail("the frame under way to end", limit);
+            try
             {
                 lastFrame = Get<long>(game, "lastDrawTicks");
                 Monitor.Enter(insideAFrame);
             }
+            finally
+            {
+                Monitor.Exit(frame);
+            }
             try
             {
-                HangGuard.Until(() => Get<long>(game, "lastDrawTicks") != lastFrame, "a frame to begin");
+                HangGuard.Until(() => !runner.DrawThread.IsActive || Get<long>(game, "lastDrawTicks") != lastFrame, "a frame to begin");
+                Assert.That(runner.DrawThread.IsActive, Is.True, "the draw thread ended before a frame could be held");
 
                 Push(request, window);
 
@@ -155,6 +166,7 @@ namespace OpenRT.Tests
                 Thread.Sleep(200);
                 Assert.Multiple(() =>
                 {
+                    Assert.That(runner.DrawThread.IsAbandoned, Is.False, "the frame was held for longer than closing waits for one");
                     Assert.That(window.Exists, Is.True, "the window was destroyed while a frame was drawn into it");
                     Assert.That(window.Visible, Is.True, "the window went from view while a frame was drawn into it");
                 });
