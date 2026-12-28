@@ -657,6 +657,8 @@ namespace OpenRT.Configuration
                         continue;
                     }
                     var loaded = LoadProfile(prop.Name, profileObj);
+                    // The ruleset stands with the usual layout of the lanes alone; one elsewhere would be saved and never read.
+                    if (KeymodeKey.TryParse(prop.Name, out var named) && RulesLayout(named) != named) loaded.ActiveRulesetId = null;
                     if (!loaded.IsEmpty)
                         profiles[prop.Name] = loaded;
                 }

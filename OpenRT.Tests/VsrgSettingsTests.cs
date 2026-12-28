@@ -270,6 +270,54 @@ namespace OpenRT.Tests
         }
 
         [Test]
+        public void ARulesetSavedWithAnotherThanTheUsualLayoutIsDroppedAndTheRestOfItStays()
+        {
+            string judge = VsrgRulesetChoice.IdOfJudge(4);
+            File.WriteAllText(SettingsPath, $$"""
+                {"modes":{"vsrg":{"profiles":{
+                  "8K":{"activeRulesetId":"{{judge}}","scrollSpeedPxPerSec":1500.0},
+                  "16K":{"activeRulesetId":"{{judge}}"},
+                  "14K+2":{"activeRulesetId":"{{judge}}"}
+                } } } }
+                """);
+            using (var store = new SettingsStore(dir, reports.Add))
+            {
+                var vsrg = new VsrgSettings(reports.Add);
+                vsrg.BindTo(store);
+
+                Assert.That(vsrg.Resolve(KeymodeKey.Vsrg(8)).ActiveRulesetId, Is.EqualTo(VsrgSettings.DefaultActiveRulesetId));
+                Assert.That(vsrg.Resolve(KeymodeKey.Vsrg(8)).ScrollSpeedPxPerSec, Is.EqualTo(1500.0));
+                Assert.That(vsrg.Resolve(KeymodeKey.Vsrg(16)).ActiveRulesetId, Is.EqualTo(judge), "the one of 14K+2");
+                vsrg.Upscroll.Value = true;
+                store.Flush();
+            }
+
+            var profiles = (JObject)JObject.Parse(File.ReadAllText(SettingsPath))["modes"]!["vsrg"]!["profiles"]!;
+            Assert.That(profiles.Properties().Select(profile => profile.Name), Is.EquivalentTo(new[] { "8K", "14K+2" }));
+            Assert.That(profiles["8K"]!["activeRulesetId"], Is.Null);
+            Assert.That((string?)profiles["14K+2"]!["activeRulesetId"], Is.EqualTo(judge));
+        }
+
+        [Test]
+        public void AResetLeavesNothingOfALayoutThatHadARulesetOfItsOwnSaved()
+        {
+            File.WriteAllText(SettingsPath, $$"""
+                {"modes":{"vsrg":{"profiles":{"8K":{"activeRulesetId":"{{VsrgRulesetChoice.IdOfJudge(4)}}","upscroll":true} } } } }
+                """);
+            using (var store = new SettingsStore(dir, reports.Add))
+            {
+                var vsrg = new VsrgSettings(reports.Add);
+                vsrg.BindTo(store);
+
+                vsrg.ResetProfileOverrides(KeymodeKey.Vsrg(8));
+
+                Assert.That(vsrg.ProfileKeys, Is.Empty);
+                store.Flush();
+            }
+            Assert.That(JObject.Parse(File.ReadAllText(SettingsPath))["modes"]!["vsrg"]!["profiles"], Is.Empty);
+        }
+
+        [Test]
         public void TakingBackAResetGivesTheRulesetBackToEveryLayoutOfTheLanes()
         {
             var vsrg = new VsrgSettings(_ => { });
