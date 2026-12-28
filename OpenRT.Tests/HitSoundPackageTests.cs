@@ -286,10 +286,16 @@ namespace OpenRT.Tests
             Assert.That(RtmParser.LoadFromArchive(saysNot, Path.Combine(root, "folders"))!.Meta.HasCustomHitsounds, Is.False);
         }
 
-        // A map names its files as it likes. A name that differs in case is another one, which every reader tells apart.
+        // A map names its files as it likes. Unpacked on Windows, names that differ in case are one file, and "." is the folder
+        // itself everywhere. Files of the map among themselves are told apart by their exact names.
         [TestCase("meta.json", false)]
+        [TestCase("Meta.json", false)]
         [TestCase("Invented-Hard.rtm.json", false)]
-        [TestCase("Meta.json", true)]
+        [TestCase("invented-hard.rtm.json", false)]
+        [TestCase("./Invented-Hard.rtm.json", false)]
+        [TestCase("././META.json", false)]
+        [TestCase("pictures/meta.json", true)]
+        [TestCase("Audio.wav", true)]
         public void AnExportKeepsItsOwnFileInsteadOfAPictureOfThatName(string name, bool stays)
         {
             byte[] picture = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
@@ -306,6 +312,7 @@ namespace OpenRT.Tests
             }
             BeatmapSet read = Read(back);
             Assert.That((read.Meta.SongName, read.Difficulties.Single().Name), Is.EqualTo(("Invented", "Hard")));
+            Assert.That(RtmParser.LoadFromArchive(back, Path.Combine(root, "folders"))!.Difficulties.Select(d => d.Name), Is.EqualTo(new[] { "Hard" }), "unpacked");
             Assert.That(Played(back, out _), Is.EqualTo(Played(ortm, out _)));
             Assert.That(exported.Warnings.Select(w => w.Code), Is.EqualTo(stays ? Array.Empty<string>() : new[] { "ERR_ORTM_EXPORT_NAME_TAKEN" }));
         }

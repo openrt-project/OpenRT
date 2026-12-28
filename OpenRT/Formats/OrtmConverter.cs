@@ -1057,14 +1057,15 @@ namespace OpenRT.Formats
                                 WriteJsonEntry(zip, diffFileNames[idx], w =>
                                     WriteDifficultyJson(w, map, map.Charts[idx], starRatings[idx], starRatingsNc[idx], starRatingsHt[idx]));
                             }
-                            var written = new HashSet<string>(diffFileNames, StringComparer.Ordinal) { "meta.json" };
-                            CopyExportAssets(package, zip, map, written, warnings);
+                            // Names that differ only in case are one file when the archive is unpacked on Windows.
+                            var own = new HashSet<string>(diffFileNames, StringComparer.OrdinalIgnoreCase) { "meta.json" };
+                            HashSet<string> copied = CopyExportAssets(package, zip, map, own, warnings);
                             bool hasHitSounds = false;
                             foreach (var sound in hitSounds)
                             {
                                 string name = HitSoundFiles.Folder + sound.Name + sound.Extension;
                                 // The map's song can have the name of a hit sound. Then it is both, and it is there already.
-                                if (!written.Contains(name))
+                                if (!copied.Contains(name))
                                 {
                                     if (ReadHitSound(name, sound.File, warnings) is not { } bytes) continue;
                                     using var target = zip.CreateEntry(name, CompressionLevel.Optimal).Open();
@@ -1263,9 +1264,9 @@ namespace OpenRT.Formats
             }
         }
 
-        // Adds the name of each file it writes to written, which holds the names the export needs for its own entries.
-        private static void CopyExportAssets(
-            ISongFiles package, ZipArchive targetZip, OrtmMap map, HashSet<string> written, List<OrtmDiagnostic> warnings)
+        // Gives the names of the files it wrote. Those in own are kept for the entries the export writes itself.
+        private static HashSet<string> CopyExportAssets(
+            ISongFiles package, ZipArchive targetZip, OrtmMap map, HashSet<string> own, List<OrtmDiagnostic> warnings)
         {
             var names = new List<string> { map.Audio };
             names.AddRange(map.Backgrounds);
@@ -1275,14 +1276,14 @@ namespace OpenRT.Formats
                 if (!string.IsNullOrEmpty(chart.Background)) names.Add(chart.Background);
             }
 
-            var asked = new HashSet<string>(StringComparer.Ordinal);
-            foreach (string name in names)
+            var copied = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string name in names.Distinct(StringComparer.Ordinal))
             {
                 // A map names its entries exactly, so a name that differs in case is not the entry.
-                if (string.IsNullOrEmpty(name) || !asked.Add(name) || package.Find(name) is not { } file || file.Name != name)
+                if (string.IsNullOrEmpty(name) || package.Find(name) is not { } file || file.Name != name)
                     continue;
-                // Of two entries with one name a reader finds only one. Names that differ in case are both found.
-                if (!written.Add(name))
+                // A "." in a name is the folder itself, so it names no other file.
+                if (own.Contains(string.Join('/', name.Split('/').Where(part => part != "."))))
                 {
                     warnings.Add(new OrtmDiagnostic("ERR_ORTM_EXPORT_NAME_TAKEN", $"{name} has the name of a file the export writes itself and is left out."));
                     continue;
@@ -1291,7 +1292,9 @@ namespace OpenRT.Formats
                 using var src = file.OpenRead(PackageArchive.MaxUnpackedBytes);
                 using var dst = entry.Open();
                 src.CopyTo(dst);
+                copied.Add(name);
             }
+            return copied;
         }
 
         private static string[] BuildExportDifficultyFilenames(OrtmMap map)
