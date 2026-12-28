@@ -351,7 +351,7 @@ namespace OpenRT.Tests.Rating
                 if (i % 15 == 0)
                     notes.Add(new HitNote { Column = (byte)((c1 + keyCount - 1) % keyCount), Time = TimeSpan.FromMilliseconds(t + 30.0), TypeString = "mine" });
             }
-            return new BeatmapDifficulty { Mode = GameMode.Vsrg, KeyCount = keyCount, ScratchMask = scratchMask, Notes = notes };
+            return new BeatmapDifficulty { Mode = GameMode.Vsrg, KeyCount = keyCount, ScratchMask = scratchMask, TwoHalves = scratchMask == 0UL && keyCount % 8 == 0, Notes = notes };
         }
 
         private static BeatmapDifficulty MirrorChart(BeatmapDifficulty source)
@@ -374,6 +374,7 @@ namespace OpenRT.Tests.Rating
                 Mode = source.Mode,
                 KeyCount = k,
                 ScratchMask = HandFingerProfile.MirrorScratchMask(k, source.ScratchMask),
+                TwoHalves = source.TwoHalves,
                 Notes = mirrored
             };
         }

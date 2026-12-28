@@ -109,9 +109,11 @@ namespace OpenRT.Beatmaps
         public static MusicSongList Build(
             IReadOnlyList<BeatmapSet> sets,
             Func<BeatmapSet, DateTime>? dateAddedOf = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            ModeLists? lists = null)
         {
             ArgumentNullException.ThrowIfNull(sets);
+            lists ??= ModeLists.Default;
             var rows = new List<MusicSong>(sets.Count);
             var byKey = new Dictionary<string, MusicSong>(sets.Count, StringComparer.Ordinal);
             var modes = new List<KeymodeKey>();
@@ -132,9 +134,10 @@ namespace OpenRT.Beatmaps
                 foreach (var difficulty in set.Difficulties)
                 {
                     if (difficulty.Length > length) length = difficulty.Length;
-                    if (!modes.Contains(difficulty.Keymode)) modes.Add(difficulty.Keymode);
+                    var mode = lists.ModeOf(difficulty.Keymode);
+                    if (!modes.Contains(mode)) modes.Add(mode);
                 }
-                modes.Sort(CompareModes);
+                modes.Sort(static (left, right) => left.CompareTo(right));
 
                 var song = new MusicSong
                 {
@@ -271,13 +274,6 @@ namespace OpenRT.Beatmaps
             int comparison = ChartSorter.CompareText(left.Title, right.Title);
             if (comparison == 0) comparison = ChartSorter.CompareText(left.Artist, right.Artist);
             return comparison != 0 ? comparison : string.CompareOrdinal(left.Key, right.Key);
-        }
-
-        private static int CompareModes(KeymodeKey left, KeymodeKey right)
-        {
-            int comparison = left.Mode.CompareTo(right.Mode);
-            if (comparison == 0) comparison = left.KeyCount.CompareTo(right.KeyCount);
-            return comparison != 0 ? comparison : left.ScratchMask.CompareTo(right.ScratchMask);
         }
     }
 }

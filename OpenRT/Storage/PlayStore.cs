@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
@@ -28,8 +29,32 @@ namespace OpenRT.Storage
             r7_score, r7_accuracy, r7_accuracy_e5, r7_grade,
             r7_marvelous, r7_perfect, r7_great, r7_good, r7_bad, r7_miss,
             mode, key_count, scratch_mask,
-            r7_version, rhythm_judge_level
+            r7_version, rhythm_judge_level, halves
             """;
+
+        /// <summary>
+        /// The condition for the plays of one keymode (<see cref="KeymodeKey.OfPlay"/>), to be bound with
+        /// <see cref="BindPlayedIn"/>; <paramref name="table"/> is the alias of <c>plays</c> with its dot, or empty.
+        /// </summary>
+        internal static string PlayedIn(string table = "") =>
+            $"{table}mode = $mode AND {table}key_count = $key_count AND (({table}halves = $halves AND {table}scratch_mask = $scratch_mask)"
+            + $" OR ({table}halves = 0 AND ({table}scratch_mask = $unnoted_mask OR {table}scratch_mask = $second_unnoted_mask)))";
+
+        internal static void BindPlayedIn(SqliteCommand cmd, KeymodeKey keymode)
+        {
+            // The scratches a play without stored halves can have and still count here; -1 matches no row.
+            var unnoted = new[] { keymode.ScratchMask, 0UL }
+                .Distinct()
+                .Where(mask => KeymodeKey.OfPlay(keymode.Mode, keymode.KeyCount, mask, halves: 0) == keymode)
+                .Select(mask => unchecked((long)mask))
+                .ToList();
+            cmd.Parameters.AddWithValue("$mode", (int)keymode.Mode);
+            cmd.Parameters.AddWithValue("$key_count", keymode.KeyCount);
+            cmd.Parameters.AddWithValue("$scratch_mask", unchecked((long)keymode.ScratchMask));
+            cmd.Parameters.AddWithValue("$halves", keymode.StoredHalves);
+            cmd.Parameters.AddWithValue("$unnoted_mask", unnoted.Count > 0 ? unnoted[0] : -1L);
+            cmd.Parameters.AddWithValue("$second_unnoted_mask", unnoted.Count > 1 ? unnoted[1] : -1L);
+        }
 
         internal const string TopStandardizedOrder =
             " ORDER BY (r7_grade = '')," +
@@ -99,7 +124,7 @@ namespace OpenRT.Storage
                 r7_score, r7_accuracy, r7_accuracy_e5, r7_grade,
                 r7_marvelous, r7_perfect, r7_great, r7_good, r7_bad, r7_miss,
                 mode, key_count, scratch_mask,
-                r7_version, rhythm_judge_level
+                r7_version, rhythm_judge_level, halves
             ) VALUES (
                 $replay_path, $replay_sha256, $file_length, $write_ticks,
                 $chart_hash, $online_map_id, $online_chart_id, $chart_name, $player,
@@ -112,7 +137,7 @@ namespace OpenRT.Storage
                 $r7_score, $r7_accuracy, $r7_accuracy_e5, $r7_grade,
                 $r7_marvelous, $r7_perfect, $r7_great, $r7_good, $r7_bad, $r7_miss,
                 $mode, $key_count, $scratch_mask,
-                $r7_version, $rhythm_judge_level
+                $r7_version, $rhythm_judge_level, $halves
             )
             ON CONFLICT(replay_path) DO UPDATE SET
                 replay_sha256 = excluded.replay_sha256,
@@ -167,7 +192,8 @@ namespace OpenRT.Storage
                 key_count = excluded.key_count,
                 scratch_mask = excluded.scratch_mask,
                 r7_version = CASE WHEN excluded.r7_version = 0 AND excluded.replay_sha256 = plays.replay_sha256 THEN plays.r7_version ELSE excluded.r7_version END,
-                rhythm_judge_level = excluded.rhythm_judge_level;
+                rhythm_judge_level = excluded.rhythm_judge_level,
+                halves = excluded.halves;
             """;
 
         public OpenRtDatabase Database { get; }
@@ -617,7 +643,8 @@ namespace OpenRT.Storage
             KeyCount = r.GetInt32(51),
             ScratchMask = unchecked((ulong)r.GetInt64(52)),
             R7Version = r.GetInt32(53),
-            RhythmJudgeLevel = r.IsDBNull(54) ? null : r.GetInt32(54)
+            RhythmJudgeLevel = r.IsDBNull(54) ? null : r.GetInt32(54),
+            Halves = r.GetInt32(55)
         };
 
         private readonly record struct PlayParameters(
@@ -635,7 +662,7 @@ namespace OpenRT.Storage
             SqliteParameter R7Marvelous, SqliteParameter R7Perfect, SqliteParameter R7Great, SqliteParameter R7Good,
             SqliteParameter R7Bad, SqliteParameter R7Miss,
             SqliteParameter Mode, SqliteParameter KeyCount, SqliteParameter ScratchMask,
-            SqliteParameter R7Version, SqliteParameter RhythmJudgeLevel);
+            SqliteParameter R7Version, SqliteParameter RhythmJudgeLevel, SqliteParameter Halves);
 
         private static SqliteCommand CreateUpsertCommand(SqliteConnection conn, SqliteTransaction tx, out PlayParameters p)
         {
@@ -696,7 +723,8 @@ namespace OpenRT.Storage
                 cmd.Parameters.Add("$key_count", SqliteType.Integer),
                 cmd.Parameters.Add("$scratch_mask", SqliteType.Integer),
                 cmd.Parameters.Add("$r7_version", SqliteType.Integer),
-                cmd.Parameters.Add("$rhythm_judge_level", SqliteType.Integer));
+                cmd.Parameters.Add("$rhythm_judge_level", SqliteType.Integer),
+                cmd.Parameters.Add("$halves", SqliteType.Integer));
             return cmd;
         }
 
@@ -756,6 +784,7 @@ namespace OpenRT.Storage
             p.ScratchMask.Value = unchecked((long)r.ScratchMask);
             p.R7Version.Value = r.R7Version;
             p.RhythmJudgeLevel.Value = (object?)r.RhythmJudgeLevel ?? DBNull.Value;
+            p.Halves.Value = r.Halves;
         }
     }
 }

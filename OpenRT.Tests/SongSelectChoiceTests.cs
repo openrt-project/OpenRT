@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Diagnostics;
 using System.Numerics;
 using System.Reflection;
@@ -221,6 +222,48 @@ namespace OpenRT.Tests
             Call("UpdateSearch");
             HangGuard.Until(() => Get<Task?>("searchTask") is not { IsCompleted: false }, "the search to finish");
             Call("UpdateSearch");
+        }
+
+        [Test]
+        public void ATabThatEmptiesHandsOverToTheChosenChartsNewKeymode()
+        {
+            var six = KeymodeKey.Vsrg(6);
+            var fiveAndScratch = KeymodeKey.Vsrg(6, 1UL);
+            var read = ReadLibrary();
+            read[3].Difficulties[0].KeyCount = 6;
+            read[3].Difficulties[0].ScratchMask = 1UL;
+            Call("ApplyLibrary", read, true);
+            var tabs = Get<SongSelectKeymodeTabs>("keymodeTabs");
+            Assert.That(tabs.SelectKeymode(six), Is.True);
+            Call("ApplyActiveKeymodeSwitch");
+            WaitFor(() => Chosen == "Delta", "the one chart of the tab to be chosen");
+            Settle();
+            int selections = Selections;
+            var settings = Get<VsrgSettings>("vsrgSettings");
+
+            settings.SetListed(fiveAndScratch, fiveAndScratch, true);
+            settings.SetListed(six, fiveAndScratch, false);
+            WaitFor(() =>
+            {
+                Call("TakeModeLists");
+                return ReferenceEquals(tabs.Lists, settings.Lists);
+            }, "the lists to be shown");
+
+            Assert.That((tabs.ActiveKeymode, Chosen, Selections, State),
+                Is.EqualTo(((KeymodeKey?)fiveAndScratch, "Delta", selections, ScreenState.SongSelect)));
+            Assert.That(tabs.Tabs.Select(tab => tab.Keymode), Does.Not.Contain(six));
+            Assert.That(Listed, Is.EqualTo(new[] { "Delta" }));
+        }
+
+        [Test]
+        public void ADrawnFrameReadsNoChartOfTheLibrary()
+        {
+            var read = ReadLibrary();
+            Call("ApplyLibrary", read, true);
+            // A set whose charts cannot be read, added after the tabs were built: a frame that walks the library fails on it.
+            read.Add(new BeatmapSet { Difficulties = null! });
+
+            Assert.That(() => Input, Throws.Nothing);
         }
 
         // ---------------------------------------------------------------- keys and the pointer

@@ -32,6 +32,7 @@ namespace OpenRT.Gameplay.Recording
         private ulong activeRulesVersion = OrtrPackage.SupportedOpenRtRulesVersion;
         private int? activeKeyCount;
         private ulong? activeScratchMask;
+        private int? activeHalves;
         private byte[]? chartHashBytes;
         private string? activeChartHash;
         private string? mapId;
@@ -208,6 +209,7 @@ namespace OpenRT.Gameplay.Recording
             }
             activeKeyCount = null;
             activeScratchMask = null;
+            activeHalves = null;
             isRecording = true;
             return true;
         }
@@ -240,7 +242,8 @@ namespace OpenRT.Gameplay.Recording
             DateTimeOffset? playedAtUtc = null,
             string? gameVersion = null,
             int? randomSeed = null,
-            int? rhythmJudgeLevel = null)
+            int? rhythmJudgeLevel = null,
+            bool twoHalves = false)
         {
             ArgumentNullException.ThrowIfNull(diff);
             Discard();
@@ -308,6 +311,8 @@ namespace OpenRT.Gameplay.Recording
             activeRulesVersion = vsrgRuleset.RulesVersion;
             activeKeyCount = keyCount;
             activeScratchMask = scratchMask != 0UL ? scratchMask : null;
+            int halves = new KeymodeKey(GameMode.Vsrg, keyCount, scratchMask, twoHalves).StoredHalves;
+            activeHalves = halves != 0 ? halves : null;
             isRecording = true;
             return true;
         }
@@ -465,6 +470,7 @@ namespace OpenRT.Gameplay.Recording
             activeRulesVersion = OrtrPackage.SupportedOpenRtRulesVersion;
             activeKeyCount = null;
             activeScratchMask = null;
+            activeHalves = null;
             Array.Clear(keyDown);
             events.Clear();
             typing.Clear();
@@ -599,7 +605,8 @@ namespace OpenRT.Gameplay.Recording
                 Pauses = new List<OrtrPause>(pauses),
                 StoryboardVisuals = storyboardVisuals,
                 KeyCount = isVsrg ? activeKeyCount : null,
-                ScratchMask = isVsrg ? activeScratchMask : null
+                ScratchMask = isVsrg ? activeScratchMask : null,
+                Halves = isVsrg ? activeHalves : null
             };
 
             Discard();

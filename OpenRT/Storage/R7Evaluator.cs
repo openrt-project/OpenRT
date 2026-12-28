@@ -143,6 +143,7 @@ namespace OpenRT.Storage
                 RulesVersion = OrtrPackage.RhythmJudgeRulesVersion,
                 KeyCount = replay.KeyCount,
                 ScratchMask = replay.ScratchMask,
+                Halves = replay.Halves,
                 RatePermille = replay.RatePermille,
                 AudioOffsetMs = replay.AudioOffsetMs,
                 VisualOffsetMs = replay.VisualOffsetMs,

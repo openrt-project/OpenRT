@@ -413,6 +413,8 @@ namespace OpenRT.Formats.Importers
                 Mode = GameMode.Vsrg,
                 KeyCount = keyCount,
                 ScratchMask = 0UL,
+                // The two pads of dance-double, four lanes each.
+                TwoHalves = stepsType.Trim().Equals("dance-double", StringComparison.OrdinalIgnoreCase),
                 Notes = notes,
                 ScrollVelocities = timeline.ScrollVelocities,
                 BeatAnchors = timeline.BeatAnchors

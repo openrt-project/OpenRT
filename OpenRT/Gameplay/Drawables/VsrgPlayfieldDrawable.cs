@@ -54,6 +54,9 @@ namespace OpenRT.Gameplay.Drawables
         public const float UpscrollReceptorRatio = 0.14f;
         public const float DownscrollReceptorRatio = 0.86f;
 
+        // Between the two halves of a keymode, on the 1080p canvas, besides the lane spacing.
+        private const float HalfGap = 24f;
+
         private readonly VsrgColumnRect[] visualColumns;
         private readonly VsrgColumnRect[] logicalColumns;
         private readonly VsrgNoteForm[] forms;
@@ -104,6 +107,11 @@ namespace OpenRT.Gameplay.Drawables
         public int ViewportHeight { get; }
         public int KeyCount { get; }
         public ulong ScratchMask { get; }
+
+        /// <summary>The keymode the lanes are laid out for.</summary>
+        public KeymodeKey Keymode => new(GameMode.Vsrg, KeyCount, ScratchMask, TwoHalves);
+
+        private bool TwoHalves { get; init; }
         public ScratchSide ScratchSide { get; }
         public bool Upscroll { get; }
         public double ScrollPixelsPerSecond { get; }
@@ -157,7 +165,8 @@ namespace OpenRT.Gameplay.Drawables
             float? baseColumnWidth = null,
             float? receptorPosition = null,
             float scratchWidthMultiplier = ScratchWidthMultiplier,
-            string noteShape = OrtsDefaults.VsrgNoteShape)
+            string noteShape = OrtsDefaults.VsrgNoteShape,
+            bool twoHalves = false)
         {
             if (!FormatKeys.IsValidVsrgKeyCount(keyCount))
             {
@@ -212,7 +221,9 @@ namespace OpenRT.Gameplay.Drawables
             float noteHeight = MathF.Max(8f, MathF.Round(shapeNoteHeight * growth * scale));
             float receptorHeight = MathF.Max(12f, MathF.Round((shapeNoteHeight + 4f) * growth * scale));
 
-            float totalGaps = Math.Max(0, keyCount - 1) * laneGap;
+            bool halved = new KeymodeKey(GameMode.Vsrg, keyCount, scratchMask, twoHalves).IsDouble;
+            float halfGap = halved ? MathF.Round(HalfGap * scale) : 0f;
+            float totalGaps = Math.Max(0, keyCount - 1) * laneGap + halfGap;
             float rawWidth = normalCount * normalWidth + scratchCount * scratchWidth + totalGaps;
             float maxPlayfieldWidth = safeW * 0.72f;
             if (rawWidth > maxPlayfieldWidth && rawWidth > totalGaps)
@@ -241,7 +252,9 @@ namespace OpenRT.Gameplay.Drawables
             {
                 int logicalCol = visualOrder[v];
                 bool isScratch = ((scratchMask >> logicalCol) & 1UL) != 0UL;
-                forms[v] = VsrgNoteShapes.FormOf(noteShape, isScratch, isScratch ? 0 : position++, normalCount);
+                forms[v] = VsrgNoteShapes.FormOf(noteShape, isScratch, isScratch ? 0 : position++, normalCount, halved);
+                if (halved && v == keyCount / 2)
+                    cursorX += halfGap;
                 float colWidth = isScratch ? scratchWidth : normalWidth;
                 var rect = new VsrgColumnRect(logicalCol, v, cursorX, colWidth, isScratch);
                 visual[v] = rect;
@@ -272,7 +285,8 @@ namespace OpenRT.Gameplay.Drawables
                 noteExtent,
                 visual,
                 logical,
-                forms);
+                forms)
+            { TwoHalves = twoHalves };
         }
 
         /// <summary>Maximum chart milliseconds ahead of the receptor visible on screen at constant 1.0x SV.</summary>
@@ -451,6 +465,7 @@ namespace OpenRT.Gameplay.Drawables
         private VsrgPreparedNotes? preparedNotes;
         private IVsrgJudgeSession? judgeSession;
         private VsrgJudgeSummary? latestSummary;
+        private KeymodeKey shownKeymode;
         private bool[] columnPressed = new bool[KeymodeKey.MaxVsrgKeyCount];
         private ReceptorFlash?[] receptorFlashes = new ReceptorFlash?[KeymodeKey.MaxVsrgKeyCount];
         private long[] holdConsumedTicks = Array.Empty<long>();
@@ -578,12 +593,17 @@ namespace OpenRT.Gameplay.Drawables
         }
 
         /// <summary>Loads <paramref name="difficulty"/> and rebuilds the scroll curve and per-note tracking buffers.</summary>
-        public void LoadDifficulty(BeatmapDifficulty difficulty)
+        public void LoadDifficulty(BeatmapDifficulty difficulty) => LoadDifficulty(difficulty, null);
+
+        /// <summary>Loads <paramref name="difficulty"/> as <see cref="LoadDifficulty(BeatmapDifficulty)"/> does.</summary>
+        /// <param name="keymode">The keymode the chart is shown in; null for its own layout.</param>
+        public void LoadDifficulty(BeatmapDifficulty difficulty, KeymodeKey? keymode)
         {
             ArgumentNullException.ThrowIfNull(difficulty);
             lock (stateLock)
             {
                 currentDifficulty = difficulty;
+                shownKeymode = keymode ?? difficulty.Keymode;
                 preparedNotes = VsrgPreparedNotes.From(difficulty.Notes, VsrgScrollCurve.FromDifficulty(difficulty));
                 holdConsumedTicks = new long[difficulty.Notes.Count];
                 for (int i = 0; i < difficulty.Notes.Count; i++)
@@ -856,7 +876,7 @@ namespace OpenRT.Gameplay.Drawables
             }
 
             var layout = Layout;
-            var style = styleCache.Resolve(skin, KeymodeKey.Vsrg(layout.KeyCount, layout.ScratchMask));
+            var style = styleCache.Resolve(skin, layout.Keymode);
             var looks = new HoldLooks(
                 skinManager.ManiaHeldAgain.Value,
                 VsrgLetGoColours.From(skinManager.ManiaLetGoColourValue),
@@ -951,7 +971,8 @@ namespace OpenRT.Gameplay.Drawables
         }
 
         // Compared exactly: a layout is kept until an input differs, so a difference left unnoticed here would stay on
-        // screen. The key count and scratch lanes come from the chart, and loading a chart always lays out again.
+        // screen. The key count comes from the chart, the scratch lanes and halves from the keymode it is shown in, and
+        // loading a chart always lays out again.
         private bool IsLayoutStale(int viewportWidth, int viewportHeight, VsrgSkinData vsrg) =>
             viewportWidth != lastViewportWidth
             || viewportHeight != lastViewportHeight
@@ -977,7 +998,7 @@ namespace OpenRT.Gameplay.Drawables
                 {
                     keyCount = currentDifficulty.KeyCount;
                     ulong validMask = (1UL << keyCount) - 1UL;
-                    scratchMask = currentDifficulty.ScratchMask & validMask;
+                    scratchMask = shownKeymode.ScratchMask & validMask;
                 }
 
                 var vsrg = skinManager.CurrentVsrgSkin.Value.Vsrg ?? FallbackVsrgSkin;
@@ -1006,7 +1027,8 @@ namespace OpenRT.Gameplay.Drawables
                     lastSkinColumnWidth,
                     lastSkinReceptorPos,
                     lastSkinScratchMul,
-                    lastSkinNoteShape);
+                    lastSkinNoteShape,
+                    currentDifficulty != null && shownKeymode.IsDouble);
             }
         }
 

@@ -11,7 +11,7 @@ namespace OpenRT.Rating
     public sealed class MultiKeyRatingCalculator : ISkillsetRatingCalculator
     {
         public const string DefaultCalcId = "vsrg-multikey";
-        public const string DefaultCalcVersion = "1";
+        public const string DefaultCalcVersion = "2";
 
         /// <summary>Default 14-rate sweep from 0.7x to 2.0x in 0.1x steps.</summary>
         public static IReadOnlyList<double> DefaultSweepRates { get; } = Array.AsReadOnly(new[]

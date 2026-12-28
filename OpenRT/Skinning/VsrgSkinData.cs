@@ -330,7 +330,7 @@ namespace OpenRT.Skinning
                     : OrtsDefaults.VsrgScratchColor;
             }
 
-            return DefaultNormalLaneHex(keymode.KeyCount, keymode.ScratchMask, logicalColumn);
+            return DefaultNormalLaneHex(keymode, logicalColumn);
         }
 
         /// <summary>Builds the built-in default VSRG skin data with clean 4K..10K and 7K+1 palettes.</summary>
@@ -358,39 +358,14 @@ namespace OpenRT.Skinning
                 // The format's default in a scratch entry stands for the skin's ScratchColor (see ResolveColumnHex).
                 palette.Add(keymode.RoleOf(c) == LaneRole.Scratch
                     ? OrtsDefaults.VsrgScratchColor
-                    : DefaultNormalLaneHex(keymode.KeyCount, keymode.ScratchMask, c));
+                    : DefaultNormalLaneHex(keymode, c));
             }
             return palette;
         }
 
-        /// <summary>Parses a keymode label such as <c>"4K"</c>, <c>"7K"</c>, or <c>"7K+1"</c>; falls back to 4K.</summary>
-        public static KeymodeKey ParseKeymodeLabel(string? label)
-        {
-            if (string.IsNullOrWhiteSpace(label)) return KeymodeKey.Vsrg(4);
-            string trimmed = label.Trim().ToUpperInvariant();
-            int plus = trimmed.IndexOf('+');
-            if (plus > 0)
-            {
-                string left = trimmed[..plus];
-                string right = trimmed[(plus + 1)..];
-                if (left.EndsWith('K')) left = left[..^1];
-                if (int.TryParse(left, NumberStyles.None, CultureInfo.InvariantCulture, out int normal)
-                    && int.TryParse(right, NumberStyles.None, CultureInfo.InvariantCulture, out int scratch)
-                    && normal >= 1 && scratch >= 1 && normal + scratch <= KeymodeKey.MaxVsrgKeyCount)
-                {
-                    ulong mask = (1UL << scratch) - 1UL;
-                    return KeymodeKey.Vsrg(normal + scratch, mask);
-                }
-                return KeymodeKey.Vsrg(4);
-            }
-
-            if (trimmed.EndsWith('K')) trimmed = trimmed[..^1];
-            if (int.TryParse(trimmed, NumberStyles.None, CultureInfo.InvariantCulture, out int count)
-                && FormatKeys.IsValidVsrgKeyCount(count))
-                return KeymodeKey.Vsrg(count);
-
-            return KeymodeKey.Vsrg(4);
-        }
+        /// <summary>Parses a lane layout's name (<see cref="KeymodeKey.TryParse"/>); falls back to 4K.</summary>
+        public static KeymodeKey ParseKeymodeLabel(string? label) =>
+            KeymodeKey.TryParse(label, out var keymode) ? keymode : KeymodeKey.Vsrg(4);
 
         public static Colour4 ParseColorOrFallback(string? hex, string fallbackHex) =>
             TryParseColor(hex, out var col) ? col : Colour4.FromHex(fallbackHex);
@@ -455,8 +430,18 @@ namespace OpenRT.Skinning
             return clone;
         }
 
-        private static string DefaultNormalLaneHex(int keyCount, ulong scratchMask, int logicalColumn)
+        // Each half of two is colored as the single layout with its lanes, so 4K Double reads as two 4K.
+        private static string DefaultNormalLaneHex(KeymodeKey keymode, int logicalColumn)
         {
+            int keyCount = keymode.KeyCount;
+            ulong scratchMask = keymode.ScratchMask;
+            if (keymode.IsDouble)
+            {
+                keyCount /= 2;
+                scratchMask = (scratchMask >> (logicalColumn < keyCount ? 0 : keyCount)) & ((1UL << keyCount) - 1UL);
+                logicalColumn %= keyCount;
+            }
+
             int normalTotal = 0;
             int normalPos = 0;
             for (int c = 0; c < keyCount; c++)

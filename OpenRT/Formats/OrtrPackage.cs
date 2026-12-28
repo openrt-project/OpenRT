@@ -375,6 +375,7 @@ namespace OpenRT.Formats
 
             int? keyCount = null;
             ulong? scratchMask = null;
+            int? halves = null;
             byte maxEventKey;
 
             bool isVsrgRuleset = ruleset is OrtrReplay.RulesetVsrgContinuous or OrtrReplay.RulesetVsrgTimedOd or OrtrReplay.RulesetRhythmJudgeLanes;
@@ -393,6 +394,16 @@ namespace OpenRT.Formats
                     scratchMask = mask;
                 }
                 maxEventKey = (byte)(keyCount.Value - 1);
+
+                // Key 27 belongs to lane replays; under a Typing ruleset it stays an unknown key.
+                if (unknownTopKeys.Remove(27, out byte[]? rawHalves))
+                {
+                    known[27] = rawHalves;
+                    ulong stored = ReadRequiredUInt(known, 27, "halves");
+                    if (stored is not (1 or 2) || (stored == 2 && !KeymodeKey.Double(keyCount.Value, scratchMask ?? 0UL).IsDouble))
+                        throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: halves (key 27) {stored} does not fit {keyCount.Value} lanes.");
+                    halves = (int)stored;
+                }
             }
             else
             {
@@ -469,6 +480,7 @@ namespace OpenRT.Formats
                 StoryboardVisuals = storyboardVisuals,
                 KeyCount = keyCount,
                 ScratchMask = scratchMask,
+                Halves = halves,
                 UnknownTopKeys = unknownTopKeys,
                 ExtraUnknownTopEntries = extraUnknownTop,
                 UnknownEventsKeys = unknownEventsKeys,
@@ -1265,6 +1277,8 @@ namespace OpenRT.Formats
                 fields.Add((23, w => w.WriteUInt64(kc)));
                 if (replay.ScratchMask is ulong mask && mask != 0UL)
                     fields.Add((24, w => w.WriteUInt64(mask)));
+                if (replay.Halves is int halves)
+                    fields.Add((27, w => w.WriteUInt64((ulong)halves)));
             }
             if (replay.IsRhythmJudgeRuleset)
             {
@@ -1386,6 +1400,9 @@ namespace OpenRT.Formats
                     if ((mask & ~validMask) != 0UL)
                         throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: scratchMask 0x{mask:X} has bits outside 0..{kc - 1}.");
                 }
+                if (replay.Halves is int halves
+                    && (halves is not (1 or 2) || (halves == 2 && !KeymodeKey.Double(kc, replay.ScratchMask ?? 0UL).IsDouble)))
+                    throw new InvalidDataException($"ERR_ORTR_FIELD_INVALID: halves {halves} does not fit {kc} lanes.");
             }
             else if (replay.Ruleset is OrtrReplay.RulesetOpenRt or OrtrReplay.RulesetRhythmTyper or OrtrReplay.RulesetRhythmJudgeTyping)
             {

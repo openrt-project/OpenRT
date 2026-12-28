@@ -20,7 +20,10 @@ namespace OpenRT.Storage
         // The step that gives the columns of Rhythm Judge their names, numbered once for the same reason.
         private const int RhythmJudgeSchemaVersion = 7;
 
-        public const int CurrentSchemaVersion = RhythmJudgeSchemaVersion;
+        // The step that keeps the two halves of a lane layout, of a chart and of a play.
+        private const int LaneHalvesSchemaVersion = 8;
+
+        public const int CurrentSchemaVersion = LaneHalvesSchemaVersion;
         public const string DatabaseFileName = "openrt.db";
         private const int BusyTimeoutMs = 5000;
 
@@ -629,6 +632,13 @@ namespace OpenRT.Storage
                 if (version < RhythmJudgeSchemaVersion)
                 {
                     ExecuteSql(connection, transaction, SchemaV7Sql);
+                }
+
+                if (version < LaneHalvesSchemaVersion)
+                {
+                    AddColumnIfMissing(connection, transaction, "charts", "two_halves", "INTEGER NOT NULL DEFAULT 0");
+                    // 1 or 2 halves of the layout a play was played in; 0 where a play does not say.
+                    AddColumnIfMissing(connection, transaction, "plays", "halves", "INTEGER NOT NULL DEFAULT 0");
                 }
 
                 if (version < CurrentSchemaVersion)

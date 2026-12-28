@@ -173,8 +173,16 @@ namespace OpenRT.Beatmaps
         [JsonIgnore]
         public ulong ScratchMask { get; set; }
 
+        /// <summary>Whether the chart's file says that its lanes form two halves.</summary>
         [JsonIgnore]
-        public KeymodeKey Keymode => new(Mode, KeyCount, ScratchMask);
+        public bool TwoHalves { get; set; }
+
+        /// <summary>
+        /// The chart's own layout (<see cref="KeymodeKey.Own"/>). Its scratches can differ from <see cref="ScratchMask"/>,
+        /// which is only what the file names.
+        /// </summary>
+        [JsonIgnore]
+        public KeymodeKey Keymode => KeymodeKey.Own(Mode, KeyCount, ScratchMask, TwoHalves);
 
         /// <summary>Per-chart scroll-velocity changes (sorted by time), empty when none.</summary>
         [JsonIgnore]

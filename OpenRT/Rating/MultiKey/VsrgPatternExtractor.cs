@@ -198,7 +198,7 @@ namespace OpenRT.Rating
         {
             ArgumentNullException.ThrowIfNull(diff);
 
-            var profile = HandFingerProfile.Create(diff.KeyCount, diff.ScratchMask);
+            var profile = HandFingerProfile.Create(diff.KeyCount, diff.Keymode.ScratchMask);
             List<HitNote>? rawNotes = diff.Notes;
             if (rawNotes == null || rawNotes.Count == 0)
             {

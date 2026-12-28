@@ -24,7 +24,7 @@ namespace OpenRT.Tests.Storage
     {
         private const string Release = "0.1.0-alpha.1";
         private const string Development = "before-rhythm-judge";
-        private const string CopyName = "openrt.db.before-schema-7.bak";
+        private static readonly string CopyName = $"openrt.db.before-schema-{OpenRtDatabase.CurrentSchemaVersion}.bak";
 
         private string root = "";
 
@@ -122,12 +122,12 @@ namespace OpenRT.Tests.Storage
             using (var database = OpenRtDatabase.Open(root))
             {
                 using var connection = database.CreateConnection();
-                Assert.That(VersionOf(connection), Is.EqualTo(7));
+                Assert.That(VersionOf(connection), Is.EqualTo(OpenRtDatabase.CurrentSchemaVersion));
                 List<Dictionary<string, object>> after = Query(connection, "SELECT * FROM plays ORDER BY id;");
                 Assert.That(after, Has.Count.EqualTo(2));
                 for (int i = 0; i < before.Count; i++)
                 {
-                    Assert.That(after[i].Keys, Is.EquivalentTo(before[i].Keys.Select(NameToday)));
+                    Assert.That(after[i].Keys, Is.EquivalentTo(before[i].Keys.Select(NameToday).Append("halves")));
                     foreach (var (column, value) in before[i])
                         Assert.That(after[i][NameToday(column)], Is.EqualTo(value), $"row {i}, {column}");
                 }
@@ -155,7 +155,7 @@ namespace OpenRT.Tests.Storage
             using (var database = OpenRtDatabase.Open(root))
             {
                 using var connection = database.CreateConnection();
-                Assert.That(VersionOf(connection), Is.EqualTo(7));
+                Assert.That(VersionOf(connection), Is.EqualTo(OpenRtDatabase.CurrentSchemaVersion));
                 List<Dictionary<string, object>> after = Query(connection, "SELECT * FROM plays ORDER BY id;");
                 Assert.That(after, Has.Count.EqualTo(2));
                 for (int i = 0; i < before.Count; i++)
@@ -197,7 +197,7 @@ namespace OpenRT.Tests.Storage
             }
             using var database = OpenRtDatabase.Open(root);
             using var upgraded = database.CreateConnection();
-            Assert.That(VersionOf(upgraded), Is.EqualTo(7));
+            Assert.That(VersionOf(upgraded), Is.EqualTo(OpenRtDatabase.CurrentSchemaVersion));
             Assert.That(new PlayStore(database).CountPlays(), Is.EqualTo(2));
         }
 
@@ -214,7 +214,7 @@ namespace OpenRT.Tests.Storage
             });
 
             using var upgraded = OpenFile(OpenRtDatabase.PathIn(root));
-            Assert.That(VersionOf(upgraded), Is.EqualTo(7));
+            Assert.That(VersionOf(upgraded), Is.EqualTo(OpenRtDatabase.CurrentSchemaVersion));
             AssertSchemaIsThatOfANewDatabase(upgraded);
             using var old = OpenCopy(Path.Combine(root, CopyName));
             Assert.That(VersionOf(old), Is.EqualTo(version), "the copy is of the database before the upgrade");

@@ -277,6 +277,7 @@ namespace OpenRT.Formats.Importers
                 Mode = GameMode.Vsrg,
                 KeyCount = parsed.KeyCount,
                 ScratchMask = parsed.ScratchMask,
+                TwoHalves = parsed.TwoHalves,
                 Notes = parsed.Notes,
                 ScrollVelocities = parsed.ScrollVelocities,
                 BeatAnchors = parsed.BeatAnchors
@@ -366,6 +367,7 @@ namespace OpenRT.Formats.Importers
             public double OverallDifficulty { get; set; } = 5.5;
             public int KeyCount { get; set; } = 8;
             public ulong ScratchMask { get; set; } = 1UL;
+            public bool TwoHalves { get; set; }
             public Dictionary<string, string> Wavs { get; } = new(StringComparer.Ordinal);
             public Dictionary<string, string> Bmps { get; } = new(StringComparer.Ordinal);
             public List<string> BgmWavIds { get; } = new();
@@ -468,6 +470,7 @@ namespace OpenRT.Formats.Importers
             var lanes = MeasureLanes.Read(dataLines.Select(d => (d.Channel, d.Data)).ToList(), isPms, isBme);
             chart.KeyCount = lanes.KeyCount;
             chart.ScratchMask = lanes.ScratchMask;
+            chart.TwoHalves = lanes.TwoHalves;
 
             // Only a base 62 chart tells two cases of an id apart.
             var ids = chart.Base62 && !earlierReading ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;

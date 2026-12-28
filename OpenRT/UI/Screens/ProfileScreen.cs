@@ -515,7 +515,7 @@ namespace OpenRT.UI.Screens
             {
                 if (!list.Any(t => t.Keymode == keymode)) list.Add(new ProfileModeTab(keymode, 0));
             }
-            list.Sort(static (a, b) => SongSelectKeymodeTabs.CompareKeymodes(a.Keymode, b.Keymode));
+            list.Sort(static (a, b) => a.Keymode.CompareTo(b.Keymode));
             return list;
         }
 

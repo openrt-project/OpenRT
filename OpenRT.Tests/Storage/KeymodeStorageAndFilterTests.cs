@@ -207,7 +207,7 @@ namespace OpenRT.Tests.Storage
             Assert.That(store.LoadValid(scope8k, RatingCache.Rates)[sharedKey].RatingAt(1.0)!.Rr, Is.EqualTo(15.8).Within(1e-9));
 
             // Bumping calc_version invalidates VSRG queries for v2 while keeping Typing valid.
-            var scope7kV2 = scope7k with { CalcVersion = "2" };
+            var scope7kV2 = scope7k with { CalcVersion = "next" };
             Assert.That(store.LoadValid(scope7kV2, RatingCache.Rates), Is.Empty);
             Assert.That(store.LoadValid(modelFp, officialVer, RatingCache.Rates), Contains.Key(sharedKey));
 
@@ -249,7 +249,7 @@ namespace OpenRT.Tests.Storage
 
                 using var conn = db.CreateConnection();
                 Assert.That(
-                    ScalarLong(conn, "SELECT COUNT(*) FROM chart_ratings WHERE mode = 1 AND key_count = 4 AND calc_id = 'vsrg-multikey' AND calc_version = '1';"),
+                    ScalarLong(conn, "SELECT COUNT(*) FROM chart_ratings WHERE mode = 1 AND key_count = 4 AND calc_id = 'vsrg-multikey' AND calc_version = '2';"),
                     Is.EqualTo(RatingCache.Rates.Count));
             }
 
@@ -339,7 +339,7 @@ namespace OpenRT.Tests.Storage
         {
             var calc = VsrgBaselineRatingCalculator.Instance;
             Assert.That(calc.CalcId, Is.EqualTo("vsrg-baseline"));
-            Assert.That(calc.CalcVersion, Is.EqualTo("1"));
+            Assert.That(calc.CalcVersion, Is.EqualTo("2"));
             Assert.That(calc.Supports(GameMode.Vsrg, 4), Is.True);
             Assert.That(calc.Supports(GameMode.Vsrg, 18), Is.True);
             Assert.That(calc.Supports(GameMode.Typing, 41), Is.False);
@@ -729,12 +729,13 @@ namespace OpenRT.Tests.Storage
             MakeUnloadedSet("4K Normal", GameMode.Vsrg, 4, 0UL, 3.0),
             MakeUnloadedSet("6K Hard", GameMode.Vsrg, 6, 0UL, 5.0),
             MakeUnloadedSet("7K Expert", GameMode.Vsrg, 7, 0UL, 6.0),
-            MakeUnloadedSet("8K Insane", GameMode.Vsrg, 8, 0UL, 7.0),
+            MakeUnloadedSet("8K Insane", GameMode.Vsrg, 8, 0UL, 7.0, twoHalves: true),
             MakeUnloadedSet("5K+1 Club", GameMode.Vsrg, 6, 1UL, 5.5),
             MakeUnloadedSet("7K+1 Another", GameMode.Vsrg, 8, 1UL, 7.5)
         };
 
-        private static BeatmapSet MakeUnloadedSet(string name, GameMode mode, int keyCount, ulong scratchMask, double rating)
+        private static BeatmapSet MakeUnloadedSet(string name, GameMode mode, int keyCount, ulong scratchMask, double rating,
+            bool twoHalves = false)
         {
             var set = new BeatmapSet { SetKey = name, Meta = new BeatmapMeta { SongName = name, ArtistName = "Artist", Mapper = "Mapper", Bpm = 160 } };
             set.Difficulties.Add(new BeatmapDifficulty
@@ -745,6 +746,7 @@ namespace OpenRT.Tests.Storage
                 Mode = mode,
                 KeyCount = keyCount,
                 ScratchMask = scratchMask,
+                TwoHalves = twoHalves,
                 StarRating = rating,
                 IsLoaded = false
             });

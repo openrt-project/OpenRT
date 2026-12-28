@@ -1,3 +1,4 @@
+using OpenRT.Localization;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -137,7 +138,8 @@ namespace OpenRT.Tests.Gameplay
                 ActiveKeymode: () => (KeymodeKey)Call("ActiveSettingsKeymode")!,
                 VsrgSkinNames: () => skins.AvailableVsrgSkinNames,
                 VsrgSkin: () => Settings.ActiveSkin.Value,
-                SelectVsrgSkin: name => skins.SelectVsrgSkin(name));
+                SelectVsrgSkin: name => skins.SelectVsrgSkin(name),
+                LibraryLayouts: () => (IReadOnlyList<KeymodeKey>)Call("LibraryLayouts")!);
             var visibility = Get<FocusVisibility>("focusVisibility");
             page = new SettingsScreen(environment, () => Call("CloseSettings"),
                 (query, bySpace) => Call("OpenSettingsPanelFromPage", query, bySpace))
@@ -1309,6 +1311,150 @@ namespace OpenRT.Tests.Gameplay
 
             Settings.ActiveRulesetId.Value = VsrgRulesetChoice.IdOfJudge(9);
             Assert.That(Installed(), Is.EqualTo(before + 1));
+        }
+
+        // ---- Which charts each keymode lists ----
+
+        private static readonly KeymodeKey SixKeys = KeymodeKey.Vsrg(6);
+        private static readonly KeymodeKey FiveAndScratch = KeymodeKey.Vsrg(6, 1UL);
+
+        private SongSelectKeymodeTabs Tabs => Get<SongSelectKeymodeTabs>("keymodeTabs");
+
+        // A library of this one chart, shown in the tab of the keymode named.
+        private void Library(BeatmapDifficulty chart, KeymodeKey tab)
+        {
+            var sets = new List<BeatmapSet> { chart.ParentSet! };
+            Set("loadedBeatmaps", sets);
+            Tabs.Lists = Settings.Lists;
+            Tabs.Rebuild(sets, tab);
+        }
+
+        private static string SwitchOf(KeymodeKey mode, KeymodeKey own) => Texts.Settings.ModeLists(TextNames.Mode(mode), TextNames.Mode(own));
+
+        // Flips the switch named, in the panel open over the play, by a click or by moving to it with the arrows.
+        private void Flip(string label, bool byKey)
+        {
+            sidebar.SetQuery(label);
+            Draw();
+            if (!byKey)
+            {
+                Click(CentreOf(RowControl(label, "Toggle")));
+                return;
+            }
+            for (int i = 0; i < 20 && sidebar.FocusedRow != label; i++) Press(Key.Down);
+            Assert.That(sidebar.FocusedRow, Is.EqualTo(label));
+            // Enter on a search result goes to its row and ends the search; Enter on the row flips the switch.
+            Press(Key.Enter);
+            Assert.That(sidebar.FocusedRow, Is.EqualTo(label));
+            Press(Key.Enter);
+        }
+
+        // Where the switch named is drawn while it takes clicks; a locked switch takes none.
+        private RectangleF SwitchPlace(string label)
+        {
+            sidebar.SetQuery(label);
+            Draw();
+            return RowControl(label, "Toggle");
+        }
+
+        [TestCase(false, TestName = "ListsChangedOverAPlayByMouseLeaveItItsChartAndKeymode")]
+        [TestCase(true, TestName = "ListsChangedOverAPlayByKeyLeaveItItsChartAndKeymode")]
+        public void ListsChangedOverAPlayLeaveItItsChartAndKeymode(bool byKey)
+        {
+            var chart = ChartOf(GameMode.Vsrg, keys: 6);
+            chart.ScratchMask = 1UL;
+            Library(chart, SixKeys);
+            var shown = Tabs.Lists;
+            Start(chart);
+            RunTo(800);
+            Assert.That(Lanes.Keymode, Is.EqualTo(SixKeys));
+            CtrlO();
+
+            // 6K is the one list with this layout, so its switch is locked. By mouse it is pressed where it stood while another
+            // mode listed the layout too.
+            if (byKey)
+            {
+                Flip(SwitchOf(SixKeys, FiveAndScratch), byKey);
+            }
+            else
+            {
+                Settings.SetListed(FiveAndScratch, FiveAndScratch, true);
+                var place = SwitchPlace(SwitchOf(SixKeys, FiveAndScratch));
+                Settings.SetListed(FiveAndScratch, FiveAndScratch, false);
+                Draw();
+                Click(CentreOf(place));
+            }
+            Assert.That(Settings.Lists.Lists(SixKeys, FiveAndScratch), Is.True, "locked");
+
+            Flip(SwitchOf(FiveAndScratch, FiveAndScratch), byKey);
+            Assert.That(Settings.Lists.Lists(FiveAndScratch, FiveAndScratch), Is.True);
+            Flip(SwitchOf(SixKeys, FiveAndScratch), byKey);
+            Assert.That(Settings.Lists.Lists(SixKeys, FiveAndScratch), Is.False);
+            Call("TakeModeLists");
+            Assert.That((Tabs.Lists, Get<BeatmapDifficulty?>("currentDifficulty"), Lanes.Keymode), Is.EqualTo((shown, chart, SixKeys)));
+
+            CtrlO();
+            Press(Key.Escape);
+            Set("currentScreen", ScreenState.Results);
+            Call("TakeModeLists");
+            Assert.That((Tabs.Lists, Tabs.ActiveKeymode, Get<BeatmapDifficulty?>("currentDifficulty")),
+                Is.EqualTo((shown, (KeymodeKey?)SixKeys, chart)), "the results keep the tab and the chart");
+
+            Call("RetryPlay");
+            Assert.That((Screen, Get<BeatmapDifficulty?>("currentDifficulty"), Lanes.Keymode),
+                Is.EqualTo((ScreenState.Gameplay, chart, SixKeys)), "Try again plays as before");
+        }
+
+        [Test]
+        public void AMirroredPlayInAnotherKeymodeIsJudgedAgainOnItsOwnLanes()
+        {
+            var eight = KeymodeKey.Vsrg(8);
+            var sevenAndScratch = KeymodeKey.Vsrg(8, 1UL);
+            var chart = ChartOf(GameMode.Vsrg, keys: 8);
+            Assert.That(chart.Keymode, Is.EqualTo(sevenAndScratch));
+            Settings.SetListed(eight, sevenAndScratch, true);
+            Library(chart, eight);
+            mods.ActiveMode = GameMode.Vsrg;
+            mods.ToggleMod("mirror");
+
+            Start(chart);
+            Assert.That(Lanes.Keymode, Is.EqualTo(eight));
+            var map = Settings.GetKeybindMap(eight);
+            foreach (var note in Lanes.ActiveDifficulty!.Notes.OrderBy(n => n.StartTime).ToList())
+            {
+                Key key = Enum.GetValues<Key>().First(k => map.TryResolveColumn(k, out byte column) && column == note.Column);
+                RunTo(note.StartTime.TotalMilliseconds);
+                Down(key);
+                Up(key);
+            }
+            clock.CurrentTime = 20_000;
+            Get<InterpolatingFramedClock>("masterClock").ProcessFrame();
+            Call("ShowResults");
+            HangGuard.Until(() => Get<PlayResult>("playResult") is { ReplayPath: not null } result && result.RatingText != ShownRating.PendingText
+                && result.AvailableRulesetNames is { Count: > 1 }, "the replay to be saved");
+
+            Call("CycleResultsRuleset", 1);
+
+            var again = Get<PlayResult>("playResult").TemporaryRescore!;
+            Assert.That(again.MaxCombo, Is.EqualTo(chart.Notes.Count));
+        }
+
+        [Test]
+        public void TryAgainAfterSongSelectTakesNoKeymodeFromAnEarlierPlay()
+        {
+            var fourDouble = ChartOf(GameMode.Vsrg, keys: 8);
+            fourDouble.TwoHalves = true;
+            Start(fourDouble);
+            Call("ReturnToSongSelect");
+            // The results of a saved play of another chart, and R there.
+            var sevenAndScratch = ChartOf(GameMode.Vsrg, keys: 8);
+            Set("currentBeatmapSet", sevenAndScratch.ParentSet);
+            Set("currentDifficulty", sevenAndScratch);
+            Set("currentScreen", ScreenState.Results);
+
+            Call("RetryPlay");
+
+            Assert.That(Lanes.Keymode, Is.EqualTo(KeymodeKey.Vsrg(8, 1UL)));
         }
 
         // ---- A pause by the settings is a pause like any other ----

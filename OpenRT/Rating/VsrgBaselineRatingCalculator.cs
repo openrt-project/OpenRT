@@ -12,7 +12,7 @@ namespace OpenRT.Rating
     public sealed class VsrgBaselineRatingCalculator : IRatingCalculator
     {
         public const string DefaultCalcId = "vsrg-baseline";
-        public const string DefaultCalcVersion = "1";
+        public const string DefaultCalcVersion = "2";
 
         private const double MinSpanSeconds = 1.0;
         private const double PeakWindowSeconds = 1.0;
@@ -87,7 +87,7 @@ namespace OpenRT.Rating
 
             double density = 0.65 * averageNps + 0.35 * peakNps;
             double keyFactor = 1.0 + 0.04 * Math.Max(0, diff.KeyCount - 4);
-            double scratchFactor = diff.ScratchMask != 0UL ? 1.05 : 1.0;
+            double scratchFactor = diff.Keymode.HasScratch ? 1.05 : 1.0;
             double weightedDensity = density
                 * (1.0 + 0.12 * holdRatio)
                 * (1.0 + 0.15 * chordRatio)

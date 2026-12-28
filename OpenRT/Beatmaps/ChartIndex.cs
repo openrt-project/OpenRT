@@ -32,6 +32,8 @@ namespace OpenRT.Beatmaps
         [JsonProperty("mode")] public GameMode Mode { get; set; } = GameMode.Typing;
         [JsonProperty("keyCount")] public int KeyCount { get; set; } = FormatKeys.KeyCount;
         [JsonProperty("scratchMask")] public ulong ScratchMask { get; set; }
+        /// <summary>See <see cref="BeatmapDifficulty.TwoHalves"/>.</summary>
+        [JsonProperty("twoHalves")] public bool TwoHalves { get; set; }
         /// <summary>Written in .NET's constant time span format, which keeps every tick.</summary>
         [JsonProperty("length")] public TimeSpan Length { get; set; }
         [JsonProperty("chartHash")] public string ChartHash { get; set; } = "";
@@ -135,6 +137,7 @@ namespace OpenRT.Beatmaps
                 Mode = d.Mode,
                 KeyCount = d.KeyCount,
                 ScratchMask = d.ScratchMask,
+                TwoHalves = d.TwoHalves,
                 Length = d.Length
             }).ToList()
         };
@@ -195,6 +198,7 @@ namespace OpenRT.Beatmaps
                     Mode = s.Mode,
                     KeyCount = s.Mode == GameMode.Typing && s.KeyCount <= 0 ? FormatKeys.KeyCount : s.KeyCount,
                     ScratchMask = s.ScratchMask,
+                    TwoHalves = s.TwoHalves,
                     Length = s.Length,
                     IsLoaded = false
                 });

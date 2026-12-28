@@ -182,6 +182,12 @@ common-mode-keys = { $keys }K
 # $scratch: number of scratch lanes, such as 1
 common-mode-keys-scratch = { $keys }K+{ $scratch }
 
+# Where: the same places as common-mode-keys
+# Means: a mode whose lanes form two halves without a turntable, named by the keys of one half
+# Room: about 9 characters
+# $keys: number of keys of one half, such as 4
+common-mode-keys-double = { $keys }K Double
+
 ## The player and the names of screens
 
 # Where: the player's card in the header, saved plays and replays, and grey text inside the empty name box of the settings

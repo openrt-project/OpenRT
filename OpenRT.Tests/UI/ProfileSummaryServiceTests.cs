@@ -357,6 +357,7 @@ namespace OpenRT.Tests
                 Mode = keymode.Mode,
                 KeyCount = keymode.KeyCount,
                 ScratchMask = keymode.ScratchMask,
+                Halves = keymode.StoredHalves,
                 Score = 950_000,
                 // As played, three points and the grade apart from the R7 values the profile shows.
                 Accuracy = accuracy - 3.0,

@@ -51,6 +51,9 @@ namespace OpenRT.Formats.Importers
 
         public ulong ScratchMask { get; }
 
+        /// <summary>Whether the chart is played by two players, or with two players' hands, one half each.</summary>
+        public bool TwoHalves => lanes == FivePerSide || lanes == SevenPerSide || lanes == Eighteen;
+
         /// <summary>
         /// The lane of a channel and what its objects are (0 visible notes, 1 long note ends, 2 mines), or false when
         /// the channel plays in no lane.

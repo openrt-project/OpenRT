@@ -33,6 +33,13 @@ namespace OpenRT.Storage
         public GameMode Mode { get; init; } = GameMode.Typing;
         public int KeyCount { get; init; } = FormatKeys.KeyCount;
         public ulong ScratchMask { get; init; }
+        /// <summary>
+        /// 1 or 2 halves of the lanes the play was played in, stored only where lanes and scratches do not say it
+        /// (<see cref="KeymodeKey.StoredHalves"/>), else 0.
+        /// </summary>
+        public int Halves { get; init; }
+        /// <summary>The keymode the play was played in (<see cref="KeymodeKey.OfPlay"/>).</summary>
+        public KeymodeKey PlayedIn => KeymodeKey.OfPlay(Mode, KeyCount, ScratchMask, Halves);
         public string? OnlineMapId { get; init; }
         public string? OnlineChartId { get; init; }
         public string? ChartName { get; init; }

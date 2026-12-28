@@ -23,7 +23,7 @@ namespace OpenRT.Beatmaps.Filtering
             if (criteria.IsEmpty)
                 return true;
 
-            if (!MatchesKeymodeFilters(criteria, difficulty.Mode, difficulty.KeyCount, difficulty.ScratchMask))
+            if (!MatchesKeymodeFilters(criteria, difficulty.Keymode))
                 return false;
 
             context ??= SearchContext.Empty;
@@ -45,7 +45,7 @@ namespace OpenRT.Beatmaps.Filtering
 
             foreach (var term in criteria.SearchTerms)
             {
-                if (!MatchesAnyField(term, set.Meta, difficulty.Name))
+                if (!MatchesAnyField(term, set.Meta, difficulty.Name) && !NamesItsHalves(term, difficulty.Keymode))
                     return false;
             }
 
@@ -63,7 +63,7 @@ namespace OpenRT.Beatmaps.Filtering
             if (criteria.IsEmpty)
                 return true;
 
-            if (!MatchesKeymodeFilters(criteria, summary.Mode, summary.KeyCount, summary.ScratchMask))
+            if (!MatchesKeymodeFilters(criteria, KeymodeKey.Own(summary.Mode, summary.KeyCount, summary.ScratchMask, summary.TwoHalves)))
                 return false;
 
             foreach (var criterion in criteria.Numeric)
@@ -81,33 +81,35 @@ namespace OpenRT.Beatmaps.Filtering
 
             foreach (var term in criteria.SearchTerms)
             {
-                if (!MatchesAnyField(term, meta, summary.Name))
+                if (!MatchesAnyField(term, meta, summary.Name)
+                    && !NamesItsHalves(term, KeymodeKey.Own(summary.Mode, summary.KeyCount, summary.ScratchMask, summary.TwoHalves)))
                     return false;
             }
 
             return true;
         }
 
-        internal static bool MatchesKeymodeFilters(FilterCriteria criteria, GameMode mode, int keyCount, ulong scratchMask)
-        {
-            if (criteria.ActiveKeymode is KeymodeKey active)
-            {
-                if (mode != active.Mode || keyCount != active.KeyCount || scratchMask != active.ScratchMask)
-                    return false;
-            }
+        // "double" is a word of titles too, so as well as the text it finds the charts whose own layout has two halves.
+        private static bool NamesItsHalves(OptionalTextFilter term, KeymodeKey own) =>
+            own.IsDouble && !term.ExcludeTerm && string.Equals(term.SearchTerm, "double", StringComparison.OrdinalIgnoreCase);
 
-            if (criteria.ModeFilter is GameMode requiredMode && mode != requiredMode)
+        // The chosen keymode takes what it lists; every other condition is about the chart's own layout.
+        private static bool MatchesKeymodeFilters(FilterCriteria criteria, KeymodeKey own)
+        {
+            if (criteria.ActiveKeymode is KeymodeKey active && !criteria.Lists.Lists(active, own))
                 return false;
 
-            bool hasScratch = mode == GameMode.Vsrg && scratchMask != 0UL;
-            if (criteria.ScratchOnly is bool requireScratch && hasScratch != requireScratch)
+            if (criteria.ModeFilter is GameMode requiredMode && own.Mode != requiredMode)
+                return false;
+
+            if (criteria.ScratchOnly is bool requireScratch && own.HasScratch != requireScratch)
                 return false;
 
             if (criteria.RequiredScratchCount is int requiredScratchCount
-                && (!hasScratch || BitOperations.PopCount(scratchMask) != requiredScratchCount))
+                && (!own.HasScratch || own.ScratchCount != requiredScratchCount))
                 return false;
 
-            return true;
+            return !criteria.RequiresHalves || own.IsDouble;
         }
 
         private static double? NumericValue(NumericField field, BeatmapSet set, BeatmapDifficulty difficulty, SearchContext context) => field switch

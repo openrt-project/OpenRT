@@ -110,7 +110,7 @@ namespace OpenRT.Skinning
         public const string CustomVsrgSkinName = "Custom VSRG skin";
 
         /// <summary>Keymodes offered in the VSRG lane color editor.</summary>
-        public static readonly IReadOnlyList<string> VsrgKeymodes = new[] { "4K", "5K", "6K", "7K", "7K+1", "9K" };
+        public static readonly IReadOnlyList<string> VsrgKeymodes = new[] { "4K", "5K", "6K", "7K", "7K+1", "8K", "4K Double", "9K" };
 
         /// <summary>Changes are gathered for this long before skin.json is written.</summary>
         public const int SaveDelayMs = 500;

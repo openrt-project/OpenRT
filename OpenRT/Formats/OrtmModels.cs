@@ -453,7 +453,14 @@ namespace OpenRT.Formats
             set => play.TimingPoints = value;
         }
 
-        public KeymodeKey Keymode => play.Keymode;
+        /// <summary>
+        /// Whether the chart's lanes form two halves, kept beside the play map (<c>chart[6]</c>), so it is no part of the
+        /// identity.
+        /// </summary>
+        public bool TwoHalves { get; set; }
+
+        /// <summary>The chart's own layout (<see cref="KeymodeKey.Own"/>).</summary>
+        public KeymodeKey Keymode => KeymodeKey.Own(Mode, KeyCount, ScratchMask, TwoHalves);
 
         public List<OrtmHitsoundEntry>? Hitsounds { get; set; }
 
