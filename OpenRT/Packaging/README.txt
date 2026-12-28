@@ -25,8 +25,7 @@ What the game keeps in this folder
                    playdata.db-wal and playdata.db-shm whenever they are present)
   playdata.db.before-schema-*.bak
                    a backup of playdata.db from before an update (not needed for playing)
-  openrt.db, openrt.db-wal, openrt.db.before-schema-*.bak
-                   the plays and likes of an earlier version, if you used one; this version
+  openrt.db*       the plays and likes of an earlier version, if you used one; this version
                    leaves them as they are
   Beatmaps/        your charts, and in Beatmaps/.downloads the maps that are still downloading
   downloads.json   the maps you downloaded in the game

@@ -37,7 +37,7 @@ namespace OpenRT
 
             /// <summary>
             /// Where: body of the message box under messages-scores-start-again-title
-            /// Means: scores, replays, likes and listen counts of earlier versions do not count any more, and neither do the music player's queue, shuffle, repeat and speed; songs, skins, rulesets, keys, the profile picture and all other settings stay; the old files were not touched and lie in the folder named at the end, where an earlier version still opens them
+            /// Means: scores, replays, likes and listen counts of earlier versions do not count any more, and neither do the music player's queue, shuffle, repeat and speed; songs, skins, rulesets, keys, the avatar and all other settings stay; the old files were not touched and lie in the folder named at the end, where an earlier version still opens them
             /// Room: several lines, broken here at up to 90 letters, because the system does not wrap them everywhere
             /// </summary>
             /// <param name="folder">the full path of the folder with the player's files</param>
