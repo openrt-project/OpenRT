@@ -209,6 +209,48 @@ namespace OpenRT.Tests.Accounts
             Assert.That(session.DownloadsUsedUpUntil, Is.Null);
         }
 
+        // Without a date in the answer the end of the day is a guess by the clock here, which lies ten hours later.
+        [TestCase(true, Description = "the number came after the refusal")]
+        [TestCase(false, Description = "it came before")]
+        public void TheNumberOfAUsedUpDayGoesWithTheDayAlsoWhenTheNextQuestionFails(bool refusedFirst)
+        {
+            now = Noon.AddHours(-10);
+            var over = now.AddHours(12);
+            if (refusedFirst) Files(FilesAnswer.UsedUp, TimeSpan.FromHours(12));
+            AskAndTell(2_000);
+            if (!refusedFirst) Files(FilesAnswer.UsedUp, TimeSpan.FromHours(12));
+            Assert.That((session.Downloads?.Left, session.DownloadsUsedUpUntil), Is.EqualTo((0L, (DateTimeOffset?)over)));
+
+            now = over;
+            Assert.That((session.Downloads, session.DownloadsDue), Is.EqualTo(((DailyDownloads?)null, true)), "the day is over");
+            session.DownloadsAsked();
+            session.DownloadsUnanswered(Token);
+            Assert.That((session.Downloads, session.DownloadsUsedUpUntil, session.DownloadsDue),
+                Is.EqualTo(((DailyDownloads?)null, (DateTimeOffset?)null, false)));
+
+            now = over.AddMinutes(1);
+            Assert.That(session.DownloadsDue, Is.True, "as for any number that is not known");
+        }
+
+        // The refusal is of the last moment of the day before and arrives beside the question for the new day's number.
+        [TestCase(true)]
+        [TestCase(false, Description = "the second answer is lost")]
+        public void AUsedUpDayThatIsOverIsNotEndedByAnAnswerThatDoesNotCount(bool answers)
+        {
+            session.DownloadsAsked();
+            Files(FilesAnswer.UsedUp, TimeSpan.FromSeconds(1));
+            now = Noon.AddSeconds(2);
+
+            Tell(0);
+
+            Assert.That((session.Downloads, session.DownloadsUsedUpUntil, session.DownloadsDue),
+                Is.EqualTo(((DailyDownloads?)null, (DateTimeOffset?)Noon.AddSeconds(1), true)), "until the next answer");
+            session.DownloadsAsked();
+            if (answers) Tell(0);
+            else session.DownloadsUnanswered(Token);
+            Assert.That((session.Downloads?.Left, session.DownloadsUsedUpUntil), Is.EqualTo((answers ? 2_000L : (long?)null, (DateTimeOffset?)null)));
+        }
+
         [TestCase(true, 0L, Description = "all are left")]
         [TestCase(true, 2_000L, Description = "none are left again")]
         [TestCase(true, null, Description = "the server tells no numbers")]
@@ -273,11 +315,12 @@ namespace OpenRT.Tests.Accounts
         {
             if (known) AskAndTell(150);
             session.DownloadsAsked();
-            Files(FilesAnswer.UsedUp);
+            Files(FilesAnswer.UsedUp, TimeSpan.FromHours(12));
 
             Tell(150);
 
-            Assert.That((session.Downloads, session.DownloadsDue), Is.EqualTo(((DailyDownloads?)null, true)), "the answer still has some left");
+            Assert.That((session.Downloads, session.DownloadsUsedUpUntil, session.DownloadsDue),
+                Is.EqualTo(((DailyDownloads?)null, (DateTimeOffset?)Noon.AddHours(12), true)), "the answer still has some left");
             AskAndTell(2_000);
             Assert.That((session.Downloads?.Left, session.DownloadsDue), Is.EqualTo((0L, false)));
         }

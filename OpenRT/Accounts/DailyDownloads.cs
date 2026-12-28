@@ -84,13 +84,14 @@ namespace OpenRT.Accounts
 
         public DownloadTally(Func<DateTimeOffset> clock) => this.clock = clock;
 
-        /// <summary>The numbers of the running day; null while they are not known.</summary>
-        public DailyDownloads? Today => known != null && clock() < ends ? known.Value with { NextDay = nextDay } : null;
+        /// <summary>The numbers of the running day; null while they are not known. They go with a used up day that is over.</summary>
+        public DailyDownloads? Today =>
+            known is { } day && clock() is var now && now < ends && !(UsedUpUntil <= now) ? day with { NextDay = nextDay } : null;
 
         /// <summary>
         /// Until when the day's downloads are used up, by the clock here. Only the server sets it: by refusing one, or by telling
         /// that none are left. Null when it has said neither, or has told of some left since. A moment that has passed stays until
-        /// the next question for the numbers is answered or has failed.
+        /// the next question for the numbers has failed or has brought an answer that counts.
         /// </summary>
         public DateTimeOffset? UsedUpUntil { get; private set; }
 
@@ -114,9 +115,13 @@ namespace OpenRT.Accounts
         public void Told(DailyDownloads? told, DateTimeOffset? serverTime)
         {
             var now = clock();
+            // An answer that still has some left can be older than a refusal since the question. It then counts for nothing, and
+            // the server is asked again.
+            bool older = refused && told is { Left: > 0 };
+            if (!older) EndUsedUp(now);
             unsure = told != null && (crossed || filesOut > 0);
             // What was given beside the question may be in the answer already or not, but was within what the day allows.
-            known = told is { } day
+            known = !older && told is { } day
                 ? DailyDownloads.Of(Math.Max(day.Used, Math.Min(day.Used + given, day.Allowance)), day.Allowance)
                 : null;
 
@@ -126,17 +131,14 @@ namespace OpenRT.Accounts
             nextDay = new DateTimeOffset(there.Date.AddDays(1), TimeSpan.Zero);
             ends = now + (nextDay - there);
 
-            EndUsedUp(now);
             // Without a date the end of the day is only a guess, and a refusal that has named it knows better.
             if (told is { Left: 0 }) UsedUpUntil = serverTime == null ? UsedUpUntil ?? ends : ends;
-            else if (told != null && !refused) UsedUpUntil = null;
-            // An answer that still has some left can be older than the refusal, and brings nothing back.
-            else if (told != null) known = null;
+            else if (told != null && !older) UsedUpUntil = null;
             askAt = unsure ? now : NewDay;
             notBefore = default;
         }
 
-        /// <summary>The question brought no answer; what was known of the day still holds.</summary>
+        /// <summary>The question brought no answer; what was known of the day holds until that is over.</summary>
         public void Unanswered()
         {
             var now = clock();
@@ -173,9 +175,12 @@ namespace OpenRT.Accounts
             else if (day.Left == 0) Doubt(null);
         }
 
+        // The end of the known day can be a guess that lies later, so the number goes with the moment.
         private void EndUsedUp(DateTimeOffset now)
         {
-            if (UsedUpUntil <= now) UsedUpUntil = null;
+            if (!(UsedUpUntil <= now)) return;
+            UsedUpUntil = null;
+            known = null;
         }
 
         private void Doubt(DailyDownloads? shown)
