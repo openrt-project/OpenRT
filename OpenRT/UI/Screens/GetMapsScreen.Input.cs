@@ -26,7 +26,12 @@ namespace OpenRT.UI.Screens
         public bool HandleKey(Key key, ModifierKeys modifiers)
         {
             if (!IsOpen) return false;
+            // A second press on the line above the list, which the first one took away, does nothing to the marked map.
+            bool late = lineGone && focus == GetMapsFocus.List && modifiers == ModifierKeys.None
+                && FocusNavigator.Classify(key, modifiers) == FocusCommand.Activate;
+            lineGone = false;
             if (SignInShows) return CardKey(key, modifiers);
+            if (late) return true;
             bool control = modifiers.HasFlag(ModifierKeys.Control), shift = modifiers.HasFlag(ModifierKeys.Shift);
             if (key == Key.Escape) return Back();
             if (panel != GetMapsPanel.None && PanelKey(key, modifiers)) return true;
@@ -645,6 +650,7 @@ namespace OpenRT.UI.Screens
         {
             if (!IsOpen) return;
             hover = at;
+            lineGone = false;
             var frame = drawn;
             var found = HitAt(frame, at);
             // A press beside an open list closes it, and still does what it is aimed at.

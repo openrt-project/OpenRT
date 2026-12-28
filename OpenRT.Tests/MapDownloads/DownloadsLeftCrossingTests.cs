@@ -312,6 +312,36 @@ namespace OpenRT.Tests.MapDownloads
             maps.Until(() => maps.Model.Banner == GetMapsBanner.DownloadsAgain, "the good news after the wait");
         }
 
+        // The first press starts the refused downloads and takes the line away, and the focus falls to the list.
+        [TestCase(true, Key.Enter, Description = "the line that downloads are back")]
+        [TestCase(false, Key.Enter, Description = "the warning")]
+        [TestCase(true, Key.Space)]
+        public void ASecondPressOnTheLineChangesNothing(bool nextDay, Key key)
+        {
+            var never = new TaskCompletionSource();
+            Open();
+            RefuseAll(1, 2, 3);
+            if (nextDay) BeginTheNextDay();
+            else Server.Allowance = null;
+            Server.Hold = (0, never.Task);
+            maps.Focus(GetMapsFocus.Banner);
+            DownloadState[] States() => new[] { 1L, 2L, 3L }.Select(maps.World.State).ToArray();
+
+            maps.Press(key);
+            var gone = (maps.Model.Banner, maps.Screen.Focus);
+            maps.Press(key);
+            var second = States();
+            string? heard = maps.Preview.Number?.ToString();
+            maps.Press(Key.Enter);
+            var third = States();
+            never.SetResult();
+
+            Assert.That(gone, Is.EqualTo((GetMapsBanner.None, GetMapsFocus.List)));
+            Assert.That(second, Has.None.InstanceOf<DownloadState.Paused>());
+            Assert.That(heard, Is.Null, "no preview plays");
+            Assert.That(third, Has.One.InstanceOf<DownloadState.Paused>(), "a press on the list itself acts again");
+        }
+
         [Test]
         public void TheUsedUpDayOfOneAccountIsNotSaidToTheNext()
         {

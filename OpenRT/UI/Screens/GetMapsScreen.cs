@@ -163,6 +163,8 @@ namespace OpenRT.UI.Screens
         // Since when the list has waited because the server asked to, and whether that has lasted long enough to be said.
         private double? waitingSinceMs;
         private bool waitShown;
+        // Whether the line above the list went away under the focus, which is on the list since then.
+        private bool lineGone;
         // When a lost connection is asked about again, and the warning that stays while that asks.
         private double? retryDueMs, checkDueMs;
         private GetMapsBanner heldBanner;
@@ -243,6 +245,7 @@ namespace OpenRT.UI.Screens
             panel = GetMapsPanel.None;
             focus = GetMapsFocus.List;
             focusIndex = 0;
+            lineGone = false;
             drawn = NothingDrawn;
             published = null;
             updatedAtMs = environment.NowMs();
@@ -483,7 +486,10 @@ namespace OpenRT.UI.Screens
                 LoadMoreWhenNear(state);
                 // While maps are on their way the focus stays where it is, so that it is on the list once that is there.
                 if (page != GetMapsPage.Loading && !Offers(focus))
+                {
+                    lineGone = focus == GetMapsFocus.Banner;
                     focus = Offers(GetMapsFocus.List) ? GetMapsFocus.List : Offers(GetMapsFocus.State) ? GetMapsFocus.State : GetMapsFocus.Search;
+                }
                 published = new Snapshot(BuildModel(service.Search.State));
             }
             covers.Want(wantedCovers);
