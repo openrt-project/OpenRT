@@ -999,7 +999,7 @@ namespace OpenRT.Formats
             {
                 package = SongFiles.OpenPackage(ortmArchivePath);
             }
-            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
             {
                 errors.Add(new OrtmDiagnostic(ExtractOrtmCode(ex.Message, "ERR_ORTM_PACKAGE_INVALID"), ex.Message));
                 return new OrtmConvertResult(null, warnings, errors);
@@ -1012,7 +1012,7 @@ namespace OpenRT.Formats
                 {
                     readResult = OrtmPackage.Read(package);
                 }
-                catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
                 {
                     errors.Add(new OrtmDiagnostic(ExtractOrtmCode(ex.Message, "ERR_ORTM_PACKAGE_INVALID"), ex.Message));
                     return new OrtmConvertResult(null, warnings, errors);
