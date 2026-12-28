@@ -234,6 +234,8 @@ namespace OpenRT.Beatmaps.Filtering
 
             criteria.RequireMode(GameMode.Vsrg);
             criteria.Add(new NumericCriterion(NumericField.Keys, BuildRange(Operator.Equal, layout.KeyCount, 0)));
+            // 10K+2 has two halves of six lanes as well, and is not what 6K Double names.
+            criteria.RequireScratch(false);
             criteria.RequiresHalves = true;
             tokenEnd = end;
             return true;
@@ -256,6 +258,7 @@ namespace OpenRT.Beatmaps.Filtering
 
                 criteria.RequireMode(GameMode.Vsrg);
                 criteria.Add(new NumericCriterion(NumericField.Keys, BuildRange(Operator.Equal, side * 2, 0)));
+                criteria.RequireScratch(false);
                 criteria.RequiresHalves = true;
                 return true;
             }

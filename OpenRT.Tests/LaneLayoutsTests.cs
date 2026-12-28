@@ -265,6 +265,23 @@ namespace OpenRT.Tests
                     .SelectMany(found => found.Difficulties).Select(d => d.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
         }
 
+        [TestCase("6K+6K", "6K Double")]
+        [TestCase("6k double", "6K Double")]
+        [TestCase("8k+8k", "8K Double")]
+        [TestCase("8K Double", "8K Double")]
+        [TestCase("10K+2", "10K+2")]
+        [TestCase("double", "10K+2, 14K+2, 6K Double, 8K Double")]
+        [TestCase("6k double scratch", "")]
+        public void TheNameOfTwoHalvesFindsNoLayoutWithAScratch(string query, string found)
+        {
+            var library = new[] { Library("12K+1", "10K+2", "6K Double", "14K+2", "8K Double") };
+
+            var names = ChartSearch.Run(query, SortMode.Title, library).SelectMany(set => set.Difficulties)
+                .Select(chart => chart.Keymode.Label).OrderBy(name => name, StringComparer.Ordinal);
+
+            Assert.That(string.Join(", ", names), Is.EqualTo(found));
+        }
+
         [Test]
         public void TheWordDoubleStillFindsTitles()
         {
