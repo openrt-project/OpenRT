@@ -48,10 +48,11 @@ namespace OpenRT.Accounts
 
         private readonly Func<DateTimeOffset> clock;
         private DailyDownloads? known;
-        // When the day of the known numbers is over, and when the server is to be asked next; null while a question is out.
+        // When the day of the known numbers is over, by the clock here.
         private DateTimeOffset ends;
         // The same moment by the server's clock, which can differ from the one here.
         private DateTimeOffset nextDay;
+        // When the server is to be asked next; null while a question is out and nothing has called for another one since.
         private DateTimeOffset? askAt;
         private long granted;
 
@@ -89,12 +90,15 @@ namespace OpenRT.Accounts
                 long most = day.Used + granted - grantedBefore;
                 told = DailyDownloads.Of(Today is { } mine ? Math.Clamp(mine.Used, day.Used, most) : most, day.Allowance);
             }
-            known = told;
+            // What the server did while the question was out has called for another one, and can be newer than this answer.
+            bool outdated = askAt != null && told is { Left: > 0 };
+            known = outdated ? null : told;
             // The rest of the day is measured by the server's clock, so that a wrong one here changes nothing.
-            var there = (serverTime ?? now).UtcDateTime;
+            // A date without a next day can only be wrong.
+            var there = (serverTime is { } said && said.UtcDateTime.Date < DateTime.MaxValue.Date ? said : now).UtcDateTime;
             nextDay = new DateTimeOffset(there.Date.AddDays(1), TimeSpan.Zero);
             ends = now + (nextDay - there);
-            askAt = ends;
+            askAt = outdated ? now : ends;
         }
 
         /// <summary>The question brought no answer; what was known of the day still holds.</summary>
@@ -119,8 +123,18 @@ namespace OpenRT.Accounts
         /// <param name="nextDayIn">How long until the next day begins; null when it did not say.</param>
         public void UsedUp(TimeSpan? nextDayIn)
         {
-            if (Today is not { } day) return;
-            known = DailyDownloads.Of(Math.Max(day.Used, day.Allowance), day.Allowance);
+            if (Today is not { } day)
+            {
+                if (askAt == null) askAt = clock();
+                return;
+            }
+            if (day.Left > 0)
+            {
+                // Another computer has had the rest, or the allowance has been lowered: only the server knows which.
+                known = null;
+                askAt = clock();
+                return;
+            }
             if (nextDayIn is not { } wait) return;
             ends = clock() + wait;
             if (askAt != null) askAt = ends;

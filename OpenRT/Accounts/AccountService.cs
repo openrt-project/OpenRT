@@ -178,7 +178,7 @@ namespace OpenRT.Accounts
         }
 
         /// <summary>
-        /// Does <see cref="AskDownloads"/> after a sign-in and once a day is over, for a page that shows the number (each step).
+        /// Does <see cref="AskDownloads"/> whenever the number is due, for a page that shows it (each step).
         /// </summary>
         public void KeepDownloadsCurrent()
         {

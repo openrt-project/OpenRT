@@ -281,8 +281,24 @@ namespace OpenRT.Tests.MapDownloads
             Fetch(1);
 
             maps.Until(() => maps.Model.Banner == GetMapsBanner.DailyLimit, "the warning");
-            Assert.That(Account.DownloadsToday?.Left, Is.Zero);
+            maps.Until(() => Account.DownloadsToday?.Left == 0, "the number of the server");
             Assert.That(Line, Is.Null, "not said twice");
+        }
+
+        [Test]
+        public void ARefusalWhileSomeSeemedLeftHasTheServerAsked()
+        {
+            Open();
+            int asked = Asked();
+            Server.Allowance = 100;
+
+            Fetch(1);
+
+            maps.Until(() => Account.DownloadsToday is { Used: 150, Allowance: 100 }, "the numbers of the server");
+            Assert.That(maps.Model.Banner, Is.EqualTo(GetMapsBanner.DailyLimit));
+            Assert.That(Asked(), Is.EqualTo(asked + 1));
+            Downloads.Cancel(1);
+            maps.Until(() => Line == Left(0, 100), "the line once the warning is gone");
         }
 
         [Test]
@@ -371,7 +387,6 @@ namespace OpenRT.Tests.MapDownloads
             var before = new DateTimeOffset(2027, 3, 1, 23, 59, 40, TimeSpan.Zero);
             maps.World.At = before.AddMinutes(minutesAhead);
             Server.Clock = () => maps.World.Now.AddMinutes(-minutesAhead);
-            if (Server.Taken() == 0) Server.Take(150);
             Open();
             int asked = Asked();
             Assert.That(Taken, Is.EqualTo(Texts.GetMaps.DownloadsTakenTip(150, "7:00 PM")), "midnight UTC, and not what the clock here makes of it");

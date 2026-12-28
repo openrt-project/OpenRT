@@ -60,6 +60,42 @@ namespace OpenRT.Tests.Accounts
             Assert.That((session.Downloads?.Left, session.Downloads?.Allowance), Is.EqualTo((0L, 100L)));
         }
 
+        [TestCase(true, Description = "some seemed left")]
+        [TestCase(false, Description = "nothing was known")]
+        public void AnAnswerOlderThanARefusalHasTheServerAskedAgain(bool known)
+        {
+            if (known) Tell(150, session.DownloadsAsked());
+            long asked = session.DownloadsAsked();
+            session.DownloadsUsedUp(Token, TimeSpan.FromHours(12));
+            Tell(150, asked);
+            Assert.That((session.Downloads, session.DownloadsDue), Is.EqualTo(((DailyDownloads?)null, true)), "the answer still has some left");
+
+            Tell(2_000, session.DownloadsAsked());
+
+            Assert.That(session.DownloadsDue, Is.False, "this one agrees");
+        }
+
+        [Test]
+        public void AnAnswerThatAgreesWithARefusalIsEnough()
+        {
+            long asked = session.DownloadsAsked();
+            session.DownloadsUsedUp(Token, TimeSpan.FromHours(12));
+
+            Tell(2_000, asked);
+
+            Assert.That(session.DownloadsDue, Is.False);
+        }
+
+        [Test]
+        public void TheLastDayOfTheCalendarIsNoTimeOfAServer()
+        {
+            long asked = session.DownloadsAsked();
+
+            session.DownloadsTold(Token, DailyDownloads.Of(150, 2_000), DateTimeOffset.MaxValue, asked);
+
+            Assert.That(session.Downloads?.NextDay, Is.EqualTo(new DateTimeOffset(2027, 3, 2, 0, 0, 0, TimeSpan.Zero)));
+        }
+
         [Test]
         public void ALateAnswerOfAnEarlierSessionChangesNothing()
         {
